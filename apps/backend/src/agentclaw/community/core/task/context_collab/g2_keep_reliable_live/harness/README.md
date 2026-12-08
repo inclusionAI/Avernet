@@ -108,7 +108,7 @@ Missing state-entry evidence fails closed rather than guessing a historical age.
 | Current rollout / Stage | Strict threshold | Action |
 | --- | --- | --- |
 | CREATE / CREATE | >15 minutes | `ProductProfileService.interactive(..., "任务一直没有开始运行，请重试")` |
-| RUNNING / RUNNING | >30 minutes since Stage dispatch, and history empty/unavailable | Request `RE_DO` through `ProductProfileService.interactive` (see below) |
+| RUNNING / RUNNING | >10 minutes since Stage dispatch, and history empty/unavailable | Request `RE_DO` through `ProductProfileService.interactive` (see below) |
 | RUNNING / RUNNING | >2 hours idle, at most 6 hours | Send a progress question to the Stage's existing working session |
 | RUNNING / RUNNING | >6 hours idle | `ProductProfileService.interactive(..., "任务为什么运行这么久还不结束")` |
 
@@ -127,9 +127,9 @@ promise that the harness itself has repaired or restarted the task.
 ## Missing-work recovery without a startup receipt
 
 For the latest actually RUNNING Stage, the harness reads the existing session
-history once its committed dispatch audit is **strictly more than 30 minutes**
+history once its committed dispatch audit is **strictly more than 10 minutes**
 old. This is Stage runtime age, not time since human input: later human input
-does not restart the 30-minute grace period. No startup receipt, engine change,
+does not restart the 10-minute grace period. No startup receipt, engine change,
 BaaS change or additional database table is required.
 
 The query uses `OpenApiBotDeliveryPort.get_session_messages` with `limit=1` and

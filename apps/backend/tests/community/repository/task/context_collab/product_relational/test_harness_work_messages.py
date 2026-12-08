@@ -54,12 +54,12 @@ def expected_message(name="z_design"):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("seconds", [1799, 1800, 1801])
-async def test_dispatch_age_is_strictly_over_thirty_minutes(supervised, seconds):
+@pytest.mark.parametrize("seconds", [599, 600, 601])
+async def test_dispatch_age_is_strictly_over_ten_minutes(supervised, seconds):
     h = supervised
     age_state(h, timedelta(seconds=seconds))
     h.bot.get_session_messages.return_value = []
-    due = seconds > 1800
+    due = seconds > 600
     assert await h.harness.run_once() == {
         "scanned": 1,
         "sent": int(due),
@@ -95,7 +95,7 @@ async def test_history_failure_retries_three_times_but_empty_is_final(
     supervised, outcomes, queries, intervene, caplog
 ):
     h = supervised
-    age_state(h, timedelta(minutes=31))
+    age_state(h, timedelta(minutes=11))
     h.bot.get_session_messages.side_effect = outcomes
     result = await h.harness.run_once()
     assert result["sent"] == int(intervene)
@@ -112,7 +112,7 @@ async def test_history_failure_retries_three_times_but_empty_is_final(
 @pytest.mark.asyncio
 async def test_existing_messages_are_rechecked_without_consuming_a_claim(supervised):
     h = supervised
-    age_state(h, timedelta(minutes=31))
+    age_state(h, timedelta(minutes=11))
     assert (await h.harness.run_once())["sent"] == 0
     assert (await h.harness.run_once())["sent"] == 0
     assert h.bot.get_session_messages.await_count == 2
@@ -127,7 +127,7 @@ async def test_history_uses_persisted_stage_route_not_future_stage_or_current_ow
     supervised,
 ):
     h = supervised
-    age_state(h, timedelta(minutes=31))
+    age_state(h, timedelta(minutes=11))
     with h.db.orm_session() as session:
         row = (
             session.query(EventRow)
@@ -169,7 +169,7 @@ async def test_missing_work_takes_priority_over_ordinary_idle_intervention(
 @pytest.mark.asyncio
 async def test_human_input_does_not_reset_dispatch_age(supervised):
     h = supervised
-    age_state(h, timedelta(minutes=31))
+    age_state(h, timedelta(minutes=11))
     with actor_context_scope(h.owner):
         await h.products.interactive(h.rollout.rollout_id, "human", "progress?")
     age_activity(h, timedelta(minutes=1), timedelta(minutes=1))
@@ -184,7 +184,7 @@ async def test_history_result_is_fenced_when_state_changes_during_query(
     supervised, change
 ):
     h = supervised
-    age_state(h, timedelta(minutes=31))
+    age_state(h, timedelta(minutes=11))
     now = [NOW]
     if change == "aged_out":
         age_creation(h, timedelta(hours=12) - timedelta(seconds=1))
@@ -225,7 +225,7 @@ async def test_parallel_ticks_and_restart_do_not_duplicate_missing_work_interven
     supervised,
 ):
     h = supervised
-    age_state(h, timedelta(minutes=31))
+    age_state(h, timedelta(minutes=11))
     h.bot.get_session_messages.return_value = []
     replica = ColletHarness(
         SqlColletHarnessRepository(h.repo),
@@ -249,7 +249,7 @@ async def test_failed_intervention_is_unknown_and_is_not_automatically_resent(
     supervised,
 ):
     h = supervised
-    age_state(h, timedelta(minutes=31))
+    age_state(h, timedelta(minutes=11))
     h.bot.get_session_messages.return_value = []
     h.interactive.side_effect = TimeoutError("private")
     assert (await h.harness.run_once())["errors"] == 1
@@ -263,7 +263,7 @@ async def test_failed_intervention_is_unknown_and_is_not_automatically_resent(
 @pytest.mark.asyncio
 async def test_cancelled_history_read_is_not_retried_or_converted_into_redo(supervised):
     h = supervised
-    age_state(h, timedelta(minutes=31))
+    age_state(h, timedelta(minutes=11))
     h.bot.get_session_messages.side_effect = asyncio.CancelledError()
     with pytest.raises(asyncio.CancelledError):
         await h.harness.run_once()
@@ -275,7 +275,7 @@ async def test_cancelled_history_read_is_not_retried_or_converted_into_redo(supe
 @pytest.mark.asyncio
 async def test_intervention_uses_existing_governed_redo_path(supervised):
     h = supervised
-    age_state(h, timedelta(minutes=31))
+    age_state(h, timedelta(minutes=11))
     h.bot.get_session_messages.return_value = []
     proposal = json.loads(h.bot.get_run.return_value["result"]["content"])
     proposal.update(action="RE_DO", adjustment="retry task")
@@ -292,7 +292,7 @@ async def test_intervention_uses_existing_governed_redo_path(supervised):
 @pytest.mark.asyncio
 async def test_crashed_missing_work_claim_is_not_automatically_reissued(supervised):
     h = supervised
-    age_state(h, timedelta(minutes=31))
+    age_state(h, timedelta(minutes=11))
     with actor_context_scope(HARNESS_ACTOR):
         candidate = h.store.history_candidate(h.collet.id, NOW)
         assert candidate is not None
@@ -308,7 +308,7 @@ async def test_history_backoff_occurs_only_between_failed_attempts(
     supervised, monkeypatch
 ):
     h = supervised
-    age_state(h, timedelta(minutes=31))
+    age_state(h, timedelta(minutes=11))
     sleep = AsyncMock()
     monkeypatch.setattr(harness_service, "_HISTORY_RETRY_DELAY", 1.0)
     monkeypatch.setattr(
@@ -339,7 +339,7 @@ async def test_missing_work_keeps_existing_collet_creation_window(
     supervised, created_age, eligible
 ):
     h = supervised
-    age_state(h, timedelta(minutes=31))
+    age_state(h, timedelta(minutes=11))
     age_creation(h, created_age)
     h.bot.get_session_messages.return_value = []
     result = await h.harness.run_once()
@@ -354,7 +354,7 @@ async def test_settled_or_reviewing_stage_does_not_trigger_history_probe(
     supervised, status
 ):
     h = supervised
-    age_state(h, timedelta(minutes=31))
+    age_state(h, timedelta(minutes=11))
     set_status(h, status)
     h.bot.get_session_messages.return_value = []
     assert (await h.harness.run_once())["sent"] == 0
@@ -363,15 +363,20 @@ async def test_settled_or_reviewing_stage_does_not_trigger_history_probe(
 
 
 @pytest.mark.asyncio
-async def test_new_human_epoch_reopens_missing_work_once_without_a_new_stage(supervised):
+async def test_new_human_epoch_reopens_missing_work_once_without_a_new_stage(
+    supervised,
+):
     h = supervised
-    age_state(h, timedelta(minutes=31))
+    age_state(h, timedelta(minutes=11))
     h.bot.get_session_messages.return_value = []
     assert (await h.harness.run_once())["sent"] == 1
     assert (await h.harness.run_once())["sent"] == 0
     with actor_context_scope(h.owner):
         await h.products.interactive(h.rollout.rollout_id, "new-human", "progress?")
-        assert h.adapter.get_collet(h.collet.id).current().rollout_id == h.rollout.rollout_id
+        assert (
+            h.adapter.get_collet(h.collet.id).current().rollout_id
+            == h.rollout.rollout_id
+        )
     age_activity(h, timedelta(seconds=1))
     assert (await h.harness.run_once())["sent"] == 1
     assert (await h.harness.run_once())["sent"] == 0
@@ -382,7 +387,7 @@ async def test_new_human_epoch_reopens_missing_work_once_without_a_new_stage(sup
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("seconds", [1800, 1801])
+@pytest.mark.parametrize("seconds", [600, 601])
 async def test_redo_successor_gets_its_own_missing_work_grace(supervised, seconds):
     h = supervised
     age_state(h, timedelta(hours=7))
@@ -407,5 +412,5 @@ async def test_redo_successor_gets_its_own_missing_work_grace(supervised, second
     proposal["stages"][0].update(action="DO_NOTHING", adjustment="")
     h.bot.get_run.return_value["result"]["content"] = json.dumps(proposal)
     h.bot.get_session_messages.reset_mock()
-    assert (await h.harness.run_once())["sent"] == int(seconds > 1800)
-    assert h.bot.get_session_messages.await_count == int(seconds > 1800)
+    assert (await h.harness.run_once())["sent"] == int(seconds > 600)
+    assert h.bot.get_session_messages.await_count == int(seconds > 600)
