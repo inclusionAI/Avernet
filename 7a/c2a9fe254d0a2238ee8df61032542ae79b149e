@@ -1,0 +1,28 @@
+apps/frontend-nextgen/test/components/BotWorkshop/BotTable.test.tsx
+  s_4c0b65d025c790::t_864774638eff65 1343-1344
+apps/frontend-nextgen/test/components/BotWorkshop/BotStatusPublicationMenu.test.tsx
+  s_4c0b65d025c790::t_3adb6cb95830c3 354-355
+  s_4c0b65d025c790::t_83fd3cbd3575b6 358
+  s_4c0b65d025c790::t_b7c7cf383c7ce7 359
+apps/frontend-nextgen/src/hooks/useBotTableColumns.tsx
+  s_4c0b65d025c790::t_073708e1d63a38 39
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotStatusPublicationMenu.tsx
+  s_4c0b65d025c790::t_6ce281b762776c 53
+  s_4c0b65d025c790::t_fd9079c513c4a6 52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "7ac2a9fe254d0a2238ee8df61032542ae79b149e",
+  "prompts": {},
+  "sessions": {
+    "s_4c0b65d025c790": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "6698cc99-b725-4724-b0b9-d89b2c545c22",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

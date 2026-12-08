@@ -1,0 +1,26 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/monitoring-diagnosis-actions-v4.md
+  h_0cbcb3d8ebfa69 77-88
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/monitoring-repository.ts
+  h_0cbcb3d8ebfa69 55,58,60,141,143-145
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/monitoring-schema-check.ts
+  h_0cbcb3d8ebfa69 12
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/__tests__/monitoring.test.ts
+  h_0cbcb3d8ebfa69 680-713
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/contracts.ts
+  h_0cbcb3d8ebfa69 17,29-30,58
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/schema.ts
+  h_0cbcb3d8ebfa69 18,73-81
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/validation.ts
+  h_0cbcb3d8ebfa69 3,69-78,80,108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8cbc2e062bf184dfc152fcc5e2e67b7a240a1b56",
+  "prompts": {},
+  "humans": {
+    "h_0cbcb3d8ebfa69": {
+      "author": "2001wjh <wangjianheng.wjh@antgroup.com>"
+    }
+  }
+}

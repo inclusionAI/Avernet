@@ -1,0 +1,49 @@
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/extension.py
+  s_abbd34b394aecf::t_e105c2c4e67a6d 26,35,160-177,242-315
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/orchestrator.py
+  s_abbd34b394aecf::t_a65767c5ecd846 362-393,688-692,710-726,730-739,1020-1023,1027-1031
+apps/backend/tests/corp/core/test_quality_bot_create_flow_chain.py
+  s_abbd34b394aecf::t_3affced870bf7b 86-87,104-107,202-206,214-216
+apps/backend/tests/corp/core/test_quality_bot_reauth.py
+  s_abbd34b394aecf::t_9a80122ed7177e 1-145
+apps/frontend-nextgen/docs/agent-coding/README.md
+  s_abbd34b394aecf::t_b21e3dc5383755 89-91
+apps/frontend-nextgen/docs/agent-coding/session-origin-filtering.md
+  s_abbd34b394aecf::t_48072838acee41 23,26-30,38,67
+apps/frontend-nextgen/package.json
+  s_abbd34b394aecf::t_9221195946d99e 36-37,95
+apps/frontend-nextgen/scripts/public-tests.list
+  s_abbd34b394aecf::t_ddd4fffc662b29 72-73,78-79,88,152
+apps/frontend-nextgen/test/collaborationPrivacyComponents.test.tsx
+  s_abbd34b394aecf::t_04e6ff644b8a13 72-74,461,469,471-472,501
+apps/frontend-nextgen/test/components/BotWorkshop/AgentCodingTemplateCard.test.tsx
+  s_abbd34b394aecf::t_598ba9d4076611 21-22,31,49
+apps/frontend-nextgen/test/hooks/useBotWorkshop.test.tsx
+  s_abbd34b394aecf::t_63d29119a2e91d 646-658
+apps/frontend-nextgen/test/mocks/resizeObserverMock.js
+  s_abbd34b394aecf::t_3a901ccac73c4c 14-28
+apps/gateway/tests/test_gateway_cors_config.py
+  s_abbd34b394aecf::t_455848d11defa2 59-74
+apps/gateway/tests/unit/plugins/authn/user_xoneid/test_resolver.py
+  s_abbd34b394aecf::t_92d4edfeb3f8a7 283-285
+apps/gateway/tests/unit/scripts/test_bcn_catalog_labels.py
+  s_abbd34b394aecf::t_e298f4ea22028e 2,20-23,46-48,52-61,63-65,70-78,80-82,99-102,104-107
+engine/bootloader/bootstrapping/start_service.sh
+  s_abbd34b394aecf::t_c09969195a7d8e 77-78,81,85,94-96,109-132,138-157,1937
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "2ae41e8b45b3373dc25ba1dd1391ddf98b824548",
+  "prompts": {},
+  "sessions": {
+    "s_abbd34b394aecf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f24b-c3d4-75a0-a9dd-f07cd92d719c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 70-73,81-82
+apps/backend/src/agentclaw/community/core/task/todos/product_state_sync_service.py
+  h_7d0b9a8bece088 177-181
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_notification_publisher.py
+  h_7d0b9a8bece088 8,36,81
+apps/backend/tests/community/core/task/todos/test_todo_product_state_sync.py
+  h_7d0b9a8bece088 239-267
+apps/backend/tests/community/di/test_task_todo_bindings.py
+  h_7d0b9a8bece088 7,12-14,22-46,314-371
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "80054639ee8fdfd82bc67c429b462a8e84ffcde0",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}
