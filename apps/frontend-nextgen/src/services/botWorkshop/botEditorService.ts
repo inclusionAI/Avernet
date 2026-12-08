@@ -420,8 +420,13 @@ export const botEditorService = {
     }
   },
   deleteLifecycleDraft: (botId: string, ownerId?: string) => botEditorController.deleteLifecycleDraft(botId, ownerId),
-  async getPublishProgress(botId: string, publicationId: number, ownerId?: string): Promise<PublishProgress | undefined> {
-    const response = await botEditorController.getPublishProgress(botId, publicationId, ownerId);
+  async getPublishProgress(
+    botId: string,
+    publicationId: number,
+    ownerId?: string,
+    options?: { suppressErrorNotification?: boolean },
+  ): Promise<PublishProgress | undefined> {
+    const response = await botEditorController.getPublishProgress(botId, publicationId, ownerId, options);
     return response.data as PublishProgress | undefined;
   },
   /** 成功时版本回滚资格(只读):带 target_version 给确认弹窗。 */

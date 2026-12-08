@@ -200,7 +200,6 @@ export function PublishProgressModal({
                             variant="ghost"
                             size="sm"
                             className="min-w-[64px] justify-center font-bold text-destructive hover:text-destructive"
-                            loading={canRollback === undefined}
                             disabled={!rollbackEligible || rollbackPending}
                             onClick={() => {
                               setRollbackError(undefined);
@@ -238,7 +237,9 @@ export function PublishProgressModal({
         loading={rollbackPending}
         title="回滚到上一版本"
         description={`确认将「${bot?.name ?? bot?.id}」当前正式版本回滚到${
-          canRollback?.targetVersion != null ? ` V${canRollback.targetVersion}` : '上一版本'
+          canRollback?.targetVersion !== undefined && canRollback?.targetVersion !== null
+            ? ` V${canRollback.targetVersion}`
+            : '上一版本'
         }？回滚后将按原分批发布重新部署上一版本，当前版本降为草稿。`}
         confirmText="回滚"
         confirmVariant="destructive"

@@ -508,8 +508,8 @@ export const botEditorController = {
       options,
     ),
   deleteLifecycleDraft: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle'), 'DELETE', { owner_id: ownerId }),
-  getPublishProgress: (botId: string, publicationId: number, ownerId?: string) =>
-    request<BackendUnknownRecord>(path(botId, `lifecycle/${publicationId}/progress`), 'GET', { owner_id: ownerId }),
+  getPublishProgress: (botId: string, publicationId: number, ownerId?: string, options?: EditLockRequestOptions) =>
+    request<BackendUnknownRecord>(path(botId, `lifecycle/${publicationId}/progress`), 'GET', { owner_id: ownerId }, undefined, options),
   /**
    * 成功时版本回滚资格查询(只读,ADMIN 门控):仅 SUCCESS 且六条件满足时
    * can_rollback=true,带 target_publish_id/target_version 给确认弹窗命名目标版本。

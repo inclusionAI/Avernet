@@ -120,7 +120,7 @@ export function PublishProgressSection({
     let active = true;
     setContainersLoading(true);
     botContainerService
-      .list(botId, userId, ownerId)
+      .list(botId, userId, ownerId, { suppressErrorNotification: true })
       .then((snapshot) => {
         if (!active) return;
         const map: Record<string, ContainerInstance> = {};
