@@ -427,6 +427,19 @@ class BotRepository(Protocol):
         ...
 
     @abstractmethod
+    def get_by_id_including_soft_deleted(self, bot_id: str) -> Optional[Dict[str, Any]]:
+        """Read one Bot row regardless of ``is_delete`` (teardown/reconcile only).
+
+        The ordinary lookups all filter ``is_delete == 0``, so post-soft-delete
+        readers (accs retire revision — soft delete bumps the row's
+        ``gmt_modified`` to the delete moment, and that value must stay
+        re-readable for retries/reconcile) would read ``None``. Returns the
+        row dict, or ``None`` when no such bot_id exists in this env. Never
+        used for user-facing reads: a deleted row must not be treated as live.
+        """
+        ...
+
+    @abstractmethod
     def count_by_owner(
         self,
         owner_id: str,

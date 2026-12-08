@@ -22,6 +22,11 @@ from agentclaw.community.core.skill_center import draft_content
 from agentclaw.community.core.task_queue.types import MAX_APP_LEN
 from agentclaw.community.core.skill_center.canonical_center_store import CanonicalCenterStoreConfig
 from agentclaw.community.di import config as cfg
+from agentclaw.community.di.accs_registry_config import (
+    CONFIG_BLOCK_NAME,
+    AccsRegistryConfig,
+    parse_accs_registry_config,
+)
 from agentclaw.community.di.evolution_control_config import EvolutionControlConfig
 from agentclaw.community.di.task_dispatch_config_loader import load_task_dispatch_config
 from agentclaw.community.di.modules.ecb_config import resource_ready_settings
@@ -370,6 +375,15 @@ class ConfigModule(Module):
                 "user_config.bcn",
             ),
         )
+
+    @singleton
+    @provider
+    def accs_registry(self) -> AccsRegistryConfig:
+        """accs 协作平面 S2S 通道配置（中性空缺省；部署 overlay 写
+        ``user_config.accs_registry`` 注入 base_url + 服务 token）。空
+        base_url ⇒ 同步整层跳过；未知键直接拒绝（typo 不得静默关停同步）。
+        定义与解析在 ``di/accs_registry_config``（R9：config.py 不再增行）。"""
+        return parse_accs_registry_config(_block(CONFIG_BLOCK_NAME))
 
     @singleton
     @provider
