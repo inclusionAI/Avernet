@@ -54,8 +54,8 @@ describe('LabLandingPage(实验室落地页)', () => {
     render(<LabLandingPage />);
     const agentComputeCard = screen.getByRole('article', { name: '计算任务' });
     const computeCard = within(agentComputeCard);
-    expect(computeCard.getByText(/根据工作目标定义执行 Agent/)).toBeTruthy();
-    expect(computeCard.getByText(/启动多个容器协同完成批量计算/)).toBeTruthy();
+    expect(computeCard.getByText(/自动拆分任务、调度多个Agent 并行计算/)).toBeTruthy();
+    expect(computeCard.getByText(/并汇总结果/)).toBeTruthy();
 
     fireEvent.click(computeCard.getByRole('button', { name: /开始体验/ }));
     expect(pushMock).toHaveBeenCalledWith('/agent-compute');
