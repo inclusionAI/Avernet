@@ -2,6 +2,7 @@
 
 用于发布流程的请求和响应模型定义。
 """
+from agentclaw.community.core.service_bot.schemas.publish_failure import PublishFailure
 from typing import Any, Dict, Optional
 from pydantic import BaseModel, Field, model_serializer
 
@@ -42,6 +43,7 @@ class PublishFlowResult(BaseModel):
     baas_publish_id: Optional[str] = Field(default=None, description="BaaS 层发布 ID")
     device_binding_id: Optional[int] = Field(default=None, description="设备绑定记录 ID")
     data: Optional[Dict[str, Any]] = Field(default=None, description="附加数据")
+    failure: PublishFailure | None = Field(default=None, description="Safe current publication failure")
     target_publish_id: Optional[int] = Field(default=None, description="回滚目标发布单 ID（仅回滚操作）")
     @model_serializer(mode='wrap')
     def _serialize(self, handler):

@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from agentclaw.community.adapters.http.openapi_v1.contracts import ExtensibleResponse
+from agentclaw.community.api.publish_flow_service import PublishFailure
 
 
 _STRICT = ConfigDict(extra="forbid")
@@ -29,6 +30,7 @@ class ServiceDeployment(BaseModel):
     error_message: str | None = Field(
         default=None, description="Sanitized failure guidance; null while running."
     )
+    failure: PublishFailure | None = Field(default=None, description="Safe current-operation failure details.")
     started_at: datetime | None = Field(
         default=None, description="Best-known deployment start timestamp."
     )
