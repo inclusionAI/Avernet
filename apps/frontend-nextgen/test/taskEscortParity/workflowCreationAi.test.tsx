@@ -20,7 +20,6 @@ jest.mock('@/services/taskEscortParity/workflowAuthoringService', () => ({
     waitForGeneration: jest.fn(),
     cancelGeneration: jest.fn(),
     applyGeneration: jest.fn(),
-    listCloneCandidates: jest.fn(),
     readClonePreview: jest.fn(),
     readBaseline: jest.fn(),
     resumeGeneration: jest.fn(),
@@ -46,6 +45,22 @@ const spec = {
   nodes: [{ id: 'start', executor: { type: 'done' } }],
   vendor: { retained: true },
 };
+const workflows = [
+  {
+    id: 'source',
+    title: '来源工作流',
+    runCount: null,
+    lastStatus: null,
+    ownerId: 'owner',
+  },
+  {
+    id: 'another',
+    title: '其他来源',
+    runCount: null,
+    lastStatus: null,
+    ownerId: 'owner',
+  },
+];
 const pending: WorkflowAiGenerationJob = {
   kind: 'generation',
   generationId: 'job-1',
@@ -84,9 +99,6 @@ beforeEach(() => {
     sourceCommit: 'a'.repeat(40),
     expectedSavedHead: 'a'.repeat(40),
   });
-  service.listCloneCandidates.mockResolvedValue([
-    { workflowId: 'source', title: '来源工作流', packId: 'source', updatedAt: 1 },
-  ]);
   service.readClonePreview.mockResolvedValue({
     sourceWorkflowId: 'source',
     sourcePackId: 'source',
@@ -151,7 +163,13 @@ it('polls then validates and previews a candidate, and requires explicit apply b
 it('renders asynchronous generation progress, YAML preview and a separate application action', async () => {
   const wait = deferred<WorkflowAiGenerationJob>();
   service.waitForGeneration.mockReturnValue(wait.promise);
-  render(<WorkflowCreationDialog context={context()} onClose={jest.fn()} />);
+  render(
+    <WorkflowCreationDialog
+      context={context()}
+      workflows={workflows}
+      onClose={jest.fn()}
+    />,
+  );
   fireEvent.click(screen.getByRole('button', { name: 'AI 生成' }));
   fireEvent.click(await screen.findByRole('button', { name: /来源工作流/ }));
   await waitFor(() => expect(service.readBaseline).toHaveBeenCalled());
@@ -320,7 +338,13 @@ it('cancels generation on dialog close without accepting a later validated candi
   service.applyGeneration.mockReturnValue(validation.promise);
   const close = jest.fn();
   const scope = context();
-  const { unmount } = render(<WorkflowCreationDialog context={scope} onClose={close} />);
+  const { unmount } = render(
+    <WorkflowCreationDialog
+      context={scope}
+      workflows={workflows}
+      onClose={close}
+    />,
+  );
   fireEvent.click(screen.getByRole('button', { name: 'AI 生成' }));
   fireEvent.click(await screen.findByRole('button', { name: /来源工作流/ }));
   await waitFor(() => expect(service.readBaseline).toHaveBeenCalled());
