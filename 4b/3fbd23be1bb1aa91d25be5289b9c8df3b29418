@@ -1,0 +1,43 @@
+simulator/modules/bcsfuse/config/application-dev.yaml
+  s_e2a7b5caff956e::t_ad5682adbf8e4f 26-27,32,35-42,47-48
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  s_e2a7b5caff956e::t_ad5682adbf8e4f 155-157
+  s_e2a7b5caff956e::t_45c3f5eddb594d 278-283,292-296,300
+apps/backend/src/agentclaw/corp/core/default_env_bot/default_env_bot_service.py
+  s_e2a7b5caff956e::t_ad5682adbf8e4f 222,225,331-335,338-339,382-384,439-440,449-517,2396,2400
+  s_e2a7b5caff956e::t_7428a67372d3a2 28,62,151,154-158,166-167,214-221,223-224,226-243,2370-2375,2378,2390-2392,2395,2397-2399,2401,2403-2405,2407,2410,2414
+simulator/modules/backend/manifest/pod.yaml
+  s_e2a7b5caff956e::t_ad5682adbf8e4f 35,173,178,180,192-199,332,335
+apps/backend/tests/corp/di/test_local_k8s_column.py
+  s_e2a7b5caff956e::t_927c561d7d3751 45-51,95-97,100-103
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/default_env_bot.py
+  s_d1800dc2cd8aee::t_742342d1ca3d44 1-63
+apps/backend/tests/corp/core/default_env_bot/test_default_env_bot_service.py
+  s_d1800dc2cd8aee::t_5b2abe6185fdc4 557,585,620,670,677,680,687,699-701,704-711,730,737,761-835,1504,1530-1531,1534-1539,1552,1565-1567,1570-1573,1597,1639,2084,2117
+apps/bcsfuse/main.py
+  s_d1800dc2cd8aee::t_cd9d7dc6c863ca 221-223,237-239
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "4b3fbd23be1bb1aa91d25be5289b9c8df3b29418",
+  "prompts": {},
+  "sessions": {
+    "s_d1800dc2cd8aee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_d1800dc2cd8aee",
+        "model": "unknown"
+      },
+      "human_author": "david.zj <david.zj@antgroup.com>"
+    },
+    "s_e2a7b5caff956e": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "5ab3f8cf-c31b-4e00-9f50-31661c000f29",
+        "model": "glink/GLM-5.3:glink_domestic"
+      },
+      "human_author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}
