@@ -48,7 +48,7 @@ REDACTION_CANARIES = ('bot_token', 'X-BCS-Bot-Token', 'Bearer ', 'starpoint-data
                       'x-proxypass-token')
 DRIVER_BOT_DELETE_DISPOSITION = 'SKIPPED_SHARED_DRIVER_BOT'
 REGISTRATION_DISPOSITION = 'REMOTE_NOT_APPLICABLE_PRE_ADMITTED_DRIVER'
-DRIVER_BOT_ID = re.compile(r'^\d{8}_[a-z0-9]+:\d+$')
+DRIVER_BOT_ID = re.compile(r'^\d{8}_[a-z0-9]+:(?:ANT_WORK_)?\d+$')
 
 # Station-wire truths, one row per frozen HTTP face exercised by the bearer
 # leg. Verified against apps/bcs/crates/adapters/http/bcs-http/src/router.rs:

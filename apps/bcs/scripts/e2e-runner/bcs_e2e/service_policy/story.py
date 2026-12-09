@@ -58,7 +58,7 @@ REQUIREMENTS = tuple('SERVICE-POLICY.' + name for name in (
     'retired-settings-gone', 'invocation-lifecycle', 'running-reactivation-denied',
     'chat-session-guard', 'cleanup-disposition'))
 NOT_APPLICABLE_REQUIREMENT = REQUIREMENTS[1]
-DRIVER_BOT_ID = re.compile(r'^\d{8}_[a-z0-9]+:\d+$')
+DRIVER_BOT_ID = re.compile(r'^\d{8}_[a-z0-9]+:(?:ANT_WORK_)?\d+$')
 REGISTRATION_DISPOSITION = 'REMOTE_NOT_APPLICABLE_PRE_ADMITTED_DRIVER'
 DRIVER_BOT_DELETE_DISPOSITION = 'SKIPPED_SHARED_DRIVER_BOT'
 REDACTION_CANARIES = ('bot_token', 'X-BCS-Bot-Token', 'Bearer ', 'starpoint-data',

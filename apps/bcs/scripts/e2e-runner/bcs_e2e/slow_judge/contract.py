@@ -45,7 +45,7 @@ COOKIE_ENV = 'BCS_E2E_HUMAN_COOKIE'
 HEADER_ENV = {'Authorization': DRIVER_ENV, 'Cookie': COOKIE_ENV}
 ENV_REF = re.compile(r'^[A-Z][A-Z0-9_]{2,100}$')
 MAX_CREDENTIAL_BYTES = 8192
-STATION_BOT_ID = re.compile(r'^\d{8}_[a-z0-9]+:\d+$')
+STATION_BOT_ID = re.compile(r'^\d{8}_[a-z0-9]+:(?:ANT_WORK_)?\d+$')
 REDACTION_CANARIES = ('bot_token', 'X-BCS-Bot-Token', 'Bearer ', 'starpoint-data',
                       'x-proxypass-token')
 REQUIREMENT_METHODS = (

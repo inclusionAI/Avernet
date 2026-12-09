@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .edge_read_case_run import CASE_KEYS as EDGE_CASE_KEYS
+from .feature_gap_case_run import CASE_KEYS as FEATURE_GAP_CASE_KEYS, COMMAND as FEATURE_GAP_COMMAND
 from .network_read_case_run import CASE_KEYS as NETWORK_READ_CASE_KEYS
 from .edge_friend_mutation_case_run import CASE_KEYS as EDGE_FRIEND_MUTATION_CASE_KEYS
 from .edge_permission_backlog.case_run import CASE_KEYS as EDGE_PERMISSION_BACKLOG_CASE_KEYS
@@ -78,6 +79,7 @@ CASE_COMMANDS = frozenset({
     PROVIDER_OWNER_COMMAND,
     SESSION_OWNER_COMMAND,
     AUTHORITY_COMMAND,
+    FEATURE_GAP_COMMAND,
 })
 
 
@@ -442,6 +444,15 @@ def register_case_commands(commands) -> None:
     service_policy_case.add_argument("--allow-write", action="store_true")
     service_policy_case.add_argument("--binary", type=Path, required=True)
     service_policy_case.add_argument("--binary-sha256", required=True)
+    feature_gap_case = commands.add_parser(
+        FEATURE_GAP_COMMAND,
+        help="Run the C-wave feature gap as a read-only preprod observability probe")
+    feature_gap_case.add_argument("--profile", type=Path, required=True)
+    feature_gap_case.add_argument("--case", choices=tuple(FEATURE_GAP_CASE_KEYS), required=True)
+    feature_gap_case.add_argument("--state-dir", type=Path, required=True)
+    feature_gap_case.add_argument("--run-id", required=True)
+    feature_gap_case.add_argument("--confirm-run-id", required=True)
+    feature_gap_case.add_argument("--allow-write", action="store_true")
     register_provider_publishes_dual_case_commands(commands)
     register_slow_judge_dual_case_commands(commands)
     register_provider_owner_dual_case_commands(commands)

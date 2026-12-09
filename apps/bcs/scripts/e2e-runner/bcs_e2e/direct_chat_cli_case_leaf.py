@@ -12,6 +12,8 @@ and never journals a credential.
 
 from __future__ import annotations
 
+import re
+
 from pathlib import Path
 import json
 import os
@@ -133,7 +135,8 @@ def _actor(value: object, role: str, human: str, tier: str) -> dict:
     bot_id = identifier(actor["bot_id"], f"actors.{role}.bot_id")
     if tier == "preprod" and (
             bot_id.count(":") != 1 or not bot_id.rsplit(":", 1)[0]
-            or not bot_id.rsplit(":", 1)[1].isdigit()):
+            or not (bot_id.rsplit(":", 1)[1].isdecimal()
+                    or re.fullmatch(r"ANT_WORK_[0-9]+", bot_id.rsplit(":", 1)[1]))):
         raise ConfigError(
             f"actors.{role}.bot_id: preprod direct chat requires the qualified "
             f"<bot_id>:<owner_id> station form")
