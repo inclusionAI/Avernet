@@ -24,8 +24,10 @@ def canonical(value):
 class SkillBinding:
     operation: str
     skill_name: str
-    skill_version: str
-    skill_ref: str
+    # Only historical frozen handoffs carry an exact source/version. New
+    # platform configuration and dispatches bind the active skill by name.
+    skill_version: str | None = None
+    skill_ref: str | None = None
     protocol_ref: str = "context-collab/task-commands@1"
 
     def __post_init__(self):
@@ -34,8 +36,6 @@ class SkillBinding:
             for v in (
                 self.operation,
                 self.skill_name,
-                self.skill_version,
-                self.skill_ref,
                 self.protocol_ref,
             )
         ):
@@ -44,14 +44,36 @@ class SkillBinding:
             r"[a-z0-9][a-z0-9_-]{0,127}", self.skill_name
         ):
             raise Invalid("invalid handoff skill name/operation")
-        if (
-            not self.skill_version
-            or self.skill_version == "latest"
-            or len(self.skill_version) > 64
-            or not self.skill_ref
-            or self.protocol_ref != "context-collab/task-commands@1"
+        if self.protocol_ref != "context-collab/task-commands@1":
+            raise Invalid("incompatible handoff skill protocol")
+        if self.skill_version is not None or self.skill_ref is not None:
+            if (
+                type(self.skill_version) is not str
+                or not self.skill_version
+                or self.skill_version == "latest"
+                or len(self.skill_version) > 64
+                or type(self.skill_ref) is not str
+                or not self.skill_ref
+            ):
+                raise Invalid("legacy skill binding requires exact source/version")
+
+    @classmethod
+    def from_dict(cls, value):
+        fields = {"operation", "skill_name", "protocol_ref"}
+        legacy = {"skill_version", "skill_ref"}
+        if type(value) is not dict or set(value) not in (fields, fields | legacy):
+            raise Invalid("invalid handoff skill binding fields")
+        if "skill_version" in value and (
+            value["skill_version"] is None or value["skill_ref"] is None
         ):
-            raise Invalid("skill requires exact source/version and compatible protocol")
+            raise Invalid("legacy skill binding requires exact source/version")
+        return cls(**value)
+
+    def to_dict(self):
+        value = asdict(self)
+        if self.skill_version is None:
+            del value["skill_version"], value["skill_ref"]
+        return value
 
 
 @dataclass(frozen=True)
@@ -74,7 +96,7 @@ class HandoffSkillBindings:
 
     def for_task(self, relay: bool):
         operations = [
-            asdict(b) for b in self.bindings if relay or b.operation != "plan_next"
+            b.to_dict() for b in self.bindings if relay or b.operation != "plan_next"
         ]
         if relay and not any(v["operation"] == "plan_next" for v in operations):
             raise Invalid("distributed relay requires plan_next skill binding")
@@ -125,7 +147,7 @@ class TaskHandoffPayload:
             "relay_grant",
         ):
             result[key] = json.loads(result[key]) if result[key] is not None else None
-        result["operations"] = [asdict(v) for v in self.operations]
+        result["operations"] = [v.to_dict() for v in self.operations]
         result["payload_digest"] = sha256(canonical(result).encode()).hexdigest()
         return result
 
@@ -161,7 +183,9 @@ class TaskHandoffPayload:
             "relay_grant",
         ):
             fields[key] = canonical(fields[key]) if fields[key] is not None else None
-        fields["operations"] = tuple(SkillBinding(**v) for v in fields["operations"])
+        fields["operations"] = tuple(
+            SkillBinding.from_dict(v) for v in fields["operations"]
+        )
         return cls(**fields)
 
     def render(self):
@@ -178,8 +202,11 @@ class TaskHandoffPayload:
             "",
         ]
         for operation, binding in operations.items():
+            name = binding.skill_name
+            if binding.skill_version is not None:
+                name += "@" + binding.skill_version
             lines.append(
-                f"当你需要{labels[operation]}的时候，使用 {binding.skill_name}@{binding.skill_version} skill 的 {operation} 操作。"
+                f"当你需要{labels[operation]}的时候，使用 {name} skill 的 {operation} 操作。"
             )
         lines.extend(
             [
