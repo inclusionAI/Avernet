@@ -42,6 +42,7 @@ def to_inventory_item(item: CoreItem) -> BotInventoryItem:
         bot_desc=item.bot_desc,
         engine=item.engine,
         bot_type=item.bot_type,
+        call_type=item.call_type,
         kind=item.kind.value,
         deploy_mode=item.deploy_mode.value,
         display_state=item.display_state.value,

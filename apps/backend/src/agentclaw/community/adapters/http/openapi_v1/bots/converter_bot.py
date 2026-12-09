@@ -38,6 +38,20 @@ from .schemas import (
     BotMetadata,
 )
 
+
+def _call_type(d: dict[str, Any]) -> str:
+    """Normalize the persisted aggregate call type for the public contract.
+
+    ``ac_bots.call_type`` is the same source the editor caller-context projection
+    reads, so directory responses cannot drift from that surface. Older rows or
+    partial projections that predate the column default to the owner identity.
+    """
+    value = d.get("call_type")
+    if isinstance(value, str) and value.strip().lower() == "caller":
+        return "caller"
+    return "owner"
+
+
 def _require_service_capable_engine(bot_type: str, engine: str) -> None:
     if bot_type != "service":
         return
@@ -87,6 +101,7 @@ def _to_bot(
         engine=engine,
         cluster_name=cluster_for_engine(engine),
         bot_type=d.get("bot_type") or "",
+        call_type=_call_type(d),
         status=d.get("status") or "",
         owner_entity_id=d.get("owner_id") or "",
         expert_name=expert_name_from_ext(d.get("ext")),
@@ -152,6 +167,7 @@ def _to_bot_metadata(d: dict[str, Any]) -> BotMetadata:
         bot_desc=d.get("bot_desc") or "",
         engine=d.get("active_engine") or "",
         bot_type=d.get("bot_type") or "",
+        call_type=_call_type(d),
         status=d.get("status") or "",
         online_available=d.get("online_available"),
         live_version=d.get("live_version"),

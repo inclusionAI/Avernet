@@ -43,6 +43,7 @@ const BotTagsCell: React.FC<BotTagsCellProps> = ({ bot, engineVersionState, onOp
         {bot.deployment === 'local' ? '本地' : '云端'}
       </Badge>
       {bot.serviceMode === 'service' && <Badge tone="neutral">服务化</Badge>}
+      {bot.callType === 'caller' && <Badge tone="purple">Caller</Badge>}
       {onOpenEngineInfo && engineVersionState?.kind === 'select_instance' ? (
         <Button
           variant="ghost"

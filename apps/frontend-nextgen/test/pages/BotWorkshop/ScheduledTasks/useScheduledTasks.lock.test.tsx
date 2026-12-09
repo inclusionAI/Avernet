@@ -23,6 +23,7 @@ const botDetail = (botType: string) => ({
   bot_name: 'Bot',
   owner_id: 'admin',
   bot_type: botType,
+  call_type: 'owner',
   engine: 'openclaw',
 });
 const lockUrls = () => request.mock.calls.filter(([url]) => String(url).includes('edit-lock')).length;
@@ -31,7 +32,6 @@ beforeEach(() => {
   request.mockReset();
   request.mockImplementation(async (url: string) => {
     const path = String(url);
-    if (path.endsWith('/caller-context')) return ok({ bot_call_type: 'owner' });
     if (path.endsWith('/edit-lock')) return ok({ locked: false, need_lock: false, holder_user_id: 'admin' });
     if (path.endsWith('/routines'))
       return ok({ total: 0, items: [], failed_targets: [] });

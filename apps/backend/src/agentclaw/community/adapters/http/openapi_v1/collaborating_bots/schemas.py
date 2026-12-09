@@ -7,6 +7,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from agentclaw.community.adapters.http.openapi_v1.caller_identity.schemas import (
+    CallerCallType,
+)
+
 
 class CollaborationSummary(BaseModel):
     """The acting user's relationship with one Bot."""
@@ -42,6 +46,11 @@ class CollaboratingBot(BaseModel):
         description="Public cluster associated with the selected engine."
     )
     bot_type: str = Field(description="Product type of the Bot.")
+    call_type: CallerCallType = Field(
+        description="Execution identity configured for this Bot: 'caller' when "
+        "any active MCP or CLI uses the caller identity, 'owner' otherwise. "
+        "Values are lowercase and match the editor caller-context aggregate."
+    )
     status: str = Field(description="Current lifecycle status of the Bot.")
     template_type: str | None = Field(
         default=None,

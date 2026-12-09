@@ -708,6 +708,8 @@ describe('ConversationSessionPlaceholder 一级导航内联入口', () => {
       status: 'empty' as const,
       error: undefined,
       creating: false,
+      callerMode: false,
+      callerPreparing: false,
       create: jest.fn(async () => undefined),
       retry: jest.fn(),
       showAll: jest.fn(),

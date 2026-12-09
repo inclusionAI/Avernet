@@ -26,6 +26,9 @@ from .schemas_metadata import (
 
 from agentclaw.community.adapters.http.openapi_v1.clusters import ClusterName
 from agentclaw.community.adapters.http.openapi_v1.contracts import ExtensibleResponse
+from agentclaw.community.adapters.http.openapi_v1.caller_identity.schemas import (
+    CallerCallType,
+)
 from .schemas_inventory import (
     BotInventoryItem as BotInventoryItem,
     BusinessSpace,
@@ -127,6 +130,11 @@ class Bot(ExtensibleResponse):
         description="Kind of bot: 'personal', 'service', or 'desktop'. Desktop "
         "bots run on the user's own machine; they appear in listings but their "
         "lifecycle is not managed through this API."
+    )
+    call_type: CallerCallType = Field(
+        description="Execution identity configured for this Bot: 'caller' when "
+        "any active MCP or CLI uses the caller identity, 'owner' otherwise. "
+        "Values are lowercase and match the editor caller-context aggregate."
     )
     status: str = Field(description=_BOT_STATUS_DESC)
     expert_name: str | None = Field(

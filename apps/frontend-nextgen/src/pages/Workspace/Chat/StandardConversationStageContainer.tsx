@@ -13,6 +13,7 @@ import type { SenderRef } from '@tc-chat/ui/es/Sender';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useBotChat } from '../hooks/useBotChat';
 import { ChatHeaderActions } from './components/ChatHeaderActions';
+import { CallerModeBanner } from './components/CallerModeBanner';
 import { ConversationHeaderPanels } from './components/ConversationHeaderPanels';
 import { ConversationInteractiveStage } from './ConversationInteractiveStage';
 import { resolveConversationPresentation } from './conversationPresentation';
@@ -177,6 +178,13 @@ export function StandardConversationStageContainer({
   const headerRightPanel = (
     <ConversationHeaderPanels headerPanels={headerPanels} session={interactiveModel.selectedSession} />
   );
+  const callerModeBanner = bot ? (
+    <CallerModeBanner
+      bot={bot}
+      userId={userId}
+      onRetry={() => void sessions.createSession(bot.botId)}
+    />
+  ) : null;
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1" data-workflow-run-layout={cardLayout}>
@@ -185,6 +193,7 @@ export function StandardConversationStageContainer({
         onOpenSessionList={onOpenSessionList}
         onOpenWorkflowRun={openWorkflowRun}
         headerActions={headerActions}
+        banner={callerModeBanner}
         headerRightPanels={headerRightPanel}
         highlightMessageId={headerPanels.highlightMessageId}
         sidePaneOpen={headerPanels.sidePaneOpen}

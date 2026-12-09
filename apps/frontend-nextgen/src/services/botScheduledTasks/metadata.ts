@@ -19,23 +19,22 @@ export async function loadRoutineContext(scope: RoutineScope): Promise<RoutineCo
   let canManage = Boolean(owner && owner === scope.userId);
   let caller: boolean | undefined = service ? undefined : false;
   const warnings: string[] = [];
-  const [roles, callerContext] = await Promise.allSettled([
+  const [roles] = await Promise.allSettled([
     canManage
       ? Promise.resolve({ items: [] })
       : sendRoutineRequest<{ items: Array<{ user_id: string; role: string }> }>(`${path}/editors`, { params }),
-    service
-      ? sendRoutineRequest<{ bot_call_type: 'caller' | 'owner' }>(`${path}/caller-context`, {
-          // Caller 配置由后端按 Bot 当前发布状态判定，请求不传 stage。
-          params,
-        })
-      : Promise.resolve({ bot_call_type: 'owner' }),
   ]);
   if (roles.status === 'fulfilled')
     canManage ||= roles.value.items.some((item) => item.user_id === scope.userId && item.role === 'admin');
   else warnings.push('无法确认管理员权限，当前仅可查看');
-  if (callerContext.status === 'fulfilled' && ['caller', 'owner'].includes(callerContext.value.bot_call_type))
-    caller = callerContext.value.bot_call_type === 'caller';
-  else if (service) warnings.push('Caller 配置读取失败，暂不能创建任务，请刷新重试');
+  // Execution identity comes from the Bot directory field, the same aggregate the
+  // editor caller-context surface reads. Do not probe /caller-context at page
+  // entry: a failed probe used to block task creation outright.
+  if (service) {
+    const callType = string(bot.call_type).trim().toLowerCase();
+    if (callType === 'caller' || callType === 'owner') caller = callType === 'caller';
+    else warnings.push('Bot 执行身份暂不可读取，已按 Owner 模式继续；如创建受限请刷新后重试');
+  }
   const engine = string(bot.engine).toLowerCase();
   const environments: RoutineEnvironment[] = (['draft', 'verify', 'online'] as const).map((stage) => ({
     runtime_stage: stage,

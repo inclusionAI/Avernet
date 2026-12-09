@@ -66,6 +66,8 @@ export interface ChatPanelProps {
   onManageFiles?: () => void;
   /** 对话页头部图标列插槽（chat-header-panels）：提供时取代文件入口图标位，行为由页面装配。 */
   headerActions?: ReactNode;
+  /** 会话顶部引导条（如 Caller 模式说明与首次实例部署进度）。 */
+  banner?: ReactNode;
   /** 待定位高亮的消息 id（历史面板结果点击）；由消息列表滚动至该消息并短暂高亮。 */
   highlightMessageId?: string | null;
   /** 是否挂载副屏容器及任务关联会话；好友 Coding Bot 兼容模式关闭。 */

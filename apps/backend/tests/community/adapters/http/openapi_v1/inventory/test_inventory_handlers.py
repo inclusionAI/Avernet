@@ -258,6 +258,22 @@ def test_inventory_openapi_declares_read_only_config_action(client):
     assert "view_config" in schema["properties"]["actions"]["items"]["enum"]
 
 
+def test_inventory_carries_directory_call_type(client, bot_service):
+    bot_service.list_bots_by_conditions.return_value = {
+        "total": 1,
+        "items": [{**CLOUD, "bot_type": "service", "call_type": "caller"}],
+    }
+    data = _ok(client.get("/openapi/v1/bots/all", params={"is_service": "true"}))
+    item, = data["items"]
+    assert item["call_type"] == "caller"
+
+
+def test_inventory_openapi_declares_call_type(client):
+    schema = client.app.openapi()["components"]["schemas"]["BotInventoryItem"]
+
+    assert schema["properties"]["call_type"]["$ref"] == "#/components/schemas/CallerCallType"
+
+
 def _publication(record_id, status, version):
     return BotPublishRecord(
         id=record_id, source_bot_pk=1, source_bot_id="c1",

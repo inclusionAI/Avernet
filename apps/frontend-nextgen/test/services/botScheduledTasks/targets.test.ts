@@ -212,17 +212,23 @@ test('metadata uses published Bot APIs rather than custom targets endpoint', asy
   request.mockImplementation((url) =>
     Promise.resolve(
       ok(
-        url.endsWith('/caller-context')
-          ? { bot_call_type: 'caller' }
-          : url.endsWith('/editors')
+        url.endsWith('/editors')
           ? { items: [{ user_id: 'admin', role: 'admin' }] }
-          : { bot_id: 'bot/a', bot_name: 'Bot', owner_entity_id: 'owner', bot_type: 'service', engine: 'openclaw' },
+          : {
+              bot_id: 'bot/a',
+              bot_name: 'Bot',
+              owner_entity_id: 'owner',
+              bot_type: 'service',
+              engine: 'openclaw',
+              call_type: 'caller',
+            },
       ),
     ),
   );
   const result = await client().context();
   expect(result).toMatchObject({ caller_mode: true, can_manage: true });
   expect(request.mock.calls.every(([url]) => !url.includes('/api/cron'))).toBe(true);
+  expect(request.mock.calls.every(([url]) => !url.endsWith('/caller-context'))).toBe(true);
 });
 
 test('an explicit list target survives missing DTO target fields, without inventing aggregate targets', async () => {
@@ -419,9 +425,15 @@ describe('multi-instance create expands one request per selected instance', () =
 test('legacy Owner links keep owner_id for list and Caller metadata after handoff', async () => {
   request.mockImplementation(async (url: string) => ok(
     url.endsWith('/routines') ? { total: 0, items: [] }
-      : url.endsWith('/caller-context') ? { bot_call_type: 'owner' }
       : url.endsWith('/editors') ? { items: [] }
-      : { bot_id: 'bot', owner_id: 'new-owner', entity_id: 'original', bot_type: 'service', engine: 'teclaw' },
+      : {
+          bot_id: 'bot',
+          owner_id: 'new-owner',
+          entity_id: 'original',
+          bot_type: 'service',
+          engine: 'teclaw',
+          call_type: 'owner',
+        },
   ));
   const legacy = createRoutineClient('bot', undefined, 'collaborator', undefined, 'new-owner');
   await legacy.list({ runtime_stage: 'online' });

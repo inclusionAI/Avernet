@@ -214,6 +214,7 @@ export function mapBotDto(dto: BackendUnknownRecord, addressedBotId?: string, cu
     ownership,
     deployment,
     serviceMode,
+    callType: asString(dto.call_type)?.toLowerCase(),
     canUpgradeToService,
     lifecycle: lifecycle(dto, warnings),
     rawStatus: asString(dto.status),

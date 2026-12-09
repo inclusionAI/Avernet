@@ -237,6 +237,24 @@ describe('botSessionService', () => {
     ]);
   });
 
+  it('listOwnedBots 透传目录 call_type，caller/owner 均可判定', async () => {
+    ownedMocked.listBots.mockResolvedValue({
+      data: {
+        items: [
+          { bot_id: 'caller:1', bot_name: 'Caller', bot_type: 'service', owner_entity_id: '1', call_type: 'caller' },
+          { bot_id: 'owner:2', bot_name: 'Owner', bot_type: 'service', owner_entity_id: '2', call_type: 'owner' },
+        ],
+      },
+    });
+    const res = await botSessionService.listOwnedBots('human_900003');
+    expect(res.ok).toBe(true);
+    const views = (res.ok && res.data) as Array<{ displayName: string; callType?: string }>;
+    expect(views.map((view) => [view.displayName, view.callType])).toEqual([
+      ['Caller', 'caller'],
+      ['Owner', 'owner'],
+    ]);
+  });
+
   it('listSessions 调用 controller 并映射为 BotChatSessionView', async () => {
     mocked.listBotSessions.mockResolvedValue({
       code: 200000,

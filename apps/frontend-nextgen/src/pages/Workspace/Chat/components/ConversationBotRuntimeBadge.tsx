@@ -15,8 +15,9 @@ export function ConversationBotRuntimeBadge({ bot, className }: ConversationBotR
   const label = bot.isAgentCodingBot
     ? bot.templateName || bot.templateType || 'AgentCoding'
     : getBotEngineLabel(bot.engine);
+  const isCaller = bot.callType?.trim().toLowerCase() === 'caller';
 
-  if (!label) return null;
+  if (!label && !isCaller) return null;
 
   return (
     /*
@@ -26,13 +27,17 @@ export function ConversationBotRuntimeBadge({ bot, className }: ConversationBotR
       - Bot 名称是主信息,仍由同级 min-w-12 保留最小可视宽;
       - 操作按钮出现时可由调用方通过 className 进一步隐藏,优先保障 Bot 名称。
     */
-    <Badge
-      className={cn(
-        'block min-w-0 max-w-full shrink-[4] truncate rounded px-1.5 py-0.5 text-[10px] font-normal leading-3 @max-[8.5rem]/conversation-bot-title:hidden',
-        className,
-      )}
-    >
-      {label}
-    </Badge>
+    <span className={cn('inline-flex min-w-0 shrink-[4] items-center gap-1', className)}>
+      {label ? (
+        <Badge className="block min-w-0 max-w-full truncate rounded px-1.5 py-0.5 text-[10px] font-normal leading-3 @max-[8.5rem]/conversation-bot-title:hidden">
+          {label}
+        </Badge>
+      ) : null}
+      {isCaller ? (
+        <Badge tone="purple" className="rounded px-1.5 py-0.5 text-[10px] font-normal leading-3">
+          Caller
+        </Badge>
+      ) : null}
+    </span>
   );
 }

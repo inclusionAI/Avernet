@@ -91,6 +91,7 @@ BOT = {
     "bot_desc": "D",
     "active_engine": "teclaw",
     "bot_type": "personal",
+    "call_type": "owner",
     "status": "ACTIVE",
     "owner_id": "u1",
     "entity_id": "u1",
@@ -425,6 +426,22 @@ def test_list_bots(client):
     data = _ok(client.get("/openapi/v1/bots"))
     assert data["total"] == 1
     assert data["items"][0]["bot_id"] == "b1"
+    assert data["items"][0]["call_type"] == "owner"
+
+
+def test_list_bots_carries_caller_call_type(client, svc):
+    svc.list_bots_by_conditions.return_value = {
+        "total": 1,
+        "items": [{**BOT, "bot_type": "service", "call_type": "caller"}],
+    }
+    data = _ok(client.get("/openapi/v1/bots"))
+    assert data["items"][0]["call_type"] == "caller"
+
+
+def test_bot_detail_carries_call_type(client, svc):
+    svc.get_bot.return_value = {**BOT, "bot_type": "service", "call_type": "caller"}
+    data = _ok(client.get("/openapi/v1/bots/b1"))
+    assert data["call_type"] == "caller"
 
 
 def test_list_bots_carries_template_snapshot_and_space(client):
@@ -553,6 +570,7 @@ def test_search_bot_metadata_returns_only_display_fields(client, svc):
                 "bot_desc": "D",
                 "engine": "teclaw",
                 "bot_type": "personal",
+                "call_type": "owner",
                 "status": "ACTIVE",
                 "online_available": None,
                 "live_version": None,

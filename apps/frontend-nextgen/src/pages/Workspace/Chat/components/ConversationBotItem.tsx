@@ -205,7 +205,7 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
           searchVisible={searchVisible}
           searchMarked={searchMarked}
           showFilter={showFilter}
-          supportsOrigin={isManaged}
+          supportsOrigin={isManaged && bot.callType?.trim().toLowerCase() !== 'caller'}
           supportsFavorites={canFavorite}
           supportsArchives={supportsArchives}
           supportsCollab={supportsCollab}

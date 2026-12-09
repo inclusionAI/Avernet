@@ -118,6 +118,9 @@ class BotInventoryItem:
     # underlying row cannot supply it (the FE then degrades to bare bot_id).
     entity_id: str
     space: BusinessSpaceRef | None
+    # Execution identity: "caller" when any active MCP or CLI uses caller,
+    # otherwise "owner" (the persisted aggregate the editor surface reads).
+    call_type: str = "owner"
     expert_name: str | None = None
     avatar_url: str | None = None
     machine_id: str | None = None

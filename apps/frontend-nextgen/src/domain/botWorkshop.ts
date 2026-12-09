@@ -72,6 +72,8 @@ export interface BotDomain {
   ownership: BotOwnership;
   deployment: BotDeployment;
   serviceMode: BotServiceMode;
+  /** 目录接口下发的执行身份；caller 模式在管理列表展示标识。 */
+  callType?: string;
   /** 列表卡片是否允许将非服务 Bot 升级为服务 Bot。 */
   canUpgradeToService: boolean;
   lifecycle: BotLifecycle;

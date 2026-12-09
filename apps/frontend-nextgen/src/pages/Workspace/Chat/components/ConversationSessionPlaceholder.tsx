@@ -1,7 +1,7 @@
 import { ChatMessageSkeleton } from '@/components/Workspace/ChatPanel/ChatMessageSkeleton';
 import { PrimaryNavToggle } from '@/components/Workspace/PrimaryNav';
 import { Button, Empty, IconButton } from '@/components/ui';
-import { List, MessageSquare, Plus } from 'lucide-react';
+import { List, Loader2, MessageSquare, Plus } from 'lucide-react';
 import type { ConversationSessionPlaceholderModel } from '../hooks/useConversationSessionPlaceholder';
 
 export function ConversationSessionPlaceholder({
@@ -46,7 +46,11 @@ export function ConversationSessionPlaceholder({
               model.status === 'error'
                 ? model.error
                 : model.status === 'empty'
-                ? '创建会话后，即可开始与此 Bot 对话。'
+                ? model.callerMode
+                  ? model.callerPreparing
+                    ? '正在为你准备专属实例，首次进入需要稍等片刻，完成后会自动进入会话。'
+                    : '创建会话后，即可开始与此 Bot 对话；首次进入会为你准备专属实例。'
+                  : '创建会话后，即可开始与此 Bot 对话。'
                 : model.status === 'favorite-empty'
                 ? '切换到全部会话查看已有会话，或创建新会话。'
                 : model.status === 'archive-empty'
@@ -59,10 +63,20 @@ export function ConversationSessionPlaceholder({
               model.status === 'empty' ? (
                 <Button
                   disabled={model.creating}
-                  leftIcon={<Plus className="h-4 w-4" />}
+                  leftIcon={
+                    model.creating && model.callerMode ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Plus className="h-4 w-4" />
+                    )
+                  }
                   onClick={() => void model.create()}
                 >
-                  {model.creating ? '创建中…' : '创建会话'}
+                  {model.creating
+                    ? model.callerMode
+                      ? '正在准备专属实例…'
+                      : '创建中…'
+                    : '创建会话'}
                 </Button>
               ) : model.status === 'error' ? (
                 <Button variant="outline" onClick={model.retry}>
