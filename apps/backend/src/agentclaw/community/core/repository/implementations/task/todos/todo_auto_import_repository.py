@@ -15,6 +15,9 @@ from agentclaw.community.core.repository.implementations.task.todos.models impor
     TodoAutoImportProgressModel,
     TodoAutoImportRuleModel,
 )
+from agentclaw.community.core.repository.implementations.task.todos.schema_guard import (
+    ensure_todo_auto_import_rule_schema,
+)
 from agentclaw.community.core.repository.protocols.task.todo_auto_imports import (
     TodoAutoImportRepositoryProtocol,
 )
@@ -43,8 +46,17 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
         self._db = db
 
     def _transaction(self):
+        ensure_todo_auto_import_rule_schema(self._db)
         transactional = getattr(self._db, "transactional_orm_session", None)
         return transactional() if transactional is not None else self._db.orm_session()
+
+    def _read_session(self):
+        # A lagging managed schema (missing additive columns) must be healed
+        # before the ORM emits its full-row SELECT, otherwise every read fails
+        # with MySQL 1054.  The guard is a no-op after the first call per
+        # database handle and after the operator applies the migration.
+        ensure_todo_auto_import_rule_schema(self._db)
+        return self._db.orm_session()
 
     @staticmethod
     def _scope(query, model):
@@ -141,13 +153,13 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
             return row.to_record()
 
     def get_rule(self, *, rule_id: str) -> TodoAutoImportRuleRecord:
-        with self._db.orm_session() as db:
+        with self._read_session() as db:
             return self._require_rule(db, rule_id=rule_id).to_record()
 
     def get_owned_rule(
         self, *, rule_id: str, created_by: str
     ) -> TodoAutoImportRuleRecord:
-        with self._db.orm_session() as db:
+        with self._read_session() as db:
             return self._require_owned_rule(
                 db,
                 rule_id=rule_id,
@@ -160,7 +172,7 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
         space_id: int | None = None,
         status: TodoAutoImportRuleStatus | None = None,
     ) -> tuple[TodoAutoImportRuleRecord, ...]:
-        with self._db.orm_session() as db:
+        with self._read_session() as db:
             query = self._scope(
                 db.query(TodoAutoImportRuleModel), TodoAutoImportRuleModel
             )
@@ -179,7 +191,7 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
         *,
         space_id: int | None = None,
     ) -> tuple[TodoAutoImportRuleRecord, ...]:
-        with self._db.orm_session() as db:
+        with self._read_session() as db:
             query = self._scope(
                 db.query(TodoAutoImportRuleModel), TodoAutoImportRuleModel
             ).filter(
@@ -205,7 +217,7 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
             raise ValidationError(
                     "limit must be a positive integer"
                 )
-        with self._db.orm_session() as db:
+        with self._read_session() as db:
             rows = (
                 self._scope(
                     db.query(TodoAutoImportRuleModel), TodoAutoImportRuleModel
@@ -377,7 +389,7 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
         source_updated_at: datetime | None = None,
         limit: int = 100,
     ) -> tuple[TodoAutoImportProgressRecord, ...]:
-        with self._db.orm_session() as db:
+        with self._read_session() as db:
             self._require_rule(db, rule_id=rule_id)
             query = self._scope(
                 db.query(TodoAutoImportProgressModel), TodoAutoImportProgressModel
