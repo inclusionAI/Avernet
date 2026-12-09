@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
+import type { TaskEscortParityContext, TaskEscortWorkflowSummary } from '@/domain/taskEscortParity/types';
 import { useWorkflowCreation } from '@/hooks/taskEscortParity/useWorkflowCreation';
 import { useWorkflowCreationAi } from '@/hooks/taskEscortParity/useWorkflowCreationAi';
 import { useWorkflowCreationBots } from '@/hooks/taskEscortParity/useWorkflowCreationBots';
@@ -17,7 +17,7 @@ jest.mock('@/services/taskEscortParity/workflowCreationPermissionService', () =>
 jest.mock('@/services/taskEscortParity/workflowAuthoringService', () => ({
   workflowAuthoringService: {
     createBlank: jest.fn(), createFromExisting: jest.fn(), createFromSpec: jest.fn(),
-    listCloneCandidates: jest.fn(), readClonePreview: jest.fn(),
+    readClonePreview: jest.fn(),
   },
 }));
 const service = jest.mocked(workflowAuthoringService);
@@ -25,6 +25,10 @@ const grant = jest.mocked(workflowCreationPermissionService.grant);
 const botHook = jest.mocked(useWorkflowCreationBots);
 const aiHook = jest.mocked(useWorkflowCreationAi);
 const spec = { id: 'new-flow', title: 'New', version: '1.0.0', nodes: [{ id: 'start', executor: { type: 'done' } }] };
+const authorizedWorkflows: TaskEscortWorkflowSummary[] = [
+  { id: 'source', title: 'Source', runCount: null, lastStatus: null, ownerId: 'source-owner' },
+];
+const emptyWorkflows: TaskEscortWorkflowSummary[] = [];
 const makeContext = (overrides: Partial<TaskEscortParityContext> = {}): TaskEscortParityContext => ({
   scopeKey: 'unchanged-scope-key', spaceId: 'space-a', userId: 'requester', ready: false, creationReady: true,
   workflowId: '', workflow: null, query: {}, navigate: jest.fn(), refreshWorkflows: jest.fn(), ...overrides,
@@ -60,7 +64,6 @@ beforeEach(() => {
   jest.clearAllMocks();
   botHook.mockReturnValue(botOptions());
   aiHook.mockReturnValue(aiState());
-  service.listCloneCandidates.mockResolvedValue([]);
   service.createBlank.mockResolvedValue(spec);
   service.createFromSpec.mockResolvedValue(spec);
   service.createFromExisting.mockResolvedValue({
@@ -196,20 +199,19 @@ it.each(['scopeKey', 'spaceId', 'userId'] as const)(
   },
 );
 
-it.each(['scopeKey', 'spaceId', 'userId', 'close'] as const)(
+it.each(['scopeKey', 'spaceId', 'userId'] as const)(
   'aborts and ignores late grant success or failure on %s', async (field) => {
     const pending = deferred<void>();
     grant.mockReturnValueOnce(pending.promise);
     const context = makeContext();
     const onCreated = jest.fn();
-    const { result, rerender, unmount } = renderHook(({ current }) => useWorkflowCreation(current, onCreated), { initialProps: { current: context } });
+    const { result, rerender } = renderHook(({ current }) => useWorkflowCreation(current, onCreated), { initialProps: { current: context } });
     fill(result);
     let submitting!: Promise<void>;
     act(() => { submitting = result.current.submit(); });
     await act(async () => undefined);
     const signal = grant.mock.calls[0][3];
-    if (field === 'close') unmount();
-    else rerender({ current: makeContext({ [field]: 'changed' }) });
+    rerender({ current: makeContext({ [field]: 'changed' }) });
     expect(signal.aborted).toBe(true);
     await act(async () => {
       if (field === 'spaceId') pending.reject(new Error('late private error'));
@@ -219,13 +221,30 @@ it.each(['scopeKey', 'spaceId', 'userId', 'close'] as const)(
     expect(context.navigate).not.toHaveBeenCalled();
     expect(context.refreshWorkflows).not.toHaveBeenCalled();
     expect(onCreated).not.toHaveBeenCalled();
-    if (field !== 'close') {
-      expect(result.current.pendingGrant).toBeFalsy();
-      expect(result.current.error).toBe('');
-      expect(result.current.formLocked).toBe(false);
-    }
+    expect(result.current.pendingGrant).toBeFalsy();
+    expect(result.current.error).toBe('');
+    expect(result.current.formLocked).toBe(false);
   },
 );
+
+it('aborts and ignores late grant success after close', async () => {
+  const pending = deferred<void>();
+  grant.mockReturnValueOnce(pending.promise);
+  const context = makeContext();
+  const onCreated = jest.fn();
+  const { result, unmount } = renderHook(() => useWorkflowCreation(context, onCreated));
+  fill(result);
+  let submitting!: Promise<void>;
+  act(() => { submitting = result.current.submit(); });
+  await act(async () => undefined);
+  const signal = grant.mock.calls[0][3];
+  unmount();
+  expect(signal.aborted).toBe(true);
+  await act(async () => { pending.resolve(); await submitting; });
+  expect(context.navigate).not.toHaveBeenCalled();
+  expect(context.refreshWorkflows).not.toHaveBeenCalled();
+  expect(onCreated).not.toHaveBeenCalled();
+});
 
 it.each(['', '  ', '*', 'employee*', 'employee?', 'employee\n', 'employee\u007f', 'employee\u0085', 'employee\u200b', 'employee\u2028'])('rejects invalid grant owner %j before creating', async (botOwnerId) => {
   const { result } = renderHook(() => useWorkflowCreation(makeContext()));
@@ -276,11 +295,12 @@ it('renders the common required fields below AI content, freezes every control, 
   const onClose = jest.fn();
   const pending = deferred<void>();
   grant.mockRejectedValueOnce(new Error('private body')).mockReturnValueOnce(pending.promise);
-  render(<WorkflowCreationDialog context={context} onClose={onClose} initialSource="ai" />);
+  render(<WorkflowCreationDialog context={context} workflows={authorizedWorkflows} onClose={onClose} initialSource="ai" />);
   expect(screen.getByRole('textbox', { name: '工号' })).toHaveValue('requester');
   expect(screen.getByRole('textbox', { name: '工号' })).toBeRequired();
   expect(screen.getByRole('combobox', { name: '当前空间 Bot' })).toHaveAttribute('aria-required', 'true');
   expect(screen.getByText('默认授予查看、执行、编辑权限')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Source source' })).toBeEnabled();
   expect(screen.getByRole('region', { name: 'AI 工作流助手' }).compareDocumentPosition(screen.getByRole('textbox', { name: '工号' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await fillDialog();
   fireEvent.click(screen.getByRole('button', { name: '创建' }));
@@ -288,7 +308,7 @@ it('renders the common required fields below AI content, freezes every control, 
   expect(screen.getByRole('alert')).toHaveTextContent('工作流已创建，授权未完成');
   for (const name of ['工号', '工作流 ID', '工作流名称', '描述你的工作流需求']) expect(screen.getByRole('textbox', { name })).toBeDisabled();
   expect(screen.getByRole('combobox', { name: '当前空间 Bot' })).toBeDisabled();
-  for (const name of ['空白工作流', '基于已有工作流', 'AI 生成', '生成 YAML 草稿', '已应用到创建表单']) expect(screen.getByRole('button', { name })).toBeDisabled();
+  for (const name of ['空白工作流', '基于已有工作流', 'AI 生成', 'Source source', '生成 YAML 草稿', '已应用到创建表单']) expect(screen.getByRole('button', { name })).toBeDisabled();
   expect(onClose).not.toHaveBeenCalled();
   fireEvent.click(retry);
   fireEvent.click(retry);
@@ -304,30 +324,30 @@ it('shows loading, empty, error/retry and unresolved-space Bot states without se
   const context = makeContext();
   const options = botOptions();
   botHook.mockReturnValue({ ...options, loading: true, ready: false });
-  const { rerender } = render(<WorkflowCreationDialog context={context} onClose={jest.fn()} />);
+  const { rerender } = render(<WorkflowCreationDialog context={context} workflows={emptyWorkflows} onClose={jest.fn()} />);
   expect(screen.getByRole('status')).toHaveTextContent('正在加载当前空间 Bot');
   expect(screen.getByRole('combobox', { name: '当前空间 Bot' })).toBeDisabled();
   botHook.mockReturnValue({ ...options, options: [] });
-  rerender(<WorkflowCreationDialog context={context} onClose={jest.fn()} />);
+  rerender(<WorkflowCreationDialog context={context} workflows={emptyWorkflows} onClose={jest.fn()} />);
   expect(screen.getByText('当前空间暂无可选 Bot')).toBeInTheDocument();
   botHook.mockReturnValue({ ...options, ready: false, error: '读取当前空间 Bot 失败' });
-  rerender(<WorkflowCreationDialog context={context} onClose={jest.fn()} />);
+  rerender(<WorkflowCreationDialog context={context} workflows={emptyWorkflows} onClose={jest.fn()} />);
   expect(screen.getByRole('alert')).toHaveTextContent('读取当前空间 Bot 失败');
   fireEvent.click(screen.getByRole('button', { name: '重试加载 Bot' }));
   expect(options.retry).toHaveBeenCalledTimes(1);
   botHook.mockReturnValue({ ...options, ready: false });
-  rerender(<WorkflowCreationDialog context={makeContext({ spaceId: undefined })} onClose={jest.fn()} />);
+  rerender(<WorkflowCreationDialog context={makeContext({ spaceId: undefined })} workflows={emptyWorkflows} onClose={jest.fn()} />);
   expect(screen.getByText('请先加载当前空间及用户身份。')).toBeInTheDocument();
   expect(screen.getByRole('combobox', { name: '当前空间 Bot' })).toHaveTextContent('请选择当前空间 Bot');
 });
 
 it('invalidates a selected Bot visibly when current options change', async () => {
   const context = makeContext();
-  const { rerender } = render(<WorkflowCreationDialog context={context} onClose={jest.fn()} />);
+  const { rerender } = render(<WorkflowCreationDialog context={context} workflows={emptyWorkflows} onClose={jest.fn()} />);
   await fillDialog();
   expect(screen.getByRole('button', { name: '创建' })).toBeEnabled();
   botHook.mockReturnValue({ ...botOptions(), options: [{ id: 'bot-b', name: '审阅助手' }] });
-  rerender(<WorkflowCreationDialog context={context} onClose={jest.fn()} />);
+  rerender(<WorkflowCreationDialog context={context} workflows={emptyWorkflows} onClose={jest.fn()} />);
   expect(screen.getByText('所选 Bot 已不在当前空间列表中，请重新选择。')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '创建' })).toBeDisabled();
 });

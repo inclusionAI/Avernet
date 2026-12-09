@@ -264,11 +264,14 @@ describe('workflow creation Bot inventory service', () => {
     expect(inventory).toHaveBeenCalledTimes(1);
   });
 
-  it.each([401, 403, 500])('reports a safe actionable error rather than upstream body (%s)', async (status) => {
+  it.each([
+    { status: 401, expectedMessage: /登录/ },
+    { status: 403, expectedMessage: /权限|管理员/ },
+    { status: 500, expectedMessage: /读取失败.*重试/ },
+  ])('reports a safe actionable error rather than upstream body ($status)', async ({ status, expectedMessage }) => {
     inventory.mockRejectedValue(Object.assign(new Error('private upstream body'), { status }));
     await expect(read()).rejects.not.toThrow(/private upstream body/);
-    if (status === 401) await expect(read()).rejects.toThrow(/登录/);
-    if (status === 403) await expect(read()).rejects.toThrow(/权限|管理员/);
+    await expect(read()).rejects.toThrow(expectedMessage);
   });
 });
 

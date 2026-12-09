@@ -18,9 +18,9 @@ function record(value: unknown): BackendUnknownRecord {
 function inCurrentSpace(row: BackendUnknownRecord, spaceId: string): boolean {
   // A null personal space is a supported legacy inventory shape. The API still scopes
   // that row; owner_entity_id is not a space ID and must not be used as one here.
-  const nested = row.space == null ? undefined : record(row.space);
+  const nested = (row.space === null || row.space === undefined) ? undefined : record(row.space);
   const ids = [row.space_id, nested?.space_id].map((id) => {
-    if (id == null) return undefined;
+    if (id === null || id === undefined) return undefined;
     // Legacy inventory DTOs allow numeric space IDs; never round an unsafe key.
     if (integer(id) && id > 0) return String(id);
     if (validKey(id)) return id.trim();
@@ -102,7 +102,7 @@ export async function readWorkflowCreationBots(
           .map((row) =>
             JSON.stringify([
               row.bot_id,
-              row.card_id ?? row.publication_id ?? (row.publish == null ? undefined : record(row.publish).id),
+              row.card_id ?? row.publication_id ?? (row.publish === null || row.publish === undefined ? undefined : record(row.publish).id),
             ]),
           )
           .sort(),
