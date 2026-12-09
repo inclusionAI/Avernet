@@ -1,10 +1,14 @@
 import type { TodoStatus } from '@/domain/todos/models';
 import {
+  TODO_PENDING_ACTION_KIND_LABEL,
   TODO_STATUS_CLASS,
   TODO_STATUS_LABEL,
   TODO_STATUS_OPTIONS,
+  TODO_STATUS_VALUES,
   canInteractWithProductTodo,
   canInteractWithTodo,
+  resolveTodoStateReason,
+  resolveTodoStatusLabel,
 } from '@/domain/todos/status';
 
 const statuses: TodoStatus[] = [
@@ -50,5 +54,32 @@ describe('Todo status presentation contract', () => {
       'interrupted',
       'pending_action',
     ]);
+  });
+
+  it('maps pending_action_kind to product copy without adding a TodoStatus enum value', () => {
+    expect(TODO_PENDING_ACTION_KIND_LABEL).toEqual({
+      planned_human_stage: '等待人工处理',
+      blocked: '待解除阻塞',
+      requirement_confirmation: '需求确认中',
+    });
+    expect(TODO_STATUS_VALUES).toEqual(statuses);
+
+    expect(resolveTodoStatusLabel('pending_action', 'planned_human_stage')).toBe('等待人工处理');
+    expect(resolveTodoStatusLabel('pending_action', 'blocked', '等待外部依赖')).toBe('待解除阻塞');
+    expect(resolveTodoStatusLabel('pending_action', 'requirement_confirmation')).toBe('需求确认中');
+    expect(resolveTodoStatusLabel('pending_action', 'custom_kind', '等待自定义确认')).toBe(
+      '等待自定义确认',
+    );
+    expect(resolveTodoStatusLabel('pending_action', 'custom_kind')).toBe('待人工介入');
+    expect(resolveTodoStatusLabel('pending_action')).toBe('待人工介入');
+    expect(resolveTodoStatusLabel('in_progress', 'planned_human_stage', '不应显示')).toBe('进行中');
+  });
+
+  it('prefers state_reason for the secondary reason and falls back to kind copy', () => {
+    expect(resolveTodoStateReason('planned_human_stage', '等待发起人确认')).toBe('等待发起人确认');
+    expect(resolveTodoStateReason('planned_human_stage', '   ')).toBe('等待人工处理');
+    expect(resolveTodoStateReason('requirement_confirmation')).toBe('需求确认中');
+    expect(resolveTodoStateReason('unknown_kind', '  ')).toBe('');
+    expect(resolveTodoStateReason(undefined, undefined)).toBe('');
   });
 });
