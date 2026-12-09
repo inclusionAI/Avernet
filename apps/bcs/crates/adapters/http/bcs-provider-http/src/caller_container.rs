@@ -23,7 +23,10 @@ use super::*;
 /// Maximum ensure response body accepted, matching the wire contract. The
 /// read is aborted beyond this cap and mapped to ProviderUnavailable.
 const CALLER_ENSURE_MAX_RESPONSE_BYTES: usize = 64 * 1024;
-const CALLER_ENSURE_TOTAL_TIMEOUT_MS: u64 = 10_000;
+/// Total budget for one ensure attempt (1 minute). The pipeline's outer
+/// stage budget (90s in production wiring) must stay strictly ABOVE this so
+/// the adapter's own timeout stays the precision instrument.
+const CALLER_ENSURE_TOTAL_TIMEOUT_MS: u64 = 60_000;
 
 #[async_trait]
 impl bcs_service_api::port::CallerContainerGatewayPort for HttpProviderTransport {
