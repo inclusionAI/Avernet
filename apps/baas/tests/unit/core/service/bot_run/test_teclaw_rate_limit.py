@@ -539,3 +539,115 @@ class TestRouterHttp429Propagation:
         assert exc_info.value.status_code == 429
         assert exc_info.value.headers == {"Retry-After": "2"}
         assert exc_info.value.detail["error_code"] == "ACTIVE_SESSION_LIMIT_EXCEEDED"
+
+
+class TestReviewRegressions:
+    @pytest.mark.asyncio
+    async def test_rate_limit_followed_by_final_same_tick_does_not_overwrite_terminal_state(
+        self,
+    ) -> None:
+        """P2-2: rate_limit -> final in same tick must keep terminal rate_limit."""
+        transport = MagicMock()
+        transport.is_connected = True
+        client = AsyncChatClient(transport=transport)
+
+        async def _fake_send(**kwargs: Any) -> dict[str, Any]:
+            session_key = kwargs["session_key"]
+
+            async def _emit_both() -> None:
+                await asyncio.sleep(0)
+                client._on_chat(
+                    {
+                        "runId": "run-race-1",
+                        "sessionKey": session_key,
+                        "seq": 4,
+                        "state": "rate_limit",
+                        "errorMessage": "本次模型调用失败，请更换模型或稍后重试。",
+                        "errorCode": "ACTIVE_SESSION_LIMIT_EXCEEDED",
+                        "stopReason": "rate_limit",
+                    }
+                )
+                # Subsequent final arrives before send_message resumes
+                client._on_chat(
+                    {
+                        "runId": "run-race-1",
+                        "sessionKey": session_key,
+                        "seq": 5,
+                        "state": "final",
+                        "message": {
+                            "role": "assistant",
+                            "content": [{"type": "text", "text": "后到正文"}],
+                        },
+                        "completed": True,
+                    }
+                )
+
+            asyncio.create_task(_emit_both())
+            return {"ok": True, "payload": {"runId": "run-race-1", "status": "started"}}
+
+        transport.send = AsyncMock(side_effect=_fake_send)
+
+        with pytest.raises(BotSessionRateLimitError) as exc_info:
+            await client.send_message("hi", session_key="sess-race", timeout=5.0)
+
+        assert str(exc_info.value) == "本次模型调用失败，请更换模型或稍后重试。"
+        assert exc_info.value.ws_error_code == "ACTIVE_SESSION_LIMIT_EXCEEDED"
+
+    def test_queue_fallback_maps_rate_limit_status_to_rate_limit_chunk(self) -> None:
+        """P3-1: Queue fallback must preserve rate_limit semantics."""
+        from secbaas.community.core.service.bot_run._queue_task_message_dispatcher import (
+            _fallback_terminal_chunk,
+        )
+
+        record = _make_run_record(
+            status="RATE_LIMIT", error="当前 Bot 的活跃会话数已达到上限，请稍后重试。"
+        )
+        chunk = _fallback_terminal_chunk(record)
+        assert chunk.type == "rate_limit"
+        assert chunk.content == "当前 Bot 的活跃会话数已达到上限，请稍后重试。"
+        assert chunk.metadata == {"stopReason": "rate_limit"}
+
+    @pytest.mark.asyncio
+    async def test_teclaw_adapter_parses_string_retryable_and_http_date_retry_after(
+        self,
+    ) -> None:
+        """P3-4: retryable='false' and HTTP-date Retry-After are parsed accurately."""
+        from datetime import UTC, timedelta
+        from email.utils import format_datetime
+
+        future_http_date = format_datetime(
+            datetime.now(UTC) + timedelta(seconds=5), usegmt=True
+        )
+        adapter = TeClawAdapter()
+        session_client = MagicMock()
+        session_client.get_session = AsyncMock(side_effect=RuntimeError("not found"))
+        session_client.create_session = AsyncMock(
+            side_effect=SessionClientHttpError(
+                request_info=_make_request_info(),
+                history=(),
+                status=429,
+                message="限流",
+                headers=CIMultiDict({"Retry-After": future_http_date}),
+                response_body={
+                    "detail": "限流",
+                    "error": {
+                        "code": "ACTIVE_SESSION_LIMIT_EXCEEDED",
+                        "message": "限流",
+                        "retryable": "false",
+                    },
+                },
+            )
+        )
+
+        with pytest.raises(BotRateLimitError) as exc_info:
+            await adapter.create_adapter_session(
+                session_client=session_client,
+                planned_id="agent:main:default:r1:user:u1",
+                user_id="u1",
+                metadata={},
+                bot_id="b1",
+            )
+
+        assert exc_info.value.retryable is False
+        assert exc_info.value.retry_after_seconds is not None
+        assert 1 <= exc_info.value.retry_after_seconds <= 6

@@ -221,26 +221,9 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
         error: str,
         *,
         error_code: str | None = None,
-        content_long: str | None = None,
-        extra: dict[str, Any] | None = None,
     ) -> None:
         log.info("update_rate_limit: run_id=%s", run_id)
         from sqlalchemy import func
-
-        values: dict[str, Any] = {
-            "status": "RATE_LIMIT",
-            "error": error,
-            "error_code": _storable_error_code(error_code),
-            "completed_at": func.now(),
-            "gmt_modified": func.now(),
-        }
-        if content_long is not None:
-            values["result_content"] = content_long[:256] if content_long else ""
-            values["result_content_long"] = content_long
-        if extra is not None:
-            values["result_extra"] = (
-                json.dumps(extra, ensure_ascii=False) if extra else None
-            )
 
         updated = (
             self._session.query(BotRunModel)
@@ -248,7 +231,16 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
                 BotRunModel.run_id == run_id,
                 BotRunModel.status.in_(("PENDING", "RUNNING")),
             )
-            .update(values, synchronize_session=False)
+            .update(
+                {
+                    "status": "RATE_LIMIT",
+                    "error": error,
+                    "error_code": _storable_error_code(error_code),
+                    "completed_at": func.now(),
+                    "gmt_modified": func.now(),
+                },
+                synchronize_session=False,
+            )
         )
         if updated == 0:
             log.warning(

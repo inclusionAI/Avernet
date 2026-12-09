@@ -141,6 +141,20 @@ def build_chat_request_error(send_result: dict[str, Any]) -> ChatRequestError:
     )
 
 
+def _parse_retryable(value: Any, *, default: bool = True) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in {"false", "0", "no"}:
+            return False
+        if lowered in {"true", "1", "yes"}:
+            return True
+    return bool(value)
+
+
 def to_bot_rate_limit_error(exc: ChatRequestError) -> BotRateLimitError | None:
     """Translate a rate-limit ChatRequestError into a domain BotRateLimitError."""
     if not is_rate_limit_error(exc):
@@ -149,7 +163,7 @@ def to_bot_rate_limit_error(exc: ChatRequestError) -> BotRateLimitError | None:
         exc.error_message or str(exc),
         error_code=exc.error_code or exc.ws_error_code,
         details=exc.details,
-        retryable=True if exc.retryable is None else bool(exc.retryable),
+        retryable=_parse_retryable(exc.retryable, default=True),
         retry_after_ms=exc.retry_after_ms,
     )
 

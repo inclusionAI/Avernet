@@ -38,12 +38,7 @@ def _build_chat_event(
         state = "final"
 
     message: EventMessage | None = None
-    if state == "final":
-        content = record.result_content_long
-    elif state == "rate_limit":
-        content = record.result_content_long or record.error
-    else:
-        content = record.error
+    content = record.result_content_long if state == "final" else record.error
     if content:
         speaker: EventSpeaker | None = None
         if record.metadata and isinstance(record.metadata, dict):

@@ -222,6 +222,11 @@ class AsyncChatEvents:
         state: SessionState, session_key: str, payload: dict[str, Any]
     ) -> None:
         reason = payload.get("stopReason") or "rate_limit"
+        err_code = payload.get("errorCode")
+        code = (
+            err_code.strip() if isinstance(err_code, str) and err_code.strip() else None
+        )
+        meta = {"stopReason": reason, **({"error_code": code} if code else {})}
         apply_terminal_event(
             state,
             session_key,
@@ -230,7 +235,8 @@ class AsyncChatEvents:
             AsyncChatEvents._emit_stream_chunk,
             tracer=get_tracer_plugin(),
             terminal_state="rate_limit",
-            metadata={"stopReason": reason},
+            ws_error_code=code,
+            metadata=meta,
         )
 
     @_with_session_trace("_on_chat")
@@ -259,6 +265,8 @@ class AsyncChatEvents:
                 f"[chat] No session state for sessionKey={session_key}, "
                 f"state={chat_state}, text_len={len(text)}, ignore_case={self._ignore_case}"
             )
+            return
+        if state.chat_complete.is_set():
             return
         if chat_state == "delta":
             state.content = text

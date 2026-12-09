@@ -48,6 +48,21 @@ if TYPE_CHECKING:
 
 _FAILED_RUN_STATUSES = ("FAILED", "TIME_OUT", "ABORTED", "RATE_LIMIT")
 
+
+def _fallback_terminal_chunk(run: Any) -> StreamChunk:
+    if run.status == "ABORTED":
+        return StreamChunk(
+            type="aborted", content=f"run terminated with status {run.status}"
+        )
+    if run.status == "RATE_LIMIT":
+        return StreamChunk(
+            type="rate_limit",
+            content=run.error or f"run terminated with status {run.status}",
+            metadata={"stopReason": "rate_limit"},
+        )
+    return StreamChunk(type="error", content=f"run terminated with status {run.status}")
+
+
 logger = get_logger("core-bot-run")
 
 #: run 终态兜底检查的节流间隔（秒）。seq 未变化时轮询循环约 50ms 一轮，
@@ -341,11 +356,7 @@ class QueueTaskMessageDispatcher:
                     last_status_check = now
                     run = self._run_repository.get_by_run_id(run_id)
                     if run and run.status in _FAILED_RUN_STATUSES:
-                        chunk_type = "aborted" if run.status == "ABORTED" else "error"
-                        yield StreamChunk(
-                            type=chunk_type,
-                            content=f"run terminated with status {run.status}",
-                        )
+                        yield _fallback_terminal_chunk(run)
                         return
 
         finally:

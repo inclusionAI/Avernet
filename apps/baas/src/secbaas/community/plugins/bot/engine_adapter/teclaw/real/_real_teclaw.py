@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 import math
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import aiohttp
@@ -29,16 +31,38 @@ _TECLAW_SESSION_RATE_LIMIT_CODES: frozenset[str] = frozenset(
 )
 
 
+def _parse_retryable(value: Any, *, default: bool = True) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in {"false", "0", "no"}:
+            return False
+        if lowered in {"true", "1", "yes"}:
+            return True
+    return bool(value)
+
+
 def _parse_retry_after_seconds(headers: Any, retry_after_ms: int | None) -> int | None:
     if headers is not None:
         raw_header = headers.get("Retry-After")
         if raw_header is not None:
+            raw_str = str(raw_header).strip()
             try:
-                parsed = int(str(raw_header).strip())
+                parsed = int(raw_str)
                 if parsed >= 0:
                     return parsed
             except (TypeError, ValueError):
-                pass
+                try:
+                    dt = parsedate_to_datetime(raw_str)
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=UTC)
+                    delta = (dt - datetime.now(UTC)).total_seconds()
+                    return max(0, math.ceil(delta))
+                except (TypeError, ValueError):
+                    pass
     if isinstance(retry_after_ms, (int, float)) and retry_after_ms > 0:
         return max(1, math.ceil(retry_after_ms / 1000))
     return None
@@ -74,7 +98,7 @@ def _translate_teclaw_session_error(
         if isinstance(error_dict.get("details"), dict)
         else None
     )
-    retryable = bool(error_dict["retryable"]) if "retryable" in error_dict else True
+    retryable = _parse_retryable(error_dict.get("retryable"), default=True)
     raw_retry_ms = error_dict.get("retryAfterMs")
     retry_after_ms = (
         int(raw_retry_ms)

@@ -44,6 +44,8 @@ def apply_terminal_event(
     msg = error_msg or f"{source} {terminal_state}"
     if error_code:
         msg = f"{error_code} - {msg}"
+    if state.chat_complete.is_set():
+        return
     token = (
         tracer.attach_context(state.trace_context)
         if state.trace_context is not None
@@ -59,6 +61,7 @@ def apply_terminal_event(
         )
         state.state = terminal_state
         state.error_message = msg
+        state.error_code = ws_error_code or (error_code or None)
         state.chat_complete.set()
         state.ws_error = None
         if terminal_state == "error" and (

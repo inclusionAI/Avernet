@@ -372,7 +372,11 @@ class AsyncChatClient(AsyncChatEvents):
                     )
 
                 if state.state == "rate_limit":
-                    raise BotSessionRateLimitError(state.error_message or "rate limit")
+                    raise BotSessionRateLimitError(
+                        state.error_message or "rate limit",
+                        ws_error_code=state.error_code
+                        or "LLM_CALL_RATE_LIMIT_EXCEEDED",
+                    )
 
                 return state.content, state.agent_payloads
 
