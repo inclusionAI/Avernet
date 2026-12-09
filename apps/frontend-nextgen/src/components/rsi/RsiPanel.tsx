@@ -2,6 +2,8 @@ import { GenomeBaselinePanel } from '@/components/rsi/GenomeBaselinePanel';
 import { RsiRunList } from '@/components/rsi/RsiRunNavigation';
 import { RsiRunDetails } from '@/components/rsi/RsiRunDetails';
 import { Button } from '@/components/ui/Button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
+import { Textarea } from '@/components/ui/Textarea';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { isRsiBindingCheckRejected, rsiDomainCode, rsiErrorMessage } from '@/services/rsi/errors';
 import {
@@ -25,6 +27,8 @@ import { X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const field = 'w-full rounded-md border border-input bg-background p-2 text-sm';
+// Radix reserves the empty string, and whitespace alone is not a valid binding ID or catalog reference.
+const EMPTY_SELECTION = ' ';
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 
 function RsiPanelBody({ scope }: { scope: RsiScope }) {
@@ -209,15 +213,23 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
           </p>
           {loaded && <>
             <label htmlFor="rsi-strategy-release">策略版本</label>
-            <select id="rsi-strategy-release" className={field} value={chosenStrategy} onChange={(event) => setChosenStrategy(event.target.value)}>
-              <option value="">选择已登记策略</option>
-              {strategies.map(({ id, version }) => <option key={`${id}@${version}`}>{id}@{version}</option>)}
-            </select>
+            <Select value={chosenStrategy || EMPTY_SELECTION} onValueChange={(value) => setChosenStrategy(value === EMPTY_SELECTION ? '' : value)}>
+              <SelectTrigger id="rsi-strategy-release"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={EMPTY_SELECTION}>选择已登记策略</SelectItem>
+                {strategies.map(({ id, version }) => (
+                  <SelectItem key={`${id}@${version}`} value={`${id}@${version}`}>{id}@{version}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <label htmlFor="rsi-eval-release">评测版本</label>
-            <select id="rsi-eval-release" className={field} value={chosenEvaluator} onChange={(event) => setChosenEvaluator(event.target.value)}>
-              <option value="">选择已登记评测</option>
-              {evaluationRefs.map((ref) => <option key={ref}>{ref}</option>)}
-            </select>
+            <Select value={chosenEvaluator || EMPTY_SELECTION} onValueChange={(value) => setChosenEvaluator(value === EMPTY_SELECTION ? '' : value)}>
+              <SelectTrigger id="rsi-eval-release"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={EMPTY_SELECTION}>选择已登记评测</SelectItem>
+                {evaluationRefs.map((ref) => <SelectItem key={ref} value={ref}>{ref}</SelectItem>)}
+              </SelectContent>
+            </Select>
             {meeting && <>
               <label htmlFor="rsi-meeting-budget">本次会议策略预算上限（USD）</label>
               <input id="rsi-meeting-budget" className={field} type="number" step="any" min="0" value={meetingBudget} onChange={(e) => setMeetingBudget(e.target.value)} />
@@ -228,9 +240,9 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
           <label className="block text-sm" htmlFor="rsi-bindings">
             绑定配置（完整 JSON 数组）
           </label>
-          <textarea
+          <Textarea
             id="rsi-bindings"
-            className={`${field} min-h-48 font-mono text-xs`}
+            className="min-h-48 font-mono"
             value={draft}
             disabled={!loaded || busy || Boolean(pending)}
             onChange={(event) => setDraft(event.target.value)}
@@ -265,20 +277,21 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
           <label className="block text-sm" htmlFor="rsi-binding">
             运行绑定
           </label>
-          <select
-            id="rsi-binding"
-            className={field}
-            value={bindingId}
+          <Select
+            value={bindingId || EMPTY_SELECTION}
             disabled={busy || Boolean(pending)}
-            onChange={(event) => setBindingId(event.target.value)}
+            onValueChange={(value) => setBindingId(value === EMPTY_SELECTION ? '' : value)}
           >
-            <option value="">请选择已保存的绑定</option>
-            {document?.bindings.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.id} · {item.strategy}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger id="rsi-binding"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={EMPTY_SELECTION}>请选择已保存的绑定</SelectItem>
+              {document?.bindings.map((item) => (
+                <SelectItem key={item.id} value={item.id}>
+                  {item.id} · {item.strategy}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Button disabled={!loaded || busy || (!pending && (!bindingId || dirty))} onClick={() => void act(submit)}>
             {pending ? '重试同一次提交' : '启动RSI任务'}
           </Button>
