@@ -7,6 +7,7 @@ import type { BotRuntime, ResolvedBotTarget } from "@avernet/clawweb-shared/serv
 import { SessionRecoveryTaskRepository, type RecoveryArtifactStore } from "../../../../repositories/repair/session-recovery-task-repository.js";
 import { AgentToolCallRepository } from "../../../../repositories/repair/agent-tool-call-repository.js";
 import { SessionRecoveryTaskService } from "../task-service.js";
+import { RECOVERY_NO_RECOVERY_REASONS } from "../task-contracts.js";
 import { SessionRecoveryAgentService, recoveryTargetSnapshot } from "../agent-service.js";
 import { logRepairEvent } from "../../common/logging.js";
 vi.mock("../../common/logging.js", async importOriginal => ({
@@ -423,4 +424,70 @@ it('keeps gray-rollout Owner continuations waiting for actual exit and launches 
   const latest = (await tasks.find(task.taskId))!;
   expect(latest.execution?.jobId).toBe('job-2');
   expect(await tasks.schedule.row(task.taskId)).toMatchObject({ capacity_state: 'held', execution_id: latest.execution!.executionId });
+});
+
+async function noInterventionScene() {
+  const { task } = await liveWorker();
+  vi.mocked(runtime.executeShell).mockResolvedValue({ status: "success", exitCode: 0, stderr: "", durationMs: 1,
+    stdout: JSON.stringify({ session_id: "original", messages: [{ line_no: 1, record: { type: "message" } }], next_line: 2 }) });
+  const receipt = await agent.sessionRead(task, { clientRequestId: "reason-scene", purpose: "核实原故障和后续进展", from_line: 1 });
+  return { task: (await tasks.find(task.taskId))!, evidenceIds: [receipt.evidenceId] };
+}
+
+it.each(Object.keys(RECOVERY_NO_RECOVERY_REASONS) as Array<keyof typeof RECOVERY_NO_RECOVERY_REASONS>)(
+  "round-trips reason %s through the existing report and Task JSON without changing effect semantics", async reason => {
+    let { task, evidenceIds } = await noInterventionScene();
+    expect((await agent.bootstrap(task)).noRecoveryReasons).toEqual(RECOVERY_NO_RECOVERY_REASONS);
+    const recovered = reason.startsWith("self_recovered_");
+    if (recovered) {
+      await agent.report(task, { kind: "assessment", phase: "assess", decision: "observe", summary: "先按原流程核实恢复", evidence_ids: evidenceIds });
+      task = (await tasks.find(task.taskId))!;
+      expect(task).not.toHaveProperty("noRecoveryReason");
+      await agent.report(task, { kind: "observation", phase: "observe", judgment: {
+        delivery: "unconfirmed", response: "none", effect: "recovered", summary: "同一故障已自行解除", evidence_ids: evidenceIds,
+        no_recovery_reason: reason,
+      } });
+    } else {
+      await agent.report(task, { kind: "assessment", phase: "assess", decision: "no_recovery_needed", summary: "已核实不干预条件", evidence_ids: evidenceIds,
+        no_recovery_reason: reason });
+    }
+    const saved = (await tasks.find(task.taskId))!;
+    expect(saved).toMatchObject({ status: "completed", noRecoveryReason: reason, judgment: { effect: recovered ? "recovered" : "unknown" } });
+    expect(saved.completionReason).toBe(recovered ? undefined : "no_recovery_needed");
+    const [row] = await db.query<{ config_json: string }>("SELECT config_json FROM ce_tasks WHERE task_id = ?", [task.taskId]);
+    expect(JSON.parse(row.config_json).noRecoveryReason).toBe(reason);
+    expect(await service.detail(task.taskId, actor)).toMatchObject({ noRecoveryReason: reason });
+    expect(runtime.sendMessage).not.toHaveBeenCalled();
+  });
+
+it.each([null, "", "recovered_by_other", 1, {}])("rejects invalid reason %j without committing a classification", async reason => {
+  const { task, evidenceIds } = await noInterventionScene();
+  await expect(agent.report(task, { kind: "assessment", phase: "assess", decision: "no_recovery_needed", summary: "现场核查", evidence_ids: evidenceIds,
+    no_recovery_reason: reason })).rejects.toMatchObject({ status: 422 });
+  expect(await tasks.find(task.taskId)).toMatchObject({ status: "running", phase: "assess", version: task.version });
+  expect(await tasks.find(task.taskId)).not.toHaveProperty("noRecoveryReason");
+});
+
+it("rejects classification on an ongoing assessment or unknown observation", async () => {
+  let { task, evidenceIds } = await noInterventionScene();
+  await expect(agent.report(task, { kind: "assessment", phase: "assess", decision: "observe", summary: "继续核查", evidence_ids: evidenceIds,
+    no_recovery_reason: "diagnosis_unfounded" })).rejects.toMatchObject({ status: 422 });
+  await agent.report(task, { kind: "assessment", phase: "assess", decision: "observe", summary: "继续核查", evidence_ids: evidenceIds });
+  task = (await tasks.find(task.taskId))!;
+  await expect(agent.report(task, { kind: "observation", phase: "observe", judgment: {
+    delivery: "unconfirmed", response: "none", effect: "unknown", summary: "尚未核实恢复", evidence_ids: evidenceIds,
+    no_recovery_reason: "self_recovered_time_unknown",
+  } })).rejects.toMatchObject({ status: 422 });
+  expect(await tasks.find(task.taskId)).toMatchObject({ status: "running", phase: "observe", version: task.version });
+});
+
+it("withdraws reason capability and rejects classification after an accepted message", async () => {
+  const { task, evidenceIds } = await noInterventionScene();
+  vi.mocked(runtime.sendMessage).mockResolvedValue({ status: "accepted", platformMessageId: "reason-message" });
+  await agent.retryMessage(task, { clientRequestId: "reason-message", purpose: "恢复原任务", message: "请从失败步骤继续" });
+  const sent = (await tasks.find(task.taskId))!;
+  expect(await agent.bootstrap(sent)).not.toHaveProperty("noRecoveryReasons");
+  await expect(agent.report(sent, { kind: "assessment", phase: "assess", decision: "no_recovery_needed", summary: "不能抹掉投递", evidence_ids: evidenceIds,
+    no_recovery_reason: "diagnosis_unfounded" })).rejects.toMatchObject({ status: 422 });
+  expect(await tasks.find(task.taskId)).not.toHaveProperty("noRecoveryReason");
 });
