@@ -1,0 +1,28 @@
+apps/bcsfuse/docs/architecture/search-application-architecture.md
+  s_a9423b26e513a7::t_2f38df6a15edca 24
+apps/bcsfuse/docs/architecture/alipay-retrieval-runtime.md
+  s_a9423b26e513a7::t_548602f098c71e 73
+  s_a9423b26e513a7::t_637316ee2e8d79 22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b1517614d722b6207f6df1cc857f45aded864527",
+  "prompts": {},
+  "sessions": {
+    "s_a9423b26e513a7": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "779ea8c3-b42c-4e42-8d90-b19dcc2d9901",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2f38df6a15edca": 1,
+    "t_3c91da1739cfc9": 1,
+    "t_548602f098c71e": 1,
+    "t_637316ee2e8d79": 1
+  }
+}

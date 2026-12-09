@@ -1,0 +1,24 @@
+autocoding/README.md
+  h_059e888e5e4e82 14,145
+autocoding/skills/teamclaw-pr-debate/SKILL.md
+  h_059e888e5e4e82 3,6,14-22
+autocoding/skills/teamclaw-pr-debate/references/context-collab.md
+  h_059e888e5e4e82 1-70
+autocoding/skills/teamclaw-pr-debate/references/delivery.md
+  h_059e888e5e4e82 3-4
+autocoding/skills/teamclaw-pr-debate/references/polling.md
+  h_059e888e5e4e82 3-4
+autocoding/skills/teamclaw-pr-debate/references/show-me.md
+  h_059e888e5e4e82 3-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dc0f6bb1e2d664fd62693d80139446d3c28c7133",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
