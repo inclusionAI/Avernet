@@ -1572,6 +1572,80 @@ async def test_restart_parks_online_success_to_online_pub_while_deploying():
     svc._task_queue_service.enqueue.assert_not_called()
 
 
+@pytest.mark.asyncio
+async def test_restart_park_then_terminal_sync_returns_same_record_to_success():
+    """AC1/AC3 single chain: the same publish record that execute_restart parks
+    SUCCESS -> ONLINE_PUB is advanced back to SUCCESS by the restart sync once
+    BaaS reports SUCCESS, with the in-progress marker cleared.
+
+    Parking and terminal sync are covered separately above; this pins the
+    end-to-end transition on one record so a future change to either seam cannot
+    leave the parked status stranded (the UI would then show 部署中 forever).
+    """
+    publish_service = Mock()
+    build_service = Mock()
+    build_service.upgrade_async = AsyncMock(return_value={"publish_id": 100})
+    svc = _pf(
+        publish_service, build_service, Mock(), Mock(), _arca_router(build_service)
+    )
+
+    record = _make_publish_record(
+        status=PublishStatus.SUCCESS.value,
+        ext={
+            "binding": {"online": 1},
+            "migration_path": "/path/to/artifact",
+            "sbot_pin_image": True,
+            "sbot_docker_image": "registry/arca:v2",
+        },
+    )
+    _setup_restart(svc, record)
+
+    def mutate_ext(publish_id, mutator):
+        ext = copy.deepcopy(record.ext or {})
+        mutator(ext)
+        record.ext = ext
+        return copy.deepcopy(ext)
+
+    def update_status(publish_id, target_status, source_status, ext, expected_ext, **kwargs):
+        assert publish_id == 1
+        assert PublishStatus(record.status) == source_status
+        record.status = target_status.value
+        record.ext = copy.deepcopy(ext)
+
+    svc._mutate_and_update_ext = Mock(side_effect=mutate_ext)
+    svc._update_publish_status = Mock(side_effect=update_status)
+    svc._operation_runner.complete_operation = Mock()
+
+    async def mock_acquire(runner, publish_id, kind, stage, operator, issue, **kwargs):
+        from types import SimpleNamespace
+        return SimpleNamespace(id=1, baas_publish_id=100, bot_uuid="BOT-x")
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(
+            "agentclaw.community.core.service_bot.services.publish_flow.restart_mixin.acquire_deploy_workflow",
+            mock_acquire,
+        )
+        parked = await svc.execute_restart(publish_id=1, stage="online", operator="op")
+
+    assert parked["success"] is True
+    assert PublishStatus(record.status) == PublishStatus.ONLINE_PUB
+    assert record.ext["restart"]["restarting"] is True
+
+    # The mocked acquire does not touch the ledger/ext workflow handle, so seed
+    # the handle the real operation runner writes; sync then resolves status 100.
+    record.ext["restart"]["online"] = 100
+    svc.get_baas_publish_progress = Mock(return_value={"status": "SUCCESS"})
+    svc._activate_binding = Mock()
+    svc.refresh_publish_handle = Mock()
+    svc._refresh_provider_mcp_after_success = Mock()
+
+    result = svc.sync_restart_progress(publish_id=1)
+
+    assert result.status == PublishStatus.SUCCESS
+    assert PublishStatus(record.status) == PublishStatus.SUCCESS
+    assert "restarting" not in (record.ext.get("restart") or {})
+
+
 def test_park_restart_deploying_cas_miss_already_parked_is_noop():
     # A concurrent writer may have parked the record first; the CAS miss must be
     # reconciled (target already reached) instead of failing the submitted restart.
