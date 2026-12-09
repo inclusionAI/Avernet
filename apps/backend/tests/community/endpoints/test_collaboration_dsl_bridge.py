@@ -1,10 +1,12 @@
-"""Full app routes -> trusted-network bridge -> DSL SQL task/artifact services.
+"""Full app routes -> signed Bot bridge -> actual DSL SQL task/artifact services.
 
 Only the outbound provider dispatch is isolated; it cannot execute on a test host.
 The detailed native Host tests separately exercise real HTTP transport adapters.
 """
 
 import asyncio
+import time
+import jwt
 from injector import InstanceProvider
 
 from agentclaw.community.core.task.context_collab.collaboration import (
@@ -39,9 +41,16 @@ from agentclaw.community.core.task.context_collab.l6_products.collaboration_runt
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_host.task_bridge import (
     TaskBridge,
 )
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_host.candidates import (
+    HostCandidates,
+)
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_host.journal import (
     HostJournal,
 )
+from agentclaw.community.utils.gateway_principal_config import (
+    init_principal_verifier_config,
+)
+from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from tests.community.factories.bot_collaborator import make_bot
 from tests.community.framework import (
     CaseInput,
@@ -50,8 +59,19 @@ from tests.community.framework import (
     endpoint_test,
 )
 
+_KEY = "dsl-task-bridge-test-key-at-least-32-bytes"
 _BOT = "dsl-endpoint-worker"
 _OWNER = "dsl-endpoint-owner"
+
+
+class _Secret:
+    secret_user = "test"
+    secret_value = _KEY
+
+
+class _Resolver:
+    def get_secret(self, _name):
+        return _Secret()
 
 
 class _IsolatedProvider:
@@ -65,7 +85,38 @@ class _IsolatedProvider:
         }
 
 
+def _headers():
+    now = int(time.time())
+    tenant = get_current_avernet_tenant()
+    return {
+        "X-Avernet-Principal": jwt.encode(
+            {
+                "iss": "gateway",
+                "aud": "backend",
+                "iat": now,
+                "exp": now + 3600,
+                "principals": [
+                    {
+                        "type": "bot",
+                        "tenant": tenant,
+                        "bot": {
+                            "bot_uuid": _BOT,
+                            "owner_id": _OWNER,
+                            "tenant": tenant,
+                            "app_id": 1,
+                            "agent_code": "worker",
+                        },
+                    }
+                ],
+            },
+            _KEY,
+            algorithm="HS256",
+        )
+    }
+
+
 def _seed(world, body):
+    init_principal_verifier_config(_Resolver(), "test-key", strict=False)
     make_bot(world, bot_id=_BOT, owner_id=_OWNER, bot_type="personal")
     actor = ActorContext(PrincipalRef("human", _OWNER), "endpoint-seed")
     skills = HandoffSkillBindings(
@@ -104,14 +155,15 @@ def _seed(world, body):
     collet_id, dispatch = asyncio.run(create())
     body.update(
         collet_id=collet_id,
-        bot_id=_BOT,
         task_id=dispatch["task_id"],
         attempt_id=dispatch["dispatch_id"],
         request_id="endpoint-request",
     )
     world.injector.binder.bind(
         CollaborationTaskBridge,
-        to=InstanceProvider(TaskBridge(runtime, HostJournal(storage))),
+        to=InstanceProvider(
+            TaskBridge(runtime, world.get(HostCandidates), HostJournal(storage))
+        ),
         scope=None,
     )
 
@@ -121,17 +173,17 @@ def _register(resource, fields, expected):
     endpoint_test(
         method="POST",
         path="/api/v1/collaboration/task/dsl/" + resource,
-        scenario="trusted_network_assigned_bot_uses_real_sql",
-        input=CaseInput(json_body=body),
+        scenario="signed_assigned_bot_uses_real_sql",
+        input=CaseInput(headers=_headers(), json_body=body),
         seed=lambda world: _seed(world, body),
         expect=ExpectSuccess(json_contains=expected),
     )(lambda: None)
     endpoint_test(
         method="POST",
         path="/api/v1/collaboration/task/dsl/" + resource,
-        scenario="missing_task_identity_rejected",
+        scenario="unsigned_caller_rejected",
         input=CaseInput(json_body={}),
-        expect=ExpectError(status=422),
+        expect=ExpectError(status=401),
     )(lambda: None)
 
 
