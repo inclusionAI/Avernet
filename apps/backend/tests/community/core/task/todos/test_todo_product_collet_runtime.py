@@ -224,7 +224,6 @@ def _pending_runtime_repository(*, binding_conflict: bool = False):
 
 def _service_for_pending_todo(profiles: RecordingProductProfiles, repository: object):
     from agentclaw.community.core.task.todos.bot_team_models import (
-        BotTeamDetail,
         BotTeamRecord,
         BotTeamRevisionRecord,
         BotTeamStatus,
@@ -262,8 +261,12 @@ def _service_for_pending_todo(profiles: RecordingProductProfiles, repository: ob
     )
 
     class BotTeams:
-        def get_bot_team(self, **kwargs: object) -> BotTeamDetail:
-            return BotTeamDetail(bot_team=bot_team, revisions=(revision,))
+        def get_pinned_bot_team_revision(
+            self, **kwargs: object
+        ) -> BotTeamRevisionRecord:
+            assert kwargs["bot_team_id"] == "todo_tpl_1"
+            assert kwargs["bot_team_revision_id"] == "todo_tplv_1"
+            return revision
 
     class Templates:
         def create_todo_from_template(self, **kwargs: object) -> TodoRecord:
@@ -288,7 +291,6 @@ async def test_authenticated_actor_context_and_protocol_result_are_used_by_ensur
     from agentclaw.community.core.task.todos.bot_team_models import (
         BotTeamRecord,
         BotTeamRevisionRecord,
-        BotTeamDetail,
         BotTeamStatus,
     )
     from agentclaw.community.core.task.todos.services.todo_product_creation_service import (
@@ -325,8 +327,12 @@ async def test_authenticated_actor_context_and_protocol_result_are_used_by_ensur
     )
 
     class BotTeams:
-        def get_bot_team(self, **kwargs: object) -> BotTeamDetail:
-            return BotTeamDetail(bot_team=bot_team, revisions=(revision,))
+        def get_pinned_bot_team_revision(
+            self, **kwargs: object
+        ) -> BotTeamRevisionRecord:
+            assert kwargs["bot_team_id"] == "todo_tpl_1"
+            assert kwargs["bot_team_revision_id"] == "todo_tplv_1"
+            return revision
 
     class Templates:
         def create_todo_from_template(self, **kwargs: object) -> TodoRecord:

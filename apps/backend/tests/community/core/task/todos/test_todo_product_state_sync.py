@@ -24,12 +24,9 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     RolloutList,
 )
 from agentclaw.community.core.task.todos.bot_team_models import (
-    BotTeamDetail,
     BotTeamGateFailureAction,
     BotTeamNode,
-    BotTeamRecord,
     BotTeamRevisionRecord,
-    BotTeamStatus,
 )
 from agentclaw.community.core.task.todos.errors import TodoStateConflictError
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
@@ -179,26 +176,21 @@ class _BotTeams:
     ) -> None:
         self.action = action
 
-    def get_bot_team(self, **kwargs: Any) -> BotTeamDetail:
+    def get_pinned_bot_team_revision(
+        self,
+        *,
+        bot_team_id: str,
+        bot_team_revision_id: str,
+    ) -> BotTeamRevisionRecord:
         if self.action is None:
             raise RuntimeError("Bot team policy unavailable")
-        team = BotTeamRecord(
-            bot_team_id="todo_tpl_1",
-            space_id=7,
-            name="Coding team",
-            description="",
-            status=BotTeamStatus.ACTIVE,
-            published_revision_id="todo_tplv_1",
-            created_by="creator_1",
-            updated_by="creator_1",
-            created_at=NOW,
-            updated_at=NOW,
-        )
-        revision = BotTeamRevisionRecord(
+        assert bot_team_id == "todo_tpl_1"
+        assert bot_team_revision_id == "todo_tplv_1"
+        return BotTeamRevisionRecord(
             bot_team_revision_id="todo_tplv_1",
-            bot_team_id=team.bot_team_id,
+            bot_team_id="todo_tpl_1",
             revision_no=1,
-            name=team.name,
+            name="Coding team",
             description="",
             nodes=(
                 BotTeamNode(
@@ -218,7 +210,6 @@ class _BotTeams:
             updated_at=NOW,
             product_profile_id=55,
         )
-        return BotTeamDetail(team, (revision,))
 
 
 class _Interactions:

@@ -14,6 +14,7 @@ from agentclaw.community.core.task.todos.bot_team_models import (
 )
 from agentclaw.community.core.task.todos.errors import (
     TodoSourceAlreadyImportedError,
+    TodoTemplateNotFoundError,
     TodoTemplateStateConflictError,
     TodoTemplateValidationError,
 )
@@ -118,6 +119,30 @@ class _BotTeams:
     def get_bot_team(self, **kwargs: Any) -> BotTeamDetail:
         self.calls.append(kwargs)
         return self.detail
+
+    def get_pinned_bot_team_revision(
+        self,
+        *,
+        bot_team_id: str,
+        bot_team_revision_id: str,
+    ) -> BotTeamRevisionRecord:
+        self.calls.append(
+            {
+                "bot_team_id": bot_team_id,
+                "bot_team_revision_id": bot_team_revision_id,
+            }
+        )
+        revision = next(
+            (
+                revision
+                for revision in self.detail.revisions
+                if revision.bot_team_revision_id == bot_team_revision_id
+            ),
+            None,
+        )
+        if revision is None:
+            raise TodoTemplateNotFoundError("Bot team revision is not published")
+        return revision
 
 
 class _TemplateCreation:
