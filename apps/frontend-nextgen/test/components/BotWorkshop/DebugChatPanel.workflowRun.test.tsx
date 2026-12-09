@@ -111,6 +111,22 @@ test('history renders one local card and opens the exact run in the real Task Es
   expect(read).toHaveBeenCalledTimes(readsBeforeSwitch);
 });
 
+test('retrying space initialization keeps the exact run open but switching established spaces closes it', async () => {
+  useSpaceContextStore.setState({ error: 'Space initialization failed' });
+  chat([message('first', reference)]);
+  render(<DebugChatPanel bot={bot} authenticatedUserId={humanId} />);
+  await screen.findByText('Debug workflow', { exact: false });
+  fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+  const route = await screen.findByLabelText('运行路由');
+  expect(route).toHaveTextContent('workflowId=wf&runId=run');
+  await act(async () => {
+    useSpaceContextStore.setState({ error: undefined, currentSpaceId: 42, initialized: true });
+  });
+  expect(screen.getByLabelText('运行路由')).toBe(route);
+  await act(async () => useSpaceContextStore.setState({ currentSpaceId: 43 }));
+  expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument();
+});
+
 test('an incomplete or rejected reserved tag does not invoke the SDK card loader; legacy cards still render', async () => {
   const sdk = jest.requireActual('@tc-chat/ui/es/MarkdownRender/plugins/components/AixUiComponent');
   const mount = jest.spyOn(sdk, 'AixUiComponent').mockImplementation(() => <div>Legacy card</div>);

@@ -98,16 +98,22 @@ export function DebugChatPanel({
   // During space initialization an open request would be lost when the drawer scope changes.
   // Once initialization fails, let Task Escort show its existing error and retry UI.
   const spaceResolved = useSpaceContext((state) => state.initialized || !!state.error);
-  const conversationKey = JSON.stringify([
+  const chatScope = [
     identityId,
-    spaceId,
     chatBot.realBotId,
     chatBot.ownerId,
     chatBot.engineOwnerId,
     chatBot.runtimeStage,
     session?.sessionId,
-  ]);
-  const { history: escortHistory, openRun, requestClose } = useTaskEscortPanelNavigation(conversationKey);
+  ];
+  const conversationKey = JSON.stringify([...chatScope, spaceId]);
+  const [drawerSpace, setDrawerSpace] = useState({ id: spaceId, generation: 0 });
+  // First resolution can be a retry from inside the drawer. Retain its exact run route,
+  // but invalidate the drawer as soon as it leaves an established space.
+  const drawerGeneration = drawerSpace.generation + Number(drawerSpace.id !== undefined && drawerSpace.id !== spaceId);
+  if (drawerSpace.id !== spaceId) setDrawerSpace({ id: spaceId, generation: drawerGeneration });
+  const drawerKey = JSON.stringify([...chatScope, drawerGeneration]);
+  const { history: escortHistory, openRun, requestClose } = useTaskEscortPanelNavigation(drawerKey);
   const [openEscortHistory, setOpenEscortHistory] = useState<typeof escortHistory | null>(null);
   const workflowRunTriggerRef = useMemo(() => ({ current: null as HTMLElement | null }), [escortHistory]);
   const openWorkflowRun = useCallback(
@@ -339,7 +345,7 @@ export function DebugChatPanel({
     <div className="relative flex h-full min-w-0 flex-1">
       {debugPane}
       <TaskEscortPanel
-        key={conversationKey}
+        key={drawerKey}
         open={openEscortHistory === escortHistory}
         history={escortHistory}
         onClose={closeWorkflowRun}
