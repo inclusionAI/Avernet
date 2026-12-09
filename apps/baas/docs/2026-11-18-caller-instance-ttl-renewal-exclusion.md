@@ -33,8 +33,25 @@ stops renewing:
 - `OrmDeviceBindingRepository.list_bindings_by_id_asc` and
   `list_baas_devices_by_id_asc` (legacy engine / rollback path).
 
-The `baas_device` side joins by `device_uuid = ac_entity_device_binding.device_id`,
-which is the identity the Caller provisioning path already records.
+The `baas_device` side cannot join on
+`device_uuid = ac_entity_device_binding.device_id`: the Caller binding records
+the BaaS bot uuid (`BOT-<hex>`) in `device_id`, while `baas_device.device_uuid`
+is always a device uuid (`DEVICE-<hex>`). The two identifier spaces never
+overlap. The matching device is resolved through the published bot-device
+relation instead:
+
+```
+ac_entity_device_binding.device_id == baas_bot.bot_uuid
+  -> baas_bot.id == baas_bot_device_rel.bot_id
+  -> baas_bot_device_rel.device_uuid == baas_device.device_uuid
+```
+
+This is the same chain already used by
+`OrmDeviceBindingRepository._query_personal_devices_baas` and the device
+ownership paths; no new column, table or lifecycle is introduced. Both
+renewal engines share the predicates in
+`src/secbaas/community/core/repository/caller_instance.py` so the device-side
+and binding-side exclusions cannot drift.
 
 ## Non-goals (long-term goal)
 

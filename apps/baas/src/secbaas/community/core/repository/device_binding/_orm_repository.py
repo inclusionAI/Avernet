@@ -10,6 +10,10 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from secbaas.community.core.repository import OrmConnectionMixin, with_orm_session
+from secbaas.community.core.repository.caller_instance import (
+    caller_instance_device_exists,
+    not_caller_instance_binding,
+)
 from secbaas.community.core.repository.device import DeviceModel
 from secbaas.community.logger import get_logger
 
@@ -406,7 +410,7 @@ class OrmDeviceBindingRepository(OrmConnectionMixin, DeviceBindingRepository):
         支持 keyset 游标分页：仅以 id 排序，``id > last_id`` 保证游标逐页推进，
         不会因 TTL 续期失败/相同而困在队列头部。
         """
-        from sqlalchemy import func, or_
+        from sqlalchemy import func
 
         due_ttl = (datetime.now() + timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
 
@@ -422,12 +426,8 @@ class OrmDeviceBindingRepository(OrmConnectionMixin, DeviceBindingRepository):
                 DeviceBindingModel.id > last_id,
                 # Per-Caller container bindings (apply_reason=caller_instance:*)
                 # are deliberately outside the TTL renewal universe so idle
-                # caller containers can expire; see the arca_ttl repository for
-                # the shared identifier contract.
-                or_(
-                    DeviceBindingModel.apply_reason.is_(None),
-                    ~DeviceBindingModel.apply_reason.like("caller_instance:%"),
-                ),
+                # caller containers can expire; shared with the deadline engine.
+                not_caller_instance_binding(),
             )
             .order_by(DeviceBindingModel.id.asc())
             .limit(limit)
@@ -1486,12 +1486,9 @@ class OrmDeviceBindingRepository(OrmConnectionMixin, DeviceBindingRepository):
 
         支持 keyset 游标分页：仅以 id 排序，``id > last_id`` 保证游标逐页推进。
         """
-        from sqlalchemy import func, select
+        from sqlalchemy import func
 
         due_ttl = (datetime.now() + timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
-        caller_device_ids = select(DeviceBindingModel.device_id).where(
-            DeviceBindingModel.apply_reason.like("caller_instance:%")
-        )
 
         rows = (
             self._session.query(DeviceModel)
@@ -1507,8 +1504,11 @@ class OrmDeviceBindingRepository(OrmConnectionMixin, DeviceBindingRepository):
                 ).op("<=")(due_ttl),
                 DeviceModel.id > last_id,
                 # Exclude the baas_device row of any per-Caller container so
-                # both legacy TTL groups agree on caller exclusion.
-                ~DeviceModel.device_uuid.in_(caller_device_ids),
+                # both legacy TTL groups agree on caller exclusion. The
+                # binding's device_id is a BOT-* bot uuid, not a device_uuid,
+                # so the real device is resolved through baas_bot and
+                # baas_bot_device_rel (shared with the deadline engine).
+                ~caller_instance_device_exists(),
             )
             .order_by(DeviceModel.id.asc())
             .limit(limit)

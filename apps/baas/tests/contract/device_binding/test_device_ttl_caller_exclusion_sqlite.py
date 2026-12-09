@@ -6,8 +6,9 @@ them so an idle caller container keeps its own TTL instead of being renewed
 forever:
 
 * ``list_bindings_by_id_asc`` — the ac_entity_device_binding group
-* ``list_baas_devices_by_id_asc`` — the baas_device group (the device row's
-  ``device_uuid`` equals the caller binding's ``device_id``)
+* ``list_baas_devices_by_id_asc`` — the baas_device group, where the device is
+  reached through ``baas_bot`` + ``baas_bot_device_rel`` (the binding's
+  ``device_id`` is the BaaS ``BOT-*`` bot uuid, never a ``DEVICE-*`` uuid)
 """
 
 from __future__ import annotations
@@ -15,6 +16,10 @@ from __future__ import annotations
 import pytest
 
 from secbaas.community.core.database import db_manager
+from secbaas.community.core.repository.bot._orm_model import BotModel
+from secbaas.community.core.repository.bot_device_rel._orm_model import (
+    BotDeviceRelModel,
+)
 from secbaas.community.core.repository.device._orm_model import DeviceModel
 from secbaas.community.core.repository.device_binding import (
     OrmDeviceBindingRepository,
@@ -97,6 +102,39 @@ def _seed_device(
         )
 
 
+def _seed_bot(*, id_val: int, bot_uuid: str) -> None:
+    with db_manager.orm_session() as session:
+        session.add(
+            BotModel(
+                id=id_val,
+                bot_uuid=bot_uuid,
+                tenant="tenant-t",
+                env=ENV,
+                domain="",
+                creator="creator-c",
+                modifier="modifier-m",
+                status="ACTIVE",
+                is_deleted=0,
+            )
+        )
+
+
+def _seed_bot_device_rel(*, bot_id: int, device_uuid: str) -> None:
+    with db_manager.orm_session() as session:
+        session.add(
+            BotDeviceRelModel(
+                bot_id=bot_id,
+                device_uuid=device_uuid,
+                tenant="tenant-t",
+                env=ENV,
+                domain="",
+                creator="creator-c",
+                modifier="modifier-m",
+                is_deleted=0,
+            )
+        )
+
+
 def test_list_bindings_excludes_caller_instance_binding(repo):
     _seed_binding(
         id_val=1,
@@ -125,13 +163,34 @@ def test_list_bindings_excludes_caller_instance_binding(repo):
 def test_list_baas_devices_excludes_caller_instance_device(repo):
     _seed_binding(
         id_val=1,
-        device_id="caller-device",
+        device_id="BOT-caller",
         device_provider="baas",
         apply_reason="caller_instance:bot-1",
     )
-    _seed_device(id_val=10, device_uuid="caller-device", sandbox_id="sb-caller")
-    _seed_device(id_val=11, device_uuid="normal-device", sandbox_id="sb-normal")
+    _seed_bot(id_val=100, bot_uuid="BOT-caller")
+    _seed_bot_device_rel(bot_id=100, device_uuid="DEVICE-caller")
+    _seed_device(id_val=10, device_uuid="DEVICE-caller", sandbox_id="sb-caller")
+    _seed_device(id_val=11, device_uuid="DEVICE-normal", sandbox_id="sb-normal")
 
     rows = repo.list_baas_devices_by_id_asc(limit=100)
 
     assert [row["id"] for row in rows] == [11]
+
+
+def test_list_baas_devices_keeps_unlinked_bot_uuid_device(repo):
+    """A BOT-* device uuid with no bot-device relation must stay renewable.
+
+    The former ``device_id == device_uuid`` predicate could match such a row
+    by accident; the relation-based predicate must not.
+    """
+    _seed_binding(
+        id_val=4,
+        device_id="BOT-unlinked",
+        device_provider="baas",
+        apply_reason="caller_instance:bot-4",
+    )
+    _seed_device(id_val=12, device_uuid="BOT-unlinked", sandbox_id="sb-unlinked")
+
+    rows = repo.list_baas_devices_by_id_asc(limit=100)
+
+    assert [row["id"] for row in rows] == [12]
