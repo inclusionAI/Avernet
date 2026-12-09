@@ -3,11 +3,11 @@
 use std::{collections::HashSet, sync::Arc};
 
 use async_trait::async_trait;
-use bcs_service_api::application::ConnectService;
 use bcs_service_api::core::{
     GroupMutationCommand, GroupMutationKind, SessionAuthorizationCoreService,
 };
 use bcs_service_api::port::bot_authority::BotAuthorityPort;
+use bcs_service_api::port::repo::EdgeGrantRepoPort;
 use bcs_service_api::port::{NoopParticipantViewBindingPort, ParticipantViewBindingPort};
 
 use crate::noop::{
@@ -18,7 +18,7 @@ use bcs_service_api::{
     ActorKind, ActorStatus, BotRegistryCoreService, BotRuntimeConnectionService,
     CanResolveInteraction, CanResolveInteractionCommand,
     ChannelBindingCleanupPort, CollaborationRuntimeService, DeliveryType, DmActorSpec,
-    DmCreateCommand, DmCreateResult, FriendCoreService, Group as DomainGroup,
+    DmCreateCommand, DmCreateResult, Group as DomainGroup,
     GroupAddMemberCommand, GroupAddMemberResult, GroupCoreService, GroupCreateCommand,
     GroupDeleteCommand, GroupDeleteResult, GroupDetailCommand, GroupDetailResult, GroupKind,
     GroupListCommand, GroupListEntry, GroupListResult, GroupManagementService,
@@ -73,8 +73,13 @@ pub struct GroupManagement {
     catalog_label_policy:Arc<bcs_service_api::types::catalog_labels::CatalogLabelPolicy>,
     group: Arc<dyn GroupCoreService>,
     registry: Arc<dyn BotRegistryCoreService>,
-    friend: Arc<dyn FriendCoreService>,
-    friend_connect: Option<Arc<dyn ConnectService>>,
+    /// The ONLY friendship predicate for collaboration admission: a live
+    /// active-default-profile edge in `config.relation_env`, read fallibly.
+    edge_grants: Arc<dyn EdgeGrantRepoPort>,
+    /// Enable switch for the Human friend-sponsorship admission leg. The
+    /// reads themselves go through `edge_grants`; without the sponsorship
+    /// enabled there is no friendship fallback at all (never a legacy read).
+    friend_sponsorship: bool,
     relation: Arc<dyn RelationCoreService>,
     config: GroupConfig,
     system_message: Arc<dyn bcs_service_api::SystemMessageService>,
@@ -231,7 +236,7 @@ impl GroupManagement {
     pub fn new(
         group: Arc<dyn GroupCoreService>,
         registry: Arc<dyn BotRegistryCoreService>,
-        friend: Arc<dyn FriendCoreService>,
+        edge_grants: Arc<dyn EdgeGrantRepoPort>,
         relation: Arc<dyn RelationCoreService>,
         config: GroupConfig,
         session_management: Arc<dyn SessionManagementService>,
@@ -241,8 +246,8 @@ impl GroupManagement {
             catalog_label_policy:Arc::default(),
             group,
             registry,
-            friend,
-            friend_connect: None,
+            edge_grants,
+            friend_sponsorship: false,
             relation,
             config,
             system_message,
@@ -258,9 +263,12 @@ impl GroupManagement {
         }
     }
 
-    /// Wire live edge-based Human friendship for ordinary Group creation.
-    pub fn with_friend_connect(mut self, connect: Arc<dyn ConnectService>) -> Self {
-        self.friend_connect = Some(connect);
+    /// Enable the Human friend-sponsorship admission leg for ordinary Group
+    /// creation. The sponsorship itself reads live default-profile edges
+    /// from `edge_grants`; when this is never enabled there is no
+    /// friendship fallback (never a legacy-table read).
+    pub fn with_friend_sponsorship(mut self) -> Self {
+        self.friend_sponsorship = true;
         self
     }
 
@@ -425,12 +433,12 @@ impl GroupManagement {
     pub fn with_defaults(
         group: Arc<dyn GroupCoreService>,
         registry: Arc<dyn BotRegistryCoreService>,
-        friend: Arc<dyn FriendCoreService>,
+        edge_grants: Arc<dyn EdgeGrantRepoPort>,
     ) -> Self {
         Self::new(
             group,
             registry,
-            friend,
+            edge_grants,
             Arc::new(EmptyRelationCoreService),
             Default::default(),
             Arc::new(EmptySessionManagementService),

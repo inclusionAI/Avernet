@@ -39,7 +39,6 @@ use super::*;
     struct Fixture {
         facade: EdgeConnectFriendService,
         events: Arc<tokio::sync::Mutex<Vec<FriendConnectNotificationCommand>>>,
-        writeback: Arc<RecordingWriteback>,
         requests: Arc<dyn PermissionRequestRepoPort>,
     }
 
@@ -73,10 +72,8 @@ use super::*;
 
         let recorder = RecordingFriendConnectNotificationPort::default();
         let events = recorder.events.clone();
-        let writeback = Arc::new(RecordingWriteback::default());
         let connect: Arc<dyn ConnectService> = Arc::new(
-            service_with_notification(&eg, &pp, &rq, &bc, Arc::new(recorder))
-                .with_friendship_writeback(Some(writeback.clone())),
+            service_with_notification(&eg, &pp, &rq, &bc, Arc::new(recorder)),
         );
         let registry: Arc<dyn BotRegistryCoreService> = Arc::new(registry);
         let facade = EdgeConnectFriendService::new(connect, registry);
@@ -84,7 +81,6 @@ use super::*;
         Fixture {
             facade,
             events,
-            writeback,
             requests: rq,
         }
     }
@@ -262,13 +258,11 @@ use super::*;
         assert_eq!(request.from_bot, "botA");
         assert_eq!(request.to_bot, "botB");
 
-        // Coexistence: the edge→legacy reverse sync must still mirror the
-        // Bot↔Bot friendship into `bcs_friendships`.
-        assert_eq!(
-            fx.writeback.calls(),
-            vec!["add:botA:botB".to_string()],
-            "auto-approved Bot↔Bot connect writes back the legacy friendship"
-        );
+        let friends = fx.facade.list_friends(ListFriendsCommand {
+            caller_actor_id: "botA".into(), target_actor_id: "botA".into(),
+        }).await.expect("edge-backed friends");
+        assert_eq!(friends.len(), 1);
+        assert_eq!(friends[0].bot_uuid, "botB");
         assert!(
             fx.events.lock().await.is_empty(),
             "auto-approved connects emit no approval notification"

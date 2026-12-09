@@ -4,7 +4,6 @@
 //! emulates the authoritative viewer-dimension/edge filtering the real store
 //! applies before pagination and records the exact queries the Core sends.
 
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -16,7 +15,7 @@ use bcs_service_api::{
     BotCandidateSearchCoreService, BotCandidateSearchMode, BotCandidateVisibility, BotCapabilities,
     BotControlPlaneCandidate, BotControlPlaneCoreService, BotControlPlaneDescriptor,
     BotControlPlaneOwnedQuery, BotControlPlanePatch, BotControlPlaneRecord, BotControlPlaneView,
-    BotRegistryCoreService, BotSearchCandidateQuery, FriendCheckInStrategy, FriendCoreService,
+    BotRegistryCoreService, BotSearchCandidateQuery, FriendCheckInStrategy,
     ServiceError, ServiceResult, UserVisibility, WorkerProfile, WorkerRecommendCommand,
     WorkerRecommendResult, WorkerRecommendation, WorkerRecommendationScope,
 };
@@ -73,50 +72,6 @@ impl WorkerProfileCoreService for RecordingWorkerProfiles {
     }
 }
 
-struct StaticFriends {
-    friend_ids: HashSet<String>,
-}
-
-impl StaticFriends {
-    fn new(friend_ids: &[&str]) -> Self {
-        Self {
-            friend_ids: friend_ids.iter().map(|id| (*id).to_string()).collect(),
-        }
-    }
-}
-
-#[async_trait]
-impl FriendCoreService for StaticFriends {
-    async fn list_friends(&self, _bot_id: &str) -> Vec<String> {
-        self.friend_ids.iter().cloned().collect()
-    }
-
-    async fn are_friends(&self, _bot_a: &str, bot_b: &str) -> bool {
-        self.friend_ids.contains(bot_b)
-    }
-
-    async fn are_all_friends(&self, _bot_id: &str, others: &[String]) -> ServiceResult<()> {
-        let missing: Vec<String> = others
-            .iter()
-            .filter(|id| !self.friend_ids.contains(id.as_str()))
-            .cloned()
-            .collect();
-        if missing.is_empty() {
-            Ok(())
-        } else {
-            Err(ServiceError::NotFriends(missing))
-        }
-    }
-
-    async fn add_friendship(&self, _bot_a: &str, _bot_b: &str) -> ServiceResult<()> {
-        Ok(())
-    }
-
-    async fn remove_all_friendships(&self, _bot_id: &str) -> ServiceResult<usize> {
-        Ok(0)
-    }
-}
-
 fn semantic_result(
     recommendations: Vec<WorkerRecommendation>,
     raw: serde_json::Value,
@@ -155,11 +110,15 @@ async fn register_bot(registry: &BotCore, id: &str, name: &str, visibility: &str
 
 fn core(
     registry: Arc<BotCore>,
-    friends: Arc<StaticFriends>,
     profiles: Arc<RecordingWorkerProfiles>,
     min_score: f64,
 ) -> BotCandidateSearchCore {
-    BotCandidateSearchCore::new(registry, friends, profiles, min_score)
+    BotCandidateSearchCore::new(
+        registry,
+        Arc::new(bcs_test_support::NoopEdgeGrantRepo),
+        profiles,
+        min_score,
+    )
 }
 
 /// Control-plane stub that emulates the authoritative viewer-dimension
@@ -391,12 +350,16 @@ fn authorized_query(
 
 fn core_with_control_plane(
     registry: Arc<BotCore>,
-    friends: Arc<StaticFriends>,
     profiles: Arc<dyn WorkerProfileCoreService>,
     min_score: f64,
     control_plane: Arc<FakeControlPlane>,
 ) -> BotCandidateSearchCore {
-    BotCandidateSearchCore::new(registry, friends, profiles, min_score)
+    BotCandidateSearchCore::new(
+        registry,
+        Arc::new(bcs_test_support::NoopEdgeGrantRepo),
+        profiles,
+        min_score,
+    )
         .with_control_plane(control_plane)
 }
 
@@ -446,7 +409,6 @@ async fn authorized_human_search_keeps_authorized_subset_in_provider_order() {
     ));
     let service = core_with_control_plane(
         registry,
-        Arc::new(StaticFriends::new(&["public"])),
         profiles.clone(),
         0.25,
         control_plane.clone(),
@@ -532,7 +494,6 @@ async fn authorized_bot_discovery_keeps_legacy_recall_scope() {
     ));
     let service = core_with_control_plane(
         registry,
-        Arc::new(StaticFriends::new(&[])),
         profiles.clone(),
         0.0,
         control_plane,
@@ -584,7 +545,6 @@ async fn authorized_collaboration_uses_all_visibilities_for_both_viewers() {
         ));
         let service = core_with_control_plane(
             registry,
-            Arc::new(StaticFriends::new(&[])),
             profiles.clone(),
             0.0,
             control_plane,
@@ -632,7 +592,6 @@ async fn authorized_human_collaboration_rejects_protected_non_friend_and_accepts
     ));
     let service = core_with_control_plane(
         registry,
-        Arc::new(StaticFriends::new(&[])),
         profiles.clone(),
         0.0,
         control_plane,
@@ -694,7 +653,6 @@ async fn authorized_semantic_subset_missing_from_registry_returns_empty_semantic
     ));
     let service = core_with_control_plane(
         registry,
-        Arc::new(StaticFriends::new(&[])),
         profiles.clone(),
         0.0,
         control_plane.clone(),
@@ -744,7 +702,6 @@ async fn authorized_search_falls_back_to_viewer_scoped_name_without_provider() {
     ]));
     let service = core_with_control_plane(
         registry,
-        Arc::new(StaticFriends::new(&[])),
         Arc::new(EmptyWorkerProfileCoreService),
         0.0,
         control_plane.clone(),
@@ -802,7 +759,6 @@ async fn authorized_search_falls_back_when_the_recommendation_service_fails() {
     ));
     let service = core_with_control_plane(
         registry,
-        Arc::new(StaticFriends::new(&[])),
         profiles.clone(),
         0.0,
         control_plane.clone(),
@@ -860,7 +816,6 @@ async fn authorized_search_falls_back_only_after_recommendations_are_filtered_ou
     ));
     let service = core_with_control_plane(
         registry,
-        Arc::new(StaticFriends::new(&[])),
         profiles.clone(),
         0.0,
         control_plane.clone(),
@@ -909,7 +864,6 @@ async fn authorized_search_propagates_control_plane_failure_without_fallback() {
     ));
     let service = core_with_control_plane(
         registry,
-        Arc::new(StaticFriends::new(&[])),
         profiles,
         0.0,
         control_plane.clone(),
@@ -941,7 +895,6 @@ async fn authorized_search_requires_control_plane_wiring() {
     ));
     let service = core(
         registry,
-        Arc::new(StaticFriends::new(&[])),
         profiles,
         0.0,
     );

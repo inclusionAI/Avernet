@@ -30,7 +30,7 @@ pub async fn run_edge_grant_repo_contract<T: EdgeGrantRepoPort + ?Sized>(
 ) {
     // 1. No friend edge initially (no grants seeded for this human→target pair).
     assert!(
-        !repo.has_friend_edge(human, target_bot, env).await,
+        !repo.has_friend_edge(human, target_bot, env).await.unwrap(),
         "no friend edge before any grant"
     );
 
@@ -58,11 +58,11 @@ pub async fn run_edge_grant_repo_contract<T: EdgeGrantRepoPort + ?Sized>(
 
     // 4. has_friend_edge both directions (D12 symmetric).
     assert!(
-        repo.has_friend_edge(human, target_bot, env).await,
+        repo.has_friend_edge(human, target_bot, env).await.unwrap(),
         "friend edge after insert (forward)"
     );
     assert!(
-        repo.has_friend_edge(target_bot, human, env).await,
+        repo.has_friend_edge(target_bot, human, env).await.unwrap(),
         "friend edge after insert (reverse)"
     );
 
@@ -75,6 +75,7 @@ pub async fn run_edge_grant_repo_contract<T: EdgeGrantRepoPort + ?Sized>(
     assert!(
         repo.list_friends(human, env)
             .await
+            .unwrap()
             .iter()
             .any(|f| f == target_bot),
         "target appears in human's friend list"
@@ -96,6 +97,7 @@ pub async fn run_edge_grant_repo_contract<T: EdgeGrantRepoPort + ?Sized>(
     let friends2: Vec<_> = repo
         .list_friends(human, env)
         .await
+        .unwrap()
         .into_iter()
         .filter(|f| f == target_bot)
         .collect();
@@ -128,7 +130,7 @@ pub async fn run_edge_grant_repo_contract<T: EdgeGrantRepoPort + ?Sized>(
     //    wrong-ref edge cannot substitute for a friend edge).
     repo.revoke_grant(edge_id, env).await.unwrap();
     assert!(
-        !repo.has_friend_edge(human, target_bot, env).await,
+        !repo.has_friend_edge(human, target_bot, env).await.unwrap(),
         "revoked friend edge → not friends (wrong-ref does not count)"
     );
     assert_eq!(

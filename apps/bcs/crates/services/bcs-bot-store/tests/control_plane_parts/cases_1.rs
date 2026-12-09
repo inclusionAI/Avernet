@@ -353,16 +353,7 @@ async fn persistent_control_plane_candidates_apply_purpose_and_stable_ordering()
         )
         .await;
     }
-    db.execute(DbStatement::with_params(
-        "INSERT INTO bcs_friendships (left_bot, right_bot, env) VALUES (?, ?, ?)",
-        vec![
-            Value::from("acting"),
-            Value::from("private-friend"),
-            Value::from("dev"),
-        ],
-    ))
-    .await
-    .expect("insert friendship");
+    seed_active_friend(db.as_ref(), "acting", "private-friend", 1).await;
 
     let (discovery, total) = repo
         .list_control_plane_candidates(BotCandidateReadQuery {

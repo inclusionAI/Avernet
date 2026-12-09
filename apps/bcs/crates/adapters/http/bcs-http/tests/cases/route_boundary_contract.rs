@@ -53,7 +53,6 @@ fn selected_routes_do_not_import_concrete_service_crates() {
         "use bcs_group::",
         "use bcs_message_flow::",
         "use bcs_routing::",
-        "use bcs_friend::",
     ];
 
     for route in ROUTES {

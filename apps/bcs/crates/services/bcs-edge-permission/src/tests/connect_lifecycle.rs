@@ -40,7 +40,7 @@ use super::*;
         assert_eq!(active.len(), 1);
         let default_id = eg.get_default_profile_id("x:auto1", "dev").await;
         assert_eq!(active[0].grant_ref_id, default_id.unwrap());
-        assert!(eg.has_friend_edge("human_1", "x:auto1", "dev").await);
+        assert!(eg.has_friend_edge("human_1", "x:auto1", "dev").await.unwrap());
 
         // The request is approved, decided_by=auto, backfilled with edge_id.
         let r = rq.get(&res.request_ids[0], "dev").await.expect("approved req");
@@ -74,7 +74,7 @@ use super::*;
             rev[0].grant_ref_id,
             eg.get_default_profile_id("x:botA", "dev").await.unwrap()
         );
-        assert!(eg.has_friend_edge("x:botA", "x:botB", "dev").await);
+        assert!(eg.has_friend_edge("x:botA", "x:botB", "dev").await.unwrap());
     }
     #[tokio::test]
     async fn already_friends_is_idempotent_approved() {
@@ -133,7 +133,7 @@ use super::*;
         let r = rq.get(&rid, "dev").await.expect("request still exists");
         assert_eq!(r.status, RequestStatus::Approved);
         assert_eq!(r.edge_id, Some(edge_ids[0]));
-        assert!(eg.has_friend_edge("human_1", "x:appr", "dev").await);
+        assert!(eg.has_friend_edge("human_1", "x:appr", "dev").await.unwrap());
         assert!(eg.list_active_grants("x:appr", "human_1", "dev").await.is_empty());
         let bot_friends = svc.list_friends("x:appr").await.expect("bot friends");
         assert_eq!(bot_friends.len(), 1);
@@ -225,7 +225,7 @@ use super::*;
             .expect("rev present");
         assert_eq!(fwd.status, RequestStatus::Approved);
         assert_eq!(rev.status, RequestStatus::Approved);
-        assert!(eg.has_friend_edge("x:bbA", "x:bbB", "dev").await);
+        assert!(eg.has_friend_edge("x:bbA", "x:bbB", "dev").await.unwrap());
     }
     #[tokio::test]
     async fn reject_does_not_build_edge() {
@@ -284,83 +284,6 @@ use super::*;
         assert_eq!(r2.status, RequestStatus::Cancelled);
     }
     #[tokio::test]
-    async fn sync_add_friendship_bot_to_bot_writes_two_default_edges_idempotently() {
-        let (eg, pp, rq, bc, _db) = assemble().await;
-        let svc = service(&eg, &pp, &rq, &bc);
-
-        svc.sync_add_friendship("x:syncA", "x:syncB").await.expect("sync add");
-        svc.sync_add_friendship("x:syncA", "x:syncB").await.expect("sync add idempotent");
-
-        let a_to_b = eg.list_active_grants("x:syncA", "x:syncB", "dev").await;
-        let b_to_a = eg.list_active_grants("x:syncB", "x:syncA", "dev").await;
-        assert_eq!(a_to_b.len(), 1);
-        assert_eq!(b_to_a.len(), 1);
-        assert_eq!(
-            a_to_b[0].grant_ref_id,
-            pp.get_active_default("x:syncB", "dev").await.unwrap().permission_profile_id
-        );
-        assert_eq!(
-            b_to_a[0].grant_ref_id,
-            pp.get_active_default("x:syncA", "dev").await.unwrap().permission_profile_id
-        );
-    }
-    #[tokio::test]
-    async fn sync_add_friendship_normalizes_bot_human_to_human_bot_edge() {
-        let (eg, pp, rq, bc, _db) = assemble().await;
-        let svc = service(&eg, &pp, &rq, &bc);
-
-        svc.sync_add_friendship("x:human_target", "human_1").await.expect("sync add");
-
-        let human_to_bot = eg.list_active_grants("human_1", "x:human_target", "dev").await;
-        let bot_to_human = eg.list_active_grants("x:human_target", "human_1", "dev").await;
-        assert_eq!(human_to_bot.len(), 1);
-        assert!(bot_to_human.is_empty(), "Bot→Human edge must not be created");
-        assert_eq!(
-            human_to_bot[0].grant_ref_id,
-            pp.get_active_default("x:human_target", "dev").await.unwrap().permission_profile_id
-        );
-    }
-    #[tokio::test]
-    async fn sync_add_friendship_uses_service_env() {
-        let (eg, pp, rq, bc, _db) = assemble().await;
-        let svc = service_in_env(&eg, &pp, &rq, &bc, "pre");
-
-        svc.sync_add_friendship("x:envA", "x:envB").await.expect("sync add");
-
-        assert!(eg.has_friend_edge("x:envA", "x:envB", "pre").await);
-        assert!(!eg.has_friend_edge("x:envA", "x:envB", "dev").await);
-        assert!(pp.get_active_default("x:envA", "pre").await.is_some());
-        assert!(pp.get_active_default("x:envA", "dev").await.is_none());
-    }
-    #[tokio::test]
-    async fn sync_remove_friendship_revokes_only_default_friend_edges() {
-        let (eg, pp, rq, bc, _db) = assemble().await;
-        let svc = service(&eg, &pp, &rq, &bc);
-
-        svc.sync_add_friendship("human_1", "x:sync_keep").await.expect("sync add");
-        eg.insert_grant(EdgeGrant {
-            edge_id: 0,
-            env: "dev".to_string(),
-            from_id: "human_1".to_string(),
-            to_id: "x:sync_keep".to_string(),
-            grant_kind: GrantKind::PermissionProfile,
-            grant_ref_id: 4002,
-            rules: None,
-            status: EdgeStatus::Approved,
-            originator_policy_type: OriginatorPolicyType::Any,
-            originator_policy_data: None,
-        })
-        .await
-        .expect("insert non-friend edge");
-
-        svc.sync_remove_friendship("human_1", "x:sync_keep").await.expect("sync remove");
-
-        assert!(!eg.has_friend_edge("human_1", "x:sync_keep", "dev").await);
-        let active = eg.list_active_grants("human_1", "x:sync_keep", "dev").await;
-        assert_eq!(active.len(), 1);
-        assert_eq!(active[0].grant_ref_id, 4002);
-    }
-    #[tokio::test]
     async fn revoke_friend_human_to_bot_one_edge() {
         let (eg, pp, rq, bc, db) = assemble().await;
         seed_bot(&db, "x:unf", "protected", "protected", "OPEN", "online", Some("85020")).await;
@@ -370,11 +293,11 @@ use super::*;
             .await
             .expect("auto connect");
         assert_eq!(created.edge_ids.len(), 1);
-        assert!(eg.has_friend_edge("human_1", "x:unf", "dev").await);
+        assert!(eg.has_friend_edge("human_1", "x:unf", "dev").await.unwrap());
 
         let n = svc.revoke_friend("human_1", "x:unf", None).await.expect("revoke ok");
         assert_eq!(n.len(), 1, "Human→Bot: revoked exactly 1 friend edge");
-        assert!(!eg.has_friend_edge("human_1", "x:unf", "dev").await);
+        assert!(!eg.has_friend_edge("human_1", "x:unf", "dev").await.unwrap());
     }
     #[tokio::test]
     async fn revoke_friend_bot_to_bot_two_edges() {
@@ -383,11 +306,11 @@ use super::*;
         seed_bot(&db, "x:uB", "protected", "protected", "OPEN", "online", Some("85020")).await;
         let svc = service(&eg, &pp, &rq, &bc);
         svc.create_connect("x:uA", "x:uB", None, None).await.expect("connect");
-        assert!(eg.has_friend_edge("x:uA", "x:uB", "dev").await);
+        assert!(eg.has_friend_edge("x:uA", "x:uB", "dev").await.unwrap());
 
         let n = svc.revoke_friend("x:uA", "x:uB", None).await.expect("revoke ok");
         assert_eq!(n.len(), 2, "Bot↔Bot: revoked both friend edges");
-        assert!(!eg.has_friend_edge("x:uA", "x:uB", "dev").await);
+        assert!(!eg.has_friend_edge("x:uA", "x:uB", "dev").await.unwrap());
     }
     #[tokio::test]
     async fn revoke_friend_leaves_non_default_edges() {
@@ -439,7 +362,7 @@ use super::*;
             .await
             .expect("unfriend");
         assert_eq!(revoked, first.edge_ids, "the friend edge is revoked");
-        assert!(!eg.has_friend_edge("human_1", "x:refriend", "dev").await);
+        assert!(!eg.has_friend_edge("human_1", "x:refriend", "dev").await.unwrap());
 
         let renewed = svc
             .create_connect("human_1", "x:refriend", None, None)
@@ -451,7 +374,7 @@ use super::*;
             "the revoked row is reactivated in place instead of returning a stale id"
         );
         assert!(
-            eg.has_friend_edge("human_1", "x:refriend", "dev").await,
+            eg.has_friend_edge("human_1", "x:refriend", "dev").await.unwrap(),
             "refriend must be visible to has_friend_edge"
         );
         let friends = svc.list_friends("human_1").await.expect("human friends");
@@ -476,7 +399,7 @@ use super::*;
             .await
             .expect("unfriend");
         assert_eq!(revoked, first.edge_ids, "both friend edges are revoked");
-        assert!(!eg.has_friend_edge("x:rA", "x:rB", "dev").await);
+        assert!(!eg.has_friend_edge("x:rA", "x:rB", "dev").await.unwrap());
 
         let renewed = svc
             .create_connect("x:rA", "x:rB", None, None)
@@ -484,7 +407,7 @@ use super::*;
             .expect("reconnect after unfriend");
         assert_eq!(renewed.status, ConnectStatus::Approved);
         assert_eq!(renewed.edge_ids, first.edge_ids, "both rows reactivate in place");
-        assert!(eg.has_friend_edge("x:rA", "x:rB", "dev").await);
+        assert!(eg.has_friend_edge("x:rA", "x:rB", "dev").await.unwrap());
         assert_eq!(svc.list_friends("x:rA").await.expect("friends").len(), 1);
         assert_eq!(svc.list_friends("x:rB").await.expect("friends").len(), 1);
     }
@@ -552,7 +475,7 @@ use super::*;
             [0, 1],
             "exactly one concurrent call performs the transition {transition_counts:?}"
         );
-        assert!(!eg.has_friend_edge("human_1", "x:race", "dev").await);
+        assert!(!eg.has_friend_edge("human_1", "x:race", "dev").await.unwrap());
         assert_eq!(
             events.lock().await.len(),
             1,
@@ -592,7 +515,7 @@ use super::*;
                 "round {round}: exactly one relation winner transitions both edges {counts:?}"
             );
             assert!(
-                !eg.has_friend_edge("x:managedA", "x:friendB", "dev").await,
+                !eg.has_friend_edge("x:managedA", "x:friendB", "dev").await.unwrap(),
                 "round {round}: both directions are revoked"
             );
             assert_eq!(

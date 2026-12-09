@@ -13,7 +13,7 @@ fi
 targets=(
   "crates/services/bcs-bot/src"
   "crates/services/bcs-group/src"
-  "crates/services/bcs-friend/src"
+  "crates/services/bcs-routing/src"
   "crates/services/bcs-relation/src"
   "crates/services/bcs-dist-connector/src"
 )

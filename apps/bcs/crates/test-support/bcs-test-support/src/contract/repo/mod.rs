@@ -32,8 +32,7 @@ use bcs_service_api::port::repo::{
 use bcs_service_api::types::{EventDeliveryStatus, EventSubscriptionStatus};
 use bcs_service_api::{
     BindingChannel, BotCapabilities, BotControlPlaneRepoPort, BotRepoPort, DefaultDelivery,
-    FriendRepoPort, FriendRequest, FriendRequestDirection, FriendRequestRepoPort,
-    FriendRequestStatus, Group, GroupKind, GroupMutableFieldsPatch,
+    Group, GroupKind, GroupMutableFieldsPatch,
     GroupRepoPort, GroupStatus, NewSessionParams, Participant, ParticipantMode, ParticipantRole,
     RelationEdge, RelationRepoPort, RoutingMode, RoutingPolicy,
     Session, SessionKind, SessionRepoPort, SessionStatus, Skill,
@@ -1741,171 +1740,6 @@ pub async fn group_repo_port_contract_tests<T: GroupRepoPort + ?Sized>(repo: &T)
     group_repo_contract_tests(repo).await;
 }
 
-pub async fn friend_repo_contract_tests<T: FriendRepoPort + ?Sized>(repo: &T) {
-    repo.add_friendship("repo-alice", "repo-bob")
-        .await
-        .expect("add friendship");
-    assert!(
-        repo.are_friends("repo-alice", "repo-bob")
-            .await
-            .expect("are friends")
-    );
-    assert!(
-        repo.are_friends("repo-bob", "repo-alice")
-            .await
-            .expect("are friends reverse")
-    );
-    assert_eq!(
-        repo.list_friends("repo-alice").await.expect("list friends"),
-        vec!["repo-bob".to_string()]
-    );
-
-    assert_eq!(
-        repo.remove_all_friendships("repo-alice")
-            .await
-            .expect("remove friendships"),
-        1
-    );
-    assert!(
-        !repo
-            .are_friends("repo-alice", "repo-bob")
-            .await
-            .expect("are friends after remove")
-    );
-}
-
-pub async fn friend_repo_port_contract_tests<T: FriendRepoPort + ?Sized>(repo: &T) {
-    friend_repo_contract_tests(repo).await;
-}
-
-pub async fn friend_request_repo_contract_tests<T: FriendRequestRepoPort + ?Sized>(repo: &T) {
-    let missing = repo
-        .get_request("repo-request-missing")
-        .await
-        .expect_err("missing request should error");
-    assert!(matches!(missing, ServiceError::FriendRequestNotFound(_)));
-
-    let request = FriendRequest {
-        id: "repo-request-1".to_string(),
-        from_bot: "repo-alice".to_string(),
-        to_bot: "repo-bob".to_string(),
-        status: FriendRequestStatus::Pending,
-        created_at: now_ms(),
-        updated_at: now_ms(),
-    };
-    assert!(
-        repo.insert_pending_request_if_absent(request.clone())
-            .await
-            .expect("insert pending request")
-            .is_none()
-    );
-    assert_eq!(
-        repo.insert_pending_request_if_absent(FriendRequest {
-            id: "repo-request-duplicate".to_string(),
-            from_bot: request.from_bot.clone(),
-            to_bot: request.to_bot.clone(),
-            status: FriendRequestStatus::Pending,
-            created_at: now_ms(),
-            updated_at: now_ms(),
-        })
-        .await
-        .expect("duplicate pending request")
-        .map(|found| found.id),
-        Some(request.id.clone())
-    );
-
-    assert_eq!(
-        repo.get_request(&request.id)
-            .await
-            .expect("get inserted request")
-            .status,
-        FriendRequestStatus::Pending
-    );
-    assert_eq!(
-        repo.find_pending_request("repo-alice", "repo-bob")
-            .await
-            .expect("find pending")
-            .map(|found| found.id),
-        Some(request.id.clone())
-    );
-    assert!(
-        repo.list_requests(
-            "repo-alice",
-            FriendRequestDirection::Sent,
-            Some(FriendRequestStatus::Pending),
-        )
-        .await
-        .iter()
-        .any(|listed| listed.id == request.id)
-    );
-
-    repo.update_request_status(&request.id, FriendRequestStatus::Accepted)
-        .await
-        .expect("accept request");
-    assert_eq!(
-        repo.get_request(&request.id)
-            .await
-            .expect("get accepted request")
-            .status,
-        FriendRequestStatus::Accepted
-    );
-
-    let reverse = FriendRequest {
-        id: "repo-request-reverse".to_string(),
-        from_bot: "repo-bob".to_string(),
-        to_bot: "repo-alice".to_string(),
-        status: FriendRequestStatus::Pending,
-        created_at: now_ms(),
-        updated_at: now_ms(),
-    };
-    repo.insert_request(reverse.clone())
-        .await
-        .expect("insert reverse request");
-    assert_eq!(
-        repo.accept_reverse_pending_requests("repo-alice", "repo-bob")
-            .await
-            .expect("accept reverse"),
-        1
-    );
-    assert_eq!(
-        repo.get_request(&reverse.id)
-            .await
-            .expect("get reverse request")
-            .status,
-        FriendRequestStatus::Accepted
-    );
-
-    let pending = FriendRequest {
-        id: "repo-request-pending-cancel".to_string(),
-        from_bot: "repo-charlie".to_string(),
-        to_bot: "repo-alice".to_string(),
-        status: FriendRequestStatus::Pending,
-        created_at: now_ms(),
-        updated_at: now_ms(),
-    };
-    repo.insert_request(pending.clone())
-        .await
-        .expect("insert pending request");
-    assert_eq!(
-        repo.delete_pending_requests_for_bot("repo-alice")
-            .await
-            .expect("delete pending"),
-        1
-    );
-    let missing_after_delete = repo
-        .get_request(&pending.id)
-        .await
-        .expect_err("deleted pending request should be missing");
-    assert!(matches!(
-        missing_after_delete,
-        ServiceError::FriendRequestNotFound(_)
-    ));
-}
-
-pub async fn friend_request_repo_port_contract_tests<T: FriendRequestRepoPort + ?Sized>(repo: &T) {
-    friend_request_repo_contract_tests(repo).await;
-}
-
 pub async fn relation_repo_contract_tests<T: RelationRepoPort + ?Sized>(repo: &T) {
     let edge = RelationEdge {
         from_id: "repo-human".to_string(),
@@ -2899,11 +2733,4 @@ pub async fn message_repo_contract_tests<T: MessageRepoPort + ?Sized>(repo: &T) 
         .await
         .expect("query full collaboration view");
     assert_eq!(full_page.messages.len(), 4);
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as u64)
-        .unwrap_or(0)
 }

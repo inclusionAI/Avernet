@@ -1,12 +1,9 @@
 //! Read-only invitation preflight against real in-memory authorization stores.
-mod support;
-
 use std::sync::Arc;
 use async_trait::async_trait;
 use bcs_app_invitation::{InvitationFriendshipServiceConfig, InvitationFriendshipServiceImpl};
 use bcs_bot::BotCore;
 use bcs_domain::{invite_token_encode, InviteTargetType, InviteTokenPayload};
-use bcs_friend::FriendCore;
 use bcs_group::{GroupCore, MemoryGroupRepo};
 use bcs_group::application::invite::InviteServiceImpl;
 use bcs_service_api::application::session::{CreateOrReactivateCommand, SessionManagementService};
@@ -56,7 +53,6 @@ impl Fixture {
         let session_repo = Arc::new(MemorySessionRepo::new());
         let sessions = Arc::new(SessionManagementServiceImpl::new(session_repo.clone(), group_repo.clone()));
         let bots = Arc::new(BotCore::memory());
-        let friends = Arc::new(FriendCore::memory());
         let invite = Arc::new(InviteServiceImpl {
             registry: bots.clone(), group: groups.clone(), session: sessions.clone(),
             system_message: Arc::new(NoopSystemMessageService), token_secret: SECRET.to_vec(),
@@ -64,7 +60,7 @@ impl Fixture {
             bot_authority: None,
         });
         let service = InvitationFriendshipServiceImpl::new(
-            friends, Arc::new(support::FakeFriendService::new()), groups.clone(), sessions.clone(),
+            groups.clone(), sessions.clone(),
             bots.clone(), invite.clone(), SECRET.to_vec(),
             InvitationFriendshipServiceConfig { default_ttl_seconds: 3600 },
         ).with_session_authorization_core(Arc::new(SessionAuthorizationCoreImpl::new(session_repo)));
@@ -235,7 +231,6 @@ async fn preview_uses_user_human_not_the_authenticated_bot_or_bot_shaped_human_i
 async fn preview_reports_unconfigured_group_snapshots_as_internal_error() {
     let fx = Fixture::new(false).await;
     let service = InvitationFriendshipServiceImpl::new(
-        Arc::new(FriendCore::memory()), Arc::new(support::FakeFriendService::new()),
         Arc::new(bcs_test_support::NoopGroupCoreService), fx.sessions, fx.bots, fx.invite,
         SECRET.to_vec(), InvitationFriendshipServiceConfig { default_ttl_seconds: 3600 },
     );
@@ -250,7 +245,6 @@ async fn preview_reports_unconfigured_session_snapshots_as_internal_error() {
     let fx = Fixture::new(true).await;
     let session_id = fx.session(true).await;
     let service = InvitationFriendshipServiceImpl::new(
-        Arc::new(FriendCore::memory()), Arc::new(support::FakeFriendService::new()),
         fx.groups, fx.sessions, fx.bots.clone(), fx.invite,
         SECRET.to_vec(), InvitationFriendshipServiceConfig { default_ttl_seconds: 3600 },
     );

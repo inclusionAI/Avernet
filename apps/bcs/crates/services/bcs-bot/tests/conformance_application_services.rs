@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -19,7 +19,7 @@ use bcs_test_support::contract::core::{
     BotCandidateSearchContractScenario, BotCandidateSearchHitExpectation,
 };
 use bcs_test_support::{
-    NoopBotRegistryCoreService, NoopFriendCoreService, NoopRelationCoreService,
+    NoopBotRegistryCoreService, NoopEdgeGrantRepo, NoopRelationCoreService,
 };
 
 #[tokio::test]
@@ -97,9 +97,9 @@ async fn bot_core_connect_default_bot_does_not_auto_create_antding_binding() {
 
 #[tokio::test]
 async fn bot_use_cases_pass_application_contracts() {
-    let svc = Bot::new_with_friend(
+    let svc = Bot::new(
         Arc::new(NoopBotRegistryCoreService),
-        Arc::new(NoopFriendCoreService),
+        Arc::new(bcs_test_support::NoopEdgeGrantRepo),
     );
 
     bcs_test_support::contract::application::bot_query_service_contract_tests(&svc).await;
@@ -190,16 +190,14 @@ impl BotRepoPort for NoConnectBotRepo {
         name: &str,
         bot_uuid: &str,
         cooperatable_only: bool,
-        friend_uuids: &HashSet<String>,
         offset: usize,
         limit: usize,
-    ) -> (Vec<(RegisteredBot, bool)>, usize) {
+    ) -> ServiceResult<(Vec<(RegisteredBot, bool)>, usize)> {
         self.inner
             .list_bots_by_name_and_cooperatable_with(
                 name,
                 bot_uuid,
                 cooperatable_only,
-                friend_uuids,
                 offset,
                 limit,
             )
@@ -358,7 +356,7 @@ impl BotRepoPort for NoConnectBotRepo {
 #[tokio::test]
 async fn actor_directory_passes_application_contract() {
     let registry: Arc<dyn BotRegistryCoreService> = Arc::new(NoopBotRegistryCoreService);
-    let friend = Arc::new(NoopFriendCoreService);
+    let friend = Arc::new(NoopEdgeGrantRepo);
     let worker_profiles = Arc::new(EmptyWorkerProfileCoreService);
     let candidate_search = Arc::new(BotCandidateSearchCore::new(
         registry.clone(),
@@ -368,7 +366,6 @@ async fn actor_directory_passes_application_contract() {
     ));
     let svc = ActorDirectory::new(
         registry,
-        friend,
         Arc::new(NoopRelationCoreService),
         worker_profiles,
         candidate_search,
@@ -437,7 +434,7 @@ async fn conformance_candidate_search_passes_core_contract() {
         .expect("register fallback contract bot");
     let candidate_search = BotCandidateSearchCore::new(
         registry,
-        Arc::new(NoopFriendCoreService),
+        Arc::new(NoopEdgeGrantRepo),
         Arc::new(ContractWorkerProfiles),
         0.0,
     );

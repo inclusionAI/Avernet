@@ -1,6 +1,6 @@
 use bcs_config_api::mysql::MysqlConnectionConfig;
 use bcs_config_api::{MysqlDbConfig, StatementProtocol};
-use bcs_db_api::{DbPlugin, DbStatement, DbValue};
+use bcs_db_api::{DbPlugin, DbStatement, DbTransactionStep, DbTransactionStepResult, DbValue, db_get_column};
 use bcs_db_mysql::{MysqlDbManager, MysqlDbPlugin};
 use mysql_async::Opts;
 
@@ -35,6 +35,11 @@ async fn conformance_mysql_db_plugin_for_text_and_prepared_protocols() {
         let plugin = MysqlDbPlugin::new(manager.clone(), "bcs");
         bcs_test_support::contract::plugin::db_plugin_contract_tests(&plugin).await;
         binary_collation_text_round_trip(&plugin).await;
+        let query = DbStatement::with_params("SELECT CAST(? AS UNSIGNED) AS id", vec![u64::MAX.into()])
+            .with_transaction_u64_columns(["id"]);
+        let results = plugin.transaction(vec![DbTransactionStep::Query(query)]).await.unwrap();
+        let [DbTransactionStepResult::Rows(rows)] = results.as_slice() else { panic!("expected query rows") };
+        assert_eq!(db_get_column::<u64>(&rows[0], "id").unwrap(), u64::MAX);
         manager.close().await;
     }
 }

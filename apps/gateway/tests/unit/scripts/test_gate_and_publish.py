@@ -82,14 +82,19 @@ def test_main_publishes_on_pass(tmp_path: Path) -> None:
 def test_checked_in_bcn_artifacts_split_public_and_internal_operations() -> None:
     public_document = json.loads(_BCN_ARTIFACT.read_text(encoding="utf-8"))
     internal_document = json.loads(_BCN_INTERNAL_ARTIFACT.read_text(encoding="utf-8"))
-    public_operations = sum(len(item) for item in public_document["paths"].values())
-    internal_operations = sum(len(item) for item in internal_document["paths"].values())
+    methods = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
+    public_operations = sum(
+        len(methods.intersection(item)) for item in public_document["paths"].values()
+    )
+    internal_operations = sum(
+        len(methods.intersection(item)) for item in internal_document["paths"].values()
+    )
 
     assert public_document["openapi"] == "3.1.0"
     assert internal_document["openapi"] == "3.1.0"
-    assert public_operations == 79
+    assert public_operations == 75
     assert internal_operations == 25
-    assert public_operations + internal_operations == 104
+    assert public_operations + internal_operations == 100
     agent_self_path = "/api/v1/collaboration/agents/me"
     assert set(internal_document["paths"][agent_self_path]) == {"get"}
     assert agent_self_path.replace("/api/", "/openapi/") not in public_document["paths"]

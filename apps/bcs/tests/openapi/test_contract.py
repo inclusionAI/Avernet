@@ -76,12 +76,6 @@ EXPECTED_OPERATIONS = GROUP_CONTEXT_OPERATIONS | {
     ("post", "/openapi/v1/collaboration/invitations/{token}/accept"),
     ("post", "/openapi/v1/collaboration/sessions/{session_id}/token"),
     ("get", "/openapi/v1/collaboration/messages/ws"),
-    ("get", "/openapi/v1/collaboration/bots/{bot_uuid}/friendships"),
-    ("delete", "/openapi/v1/collaboration/bots/{bot_uuid}/friendships/{friend_bot_uuid}"),
-    ("post", "/openapi/v1/collaboration/bots/{bot_uuid}/friend-requests"),
-    ("get", "/openapi/v1/collaboration/bots/{bot_uuid}/friend-requests"),
-    ("post", "/openapi/v1/collaboration/friend-requests/{request_id}/accept"),
-    ("post", "/openapi/v1/collaboration/friend-requests/{request_id}/reject"),
     ("post", "/openapi/v1/collaboration/friend-connections/requests"),
     ("get", "/openapi/v1/collaboration/friend-connections/requests"),
     ("post", "/openapi/v1/collaboration/friend-connections/requests/{request_id}/accept"),
@@ -116,6 +110,19 @@ def _actual_operations():
         for method in path_item
         if method.lower() in HTTP_METHODS
     }
+
+
+def test_retired_friendship_operations_are_not_in_the_contract() -> None:
+    """The six superseded V1 friendship operations stay unmounted (spec §2.1)."""
+    contract = load_contract(CONTRACT_ROOT)
+    paths = contract["paths"]
+    prefix = "/openapi/v1/collaboration"
+    for suffix in ("/bots/{bot_uuid}/friendships",
+                   "/bots/{bot_uuid}/friendships/{friend_bot_uuid}",
+                   "/bots/{bot_uuid}/friend-requests",
+                   "/friend-requests/{request_id}/accept",
+                   "/friend-requests/{request_id}/reject"):
+        assert prefix + suffix not in paths
 
 
 def test_contract_contains_exactly_the_approved_operations() -> None:

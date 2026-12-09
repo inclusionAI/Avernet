@@ -271,53 +271,50 @@ impl BotRepoPort for MemoryBotRepo {
         name: &str,
         bot_uuid: &str,
         cooperatable_only: bool,
-        friend_uuids: &HashSet<String>,
         offset: usize,
         limit: usize,
-    ) -> (Vec<(RegisteredBot, bool)>, usize) {
-        let bots = self.bots.read().await;
+    ) -> ServiceResult<(Vec<(RegisteredBot, bool)>, usize)> {
         let name_lower = name.to_lowercase();
-
-        let filtered: Vec<(RegisteredBot, bool)> = bots
+        let candidates: Vec<RegisteredBot> = self
+            .bots
+            .read()
+            .await
             .values()
             .map(|b| b.to_registered_bot())
             .filter(|b| b.bot_uuid != bot_uuid)
             .filter(|b| b.actor_kind != bcs_service_api::ActorKind::Human)
             .filter(|b| {
-                if !name.is_empty() {
-                    b.capabilities
+                name.is_empty()
+                    || b.capabilities
                         .name
                         .as_ref()
-                        .map(|n| n.to_lowercase().contains(&name_lower))
-                        .unwrap_or(false)
-                } else {
-                    true
-                }
+                        .is_some_and(|n| n.to_lowercase().contains(&name_lower))
             })
-            .filter_map(|b| {
-                let is_friend = friend_uuids.contains(&b.bot_uuid);
-                let vis = b.capabilities.visibility.as_str();
+            .collect();
+        let candidate_ids: Vec<String> = candidates
+            .iter()
+            .map(|bot| bot.bot_uuid.clone())
+            .collect();
+        let friend_uuids = self
+            .edge_grants()
+            .find_friend_peers(bot_uuid, &resolve_env(), &candidate_ids)
+            .await?;
+
+        let filtered: Vec<(RegisteredBot, bool)> = candidates
+            .into_iter()
+            .filter_map(|bot| {
+                let is_friend = friend_uuids.contains(&bot.bot_uuid);
+                let visibility = bot.capabilities.visibility.as_str();
                 if cooperatable_only {
-                    if vis == "public" || is_friend {
-                        Some((b, is_friend))
-                    } else {
-                        None
-                    }
+                    (visibility == "public" || is_friend).then_some((bot, is_friend))
                 } else {
-                    if vis == "public" || vis == "protected" {
-                        Some((b, is_friend))
-                    } else {
-                        None
-                    }
+                    matches!(visibility, "public" | "protected").then_some((bot, is_friend))
                 }
             })
             .collect();
-
         let total = filtered.len();
-        let page: Vec<(RegisteredBot, bool)> =
-            filtered.into_iter().skip(offset).take(limit).collect();
-
-        (page, total)
+        let page = filtered.into_iter().skip(offset).take(limit).collect();
+        Ok((page, total))
     }
 
     async fn list_bots_by_creator(&self, created_by: &str) -> Vec<RegisteredBot> {

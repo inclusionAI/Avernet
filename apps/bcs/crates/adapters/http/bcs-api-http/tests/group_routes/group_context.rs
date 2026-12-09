@@ -147,7 +147,6 @@ fn context_router(caller: AuthenticatedCaller, with_service: bool) -> axum::Rout
         Arc::new(NoopSessionMessageService),
         Arc::new(NoopInvitationService),
         Arc::new(NoopRegisterService),
-        Arc::new(NoopFriendshipService),
         Arc::new(HeaderVerifier { caller }),
     );
     if with_service {

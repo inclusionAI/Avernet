@@ -17,7 +17,6 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use bcs_bot::BotCore;
 use bcs_bot_store::MemoryBotRepo;
-use bcs_friend::FriendCore;
 use bcs_group::{GroupConfig, GroupCore, GroupManagement, MemoryGroupRepo};
 use bcs_protocol::{BcsFrame, RequestFrame, ResponseFrame};
 use bcs_relation::RelationCore;
@@ -170,7 +169,9 @@ async fn ws_fixture() -> WsFixture {
         GroupManagement::new(
             groups,
             bots,
-            Arc::new(FriendCore::memory()),
+            Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(
+                Arc::new(bcs_edge_permission_store::memory::MemoryPermissionProfileStore::new()),
+            )),
             Arc::new(RelationCore::memory()),
             GroupConfig::default(),
             session_management,

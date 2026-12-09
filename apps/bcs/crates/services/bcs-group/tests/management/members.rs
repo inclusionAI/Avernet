@@ -117,8 +117,8 @@ async fn add_member_authorizes_coordinator_and_checks_reachability() {
         .with_bot("friend", "Friend", "protected", None)
         .with_bot("private-friend", "Private Friend", "private", None)
         .with_bot("stranger", "Stranger", "protected", None)
-        .with_friendship("driver", "friend")
-        .with_friendship("driver", "private-friend");
+        .with_friendship("driver", "friend").await
+        .with_friendship("driver", "private-friend").await;
     let service = fixture.service_with_limits(5, 10, 10);
     service
         .create_group(create_cmd(
@@ -220,7 +220,7 @@ async fn add_member_writes_subscription_edge_with_driver_identity_for_public_tar
         .with_bot("originator", "Originator", "public", Some("alice"))
         .with_bot("public-helper", "Public Helper", "public", None)
         .with_bot("protected-helper", "Protected Helper", "protected", None)
-        .with_friendship("driver", "protected-helper");
+        .with_friendship("driver", "protected-helper").await;
     let service = fixture.service_with_limits(5, 10, 10);
     service
         .create_group(create_cmd(

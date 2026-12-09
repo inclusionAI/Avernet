@@ -39,8 +39,6 @@ members = [
     "crates/services/bcs-config",
     "crates/services/bcs-db-migrations",
     "crates/services/bcs-eventing",
-    "crates/services/bcs-friend",
-    "crates/services/bcs-friend-store",
     "crates/services/bcs-group",
     "crates/application/v1/bcs-app-group",
     "crates/application/v1/bcs-app-bot",
@@ -335,8 +333,6 @@ bcs-webhook-client = { path = "crates/external-clients/bcs-webhook-client" }
 bcs-security-gateway-local = { path = "crates/plugins/bcs-security-gateway-local" }
 bcs-security-gateway-api = { path = "crates/plugin-api/bcs-security-gateway-api" }
 bcs-secret-api             = { path = "crates/plugin-api/bcs-secret-api" }
-bcs-friend     = { path = "crates/services/bcs-friend" }
-bcs-friend-store = { path = "crates/services/bcs-friend-store" }
 bcs-relation   = { path = "crates/services/bcs-relation" }
 bcs-relation-store = { path = "crates/services/bcs-relation-store" }
 bcs-edge-permission-store = { path = "crates/services/bcs-edge-permission-store" }

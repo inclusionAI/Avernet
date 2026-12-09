@@ -139,8 +139,8 @@ crates/
 │   ├── bcs-session-store/  # Session persistence
 │   ├── bcs-routing/        # Message routing (broadcast / @mention)
 │   ├── bcs-fusion/         # Context fusion (multi-bot context merge)
-│   ├── bcs-friend/         # Friend relationship management
-│   ├── bcs-friend-store/   # Friend persistence
+│   ├── bcs-edge-permission/ # Edge-owned friendship (Connect), admission, edge predicates
+│   ├── bcs-edge-permission-store/ # Edge grant / profile / request persistence
 │   ├── bcs-relation/       # Actor relation graph
 │   ├── bcs-relation-store/ # Relation persistence
 │   ├── bcs-collaboration-runtime/ # State machine / collaboration orchestration
@@ -464,7 +464,8 @@ Use `python3 scripts/admin_run_callback_server.py --help` for all options.
 ## Database Migrations
 
 BCS uses one `[database]` selector for all DB-backed stores, including bots,
-providers, friendships, identities, groups, sessions, collaboration runtime,
+providers, edge-permission friendship/profile/request state, identities,
+groups, sessions, collaboration runtime,
 and persisted messages. Public builds support `database.type = "sqlite"` and
 `database.type = "mysql"` through the local SQLite and standard MySQL database
 plugins. When MySQL is selected, BCS requires an enabled `[database.mysql]`

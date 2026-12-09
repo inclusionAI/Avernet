@@ -21,22 +21,31 @@ use bcs_service_api::application::connect::{
 use bcs_service_api::port::{
     FriendAuthSyncAction, FriendAuthSyncCommand, FriendAuthSyncPort,
     FriendConnectNotificationCommand, FriendConnectNotificationKind,
-    FriendConnectNotificationPort, FriendshipWritebackPort,
+    FriendConnectNotificationPort,
 };
 use bcs_service_api::RequestAuthHeaders;
 use bcs_service_api::port::repo::{
-    BotActorConfigRepoPort, BotAuthorityRepoPort, EdgeGrantRepoPort, PermissionProfileRepoPort,
-    PermissionRequestRepoPort,
+    BotActorConfigRepoPort, BotAuthorityRepoPort, ConnectCreationOutcome, ConnectDecisionCommand, ConnectDecisionOutcome,
+    EdgeGrantRepoPort, PermissionProfileRepoPort, PermissionRequestRepoPort,
 };
-use bcs_service_api::{EdgePermissionFriendSyncService, ServiceError, ServiceResult};
+use bcs_service_api::{ServiceError, ServiceResult};
 use bcs_user_directory_api::{UserDirectoryLookupContext, UserDirectoryPlugin};
 
-/// Generate a fresh external request id (a bare UUID v4, simple form — no
-/// prefix). The internal bigint PK (`permission_requests.id`) is assigned by
-/// the DB; this string is the client-facing stable id stored in the
-/// `request_id` column.
-fn new_request_id() -> String {
-    Uuid::new_v4().simple().to_string()
+/// Keep the public forward ID a simple v4 UUID. The generated mirror uses the
+/// same random payload in the disjoint v8 namespace: an immutable one-to-one
+/// link, without a new column or a deployment-time backfill of older requests.
+fn mirror_id(forward: Uuid) -> String {
+    uuid::Builder::from_custom_bytes(*forward.as_bytes()).into_uuid().simple().to_string()
+}
+
+fn creation_result(outcome: ConnectCreationOutcome, ids: Vec<String>, auto: bool) -> (ConnectResult, bool) {
+    let created = matches!(outcome, ConnectCreationOutcome::Created(_));
+    let (request_ids, edge_ids, status) = match outcome {
+        ConnectCreationOutcome::Created(edges) => (ids, edges, if auto { ConnectStatus::Approved } else { ConnectStatus::Pending }),
+        ConnectCreationOutcome::ExistingPending(id) => (vec![id], vec![], ConnectStatus::Pending),
+        ConnectCreationOutcome::AlreadyFriends => (vec![], vec![], ConnectStatus::Approved),
+    };
+    (ConnectResult { request_ids, edge_ids, status, auto_accepted: auto && created }, created)
 }
 
 /// DB-backed `ConnectService` implementation.
@@ -55,10 +64,6 @@ pub struct DbConnectService {
     friend_connect_notification: Arc<dyn FriendConnectNotificationPort>,
     /// BCS→backend friend-auth-sync; used by Task 11 triggers (grant/revoke).
     friend_auth_sync: Arc<dyn FriendAuthSyncPort>,
-    /// Edge→legacy reverse sync: mirrors friendship decisions into the legacy
-    /// repo/relation readers. Human failures propagate; Bot↔Bot is best-effort.
-    /// `None` is for profiles/tests without a legacy reader.
-    friendship_writeback: Option<Arc<dyn FriendshipWritebackPort>>,
     /// Strict authority reads for the CURRENT owner: friend-request
     /// notifications must reach the owner edge holder, not the historical
     /// `created_by` fact (ownership may have been transferred since).
@@ -93,7 +98,6 @@ impl DbConnectService {
             user_directory,
             friend_connect_notification,
             friend_auth_sync,
-            friendship_writeback: None,
             authority: None,
             env,
         }
@@ -102,19 +106,6 @@ impl DbConnectService {
     /// The env this service is scoped to.
     pub fn env(&self) -> &str {
         &self.env
-    }
-
-    /// Inject the edge→legacy friendship reverse-sync port.
-    ///
-    /// Builder style (consumes and returns self) so the existing `new`
-    /// signature and all current callers stay untouched; bootstrap is the
-    /// only production caller that sets it.
-    pub fn with_friendship_writeback(
-        mut self,
-        writeback: Option<Arc<dyn FriendshipWritebackPort>>,
-    ) -> Self {
-        self.friendship_writeback = writeback;
-        self
     }
 
     /// Inject the strict authority read port used to resolve the CURRENT
@@ -129,48 +120,20 @@ impl DbConnectService {
         self
     }
 
-    /// Mirror friendships for legacy readers. Human mirror failures propagate;
-    /// Bot↔Bot retains the existing best-effort coexistence policy.
-    async fn writeback_add_friendship(&self, caller: &str, target: &str) -> ServiceResult<()> {
-        let Some(writeback) = self.friendship_writeback.as_ref() else {
-            return Ok(());
-        };
-        if let Err(err) = writeback.add_friendship(caller, target).await {
-            // Human legacy lists still read the relation mirror, so a failed
-            // write is not a successful friendship operation. Retrying repairs it.
-            if actor_kind_of(caller) == ActorKind::Human || actor_kind_of(target) == ActorKind::Human {
-                return Err(err);
-            }
-            warn!(
-                caller = %caller,
-                target = %target,
-                error = %err,
-                "friendship writeback add failed (best-effort; edge grant remains source of truth)"
-            );
-        }
-        Ok(())
-    }
-
-    /// Reverse-sync symmetric removal; same per-actor error policy as
-    /// [`Self::writeback_add_friendship`].
-    async fn writeback_remove_friendship(&self, caller: &str, target: &str) -> ServiceResult<()> {
-        let Some(writeback) = self.friendship_writeback.as_ref() else {
-            return Ok(());
-        };
-        if let Err(err) = writeback.remove_friendship(caller, target).await {
-            // Human legacy lists still read the relation mirror, so a failed
-            // write is not a successful friendship operation. Retrying repairs it.
-            if actor_kind_of(caller) == ActorKind::Human || actor_kind_of(target) == ActorKind::Human {
-                return Err(err);
-            }
-            warn!(
-                caller = %caller,
-                target = %target,
-                error = %err,
-                "friendship writeback remove failed (best-effort)"
-            );
-        }
-        Ok(())
+    /// All friend endpoints share this boundary, including idempotent decisions.
+    /// A different permission workflow's ID is not a friend request ID.
+    async fn load_connect_request(
+        &self,
+        request_id: &str,
+        operation: &str,
+        decider: Option<&str>,
+    ) -> ServiceResult<PermissionRequest> {
+        self.requests.get_strict(request_id, &self.env).await?
+            .filter(|row| row.request_kind == RequestKind::Connect)
+            .ok_or_else(|| {
+                self.log_request_lookup_miss(operation, request_id, decider);
+                ServiceError::FriendRequestNotFound(request_id.to_string())
+            })
     }
 
     fn log_request_lookup_miss(&self, operation: &str, request_id: &str, extra: Option<&str>) {
@@ -204,11 +167,6 @@ pub(super) fn actor_kind_of(id: &str) -> ActorKind {
     } else {
         ActorKind::Bot
     }
-}
-
-fn is_lock_wait_timeout(err: &ServiceError) -> bool {
-    let message = err.to_string();
-    message.contains("1205") || message.to_ascii_lowercase().contains("lock wait timeout")
 }
 
 fn normalize_policy_value(value: &str) -> String {
@@ -568,20 +526,36 @@ impl DbConnectService {
         }
     }
 
-    /// Find pending `Connect` requests from `from` → `to` in this env.
-    ///
-    /// Implemented on top of the existing `list_inbox(to, env, status)` (the
-    /// repo has no `list_sent`), then filtered by `from_id`. Returns at most
-    /// the matching pending connect rows (usually zero or one).
-    async fn find_pending_connect(&self, from: &str, to: &str) -> ServiceResult<Vec<PermissionRequest>> {
-        let inbox = self
-            .requests
-            .list_inbox(to, &self.env, Some(RequestStatus::Pending))
-            .await?;
-        Ok(inbox
-            .into_iter()
-            .filter(|r| r.from_id == from && r.request_kind == RequestKind::Connect)
-            .collect())
+    async fn reverse_for_decision(&self, req: &PermissionRequest, decision: RequestStatus) -> ServiceResult<Option<String>> {
+        if req.request_kind != RequestKind::Connect
+            || actor_kind_of(&req.from_id) != ActorKind::Bot
+            || actor_kind_of(&req.to_id) != ActorKind::Bot
+        {
+            return Ok(None);
+        }
+        let linked_id = Uuid::parse_str(&req.request_id).ok().filter(|id| id.get_version_num() == 4).map(mirror_id);
+        if let Some(linked) = linked_id.as_deref() {
+            if let Some(reverse) = self.requests.get_strict(linked, &self.env).await? {
+                if reverse.request_id != linked || reverse.from_id != req.to_id || reverse.to_id != req.from_id
+                    || reverse.env != req.env || reverse.request_kind != RequestKind::Connect || reverse.created_by != req.from_id
+                {
+                    return Err(ServiceError::InternalError("inconsistent linked Connect mirror".into()));
+                }
+                return Ok(linked_id);
+            }
+        }
+        // Older Connect writers used independent IDs and could stop after writing
+        // the forward row. A negative decision can close it without granting anything.
+        if let Some(reverse) = self.requests.find_generated_reverse_connect(&req.to_id, &req.from_id, &self.env).await? {
+            return Ok(Some(reverse.request_id));
+        }
+        if decision == RequestStatus::Approved {
+            // Verify the required mirror in the transaction, after the pending claim:
+            // a lost claim is a replay, not a reason to recreate or reapprove edges.
+            return linked_id.map(Some)
+                .ok_or_else(|| ServiceError::InternalError("missing generated reverse Connect request".into()));
+        }
+        Ok(None)
     }
 
     /// Insert pending `Connect` request(s) for a manual-approval connect.
@@ -595,193 +569,95 @@ impl DbConnectService {
         caller_kind: ActorKind,
         target_kind: ActorKind,
         message: Option<String>,
-    ) -> ServiceResult<Vec<String>> {
-        let mut ids = Vec::new();
-
-        // Forward: caller → to_bot.
-        let fwd_request_id = new_request_id();
-        self.requests
-            .insert(PermissionRequest {
-                request_id: fwd_request_id.clone(),
+    ) -> ServiceResult<(ConnectResult, bool)> {
+        let bot_pair = caller_kind == ActorKind::Bot && target_kind == ActorKind::Bot;
+        let forward = Uuid::new_v4();
+        let mut requests = vec![PermissionRequest {
+            request_id: forward.simple().to_string(),
+            edge_id: None,
+            env: self.env.clone(),
+            from_id: caller.to_string(),
+            to_id: to_bot.to_string(),
+            request_kind: RequestKind::Connect,
+            requested_ref_id: None,
+            requested_rules: None,
+            message,
+            status: RequestStatus::Pending,
+            decision_reason: None,
+            created_by: caller.to_string(),
+            decided_by: None,
+            decided_at: None,
+            created_at: 0,
+            updated_at: 0,
+        }];
+        if bot_pair {
+            requests.push(PermissionRequest {
+                request_id: mirror_id(forward),
                 edge_id: None,
                 env: self.env.clone(),
-                from_id: caller.to_string(),
-                to_id: to_bot.to_string(),
+                from_id: to_bot.to_string(),
+                to_id: caller.to_string(),
                 request_kind: RequestKind::Connect,
                 requested_ref_id: None,
                 requested_rules: None,
-                message: message.clone(),
+                message: None,
                 status: RequestStatus::Pending,
                 decision_reason: None,
                 created_by: caller.to_string(),
                 decided_by: None,
                 decided_at: None,
-                // DB-managed timestamps; the store reads back gmt_* values.
                 created_at: 0,
                 updated_at: 0,
-            })
-            .await?;
-        ids.push(fwd_request_id);
-
-        // Reverse: to_bot → caller (Bot↔Bot only).
-        if caller_kind == ActorKind::Bot && target_kind == ActorKind::Bot {
-            let rev_request_id = new_request_id();
-            self.requests
-                .insert(PermissionRequest {
-                    request_id: rev_request_id.clone(),
-                    edge_id: None,
-                    env: self.env.clone(),
-                    from_id: to_bot.to_string(),
-                    to_id: caller.to_string(),
-                    request_kind: RequestKind::Connect,
-                    requested_ref_id: None,
-                    requested_rules: None,
-                    message: None,
-                    status: RequestStatus::Pending,
-                    decision_reason: None,
-                    created_by: caller.to_string(),
-                    decided_by: None,
-                    decided_at: None,
-                    created_at: 0,
-                    updated_at: 0,
-                })
-                .await?;
-            ids.push(rev_request_id);
+            });
         }
-
-        Ok(ids)
+        let ids = requests.iter().map(|request| request.request_id.clone()).collect();
+        let outcome = self.requests.create_connect_requests(requests, Vec::new()).await?;
+        Ok(creation_result(outcome, ids, false))
     }
 
-    /// Build friend edges for a connect (auto-approve or manual-approve path).
-    /// Returns `(edge_ids, default_refs)` in order: forward first, reverse
-    /// second (Bot↔Bot only). `default_refs` carries the forward `to_bot`
-    /// default and (Bot↔Bot) the reverse `caller` default, so callers can
-    /// populate `requested_ref_id` on snapshot/approved request rows.
-    ///
-    /// Ensures target/caller default profiles exist (idempotent), reads their
-    /// ids, and inserts `EdgeGrant{status=Approved, originator_policy=Any,
-    /// grant_kind=PermissionProfile, grant_ref_id=<target.default>}`. Does NOT
-    /// insert any request rows — callers own request creation/decision so the
-    /// auto path inserts approved snapshots whereas the manual `approve` path
-    /// decides existing pending rows in place (no duplicate rows).
-    async fn build_connect_edges(
+    /// Resolve the active default profiles and construct approved edge inputs
+    /// without persisting them. The atomic request decision owns every write.
+    async fn connect_approval_edges(
         &self,
         caller: &str,
         to_bot: &str,
         caller_kind: ActorKind,
         target_kind: ActorKind,
-    ) -> ServiceResult<(Vec<u64>, [u64; 2])> {
-        let mut edge_ids = Vec::new();
-
-        // Forward target default profile.
-        self.profiles.ensure_default_profile(to_bot, &self.env).await?;
-        let target_default = self.default_profile_id_of(to_bot).await?;
-
-        // Forward edge: caller → to_bot (ref = to_bot.default).
-        let fwd_edge_id = self
-            .edge_grants
-            .insert_grant(EdgeGrant {
+    ) -> ServiceResult<Vec<EdgeGrant>> {
+        let target_default = self.profiles.ensure_default_profile(to_bot, &self.env).await?;
+        let mut edges = vec![EdgeGrant {
+            edge_id: 0,
+            env: self.env.clone(),
+            from_id: caller.to_string(),
+            to_id: to_bot.to_string(),
+            grant_kind: GrantKind::PermissionProfile,
+            grant_ref_id: target_default,
+            rules: None,
+            status: EdgeStatus::Approved,
+            originator_policy_type: OriginatorPolicyType::Any,
+            originator_policy_data: None,
+        }];
+        if caller_kind == ActorKind::Bot && target_kind == ActorKind::Bot {
+            let caller_default = self.profiles.ensure_default_profile(caller, &self.env).await?;
+            edges.push(EdgeGrant {
                 edge_id: 0,
                 env: self.env.clone(),
-                from_id: caller.to_string(),
-                to_id: to_bot.to_string(),
+                from_id: to_bot.to_string(),
+                to_id: caller.to_string(),
                 grant_kind: GrantKind::PermissionProfile,
-                grant_ref_id: target_default,
+                grant_ref_id: caller_default,
                 rules: None,
                 status: EdgeStatus::Approved,
                 originator_policy_type: OriginatorPolicyType::Any,
                 originator_policy_data: None,
-            })
-            .await?;
-        edge_ids.push(fwd_edge_id);
-
-        let mut default_refs = [target_default, 0];
-
-        // Reverse edge: to_bot → caller (ref = caller.default), Bot↔Bot only.
-        if caller_kind == ActorKind::Bot && target_kind == ActorKind::Bot {
-            self.profiles.ensure_default_profile(caller, &self.env).await?;
-            let caller_default = self.default_profile_id_of(caller).await?;
-
-            let rev_edge_id = self
-                .edge_grants
-                .insert_grant(EdgeGrant {
-                    edge_id: 0,
-                    env: self.env.clone(),
-                    from_id: to_bot.to_string(),
-                    to_id: caller.to_string(),
-                    grant_kind: GrantKind::PermissionProfile,
-                    grant_ref_id: caller_default,
-                    rules: None,
-                    status: EdgeStatus::Approved,
-                    originator_policy_type: OriginatorPolicyType::Any,
-                    originator_policy_data: None,
-                })
-                .await?;
-            edge_ids.push(rev_edge_id);
-            default_refs[1] = caller_default;
+            });
         }
-
-        Ok((edge_ids, default_refs))
+        Ok(edges)
     }
 
-    async fn build_connect_edges_with_profile_retry(
-        &self,
-        caller: &str,
-        to_bot: &str,
-        caller_kind: ActorKind,
-        target_kind: ActorKind,
-    ) -> ServiceResult<(Vec<u64>, [u64; 2])> {
-        let mut attempts = 0;
-        loop {
-            match self
-                .build_connect_edges(caller, to_bot, caller_kind, target_kind)
-                .await
-            {
-                Ok(result) => return Ok(result),
-                Err(err) if is_lock_wait_timeout(&err) && attempts < 2 => {
-                    attempts += 1;
-                    warn!(
-                        caller = %caller,
-                        to_bot = %to_bot,
-                        env = %self.env,
-                        attempt = attempts,
-                        error = %err,
-                        "retrying edge-permission friend-edge sync after lock wait timeout"
-                    );
-                    tokio::time::sleep(std::time::Duration::from_millis(20 * attempts)).await;
-                }
-                Err(err) => return Err(err),
-            }
-        }
-    }
-
-    /// Resolve a bot's default profile id, preferring the edge-grant cache and
-    /// falling back to the profile store. Errors if still missing after an
-    /// `ensure_default_profile` (caller's responsibility to ensure first).
-    async fn default_profile_id_of(&self, bot_id: &str) -> ServiceResult<u64> {
-        if let Some(id) = self
-            .edge_grants
-            .get_default_profile_id(bot_id, &self.env)
-            .await
-        {
-            return Ok(id);
-        }
-        self.profiles
-            .get_active_default(bot_id, &self.env)
-            .await
-            .map(|p| p.permission_profile_id)
-            .ok_or_else(|| {
-                ServiceError::InternalError(format!(
-                    "default profile for bot '{bot_id}' missing after ensure"
-                ))
-            })
-    }
-
-    /// Insert already-approved snapshot `PermissionRequest` rows for a connect
-    /// that was auto-approved at creation (the `create_connect` auto path).
-    /// Returns the new request ids (forward first, reverse second for Bot↔Bot).
-    /// The manual `approve` path does NOT call this — it decides the existing
-    /// pending rows in place instead (avoids duplicate request rows).
+    /// Atomically create already-approved snapshots and their friend edges for
+    /// the `create_connect` auto path. Returns request and edge IDs in forward,
+    /// then generated-reverse order. The manual path decides existing rows.
     async fn insert_approved_connect_requests(
         &self,
         caller: &str,
@@ -789,121 +665,51 @@ impl DbConnectService {
         caller_kind: ActorKind,
         target_kind: ActorKind,
         decider: &str,
-        edge_ids: &[u64],
-        default_refs: &[u64; 2],
+        approval_edges: Vec<EdgeGrant>,
         message: Option<&str>,
-    ) -> ServiceResult<Vec<String>> {
-        let mut request_ids = Vec::new();
-
-        // Forward approved snapshot.
-        let fwd_request_id = new_request_id();
-        self.requests
-            .insert(PermissionRequest {
-                request_id: fwd_request_id.clone(),
-                edge_id: Some(edge_ids[0]),
+    ) -> ServiceResult<(ConnectResult, bool)> {
+        let bot_pair = caller_kind == ActorKind::Bot && target_kind == ActorKind::Bot;
+        let forward = Uuid::new_v4();
+        let mut requests = vec![PermissionRequest {
+            request_id: forward.simple().to_string(),
+            edge_id: None,
+            env: self.env.clone(),
+            from_id: caller.to_string(),
+            to_id: to_bot.to_string(),
+            request_kind: RequestKind::Connect,
+            requested_ref_id: Some(approval_edges[0].grant_ref_id),
+            requested_rules: None,
+            message: message.map(ToOwned::to_owned),
+            status: RequestStatus::Approved,
+            decision_reason: None,
+            created_by: caller.to_string(),
+            decided_by: Some(decider.to_string()),
+            decided_at: None,
+            created_at: 0,
+            updated_at: 0,
+        }];
+        if bot_pair {
+            requests.push(PermissionRequest {
+                request_id: mirror_id(forward),
+                edge_id: None,
                 env: self.env.clone(),
-                from_id: caller.to_string(),
-                to_id: to_bot.to_string(),
+                from_id: to_bot.to_string(),
+                to_id: caller.to_string(),
                 request_kind: RequestKind::Connect,
-                requested_ref_id: Some(default_refs[0]),
+                requested_ref_id: Some(approval_edges[1].grant_ref_id),
                 requested_rules: None,
-                message: message.map(|s| s.to_string()),
+                message: None,
                 status: RequestStatus::Approved,
                 decision_reason: None,
                 created_by: caller.to_string(),
                 decided_by: Some(decider.to_string()),
-                // decided_at is DB-managed (CURRENT_TIMESTAMP on an approved insert).
                 decided_at: None,
-                // created_at/updated_at are DB-managed too; placeholders only.
                 created_at: 0,
                 updated_at: 0,
-            })
-            .await?;
-        request_ids.push(fwd_request_id);
-
-        // Reverse approved snapshot (Bot↔Bot only).
-        if caller_kind == ActorKind::Bot
-            && target_kind == ActorKind::Bot
-            && edge_ids.len() == 2
-        {
-            let rev_request_id = new_request_id();
-            self.requests
-                .insert(PermissionRequest {
-                    request_id: rev_request_id.clone(),
-                    edge_id: Some(edge_ids[1]),
-                    env: self.env.clone(),
-                    from_id: to_bot.to_string(),
-                    to_id: caller.to_string(),
-                    request_kind: RequestKind::Connect,
-                    requested_ref_id: Some(default_refs[1]),
-                    requested_rules: None,
-                    message: None,
-                    status: RequestStatus::Approved,
-                    decision_reason: None,
-                    created_by: caller.to_string(),
-                    decided_by: Some(decider.to_string()),
-                    decided_at: None,
-                    created_at: 0,
-                    updated_at: 0,
-                })
-                .await?;
-            request_ids.push(rev_request_id);
+            });
         }
-
-        Ok(request_ids)
-    }
-}
-
-#[async_trait]
-impl EdgePermissionFriendSyncService for DbConnectService {
-    async fn sync_add_friendship(&self, a: &str, b: &str) -> ServiceResult<()> {
-        if a == b {
-            warn!(actor = %a, env = %self.env, "skip edge-permission friendship sync for self friendship");
-            return Ok(());
-        }
-
-        let a_kind = actor_kind_of(a);
-        let b_kind = actor_kind_of(b);
-        let (caller, target, caller_kind, target_kind) = match (a_kind, b_kind) {
-            (ActorKind::Human, ActorKind::Bot) => (a, b, a_kind, b_kind),
-            (ActorKind::Bot, ActorKind::Human) => (b, a, b_kind, a_kind),
-            (ActorKind::Bot, ActorKind::Bot) => (a, b, a_kind, b_kind),
-            (ActorKind::Human, ActorKind::Human) => {
-                warn!(left = %a, right = %b, env = %self.env, "skip edge-permission friendship sync for unsupported human-human friendship");
-                return Ok(());
-            }
-        };
-
-        if caller_kind == ActorKind::Human
-            && self.edge_grants.has_friend_edge(caller, target, &self.env).await
-        {
-            return Ok(());
-        }
-
-        self.build_connect_edges_with_profile_retry(caller, target, caller_kind, target_kind)
-            .await?;
-        Ok(())
-    }
-
-    async fn sync_remove_friendship(&self, a: &str, b: &str) -> ServiceResult<()> {
-        if a == b {
-            return Ok(());
-        }
-
-        let a_kind = actor_kind_of(a);
-        let b_kind = actor_kind_of(b);
-        let (caller, target) = match (a_kind, b_kind) {
-            (ActorKind::Human, ActorKind::Bot) => (a, b),
-            (ActorKind::Bot, ActorKind::Human) => (b, a),
-            (ActorKind::Bot, ActorKind::Bot) => (a, b),
-            (ActorKind::Human, ActorKind::Human) => {
-                warn!(left = %a, right = %b, env = %self.env, "skip edge-permission friendship removal sync for unsupported human-human friendship");
-                return Ok(());
-            }
-        };
-
-        // The edge-permission sync path has no inbound HTTP principal; pass
-        // None (the revoke trigger degrades to a best-effort, auth-less call).
-        self.revoke_friend(caller, target, None).await.map(|_| ())
+        let request_ids = requests.iter().map(|request| request.request_id.clone()).collect();
+        let outcome = self.requests.create_connect_requests(requests, approval_edges).await?;
+        Ok(creation_result(outcome, request_ids, true))
     }
 }

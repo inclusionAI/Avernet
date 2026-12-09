@@ -121,7 +121,8 @@ async fn disconnected_target_maps_to_service_not_connected_error() {
         run_store,
         30_000,
         registry,
-        Arc::new(StaticFriendCoreService::default()),
+        friend_edge_store(Vec::new()).await,
+        "dev".to_string(),
     )
     .with_bot_authority_hook(Some(staff_authority_default()));
 

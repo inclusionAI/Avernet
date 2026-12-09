@@ -37,7 +37,7 @@ impl Default for FriendRequestDirection {
 /// not need to know the storage normalization convention. `created_at` is the
 /// friendship establishment time in epoch milliseconds.
 ///
-/// This is the domain type reused by `FriendRepoPort`, `FriendCoreService`,
+/// This domain type is reused by the retained HTTP compatibility DTOs and
 /// and the V1 friendship facade. It intentionally mirrors the V1 wire
 /// projection (`application::v1::friendship::Friendship`) field-for-field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

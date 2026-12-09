@@ -25,7 +25,7 @@ PROTOCOL_TEST_FILES=(
   provider_bot_connection_mode_dto
   provider_bot_webhook_dto
 )
-SERVICE_TARGETS=(bcs-bot bcs-group bcs-friend bcs-relation bcs-proposal)
+SERVICE_TARGETS=(bcs-bot bcs-group bcs-routing bcs-relation bcs-dist-connector)
 
 failures=0
 
@@ -107,7 +107,7 @@ VALID_R10_OUT=$(cd "$VALID" && bash "$VALID/scripts/ci/check-store-boundaries.sh
 MISSING="$WORK/missing_dir"
 build_tree "$MISSING"
 stage_fixture "$MISSING"
-rm -rf "$MISSING/crates/services/bcs-friend/src"
+rm -rf "$MISSING/crates/services/bcs-routing/src"
 for cwd in "$REPO_ROOT" "$MISSING"; do
   run_case "R10 missing target dir (cwd=$cwd)" fail "$cwd" "$MISSING/scripts/ci/check-store-boundaries.sh"
 done
@@ -124,10 +124,15 @@ done
 INJECTED="$WORK/injected"
 build_tree "$INJECTED"
 stage_fixture "$INJECTED"
-printf 'pub fn drain() { let _ = bcs_db_api::DbPlugin::connect; }\n' \
-  > "$INJECTED/crates/services/bcs-bot/src/lib.rs"
-for cwd in "$REPO_ROOT" "$INJECTED"; do
-  run_case "R10 injected DbPlugin (cwd=$cwd)" fail "$cwd" "$INJECTED/scripts/ci/check-store-boundaries.sh"
+# Suite 1 rejects an extra checker target missing from the fixture. Probe each
+# fixture target independently to also catch the opposite drift (a dropped target).
+for name in "${SERVICE_TARGETS[@]}"; do
+  probe="$INJECTED/crates/services/$name/src/injected.rs"
+  printf 'pub fn drain() { let _ = bcs_db_api::DbPlugin::connect; }\n' > "$probe"
+  for cwd in "$REPO_ROOT" "$INJECTED"; do
+    run_case "R10 injected DbPlugin in $name (cwd=$cwd)" fail "$cwd" "$INJECTED/scripts/ci/check-store-boundaries.sh"
+  done
+  rm "$probe"
 done
 
 # ── Suite 4: missing required protocol test file must FAIL TEST-2 ──────────

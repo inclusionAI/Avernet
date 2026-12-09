@@ -462,72 +462,20 @@ pub trait BotRegistryCoreService: Send + Sync {
     }
 
     /// Query bots by name with pagination, filtered by cooperatability rules.
-    ///
-    /// - `name`: case-insensitive LIKE pattern. Empty string means "match all".
-    /// - `bot_uuid`: the requesting bot's UUID, used in the DB CTE for friendship JOIN.
-    ///   Ignored by the default in-memory impl (use `friend_uuids` instead).
-    /// - `cooperatable_only`:
-    ///   - `true`: return `public` bots + bots that are friends with `bot_uuid`.
-    ///     Friends with `private` visibility ARE included.
-    ///   - `false`: return `public` + `protected` bots only. `private` bots are excluded.
-    /// - `friend_uuids`: pre-fetched friend UUID set from FriendCoreService. DB impl ignores this
-    ///   (uses CTE), in-memory impl uses it to compute `is_friend` and filter.
-    /// - Returns `(Vec<(RegisteredBot, bool)>, usize)` where `bool` = `is_friend`,
-    ///   and `usize` = total count (before pagination, after visibility filtering).
-    ///
-    /// **Contract**: the `is_friend` field in the return value is authoritative. The caller
-    /// (server handler) MUST NOT re-compute or override it for the data returned by this method.
-    /// Only fuse results (which bypass this method) need friend lookup in the handler.
+    /// Implementations derive friendship exclusively from live edge grants and
+    /// return service failures rather than a fabricated empty or partial page.
     async fn list_bots_by_name_and_cooperatable_with(
         &self,
         name: &str,
         bot_uuid: &str,
         cooperatable_only: bool,
-        friend_uuids: &std::collections::HashSet<String>,
         offset: usize,
         limit: usize,
-    ) -> (Vec<(RegisteredBot, bool)>, usize) {
-        let bots = self.list_all_bots().await;
-        let name_lower = name.to_lowercase();
-
-        let filtered: Vec<(RegisteredBot, bool)> = bots
-            .into_iter()
-            .filter(|b| b.bot_uuid != bot_uuid)
-            .filter(|b| {
-                if !name.is_empty() {
-                    b.capabilities
-                        .name
-                        .as_ref()
-                        .map(|n| n.to_lowercase().contains(&name_lower))
-                        .unwrap_or(false)
-                } else {
-                    true
-                }
-            })
-            .filter_map(|b| {
-                let is_friend = friend_uuids.contains(&b.bot_uuid);
-                let vis = b.capabilities.visibility.as_str();
-                if cooperatable_only {
-                    if vis == "public" || is_friend {
-                        Some((b, is_friend))
-                    } else {
-                        None
-                    }
-                } else {
-                    if vis == "public" || vis == "protected" {
-                        Some((b, is_friend))
-                    } else {
-                        None
-                    }
-                }
-            })
-            .collect();
-
-        let total = filtered.len();
-        let page: Vec<(RegisteredBot, bool)> =
-            filtered.into_iter().skip(offset).take(limit).collect();
-
-        (page, total)
+    ) -> ServiceResult<(Vec<(RegisteredBot, bool)>, usize)> {
+        let _ = (name, bot_uuid, cooperatable_only, offset, limit);
+        Err(ServiceError::InternalError(
+            "edge-owned Bot discovery is not configured".into(),
+        ))
     }
 
     /// Unregister a bot.

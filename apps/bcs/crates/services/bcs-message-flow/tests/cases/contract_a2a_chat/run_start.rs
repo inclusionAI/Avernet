@@ -93,7 +93,8 @@ async fn async_chat_creates_run_and_delivers_chat_send_frame() {
         run_store.clone(),
         30_000,
         registry,
-        Arc::new(StaticFriendCoreService::default()),
+        friend_edge_store(Vec::new()).await,
+        "dev".to_string(),
     )
     .with_bot_authority_hook(Some(staff_authority_default()));
 
@@ -183,7 +184,8 @@ async fn chat_records_original_request_as_wrapped_chat_send_frame() {
         run_store.clone(),
         30_000,
         registry,
-        Arc::new(StaticFriendCoreService::default()),
+        friend_edge_store(Vec::new()).await,
+        "dev".to_string(),
     )
     .with_bot_authority_hook(Some(staff_authority_default()));
 
@@ -275,7 +277,8 @@ async fn detached_provider_async_run_submits_after_downlink_ack_then_runs_on_cal
         run_store.clone(),
         30_000,
         registry,
-        Arc::new(StaticFriendCoreService::default()),
+        friend_edge_store(Vec::new()).await,
+        "dev".to_string(),
         run_port.clone(),
         run_port.clone(),
     );
@@ -405,7 +408,8 @@ async fn a2a_chat_blocking_interceptor_prevents_bot_delivery() {
         run_store.clone(),
         30_000,
         registry,
-        Arc::new(StaticFriendCoreService::default()),
+        friend_edge_store(Vec::new()).await,
+        "dev".to_string(),
     )
     .with_bot_authority_hook(Some(staff_authority_default()))
     .with_interceptors(Arc::new(chain));

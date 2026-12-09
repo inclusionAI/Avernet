@@ -58,7 +58,7 @@ async fn real_chat_app() -> RealChatApp {
     let authority = bcs_test_support::lazy_authority_chain();
     authority.hook.seed_owner("caller-bot", "123");
     let direct = Arc::new(A2aChat::new_with_run_ports(delivery.clone(), Arc::new(ChatRunStore::new()), 60_000,
-        registry.clone(), Arc::new(bcs_test_support::NoopFriendCoreService), events.clone(),
+        registry.clone(), Arc::new(bcs_test_support::NoopEdgeGrantRepo), "dev".to_string(), events.clone(),
         Arc::new(bcs_http::state::NoopChatRunCleanupPort)).with_bot_run_context(contexts.clone()).with_bot_authority_hook(Some(authority.hook)));
     let services = Services::builder().registry(registry).a2a_chat(direct.clone()).a2a_chat_runs(direct.clone())
         .a2a_bot_management(Arc::new(NamedTarget)).bot_delivery(delivery.clone()).build_for_test();
