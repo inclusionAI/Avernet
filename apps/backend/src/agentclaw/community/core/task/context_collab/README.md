@@ -13,11 +13,14 @@ persisted payload shapes are unchanged by this module relocation.
 The same product facade now accepts optional template/DSL selections. See the
 [config@3 definition boundary](l6_products/collaboration_dsl/README.md),
 [admission/storage/host prerequisites](l6_products/collaboration_runtime/README.md)
-and [independent L5 interpreter](l5_methods/collaboration_runtime/README.md).
+and [L6 DSL interpreter](l6_products/collaboration_runtime/EXECUTION.md).
 It preserves legacy defaults and uses an explicit persisted engine discriminator,
 multiple root heads and L4 TaskHandoffPayload with configured skills. Public
 defaults reject execution without a capable host; local tests do not establish
-live planning/recruitment/group/skill or target-database readiness.
+live planning/recruitment/group/skill or target-database readiness. The
+[production execution Host](l6_products/collaboration_host/README.md) now implements
+real L1/BCS effects, signed Bot task ingress and original-operation recovery;
+its explicit schema/configuration/skill/provider prerequisites remain required.
 
 
 ## Product runtime v2 (2026-11-26)

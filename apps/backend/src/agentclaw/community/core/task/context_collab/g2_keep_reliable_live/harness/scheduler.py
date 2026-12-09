@@ -5,6 +5,7 @@ import asyncio
 from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.log import get_logger
 from .service import ColletHarness
+from ...collaboration import CollaborationSchedulerReadiness
 
 logger = get_logger()
 
@@ -12,8 +13,13 @@ logger = get_logger()
 class ColletHarnessScheduler(LifecycleBase):
     """SQL action reservations coordinate replicas; no process-local dedup."""
 
-    def __init__(self, harness: ColletHarness) -> None:
+    def __init__(
+        self,
+        harness: ColletHarness,
+        readiness: CollaborationSchedulerReadiness | None = None,
+    ) -> None:
         self._harness = harness
+        self._readiness = readiness
         self._task: asyncio.Task | None = None
 
     async def startup(self) -> None:
@@ -22,7 +28,12 @@ class ColletHarnessScheduler(LifecycleBase):
                 self._loop(), name="context-collab-harness"
             )
 
+        if self._readiness is not None:
+            self._readiness.running = self._task is not None and not self._task.done()
+
     async def shutdown(self) -> None:
+        if self._readiness is not None:
+            self._readiness.running = False
         task, self._task = self._task, None
         if task is not None:
             task.cancel()

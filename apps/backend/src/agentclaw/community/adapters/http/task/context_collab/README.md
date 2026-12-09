@@ -349,7 +349,8 @@ evaluation, not merely to retry the old request.
 ## Product event reporting and task advancement
 
 `POST /api/v1/collaboration/task/context_collab/events` is the sole product-runtime
-HTTP report route. Its [handler](events.py) uses the strict `ProgressReport`
+HTTP report route for the **legacy** runtime. DSL uses the separate signed
+Bot bridge below, never this owner-derived ingress. Its [handler](events.py) uses the strict `ProgressReport`
 schema, trusted deployment-network ingress, the 2 MiB body guard and
 `RolloutProgressServiceProtocol.report_internal`. It is **not** the legacy
 `POST /context_collab/{collab_context_id}/events` endpoint, which continues to
@@ -553,3 +554,30 @@ cover namespace/key isolation, byte limits and storage/database failures. The
 [registered endpoint cases](../../../../../../../tests/community/endpoints/test_task_artifact_object_file_endpoints.py)
 exercise real DI/SQLite/local object storage without creating a legacy graph,
 and prove the new download route cannot expose an old protected Task artifact.
+
+
+## Signed DSL task bridge
+
+The [production Host](../../../../core/task/context_collab/l6_products/collaboration_host/README.md)
+adds `POST /api/v1/collaboration/task/dsl/commands` and `/dsl/artifacts` under
+this same collaboration router. These are internal Bot-only capabilities, not
+new product-management routes. Both require a valid Gateway-signed principal
+with exactly one Bot and its signed tenant/current owner; there is no SSO,
+Cookie, body-identity or anonymous-network fallback. Domain authorization checks
+assigned membership and task/attempt fences independently of HTTP auth.
+
+Both bodies require positive `collet_id`, exact `task_id`, `attempt_id` and
+stable `request_id` (at most 128 characters). Commands add `event` and structured
+`payload`. Events are `read_dependencies`, `report_final`, `report_error`,
+`propose_next`, `propose_finish`; the existing task-command contract still checks
+relay grants, coordinator authority, receipts and trusted verification. Artifacts
+add `name` and nonempty UTF-8 `content` (32 KiB), returning immutable
+`artifact_id`/`content_hash`. Final reports reference those actual IDs. The service
+checks provenance and independent acceptance, not worker success claims.
+
+Unknown body fields are rejected; the streamed body limit is 64 KiB. Caller,
+owner, actor, tenant and provider route cannot be supplied in JSON. Normal HTTP
+and domain error mappings apply. Neither request drives the next planner/dispatch
+synchronously; the lifecycle harness pumps persisted intents. Deployment must
+route the configured Gateway URL here and install Bot credentials and the
+Backend signed-principal verifier; the URL alone is not authentication.

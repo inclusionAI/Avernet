@@ -1,12 +1,12 @@
 # Opt-in collaboration admission and SQL adapter
 
 This is an **internal adapter** behind the existing ProductProfileService, not a
-second Service API. L6 selects/authorizes definitions and owns a SQL UoW, while L5
-owns execution transitions and L4 owns the frozen
+second Service API. L6 selects definitions under the existing runtime authority, owns the SQL UoW and all DSL
+execution transitions and L4 owns the frozen
 [`TaskHandoffPayload`](../../l4_context_primitives/TASK-HANDOFF.md).
 
 The [definition contract](../collaboration_dsl/README.md) owns config@3 input and
-inheritance. [L5](../../l5_methods/collaboration_runtime/README.md) owns dispatch,
+inheritance. [The L6 execution engine](EXECUTION.md) owns dispatch,
 recovery, task command and host scheduling semantics. The
 [host Protocol](../../collaboration.py) is an outbound
 capability boundary: public defaults deny admission without an installed host.
@@ -15,8 +15,11 @@ The Host and candidate-hook contracts belong to
 platform-wide `plugin_api` module. Business hooks and host adapters import
 this collaboration-owned contract, and DI binds those same Protocol identities.
 No compatibility re-export remains in `plugin_api`.
-No implementation pretends to provide a live planning Agent, recruitment, shared
-group session, skill activation, artifact verification or scheduler.
+The [production Host](../collaboration_host/README.md) now bridges real L1/BCS
+execution, independent planning/review and signed task commands. DI installs it
+only with actual required ports; missing configuration, schema, active runtime
+skills, signed bridge or running scheduler still denies new work. It never
+pretends to activate skills or grant provider access.
 
 ## Persistence and rollout reads
 
@@ -32,8 +35,8 @@ prove target-database DDL or locking.
 `ac_context_collab_task_dispatch` rows retain immutable handoffs/instructions and
 member routes; `ac_context_collab_collaboration_template` separates `system`
 (owner `""`) and `product_custom` (nonempty owner). Template namespace keys are
-non-NULL and scoped. Management is an authorized internal repository operation;
-no new template CRUD routes are installed. The explicit system installer is
+non-NULL and scoped. Management is an internal repository operation using the existing runtime authorization hook;
+no new template CRUD routes are installed. The explicit `install_system` operation is
 atomic/idempotent, never overwrites a custom row, never resurrects OFFLINE rows,
 and rejects same-version digest conflicts. Custom templates register DRAFT and
 require compiler validation plus revision CAS to publish. Changes require a new
@@ -80,26 +83,44 @@ require this configuration. Scope comes from the trusted environment, not JSON.
 
 ```json
 {
-  "products": [{"key":"todo","members":[{"principal_type":"human","principal_id":"example"}],"managers":[{"principal_type":"human","principal_id":"example"}]}],
-  "system_installers": [{"principal_type":"system","principal_id":"template-installer"}],
   "handoff_skills": {
-    "read_dependencies":{"skill_name":"collaboration-context","skill_version":"1","skill_ref":"center://example/context"},
-    "report_final":{"skill_name":"collaboration-report","skill_version":"1","skill_ref":"center://example/report"},
-    "report_error":{"skill_name":"collaboration-report","skill_version":"1","skill_ref":"center://example/report"},
-    "plan_next":{"skill_name":"collaboration-relay","skill_version":"1","skill_ref":"center://example/relay"}
+    "read_dependencies":{"skill_name":"context-collab-task-context"},
+    "report_final":{"skill_name":"context-collab-task-report"},
+    "report_error":{"skill_name":"context-collab-task-report"},
+    "plan_next":{"skill_name":"context-collab-relay-next"}
   },
-  "timeout_seconds": 3600
+  "timeout_seconds": 3600,
+  "host": {
+    "command_base_url":"https://gateway.example/backend/api/v1/collaboration/task/dsl",
+    "planner_bots":["planner-bot"],
+    "reviewer_bots":["independent-reviewer"],
+    "group_sender_bot":"platform-sender"
+  }
 }
 ```
 
-These names/sources are **examples, not published/activated assets**. Three base
-operations are mandatory; relay additionally needs plan_next. Names are validated,
-exact versions/sources and operation protocol are frozen at admission, and the
-host must verify activation/identity again for dynamic recipients. A shared name
-must map to the same exact source/version. `limits`, when supplied, is a complete
-bounded mapping with the keys/defaults in `settings.py`, including
-`stage_max_attempt=3`, `swarm_method_max_attempt=30`. Neither DSL nor request
-bindings can override platform limits or actual skill names.
+These names are examples, not proof of installed/active assets. Three base
+operations are mandatory; relay additionally needs `plan_next`. Each config slot
+accepts exactly `skill_name`: versions and sources are not platform configuration.
+Names and the fixed operation protocol are frozen at admission. The Host requires
+one unambiguous active installation with that name and verifies the Bot's runtime
+mappings again for dynamic recipients. New handoffs omit source/version fields;
+historical exact bindings remain readable and enforced without rewriting snapshots.
+Update the three task skill CLIs to accept name-only handoffs before enabling new
+admissions. Skill publication, activation and mounting remain externally managed.
+
+There is no `products` membership/manager ACL or `system_installers` whitelist in
+this document or runtime. Remove those keys and old `skill_version`/`skill_ref`
+config values when coordinating the Backend/config rollout; unknown fields are
+rejected. Old Backend versions must not consume new name-only snapshots. The
+existing `ProductRuntimeAuthorization` hook, trusted actors, tenant/environment
+isolation, signed Bot task/attempt checks and business candidate-scope hook remain.
+`product_key` is still a definition/template namespace, never a permission grant.
+`install_system` remains an explicit internal operation, not automatic seeding.
+
+`limits`, when supplied, is a complete bounded mapping with the keys/defaults in
+`settings.py`, including `stage_max_attempt=3`, `swarm_method_max_attempt=30`.
+Neither DSL nor request bindings can override platform limits or skill names.
 
 The current explicit installer adds workflow@2, relay_central@2 and
 relay_distributed@2 without overwriting their historical @1 rows; open_discuss@1
@@ -107,7 +128,7 @@ is unchanged. Existing Profile/Collet snapshots are not migrated. New definition
 must use the current argument names and exact versions from the
 [definition contract](../collaboration_dsl/README.md#static-stages-and-candidate-count).
 
-Install schema and authorized templates first, then the host adapter/scheduler and
+Install schema and system templates first, then the host adapter/scheduler and
 authenticated skill bridge, and only then enable DSL admissions. Rollback closes
 new admissions but preserves config@3 readers, history and reconcile/cancel work.
 Do not let unaware legacy workers consume DSL instances or drop UNKNOWN routes.
@@ -118,6 +139,10 @@ Do not let unaware legacy workers consume DSL instances or drop UNKNOWN routes.
 purpose: Authorize and freeze collaboration definitions through the existing product facade and persist independent DSL execution UoWs.
 provides:
   - DslProductRuntime
+  - Program
+  - CollaborationWorker
+  - MethodExecutorRegistry
+  - RuntimeState
   - CollaborationStorage
   - CollaborationSettings
   - TemplateRepository
@@ -128,6 +153,7 @@ consumes:
   - CollaborationCandidateScopeHook
 internal_dependencies:
   - agentclaw.community.core.task.context_collab
+  - agentclaw.community.core.errors
   - agentclaw.community.plugin_api.database
   - agentclaw.community.utils
   - agentclaw.community.core.task.task_config.repository_protocol
@@ -139,7 +165,7 @@ internal_dependencies:
 
 The product facade and unchanged HTTP URLs branch by persisted **Collet** engine,
 not by parent Profile engine; a legacy Profile can have a DSL override instance.
-Template grants, platform configuration, host scheduling/skill activation and
+Runtime authorization, platform configuration, host scheduling/skill activation and
 SQL schema must be rolled out together. Test doubles prove local contracts only;
 operators must separately validate target databases and real provider capabilities.
 
@@ -188,11 +214,11 @@ the normal immutable DSL contract.
 The Todo facade checks the initiating caller's Space access, then uses the
 persisted creator's explicit `platform_auto` delegation for both Profile and
 Collet creation. Scheduler/manual calls by different members therefore share
-one creation receipt; the current Todo-product grant for that creator must still
-permit it. Pending snapshots retain the original trusted actor as an explicit continuation
+one creation receipt; ordinary runtime authorization and the Todo candidate hook
+still validate the delegated actor and business access. Pending snapshots retain the original trusted actor as an explicit continuation
 of the user's platform delegation (not request-supplied actor data). Background
-and harness recovery bind source `todo_platform_auto`, revalidate the current
-product grant and audit each recovery claim. SQL retains tenant/env throughout.
+and harness recovery bind source `todo_platform_auto`, revalidate the existing
+runtime authorization and business candidate scope and audit each recovery claim. SQL retains tenant/env throughout.
 A 240-second lease and random fence protect concurrent replicas/late replies;
 only the current fence can commit a decision/admission. Process cancellation
 leaves the pending state available for the next harness retry. The G2 harness
@@ -261,5 +287,6 @@ It reads the real Todo and Space itself; no `space_id` enters the DSL engine,
 Host contract or handoff. Its current eligibility rules are documented in the
 [Todo boundary](../../../todos/README.md#platform-auto-todo-mode). This hook does
 not constrain the platform's `context_collab_assistants` mode-decision pool.
-Public defaults still have no live execution Host. Host adapters must adopt this
-contract before activation; recording tests do not prove external integration.
+The production Host enforces this contract inside discovery and dispatch.
+Its local simulated-provider tests do not prove external deployment; follow the
+[Host rollout prerequisites](../collaboration_host/README.md#configuration-and-rollout).
