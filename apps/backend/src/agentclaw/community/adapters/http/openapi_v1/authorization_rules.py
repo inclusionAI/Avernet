@@ -567,6 +567,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("DELETE", "/openapi/v1/bots/{bot_id}/startup-script"): Check(
         PermissionLevel.ADMIN, EDIT_LOCK
     ),
+    ("GET", "/openapi/v1/bots/{bot_id}/file-count"): Check(PermissionLevel.ADMIN),
     ("GET", "/openapi/v1/bots/{bot_id}/startup-script"): Check(PermissionLevel.MEMBER),
     ("PUT", "/openapi/v1/bots/{bot_id}/startup-script"): Check(
         PermissionLevel.ADMIN, EDIT_LOCK

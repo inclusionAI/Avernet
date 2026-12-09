@@ -472,7 +472,8 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # The expert manifest export adds an operation without a Bot: none 203 -> 204.
 # RSI and scoped Genome operations, including Owner review: path 247 -> 261.
 # BCN channel bindings add three Bot-addressed operations: path 261 -> 264.
-_BOT_ID_PLACEMENT = {"path": 264, "query": 2, "none": 204}
+# File count adds one Bot-addressed operation: path 264 -> 265.
+_BOT_ID_PLACEMENT = {"path": 265, "query": 2, "none": 204}
 
 
 def _schema() -> dict:
