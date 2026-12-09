@@ -1,0 +1,54 @@
+apps/backend/src/agentclaw/community/core/bot_management/services/accs_registry_service.py
+  s_36f1137b402725::t_b8194015be4677 1-468
+apps/backend/tests/community/api/bot_public/test_public_noauth_router.py
+  s_36f1137b402725::t_b8194015be4677 603-629
+apps/backend/src/agentclaw/community/di/modules/http_client_module.py
+  s_36f1137b402725::t_b8194015be4677 21,24,102-113
+apps/backend/src/agentclaw/community/core/bot_collaborator/services/collaborator_service.py
+  s_36f1137b402725::t_b8194015be4677 60
+apps/backend/tests/community/core/aicoding/services/test_architect_rebind_service.py
+  s_36f1137b402725::t_b8194015be4677 29-33,45-49,62-68,168,176,184,193,205,218,385-389,401,417,427-701
+apps/backend/src/agentclaw/community/di/modules/bot_management_module.py
+  s_36f1137b402725::t_b8194015be4677 138-141,228-232,490-502,527,564
+apps/backend/src/agentclaw/community/di/modules/bot_collaborator_module.py
+  s_36f1137b402725::t_b8194015be4677 182-185
+apps/backend/src/agentclaw/community/di/modules/config_module.py
+  s_36f1137b402725::t_b8194015be4677 25-29,379-385
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  s_36f1137b402725::t_b8194015be4677 55-59,413-415,433,1570-1580,2245-2254,4385-4388,4469-4678,6949-6986
+apps/backend/tests/community/core/bot_management/services/test_accs_registry_service.py
+  s_36f1137b402725::t_b8194015be4677 1-680
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/mutations.py
+  s_36f1137b402725::t_b8194015be4677 224-243
+apps/backend/src/agentclaw/community/core/aicoding/services/architect_rebind_service.py
+  s_36f1137b402725::t_b8194015be4677 5,10-14,34,38,75-80,108,120-128,134,138-257,273-277,306,313-316,323
+apps/backend/src/agentclaw/community/adapters/http/bot_public/public_noauth_router.py
+  s_36f1137b402725::t_b8194015be4677 304-306,389-393
+apps/backend/src/agentclaw/community/core/bot_management/bot_service_protocol.py
+  s_36f1137b402725::t_b8194015be4677 90-97
+apps/backend/src/agentclaw/community/core/repository/protocols/bot/bot.py
+  s_36f1137b402725::t_b8194015be4677 430-441
+apps/backend/src/agentclaw/community/di/accs_registry_config.py
+  s_36f1137b402725::t_b8194015be4677 1-42
+apps/backend/src/agentclaw/community/plugin_api/http_client.py
+  s_36f1137b402725::t_b8194015be4677 184-189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5f03619da56ed85802eb221a921243a6ee9a9190",
+  "prompts": {},
+  "sessions": {
+    "s_36f1137b402725": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a255d1-4825-7aa2-ac0b-bc66ec188f4c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b8194015be4677": 1
+  }
+}
