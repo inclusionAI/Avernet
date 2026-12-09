@@ -1,0 +1,16 @@
+engine/docker/arca-openclaw/opt/bin/entrypoint.sh
+  h_109ba21d0fda5e 286,298-300,304-308,311-312,319
+engine/docker/arca-openclaw/tests/test_pool_native_entrypoint.py
+  h_109ba21d0fda5e 17,20,42-46,66,104-108,116-120,123-162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3ad2ac3fce06bbd34255c3332c3e9af244488cc8",
+  "prompts": {},
+  "humans": {
+    "h_109ba21d0fda5e": {
+      "author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
