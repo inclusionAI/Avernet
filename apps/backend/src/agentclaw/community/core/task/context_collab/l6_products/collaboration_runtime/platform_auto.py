@@ -15,7 +15,9 @@ from ...g1_secure_govern.actor_context import (
 )
 from ...l2_agent_network.network_refs import PrincipalRef
 from ...g1_secure_govern.candidate_scope import snapshot_binding
-from agentclaw.community.plugin_api.task.collaboration import CandidateScopeBinding
+from agentclaw.community.core.task.context_collab.collaboration import (
+    CandidateScopeBinding,
+)
 
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
 from ...l4_context_primitives.product_values import positive_id, text

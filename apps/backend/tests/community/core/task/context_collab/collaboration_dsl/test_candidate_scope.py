@@ -31,7 +31,7 @@ from agentclaw.community.core.task.context_collab.l6_products.collaboration_runt
 from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
     ColletRow,
 )
-from agentclaw.community.plugin_api.task.collaboration import (
+from agentclaw.community.core.task.context_collab.collaboration import (
     CandidateScope,
     CandidateScopeBinding,
 )
@@ -536,7 +536,7 @@ async def test_binding_is_part_of_manual_creation_receipt(scoped):
 @pytest.mark.asyncio
 async def test_candidate_revoked_while_host_is_selecting_is_not_admitted(scoped):
     from unittest.mock import Mock
-    from agentclaw.community.plugin_api.task.collaboration import (
+    from agentclaw.community.core.task.context_collab.collaboration import (
         CollaborationCandidateScopeHook,
     )
 

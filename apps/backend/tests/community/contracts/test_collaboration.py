@@ -11,7 +11,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.collaboration_runti
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.service import (
     DslProductRuntime,
 )
-from agentclaw.community.plugin_api.task.collaboration import CollaborationHost
+from agentclaw.community.core.task.context_collab.collaboration import CollaborationHost
 from tests.community.core.task.context_collab.collaboration_dsl import (
     fixtures as collaboration_fixtures,
 )
@@ -107,7 +107,7 @@ async def test_consumer_uses_candidate_hook_and_never_widens_allowlist(
     from agentclaw.community.core.task.context_collab.g1_secure_govern.candidate_scope import (
         CandidateScopePolicy,
     )
-    from agentclaw.community.plugin_api.task.collaboration import (
+    from agentclaw.community.core.task.context_collab.collaboration import (
         CandidateScope,
         CollaborationCandidateScopeHook,
     )
@@ -161,7 +161,7 @@ async def test_candidate_hook_failure_is_not_public_discovery(world, runtime):
     from agentclaw.community.core.task.context_collab.g1_secure_govern.candidate_scope import (
         CandidateScopePolicy,
     )
-    from agentclaw.community.plugin_api.task.collaboration import (
+    from agentclaw.community.core.task.context_collab.collaboration import (
         CollaborationCandidateScopeHook,
     )
     from tests.community.core.task.context_collab.collaboration_dsl.fixtures import (

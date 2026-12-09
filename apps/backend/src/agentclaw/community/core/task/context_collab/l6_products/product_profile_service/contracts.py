@@ -1,6 +1,8 @@
 """Seven-method product Service API; progress ingress is a separate L5 capability."""
 
-from agentclaw.community.plugin_api.task.collaboration import CandidateScopeBinding
+from agentclaw.community.core.task.context_collab.collaboration import (
+    CandidateScopeBinding,
+)
 from abc import abstractmethod
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable

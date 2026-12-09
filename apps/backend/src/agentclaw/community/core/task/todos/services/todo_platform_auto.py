@@ -2,7 +2,9 @@
 
 import asyncio
 
-from agentclaw.community.plugin_api.task.collaboration import CandidateScopeBinding
+from agentclaw.community.core.task.context_collab.collaboration import (
+    CandidateScopeBinding,
+)
 from ..candidate_scope import TODO_CANDIDATE_HOOK
 
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (

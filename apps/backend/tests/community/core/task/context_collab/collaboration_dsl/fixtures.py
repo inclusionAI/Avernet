@@ -2,7 +2,7 @@
 
 from contextlib import contextmanager
 from copy import deepcopy
-from agentclaw.community.plugin_api.task.collaboration import (
+from agentclaw.community.core.task.context_collab.collaboration import (
     CandidateScope,
     CandidateScopeBinding,
 )

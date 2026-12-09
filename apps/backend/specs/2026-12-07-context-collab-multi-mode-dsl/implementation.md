@@ -218,7 +218,7 @@ commit/push、PR、目标环境数据库操作或部署。此前的实施/发布
 [空间执行约束（现由候选范围 Hook 替代）](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#candidate-scope-hooks)、
 [L5 恢复/执行](../../src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/README.md)、
 [交接契约](../../src/agentclaw/community/core/task/context_collab/l4_context_primitives/TASK-HANDOFF.md)
-及 [Host Protocol](../../src/agentclaw/community/plugin_api/task/collaboration.py)。
+及 [Host Protocol](../../src/agentclaw/community/core/task/context_collab/collaboration.py)。
 
 ### 实际验证与仍未验证的边界
 
@@ -263,7 +263,7 @@ DEPLOY_PROFILE=test .venv/bin/python -m pytest -q -n 4 --dist loadfile \
 根据用户的边界调整，替换上述尚未提交的 Space 直连实现。候选执行者的业务来源
 属于 Todo，不能进入通用协作引擎。本次没有提交、推送、迁移或部署。
 
-- 在既有 `plugin_api/task/collaboration.py` 中声明出站
+- 当时在 `plugin_api/task/collaboration.py` 中声明出站（此路径已由下文“契约归属纠正”迁移）：
   `CollaborationCandidateScopeHook.resolve(reference, *, initiator_type, initiator_id)`、
   `CandidateScopeBinding(hook, reference)` 与 `CandidateScope`。只有 public 和
   allowlist 两种范围；空列表是禁止派发，不是全局回退。
@@ -289,7 +289,7 @@ DEPLOY_PROFILE=test .venv/bin/python -m pytest -q -n 4 --dist loadfile \
 
 当前可复用契约见 [候选范围 Hook](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#candidate-scope-hooks)、
 [Todo 业务实现](../../src/agentclaw/community/core/task/todos/README.md#platform-auto-todo-mode)、
-[Host/Hook Protocol](../../src/agentclaw/community/plugin_api/task/collaboration.py) 和
+[Host/Hook Protocol](../../src/agentclaw/community/core/task/context_collab/collaboration.py) 和
 [ProductProfileService](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md)。
 
 ### Hook 初轮验证（范围纠正前）
@@ -346,3 +346,32 @@ Todo Hook 仅调用现有仓储接口；context_collab 仅消费通用 Hook，�
 **185 passed、19 warnings**，51.55 秒。当前 20 个新增/修改 Python 文件完整 Ruff
 check/format check 通过，最大源码 874 行，`git diff --check` 通过。
 本次纠正后未重跑完整 Backend CI 或真实 Bot 链路；仍未 commit/push。
+
+
+### 契约归属纠正：移入 Context Collab 域（2026-12-09）
+
+按用户要求，Host、候选范围 Hook 及其值对象整体迁移至
+[`core/task/context_collab/collaboration.py`](../../src/agentclaw/community/core/task/context_collab/collaboration.py)，
+删除原 `plugin_api/task/collaboration.py`，不保留兼容转发，亦不修改其他 Plugin API。
+引擎、Todo 业务 Hook、ProductProfileService、DI 和测试统一导入 Context Collab 域契约。
+消费者契约测试门禁同步覆盖新位置；新增路径归属检查，禁止放到 `core/task/`
+直属文件或重新放回 Plugin API。
+Host 适配器的导入路径需要同步更新；Hook 调用签名、DI 绑定语义、DSL/持久化载荷、
+权限与 fail-closed 行为不变，无数据库迁移。当前可复用边界见
+[Context Collab 入口](../../src/agentclaw/community/core/task/context_collab/README.md#opt-in-collaboration-dsl-2026-12-08)
+和 [DSL Host/Hook 边界](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#candidate-scope-hooks)。
+
+以下为本次迁移提交前、最终位置的本地验证结果，不代表部署或真实宿主接入完成：
+
+- Todo 候选 Hook、全部 collaboration_dsl、Host/Hook consumer 契约、候选范围边界
+  和 Protocol 契约门禁组合：**191 passed、19 warnings**，77.15 秒。
+- 全量架构：**527 passed、1 failed、116 warnings**，101.79 秒。唯一失败为
+  `test_no_oversized_modules.py::test_no_new_oversized_files`：现有
+  `adapters/http/openapi_v1/task/todos/router.py` 为 1006 行，超过 1000 行上限。
+  已核对本次修改前的 HEAD 同样是 1006 行，本次未改该文件、未加豁免或放宽门禁。
+- 18 个新增/修改 Python 文件 Ruff check/format check 通过，均未超过 1000 行；
+  变更的 8 个 Markdown 相对链接/锚点有效，`git diff --check` 通过。
+  新旧契约除模块 docstring 外 AST 一致；Plugin API 全目录内容与 `origin/dev`
+  完全一致，Bot 仓储和 Todo 路由在本次工作区变更中均为零差异。
+- 未执行完整 Backend CI/coverage、真实 Host/技能桥/Bot E2E；外部 Host 适配器仍须
+  同步更新导入路径。本次不改变“公共默认 Host 不可用”的既有边界。

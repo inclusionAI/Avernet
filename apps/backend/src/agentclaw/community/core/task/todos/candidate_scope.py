@@ -8,7 +8,7 @@ from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
 )
-from agentclaw.community.plugin_api.task.collaboration import CandidateScope
+from agentclaw.community.core.task.context_collab.collaboration import CandidateScope
 from agentclaw.community.utils.env_utils import get_current_env
 from .bot_scope import todo_bot_in_scope
 from .models import TodoMode

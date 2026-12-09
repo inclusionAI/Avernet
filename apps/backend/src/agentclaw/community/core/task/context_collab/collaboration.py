@@ -1,4 +1,7 @@
-"""Outbound candidate-scope hooks and Host capabilities for the opt-in DSL.
+"""Context-collab-owned candidate-scope hooks and Host contracts for the DSL.
+
+These internal collaboration contracts are shared by the engine, business hooks
+and DI. They do not extend the platform-wide Plugin API.
 
 Core knows only public discovery or an explicit Bot allowlist. Business meanings
 of opaque hook references belong to the installed hook, never to the interpreter.

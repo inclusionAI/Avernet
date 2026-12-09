@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from agentclaw.community.plugin_api.task.collaboration import CandidateScopeBinding
+from agentclaw.community.core.task.context_collab.collaboration import (
+    CandidateScopeBinding,
+)
 
 from typing import TYPE_CHECKING
 import asyncio

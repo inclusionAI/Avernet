@@ -69,7 +69,6 @@ consumes:
 internal_dependencies:
   - agentclaw.community.core.task.context_collab
   - agentclaw.community.core.errors
-  - agentclaw.community.plugin_api.task.collaboration
 ```
 
 ### Change impact

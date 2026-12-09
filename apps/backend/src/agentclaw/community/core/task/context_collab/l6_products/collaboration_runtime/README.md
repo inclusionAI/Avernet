@@ -8,8 +8,13 @@ owns execution transitions and L4 owns the frozen
 The [definition contract](../collaboration_dsl/README.md) owns config@3 input and
 inheritance. [L5](../../l5_methods/collaboration_runtime/README.md) owns dispatch,
 recovery, task command and host scheduling semantics. The
-[host Protocol](../../../../../plugin_api/task/collaboration.py) is an outbound
+[host Protocol](../../collaboration.py) is an outbound
 capability boundary: public defaults deny admission without an installed host.
+The Host and candidate-hook contracts belong to
+`core/task/context_collab/collaboration.py`; they do not add or extend a
+platform-wide `plugin_api` module. Business hooks and host adapters import
+this collaboration-owned contract, and DI binds those same Protocol identities.
+No compatibility re-export remains in `plugin_api`.
 No implementation pretends to provide a live planning Agent, recruitment, shared
 group session, skill activation, artifact verification or scheduler.
 
@@ -124,7 +129,6 @@ consumes:
 internal_dependencies:
   - agentclaw.community.core.task.context_collab
   - agentclaw.community.plugin_api.database
-  - agentclaw.community.plugin_api.task.collaboration
   - agentclaw.community.utils
   - agentclaw.community.core.task.task_config.repository_protocol
   - agentclaw.community.kernel.lifecycle
@@ -204,7 +208,7 @@ legacy supervision. Unknown dispatches keep the existing no-resend rule.
 ## Candidate scope hooks
 
 Candidate eligibility is an outbound extension point, separate from collaboration
-mode selection. The [Plugin API](../../../../../plugin_api/task/collaboration.py)
+mode selection. The [collaboration-owned hook contract](../../collaboration.py)
 provides `CandidateScopeBinding(hook, reference)`, `CandidateScope` and
 `CollaborationCandidateScopeHook.resolve(reference, *, initiator_type, initiator_id)`. The reference is
 opaque to context_collab; a business hook validates it against its own persistence

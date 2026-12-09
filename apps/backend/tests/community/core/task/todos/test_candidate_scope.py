@@ -195,7 +195,9 @@ def test_todo_hook_is_wired_by_business_composition_not_engine(business):
         CandidateScopePolicy,
     )
     from agentclaw.community.core.task.todos.candidate_scope import TODO_CANDIDATE_HOOK
-    from agentclaw.community.plugin_api.task.collaboration import CandidateScopeBinding
+    from agentclaw.community.core.task.context_collab.collaboration import (
+        CandidateScopeBinding,
+    )
     from agentclaw.community.di.modules.task.todo_platform_auto import (
         TodoPlatformAutoModule,
     )
@@ -236,7 +238,7 @@ def test_product_only_di_preserves_public_scope_but_rejects_uninstalled_todo_hoo
     )
     from agentclaw.community.core.task.todos.candidate_scope import TODO_CANDIDATE_HOOK
     from agentclaw.community.plugin_api.database import DatabasePlugin
-    from agentclaw.community.plugin_api.task.collaboration import (
+    from agentclaw.community.core.task.context_collab.collaboration import (
         CandidateScope,
         CandidateScopeBinding,
         CollaborationHost,

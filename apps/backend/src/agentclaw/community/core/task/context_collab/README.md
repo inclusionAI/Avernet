@@ -2,6 +2,14 @@
 
 ## Opt-in collaboration DSL (2026-12-08)
 
+[`collaboration.py`](collaboration.py) owns the internal DSL Host and candidate-
+scope hook Protocols plus `CandidateScope` / `CandidateScopeBinding`. The engine,
+Todo hooks and DI share these collaboration-owned contracts without extending
+`plugin_api/` or placing contracts directly in `core/task/`. Host adapters import
+`agentclaw.community.core.task.context_collab.collaboration`; no old-path
+forwarding module is provided. Scheduling, fail-closed candidate checks and
+persisted payload shapes are unchanged by this module relocation.
+
 The same product facade now accepts optional template/DSL selections. See the
 [config@3 definition boundary](l6_products/collaboration_dsl/README.md),
 [admission/storage/host prerequisites](l6_products/collaboration_runtime/README.md)

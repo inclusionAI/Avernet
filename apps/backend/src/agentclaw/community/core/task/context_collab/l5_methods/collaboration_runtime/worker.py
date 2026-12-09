@@ -5,7 +5,7 @@ from copy import deepcopy
 import time
 from uuid import uuid4
 
-from agentclaw.community.plugin_api.task.collaboration import CollaborationHost
+from agentclaw.community.core.task.context_collab.collaboration import CollaborationHost
 from ...errors import (
     ContextCollabValidationError as Invalid,
     ContextCollabVersionConflict as Conflict,

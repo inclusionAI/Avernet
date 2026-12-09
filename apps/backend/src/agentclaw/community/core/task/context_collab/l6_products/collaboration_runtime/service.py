@@ -8,7 +8,7 @@ import time
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from agentclaw.community.plugin_api.task.collaboration import (
+from agentclaw.community.core.task.context_collab.collaboration import (
     CollaborationHost,
     CandidateScopeBinding,
 )

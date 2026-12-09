@@ -9,7 +9,7 @@ SOURCE = Path(__file__).resolve().parents[3] / "src" / "agentclaw" / "community"
 
 def test_dsl_candidate_boundary_does_not_import_business_scope_or_repositories():
     files = [
-        SOURCE / "plugin_api/task/collaboration.py",
+        SOURCE / "core/task/context_collab/collaboration.py",
         SOURCE / "core/task/context_collab/g1_secure_govern/candidate_scope.py",
         *sorted(
             (SOURCE / "core/task/context_collab/l5_methods/collaboration_runtime").glob(
@@ -40,3 +40,9 @@ def test_dsl_candidate_boundary_does_not_import_business_scope_or_repositories()
                 assert getattr(node, "id", getattr(node, "arg", "")) != "space_id", path
             elif isinstance(node, ast.Constant):
                 assert node.value != "space_id", path
+
+
+def test_collaboration_contracts_stay_in_context_collab():
+    assert (SOURCE / "core/task/context_collab/collaboration.py").is_file()
+    assert not (SOURCE / "core/task/collaboration.py").exists()
+    assert not (SOURCE / "plugin_api/task/collaboration.py").exists()

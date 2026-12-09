@@ -46,7 +46,7 @@ EXEMPT_PROTOCOLS: frozenset[str] = frozenset({"engine_ext_client"})
 # Nested Plugin API namespaces that are explicitly governed by Rule 25. Keep
 # this list narrow: other nested packages expose structural Protocols that do
 # not inherit the Plugin marker and follow their own contract rules.
-_NESTED_PLUGIN_MODULES: tuple[str, ...] = ("task.collaboration",)
+_NESTED_PLUGIN_MODULES: tuple[str, ...] = ()
 
 # B11: protocols whose conformance suite is **corp-resident** (the meaningful impl is
 # corp; community binds a noop). Their suite lives only in ``tests/corp/contracts``.
@@ -142,3 +142,16 @@ def test_no_stale_exemptions():
             "EXEMPT_PROTOCOLS contains entries that aren't real plugin modules — "
             "typo or removed Protocol:\n  " + "\n  ".join(stale)
         )
+
+
+@pytest.mark.parametrize(
+    "protocol_name", ["CollaborationHost", "CollaborationCandidateScopeHook"]
+)
+def test_task_collaboration_protocols_have_a_consumer_contract_suite(protocol_name):
+    module = importlib.import_module(
+        "agentclaw.community.core.task.context_collab.collaboration"
+    )
+    protocol = getattr(module, protocol_name)
+    assert protocol.__module__ == module.__name__
+    assert getattr(protocol, "_is_protocol", False)
+    assert _suite_has_test(_CONTRACTS_DIRS[0] / "test_collaboration.py")

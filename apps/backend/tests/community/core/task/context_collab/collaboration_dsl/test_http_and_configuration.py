@@ -207,7 +207,7 @@ def test_dsl_profile_metadata_lifecycle_uses_existing_patch_route(client):
 @pytest.mark.parametrize("installed", [False, True])
 def test_dsl_di_installs_only_declared_candidate_hooks(runtime, installed):
     from agentclaw.community.plugin_api.database import DatabasePlugin
-    from agentclaw.community.plugin_api.task.collaboration import (
+    from agentclaw.community.core.task.context_collab.collaboration import (
         CollaborationHost,
         CandidateScope,
     )

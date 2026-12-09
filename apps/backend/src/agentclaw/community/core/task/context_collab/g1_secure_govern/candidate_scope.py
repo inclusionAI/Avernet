@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import Mapping
 
-from agentclaw.community.plugin_api.task.collaboration import (
+from agentclaw.community.core.task.context_collab.collaboration import (
     CandidateScope,
     CandidateScopeBinding,
     CollaborationCandidateScopeHook,

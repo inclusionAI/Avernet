@@ -73,7 +73,6 @@ consumes:
   - OpenApiBotDeliveryPort
   - RolloutIdentityPort
 internal_dependencies:
-  - agentclaw.community.plugin_api.task.collaboration
   - agentclaw.community.core.errors
   - agentclaw.community.log
   - agentclaw.community.core.task.context_collab

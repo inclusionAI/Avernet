@@ -11,7 +11,9 @@ from ...errors import (
 )
 from ...g1_secure_govern.actor_context import ActorContext
 from ...g1_secure_govern.candidate_scope import snapshot_binding
-from agentclaw.community.plugin_api.task.collaboration import CandidateScopeBinding
+from agentclaw.community.core.task.context_collab.collaboration import (
+    CandidateScopeBinding,
+)
 from ...g2_keep_reliable_live.harness.policy import mode_decision_due
 from ...l2_agent_network.network_refs import PrincipalRef
 from ...l5_methods.collaboration_runtime.program import ENGINE, canonical, digest

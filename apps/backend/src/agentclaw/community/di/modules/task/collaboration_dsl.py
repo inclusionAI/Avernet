@@ -4,7 +4,7 @@ import json
 from injector import Module, provider, singleton, Injector
 
 from agentclaw.community.plugin_api.database import DatabasePlugin
-from agentclaw.community.plugin_api.task.collaboration import CollaborationHost
+from agentclaw.community.core.task.context_collab.collaboration import CollaborationHost
 from agentclaw.community.core.task.context_collab.g1_secure_govern.candidate_scope import (
     CandidateScopePolicy,
 )
