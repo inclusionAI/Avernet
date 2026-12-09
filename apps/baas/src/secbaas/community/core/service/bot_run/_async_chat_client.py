@@ -36,6 +36,7 @@ from ._chat_errors import (
     BotSessionRateLimitError,
     ChatRequestError,
     build_chat_request_error,
+    chat_request_error_chunk,
 )
 from ._chat_errors import NotConnectedError as NotConnectedError
 from ._session_key_matcher import SessionKeyMatcher
@@ -370,12 +371,8 @@ class AsyncChatClient(AsyncChatEvents):
                         ws_error_code=error_code,
                     )
 
-                if state.rate_limited:
-                    raise BotSessionRateLimitError(
-                        state.rate_limit_message or "LLM call rate limited",
-                        content=state.content,
-                        rate_limit_message=state.rate_limit_message,
-                    )
+                if state.state == "rate_limit":
+                    raise BotSessionRateLimitError(state.error_message or "rate limit")
 
                 return state.content, state.agent_payloads
 
@@ -486,16 +483,7 @@ class AsyncChatClient(AsyncChatEvents):
                     )
                 except ChatRequestError as e:
                     state.chat_complete.set()
-                    while not queue.empty():
-                        yield queue.get_nowait()
-                    content = f"chat.send failed: {e.error_code} - {e.error_message}"
-                    resolved_code = e.ws_error_code or e.error_code
-                    if resolved_code is not None:
-                        yield WsErrorChunk(
-                            type="error", content=content, error_code=resolved_code
-                        )
-                    else:
-                        yield StreamChunk(type="error", content=content)
+                    yield chat_request_error_chunk(e)
                     return
 
                 # 消费 stream_queue，逐 chunk 产出
@@ -645,7 +633,7 @@ class AsyncChatClient(AsyncChatEvents):
         total timeout（timeout）：整个流的最大持续时间（秒），None 表示不限制。
         超时后 yield error chunk 并结束流。
         """
-        terminal_types = {"final", "error"}
+        terminal_types = {"final", "error", "rate_limit"}
         deadline = None
         if timeout:
             deadline = asyncio.get_event_loop().time() + timeout

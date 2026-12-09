@@ -52,46 +52,19 @@ def record_deliver_failure(
     record_run_failure(repo, run_id, error, fallback_message=msg, use_error_code=False)
 
 
-def record_run_result(
-    repo: Any,
-    run_id: str,
-    response: Any,
-    extra: dict[str, Any] | None,
-) -> None:
-    """Persist a completed BotResponse as RATE_LIMIT if tagged, else COMPLETED."""
-    meta = response.metadata if isinstance(response.metadata, dict) else {}
-    if meta.get("rate_limited"):
-        repo.update_rate_limit(
-            run_id=run_id,
-            error=meta.get("rate_limit_message") or "Rate limit exceeded",
-            error_code=meta.get("rate_limit_error_code") or LLM_RATE_LIMIT_ERROR_CODE,
-            content_long=response.content,
-            extra=extra,
-        )
-    else:
-        repo.update_result(run_id=run_id, content_long=response.content, extra=extra)
-
-
 class StreamRunOutcomeTracker:
-    """Tracks final / error / rate_limit chunks across a streaming run."""
+    """Tracks terminal final / error / rate_limit chunk across a streaming run."""
 
     def __init__(self) -> None:
         self.final_content: str = ""
         self.error_chunk: StreamChunk | None = None
-        self.rate_limited: bool = False
-        self.rate_limit_message: str = ""
+        self.rate_limit_chunk: StreamChunk | None = None
 
     def observe(self, chunk: StreamChunk) -> None:
         if chunk.type == "rate_limit":
-            self.rate_limited = True
-            if chunk.content:
-                self.rate_limit_message = chunk.content
+            self.rate_limit_chunk = chunk
         elif chunk.type == "final":
             self.final_content = chunk.content
-            if chunk.metadata and chunk.metadata.get("rate_limited"):
-                self.rate_limited = True
-                if chunk.metadata.get("rate_limit_message"):
-                    self.rate_limit_message = str(chunk.metadata["rate_limit_message"])
         elif chunk.type == "error":
             self.error_chunk = chunk
 
@@ -103,18 +76,24 @@ class StreamRunOutcomeTracker:
         extra: dict[str, Any] | None,
         update_error_fn: Callable[[str, str, str | None], None] | None = None,
     ) -> None:
-        if self.error_chunk is not None:
+        if self.rate_limit_chunk is not None:
+            meta = self.rate_limit_chunk.metadata or {}
+            error_code = meta.get("error_code") or LLM_RATE_LIMIT_ERROR_CODE
+            repo.update_rate_limit(
+                run_id=run_id,
+                error=self.rate_limit_chunk.content or "Rate limit exceeded",
+                error_code=error_code,
+            )
+        elif self.error_chunk is not None:
             error_code = (
                 self.error_chunk.error_code
                 if isinstance(self.error_chunk, WsErrorChunk)
                 else None
             )
-            if self.rate_limited or is_rate_limit_error_code(error_code):
+            if is_rate_limit_error_code(error_code):
                 repo.update_rate_limit(
                     run_id=run_id,
-                    error=self.error_chunk.content
-                    or self.rate_limit_message
-                    or "rate limit",
+                    error=self.error_chunk.content or "Rate limit exceeded",
                     error_code=error_code,
                 )
             elif update_error_fn is not None:
@@ -127,14 +106,6 @@ class StreamRunOutcomeTracker:
                     error=self.error_chunk.content or "stream error",
                     error_code=error_code,
                 )
-        elif self.rate_limited:
-            repo.update_rate_limit(
-                run_id=run_id,
-                error=self.rate_limit_message or "LLM call rate limited",
-                error_code=LLM_RATE_LIMIT_ERROR_CODE,
-                content_long=self.final_content,
-                extra=extra,
-            )
         else:
             repo.update_result(
                 run_id=run_id,

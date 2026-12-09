@@ -3,11 +3,7 @@
 from collections.abc import Callable
 from typing import Any
 
-from secbaas.community.api.bot_runtime import (
-    BotRateLimitError,
-    BotResponse,
-    BotServiceError,
-)
+from secbaas.community.api.bot_runtime import BotRateLimitError, BotServiceError
 from secbaas.community.logger import get_logger
 
 from ._ws_failure import ack_error_code
@@ -37,19 +33,15 @@ class BotSessionError(Exception):
 
 
 class BotSessionRateLimitError(BotSessionError):
-    """The current chat attempt received a rate_limit notification before final."""
+    """The current chat attempt ended with a chat/state=rate_limit frame."""
 
     def __init__(
         self,
         message: str,
         *,
-        content: str = "",
-        rate_limit_message: str = "",
         ws_error_code: str | None = "LLM_CALL_RATE_LIMIT_EXCEEDED",
     ) -> None:
         super().__init__(message, ws_error_code=ws_error_code)
-        self.content = content
-        self.rate_limit_message = rate_limit_message or message
 
 
 class ChatRequestError(Exception):
@@ -149,18 +141,6 @@ def build_chat_request_error(send_result: dict[str, Any]) -> ChatRequestError:
     )
 
 
-def to_rate_limit_bot_response(exc: BotSessionRateLimitError) -> BotResponse:
-    """Convert a non-streaming LLM rate-limit exception into a tagged BotResponse."""
-    return BotResponse(
-        content=exc.content,
-        metadata={
-            "rate_limited": True,
-            "rate_limit_message": exc.rate_limit_message,
-            "rate_limit_error_code": exc.ws_error_code,
-        },
-    )
-
-
 def to_bot_rate_limit_error(exc: ChatRequestError) -> BotRateLimitError | None:
     """Translate a rate-limit ChatRequestError into a domain BotRateLimitError."""
     if not is_rate_limit_error(exc):
@@ -187,9 +167,30 @@ def translate_send_error(
         mark_failed(baas_session_id, err_msg=f"Concurrent request: {exc}")
         return BotServiceError(f"Concurrent request on session {session_id}: {exc}")
     mark_failed(baas_session_id, err_msg=safe_msg(exc))
+    if isinstance(exc, BotSessionRateLimitError):
+        return BotRateLimitError(str(exc), error_code=exc.ws_error_code)
     if isinstance(exc, ChatRequestError):
         rl = to_bot_rate_limit_error(exc)
         if rl is not None:
             return rl
     logger.warning("Failed to send message: %s", exc)
     return BotServiceError(f"Failed to send message: {safe_msg(exc)}")
+
+
+def chat_request_error_chunk(exc: ChatRequestError) -> Any:
+    """Convert a ChatRequestError into a terminal stream chunk (rate_limit or error)."""
+    from secbaas.community.api.sse import StreamChunk
+
+    from ._ws_failure import WsErrorChunk
+
+    resolved_code = exc.ws_error_code or exc.error_code
+    if is_rate_limit_error(exc):
+        return StreamChunk(
+            type="rate_limit",
+            content=exc.error_message or str(exc),
+            metadata={"stopReason": "rate_limit", "error_code": resolved_code},
+        )
+    content = f"chat.send failed: {exc.error_code} - {exc.error_message}"
+    if resolved_code is not None:
+        return WsErrorChunk(type="error", content=content, error_code=resolved_code)
+    return StreamChunk(type="error", content=content)

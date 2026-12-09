@@ -52,11 +52,7 @@ from ._internal_protocols import (
     RequestExecutor,
     SessionLockService,
 )
-from ._run_outcome import (
-    StreamRunOutcomeTracker,
-    record_run_failure,
-    record_run_result,
-)
+from ._run_outcome import StreamRunOutcomeTracker, record_run_failure
 
 if TYPE_CHECKING:
     from secbaas.community.core.repository.bot_run_queue_chunk import (
@@ -488,7 +484,11 @@ class BotRunRequestExecutor:
         触发 callback 与锁释放，不再长期阻塞会话。
         """
         try:
-            record_run_result(self._repo, run.run_id, response, extra)
+            self._repo.update_result(
+                run_id=run.run_id,
+                content_long=response.content,
+                extra=extra,
+            )
         except Exception as persist_err:
             logger.exception(
                 "[BotRunExecutor] result persistence failed run_id=%s: %s",

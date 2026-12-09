@@ -34,8 +34,6 @@ class SessionState:
     # "SESSION_CWD_CONFLICT - isolated session cwd ..."）。send_message 抛
     # BotSessionError 时透传给调用方，避免只剩 "error state" 外壳。
     error_message: str = ""
-    rate_limited: bool = False
-    rate_limit_message: str = ""
     ws_ack: WsFrame | None = field(default=None, repr=False)
     ws_error: WsErrorChunk | None = field(default=None, repr=False)
 
@@ -47,29 +45,18 @@ class SessionState:
         self.chat_complete.clear()
         self.agent_complete.clear()
         self.error_message = ""
-        self.rate_limited = False
-        self.rate_limit_message = ""
         self.ws_ack = None
         self.ws_error = None
         self.trace_context = trace_context
 
-    def record_rate_limit(self, payload: dict[str, Any]) -> Any:
+    def complete_rate_limit(self, payload: dict[str, Any]) -> Any:
         from secbaas.community.api.sse import StreamChunk
 
-        msg = payload.get("errorMessage") or ""
+        msg = payload.get("errorMessage") or "rate limit"
         reason = payload.get("stopReason") or "rate_limit"
-        self.rate_limited = True
-        self.rate_limit_message = msg
+        self.state = "rate_limit"
+        self.error_message = msg
+        self.chat_complete.set()
         return StreamChunk(
             type="rate_limit", content=msg, metadata={"stopReason": reason}
         )
-
-    def build_final_chunk(self, text: str) -> Any:
-        from secbaas.community.api.sse import StreamChunk
-
-        meta = (
-            {"rate_limited": True, "rate_limit_message": self.rate_limit_message}
-            if self.rate_limited
-            else None
-        )
-        return StreamChunk(type="final", content=text, metadata=meta)

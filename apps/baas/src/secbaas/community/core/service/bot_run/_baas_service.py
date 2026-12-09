@@ -459,9 +459,6 @@ class BaasBotService(BotService):
                     )
             self._mark_session_completed(baas_session_id, result={"content": content})
             return BotResponse(content=content)
-        except chat_errors.BotSessionRateLimitError as e:
-            self._mark_session_completed(baas_session_id, result={"content": e.content})
-            return chat_errors.to_rate_limit_bot_response(e)
         except (BotServiceError, TimeoutError):
             raise
         except Exception as e:

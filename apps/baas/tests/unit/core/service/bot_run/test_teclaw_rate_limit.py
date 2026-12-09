@@ -250,7 +250,7 @@ class TestSessionClientAndTeClawAdapterHttpRateLimit:
 
 class TestWsRateLimitHandling:
     @pytest.mark.asyncio
-    async def test_ws_active_session_rejection_stream_drains_rate_limit_then_error(
+    async def test_ws_active_session_rejection_stream_emits_rate_limit_chunk(
         self,
     ) -> None:
         transport = MagicMock()
@@ -259,7 +259,6 @@ class TestWsRateLimitHandling:
         client = AsyncChatClient(transport=transport)
 
         async def _fake_send(**kwargs: Any) -> dict[str, Any]:
-            # Frame 1 arrives before res.ok=false
             client._on_chat(
                 {
                     "runId": "uuid-independent",
@@ -270,7 +269,6 @@ class TestWsRateLimitHandling:
                     "stopReason": "rate_limit",
                 }
             )
-            # Frame 2: res.ok=false with root error
             return WsFrame(
                 {
                     "type": "res",
@@ -293,15 +291,16 @@ class TestWsRateLimitHandling:
         async for chunk in client.send_message_stream("hi", session_key="sess-1"):
             chunks.append(chunk)
 
-        assert len(chunks) == 2
+        assert len(chunks) == 1
         assert chunks[0].type == "rate_limit"
         assert chunks[0].content == "当前 Bot 的活跃会话数已达到上限，请稍后重试。"
-        assert chunks[1].type == "error"
-        assert isinstance(chunks[1], WsErrorChunk)
-        assert chunks[1].error_code == "ACTIVE_SESSION_LIMIT_EXCEEDED"
+        assert chunks[0].metadata == {
+            "stopReason": "rate_limit",
+            "error_code": "ACTIVE_SESSION_LIMIT_EXCEEDED",
+        }
 
     @pytest.mark.asyncio
-    async def test_ws_llm_rate_limit_non_stream_raises_session_rate_limit_with_final_text(
+    async def test_ws_llm_rate_limit_non_stream_stops_on_first_rate_limit_frame(
         self,
     ) -> None:
         transport = MagicMock()
@@ -323,24 +322,6 @@ class TestWsRateLimitHandling:
                         "stopReason": "rate_limit",
                     }
                 )
-                client._on_chat(
-                    {
-                        "runId": "run-llm-1",
-                        "sessionKey": session_key,
-                        "seq": 5,
-                        "state": "final",
-                        "message": {
-                            "role": "assistant",
-                            "content": [
-                                {
-                                    "type": "text",
-                                    "text": "当前模型请求较多，已触发调用频率限制，请稍后重试。",
-                                }
-                            ],
-                        },
-                        "completed": True,
-                    }
-                )
 
             asyncio.create_task(_emit())
             return {"ok": True, "payload": {"runId": "run-llm-1", "status": "started"}}
@@ -351,12 +332,13 @@ class TestWsRateLimitHandling:
             await client.send_message("hi", session_key="sess-llm", timeout=5.0)
 
         err = exc_info.value
-        assert err.rate_limit_message == "本次模型调用失败，请更换模型或稍后重试。"
-        assert err.content == "当前模型请求较多，已触发调用频率限制，请稍后重试。"
+        assert str(err) == "本次模型调用失败，请更换模型或稍后重试。"
         assert err.ws_error_code == "LLM_CALL_RATE_LIMIT_EXCEEDED"
 
     @pytest.mark.asyncio
-    async def test_ws_llm_rate_limit_stream_emits_rate_limit_then_final(self) -> None:
+    async def test_ws_llm_rate_limit_stream_terminates_on_rate_limit_frame(
+        self,
+    ) -> None:
         transport = MagicMock()
         transport.is_connected = True
         client = AsyncChatClient(transport=transport)
@@ -394,10 +376,8 @@ class TestWsRateLimitHandling:
         async for chunk in client.send_message_stream("hi", session_key="sess-llm-2"):
             chunks.append(chunk)
 
-        assert [c.type for c in chunks] == ["rate_limit", "final"]
+        assert [c.type for c in chunks] == ["rate_limit"]
         assert chunks[0].content == "本次模型调用失败，请更换模型或稍后重试。"
-        assert chunks[1].content == "限流正文"
-        assert chunks[1].metadata and chunks[1].metadata.get("rate_limited") is True
 
 
 class TestBotRunStatusPersistenceOnRateLimit:
@@ -431,14 +411,6 @@ class TestBotRunStatusPersistenceOnRateLimit:
                 content="本次模型调用失败，请更换模型或稍后重试。",
                 metadata={"stopReason": "rate_limit"},
             )
-            yield StreamChunk(
-                type="final",
-                content="当前模型请求较多，请稍后重试。",
-                metadata={
-                    "rate_limited": True,
-                    "rate_limit_message": "本次模型调用失败，请更换模型或稍后重试。",
-                },
-            )
 
         bot_service = MagicMock()
         bot_service.send_message_stream = _stream
@@ -457,41 +429,11 @@ class TestBotRunStatusPersistenceOnRateLimit:
             )
         ]
 
-        assert [c.type for c in chunks] == ["rate_limit", "final"]
+        assert [c.type for c in chunks] == ["rate_limit"]
         repo.update_rate_limit.assert_called_once_with(
             run_id="run-stream-rl",
             error="本次模型调用失败，请更换模型或稍后重试。",
             error_code="LLM_CALL_RATE_LIMIT_EXCEEDED",
-            content_long="当前模型请求较多，请稍后重试。",
-            extra={"session_id": "sess-1"},
-        )
-        repo.update_result.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_executor_do_send_persist_writes_rate_limit_on_llm_rate_limit(
-        self,
-    ) -> None:
-        repo = MagicMock()
-        executor = object.__new__(BotRunRequestExecutor)
-        executor._repo = repo
-        run = MagicMock(run_id="run-exec-1")
-        response = BotResponse(
-            content="限流提示正文",
-            metadata={
-                "rate_limited": True,
-                "rate_limit_message": "本次模型调用失败，请更换模型或稍后重试。",
-                "rate_limit_error_code": "LLM_CALL_RATE_LIMIT_EXCEEDED",
-            },
-        )
-
-        await executor._do_send_persist(run, response, {"session_id": "s1"})
-
-        repo.update_rate_limit.assert_called_once_with(
-            run_id="run-exec-1",
-            error="本次模型调用失败，请更换模型或稍后重试。",
-            error_code="LLM_CALL_RATE_LIMIT_EXCEEDED",
-            content_long="限流提示正文",
-            extra={"session_id": "s1"},
         )
         repo.update_result.assert_not_called()
 

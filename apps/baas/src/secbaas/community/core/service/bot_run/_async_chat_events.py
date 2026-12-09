@@ -303,13 +303,13 @@ class AsyncChatEvents:
                 state.content = text
                 state.state = chat_state
                 state.chat_complete.set()
-                self._emit_stream_chunk(state, state.build_final_chunk(text))
+                self._emit_stream_chunk(state, StreamChunk(type="final", content=text))
                 if self.verbose:
                     logger.info(
                         f"[chat] final: sessionKey={session_key}, state={chat_state}"
                     )
         elif chat_state == "rate_limit":
-            self._emit_stream_chunk(state, state.record_rate_limit(payload))
+            self._emit_stream_chunk(state, state.complete_rate_limit(payload))
         elif chat_state == "error":
             self._handle_terminal_error(
                 state,

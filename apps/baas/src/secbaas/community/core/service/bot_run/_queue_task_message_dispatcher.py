@@ -237,7 +237,7 @@ class QueueTaskMessageDispatcher:
         遇到 final/error chunk 后停止迭代。
         finally 块清理 chunk 表记录。
         """
-        terminal_types = {"final", "error", "aborted"}
+        terminal_types = {"final", "error", "aborted", "rate_limit"}
         last_seq = 0
         poll_interval = _POLL_BASE_INTERVAL_SECONDS
         cache_key = f"run:{run_id}:seq"

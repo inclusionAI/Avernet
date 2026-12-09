@@ -249,6 +249,7 @@
     "core/service/bot_run/_runner.py::BotRunner.deliver_message_stream": 138,
     "core/service/bot_run/_runner.py::BotRunner.inject_message": 133,
     "core/service/bot_run/_task_concurrency_pool.py::TaskConcurrencyPool.acquire": 161,
+    "core/service/bot_run/_task_message_dispatcher.py::TaskMessageDispatcher._execute_send_message": 58,
     "core/service/bot_run/_worker.py::BotRequestWorker.abort_runs_by_session": 82,
     "core/service/bot_runtime/dispatcher/_base_dispatcher.py::BotBaseDispatcher._resolve_bot_device": 77,
     "core/service/bot_runtime/dispatcher/_fetch_start_progress_dispatcher.py::DefaultBotFetchStartProgressDispatcher.dispatch_bot_fetch_start_progress": 110,

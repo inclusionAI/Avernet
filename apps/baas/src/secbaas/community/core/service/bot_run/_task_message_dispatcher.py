@@ -24,11 +24,7 @@ from secbaas.community.core.repository.bot_run import (
 )
 from secbaas.community.logger import get_logger
 
-from ._run_outcome import (
-    StreamRunOutcomeTracker,
-    record_run_failure,
-    record_run_result,
-)
+from ._run_outcome import StreamRunOutcomeTracker, record_run_failure
 
 if TYPE_CHECKING:
     from ._task_concurrency_pool import TaskConcurrencyPool, TaskConcurrencySlot
@@ -248,7 +244,11 @@ class TaskMessageDispatcher:
                         "completion_tokens": response.usage.get("completion_tokens", 0),
                     }
 
-                record_run_result(self._run_repository, run_id, response, extra)
+                self._run_repository.update_result(
+                    run_id=run_id,
+                    content_long=response.content,
+                    extra=extra,
+                )
 
             if slot is not None:
                 await slot.run(_do_send(), timeout=timeout)
