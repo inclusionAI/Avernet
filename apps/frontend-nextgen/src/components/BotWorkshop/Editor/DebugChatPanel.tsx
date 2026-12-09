@@ -3,7 +3,11 @@ import { getCapabilities } from '@/capabilities';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
 import { DebugChatInput } from '@/components/BotWorkshop/Editor/DebugChatInput';
 import { DebugUserMessage } from '@/components/BotWorkshop/Editor/DebugUserMessage';
-import { DebugAssistantMessage, DebugThinkingReply, getDebugMessageBlocks } from '@/components/BotWorkshop/Editor/DebugChatMessage';
+import {
+  DebugAssistantMessage,
+  DebugThinkingReply,
+  getDebugMessageBlocks,
+} from '@/components/BotWorkshop/Editor/DebugChatMessage';
 import { BotModelSelector } from '@/components/Workspace/ChatPanel/BotModelSelector';
 import { TaskEscortPanel } from '@/components/Workspace/TaskEscortPanel';
 import { useTaskEscortPanelNavigation } from '@/components/Workspace/TaskEscortPanel/useTaskEscortPanelNavigation';
@@ -91,21 +95,33 @@ export function DebugChatPanel({
     { subjectScoped: false },
   );
   const spaceId = useSpaceContext((state) => state.currentSpaceId);
+  // During space initialization an open request would be lost when the drawer scope changes.
+  // Once initialization fails, let Task Escort show its existing error and retry UI.
+  const spaceResolved = useSpaceContext((state) => state.initialized || !!state.error);
   const conversationKey = JSON.stringify([
-    identityId, spaceId, chatBot.realBotId, chatBot.ownerId, chatBot.engineOwnerId, chatBot.runtimeStage, session?.sessionId,
+    identityId,
+    spaceId,
+    chatBot.realBotId,
+    chatBot.ownerId,
+    chatBot.engineOwnerId,
+    chatBot.runtimeStage,
+    session?.sessionId,
   ]);
   const { history: escortHistory, openRun, requestClose } = useTaskEscortPanelNavigation(conversationKey);
   const [openEscortHistory, setOpenEscortHistory] = useState<typeof escortHistory | null>(null);
   const workflowRunTriggerRef = useMemo(() => ({ current: null as HTMLElement | null }), [escortHistory]);
-  const openWorkflowRun = useCallback((reference: WorkflowRunReference) => {
-    const trigger = document.activeElement;
-    openRun(reference, () => {
-      if (trigger instanceof HTMLElement && trigger.matches('[data-workflow-run-trigger]')) {
-        workflowRunTriggerRef.current = trigger;
-      }
-      setOpenEscortHistory(escortHistory);
-    });
-  }, [escortHistory, openRun, workflowRunTriggerRef]);
+  const openWorkflowRun = useCallback(
+    (reference: WorkflowRunReference) => {
+      const trigger = document.activeElement;
+      openRun(reference, () => {
+        if (trigger instanceof HTMLElement && trigger.matches('[data-workflow-run-trigger]')) {
+          workflowRunTriggerRef.current = trigger;
+        }
+        setOpenEscortHistory(escortHistory);
+      });
+    },
+    [escortHistory, openRun, workflowRunTriggerRef],
+  );
   const closeWorkflowRun = useCallback(() => requestClose(() => setOpenEscortHistory(null)), [requestClose]);
   const messages = debug.chat.messages;
   const projected = useMemo(() => projectWorkflowRunMessages(messages, getDebugMessageBlocks), [messages]);
@@ -167,7 +183,7 @@ export function DebugChatPanel({
       ? { text: '连接中', tone: 'warning' as const }
       : { text: '未连接', tone: 'neutral' as const };
 
-  return (
+  const debugPane = (
     <aside className="flex h-full min-w-0 flex-1 flex-col bg-card">
       {/* 标题区不定下边框:h-14 与左侧 Bot 名称所在行同一基准线,顶部与左侧 header 同起点(对话区整体到顶)。 */}
       <div className="flex h-14 shrink-0 items-center gap-3 px-5">
@@ -260,7 +276,7 @@ export function DebugChatPanel({
           <WorkflowRunMessageScope
             authenticatedUserId={debug.historyReady ? identityId : null}
             conversationKey={conversationKey}
-            onOpenWorkflowRun={debug.historyReady ? openWorkflowRun : undefined}
+            onOpenWorkflowRun={debug.historyReady && spaceResolved ? openWorkflowRun : undefined}
           >
             {messages.map((message, index) => {
               const blocks = projected.get(message.id);
@@ -316,6 +332,12 @@ export function DebugChatPanel({
           onStop={debug.stop}
         />
       ) : null}
+    </aside>
+  );
+
+  return (
+    <div className="relative flex h-full min-w-0 flex-1">
+      {debugPane}
       <TaskEscortPanel
         key={conversationKey}
         open={openEscortHistory === escortHistory}
@@ -323,7 +345,8 @@ export function DebugChatPanel({
         onClose={closeWorkflowRun}
         botName={bot.name}
         returnFocusRef={workflowRunTriggerRef}
+        reserveChatSpace
       />
-    </aside>
+    </div>
   );
 }

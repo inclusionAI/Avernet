@@ -20,9 +20,10 @@ are literal examples. Backtick spans are bounded by their Markdown inline block,
 not paired across paragraphs, headings or list items. User references and unsupported/incomplete reserved tags
 remain literal text, not SDK business components. Prose, thinking, tool input,
 tool output and legacy cards are not parsed for run references. A local wrapper
-around the SDK AixUI plugin also renders any leftover reserved workflow-run tag
-as literal text, never as a remote business component; other legacy components
-continue using the SDK plugin unchanged.
+around the SDK AixUI plugin renders leftover reserved workflow-run tags as
+literal text and blocks the reserved component at the SDK mount boundary after
+HTML attribute normalization. Other legacy components continue using the SDK
+plugin unchanged.
 
 The SDK boundary assumes only `Block { type: string }`, without an index
 signature or SDK-specific `TextBlock` fields. Local text/card extensions and
@@ -41,7 +42,9 @@ ConversationInteractiveStage. The stage's owner supplies formal drawer navigatio
 DebugChatPanel uses the same TaskEscortPanel and opens the exact run in its own
 memory history, scoped to the current Human, space, Bot, runtime and session.
 It enables run reads and navigation only after the current chat history is
-ready. WorkflowRunCard owns no URL, editor, panel mutex or workflow mutation.
+ready, and waits for space resolution before enabling the details action. On a
+wide pane the drawer reserves space alongside the chat. WorkflowRunCard owns no
+URL, editor, panel mutex or workflow mutation.
 
 ## Identity, progress and lifecycle
 
