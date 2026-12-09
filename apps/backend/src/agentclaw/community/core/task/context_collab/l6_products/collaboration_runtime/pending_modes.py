@@ -16,7 +16,7 @@ from agentclaw.community.core.task.context_collab.collaboration import (
 )
 from ...g2_keep_reliable_live.harness.policy import mode_decision_due
 from ...l2_agent_network.network_refs import PrincipalRef
-from ...l5_methods.collaboration_runtime.program import ENGINE, canonical, digest
+from .program import ENGINE, canonical, digest
 from ..collaboration_dsl.definition import decode_definition
 from ..persistence.product_relational_models import ColletRow, ProductProfileRow
 

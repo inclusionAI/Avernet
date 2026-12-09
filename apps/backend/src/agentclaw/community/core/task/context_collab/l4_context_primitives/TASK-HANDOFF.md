@@ -1,6 +1,6 @@
 # Frozen DSL task handoff and skill command contract
 
-[`TaskHandoffPayload`](task_handoff.py) is an L4 value, independent of L5/L6
+[`TaskHandoffPayload`](task_handoff.py) is an L4 value, independent of L6
 classes. It carries actual `task_id`, `attempt_id`, Task revision, scalar trace
 IDs, the objective/acceptance/review/constraints document, exact predecessor
 Task/accepted-attempt/artifact references, configured skill operations and
@@ -23,8 +23,9 @@ A configured skill invokes the internal runtime's
 `task_command(collet_id, request_id, task_id, attempt_id, event, payload)` under
 an authenticated G1 **Bot** actor context. Caller-supplied Bot/owner/session or
 product strings are never authentication. The host's `task_commands` capability
-must assert that this bridge actually exists. The public default is unavailable;
-the old trusted owner-derived progress HTTP ingress must not be reused as Bot
+must assert that this bridge actually exists. The [production Host](../l6_products/collaboration_host/README.md) supplies a
+signed Bot-only bridge; incomplete deployments still fail closed. The old
+trusted owner-derived progress HTTP ingress must not be reused as Bot
 impersonation. No additional product API or unauthenticated report route is added.
 
 | Configured skill operation | Command event | Payload |

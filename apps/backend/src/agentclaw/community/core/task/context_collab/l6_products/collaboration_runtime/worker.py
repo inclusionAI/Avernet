@@ -5,7 +5,10 @@ from copy import deepcopy
 import time
 from uuid import uuid4
 
-from agentclaw.community.core.task.context_collab.collaboration import CollaborationHost
+from agentclaw.community.core.task.context_collab.collaboration import (
+    CollaborationHost,
+    CollaborationHostNotReady,
+)
 from ...errors import (
     ContextCollabValidationError as Invalid,
     ContextCollabVersionConflict as Conflict,
@@ -42,6 +45,7 @@ class CollaborationWorker:
     async def drive(self, collet_id, actor, limit=20):
         if type(limit) is not int or not 1 <= limit <= 100:
             raise Invalid("invalid collaboration worker batch limit")
+        await self.recover_unknown(collet_id, actor, limit)
         processed = 0
         for _ in range(limit):
             work = await asyncio.to_thread(
@@ -81,6 +85,15 @@ class CollaborationWorker:
                     ),
                     timeout=60,
                 )
+            except CollaborationHostNotReady:
+                await asyncio.to_thread(
+                    self.store.mutate,
+                    collet_id,
+                    actor,
+                    "dispatch",
+                    lambda s: self._release(s, work),
+                )
+                raise
             except asyncio.CancelledError:
                 await asyncio.to_thread(
                     self.store.mutate,
@@ -122,6 +135,36 @@ class CollaborationWorker:
                 raise
             processed += 1
         return processed
+
+    async def recover_unknown(self, collet_id, actor, limit):
+        """Read original provider facts after restart; never resend an UNKNOWN.
+
+        No proof leaves the operation UNKNOWN. Errors propagate to the harness's
+        per-Collet isolation boundary; in particular, failed persistence writes
+        must never be swallowed or misreported as a successful reconciliation.
+        """
+        state = await asyncio.to_thread(self.store.read, collet_id, actor)
+        remaining = limit
+        for dispatch in state.dispatches.values():
+            for bot, member in dispatch["members"].items():
+                if remaining <= 0:
+                    return
+                if member.get("cancel_status") == "UNKNOWN":
+                    remaining -= 1
+                    await self.reconcile_cancel(
+                        collet_id, dispatch["dispatch_id"], bot, actor
+                    )
+                elif member["status"] == "UNKNOWN":
+                    remaining -= 1
+                    await self.reconcile_delivery(
+                        collet_id, dispatch["dispatch_id"], bot, actor
+                    )
+        for name, invocation in state.invocations.items():
+            if remaining <= 0:
+                break
+            if invocation.get("op") and invocation["op"]["status"] == "UNKNOWN":
+                remaining -= 1
+                await self.reconcile_operation(collet_id, name, actor)
 
     def _release(self, state, work):
         if work["kind"] == "dispatch":
@@ -180,8 +223,13 @@ class CollaborationWorker:
         snapshot_binding(state.snapshot)
         work = self._claim(state)
         if work is not None:
+            work["payload"]["collet_id"] = state.collet["id"]
             work["scope_snapshot"] = state.snapshot
             work["scope_owner"] = state.collet["owner"]
+            if work["kind"] in {"plan", "select", "recruit", "group", "dispatch"}:
+                work["payload"]["handoff_skills"] = deepcopy(state.snapshot["skills"])
+            if work["kind"] == "dispatch":
+                work["payload"]["overall_objective"] = state.collet["content"]
         return work
 
     def _claim(self, state):
@@ -460,6 +508,7 @@ class CollaborationWorker:
             "reconcile",
             member["operation_id"],
             {
+                "collet_id": collet_id,
                 "attempt_id": attempt_id,
                 "bot": bot,
                 "operation_id": member["operation_id"],
@@ -497,7 +546,10 @@ class CollaborationWorker:
         )
         await asyncio.to_thread(host.require, ("reconcile",), [], [], actor)
         result = await host.execute(
-            "reconcile", op["id"], {"kind": op["kind"], "operation_id": op["id"]}, actor
+            "reconcile",
+            op["id"],
+            {"collet_id": collet_id, "kind": op["kind"], "operation_id": op["id"]},
+            actor,
         )
         if (
             type(result) is not dict
@@ -536,6 +588,7 @@ class CollaborationWorker:
             "reconcile",
             member["cancel_operation_id"],
             {
+                "collet_id": collet_id,
                 "kind": "cancel",
                 "route": member["route"],
                 "operation_id": member["cancel_operation_id"],

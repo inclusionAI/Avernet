@@ -1,7 +1,7 @@
 # Durable collaboration interpreter
 
-L5 evaluates a versioned inert Program through an explicit method executor
-registry. It has no L6, HTTP, DI, concrete provider or process-local recovery
+The L6 DSL engine evaluates a versioned inert Program through an explicit method executor
+registry. It has no HTTP, DI, concrete provider or process-local recovery
 store dependency. `RuntimeState` is only a SQL-transaction workset reconstructed
 from business rows and append-only `collaboration_dsl.*` control events.
 
@@ -23,7 +23,7 @@ from business rows and append-only `collaboration_dsl.*` control events.
   not the stored Collet owner. It never holds SQL locks over external IO.
 - Each external operation and group member delivery is reserved/claimed with a
   persistent identity and fence. The business-neutral G1
-  [candidate-scope hook](../../l6_products/collaboration_runtime/README.md#candidate-scope-hooks)
+  [candidate-scope hook](README.md#candidate-scope-hooks)
   is re-queried outside SQL locks before each new effect and before admitting
   selected Bots. Dispatch revalidates the whole group roster; original-operation
   reconciliation also validates recovered selections. No business Space ID or
@@ -49,7 +49,9 @@ from business rows and append-only `collaboration_dsl.*` control events.
 Task commands are an internal capability consumed by a trusted host skill bridge,
 not a new public product API. `DslProductRuntime.task_command` binds the existing
 G1 actor context and checks the actual assigned Bot/attempt. A deployment must
-provide authenticated Bot ingress and exact skill activation; the legacy trusted
+provide authenticated Bot ingress and exact skill activation (the
+[production Host](../collaboration_host/README.md) supplies the
+bridge and real provider adapter); the legacy trusted
 owner-derived progress ingress is **not** such a bridge and is unchanged.
 
 ## Context Boundary

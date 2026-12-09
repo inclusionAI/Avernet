@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import json
 
 from ...errors import ContextCollabValidationError as Invalid
-from ...l5_methods.collaboration_runtime.program import (
+from ...l6_products.collaboration_runtime.program import (
     ENGINE,
     Program,
     canonical,

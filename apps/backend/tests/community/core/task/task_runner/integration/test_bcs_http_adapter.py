@@ -381,3 +381,25 @@ def test_history_includes_pending_admissions_when_requested():
         assert request.headers["Authorization"] == "Bearer participant"
         return httpx.Response(200, json=[])
     assert _run(_adapter(handler).get_session_messages("s1", include_pending=True, caller_bearer="participant")) == []
+
+
+def test_cancel_delivery_uses_original_identity_scope_and_participant():
+    def handler(request):
+        assert request.method == "POST"
+        assert (
+            request.url.path
+            == "/openapi/v1/collaboration/messages/source/deliveries/member/cancel"
+        )
+        assert request.headers["Authorization"] == "Bearer participant"
+        assert json.loads(request.content) == {"session_id": "session"}
+        return httpx.Response(200, json=[{"delivery": {"status": "cancelling"}}])
+
+    rows = _run(
+        _adapter(handler).cancel_message_delivery(
+            "session",
+            message_id="source",
+            delivery_id="member",
+            caller_bearer="participant",
+        )
+    )
+    assert rows[0]["delivery"]["status"] == "cancelling"  # not a terminal success claim

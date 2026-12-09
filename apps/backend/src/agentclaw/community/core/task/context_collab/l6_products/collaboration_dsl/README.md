@@ -20,13 +20,13 @@ The lexer recognizes `-->` as a standalone DSL sequence token outside JSON strin
 not as an HTML comment delimiter. It does not filter HTML: comments are not DSL
 syntax, and `--!>` is not an alternative sequence operator. Calls, `-->` (sequence),
 JSON literals and `$bindings.*`/template references compile to canonical versioned
-L5 IR. `multi_rollout` repeats a candidate body; `parallel` composes branches
+DSL IR. `multi_rollout` repeats a candidate body; `parallel` composes branches
 within one candidate; `map` applies a body to a bounded list
 with `$item` and explicit concurrency. Each is nestable. Static `swarm.stage_body`
 can itself be a composite; dynamic planners use validated stage modes instead.
 Unknown operators, parameters, unused bindings, cycles and expanded Stage budgets
 fail before business writes. Adding an operator requires an explicit compiler
-rule and L5 executor registration, not just adding a name to a template.
+rule and L6 DSL executor registration, not just adding a name to a template.
 
 Four system definitions are available to the **explicit** atomic installer:
 workflow@2, relay_central@2, relay_distributed@2 and open_discuss@1. Definitions
@@ -66,7 +66,7 @@ and exact template version. This does not change legacy config@1/@2 execution.
 ## Context Boundary
 
 ```yaml
-purpose: Validate opt-in collaboration selections, expand versioned templates and compile inert DSL into L5 IR.
+purpose: Validate opt-in collaboration selections, expand versioned templates and compile inert DSL into DSL IR.
 provides:
   - CollaborationOptions
   - CollaborationTemplate

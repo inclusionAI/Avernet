@@ -21,7 +21,7 @@ from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs 
 from agentclaw.community.core.task.context_collab.l4_context_primitives.task_handoff import (
     HandoffSkillBindings,
 )
-from agentclaw.community.core.task.context_collab.l5_methods.collaboration_runtime.worker import (
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.worker import (
     CollaborationWorker,
 )
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_dsl.options import (
@@ -540,7 +540,7 @@ async def test_deadline_cancels_active_routes_and_report_is_late(runtime, monkey
     await h.dsl.worker.drive(c.id, h.actor)
     state = h.storage.read(c.id, h.actor)
     d = next(iter(state.dispatches.values()))
-    from agentclaw.community.core.task.context_collab.l5_methods.collaboration_runtime import (
+    from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime import (
         interpreter,
     )
 

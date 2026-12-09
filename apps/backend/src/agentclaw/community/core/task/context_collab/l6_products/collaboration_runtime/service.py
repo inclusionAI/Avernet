@@ -26,22 +26,22 @@ from ...g1_secure_govern.candidate_scope import (
 )
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
 from ...l4_context_primitives.product_values import positive_id, text
-from ...l5_methods.collaboration_runtime.program import (
+from .program import (
     ENGINE,
     Program,
     canonical,
     digest,
     rollout_width,
 )
-from ...l5_methods.collaboration_runtime.interpreter import tick
-from ...l5_methods.collaboration_runtime.worker import CollaborationWorker
-from ...l5_methods.collaboration_runtime.commands import (
+from .interpreter import tick
+from .worker import CollaborationWorker
+from .commands import (
     command,
     intervene,
     approve,
     _active,
 )
-from ...l5_methods.collaboration_runtime.views import (
+from .views import (
     CollaborationRollout,
     CollaborationStageDetails,
 )
@@ -65,8 +65,11 @@ from .templates import TemplateRepository
 
 
 class UnavailableCollaborationHost:
+    def __init__(self, reason="DSL host capabilities and scheduler are not installed"):
+        self.reason = reason
+
     def require(self, capabilities, skills, roster, context, *, candidate_scope):
-        raise Invalid("DSL host capabilities and scheduler are not installed")
+        raise Invalid(self.reason)
 
     async def execute(self, kind, operation_id, payload, context):
         raise Invalid("DSL host capability is unavailable")
@@ -720,13 +723,24 @@ class DslProductRuntime:
         # Read/authority fence before any verification I/O; late requests do not
         # fetch new provider evidence, and cannot advance a superseded task.
         state = await asyncio.to_thread(self.storage.read, collet_id, actor)
-        _, dispatch, _, active = _active(state, task_id, attempt_id, actor)
+        task, dispatch, _, active = _active(state, task_id, attempt_id, actor)
         receipt_key = digest([actor.actor.to_dict(), "command", request_id])
         if receipt_key in state.receipts:
             receipt = state.receipts[receipt_key]
             if receipt["fingerprint"] != digest([task_id, attempt_id, event, payload]):
                 raise Conflict("task command receipt conflict")
             return receipt["result"]
+        if (
+            active
+            and event in {"report_final", "report_error"}
+            and task["spec"]["stage_mode"] == "group"
+            and actor.actor.principal_id != task["spec"]["roster"][0]
+        ):
+            from agentclaw.community.core.errors import Forbidden
+
+            raise Forbidden(
+                "only the frozen group coordinator may report aggregate completion"
+            )
         if active and event == "propose_next":
             scoped_host = self.candidate_scopes.host(
                 self.host, state.snapshot, state.collet["owner"]
@@ -736,12 +750,14 @@ class DslProductRuntime:
         if active and event in {"report_final", "propose_finish"}:
             result = await self.host.execute(
                 "verify",
-                digest([attempt_id, request_id]),
+                digest([attempt_id, actor.actor.to_dict(), request_id, event]),
                 {
+                    "collet_id": collet_id,
                     "handoff": dispatch["payload"],
                     "members": dispatch["members"],
                     "event": event,
                     "evidence": payload,
+                    "overall_objective": state.collet["content"],
                 },
                 actor,
             )

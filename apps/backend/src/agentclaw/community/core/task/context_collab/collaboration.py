@@ -87,6 +87,14 @@ class CollaborationCandidateScopeHook(Protocol):
         ...
 
 
+class CollaborationHostNotReady(RuntimeError):
+    """Host certifies it has not attempted ANY provider mutation for this call.
+
+    Only pre-send preparation may raise this. After a send/create/cancel attempt,
+    exceptions (including lost acknowledgement) MUST retain UNKNOWN semantics.
+    """
+
+
 @runtime_checkable
 class CollaborationHost(Protocol):
     def require(
@@ -120,13 +128,36 @@ class CollaborationHost(Protocol):
         New-work payloads carry `candidate_scope: {kind, bot_ids}`; enforce it
         inside discovery/planning/recruitment, not just in a prompt. Returned Bots
         are independently checked by Core. Unknown delivery never permits resend.
+        All effect/verify/reconcile payloads include the trusted positive collet_id
+        for same-scope journal/provenance lookup; never derive it from Bot text.
         select/recruit return {participants:[Bot ID,...]}; plan returns
         {kind:stage,objective,acceptance,mode,participants} or
         {kind:finish,evidence_refs:[...]}. group returns an actual shared session
-        and exact admitted roster. dispatch returns {route:{provider,session_id,...}}
+        and exact admitted worker roster (a separate non-executing provider observer
+        may originate group sends, but cannot execute or report). dispatch returns {route:{provider,session_id,...}}
         using the group's actual session when grouped. reconcile returns the real
         route, or {resolved:true,result:<original result>} with provider evidence,
         never a new run. verify returns {accepted:true} only after trusted artifact
-        provenance/acceptance checks. Other shapes fail closed; failures propagate.
+        provenance/acceptance checks. Other shapes fail closed; failures propagate. Only CollaborationHostNotReady
+        certifies no provider effect was attempted and allows claim release.
         """
         ...
+
+
+@dataclass
+class CollaborationSchedulerReadiness:
+    """Lifecycle evidence shared with Host, without a Host -> scheduler DI cycle."""
+
+    running: bool = False
+
+
+@runtime_checkable
+class CollaborationTaskBridge(Protocol):
+    """Internal Service API; caller binds a verified Bot, never an owner alias.
+
+    HTTP authenticates the principal and tenant. The service independently
+    resolves that identity to an assigned member and fences the active attempt.
+    Artifacts are immutable UTF-8 content, not unverified remote URL assertions.
+    """
+
+    async def invoke(self, bot_uuid: str, owner_id: str, command: dict) -> object: ...

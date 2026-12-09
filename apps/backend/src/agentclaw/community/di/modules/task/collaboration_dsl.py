@@ -39,7 +39,7 @@ from agentclaw.community.core.task.context_collab.l6_products.collaboration_runt
 )
 from agentclaw.community.utils.env_utils import get_current_env
 
-from agentclaw.community.core.task.context_collab.l5_methods.collaboration_runtime.worker import (
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.worker import (
     CollaborationWorker,
 )
 
@@ -73,6 +73,7 @@ class DslPlatformConfiguration:
             "handoff_skills",
             "limits",
             "timeout_seconds",
+            "host",
         }:
             raise Invalid("unknown DSL platform configuration field")
         return value
@@ -144,6 +145,11 @@ class DslPlatformConfiguration:
 
 
 class CollaborationDslModule(Module):
+    def configure(self, binder):
+        from .collaboration_host import CollaborationHostModule
+
+        binder.install(CollaborationHostModule())
+
     @singleton
     @provider
     def configuration(self, injector: Injector) -> DslPlatformConfiguration:

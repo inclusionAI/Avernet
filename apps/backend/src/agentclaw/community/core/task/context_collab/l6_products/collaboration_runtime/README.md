@@ -1,12 +1,12 @@
 # Opt-in collaboration admission and SQL adapter
 
 This is an **internal adapter** behind the existing ProductProfileService, not a
-second Service API. L6 selects/authorizes definitions and owns a SQL UoW, while L5
-owns execution transitions and L4 owns the frozen
+second Service API. L6 selects/authorizes definitions, owns the SQL UoW and all DSL
+execution transitions and L4 owns the frozen
 [`TaskHandoffPayload`](../../l4_context_primitives/TASK-HANDOFF.md).
 
 The [definition contract](../collaboration_dsl/README.md) owns config@3 input and
-inheritance. [L5](../../l5_methods/collaboration_runtime/README.md) owns dispatch,
+inheritance. [The L6 execution engine](EXECUTION.md) owns dispatch,
 recovery, task command and host scheduling semantics. The
 [host Protocol](../../collaboration.py) is an outbound
 capability boundary: public defaults deny admission without an installed host.
@@ -15,8 +15,11 @@ The Host and candidate-hook contracts belong to
 platform-wide `plugin_api` module. Business hooks and host adapters import
 this collaboration-owned contract, and DI binds those same Protocol identities.
 No compatibility re-export remains in `plugin_api`.
-No implementation pretends to provide a live planning Agent, recruitment, shared
-group session, skill activation, artifact verification or scheduler.
+The [production Host](../collaboration_host/README.md) now bridges real L1/BCS
+execution, independent planning/review and signed task commands. DI installs it
+only with actual required ports; missing configuration, schema, exact activated
+skills, signed bridge or running scheduler still denies new work. It never
+pretends to activate skills or grant provider access.
 
 ## Persistence and rollout reads
 
@@ -88,7 +91,13 @@ require this configuration. Scope comes from the trusted environment, not JSON.
     "report_error":{"skill_name":"collaboration-report","skill_version":"1","skill_ref":"center://example/report"},
     "plan_next":{"skill_name":"collaboration-relay","skill_version":"1","skill_ref":"center://example/relay"}
   },
-  "timeout_seconds": 3600
+  "timeout_seconds": 3600,
+  "host": {
+    "command_base_url":"https://gateway.example/backend/api/v1/collaboration/task/dsl",
+    "planner_bots":["planner-bot"],
+    "reviewer_bots":["independent-reviewer"],
+    "group_sender_bot":"platform-sender"
+  }
 }
 ```
 
@@ -118,6 +127,10 @@ Do not let unaware legacy workers consume DSL instances or drop UNKNOWN routes.
 purpose: Authorize and freeze collaboration definitions through the existing product facade and persist independent DSL execution UoWs.
 provides:
   - DslProductRuntime
+  - Program
+  - CollaborationWorker
+  - MethodExecutorRegistry
+  - RuntimeState
   - CollaborationStorage
   - CollaborationSettings
   - TemplateRepository
@@ -128,6 +141,7 @@ consumes:
   - CollaborationCandidateScopeHook
 internal_dependencies:
   - agentclaw.community.core.task.context_collab
+  - agentclaw.community.core.errors
   - agentclaw.community.plugin_api.database
   - agentclaw.community.utils
   - agentclaw.community.core.task.task_config.repository_protocol
@@ -261,5 +275,6 @@ It reads the real Todo and Space itself; no `space_id` enters the DSL engine,
 Host contract or handoff. Its current eligibility rules are documented in the
 [Todo boundary](../../../todos/README.md#platform-auto-todo-mode). This hook does
 not constrain the platform's `context_collab_assistants` mode-decision pool.
-Public defaults still have no live execution Host. Host adapters must adopt this
-contract before activation; recording tests do not prove external integration.
+The production Host enforces this contract inside discovery and dispatch.
+Its local simulated-provider tests do not prove external deployment; follow the
+[Host rollout prerequisites](../collaboration_host/README.md#configuration-and-rollout).

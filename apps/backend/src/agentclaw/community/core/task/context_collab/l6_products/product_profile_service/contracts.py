@@ -28,7 +28,7 @@ from agentclaw.community.core.task.context_collab.l6_products.profile_record imp
 from ..collaboration_dsl.options import CollaborationOptions
 from ..collaboration_dsl.definition import DslProductProfile
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
-from ...l5_methods.collaboration_runtime.views import (
+from ...l6_products.collaboration_runtime.views import (
     CollaborationRollout,
     CollaborationStageDetails,
 )

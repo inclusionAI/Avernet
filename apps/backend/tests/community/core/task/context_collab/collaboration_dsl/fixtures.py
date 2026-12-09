@@ -125,6 +125,8 @@ class Host:
             return {"confirmed": True}
         if kind == "messages":
             return {"messages": [], "complete": True}
+        if kind == "reconcile":
+            return {"resolved": False}  # No evidence must never become a resend.
         raise AssertionError(kind)
 
 

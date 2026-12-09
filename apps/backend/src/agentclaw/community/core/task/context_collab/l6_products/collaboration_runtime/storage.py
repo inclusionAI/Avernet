@@ -21,7 +21,7 @@ from ...l2_agent_network.network_refs import PrincipalRef
 from ...l4_context_primitives.persistence.models import (
     ContextCollabTaskModel as TaskRow,
 )
-from ...l5_methods.collaboration_runtime.program import (
+from .program import (
     ENGINE,
     Program,
     canonical,
@@ -33,7 +33,7 @@ from ...l4_context_primitives.task_handoff import (
     SkillBinding,
 )
 from .settings import CollaborationSettings
-from ...l5_methods.collaboration_runtime.state import RuntimeState
+from .state import RuntimeState
 from ..persistence.product_relational_models import (
     ProductProfileRow,
     ColletRow,

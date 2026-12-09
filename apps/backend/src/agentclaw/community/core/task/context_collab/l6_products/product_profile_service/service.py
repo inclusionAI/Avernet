@@ -87,7 +87,7 @@ from ..collaboration_dsl.definition import DslProductProfile
 if TYPE_CHECKING:
     from ..collaboration_runtime.service import DslProductRuntime
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
-from ...l5_methods.collaboration_runtime.views import (
+from ...l6_products.collaboration_runtime.views import (
     CollaborationRollout,
     CollaborationStageDetails,
 )

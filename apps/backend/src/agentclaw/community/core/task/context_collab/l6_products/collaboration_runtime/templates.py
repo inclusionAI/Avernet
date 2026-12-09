@@ -7,7 +7,7 @@ from ...errors import (
     ContextCollabVersionConflict as Conflict,
     ContextCollabValidationError as Invalid,
 )
-from ...l5_methods.collaboration_runtime.program import canonical
+from .program import canonical
 from ..persistence.collaboration_models import CollaborationTemplateRow as Row
 
 

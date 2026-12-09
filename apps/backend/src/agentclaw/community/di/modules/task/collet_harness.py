@@ -1,5 +1,9 @@
 """Shared Product-runtime sidecar composition; no private APIs or identity spoofing."""
 
+from agentclaw.community.core.task.context_collab.collaboration import (
+    CollaborationSchedulerReadiness,
+)
+
 from injector import Injector, Module, provider, singleton
 
 from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.contracts import (
@@ -70,5 +74,7 @@ class ColletHarnessModule(Module):
 
     @singleton
     @provider
-    def scheduler(self, harness: ColletHarness) -> ColletHarnessScheduler:
-        return ColletHarnessScheduler(harness)
+    def scheduler(
+        self, harness: ColletHarness, readiness: CollaborationSchedulerReadiness
+    ) -> ColletHarnessScheduler:
+        return ColletHarnessScheduler(harness, readiness)
