@@ -102,6 +102,7 @@ def test_enum_values_are_exact():
         "RUN_FAILED",
         "ACCEPTANCE_SUCCEED",
         "ACCEPTANCE_FAILED",
+        "CLARIFICATION_REQUIRED",
     }
     assert {v.value for v in A} == {"DO_NOTHING", "OPTIMIZE", "RE_DO", "SHUTDOWN"}
 

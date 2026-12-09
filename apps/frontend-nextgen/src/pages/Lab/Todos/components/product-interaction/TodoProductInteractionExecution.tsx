@@ -46,7 +46,36 @@ function eventMessage(event: TodoProductInteractionTimelineEvent): string {
       return `进度：${title}`;
     case 'artifact':
       return `产出产物「${title}」`;
+    case 'clarification_required':
+      return `需求确认：${event.clarificationQuestion?.trim() || title}`;
+    case 'clarification_result':
+      return `确认结果：${event.clarificationConclusion?.trim() || event.clarificationResult?.trim() || title}`;
   }
+}
+
+function eventDescription(event: TodoProductInteractionTimelineEvent): string | undefined {
+  if (event.eventType === 'progress') return event.description;
+  if (event.eventType === 'clarification_required') {
+    return [
+      event.clarificationContext?.trim(),
+      event.clarificationRef ? `确认项：${event.clarificationRef}` : undefined,
+    ]
+      .filter(Boolean)
+      .join('\n') || undefined;
+  }
+  if (event.eventType === 'clarification_result') {
+    return [
+      event.clarificationResult ? `结果：${event.clarificationResult}` : undefined,
+      event.clarificationParticipants?.length
+        ? `参与人：${event.clarificationParticipants.join('、')}`
+        : undefined,
+      event.confirmedAt ? `确认时间：${formatInteractionTime(event.confirmedAt)}` : undefined,
+      event.clarificationRef ? `确认项：${event.clarificationRef}` : undefined,
+    ]
+      .filter(Boolean)
+      .join('\n') || undefined;
+  }
+  return undefined;
 }
 
 function artifactHref(artifact: TodoArtifact): string | undefined {
@@ -118,7 +147,7 @@ function eventTimelineEntry(
   artifactById: ReadonlyMap<string, TodoArtifact>,
   onOpenFile?: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void,
 ) {
-  const description = event.eventType === 'progress' ? event.description : undefined;
+  const description = eventDescription(event);
   const artifact = event.artifactId ? artifactById.get(event.artifactId) : undefined;
 
   return (

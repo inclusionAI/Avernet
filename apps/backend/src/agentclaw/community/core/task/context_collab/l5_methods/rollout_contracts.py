@@ -59,6 +59,25 @@ class SessionRoute:
     run_id: str
 
 
+@dataclass(frozen=True)
+class ClarificationRecord:
+    """Durable requirement-clarification facts bound to one Stage session."""
+
+    event_ref: str
+    stage_rollout_id: int
+    todo_id: str
+    question: str
+    context: str
+    route: SessionRoute
+    result: str | None = None
+    conclusion: str | None = None
+    participants: tuple[str, ...] = ()
+    confirmed_at: str | None = None
+    closed: bool = False
+    required_at: str | None = None
+    result_at: str | None = None
+
+
 @dataclass
 class StageRecord:
     stage_id: int
@@ -217,6 +236,13 @@ class StageSessionMessagesPort(Protocol):
 
 
 @runtime_checkable
+class ClarificationSessionDeliveryPort(Protocol):
+    async def send(
+        self, route: SessionRoute, message: str, message_id: str
+    ) -> None: ...
+
+
+@runtime_checkable
 class RolloutRepository(Protocol):
     def get_collet(self, collet_id: int) -> RuntimeSnapshot: ...
     def locate(self, identity: int, kind: str) -> RuntimeSnapshot: ...
@@ -240,6 +266,43 @@ class RolloutRepository(Protocol):
     def pending_intents(self, limit: int = 20) -> list[dict]: ...
     def claim_intent(self, identity: int) -> str: ...
     def finish_intent(self, identity: int, state: str, fence: str = "") -> None: ...
+    def get_open_clarification(
+        self, stage_rollout_id: int
+    ) -> ClarificationRecord | None: ...
+    def list_clarifications(
+        self, stage_rollout_ids: tuple[int, ...]
+    ) -> tuple[ClarificationRecord, ...]: ...
+    def open_clarification(
+        self,
+        snapshot: RuntimeSnapshot,
+        revision: int,
+        *,
+        request_id: str,
+        payload: dict,
+        context: ActorContext,
+        result: dict,
+        route: SessionRoute,
+    ) -> dict: ...
+    def record_clarification_result(
+        self,
+        *,
+        stage_rollout_id: int,
+        clarification_ref: str,
+        payload: dict,
+        context: ActorContext,
+    ) -> ClarificationRecord: ...
+    def close_clarification(
+        self,
+        snapshot: RuntimeSnapshot,
+        revision: int,
+        *,
+        clarification_ref: str,
+        message_id: str,
+        request_id: str,
+        payload: dict,
+        context: ActorContext,
+        result: dict,
+    ) -> dict: ...
 
 
 @dataclass(frozen=True)

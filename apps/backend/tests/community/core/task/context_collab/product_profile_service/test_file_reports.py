@@ -17,6 +17,7 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.progress
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     EventTypeEnum as E,
+    PROGRESS_EVENT_TYPES,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
     ReportContext,
@@ -27,7 +28,7 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", list(E))
+@pytest.mark.parametrize("kind", list(PROGRESS_EVENT_TYPES))
 @pytest.mark.parametrize("artifact_type", ["file", "document"])
 async def test_library_report_rejects_missing_file_id_without_mutating_state(
     created, kind, artifact_type

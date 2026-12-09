@@ -170,6 +170,19 @@ class TodoRepositoryProtocol(Protocol):
         ...
 
     @abstractmethod
+    def project_product_state(
+        self,
+        *,
+        todo_id: str,
+        expected_status: TodoStatus,
+        new_status: TodoStatus,
+        pending_action_kind: str | None,
+        state_reason: str | None,
+    ) -> TodoRecord:
+        """Atomically project runtime status and its Human-facing reason."""
+        ...
+
+    @abstractmethod
     def record_acceptance(
         self,
         *,

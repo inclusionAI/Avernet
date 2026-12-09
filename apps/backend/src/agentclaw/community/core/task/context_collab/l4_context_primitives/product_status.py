@@ -18,6 +18,18 @@ class EventTypeEnum(str, Enum):
     RUN_FAILED = "RUN_FAILED"
     ACCEPTANCE_SUCCEED = "ACCEPTANCE_SUCCEED"
     ACCEPTANCE_FAILED = "ACCEPTANCE_FAILED"
+    CLARIFICATION_REQUIRED = "CLARIFICATION_REQUIRED"
+
+
+# The legacy progress protocol keeps a closed transition vocabulary. A
+# clarification event is a Runtime fact but never a progress transition, so
+# callers that iterate progress types must use this subset explicitly.
+PROGRESS_EVENT_TYPES = (
+    EventTypeEnum.RUN_FINISHED,
+    EventTypeEnum.RUN_FAILED,
+    EventTypeEnum.ACCEPTANCE_SUCCEED,
+    EventTypeEnum.ACCEPTANCE_FAILED,
+)
 
 
 class AdjustTypeEnum(str, Enum):

@@ -19,6 +19,7 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.progress
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     EventTypeEnum as E,
+    PROGRESS_EVENT_TYPES,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
     ReportContext,
@@ -58,7 +59,7 @@ def event_for(kind, stage_id, artifacts):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", list(E))
+@pytest.mark.parametrize("kind", list(PROGRESS_EVENT_TYPES))
 @pytest.mark.parametrize(
     "artifact_type,content_kind",
     [(label, shape) for label in ("document", "doc", "FILE") for shape in CONTENTS]
@@ -117,7 +118,7 @@ async def test_invalid_report_type_rejected_before_evidence_receipt_or_state(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", list(E))
+@pytest.mark.parametrize("kind", list(PROGRESS_EVENT_TYPES))
 async def test_three_matching_report_types_persist_and_replay_unchanged(created, kind):
     h = created
     await h.engine.advance(h.collet.id, h.owner)

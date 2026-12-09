@@ -460,6 +460,28 @@ class TodoRepository(TodoSourceBindingMixin, TodoRepositoryProtocol):
             db.refresh(row)
             return row.to_record()
 
+    def project_product_state(
+        self,
+        *,
+        todo_id: str,
+        expected_status: TodoStatus,
+        new_status: TodoStatus,
+        pending_action_kind: str | None,
+        state_reason: str | None,
+    ) -> TodoRecord:
+        with self._transaction() as db:
+            row = self._require_todo(db, todo_id=todo_id, lock=True)
+            if row.status != expected_status.value:
+                raise TodoStateConflictError(
+                    f"Todo status is {row.status}; expected {expected_status.value}"
+                )
+            row.status = new_status.value
+            row.pending_action_kind = pending_action_kind
+            row.state_reason = state_reason
+            db.flush()
+            db.refresh(row)
+            return row.to_record()
+
     def record_acceptance(
         self,
         *,

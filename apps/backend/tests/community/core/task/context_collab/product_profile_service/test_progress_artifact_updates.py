@@ -18,6 +18,7 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.artifact
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     EventTypeEnum as E,
+    PROGRESS_EVENT_TYPES,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
     ProgressEvent,
@@ -28,7 +29,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", list(E))
+@pytest.mark.parametrize("kind", list(PROGRESS_EVENT_TYPES))
 @pytest.mark.parametrize(
     "stored_artifacts",
     [
