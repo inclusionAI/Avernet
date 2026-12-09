@@ -48,15 +48,3 @@ class SessionState:
         self.ws_ack = None
         self.ws_error = None
         self.trace_context = trace_context
-
-    def complete_rate_limit(self, payload: dict[str, Any]) -> Any:
-        from secbaas.community.api.sse import StreamChunk
-
-        msg = payload.get("errorMessage") or "rate limit"
-        reason = payload.get("stopReason") or "rate_limit"
-        self.state = "rate_limit"
-        self.error_message = msg
-        self.chat_complete.set()
-        return StreamChunk(
-            type="rate_limit", content=msg, metadata={"stopReason": reason}
-        )
