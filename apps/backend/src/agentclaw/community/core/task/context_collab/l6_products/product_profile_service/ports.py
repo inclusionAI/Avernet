@@ -82,7 +82,7 @@ class ProductInteractionActivity(Protocol):
 
 @runtime_checkable
 class ProductProfileConfigRepository(Protocol):
-    """Human-only cross-scope capability; no overrides on ordinary repositories."""
+    """Human-only cross-scope legacy-config writes; reject non-legacy engines."""
 
     @abstractmethod
     def replace_config(

@@ -21,7 +21,6 @@ from __future__ import annotations
 import ast
 import pathlib
 import re
-import textwrap
 
 import pytest
 import yaml
@@ -117,6 +116,9 @@ BOUNDARY_SIGNIFICANT_MODULES: frozenset[str] = frozenset({
     "agentclaw.community.core.task_queue",
     "agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness",
     "agentclaw.community.core.task.context_collab.l6_products.product_profile_service",
+    "agentclaw.community.core.task.context_collab.l6_products.collaboration_dsl",
+    "agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime",
+    "agentclaw.community.core.task.context_collab.l5_methods.collaboration_runtime",
     "agentclaw.community.core.tc_file_upload_integrations",
     "agentclaw.community.core.workspace",
 })

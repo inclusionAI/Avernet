@@ -75,6 +75,7 @@ function statusValue(value: unknown): TodoStatus {
 export function mapTodoDto(dto: TodoDto): TodoRecord {
   const collabContextId = stringValue(dto.collab_context_id);
   return {
+    mode: dto.mode === 'platform_auto' ? 'platform_auto' : 'manual',
     todoId: stringValue(dto.todo_id ?? dto.id),
     spaceId: numberValue(dto.space_id),
     title: stringValue(dto.title, '未命名待办'),

@@ -1,5 +1,16 @@
 # L6 product contracts
 
+## Optional config@3 collaboration definitions
+
+[Collaboration DSL](collaboration_dsl/README.md) and its
+[internal runtime adapter](collaboration_runtime/README.md) extend the existing
+ProductProfileService creation methods without adding routes. These versioned
+results are distinct from the four-field legacy ProductProfile. L6 admission
+freezes the effective definition and atomically allocates initial roots/tasks;
+L5 owns execution, while the retained legacy instantiation contracts below keep
+their original authority.
+
+
 ## Current product API and retained legacy contracts
 
 Use [ProductProfileService](product_profile_service/README.md) for new immutable

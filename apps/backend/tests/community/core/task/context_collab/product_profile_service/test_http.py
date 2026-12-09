@@ -299,7 +299,8 @@ def test_http_create_rejects_all_caller_composition_shapes(
 
 
 def test_profile_create_schema_accepts_only_name_and_static_stages():
-    assert tuple(ProfileCreate.model_fields) == ("name", "stages")
+    assert set(ProfileCreate.model_fields) == {"name", "stages", "collaboration"}
+    assert ProfileCreate.model_fields["collaboration"].default is None
     schema = ProfileCreate.model_json_schema()
     assert schema["required"] == ["name", "stages"]
     assert schema["additionalProperties"] is False
