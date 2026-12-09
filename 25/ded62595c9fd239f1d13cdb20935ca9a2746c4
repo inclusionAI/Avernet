@@ -1,0 +1,22 @@
+apps/backend/tests/community/endpoints/test_knowledge_auto_authorization.py
+  s_b660e1f6e78323::t_96259d9686e75b 1-12,17-35,44-118
+  s_b660e1f6e78323::t_d81d41fffbe983 13-16,36-43,119
+apps/backend/tests/community/endpoints/test_knowledge_management.py
+  s_b660e1f6e78323::t_96259d9686e75b 74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "25ded62595c9fd239f1d13cdb20935ca9a2746c4",
+  "prompts": {},
+  "sessions": {
+    "s_b660e1f6e78323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b74-2b1a-7db2-ba27-c69db6d8656c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  }
+}
