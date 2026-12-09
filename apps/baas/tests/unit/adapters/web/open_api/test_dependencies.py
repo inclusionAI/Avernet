@@ -537,3 +537,40 @@ class TestPrepareCallerIdentityMetadata:
                 {"user_id": "u" * 129}, _make_context(app_type="system")
             )
         assert exc.value.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_iam_credential_and_user_are_emitted_as_one_bundle(self):
+        """The credential and declared user must travel as one canonical pair."""
+        prepared = prepare_caller_identity_metadata(
+            {"user_id": "518491", "iam_token": "tok-1"},
+            _make_context(app_type="app"),
+        )
+        assert prepared["user_id"] == "518491"
+        assert prepared["caller_token"] == "tok-1"
+        assert prepared["type"] == "iam-token"
+
+    def test_cookie_credential_is_emitted_as_one_bundle(self):
+        prepared = prepare_caller_identity_metadata(
+            {"user_id": "518491"},
+            _make_context(app_type="app", iam_token="cookie-token"),
+        )
+        assert prepared["user_id"] == "518491"
+        assert prepared["caller_token"] == "cookie-token"
+        assert prepared["type"] == "iam-token"
+
+    def test_precanonicalized_caller_token_keeps_declared_type(self):
+        prepared = prepare_caller_identity_metadata(
+            {"user_id": "518491", "caller_token": "tok-2", "type": "dingtalk"},
+            _make_context(app_type="app"),
+        )
+        assert prepared["user_id"] == "518491"
+        assert prepared["caller_token"] == "tok-2"
+        assert prepared["type"] == "dingtalk"
+
+    def test_system_without_credential_has_no_caller_token(self):
+        """A trusted system integration may declare user_id alone; no fake pair."""
+        prepared = prepare_caller_identity_metadata(
+            {"user_id": "518491"}, _make_context(app_type="system")
+        )
+        assert prepared["user_id"] == "518491"
+        assert "caller_token" not in prepared
+        assert "type" not in prepared

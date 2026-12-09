@@ -18,10 +18,16 @@ Covers:
 """
 
 import asyncio
+from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from secbaas.community.adapters.web.routers.open_api.message_router import (
+    deliver_message,
+)
+from secbaas.community.adapters.web.routers.open_api.model import MessageRequest
+from secbaas.community.api.api_gateway import APIKeyRecord
 from secbaas.community.api.bcn import Attachment
 from secbaas.community.api.bot_runtime import (
     BotBindingInfo,
@@ -3563,3 +3569,101 @@ async def test_runtime_status_resolves_stage_without_starting_run(
     )
     service.create_session.assert_not_called()
     mock_run_repo.insert_run.assert_not_called()
+
+
+# ==================== OpenAPI entry -> planned session key ====================
+
+
+class TestOpenAPIDeliverMessageSessionKey:
+    """Entry adapter -> real BotRunner: the declared acting user must survive
+    caller-binding materialization and be encoded in the planned session key."""
+
+    @pytest.mark.asyncio
+    async def test_openapi_user_id_reaches_planned_session_key_for_personal_bot(
+        self,
+        mock_selector,
+        mock_run_repo,
+        mock_bot_service_plugin,
+        arca_binding_data,
+    ):
+        # personal bot: the historical bug was the owner short-circuit here.
+        mock_bot_service_plugin.get_binding.return_value = arca_binding_data
+        container_ready = asyncio.get_running_loop().create_future()
+
+        async def _slow_pull(*args, **kwargs):
+            return await container_ready
+
+        mock_bot_service_plugin.get_caller_connection = AsyncMock(
+            side_effect=_slow_pull
+        )
+        runner = _make_runner(mock_selector, mock_run_repo, mock_bot_service_plugin)
+
+        bot_id = f"{BOT_ID}:{ENTITY_ID}"
+        api_key = APIKeyRecord(
+            id=1,
+            gmt_create=datetime.now(),
+            gmt_modified=datetime.now(),
+            api_key_hash="h",
+            api_key_prefix=API_KEY_PREFIX,
+            key_name="k",
+            app_id=bot_id,
+            app_type="app",
+            description=None,
+            rate_limit_rpm=None,
+            rate_limit_rpd=None,
+            status="ACTIVE",
+            owner="o",
+            tenant="t1",
+            env="test",
+            creator="c",
+            modifier=None,
+            policy=None,
+        )
+        context = BotChatContext(
+            api_key_prefix=API_KEY_PREFIX,
+            app_id=bot_id,
+            app_type="app",
+            iam_token="iam-cookie",
+            tenant="t1",
+        )
+        request = MessageRequest(
+            bot_id=bot_id,
+            message="hi",
+            metadata={"user_id": "518491"},
+        )
+        eval_session_log = MagicMock()
+        eval_session_log.extract_eval_headers.side_effect = (
+            lambda *, metadata, x_eval_id, x_default_tag: metadata
+        )
+
+        with patch(
+            "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
+            return_value=bot_id,
+        ):
+            response = await deliver_message(
+                request=request,
+                api_key_record=api_key,
+                context=context,
+                bot_runner=runner,
+                eval_session_log=eval_session_log,
+            )
+
+        assert response.data.message_id
+        assert response.data.session_id
+        planned_session_ids = [
+            call.args[1] for call in mock_run_repo.update_session_id.call_args_list
+        ]
+        assert any(":user:518491" in sid for sid in planned_session_ids), (
+            planned_session_ids
+        )
+
+        container_ready.set_result("sbx-caller-1")
+        for _ in range(100):
+            if not runner._caller_dispatch_tasks:
+                break
+            await asyncio.sleep(0)
+        mock_bot_service_plugin.get_caller_connection.assert_awaited_once()
+        assert (
+            mock_bot_service_plugin.get_caller_connection.await_args.kwargs["user_id"]
+            == "518491"
+        )
