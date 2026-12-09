@@ -1,0 +1,32 @@
+apps/agentclawscs/docker/bcnconn/README.md
+  h_10f6235a5d078a 23
+apps/agentclawscs/docker/bcnconn/configs/agents.yaml
+  h_10f6235a5d078a 12,15
+apps/bcs-internal/README.md
+  h_10f6235a5d078a 75
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/README.md
+  h_10f6235a5d078a 1,3,5-8,15,18,23,113
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/src/bcn.rs
+  h_10f6235a5d078a 1,9-10,12,116,342,355,368,386-418,424,426,428,493,498,501,504,507,510,513
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/src/lib.rs
+  h_10f6235a5d078a 11,145
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/tests/config_install.rs
+  h_10f6235a5d078a 26,29
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/tests/conformance.rs
+  h_10f6235a5d078a 114,120,123,142,145,201,204,253-254,278,283
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/tests/triple_wire.rs
+  h_10f6235a5d078a 196,199,221,223,245,248
+docs/design/bcs-bcn-sofa-rpc/spec.md
+  h_10f6235a5d078a 3-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ef7927f74ef7db65e3c67659e0f7019a6610b36b",
+  "prompts": {},
+  "humans": {
+    "h_10f6235a5d078a": {
+      "author": "卓人 <hx410025@antgroup.com>"
+    }
+  }
+}

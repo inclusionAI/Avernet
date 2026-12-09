@@ -1,0 +1,19 @@
+apps/backend/tests/community/plugins/community/agentswarm/test_bot_authorization.py
+  s_37d6ad4db88361::t_7bf88b5d94378e 21-22,29-42,96,101,120,266
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a80105c88641e9f136f4f4f4e52670eed84457b6",
+  "prompts": {},
+  "sessions": {
+    "s_37d6ad4db88361": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e63-6971-7f01-8343-f7d967e660d1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "菜籽 <caizi.xz@antgroup.com>"
+    }
+  }
+}

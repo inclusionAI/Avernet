@@ -1,0 +1,32 @@
+apps/bcs/crates/adapters/http/bcs-http/CONTEXT.md
+  h_56e8fcc64455cc 3-13
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/bot_chat_contract.rs
+  h_56e8fcc64455cc 881-883
+apps/bcs/crates/adapters/http/bcs-http/tests/support/bot_chat_empty_input.rs
+  h_56e8fcc64455cc 1-131
+apps/bcs/crates/service-api/bcs-service-api/src/application/a2a_chat.rs
+  h_56e8fcc64455cc 105-106,128-130
+apps/bcs/crates/services/bcs-message-flow/CONTEXT.md
+  h_56e8fcc64455cc 39-49
+apps/bcs/crates/services/bcs-message-flow/src/a2a_chat/dispatch.rs
+  h_56e8fcc64455cc 6,312-322
+apps/bcs/crates/services/bcs-message-flow/src/a2a_chat/frame.rs
+  h_56e8fcc64455cc 1-82
+apps/bcs/crates/services/bcs-message-flow/src/a2a_chat/mod.rs
+  h_56e8fcc64455cc 5-6,304
+apps/bcs/crates/services/bcs-message-flow/tests/cases/conformance_direct_a2a.rs
+  h_56e8fcc64455cc 18-19,23-24,72-77,80,85,191,204,212,222,234
+apps/bcs/crates/services/bcs-message-flow/tests/support/direct_a2a_empty_input.rs
+  h_56e8fcc64455cc 1-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6e07941c2d7ac3095da1acef892c7d57c05872bc",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}

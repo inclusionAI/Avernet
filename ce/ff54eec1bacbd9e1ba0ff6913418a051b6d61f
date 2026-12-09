@@ -1,0 +1,16 @@
+simulator/modules/frontend/docker/open-claw/README.md
+  h_a129abc57ede46 6
+simulator/scripts/build.sh
+  h_a129abc57ede46 441-442,457,589-595,601,621-625,685-687,708
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ceff54eec1bacbd9e1ba0ff6913418a051b6d61f",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
