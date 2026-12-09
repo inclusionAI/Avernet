@@ -105,6 +105,7 @@ class Bot(ExtensibleResponse):
                 "engine": "openclaw",
                 "cluster_name": "ACRA",
                 "bot_type": "personal",
+                "call_type": "owner",
                 "status": "ACTIVE",
                 "owner_entity_id": "u_165137",
                 "template_type": None,
