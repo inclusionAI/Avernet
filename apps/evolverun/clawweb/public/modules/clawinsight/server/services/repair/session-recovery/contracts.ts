@@ -10,6 +10,8 @@ export type RecoveryRequest = {
   session_id?: string;
   trace_id?: string;
   fault_at_ms?: number;
+  /** Diagnosis completion, distinct from the original fault and Task admission times. */
+  diagnosed_at_ms?: number;
   delivery_key: string;
   diagnosis: string;
   error_location?: string;

@@ -330,6 +330,15 @@ Policy reasons require an explicit applicable policy and supporting evidence in
 the existing summary. A real failure followed by recovery is not an unfounded
 diagnosis. A successful later Cron run does not prove that the original run
 recovered. Missing evidence of recovery is not an unknown recovery timestamp.
+Automatic recovery preserves `request.diagnosed_at_ms` from the diagnosis event's
+`diagnosedAt`; `fault_at_ms` remains the original fault timestamp. Missing legacy
+completion times are not inferred from fault, admission or read times. Replays
+may omit the optional hint, but conflicting supplied values remain a conflict.
+Bootstrap evidence exposes each successful scene read's `recorded_at_ms` from the
+complete existing Task audit, before the displayed timeline is bounded. These
+are check times, not recovery-event times. The worker identifies the first read
+that actually covers the diagnosed fault; empty or unrelated reads are not an
+effective check. AIS retries and stage resumes do not reset that boundary.
 Offline analysis reads `config_json.noRecoveryReason`; historical omissions stay
 unclassified. Deploy the compatible backend before the worker package.
 

@@ -393,7 +393,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
         sessionReadCoverage: boundedSessionReadCoverage(sessionReadCoverage ?? []),
         timeline: timeline.map(event => ({ ...event, payload: event.kind === "operation" ? { tool_call_id: event.payload.tool_call_id, status: event.payload.status, evidence_id: event.payload.evidence_id,
           ...(event === latestMessage ? { result: Object.fromEntries(["status", "delivery_key", "initial_message", "dry_run", "dispatched"].map(key => [key, (event.payload.result as Record<string, unknown>)[key]])) } : {}) } : event.payload })),
-        evidence: bootstrapEvidence(business.evidence, trajectoryIndexReads),
+        evidence: bootstrapEvidence(business.evidence, trajectoryIndexReads, business.timeline),
       }, handbook: savedRecoveryHandbook(task),
       ...(!recheck && !task.simulation && task.level !== "debug" && task.interventionStatus === "none" && !recoveryMessagePending(task)
         ? { noRecoveryReasons: RECOVERY_NO_RECOVERY_REASONS } : {}),

@@ -113,7 +113,7 @@ it("compacts only bootstrap index excerpts, preserving audit, evidence reference
   const read = vi.fn().mockResolvedValue(result);
   (agent as any).deps.trajectory = { read };
   const receipts = [];
-  for (let i = 0; i < 3; i++) receipts.push(await agent.trajectoryRead((await tasks.find(ack.task_id))!, {
+  for (let i = 0; i < 65; i++) receipts.push(await agent.trajectoryRead((await tasks.find(ack.task_id))!, {
     clientRequestId: `index-${i}`, purpose: "observe", offset: 0,
   }));
   const task = (await tasks.find(ack.task_id))!;
@@ -123,13 +123,16 @@ it("compacts only bootstrap index excerpts, preserving audit, evidence reference
   expect(await agent.verify(task.taskId, task.execution!.executionId, ticket, true)).not.toHaveProperty("trajectoryIndexReads");
   const normalReadQueries = queries.mock.calls.length; queries.mockClear();
   const saved = await agent.verify(task.taskId, task.execution!.executionId, ticket, true, true), before = structuredClone(saved);
-  expect(saved.trajectoryIndexReads).toHaveLength(3);
+  expect(saved.trajectoryIndexReads).toHaveLength(65);
   expect(queries).toHaveBeenCalledTimes(normalReadQueries); queries.mockClear();
   const bootstrap = await agent.bootstrap(saved);
   expect(queries).not.toHaveBeenCalled();
   expect(bootstrap.task).not.toHaveProperty("trajectoryIndexReads");
   expect(bootstrap.task.evidence.map(item => item.evidence_id)).toEqual(saved.evidence.map(item => item.evidence_id));
   const first = bootstrap.task.evidence.find(item => item.tool_call_id === receipts[0].toolCallId)!;
+  expect(bootstrap.task.timeline.some(event => event.event_id === receipts[0].toolCallId)).toBe(false);
+  expect(first.recorded_at_ms).toBe((receipts[0].result as any).recorded_at_ms);
+
   for (const receipt of receipts.slice(1)) {
     const item = bootstrap.task.evidence.find(item => item.tool_call_id === receipt.toolCallId)!;
     expect(item.excerpt).toContain(`same_content_as=${first.evidence_id};`);
