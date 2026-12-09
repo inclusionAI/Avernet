@@ -1,0 +1,25 @@
+apps/frontend-nextgen/src/internal/apiGateway/a2aProxyCredentials.ts
+  s_c3ece772cfb1b0::t_603573223c79a8 1-16
+apps/frontend-nextgen/src/extensions/internal.ts
+  s_c3ece772cfb1b0::t_603573223c79a8 44,395
+apps/frontend-nextgen/test/internal/apiGateway/a2aProxyCredentials.test.ts
+  s_c3ece772cfb1b0::t_603573223c79a8 1-21
+apps/frontend-nextgen/README.md
+  s_c3ece772cfb1b0::t_b40489940871cb 21-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "2a18c06dcc9738f27c759b0c606ef6e2e81d1eb7",
+  "prompts": {},
+  "sessions": {
+    "s_c3ece772cfb1b0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a09ddb-44c3-7291-a427-f725a1955ba0",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "evilcoda <yipu.hj@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,36 @@
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/timeout-write-policy.test.ts
+  h_bb3ca6fb13c5df 272-276,279-284
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/run-execution-record-authorization.test.ts
+  h_bb3ca6fb13c5df 26-34,158,163,172,182,197,216,242,259,263,274-275,281-282,295,321,336,362
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/auto-heal-git-nonblocking.test.ts
+  h_bb3ca6fb13c5df 13-29,35-36,39,42-47
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/clawflows-manifest-git.test.ts
+  h_bb3ca6fb13c5df 26,29-36,53,59-62,72-75,147,156,177,237,253,266,279,297,304,316,325,335,347,383,400,412,420,428,438
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/run-markers.test.ts
+  h_bb3ca6fb13c5df 21-28
+apps/evolverun/clawweb/public/modules/workflow/server/services/callback-compensation/__tests__/terminal.test.ts
+  h_bb3ca6fb13c5df 36-55,73-82,160-169
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/ScriptFilesTab.test.tsx
+  h_bb3ca6fb13c5df 33-39,55,81,103,118,129,137,145,156,162,165-170,178,190,196,204,210,216,229,231,238,245,257,269,292,304,312,327,338,353,361,374,391,414,430,464,486,512,518,536,539
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/repair-batch/__tests__/RepairTrialPanel.test.tsx
+  h_bb3ca6fb13c5df 1,18-19,29,52,94,141,162,190-191,193-194,256,307-308,322,324,339-340,408-409,447,451-452,455,507,510,533,572
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/EditorSaveDeploy.test.tsx
+  h_bb3ca6fb13c5df 44-48,244-246,261-262,271,273,726-727
+apps/evolverun/clawweb/scripts/ci/README.md
+  h_bb3ca6fb13c5df 15-20,36-38
+apps/evolverun/clawweb/scripts/ci/run-tests.mjs
+  h_bb3ca6fb13c5df 5,43-47,126
+apps/evolverun/clawweb/scripts/ci/run-tests.test.mjs
+  h_bb3ca6fb13c5df 8,18-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "990ffe252e55b724ebefdbd7f329d3df45a1c62c",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

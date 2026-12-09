@@ -1,0 +1,24 @@
+simulator/tests/probes/bot_knowledge_native_ecb_server.py
+  s_b660e1f6e78323::t_fee724dadb05ba 3-14
+  s_b660e1f6e78323::t_d8dc1cfdb70952 1-2,15-23
+apps/backend/specs/2026-12-01-bot-auto-authorization/verification.md
+  s_b660e1f6e78323::t_abdb26cd4e59b6 76-120
+simulator/tests/probes/bot_knowledge_native_ecb.py
+  s_b660e1f6e78323::t_577ea250843b71 1-455
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a8a11c4036f3a02c6c125d10657b0d5ffccfbaf8",
+  "prompts": {},
+  "sessions": {
+    "s_b660e1f6e78323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b74-2b1a-7db2-ba27-c69db6d8656c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    }
+  }
+}

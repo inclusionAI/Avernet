@@ -1,0 +1,50 @@
+apps/evolverun/clawweb/README.md
+  h_5f06d4d8b4bdd5 1-14
+apps/evolverun/clawweb/docs/task-guard-api-logging.md
+  h_5f06d4d8b4bdd5 1-49
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/reads-logging.test.ts
+  h_5f06d4d8b4bdd5 1-138
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/reads.ts
+  h_5f06d4d8b4bdd5 102,127,165,190,210,230,250,270
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/task-guard-public-routes-logging.test.ts
+  h_5f06d4d8b4bdd5 1-156
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/validate-bot-logging.test.ts
+  h_5f06d4d8b4bdd5 1-117
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/validate-bot.ts
+  h_5f06d4d8b4bdd5 153-155,191-193
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/pack-scripts-logging.test.ts
+  h_5f06d4d8b4bdd5 60,88
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/task-guard-api-logging.test.ts
+  h_5f06d4d8b4bdd5 1-343
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/error-logger.ts
+  h_5f06d4d8b4bdd5 3,9-14,19-26,37,39
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/request-logger.ts
+  h_5f06d4d8b4bdd5 5,46,111,135-158,160,172-173
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/task-guard-api-logging.ts
+  h_5f06d4d8b4bdd5 1-55
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/smart-onboarding-logging.test.ts
+  h_5f06d4d8b4bdd5 1-83
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/task-guard-internal-logging.test.ts
+  h_5f06d4d8b4bdd5 1-126
+apps/evolverun/clawweb/internal/modules/archive/server/routes/internal/alerts.ts
+  h_5f06d4d8b4bdd5 45-47,74-76,96-98
+apps/evolverun/clawweb/internal/modules/archive/server/routes/internal/flow-control.ts
+  h_5f06d4d8b4bdd5 160,197,227,253,280,308,344,369,394,430,457,483,509,624,649,674,699,724,749,776,801,831,861,888,916,941
+apps/evolverun/clawweb/internal/modules/archive/server/routes/internal/hallucination-checks.ts
+  h_5f06d4d8b4bdd5 71,104,135,166
+apps/evolverun/clawweb/internal/modules/archive/server/routes/internal/langfuse-ingestion.ts
+  h_5f06d4d8b4bdd5 112,191,270
+apps/evolverun/clawweb/internal/modules/archive/server/routes/smart-onboarding.ts
+  h_5f06d4d8b4bdd5 54-64,135,140,185,248,253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ca69f0943341bf93179d6d67903b078071e2e0f5",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

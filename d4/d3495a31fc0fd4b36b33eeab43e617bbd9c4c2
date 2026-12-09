@@ -1,0 +1,14 @@
+apps/evolverun/clawweb/public/modules/workflow/web/components/callback-compensation/__tests__/CallbackCompensationProgress.test.tsx
+  h_bb3ca6fb13c5df 53,81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d4d3495a31fc0fd4b36b33eeab43e617bbd9c4c2",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-view-guard.test.ts
+  h_5f06d4d8b4bdd5 182
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/runs-router.test.ts
+  h_5f06d4d8b4bdd5 1-330
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_5f06d4d8b4bdd5 72,566-567
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/runs-router.ts
+  h_5f06d4d8b4bdd5 1-33
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/execution-record-logging.test.ts
+  h_5f06d4d8b4bdd5 1-178
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/error-logger.ts
+  h_5f06d4d8b4bdd5 3,7-26
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/execution-record-logging.ts
+  h_5f06d4d8b4bdd5 1-41
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/request-logger.ts
+  h_5f06d4d8b4bdd5 6,44,60-65,125-137
+apps/evolverun/docs/clawweb-internal-development-guide.md
+  h_5f06d4d8b4bdd5 165-197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "34386fa9229004b8ba873afd16dc37f9695229ba",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

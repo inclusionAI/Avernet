@@ -1,0 +1,42 @@
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  h_059e888e5e4e82 116-119,124-127,129-130,160,165-174,202-204
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/events.py
+  h_059e888e5e4e82 76
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/MULTI-ROLLOUT.md
+  h_059e888e5e4e82 112-127
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/README.md
+  h_059e888e5e4e82 127-128
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_engine.py
+  h_059e888e5e4e82 468-477,537,539-558,563-571
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/rollout_progress_protocol.py
+  h_059e888e5e4e82 21-27
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/RELATIONAL-STORAGE.md
+  h_059e888e5e4e82 49-50,55-58
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/runtime_event_writer.py
+  h_059e888e5e4e82 224-226
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 210-221,467-471
+apps/backend/tests/community/core/task/context_collab/multi_rollout/helpers.py
+  h_059e888e5e4e82 41
+apps/backend/tests/community/core/task/context_collab/multi_rollout/test_parallel.py
+  h_059e888e5e4e82 151,162-163,165,250-302
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_execution.py
+  h_059e888e5e4e82 77,483-553
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_progress_http.py
+  h_059e888e5e4e82 16-19,101,117,160,166,170,175,207-216
+apps/backend/tests/community/endpoints/test_context_collab_event_endpoints.py
+  h_059e888e5e4e82 67-78
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_event_ingress.py
+  h_059e888e5e4e82 174,178,225,278,325-327,351,360,366-368,378,542,594-671
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "707106aefdac5305e3b02489ca3642d1d0c4694e",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
