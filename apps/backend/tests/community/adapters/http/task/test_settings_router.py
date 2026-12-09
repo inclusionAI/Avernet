@@ -89,9 +89,14 @@ def _client(service: _FakeTaskSettingsService) -> TestClient:
 
 
 @pytest.mark.unit
-def test_get_task_settings_lists_all_supported_switches():
+def test_get_task_settings_lists_all_supported_switches_without_login():
     service = _FakeTaskSettingsService(enabled=True)
-    response = _client(service).get("/api/v1/collaboration/tasks/settings")
+    test_client = _client(service)
+    test_client.app.dependency_overrides[get_current_user] = lambda: (_ for _ in ()).throw(
+        AssertionError("task settings read must not read login user")
+    )
+
+    response = test_client.get("/api/v1/collaboration/tasks/settings")
 
     assert response.status_code == 200, response.text
     payload = response.json()
