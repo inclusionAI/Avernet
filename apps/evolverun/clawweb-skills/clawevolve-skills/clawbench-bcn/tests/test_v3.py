@@ -130,7 +130,7 @@ class V3Tests(unittest.TestCase):
         self.assertIsNone(result['score'])
 
     def test_cli_check_both_bundles_no_runtime(self):
-        with patch('bench.load_local_config') as config, patch('bench.LocalRuntime') as runtime:
+        with patch('bench.load_local_config') as config, patch('bench.create_case_runtime') as runtime:
             for name in ('task_00_connectivity', 'task_01_singlebox_feedback_plan'):
                 self.assertEqual(main(['run', '--mode', 'local', '--bench-dir', str(BENCH.parent / name), '--check']), 0)
             config.assert_not_called(); runtime.assert_not_called()

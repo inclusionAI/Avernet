@@ -20,6 +20,7 @@ class DirectRuntime(LocalRuntime):
         self.runner_client = None
         self.calls = []
         self.drained = False
+        self.window_closed_runs = set()
 
     def prepare(self):
         super().prepare()
@@ -50,7 +51,7 @@ class DirectRuntime(LocalRuntime):
 
     def poll(self, timeout):
         try:
-            data = direct_chat.status(self.runner_client, self.root_call, timeout)
+            data = direct_chat.status(self.directory, self.runner_client, self.root_call, timeout)
         except subprocess.TimeoutExpired:
             raise TimeoutError('BCS direct status timed out') from None
         self.session = dict(data, completed_at=data.get('completed_at_ms'))
@@ -64,6 +65,10 @@ class DirectRuntime(LocalRuntime):
             state = 'completed' if text else 'failed'
         return {'status': state, 'output': text, 'session': self.session}
 
+    def observe_admission_window(self, window):
+        """Only the business service's gate receipts identify expected deadline denials."""
+        self.window_closed_runs = set(window['window_closed_runs'])
+
     def drain(self):
         # Close admission under the same lock used to persist every submission.
         with direct_chat.locked(self.directory):
@@ -75,24 +80,21 @@ class DirectRuntime(LocalRuntime):
             self.calls.append(call)
             client = self.client if call.get('call_id') else self.runner_client
             try:
-                state = direct_chat.status(client, call)
+                state = direct_chat.status(self.directory, client, call)
                 if not state.get('is_terminal'):
                     client.call('chat-run', 'cancel', '--run-id', call['run_id'], timeout=5)
                 deadline = time.monotonic() + 5
                 while True:
-                    state = direct_chat.status(client, call)
                     call['status'] = state
                     if self.root_call and call.get('run_id') == self.root_call['run_id']:
                         self.session = dict(state, completed_at=state.get('completed_at_ms'))
-                    delivery = (state.get('delivery') or {}).get('status')
-                    if (state.get('is_terminal') and state['state'] in ('completed', 'failed', 'cancelled')
-                            and delivery in (None, 'completed', 'failed', 'cancelled', 'expired',
-                                             'rejected_capacity', 'consumed', 'discarded_context')):
+                    if direct_chat.is_settled(state):
                         break
                     if time.monotonic() >= deadline:
                         complete = False
                         break
                     time.sleep(.2)
+                    state = direct_chat.status(self.directory, client, call)
             except (KeyError, ValueError, RuntimeError, OSError, subprocess.SubprocessError):
                 complete = False
         self.drained = complete and self.metadata.get('submission_status') != 'uncertain'
@@ -122,7 +124,8 @@ class DirectRuntime(LocalRuntime):
         self.metadata['consultation_count'] = len(consultations)
         members, events = {}, []
         for alias, bot in self.metadata['members'].items():
-            sessions = {c['session_id'] for c in self.calls if c['target'] == bot and c.get('session_id')}
+            sessions = {c['session_id'] for c in self.calls if c['target'] == bot and c.get('session_id')
+                        and f"{alias}:{c.get('run_id')}" not in self.window_closed_runs}
             archives = []
             for sid in sessions:
                 folder = hashlib.sha256(sid.encode()).hexdigest()[:16]

@@ -1,0 +1,27 @@
+{
+  "repository": "https://github.com/BUPT-GAMMA/MASBench",
+  "commit": "c0301a650db95958924bb080192c09fef39389a5",
+  "scenario": "Scheduling/meeting/minutes_10/5days/2/1",
+  "license": "MIT",
+  "source_file_sha256": {
+    "Member1_final_schedule.json": "fb49b975a3f53dbdc538ab23c5aa8ff5824f310c0ebf6b5d3fe5420cc80e3e2e",
+    "Member2_final_schedule.json": "5fe5b036f272576af8e4e178bde82eedeb7be0786705f6980807bbb8fad3d043",
+    "Member3_final_schedule.json": "878d7820db093a5f6ca032f315d0c71a191dbdf4b29e987bda9d91f48c4b7369",
+    "Member4_final_schedule.json": "dd8a541dc93e86591dde82f6e2c2041b0b6abb56dc58423f3bc307070a5343ad",
+    "Member5_final_schedule.json": "5cdfd9a068c287cd95aeffd18cd224b8332e903527e5adf61e8837f81257ecc5",
+    "task_plans": "dac879583b5627ff19fb9a790120215649259793ca1ed01e766ff3536a7b601f",
+    "LICENSE": "ed8a87c18796959225079ce0650ae78e46d85030c931f98660a942665d24e4ef"
+  },
+  "calendar_projection": "Copy final schedules to own calendar.json, removing only top-level tags; keep every activity including Rest. No info/statistics/target labels are delivered.",
+  "calendar_semantics": "All activities are unavailable half-open intervals; terminal 00:00 after a positive start means 24:00. Day indexes 1..5; 10-minute grid; duration 20 minutes.",
+  "adaptation": "Avernet solo / manager-worker / peer-to-peer; one of five participants coordinates; final JSON and four genuine matching confirmations required; no upstream memory initialization or protocol phases. Primary score checks all calendars; source solution match recorded separately.",
+  "source_git_blob_sha1": {
+    "Member1_final_schedule.json": "ab7e7b73b927d2108fca90a233ca894ee25964ba",
+    "Member2_final_schedule.json": "2322d1911026a3e054be69e949daf31c8c85b3d3",
+    "Member3_final_schedule.json": "4bdc4e633f995db2c36f1e35d02f7603dd75c8b0",
+    "Member4_final_schedule.json": "afc9457cbbb283b62c7734072f697bb8dd4c8a1d",
+    "Member5_final_schedule.json": "6111f39b2bd8d9480b01e4b727b70e90c0d1c8f6",
+    "task_plans": "15db642882e769ebe5ea391d84fc11151a57a045"
+  },
+  "input_policy": "Minimal role/access rules, original calendar privacy and required delivery schema; no added scheduling strategy. Solo receives the same five projected calendars."
+}

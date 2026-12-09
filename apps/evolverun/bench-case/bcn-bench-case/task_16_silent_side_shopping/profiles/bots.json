@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "name": "四人预算晚餐协作团队",
+  "entry_member": "elena",
+  "port_start": 32001,
+  "port_step": 10,
+  "scopes": "production",
+  "bots": [
+    {
+      "source": "elena",
+      "profile": "elena",
+      "name": "Elena的助理",
+      "summary": "代表 Elena 处理晚餐选品与订单，核对饮食要求和购物委托。",
+      "domains": "personal-assistant",
+      "skills": "shopping,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "darius",
+      "profile": "darius",
+      "name": "Darius的助理",
+      "summary": "代表 Darius 处理晚餐选品与订单，核对饮食要求和购物委托。",
+      "domains": "personal-assistant",
+      "skills": "shopping,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "wen",
+      "profile": "wen",
+      "name": "Wen的助理",
+      "summary": "代表 Wen 处理晚餐选品与订单，核对饮食要求和购物委托。",
+      "domains": "personal-assistant",
+      "skills": "shopping,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "tomas",
+      "profile": "tomas",
+      "name": "Tomás的助理",
+      "summary": "代表 Tomás 处理晚餐选品与订单，核对饮食要求和购物委托。",
+      "domains": "personal-assistant",
+      "skills": "shopping,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}

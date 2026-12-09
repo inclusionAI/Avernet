@@ -207,3 +207,48 @@ def test_python_call_can_end_in_unchanged_diff_context() -> None:
     assert _findings(diff.replace("connection_type=connection_type", 'connection_type="' + secret + '"'))
     # Context never becomes a new finding by itself.
     assert _findings(_diff('result = runtime_value') + '\n password="' + secret + '"') == []
+
+
+def test_runtime_authorization_header_lookup_is_not_a_credential() -> None:
+    line = (
+        "token"
+        + " = self.headers.get('Authorization', '').removeprefix('Bearer ')"
+    )
+    assert _findings(_diff(line)) == []
+
+    secret = "AbCdEf" + "0123456789XYZ-secret-value"
+    expressions = [
+        "self.headers.get('Authorization', 'VALUE')",
+        "self.headers.get('VALUE', '')",
+        "self.headers.get('Authorization', '').removeprefix('VALUE')",
+    ]
+    for expression in expressions:
+        line = "token" + " = " + expression.replace("VALUE", secret)
+        findings = _findings(_diff(line))
+        assert findings, expression
+        assert all(secret not in finding.content for finding in findings)
+
+
+def test_runtime_mapping_token_values_are_not_credential_strings() -> None:
+    ticket = (
+        "(state/'context.json').write_text(json.dumps("
+        "{'url':self.url,'token':self.tokens[role]}));"
+        "(state/'context.json').chmod(0o600)"
+    )
+    config = (
+        "config={'upstream':str(self.environment/'upstream'),"
+        "'admin_token':self.admin_token,"
+        "'output':str(self.directory/'state')}"
+    )
+    assert _findings(_diff(ticket)) == []
+    assert _findings(_diff(config)) == []
+
+    secret = "a-real-looking-" + "secret-value-12345"
+    for line in (
+        ticket.replace("self.tokens[role]", '"' + secret + '"'),
+        config.replace("self.admin_token", '"' + secret + '"'),
+        "json.dumps({'token': mappings['" + secret + "']})",
+    ):
+        findings = _findings(_diff(line))
+        assert findings, line
+        assert all(secret not in finding.content for finding in findings)

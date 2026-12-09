@@ -93,7 +93,7 @@ SECRET_REFERENCE_RE = re.compile(r"^other_manual_agentclaw_[a-z0-9_]+$")
 PUBLIC_PROTOCOL_LABELS = frozenset({"OPEN_API:app:agentswarm"})
 PYTHON_FIELD_NAME_RE = re.compile(
     r"(?ix)^(?:[a-z0-9]+[._-])*"
-    r"(?:api[._-]?key|access[._-]?key|secret(?:[._-]?key)?|"
+    r"(?:authorization|api[._-]?key|access[._-]?key|secret(?:[._-]?key)?|"
     r"private[._-]?key|client[._-]?secret|auth[._-]?token|"
     r"password|passwd|credential|token)$"
 )
@@ -231,6 +231,10 @@ def _python_assignment_expression(
     """Reconstruct an expression from consecutive new-side diff lines."""
     path, line, content = added[index]
     previous = content[:assignment.start()].rstrip()
+    if content[:assignment.start("bare")].rstrip().endswith(":"):
+        runtime_value = _python_mapping_runtime_value(content, assignment)
+        if runtime_value is not None:
+            return runtime_value
     if previous.endswith(("(", ",")) and "(" in previous:
         expression = assignment.group("bare") or ""
     else:
@@ -280,6 +284,77 @@ def _python_has_plaintext_literal(expression: str) -> bool:
     except (tokenize.TokenError, IndentationError):
         pass
     return False
+
+
+def _python_mapping_runtime_value(content: str, assignment: re.Match[str]) -> str | None:
+    """Extract a simple runtime mapping value from a diff fragment.
+
+    Mapping boundaries can make the regex's bare value end inside enclosing
+    call/closing punctuation, for example ``{"token": self.tokens[role]})``.
+    Return only a direct Name/Attribute/Subscript reference in that position;
+    literals, calls and more complex expressions remain for the conservative
+    parser path.
+    """
+    try:
+        tokens = tokenize.generate_tokens(
+            io.StringIO(content[assignment.start("bare"):]).readline
+        )
+    except (tokenize.TokenError, IndentationError):
+        return None
+
+    depth = 0
+    pieces: list[str] = []
+    for token in tokens:
+        if token.type in (
+            tokenize.NEWLINE,
+            tokenize.NL,
+            tokenize.INDENT,
+            tokenize.DEDENT,
+            tokenize.ENDMARKER,
+        ):
+            break
+        if token.type == tokenize.OP:
+            if token.string in {"(", "[", "{"}:
+                depth += 1
+            elif token.string in {")", "]", "}"}:
+                if depth == 0:
+                    break
+                depth -= 1
+            elif depth == 0 and token.string in {",", ":", ";"}:
+                break
+        pieces.append(token.string)
+
+    expression = "".join(pieces)
+    try:
+        node = ast.parse(expression, mode="eval").body
+    except (SyntaxError, ValueError):
+        return None
+
+    def direct_reference(value: ast.AST) -> bool:
+        if isinstance(value, ast.Name):
+            return isinstance(value.ctx, ast.Load)
+        if isinstance(value, ast.Attribute):
+            return direct_reference(value.value)
+        if isinstance(value, ast.Subscript):
+            index = value.slice
+            valid_index = (
+                isinstance(index, ast.Name)
+                and isinstance(index.ctx, ast.Load)
+            ) or (
+                isinstance(index, ast.Constant)
+                and isinstance(index.value, int)
+            ) or (
+                isinstance(index, ast.Constant)
+                and isinstance(index.value, str)
+                and (
+                    PYTHON_FIELD_NAME_RE.fullmatch(index.value)
+                    or not _looks_like_plaintext_value(index.value)
+                )
+            )
+            return direct_reference(value.value) and valid_index
+        return False
+
+    return expression if direct_reference(node) else None
 
 
 def _python_reference_is_safe(

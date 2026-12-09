@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "name": "MASBench 五人日历排期团队",
+  "entry_member": "member_a",
+  "port_start": 32001,
+  "port_step": 10,
+  "scopes": "production",
+  "bots": [
+    {
+      "source": "member_a",
+      "profile": "member_a",
+      "name": "排期成员 A",
+      "summary": "日程成员，依据可见日历核验会议时段，识别可用区间与时间冲突。",
+      "domains": "scheduling",
+      "skills": "calendar-check,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "member_b",
+      "profile": "member_b",
+      "name": "排期成员 B",
+      "summary": "日程成员，依据可见日历核验会议时段，识别可用区间与时间冲突。",
+      "domains": "scheduling",
+      "skills": "calendar-check,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "member_c",
+      "profile": "member_c",
+      "name": "排期成员 C",
+      "summary": "日程成员，依据可见日历核验会议时段，识别可用区间与时间冲突。",
+      "domains": "scheduling",
+      "skills": "calendar-check,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "member_d",
+      "profile": "member_d",
+      "name": "排期成员 D",
+      "summary": "日程成员，依据可见日历核验会议时段，识别可用区间与时间冲突。",
+      "domains": "scheduling",
+      "skills": "calendar-check,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "member_e",
+      "profile": "member_e",
+      "name": "排期成员 E",
+      "summary": "日程成员，依据可见日历核验会议时段，识别可用区间与时间冲突。",
+      "domains": "scheduling",
+      "skills": "calendar-check,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}
