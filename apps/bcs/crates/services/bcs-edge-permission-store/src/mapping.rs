@@ -218,14 +218,7 @@ pub(super) fn required_timestamp_epoch_ms(row: &DbRow, column: &'static str) -> 
 }
 
 pub(super) fn required_u64(row: &DbRow, column: &'static str) -> ServiceResult<u64> {
-    let value = row
-        .get_i64(column)
-        .map_err(|err| service_db_error(column, err))?
-        .ok_or_else(|| ServiceError::InternalError(format!("missing edge_permission column {}", column)))?;
-    if value < 0 {
-        return Err(ServiceError::InternalError(format!("negative edge_permission column {}", column)));
-    }
-    Ok(value as u64)
+    bcs_db_api::db_get_column::<u64>(row, column).map_err(|err| service_db_error(column, err))
 }
 
 pub(super) fn optional_u64(row: &DbRow, column: &'static str) -> ServiceResult<Option<u64>> {

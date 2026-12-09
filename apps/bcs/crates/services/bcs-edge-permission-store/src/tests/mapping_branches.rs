@@ -125,11 +125,13 @@ fn timestamp_columns_reject_non_string_values() {
 }
 
 #[test]
-fn u64_columns_reject_negative_values() {
+fn required_u64_matches_transaction_validation() {
+    let largest = row(vec![("id", DbValue::U64(u64::MAX))]);
+    assert_eq!(required_u64(&largest, "id").unwrap(), u64::MAX);
     let negative = row(vec![("id", DbValue::from(-1_i64))]);
     expect_internal(
         required_u64(&negative, "id"),
-        "negative edge_permission column id",
+        "column 'id' is not a u64",
     );
     // Optional u64 degrades a negative to None instead of erroring.
     assert_eq!(optional_u64(&negative, "id").expect("optional read"), None);

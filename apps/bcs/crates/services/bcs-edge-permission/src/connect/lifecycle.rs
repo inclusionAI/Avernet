@@ -264,7 +264,7 @@ impl ConnectService for DbConnectService {
         let caller_kind = actor_kind_of(&caller);
         let target_kind = actor_kind_of(&to_bot);
 
-        let reverse_request_id = self.reverse_for_decision(&req).await?;
+        let reverse_request_id = self.reverse_for_decision(&req, RequestStatus::Approved).await?;
         let approval_edges = self
             .connect_approval_edges(&caller, &to_bot, caller_kind, target_kind)
             .await?;
@@ -348,7 +348,7 @@ impl ConnectService for DbConnectService {
             return Ok(());
         }
 
-        let reverse_request_id = self.reverse_for_decision(&req).await?;
+        let reverse_request_id = self.reverse_for_decision(&req, RequestStatus::Rejected).await?;
         let outcome = self.requests.decide_connect(ConnectDecisionCommand {
             request_id: req.request_id,
             env: self.env.clone(),
@@ -395,7 +395,7 @@ impl ConnectService for DbConnectService {
         // The trait passes only request_id; use the request's own `created_by`
         // as the decider (the original requester is the one withdrawing).
         let decider = req.created_by.clone();
-        let reverse_request_id = self.reverse_for_decision(&req).await?;
+        let reverse_request_id = self.reverse_for_decision(&req, RequestStatus::Cancelled).await?;
         let outcome = self.requests.decide_connect(ConnectDecisionCommand {
             request_id: req.request_id,
             env: self.env.clone(),

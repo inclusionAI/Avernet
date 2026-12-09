@@ -396,7 +396,7 @@ impl BotDiscoveryService for Bot {
             return self.discover_organization_bots(&code, command).await;
         }
 
-        let bots = self.discover_candidates(&command).await;
+        let mut bots = self.discover_candidates(&command).await;
 
         if let Some(collaborate_bot) = command.collaborate_bot.as_deref() {
             let collaborate_bot_is_private = self
@@ -412,6 +412,14 @@ impl BotDiscoveryService for Bot {
                 });
             }
         }
+
+        bots.retain(|candidate| {
+            let bot = &candidate.bot;
+            let visibility = bot.capabilities.visibility.as_str();
+            command.requester_bot_id.as_deref() != Some(bot.bot_uuid.as_str())
+                && is_discover_visible(visibility)
+                && command.visibility.as_deref().is_none_or(|filter| visibility == filter)
+        });
 
         let friend_uuids = if let Some(collaborate_bot) = command.collaborate_bot.as_deref() {
             let candidate_ids = bots
@@ -433,9 +441,6 @@ impl BotDiscoveryService for Bot {
 
         let entries = bots
             .into_iter()
-            .filter(|candidate| {
-                command.requester_bot_id.as_deref() != Some(candidate.bot.bot_uuid.as_str())
-            })
             .filter_map(|candidate| discover_entry(candidate, &command, friend_uuids.as_ref()))
             .collect::<Vec<_>>();
         let entries = self.filter_discovery_cards(entries, &command).await?;

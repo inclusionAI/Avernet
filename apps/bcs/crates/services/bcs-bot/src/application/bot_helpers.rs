@@ -419,16 +419,6 @@ pub(super) fn discover_entry(
 ) -> Option<BotDiscoveryEntry> {
     let DiscoveryCandidate { bot, provider_info } = candidate;
     let visibility = bot.capabilities.visibility.clone();
-    if !is_discover_visible(&visibility) {
-        return None;
-    }
-
-    if let Some(visibility_filter) = command.visibility.as_deref() {
-        if visibility != visibility_filter {
-            return None;
-        }
-    }
-
     let is_friend = if let Some(friends) = friend_uuids {
         let is_friend = friends.contains(&bot.bot_uuid);
         if command.visibility.is_none() && visibility != "public" && !is_friend {

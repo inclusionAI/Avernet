@@ -1,16 +1,35 @@
 use super::*;
 
 #[tokio::test]
-async fn a_missing_bot_mirror_never_authorizes_an_approval() {
-    let (db, sync, notices) = bot_friend_fixture().await;
-    let service = service_on_db(db.clone(), sync, notices);
-    db.execute(DbStatement::new("UPDATE bcs_bots SET friend_check_in_strategy='APPROVAL'")).await.unwrap();
-    let ids = service.create_connect("atomic:a", "atomic:b", None, None).await.unwrap().request_ids;
-    db.execute(DbStatement::with_params("DELETE FROM permission_requests WHERE request_id=?", vec![ids[1].as_str().into()])).await.unwrap();
+async fn an_orphan_connect_can_be_closed_but_never_approved() {
+    for (terminal, from, to) in [
+        (RequestStatus::Cancelled, "atomic:a", "atomic:b"),
+        (RequestStatus::Rejected, "atomic:b", "atomic:a"),
+    ] {
+        let (db, sync, notices) = bot_friend_fixture().await;
+        let service = service_on_db(db.clone(), sync, notices);
+        db.execute(DbStatement::new("UPDATE bcs_bots SET friend_check_in_strategy='APPROVAL'")).await.unwrap();
+        // A pre-atomic Connect writer committed only its forward v4 request.
+        let id = "00000000000040008000000000000001";
+        db.execute(DbStatement::with_params(
+            "INSERT INTO permission_requests (request_id,env,from_id,to_id,request_kind,status,created_by) \
+             VALUES (?,'dev','atomic:a','atomic:b','connect','pending','atomic:a')", vec![id.into()],
+        )).await.unwrap();
+        assert!(service.approve(id, "owner-b", None).await.is_err());
+        assert_eq!(service.get_request(id).await.unwrap().status, RequestStatus::Pending);
+        assert!(raw_grant_statuses(&db).await.is_empty());
 
-    assert!(service.approve(&ids[0], "owner-b", None).await.is_err());
-    assert_eq!(service.get_request(&ids[0]).await.unwrap().status, RequestStatus::Pending);
-    assert!(raw_grant_statuses(&db).await.is_empty());
+        if terminal == RequestStatus::Cancelled {
+            service.cancel(id).await.unwrap();
+        } else {
+            service.reject(id, "owner-b", None).await.unwrap();
+        }
+        assert_eq!(service.get_request(id).await.unwrap().status, terminal);
+        assert!(raw_grant_statuses(&db).await.is_empty());
+        let fresh = service.create_connect(from, to, None, None).await.unwrap();
+        assert_eq!(fresh.request_ids.len(), 2, "a fresh pair, not the stale pending ID");
+        assert!(!fresh.request_ids.iter().any(|new_id| new_id == id));
+    }
 }
 
 #[tokio::test]

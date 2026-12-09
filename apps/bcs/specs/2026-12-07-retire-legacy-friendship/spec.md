@@ -12,7 +12,7 @@
 
 本次收敛到一条业务链路：`edge_grants` 与 `permission_profiles` 决定好友关系，`permission_requests` 保存好友申请，Connect 独占好友生命周期。依次迁移消费者、删除旧接口与镜像、退役旧存储；最终不保留 `FriendCoreService` 转接层、双写、旧表 fallback 或切换开关。仅删除 V1 旧 HTTP 路由不足以退役旧表。
 
-不重做生产数据迁移，不导入历史请求，不执行旧 ETL，不恢复只有旧表可见的关系。运行时不识别或修复旧 ETL 的申请格式；Bot↔Bot 决策使用 Connect 自己创建的一对请求，不为孤立正向行补发双向授权。没有有效边就不是好友；即使旧表有记录，也不能绕过撤销。不改 Bot Authority、非好友授权、组织、Provider scope 或协作规则。不顺带删除老客户端仍使用的非 V1 好友协议，也不删 `bcs_actor_relations` 整表。
+不重做生产数据迁移，不导入历史请求，不执行旧 ETL，不恢复只有旧表可见的关系。运行时不识别或修复旧 ETL 的申请格式；Bot↔Bot 批准需要 Connect 创建的一对请求。旧版 Connect 只写入正向 pending 时，发起方可撤回、接收方可拒绝，关闭后任一方可重新申请；不补反向记录，也不授予权限。没有有效边就不是好友；即使旧表有记录，也不能绕过撤销。不改 Bot Authority、非好友授权、组织、Provider scope 或协作规则。不顺带删除老客户端仍使用的非 V1 好友协议，也不删 `bcs_actor_relations` 整表。
 
 ## 2. 接口和调用方
 

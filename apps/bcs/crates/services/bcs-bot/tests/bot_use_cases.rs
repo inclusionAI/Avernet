@@ -216,6 +216,7 @@ fn organization_member_auth(provider: &OrganizationProviderFixture) -> Organizat
 
 #[derive(Default)]
 struct StaticEdgeGrantRepo {
+    peer_batches: std::sync::Mutex<Vec<Vec<String>>>,
     friends: HashSet<(String, String)>,
 }
 
@@ -226,6 +227,7 @@ impl StaticEdgeGrantRepo {
                 .into_iter()
                 .map(|(a, b)| ordered_pair(a, b))
                 .collect(),
+            ..Default::default()
         }
     }
 }
@@ -251,6 +253,7 @@ impl bcs_service_api::port::repo::EdgeGrantRepoPort for StaticEdgeGrantRepo {
         _: &str,
         peer_ids: &[String],
     ) -> ServiceResult<HashSet<String>> {
+        self.peer_batches.lock().unwrap().push(peer_ids.to_vec());
         Ok(peer_ids
             .iter()
             .filter(|peer| self.friends.contains(&ordered_pair(actor, peer)))

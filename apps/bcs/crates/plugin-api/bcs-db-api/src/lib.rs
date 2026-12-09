@@ -678,14 +678,25 @@ mod tests {
     }
 
     #[test]
+    fn transaction_id_validation_accepts_the_full_unsigned_range() {
+        let check = |value| {
+            let row = DbRow::new(BTreeMap::from([("id".to_string(), value)]));
+            DbStatement::new("SELECT id").with_transaction_u64_columns(["id"])
+                .validate_transaction_u64_columns(&[row])
+        };
+        for value in [DbValue::I64(0), DbValue::U64(i64::MAX as u64 + 1), DbValue::U64(u64::MAX)] {
+            must(check(value));
+        }
+        for value in [DbValue::I64(-1), DbValue::Null, DbValue::from("1")] {
+            assert!(matches!(check(value), Err(DbError::Conversion(_))));
+        }
+    }
+
+    #[test]
     fn transaction_params_default_only_an_absent_optional_query_row() {
-        let statement = DbStatement::with_transaction_params(
-            "UPDATE target SET selected = ? WHERE id = ?",
-            vec![
-                DbTransactionParam::query_result_or_default(0, 0, "id", 0_u64),
-                DbTransactionParam::query_result_or_default(0, 1, "id", 0_u64),
-            ],
-        );
+        let statement = DbStatement::new("UPDATE target SET selected = ? WHERE id = ?")
+            .bind_optional_query_result(0, 0, "id", 0_u64)
+            .bind_optional_query_result(0, 1, "id", 0_u64);
         let completed = vec![DbTransactionStepResult::Rows(vec![DbRow::new(
             BTreeMap::from([("id".to_string(), DbValue::from(17_u64))]),
         )])];
@@ -694,6 +705,9 @@ mod tests {
             must(statement.resolve_transaction_params(&completed, 1)),
             vec![DbValue::from(17_u64), DbValue::from(0_u64)]
         );
+        let missing_column = [DbTransactionStepResult::Rows(vec![DbRow::empty()])];
+        assert!(statement.resolve_transaction_params(&missing_column, 1).is_err());
+        assert!(statement.resolve_transaction_params(&[], 1).is_err());
         assert!(statement.standalone_params().is_err());
     }
 

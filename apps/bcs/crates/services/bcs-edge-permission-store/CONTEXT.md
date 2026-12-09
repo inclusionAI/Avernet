@@ -240,5 +240,7 @@ checks MySQL behavior):
   runtime mapping or repair of rows from the retired friendship ETL.
   A rejection/cancellation checks its linked mirror under the same transaction
   (one bounded read). A previously cancelled/rejected mirror keeps its original
-  audit fields while the pending forward closes. An approved, missing or
-  invalid linked row cannot satisfy that store check.
+  audit fields while the pending forward closes; an approved or invalid linked
+  mirror fails the check. If a pre-atomic Connect writer left only the pending
+  forward, rejection/cancellation closes that row alone. No mirror or grant is
+  created, approval still fails, and either party can make a fresh request.

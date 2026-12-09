@@ -526,7 +526,7 @@ impl DbConnectService {
         }
     }
 
-    async fn reverse_for_decision(&self, req: &PermissionRequest) -> ServiceResult<Option<String>> {
+    async fn reverse_for_decision(&self, req: &PermissionRequest, decision: RequestStatus) -> ServiceResult<Option<String>> {
         if req.request_kind != RequestKind::Connect
             || actor_kind_of(&req.from_id) != ActorKind::Bot
             || actor_kind_of(&req.to_id) != ActorKind::Bot
@@ -544,13 +544,18 @@ impl DbConnectService {
                 return Ok(linked_id);
             }
         }
-        // Already-issued Connect pairs may have two independent IDs. They are
-        // native permission_requests, not legacy friendship data. Never grant
-        // two edges for an orphan. For UUID requests let the transaction check
-        // the required ID *after* claiming pending: a lost claim is a replay.
-        let stored = self.requests.find_generated_reverse_connect(&req.to_id, &req.from_id, &self.env).await?;
-        stored.map(|row| row.request_id).or(linked_id).map(Some)
-            .ok_or_else(|| ServiceError::InternalError("missing generated reverse Connect request".into()))
+        // Older Connect writers used independent IDs and could stop after writing
+        // the forward row. A negative decision can close it without granting anything.
+        if let Some(reverse) = self.requests.find_generated_reverse_connect(&req.to_id, &req.from_id, &self.env).await? {
+            return Ok(Some(reverse.request_id));
+        }
+        if decision == RequestStatus::Approved {
+            // Verify the required mirror in the transaction, after the pending claim:
+            // a lost claim is a replay, not a reason to recreate or reapprove edges.
+            return linked_id.map(Some)
+                .ok_or_else(|| ServiceError::InternalError("missing generated reverse Connect request".into()));
+        }
+        Ok(None)
     }
 
     /// Insert pending `Connect` request(s) for a manual-approval connect.

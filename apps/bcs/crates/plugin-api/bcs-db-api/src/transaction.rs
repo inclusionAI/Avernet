@@ -49,12 +49,6 @@ pub enum DbTransactionParam {
         row_index: usize,
         column: String,
     },
-    QueryResultOrDefault {
-        step_index: usize,
-        row_index: usize,
-        column: String,
-        default: DbValue,
-    },
 }
 
 impl DbTransactionParam {
@@ -69,16 +63,6 @@ impl DbTransactionParam {
             row_index,
             column: column.into(),
         }
-    }
-    /// Reference an optional row from an earlier query. Only an absent row
-    /// binds `default`; an absent step or column remains an integrity error.
-    pub fn query_result_or_default(
-        step_index: usize,
-        row_index: usize,
-        column: impl Into<String>,
-        default: impl Into<DbValue>,
-    ) -> Self {
-        Self::QueryResultOrDefault { step_index, row_index, column: column.into(), default: default.into() }
     }
 }
 
@@ -174,16 +158,6 @@ impl DbStatement {
                         default: None,
                     });
                 }
-                DbTransactionParam::QueryResultOrDefault { step_index, row_index, column, default } => {
-                    values.push(DbValue::Null);
-                    transaction_bindings.push(DbTransactionBinding {
-                        parameter_index,
-                        step_index,
-                        row_index,
-                        column,
-                        default: Some(default),
-                    });
-                }
             }
         }
         Self {
@@ -193,6 +167,26 @@ impl DbStatement {
             stop_transaction_on_no_rows: false,
             transaction_u64_columns: Vec::new(),
         }
+    }
+
+    /// Append one positional parameter from an earlier Query. Only a missing row
+    /// uses `default`; a missing step or column is still a binding error.
+    pub fn bind_optional_query_result(
+        mut self,
+        step_index: usize,
+        row_index: usize,
+        column: impl Into<String>,
+        default: impl Into<DbValue>,
+    ) -> Self {
+        self.transaction_bindings.push(DbTransactionBinding {
+            parameter_index: self.params.len(),
+            step_index,
+            row_index,
+            column: column.into(),
+            default: Some(default.into()),
+        });
+        self.params.push(DbValue::Null);
+        self
     }
 
     /// End a transaction successfully when this Execute step affects zero rows.
@@ -228,18 +222,9 @@ impl DbStatement {
     /// Check the declared unsigned-ID columns. Drivers call this while the
     /// transaction is still open; conversion errors are rollback conditions.
     pub fn validate_transaction_u64_columns(&self, rows: &[DbRow]) -> DbResult<()> {
-        for (row_index, row) in rows.iter().enumerate() {
+        for row in rows {
             for column in &self.transaction_u64_columns {
-                let value = row.get_i64(column)?.ok_or_else(|| {
-                    DbError::Conversion(format!(
-                        "transaction row {row_index} column '{column}' is missing or NULL"
-                    ))
-                })?;
-                if value < 0 {
-                    return Err(DbError::Conversion(format!(
-                        "transaction row {row_index} column '{column}' is negative"
-                    )));
-                }
+                crate::db_get_column::<u64>(row, column)?;
             }
         }
         Ok(())

@@ -75,7 +75,7 @@ impl DbPermissionRequestStore {
               requested_rules, message, status, decision_reason, created_by, decided_by, decided_at) \
              SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \
                     CASE WHEN ? IN ('approved','rejected','cancelled') THEN CURRENT_TIMESTAMP ELSE NULL END");
-        let mut params = vec![
+        let params = vec![
             DbValue::from(request.request_id.as_str()).into(),
             edge_id,
             DbValue::from(request.env.as_str()).into(),
@@ -106,8 +106,9 @@ impl DbPermissionRequestStore {
         ];
         if let Some(index) = duplicate_query {
             sql.push_str(" WHERE ? = 0");
-            params.push(bcs_db_api::DbTransactionParam::query_result_or_default(index, 0, "hit", 0_i64));
-            DbStatement::with_transaction_params(sql, params).with_transaction_stop_on_no_rows()
+            DbStatement::with_transaction_params(sql, params)
+                .bind_optional_query_result(index, 0, "hit", 0_i64)
+                .with_transaction_stop_on_no_rows()
         } else {
             DbStatement::with_transaction_params(sql, params)
         }

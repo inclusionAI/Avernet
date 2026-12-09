@@ -340,11 +340,10 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
         // A missing candidate binds NULL: `id = NULL` cannot match any row,
         // including an explicitly stored zero ID.
         for row_index in 0..2 {
-            steps.push(bcs_db_api::DbTransactionStep::Execute(DbStatement::with_transaction_params(
+            steps.push(bcs_db_api::DbTransactionStep::Execute(DbStatement::new(
                 "UPDATE edge_grants SET status = 'revoked', gmt_modified = CURRENT_TIMESTAMP \
                  WHERE id = ? AND status = 'approved'",
-                vec![bcs_db_api::DbTransactionParam::query_result_or_default(0, row_index, "id", DbValue::Null)],
-            )));
+            ).bind_optional_query_result(0, row_index, "id", DbValue::Null)));
         }
         let results = self.db.transaction(steps).await.map_err(|err| {
             warn!(operation = "revoke_friend_relation", error = %err, "db_edge_grant: friend revoke transaction failed");
