@@ -35,6 +35,10 @@ class Runtime:
         raise ValueError("private error body and provider response")
 
     @runtime_logged
+    def reject(self, collet_id, reason):
+        return collet_id
+
+    @runtime_logged
     def commit(self, snapshot, intent, payload, fence):
         return snapshot
 
@@ -44,7 +48,7 @@ def messages(caplog):
     assert result
     for entry in caplog.records:
         if entry.name == "start":
-            expected = ERROR_PREFIX if entry.levelno >= logging.ERROR else PREFIX
+            expected = ERROR_PREFIX if entry.levelno >= logging.WARNING else PREFIX
             assert entry.getMessage().startswith(expected)
     return result
 
@@ -116,7 +120,12 @@ async def test_error_and_cancellation_rethrow_original_without_success_or_secret
 def test_progress_metadata_is_bounded_escaped_and_error_details_are_payload_free(
     caplog,
 ):
-    event = SimpleNamespace(stage_rollout_id=19, artifacts=["private artifacts"])
+    event = SimpleNamespace(
+        stage_rollout_id=19,
+        artifacts=["private artifacts"],
+        reason="private event prose",
+        skill_name="private reported content",
+    )
     context = SimpleNamespace(
         request_id="report\n" + "x" * 200,
         attempt="stage-execution:19",
@@ -318,4 +327,107 @@ async def test_expected_classification_covers_async_entrypoints(caplog):
     logs = messages(caplog)
     assert logs[-1].startswith(PREFIX) and "state=expected" in logs[-1]
     assert "error_type=LookupError" in logs[-1]
+    assert "private" not in "\n".join(logs)
+
+
+@pytest.mark.asyncio
+async def test_nested_thread_spans_keep_per_call_context_and_reset_after_failure(
+    caplog,
+):
+    from agentclaw.community.core.task.context_collab.runtime_logging import (
+        runtime_event,
+        runtime_span,
+    )
+
+    def check(bot_id):
+        with runtime_span("candidate.check", bot_id=bot_id):
+            runtime_event("candidate.observed", content="private instructions")
+            if bot_id == "bot-31":
+                raise ValueError("private provider response")
+
+    async def drive(identity):
+        with runtime_span(
+            "worker.drive", collet_id=identity, operation_id=f"op-{identity}"
+        ):
+            await asyncio.sleep(0)
+            await asyncio.to_thread(check, f"bot-{identity}")
+
+    with caplog.at_level(logging.INFO, logger="start"):
+        results = await asyncio.gather(drive(31), drive(42), return_exceptions=True)
+        runtime_event("outside.call")
+    assert isinstance(results[0], ValueError) and results[1] is None
+    observations = [log for log in messages(caplog) if "candidate.observed" in log]
+    assert len(observations) == 2
+    for log in observations:
+        fields = json.loads(log.split("fields=", 1)[1])
+        identity = fields["collet_id"]
+        assert fields == {
+            "collet_id": identity,
+            "operation_id": f"op-{identity}",
+            "bot_id": f"bot-{identity}",
+        }
+    assert messages(caplog)[-1].endswith("fields={}")
+    assert "private" not in "\n".join(messages(caplog))
+
+
+def test_safe_failure_reasons_and_wrapped_causes_are_visible_without_messages(caplog):
+    from agentclaw.community.core.task.context_collab.runtime_logging import (
+        runtime_failure,
+        runtime_span,
+    )
+
+    with caplog.at_level(logging.INFO, logger="start"):
+        with pytest.raises(RuntimeError):
+            with runtime_span("host.execute", collet_id=7501, operation_id="op-1"):
+                try:
+                    raise ValueError("private credential and prompt")
+                except ValueError as error:
+                    runtime_failure(
+                        "candidate.rejected",
+                        error,
+                        recoverable=True,
+                        reason="runtime_mapping_unverified",
+                        bot_id="bot-a",
+                        payload={"reason": "private task field", "content": "private"},
+                    )
+                    raise RuntimeError("private wrapper") from error
+    logs = [entry.getMessage() for entry in caplog.records if entry.name == "start"]
+    rejected = next(log for log in logs if "candidate.rejected" in log)
+    assert rejected.startswith(ERROR_PREFIX)
+    assert '"reason": "runtime_mapping_unverified"' in rejected
+    assert '"collet_id": 7501' in rejected
+    assert "cause_type=ValueError" in logs[-1]
+    assert "cause_site=test_runtime_logging.py:" in logs[-1]
+    assert "private" not in "\n".join(logs)
+
+
+def test_entry_logging_failure_does_not_leak_child_correlation(caplog, monkeypatch):
+    from agentclaw.community.core.task.context_collab import runtime_logging
+
+    def reject_log(*args, **kwargs):
+        raise RuntimeError("logging sink unavailable")
+
+    with caplog.at_level(logging.INFO, logger="start"):
+        with runtime_logging.runtime_span("outer", collet_id=31):
+            with monkeypatch.context() as patch:
+                patch.setattr(runtime_logging.logger, "info", reject_log)
+                with pytest.raises(RuntimeError, match="sink unavailable"):
+                    with runtime_logging.runtime_span("inner", collet_id=42):
+                        pytest.fail("logging failure must not enter the body")
+            runtime_logging.runtime_event("after.inner")
+    fields = json.loads(
+        next(log for log in messages(caplog) if "after.inner" in log).split(
+            "fields=", 1
+        )[1]
+    )
+    assert fields == {"collet_id": 31}
+
+
+def test_decorator_does_not_treat_freeform_reason_as_a_diagnostic_code(caplog):
+    with caplog.at_level(logging.INFO, logger="start"):
+        assert Runtime().reject(31, "private rejection feedback") == 31
+    logs = messages(caplog)
+    assert len(logs) == 2
+    assert '"collet_id": 31' in logs[0]
+    assert "reason" not in "\n".join(logs)
     assert "private" not in "\n".join(logs)

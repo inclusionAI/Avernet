@@ -35,6 +35,7 @@ from .program import (
 )
 from .interpreter import tick
 from .worker import CollaborationWorker
+from ...runtime_logging import runtime_logged, runtime_span, runtime_event
 from .commands import (
     command,
     intervene,
@@ -68,9 +69,11 @@ class UnavailableCollaborationHost:
     def __init__(self, reason="DSL host capabilities and scheduler are not installed"):
         self.reason = reason
 
+    @runtime_logged
     def require(self, capabilities, skills, roster, context, *, candidate_scope):
         raise Invalid(self.reason)
 
+    @runtime_logged
     async def execute(self, kind, operation_id, payload, context):
         raise Invalid("DSL host capability is unavailable")
 
@@ -171,6 +174,7 @@ class DslProductRuntime:
             options.product_key, chosen, bindings, program, template_snapshot
         )
 
+    @runtime_logged
     async def create_profile(self, name, stages, options):
         actor = current_actor_context()
         text(name, maximum=256)
@@ -231,6 +235,7 @@ class DslProductRuntime:
 
         return await asyncio.to_thread(write)
 
+    @runtime_logged
     async def update_profile(self, identity, **changes):
         actor = current_actor_context()
         positive_id(identity)
@@ -276,6 +281,7 @@ class DslProductRuntime:
 
         return await asyncio.to_thread(write)
 
+    @runtime_logged
     async def create_collet(
         self,
         profile_id,
@@ -436,9 +442,12 @@ class DslProductRuntime:
         scoped_host = CandidateScopedCollaborationHost(
             self.host, self.candidate_scopes, binding, actor
         )
-        await asyncio.to_thread(
-            scoped_host.require, program.capabilities, skills, [], actor
-        )
+        with runtime_span(
+            "dsl.collet.preflight", collet_id=_pending[0] if _pending else None
+        ):
+            await asyncio.to_thread(
+                scoped_host.require, program.capabilities, skills, [], actor
+            )
         body = program.node()
         width = rollout_width(body) if body["method"] == "multi_rollout" else 1
         if (
@@ -585,6 +594,7 @@ class DslProductRuntime:
                 return row.id
 
         identity = await asyncio.to_thread(create)
+        runtime_event("dsl.collet.activated", collet_id=identity)
         return CollaborationCollet(identity, content, "RUNNING", profile_id)
 
     async def query(self, collet_id, all_rollout):
@@ -632,6 +642,7 @@ class DslProductRuntime:
             result, state.collet["revision"], None, state.collet["stopped"]
         )
 
+    @runtime_logged
     async def interactive(self, rollout_id, request_id, content):
         actor = current_actor_context()
         positive_id(rollout_id)
@@ -652,6 +663,7 @@ class DslProductRuntime:
             lambda state: intervene(state, rollout_id, request_id, instruction, actor),
         )
 
+    @runtime_logged
     async def approve(self, stage_id, review_id):
         text(review_id, maximum=128)
         actor = current_actor_context()
@@ -692,6 +704,7 @@ class DslProductRuntime:
                         )
         return CollaborationStageDetails(stage_id, sessions)
 
+    @runtime_logged
     async def task_command(
         self, collet_id, request_id, task_id, attempt_id, event, payload
     ):

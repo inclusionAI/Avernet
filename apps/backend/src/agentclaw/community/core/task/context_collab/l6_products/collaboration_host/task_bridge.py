@@ -1,7 +1,8 @@
-"""Bot-only internal task bridge; no trust in body identity or artifact claims."""
+"""Trusted-network task bridge with member attribution, not authentication."""
 
 import asyncio
 from agentclaw.community.core.errors import Forbidden
+from ...runtime_logging import runtime_logged
 from ...errors import (
     ContextCollabVersionConflict as Conflict,
     ContextCollabValidationError as Invalid,
@@ -14,36 +15,29 @@ from .evidence import HostEvidence, read_prior_artifacts
 
 
 class TaskBridge:
-    def __init__(self, runtime, candidates, journal):
-        self.runtime, self.candidates, self.journal = runtime, candidates, journal
+    def __init__(self, runtime, journal):
+        self.runtime, self.journal = runtime, journal
 
-    async def invoke(self, bot_uuid, owner_id, command):
+    @runtime_logged
+    async def invoke(self, command):
         positive_id(command["collet_id"])
-        # Read with the verified Bot principal, NOT its owner. Membership matching
-        # below resolves aliases only through authoritative stable Bot identity.
-        actor = ActorContext(PrincipalRef("bot", bot_uuid), "dsl_bot_bridge")
+        bot_id = command["bot_id"]
+        if type(bot_id) is not str or not bot_id.strip() or len(bot_id) > 256:
+            raise Invalid("task bridge requires a bounded bot_id")
+        # This is deliberate deployment-network delegation, not authenticated
+        # caller identity. Never borrow the Collet owner or accept tenant claims.
+        ingress = ActorContext(
+            PrincipalRef("system", "dsl-task-ingress"), "dsl_task_ingress"
+        )
         state = await asyncio.to_thread(
-            self.runtime.storage.read, command["collet_id"], actor
+            self.runtime.storage.read, command["collet_id"], ingress
         )
         dispatch = state.dispatches.get(command["attempt_id"])
         if dispatch is None or dispatch["task_id"] != command["task_id"]:
             raise Invalid("unknown task/attempt")
-        matches = []
-        for reference in dispatch["members"]:
-            identity = await asyncio.to_thread(self.candidates.resolve, reference)
-            # Never strip an opaque signed UUID. Compare exact registered BCS
-            # identity (or the exact bare product ID) AND the signed current owner.
-            registered = await asyncio.to_thread(
-                self.candidates.bcs_identity, reference
-            )
-            if (
-                bot_uuid in {identity.bot_id, registered}
-                and owner_id == identity.current_owner_id
-            ):
-                matches.append(reference)
-        if len(matches) != 1:
-            raise Forbidden("authenticated Bot is not the assigned task member")
-        actor = ActorContext(PrincipalRef("bot", matches[0]), "dsl_bot_bridge")
+        if bot_id not in dispatch["members"]:
+            raise Forbidden("bot_id is not an assigned task member")
+        actor = ActorContext(PrincipalRef("bot", bot_id), "dsl_task_ingress")
         task, _, _, active = _active(
             state, command["task_id"], command["attempt_id"], actor
         )
@@ -56,7 +50,7 @@ class TaskBridge:
                 command["collet_id"],
                 command["task_id"],
                 command["attempt_id"],
-                matches[0],
+                bot_id,
                 command["request_id"],
                 command["name"],
                 command["content"],

@@ -4,7 +4,7 @@
 
 The [collaboration interpreter](../l6_products/collaboration_runtime/EXECUTION.md) belongs to L6 together with its compiler and IR. Its SQL-backed task/attempt/operation protocol is separate from
 legacy RolloutEngine, MethodStore and MultiRollout@1.0. Public deployment requires
-an explicit host capability adapter, scheduling and authenticated skill bridge;
+an explicit host capability adapter, scheduling and trusted-network skill bridge;
 no legacy execution fallback is used.
 
 
@@ -279,8 +279,8 @@ for example the stage artifact download's `TaskArtifactObjectNotFoundError` (HTT
 404) — so only failures outside the declaration keep the error prefix.
 
 The shared [layer-neutral logger](../runtime_logging.py) supplies
-`runtime_logged` and `runtime_span`; [`runtime_logging.py`](runtime_logging.py)
-retains the L5 import aliases. It records sync/async entrypoint and individual
+`runtime_logged`, `runtime_span` and payload-free `runtime_event`/`runtime_failure`;
+[`runtime_logging.py`](runtime_logging.py) retains the existing L5 import aliases. It records sync/async entrypoint and individual
 Bot API boundary entry, return, failure/cancellation and `elapsed_ms`. Moving the
 helper outside L5 lets the L1 delivery implementation reuse it without an upward
 business-layer dependency. Covered paths include Product queries/review,
@@ -293,9 +293,12 @@ API span proves only that the call returned, not that the Stage completed.
 Correlate the available `collet_id`, `rollout_id`, `stage_id` (or
 `stage_rollout_id`), `request_id`, `attempt`, `revision`, `intent_id`, `generation`,
 `bot_id`, `session_id`, `message_id` and `run_id`. Entry metadata is a bounded JSON
-allowlist, captured per invocation, never retained on singleton services. Errors
-record exception class and innermost code filename/line, not exception text or
-traceback locals. Content, YAML, human feedback, proposal prose, artifact bodies,
+allowlist, captured per invocation, never retained on singleton services. Nested
+spans inherit allowlisted IDs through task-local context, including IO threads,
+and reset it on normal/error/cancel exit. Only technical envelope IDs are read
+from a DSL payload, never task bodies or handoff contents. Errors record exception
+class and innermost code filename/line plus the explicitly wrapped root cause's
+class/site, not exception text or traceback locals. Content, YAML, human feedback, proposal prose, artifact bodies,
 signed headers and claim fences are not serialized.
 
 `replanning.bot.call` measures dispatch through terminal-run polling, including
@@ -328,6 +331,12 @@ it does not mean a Stage succeeded. `rollout.report.advance_failed` with
 `progress_committed=true` means the report is durable but immediate advancement
 failed; look for the host worker's intent/reconciliation logs next. Diagnostics do
 not install that worker or close the documented five-table MultiRollout gaps.
+
+The [production DSL Host diagnostics](../l6_products/collaboration_host/README.md#execution-chain-logs)
+list scope/candidate rejection reasons, active-skill/runtime checks,
+planning/group/dispatch phases and the per-Collet `dsl.pump_failed` boundary.
+These use the same prefixes and redaction rules, without changing claim/retry or
+UNKNOWN reconciliation semantics.
 
 ## Base methods and product compositions
 

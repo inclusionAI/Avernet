@@ -1,6 +1,7 @@
 """Artifact provenance before independent semantic acceptance, including groups."""
 
 import asyncio
+from ...runtime_logging import runtime_logged
 from ...errors import ContextCollabValidationError as Invalid
 
 
@@ -8,6 +9,7 @@ class HostEvidence:
     def __init__(self, journal, decisions):
         self.journal, self.decisions = journal, decisions
 
+    @runtime_logged
     def prior_artifacts(self, results, collet_id):
         return read_prior_artifacts(self.journal, results, collet_id)
 
@@ -20,6 +22,7 @@ class HostEvidence:
             raise Invalid("artifact verification read budget exceeded")
         return artifacts
 
+    @runtime_logged
     async def verify(self, key, payload, settings):
         event = payload["event"]
         if event == "overall_finish":
@@ -88,7 +91,7 @@ class HostEvidence:
                 )
                 if len(contributors) < required:
                     raise Invalid(
-                        "group completion has insufficient authenticated member artifacts"
+                        "group completion has insufficient attributed member artifacts"
                     )
                 for bot in contributors:
                     member = payload["members"][bot]

@@ -199,7 +199,7 @@ def production(runtime):
     tokens.get_token.return_value = "test-participant-token"
     groups = HostGroups(bcs, tokens, h.candidates, h.journal)
     h.host_settings = {
-        "command_base_url": "https://gateway.example/backend/api/v1/collaboration/task/dsl",
+        "command_base_url": "http://backend.example:8080/api/v1/collaboration/task/dsl",
         "planner_bots": ["planner"],
         "reviewer_bots": ["reviewer"],
         "group_sender_bot": "sender",
@@ -211,10 +211,9 @@ def production(runtime):
         groups,
         CollaborationSchedulerReadiness(True),
         lambda: h.host_settings,
-        lambda: True,
     )
     h.dsl.host = h.dsl.worker.host = h.host
-    h.bridge = TaskBridge(h.dsl, h.candidates, h.journal)
+    h.bridge = TaskBridge(h.dsl, h.journal)
     install_candidate_hook(h)
     yield h
 
@@ -223,9 +222,8 @@ async def upload(
     h, collet, d, bot, *, request="artifact", content="一心一意 → 意气风发"
 ):
     return await h.bridge.invoke(
-        bot,
-        "owner-" + bot,
         {
+            "bot_id": bot,
             "kind": "artifact",
             "collet_id": collet.id,
             "task_id": d["task_id"],
@@ -239,9 +237,8 @@ async def upload(
 
 async def report(h, collet, d, bot, event, payload, request="report"):
     return await h.bridge.invoke(
-        bot,
-        "owner-" + bot,
         {
+            "bot_id": bot,
             "kind": "command",
             "collet_id": collet.id,
             "task_id": d["task_id"],

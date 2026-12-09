@@ -20,7 +20,7 @@ def _active(state, task_id, attempt_id, actor):
         actor.actor.principal_type != "bot"
         or actor.actor.principal_id not in dispatch["members"]
     ):
-        raise Forbidden("task command requires authenticated assigned Bot")
+        raise Forbidden("task command requires assigned Bot")
     stage = next(s for s in state.stages if s["id"] == task["stage_id"])
     current = stage["active_task_id"] == task_id and dispatch["attempt_no"] == max(
         d["attempt_no"] for d in state.dispatches.values() if d["task_id"] == task_id
