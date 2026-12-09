@@ -1,0 +1,28 @@
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  s_6a65e1215daa61::t_8d47e80aa608a6 267-269,279-281,287-292,296
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/secret.py
+  s_6a65e1215daa61::t_ee2d198ac0a720 1-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "50c4ad6aee8b3a082566bdee1bc4abe8011c5b43",
+  "prompts": {},
+  "sessions": {
+    "s_6a65e1215daa61": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "432eb123-20cf-43d5-ba1d-2bb5a3a95c38",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1a86fff9e50835": 37,
+    "t_8d47e80aa608a6": 37,
+    "t_a2bf257dfc3e72": 34,
+    "t_dd606cabe22dc0": 34,
+    "t_ee2d198ac0a720": 37
+  }
+}
