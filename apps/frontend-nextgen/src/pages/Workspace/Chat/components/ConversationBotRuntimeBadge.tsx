@@ -29,7 +29,7 @@ export function ConversationBotRuntimeBadge({ bot, className }: ConversationBotR
     */
     <span className={cn('inline-flex min-w-0 shrink-[4] items-center gap-1', className)}>
       {label ? (
-        <Badge className="block min-w-0 max-w-full truncate rounded px-1.5 py-0.5 text-[10px] font-normal leading-3 @max-[8.5rem]/conversation-bot-title:hidden">
+        <Badge className="block min-w-0 max-w-full shrink-[4] truncate rounded px-1.5 py-0.5 text-[10px] font-normal leading-3 @max-[8.5rem]/conversation-bot-title:hidden">
           {label}
         </Badge>
       ) : null}
