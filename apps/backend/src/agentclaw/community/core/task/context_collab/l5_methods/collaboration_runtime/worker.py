@@ -12,12 +12,20 @@ from ...errors import (
 )
 from .interpreter import tick, _roster, append_plan, FINAL
 from ...g1_secure_govern.actor_context import ActorContext
+from ...g1_secure_govern.candidate_scope import CandidateScopePolicy, snapshot_binding
 from ...l2_agent_network.network_refs import PrincipalRef
 
 
 class CollaborationWorker:
-    def __init__(self, store, host: CollaborationHost):
+    def __init__(
+        self,
+        store,
+        host: CollaborationHost,
+        *,
+        candidate_scopes: CandidateScopePolicy | None = None,
+    ):
         self.store, self.host = store, host
+        self.candidate_scopes = candidate_scopes or CandidateScopePolicy({})
         self.worker_id = uuid4().hex
 
     async def run_once(self, limit=20):
@@ -37,14 +45,25 @@ class CollaborationWorker:
         processed = 0
         for _ in range(limit):
             work = await asyncio.to_thread(
-                self.store.mutate, collet_id, actor, "dispatch", self._claim
+                self.store.mutate, collet_id, actor, "dispatch", self._claim_scoped
             )
             if work is None:
                 break
+            host = self.candidate_scopes.host(
+                self.host, work["scope_snapshot"], work["scope_owner"]
+            )
             try:
-                self.host.require(
-                    tuple(work["capabilities"]), work["skills"], work["roster"], actor
+                await asyncio.to_thread(
+                    host.require,
+                    tuple(work["capabilities"]),
+                    work["skills"],
+                    work["roster"],
+                    actor,
                 )
+                if work["kind"] in {"plan", "select", "recruit", "group", "dispatch"}:
+                    await asyncio.to_thread(
+                        host.check_selection, work["payload"], refresh=False
+                    )
             except Exception:
                 # Preflight is side-effect free: no provider call has occurred.
                 await asyncio.to_thread(
@@ -57,7 +76,7 @@ class CollaborationWorker:
                 raise
             try:
                 result = await asyncio.wait_for(
-                    self.host.execute(
+                    host.execute(
                         work["kind"], work["operation_id"], work["payload"], actor
                     ),
                     timeout=60,
@@ -157,6 +176,14 @@ class CollaborationWorker:
             {"kind": "operation_unknown", "operation_id": work["operation_id"]}
         )
 
+    def _claim_scoped(self, state):
+        snapshot_binding(state.snapshot)
+        work = self._claim(state)
+        if work is not None:
+            work["scope_snapshot"] = state.snapshot
+            work["scope_owner"] = state.collet["owner"]
+        return work
+
     def _claim(self, state):
         now = time.time()
         # Expiry is observed even after stop/supersession, without resending.
@@ -250,7 +277,7 @@ class CollaborationWorker:
                     },
                     "capabilities": ["dispatch", "skills"],
                     "skills": dispatch["payload"]["operations"],
-                    "roster": [bot],
+                    "roster": task["spec"]["roster"],
                 }
         active_prefixes = tuple(str(r["id"]) + ":" for r in state.heads())
         for key, invocation in state.invocations.items():
@@ -465,8 +492,11 @@ class CollaborationWorker:
         op = record.get("op") if record else None
         if op is None or op["status"] not in {"UNKNOWN", "SENDING"}:
             raise Conflict("operation does not require reconciliation")
-        self.host.require(("reconcile",), [], [], actor)
-        result = await self.host.execute(
+        host = self.candidate_scopes.host(
+            self.host, state.snapshot, state.collet["owner"]
+        )
+        await asyncio.to_thread(host.require, ("reconcile",), [], [], actor)
+        result = await host.execute(
             "reconcile", op["id"], {"kind": op["kind"], "operation_id": op["id"]}, actor
         )
         if (
@@ -475,6 +505,8 @@ class CollaborationWorker:
             or type(result.get("result")) is not dict
         ):
             return {"resolved": False}
+        if op["kind"] in {"plan", "select", "recruit", "group"}:
+            await asyncio.to_thread(host.check_selection, result["result"])
         work = {
             "kind": op["kind"],
             "operation_id": op["id"],
@@ -496,8 +528,11 @@ class CollaborationWorker:
         member = dispatch["members"].get(bot) if dispatch else None
         if member is None or member.get("cancel_status") not in {"UNKNOWN", "SENDING"}:
             raise Conflict("cancel does not require reconciliation")
-        self.host.require(("reconcile",), [], [], actor)
-        result = await self.host.execute(
+        host = self.candidate_scopes.host(
+            self.host, state.snapshot, state.collet["owner"]
+        )
+        await asyncio.to_thread(host.require, ("reconcile",), [], [], actor)
+        result = await host.execute(
             "reconcile",
             member["cancel_operation_id"],
             {

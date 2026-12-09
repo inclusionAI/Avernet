@@ -2,6 +2,9 @@
 
 import asyncio
 
+from agentclaw.community.plugin_api.task.collaboration import CandidateScopeBinding
+from ..candidate_scope import TODO_CANDIDATE_HOOK
+
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     ActorContext,
     actor_context_scope,
@@ -46,6 +49,9 @@ async def ensure_platform_auto_collet(products, repository, todo):
                 profile.id,
                 build_product_collet_content(todo=todo),
                 mode="platform_auto",
+                candidate_scope_binding=CandidateScopeBinding(
+                    TODO_CANDIDATE_HOOK, todo.todo_id
+                ),
                 collaboration=CollaborationOptions(request_id=todo.todo_id),
             )
     except Exception:

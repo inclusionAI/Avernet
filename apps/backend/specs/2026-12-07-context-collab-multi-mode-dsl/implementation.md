@@ -182,3 +182,167 @@ DEPLOY_PROFILE=test .venv/bin/python -m pytest -q -n 4 --dist loadfile \
 未执行真实宿主/Bot/技能链路。上述验证阶段尚未提交或推送；随后用户授权提交与
 推送，实际提交以 Git 历史为准。以上通过结果不代表线上已升级；使用新模板仍须
 由授权安装者显式安装对应 @2 版本。
+
+## 后续调整：平台代理待办的空间候选约束（2026-12-09）
+
+> **已被下文“候选范围 Hook”方案替代**：本节保留先前未提交的 `space_id`
+> 直连尝试及当时的测试证据，不代表当前接口/领域依赖，也不代表该尝试已发布。
+
+起始 public HEAD 为 `e7b631160a`；本次只交付工作区实现与测试，未执行
+commit/push、PR、目标环境数据库操作或部署。此前的实施/发布记录仍描述各自时点。
+
+### 实现与传播范围
+
+- Todo facade 从持久化 `Todo.space_id` 传入既有
+  `create_product_collet(..., mode="platform_auto", space_id=...)`，不从任务正文、
+  浏览器执行者选择或助手建议推断空间。该参数对代理模式必需，对 manual 禁用；
+  ProductProfileService Protocol、实现和签名契约测试同步演进，HTTP 路由未增加。
+- pending JSON 与激活后的 DSL snapshot 冻结同一空间；相同创建收据更换空间会冲突。
+  创建、后台决策恢复和准入复用当前 `SpaceAccessServiceProtocol` 的创作者成员校验，
+  不复制角色/权限算法。没有新增 SQL 列或自动迁移。
+- G1 的 scoped Host wrapper 统一传递范围并验证选人，不把空间隔离仅写成提示词。
+  `CollaborationHost.require` 追加 keyword-only `space_id=None`，execute payload 和
+  TaskHandoff execution context 携带冻结空间；DI 复用 BotRepository/SpaceAccess
+  Protocol，缺绑定不能扩大范围。真正的 Host 必须在搜推/招募/规划中应用该过滤。
+- G1 通过现有 tenant/env 隔离的 `BotRepository.list_live_by_bot_id` 要求 Bot 唯一、
+  存活、且其自身归属空间匹配。公开可见、同一 Human 拥有、Human 可访问其他空间和
+  NULL-Space 兼容回退均不能放宽候选。规划的明确成员/候选、选人和招募响应、下一棒
+  提案与 reconcile 的原操作结果都检查；最终派发再查当前归属，包括整个群 roster。
+- 进程重启、五分钟 harness 恢复、重试和 successor 沿用同一 snapshot。历史代理
+  snapshot 缺失空间时 fail closed，需核对实际 Todo 绑定后显式修复或重建，不自动
+  解释为全局。Bot 移出空间后，已记录路由的取消、验收和证据读取仍可继续，但不授权
+  新派发。普通非代理调用保留原行为；模式决策服务池 `context_collab_assistants`
+  及 skill `context_collab_mode_predict` 不变，此限制针对任务执行候选。
+
+可复用行为已推广到 [Todo 模式](../../src/agentclaw/community/core/task/todos/README.md#platform-auto-todo-mode)、
+[空间执行约束（现由候选范围 Hook 替代）](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#candidate-scope-hooks)、
+[L5 恢复/执行](../../src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/README.md)、
+[交接契约](../../src/agentclaw/community/core/task/context_collab/l4_context_primitives/TASK-HANDOFF.md)
+及 [Host Protocol](../../src/agentclaw/community/plugin_api/task/collaboration.py)。
+
+### 实际验证与仍未验证的边界
+
+- 协作域、Todo core/SQL/HTTP、协作关系仓库和 Host consumer 契约最终组合：
+  **3146 通过、95 warnings**，230.82 秒。使用实际 SQLite Bot/Todo/Collet 仓库，
+  验证同空间成功、跨空间/NULL/删除/歧义/tenant/env 拒绝、规划/搜推/招募绕过拒绝、
+  最终投递时移出空间（包括群成员）、分布式下一棒/重试、恢复不丢范围、lookup
+  不可用不扩大候选，以及既有路由的取消和验收。Space admission 使用声明 Protocol
+  的替身；这些证据不等于真实远端链路。
+- 最终完整 architecture gate：**509 通过、116 warnings**，70.12 秒；未关闭或放宽
+  任何架构/协议门禁。warnings 为既有依赖弃用、字段遮蔽与字符串转义提示。
+- 专项覆盖测量：新增 G1 `collaboration_scope.py` **97%**（65 statements，2 未覆盖）；
+  这是该模块范围覆盖，不是完整 Backend coverage 或提交差异 coverage gate。
+- 开发期间有一项新 select 测试使用了原契约不允许的空候选数组，已改为合法的
+  同空间候选后验证 Host 返回越界成员；广域回归还暴露两项旧方法签名预期，已按新增
+  参数同步并继续约束 keyword-only/default。修正后最终组合全部通过，不把初次失败
+  写成已通过。
+- 17 个新增/修改 Python 文件 Ruff check/format check 通过；修改源码最大 863 行；
+  变更 Markdown 相对链接/锚点与 `git diff --check` 检查通过。
+- 未执行完整 Backend CI、真实 Host/技能桥/线上 Bot E2E、目标数据库并发锁验证，
+  也未改变“公共默认 Host 不可用”的现有边界。宿主适配器必须同步支持新的空间参数
+  和过滤语义，未适配时应拒绝代理准入，不能静默全局搜索。
+
+复现（`apps/backend`，现有锁定 venv）：
+
+```bash
+DEPLOY_PROFILE=test .venv/bin/python -m pytest -q -n 4 --dist loadfile \
+  tests/community/core/task/context_collab \
+  tests/community/core/task/todos \
+  tests/community/repository/task/todos \
+  tests/community/repository/task/context_collab \
+  tests/community/adapters/http/openapi_v1/task/todos \
+  tests/community/contracts/test_collaboration.py
+
+DEPLOY_PROFILE=test .venv/bin/python -m pytest -q -n 4 --dist loadfile \
+  tests/community/architecture
+```
+
+
+## 后续调整：业务无关的候选范围 Hook（2026-12-09）
+
+根据用户的边界调整，替换上述尚未提交的 Space 直连实现。候选执行者的业务来源
+属于 Todo，不能进入通用协作引擎。本次没有提交、推送、迁移或部署。
+
+- 在既有 `plugin_api/task/collaboration.py` 中声明出站
+  `CollaborationCandidateScopeHook.resolve(reference, *, initiator_type, initiator_id)`、
+  `CandidateScopeBinding(hook, reference)` 与 `CandidateScope`。只有 public 和
+  allowlist 两种范围；空列表是禁止派发，不是全局回退。
+- 现有 ProductProfileService 的 Collet 方法增量接收 keyword-only
+  `candidate_scope_binding=None`；普通 DSL 默认公开池，代理模式要求显式绑定。
+  HTTP/DSL/助手预测都不能提交此业务 Hook。pending 先落库后异步查询 Hook/助手；
+  只冻结 Hook 名称与不透明引用，不冻结候选名单，不保存/传递业务 `space_id`。
+- G1 注册表只调用已安装的命名 Hook，使用持久化的原发起者 principal，不把
+  scheduler/Bot 报告者误当业务授权人。L5/L6 在 SQL 锁外查询，向 Host 的
+  require 与新工作 payload 传递通用候选范围。明确候选、搜推/招募/规划/群组
+  结果、分布式下一棒、reconcile 原操作结果及最终派发全部复核；群派发复核整组。
+  非法/缺失 Hook、查询失败、空范围均关闭新工作，不回退全局。
+- Todo 自己实现并由业务 DI 注册 `todo_available_bots`，引用持久化 Todo ID；
+  校验代理委托、原 Human 创作者与当前空间成员权限后，读取该空间全部当前
+  tenant/env 下的 ACTIVE、未删除、Bot ID 无歧义且 owner 可用的 Bot，包括有权
+  使用的私有 Bot/团队其他成员 Bot。旧 NULL 空间不会扩充候选。
+  Bot 运行可达性、准确技能激活仍由 Host 校验，不把 ACTIVE 等同于运行保证。
+- 恢复/重试/后继沿用绑定，并重新查询可用候选。既有路由的取消、核验和读取不因
+  Bot 退出候选范围而失效。旧非代理 snapshot 缺绑定保留 public 语义；历史代理
+  snapshot 缺绑定 fail closed，需显式核对修复或重建，无自动数据迁移。
+- 已删除此前空间策略/包装器与通用 API 中的 `space_id`，没有修改外部 skills。
+  `context_collab_assistants` 与模式决策技能不变，助手服务池不受执行候选 Hook 限制。
+
+当前可复用契约见 [候选范围 Hook](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#candidate-scope-hooks)、
+[Todo 业务实现](../../src/agentclaw/community/core/task/todos/README.md#platform-auto-todo-mode)、
+[Host/Hook Protocol](../../src/agentclaw/community/plugin_api/task/collaboration.py) 和
+[ProductProfileService](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md)。
+
+### Hook 初轮验证（范围纠正前）
+
+- 协作域、Todo core/SQL/HTTP、协作关系仓库和 Hook/Host consumer 契约组合：
+  **3173 通过、95 warnings**，225.88 秒。
+- 纠正前补充组合（与上一组合有重叠，不累计为独立用例数）：Todo Hook、全部 Bot
+  repository 测试、DSL 与 consumer 契约，**613 通过、19 warnings**，114.15 秒。
+  这次覆盖最后的服务入口校验与 Bot 分页排序修改；使用真实 SQLite 仓库验证 205 个
+  Bot 的全分页、相同创建时间的 row-ID 排序、Personal/Team 规则、空/失败范围、
+  权限撤销与不可用/歧义 Bot。SpaceAccess 使用声明 Protocol 的替身。
+- 最终完整 architecture：**510 通过、44 warnings**，272.76 秒；包含新的业务
+  候选范围边界检查，未关闭或放宽既有门禁。warnings 为现有依赖弃用、字段遮蔽和
+  字符串转义告警。
+- 初次广域运行曾因 Todo Hook provider 过早要求 TodoRepository 等依赖而出现
+  **59 failed、145 errors**。已修正为：只有依赖显式安装完整时注册 Todo Hook，
+  未安装时普通 Product/Public 不受影响，Todo binding 仍关闭；已安装 provider
+  自身出错则继续传播。新增缺失/部分安装和 provider 故障的 DI 回归后重新通过上述
+  最终组合，不将首轮失败写为成功。
+- 曾为候选分页修改 `BotRepository.list_by_conditions` 的排序及其仓储契约/README。
+  **该修改超出本次需求边界，已按用户反馈全部撤回**，对应排序测试亦删除。
+  当前 Todo Hook 只使用既有仓储接口，不改变 Bot 仓储行为；本节 613 项记录保留为
+  纠正前的测试证据，不代替下文纠正后的验证。
+- 22 个新增/修改 Python 文件 Ruff check 通过；20 个完整 format check 和两个既有
+  仓储大文件的修改区间 format check 通过，最大源码文件 995 行。`git diff --check`
+  通过。9 个新增/更新的文档相对链接与锚点有效；整份文档链接扫描另发现根协作
+  README 有 10 条 HEAD 已存在的过时测试链接，本次未改动或声称修复。
+- 未执行完整 Backend CI/coverage gate、真实 Host/技能桥/线上 Bot E2E，未验证目标
+  数据库的并发/分页/锁行为；未改变公共默认 Host 不可用的边界。Host 适配器必须
+  同步实现 `candidate_scope` 过滤后才能启用，不能忽略该参数或退回全局搜推。
+  本次仍为工作区实现，未提交、推送或部署；没有数据库迁移或自动修复历史代理数据。
+
+纠正前补充组合的命令（`apps/backend`，现有锁定 venv；排序测试已撤回）：
+
+```bash
+DEPLOY_PROFILE=test .venv/bin/python -m pytest -q -x \
+  tests/community/core/task/todos/test_candidate_scope.py \
+  tests/community/repository/bot \
+  tests/community/core/task/context_collab/collaboration_dsl \
+  tests/community/contracts/test_collaboration.py
+
+DEPLOY_PROFILE=test .venv/bin/python -m pytest -q tests/community/architecture
+```
+
+### 范围纠正：不修改 Bot 仓储（2026-12-09）
+
+用户明确指出通用 Bot 仓储不属于本次 Todo/协作 Hook 改造范围。已撤回
+`core/repository/implementations/bot/bot.py`、`core/repository/protocols/bot/bot.py`
+和仓储 README 的全部本轮修改，并删除相应排序测试、修正 Todo 文档。
+`git diff --exit-code -- apps/backend/src/agentclaw/community/core/repository` 为零差异。
+Todo Hook 仅调用现有仓储接口；context_collab 仅消费通用 Hook，不更改 Bot 公共行为。
+
+纠正后重新执行 Todo Hook、全部 collaboration_dsl 及 collaboration consumer 契约：
+**185 passed、19 warnings**，51.55 秒。当前 20 个新增/修改 Python 文件完整 Ruff
+check/format check 通过，最大源码 874 行，`git diff --check` 通过。
+本次纠正后未重跑完整 Backend CI 或真实 Bot 链路；仍未 commit/push。

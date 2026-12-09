@@ -10,6 +10,8 @@ from ...errors import (
     ContextCollabNotFoundError as Missing,
 )
 from ...g1_secure_govern.actor_context import ActorContext
+from ...g1_secure_govern.candidate_scope import snapshot_binding
+from agentclaw.community.plugin_api.task.collaboration import CandidateScopeBinding
 from ...g2_keep_reliable_live.harness.policy import mode_decision_due
 from ...l2_agent_network.network_refs import PrincipalRef
 from ...l5_methods.collaboration_runtime.program import ENGINE, canonical, digest
@@ -23,7 +25,9 @@ class PendingModeRepository:
     def __init__(self, runtime):
         self.runtime, self.storage = runtime, runtime.storage
 
-    def create(self, profile_id, content, actor, request_id):
+    def create(self, profile_id, content, actor, request_id, candidate_scope_binding):
+        if type(candidate_scope_binding) is not CandidateScopeBinding:
+            raise Invalid("candidate scope binding is required")
         key = "auto_" + (
             digest([profile_id, actor.actor.to_dict(), request_id])
             if request_id
@@ -52,7 +56,14 @@ class PendingModeRepository:
             )
             if existing:
                 if (
-                    existing.content != content
+                    snapshot_binding(
+                        {
+                            **json.loads(existing.execution_snapshot),
+                            "platform_auto": True,
+                        }
+                    )
+                    != candidate_scope_binding
+                    or existing.content != content
                     or existing.product_profile_id != profile_id
                 ):
                     raise Conflict("platform_auto request_id conflict")
@@ -61,6 +72,7 @@ class PendingModeRepository:
                 "schema": "context-collab/pending-mode@1",
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "actor": actor.actor.to_dict(),
+                "candidate_scope_binding": candidate_scope_binding.to_dict(),
                 "selection": None,
                 "fence": "",
                 "lease_until": 0,

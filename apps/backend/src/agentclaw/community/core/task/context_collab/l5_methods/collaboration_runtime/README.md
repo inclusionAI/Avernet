@@ -22,7 +22,12 @@ from business rows and append-only `collaboration_dsl.*` control events.
   host's `schedule` capability. The worker acts as an explicit system identity,
   not the stored Collet owner. It never holds SQL locks over external IO.
 - Each external operation and group member delivery is reserved/claimed with a
-  persistent identity and fence. Side-effect-free preflight failure releases the
+  persistent identity and fence. The business-neutral G1
+  [candidate-scope hook](../../l6_products/collaboration_runtime/README.md#candidate-scope-hooks)
+  is re-queried outside SQL locks before each new effect and before admitting
+  selected Bots. Dispatch revalidates the whole group roster; original-operation
+  reconciliation also validates recovered selections. No business Space ID or
+  repository is part of the interpreter. Side-effect-free preflight failure releases the
   claim. After an external call, unknown/invalid results or an expired send lease
   block automatic resending. Restarting does not synthesize a new provider call.
   Explicit `reconcile_delivery`/`reconcile_operation`/`reconcile_cancel` accept only evidence for the
@@ -60,6 +65,7 @@ provides:
 consumes:
   - CollaborationStore
   - CollaborationHost
+  - CollaborationCandidateScopeHook
 internal_dependencies:
   - agentclaw.community.core.task.context_collab
   - agentclaw.community.core.errors

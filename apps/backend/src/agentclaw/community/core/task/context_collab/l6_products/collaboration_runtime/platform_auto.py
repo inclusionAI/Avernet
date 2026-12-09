@@ -14,6 +14,9 @@ from ...g1_secure_govern.actor_context import (
     actor_context_scope,
 )
 from ...l2_agent_network.network_refs import PrincipalRef
+from ...g1_secure_govern.candidate_scope import snapshot_binding
+from agentclaw.community.plugin_api.task.collaboration import CandidateScopeBinding
+
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
 from ...l4_context_primitives.product_values import positive_id, text
 from ..collaboration_dsl.options import CollaborationOptions
@@ -36,7 +39,14 @@ class PlatformAutoService(LifecycleBase):
         self._pump_after_ids = {}
         self._recover_lock = asyncio.Lock()
 
-    async def create(self, profile_id, content, options):
+    async def create(
+        self,
+        profile_id,
+        content,
+        options,
+        *,
+        candidate_scope_binding: CandidateScopeBinding,
+    ):
         positive_id(profile_id)
         text(content)
         if options is not None and (
@@ -52,6 +62,7 @@ class PlatformAutoService(LifecycleBase):
             content,
             current_actor_context(),
             options.request_id if options else None,
+            candidate_scope_binding,
         )
         self._launch(identity)
         return CollaborationCollet(
@@ -143,6 +154,11 @@ class PlatformAutoService(LifecycleBase):
         fence = pending["fence"]
         try:
             with actor_context_scope(actor):
+                await asyncio.to_thread(
+                    self.runtime.candidate_scopes.resolve,
+                    snapshot_binding({**pending, "platform_auto": True}),
+                    actor,
+                )
                 selected = pending["selection"]
                 if selected is None:
                     failure = ""

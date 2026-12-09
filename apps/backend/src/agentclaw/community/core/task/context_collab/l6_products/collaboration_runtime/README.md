@@ -120,6 +120,7 @@ consumes:
   - DatabasePlugin
   - ProductRuntimeAuthorization
   - CollaborationHost
+  - CollaborationCandidateScopeHook
 internal_dependencies:
   - agentclaw.community.core.task.context_collab
   - agentclaw.community.plugin_api.database
@@ -140,7 +141,7 @@ operators must separately validate target databases and real provider capabiliti
 
 ## Todo platform-auto delegation
 
-`ProductProfileService.create_product_collet(..., mode="platform_auto")` accepts
+`ProductProfileService.create_product_collet(..., mode="platform_auto", candidate_scope_binding=...)` accepts
 an ONLINE config@3 Profile in the `todo` namespace. It commits a
 `collaboration_pending_v1` Collet before scheduling Bot I/O; it returns
 `PENDING_MODE`, not proof of execution. The caller may supply only a stable
@@ -198,3 +199,63 @@ intents in the background with a separate scoped keyset cursor and per-Collet
 error isolation, so long-running earlier rows cannot starve later pages. It never
 waits for assistant replies before running
 legacy supervision. Unknown dispatches keep the existing no-resend rule.
+
+
+## Candidate scope hooks
+
+Candidate eligibility is an outbound extension point, separate from collaboration
+mode selection. The [Plugin API](../../../../../plugin_api/task/collaboration.py)
+provides `CandidateScopeBinding(hook, reference)`, `CandidateScope` and
+`CollaborationCandidateScopeHook.resolve(reference, *, initiator_type, initiator_id)`. The reference is
+opaque to context_collab; a business hook validates it against its own persistence
+and authorizations. The initiator fields identify the trusted original Collet initiator,
+including when the current caller is a worker system principal or an assigned Bot.
+
+The existing library method accepts the keyword-only
+`candidate_scope_binding=None`; HTTP schemas and DSL/template parameters do not
+expose it. Ordinary DSL calls use the explicit public policy. Platform-auto
+creation requires a binding, persists it in pending JSON before scheduling any
+business-hook/assistant IO, and carries that same binding into the execution
+snapshot. Retries, successor rollouts and restart use that persisted binding;
+changing it under the same creation receipt conflicts. There is no new SQL column
+or schema migration. Hook installation/selection belongs to composition, not to
+Product definitions, prompts or assistant replies. Product-only installations
+without Todo infrastructure retain the public policy and no Todo hook; a Todo
+binding then fails closed. Errors resolving explicitly installed providers
+propagate rather than being treated as an absent hook.
+
+A hook returns exactly one of:
+
+```python
+CandidateScope("public")                      # all publicly recruitable Bots
+CandidateScope("allowlist", ("bot-a", "bot-b")) # this eligible set, including private Bots when authorized
+CandidateScope("allowlist", ())               # deny all; NEVER public fallback
+```
+
+G1 resolves the live scope outside execution SQL locks at admission, before
+planning/selection/recruitment/group creation and before every final dispatch.
+The Host receives `require(..., candidate_scope=scope)` and new-work payload
+`candidate_scope: {kind, bot_ids}`. It must enforce that scope *inside* discovery
+and recruitment and still verify identity, active skills and runtime readiness.
+Core independently checks explicit candidates/participants, planner/search/
+recruitment/group results, distributed next-worker proposals and reconciled
+operation results. Final group dispatch checks the complete roster again. The
+binding is frozen; the returned candidate list is **not** frozen, so a revoked
+candidate cannot gain a new delivery from an old selection. TaskHandoff remains a
+frozen task/attempt contract, not a business-scope or candidate authorization.
+
+Absent hooks, invalid responses, query errors and empty allowlists fail closed.
+Only old, non-delegated snapshots without a binding retain public discovery;
+historical platform-auto snapshots without a binding must be inspected/repaired
+or recreated, never inferred as public. There is no automatic migration.
+Already-recorded routes can still be cancelled, reconciled, verified and read
+after eligibility changes, without re-running a candidate query or granting new
+work (`candidate_scope=None` is reserved for such read/cleanup preflight).
+
+The Todo business layer owns `todo_available_bots` and binds a persisted Todo ID.
+It reads the real Todo and Space itself; no `space_id` enters the DSL engine,
+Host contract or handoff. Its current eligibility rules are documented in the
+[Todo boundary](../../../todos/README.md#platform-auto-todo-mode). This hook does
+not constrain the platform's `context_collab_assistants` mode-decision pool.
+Public defaults still have no live execution Host. Host adapters must adopt this
+contract before activation; recording tests do not prove external integration.

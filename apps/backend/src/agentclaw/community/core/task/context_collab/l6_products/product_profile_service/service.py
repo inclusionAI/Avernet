@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from agentclaw.community.plugin_api.task.collaboration import CandidateScopeBinding
+
 from typing import TYPE_CHECKING
 import asyncio
 from dataclasses import asdict
@@ -367,21 +369,35 @@ class ProductProfileService(ProductProfileServiceProtocol):
         *,
         collaboration: CollaborationOptions | None = None,
         mode: str = "manual",
+        candidate_scope_binding: CandidateScopeBinding | None = None,
     ) -> Collet | CollaborationCollet:
         if type(mode) is not str or mode not in {"manual", "platform_auto"}:
             raise Invalid("unsupported Collet mode")
         if mode == "platform_auto":
+            if type(candidate_scope_binding) is not CandidateScopeBinding:
+                raise Invalid("candidate scope binding is required")
             if self._platform_auto is None:
                 raise Invalid("platform_auto runtime is not installed")
-            return await self._platform_auto.create(profile_id, content, collaboration)
+            return await self._platform_auto.create(
+                profile_id,
+                content,
+                collaboration,
+                candidate_scope_binding=candidate_scope_binding,
+            )
+        if candidate_scope_binding is not None and self._collaboration is None:
+            raise Invalid("candidate scope requires the DSL runtime")
         if collaboration is not None and self._collaboration is None:
             raise Invalid("DSL runtime is not installed")
         if self._collaboration is not None and (
             collaboration is not None
+            or candidate_scope_binding is not None
             or await self._collaboration.handles("profile", profile_id)
         ):
             return await self._collaboration.create_collet(
-                profile_id, content, collaboration
+                profile_id,
+                content,
+                collaboration,
+                candidate_scope_binding=candidate_scope_binding,
             )
         context = current_actor_context()
         operation_id = uuid4().hex

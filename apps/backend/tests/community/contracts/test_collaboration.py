@@ -92,3 +92,99 @@ async def test_consumer_propagates_unknown_delivery_and_does_not_resend(world, r
     assert await world.get(CollaborationWorker).run_once() == 0
     assert len(world.get(CollaborationHost).calls) == 1
     assert h.storage.read(c.id, h.actor).collet["status"] == "BLOCKED"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "scope_kind,outside", [("public", False), ("allowlist", False), ("allowlist", True)]
+)
+async def test_consumer_uses_candidate_hook_and_never_widens_allowlist(
+    world, runtime, scope_kind, outside
+):
+    from agentclaw.community.core.task.context_collab.errors import (
+        ContextCollabValidationError,
+    )
+    from agentclaw.community.core.task.context_collab.g1_secure_govern.candidate_scope import (
+        CandidateScopePolicy,
+    )
+    from agentclaw.community.plugin_api.task.collaboration import (
+        CandidateScope,
+        CollaborationCandidateScopeHook,
+    )
+    from tests.community.core.task.context_collab.collaboration_dsl.fixtures import (
+        install_candidate_hook,
+        TEST_BINDING,
+    )
+
+    h = runtime
+    install_candidate_hook(h)
+    h.candidate_hook.scope = (
+        CandidateScope(scope_kind, ("bot-b",) if outside else ("bot-a",))
+        if scope_kind == "allowlist"
+        else CandidateScope("public")
+    )
+    world.injector.binder.bind(CollaborationCandidateScopeHook, to=h.candidate_hook)
+    h.dsl.candidate_scopes = h.dsl.worker.candidate_scopes = CandidateScopePolicy(
+        {TEST_BINDING.hook: world.get(CollaborationCandidateScopeHook)}
+    )
+    bind(world, h)
+    service = world.get(ProductProfileServiceProtocol)
+    p = await service.create_product_profile(
+        "hook-contract", "", collaboration=inline('single(candidates=["bot-a"])')
+    )
+    c = await service.create_product_collet(
+        p.id, "goal", candidate_scope_binding=TEST_BINDING
+    )
+    hook = world.get(CollaborationCandidateScopeHook)
+    assert hook.calls  # Admission goes through the declared outbound seam.
+    if outside:
+        with pytest.raises(
+            ContextCollabValidationError, match="outside the candidate scope"
+        ):
+            await world.get(CollaborationWorker).run_once()
+        assert not world.get(CollaborationHost).calls
+    else:
+        await world.get(CollaborationWorker).run_once()
+        call = world.get(CollaborationHost).calls[-1]
+        assert call[0] == "dispatch"
+        assert call[2]["candidate_scope"] == hook.scope.to_dict()
+        assert h.storage.read(c.id, h.actor).dispatches
+    assert len(hook.calls) >= 2
+    assert all(
+        reference == TEST_BINDING.reference and context == h.actor.actor.to_dict()
+        for reference, context in hook.calls
+    )
+
+
+@pytest.mark.asyncio
+async def test_candidate_hook_failure_is_not_public_discovery(world, runtime):
+    from agentclaw.community.core.task.context_collab.g1_secure_govern.candidate_scope import (
+        CandidateScopePolicy,
+    )
+    from agentclaw.community.plugin_api.task.collaboration import (
+        CollaborationCandidateScopeHook,
+    )
+    from tests.community.core.task.context_collab.collaboration_dsl.fixtures import (
+        install_candidate_hook,
+        TEST_BINDING,
+    )
+
+    h = runtime
+    install_candidate_hook(h)
+    world.injector.binder.bind(CollaborationCandidateScopeHook, to=h.candidate_hook)
+    h.dsl.candidate_scopes = h.dsl.worker.candidate_scopes = CandidateScopePolicy(
+        {TEST_BINDING.hook: world.get(CollaborationCandidateScopeHook)}
+    )
+    bind(world, h)
+    service = world.get(ProductProfileServiceProtocol)
+    p = await service.create_product_profile(
+        "hook-failure", "", collaboration=inline("single()")
+    )
+    h.candidate_hook.error = RuntimeError("unavailable candidate lookup")
+    with pytest.raises(RuntimeError, match="candidate lookup"):
+        await service.create_product_collet(
+            p.id, "goal", candidate_scope_binding=TEST_BINDING
+        )
+    assert world.get(CollaborationCandidateScopeHook).calls
+    assert not world.get(CollaborationHost).requirements
+    assert not world.get(CollaborationHost).calls

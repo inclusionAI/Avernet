@@ -1,6 +1,15 @@
 """Shared recording host, isolated database fixture and DSL test helpers."""
 
 from contextlib import contextmanager
+from copy import deepcopy
+from agentclaw.community.plugin_api.task.collaboration import (
+    CandidateScope,
+    CandidateScopeBinding,
+)
+from agentclaw.community.core.task.context_collab.g1_secure_govern.candidate_scope import (
+    CandidateScopePolicy,
+)
+
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -61,15 +70,20 @@ class Database:
         with self.factory.begin() as session:
             yield session
 
+    orm_session = transactional_orm_session
+
 
 class Host:
     def __init__(self):
         self.calls, self.requirements = [], []
         self.fail = None
         self.plans = {}
+        self.results = {}
 
-    def require(self, capabilities, skills, roster, context):
-        self.requirements.append((capabilities, skills, roster, context))
+    def require(self, capabilities, skills, roster, context, *, candidate_scope):
+        self.requirements.append(
+            (capabilities, skills, roster, context, candidate_scope)
+        )
         if self.fail == "require":
             raise RuntimeError("host unavailable")
 
@@ -77,6 +91,8 @@ class Host:
         self.calls.append((kind, key, payload, actor))
         if self.fail == kind:
             raise RuntimeError("provider outcome unknown")
+        if kind in self.results:
+            return deepcopy(self.results[kind])
         if kind == "dispatch":
             return {
                 "route": {
@@ -212,3 +228,31 @@ async def finish(
             event,
             body or {"artifacts": [{"artifact_id": "artifact-1", "type": "text"}]},
         )
+
+
+TEST_BINDING = CandidateScopeBinding("test_candidates", "task-1")
+
+
+class CandidateHook:
+    def __init__(self):
+        self.scope = CandidateScope("allowlist", ("bot-a", "bot-b", "bot-c"))
+        self.calls = []
+        self.error = None
+
+    def resolve(self, reference, *, initiator_type, initiator_id):
+        self.calls.append(
+            (
+                reference,
+                {"principal_type": initiator_type, "principal_id": initiator_id},
+            )
+        )
+        if self.error:
+            raise self.error
+        return self.scope
+
+
+def install_candidate_hook(h):
+    h.candidate_hook = CandidateHook()
+    policy = CandidateScopePolicy({TEST_BINDING.hook: h.candidate_hook})
+    h.dsl.candidate_scopes = h.dsl.worker.candidate_scopes = policy
+    return policy

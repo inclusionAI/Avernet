@@ -3,7 +3,7 @@
 ## Optional collaboration selection (config@3)
 
 `create_product_profile(name, stages, *, collaboration=None)` and
-`create_product_collet(profile_id, content, *, collaboration=None, mode="manual")` accept
+`create_product_collet(profile_id, content, *, collaboration=None, mode="manual", candidate_scope_binding=None)` accept
 [CollaborationOptions](../collaboration_dsl/README.md). All other product methods
 and URLs remain the same. The legacy description below applies when the final
 definition is config@1/@2; it is not a restriction on the explicit config@3 branch.
@@ -14,7 +14,8 @@ Collet engine. DSL rollout lists have one current head per root and a null singl
 current pointer; they never pretend to be legacy MultiRolloutControl.
 
 For the Todo product only, `mode="platform_auto"` commits a pending Collet and
-returns before assistant prediction. It accepts a request receipt but no chosen
+returns before assistant prediction. It requires a server-side named candidate
+scope binding and accepts a request receipt but no chosen
 collaboration definition. The [delegation contract](../collaboration_runtime/README.md#todo-platform-auto-delegation)
 owns the three allowed modes, strict assistant JSON, default central relay,
 original-user delegation and G2 recovery. Ordinary callers retain `manual`;
@@ -72,6 +73,7 @@ consumes:
   - OpenApiBotDeliveryPort
   - RolloutIdentityPort
 internal_dependencies:
+  - agentclaw.community.plugin_api.task.collaboration
   - agentclaw.community.core.errors
   - agentclaw.community.log
   - agentclaw.community.core.task.context_collab

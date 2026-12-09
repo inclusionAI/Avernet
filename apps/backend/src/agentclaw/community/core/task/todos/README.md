@@ -483,6 +483,7 @@ provides:
   - TodoExecutionService
   - TodoScheduler
   - TodoResourceControl
+  - TodoCandidateScopeHook
   - TodoRecord
   - TodoPage
   - TodoEventRecord
@@ -521,6 +522,7 @@ consumes:
   - TodoAutoImportRepositoryProtocol
   - TodoProductInteractionRepositoryProtocol
   - ProductProfileServiceProtocol
+  - CollaborationCandidateScopeHook
   - RolloutProgressServiceProtocol
   - WorkOrderRepositoryProtocol
   - NotifySenderPlugin
@@ -591,3 +593,28 @@ comes from actual DSL Task facts and bounded Stage message details instead.
 This creation/execution integration does not adapt the old natural-language
 Product interaction timeline or legacy manual-stage review/cancel/resume flows
 into DSL commands.
+
+
+The Todo facade supplies `CandidateScopeBinding("todo_available_bots", todo_id)`
+when creating a delegated Collet. `TodoCandidateScopeHook` is implemented in this
+business domain and registered by Todo composition; context_collab never queries
+Todo/Space/Bot repositories or interprets Space IDs for candidate selection.
+The hook loads the persisted Todo, checks its platform-auto delegation and the
+original Human creator, and reuses live Space membership authorization. It pages
+through **all** current tenant/environment Bots assigned to that exact Space,
+including private Bots and Bots owned by other team members. The hook reuses the
+existing repository pagination API without changing its behavior; duplicate or
+incomplete pages fail closed rather than silently truncating the pool. Eligible records
+must be ACTIVE, live, unambiguous by Bot ID and have a usable owner. The existing
+Personal/Team eligibility policy still applies; legacy NULL-Space records do not
+expand this exact-Space candidate pool. Runtime reachability, product authority
+and exact skill activation remain Host responsibilities, not inferred from ACTIVE.
+
+The hook returns an abstract allowlist, including an intentional empty list when
+no Bots qualify. Failed lookups/permissions never fall back to public discovery.
+The engine re-queries this hook for later planning and final dispatch, so a Bot
+moved out, deactivated or deleted after recruitment cannot receive a new task;
+new eligible Bots may be discovered on the next query. Five-minute recovery,
+retries and successor rollouts retain the same Todo reference. Assistant choice
+from `context_collab_assistants` is independent of these execution candidates.
+See the [generic hook contract](../context_collab/l6_products/collaboration_runtime/README.md#candidate-scope-hooks).

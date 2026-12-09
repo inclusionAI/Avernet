@@ -63,7 +63,11 @@ state remains process-local.
   exposes `TelemetryServiceProtocol` for generic Observation, MetricDefinition/
   MetricSample and Outcome, separate from Work. Root API imports remain compatible.
 - **Consumes:** injected `DatabasePlugin`, product catalog, MethodStore,
-  authorization and delivery ports. DI chooses concrete implementations;
+  authorization, candidate-scope hooks and delivery ports. The DSL candidate
+  boundary knows public discovery or Bot-ID allowlists, not business Spaces.
+  Business products supply their named hooks through DI (see
+  [candidate scopes](l6_products/collaboration_runtime/README.md#candidate-scope-hooks)).
+  DI chooses concrete implementations;
   HTTP adapters translate requests but do not own Task transitions.
 - **Dependencies:** L4 primitive models and narrow write operations use L2/L3
   references and domain errors, not L5/L6 composition types.

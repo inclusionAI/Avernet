@@ -1,5 +1,6 @@
 """Seven-method product Service API; progress ingress is a separate L5 capability."""
 
+from agentclaw.community.plugin_api.task.collaboration import CandidateScopeBinding
 from abc import abstractmethod
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
@@ -120,9 +121,13 @@ class ProductProfileServiceProtocol(Protocol):
         *,
         collaboration: CollaborationOptions | None = None,
         mode: str = "manual",
+        candidate_scope_binding: CandidateScopeBinding | None = None,
     ) -> Collet | CollaborationCollet:
         """platform_auto persists a delegated pending Collet and returns before Bot IO.
 
+        candidate_scope_binding is a server-side named hook/opaque reference;
+        platform_auto requires it. Ordinary DSL defaults to public discovery.
+        Neither task text nor assistant/DSL parameters can select this hook.
         Only Todo config@3 Profiles support this mode. Collaboration may carry a
         stable request_id, but not caller-selected execution/bindings. Recovery
         continues the persisted delegation and rechecks product grants at admission.

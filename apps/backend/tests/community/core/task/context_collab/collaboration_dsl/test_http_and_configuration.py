@@ -202,3 +202,62 @@ def test_dsl_profile_metadata_lifecycle_uses_existing_patch_route(client):
         },
     )
     assert response.status_code == 409, response.text
+
+
+@pytest.mark.parametrize("installed", [False, True])
+def test_dsl_di_installs_only_declared_candidate_hooks(runtime, installed):
+    from agentclaw.community.plugin_api.database import DatabasePlugin
+    from agentclaw.community.plugin_api.task.collaboration import (
+        CollaborationHost,
+        CandidateScope,
+    )
+    from agentclaw.community.core.task.context_collab.g1_secure_govern.candidate_scope import (
+        CandidateScopePolicy,
+        PUBLIC_BINDING,
+    )
+    from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+        ProductRuntimeAuthorization,
+    )
+    from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.service import (
+        DslProductRuntime,
+    )
+    from agentclaw.community.di.modules.task.collaboration_dsl import (
+        CollaborationDslModule,
+    )
+    from .fixtures import install_candidate_hook, TEST_BINDING
+
+    h = runtime
+    policy = install_candidate_hook(h)
+    injector = Injector(auto_bind=False)
+    injector.binder.bind(DatabasePlugin, to=h.storage.db)
+    injector.binder.bind(ProductRuntimeAuthorization, to=h.storage.authorization)
+    injector.binder.bind(CollaborationHost, to=h.host)
+    if installed:
+        injector.binder.bind(CandidateScopePolicy, to=policy)
+    injector.binder.install(CollaborationDslModule())
+    dsl = injector.get(DslProductRuntime)
+    assert dsl.worker.candidate_scopes is dsl.candidate_scopes
+    assert dsl.candidate_scopes.resolve(PUBLIC_BINDING, h.actor) == CandidateScope(
+        "public"
+    )
+    if installed:
+        assert (
+            dsl.candidate_scopes.resolve(TEST_BINDING, h.actor)
+            == h.candidate_hook.scope
+        )
+        assert h.candidate_hook.calls
+    else:
+        with pytest.raises(Invalid, match="hook is not installed"):
+            dsl.candidate_scopes.resolve(TEST_BINDING, h.actor)
+
+
+def test_http_caller_cannot_override_server_side_candidate_hook(client):
+    response = client.post(
+        BASE + "/collets",
+        json={
+            "profile_id": 1,
+            "content": "goal",
+            "candidate_scope_binding": {"hook": "public", "reference": ""},
+        },
+    )
+    assert response.status_code == 422, response.text

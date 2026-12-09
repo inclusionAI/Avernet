@@ -8,13 +8,22 @@ import time
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from agentclaw.community.plugin_api.task.collaboration import CollaborationHost
+from agentclaw.community.plugin_api.task.collaboration import (
+    CollaborationHost,
+    CandidateScopeBinding,
+)
 from ...errors import (
     ContextCollabValidationError as Invalid,
     ContextCollabVersionConflict as Conflict,
     ContextCollabNotFoundError as Missing,
 )
 from ...g1_secure_govern.actor_context import current_actor_context
+from ...g1_secure_govern.candidate_scope import (
+    CandidateScopePolicy,
+    CandidateScopedCollaborationHost,
+    PUBLIC_BINDING,
+    snapshot_binding,
+)
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
 from ...l4_context_primitives.product_values import positive_id, text
 from ...l5_methods.collaboration_runtime.program import (
@@ -56,7 +65,7 @@ from .templates import TemplateRepository
 
 
 class UnavailableCollaborationHost:
-    def require(self, capabilities, skills, roster, context):
+    def require(self, capabilities, skills, roster, context, *, candidate_scope):
         raise Invalid("DSL host capabilities and scheduler are not installed")
 
     async def execute(self, kind, operation_id, payload, context):
@@ -72,6 +81,7 @@ class DslProductRuntime:
         settings: CollaborationSettings | None,
         *,
         settings_provider=None,
+        candidate_scopes: CandidateScopePolicy | None = None,
     ):
         self.storage, self.access, self.host, self.settings = (
             storage,
@@ -81,7 +91,10 @@ class DslProductRuntime:
         )
         self.settings_provider = settings_provider
         self.templates = TemplateRepository(storage, access)
-        self.worker = CollaborationWorker(storage, host)
+        self.candidate_scopes = candidate_scopes or CandidateScopePolicy({})
+        self.worker = CollaborationWorker(
+            storage, host, candidate_scopes=self.candidate_scopes
+        )
 
     async def handles(self, kind, identity=None, name=None):
         # Engine probing must not reach SQL before the legacy caller's auth and
@@ -273,7 +286,15 @@ class DslProductRuntime:
 
         return await asyncio.to_thread(write)
 
-    async def create_collet(self, profile_id, content, options, *, _pending=None):
+    async def create_collet(
+        self,
+        profile_id,
+        content,
+        options,
+        *,
+        _pending=None,
+        candidate_scope_binding: CandidateScopeBinding | None = None,
+    ):
         actor = current_actor_context()
         positive_id(profile_id)
         text(content)
@@ -281,8 +302,16 @@ class DslProductRuntime:
             raise Invalid("collaboration must be CollaborationOptions")
         if options is not None:
             options = CollaborationOptions.from_dict(asdict(options))
+        binding = (
+            PUBLIC_BINDING
+            if candidate_scope_binding is None
+            else candidate_scope_binding
+        )
+        if type(binding) is not CandidateScopeBinding:
+            raise Invalid("invalid candidate scope binding")
         fingerprint = digest(
             [profile_id, content, asdict(options) if options else None]
+            + ([binding.to_dict()] if binding != PUBLIC_BINDING else [])
         )
         request_key = (
             digest(["create", actor.actor.to_dict(), profile_id, options.request_id])
@@ -375,7 +404,23 @@ class DslProductRuntime:
                         old_stages if bound is None else "",
                         actor,
                     )
+                selected_binding = binding
+                if _pending is not None:
+                    pending_row = (
+                        self.storage.query(session, ColletRow)
+                        .filter_by(id=_pending[0])
+                        .one_or_none()
+                    )
+                    if pending_row is None:
+                        raise Missing("pending Collet not found")
+                    selected_binding = snapshot_binding(
+                        {
+                            **json.loads(pending_row.execution_snapshot),
+                            "platform_auto": True,
+                        }
+                    )
                 return None, {
+                    "candidate_scope_binding": selected_binding,
                     "profile_digest": digest(row.config),
                     "base_profile_schema": "product-profile/config@3"
                     if row.execution_engine == ENGINE
@@ -404,7 +449,13 @@ class DslProductRuntime:
         definition = prepared["definition"]
         program = Program.from_dict(definition["resolved_definition"]["program"])
         skills = settings.skills.for_task("plan_next" in program.capabilities)
-        self.host.require(program.capabilities, skills, [], actor)
+        binding = prepared["candidate_scope_binding"]
+        scoped_host = CandidateScopedCollaborationHost(
+            self.host, self.candidate_scopes, binding, actor
+        )
+        await asyncio.to_thread(
+            scoped_host.require, program.capabilities, skills, [], actor
+        )
         body = program.node()
         width = rollout_width(body) if body["method"] == "multi_rollout" else 1
         if (
@@ -414,6 +465,7 @@ class DslProductRuntime:
             raise Invalid("program exceeds configured platform execution budget")
         snapshot = {
             "execution_engine": ENGINE,
+            "candidate_scope_binding": binding.to_dict(),
             "definition": definition,
             "base_profile_id": profile_id,
             "base_profile_schema": prepared["base_profile_schema"],
@@ -476,6 +528,8 @@ class DslProductRuntime:
                         or pending_data["fence"] != _pending[1]
                         or pending_row.product_profile_id != profile_id
                         or pending_row.content != content
+                        or snapshot_binding({**pending_data, "platform_auto": True})
+                        != binding
                     ):
                         raise Conflict("stale mode decision")
                     snapshot["platform_auto"] = {
@@ -673,6 +727,11 @@ class DslProductRuntime:
             if receipt["fingerprint"] != digest([task_id, attempt_id, event, payload]):
                 raise Conflict("task command receipt conflict")
             return receipt["result"]
+        if active and event == "propose_next":
+            scoped_host = self.candidate_scopes.host(
+                self.host, state.snapshot, state.collet["owner"]
+            )
+            await asyncio.to_thread(scoped_host.check_selection, payload)
         verified = False
         if active and event in {"report_final", "propose_finish"}:
             result = await self.host.execute(

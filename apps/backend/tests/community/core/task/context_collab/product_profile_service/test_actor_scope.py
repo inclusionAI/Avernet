@@ -36,7 +36,14 @@ METHOD_PARAMETERS = {
         "stages",
         "status",
     ),
-    "create_product_collet": ("self", "profile_id", "content", "collaboration", "mode"),
+    "create_product_collet": (
+        "self",
+        "profile_id",
+        "content",
+        "collaboration",
+        "mode",
+        "candidate_scope_binding",
+    ),
     "query_collet_rollout": ("self", "collet_id", "all_rollout"),
     "interactive": (
         "self",
@@ -61,6 +68,11 @@ def test_product_service_signatures_exclude_context_and_request_id(contract):
         if method == "create_product_collet":
             assert parameters["mode"].kind is inspect.Parameter.KEYWORD_ONLY
             assert parameters["mode"].default == "manual"
+            assert (
+                parameters["candidate_scope_binding"].kind
+                is inspect.Parameter.KEYWORD_ONLY
+            )
+            assert parameters["candidate_scope_binding"].default is None
 
 
 def test_actor_scope_restores_outer_actor_and_unbound_state_even_on_error():

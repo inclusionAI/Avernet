@@ -21,7 +21,7 @@ from agentclaw.community.core.task.context_collab.l6_products.persistence.produc
     ColletRow,
     ColletRolloutRow,
 )
-from .fixtures import inline
+from .fixtures import inline, install_candidate_hook, TEST_BINDING
 
 
 def prediction(template="relay_central", parameters=None):
@@ -33,6 +33,7 @@ def prediction(template="relay_central", parameters=None):
 
 
 async def setup_auto(h, predictor):
+    install_candidate_hook(h)
     service = PlatformAutoService(h.dsl, predictor)
     from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.service import (
         ProductProfileService,
@@ -74,14 +75,22 @@ async def test_creation_returns_before_prediction_and_replay_keeps_identity(runt
         options = CollaborationOptions(request_id="todo-1")
         collet = await asyncio.wait_for(
             runtime.facade.create_product_collet(
-                profile.id, "objective", mode="platform_auto", collaboration=options
+                profile.id,
+                "objective",
+                mode="platform_auto",
+                candidate_scope_binding=TEST_BINDING,
+                collaboration=options,
             ),
             2,
         )
         await started.wait()
         assert collet.status == "PENDING_MODE"
         replay = await runtime.facade.create_product_collet(
-            profile.id, "objective", mode="platform_auto", collaboration=options
+            profile.id,
+            "objective",
+            mode="platform_auto",
+            candidate_scope_binding=TEST_BINDING,
+            collaboration=options,
         )
         assert replay.id == collet.id
         assert await runtime.facade.query_collet_rollout(collet.id) == []
@@ -119,7 +128,10 @@ async def test_three_predictions_activate_same_collet(runtime, template, paramet
     )
     try:
         collet = await runtime.facade.create_product_collet(
-            profile.id, "objective", mode="platform_auto"
+            profile.id,
+            "objective",
+            mode="platform_auto",
+            candidate_scope_binding=TEST_BINDING,
         )
         await auto.drain()
         state = runtime.storage.read(collet.id, runtime.actor)
@@ -142,7 +154,10 @@ async def test_prediction_failure_falls_back_and_admission_failure_is_recoverabl
     runtime.host.fail = "require"
     try:
         collet = await runtime.facade.create_product_collet(
-            profile.id, "objective", mode="platform_auto"
+            profile.id,
+            "objective",
+            mode="platform_auto",
+            candidate_scope_binding=TEST_BINDING,
         )
         await auto.drain()
         assert await runtime.facade.query_collet_rollout(collet.id) == []
@@ -182,7 +197,7 @@ async def test_harness_strict_five_minutes_recovers_process_loss(runtime):
     )
     auto, profile = await setup_auto(runtime, predictor)
     identity, _ = auto.repository.create(
-        profile.id, "objective", runtime.actor, "crashed-before-schedule"
+        profile.id, "objective", runtime.actor, "crashed-before-schedule", TEST_BINDING
     )
     with runtime.storage.transaction() as session:
         row = session.get(ColletRow, identity)
@@ -208,7 +223,7 @@ async def test_harness_strict_five_minutes_recovers_process_loss(runtime):
 async def test_concurrent_recovery_claims_and_late_reply_fence(runtime):
     auto, profile = await setup_auto(runtime, SimpleNamespace(predict=AsyncMock()))
     identity, _ = auto.repository.create(
-        profile.id, "objective", runtime.actor, "lease-race"
+        profile.id, "objective", runtime.actor, "lease-race", TEST_BINDING
     )
     now = datetime.now(timezone.utc) + timedelta(minutes=6)
     first, second = await asyncio.gather(
@@ -235,7 +250,7 @@ async def test_pending_recovery_and_reads_are_scope_isolated(runtime):
     predictor = SimpleNamespace(predict=AsyncMock(return_value=prediction()))
     auto, profile = await setup_auto(runtime, predictor)
     identity, _ = auto.repository.create(
-        profile.id, "objective", runtime.actor, "scope"
+        profile.id, "objective", runtime.actor, "scope", TEST_BINDING
     )
     with avernet_tenant_scope("other-tenant"):
         assert not await auto.is_pending(identity)
@@ -265,18 +280,30 @@ async def test_replay_after_activation_keeps_one_collet_and_conflicting_content_
     try:
         options = CollaborationOptions(request_id="stable")
         collet = await runtime.facade.create_product_collet(
-            profile.id, "objective", mode="platform_auto", collaboration=options
+            profile.id,
+            "objective",
+            mode="platform_auto",
+            candidate_scope_binding=TEST_BINDING,
+            collaboration=options,
         )
         await auto.drain()
         replay = await runtime.facade.create_product_collet(
-            profile.id, "objective", mode="platform_auto", collaboration=options
+            profile.id,
+            "objective",
+            mode="platform_auto",
+            candidate_scope_binding=TEST_BINDING,
+            collaboration=options,
         )
         await auto.drain()
         assert replay.id == collet.id
         predictor.predict.assert_awaited_once()
         with pytest.raises(ContextCollabVersionConflict):
             await runtime.facade.create_product_collet(
-                profile.id, "different", mode="platform_auto", collaboration=options
+                profile.id,
+                "different",
+                mode="platform_auto",
+                candidate_scope_binding=TEST_BINDING,
+                collaboration=options,
             )
     finally:
         await auto.shutdown()
@@ -297,7 +324,10 @@ async def test_invalid_bot_advice_uses_central_fallback(runtime, bad):
     )
     try:
         collet = await runtime.facade.create_product_collet(
-            profile.id, "objective", mode="platform_auto"
+            profile.id,
+            "objective",
+            mode="platform_auto",
+            candidate_scope_binding=TEST_BINDING,
         )
         await auto.drain()
         state = runtime.storage.read(collet.id, runtime.actor)
@@ -319,7 +349,7 @@ async def test_revoked_product_grant_prevents_assistant_io(runtime):
     predictor = SimpleNamespace(predict=AsyncMock(return_value=prediction()))
     auto, profile = await setup_auto(runtime, predictor)
     identity, _ = auto.repository.create(
-        profile.id, "objective", runtime.actor, "revoked"
+        profile.id, "objective", runtime.actor, "revoked", TEST_BINDING
     )
     runtime.dsl.access = CollaborationGrantPolicy()
     try:
@@ -410,6 +440,45 @@ async def test_todo_creation_scheduler_handoff_progress_and_completion(runtime):
         )
     )
     auto, _ = await setup_auto(runtime, predictor)
+    from agentclaw.community.core.task.todos.candidate_scope import (
+        TodoCandidateScopeHook,
+        TODO_CANDIDATE_HOOK,
+    )
+    from agentclaw.community.core.task.context_collab.g1_secure_govern.candidate_scope import (
+        CandidateScopePolicy,
+    )
+    from agentclaw.community.core.repository.implementations.bot.bot import (
+        BotRepository as SqlBots,
+    )
+    from agentclaw.community.plugin_api.models import BotModel
+    from agentclaw.community.core.spaces.models import SpaceType
+
+    Base.metadata.create_all(runtime.engine, tables=[BotModel.__table__])
+    with runtime.storage.transaction(write=True) as session:
+        session.add(
+            BotModel(
+                bot_id="bot-a",
+                entity_id="bot-a",
+                entity_type="bot",
+                creator_id="creator",
+                owner_id="creator",
+                space_id=7,
+                status="ACTIVE",
+            )
+        )
+    hook_access = Mock(spec=SpaceAccessServiceProtocol)
+    hook_access.require_space_member.return_value = (
+        SimpleNamespace(id=7, space_type=SpaceType.TEAM),
+        Mock(),
+    )
+    policy = CandidateScopePolicy(
+        {
+            TODO_CANDIDATE_HOOK: TodoCandidateScopeHook(
+                repository, SqlBots(runtime.storage.db), hook_access
+            )
+        }
+    )
+    runtime.dsl.candidate_scopes = runtime.dsl.worker.candidate_scopes = policy
     creation = TodoProductCreationService(
         todos,
         bots,
@@ -508,7 +577,10 @@ async def test_prediction_timeout_falls_back_without_blocking_creation(
     auto, profile = await setup_auto(runtime, SimpleNamespace(predict=slow_predict))
     try:
         collet = await runtime.facade.create_product_collet(
-            profile.id, "objective", mode="platform_auto"
+            profile.id,
+            "objective",
+            mode="platform_auto",
+            candidate_scope_binding=TEST_BINDING,
         )
         assert collet.status == "PENDING_MODE"
         await auto.drain()
@@ -529,7 +601,10 @@ async def test_shutdown_leaves_lease_recoverable_on_restart(runtime):
 
     auto, profile = await setup_auto(runtime, SimpleNamespace(predict=predict))
     collet = await runtime.facade.create_product_collet(
-        profile.id, "objective", mode="platform_auto"
+        profile.id,
+        "objective",
+        mode="platform_auto",
+        candidate_scope_binding=TEST_BINDING,
     )
     await started.wait()
     await auto.shutdown()
@@ -557,7 +632,10 @@ async def test_dsl_pump_pages_past_long_running_collets_and_isolates_errors(runt
     try:
         collets = [
             await runtime.facade.create_product_collet(
-                profile.id, f"objective {i}", mode="platform_auto"
+                profile.id,
+                f"objective {i}",
+                mode="platform_auto",
+                candidate_scope_binding=TEST_BINDING,
             )
             for i in range(5)
         ]
@@ -606,7 +684,7 @@ async def test_g2_tick_schedules_recovery_without_waiting_for_slow_assistant(run
 
     auto, profile = await setup_auto(runtime, SimpleNamespace(predict=predict))
     identity, _ = auto.repository.create(
-        profile.id, "objective", runtime.actor, "lost-before-launch"
+        profile.id, "objective", runtime.actor, "lost-before-launch", TEST_BINDING
     )
     legacy = Mock(spec=ColletHarnessRepository)
     legacy.scan.return_value = []
