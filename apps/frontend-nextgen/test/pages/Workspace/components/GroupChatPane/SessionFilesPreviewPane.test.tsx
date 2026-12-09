@@ -64,6 +64,128 @@ describe('SessionFilesPreviewPane（预览体渲染）', () => {
     expect(screen.getByTestId('session-files-plain-text')).toHaveTextContent('2026-09-15 10:00:00 INFO boot ok');
   });
 
+  it('JSON 文件默认全展开渲染为层级树，节点按层缩进', () => {
+    const { container } = render(
+      <PreviewPane
+        file={{ name: '数据.json', size: 1024 }}
+        filesStateEmpty={false}
+        preview={textPreview({
+          text: JSON.stringify({ user: { name: 'ada', tags: ['x', 'y'] }, ok: true }, null, 2),
+        })}
+        onDownload={jest.fn()}
+        onBack={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('json-tree')).toBeInTheDocument();
+    // 默认全部展开：深层值无需点击即可见。
+    expect(screen.getByText('"ada"')).toBeInTheDocument();
+    expect(screen.getByText('"x"')).toBeInTheDocument();
+    expect(screen.queryByTestId('json-tree-raw')).toBeNull();
+
+    const root = container.querySelector('[data-node-path="$"]');
+    const user = container.querySelector('[data-node-path="$/user"]');
+    const name = container.querySelector('[data-node-path="$/user/name"]');
+    expect(root).toHaveAttribute('aria-level', '1');
+    expect(user).toHaveAttribute('aria-level', '2');
+    expect(name).toHaveAttribute('aria-level', '3');
+    expect((name as HTMLElement).style.paddingLeft).toBe('32px');
+  });
+
+  it('JSON 任意层级节点可独立收起/展开，兄弟节点不受影响', () => {
+    const { container } = render(
+      <PreviewPane
+        file={{ name: '数据.json', size: 1024 }}
+        filesStateEmpty={false}
+        preview={textPreview({
+          text: JSON.stringify({ user: { name: 'ada' }, ok: true }, null, 2),
+        })}
+        onDownload={jest.fn()}
+        onBack={jest.fn()}
+      />,
+    );
+
+    const userNode = container.querySelector('[data-node-path="$/user"]');
+    expect(userNode).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: '收起 user' }));
+    expect(screen.queryByText('"ada"')).not.toBeInTheDocument();
+    expect(userNode).toHaveAttribute('aria-expanded', 'false');
+    // 兄弟节点（ok）仍在。
+    expect(screen.getByText('true')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '展开 user' }));
+    expect(screen.getByText('"ada"')).toBeInTheDocument();
+    expect(userNode).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('JSON 支持一键全部展开与一键全部收起', () => {
+    const { container } = render(
+      <PreviewPane
+        file={{ name: '嵌套.json', size: 2048 }}
+        filesStateEmpty={false}
+        preview={textPreview({
+          text: JSON.stringify({ a: { b: { c: 'deep-value' } }, list: [{ d: 2 }] }, null, 2),
+        })}
+        onDownload={jest.fn()}
+        onBack={jest.fn()}
+      />,
+    );
+
+    const rootNode = container.querySelector('[data-node-path="$"]');
+    expect(rootNode).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: '全部收起' }));
+    expect(screen.queryByText('"deep-value"')).not.toBeInTheDocument();
+    expect(rootNode).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: '全部展开' }));
+    expect(screen.getByText('"deep-value"')).toBeInTheDocument();
+    expect(screen.getByText('2')).toBeInTheDocument();
+    expect(rootNode).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('空对象/空数组与数组节点可正确展示并独立收起', () => {
+    render(
+      <PreviewPane
+        file={{ name: '边界.json', size: 512 }}
+        filesStateEmpty={false}
+        preview={textPreview({
+          text: JSON.stringify({ emptyObj: {}, emptyArr: [], list: [{ id: 1 }, 'x'] }, null, 2),
+        })}
+        onDownload={jest.fn()}
+        onBack={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText('{}（空对象）')).toBeInTheDocument();
+    expect(screen.getByText('[]（空数组）')).toBeInTheDocument();
+    expect(screen.getByText('1')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '收起 list' }));
+    expect(screen.queryByText('1')).not.toBeInTheDocument();
+    expect(screen.queryByText('[1]')).not.toBeInTheDocument();
+    // 兄弟空对象/空数组不受影响。
+    expect(screen.getByText('{}（空对象）')).toBeInTheDocument();
+    expect(screen.getByText('[]（空数组）')).toBeInTheDocument();
+  });
+
+  it('非法 JSON 回退为原始平铺文本，不渲染树', () => {
+    const raw = '{"broken": ';
+    render(
+      <PreviewPane
+        file={{ name: '损坏.json', size: 32 }}
+        filesStateEmpty={false}
+        preview={textPreview({ text: raw })}
+        onDownload={jest.fn()}
+        onBack={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('json-tree-raw').textContent).toBe(raw);
+    expect(screen.queryByTestId('json-tree')).toBeNull();
+  });
+
   it('截断提示：内容超 512KB 被截断时提示下载查看全文', () => {
     render(
       <PreviewPane
