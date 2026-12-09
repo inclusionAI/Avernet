@@ -787,6 +787,8 @@ def test_timeline_keeps_completed_stage_artifact_before_the_next_stage() -> None
         ],
         acceptances=[],
         error_msg="",
+        created_at="2026-11-28T09:00:00+00:00",
+        updated_at="2026-11-28T11:00:00+00:00",
     )
     second_runtime_stage = StageRollout(
         name="stage_2",
@@ -799,6 +801,8 @@ def test_timeline_keeps_completed_stage_artifact_before_the_next_stage() -> None
         artifacts=[],
         acceptances=[],
         error_msg="",
+        created_at="2026-11-28T09:00:00+00:00",
+        updated_at="2026-11-28T11:00:00+00:00",
     )
     rollout = ColletRollout(
         collet_id=22,
