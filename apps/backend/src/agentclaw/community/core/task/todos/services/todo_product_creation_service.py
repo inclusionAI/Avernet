@@ -36,6 +36,7 @@ from agentclaw.community.core.task.todos.errors import (
     TodoProductRuntimeUnavailableError,
     TodoSourceAlreadyImportedError,
     TodoStateConflictError,
+    TodoTemplateNotFoundError,
     TodoTemplateStateConflictError,
     TodoTemplateValidationError,
 )
@@ -341,21 +342,13 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 actor_id=normalized_actor_id,
             )
 
-        detail = await asyncio.to_thread(
-            self._bot_teams.get_bot_team,
-            bot_team_id=todo.template_id,
-            actor_id=normalized_actor_id,
-            env=env,
-        )
-        revision = next(
-            (
-                revision
-                for revision in detail.revisions
-                if revision.bot_team_revision_id == todo.template_version_id
-            ),
-            None,
-        )
-        if revision is None:
+        try:
+            revision = await asyncio.to_thread(
+                self._bot_teams.get_pinned_bot_team_revision,
+                bot_team_id=todo.template_id,
+                bot_team_revision_id=todo.template_version_id,
+            )
+        except TodoTemplateNotFoundError:
             return EnsureProductColletResult(
                 status=TodoProductColletStatus.INVALID_BINDING,
                 todo=todo,

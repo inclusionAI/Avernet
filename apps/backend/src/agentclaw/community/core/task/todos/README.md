@@ -317,6 +317,11 @@ An automatic Dima import requires `processor_id` and `processor_name` and binds
 that source processor as the Todo owner, even when the processor is not yet a
 member of the target Space; missing processor identity fails that item instead
 of falling back to the rule creator.
+Internal runtime compensation reads the Todo's already-pinned Bot-team revision
+directly. The Product Collet and gate-failure schedulers therefore do not call the
+Human-facing Space-member Bot-team view: a Dima owner outside the target Space can
+start and advance the runtime while remaining the Human owner. They are added to
+the target Space only when Human access is required.
 
 Todo and source binding are inserted in one database transaction. A friendly
 pre-check returns the existing Todo ID for ordinary retries, while the database
