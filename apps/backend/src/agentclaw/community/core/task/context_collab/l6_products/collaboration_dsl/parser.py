@@ -6,7 +6,7 @@ import re
 from ...errors import ContextCollabValidationError as Invalid
 
 _LEXEME_PATTERN = re.compile(
-    r'\s*(-->|[()\[\]{},:=.]|\$[a-z][a-z0-9_]*|[a-z][a-z0-9_]*|"(?:[^"\\\x00-\x1f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*"|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)'
+    r'([()\[\]{},:=.]|\$[a-z][a-z0-9_]*|[a-z][a-z0-9_]*|"(?:[^"\\\x00-\x1f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*"|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)'
 )
 
 
@@ -20,11 +20,19 @@ class Parser:
             raise Invalid("DSL source must contain 1..32768 UTF-8 bytes")
         self.tokens, offset = [], 0
         while offset < len(source):
-            if not source[offset:].strip():
+            start_offset = offset
+            while offset < len(source) and source[offset].isspace():
+                offset += 1
+            if offset == len(source):
                 break
+            # This is a DSL sequence operator, not an HTML comment delimiter.
+            if source.startswith("-->", offset):
+                self.tokens.append("-->")
+                offset += 3
+                continue
             match = _LEXEME_PATTERN.match(source, offset)
             if match is None:
-                raise Invalid(f"invalid DSL token at offset {offset}")
+                raise Invalid(f"invalid DSL token at offset {start_offset}")
             self.tokens.append(match.group(1))
             offset = match.end()
         self.index, self.nodes = 0, 0

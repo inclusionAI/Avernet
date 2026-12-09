@@ -375,3 +375,42 @@ Host 适配器的导入路径需要同步更新；Hook 调用签名、DI 绑定�
   完全一致，Bot 仓储和 Todo 路由在本次工作区变更中均为零差异。
 - 未执行完整 Backend CI/coverage、真实 Host/技能桥/Bot E2E；外部 Host 适配器仍须
   同步更新导入路径。本次不改变“公共默认 Host 不可用”的既有边界。
+
+
+### DSL 词法扫描告警处理（2026-12-09）
+
+针对 CodeQL 的 “Bad HTML filtering regexp” 告警，将 `-->` 从词法正则移除，
+改由 lexer 在跳过空白后单独识别为 DSL 顺序运算符，而不是扩展 HTML 注释过滤。
+`--!>` 仍不是有效运算符，HTML 注释在表达式前、中、后均被拒绝；JSON 字符串
+内部的箭头、注释文本和转义仍按字面值保留。空白处理保留 Unicode whitespace，
+非法 token 的错误位置仍取跳过前导空白前的 offset；DSL/IR 版本、AST 和模板定义均不变。
+当前规则见 [DSL 说明](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_dsl/README.md)。
+
+新增独立 parser 回归测试（38 个参数化场景），覆盖紧邻/带空白的多步链、嵌套表达式、
+字符串字面量、非法运算符、两种结尾的 HTML 注释拒绝、负数/科学计数和错误位置。
+仅修改 DSL parser、其测试及说明，没有改动 Plugin API、Bot 仓储或 Todo 路由。
+
+本次最终验证（`apps/backend`，现有锁定 venv）：
+
+- Parser 与 compiler 聚焦组合：**69 passed、18 warnings**，0.25 秒。
+- 全部 collaboration_dsl 与 Host/Hook consumer 契约：**201 passed、19 warnings**，
+  46.12 秒。两组用例重叠，不累加；warnings 为现有依赖弃用和字段遮蔽告警。
+- 两个 Python 文件 Ruff check/format check 通过，分别为 139、129 行；
+  `git diff --check` 通过，新增文档链接指向存在的 DSL README。
+- 首次聚焦运行曾为 **68 passed、1 failed**：新增测试把跳过换行前的错误 offset
+  13 误写为 14，已纠正断言后重新通过上述验证，未因此改变解析语义。
+- 本地未安装 CodeQL CLI，未执行 CodeQL 扫描，告警是否关闭须由后续 CI 复核；
+  没有添加扫描豁免、关闭规则或把 `--!>` 纳入语法。
+  未执行完整 Backend CI/coverage 或真实 Bot E2E；以上为提交前本地验证结果。
+
+复现命令：
+
+```bash
+DEPLOY_PROFILE=test .venv/bin/python -m pytest -q \
+  tests/community/core/task/context_collab/collaboration_dsl/test_parser.py \
+  tests/community/core/task/context_collab/collaboration_dsl/test_compiler.py
+
+DEPLOY_PROFILE=test .venv/bin/python -m pytest -q \
+  tests/community/core/task/context_collab/collaboration_dsl \
+  tests/community/contracts/test_collaboration.py
+```

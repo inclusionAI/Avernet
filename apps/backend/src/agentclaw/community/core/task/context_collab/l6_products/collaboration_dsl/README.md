@@ -16,9 +16,12 @@ supplies a complete selection/explicit bindings override. An override cannot
 change the product namespace or mutate its base Profile.
 
 The parser never evaluates Python, imports names or interpolates source strings.
-Calls, `-->` (sequence), JSON literals and `$bindings.*`/template references compile
-to canonical versioned L5 IR. `multi_rollout` repeats a candidate body; `parallel`
-composes branches within one candidate; `map` applies a body to a bounded list
+The lexer recognizes `-->` as a standalone DSL sequence token outside JSON strings,
+not as an HTML comment delimiter. It does not filter HTML: comments are not DSL
+syntax, and `--!>` is not an alternative sequence operator. Calls, `-->` (sequence),
+JSON literals and `$bindings.*`/template references compile to canonical versioned
+L5 IR. `multi_rollout` repeats a candidate body; `parallel` composes branches
+within one candidate; `map` applies a body to a bounded list
 with `$item` and explicit concurrency. Each is nestable. Static `swarm.stage_body`
 can itself be a composite; dynamic planners use validated stage modes instead.
 Unknown operators, parameters, unused bindings, cycles and expanded Stage budgets
