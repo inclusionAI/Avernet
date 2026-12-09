@@ -107,6 +107,22 @@ class BotRunRepository(Protocol):
         """
         ...
 
+    def update_rate_limit(
+        self,
+        run_id: str,
+        error: str,
+        *,
+        error_code: str | None = None,
+        content_long: str | None = None,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
+        """更新限流终态（标记为 RATE_LIMIT 状态）。
+
+        幂等：仅当记录处于 PENDING / RUNNING 时生效；已终态时 no-op。
+        若同时携带 ``content_long``（如 LLM 限流伴随的助手提示正文），一并落库。
+        """
+        ...
+
     def update_session_id(self, run_id: str, session_id: str) -> None:
         """更新运行记录的会话 ID
 

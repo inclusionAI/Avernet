@@ -59,8 +59,9 @@ from ._bot_run_utils import (
     safe_client_msg,
     strip_agent_main_prefix,
 )
-from ._chat_errors import RequestNotSentError
+from ._chat_errors import BotSessionRateLimitError, RequestNotSentError
 from ._internal_protocols import BotService
+from ._rate_limit import to_rate_limit_bot_response, translate_send_error
 
 if TYPE_CHECKING:
     from secbaas.community.spi.bot.engine_adapter import BotEngineAdapter
@@ -459,20 +460,19 @@ class BaasBotService(BotService):
                     )
             self._mark_session_completed(baas_session_id, result={"content": content})
             return BotResponse(content=content)
-        except TimeoutError:
+        except BotSessionRateLimitError as e:
+            self._mark_session_completed(baas_session_id, result={"content": e.content})
+            return to_rate_limit_bot_response(e)
+        except (BotServiceError, TimeoutError):
             raise
-        except ConcurrentSessionError as e:
-            self._mark_session_failed(
-                baas_session_id, err_msg=f"Concurrent request: {e}"
-            )
-            raise BotServiceError(
-                f"Concurrent request on session {session_id}: {e}"
-            ) from e
         except Exception as e:
-            logger.warning("Failed to send message: %s", e)
-            self._mark_session_failed(baas_session_id, err_msg=safe_client_msg(e))
-            raise BotServiceError(
-                f"Failed to send message: {safe_client_msg(e)}"
+            raise translate_send_error(
+                e,
+                session_id,
+                baas_session_id,
+                self._mark_session_failed,
+                safe_client_msg,
+                ConcurrentSessionError,
             ) from e
 
     async def send_message_stream(

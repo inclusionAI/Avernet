@@ -60,6 +60,7 @@ from ._bot_run_utils import (
 from ._bot_service_selector import BotServiceSelector
 from ._engine_adapter_registry import BotEngineAdapterRegistry
 from ._internal_protocols import BotService, MessageDispatcher
+from ._rate_limit import record_deliver_failure
 
 if TYPE_CHECKING:
     from secbaas.community.api.config_manage import SystemConfigManageService
@@ -1289,16 +1290,9 @@ class BotRunner:
         return self._run_repository.get_by_run_id(run_id=run_id)
 
     def _mark_run_failed(self, run_id: str, error: BaseException) -> None:
-        """将 run 记录标记为 FAILED 并写入错误信息，便于排查。
-
-        用于 DB-first 流程中「入库之后、dispatch 之前」抛出的异常，避免记录
-        一直停留在 PENDING。update_error 幂等（已终态时 no-op）。
-        """
-        error_msg = f"{type(error).__name__}: {error}"
         try:
-            self._run_repository.update_error(run_id=run_id, error=error_msg)
+            record_deliver_failure(self._run_repository, run_id, error)
         except Exception:
-            # 标记失败本身不能再掩盖原始异常
             logger.exception("[runner] failed to mark run as FAILED: run_id=%s", run_id)
 
     def _insert_run(

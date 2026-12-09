@@ -46,6 +46,8 @@ if TYPE_CHECKING:
     )
     from secbaas.community.spi.cache import CachePlugin
 
+_FAILED_RUN_STATUSES = ("FAILED", "TIME_OUT", "ABORTED", "RATE_LIMIT")
+
 logger = get_logger("core-bot-run")
 
 #: run 终态兜底检查的节流间隔（秒）。seq 未变化时轮询循环约 50ms 一轮，
@@ -338,7 +340,7 @@ class QueueTaskMessageDispatcher:
                 ):
                     last_status_check = now
                     run = self._run_repository.get_by_run_id(run_id)
-                    if run and run.status in ("FAILED", "TIME_OUT", "ABORTED"):
+                    if run and run.status in _FAILED_RUN_STATUSES:
                         chunk_type = "aborted" if run.status == "ABORTED" else "error"
                         yield StreamChunk(
                             type=chunk_type,

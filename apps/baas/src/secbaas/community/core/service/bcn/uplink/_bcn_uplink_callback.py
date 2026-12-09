@@ -9,7 +9,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from secbaas.community.api.bcn import ChatEvent, EventMessage, EventSpeaker, EventUsage
-from secbaas.community.core.repository.bot_run import BotRunRepository
+from secbaas.community.core.repository.bot_run import (
+    TERMINAL_STATUSES,
+    BotRunRepository,
+)
 from secbaas.community.logger import get_logger
 
 from ._protocol import UplinkClient
@@ -29,11 +32,18 @@ def _build_chat_event(
         state = "error"
     elif record.status == "ABORTED":
         state = "aborted"
+    elif record.status == "RATE_LIMIT":
+        state = "rate_limit"
     else:
         state = "final"
 
     message: EventMessage | None = None
-    content = record.result_content_long if state == "final" else record.error
+    if state == "final":
+        content = record.result_content_long
+    elif state == "rate_limit":
+        content = record.result_content_long or record.error
+    else:
+        content = record.error
     if content:
         speaker: EventSpeaker | None = None
         if record.metadata and isinstance(record.metadata, dict):
@@ -99,7 +109,7 @@ class BcnUplinkCallback:
             )
             return
 
-        if run.status not in ("COMPLETED", "FAILED", "TIME_OUT", "ABORTED"):
+        if run.status not in TERMINAL_STATUSES:
             return  # 非终态：交由恢复流程在终态后上报
 
         event = _build_chat_event(run, None)

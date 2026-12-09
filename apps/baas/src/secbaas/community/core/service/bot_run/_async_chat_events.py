@@ -21,6 +21,7 @@ from ._interaction_protocol import (
     EngineInteractionRequestedEvent,
     EngineInteractionResolvedEvent,
 )
+from ._rate_limit import build_final_stream_chunk, handle_chat_rate_limit
 from ._session_key_matcher import SessionKeyMatcher
 from ._session_state import SessionState
 from ._ws_failure import (
@@ -303,15 +304,15 @@ class AsyncChatEvents:
                 state.content = text
                 state.state = chat_state
                 state.chat_complete.set()
-                # Keep the full final text on the chunk — StreamChunk is engine-
-                # neutral and other consumers (default SSE converter, non-stream
-                # callers) rely on it. The BCN converter simply ignores final
-                # content (BCS flushes its accumulated delta buffer instead).
-                self._emit_stream_chunk(state, StreamChunk(type="final", content=text))
+                self._emit_stream_chunk(state, build_final_stream_chunk(state, text))
                 if self.verbose:
                     logger.info(
                         f"[chat] final: sessionKey={session_key}, state={chat_state}"
                     )
+        elif chat_state == "rate_limit":
+            handle_chat_rate_limit(
+                state, payload, session_key, event_run_id, self._emit_stream_chunk
+            )
         elif chat_state == "error":
             self._handle_terminal_error(
                 state,
@@ -320,11 +321,8 @@ class AsyncChatEvents:
                 "chat",
                 error_code=payload.get("errorCode", ""),
             )
-        else:
-            if self.verbose:
-                logger.info(
-                    f"[chat] ignored: sessionKey={session_key}, state={chat_state}"
-                )
+        if self.verbose:
+            logger.info(f"[chat] ignored: sessionKey={session_key}, state={chat_state}")
 
     @_with_session_trace("_on_agent")
     def _on_agent(

@@ -32,8 +32,9 @@ from ._async_chat_client_transport import (
 )
 from ._async_chat_events import AsyncChatEvents, _capture_trace_context
 from ._chat_errors import BotSessionError as BotSessionError
-from ._chat_errors import ChatRequestError
+from ._chat_errors import BotSessionRateLimitError, ChatRequestError
 from ._chat_errors import NotConnectedError as NotConnectedError
+from ._rate_limit import build_chat_request_error
 from ._session_key_matcher import SessionKeyMatcher
 from ._session_state import SessionState
 from ._ws_failure import WsErrorChunk, ack_error_code
@@ -313,15 +314,7 @@ class AsyncChatClient(AsyncChatEvents):
                 trace_ctx = _capture_trace_context()
                 if session_key in self._sessions:
                     state = self._sessions[session_key]
-                    state.content = ""
-                    state.state = ""
-                    state.agent_payloads = []
-                    state.last_stream_is_assistant = False
-                    state.chat_complete.clear()
-                    state.agent_complete.clear()
-                    state.ws_ack = None
-                    state.ws_error = None
-                    state.trace_context = trace_ctx
+                    state.reset_turn(trace_ctx)
                 else:
                     state = SessionState(trace_context=trace_ctx)
                     self._sessions[session_key] = state
@@ -372,6 +365,13 @@ class AsyncChatClient(AsyncChatEvents):
                         f"session ended with error state: "
                         f"session_key={session_key}{detail}",
                         ws_error_code=error_code,
+                    )
+
+                if state.rate_limited:
+                    raise BotSessionRateLimitError(
+                        state.rate_limit_message or "LLM call rate limited",
+                        content=state.content,
+                        rate_limit_message=state.rate_limit_message,
                     )
 
                 return state.content, state.agent_payloads
@@ -457,15 +457,7 @@ class AsyncChatClient(AsyncChatEvents):
                 trace_ctx = _capture_trace_context()
                 if session_key in self._sessions:
                     state = self._sessions[session_key]
-                    state.content = ""
-                    state.state = ""
-                    state.agent_payloads = []
-                    state.last_stream_is_assistant = False
-                    state.chat_complete.clear()
-                    state.agent_complete.clear()
-                    state.ws_ack = None
-                    state.ws_error = None
-                    state.trace_context = trace_ctx
+                    state.reset_turn(trace_ctx)
                 else:
                     state = SessionState(trace_context=trace_ctx)
                     self._sessions[session_key] = state
@@ -491,10 +483,13 @@ class AsyncChatClient(AsyncChatEvents):
                     )
                 except ChatRequestError as e:
                     state.chat_complete.set()
+                    while not queue.empty():
+                        yield queue.get_nowait()
                     content = f"chat.send failed: {e.error_code} - {e.error_message}"
-                    if e.ws_error_code is not None:
+                    resolved_code = e.ws_error_code or e.error_code
+                    if resolved_code is not None:
                         yield WsErrorChunk(
-                            type="error", content=content, error_code=e.ws_error_code
+                            type="error", content=content, error_code=resolved_code
                         )
                     else:
                         yield StreamChunk(type="error", content=content)
@@ -716,22 +711,15 @@ class AsyncChatClient(AsyncChatEvents):
         )
 
         if not send_result.get("ok"):
-            raw_error = send_result.get("error")
-            error_payload = raw_error if isinstance(raw_error, dict) else {}
+            err = build_chat_request_error(send_result)
             logger.error(
                 "[%s] chat.send failed: session_key=%s, error_code=%s, error_message=%s",
                 caller_label,
                 session_key,
-                error_payload.get("code"),
-                error_payload.get("message"),
+                err.error_code,
+                err.error_message,
             )
-            raise ChatRequestError(
-                message=f"chat.send failed: {error_payload.get('code')} - {error_payload.get('message')}",
-                error_code=error_payload.get("code"),
-                error_message=error_payload.get("message"),
-                retryable=error_payload.get("retryable"),
-                ws_error_code=ack_error_code(send_result),
-            )
+            raise err
 
         logger.info(
             "[%s] Sent successfully: session_key=%s",
