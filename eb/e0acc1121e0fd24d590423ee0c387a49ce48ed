@@ -1,0 +1,21 @@
+simulator/modules/mock-services/manifest/pod.yaml
+  s_6a65e1215daa61::t_b9529b813929bf 88-90,93,96
+simulator/modules/mcp-real-proxy/manifest/pod.yaml
+  s_6a65e1215daa61::t_56ef6046b8d769 113-114,117,120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ebe0acc1121e0fd24d590423ee0c387a49ce48ed",
+  "prompts": {},
+  "sessions": {
+    "s_6a65e1215daa61": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "432eb123-20cf-43d5-ba1d-2bb5a3a95c38",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
