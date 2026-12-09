@@ -3,6 +3,7 @@
 import asyncio
 import json
 from ...collaboration import CollaborationHostNotReady
+from ...runtime_logging import runtime_span, runtime_event, runtime_failure
 from ...errors import (
     ContextCollabValidationError as Invalid,
     ContextCollabVersionConflict as Conflict,
@@ -16,91 +17,129 @@ class BotDecisions:
         self.delivery, self.candidates, self.journal = delivery, candidates, journal
 
     async def decide(self, key, kind, data, pool, *, collet_id, exclude=()):
-        existing = await asyncio.to_thread(self.journal.get, key, collet_id)
-        if existing:
-            if existing["kind"] != kind:
-                raise Invalid("decision operation kind mismatch")
-            if kind == "review" and existing["request"]["data"] != data:
-                raise Conflict("verification operation reused with different evidence")
-            if existing["result"] is not None:
-                return existing["result"]
-            return await self.recover(key, existing, wait=True)
-        try:
-            excluded = set()
-            for bot in exclude:
-                excluded.add(
-                    (await asyncio.to_thread(self.candidates.resolve, bot)).bot_pk
-                )
-            eligible = []
-            for bot in pool:
-                identity = await asyncio.to_thread(self.candidates.resolve, bot)
-                if identity.bot_pk not in excluded:
-                    eligible.append((bot, identity))
-            if not eligible:
-                raise Invalid("independent decision Bot is unavailable")
-            reference, identity = eligible[int(key[:8], 16) % len(eligible)]
-            prompt = self.prompt(kind, data)
-        except Exception as error:
-            raise CollaborationHostNotReady(
-                "decision preparation is unavailable"
-            ) from error
-        request = {"data": data, "bot": reference}
-        if not await asyncio.to_thread(
-            self.journal.reserve, key, kind, request, collet_id=collet_id
+        with runtime_span(
+            "dsl.decision.decide", operation_id=key, kind=kind, collet_id=collet_id
         ):
+            existing = await asyncio.to_thread(self.journal.get, key, collet_id)
+            if existing:
+                if existing["kind"] != kind:
+                    raise Invalid("decision operation kind mismatch")
+                if kind == "review" and existing["request"]["data"] != data:
+                    raise Conflict(
+                        "verification operation reused with different evidence"
+                    )
+                if existing["result"] is not None:
+                    return existing["result"]
+                return await self.recover(key, existing, wait=True)
+            try:
+                with runtime_span("dsl.decision.prepare", phase="decision_preparation"):
+                    excluded = set()
+                    for bot in exclude:
+                        excluded.add(
+                            (
+                                await asyncio.to_thread(self.candidates.resolve, bot)
+                            ).bot_pk
+                        )
+                    eligible = []
+                    for bot in pool:
+                        identity = await asyncio.to_thread(self.candidates.resolve, bot)
+                        if identity.bot_pk not in excluded:
+                            eligible.append((bot, identity))
+                    if not eligible:
+                        runtime_failure(
+                            "dsl.decision.unavailable",
+                            reason="no_independent_decision_bot",
+                            candidate_count=len(pool),
+                            excluded_count=len(excluded),
+                        )
+                        raise Invalid("independent decision Bot is unavailable")
+                    reference, identity = eligible[int(key[:8], 16) % len(eligible)]
+                    prompt = self.prompt(kind, data)
+            except Exception as error:
+                raise CollaborationHostNotReady(
+                    "decision preparation is unavailable"
+                ) from error
+            request = {"data": data, "bot": reference}
+            if not await asyncio.to_thread(
+                self.journal.reserve, key, kind, request, collet_id=collet_id
+            ):
+                return await self.recover(
+                    key,
+                    await asyncio.to_thread(self.journal.get, key, collet_id),
+                    wait=True,
+                )
+            with runtime_span("dsl.decision.send", bot_id=reference):
+                sent = await self.delivery.send_message(
+                    bot_id=f"{identity.bot_id}:{identity.entity_id}",
+                    message=prompt,
+                    message_id=key,
+                    metadata={
+                        "lifecycle_stage": "online",
+                        "product_capability": "context-collab/dsl-" + kind + "@1",
+                    },
+                )
+            if not sent.run_id or not sent.session_id:
+                raise Invalid("decision provider returned no real run/session")
+            await asyncio.to_thread(
+                self.journal.update,
+                key,
+                collet_id,
+                progress={"run_id": sent.run_id, "session_id": sent.session_id},
+            )
             return await self.recover(
                 key,
                 await asyncio.to_thread(self.journal.get, key, collet_id),
                 wait=True,
             )
-        sent = await self.delivery.send_message(
-            bot_id=f"{identity.bot_id}:{identity.entity_id}",
-            message=prompt,
-            message_id=key,
-            metadata={
-                "lifecycle_stage": "online",
-                "product_capability": "context-collab/dsl-" + kind + "@1",
-            },
-        )
-        if not sent.run_id or not sent.session_id:
-            raise Invalid("decision provider returned no real run/session")
-        await asyncio.to_thread(
-            self.journal.update,
-            key,
-            collet_id,
-            progress={"run_id": sent.run_id, "session_id": sent.session_id},
-        )
-        return await self.recover(
-            key, await asyncio.to_thread(self.journal.get, key, collet_id), wait=True
-        )
 
     async def recover(self, key, record, *, wait=False):
-        if record["result"] is not None:
-            return record["result"]
-        # message_id is the provider's durable lookup key even if send acknowledgement was lost.
-        run_id = record["progress"].get("run_id", key)
-        deadline = asyncio.get_running_loop().time() + (40 if wait else 0)
-        while True:
-            run = await self.delivery.get_run(run_id)
-            status = str(run.get("status", "")).upper()
-            if status in {"FAILED", "CANCELLED", "ABORTED"}:
-                result = {"status": "FAILED", "confirmed": True}
-                break
-            if status == "COMPLETED":
-                try:
-                    result = self.parse(
-                        record["kind"], run.get("result"), record["request"]["data"]
+        with runtime_span(
+            "dsl.decision.recover",
+            operation_id=key,
+            kind=record["kind"],
+            collet_id=record["collet_id"],
+        ):
+            if record["result"] is not None:
+                return record["result"]
+            # message_id is the provider's durable lookup key even if send acknowledgement was lost.
+            run_id = record["progress"].get("run_id", key)
+            deadline = asyncio.get_running_loop().time() + (40 if wait else 0)
+            while True:
+                run = await self.delivery.get_run(run_id)
+                status = str(run.get("status", "")).upper()
+                if status in {"FAILED", "CANCELLED", "ABORTED"}:
+                    runtime_failure(
+                        "dsl.decision.provider_failed",
+                        reason="decision_provider_failed",
+                        phase=status,
+                        run_id=run_id,
                     )
-                except (ValueError, Invalid, TypeError):
                     result = {"status": "FAILED", "confirmed": True}
-                break
-            if asyncio.get_running_loop().time() >= deadline:
-                raise Invalid("decision is still pending; reconcile the original run")
-            await asyncio.sleep(1)
-        await asyncio.to_thread(
-            self.journal.update, key, record["collet_id"], result=result
-        )
-        return result
+                    break
+                if status == "COMPLETED":
+                    try:
+                        result = self.parse(
+                            record["kind"], run.get("result"), record["request"]["data"]
+                        )
+                    except (ValueError, Invalid, TypeError) as error:
+                        runtime_failure(
+                            "dsl.decision.invalid_reply",
+                            error,
+                            reason="invalid_decision_output",
+                            run_id=run_id,
+                        )
+                        result = {"status": "FAILED", "confirmed": True}
+                    break
+                if asyncio.get_running_loop().time() >= deadline:
+                    raise Invalid(
+                        "decision is still pending; reconcile the original run"
+                    )
+                await asyncio.sleep(1)
+            await asyncio.to_thread(
+                self.journal.update, key, record["collet_id"], result=result
+            )
+            runtime_event("dsl.decision.result_recorded", run_id=run_id)
+            return result
 
     @staticmethod
     def prompt(kind, data):

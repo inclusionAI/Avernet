@@ -16,9 +16,9 @@ platform-wide `plugin_api` module. Business hooks and host adapters import
 this collaboration-owned contract, and DI binds those same Protocol identities.
 No compatibility re-export remains in `plugin_api`.
 The [production Host](../collaboration_host/README.md) now bridges real L1/BCS
-execution, independent planning/review and signed task commands. DI installs it
+execution, independent planning/review and trusted-network task commands. DI installs it
 only with actual required ports; missing configuration, schema, active runtime
-skills, signed bridge or running scheduler still denies new work. It never
+skills, reachable bridge or running scheduler still denies new work. It never
 pretends to activate skills or grant provider access.
 
 ## Persistence and rollout reads
@@ -91,7 +91,7 @@ require this configuration. Scope comes from the trusted environment, not JSON.
   },
   "timeout_seconds": 3600,
   "host": {
-    "command_base_url":"https://gateway.example/backend/api/v1/collaboration/task/dsl",
+    "command_base_url":"http://backend.example:8080/api/v1/collaboration/task/dsl",
     "planner_bots":["planner-bot"],
     "reviewer_bots":["independent-reviewer"],
     "group_sender_bot":"platform-sender"
@@ -114,7 +114,7 @@ this document or runtime. Remove those keys and old `skill_version`/`skill_ref`
 config values when coordinating the Backend/config rollout; unknown fields are
 rejected. Old Backend versions must not consume new name-only snapshots. The
 existing `ProductRuntimeAuthorization` hook, trusted actors, tenant/environment
-isolation, signed Bot task/attempt checks and business candidate-scope hook remain.
+isolation, assigned-member task/attempt checks and business candidate-scope hook remain.
 `product_key` is still a definition/template namespace, never a permission grant.
 `install_system` remains an explicit internal operation, not automatic seeding.
 
@@ -129,7 +129,7 @@ must use the current argument names and exact versions from the
 [definition contract](../collaboration_dsl/README.md#static-stages-and-candidate-count).
 
 Install schema and system templates first, then the host adapter/scheduler and
-authenticated skill bridge, and only then enable DSL admissions. Rollback closes
+deployment-network trusted skill bridge, and only then enable DSL admissions. Rollback closes
 new admissions but preserves config@3 readers, history and reconcile/cancel work.
 Do not let unaware legacy workers consume DSL instances or drop UNKNOWN routes.
 
@@ -290,3 +290,17 @@ not constrain the platform's `context_collab_assistants` mode-decision pool.
 The production Host enforces this contract inside discovery and dispatch.
 Its local simulated-provider tests do not prove external deployment; follow the
 [Host rollout prerequisites](../collaboration_host/README.md#configuration-and-rollout).
+
+
+## Execution diagnostics
+
+Admission, deferred mode decisions, worker phases and reconciliation share the
+[collaboration runtime logger](../../runtime_logging.py). The
+[Host diagnostic markers and safe reasons](../collaboration_host/README.md#execution-chain-logs)
+separate empty candidate scopes, rejected Bots/skills, preparation failures and
+uncertain provider effects. `dsl.pump_failed` preserves per-Collet isolation and
+WARNING severity while adding the root cause class/site; prediction fallback is
+explicitly logged before the persisted template selection. Logs never serialize
+DSL/task content, model replies, artifacts or credentials. INFO return markers
+are not task completion evidence, and observability does not change the worker's
+claim release, UNKNOWN no-resend or cancellation semantics.

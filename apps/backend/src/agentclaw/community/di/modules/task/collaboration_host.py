@@ -49,9 +49,6 @@ from agentclaw.community.core.task.task_runner.client.ports import BcsClientPort
 from agentclaw.community.core.task.task_runner.client.bcs_bot_token_provider import (
     BcsBotTokenProvider,
 )
-from agentclaw.community.utils.gateway_principal_config import (
-    get_principal_verifier_config,
-)
 from .collaboration_dsl import DslPlatformConfiguration
 
 
@@ -131,7 +128,6 @@ class CollaborationHostModule(Module):
             groups,
             readiness,
             lambda: configuration.read().get("host"),
-            lambda: bool(get_principal_verifier_config().signing_key),
         )
 
     @singleton
@@ -139,7 +135,6 @@ class CollaborationHostModule(Module):
     def bridge(
         self,
         runtime: DslProductRuntime,
-        candidates: HostCandidates,
         journal: HostJournal,
     ) -> CollaborationTaskBridge:
-        return TaskBridge(runtime, candidates, journal)
+        return TaskBridge(runtime, journal)

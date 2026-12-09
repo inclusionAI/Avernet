@@ -349,8 +349,8 @@ evaluation, not merely to retry the old request.
 ## Product event reporting and task advancement
 
 `POST /api/v1/collaboration/task/context_collab/events` is the sole product-runtime
-HTTP report route for the **legacy** runtime. DSL uses the separate signed
-Bot bridge below, never this owner-derived ingress. Its [handler](events.py) uses the strict `ProgressReport`
+HTTP report route for the **legacy** runtime. DSL uses the separate internal
+task bridge below, never this owner-derived ingress. Its [handler](events.py) uses the strict `ProgressReport`
 schema, trusted deployment-network ingress, the 2 MiB body guard and
 `RolloutProgressServiceProtocol.report_internal`. It is **not** the legacy
 `POST /context_collab/{collab_context_id}/events` endpoint, which continues to
@@ -556,28 +556,63 @@ exercise real DI/SQLite/local object storage without creating a legacy graph,
 and prove the new download route cannot expose an old protected Task artifact.
 
 
-## Signed DSL task bridge
+## Trusted-network DSL task bridge
 
 The [production Host](../../../../core/task/context_collab/l6_products/collaboration_host/README.md)
 adds `POST /api/v1/collaboration/task/dsl/commands` and `/dsl/artifacts` under
-this same collaboration router. These are internal Bot-only capabilities, not
-new product-management routes. Both require a valid Gateway-signed principal
-with exactly one Bot and its signed tenant/current owner; there is no SSO,
-Cookie, body-identity or anonymous-network fallback. Domain authorization checks
-assigned membership and task/attempt fences independently of HTTP auth.
+this same collaboration router. They deliberately require no login, Cookie,
+Bearer token or Gateway-signed principal. They are not public product-management
+routes. Backend defines no `/backend` prefix. `command_base_url` is the complete
+reachable Backend address ending at `/api/v1/collaboration/task/dsl`; the Host
+appends `/commands` and `/artifacts` and injects the exact dispatched `bot_id`.
 
-Both bodies require positive `collet_id`, exact `task_id`, `attempt_id` and
-stable `request_id` (at most 128 characters). Commands add `event` and structured
-`payload`. Events are `read_dependencies`, `report_final`, `report_error`,
-`propose_next`, `propose_finish`; the existing task-command contract still checks
-relay grants, coordinator authority, receipts and trusted verification. Artifacts
-add `name` and nonempty UTF-8 `content` (32 KiB), returning immutable
-`artifact_id`/`content_hash`. Final reports reference those actual IDs. The service
-checks provenance and independent acceptance, not worker success claims.
+**Deployment ingress must restrict these read/write APIs to trusted callers.**
+No application-level network ACL is implemented. `bot_id` is task-member
+attribution, not authenticated caller identity; any reachable caller can name a
+frozen member. Removing HTTP authentication does not provide origin proof.
+Tenant/environment are server-owned, not selected from body or signature headers.
+The service uses a fixed system actor for the scoped read, then checks exact
+frozen membership and binds that member for task commands, never the owner.
 
-Unknown body fields are rejected; the streamed body limit is 64 KiB. Caller,
-owner, actor, tenant and provider route cannot be supplied in JSON. Normal HTTP
-and domain error mappings apply. Neither request drives the next planner/dispatch
-synchronously; the lifecycle harness pumps persisted intents. Deployment must
-route the configured Gateway URL here and install Bot credentials and the
-Backend signed-principal verifier; the URL alone is not authentication.
+Both bodies require positive `collet_id`, nonempty `bot_id` (at most 256 characters),
+exact `task_id`, `attempt_id` and stable `request_id` (at most 128 characters).
+Commands add `event` and structured `payload`. Events are `read_dependencies`,
+`report_final`, `report_error`, `propose_next`, `propose_finish`; existing relay
+permissions, coordinator rules, task/attempt fences, receipts and independent
+acceptance verification remain. Artifacts add `name` and nonempty UTF-8 `content`
+(32 KiB), returning immutable `artifact_id`/`content_hash`. Final reports reference
+those actual IDs; the service checks scoped provenance, not worker success claims.
+For groups, each worker uses its own frozen `bot_id`; only the coordinator may
+report aggregate completion/failure. This is structural validation, not auth.
+
+```json
+{
+  "collet_id": 123,
+  "bot_id": "exact-dispatched-bot-reference",
+  "task_id": "actual-task-id",
+  "attempt_id": "actual-attempt-id",
+  "request_id": "stable-read-request-id",
+  "event": "read_dependencies",
+  "payload": {}
+}
+```
+
+Unknown body fields are rejected; the streamed body limit is 64 KiB. Owner,
+actor, tenant, environment and provider route cannot be supplied in JSON.
+Normal HTTP/domain error mappings apply. Neither request drives the next
+planner/dispatch synchronously; the lifecycle harness pumps persisted intents.
+Host admission no longer depends on a Gateway signing key. Outbound L1/BCS
+credentials, configured skills and a running scheduler remain required.
+
+This changes the internal bridge wire/library contract: signed callers must
+also supply `bot_id`; the Service API is now `invoke(command)`. Deploy HTTP,
+Host instructions and DI together. No persisted task/snapshot/receipt migration
+is performed. For already delivered instructions, add the exact dispatched Bot
+reference to each request; do not substitute a coordinator or rewrite old evidence.
+Commission A2A and other login/signed-principal endpoints retain authentication.
+
+The [native bridge tests](../../../../../../../tests/community/core/task/context_collab/collaboration_dsl/test_production_bridge.py)
+and registered endpoint cases cover no-credential calls, per-member attribution,
+coordinator/attempt fencing, tenant/environment isolation, strict body limits and
+immutable artifact/idempotent command handling. They do not prove deployment
+network restrictions or live provider availability.

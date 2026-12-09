@@ -1,4 +1,4 @@
-"""Shared task_artifact manifests with scoped, authenticated Event provenance.
+"""Shared task_artifact manifests with scoped, attributed Event provenance.
 
 The shared table has no tenant/env/Collet columns. Its row is NOT authority:
 require a same-scope provenance Event and match every field on every read.
@@ -8,6 +8,7 @@ same direct transactional INSERT precedent as TaskGraph.save_graph.
 
 import json
 from datetime import datetime, timezone
+from ...runtime_logging import runtime_logged
 from ...errors import (
     ContextCollabValidationError as Invalid,
     ContextCollabVersionConflict as Conflict,
@@ -56,6 +57,7 @@ class HostArtifacts:
             .one_or_none()
         )
 
+    @runtime_logged
     def put(self, collet_id, task_id, attempt_id, bot, request_id, name, content):
         if (
             type(content) is not str
@@ -209,6 +211,7 @@ class HostArtifacts:
             "content": content.text,
         }
 
+    @runtime_logged
     def get(self, artifact_id, collet_id):
         if type(artifact_id) is not str or len(artifact_id) != 32:
             raise Invalid("invalid task artifact identity")
@@ -216,6 +219,7 @@ class HostArtifacts:
             root = self._root(session, collet_id)
             return self._get(session, root, artifact_id)
 
+    @runtime_logged
     def list(self, collet_id, task_id, attempt_id):
         with self.storage.transaction() as session:
             root = self._root(session, collet_id)

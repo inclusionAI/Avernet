@@ -155,11 +155,12 @@ class CollaborationSchedulerReadiness:
 
 @runtime_checkable
 class CollaborationTaskBridge(Protocol):
-    """Internal Service API; caller binds a verified Bot, never an owner alias.
+    """Internal Service API for deployment-network trusted callers, without auth.
 
-    HTTP authenticates the principal and tenant. The service independently
-    resolves that identity to an assigned member and fences the active attempt.
-    Artifacts are immutable UTF-8 content, not unverified remote URL assertions.
+    The server supplies tenant/environment; command.bot_id names an exact frozen
+    member for attribution only, NOT authenticated identity. The service checks
+    membership, task/attempt fences and immutable UTF-8 artifact provenance.
+    Deployment must restrict access to this read/write ingress.
     """
 
-    async def invoke(self, bot_uuid: str, owner_id: str, command: dict) -> object: ...
+    async def invoke(self, command: dict) -> object: ...
