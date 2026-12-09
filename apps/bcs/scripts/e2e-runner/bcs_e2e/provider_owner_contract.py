@@ -44,7 +44,7 @@ SHELL_SOURCE = ROOT.parent / 'e2e-test' / 'provider_scope_story.sh'
 REPO_ROOT = ROOT.parents[3]
 SHELL_RELATIVE = 'apps/bcs/scripts/e2e-test/provider_scope_story.sh'
 STORY_RELATIVE = 'apps/bcs/scripts/e2e-test/provider_scope_story.py'
-SOURCE_REVISION = 'f181ba448a8bd5844c9517d8543ff3b6bb9d66bb'
+SOURCE_REVISION = '8630ec157b6458e9b4e1fdbf8cf2ebb7ef7afbac'
 REQUIREMENTS = tuple('PROVIDER-OWNER.' + name for name in (
     'mock-human-bootstrap', 'provider-registration', 'provider-bot-mint',
     'public-visibility-writes', 'public-group-create',

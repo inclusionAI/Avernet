@@ -11,10 +11,10 @@
     "provider_scope_story.py": "389176bcfb5e8d217074f4e28f5a3e2a1693b83017bc61f385789d089bf99518",
     "provider_scope_story.sh": "40f97dc908dac01299399cefc3401dae6af03cd305065a144c6e7a166a584c7f"
   },
-  "source_revision": "f181ba448a8bd5844c9517d8543ff3b6bb9d66bb",
+  "source_revision": "8630ec157b6458e9b4e1fdbf8cf2ebb7ef7afbac",
   "source_file_revisions": {
-    "provider_scope_story.py": "f181ba448a8bd5844c9517d8543ff3b6bb9d66bb",
-    "provider_scope_story.sh": "f181ba448a8bd5844c9517d8543ff3b6bb9d66bb"
+    "provider_scope_story.py": "8630ec157b6458e9b4e1fdbf8cf2ebb7ef7afbac",
+    "provider_scope_story.sh": "8630ec157b6458e9b4e1fdbf8cf2ebb7ef7afbac"
   },
   "story_checks": 45,
   "story_markers": [
