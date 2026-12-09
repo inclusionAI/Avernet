@@ -124,6 +124,9 @@ from agentclaw.community.plugin_api.bot_template_write_extension import (
 from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.plugin_api.passport import PassportError
 
+# Re-export the shared model for existing router consumers.
+from .schemas import ApiResponse
+
 logger = get_logger()
 
 # Single-call cap for the batch Space-change admin route. A missing cap would
@@ -191,12 +194,6 @@ router = APIRouter(prefix="/api/bots", tags=["bots"])
 
 # ==================== Response Models ====================
 
-class ApiResponse(BaseModel):
-    """Unified API response format."""
-    success: bool
-    message: str = "OK"
-    error_code: int = 200
-    data: Optional[Any] = None
 
 
 class BotListData(BaseModel):
@@ -1939,7 +1936,7 @@ class SearchBotsRequest(BaseModel):
 
 
 # 非 owner 搜索结果只允许返回的基础字段
-_SEARCH_BOT_PUBLIC_FIELDS = {"id", "bot_id", "bot_name", "owner_id", "owner_name", "status", "public", "entity_id", "user_role"}
+_SEARCH_BOT_PUBLIC_FIELDS = {"id", "bot_id", "bot_name", "owner_id", "owner_name", "status", "public", "entity_id", "user_role", "bcn_bot_id"}
 
 
 @router.post("/search", response_model=ApiResponse)
@@ -2057,6 +2054,7 @@ async def search_bots(
         # 权限脱敏：非 owner 且非协作者的 bot 只返回基础字段，移除 publish/ext 等敏感数据
         current_user = ctx.user_id
         for bot in result.get("items", []):
+            bot.update(ApiResponse.project_bot_addresses(bot))
             # owner 或协作者可以查看完整字段，其他用户脱敏
             # user_role 来自协作者表，值为 "admin" 或 "member"
             is_owner = bot.get("owner_id") == current_user

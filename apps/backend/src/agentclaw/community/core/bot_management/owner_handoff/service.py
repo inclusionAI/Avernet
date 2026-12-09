@@ -128,7 +128,7 @@ class OwnerHandoffService:
             raise HandoffError("BOT_NOT_FOUND")
         if actor_id != bot["owner_id"] and actor_id not in self._policy.administrators:
             raise HandoffError("OWNER_REQUIRED")
-        if bot.get("bot_type") != "service" or bot["bot_id"] == "default":
+        if bot.get("bot_type") not in {"personal", "service"} or bot["bot_id"] == "default":
             raise HandoffError("SERVICE_BOT_REQUIRED")
         if not bot.get("entity_id") or new_owner_id == owner_user_id(bot["owner_id"]):
             raise HandoffError("INVALID_OWNER_HANDOFF")
@@ -157,7 +157,7 @@ class OwnerHandoffService:
         # replays. The repository remains authoritative and rechecks under lock.
         if (
             bot.get("space_id") is None
-            or bot.get("bot_type") != "service"
+            or bot.get("bot_type") not in {"personal", "service"}
             or bot["bot_id"] == "default"
             or new_owner_id == bot["owner_id"]
             or actor_id != bot["owner_id"] and actor_id not in self._policy.administrators

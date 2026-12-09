@@ -4246,7 +4246,10 @@ class BotService(BotServiceProtocol):
             from agentclaw.community.core.bot_management.addressing import stable_resource_owner_id
             resource_owner_id = (
                 stable_resource_owner_id(bot)
-                if bot.get("bot_type") == "service" and bot_id != "default"
+                if bot_id != "default" and (
+                    bot.get("bot_type") == "service"
+                    or bot.get("bot_type") == "personal" and bot.get("entity_id")
+                )
                 else user_id
             )
 

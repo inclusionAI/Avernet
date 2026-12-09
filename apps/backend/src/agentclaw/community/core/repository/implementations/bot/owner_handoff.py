@@ -168,7 +168,7 @@ class OwnerHandoffRepository(OwnerHandoffRepositoryProtocol):
                 return _dict(prior)
             if actor_id != bot.owner_id and actor_id not in administrators:
                 raise HandoffError("OWNER_REQUIRED")
-            if bot.bot_type != "service" or bot.bot_id == "default":
+            if bot.bot_type not in {"personal", "service"} or bot.bot_id == "default":
                 raise HandoffError("SERVICE_BOT_REQUIRED")
             if not bot.entity_id or new_owner_id == bot.owner_id:
                 raise HandoffError("INVALID_OWNER_HANDOFF")
