@@ -11,7 +11,11 @@ import { InteractionMessage } from './InteractionMessage';
 import { TODO_ASSISTANT_NAME } from './interactionConversation';
 import { buildProductInteractionSessionViews } from './productInteractionSessions';
 import { TodoFilePreviewModal } from '../TodoFilePreviewModal';
-import type { TodoFileArtifact } from '../useTodoFilePreview';
+import {
+  isTodoFileArtifactUnavailable,
+  sameTodoFileArtifact,
+  type TodoFileArtifact,
+} from '../useTodoFilePreview';
 import {
   assistantIntro,
   AssistantIntroMessage,
@@ -83,6 +87,21 @@ export function TodoProductInteractionTimelineView({
     () => new Map(artifacts.map((artifact) => [artifact.artifactId, artifact])),
     [artifacts],
   );
+  const latestPreviewArtifact = previewArtifact ? artifactById.get(previewArtifact.artifactId) : undefined;
+  const previewUnavailable =
+    previewArtifact !== null &&
+    (!latestPreviewArtifact ||
+      latestPreviewArtifact.kind !== 'file' ||
+      isTodoFileArtifactUnavailable(latestPreviewArtifact));
+
+  useEffect(() => {
+    if (!previewArtifact) return;
+    const latest = artifactById.get(previewArtifact.artifactId);
+    if (!latest || latest.kind !== 'file') return;
+    setPreviewArtifact((current) =>
+      current && sameTodoFileArtifact(current, latest) ? current : latest,
+    );
+  }, [artifactById, previewArtifact]);
 
   const downloadArtifact = async (artifact: TodoFileArtifact) => {
     if (!onReadArtifact) return;
@@ -230,6 +249,7 @@ export function TodoProductInteractionTimelineView({
       {onReadArtifact ? (
         <TodoFilePreviewModal
           artifact={previewArtifact}
+          unavailable={previewUnavailable}
           onOpenChange={setPreviewArtifact}
           onDownload={(artifact) => void downloadArtifact(artifact)}
           readArtifact={onReadArtifact}

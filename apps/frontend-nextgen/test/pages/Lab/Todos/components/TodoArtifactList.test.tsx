@@ -95,6 +95,80 @@ test('执行中轮询替换同一产物对象时不重复加载已打开的预�
   expect(screen.getByRole('heading', { name: '执行中产物' })).toBeInTheDocument();
 });
 
+test('轮询清空产物列表或加载失败时保留预览窗口并提示产物不可用', async () => {
+  onReadFile.mockResolvedValue(new Blob(['# 观察中的产物\n'], { type: 'text/markdown' }));
+  const artifact = fileArtifact('观察中的产物.md', 'text/markdown');
+  const view = render(<TodoArtifactList artifacts={[artifact]} onReadFile={onReadFile} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '预览' }));
+  expect(await screen.findByRole('heading', { name: '观察中的产物' })).toBeInTheDocument();
+
+  view.rerender(<TodoArtifactList artifacts={[]} loading onReadFile={onReadFile} />);
+
+  expect(screen.getByRole('button', { name: /关闭文件预览/ })).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent('产物暂不可用');
+  expect(screen.getByRole('heading', { name: '观察中的产物' })).toBeInTheDocument();
+
+  view.rerender(
+    <TodoArtifactList artifacts={[]} error="产物加载失败" onReadFile={onReadFile} />,
+  );
+
+  expect(screen.getByRole('button', { name: /关闭文件预览/ })).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent('产物暂不可用');
+
+  view.rerender(<TodoArtifactList artifacts={[artifact]} onReadFile={onReadFile} />);
+
+  expect(screen.queryByText(/产物暂不可用/)).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '观察中的产物' })).toBeInTheDocument();
+  expect(onReadFile).toHaveBeenCalledTimes(1);
+});
+
+test('后端 availability 标记删除时在预览窗口内给出明确提示', async () => {
+  onReadFile.mockResolvedValue(new Blob(['# 已删除产物\n'], { type: 'text/markdown' }));
+  const artifact = fileArtifact('已删除产物.md', 'text/markdown');
+  const view = render(<TodoArtifactList artifacts={[artifact]} onReadFile={onReadFile} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '预览' }));
+  expect(await screen.findByRole('heading', { name: '已删除产物' })).toBeInTheDocument();
+
+  view.rerender(
+    <TodoArtifactList artifacts={[{ ...artifact, availability: 'deleted' }]} onReadFile={onReadFile} />,
+  );
+
+  expect(screen.getByRole('alert')).toHaveTextContent('该产物已被删除');
+  expect(screen.getByRole('button', { name: /关闭文件预览/ })).toBeInTheDocument();
+  expect(onReadFile).toHaveBeenCalledTimes(1);
+});
+
+test('轮询带回新版本时提示主动刷新，不自动重载打断阅读', async () => {
+  onReadFile
+    .mockResolvedValueOnce(new Blob(['# 旧内容\n'], { type: 'text/markdown' }))
+    .mockResolvedValueOnce(new Blob(['# 新内容\n'], { type: 'text/markdown' }));
+  const artifact = fileArtifact('版本产物.md', 'text/markdown');
+  const view = render(<TodoArtifactList artifacts={[artifact]} onReadFile={onReadFile} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '预览' }));
+  expect(await screen.findByRole('heading', { name: '旧内容' })).toBeInTheDocument();
+  expect(onReadFile).toHaveBeenCalledTimes(1);
+
+  view.rerender(
+    <TodoArtifactList
+      artifacts={[{ ...artifact, content: { ...artifact.content, size: 4096 } }]}
+      onReadFile={onReadFile}
+    />,
+  );
+
+  expect(await screen.findByText(/产物内容已更新/)).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '旧内容' })).toBeInTheDocument();
+  expect(onReadFile).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole('button', { name: '刷新内容' }));
+
+  await waitFor(() => expect(onReadFile).toHaveBeenCalledTimes(2));
+  expect(await screen.findByRole('heading', { name: '新内容' })).toBeInTheDocument();
+  expect(screen.queryByText(/产物内容已更新/)).not.toBeInTheDocument();
+});
+
 interface StageOptions {
   code: string;
   name: string;

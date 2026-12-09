@@ -6,9 +6,35 @@ import {
   prettifyJsonText,
   SESSION_FILE_TEXT_PREVIEW_MAX_BYTES,
 } from '@/services/workspace/sessionFileUtils';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type TodoFileArtifact = Extract<TodoArtifact, { kind: 'file' }>;
+
+export interface TodoFilePreviewState extends SessionFilePreviewState {
+  /** 轮询带回的产物版本已变化，但当前仍展示上次加载的内容。 */
+  stale: boolean;
+  /** 由用户主动触发重新读取，用于消费 stale 内容或手动重试。 */
+  reload: () => void;
+}
+
+function artifactVersionKey(artifact: TodoFileArtifact): string {
+  const { fileName, fileType, size } = artifact.content;
+  const fallbackVersion = [fileName, fileType, size, artifact.createdAt].join('\u0000');
+  return [artifact.artifactId, artifact.contentVersion ?? fallbackVersion].join('\u0000');
+}
+
+/** 轮询替换产物对象时，用业务版本字段判断内容是否真的发生变化。 */
+export function sameTodoFileArtifact(left: TodoFileArtifact, right: TodoFileArtifact): boolean {
+  return (
+    artifactVersionKey(left) === artifactVersionKey(right) &&
+    (left.availability ?? null) === (right.availability ?? null)
+  );
+}
+
+/** 后端可选 availability 明确标记不可用时返回 true；缺省一律视为可用。 */
+export function isTodoFileArtifactUnavailable(artifact: TodoFileArtifact | null): boolean {
+  return Boolean(artifact?.availability && artifact.availability !== 'available');
+}
 
 function readBlobText(blob: Blob): Promise<string> {
   // jsdom 的 Blob 可能没有 text；同时保留旧环境兜底，浏览器优先走原生 Blob.text。
@@ -33,13 +59,21 @@ const initialPreview: SessionFilePreviewState = {
 export function useTodoFilePreview(
   artifact: TodoFileArtifact | null,
   readArtifact: (artifactId: string, disposition: 'inline' | 'attachment') => Promise<Blob>,
-): SessionFilePreviewState {
+): TodoFilePreviewState {
   const [preview, setPreview] = useState<SessionFilePreviewState>(initialPreview);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [stale, setStale] = useState(false);
+  const loadedVersionRef = useRef<string | null>(null);
   const artifactId = artifact?.artifactId ?? null;
   const fileName = artifact?.content.fileName ?? '';
   const fileType = artifact?.content.fileType ?? '';
+  const versionKey = artifact ? artifactVersionKey(artifact) : null;
+  const versionKeyRef = useRef<string | null>(versionKey);
+  versionKeyRef.current = versionKey;
 
   useEffect(() => {
+    loadedVersionRef.current = null;
+    setStale(false);
     if (!artifactId) {
       setPreview(initialPreview);
       return;
@@ -51,6 +85,7 @@ export function useTodoFilePreview(
       return;
     }
 
+    const requestedVersion = versionKeyRef.current;
     let cancelled = false;
     setPreview({ ...initialPreview, kind, status: 'loading' });
     void readArtifact(artifactId, 'inline')
@@ -71,6 +106,7 @@ export function useTodoFilePreview(
             truncated,
             errorMessage: null,
           });
+          loadedVersionRef.current = requestedVersion;
           return;
         }
 
@@ -82,6 +118,7 @@ export function useTodoFilePreview(
           truncated: false,
           errorMessage: null,
         });
+        loadedVersionRef.current = requestedVersion;
       })
       .catch((cause: unknown) => {
         if (cancelled) return;
@@ -95,7 +132,16 @@ export function useTodoFilePreview(
     return () => {
       cancelled = true;
     };
-  }, [artifactId, fileName, fileType, readArtifact]);
+    // versionKey 故意不进入依赖：轮询替换同一产物对象时保持当前预览，不用内容变化打断阅读。
+  }, [artifactId, fileName, fileType, readArtifact, reloadNonce]);
+
+  useEffect(() => {
+    if (!versionKey || !loadedVersionRef.current) {
+      setStale(false);
+      return;
+    }
+    setStale(versionKey !== loadedVersionRef.current);
+  }, [versionKey]);
 
   useEffect(() => {
     const contentUrl = preview.contentUrl;
@@ -104,5 +150,9 @@ export function useTodoFilePreview(
     };
   }, [preview.contentUrl]);
 
-  return preview;
+  const reload = useCallback(() => {
+    setReloadNonce((current) => current + 1);
+  }, []);
+
+  return { ...preview, stale, reload };
 }

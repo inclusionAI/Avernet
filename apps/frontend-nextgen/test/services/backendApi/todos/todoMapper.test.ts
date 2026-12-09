@@ -54,6 +54,20 @@ describe('mapTodoArtifactDto stage ownership contract', () => {
     });
     expect(mapTodoArtifactDto(fileArtifact)?.stageCode).toBeUndefined();
   });
+
+  it('保留可选 content_version 与 availability，旧产物缺省时保持 undefined', () => {
+    expect(
+      mapTodoArtifactDto({
+        ...fileArtifact,
+        content_version: 3,
+        availability: 'deleted',
+      }),
+    ).toMatchObject({ contentVersion: '3', availability: 'deleted' });
+
+    const legacy = mapTodoArtifactDto(fileArtifact);
+    expect(legacy?.contentVersion).toBeUndefined();
+    expect(legacy?.availability).toBeUndefined();
+  });
 });
 
 describe('mapTodoDto Dima import mode contract', () => {

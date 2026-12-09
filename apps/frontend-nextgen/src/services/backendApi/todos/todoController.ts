@@ -151,6 +151,10 @@ export interface TodoArtifactDto extends BackendUnknownRecord {
   content?: BackendUnknownRecord;
   created_at?: string;
   stage_code?: string | null;
+  /** 产物内容版本（可选，向后兼容）。 */
+  content_version?: string | number | null;
+  /** 产物可用性（可选，向后兼容）：available/deleted/expired/inaccessible。 */
+  availability?: string | null;
 }
 
 export interface TodoPageDto {
