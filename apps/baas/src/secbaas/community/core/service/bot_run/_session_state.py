@@ -34,5 +34,19 @@ class SessionState:
     # "SESSION_CWD_CONFLICT - isolated session cwd ..."）。send_message 抛
     # BotSessionError 时透传给调用方，避免只剩 "error state" 外壳。
     error_message: str = ""
+    error_code: str | None = None
     ws_ack: WsFrame | None = field(default=None, repr=False)
     ws_error: WsErrorChunk | None = field(default=None, repr=False)
+
+    def reset_turn(self, trace_context: Any) -> None:
+        self.content = ""
+        self.state = ""
+        self.agent_payloads = []
+        self.last_stream_is_assistant = False
+        self.chat_complete.clear()
+        self.agent_complete.clear()
+        self.error_message = ""
+        self.error_code = None
+        self.ws_ack = None
+        self.ws_error = None
+        self.trace_context = trace_context

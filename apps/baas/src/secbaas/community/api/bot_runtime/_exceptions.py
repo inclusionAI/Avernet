@@ -3,6 +3,8 @@
 定义 Bot 服务相关的领域异常层次结构。
 """
 
+from typing import Any
+
 from secbaas.community.api import DomainError
 
 # ==============================================================================
@@ -142,6 +144,36 @@ class TooManyRequestsError(BotServiceError):
             f"Too many concurrent tasks for bot_id={bot_id}: "
             f"active={active}, limit={limit}"
         )
+
+
+class BotRateLimitError(BotServiceError):
+    """下游引擎返回限流拒绝（如 TEClaw Active session / LLM 限流）。
+
+    HTTP 出口统一透传 429（并可选附带 Retry-After 头），bot_run 终态写入 RATE_LIMIT。
+    """
+
+    error_code = "RATE_LIMITED"
+    http_status = 429
+
+    def __init__(
+        self,
+        message: str = "Rate limit exceeded",
+        *,
+        error_code: str | None = None,
+        details: dict[str, Any] | None = None,
+        retryable: bool = True,
+        retry_after_ms: int | None = None,
+        retry_after_seconds: int | None = None,
+        upstream_status: int | None = None,
+    ) -> None:
+        if error_code:
+            self.error_code = error_code
+        self.details = details
+        self.retryable = retryable
+        self.retry_after_ms = retry_after_ms
+        self.retry_after_seconds = retry_after_seconds
+        self.upstream_status = upstream_status
+        super().__init__(message)
 
 
 class TransferNotTerminalError(BotServiceError):
