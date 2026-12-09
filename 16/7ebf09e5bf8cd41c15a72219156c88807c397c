@@ -1,0 +1,25 @@
+docs/adr/README.md
+  s_a463d5cc776cd9::t_bf052491f7aaba 17-20
+CONTEXT-MAP.md
+  s_a463d5cc776cd9::t_65eb5cb1dd8a15 30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "167ebf09e5bf8cd41c15a72219156c88807c397c",
+  "prompts": {},
+  "sessions": {
+    "s_a463d5cc776cd9": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "6d7a62c4-844a-4269-8a02-0e239b1ec83d",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "Weijia Sun <29280241+FreddieSun@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_65eb5cb1dd8a15": 1,
+    "t_bf052491f7aaba": 1
+  }
+}
