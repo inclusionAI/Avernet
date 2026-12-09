@@ -1,0 +1,22 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/monitoring-diagnosis-actions-v4.md
+  h_0cbcb3d8ebfa69 77,84-89
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/__tests__/diagnostic-ext-cases.json
+  h_0cbcb3d8ebfa69 1-253
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/__tests__/monitoring.test.ts
+  h_0cbcb3d8ebfa69 682-707,721,723-725,736-737
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/contracts.ts
+  h_0cbcb3d8ebfa69 17-20
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/validation.ts
+  h_0cbcb3d8ebfa69 70-72,74,77-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "70641e7a3cfbf0cfc43f2f816149b95ef5487cfc",
+  "prompts": {},
+  "humans": {
+    "h_0cbcb3d8ebfa69": {
+      "author": "2001wjh <wangjianheng.wjh@antgroup.com>"
+    }
+  }
+}

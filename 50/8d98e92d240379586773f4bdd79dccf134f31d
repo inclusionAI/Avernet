@@ -1,0 +1,19 @@
+submodules/avernet
+  s_b0bd2ff80885c9::t_acf3e5f19a6da9 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "508d98e92d240379586773f4bdd79dccf134f31d",
+  "prompts": {},
+  "sessions": {
+    "s_b0bd2ff80885c9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a235a4-e89a-7d81-adb9-b82a80c37a54",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
