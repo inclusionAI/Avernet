@@ -7,7 +7,6 @@ from typing import Any
 
 from secbaas.community.api.sse import StreamChunk
 from secbaas.community.logger import get_logger
-from secbaas.community.tracer import get_tracer_plugin
 
 from ._chat_errors import (
     exception_ws_error_code,
@@ -29,6 +28,7 @@ def apply_terminal_event(
     source: str,
     emit: Callable[[SessionState, StreamChunk], None],
     *,
+    tracer: Any,
     terminal_state: str = "error",
     error_code: str = "",
     ws_error_code: str | None = None,
@@ -44,7 +44,6 @@ def apply_terminal_event(
     msg = error_msg or f"{source} {terminal_state}"
     if error_code:
         msg = f"{error_code} - {msg}"
-    tracer = get_tracer_plugin()
     token = (
         tracer.attach_context(state.trace_context)
         if state.trace_context is not None

@@ -210,6 +210,7 @@ class AsyncChatEvents:
             error_msg,
             source,
             AsyncChatEvents._emit_stream_chunk,
+            tracer=get_tracer_plugin(),
             terminal_state="error",
             error_code=error_code,
             ws_error_code=ws_error_code,
@@ -227,6 +228,7 @@ class AsyncChatEvents:
             payload.get("errorMessage", ""),
             "chat",
             AsyncChatEvents._emit_stream_chunk,
+            tracer=get_tracer_plugin(),
             terminal_state="rate_limit",
             metadata={"stopReason": reason},
         )
