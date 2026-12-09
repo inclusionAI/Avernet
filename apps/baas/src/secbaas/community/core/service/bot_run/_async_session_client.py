@@ -47,6 +47,29 @@ class MessageInfo:
     history_meta: dict[str, Any] | None = None
 
 
+class SessionClientHttpError(aiohttp.ClientResponseError):
+    """HTTP 4xx/5xx error from AsyncSessionClient preserving parsed JSON body."""
+
+    def __init__(
+        self,
+        *,
+        request_info: aiohttp.RequestInfo,
+        history: tuple[aiohttp.ClientResponse, ...],
+        status: int,
+        message: str,
+        headers: Any = None,
+        response_body: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(
+            request_info=request_info,
+            history=history,
+            status=status,
+            message=message,
+            headers=headers,
+        )
+        self.response_body: dict[str, Any] = response_body or {}
+
+
 class AsyncSessionClient:
     """异步会话管理客户端
 
@@ -296,11 +319,13 @@ class AsyncSessionClient:
 
         if resp.status >= 400:
             error_msg = body.get("detail", str(body))
-            raise aiohttp.ClientResponseError(
+            raise SessionClientHttpError(
                 request_info=resp.request_info,
                 history=resp.history,
                 status=resp.status,
                 message=error_msg,
+                headers=resp.headers,
+                response_body=body,
             )
 
         if not body.get("success"):

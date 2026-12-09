@@ -27,6 +27,9 @@ class TestRunStatus:
     def test_aborted_value(self):
         assert RunStatus.ABORTED.value == "ABORTED"
 
+    def test_rate_limit_value(self):
+        assert RunStatus.RATE_LIMIT.value == "RATE_LIMIT"
+
     def test_all_statuses(self):
         values = {s.value for s in RunStatus}
         assert values == {
@@ -36,6 +39,7 @@ class TestRunStatus:
             "FAILED",
             "TIME_OUT",
             "ABORTED",
+            "RATE_LIMIT",
         }
 
     def test_from_value(self):

@@ -215,6 +215,42 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
             log.info("[bot-run:update_timeout] result: done")
 
     @with_orm_session
+    def update_rate_limit(
+        self,
+        run_id: str,
+        error: str,
+        *,
+        error_code: str | None = None,
+    ) -> None:
+        log.info("update_rate_limit: run_id=%s", run_id)
+        from sqlalchemy import func
+
+        updated = (
+            self._session.query(BotRunModel)
+            .filter(
+                BotRunModel.run_id == run_id,
+                BotRunModel.status.in_(("PENDING", "RUNNING")),
+            )
+            .update(
+                {
+                    "status": "RATE_LIMIT",
+                    "error": error,
+                    "error_code": _storable_error_code(error_code),
+                    "completed_at": func.now(),
+                    "gmt_modified": func.now(),
+                },
+                synchronize_session=False,
+            )
+        )
+        if updated == 0:
+            log.warning(
+                "[bot-run:update_rate_limit] skipped (already terminal) run_id=%s",
+                run_id,
+            )
+        else:
+            log.info("[bot-run:update_rate_limit] result: done")
+
+    @with_orm_session
     def update_session_id(self, run_id: str, session_id: str) -> None:
         log.info("update_session_id: run_id=%s, session_id=%s", run_id, session_id)
         from sqlalchemy import func
