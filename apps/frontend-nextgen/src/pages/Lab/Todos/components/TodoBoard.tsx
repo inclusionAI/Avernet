@@ -25,12 +25,14 @@ function formatDateTime(value?: string): string {
 }
 
 function executorName(todo: TodoRecord): string {
+  if (todo.mode === 'platform_auto') return '平台代理';
   if (todo.templateId) return todo.templateName || todo.templateId;
   return todo.botName || todo.botId || '—';
 }
 
 function sourceName(todo: TodoRecord): string {
-  return todo.sourceType === 'dima' ? 'Dima 导入' : '手动创建';
+  if (todo.sourceType !== 'dima') return '手动创建';
+  return todo.sourceImportMode === 'automatic' ? 'Dima 自动导入' : 'Dima 手动导入';
 }
 
 export function TodoBoard({
@@ -50,7 +52,11 @@ export function TodoBoard({
         id: 'title',
         header: '标题',
         width: '28%',
-        cell: (todo) => <p className="m-0 truncate text-sm font-medium text-foreground">{todo.title}</p>,
+        cell: (todo) => (
+          <p className="m-0 truncate text-sm font-medium text-foreground" title={todo.title}>
+            {todo.title}
+          </p>
+        ),
       },
       {
         id: 'status',
@@ -105,10 +111,10 @@ export function TodoBoard({
         cell: (todo) => <span className="text-xs text-muted-foreground">{formatDateTime(todo.createdAt)}</span>,
       },
       {
-        id: 'completedAt',
-        header: '完成时间',
+        id: 'updatedAt',
+        header: '更新时间',
         width: '10%',
-        cell: (todo) => <span className="text-xs text-muted-foreground">{formatDateTime(todo.completedAt)}</span>,
+        cell: (todo) => <span className="text-xs text-muted-foreground">{formatDateTime(todo.updatedAt)}</span>,
       },
     ],
     [],

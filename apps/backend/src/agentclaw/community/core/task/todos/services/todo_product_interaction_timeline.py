@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from agentclaw.community.core.task.context_collab.l4_context_primitives.artifact import (
+    ArtifactContentFile,
+)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     AdjustTypeEnum,
 )
@@ -130,7 +133,12 @@ def _artifact_event(
     name = _safe_text(getattr(artifact, "name", ""))
     if not name:
         return None
-    kind = _safe_text(getattr(artifact, "type", "产物"))
+    content = getattr(artifact, "content", None)
+    artifact_id = (
+        content.artifact_id
+        if isinstance(content, ArtifactContentFile) and content.artifact_id
+        else f"todoartifact_product_{runtime_stage.stage_rollout_id}_{index}"
+    )
     return TodoProductInteractionTimelineEvent(
         event_id=(
             f"timeline_artifact_{rollout_id}_{runtime_stage.stage_rollout_id}_{index}"
@@ -141,8 +149,7 @@ def _artifact_event(
         title=name,
         stage_code=runtime_stage.name,
         stage_name=stage.stage_name,
-        description=kind or None,
-        artifact_id=(f"todoartifact_product_{runtime_stage.stage_rollout_id}_{index}"),
+        artifact_id=artifact_id,
         rollout_id=rollout_id,
     )
 
@@ -223,6 +230,11 @@ def _session_event_ids(
     automatic_index_by_rollout = {
         adjustment.target_rollout_id: index
         for index, adjustment in enumerate(automatic)
+        if adjustment.target_rollout_id is not None
+    }
+    automatic_index_by_event_id = {
+        f"timeline_automatic_adjustment_{adjustment.adjustment_id}": index
+        for index, adjustment in enumerate(automatic)
     }
     session_index_by_interaction_id = {
         interaction.interaction_id: session_index + 1
@@ -230,7 +242,9 @@ def _session_event_ids(
         for interaction in session.interactions
     }
     for event in events:
-        automatic_index = automatic_index_by_rollout.get(event.rollout_id)
+        automatic_index = automatic_index_by_event_id.get(event.event_id)
+        if automatic_index is None:
+            automatic_index = automatic_index_by_rollout.get(event.rollout_id)
         if automatic_index is not None:
             automatic_event_ids[automatic_index].append(event.event_id)
             continue

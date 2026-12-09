@@ -392,12 +392,16 @@ class TestUpdateTaskNodeInfo:
                 "t1",
                 "t1",
                 run_mode="coop_group",
-                extend_props_patch={"actual_run_mode": "single_bot"},
+                extend_props_patch={
+                    "actual_run_mode": "single_bot",
+                    "assign_id": "bot-manager",
+                },
             )
         )
 
         assert node.run_info.run_mode == "coop_group"
         assert node.run_info.extend_props["actual_run_mode"] == "single_bot"
+        assert node.run_info.extend_props["assign_id"] == "bot-manager"
         assert node.run_info.extend_props["relay_token"] == "generation-1"
 
     def test_relay_root_rejects_bbs_dispatch_write(

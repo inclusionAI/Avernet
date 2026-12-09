@@ -164,7 +164,7 @@ export function buildInteractionEntries(
     entries.push({
       kind: 'notice',
       id: `notice-completed-${key}`,
-      content: '转为待处理，等待发起人验收',
+      content: '转为待人工介入，等待发起人验收',
       createdAt: item.createdAt,
       noticeType: 'completed',
     });

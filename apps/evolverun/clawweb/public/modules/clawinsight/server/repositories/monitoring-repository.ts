@@ -1,3 +1,5 @@
+import { pageRecoverySummaries } from './monitoring-page-recovery-summaries.js';
+import type { RecoveryReader } from '../services/monitoring/contracts.js';
 import { appendRecoveryResult } from "./monitoring-recovery-results.js";
 import type { MonitoringRecoveryResult } from "../services/monitoring/contracts.js";
 import type { IDatabase, Row } from "@avernet/clawweb-shared/server/db";
@@ -200,7 +202,10 @@ export class MonitoringRepository implements MonitoringStore {
       return { check: row.bot_id == null ? null : checkFromRow(row), count: integer(row.diagnosis_count) };
     });
   }
-  async listDiagnoses(input: MonitoringTarget, query: DiagnosisQuery): Promise<DiagnosisPage> {
+  async hasDiagnosisHistory(input: MonitoringTarget): Promise<boolean> {
+    return this.run(async () => (await this.db.query(`SELECT 1 FROM ${DIAGNOSES_TABLE} WHERE ${targetWhere()} LIMIT 1`, targetParams(target(input)))).length !== 0);
+  }
+  async listDiagnoses(input: MonitoringTarget, query: DiagnosisQuery, reader?: RecoveryReader): Promise<DiagnosisPage> {
     return this.run(async () => {
       const resolved = target(input);
       const botId = resolved.botId;
@@ -246,8 +251,10 @@ export class MonitoringRepository implements MonitoringStore {
       if (!rows.length) throw new Error("Missing count result");
       const counts = { all: integer(rows[0].all_count), alert: integer(rows[0].alert_count), pass: integer(rows[0].pass_count), unresolved: integer(rows[0].unresolved_count) };
       const total = counts[query.decision.toLowerCase() as keyof typeof counts];
+      const events = rows.filter(row => row.event_id != null).map(eventFromRow);
+      const summaries = reader && await pageRecoverySummaries(this.db, events, reader);
       return { botId, page: query.page, pageSize: query.pageSize, total, totalPages: Math.ceil(total / query.pageSize), counts, problemTypes,
-        items: rows.filter((row) => row.event_id != null).map((row) => item(eventFromRow(row))) };
+        items: events.map(event => ({ ...item(event), ...(summaries && { recoverySummary: summaries.get(event.eventId) }) })) };
     });
   }
 }

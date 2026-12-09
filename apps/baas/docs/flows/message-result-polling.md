@@ -3,6 +3,10 @@
 `GET /openapi/v1/messages/{message_id}` looks up the BaaS run created by
 message delivery. The [polling handler](../../src/secbaas/community/adapters/web/routers/open_api/message_router.py)
 checks the API key, bot policy, and stored key prefix before returning run data.
+The same router also exposes `POST /openapi/v1/messages/{message_id}/abort`,
+which resolves the stored run and delegates to the transport-neutral
+`BotRunAbortService`; it does **not** import the BCN protocol or call the
+engine client directly.
 An absent run still produces HTTP 404; a key-prefix mismatch still produces a
 business error with `data: null`.
 

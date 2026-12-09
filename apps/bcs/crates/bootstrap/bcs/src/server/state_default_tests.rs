@@ -92,10 +92,12 @@ async fn create_session_with_retired_driver_returns_404_without_leaving_sessions
     use bcs_service_api::{Group, GroupStrategy, Participant, ParticipantRole};
 
     let dir = tempfile::tempdir().unwrap();
-    let server = BcsServer::new_allowing_private_outbound_for_tests(BcsConfig {
+    let mut config = BcsConfig {
         bots_base_dir: dir.path().into(),
         ..Default::default()
-    });
+    };
+    config.api.auth = Some(crate::api_auth_wiring::test_gateway_api_auth());
+    let server = BcsServer::new_allowing_private_outbound_for_tests(config);
     let services = &server.state.services;
     services
         .registry
@@ -128,7 +130,9 @@ async fn assert_rejected_without_sessions(server: &BcsServer) {
     let token = encode(&header, &serde_json::json!({
         "iss":"gateway", "aud":"bcs", "iat":now-1, "exp":now+60,
         "principals":[{"type":"user", "tenant":"local", "subject":{"id":"member", "username":"member", "tenant_id":"local"}}]
-    }), &EncodingKey::from_secret(b"test-only-gateway-principal-signing-key")).unwrap();
+    }), &EncodingKey::from_secret(
+        crate::api_auth_wiring::TEST_GATEWAY_PRINCIPAL_SIGNING_KEY.as_bytes(),
+    )).unwrap();
     for _ in 0..2 {
         let response = router
             .clone()
@@ -162,10 +166,12 @@ async fn retired_initial_worker_does_not_create_sessions() {
     use bcs_service_api::{Group, GroupStrategy, Participant, ParticipantRole};
 
     let dir = tempfile::tempdir().unwrap();
-    let server = BcsServer::new_allowing_private_outbound_for_tests(BcsConfig {
+    let mut config = BcsConfig {
         bots_base_dir: dir.path().into(),
         ..Default::default()
-    });
+    };
+    config.api.auth = Some(crate::api_auth_wiring::test_gateway_api_auth());
+    let server = BcsServer::new_allowing_private_outbound_for_tests(config);
     let services = &server.state.services;
     services
         .registry

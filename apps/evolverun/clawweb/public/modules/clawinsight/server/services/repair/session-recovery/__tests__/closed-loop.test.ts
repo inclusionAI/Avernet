@@ -131,7 +131,7 @@ it("authorizes a terminal stop, invalidates tools, retries only the remote stop 
   expect(stopped.timeline.find(event => event.kind === "termination")!.payload.actor_id).toBe("owner");
   const ticket = submissions[0].input.credentials.executionTicket;
   await expect(agent.verify(task.taskId, task.execution!.executionId, ticket)).rejects.toMatchObject({ status: 409 });
-  expect(await agent.heartbeat(stopped)).toEqual({ state: "ended" });
+  expect(await agent.heartbeat(stopped.taskId, stopped.execution!.executionId, ticket)).toEqual({ state: "ended" });
   await expect(agent.retryMessage(task, { clientRequestId: "stopped-send", purpose: "继续", message: "继续" })).rejects.toMatchObject({ reason: "task_state" });
   expect(await service.terminate(task.taskId, { userId: "admin", isAdmin: true })).toMatchObject({ status: "canceled", termination: { status: "remote_stopped" } });
   expect((await current(task.taskId)).version).toBe(version);
@@ -234,7 +234,7 @@ it("Debug logs proposed actions without messages, writes or Owner notification",
 it.each(["succeeded", "failed"] as const)("Base release preserves Owner wait and later approval isolates an old %s callback", async status => {
   let task = await toPlan(await create()); await agent.report(task, { kind: "plan", phase: "plan", plan }); task = await current(task.taskId);
   const oldStep = (await repo.findStep(task.aisExecution!.stepId))!, oldId = task.execution!.executionId;
-  expect(task.ownerDeadlineAt).toBeNull();
+  expect(task.ownerDeadlineAt).toBe(now + 24 * 3600000);
   await agent.report(task, { kind: "release", phase: "apply" }); task = await current(task.taskId);
   expect(task.status).toBe("waiting_owner"); expect(task.execution!.state).toBe("ended");
   now += 12 * 3600000;
@@ -691,7 +691,8 @@ it("old dispatch cannot attach its job to a replacement execution after a versio
     execution: { ...value.execution!, state: "ended" } }));
   task = await current(task.taskId);
   const update = tasks.update.bind(tasks);
-  vi.spyOn(tasks, "update").mockImplementationOnce(update).mockImplementationOnce(async (id, version) => {
+  // Execution reservation now has its own entry point; intercept the subsequent receipt save.
+  vi.spyOn(tasks, "update").mockImplementationOnce(async (id, version) => {
     await update(id, version, value => ({ ...value, version: value.version + 1,
       execution: { ...value.execution!, executionId: "replacement", jobId: "replacement-job" } }));
     return null;

@@ -136,6 +136,7 @@ def _todo(
     owner_id: str = "human_1",
     owner_name: str = "Human One",
     source_type: str = "manual",
+    source_import_mode: str | None = None,
     completed_at: datetime | None = None,
 ) -> TodoRecord:
     return TodoRecord(
@@ -153,6 +154,7 @@ def _todo(
         owner_id=owner_id,
         owner_name=owner_name,
         source_type=source_type,  # type: ignore[arg-type]
+        source_import_mode=source_import_mode,  # type: ignore[arg-type]
         completed_at=completed_at,
     )
 
@@ -368,7 +370,12 @@ class _RecordedAutoImportService:
 
     def create_todo_from_rule(self, **kwargs: Any) -> TodoRecord:
         self._record("create_todo_from_rule", **kwargs)
-        return _todo(status=TodoStatus.PENDING, collab_context_id=None)
+        return _todo(
+            status=TodoStatus.PENDING,
+            collab_context_id=None,
+            source_type="dima",
+            source_import_mode="automatic",
+        )
 
 
 @pytest.mark.asyncio
@@ -385,6 +392,7 @@ async def test_list_todos_maps_product_page_without_internal_fields():
         status=TodoStatus.IN_PROGRESS,
         bot_id="bot_2",
         template_id="todo_tpl_2",
+        owner_user_id="owner_2",
         service=service,
     )
 
@@ -396,6 +404,7 @@ async def test_list_todos_maps_product_page_without_internal_fields():
     assert item.collab_context_id == "context_todo_1"
     assert item.status == TodoStatus.IN_PROGRESS
     assert item.source_type == "manual"
+    assert item.source_import_mode is None
     assert item.completed_at is None
     assert "created_by" not in item.model_dump()
     assert service.calls == [
@@ -407,6 +416,7 @@ async def test_list_todos_maps_product_page_without_internal_fields():
             "status": TodoStatus.IN_PROGRESS,
             "bot_id": "bot_2",
             "template_id": "todo_tpl_2",
+            "owner_id": "owner_2",
             "page": 2,
             "page_size": 25,
         }
@@ -858,7 +868,10 @@ async def test_auto_import_detail_update_progress_and_checkpoint_routes():
                 "container_id": "W1",
                 "item_id": "item_1",
                 "updated_at": AUTO_IMPORT_TIME.isoformat(),
-                "metadata": {"processor_id": "human_2"},
+                "metadata": {
+                    "processor_id": "human_2",
+                    "processor_name": "Human Two",
+                },
             },
         ),
         request=_request(
@@ -876,6 +889,7 @@ async def test_auto_import_detail_update_progress_and_checkpoint_routes():
     assert checkpoint.data.todo_id == "todo_1"
     assert created_response.status_code == 201
     assert created.data.todo_id == "todo_1"
+    assert created.data.source_import_mode == "automatic"
     assert service.calls[:3] == [
         {
             "operation": "get_rule",
@@ -925,7 +939,10 @@ async def test_auto_import_detail_update_progress_and_checkpoint_routes():
         item_id="item_1",
         url=None,
         updated_at=AUTO_IMPORT_TIME.isoformat(),
-        metadata={"processor_id": "human_2"},
+        metadata={
+            "processor_id": "human_2",
+            "processor_name": "Human Two",
+        },
     )
 
 
@@ -1218,6 +1235,7 @@ async def test_list_artifacts_returns_public_content_without_storage_id():
         ),
         principal={"user_id": "human_1"},
         user_id="human_1",
+        include_history=False,
         service=service,
     )
 
@@ -1238,6 +1256,7 @@ async def test_list_artifacts_returns_public_content_without_storage_id():
             "op": "list_artifacts",
             "todo_id": "todo_1",
             "actor_id": "human_1",
+            "include_history": False,
         }
     ]
 
@@ -1300,6 +1319,7 @@ class _RecordedProgressService:
     async def get_progress(self, **kwargs: Any):
         from agentclaw.community.core.task.todos.progress_models import (
             TodoProgress,
+            TodoProgressStep,
             TodoProgressStageStatus,
             TodoStageProgress,
         )
@@ -1326,9 +1346,17 @@ class _RecordedProgressService:
                     owner_user_name="Human One",
                     executor_subject_id="bot_1",
                     executor_subject_name="Coding Bot",
+                    stage_rollout_id=1001,
                     session_id="session_1",
                     summary="正在分析需求",
                     current_step="需求分析完成",
+                    steps=(
+                        TodoProgressStep(
+                            step_id="step_1",
+                            name="需求分析完成",
+                            detail="",
+                        ),
+                    ),
                 ),
             ),
         )
@@ -1352,6 +1380,10 @@ class _RecordedSourceService:
                 title="Dima requirement",
                 status="处理中",
                 updated_at="2026-11-20T12:00:00Z",
+                priority_name="中",
+                source_url="https://dima.example/items/1",
+                created_at="2026-11-20 08:00:00",
+                already_imported=False,
             ),
         )
 
@@ -1390,6 +1422,7 @@ async def test_dima_source_routes_forward_verified_human_request_context():
         ),
         principal=principal,
         user_id="human_1",
+        space_id=10,
         query="requirement",
         service=service,
     )
@@ -1411,6 +1444,15 @@ async def test_dima_source_routes_forward_verified_human_request_context():
         "kind": "project",
     }
     assert items.data[0].category == "req"
+    assert items.data[0].already_imported is False
+    assert service.calls[1] == {
+        "op": "list_work_items",
+        "actor_id": "human_1",
+        "auth_request": service.calls[1]["auth_request"],
+        "project_id": "P1",
+        "space_id": 10,
+        "query": "requirement",
+    }
     assert draft.data.title == "Dima requirement"
     assert draft.data.description == "Imported description"
     assert draft.data.metadata == {
@@ -1462,5 +1504,8 @@ async def test_todo_progress_route_projects_stable_service_value():
     assert result.data.todo_id == "todo_1"
     assert result.data.runtime_kind == "product_collet"
     assert result.data.stages[0].status == "in_progress"
+    assert result.data.stages[0].stage_rollout_id == 1001
     assert result.data.stages[0].session_id == "session_1"
     assert result.data.stages[0].current_step == "需求分析完成"
+    assert result.data.stages[0].steps[0].name == "需求分析完成"
+    assert "status" not in result.data.stages[0].steps[0].model_dump()

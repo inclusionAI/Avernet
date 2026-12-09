@@ -15,6 +15,7 @@ import signal
 import socket
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -24,8 +25,11 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from caller_identity_story import WorkbenchSocket, segment
 from group_session_ws_probe import _gateway_principal_token
+from local_principal_env import isolated_principal_env  # noqa: E402
 
 
 TRACE_QUERY_MARKER = 'redact-this-value'
@@ -453,14 +457,28 @@ def run_story(binary, environment, credential_type='iam-token'):
         config['bots_base_dir'] = str(root / 'bots')
         config['session_files']['backend'] = {'data_dir': str(root / 'files')}
         config['collaboration']['templates']['base_dir'] = str(root / 'templates')
+        # The printed default has no api.auth (raw default, never a startable
+        # V1 server config); the live V1 chain
+        # must be explicit. The signing reference resolves through BCS_SECRET_.
+        config['api'] = {'auth': {
+            'chain': ['gateway'],
+            'gateway': {
+                'issuers': ['gateway', 'backend'], 'audience': 'bcs', 'key_id': 'bare',
+                'signing_key_secret': 'bcs-api-principal-signing-key',
+            },
+        }}
         config_path = root / f'bcs-config-{environment}.json'
         (root / "catalog-labels.toml").write_bytes((Path(__file__).resolve().parents[2] / "configs/catalog-labels.toml").read_bytes())
         config_path.write_text(json.dumps(config))
-        env = dict(os.environ, SERVER_ENV=environment, CALLER_E2E_SIGNING_KEY=uuid.uuid4().hex,
+        # The Principal key is independent of the channel ingress key.
+        principal_key = uuid.uuid4().hex
+        env = dict(os.environ, SERVER_ENV=environment,
                    BCS_SECRET_BCN_GROUP_SESSION_WS_JWT=uuid.uuid4().hex)
         # Public/default composition remains policy-free. The preproduction run
         # hosts a synthetic deployment policy, never the enterprise mapping.
         policy_args = ['--provider-request-headers'] if environment == 'pre' else []
+        env = isolated_principal_env(env, key=principal_key,
+                                     legacy_key_env='CALLER_E2E_SIGNING_KEY')
         # Keep instrumented LLVM_PROFILE_FILE from the runner for real server coverage.
         with (root / 'server.log').open('w') as log:
             traces = root / 'network-traces.json'

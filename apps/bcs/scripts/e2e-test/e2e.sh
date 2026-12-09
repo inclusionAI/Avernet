@@ -26,6 +26,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Source shared library
 source "$SCRIPT_DIR/common.sh"
 
+# Pair the two Principal key aliases exactly as the launchers do, so client
+# stories (recent-activity / invitation / provider managers) sign against the
+# same key the launched BCS verifies, even when this dispatch runs detached
+# from the launcher environment or only the new secret alias is set.
+source "$SCRIPT_DIR/../local_principal_env.sh" || exit $?
+bcs_resolve_local_principal_env || exit $?
+
 # ============================================================================
 # Parse Arguments
 # ============================================================================

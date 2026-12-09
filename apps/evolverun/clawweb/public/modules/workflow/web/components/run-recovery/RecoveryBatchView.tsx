@@ -35,32 +35,35 @@ export function RecoveryCounts({ counts }: { counts: RecoveryCount[] }) {
   </div>
 }
 
-export function RecoveryItems({ items, mode, preview, rangePage = false, messageDelivery = false }: {
-  items: RecoveryItem[]; mode: RecoveryMode; preview?: 'executable' | 'read-only'; rangePage?: boolean; messageDelivery?: boolean
+export function RecoveryItems({ items, mode, preview, rangePage = false, messageDelivery = false, direct = false, regionLabel }: {
+  items: RecoveryItem[]; mode: RecoveryMode; preview?: 'executable' | 'read-only'; rangePage?: boolean; messageDelivery?: boolean; direct?: boolean; regionLabel?: string
 }) {
-  return <div role="region" tabIndex={0} aria-label={preview ? '预览运行清单' : rangePage ? '当前批次运行明细' : '批次运行明细'}
+  const showTime = preview || direct
+  const showTarget = mode === 'retry' || (!preview && !direct)
+  const showRound = !preview && !rangePage && !direct
+  return <div role="region" tabIndex={0} aria-label={regionLabel ?? (preview ? '预览运行清单' : direct ? '发送明细' : rangePage ? '当前批次运行明细' : '批次运行明细')}
     className="max-h-52 overflow-auto rounded-lg border border-border focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
     <table className="w-full text-left text-xs [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2">
       <thead className="sticky top-0 bg-muted text-muted-foreground"><tr>
         <th scope="col">{preview ? 'Run ID' : '原 Run ID'}</th>
-        {preview && <th scope="col" className="whitespace-nowrap">失败完成时间</th>}
-        {(mode === 'retry' || !preview) && <th scope="col">{mode === 'retry' ? '失败节点' : '新 Run ID'}</th>}
-        {!preview && !rangePage && <th scope="col" className="whitespace-nowrap">最近轮次</th>}
+        {showTime && <th scope="col" className="whitespace-nowrap">失败完成时间</th>}
+        {showTarget && <th scope="col">{mode === 'retry' ? '失败节点' : '新 Run ID'}</th>}
+        {showRound && <th scope="col" className="whitespace-nowrap">最近轮次</th>}
         <th scope="col" className="whitespace-nowrap">{preview === 'read-only' ? '诊断说明' : preview ? '处理结果' : '当前结果'}</th>
       </tr></thead>
       <tbody className="divide-y divide-border">{items.map(item => {
         const [label, tone] = itemStatus[item.status] ?? ['状态未知', 'warning']
         return <tr key={item.flowId}>
           <td className="break-all font-mono"><Link className="text-primary hover:underline" to={`/runs/${encodeURIComponent(item.flowId)}?from=workspace`}>{item.flowId}</Link></td>
-          {preview && <td className="whitespace-nowrap font-mono">{formatRecoveryTime(item.completedAt * 1000)}</td>}
-          {(mode === 'retry' || !preview) && <td className="break-all font-mono">{mode === 'retry' ? item.nodeId ?? '—'
+          {showTime && <td className="whitespace-nowrap font-mono">{formatRecoveryTime(item.completedAt * 1000)}</td>}
+          {showTarget && <td className="break-all font-mono">{mode === 'retry' ? item.nodeId ?? '—'
             : item.newFlowId && item.status !== 'sent'
               ? <Link className="text-primary hover:underline" to={`/runs/${encodeURIComponent(item.newFlowId)}?from=workspace`}>{item.newFlowId}</Link>
               : '—'}</td>}
-          {!preview && !rangePage && <td>{item.round > 0 ? item.round : '—'}</td>}
+          {showRound && <td>{item.round > 0 ? item.round : '—'}</td>}
           <td>{preview === 'read-only'
             ? <p className="break-words text-muted-foreground [overflow-wrap:anywhere]">{item.detail || '—'}</p>
-            : <><Badge tone={tone} className="whitespace-nowrap">{item.status === 'failed' ? failureLabel(messageDelivery) : label}</Badge>
+            : <><Badge tone={tone} className="whitespace-nowrap">{item.status === 'failed' ? (direct ? '发送失败' : failureLabel(messageDelivery)) : label}</Badge>
               {item.status !== 'sent' && item.detail && <p className="mt-1 break-words text-muted-foreground [overflow-wrap:anywhere]">{item.detail}</p>}
             </>}</td>
         </tr>

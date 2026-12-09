@@ -66,6 +66,18 @@ describe("monitoring real SQL persistence (no HTTP listener)", () => {
     const tables = await db.query<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
     expect(tables.map(row => row.name)).toEqual(["insight_monitoring_bot_check", "insight_monitoring_diagnose"]);
   });
+  it("adds the latest-effect column to existing local tables without inventing historical effects", async () => {
+    await insert();
+    await db.exec("ALTER TABLE insight_monitoring_diagnose DROP COLUMN latest_recovery_effect");
+    await initializeMonitoringSqlite(db);
+    await initializeMonitoringSqlite(db);
+    expect((await db.query("SELECT latest_recovery_effect FROM insight_monitoring_diagnose"))[0].latest_recovery_effect).toBeNull();
+    expect((await list()).total).toBe(1);
+  });
+  it("requires the latest-effect column before accepting results", async () => {
+    await db.exec("ALTER TABLE insight_monitoring_diagnose DROP COLUMN latest_recovery_effect");
+    await expect(insert()).rejects.toMatchObject({ code: "NOT_READY" });
+  });
   it("refuses local initialization on a managed database without executing DDL", async () => {
     const exec = vi.fn();
     await expect(initializeMonitoringSqlite({ dbType: "zdas", exec } as unknown as IDatabase)).rejects.toThrow("requires SQLite");
@@ -131,6 +143,13 @@ describe("monitoring real SQL persistence (no HTTP listener)", () => {
     for (const [i, time] of [null, "2026-09-08T15:59:59.999Z", "2026-09-08T16:00:00Z", "2026-09-09T15:59:59.999Z", "2026-09-09T16:00:00Z"].entries()) await insert({ ...alert, eventId: `t-${i}`, diagnosisId: `t-${i}`, occurredAt: time });
     expect((await list()).items.at(-1)?.occurredAt).toBeNull();
     expect((await list({ startDate: "2026-09-09", endDate: "2026-09-09" })).total).toBe(2);
+  });
+  it.each(['sessionId', 'sessionKey', 'traceId'])('searches literal %s across all dates without confusing history with filtered totals', async field => {
+    await insert({ ...alert, [field]: 'lookup_%_sample' }); await insert(pass);
+    expect((await list({ keyword: 'lookup_%_' })).items.map(row => row.diagnosisId)).toEqual([alert.eventId]);
+    expect((await list({ keyword: 'absent' })).total).toBe(0);
+    expect(await repo.hasDiagnosisHistory(testTarget(alert.botId))).toBe(true);
+    expect(await repo.hasDiagnosisHistory({ ...testTarget(alert.botId), entityId: 'other' })).toBe(false);
   });
   it("escapes literal search metacharacters", async () => {
     await insert({ ...alert, sessionKey: "AbC%_\\!中文" }); await insert(pass);

@@ -11,8 +11,13 @@ WORKFLOW_PATH = REPO_ROOT / ".github/workflows/unit-tests.yml"
 BACKEND_WORKFLOW_PATH = REPO_ROOT / ".github/workflows/backend-unit-tests.yml"
 BACKEND_DIFF_PATHS = (
     "apps/backend",
+    "apps/evolution",
+    "packages/genome-contracts",
     "singlebox/ci/legacy_skill_compatibility.sh",
     ".github/workflows/backend-unit-tests.yml",
+)
+BACKEND_DIFF_DIRECTORIES = frozenset(
+    ("apps/backend", "apps/evolution", "packages/genome-contracts")
 )
 BACKEND_CI_PATH = REPO_ROOT / "apps/backend/scripts/ci_test.sh"
 PR_MERGE_PARENT_EXPRESSION = (
@@ -88,7 +93,7 @@ class UnitTestWorkflowDiffTest(unittest.TestCase):
             for path in backend_paths:
                 _write(
                     repository,
-                    f"{path}/baseline.txt" if path == "apps/backend" else path,
+                    f"{path}/baseline.txt" if path in BACKEND_DIFF_DIRECTORIES else path,
                     "baseline\n",
                 )
             _git(repository, "add", ".")
@@ -116,7 +121,7 @@ class UnitTestWorkflowDiffTest(unittest.TestCase):
             for path in backend_paths:
                 with self.subTest(path=path):
                     changed_path = (
-                        f"{path}/baseline.txt" if path == "apps/backend" else path
+                        f"{path}/baseline.txt" if path in BACKEND_DIFF_DIRECTORIES else path
                     )
                     _write(repository, changed_path, f"{path} changed\n")
                     _git(repository, "add", ".")
@@ -149,7 +154,7 @@ class UnitTestWorkflowDiffTest(unittest.TestCase):
         self.assertIn("name: Backend unit tests", workflow)
         self.assertIn("\n  backend:\n    name: Backend unit tests\n", workflow)
         self.assertIn(".github/workflows/backend-unit-tests.yml", workflow)
-        self.assertIn("apps/backend singlebox/ci/legacy_skill_compatibility.sh", workflow)
+        self.assertEqual(_backend_pathspec(workflow), BACKEND_DIFF_PATHS)
         self.assertNotIn(".github/workflows/unit-tests.yml || true", workflow)
         self.assertNotIn("\n  backend:\n", shared)
         self.assertIn(

@@ -18,11 +18,12 @@ def _save(
     step_id: str,
     *,
     title: str = "完成增量 A",
+    stage_rollout_id: int = 101,
 ) -> None:
     repo.upsert_step(
         progress_step_id=step_id,
         todo_id="todo_1",
-        stage_rollout_id=101,
+        stage_rollout_id=stage_rollout_id,
         stage_code="stage_1",
         status=TodoProgressStageStatus.IN_PROGRESS,
         title=title,
@@ -63,6 +64,22 @@ def test_upsert_step_also_upserts_the_stage_cursor(db) -> None:
     )
     assert cursor.last_message_id == "m2"
     assert cursor.previous_ongoing == "等待人工验收"
+
+
+def test_list_steps_for_stage_rollouts_batches_requested_stages(db) -> None:
+    repo = TodoProgressProjectionRepository(db)
+    _save(repo, "tps_101", stage_rollout_id=101)
+    _save(repo, "tps_202", stage_rollout_id=202)
+
+    steps = repo.list_steps_for_stage_rollouts(
+        todo_id="todo_1",
+        stage_rollout_ids=(101, 202),
+    )
+
+    assert [step.stage_rollout_id for step in steps] == [101, 202]
+    assert repo.list_steps_for_stage_rollouts(
+        todo_id="todo_1", stage_rollout_ids=()
+    ) == ()
 
 
 def test_upsert_step_updates_the_same_visible_phase(db) -> None:

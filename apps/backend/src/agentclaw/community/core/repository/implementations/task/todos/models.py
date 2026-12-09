@@ -31,7 +31,7 @@ from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportScheduleType,
     TodoAutoImportTriggerStatus,
 )
-from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.models import TodoMode, TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.stage_models import (
     TodoPendingActionKind,
     TodoStageRecord,
@@ -73,6 +73,7 @@ class TodoModel(Base):
     space_id = Column(AutoIncrementBigInteger, nullable=False)
     title = Column(String(200), nullable=False)
     description = Column(Text, nullable=False)
+    mode = Column(String(32), nullable=False, default="manual", server_default="manual")
     template_id = Column(String(64), nullable=False)
     template_version_id = Column(String(64), nullable=False)
     template_name_snapshot = Column(String(200), nullable=False)
@@ -122,6 +123,23 @@ class TodoModel(Base):
             "id",
         ),
         Index(
+            "idx_todo_space_updated",
+            "avernet_tenant",
+            "env",
+            "space_id",
+            "gmt_modified",
+            "id",
+        ),
+        Index(
+            "idx_todo_space_status_updated",
+            "avernet_tenant",
+            "env",
+            "space_id",
+            "status",
+            "gmt_modified",
+            "id",
+        ),
+        Index(
             "idx_todo_status_scan",
             "avernet_tenant",
             "env",
@@ -141,6 +159,7 @@ class TodoModel(Base):
     def to_record(self) -> TodoRecord:
         owner_id, owner_name = self._owner_projection()
         return TodoRecord(
+            mode=TodoMode(self.mode),
             todo_id=self.todo_id,
             space_id=self.space_id,
             title=self.title,

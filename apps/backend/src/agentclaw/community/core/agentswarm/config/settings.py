@@ -285,6 +285,18 @@ class AgentSwarmExecutorConfig:
     # orchestration.per_attempt_timeout (1800s) rather than the old 300s
     # slice cadence — setup(900) + chat(1800) still fits slice_max(3600).
     bot_chat_timeout_seconds: float = 1800.0
+    # One eval retry revises an answer instead of producing one, so it gets a
+    # shorter deadline than a first attempt. The attempt budget (1800s) still
+    # bounds the whole loop: two 900s legs plus the judge call would leave no
+    # headroom, while 600 + 600 leaves room for the judge and overhead.
+    # Whether a bot run grades its answers at all. On by default: grading is
+    # part of what a bot run does since the answer judge was added.
+    answer_judge_enabled: bool = True
+    answer_judge_retry_timeout_seconds: float = 600.0
+    # Retries allowed after the judge rejects an answer. A ceiling rather than
+    # an expectation — at the default attempt budget the deadline usually binds
+    # first; it protects deployments that widen the budget.
+    answer_judge_max_retries: int = 5
 
     @classmethod
     def from_block(cls, block: dict) -> "AgentSwarmExecutorConfig":
@@ -297,6 +309,13 @@ class AgentSwarmExecutorConfig:
             bot_chat_timeout_seconds=_as_float(
                 block, "bot_chat_timeout_seconds",
                 d.bot_chat_timeout_seconds),
+            answer_judge_enabled=_as_bool(
+                block, "answer_judge_enabled", d.answer_judge_enabled),
+            answer_judge_retry_timeout_seconds=_as_float(
+                block, "answer_judge_retry_timeout_seconds",
+                d.answer_judge_retry_timeout_seconds),
+            answer_judge_max_retries=_as_int(
+                block, "answer_judge_max_retries", d.answer_judge_max_retries, minimum=0),
         )
 
 

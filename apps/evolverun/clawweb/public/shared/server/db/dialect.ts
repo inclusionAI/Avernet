@@ -327,6 +327,13 @@ export const mysqlDialect: Dialect = {
   columnTypes: new Map<string, ColumnTypeInfo>(),
 
   renderDdl(sql: string): string {
+    // Shared runtime notification tables use 64-character hash keys, not 255-char
+    // primary keys. Preserve their contractual business ID widths; only the
+    // nonunique flow lookup index needs a prefix on older MySQL/ZDAS installs.
+    const notificationTable = /^\s*CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+(?:workflow_notifications|notification_deliveries)\s*\(/i.test(sql);
+    if (notificationTable) sql = sql.replace(/INDEX idx_workflow_notifications_flow \(flow_id\)/i,
+      'INDEX idx_workflow_notifications_flow (flow_id(191))');
+
     // Record column types from CREATE TABLE so CREATE INDEX can decide whether a
     // prefix length is needed and what length is safe.
     const createTableMatch = sql.match(/^\s*CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+(\w+)\s*\(([\s\S]+?)\)\s*$/i);
@@ -342,7 +349,7 @@ export const mysqlDialect: Dialect = {
         let len = colMatch[3] ? parseInt(colMatch[3], 10) : undefined;
         // VARCHAR(255) is shortened to VARCHAR(190) later in the chain; record the
         // effective length so CREATE INDEX can decide whether a prefix is needed.
-        if (type === "VARCHAR" && len === 255) {
+        if (type === "VARCHAR" && len === 255 && !notificationTable) {
           len = 190;
         }
         this.columnTypes!.set(`${table}.${col}`, { type, length: len });
@@ -386,7 +393,7 @@ export const mysqlDialect: Dialect = {
     // because steps 1-4 match the SQLite-specific `(unixepoch())` token which
     // step 7 would otherwise destroy. Similarly, step 9 must run after step 1
     // because it matches the `BIGINT ... AUTO_INCREMENT` produced by step 1.
-    return sql
+    return (sql
       // 1. INTEGER PK AUTOINCREMENT → BIGINT PK AUTO_INCREMENT
       .replace(/INTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT/gi, "BIGINT PRIMARY KEY AUTO_INCREMENT")
       // 2. INTEGER PK AUTO_INCREMENT (canonical variant) → BIGINT PK AUTO_INCREMENT
@@ -432,7 +439,7 @@ export const mysqlDialect: Dialect = {
       // 10. VARCHAR(255) → VARCHAR(190): avoids InnoDB 767-byte key limit so
       //     unique indexes on these columns (often used as FK targets) can be
       //     full-column instead of prefix indexes, which MySQL requires for FKs.
-      .replace(/\bVARCHAR\s*\(\s*255\s*\)/gi, "VARCHAR(190)")
+      .replace(/\bVARCHAR\s*\(\s*255\s*\)/gi, notificationTable ? "VARCHAR(255)" : "VARCHAR(190)")
       // 11. id BIGINT PK AUTO_INCREMENT → add COMMENT '主键ID' when the
       //     canonical DDL has not already supplied one (must run after step 1).
       .replace(
@@ -441,7 +448,7 @@ export const mysqlDialect: Dialect = {
       )
       // 12. Remaining INTEGER → BIGINT (SQLite INTEGER is 64-bit; MySQL INT is 32-bit).
       //     Must run after all preceding steps so PK/FK types match.
-      .replace(/\bINTEGER\b/gi, "BIGINT");
+      .replace(/\bINTEGER\b/gi, "BIGINT")) + (notificationTable ? " ENGINE=InnoDB" : "");
   },
 };
 

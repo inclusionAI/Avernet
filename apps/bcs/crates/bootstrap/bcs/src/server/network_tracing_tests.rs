@@ -25,7 +25,8 @@ impl NetworkTracer for Recorder {
 #[tokio::test]
 async fn diagnostics_and_retired_routes_are_excluded_from_business_tracing() {
     let directory = tempfile::tempdir().unwrap();
-    let config = crate::BcsConfig { bots_base_dir: directory.path().into(), ..Default::default() };
+    let mut config = crate::BcsConfig { bots_base_dir: directory.path().into(), ..Default::default() };
+    config.api.auth = Some(crate::api_auth_wiring::test_gateway_api_auth());
     let server = crate::BcsServer::new_allowing_private_outbound_for_tests(config);
     let router = server.build_router().await.unwrap();
     let recorder = Arc::new(Recorder::default());
@@ -75,7 +76,8 @@ async fn unauthorized(
 #[tokio::test]
 async fn v1_errors_use_the_ingress_trace_and_prefer_the_network_provider() {
     let directory = tempfile::tempdir().unwrap();
-    let config = crate::BcsConfig { bots_base_dir: directory.path().into(), ..Default::default() };
+    let mut config = crate::BcsConfig { bots_base_dir: directory.path().into(), ..Default::default() };
+    config.api.auth = Some(crate::api_auth_wiring::test_gateway_api_auth());
     let server = crate::BcsServer::new_allowing_private_outbound_for_tests(config);
     let exporter = InMemorySpanExporterBuilder::new().build();
     let provider = SdkTracerProvider::builder()
@@ -156,7 +158,8 @@ async fn v1_panic_records_the_http_500_on_the_exported_server_span() {
     }
 
     let directory = tempfile::tempdir().unwrap();
-    let config = crate::BcsConfig { bots_base_dir: directory.path().into(), ..Default::default() };
+    let mut config = crate::BcsConfig { bots_base_dir: directory.path().into(), ..Default::default() };
+    config.api.auth = Some(crate::api_auth_wiring::test_gateway_api_auth());
     let exporter = InMemorySpanExporterBuilder::new().build();
     let provider = SdkTracerProvider::builder().with_simple_exporter(exporter.clone()).build();
     let mut server = crate::BcsServer::new_allowing_private_outbound_for_tests(config)
@@ -198,7 +201,8 @@ async fn cancelled_v1_request_marks_its_server_span_as_an_error() {
     }
 
     let directory = tempfile::tempdir().unwrap();
-    let config = crate::BcsConfig { bots_base_dir: directory.path().into(), ..Default::default() };
+    let mut config = crate::BcsConfig { bots_base_dir: directory.path().into(), ..Default::default() };
+    config.api.auth = Some(crate::api_auth_wiring::test_gateway_api_auth());
     let exporter = InMemorySpanExporterBuilder::new().build();
     let provider = SdkTracerProvider::builder().with_simple_exporter(exporter.clone()).build();
     let mut server = crate::BcsServer::new_allowing_private_outbound_for_tests(config)
@@ -223,12 +227,13 @@ async fn embedded_run_reports_the_exported_http_span() {
     let directory = tempfile::tempdir().unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let config = crate::BcsConfig {
+    let mut config = crate::BcsConfig {
         bind: address.ip().to_string(),
         port: address.port(),
         bots_base_dir: directory.path().into(),
         ..Default::default()
     };
+    config.api.auth = Some(crate::api_auth_wiring::test_gateway_api_auth());
     let exporter = InMemorySpanExporterBuilder::new().build();
     let provider = SdkTracerProvider::builder().with_simple_exporter(exporter.clone()).build();
     let server = crate::BcsServer::new_allowing_private_outbound_for_tests(config)

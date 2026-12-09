@@ -46,6 +46,7 @@ from agentclaw.community.core.task.todos.models import (
     MAX_DESCRIPTION_LENGTH,
     MAX_TITLE_LENGTH,
     TodoRecord,
+    TodoMode,
     TodoStatus,
 )
 from agentclaw.community.core.task.todos.product_creation_models import (
@@ -105,7 +106,8 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         actor_id: str,
         title: str,
         description: str,
-        executor: TodoExecutorSelection,
+        executor: TodoExecutorSelection | None = None,
+        mode: TodoMode = TodoMode.MANUAL,
         owner: TodoOwnerInput,
         source: TodoSourceInput | None = None,
         env: str | None = None,
@@ -117,6 +119,24 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
             MAX_DESCRIPTION_LENGTH,
         )
         normalized_owner = self._owner(owner)
+        try:
+            mode = TodoMode(mode)
+        except (ValueError, TypeError):
+            raise ValidationError("unsupported Todo mode") from None
+        if mode is TodoMode.PLATFORM_AUTO:
+            if executor is not None:
+                raise ValidationError("platform_auto cannot select an executor")
+            return self._todos.create_todo(
+                space_id=space_id,
+                actor_id=actor_id,
+                title=normalized_title,
+                description=normalized_description,
+                bot_id=None,
+                mode=mode,
+                owner=normalized_owner,
+                source=source,
+                env=env,
+            )
         executor_kind = self._executor_kind(executor)
 
         if executor_kind is TodoExecutorKind.BOT:
@@ -302,6 +322,18 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
             return EnsureProductColletResult(
                 status=TodoProductColletStatus.READY,
                 todo=todo,
+            )
+        if todo.mode is TodoMode.PLATFORM_AUTO:
+            from .todo_platform_auto import ensure_platform_auto_collet
+
+            todo = await asyncio.to_thread(
+                self._todos.get_todo,
+                todo_id=normalized_todo_id,
+                actor_id=normalized_actor_id,
+                env=env,
+            )
+            return await ensure_platform_auto_collet(
+                self._product_profiles, self._repository, todo
             )
         if not todo.template_id or not todo.template_version_id:
             return await self._ensure_single_bot_product_runtime(

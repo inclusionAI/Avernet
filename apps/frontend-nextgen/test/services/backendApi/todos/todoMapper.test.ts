@@ -2,6 +2,7 @@ import type { TodoStatus } from '@/domain/todos/models';
 import {
   mapBotTeamNodeDto,
   mapTodoDto,
+  mapTodoArtifactDto,
   mapTodoProductInteractionDto,
   mapTodoProductInteractionPageDto,
   mapTodoProgressDto,
@@ -31,6 +32,51 @@ describe('mapTodoDto status contract', () => {
   );
 });
 
+describe('mapTodoArtifactDto stage ownership contract', () => {
+  const fileArtifact = {
+    artifact_id: 'artifact-1',
+    todo_id: 'todo-1',
+    todo_execution_id: 'execution-1',
+    artifact_name: '需求分析报告',
+    kind: 'file',
+    content: {
+      file_name: 'analysis.md',
+      file_type: 'text/markdown',
+      size: 1024,
+    },
+  } as const;
+
+  it('保留产物 stage_code，旧产物缺失时保持 undefined', () => {
+    expect(mapTodoArtifactDto({ ...fileArtifact, stage_code: 'analysis' })).toMatchObject({
+      artifactId: 'artifact-1',
+      stageCode: 'analysis',
+      kind: 'file',
+    });
+    expect(mapTodoArtifactDto(fileArtifact)?.stageCode).toBeUndefined();
+  });
+});
+
+describe('mapTodoDto Dima import mode contract', () => {
+  const base = { todo_id: 'todo-1', status: 'not_started' } as const;
+
+  it('maps automatic Dima imports and defaults legacy Dima rows to manual', () => {
+    expect(mapTodoDto({
+      ...base,
+      source_type: 'dima',
+      source_import_mode: 'automatic',
+    }).sourceImportMode).toBe('automatic');
+    expect(mapTodoDto({ ...base, source_type: 'dima' }).sourceImportMode).toBe('manual');
+  });
+
+  it('does not expose an import mode for manually created Todos', () => {
+    expect(mapTodoDto({
+      ...base,
+      source_type: 'manual',
+      source_import_mode: 'automatic',
+    }).sourceImportMode).toBeUndefined();
+  });
+});
+
 const stage = {
   stage_instance_id: 'stage-1',
   stage: 'stage-1',
@@ -45,7 +91,7 @@ const stage = {
   executor_subject_name: 'Coding Bot',
   summary: '正在分析需求',
   current_step: '需求分析完成',
-  steps: [{ step_id: 'm1', name: '需求分析完成', status: 'in_progress', detail: '需求分析完成' }],
+  steps: [{ step_id: 'm1', name: '需求分析完成', detail: '需求分析完成' }],
   outputs: [{ artifact_id: 'artifact-1', kind: 'text', name: '需求理解', summary: '已形成需求理解' }],
   blocker: { reason: '等待确认', requested_action: '请验收', error_code: null },
   attempt_count: 2,
@@ -223,6 +269,7 @@ describe('mapTodoProductInteractionDto contract', () => {
         },
       }),
     ).toEqual({
+      artifacts: [],
       items: [],
       canSend: false,
       blockingInteractionId: undefined,

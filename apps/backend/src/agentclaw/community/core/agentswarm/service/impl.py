@@ -120,37 +120,53 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
         identity requirement -- and a source it happens to name is ignored
         rather than validated. Checked before any row is written: a refused
         submit must leave no run behind.
+
+        Each bot-kind agent carries its own source, settled by the adapter: a
+        bot reference uses its own Bot, everything else falls back to the
+        run-level value. Every distinct source is checked, because naming one
+        source and checking another would let a caller hand in an unverified
+        Bot. Agents sharing a source cause one lookup.
         """
-        if not any(a.kind is AgentKind.BOT for a in req.agents):
+        bot_agents = [a for a in req.agents if a.kind is AgentKind.BOT]
+        if not bot_agents:
             return
-        source_id = (req.identity_bot_id or "").strip()
-        if not source_id:
-            raise IdentitySourceRequired()
+        # source id -> the first agent that named it, for the refusal text.
+        # An agent with no source of its own inherits the run-level one, which
+        # is what a pure-inline roster relies on.
+        fallback = (req.identity_bot_id or "").strip()
+        sources: dict[str, str] = {}
+        for agent in bot_agents:
+            source_id = (agent.identity_bot_id or "").strip() or fallback
+            if not source_id:
+                raise IdentitySourceRequired()
+            sources.setdefault(source_id, agent.name)
         resolver = self._authorization_source
         if resolver is None:
-            # No seam bound: this composition cannot verify the source, so the
-            # named id is taken as given. Refusing here would make every
+            # No seam bound: this composition cannot verify the sources, so the
+            # named ids are taken as given. Refusing here would make every
             # service test that does not care about identity fail on wiring
             # it never exercised.
             return
-        answer = resolver.identity_source(
-            owner_id=(req.owner_id or "").strip(), bot_id=source_id,
-        )
-        if isinstance(answer, IdentitySourceRefusal):
-            raise IdentitySourceInvalid(
-                source_id, answer.code, message=answer.message,
-            )
-        if not isinstance(answer, str) or not answer.strip():
-            # Neither an agent code nor a reason: the seam answered something
-            # the contract does not define, so the source is unverified rather
-            # than silently accepted.
-            raise IdentitySourceInvalid(
-                source_id, IDENTITY_SOURCE_UNVERIFIED,
-                message=(
-                    f"identity source {source_id!r} could not be verified: the "
-                    "authorization seam returned no agent code"
-                ),
-            )
+        owner_id = (req.owner_id or "").strip()
+        for source_id, agent_name in sources.items():
+            answer = resolver.identity_source(owner_id=owner_id, bot_id=source_id)
+            if isinstance(answer, IdentitySourceRefusal):
+                raise IdentitySourceInvalid(
+                    source_id, answer.code,
+                    message=answer.message, agent_name=agent_name,
+                )
+            if not isinstance(answer, str) or not answer.strip():
+                # Neither an agent code nor a reason: the seam answered
+                # something the contract does not define, so the source is
+                # unverified rather than silently accepted.
+                raise IdentitySourceInvalid(
+                    source_id, IDENTITY_SOURCE_UNVERIFIED,
+                    message=(
+                        f"identity source {source_id!r} could not be verified: "
+                        "the authorization seam returned no agent code"
+                    ),
+                    agent_name=agent_name,
+                )
 
     def _write_provenance(self, run_id: str, roster: ResolvedRoster) -> None:
         """Record which definition version each catalog entry came from.
@@ -196,17 +212,41 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
     def _resolve_roster(self, req: SubmitRunRequest) -> ResolvedRoster:
         """Resolve a submit's roster to specs plus provenance.
 
-        Inline rosters pass through untouched. A reference roster is resolved in
-        **one batch read scoped to the caller**, so a definition owned by someone
-        else is never even loaded; an unknown, deleted or foreign reference
-        refuses the whole submit before any run or dispatch row exists.
+        Inline rosters pass through untouched apart from the run-level identity
+        source (below). A reference roster is resolved in **one batch read
+        scoped to the caller**, so a definition owned by someone else is never
+        even loaded; an unknown, deleted or foreign reference refuses the whole
+        submit before any run or dispatch row exists.
+
+        **The run-level identity source is stamped onto every bot-kind agent
+        that has none of its own**, here, for every roster form. A ``bot_refs``
+        agent arrives already carrying its source Bot; an inline agent, a
+        definition reference and an ``expert_refs`` agent have no source to
+        carry, so the run-level value is what they inherit. ``_require_identity_source``
+        validates that value but resolves each agent against its *own* field, so
+        without this stamp the fallback was checked and then discarded: the
+        agent reached the host with an empty ``identity_bot_id``, applied for
+        its own passport, and parked at the human authorization gate the
+        run-level source exists to skip.
         """
+        fallback = (req.identity_bot_id or "").strip()
         if not req.agent_refs:
             # The adapter resolves bot references into ordinary specs and hands
             # their provenance along; an inline roster passes both through
-            # untouched.
+            # otherwise untouched.
+            specs = tuple(req.agents)
+            if fallback:
+                # Only an agent with no source of its own inherits the run-level
+                # one: a bot reference's own Bot must not be overwritten.
+                specs = tuple(
+                    dataclasses.replace(spec, identity_bot_id=fallback)
+                    if spec.kind is AgentKind.BOT
+                    and not (spec.identity_bot_id or "").strip()
+                    else spec
+                    for spec in specs
+                )
             return ResolvedRoster(
-                specs=tuple(req.agents),
+                specs=specs,
                 refs=(),
                 bot_refs=tuple(req.bot_ref_provenance),
             )

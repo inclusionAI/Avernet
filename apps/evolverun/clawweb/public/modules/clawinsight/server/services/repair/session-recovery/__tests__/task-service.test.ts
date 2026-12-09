@@ -24,8 +24,9 @@ function setup(callbackFails = false, now = () => 100) {
     listForMaintenance: async (limit, afterTaskId = "") => [...records.values()].filter(value => value.taskId > afterTaskId).slice(0, limit),
     update: async (id, version, change) => {
       const value = records.get(id); if (!value || value.version !== version) return null;
-      const { resultToReport: _snapshot, ...changed } = change(structuredClone(value)); records.set(id, structuredClone(changed)); return changed;
+      const { resultToReport: _snapshot, ...changed } = change(structuredClone(value), { ownerExpiryEnabled: false }); records.set(id, structuredClone(changed)); return changed;
     },
+    updateExecution: async () => { throw new Error("not used by the task service"); },
     appendResultOutcome: async () => {},
     appendNotification: async (id, event) => { const value = records.get(id)!; if (value.timeline.some(item => item.event_id === event.event_id)) return false; value.timeline.push(event); return true; },
   };
@@ -430,7 +431,7 @@ describe("self-healing task orchestration", () => {
     const { service, deps, records } = setup();
     const { task_id } = await service.create(request, actor); await flush();
     vi.spyOn(deps.tasks, "update").mockImplementationOnce(async (id, _version, change) => {
-      change(structuredClone(records.get(id)!));
+      change(structuredClone(records.get(id)!), { ownerExpiryEnabled: false });
       return null;
     });
     await service.executionFailure(task_id, "AIS failed", undefined, false, undefined, "AIS_EXECUTION_FAILED");

@@ -32,11 +32,13 @@ Backend 不使用 `transition` 判断健康；即使切换或重启中，也只�
 
 `Backend → SandboxRuntimeClient.exec_command → Arca SDK → 沙箱内 curl → 本地探活接口`。不经过 HTTP 代理，不生成代理 token；SDK 继续使用既有运行时凭证及租户配置。完整 ID 的 `@N` 后缀拆为 `tenant_idx=N`，SDK 接收不带后缀的原始沙箱 ID，无后缀默认租户 0。
 
-只执行固定只读命令，不接受自定义 URL 或命令；curl 禁用代理环境，不跟随重定向，单次 HTTP 最长 5 秒，SDK 命令超时参数为 10 秒（不保证包含 SDK 连接阶段的总耗时）。分别校验 SDK 返回错误、命令退出码、HTTP 状态和 JSON；curl 退出码 28 为 `timeout`，其他非零退出码为 `request_failed`，SDK 异常为 `sdk_execution_failed`。这些失败均不能作为沙箱已销毁的依据。原始输出与 stderr 不写日志。
+只执行固定只读命令，不接受自定义 URL 或命令；curl 禁用代理环境，不跟随重定向，单次 HTTP 最长 5 秒，SDK 命令超时参数为 10 秒（不保证包含 SDK 连接阶段的总耗时）。分别校验 SDK 返回错误、命令退出码、HTTP 状态和 JSON；SDK 返回 `TIMEOUT` / `TIMED_OUT` 或抛出 `TimeoutError` 时为 `timeout`；curl 退出码 28 也为 `timeout`，即使同时带有 SDK 错误标记也优先按超时分类。其他 SDK 失败为 `sdk_execution_failed`，没有 SDK 失败标记的其他非零退出码为 `request_failed`。这些失败均不能作为沙箱已销毁的依据。原始输出与 stderr 不写日志。
 
 本次只替换探活传输，不增加生命周期查询、调度或重启行为；生命周期查询应由后续巡检编排按需调用。
 
 ### 校验日志
+
+按响应中的 `engine.probe_id` 搜索，可关联同一次探测的目标校验、SDK 执行结果或异常、响应校验与最终结果。Claude Code 的两跳探测使用同一个 `probe_id`，按端口和路径区分。
 
 - `sandbox_probe.validation`：目标校验通过时记录完整/原始沙箱 ID、租户编号、端口、路径及 `transport=sdk`；响应校验通过时记录 HTTP 状态和 JSON 对象校验结果。此日志为 INFO。
 - `sandbox_probe.execution_result`：记录命令退出码、SDK 是否返回错误、stdout/stderr 是否存在，不记录实际输出。此日志为 INFO。

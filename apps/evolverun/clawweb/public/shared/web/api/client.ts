@@ -1,3 +1,4 @@
+import { runActionWriteHeaders } from './run-action-write-headers'
 import type {
   FlowRunsResponse,
   FlowRunDetail,
@@ -984,13 +985,12 @@ export async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> 
   const isFormData = init?.body instanceof FormData
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-    ...((init?.headers as Record<string, string>) ?? {}),
+    ...((init?.headers as Record<string, string>) ?? {}), ...runActionWriteHeaders(url, init),
   }
   if (user) {
     headers['X-User-Id'] = user.userId
     headers['X-User-Name'] = encodeURIComponent(user.nickName)
   }
-
   // Auto-gzip large JSON bodies to bypass ACE gateway POST size limit (~16KB)
   let body = init?.body
   if (typeof body === 'string' && body.length > GZIP_THRESHOLD) {

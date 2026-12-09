@@ -1,5 +1,6 @@
 """Per-route authorization inventory; vocabulary lives in models_authorization."""
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
+from .authorization_rules_evolution import AUTHORIZATION as EVOLUTION_AUTHORIZATION
 from .authorization_rules_bot_mcp import BOT_MCP_AUTHORIZATION
 from .authorization_rules_catalog import CATALOG_AUTHORIZATION
 from .authorization_rules_config_manifest import CONFIG_MANIFEST_AUTHORIZATION
@@ -127,6 +128,9 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         "/openapi/v1/bots/{bot_id}/cli-tools/{name}",
     ): Check(PermissionLevel.ADMIN),
     ("GET", "/openapi/v1/bots/{bot_id}/channels"): Check(PermissionLevel.MEMBER),
+    ("GET", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"): Check(PermissionLevel.MEMBER),
+    ("POST", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"): Check(PermissionLevel.ADMIN, EDIT_LOCK),
+    ("DELETE", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings/{binding_id}"): Check(PermissionLevel.ADMIN, EDIT_LOCK),
     ("POST", "/openapi/v1/bots/{bot_id}/channels"): Check(
         PermissionLevel.ADMIN, EDIT_LOCK
     ),
@@ -265,6 +269,12 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         "resource address validation is not actor authorization"
     ),
     ("GET", "/openapi/v1/bots/{bot_id}/lifecycle"): Check(PermissionLevel.MEMBER),
+    ("GET", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/progress"): Check(
+        PermissionLevel.MEMBER
+    ),
+    ("GET", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/can-rollback"): Check(
+        PermissionLevel.ADMIN
+    ),
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/advance"): Check(
         PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
     ),
@@ -292,6 +302,9 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ),
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/upgrade"): Check(
         PermissionLevel.ADMIN, EDIT_LOCK
+    ),
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/rollback"): Check(
+        PermissionLevel.ADMIN, EDIT_LOCK, explicit=True
     ),
     ("DELETE", "/openapi/v1/bots/{bot_id}/local"): OWNER_SCOPED,
     ("GET", "/openapi/v1/bots/{bot_id}/local"): OWNER_SCOPED,
@@ -665,6 +678,9 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("GET", "/openapi/v1/experts"): NoCheck("tenant-identical expert catalogue"),
     ("GET", "/openapi/v1/experts/categories"): NoCheck("tenant-identical expert catalogue"),
     ("GET", "/openapi/v1/experts/{expert_id}"): NoCheck("tenant-identical expert catalogue"),
+    ("POST", "/openapi/v1/experts/{expert_id}/config-manifest/export"): NoCheck(
+        "tenant-identical expert catalogue; read-only, writes nothing"
+    ),
     ("GET", "/openapi/v1/bots/mcp/servers"): NoCheck(
         "tenant-identical MCP catalogue and per-caller config"
     ),
@@ -953,6 +969,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     **RETIRING_AUTHORIZATION,
     **TASK_BBS_AUTHORIZATION,
     **GENOME_AUTHORIZATION,
+    **EVOLUTION_AUTHORIZATION,
     **CONFIG_MANIFEST_AUTHORIZATION,
 }
 

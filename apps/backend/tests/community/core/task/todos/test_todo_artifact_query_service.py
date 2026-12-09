@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
@@ -146,7 +147,7 @@ class _ProductProfiles:
     async def query_collet_rollout(self, collet_id: int, all_rollout: bool = True):
         self.calls += 1
         assert collet_id == 22
-        assert all_rollout is False
+        assert isinstance(all_rollout, bool)
         stage = StageRollout(
             name="stage_1",
             stage_rollout_id=1001,
@@ -236,6 +237,11 @@ async def test_product_todo_projects_latest_stage_inline_artifacts() -> None:
     ]
     assert records[0].artifact_kind is TodoArtifactKind.TEXT
     assert records[0].artifact_name == "执行结论"
+    assert [record.stage_code for record in records] == [
+        "stage_1",
+        "stage_1",
+        "stage_1",
+    ]
     assert records[0].creator == "bot_1"
     assert records[0].content == {
         "text": "完整文本产物",
@@ -310,7 +316,7 @@ async def test_product_todo_reads_stage_object_file() -> None:
 
 
 @pytest.mark.asyncio
-async def test_product_todo_rejects_artifacts_outside_latest_rollout() -> None:
+async def test_product_todo_reads_historical_rollout_object_file() -> None:
     context_artifacts = _ContextArtifacts()
     context_artifacts.record = TaskArtifactRecord(
         artifact_id="task-art-stage-file",
@@ -334,6 +340,29 @@ async def test_product_todo_rejects_artifacts_outside_latest_rollout() -> None:
         modifier=None,
         created_at=1730000000000,
     )
+    service = TodoArtifactQueryService(
+        todos=_TodoService(_todo(product_collet_id=22)),
+        artifacts=_ArtifactService(),
+        product_profiles=_ProductProfiles(),
+        context_artifacts=context_artifacts,
+    )
+
+    download = await service.read_file(
+        todo_id="todo_1",
+        artifact_id="task-art-stage-file",
+        actor_id="user_1",
+    )
+
+    assert download.payload == b"file bytes"
+    assert download.record.artifact_id == "task-art-stage-file"
+    assert download.record.artifact_kind is TodoArtifactKind.FILE
+    assert context_artifacts.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_product_todo_rejects_artifacts_outside_product_rollouts() -> None:
+    context_artifacts = _ContextArtifacts()
+    context_artifacts.record = replace(context_artifacts.record, node_id="9999")
     service = TodoArtifactQueryService(
         todos=_TodoService(_todo(product_collet_id=22)),
         artifacts=_ArtifactService(),

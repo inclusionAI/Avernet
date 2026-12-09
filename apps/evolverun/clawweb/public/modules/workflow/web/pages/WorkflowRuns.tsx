@@ -1,3 +1,4 @@
+import { confirmRunRerun, rerunDescription } from '../components/run-recovery/recovery-copy'
 import { useSingleRunRecovery } from '../hooks/useSingleRunRecovery'
 import { useMemo, useState, useCallback } from 'react'
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom'
@@ -531,8 +532,8 @@ function RunRow({ run, onAutoHeal, onAnalyze, analyzeMutation }: { run: FlowRun;
 
   const handleRerun = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
-    recovery.send({ mode: 'rerun' })
-  }, [recovery])
+    if (!recovery.locked && confirmRunRerun(run)) recovery.send({ mode: 'rerun' })
+  }, [recovery, run])
 
   const handleAutoHeal = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
@@ -642,7 +643,8 @@ function RunRow({ run, onAutoHeal, onAnalyze, analyzeMutation }: { run: FlowRun;
                 onClick={handleRerun}
                 disabled={recovery.locked}
                 className="inline-flex items-center gap-0.5 rounded-md border border-green-200 bg-white px-1.5 py-1 text-xs text-green-600 transition-colors hover:border-green-400 hover:bg-green-50 hover:text-green-700 disabled:cursor-not-allowed disabled:opacity-50"
-                title="重跑：重新发送原始命令到 Bot"
+                aria-label="重跑"
+                title={`重跑：${rerunDescription}`}
               >
                 {recovery.pendingMode === 'rerun' ? '发送中…' : '🔄'}
               </button>

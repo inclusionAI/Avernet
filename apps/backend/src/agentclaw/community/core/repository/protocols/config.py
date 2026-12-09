@@ -84,6 +84,11 @@ class CommonConfigRepositoryProtocol(Protocol):
     ) -> CommonConfigRecord | None: ...
 
     @abstractmethod
+    def get_by_biz_params(
+        self, *, business_code: str, param_codes: tuple[str, ...], env: str
+    ) -> dict[str, CommonConfigRecord]: ...
+
+    @abstractmethod
     def list_configs(
         self,
         *,

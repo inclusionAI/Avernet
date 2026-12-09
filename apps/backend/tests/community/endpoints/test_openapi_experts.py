@@ -192,3 +192,53 @@ def expert_creation_accepted():
 )
 def expert_creation_missing():
     pass
+
+
+# ── POST …/config-manifest/export ─────────────────────────────────────────
+#
+# The read-only document an expert contributes. Unlike a bot export it is
+# self-contained: the persona is inline content and there is no source at all,
+# because the manifest grammar has no protocol that addresses an expert.
+
+def _assert_self_contained_document(response, _world) -> None:
+    import yaml
+
+    document = yaml.safe_load(response.json()["data"]["document"])
+    # No source of any protocol: nothing for a consumer to fetch.
+    assert "sources" not in document
+    identity = document["manifest"]["identity"]
+    assert [entry["type"] for entry in identity] == ["AGENTS.md"]
+    assert "原文正文" in identity[0]["content"]
+    # The omission is stated rather than left to be discovered.
+    assert any("no source" in w for w in response.json()["data"]["warnings"])
+
+
+@endpoint_test(
+    method="POST",
+    path="/openapi/v1/experts/{expert_id}/config-manifest/export",
+    scenario="self_contained_document",
+    seed=seed_expert,
+    input=CaseInput(
+        headers={PRINCIPAL_HEADER: _principal()}, path_params={"expert_id": "writer"}
+    ),
+    expect=ExpectSuccess(
+        status=200, json_contains={"data": {"expert_id": "writer"}}
+    ),
+    extra_assertions=(_assert_self_contained_document,),
+)
+def expert_export_ok():
+    """Inline AGENTS.md, no sources, and the omission named in warnings."""
+
+
+@endpoint_test(
+    method="POST",
+    path="/openapi/v1/experts/{expert_id}/config-manifest/export",
+    scenario="not_discoverable",
+    seed=seed_expert,
+    input=CaseInput(
+        headers={PRINCIPAL_HEADER: _principal()}, path_params={"expert_id": "missing"}
+    ),
+    expect=ExpectError(status=404),
+)
+def expert_export_missing():
+    """An unknown or out-of-scope expert answers the same 404."""

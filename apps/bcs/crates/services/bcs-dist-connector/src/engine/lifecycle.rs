@@ -7,7 +7,7 @@ use futures::FutureExt;
 use futures::future::{BoxFuture, Shared};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
 /// The shutdown job: its outcome, shared by every `drain` caller.
 pub(super) type Shutdown = Shared<BoxFuture<'static, Result<DrainOutcome, RuntimeError>>>;
@@ -55,7 +55,7 @@ impl ConnectorEngine {
 /// (`abort` takes effect at the task's next await point, before a renewal).
 pub(super) fn silence_heartbeat(inner: &Inner) {
     inner.quiet.store(true, Ordering::SeqCst);
-    if let Some(task) = lock(&inner.heartbeat).take() {
+    if let Some(task) = lock(&inner.heartbeat).as_ref() {
         task.abort();
     }
 }
@@ -81,22 +81,198 @@ impl Drop for Exit<'_> {
 }
 
 impl ConnectorEngine {
-    /// Aborts every actor still running and waits until each has stopped
-    /// (`abort` only asks; awaiting the task waits for its next await
-    /// point). Returns how many were stopped.
+    /// Stops local claims and actors, then retires the registration. Held
+    /// calls and partitions stay durable for the next owner to recover.
+    /// Dropping this future cancels retirement. Call [Self::abort] to finish
+    /// local cleanup when this runtime no longer has access to its store.
+    pub async fn quiesce_and_retire(&self, grace: Duration) -> Result<DrainOutcome, RuntimeError> {
+        let deadline = Instant::now().checked_add(grace).ok_or_else(|| failed("drain_budget"))?;
+        let _shutdown = tokio::time::timeout_at(deadline, self.inner.shutdown_gate.lock())
+            .await
+            .map_err(|_| failed("drain_budget"))?;
+        self.stop_claiming();
+        self.yield_calls();
+
+        let calls_until = deadline - self.inner.config.peer_timeout.min(grace / 2);
+        let _ = tokio::time::timeout_at(calls_until, self.wait_for_calls()).await;
+        let stopped = self.stop_local().await;
+        let orphans = lock(&self.inner.orphans).len();
+        let retirement = tokio::time::timeout_at(deadline, self.retire()).await;
+        let remaining = stopped + orphans + usize::from(!matches!(retirement, Ok(true)));
+        Ok(if remaining == 0 {
+            DrainOutcome::Drained
+        } else {
+            DrainOutcome::DeadlineReached { remaining: remaining as u64 }
+        })
+    }
+
+    /// Scoped version of the runtime control-port drain.
+    /// Unlike the shared control-port job, this runs on the caller's future
+    /// so a host can cancel handoff on revocation and run local cleanup.
+    pub async fn drain_scoped(&self, grace: Duration) -> Result<DrainOutcome, RuntimeError> {
+        self.shut_down(grace).await
+    }
+
+    /// Stop the run loop, heartbeat and all actors without touching the store.
+    /// A host must drop any active scoped shutdown future before calling this.
+    pub async fn abort(&self) {
+        self.stop_claiming();
+        self.stop_local().await;
+    }
+
+    fn stop_claiming(&self) {
+        self.inner.draining.store(true, Ordering::SeqCst);
+        self.inner.stop.notify_one();
+        self.inner.wake.notify_waiters();
+    }
+
+    fn yield_calls(&self) {
+        self.inner.yielding.store(true, Ordering::SeqCst);
+        for actor in lock(&self.inner.actors).values() {
+            actor.poke.notify_one();
+        }
+    }
+
+    async fn wait_for_calls(&self) {
+        while self.inner.looping.load(Ordering::SeqCst) || self.live() > 0 {
+            let _ = tokio::time::timeout(Duration::from_millis(20), self.inner.wake.notified()).await;
+        }
+    }
+
+    async fn stop_local(&self) -> usize {
+        self.inner.halt.notify_one();
+        silence_heartbeat(&self.inner);
+        loop {
+            let wake = self.inner.wake.notified();
+            if !self.inner.looping.load(Ordering::SeqCst) {
+                break;
+            }
+            wake.await;
+        }
+        let stopped = self.stop_actors().await;
+        // A heartbeat spawned during the last run-loop iteration also sees
+        // the quiet flag and is aborted before the run loop exits.
+        loop {
+            let mut task = lock(&self.inner.heartbeat);
+            if task.as_ref().is_none_or(tokio::task::JoinHandle::is_finished) {
+                task.take();
+                break;
+            }
+            drop(task);
+            tokio::task::yield_now().await;
+        }
+        stopped
+    }
+
+    pub(super) async fn stop_actor(&self, did: &bcs_dist_model::Did) {
+        let task = lock(&self.inner.actors).get(did).map(|actor| actor.task.abort_handle());
+        if let Some(task) = task {
+            task.abort();
+            while !task.is_finished() {
+                tokio::task::yield_now().await;
+            }
+            lock(&self.inner.actors).remove(did);
+        }
+    }
+
+    /// Retain handles until every task is stopped, so cancelling this
+    /// cleanup leaves the next cleanup able to await the same actors.
     pub(super) async fn stop_actors(&self) -> usize {
-        let leftover: Vec<JoinHandle<()>> = lock(&self.inner.actors)
-            .drain()
-            .map(|(_, actor)| actor.task)
-            .filter(|task| !task.is_finished())
+        let leftover: Vec<_> = lock(&self.inner.actors)
+            .values()
+            .filter(|actor| !actor.task.is_finished())
+            .map(|actor| actor.task.abort_handle())
             .collect();
-        let stopped = leftover.len();
         for task in &leftover {
             task.abort();
         }
-        for task in leftover {
-            let _ = task.await;
+        while leftover.iter().any(|task| !task.is_finished()) {
+            tokio::task::yield_now().await;
         }
-        stopped
+        lock(&self.inner.actors).clear();
+        leftover.len()
+    }
+}
+
+impl ConnectorEngine {
+    /// The body of `drain`, run once by `drain_once`.
+    async fn shut_down(&self, grace: Duration) -> Result<DrainOutcome, RuntimeError> {
+        let _shutdown = self.inner.shutdown_gate.lock().await;
+        let inner = &self.inner;
+        self.stop_claiming();
+        let lease = lock(&inner.lease).clone();
+        if let Some(lease) = lease {
+            if let Err(error) = inner.ports.membership.set_draining(&lease).await {
+                tracing::warn!(?error, "membership drain mark failed");
+            }
+        }
+        self.yield_calls();
+        let started = Instant::now();
+        let deadline = started + grace;
+        // Renewals already stopped (the main loop failed or was dropped
+        // before this drain): this instance is about to read `Dead`, so its
+        // calls are stopped at once and nothing is offered (a peer's store
+        // needs a live source).
+        let silenced = inner.quiet.load(Ordering::SeqCst);
+        let me = &inner.config.me;
+        tracing::info!(node = %me.node, incarnation = %me.incarnation, pool = %inner.config.pool.0,
+            grace_ms = grace.as_millis() as u64, owned = ?self.owned_partitions().1, active_calls = self.live(),
+            silenced, "Connector drain started");
+        let calls_until = if silenced {
+            Instant::now()
+        } else {
+            deadline - inner.config.handoff_reserve.min(grace / 2)
+        };
+        // First the main loop must leave its iteration: a claim in flight may
+        // still take a call. Then the held calls get the rest of the grace.
+        // Short waits instead of one long one: a wake-up can be missed.
+        // The heartbeat keeps renewing meanwhile (until `retire`), so other
+        // Connectors cannot take over calls whose actors still run here.
+        let step = Duration::from_millis(20);
+        while (inner.looping.load(Ordering::SeqCst) || self.live() > 0) && Instant::now() < calls_until {
+            let _ = tokio::time::timeout(step, inner.wake.notified()).await;
+        }
+        // Whatever still runs is stopped here, not left behind: once the
+        // registration is gone, another Connector may take these calls over,
+        // and the dispatch fences only this actor's `disp` writes, not its
+        // agent calls or inbox writes.
+        // The set collected below is complete: `draining` is already set,
+        // and `spawn` starts no actor once it is (it checks under the same
+        // lock). So retiring after stopping them is safe even if the main
+        // loop is still inside a claim; that claim's call is left held.
+        let stopped = self.stop_actors().await;
+        // No claim made under the current ownership may still be running
+        // when a partition moves: it could take a call back from the new
+        // owner. Wait for claims in flight (the main loop may be inside one);
+        // if one does not end in time, hand nothing over: the partitions
+        // then move only once this instance is `Dead`.
+        let gate_until = deadline.checked_sub(inner.config.peer_timeout).unwrap_or(deadline);
+        let left = match tokio::time::timeout_at(gate_until, inner.claim_gate.write()).await {
+            Ok(_) if silenced => {
+                let owned = self.owned_partitions().1;
+                tracing::warn!(owned = ?owned, "registration already lost; partitions are not handed over");
+                owned.len()
+            }
+            Ok(_quiet_claims) => self.hand_off(deadline).await,
+            Err(_) => {
+                tracing::warn!("a claim is still running; partitions are not handed over");
+                self.owned_partitions().1.len()
+            }
+        };
+        let orphans = lock(&inner.orphans).len();
+        let remaining = stopped + orphans + left;
+        self.retire().await;
+        let looping = inner.looping.load(Ordering::SeqCst);
+        let outcome = if remaining == 0 && !looping {
+            DrainOutcome::Drained
+        } else {
+            DrainOutcome::DeadlineReached {
+                remaining: remaining as u64,
+            }
+        };
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        tracing::info!(node = %me.node, incarnation = %me.incarnation, ?outcome, calls_stopped = stopped, orphans,
+            partitions_left = left, main_loop_running = looping, elapsed_ms, "Connector drain finished");
+        Ok(outcome)
     }
 }

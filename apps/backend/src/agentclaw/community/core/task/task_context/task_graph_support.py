@@ -78,8 +78,9 @@ def _used_executor_ids(graph: TaskExecutionGraph) -> list[str]:
     """Project reserved/executed Bot identities, never collaboration group IDs.
 
     Dynamic group membership comes from the persisted formation. A single Bot
-    may run through a manager-only group without changing its Bot assignee;
-    ``actual_run_mode`` preserves that identity projection. BBS uses its claim.
+    may run through a manager-worker group while ``run_info.assignee`` holds the
+    group ID. In that case ``extend_props.assign_id`` preserves the selected Bot;
+    ``actual_run_mode`` makes the transport relation explicit. BBS uses its claim.
     """
     used_ids: set[str] = set()
     for node in graph.tasks:
@@ -87,15 +88,31 @@ def _used_executor_ids(graph: TaskExecutionGraph) -> list[str]:
         props = runtime.extend_props
         mode = str(runtime.run_mode or "").strip()
         if mode == "coop_group":
-            formation = props.get("pending_group_formation")
-            if isinstance(formation, dict):
-                used_ids.update(
-                    str(bot_id).strip()
-                    for bot_id in formation.get("bot_ids", [])
-                    if str(bot_id).strip()
+            actual_mode = str(props.get("actual_run_mode") or "").strip()
+            if actual_mode == "single_bot":
+                selected_bot_id = str(props.get("assign_id") or "").strip()
+                if not selected_bot_id:
+                    fallback = str(runtime.assignee or "").strip()
+                    if fallback == str(props.get("group_id") or "").strip():
+                        continue
+                    selected_bot_id = fallback
+                candidate = compose_bot_identity(
+                    selected_bot_id, props.get("assignee_owner_id")
                 )
-            # The fallback retains a Bot assignee, unlike a true dynamic group.
-            mode = str(props.get("actual_run_mode") or "").strip()
+                if candidate and candidate not in {"NOT_DECIDED"}:
+                    used_ids.add(candidate)
+                continue
+            if actual_mode == "bbs":
+                mode = "bbs"
+            else:
+                formation = props.get("pending_group_formation")
+                if isinstance(formation, dict):
+                    used_ids.update(
+                        str(bot_id).strip()
+                        for bot_id in formation.get("bot_ids", [])
+                        if str(bot_id).strip()
+                    )
+                continue
         if mode == "single_bot":
             assignee = runtime.assignee
         elif mode == "bbs":
@@ -156,7 +173,7 @@ def initialize_graph(self, task_info: TaskInfo) -> TaskExecutionGraph:
         graph = _build_initial_graph(self, task_info)
         if self._graph_repo is not None:
             self._graph_versions[task_id] = self._graph_repo.create_graph(
-                graph, runtime_status=Status.PENDING
+                graph, runtime_status=graph.effective_status
             )
         self._graphs[task_id] = graph
         return graph
@@ -165,8 +182,8 @@ def initialize_graph(self, task_info: TaskInfo) -> TaskExecutionGraph:
 def _build_initial_graph(self, task_info: TaskInfo) -> TaskExecutionGraph:
     task_id = task_info.task_id
     run_id = self._next_run_id()
-    # The graph starts measuring time at task creation. The root remains
-    # PENDING, while its start_time records initialization time.
+    # The graph starts measuring time at task creation. Centralized roots wait
+    # in PENDING; Relay roots run in the current Bot session immediately.
     started_at = int(time.time() * 1000)
     main_session_id = task_info.execution_config.get("main_session_id")
     lifecycle_stage = str(task_info.execution_config.get("lifecycle_stage") or "").strip()

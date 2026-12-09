@@ -143,7 +143,12 @@ class TodoProductInteractionRepositoryProtocol(Protocol):
 
     @abstractmethod
     def fail_interaction(
-        self, *, interaction_id: str, failure_code: str
+        self,
+        *,
+        interaction_id: str,
+        failure_code: str,
+        response_type: str | None = None,
+        response_message: str | None = None,
     ) -> TodoProductInteraction: ...
 
     @abstractmethod

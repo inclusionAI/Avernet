@@ -32,7 +32,6 @@ class TodoProgressStepResponse(BaseModel):
 
     step_id: str = Field(description="Stable persisted projection identity.")
     name: str = Field(description="Concise step summary.")
-    status: TodoProgressStageStatusSchema = Field(description="Sub-step state.")
     detail: str = Field(description="Bounded model-generated progress summary.")
     occurred_at: str | None = Field(
         default=None,
@@ -98,14 +97,17 @@ class TodoStageProgressResponse(BaseModel):
     )
     attempt_count: int = Field(description="Number of runtime attempts for this stage.")
     details_loaded: bool = Field(
-        description="Whether session details were loaded for this response."
+        description="Whether the persisted sub-step projection was loaded."
     )
     messages_complete: bool | None = Field(
         default=None,
-        description="Runtime completeness fact; null means completeness is unknown.",
+        description=(
+            "Always null from Progress; this read does not query raw-message "
+            "completion."
+        ),
     )
     ignored_message_count: int = Field(
-        description="Number of malformed or unsupported messages safely ignored."
+        description="Deprecated and always zero for the persisted Progress read."
     )
     updated_at: str | None = Field(
         default=None,
@@ -114,6 +116,13 @@ class TodoStageProgressResponse(BaseModel):
     session_id: str | None = Field(
         default=None,
         description="Runtime session identity for the bound Bot execution.",
+    )
+    stage_rollout_id: int | None = Field(
+        default=None,
+        description=(
+            "Producing Stage rollout identity. Clients use it to retain details "
+            "loaded for the same stage rollout across newer progress snapshots."
+        ),
     )
     review_required: bool = Field(
         default=False,
@@ -143,7 +152,6 @@ class TodoStageProgressResponse(BaseModel):
                 TodoProgressStepResponse(
                     step_id=step.step_id,
                     name=step.name,
-                    status=step.status.value,
                     detail=step.detail,
                     occurred_at=step.occurred_at,
                 )
@@ -172,6 +180,7 @@ class TodoStageProgressResponse(BaseModel):
             messages_complete=record.messages_complete,
             ignored_message_count=record.ignored_message_count,
             updated_at=record.updated_at,
+            stage_rollout_id=record.stage_rollout_id,
             session_id=record.session_id,
             review_required=record.review_required,
             review_stage_instance_id=record.review_stage_instance_id,

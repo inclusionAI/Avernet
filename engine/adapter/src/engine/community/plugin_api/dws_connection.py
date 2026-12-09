@@ -55,7 +55,12 @@ class HostingRecoveryStore(Protocol):
         overlap_ms: int,
         window_ms: int,
     ) -> RecoveryWindow | None:
-        """Capture checkpoint; only startup/reconnect blocks all conversations."""
+        """Capture checkpoint, excluding gaps older than the five-minute reply age.
+
+        Round the lower bound down to discovery seconds; intake checks exact
+        source timestamps. Only a complete recent scan may advance readiness.
+        Only startup/reconnect blocks all conversations.
+        """
         ...
 
     def block_intake(self, binding_id: str) -> None: ...
@@ -71,7 +76,7 @@ class HostingRecoveryStore(Protocol):
     def known_conversations(self, binding_id: str) -> tuple[str, ...]: ...
 
     def pending_hints(self, binding_id: str, *, now_ms: int) -> tuple[HintWindow, ...]:
-        """Bounded canonical-history windows for hinted conversations only."""
+        """Bounded canonical-history windows; retire hints older than reply age."""
         ...
 
     def complete_hints(self, window: HintWindow, observed_ids: tuple[str, ...]) -> None:

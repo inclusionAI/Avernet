@@ -50,6 +50,7 @@ from agentclaw.community.core.task.todos.models import (
     TodoInteractionMentionActorType,
     TodoPage,
     TodoRecord,
+    TodoMode,
     TodoSourceType,
     TodoStatus,
 )
@@ -120,6 +121,7 @@ class TodoService(TodoServiceProtocol):
         page_size: int,
         bot_id: str | None = None,
         template_id: str | None = None,
+        owner_id: str | None = None,
         env: str | None = None,
     ) -> TodoPage:
         normalized_space_id = self._space_id(space_id)
@@ -141,12 +143,38 @@ class TodoService(TodoServiceProtocol):
             template_id=self._optional_text(
                 template_id, "template_id", MAX_BOT_ID_LENGTH
             ),
+            owner_id=self._optional_text(owner_id, "owner_id", MAX_ACTOR_ID_LENGTH),
             page=page,
             page_size=page_size,
         )
+        todo_ids = tuple(item.todo_id for item in result.items)
+        sources = self._repository.get_source_bindings(todo_ids=todo_ids)
+        completed_todo_ids = tuple(
+            item.todo_id for item in result.items if item.status is TodoStatus.COMPLETED
+        )
+        completed_at = self._repository.get_completed_at_by_todo_ids(
+            todo_ids=completed_todo_ids
+        )
         return replace(
             result,
-            items=tuple(self._project_todo(item) for item in result.items),
+            items=tuple(
+                replace(
+                    item,
+                    source_type=("dima" if item.todo_id in sources else "manual"),
+                    source_import_mode=(
+                        sources[item.todo_id].import_mode
+                        if item.todo_id in sources
+                        else None
+                    ),
+                    source_metadata=(
+                        sources[item.todo_id].metadata
+                        if item.todo_id in sources
+                        else {}
+                    ),
+                    completed_at=completed_at.get(item.todo_id),
+                )
+                for item in result.items
+            ),
         )
 
     def get_todo(
@@ -164,7 +192,8 @@ class TodoService(TodoServiceProtocol):
         actor_id: str,
         title: str,
         description: str,
-        bot_id: str,
+        bot_id: str | None,
+        mode: TodoMode = TodoMode.MANUAL,
         owner: TodoOwnerInput | None = None,
         source: TodoSourceInput | None = None,
         env: str | None = None,
@@ -177,7 +206,17 @@ class TodoService(TodoServiceProtocol):
         normalized_description = self._text_allow_empty(
             description, "description", MAX_DESCRIPTION_LENGTH
         )
-        normalized_bot_id = self._required_text(bot_id, "bot_id", MAX_BOT_ID_LENGTH)
+        try:
+            mode = TodoMode(mode)
+        except (ValueError, TypeError):
+            raise ValidationError("unsupported Todo mode") from None
+        if mode is TodoMode.PLATFORM_AUTO and bot_id is not None:
+            raise ValidationError("platform_auto cannot select a Bot")
+        normalized_bot_id = (
+            self._required_text(bot_id, "bot_id", MAX_BOT_ID_LENGTH)
+            if mode is TodoMode.MANUAL
+            else ""
+        )
         normalized_owner = self._owner(owner)
         normalized_source = self._source(source)
         space, _member = self._space_access.require_space_member(
@@ -185,21 +224,27 @@ class TodoService(TodoServiceProtocol):
             user_id=normalized_actor_id,
             env=env,
         )
-        bot = resolve_todo_bot(
-            bot_repository=self._bot_repository,
-            space=space,
-            actor_id=normalized_actor_id,
-            bot_id=normalized_bot_id,
-        )
-        require_todo_bot_owner_id(bot)
+        bot = None
+        if mode is TodoMode.MANUAL:
+            bot = resolve_todo_bot(
+                bot_repository=self._bot_repository,
+                space=space,
+                actor_id=normalized_actor_id,
+                bot_id=normalized_bot_id,
+            )
+            require_todo_bot_owner_id(bot)
         create_args: dict[str, Any] = {
             "space_id": normalized_space_id,
             "title": normalized_title,
             "description": normalized_description,
             "bot_id": normalized_bot_id,
-            "bot_name": todo_bot_name(bot, normalized_bot_id),
+            "bot_name": todo_bot_name(bot, normalized_bot_id)
+            if bot is not None
+            else "平台代理",
             "created_by": normalized_actor_id,
         }
+        if mode is TodoMode.PLATFORM_AUTO:
+            create_args["mode"] = mode
         if normalized_owner is not None:
             create_args["participant_bindings"] = (
                 TodoParticipantBinding(
@@ -218,9 +263,7 @@ class TodoService(TodoServiceProtocol):
         """Add display facts from the owning source and stage records."""
 
         source = self._repository.get_source_binding(todo_id=todo.todo_id)
-        source_type: TodoSourceType = (
-            "dima" if source is not None else "manual"
-        )
+        source_type: TodoSourceType = "dima" if source is not None else "manual"
         completed_at = None
         if todo.status is TodoStatus.COMPLETED:
             stage_times = tuple(
@@ -233,6 +276,8 @@ class TodoService(TodoServiceProtocol):
         return replace(
             todo,
             source_type=source_type,
+            source_import_mode=source.import_mode if source is not None else None,
+            source_metadata=source.metadata if source is not None else {},
             completed_at=completed_at,
         )
 
@@ -633,7 +678,9 @@ class TodoService(TodoServiceProtocol):
             and event.event_type in _REPLYABLE_INTERACTION_EVENT_TYPES
             for event in events
         ):
-            raise ValidationError("reply_to_event_id is not a visible interaction event")
+            raise ValidationError(
+                "reply_to_event_id is not a visible interaction event"
+            )
 
     @classmethod
     def _acceptance_message(
@@ -895,6 +942,8 @@ class TodoService(TodoServiceProtocol):
             raise ValidationError("source must be a TodoSourceInput")
         if value.source_type != "dima":
             raise ValidationError("source type is invalid")
+        if value.import_mode not in {"manual", "automatic"}:
+            raise ValidationError("source import mode is invalid")
         url = cls._optional_text(value.url, "source url", MAX_TODO_SOURCE_URL_LENGTH)
         if url is not None:
             parsed = urlsplit(url)
@@ -929,4 +978,5 @@ class TodoService(TodoServiceProtocol):
             url=url,
             updated_at=updated_at,
             metadata=metadata,
+            import_mode=value.import_mode,
         )

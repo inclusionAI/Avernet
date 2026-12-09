@@ -24,18 +24,16 @@ export interface BotTableProps {
   /** 当前用户 OpenApi ID,copy 态重试/删除 owner 门控用(useBotWorkshop.currentUserId)。 */
   currentUserId?: string;
   onEngineVersionUpdated?: (bot: BotDomain) => Promise<void> | void;
-  onHealthCheck?: (bot: BotDomain) => void;
   onChangeSpace?: (bot: BotDomain) => void;
   onAuthorize?: (bot: BotDomain) => void;
   onPublicationChanged?: () => Promise<void>;
   onPublicationGateBlocked?: (bot: BotDomain) => void;
-  /** 打开发布详情 Drawer（失败版本「查看发布详情」入口）。 */
-  onPublicationDetail?: (bot: BotDomain) => void;
+  /** 打开只读分批发布进度 Modal(部署中/正式运行的 service bot)。传 publicationId 避免重复查列表。 */
+  onViewPublishProgress?: (bot: BotDomain, publicationId: number, internalStatus?: string, version?: number) => void;
   onAction?: (action: BotCardManagementAction, bot: BotDomain) => Promise<void>;
   onClaimLock?: (bot: BotDomain) => Promise<void>;
   onReleaseLock?: (bot: BotDomain) => Promise<void>;
   getInventoryActions?: (bot: BotDomain) => BotInventoryActions | undefined;
-  getHealthCheckAvailability?: (bot: BotDomain) => BotActionAvailability | undefined;
   getLogAction?: (bot: BotDomain) => BotActionAvailability | undefined;
   getCollaborationMode?: (bot: BotDomain) => 'authorize' | 'request' | undefined;
   getGeneralConfigAvailability?: (bot: BotDomain) => { enabled: boolean; disabledReason?: string } | undefined;
@@ -63,17 +61,15 @@ export type BotTableColumnOptions = Pick<
   | 'canViewContainers'
   | 'containerUserId'
   | 'currentUserId'
-  | 'onHealthCheck'
   | 'onChangeSpace'
   | 'onAuthorize'
   | 'onPublicationChanged'
   | 'onPublicationGateBlocked'
-  | 'onPublicationDetail'
+  | 'onViewPublishProgress'
   | 'onAction'
   | 'onClaimLock'
   | 'onReleaseLock'
   | 'getInventoryActions'
-  | 'getHealthCheckAvailability'
   | 'getLogAction'
   | 'getCollaborationMode'
   | 'getGeneralConfigAvailability'

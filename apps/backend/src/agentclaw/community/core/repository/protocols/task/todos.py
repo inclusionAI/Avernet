@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from datetime import datetime
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -10,6 +11,7 @@ if TYPE_CHECKING:
         AcceptanceVerdict,
         TodoPage,
         TodoRecord,
+        TodoMode,
         TodoStatus,
     )
     from agentclaw.community.core.task.todos.source_models import TodoSourceInput
@@ -18,7 +20,9 @@ if TYPE_CHECKING:
         TodoStageRecord,
         TodoStageStatus,
     )
-    from agentclaw.community.core.task.todos.stage_outcome_models import TodoStageOutcome
+    from agentclaw.community.core.task.todos.stage_outcome_models import (
+        TodoStageOutcome,
+    )
 
 
 @runtime_checkable
@@ -35,6 +39,7 @@ class TodoRepositoryProtocol(Protocol):
         created_by: str,
         source: TodoSourceInput | None = None,
         participant_bindings: tuple[TodoParticipantBinding, ...] = (),
+        mode: TodoMode = ...,
     ) -> TodoRecord: ...
 
     @abstractmethod
@@ -61,15 +66,14 @@ class TodoRepositoryProtocol(Protocol):
         status: TodoStatus | None,
         bot_id: str | None,
         template_id: str | None = None,
+        owner_id: str | None = None,
         page: int,
         page_size: int,
-        order_by_status: bool = True,
     ) -> TodoPage:
         """Return a database-filtered page of persisted product Todos.
 
-        An unfiltered page follows the public six-state display order when
-        ``order_by_status`` is enabled. A status-filtered page remains
-        oldest-first within that state.
+        Every list view is ordered by last business update time, newest first,
+        with the database row ID as a stable tie-breaker for pagination.
         """
 
         ...
@@ -123,6 +127,31 @@ class TodoRepositoryProtocol(Protocol):
         ...
 
     @abstractmethod
+    def get_source_bindings(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, TodoSourceInput]:
+        """Return imported-source snapshots for the requested Todo IDs."""
+        ...
+
+    @abstractmethod
+    def get_imported_source_item_ids(
+        self,
+        *,
+        space_id: int,
+        source_type: str,
+        source_item_ids: tuple[str, ...],
+    ) -> set[str]:
+        """Return source item IDs already bound in the requested Space."""
+        ...
+
+    @abstractmethod
+    def get_completed_at_by_todo_ids(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, datetime]:
+        """Return the latest completed stage time for each requested Todo."""
+        ...
+
+    @abstractmethod
     def bind_product_collet(
         self, *, todo_id: str, product_collet_id: int
     ) -> TodoRecord:
@@ -153,16 +182,13 @@ class TodoRepositoryProtocol(Protocol):
         """Atomically store the Human decision and resulting A state."""
         ...
 
-
     @abstractmethod
     def list_stages(self, *, todo_id: str) -> tuple[TodoStageRecord, ...]:
         """Return the fixed ordered stage timeline for one Todo."""
         ...
 
     @abstractmethod
-    def apply_stage_outcome(
-        self, *, outcome: TodoStageOutcome
-    ) -> TodoRecord:
+    def apply_stage_outcome(self, *, outcome: TodoStageOutcome) -> TodoRecord:
         """Atomically apply one stage outcome to the stage and Todo projection."""
         ...
 

@@ -2,13 +2,16 @@
 
 from injector import Injector, Module, provider, singleton
 
-from agentclaw.community.core.task.context_collab.harness.contracts import (
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.contracts import (
     ColletHarnessRepository,
+    PendingModeRecovery,
 )
-from agentclaw.community.core.task.context_collab.harness.scheduler import (
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.scheduler import (
     ColletHarnessScheduler,
 )
-from agentclaw.community.core.task.context_collab.harness.service import ColletHarness
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.service import (
+    ColletHarness,
+)
 from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
     OpenApiBotDeliveryPort,
 )
@@ -58,7 +61,12 @@ class ColletHarnessModule(Module):
             if injector.binder.has_explicit_binding_for(OpenApiBotDeliveryPort)
             else None
         )
-        return ColletHarness(repository, products, delivery)
+        return ColletHarness(
+            repository,
+            products,
+            delivery,
+            mode_recovery=injector.get(PendingModeRecovery),
+        )
 
     @singleton
     @provider

@@ -33,7 +33,8 @@ impl TextMapPropagator for CustomHeaderPropagator {
 async fn embedded_global_propagator_selects_the_parent_and_redacts_the_invitation_token() {
     global::set_text_map_propagator(CustomHeaderPropagator { fields: ["x-custom-trace".into()] });
     let directory = tempfile::tempdir().unwrap();
-    let config = BcsConfig { bind: "127.0.0.1".into(), bots_base_dir: directory.path().into(), ..Default::default() };
+    let mut config = BcsConfig { bind: "127.0.0.1".into(), bots_base_dir: directory.path().into(), ..Default::default() };
+    config.api.auth = Some(bcs::api_auth_wiring::test_gateway_api_auth());
     let exporter = InMemorySpanExporterBuilder::new().build();
     let provider = SdkTracerProvider::builder()
         .with_sampler(Sampler::ParentBased(Box::new(Sampler::AlwaysOn)))

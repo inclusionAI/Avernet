@@ -14,6 +14,8 @@ class BotCapabilityScope:
     default_engine_types: tuple[str, ...]
     tenant: str
     env: str
+    platform_default_clis: frozenset[str] = frozenset()
+    staff_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -23,6 +25,7 @@ class ResolvedSkillSetWrite:
     is_active: bool = True
     skill_ids: tuple[int, ...] = ()
     mcp_codes: tuple[str, ...] = ()
+    cli_codes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -31,6 +34,8 @@ class DefaultExclusionChange:
     remove_skills: frozenset[tuple[int, int]] = frozenset()
     add_mcps: frozenset[tuple[int, str]] = frozenset()
     remove_mcps: frozenset[tuple[int, str]] = frozenset()
+    add_clis: frozenset[tuple[int, str]] = frozenset()
+    remove_clis: frozenset[tuple[int, str]] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -43,6 +48,8 @@ class SkillSetSnapshot:
     skill_ids: tuple[int, ...]
     mcp_codes: tuple[str, ...]
     skill_references: tuple[tuple[int, str | None], ...] = ()
+    cli_codes: tuple[str, ...] = ()
+    is_platform_default: bool = False
 
 
 @dataclass(frozen=True)
@@ -60,6 +67,14 @@ class SkillSetApplySnapshot:
     persistent_skill_ids: frozenset[int] = frozenset()
     local_skill_set_references: dict[int, frozenset[int]] = field(default_factory=dict)
     installation_sources: dict[int, tuple[str, int | None]] = field(default_factory=dict)
+    installed_cli_codes: frozenset[str] = frozenset()
+    cli_exclusions: frozenset[tuple[int, str]] = frozenset()
+    ordinary_cli_claims: frozenset[tuple[int, str]] = frozenset()
+    hidden_default_skills: frozenset[tuple[int, int]] = frozenset()
+
+    @property
+    def direct_cli_codes(self) -> frozenset[str]:
+        return self.installed_cli_codes - {code for _, code in self.ordinary_cli_claims}
 
     @property
     def raw_member_skill_ids(self) -> frozenset[int]:
@@ -79,3 +94,5 @@ class SkillSetApplyResult:
     default_changed: bool
     default_removed: bool
     delivered_mcp_codes: frozenset[str] = frozenset()
+    added_clis: tuple[str, ...] = ()
+    removed_clis: tuple[str, ...] = ()

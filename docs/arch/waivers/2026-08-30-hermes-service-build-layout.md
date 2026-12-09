@@ -11,9 +11,8 @@
 This waiver records a temporary conflict under `docs/arch/arch.rules.md` Rule
 18 and the Governance Addendum. It waives only:
 
-- repository `AGENTS.md`, Skills Architecture bullet 2; and
-- `apps/backend/src/agentclaw/community/adapters/http/skill_center/CLAUDE.md`,
-  section 9, Engine physical-layout ownership,
+- the Engine physical-layout ownership rule in
+  [Skills Architecture](../../agents/development.md#skills-architecture),
 
 for `WorkspaceConfig.hermes_root` and the Hermes service-build compatibility
 adapter's build, session, MCP-config, rsync, and read-only paths.

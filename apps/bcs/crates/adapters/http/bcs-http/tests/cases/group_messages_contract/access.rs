@@ -1,6 +1,25 @@
 use super::*;
 
 #[tokio::test]
+async fn delivery_query_preserves_bot_precedence_and_raw_success_for_both_callers() {
+    let (app, _, _, _, _, _, flow, _) = build_group_app().await;
+    for bearer in [None, Some("Bearer intruder-token")] {
+        let mut request = Request::post("/openapi/v1/collaboration/sessions/s/message-deliveries/query")
+            .header("content-type", "application/json");
+        if let Some(token) = bearer {
+            request = request.header("authorization", token);
+        }
+        let response = app.clone().oneshot(request.body(Body::from(r#"{"message_ids":["m"]}"#)).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 4096).await.unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), serde_json::json!([]));
+    }
+    let callers = flow.delivery_callers.lock().await;
+    assert!(matches!(&callers[..], [CallerContext::Human(human), CallerContext::Bot(bot)]
+        if human.actor_id == "human_123" && bot.bot_uuid == "intruder-bot"));
+}
+
+#[tokio::test]
 async fn collaboration_delivery_routes_require_authenticated_caller() {
     let (app, ..) = build_group_app_with_identity(Arc::new(NoUserIdentity)).await;
     for (method, path, body) in [
@@ -58,6 +77,9 @@ async fn delivery_query_and_cancel_report_public_errors_and_ingress_ids() {
     let cancel = "/openapi/v1/collaboration/messages/m/deliveries/cancel";
     for (path, body, error, status, code) in [
         (query, "{", None, 400, "invalid_request"),
+        (query, r#"{"message_ids":["m"]}"#, Some(ServiceError::Unauthorized("private detail".into())), 401, "unauthenticated"),
+        (query, r#"{"message_ids":["m"]}"#, Some(ServiceError::InvalidOperation { message: "private detail".into(), request_id: None }), 400, "invalid_request"),
+        (query, r#"{"message_ids":["m"]}"#, Some(ServiceError::InternalError("private detail".into())), 503, "service_unavailable"),
         (query, r#"{"message_ids":["m"]}"#, Some(ServiceError::Forbidden("private detail".into())), 403, "forbidden"),
         (query, r#"{"message_ids":["m"]}"#, Some(ServiceError::SessionNotFound("s".into())), 404, "session_not_found"),
         (query, r#"{"message_ids":["m"]}"#, Some(ServiceError::GroupNotFound("g".into())), 404, "group_not_found"),

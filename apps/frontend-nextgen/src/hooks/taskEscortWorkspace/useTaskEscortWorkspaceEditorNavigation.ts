@@ -1,5 +1,5 @@
+import { useTaskEscortHistory } from '@/contexts/TaskEscortNavigationContext';
 import { isEditorPeriodOnlyChange } from '@/services/taskEscortWorkspace/editorNavigation';
-import { history } from '@umijs/max';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export interface EditorLeaveRequest {
@@ -7,6 +7,7 @@ export interface EditorLeaveRequest {
 }
 /** History v5 blocks PUSH/REPLACE and router-managed browser POP without patching browser methods. */
 export function useTaskEscortWorkspaceEditorNavigation(dirty: boolean, restore: () => void, workflowId: string) {
+  const history = useTaskEscortHistory();
   const [leave, setLeave] = useState<EditorLeaveRequest | null>(null);
   const unblock = useRef<(() => void) | null>(null);
   const pending = useRef<EditorLeaveRequest | null>(null);
@@ -63,7 +64,7 @@ export function useTaskEscortWorkspaceEditorNavigation(dirty: boolean, restore: 
       unblock.current = null;
       window.removeEventListener('beforeunload', unload);
     };
-  }, [dirty, workflowId]);
+  }, [history, dirty, workflowId]);
   const cancelLeave = useCallback(() => {
     pending.current = null;
     setLeave(null);

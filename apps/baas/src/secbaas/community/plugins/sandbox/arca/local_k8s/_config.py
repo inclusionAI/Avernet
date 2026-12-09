@@ -118,6 +118,10 @@ def _build_deployment_name(template_id: str) -> str:
     return f"{base}-{uid}"
 
 
+def _build_header_rules_configmap_name(deployment_name: str) -> str:
+    return f"envoy-header-rules-{deployment_name}"
+
+
 def _build_service_name(deployment_name: str) -> str:
     return f"{deployment_name}-svc"
 

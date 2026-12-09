@@ -7,12 +7,14 @@ the exclusion row together with the member's Installation delta.
 
 from __future__ import annotations
 
+from agentclaw.community.core.skill_center.default_skill_allowlist import is_platform_default
 from agentclaw.community.core.repository.implementations.skill_center.bot_mutation_fence import lock_bot_capabilities
 
 from agentclaw.community.core.models.skill import Skill, SkillSet
 from agentclaw.community.core.repository.implementations.skill_center.bot_skillset_installations import (
     center_membership_skill_uuid,
     set_member_skill_ids,
+    resolved_default_members,
 )
 from agentclaw.community.core.repository.implementations.skill_center.skill_mcp_dependencies import (
     skill_projection_mcp_dependency_codes,
@@ -28,6 +30,7 @@ from agentclaw.community.core.repository.capability_desired_state_types import (
     DesiredStateMutation,
 )
 from agentclaw.community.core.skill_center.errors import (
+    SkillSetControlPlaneConflictError,
     SkillSetControlPlaneNotFoundError,
 )
 from agentclaw.community.core.skill_center.offline_policy import require_skill_online
@@ -75,12 +78,14 @@ class DefaultExclusionCommands:
     ) -> DesiredStateMutation:
         """The Default Set's per-Bot deactivation of one member (spec E.11).
 
-        Exclusion row + Installation delta commit together: the member's
-        Installation row is the Set's claim (R1 forbids a direct one), so the
-        exclusion retires it in the same transaction.
+        Commit the exclusion and retire the Default's installation when no
+        other applicable active Set supplies the Skill.
         """
         with self._skill_mutation_session() as session:
             lock_bot_capabilities(session, bot_id=bot_id, entity_id=owner_id)
+            eligibility = self._locked_default_skill_eligibility(
+                session, bot_id=bot_id, owner_id=owner_id, env=get_current_env(),
+            )
             default_exclusions.lock_skill_exclusions(
                 session, bot_id=bot_id, owner_id=owner_id,
                 skill_id=int(skill_id) if str(skill_id).isdecimal() else -1,
@@ -102,6 +107,11 @@ class DefaultExclusionCommands:
                 or int(skill_id) not in self._teardown_ids(session, {int(row.id)})
             ):
                 return DesiredStateMutation(_item(row), False, old)
+            platform_default = is_platform_default(row.is_default, row.user_id, row.bolt_id)
+            if platform_default:
+                resolved, _ = resolved_default_members(self._scope, session, skill_set_id=int(row.id))
+                if not eligibility.allows_member(int(skill_id), resolved):
+                    return DesiredStateMutation(_item(row), False, old)
             created = default_exclusions.exclude_skill(
                 session, bot_id=bot_id, owner_id=owner_id,
                 set_id=int(row.id), skill_id=int(skill_id),
@@ -111,32 +121,29 @@ class DefaultExclusionCommands:
             released = self._skill_mcp_codes(
                 session, skill_id, allow_unresolvable_center=True
             )
-            skill = (
-                self._scope(session.query(Skill), Skill)
-                .filter(Skill.id == int(skill_id))
-                .with_for_update()
-                .one_or_none()
+            skill_key = int(skill_id)
+            source = old.installation_sources.get(skill_key)
+            # Bot-owned Defaults predate provenance. Keep their explicit
+            # opt-out behavior for historical rows with no recorded source.
+            legacy_installation = (
+                not platform_default and source is None and skill_key in old.installations
             )
-            membership_skill_uuid = (
-                center_membership_skill_uuid(skill) if skill is not None else None
-            )
-            active_ordinary_claim = any(
-                old.set_active[set_id]
-                and any(
-                    member[0] == int(skill_id)
-                    or (
-                        membership_skill_uuid is not None
-                        and member[2] == membership_skill_uuid
+            if legacy_installation or source == (SkillInstallationSourceKind.DEFAULT, int(row.id)):
+                other_sets = [
+                    candidate for candidate in self._bot_sets(
+                        session, bot_id=bot_id, owner_id=owner_id, engine_type=engine_type,
+                        default_engine_types=default_engine_types,
                     )
-                    for member in members
-                )
-                for set_id, members in old.memberships.items()
-            )
-            if not active_ordinary_claim:
-                skill_installations.uninstall(
-                    session, bot_id=bot_id, owner_id=owner_id,
-                    env=get_current_env(), skill_ids={int(skill_id)},
-                )
+                    if candidate.id != row.id
+                ]
+                if not self._has_active_skill_set_claim(
+                    session, bot_sets=other_sets, skill_id=skill_key, bot_id=bot_id,
+                    owner_id=owner_id, eligibility=eligibility, source=source,
+                ):
+                    skill_installations.uninstall(
+                        session, bot_id=bot_id, owner_id=owner_id,
+                        env=get_current_env(), skill_ids={skill_key},
+                    )
             session.flush()
             return DesiredStateMutation(
                 _item(row), True, old, mcp_codes=released
@@ -156,6 +163,9 @@ class DefaultExclusionCommands:
         it — a Default Set is always active."""
         with self._skill_mutation_session() as session:
             lock_bot_capabilities(session, bot_id=bot_id, entity_id=owner_id)
+            eligibility = self._locked_default_skill_eligibility(
+                session, bot_id=bot_id, owner_id=owner_id, env=get_current_env(),
+            )
             excluded_default_ids = default_exclusions.lock_skill_exclusions(
                 session, bot_id=bot_id, owner_id=owner_id,
                 skill_id=int(skill_id) if str(skill_id).isdecimal() else -1,
@@ -176,23 +186,24 @@ class DefaultExclusionCommands:
             )
             if skill is None:
                 raise SkillSetControlPlaneNotFoundError()
+            if eligibility.snapshot.rules and is_platform_default(row.is_default, row.user_id, row.bolt_id):
+                resolved, _ = resolved_default_members(self._scope, session, skill_set_id=int(row.id))
+                if not eligibility.allows_member(int(skill_id), resolved):
+                    raise SkillSetControlPlaneConflictError("DEFAULT_SKILL_OWNER_NOT_ALLOWED")
             require_skill_online(skill)
             membership_skill_uuid = center_membership_skill_uuid(skill)
             member_ids = set_member_skill_ids(
                 self._scope, session, skill_set_id=int(row.id)
             )
             if int(row.id) in excluded_default_ids and int(skill_id) in member_ids:
-                references = self._skill_referencing_set_ids(
-                    session, skill_id=int(skill_id), skill_uuid=skill.skill_uuid
-                )
                 active_set_claim = self._has_active_skill_set_claim(
                     session,
                     bot_sets=self._bot_sets(
                         session, bot_id=bot_id, owner_id=owner_id,
                         engine_type=engine_type, default_engine_types=default_engine_types,
                     ),
-                    membership_set_ids=references, skill_id=int(skill_id),
-                    bot_id=bot_id, owner_id=owner_id,
+                    skill_id=int(skill_id), bot_id=bot_id, owner_id=owner_id,
+                    eligibility=eligibility, source=old.installation_sources.get(int(skill_id)),
                 )
                 require_can_join_set(
                     is_directly_active=(
@@ -219,6 +230,7 @@ class DefaultExclusionCommands:
                 self._require_unique_runtime_names(
                     session, bot_id=bot_id, owner_id=owner_id,
                     candidate_ids={int(skill_id)},
+                    eligibility=eligibility,
                     engine_type=engine_type, default_engine_types=default_engine_types,
                 )
                 skill_installations.install(

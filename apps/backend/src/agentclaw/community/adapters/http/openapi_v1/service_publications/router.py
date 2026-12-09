@@ -33,7 +33,8 @@ from agentclaw.community.api.service_edit_lock_service import (
 )
 from agentclaw.community.log import get_logger
 from agentclaw.community.adapters.http.openapi_v1.response_envelope import trace_id
-from agentclaw.community.adapters.http.openapi_v1.responses import mapped_error_response
+from agentclaw.community.adapters.http.openapi_v1.responses import error_response_for, mapped_error_response
+from agentclaw.community.core.service_bot.errors import ServicePublicationStaleVersionError
 from agentclaw.community.di import Injected
 
 from .schemas import (
@@ -113,6 +114,103 @@ async def upgrade_publication(
         owner_id=owner_id,
     )
     return envelope(ServicePublication.model_validate(result), request)
+
+
+@router.get(
+    "/{publication_id}/progress",
+    response_model=Envelope[dict[str, Any]],
+)
+@envelope_errors
+async def get_publish_progress(
+    bot_id: BotIdPath,
+    publication_id: PublicationIdPath,
+    request: Request,
+    actor_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    facade: ServicePublicationFacadeProtocol = Injected(
+        ServicePublicationFacadeProtocol
+    ),
+) -> Envelope[dict[str, Any]]:
+    """Read-only batched publish progress for one service-Bot publication.
+
+    Returns the BaaS publish-workflow progress (overall progress, per-stage and
+    per-batch device breakdown, failed/skipped devices). Does not advance the
+    publication. Only publications with a BaaS publish workflow (the online
+    release, or the verify pre-publish) carry progress; others raise 409.
+    """
+    progress = facade.get_publish_progress(
+        bot_id,
+        publication_id,
+        actor_id=actor_id,
+        owner_id=owner_id,
+    )
+    return envelope(progress, request)
+
+
+@router.get(
+    "/{publication_id}/can-rollback",
+    response_model=Envelope[dict[str, Any]],
+)
+@envelope_errors
+async def can_rollback_publication(
+    bot_id: BotIdPath,
+    publication_id: PublicationIdPath,
+    request: Request,
+    actor_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    facade: ServicePublicationFacadeProtocol = Injected(
+        ServicePublicationFacadeProtocol
+    ),
+) -> Envelope[dict[str, Any]]:
+    """Read-only rollback eligibility for one service-Bot publication.
+
+    ADMIN-gated. Returns {can_rollback, target_publish_id, target_version,
+    reason}. Only a SUCCESS publication whose previous formal version is still
+    UPGRADED with a build artifact can roll back (the in-place sandbox is live).
+    FAILED / in-progress publications are not rollback-eligible and never surface
+    the rollback action.
+    """
+    result = facade.can_rollback(
+        bot_id,
+        publication_id,
+        actor_id=actor_id,
+        owner_id=owner_id,
+    )
+    return envelope(result, request)
+
+
+@router.post(
+    "/{publication_id}/rollback",
+    response_model=Envelope[dict[str, Any]],
+    status_code=202,
+)
+@envelope_errors
+async def rollback_publication(
+    bot_id: BotIdPath,
+    publication_id: PublicationIdPath,
+    request: Request,
+    actor_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    facade: ServicePublicationFacadeProtocol = Injected(
+        ServicePublicationFacadeProtocol
+    ),
+) -> Envelope[dict[str, Any]]:
+    """Roll a SUCCESS publication back to the previous formal version.
+
+    ADMIN-gated. Atomically demotes the current version to DRAFT and restores the
+    previous UPGRADED version to SUCCESS, then re-deploys the target version's
+    artifact to the live in-place sandbox and drives ONLINE_PUB→SUCCESS via a
+    durable progress poll. Returns the rollback result (rolled_back/target publish
+    ids, deploy status). The progress of the target version can be tracked via
+    GET /{publication_id}/progress using target_publish_id.
+    """
+    result = await facade.rollback_publish(
+        bot_id,
+        publication_id,
+        actor_id=actor_id,
+        owner_id=owner_id,
+    )
+    return accepted(result, request)
 
 
 @router.get("", response_model=Envelope[ServicePublicationList])
@@ -305,6 +403,15 @@ async def reset_failed_publication_to_draft(
             actor_id=actor_id, entity_id=owner_id,
         )
         data = ServicePublication.model_validate(result)
+    except ServicePublicationStaleVersionError as exc:
+        # 版本最新性守卫拒绝：原因携带具体版本号（「已有更新的版本 vN，不能退回
+        # 草稿」），公共信封在域内直接透传，不落全局 conflict 族固定文案
+        # （OpenSpec add-reset-draft-newer-version-guard，design D2/D4）。
+        logger.warning(
+            "service_publication.reset.failed fields=%s error_type=%s status=409 elapsed_ms=%.3f",
+            fields, type(exc).__name__, (monotonic() - started) * 1000,
+        )
+        return error_response_for(409, str(exc), request)
     except Exception as exc:
         response = mapped_error_response(exc, request)
         logger.warning(

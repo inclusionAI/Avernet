@@ -15,6 +15,7 @@ import { TodoInteractionPanel } from './components/TodoInteractionPanel';
 import { TodoProductInteractionComposer, TodoProductInteractionPanel } from './components/TodoProductInteractionPanel';
 import { TodoProgressPanel } from './components/TodoProgressPanel';
 import { useTodoDetailParticipants } from './components/useTodoDetailParticipants';
+import { readTodoListRouteState, todoListRouteSearch } from './todoListQuery';
 
 type DetailView = 'progress' | 'interactions' | 'artifacts';
 
@@ -33,11 +34,13 @@ export default function TodoDetailPage() {
   const [view, setView] = useState<DetailView>('progress');
   const [rejectionMode, setRejectionMode] = useState(false);
   const [rejectionMessage, setRejectionMessage] = useState('');
+  const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const [selectedTargets, setSelectedTargets] = useState<TodoAcceptanceTarget[]>([]);
   const [rejectionDecisionId, setRejectionDecisionId] = useState<string | null>(null);
   const approvalDecisionId = useRef<string | null>(null);
   const detail = useTodoDetail(todoId || null);
   const { owners, ownerBotUserIdMap } = useTodoDetailParticipants(detail.selectedTodo?.spaceId);
+  const returnSearch = todoListRouteSearch(readTodoListRouteState(location.search));
 
   const todo = useMemo(() => {
     const selectedTodo = detail.selectedTodo;
@@ -52,9 +55,9 @@ export default function TodoDetailPage() {
   useEffect(() => {
     setRejectionMode(false);
     setRejectionMessage('');
+    setDescriptionExpanded(false);
     setSelectedTargets([]);
     setRejectionDecisionId(null);
-    approvalDecisionId.current = null;
   }, [todoId]);
 
   useEffect(() => {
@@ -119,14 +122,29 @@ export default function TodoDetailPage() {
         </div>
       ) : todo ? (
         <>
-          <TodoDetailHeader todo={todo} />
+          <TodoDetailHeader todo={todo} returnSearch={returnSearch} />
 
           <div className="mx-auto flex w-full max-w-[1200px] flex-col items-start gap-6 px-4 py-6 sm:px-6 lg:flex-row lg:px-10">
             <div className="min-w-0 flex-1 space-y-5">
               <section aria-label="待办概要">
-                <p className="m-0 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+                <p
+                  className={[
+                    'm-0 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground',
+                    !descriptionExpanded && todo.description.length > 240 ? 'line-clamp-6' : '',
+                  ].join(' ')}
+                >
                   {todo.description || '暂无描述'}
                 </p>
+                {todo.description.length > 240 ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="mt-1 h-auto px-0 text-xs text-primary hover:bg-transparent"
+                    onClick={() => setDescriptionExpanded((expanded) => !expanded)}
+                  >
+                    {descriptionExpanded ? '收起详情' : '展开详情'}
+                  </Button>
+                ) : null}
               </section>
 
               <Card className="overflow-hidden rounded-xl border-border shadow-none">
@@ -155,7 +173,7 @@ export default function TodoDetailPage() {
                         loading={detail.progressLoading}
                         error={detail.progressError}
                         onRetry={() => void detail.refreshProgress()}
-                        onExpandStage={(stageCode) => void detail.refreshProgress(stageCode)}
+                        onExpandStage={(stageCode) => detail.refreshProgress(stageCode)}
                       />
                       {todo.status === 'pending_action' && isLegacyAcceptanceRuntime ? (
                         <TodoAcceptanceActions
@@ -175,7 +193,7 @@ export default function TodoDetailPage() {
                     <TodoProductInteractionPanel
                       todoId={todoId || ''}
                       interactions={detail.productInteractionPage?.items ?? []}
-                      artifacts={detail.artifacts}
+                      artifacts={detail.productInteractionPage?.artifacts ?? []}
                       canSend={detail.productInteractionPage?.canSend ?? false}
                       blockingInteractionId={detail.productInteractionPage?.blockingInteractionId}
                       todoStatus={todo.status}
@@ -225,6 +243,7 @@ export default function TodoDetailPage() {
                   {view === 'artifacts' ? (
                     <TodoArtifactList
                       artifacts={detail.artifacts}
+                      stages={detail.progress?.stages ?? []}
                       loading={detail.artifactsLoading}
                       error={detail.artifactsError}
                       onRetry={detail.refreshArtifacts}

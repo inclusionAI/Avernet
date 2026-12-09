@@ -3,9 +3,28 @@ import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
 import { useWorkflowCreation } from '@/hooks/taskEscortParity/useWorkflowCreation';
 import { WorkspaceHeader } from '@/pages/TaskEscort/WorkspaceHeader';
 import { workflowAuthoringService } from '@/services/taskEscortParity/workflowAuthoringService';
+import { workflowCreationPermissionService } from '@/services/taskEscortParity/workflowCreationPermissionService';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 
+jest.mock('@/hooks/taskEscortParity/useWorkflowCreationBots', () => ({
+  useWorkflowCreationBots: jest.fn(() => ({
+    options: [{ id: 'bot-a', name: '发布助手' }],
+    loading: false,
+    error: undefined,
+    ready: true,
+    retry: jest.fn(),
+  })),
+}));
+jest.mock('@/services/taskEscortParity/workflowCreationPermissionService', () => ({
+  workflowCreationPermissionService: { grant: jest.fn() },
+}));
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.scrollIntoView ??= () => undefined;
+async function selectBot() {
+  fireEvent.keyDown(screen.getByRole('combobox', { name: '当前空间 Bot' }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('option', { name: /发布助手.*bot-a/ }));
+}
 jest.mock(
   '@/services/taskEscortParity/workflowAuthoringService',
   () => ({
@@ -17,7 +36,6 @@ jest.mock(
       waitForGeneration: jest.fn(),
       cancelGeneration: jest.fn(),
       applyGeneration: jest.fn(),
-      listCloneCandidates: jest.fn(),
       readClonePreview: jest.fn(),
       readBaseline: jest.fn(),
       resumeGeneration: jest.fn(),
@@ -35,6 +53,7 @@ const spec = {
 const rows = [{ id: 'source', title: '原工作流', runCount: null, lastStatus: null, ownerId: 'owner' }];
 const makeContext = (overrides: Partial<TaskEscortParityContext> = {}): TaskEscortParityContext => ({
   scopeKey: 'user-a:space-a',
+  spaceId: 'space-a',
   ready: false,
   creationReady: true,
   userId: 'user-a',
@@ -55,10 +74,11 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 function fill(result: { current: ReturnType<typeof useWorkflowCreation> }) {
-  act(() => result.current.update({ workflowId: ' new-flow ', title: ' 新工作流 ' }));
+  act(() => result.current.update({ workflowId: ' new-flow ', title: ' 新工作流 ', botId: 'bot-a' }));
 }
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(workflowCreationPermissionService.grant).mockResolvedValue(undefined);
   service.createBlank.mockResolvedValue(spec);
   service.createFromSpec.mockResolvedValue(spec);
   service.createFromExisting.mockResolvedValue({
@@ -86,6 +106,9 @@ it('creates from an empty list using explicit identity, refreshes and opens the 
     { workflowId: 'new-flow', title: '新工作流' },
     { user_id: 'user-a' },
     expect.any(AbortSignal),
+  );
+  expect(workflowCreationPermissionService.grant).toHaveBeenCalledWith(
+    'new-flow', { botOwnerId: 'user-a', botId: 'bot-a' }, 'user-a', expect.any(AbortSignal),
   );
   expect(context.refreshWorkflows).toHaveBeenCalledTimes(1);
   expect(context.navigate).toHaveBeenCalledWith('editor', { workflowId: 'new-flow' });
@@ -224,6 +247,7 @@ it('submits a new ID/title and the selected source ID through the clone service'
     expect.any(AbortSignal),
   );
   expect(service.createBlank).not.toHaveBeenCalled();
+  expect(workflowCreationPermissionService.grant).toHaveBeenCalledTimes(1);
   expect(context.navigate).toHaveBeenCalledWith('editor', { workflowId: 'new-flow' });
 });
 
@@ -241,11 +265,7 @@ it('requires a source distinct from the target and preserves selected source aft
   expect(result.current.form.sourceWorkflowId).toBe('source');
 });
 
-it('reads real clone candidates independently of the empty workspace list, searches and previews the selection', async () => {
-  service.listCloneCandidates.mockResolvedValue([
-    { workflowId: 'source', title: '原工作流', packId: 'source-pack', updatedAt: 1 },
-    { workflowId: 'another', title: '其他来源', packId: null, updatedAt: 2 },
-  ]);
+it('uses the shared current-space workflow list and previews the selected source', async () => {
   service.readClonePreview.mockResolvedValue({
     sourceWorkflowId: 'source',
     sourcePackId: 'source-pack',
@@ -254,11 +274,10 @@ it('reads real clone candidates independently of the empty workspace list, searc
     scriptCount: 2,
   });
   const context = makeContext();
-  render(<WorkspaceHeader page="runs" context={context} workflows={[]} selectWorkflow={jest.fn()} />);
+  render(<WorkspaceHeader page="runs" context={context} workflows={rows} selectWorkflow={jest.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: '新建工作流' }));
   fireEvent.click(screen.getByRole('button', { name: '基于已有工作流' }));
   expect(await screen.findByRole('button', { name: /原工作流/ })).toBeInTheDocument();
-  expect(service.listCloneCandidates).toHaveBeenCalledWith({ user_id: 'user-a' }, expect.any(AbortSignal));
   fireEvent.change(screen.getByRole('searchbox', { name: '搜索源工作流' }), { target: { value: 'SOURCE' } });
   expect(screen.queryByRole('button', { name: /其他来源/ })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /原工作流/ }));
@@ -266,6 +285,7 @@ it('reads real clone candidates independently of the empty workspace list, searc
   expect(service.readClonePreview).toHaveBeenCalledWith('source', { user_id: 'user-a' }, expect.any(AbortSignal));
   fireEvent.change(screen.getByRole('textbox', { name: '工作流 ID' }), { target: { value: 'new-flow' } });
   expect(screen.getByRole('textbox', { name: '工作流名称' })).toHaveValue('原工作流');
+  await selectBot();
   fireEvent.click(screen.getByRole('button', { name: '创建' }));
   await waitFor(() => expect(service.createFromExisting).toHaveBeenCalledTimes(1));
   expect(service.createFromExisting).toHaveBeenCalledWith(
@@ -283,6 +303,7 @@ it('closes a pending create via the header and ignores the late response', async
   fireEvent.click(screen.getByRole('button', { name: '新建工作流' }));
   fireEvent.change(screen.getByRole('textbox', { name: '工作流 ID' }), { target: { value: 'new-flow' } });
   fireEvent.change(screen.getByRole('textbox', { name: '工作流名称' }), { target: { value: '新工作流' } });
+  await selectBot();
   fireEvent.click(screen.getByRole('button', { name: '创建' }));
   const signal = service.createBlank.mock.calls[0][2]!;
   fireEvent.click(screen.getByRole('button', { name: '取消' }));

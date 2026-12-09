@@ -18,6 +18,7 @@ beforeEach(async () => {
 afterEach(async () => { await db.close(); });
 
 it('does not fall back to a legacy journal and does not change legacy readers', async () => {
+  expect(await readRunRecoveryLaunchEvidence(db, run, key, { rejectInvalid: true })).toBeNull();
   await insertRunRecoveryLaunchEvidence(db, run, digest);
   expect(await readRunRecoveryLaunchEvidence(db, run, key)).toBeNull();
   expect(await readRunRecoveryLaunchEvidence(db, run)).toBe(digest);
@@ -26,6 +27,7 @@ it('does not fall back to a legacy journal and does not change legacy readers', 
   expect(isReservedRecoveryLaunchEvent(event.event_id, event.event_type)).toBe(true);
   expect(await readRunRecoveryLaunchEvidence(db, run, key)).toBe(digest);
   expect(await readRunRecoveryLaunchEvidence(db, run, otherKey)).toBeNull();
+  await expect(readRunRecoveryLaunchEvidence(db, run, otherKey, { rejectInvalid: true })).rejects.toMatchObject({ code: 'invalid_source' });
   expect(await readRunRecoveryLaunchEvidence(db, { ...run, id: 102 }, key)).toBeNull();
 });
 
@@ -39,4 +41,7 @@ it('rejects edits and copied authenticated payloads even when the event locator 
   await db.exec('UPDATE flow_events SET data_json=? WHERE flow_id=?', [event.data_json, copy.flow_id]);
   expect(await readRunRecoveryLaunchEvidence(db, run, key)).toBeNull();
   expect(await readRunRecoveryLaunchEvidence(db, copy, key)).toBeNull();
+  for (const subject of [run, copy]) {
+    await expect(readRunRecoveryLaunchEvidence(db, subject, key, { rejectInvalid: true })).rejects.toMatchObject({ code: 'invalid_source' });
+  }
 });

@@ -245,6 +245,116 @@ async fn two_collisions_refresh_the_tail_without_waiting_after_selection() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn an_inbox_uses_the_grant_generation_and_rejects_an_older_writer() {
+    let store = Arc::new(Recorder::default());
+    let old = provider_with_clock(&store, Arc::new(FixedInboxClock(100)))
+        .with_write_generation(std::num::NonZeroU64::new(1).unwrap(), || true);
+    let active = provider_with_clock(&store, Arc::new(FixedInboxClock(10)))
+        .with_write_generation(std::num::NonZeroU64::new(4).unwrap(), || true);
+    seed(&store, SID).await;
+    seed(&store, SID_B).await;
+    let key = layout().inbox(&Sid(SID.into())).unwrap();
+
+    assert_eq!(old.append_stream(delta(SID, 1)).await.unwrap().token.value, "1-100");
+    assert_eq!(active.append_stream(delta(SID, 2)).await.unwrap().token.value, "4-10");
+    assert_eq!(active.append_stream(delta(SID, 3)).await.unwrap().token.value, "4-11");
+    assert_eq!(
+        old.append_stream(delta(SID, 4)).await,
+        Err(StoreError::NotApplied { code: "cell_write_fenced".into() }),
+    );
+
+    let entries = store.model.range(
+        &key, Bound::Unbounded, Bound::Unbounded, NonZeroU32::new(10).unwrap(), false,
+    ).await.unwrap().entries;
+    let actual: Vec<_> = entries.into_iter().map(|row| (row.id.major, row.id.minor)).collect();
+    assert_eq!(actual, [(1, 100), (4, 10), (4, 11)]);
+    assert_eq!(count(&store, "stream.append", &key), 5);
+    assert_eq!(
+        old.append_stream(delta(SID_B, 1)).await,
+        Err(StoreError::NotApplied { code: "cell_write_fenced".into() }),
+    );
+    let second_key = layout().inbox(&Sid(SID_B.into())).unwrap();
+    assert_eq!(count(&store, "stream.append", &second_key), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn revoked_callback_does_not_mutate_the_inbox_and_remains_fenced_after_retry() {
+    let store = Arc::new(Recorder::default());
+    let permitted = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let active = provider_with_clock(&store, Arc::new(FixedInboxClock(10)))
+        .with_write_generation(std::num::NonZeroU64::new(4).unwrap(), {
+            let permitted = permitted.clone();
+            move || permitted.load(std::sync::atomic::Ordering::SeqCst)
+        });
+    seed(&store, SID).await;
+
+    let spec_key = layout().spec(&Sid(SID.into())).unwrap();
+    let key = layout().inbox(&Sid(SID.into())).unwrap();
+    let pause = store.pause_after("document.read", &spec_key, 1);
+    let pending = tokio::spawn({
+        let active = active.clone();
+        async move { active.append_stream(delta(SID, 1)).await }
+    });
+    pause.reached().await;
+    permitted.store(false, std::sync::atomic::Ordering::SeqCst);
+    pause.resume();
+
+    let fenced = Err(StoreError::NotApplied { code: "cell_write_fenced".into() });
+    assert_eq!(pending.await.unwrap(), fenced);
+    assert_eq!(active.append_stream(delta(SID, 1)).await, fenced);
+    assert_eq!(count(&store, "stream.append", &key), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn closing_a_writer_does_not_let_a_pending_wake_use_its_old_grant() {
+    let store = Arc::new(Recorder::default());
+    let writer = provider(&store)
+        .with_write_generation(std::num::NonZeroU64::new(4).unwrap(), || true);
+    seed(&store, SID).await;
+    writer.append_stream(delta(SID, 1)).await.unwrap();
+    writer.append_stream(delta(SID, 2)).await.unwrap();
+    assert_eq!(wakes(&store).await, [SID]);
+
+    writer.clone().close_writer().await;
+    tick(51).await;
+    assert_eq!(wakes(&store).await, [SID]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn closing_a_writer_waits_for_an_admitted_write_and_rejects_new_clone_writes() {
+    let store = Arc::new(Recorder::default());
+    let writer = provider(&store)
+        .with_write_generation(std::num::NonZeroU64::new(4).unwrap(), || true);
+    seed(&store, SID).await;
+    let key = layout().inbox(&Sid(SID.into())).unwrap();
+    let pause = store.pause_after("before.stream.append", &key, 1);
+    let outstanding = tokio::spawn({
+        let writer = writer.clone();
+        async move { writer.append_stream(delta(SID, 1)).await }
+    });
+    pause.reached().await;
+
+    let close = writer.close_writer();
+    tokio::pin!(close);
+    assert!(futures::poll!(&mut close).is_pending(), "the write has not settled");
+    assert_eq!(
+        writer.clone().append_stream(delta(SID, 2)).await,
+        Err(StoreError::NotApplied { code: "cell_write_fenced".into() }),
+    );
+    assert_eq!(count(&store, "stream.append", &key), 1);
+    pause.resume();
+    close.await;
+    assert!(matches!(outstanding.await.unwrap(), Err(StoreError::OutcomeUnknown { .. })));
+
+    let entries = store.model.range(
+        &key, Bound::Unbounded, Bound::Unbounded, NonZeroU32::new(10).unwrap(), false,
+    ).await.unwrap().entries;
+    assert_eq!(entries.len(), 1, "only the write admitted before close may settle");
+    assert_eq!(entries[0].id.major, 4);
+    assert!(wakes(&store).await.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
 async fn first_chunks_wake_each_sid_and_later_chunks_share_a_non_sliding_trailing_timer() {
     let store = Arc::new(Recorder::default());
     let p = provider(&store);

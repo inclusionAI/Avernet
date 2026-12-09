@@ -107,7 +107,7 @@ describe('task escort overview layout', () => {
 
   it.each([
     { outcome: 'accepted', response: () => Response.json({ ok: true, messageId: 'receipt-1', newFlowId: null }), message: '尚未确认新 Run' },
-    { outcome: 'sent', response: () => Response.json({ ok: true, outcome: 'sent', messageId: 'receipt-1', newFlowId: null }), message: /^已发送$/ },
+    { outcome: 'sent', response: () => Response.json({ ok: true, outcome: 'sent', messageId: 'receipt-1', newFlowId: null }), message: '重跑命令已发送，尚未确认新 Run。' },
     { outcome: 'uncertain', response: () => Response.json({ error: 'dispatch_uncertain' }, { status: 502 }), message: 'Bot 可能已收到请求' },
   ])('holds an $outcome rerun until the operator revisits and confirms verification', async ({ response, message, outcome }) => {
     mockQueries()
@@ -118,13 +118,20 @@ describe('task escort overview layout', () => {
       .mockImplementationOnce(() => new Promise<Response>(resolve => { respond = resolve }))
       .mockResolvedValueOnce(Response.json({ error: 'dispatch_rejected' }, { status: 502 }))
     vi.stubGlobal('fetch', network)
+    const confirm = vi.fn(() => true).mockReturnValueOnce(false)
+    vi.stubGlobal('confirm', confirm)
     render(<MemoryRouter><OverviewTab workflow={workflow} /></MemoryRouter>)
     const user = userEvent.setup()
     const row = () => within(screen.getByRole('row', { name: /run-1/ }))
-    const rerun = () => row().getByTitle('重跑：重新发送原始命令到 Bot')
+    const rerun = () => row().getByRole('button', { name: '重跑' })
+    await user.click(rerun())
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('确认重跑 run-1？\n发起 Bot：origin:owner'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('在原 Bot 的新会话中，按原工作流和启动参数重新发起整条运行。无法还原启动输入时不会发送。'))
+    expect(network).not.toHaveBeenCalled()
     await user.click(rerun())
     await waitFor(() => expect(network).toHaveBeenCalledExactlyOnceWith('/api/runs/run-1/rerun', expect.objectContaining({
-      method: 'POST', headers: expect.objectContaining({ 'x-run-recovery-csrf': '1' }),
+      method: 'POST', body: '{}', redirect: 'error', credentials: 'include',
+      headers: expect.objectContaining({ 'x-run-recovery-csrf': '1', 'Content-Type': 'application/json' }),
     })))
     await waitFor(() => expect(rerun()).toHaveTextContent('发送中'))
     expect(rerun()).toBeDisabled()

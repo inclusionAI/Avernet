@@ -316,6 +316,9 @@ class AvernetBotPlatform(ChatLegMixin, BotPlatform):
         max_platform_workers: int = _DEFAULT_MAX_PLATFORM_WORKERS,
         chat_timeout_seconds: float = _CHAT_TIMEOUT_SECONDS,
         chat_transport: ChatTransport | None = None,
+        answer_judge_enabled: bool | None = None,
+        answer_judge_retry_timeout_seconds: float | None = None,
+        answer_judge_max_retries: int | None = None,
     ) -> None:
         self._manifest_seam = manifest_seam
         self._bot_service = bot_service
@@ -331,6 +334,28 @@ class AvernetBotPlatform(ChatLegMixin, BotPlatform):
         # path. A configured transport delegates instead. Nothing is
         # allocated for the default case.
         self._chat_transport = chat_transport
+        # Read by the subagent's retry loop: the deployment's eval budget. Kept
+        # as public attributes so the loop resolves run options against the
+        # configured defaults rather than a hard-coded copy.
+        if (answer_judge_enabled is None
+                or answer_judge_retry_timeout_seconds is None
+                or answer_judge_max_retries is None):
+            from agentclaw.community.core.agentswarm.config.settings import (
+                AgentSwarmExecutorConfig,
+            )
+
+            executor = AgentSwarmExecutorConfig()
+            if answer_judge_enabled is None:
+                answer_judge_enabled = executor.answer_judge_enabled
+            if answer_judge_retry_timeout_seconds is None:
+                answer_judge_retry_timeout_seconds = (
+                    executor.answer_judge_retry_timeout_seconds)
+            if answer_judge_max_retries is None:
+                answer_judge_max_retries = executor.answer_judge_max_retries
+        self.answer_judge_enabled = bool(answer_judge_enabled)
+        self.answer_judge_retry_timeout_seconds = float(
+            answer_judge_retry_timeout_seconds)
+        self.answer_judge_max_retries = int(answer_judge_max_retries)
         set_chat_bridge_max_workers(max_platform_workers)
 
     # ── chat ──────────────────────────────────────────────────────────────
@@ -340,17 +365,24 @@ class AvernetBotPlatform(ChatLegMixin, BotPlatform):
              cancel_event: threading.Event | None = None,
              timeout_seconds: float | None = None,
              tenant: str = "",
-             model: str | None = None) -> str:
+             model: str | None = None,
+             continue_session: bool = False) -> str:
         """One chat leg, on the configured transport.
 
         With no transport injected this is the engine leg unchanged. With one
-        injected the leg is delegated, and the session semantics are always
-        ``FRESH``: the subagent never addresses a conversation by name, which is
-        what keeps a retried or respawned turn from inheriting an orphaned one.
+        injected the leg is delegated, and the session semantics are ``FRESH``
+        by default: the subagent never addresses a conversation by name, which
+        is what keeps a retried or respawned turn from inheriting an orphaned
+        one. ``continue_session`` is the deliberate exception — an eval retry
+        re-prompting the same Bot, which must keep what the first leg
+        established.
         """
+        mode = (SessionMode.CONTINUE if continue_session
+                else SessionMode.FRESH)
         if self._chat_transport is None:
             return ChatLegMixin.chat(
                 self, bot_id, message, owner_id,
+                session_mode=mode,
                 session_key=session_key,
                 cancel_event=cancel_event,
                 timeout_seconds=timeout_seconds,
@@ -359,7 +391,7 @@ class AvernetBotPlatform(ChatLegMixin, BotPlatform):
             )
         return self._chat_transport.chat(
             bot_id, message, owner_id,
-            session_mode=SessionMode.FRESH,
+            session_mode=mode,
             session_key=session_key,
             cancel_event=cancel_event,
             timeout_seconds=timeout_seconds,

@@ -10,7 +10,7 @@ import CopyBotModal from '@/components/BotWorkshop/CopyBotModal';
 import CreateBotModal from '@/components/BotWorkshop/CreateBotModal';
 import { ExternalBotPanel } from '@/components/BotWorkshop/ExternalBotPanel';
 import { ServiceBotEvalGateBlockedModal } from '@/components/BotWorkshop/ServiceBotEvaluation/ServiceBotEvalGateBlockedModal';
-import { ServicePublicationDrawer } from '@/components/BotWorkshop/ServicePublicationDrawer';
+import { PublishProgressModal } from '@/components/BotWorkshop/PublishProgressModal';
 import { BotGeneralConfigDialog } from '@/components/CollaborationPrivacy/BotGeneralConfigDialog';
 import { PageHeader } from '@/components/Common/PageHeader';
 import { Button } from '@/components/ui/Button';
@@ -44,10 +44,12 @@ const BotWorkshopPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅挂载一次性消费,workshop 方法每渲染重建不进依赖。
   }, []);
   const [evalGateModalBot, setEvalGateModalBot] = useState<BotDomain>();
+  const [publishProgress, setPublishProgress] = useState<
+    { bot: BotDomain; publicationId: number; internalStatus?: string; version?: number } | undefined
+  >();
   const [generalConfigBot, setGeneralConfigBot] = useState<BotDomain>();
   const [basicInfoBot, setBasicInfoBot] = useState<BotDomain>();
   const [containerBot, setContainerBot] = useState<BotDomain>();
-  const [publicationDetailBot, setPublicationDetailBot] = useState<BotDomain>();
   const [activeTab, setActiveTab] = useState<BotManagementTab>('tc');
   const showBotLogs = getCapabilities().getLoginStrategy().value === 'ace-gateway';
   const effectiveTab = workshop.currentSpaceKind === 'personal' ? activeTab : 'tc';
@@ -67,10 +69,14 @@ const BotWorkshopPage: React.FC = () => {
     if (workshop.canEnterDetail(bot)) workshop.openDetail(bot);
     else setBasicInfoBot(bot);
   };
-  const openEvaluation = (bot: BotDomain, tab?: 'simple_cert_submit' | 'eval_history') => {
+  const openEvaluation = (
+    bot: BotDomain,
+    tab?: 'simple_cert_submit' | 'restart_eval' | 'eval_history',
+  ) => {
     const version = bot.publicationVersion ?? bot.liveVersion ?? 'latest';
     const params = new URLSearchParams();
     if (bot.ownerId) params.set('owner_id', bot.ownerId);
+    // 评测详情页自身读取 detail.tabs，再决定认证或标准评测的可选视图。
     if (tab) params.set('tab', tab);
     const query = params.toString();
     history.push(
@@ -162,8 +168,6 @@ const BotWorkshopPage: React.FC = () => {
                       canEnterDetail={workshop.canEnterDetail}
                       onConversation={workshop.openConversation}
                       canOpenConversation={workshop.canOpenConversation}
-                      onHealthCheck={workshop.openHealthCheck}
-                      getHealthCheckAvailability={workshop.getHealthCheckAvailability}
                       onOpenLogs={showBotLogs ? workshop.openLogs : undefined}
                       getLogAction={showBotLogs ? workshop.logActionFor : undefined}
                       onOpenTaskInstances={workshop.openTaskInstances}
@@ -184,7 +188,7 @@ const BotWorkshopPage: React.FC = () => {
                       onGeneralConfig={setGeneralConfigBot}
                       onPublicationChanged={() => workshop.retry({ silent: true })}
                       onPublicationGateBlocked={setEvalGateModalBot}
-                      onPublicationDetail={setPublicationDetailBot}
+                      onViewPublishProgress={(bot, publicationId, internalStatus, version) => setPublishProgress({ bot, publicationId, internalStatus, version })}
                       onOpenEvaluation={openEvaluation}
                       onOpenEvalHistory={openEvaluationHistory}
                       onAction={workshop.runAction}
@@ -265,13 +269,14 @@ const BotWorkshopPage: React.FC = () => {
           <BotGeneralConfigDialog bot={generalConfigBot} onClose={() => setGeneralConfigBot(undefined)} />
         ) : null}
         <BotBasicInfoDrawer bot={basicInfoBot} onClose={() => setBasicInfoBot(undefined)} />
-        {/* 服务发布详情/失败详情承载面：状态菜单「查看发布详情」进入，退回草稿等操作后刷新库存。 */}
-        <ServicePublicationDrawer
-          bot={publicationDetailBot}
-          onClose={() => setPublicationDetailBot(undefined)}
-          onChanged={async () => {
-            await workshop.retry({ silent: true });
-          }}
+        <PublishProgressModal
+          bot={publishProgress?.bot}
+          publicationId={publishProgress?.publicationId}
+          version={publishProgress?.version}
+          internalStatus={publishProgress?.internalStatus}
+          userId={workshop.currentUserId}
+          onRollbackSuccess={() => void workshop.retry()}
+          onClose={() => setPublishProgress(undefined)}
         />
         <ContainerInstancesModal
           bot={containerBot}

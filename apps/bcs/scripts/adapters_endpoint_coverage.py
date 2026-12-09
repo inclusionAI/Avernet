@@ -2,12 +2,13 @@
 """Adapters HTTP endpoint coverage report (e2e).
 
 End-point-level coverage (not line coverage): of all HTTP routes registered in
-bcs-http's router.rs, which ones does the e2e suite actually exercise?
+the tracked HTTP router sources, which ones does the e2e suite actually exercise?
 
 Two inputs:
-  1. The registered endpoint set — parsed from router.rs and its explicit
-     `.merge(routes::<module>::router())` mounts. Unmounted route modules are
-     not included. This covers build_api_routes; it is not a Rust AST parser.
+  1. The registered endpoint set — parsed from bcs-http, the v1 message
+     delivery module and explicit `.merge(routes::<module>::router())` mounts. Unmounted route modules are
+     not included. Overlapping sources count each (method, path) only once.
+     This covers build_api_routes; it is not a Rust AST parser.
   2. The set of endpoints actually hit — preferably read from the structured
      `bcs_http_access` request-start log. Older logs fall back to the
      `[→BCS] METHOD PATH` marker emitted by debug_middleware. Concrete paths and
@@ -28,6 +29,14 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+
+# Moving the five public delivery operations to their v1 adapter must not
+# remove them from the existing 100% endpoint-coverage gate.
+HTTP_ADAPTERS = Path(__file__).resolve().parents[1] / "crates/adapters/http"
+DEFAULT_ROUTER_SOURCES = (
+    HTTP_ADAPTERS / "bcs-http/src/router.rs",
+    HTTP_ADAPTERS / "bcs-api-http/src/v1/openapi/routes/message_deliveries.rs",
+)
 
 # method helpers allowed in axum routing::get/post/put/patch/delete. `any` is
 # excluded on purpose — neither shows up here (all routes use the typed helpers).
@@ -297,7 +306,7 @@ def probe_overcount(endpoints, base_url, verbose=False):
             "probe: %d parsed route(s) returned plain 404 (ignored as over-count):\n"
             % len(fake))
         for ep in fake:
-            sys.stderr.write("  %s %s  (router.rs:%d)\n" % (ep.method, ep.path, ep.line))
+            sys.stderr.write("  %s %s  (source line %d)\n" % (ep.method, ep.path, ep.line))
     return real, fake
 
 
@@ -394,7 +403,7 @@ def build_full_txt(summary_lines, per_method, covered_eps, uncov_eps, cov):
     lines.append("")
     lines.append("Uncovered endpoints (%d):" % len(uncov_eps))
     for e in uncov_eps:
-        lines.append("  ✗ %-6s %-44s  %s  (router.rs:%d)"
+        lines.append("  ✗ %-6s %-44s  %s  (source line %d)"
                      % (e.method, e.path, e.handler, e.line))
     if cov.unmatched_hits:
         lines.append("")
@@ -469,11 +478,8 @@ def build_xml(summary_lines, per_method, covered_eps, uncov_eps, args, endpoints
 
 def main():
     ap = argparse.ArgumentParser(description="adapters HTTP endpoint coverage report")
-    here = os.path.dirname(os.path.abspath(__file__))
-    bcs = os.path.dirname(here)
-    ap.add_argument("--router", default=os.path.join(
-        bcs, "crates/adapters/http/bcs-http/src/router.rs"),
-        help="path to bcs-http router.rs")
+    ap.add_argument("--router", dest="router_sources", action="append", type=Path,
+                    help="router source to scan (repeatable; defaults to the tracked HTTP surfaces)")
     ap.add_argument("--log", help="path to singlebox bcs.log with BCS_DEBUG hits")
     ap.add_argument("--out-txt", help="write full text report (with per-endpoint detail) here")
     ap.add_argument("--out-xml", help="write structured XML report here")
@@ -488,10 +494,17 @@ def main():
     if args.min < 0 or args.min > 100:
         ap.error("--min must be between 0 and 100")
 
-    endpoints = parse_router(args.router)
-    if not endpoints:
-        sys.stderr.write("ERROR: parsed 0 endpoints from %s\n" % args.router)
-        sys.exit(2)
+    sources = args.router_sources or DEFAULT_ROUTER_SOURCES
+    by_key = {}
+    for source in sources:
+        parsed = parse_router(source)
+        if not parsed:
+            ap.error(f"parsed 0 endpoints from {source}")
+        # A module can be both mounted by another source and listed explicitly.
+        for endpoint in parsed:
+            by_key.setdefault(endpoint.key(), endpoint)
+    endpoints = list(by_key.values())
+    args.router = ", ".join(map(str, sources))  # Label in the text and XML reports.
 
     if args.probe:
         endpoints, fake = probe_overcount(endpoints, args.probe_base, verbose=True)

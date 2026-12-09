@@ -30,6 +30,33 @@ def _run(coro):
     return asyncio.new_event_loop().run_until_complete(coro)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "detail", "error"),
+    [
+        (404, "API Key 不存在", OpenApiBadRequestError),
+        (401, "Unauthorized", OpenApiAuthError),
+        (403, "Forbidden", OpenApiAuthError),
+        (502, "Bad Gateway", OpenApiServerError),
+    ],
+)
+async def test_revoke_keeps_unrelated_baas_errors(status, detail, error):
+    adapter = _adapter(lambda _: httpx.Response(status, json={"detail": detail}))
+    with pytest.raises(error):
+        await adapter.revoke(bcs_bot_id="bot:owner", cookie="sess=1", referer="http://b/")
+
+
+@pytest.mark.asyncio
+async def test_revoke_is_idempotent_when_baas_reports_absent_grant():
+    responses = iter((
+        httpx.Response(200, json={"code": 0}),
+        httpx.Response(404, json={"detail": "bot_id 不在 allowed_bots 中"}),
+    ))
+    adapter = _adapter(lambda _: next(responses))
+    for _ in range(2):
+        await adapter.revoke(bcs_bot_id="bot:owner", cookie="sess=1", referer="http://b/")
+
+
 def test_parse_bot_id():
     assert parse_bot_id("bot9:ent1") == ("bot9", "ent1")
 

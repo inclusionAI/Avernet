@@ -194,6 +194,7 @@ from agentclaw.community.core.cron.errors import (
     CronApiTimeoutError,
     CronRelayError,
 )
+from agentclaw.community.api.cli_market_service import CliMarketEntryNotFoundError
 from agentclaw.community.api.acli_cli_service import (
     AcliBotNotRunningError,
     AcliCliNameMismatchError,
@@ -210,6 +211,8 @@ from agentclaw.community.api.acli_cli_service import (
     AcliOperationNotFoundError,
     AcliRequestRejectedError,
     AcliStageNotAllowedError,
+    CliDeliveryNotRetryableError,
+    CliDeliverySupersededError,
 )
 from agentclaw.community.core.caller_identity.contracts import (
     CallerCallTypeInvalidError,
@@ -425,6 +428,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     AcliGrantSyncError: (502, "The CLI grant could not be synchronized"),
     AcliMarketNotConfiguredError: (501, "The acli market is not configured"),
     AcliMarketUnavailableError: (502, "The acli market is unavailable"),
+    CliMarketEntryNotFoundError: (404, "Not found"),
     MissingPrincipalError: (401, "Unauthorized"),
     # Byte-identical to the line above, deliberately. "You sent no principal" and
     # "your principal did not verify" must be indistinguishable, or the response
@@ -940,23 +944,6 @@ ENVELOPE_ERROR_CODES: dict[type[Exception], int] = {
     ServicePublicationGatePendingError: 409210,
 }
 
-_SKILL_SET_CONFLICT_CODES: dict[str, tuple[int, str]] = {
-    "RESOURCE_DIRECT_ACTIVE": (409201, "Resource is directly active"),
-    "RESOURCE_MANAGED_BY_SKILL_SET": (409202, "Resource is managed by a SkillSet"),
-    "RESOURCE_MANAGED_BY_PLATFORM_POLICY": (
-        409210,
-        "Resource is managed by the platform Default policy",
-    ),
-    "RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET": (409203, "Resource belongs to another SkillSet"),
-    "SYSTEM_DEFAULT_IMMUTABLE": (409204, "System Default SkillSet is immutable"),
-    "SKILL_SET_ACTIVE": (409205, "Active SkillSet cannot be deleted"),
-    "SKILL_SET_NAME_CONFLICT": (409206, "SkillSet name already exists"),
-    "IDEMPOTENCY_KEY_REUSED": (409207, "Idempotency key was reused with a different request"),
-    "BOT_MUTATION_BUSY": (409208, "Another SkillSet mutation is in progress"),
-    "SKILL_SET_STATE_CHANGED_RETRY": (409211, "SkillSet state changed; retry the request"),
-}
-
-
 def mapped_error_response(exc: Exception, request: Request) -> JSONResponse | None:
     """The enveloped response for ``exc``, or ``None`` if it is not mapped.
 
@@ -977,11 +964,15 @@ def mapped_error_response(exc: Exception, request: Request) -> JSONResponse | No
             request,
             headers={"Retry-After": "10"},
         )
+    if isinstance(exc, CliDeliveryNotRetryableError):
+        return error_response_for(409, exc.detail, request, code=409212)
+    if isinstance(exc, CliDeliverySupersededError):
+        return error_response_for(409, exc.detail, request, code=409213)
     if isinstance(exc, SkillSetControlPlaneConflictError):
-        code, message = _SKILL_SET_CONFLICT_CODES.get(
+        code, message = errors_skill_center.SKILL_SET_CONFLICT_CODES.get(
             str(exc), (409000, "SkillSet state conflicts with this operation")
         )
-        return error_response_for(409, message, request, code=code)
+        return error_response_for(409, message, request, code=code, data=error_data(exc))
     if isinstance(exc, CronRelayError) and exc.error_code in (400, 403, 409):
         # These are domain rejections (including a non-ACTIVE device), not
         # engine outages. Use the fixed HTTP phrase, never internal error text.

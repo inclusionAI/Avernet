@@ -11,7 +11,7 @@ from agentclaw.community.core.task.context_collab.errors import (
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     actor_context_scope,
 )
-from agentclaw.community.core.task.context_collab.harness.contracts import HARNESS_ACTOR
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.contracts import HARNESS_ACTOR
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     AdjustTypeEnum as A,
 )

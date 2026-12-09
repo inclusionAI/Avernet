@@ -22,8 +22,10 @@ def check_intake(db, path, policy: RuntimePolicy, *, hint: bool = False) -> None
         count = db.execute("SELECT COUNT(*) FROM inbox").fetchone()[0]
         if count >= policy.max_inbox:
             raise HostingCapacityError("inbox_capacity")
-        count = db.execute(
-            "SELECT COUNT(*) FROM batches WHERE state NOT IN ('completed', 'cancelled')"
-        ).fetchone()[0]
-        if count >= policy.max_pending:
-            raise HostingCapacityError("backlog_capacity")
+
+
+def batch_slot_available(db, policy: RuntimePolicy) -> bool:
+    count = db.execute(
+        "SELECT COUNT(*) FROM batches WHERE state NOT IN ('completed', 'cancelled')"
+    ).fetchone()[0]
+    return count < policy.max_pending

@@ -9,6 +9,8 @@ import { executeTask } from '@/services/backendApi/tasks/taskController';
 import {
   getWorkflowDetail,
   listExecutableWorkflows,
+  listWorkflows,
+  type ExecutableWorkflowPage,
   type WorkflowListItem,
 } from '@/services/backendApi/workflows/workflowController';
 import { useTaskStore } from '@/stores/taskStore';
@@ -89,7 +91,22 @@ export async function executeTaskService({ form, ctx, apiBaseUrl }: ExecuteTaskA
  * ownerBotId（形如 "default:146836"）裁成裸 botId 再下发，避免与 botOwnerId 拼重复。不走 mock。
  */
 export async function fetchWorkflows(ownerUserId: string, botId: string): Promise<WorkflowListItem[]> {
-  return listExecutableWorkflows(ownerUserId, botId);
+  return listWorkflows(ownerUserId, botId);
+}
+
+export interface FetchExecutableWorkflowsArgs {
+  botRef: string;
+  page?: number;
+  pageSize?: number;
+  q?: string;
+  signal?: AbortSignal;
+}
+
+/** Fetch one server-filtered page for the chat executable-workflows menu. */
+export async function fetchExecutableWorkflows(
+  args: FetchExecutableWorkflowsArgs,
+): Promise<ExecutableWorkflowPage> {
+  return listExecutableWorkflows(args);
 }
 
 /** 解析工作流触发命令：取 facade.command，失败兜底 workflowId 自身。 */
@@ -106,3 +123,5 @@ export async function resolveWorkflowCommand(
 }
 
 export type { WorkflowListItem };
+
+export type { ExecutableWorkflowPage };

@@ -8,6 +8,7 @@ import { useCallback, useRef, useState } from 'react';
 import { IssueCauses } from './IssueCauses';
 import { IssueEvidence } from './IssueEvidence';
 import { ReadState, ReadTabs } from './ReadPrimitives';
+import type { RepairGeneration } from './RepairGeneration';
 import { RepairSuggestions } from './RepairSuggestions';
 export function IssueDrawer({
   context,
@@ -16,6 +17,8 @@ export function IssueDrawer({
   initialTab,
   versionScope = 'current',
   snapshotKey,
+  generation,
+  canEdit,
   onClose,
 }: {
   context: TaskEscortParityContext;
@@ -24,11 +27,14 @@ export function IssueDrawer({
   initialTab?: 'causes' | 'repairs' | 'evidence';
   versionScope?: VersionScope;
   snapshotKey?: string;
+  generation?: RepairGeneration;
+  canEdit: boolean;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<'causes' | 'repairs' | 'evidence'>(
     initialTab ?? (context.query.analysisId || context.query.runId ? 'evidence' : 'causes'),
   );
+  const [visitedRepairs, setVisitedRepairs] = useState(tab === 'repairs');
   const previous = useRef(document.activeElement as HTMLElement | null);
   const read = useCallback(
     async (signal: AbortSignal) => {
@@ -66,7 +72,10 @@ export function IssueDrawer({
           <ReadTabs
             label="问题详情分区"
             value={tab}
-            onChange={setTab}
+            onChange={(next) => {
+              if (next === 'repairs') setVisitedRepairs(true);
+              setTab(next);
+            }}
             options={[
               { value: 'causes', label: '问题原因' },
               { value: 'repairs', label: '修复建议' },
@@ -76,25 +85,28 @@ export function IssueDrawer({
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
           <ReadState {...result} />
-          {result.data &&
-            (tab === 'causes' ? (
-              <IssueCauses group={result.data} />
-            ) : tab === 'repairs' ? (
+          {result.data && tab === 'causes' && <IssueCauses group={result.data} />}
+          {result.data && visitedRepairs && (
+            <div hidden={tab !== 'repairs'}>
               <RepairSuggestions
                 context={context}
                 signature={signature}
                 includeHistorical={versionScope === 'historical' || includeHistorical}
                 snapshotKey={snapshotKey}
                 versionScope={versionScope}
+                generation={generation}
+                canEdit={canEdit}
               />
-            ) : (
-              <IssueEvidence
-                key={`${signature}:${context.query.analysisId}:${context.query.runId}`}
-                context={context}
-                group={result.data}
-                snapshotKey={snapshotKey}
-              />
-            ))}
+            </div>
+          )}
+          {result.data && tab === 'evidence' && (
+            <IssueEvidence
+              key={`${signature}:${context.query.analysisId}:${context.query.runId}`}
+              context={context}
+              group={result.data}
+              snapshotKey={snapshotKey}
+            />
+          )}
         </div>
       </DrawerContent>
     </Drawer>

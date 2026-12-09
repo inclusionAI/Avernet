@@ -30,6 +30,7 @@ def create_search_app(
     emergency: EmergencyControl | None = None,
     trace_id_provider: Callable[[], str] | None = None,
     index_identity: tuple[str, str] | None = None,
+    application_factory=CatalogSearchApplication,
     request_model=SearchBody,
     result_mapper=None,
     response_model=ResultBody,
@@ -39,7 +40,7 @@ def create_search_app(
     """None lifespan is valid when all dependencies are externally managed."""
     if type(max_inflight_requests) is not int or max_inflight_requests < 0:
         raise ValueError("max_inflight_requests must be a nonnegative integer")
-    service = CatalogSearchApplication(
+    service = application_factory(
         retrieval,
         filter_fields=filter_fields,
         request_timeout=timeout_seconds,

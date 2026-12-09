@@ -10,10 +10,11 @@ import { emptyBotTeamNode, formatBotTeamDateTime } from './botTeamEditorModel';
 interface BotTeamEditorProps {
   editor: BotTeamEditorState;
   bots: TodoBotOption[];
+  resolveUserName?: (userId?: string) => string;
   loading: boolean;
   onChange: (next: BotTeamEditorState) => void;
   onBack: () => void;
-  onEdit: () => void;
+  onEdit?: () => void;
   onSave: () => Promise<void>;
 }
 
@@ -29,10 +30,12 @@ function BotTeamMetadata({ label, value }: { label: string; value: string }) {
 function BotTeamBasics({
   editor,
   editable,
+  resolveUserName,
   onChange,
 }: {
   editor: BotTeamEditorState;
   editable: boolean;
+  resolveUserName?: (userId?: string) => string;
   onChange: (next: BotTeamEditorState) => void;
 }) {
   return (
@@ -66,8 +69,8 @@ function BotTeamBasics({
             <BotTeamMetadata label="类型" value="工作流" />
             <BotTeamMetadata label="创建时间" value={editor.createdAt ? formatBotTeamDateTime(editor.createdAt) : '—'} />
             <BotTeamMetadata label="更新时间" value={editor.updatedAt ? formatBotTeamDateTime(editor.updatedAt) : '—'} />
-            <BotTeamMetadata label="创建人" value={editor.createdBy || '—'} />
-            <BotTeamMetadata label="更新人" value={editor.updatedBy || '—'} />
+            <BotTeamMetadata label="创建人" value={resolveUserName?.(editor.createdBy) || editor.createdBy || '—'} />
+            <BotTeamMetadata label="更新人" value={resolveUserName?.(editor.updatedBy) || editor.updatedBy || '—'} />
           </dl>
         </div>
       )}
@@ -75,7 +78,7 @@ function BotTeamBasics({
   );
 }
 
-export function BotTeamEditor({ editor, bots, loading, onChange, onBack, onEdit, onSave }: BotTeamEditorProps) {
+export function BotTeamEditor({ editor, bots, resolveUserName, loading, onChange, onBack, onEdit, onSave }: BotTeamEditorProps) {
   const editable = editor.mode !== 'view';
   const [selectedNodeIndex, setSelectedNodeIndex] = useState(0);
   const selectedNode = editor.nodes[selectedNodeIndex];
@@ -130,9 +133,11 @@ export function BotTeamEditor({ editor, bots, loading, onChange, onBack, onEdit,
           <p className="m-0 mt-0.5 text-xs text-muted-foreground">按节点从左到右线性执行</p>
         </div>
         {editor.mode === 'view' ? (
-          <Button className="ml-auto" onClick={onEdit} leftIcon={<Pencil className="size-3.5" aria-hidden />}>
-            编辑
-          </Button>
+          onEdit ? (
+            <Button className="ml-auto" onClick={onEdit} leftIcon={<Pencil className="size-3.5" aria-hidden />}>
+              编辑
+            </Button>
+          ) : null
         ) : (
           <Button className="ml-auto" loading={loading} disabled={!valid} onClick={() => void onSave()}>
             {editor.mode === 'create' ? '创建并发布' : '保存并发布新版本'}
@@ -140,7 +145,7 @@ export function BotTeamEditor({ editor, bots, loading, onChange, onBack, onEdit,
         )}
       </div>
 
-      <BotTeamBasics editor={editor} editable={editable} onChange={onChange} />
+      <BotTeamBasics editor={editor} editable={editable} resolveUserName={resolveUserName} onChange={onChange} />
       <BotTeamWorkflow
         editor={editor}
         bots={bots}

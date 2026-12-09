@@ -36,7 +36,11 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     ProductProfileServiceProtocol,
 )
 from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.protocols.task.todo_auto_imports import (
+    TodoAutoImportRepositoryProtocol,
+)
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
+from agentclaw.community.core.task.todos.auto_import_models import TodoAutoImportRuleStatus
 from agentclaw.community.core.task.todos.bot_scope import (
     require_todo_bot_owner_id,
     resolve_todo_bot,
@@ -58,6 +62,9 @@ from agentclaw.community.core.task.todos.bot_team_service_protocol import (
     TodoBotTeamServiceProtocol,
 )
 from agentclaw.community.core.task.todos.errors import (
+    TodoBotTeamArchiveForbiddenError,
+    TodoBotTeamAutoImportUseError,
+    TodoBotTeamEditForbiddenError,
     TodoTemplateStateConflictError,
     TodoTemplateValidationError,
 )
@@ -182,12 +189,14 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         templates: TodoBotTeamTemplateLifecycleProtocol,
         space_access: SpaceAccessServiceProtocol,
         bot_repository: BotRepository,
+        auto_imports: TodoAutoImportRepositoryProtocol,
         product_profiles: ProductProfileServiceProtocol,
         composition_factory: TodoBotTeamProductCompositionFactory,
     ) -> None:
         self._templates = templates
         self._space_access = space_access
         self._bot_repository = bot_repository
+        self._auto_imports = auto_imports
         self._product_profiles = product_profiles
         self._composition_factory = composition_factory
 
@@ -294,6 +303,8 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             actor_id=actor_id,
             env=env,
         )
+        if current.template.created_by != actor_id:
+            raise TodoBotTeamEditForbiddenError()
         bot_owners = await asyncio.to_thread(
             self._require_space_and_bots,
             space_id=current.template.space_id,
@@ -352,6 +363,19 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         actor_id: str,
         env: str | None = None,
     ) -> BotTeamRecord:
+        current = self._templates.get_template(
+            template_id=bot_team_id,
+            actor_id=actor_id,
+            env=env,
+        )
+        if current.template.created_by != actor_id:
+            raise TodoBotTeamArchiveForbiddenError()
+        enabled_rules = self._auto_imports.list_rules(
+            space_id=current.template.space_id,
+            status=TodoAutoImportRuleStatus.ENABLED,
+        )
+        if any(rule.bot_id == bot_team_id for rule in enabled_rules):
+            raise TodoBotTeamAutoImportUseError()
         return self._to_record(
             self._templates.archive_template_as_member(
                 template_id=bot_team_id,

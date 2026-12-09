@@ -6,6 +6,7 @@
 - [App architecture](docs/arch/README.md) and [app decisions](docs/adr/README.md).
 - [Existing knowledge catalog](docs/agents/existing-knowledge.md): existing docs, domain context and historical designs.
 - [Flows](docs/flows/README.md), [diagnostics](docs/diagnostics/README.md), and [change specs](specs/README.md).
+- [Tests](tests/README.md) covers suite boundaries, placement and verification. The generated [E2E Feature Map](tests/e2e/FEATURE-MAP.md) indexes public black-box cases.
 
 
 The public `agentclaw.community` backend provides bot lifecycle, sessions, chat,
@@ -59,7 +60,8 @@ apps/backend/
 │   ├── di/             configuration-driven assembly and bindings
 │   ├── configs/        base and profile YAML overlays
 │   └── main.py         public entrypoint
-├── tests/community/    public unit, contract, architecture and integration suites
+├── tests/community/    public unit, contract, architecture, integration and acceptance suites
+├── tests/e2e/          Code-First black-box E2E suite
 ├── pyproject.toml      dependency groups and tool settings
 └── scripts/ci_test.sh  Backend CI entrypoint
 ```
@@ -126,6 +128,8 @@ exact refs and any missing enterprise evidence in the private work ledger.
 | Trace a request to its runtime target | [Backend runtime targeting](../../docs/flows/backend-runtime-targeting.md) |
 | Missing runtime/resource, wrong-instance result or timeout | [Runtime target diagnostics](docs/diagnostics/runtime-targeting.md) |
 | Backend manager/Owner projection into BCS | [Manager sync](docs/flows/bot-manager-sync.md), [Owner sync](docs/bot-ownership-sync-operations.md) |
+| Bot RSI configuration / task control | [Offline run domain](src/agentclaw/community/core/evolution_runs/README.md), [RSI control ingress](docs/flows/bot-evolution-control.md), [sandbox execution SDK](../evolution/README.md) |
+| Product execution stalls or has no work messages | [G2 Collet harness](src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md): supervision policy, L6 storage adaptation and delivery uncertainty. |
 | Bot capability configuration and apply | [Manifest guide](docs/bot-config-manifest/README.zh-CN.md), [apply-engine boundary](src/agentclaw/community/core/apply_engine/README.md) |
 
 The [repository map](../../CONTEXT-MAP.md) selects the app; this README is its
@@ -140,6 +144,7 @@ remain the authoritative topic sources.
 | Trusted application Bot management | [Managed Bot operations](docs/openapi-v1/managed-bot-operations.md): template discovery, guarded snapshot writes, restart and progress. |
 | Administrator Bot retirement | [Admin retirement](docs/openapi-v1/admin-bot-retirement.md): super-admin-only offline/release/delete tasks and status. |
 | Subsystem knowledge | [Manifest](docs/bot-config-manifest/README.zh-CN.md), [Bot evolution](docs/bot-evolution/README.md), and the relevant core boundary. |
+| CLI catalog and runtime operations | [ACLI boundary](src/agentclaw/community/core/acli_clis/README.md) |
 | Operations and failure handling | The flow/diagnostic links above and their referenced runbooks. |
 | A change's intent, tradeoffs or verification history | The relevant topic under `specs/`, selected by issue or source history. |
 
@@ -166,8 +171,9 @@ bash scripts/ci_test.sh
 
 GitHub runs this same gate in
 [`backend-unit-tests.yml`](../../.github/workflows/backend-unit-tests.yml) as the
-stable `Backend unit tests` job. That dedicated workflow watches only Backend
-sources (`apps/backend/`), the Legacy Skill entrypoint
+stable `Backend unit tests` job. That dedicated workflow watches Backend
+sources (`apps/backend/`), its Evolution and shared Genome dependencies
+(`apps/evolution/` and `packages/genome-contracts/`), the Legacy Skill entrypoint
 (`singlebox/ci/legacy_skill_compatibility.sh`) and its own workflow file. It has
 no `on.paths` filter: for every matching `pull_request`/`push` event the
 workflow and its `Backend unit tests` job are created, the detection step runs,
@@ -182,6 +188,7 @@ DEPLOY_PROFILE=test uv run --no-sync pytest -q \
   tests/community/architecture \
   tests/community/framework/test_coverage_gate.py \
   tests/community/adapters/http/openapi_v1/test_explicit_user_id.py \
+  tests/community/adapters/http/openapi_v1/test_user_scoped_operation_count.py \
   tests/community/adapters/http/openapi_v1/test_schema_docs.py \
   tests/community/core/bot_config_surface/test_no_handler_only_checks.py
 ```
@@ -205,7 +212,7 @@ database with isolated state; do not replace the database with a mock when
 claiming storage behavior. Select the suite's existing external-service markers
 for tests that need remote infrastructure.
 
-For a public standalone stack, use the repository's [singlebox commands](../../CLAUDE.md#singlebox--the-only-local-entry-point).
+For a public standalone stack, use the repository's [Singlebox quickstart](../../README.md#quick-start).
 For enterprise functional or cross-service validation, follow the matching
 superproject's simulator instructions, build the intended public and enterprise
 sources, verify the running image, then assert the relevant business outcome.

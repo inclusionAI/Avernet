@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from dataclasses import replace
 from datetime import datetime
 
 from injector import inject
@@ -52,6 +54,7 @@ from agentclaw.community.core.task.todos.errors import (
 )
 from agentclaw.community.core.task.todos.models import (
     MAX_ACTOR_ID_LENGTH,
+    MAX_ACTOR_NAME_LENGTH,
     MAX_BOT_ID_LENGTH,
     MAX_TODO_ID_LENGTH,
     TodoRecord,
@@ -159,6 +162,7 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         space_id: int | None = None,
         status: TodoAutoImportRuleStatus | str | None = None,
     ) -> tuple[TodoAutoImportRuleRecord, ...]:
+        """List every rule visible to one Space member; editing stays creator-owned."""
         actor = _required_text(actor_id, "actor_id", MAX_ACTOR_ID_LENGTH)
         normalized_space_id = _space_id(space_id) if space_id is not None else None
         normalized_status = _rule_status(status)
@@ -168,7 +172,6 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
                 user_id=actor,
             )
         rules = self._repository.list_rules(
-            created_by=actor,
             space_id=normalized_space_id,
             status=normalized_status,
         )
@@ -424,6 +427,17 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         )
         if container_id not in rule.source_container_ids:
             raise ValidationError("source container is not configured on this rule")
+        processor_id = _required_text(
+            source.metadata.get("processor_id"),
+            "source.metadata.processor_id",
+            MAX_ACTOR_ID_LENGTH,
+        )
+        processor_name = _required_text(
+            source.metadata.get("processor_name"),
+            "source.metadata.processor_name",
+            MAX_ACTOR_NAME_LENGTH,
+        )
+        processor_display_name = _processor_display_name(processor_name)
         detail = self._require_active_published_bot_team(
             bot_team_id=rule.bot_id,
             space_id=rule.space_id,
@@ -445,10 +459,10 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
                 revision_id=revision_id,
             ),
             owner=TodoOwnerInput(
-                user_id=rule.created_by,
-                user_name=rule.created_by,
+                user_id=processor_id,
+                user_name=processor_display_name,
             ),
-            source=source,
+            source=replace(source, import_mode="automatic"),
         )
 
     def process_item(
@@ -649,6 +663,16 @@ def _source_updated_at(source: TodoSourceInput) -> datetime:
     except ValueError as exc:
         raise ValidationError("source updated_at is invalid") from exc
     return _aware_datetime(value, "source_updated_at")
+
+
+_PROCESSOR_DISPLAY_NAME_RE = re.compile(r"^(.+)[(（]([^()（）]+)[）)]$")
+
+
+def _processor_display_name(raw: str) -> str:
+    match = _PROCESSOR_DISPLAY_NAME_RE.fullmatch(raw.strip())
+    if match and match.group(2).strip():
+        return match.group(2).strip()
+    return raw.strip()
 
 
 def _process_error_detail(exc: Exception) -> str:

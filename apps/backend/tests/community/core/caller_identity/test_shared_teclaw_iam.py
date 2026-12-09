@@ -125,7 +125,8 @@ def shared_world(tmp_path, monkeypatch):
             di.BotCollabLockRepositoryProtocol: locks,
             di.CollaboratorRepositoryProtocol: MagicMock(), di.BotMCPProvider: MagicMock(),
             di.CallerIdentityRepositoryProtocol: MagicMock(), di.MCPSyncServiceProtocol: MagicMock(),
-            di.PassportPlugin: MagicMock(), di.CoreCollaboratorServiceProtocol: MagicMock(),
+            di.CliPassportScopeReconciler: MagicMock(), di.CoreCollaboratorServiceProtocol: MagicMock(),
+            di.CapabilityDesiredStateRepositoryProtocol: MagicMock(),
             di.BcsCallerConfigSyncProtocol: MagicMock(),
             di.ExpertChatInstanceRepository: instances,
         }.items():

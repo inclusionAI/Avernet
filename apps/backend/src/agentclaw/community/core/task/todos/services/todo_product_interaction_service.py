@@ -31,6 +31,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
+from agentclaw.community.core.task.todos.artifact_query_protocol import (
+    TodoArtifactQueryServiceProtocol,
+)
 from agentclaw.community.core.task.todos.bot_team_service_protocol import (
     TodoBotTeamServiceProtocol,
 )
@@ -51,6 +54,7 @@ from agentclaw.community.core.task.todos.product_creation_models import (
     resolve_todo_runtime_kind,
 )
 from agentclaw.community.core.task.todos.product_interaction_models import (
+    BLOCKING_PRODUCT_INTERACTION_STATES,
     MAX_PRODUCT_INTERACTION_CLIENT_REQUEST_ID_LENGTH,
     MAX_PRODUCT_INTERACTION_ID_LENGTH,
     MAX_PRODUCT_INTERACTION_MESSAGE_LENGTH,
@@ -68,6 +72,7 @@ from agentclaw.community.core.task.todos.product_interaction_protocol import (
     TodoProductInteractionServiceProtocol,
 )
 from agentclaw.community.core.task.todos.progress_projection_models import (
+    TodoProgressProjectionStepRecord,
     visible_projection_steps,
 )
 from agentclaw.community.core.task.todos.services.todo_product_interaction_timeline import (
@@ -117,6 +122,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         repository: TodoProductInteractionRepositoryProtocol,
         stages: TodoStageServiceProtocol,
         projection: TodoProgressProjectionRepositoryProtocol,
+        artifact_queries: TodoArtifactQueryServiceProtocol,
     ) -> None:
         self._todos = todos
         self._bot_teams = bot_teams
@@ -124,6 +130,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         self._repository = repository
         self._stages = stages
         self._projection = projection
+        self._artifact_queries = artifact_queries
         self._logger = get_logger()
         self._delivery_tasks: set[asyncio.Task[None]] = set()
 
@@ -153,22 +160,29 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             self._repository.list_all_interactions,
             todo_id=normalized_todo,
         )
-        items = await asyncio.to_thread(
-            self._repository.list_interactions,
-            todo_id=normalized_todo,
-            page=page,
-            page_size=page_size,
-        )
-        blocking = await asyncio.to_thread(
-            self._repository.get_blocking_interaction,
-            todo_id=normalized_todo,
+        offset = (page - 1) * page_size
+        items = history[offset : offset + page_size]
+        blocking = next(
+            (
+                interaction
+                for interaction in history
+                if interaction.kind is TodoProductInteractionKind.HUMAN_MESSAGE
+                and interaction.delivery_state in BLOCKING_PRODUCT_INTERACTION_STATES
+            ),
+            None,
         )
         timeline = await self._timeline(todo, todo_stages, normalized_actor, history)
+        all_artifacts = await self._artifact_queries.list_artifacts(
+            todo_id=normalized_todo,
+            actor_id=normalized_actor,
+            include_history=True,
+        )
         return TodoProductInteractionPage(
             items=items,
             can_send=blocking is None,
             blocking_interaction_id=blocking.interaction_id if blocking else None,
             timeline=timeline,
+            artifacts=all_artifacts,
         )
 
     async def send_interaction(
@@ -573,7 +587,12 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         except (TypeError, ValueError):
             return await self._fail(interaction, "product_interaction_invalid")
         if adjust not in {AdjustTypeEnum.OPTIMIZE, AdjustTypeEnum.RE_DO}:
-            return await self._fail(interaction, "gate_failure_not_replanned")
+            return await self._fail(
+                interaction,
+                "gate_failure_not_replanned",
+                response_type=adjust.value,
+                response_message=self._safe_response(result.message),
+            )
 
         try:
             with actor_context_scope(context):
@@ -665,7 +684,11 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                 tuple(events),
                 tuple(runtime.rollouts) if runtime is not None else (),
                 history,
-                frozenset(adjustment.target_rollout_id for adjustment in adjustments),
+                frozenset(
+                    adjustment.target_rollout_id
+                    for adjustment in adjustments
+                    if adjustment.target_rollout_id is not None
+                ),
             )
         )
         events.sort(key=lambda event: _timeline_sort_key(event, stage_by_code))
@@ -689,23 +712,42 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         runtime: object,
     ) -> list[TodoProductInteractionTimelineEvent]:
         stage_by_code = _visible_stage_by_code(todo_stages)
+        visible_stage_rollout_ids = tuple(
+            dict.fromkeys(
+                runtime_stage.stage_rollout_id
+                for rollout in tuple(runtime.rollouts)
+                for runtime_stage in rollout.stages
+                if runtime_stage.name in stage_by_code
+            )
+        )
+        projection_rows = (
+            await asyncio.to_thread(
+                self._projection.list_steps_for_stage_rollouts,
+                todo_id=todo.todo_id,
+                stage_rollout_ids=visible_stage_rollout_ids,
+            )
+            if visible_stage_rollout_ids
+            else ()
+        )
+        rows_by_stage_rollout: dict[int, list[TodoProgressProjectionStepRecord]] = {}
+        for row in projection_rows:
+            rows_by_stage_rollout.setdefault(row.stage_rollout_id, []).append(row)
+
         events: list[TodoProductInteractionTimelineEvent] = []
         for rollout in tuple(runtime.rollouts):
             for runtime_stage in rollout.stages:
                 visible_stage = stage_by_code.get(runtime_stage.name)
                 if visible_stage is None:
                     continue
-                rows = await asyncio.to_thread(
-                    self._projection.list_steps,
-                    todo_id=todo.todo_id,
-                    stage_rollout_id=runtime_stage.stage_rollout_id,
+                rows = tuple(
+                    rows_by_stage_rollout.get(runtime_stage.stage_rollout_id, ())
                 )
                 progress_rows = tuple(
                     row
                     for row in visible_projection_steps(rows)
                     if row.stage_code == runtime_stage.name
                 )
-                stage_time = _stage_occurred_at(visible_stage)
+                stage_time = runtime_stage.created_at or _stage_occurred_at(visible_stage)
                 if runtime_stage.status is not StatusEnum.CREATE:
                     events.append(
                         _stage_event(
@@ -726,7 +768,9 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                     for row in progress_rows
                 )
                 artifact_time = _stage_completion_occurred_at(visible_stage) or (
-                    progress_rows[-1].occurred_at if progress_rows else stage_time
+                    progress_rows[-1].occurred_at
+                    if progress_rows
+                    else runtime_stage.updated_at or stage_time
                 )
                 for index, artifact in enumerate(runtime_stage.artifacts, start=1):
                     event = _artifact_event(
@@ -743,12 +787,19 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         return events
 
     async def _fail(
-        self, interaction: TodoProductInteraction, failure_code: str
+        self,
+        interaction: TodoProductInteraction,
+        failure_code: str,
+        *,
+        response_type: str | None = None,
+        response_message: str | None = None,
     ) -> TodoProductInteraction:
         return await asyncio.to_thread(
             self._repository.fail_interaction,
             interaction_id=interaction.interaction_id,
             failure_code=failure_code,
+            response_type=response_type,
+            response_message=response_message,
         )
 
     async def _fail_active(

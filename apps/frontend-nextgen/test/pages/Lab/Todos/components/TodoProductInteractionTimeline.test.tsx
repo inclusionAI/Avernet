@@ -49,6 +49,7 @@ const timeline: TodoProductInteractionTimeline = {
       occurredAt: '2026-11-30T06:05:00Z',
       title: '事件分析报告',
       stageName: '事件分析',
+      description: 'file',
       triggerInteractionId: 'interaction-1',
     },
   ],
@@ -198,6 +199,7 @@ describe('TodoProductInteractionTimelineView', () => {
       'datetime',
       '2026-11-30T06:05:00Z',
     );
+    expect(screen.queryByText('file')).not.toBeInTheDocument();
   });
 
   it('历史文件产物可以从执行情况中打开预览', async () => {
@@ -213,7 +215,7 @@ describe('TodoProductInteractionTimelineView', () => {
 
     render(renderTimeline(timelineWithArtifactId, { artifacts: [fileArtifact], onReadArtifact }));
 
-    fireEvent.click(screen.getByRole('button', { name: '打开产物 事件分析报告' }));
+    fireEvent.click(screen.getByRole('button', { name: '预览' }));
 
     await waitFor(() =>
       expect(onReadArtifact).toHaveBeenCalledWith(fileArtifact.artifactId, 'inline'),
@@ -221,6 +223,29 @@ describe('TodoProductInteractionTimelineView', () => {
   });
 
   it('自动门禁调整以待办助手会话合并展示并承接新一轮执行', () => {
+    const gateFailureInteraction: TodoProductInteraction = {
+      interactionId: 'gate-failure-interaction',
+      todoId: 'todo-1',
+      kind: 'gate_failure',
+      actorId: 'todo-assistant',
+      actorName: '待办助手',
+      requestMessage: '原始门禁失败协议消息不应展示',
+      deliveryState: 'succeeded',
+      productColletId: 1,
+      response: { type: 'OPTIMIZE', message: '原始规划决策协议消息不应展示' },
+      createdAt: '2026-11-30T06:10:00Z',
+      updatedAt: '2026-11-30T06:10:01Z',
+    };
+    const failedGateFailureInteraction: TodoProductInteraction = {
+      ...gateFailureInteraction,
+      interactionId: 'failed-gate-failure-interaction',
+      requestMessage: '失败的原始门禁协议消息也不应展示',
+      deliveryState: 'failed',
+      response: undefined,
+      failureCode: 'gate_failure_not_replanned',
+      createdAt: '2026-11-30T06:12:00Z',
+      updatedAt: '2026-11-30T06:12:01Z',
+    };
     const automaticTimeline: TodoProductInteractionTimeline = {
       events: [
         timeline.events[0],
@@ -257,7 +282,7 @@ describe('TodoProductInteractionTimelineView', () => {
           sessionId: 'automatic-session',
           speaker: 'todo_assistant',
           startedAt: '2026-11-30T06:10:00Z',
-          interactionIds: [],
+          interactionIds: [gateFailureInteraction.interactionId],
           eventIds: ['automatic-adjustment', 'automatic-progress'],
         },
       ],
@@ -266,7 +291,7 @@ describe('TodoProductInteractionTimelineView', () => {
     render(
       <TodoProductInteractionTimelineView
         timeline={automaticTimeline}
-        interactions={[]}
+        interactions={[gateFailureInteraction, failedGateFailureInteraction]}
         onCancel={jest.fn()}
       />,
     );
@@ -282,6 +307,10 @@ describe('TodoProductInteractionTimelineView', () => {
     expect(
       screen.queryAllByText(/代码开发门禁未通过。我收到以下反馈/),
     ).toHaveLength(1);
+    expect(screen.queryByText('原始门禁失败协议消息不应展示')).not.toBeInTheDocument();
+    expect(screen.queryByText('原始规划决策协议消息不应展示')).not.toBeInTheDocument();
+    expect(screen.queryByText('失败的原始门禁协议消息也不应展示')).not.toBeInTheDocument();
+    expect(screen.queryByText('失败码：gate_failure_not_replanned')).not.toBeInTheDocument();
   });
 
   it('同框多轮互动各自跟随执行版本，DO_NOTHING 不创建执行情况', () => {

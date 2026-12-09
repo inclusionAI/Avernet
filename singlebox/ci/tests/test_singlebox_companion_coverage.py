@@ -61,10 +61,10 @@ root = pathlib.Path(os.environ['CASE_ROOT'])
 sys.exit(int(os.environ.get('BUILD_RC','0')))
 ''')
     cargo.chmod(0o755)
-    for name in ('caller', 'oauth'):
+    for name in ('caller', 'oauth', 'cell'):
         (scripts / f'{name}_e2e_coverage.sh').write_text(f'''#!/bin/bash
 set -eu
-test "$1" = --run-only
+{('test "$1" = --run-only' if name != 'cell' else 'test "$#" = 0')}
 test -f "$CASE_ROOT/build.json"
 test "$BCS_E2E_DIAGNOSTICS_DIR" = "$CASE_ROOT/reports/grpc-binding"
 touch "$CASE_ROOT/{name}-started"
@@ -98,12 +98,17 @@ def command(root):
             '--report-dir', str(root / 'reports')]
 
 
-@pytest.mark.parametrize('caller_rc,oauth_rc', [('0', '0'), ('17', '0'), ('0', '19')])
-def test_builds_companion_bins_once_then_overlaps_and_joins_all_runs(companion_repo, caller_rc, oauth_rc):
+@pytest.mark.parametrize('caller_rc,oauth_rc,cell_rc', [('0', '0', '0'), ('17', '0', '0'),
+                                                       ('0', '19', '0'), ('0', '0', '21')])
+def test_builds_companion_bins_once_then_overlaps_and_joins_all_runs(
+    companion_repo, caller_rc, oauth_rc, cell_rc,
+):
     root, env = companion_repo
-    result = subprocess.run(command(root), env={**env, 'CALLER_RC': caller_rc, 'OAUTH_RC': oauth_rc},
-                            capture_output=True, text=True, timeout=15)
-    assert result.returncode == (int(caller_rc) or int(oauth_rc)), result.stderr
+    result = subprocess.run(
+        command(root), env={**env, 'CALLER_RC': caller_rc, 'OAUTH_RC': oauth_rc, 'CELL_RC': cell_rc},
+        capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == (int(caller_rc) or int(oauth_rc) or int(cell_rc)), result.stderr
     build = json.loads((root / 'build.json').read_text())
     assert build['args'] == ['build', '-p', 'bcs', '--features', 'test-utils',
                              '--bin', 'bcs-caller-e2e', '--bin', 'bcs-oauth-e2e',
@@ -111,9 +116,11 @@ def test_builds_companion_bins_once_then_overlaps_and_joins_all_runs(companion_r
     assert build['flags'] == '-Cinstrument-coverage -Clink-dead-code'
     assert build['target'].endswith('target/cov-e2e/llvm-cov-target')
     assert (root / 'caller-finished').exists() and (root / 'oauth-finished').exists()
+    assert (root / 'cell-finished').exists()
     timings = json.loads((root / 'reports/companion-timings.json').read_text())
     assert timings['phases']['caller']['exit_code'] == int(caller_rc)
     assert timings['phases']['oauth']['exit_code'] == int(oauth_rc)
+    assert timings['phases']['cell']['exit_code'] == int(cell_rc)
     assert timings['status'] == ('passed' if result.returncode == 0 else 'failed')
     assert (root / 'target/cov-e2e/llvm-cov-target/bcs-shared.profraw').read_text() == 'do not remove'
 
@@ -125,6 +132,7 @@ def test_failed_build_invalidates_prior_success_and_does_not_start_tests(compani
     assert json.loads((root / 'target/cov-e2e/oauth_e2e.json').read_text())['status'] == 'failed'
     assert not (root / 'caller-started').exists()
     assert not (root / 'oauth-started').exists()
+    assert not (root / 'cell-started').exists()
 
 
 def test_sigterm_stops_owned_descendants_and_records_failure(companion_repo):

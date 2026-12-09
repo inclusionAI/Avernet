@@ -13,6 +13,7 @@ from engine.community.plugins.dws_hosting.database import HostingDatabase
 from engine.community.plugins.dws_hosting.state import SqliteHostingStateStore
 from engine.community.kernel.dws_runtime import RuntimePolicy
 from engine.community.plugins.dws_hosting.capacity import check_intake
+from engine.community.kernel.dws_freshness import MESSAGE_MAX_AGE_MS
 
 
 class SqliteHostingRecoveryStore:
@@ -67,7 +68,10 @@ class SqliteHostingRecoveryStore:
                 (binding_id,),
             ).fetchone()
             # Discovery accepts integral seconds only. Intake independently fences activation.
-            start = max(binding["active_since"], previous - overlap_ms) // 1000 * 1000
+            start = max(
+                binding["active_since"], previous - overlap_ms,
+                now_ms - MESSAGE_MAX_AGE_MS,
+            ) // 1000 * 1000
             end = min(now_ms // 1000 * 1000, start + window_ms)
             if end <= start or end <= previous:
                 return None
@@ -127,6 +131,10 @@ class SqliteHostingRecoveryStore:
             binding = SqliteHostingStateStore._binding(db, binding_id)
             if not binding["enabled"]:
                 return ()
+            db.execute(
+                "DELETE FROM intake_hints WHERE binding_id = ? AND created_ms <= ?",
+                (binding_id, now_ms - MESSAGE_MAX_AGE_MS),
+            )
             rows = db.execute(
                 """SELECT conversation_id, MIN(created_ms) AS first_ms, MAX(id) AS last_id
                 FROM intake_hints WHERE binding_id = ? AND created_ms > ?

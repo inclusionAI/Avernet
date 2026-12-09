@@ -199,6 +199,29 @@ export interface AgentBotRefDTO {
   kind?: AgentKind | null;
   engine?: string | null;
   bot_type?: string | null;
+  /**
+   * The Bot whose identity this agent runs under. Defaults to the source Bot —
+   * an agent exported from a Bot runs as that Bot. Use it only to point an
+   * agent at a different identity.
+   */
+  identity_bot_id?: string | null;
+}
+
+/**
+ * A roster entry that names an expert from the collaboration-square catalogue.
+ *
+ * Simpler than a Bot reference on purpose: an expert has no owner (the catalogue
+ * is tenant-scoped) and no source Bot, so it carries no `identity_bot_id` and
+ * falls through to the run-level identity source.
+ */
+export interface AgentExpertRefDTO {
+  expert_id: string;
+  /** Catalog name to spawn under. Defaults to the expert's own name. */
+  alias?: string | null;
+  role?: string;
+  instructions?: string;
+  engine?: string | null;
+  bot_type?: string | null;
 }
 
 /** A roster entry that names a stored definition instead of restating it. */
@@ -223,12 +246,14 @@ export interface SubmitRunDTO {
   tenant: string;
   goal: string;
   /**
-   * A run is EITHER a list of inline specs, OR definition refs, OR bot refs —
-   * exactly one of the three. Supplying two is refused by the gateway.
+   * A run is EITHER a list of inline specs, OR definition refs, OR bot refs, OR
+   * expert refs — exactly one of the four. Supplying two is refused by the
+   * gateway.
    */
   agents?: AgentSpecDTO[];
   agent_refs?: AgentDefinitionRefDTO[];
   bot_refs?: AgentBotRefDTO[];
+  expert_refs?: AgentExpertRefDTO[];
   provider?: ProviderKind | null;
   model?: string | null;
   idempotency_key?: string | null;
@@ -423,6 +448,15 @@ export interface AgentCatalogSpecDTO {
   source_bot_id?: string | null;
   /** The source Bot's owner, beside the id because a bot_id is not unique. */
   source_bot_owner_id?: string | null;
+  /**
+   * The collaboration-square expert this entry came from; null unless the run
+   * was submitted with `expert_refs`. Reported per catalog entry like the Bot
+   * and definition fields, so all three roster sources are distinguishable.
+   */
+  source_expert_id?: string | null;
+  /** The expert's display name at submit, so the card shows what was picked
+   * rather than a catalogue slug. */
+  source_expert_name?: string | null;
 }
 
 export interface RoundDetailDTO {

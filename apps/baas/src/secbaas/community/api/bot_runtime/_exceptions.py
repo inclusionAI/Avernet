@@ -102,6 +102,17 @@ class NoActiveDevicesError(BotServiceError):
         super().__init__(f"No active devices found for bot: {bot_uuid}")
 
 
+class BotRunAlreadyTerminatedError(BotServiceError):
+    """The targeted bot/session run is already in a terminal state."""
+
+    error_code = "BOT_RUN_ALREADY_TERMINATED"
+    http_status = 410
+
+    def __init__(self, session_id: str = ""):
+        self.session_id = session_id
+        super().__init__(f"Bot run already terminated for session: {session_id}")
+
+
 class BotBindingNotFoundError(BotServiceError):
     """Bot binding not found error."""
 

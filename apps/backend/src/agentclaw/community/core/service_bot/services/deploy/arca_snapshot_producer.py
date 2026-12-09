@@ -13,13 +13,21 @@ Task 12; external bots take :class:`TeclawComposeProducer` instead.
 
 from __future__ import annotations
 
+import ctypes
+import errno
 import os
+import stat
+import sys
 from collections.abc import Iterator
+from contextlib import ExitStack
 from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
 from agentclaw.community.core.service_bot.services.deploy.artifact_build_request import (
     ArtifactBuildRequest,
+    ServiceArtifactBuildError,
+    ServiceArtifactBuildErrorCode,
 )
 from agentclaw.community.core.service_bot.services.deploy.producer import (
     DeployArtifact,
@@ -36,6 +44,10 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from agentclaw.community.core.service_bot.services.bot_build_service import (
         BotBuildService,
     )
+
+
+_MAX_CLI_SNAPSHOT_BYTES = 500 * 1024 * 1024
+_DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
 class ArcaSnapshotProducer(DeployArtifactProducer):
@@ -84,6 +96,8 @@ class ArcaSnapshotProducer(DeployArtifactProducer):
             ext["migration_path"] = result.get("migration_path")
         if "build_target_path" in result:
             ext["build_target_path"] = result.get("build_target_path")
+        if success and result.get("build_target_path"):
+            _copy_cli_snapshot(Path(result["build_target_path"]))
         if success and "publish_ignore" in result:
             ext["publish_ignore"] = result["publish_ignore"]
         if success and result.get("active_skill_snapshot_path"):
@@ -280,3 +294,103 @@ def _snapshot_links(root: Path, *, strict: bool = True) -> Iterator[Path]:
 
 def _raise_walk_error(error: OSError) -> None:
     raise error
+
+
+def _copy_cli_snapshot(target: Path) -> None:
+    """Publish the Engine-owned CLI directory without interpreting its contents."""
+    try:
+        with ExitStack() as draft_directories:
+            # Open each component relative to the previous directory so neither
+            # an intermediate symlink nor a renamed path can redirect the copy.
+            try:
+                directory = os.open(target.parent.parent, _DIRECTORY_FLAGS)
+                draft_directories.callback(os.close, directory)
+                for name in ("cli", "draft", target.name):
+                    directory = os.open(name, _DIRECTORY_FLAGS, dir_fd=directory)
+                    draft_directories.callback(os.close, directory)
+            except FileNotFoundError:
+                return
+            with os.scandir(directory) as entries:
+                if next(entries, None) is None:
+                    return
+
+            destination = target / "cli"
+            if target.is_symlink() or destination.is_symlink():
+                raise ValueError("invalid CLI snapshot destination")
+            with TemporaryDirectory(prefix=".cli-staging-", dir=target, ignore_cleanup_errors=True) as temporary:
+                staged = Path(temporary) / "cli"
+                staged.mkdir()
+                _stage_cli_directory(directory, staged, _MAX_CLI_SNAPSHOT_BYTES)
+                if any(staged.iterdir()):
+                    _replace_cli_directory(staged, destination)
+    except (OSError, ValueError, RecursionError) as error:
+        raise ServiceArtifactBuildError(
+            ServiceArtifactBuildErrorCode.SNAPSHOT_INVALID,
+            "无法复制草稿 CLI 快照，请检查引擎生成的快照后重试",
+        ) from error
+
+
+def _stage_cli_directory(source_fd: int, staged: Path, remaining: int) -> int:
+    source_before = os.fstat(source_fd)
+    with os.scandir(source_fd) as entries:
+        for entry in entries:
+            destination = staged / entry.name
+            mode = entry.stat(follow_symlinks=False).st_mode
+            if stat.S_ISDIR(mode):
+                child_fd = os.open(entry.name, _DIRECTORY_FLAGS, dir_fd=source_fd)
+                try:
+                    destination.mkdir()
+                    remaining = _stage_cli_directory(child_fd, destination, remaining)
+                finally:
+                    os.close(child_fd)
+            elif stat.S_ISREG(mode):
+                remaining = _stage_cli_file(source_fd, entry.name, destination, remaining)
+            else:
+                raise ValueError("CLI snapshot contains a symlink or special file")
+    if os.fstat(source_fd).st_mtime_ns != source_before.st_mtime_ns:
+        raise ValueError("CLI snapshot directory changed during copy")
+    return remaining
+
+
+def _stage_cli_file(source_fd: int, name: str, destination: Path, remaining: int) -> int:
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(name, flags, dir_fd=source_fd), "rb") as source:
+        source_stat = os.fstat(source.fileno())
+        if not stat.S_ISREG(source_stat.st_mode):
+            raise ValueError("CLI snapshot contains a special file")
+        if source_stat.st_size > remaining:
+            raise ValueError("CLI snapshot exceeds the total size limit")
+        with destination.open("xb") as output:
+            while chunk := source.read(min(1024 * 1024, remaining + 1)):
+                remaining -= len(chunk)
+                if remaining < 0:
+                    raise ValueError("CLI snapshot exceeds the total size limit")
+                output.write(chunk)
+        if os.fstat(source.fileno()).st_mtime_ns != source_stat.st_mtime_ns:
+            raise ValueError("CLI snapshot file changed during copy")
+    return remaining
+
+
+def _replace_cli_directory(staged: Path, destination: Path) -> None:
+    try:
+        os.replace(staged, destination)
+        return
+    except OSError as error:
+        if error.errno not in {errno.EEXIST, errno.ENOTEMPTY} or not destination.is_dir():
+            raise
+
+    # Ordinary rename can replace only an empty directory. If the filesystem
+    # cannot exchange two directories in one operation, leave the old tree intact.
+    libc = ctypes.CDLL(None, use_errno=True)
+    source, target = os.fsencode(staged), os.fsencode(destination)
+    if sys.platform == "darwin":
+        result = libc.renamex_np(source, target, 0x2)  # RENAME_SWAP
+    else:
+        renameat2 = getattr(libc, "renameat2", None)
+        if renameat2 is None:
+            raise OSError(errno.ENOTSUP, "atomic directory exchange is unavailable")
+        at_fdcwd, rename_exchange = -100, 0x2
+        result = renameat2(at_fdcwd, source, at_fdcwd, target, rename_exchange)
+    if result:
+        error_code = ctypes.get_errno()
+        raise OSError(error_code, os.strerror(error_code))

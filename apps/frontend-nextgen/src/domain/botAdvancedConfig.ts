@@ -50,4 +50,5 @@ export interface BotChannelInput {
   groupChatScope?: ChannelGroupChatScope;
   outboundVisibility?: ChannelOutboundVisibility;
   forwardSenderIdentity?: boolean;
+  finalOnly?: boolean;
 }

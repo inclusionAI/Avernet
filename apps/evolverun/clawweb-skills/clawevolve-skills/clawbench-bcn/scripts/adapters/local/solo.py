@@ -1,5 +1,6 @@
 """Direct, isolated OpenClaw execution using the local Bench lifecycle."""
 import json
+import re
 from pathlib import Path
 import uuid
 
@@ -41,46 +42,57 @@ class SoloRuntime:
             '--session-id', self.sid, '--message', prompt, '--json',
             '--timeout', str(self.config['execution_timeout_seconds']),
         ]
-        self.proc = self.team.processes.start(command, self.config['repository'], self.env, self.log)
+        self.proc = self.team.processes.start(command, self.config['repository'], self.env, self.log,
+                                              stderr_log=self.output.directory / 'solo-stderr-private.log')
         self.session = {'status': 'running', 'session_id': self.sid}
         return {'session_id': self.sid, 'entry_member': self.alias}
 
     def poll(self, timeout):
-        code = self.proc.poll()
+        code = self.team.processes.exit_code(self.proc)
         if code is None:
             return {'status': 'running', 'session': self.session}
-        # CLI startup diagnostics may precede the JSON result. Accept only the
-        # JSON result envelope; diagnostic lines may follow it too.
+        self.stopped = True
+        if code:
+            self.session.update(status='failed', exit_code=code)
+            return {'status': 'failed', 'session': self.session}
         text = self.log.read_text(encoding='utf-8')
-        response = None
+        # OpenClaw can write lifecycle notices around its stdout JSON document.
+        # Consume whole top-level documents and bind the result to our invocation.
         decoder = json.JSONDecoder()
-        for i, char in enumerate(text):
-            if char != '{':
+        end = 0
+        matches = []
+        for start in re.finditer(r'^\{', text, re.MULTILINE):
+            if start.start() < end:
                 continue
             try:
-                candidate, _ = decoder.raw_decode(text, i)
+                envelope, end = decoder.raw_decode(text, start.start())
             except ValueError:
                 continue
-            if isinstance(candidate, dict) and ('payloads' in candidate or isinstance(candidate.get('result'), dict) and 'payloads' in candidate['result']):
-                response = candidate
-                break
-        if isinstance(response, dict) and isinstance(response.get('result'), dict):
-            response = response['result']
-        response = response or {}
-        payloads = response.get('payloads', [])
+            result = envelope.get('result', envelope)
+            if not isinstance(result, dict) or not isinstance(result.get('payloads'), list):
+                continue
+            meta = result.get('meta')
+            agent = meta.get('agentMeta') if isinstance(meta, dict) else None
+            if isinstance(agent, dict) and agent.get('sessionId') == self.sid:
+                matches.append(result)
+        if len(matches) != 1:
+            raise ValueError('Expected one OpenClaw result for the current session')
+        response = matches[0]
+        payloads = response['payloads']
         final = '\n\n'.join(p['text'] for p in payloads
                              if isinstance(p, dict) and isinstance(p.get('text'), str))
         meta = response.get('meta') or {}
-        failed = code != 0 or meta.get('aborted') or meta.get('error') or meta.get('stopReason') in ('error', 'aborted') or not final.strip()
+        failed = meta.get('aborted') or meta.get('error') or meta.get('stopReason') in ('error', 'aborted') or not final.strip()
         status = 'failed' if failed else 'completed'
         self.session = {'session_id': self.sid, 'status': status, 'output': final,
+                        'completed_at': self.log.stat().st_mtime_ns // 1_000_000,
                         'exit_code': code, 'error_message': 'OpenClaw run failed' if failed else None}
         return {'status': status, 'output': final if not failed else '', 'session': self.session}
 
     def quiesce(self, reason):
-        if self.team:
-            self.team.processes.stop()
-        self.stopped = True
+        if self.proc is not None and not self.stopped:
+            self.team.processes.stop_group(self.proc)
+            self.stopped = True
         self.metadata['agent_processes'] = [p.pid for p in self.team.processes.children] if self.team else []
         self.session['status'] = reason
         return {'evidence_stable': True, 'bots_stopped': True}
@@ -108,6 +120,7 @@ class SoloRuntime:
                     'total_tokens': item['total_tokens'], 'tool_calls': item['tool_calls']}}
 
     def release(self):
-        if self.team:
-            self.team.processes.stop()
+        if self.proc is not None and not self.stopped:
+            self.team.processes.stop_group(self.proc)
+            self.stopped = True
         return {'bots_stopped': True, 'resources_released': True}

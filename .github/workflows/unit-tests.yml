@@ -190,6 +190,22 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
         run: python3 -m unittest apps/bcs/scripts/test_changed_line_cov.py
 
+      # Stdlib-only behavior tests for the local Principal environment and the
+      # auth launchers. They import sibling modules, so PYTHONPATH supplies the
+      # scripts directory; no third-party packages are installed for this step.
+      - name: Validate BCS local auth launch behavior
+        if: steps.changes.outputs.skip-bcs != 'true'
+        working-directory: ${{ github.workspace }}
+        env:
+          PYTHONPATH: apps/bcs/scripts
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python3 -m unittest \
+            apps/bcs/scripts/test_local_principal_env.py \
+            apps/bcs/scripts/test_local_api_auth_config.py \
+            apps/bcs/scripts/test_local_auth_launchers.py
+          bash apps/bcs/scripts/test_local_principal_env.sh
+
       - name: Cache instrumented Rust dependencies
         if: steps.changes.outputs.skip-bcs != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2

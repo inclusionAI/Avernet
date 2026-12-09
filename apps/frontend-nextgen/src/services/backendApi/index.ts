@@ -22,7 +22,6 @@ export * from './collaboration/collaborationPublicationController';
 export * from './collaboration/publicBotController';
 export * from './collaboration/sessionController';
 export * from './collaboration/taskGrantController';
-export * from './harnessController';
 export * from './harnessFlow/harnessFlowController';
 export * from './org/orgDeptController';
 export * from './org/orgUserController';

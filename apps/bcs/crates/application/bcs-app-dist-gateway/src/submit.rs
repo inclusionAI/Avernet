@@ -31,7 +31,13 @@ pub(crate) async fn submit(
             new_task(&scope, &request, sid.clone(), None, received_at)
         }
         (None, None) => {
-            let sid = session_id(&scope, &request.target, &request.message_id, gateway.config.shard_count);
+            let sid = session_id(
+                &scope,
+                &request.target,
+                &request.message_id,
+                gateway.config.shard_count,
+                gateway.config.session_id_prefix.as_deref(),
+            );
             let spec = match new_spec(gateway, &scope, &request.target).await {
                 Ok(spec) => Some(spec),
                 // An authorized retry can reuse the already-frozen configuration.

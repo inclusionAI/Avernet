@@ -27,6 +27,24 @@ npm run check:open-core
 npm run ci
 ```
 
+## Bot editor channels
+
+Plugin channels retain their existing Bot Channel CRUD. BCN has a separate
+list/create/read-only-detail/delete panel backed by the Bot-scoped
+`/channels/bcn-bindings` API; it does not use the plugin enable switch. The
+Backend resolves historical composite and bare targets and forwards the current
+Human's authentication to BCN. The list shows the configured callback URL,
+actual target, provider environment, send mode and read-only status. Missing
+creation times stay empty. Form options include sender identity, final-only
+output and streaming cards. Channels are requested when the editor's channel
+panel opens; BCN is requested only when its tab mounts. Loading failures expose
+retry rather than an empty-success state, and writes guard against duplicates.
+TeClaw retains ordinary channel management only, matching the legacy frontend:
+the binding-method selector and BCN panel are hidden, so no BCN query is issued.
+Deploy the compatible Backend before this frontend. Regression coverage is in
+`ChannelConfigPanel.test.tsx`, `useBotAdvancedConfig.test.ts` and
+`useBotBcnChannels.test.ts`.
+
 ## Scheduled-task runtime targets
 
 Refreshing execution history sends `GET /routines/{id}/runs` with the task's
@@ -102,6 +120,21 @@ and rotates or clears selection; the existing route projection updates the URL
 so refresh does not restore the departed target. Failed DELETEs preserve selection.
 Regression coverage: [leave and refresh](test/pages/Workspace/hooks/useGroupSessions.leaveRefresh.test.tsx)
 and [Session service](test/services/workspace/sessionService.test.ts).
+
+## CLI delivery in Bot Workshop
+
+The capability panel adds market CLI packages through SkillSets. Member rows
+show the package name, command, and delivery state. The panel polls while a
+package is pending or running and offers a per-package retry for failed and
+cancelled deliveries, including removals that are still being delivered.
+Removing a Default member excludes it from the Default source.
+
+The panel hides runtime packages marked `legacy_runtime`. An effective service
+Bot CLI can switch between Owner and Caller when the draft editor and
+caller-context both permit editing.
+
+[Phase 1 API contract](../../docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md) ·
+[Workshop contract tests](test/components/BotWorkshop/CapabilitySetManager.cli.test.tsx)
 
 ## Group and Session invitation links
 
@@ -356,15 +389,22 @@ Regression tests cover
 [group URL state](test/pages/Workspace/hooks/useSessionFilePreview.test.tsx), and
 [shared preview rendering](test/pages/Workspace/components/GroupChatPane/SessionFilesPreviewPane.test.tsx).
 
-## Task Escort read-only workspace
+## Task Escort workspace
 
 **任务护航** is a separate management entry immediately above **智能进化**.
 It reads real workflow, execution, issue, repair, experience and management
-resources without changing the existing Evolution pages. Task Escort domain
-requests are GET-only; write actions stay unsupported, and read failures never
-fall back to demo data. Fixture modules are not reachable from the formal page.
+resources without changing the existing Evolution pages. Reads use the existing
+APIs; a failed read is not an empty result and never falls back to synthetic data. Fixture modules are not reachable from the formal page.
 See the [approved feature scope and validation handoff](specs/2026-11-18-task-escort-readonly/spec.md)
 and its [file ownership manifest](specs/2026-11-18-task-escort-readonly/ownership-manifest.json).
+The [UI alignment contract](docs/task-escort-ui-alignment-20261126.md#demo-shell-correction--2026-12-05)
+defines the reference shell: one shared header, no second sidebar, introduction
+without workspace controls, and a real-workflow context bar plus horizontal tabs
+inside the workspace. The approval Workbench is a tab of the selected workflow,
+not a separate inbox. Search starts with that workflow and the current user’s
+pending approvals; choosing another workflow starts a fresh list. Approval
+decisions still require server authorization. See the [Workbench contract](specs/2026-12-06-approval-workbench/spec.md#工作流工作台修订现行).
+
 ## Conversation session origins
 
 The conversation sidebar sends `f_user_id=<current Human>` for the current
@@ -541,6 +581,12 @@ Presentation and interaction regression coverage lives in
 [`test/evolution`](test/evolution), including template pagination, task actions,
 score display and output inspection. Run `npm test -- --runInBand test/evolution`
 in a configured frontend workspace.
+
+## RSI Bot panel
+
+Enable `RSI_ENABLED` to show the chat composer entry. The [panel](src/components/rsi/RsiPanel.tsx) talks only to Backend via the existing authenticated Gateway client. Select independently registered strategy and evaluator versions, save the binding with its ETag, then submit. Uncertain submissions retain the same binding and idempotency key across panel reloads. Compare parent/candidate scores, evidence and the actual Genome diff; the current owner may reject or explicitly approve an improved candidate, then verify its platform promotion, active and live drift. Baseline reconciliation is a separate, explicit Genome operation, not part of evaluating a candidate.
+
+See [deployment](docs/deployment.md) and the [pre-release checklist](../../docs/specs/2026-12-03-evolution-backend-control/preflight.md).
 
 ## TaskEscort sidebar
 
@@ -743,3 +789,32 @@ workspace and its settings drawer after the current space is ready. The same
 parameter selects recovery when `tab` is absent. Closing the drawer removes
 only `openMonitoringSettings`; Bot filters, space context and other URL
 parameters are retained. Opening this link never changes Bot configuration.
+
+## Template input provenance
+
+Coding-template creation records optional `template_config.user_modified` field/env keys
+for explicit differences from rendered defaults. Values stay in their original fields;
+no additional table or duplicated configuration is introduced. Metadata, capabilities
+and derived `AGENT_CONFIG` are not user-owned overrides. See the
+[provenance tests](test/services/botWorkshop/configUserOverrides.test.ts).
+
+Defaults emitted by a fixed application form are inherited, not manual edits. Derived form environment data omits credential fields, including inside arrays.
+
+## TaskEscort run actions
+
+The run list and summary share verified analysis, rerun, diagnosis, approval and
+deletion flows. See [run action contracts and failure semantics](docs/task-escort-run-actions.md)
+and [editor save/publish boundaries](docs/task-escort-authoring.md).
+
+## Todo platform-auto creation
+
+The Lab Todo creation dialog offers an unchecked-by-default “平台代理” checkbox.
+Selecting it disables the executor selector and submits `mode=platform_auto`
+without an executor or Bot ID, retaining the selected responsible Human. It can
+be used even when no BotTeam is available; reopening the dialog resets it.
+Ordinary creation keeps its existing executor payload. Lists and details label
+these tasks “平台代理”. The backend persists and asynchronously decides the
+collaboration mode; the UI does not call the assistant or infer a mode itself.
+See the [backend delegation contract](../backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#todo-platform-auto-delegation)
+for schema/configuration and fail-closed deployment requirements.
+Regression: [creation dialog](test/pages/Lab/Todos/components/TodoCreateModal.test.tsx).

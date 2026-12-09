@@ -88,6 +88,7 @@ def build_dws_runtime(
             repair,
             dialogue,
             owner_activity,
+            clock_ms=clock_ms,
         ),
         HostingDeliveryWorker(
             outbox,

@@ -10,6 +10,9 @@
  */
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import { hasResultSaveFailure } from "./result-save-failure-marker.js";
+import { resumeWithCheckpoint } from "./flow-run-retry-checkpoint.js";
+import { hasOpenWebRetry, hasWebRetryPrefix, LEGACY_REQUEST_ID_SQL, RunIdRetryMailboxRepository,
+  type WebRetryClaim } from "./run-id-retry-mailbox.js";
 
 export type RetryExecutionOptions = { useCurrentDef?: boolean; debug?: boolean; inputOverrides?: Record<string, string> };
 
@@ -54,7 +57,15 @@ export class RetryRequestManagedElsewhereError extends Error {
 }
 
 export class FlowRetryRequestRepository {
-  constructor(private db: IDatabase) {}
+  readonly webMailbox: RunIdRetryMailboxRepository;
+
+  constructor(private db: IDatabase) {
+    this.webMailbox = new RunIdRetryMailboxRepository(db);
+  }
+
+  admitWebRetry(flowId: string, nextEpoch: number, stateJson: string, claim: WebRetryClaim) {
+    return resumeWithCheckpoint(this.db, flowId, nextEpoch, stateJson, undefined, claim);
+  }
 
   /**
    * Post a retry request. If the same flow already has an open (pending or
@@ -62,6 +73,7 @@ export class FlowRetryRequestRepository {
    * retry commands for one flow must not multiply executions.
    */
   async create(input: FlowRetryRequestInsert): Promise<FlowRetryRequestRow | null> {
+    if (hasWebRetryPrefix(input.requestId)) throw new RetryRequestManagedElsewhereError('Reserved retry request ID');
     try {
       return await this.db.transaction(async tx => {
         // Lock the same run row as abort and other creators before deduping.
@@ -80,8 +92,9 @@ export class FlowRetryRequestRepository {
         const [managed] = await tx.query<{ request_id: string }>(
           "SELECT request_id FROM flow_retry_requests WHERE flow_id = ? AND status = 'v2_managed' LIMIT 1", [input.flowId]);
         if (managed) throw new RetryRequestManagedElsewhereError();
+        if (await hasOpenWebRetry(tx, input.flowId)) throw new RetryRequestManagedElsewhereError('A Web retry is already open for this run');
         const open = await tx.query<FlowRetryRequestRow>(
-          `SELECT * FROM flow_retry_requests WHERE flow_id = ? AND status IN ('pending','claimed')
+          `SELECT * FROM flow_retry_requests WHERE flow_id = ? AND ${LEGACY_REQUEST_ID_SQL} AND status IN ('pending','claimed')
            AND NOT EXISTS (SELECT 1 FROM flow_runs WHERE flow_id = ? AND status IN ('cancelled', 'canceled'))
            ORDER BY id ASC LIMIT 1`,
           [input.flowId, input.flowId],
@@ -127,7 +140,7 @@ export class FlowRetryRequestRepository {
       const candidates = await this.db.query<FlowRetryRequestRow>(
         `SELECT * FROM flow_retry_requests
          WHERE NOT EXISTS (SELECT 1 FROM flow_runs WHERE flow_runs.flow_id = flow_retry_requests.flow_id AND flow_runs.status IN ('cancelled', 'canceled'))
-           AND ${supportsOptions ? "" : "(options_json IS NULL OR options_json = '{}') AND "}${flowFilter}(status = 'pending' OR (status = 'claimed' AND claimed_at IS NOT NULL AND claimed_at < ?))
+           AND ${LEGACY_REQUEST_ID_SQL} AND ${supportsOptions ? "" : "(options_json IS NULL OR options_json = '{}') AND "}${flowFilter}(status = 'pending' OR (status = 'claimed' AND claimed_at IS NOT NULL AND claimed_at < ?))
          ORDER BY id ASC LIMIT ?`,
         [...(flowIds ?? []), leaseCutoff, limit],
       );
@@ -135,11 +148,12 @@ export class FlowRetryRequestRepository {
       for (const row of candidates) {
         const result = await this.db.transaction(async tx => {
           // Serialize against a concurrent result-save failure projection.
-          await tx.query(`SELECT flow_id FROM flow_runs WHERE flow_id = ?${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, [row.flow_id]);
-          if (await hasResultSaveFailure(tx, row.flow_id)) return { affectedRows: 0 };
+          const [run] = await tx.query<{ flow_id: string }>(`SELECT flow_id FROM flow_runs WHERE flow_id = ?${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, [row.flow_id]);
+          const parentFlowId = run?.flow_id ?? row.flow_id;
+          if (await hasResultSaveFailure(tx, parentFlowId) || await hasOpenWebRetry(tx, parentFlowId)) return { affectedRows: 0 };
           return tx.exec(
           `UPDATE flow_retry_requests SET status = 'claimed', claim_engine = ?, claimed_at = ?
-           WHERE request_id = ? AND (status = 'pending' OR (status = 'claimed' AND claimed_at IS NOT NULL AND claimed_at < ?))
+           WHERE request_id = ? AND ${LEGACY_REQUEST_ID_SQL} AND (status = 'pending' OR (status = 'claimed' AND claimed_at IS NOT NULL AND claimed_at < ?))
              AND NOT EXISTS (SELECT 1 FROM flow_runs WHERE flow_runs.flow_id = flow_retry_requests.flow_id AND flow_runs.status IN ('cancelled', 'canceled'))`,
           [claimEngine, nowSecs, row.request_id, leaseCutoff],
           );
@@ -156,9 +170,11 @@ export class FlowRetryRequestRepository {
 
   /** Mark a claimed request finished (ok=true → completed, ok=false → failed). */
   async complete(requestId: string, ok: boolean, message: string): Promise<boolean> {
+    if (hasWebRetryPrefix(requestId)) return false;
     try {
       const result = await this.db.exec(
-        "UPDATE flow_retry_requests SET status = ?, result_message = ? WHERE request_id = ? AND status NOT IN ('v2_managed','v2_rejected')",
+        `UPDATE flow_retry_requests SET status = ?, result_message = ? WHERE request_id = ? AND ${LEGACY_REQUEST_ID_SQL}
+          AND status IN ('pending','claimed','completed','failed')`,
         [ok ? "completed" : "failed", message, requestId],
       );
       return result.affectedRows > 0;
@@ -171,12 +187,22 @@ export class FlowRetryRequestRepository {
 
   /** Hand a claimed request back to the pool (state not on this host). */
   async release(requestId: string): Promise<boolean> {
+    if (hasWebRetryPrefix(requestId)) return false;
     try {
-      const result = await this.db.exec(
-        "UPDATE flow_retry_requests SET status = 'pending', attempts = attempts + 1, claim_engine = NULL, claimed_at = NULL WHERE request_id = ? AND status NOT IN ('v2_managed','v2_rejected')",
-        [requestId],
-      );
-      return result.affectedRows > 0;
+      const [claim] = await this.db.query<Pick<FlowRetryRequestRow, 'request_id' | 'flow_id' | 'claim_engine' | 'claimed_at'>>(
+        `SELECT request_id, flow_id, claim_engine, claimed_at FROM flow_retry_requests
+          WHERE request_id = ? AND ${LEGACY_REQUEST_ID_SQL} AND status = 'claimed'`, [requestId]);
+      if (!claim || claim.claim_engine == null || claim.claimed_at == null) return false;
+      return await this.db.transaction(async tx => {
+        const [run] = await tx.query<{ flow_id: string }>(`SELECT flow_id FROM flow_runs WHERE flow_id = ?${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, [claim.flow_id]);
+        if (await hasOpenWebRetry(tx, run?.flow_id ?? claim.flow_id)) return false;
+        // Releasing is not authority to reopen terminal rows or to change a lease
+        // that rotated after the discovery read. Legacy callers only supply requestId.
+        const result = await tx.exec(`UPDATE flow_retry_requests SET status = 'pending', attempts = attempts + 1, claim_engine = NULL, claimed_at = NULL
+          WHERE request_id = ? AND flow_id = ? AND ${LEGACY_REQUEST_ID_SQL} AND status = 'claimed' AND claim_engine = ? AND claimed_at = ?`,
+        [claim.request_id, claim.flow_id, claim.claim_engine, claim.claimed_at]);
+        return result.affectedRows === 1;
+      });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRetryRequestRepository.release failed: ${msg} (dbType=${this.db.dbType}, requestId=${requestId})`);

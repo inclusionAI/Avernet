@@ -290,6 +290,12 @@ export interface HumanBotActionContext {
 
 export interface FriendRequestResult {
   status: BotRelationshipStatus;
+  /**
+   * 本次申请新建的 pending 申请单号（申请响应 status=pending 时取 request_ids[0] 透传）。
+   * 「重新申请」重试链依赖它写回本地：不刷新单号时，第二次重试仍取消旧单（幂等空转），
+   * 新申请被后端 dedup 吸收，不再新建申请单/重发 owner 通知。
+   */
+  pendingRequestId?: string;
 }
 
 export interface OpenBotConversationResult {

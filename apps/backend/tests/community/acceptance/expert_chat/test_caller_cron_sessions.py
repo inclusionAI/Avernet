@@ -30,7 +30,7 @@ def test_existing_caller_discovers_runtime_sessions_without_owned_index(live_bac
     """Runtime-created sessions support every Caller operation without an owned row."""
     from tests.community.acceptance.bot_collaborator.test_manager_sync_bcs_projection import (
         _BCS_BASE_URL, _ensure_human, _ensure_projection_target,
-        _fresh_staff_id, _initialize_fixture_ownership,
+        _fresh_staff_id, _initialize_fixture_ownership, _owner_principal,
     )
 
     # BCN's human registration requires a nonempty ASCII alphanumeric staff ID.
@@ -107,19 +107,17 @@ def test_existing_caller_discovers_runtime_sessions_without_owned_index(live_bac
             assert before.status_code == 200
             assert before.json()["allowed"] is False
             assert before.json()["reason_code"] == "no_edge"
-            human_headers = {"X-Mock-User-Id": subject, "X-Mock-Nick-Name": subject}
-            request = assert_success(bcs.post(
-                "/collaboration/friend-connections/requests",
-                headers=human_headers, json={"to_bot": target},
-            ))["data"]
+            headers = {"X-Avernet-Principal": _owner_principal(subject)}
+            requests_path = "/openapi/v1/collaboration/friend-connections/requests"
+            created = bcs.post(requests_path, headers=headers, json={"to_actor": {"type": "bot", "id": target}})
+            assert created.status_code == 201, created.text
+            request = created.json()["data"]
             assert request["status"] == "pending"
             assert request["request_ids"]
             for request_id in request["request_ids"]:
-                accepted = assert_success(bcs.post(
-                    f"/collaboration/friend-connections/requests/{request_id}/accept",
-                    headers=human_headers,
-                ))["data"]
-                assert accepted["edge_ids"]
+                accepted = bcs.post(f"{requests_path}/{request_id}/accept", headers=headers)
+                assert accepted.status_code == 200, accepted.text
+                assert accepted.json()["data"]["edge_id"] is not None
             admitted = bcs.get(admission_route, params=admission_params)
             assert admitted.status_code == 200
             admission = admitted.json()

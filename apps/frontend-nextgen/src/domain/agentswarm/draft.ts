@@ -44,7 +44,7 @@ export interface ComputeDraft {
  * a user who just wrote an agent should see that it will be saved, not have it
  * look identical to one picked from the library.
  */
-export type AgentRefOrigin = 'library' | 'new' | 'bot';
+export type AgentRefOrigin = 'library' | 'new' | 'bot' | 'expert';
 
 /** One roster entry: a stored definition (or one about to be stored) plus its alias. */
 export interface AgentRefDraft {
@@ -72,11 +72,25 @@ export interface AgentRefDraft {
    */
   sourceDocument?: string;
   sourceDocumentWarnings?: string[];
+  /**
+   * For a `bot` entry: the Bot whose identity this agent runs under, when the
+   * operator pointed it somewhere other than its own source Bot. Blank means
+   * "use the source Bot", which is the gateway's default for a bot reference —
+   * sending the source Bot explicitly would be the same thing said longer.
+   */
+  identityBotId?: string;
+  /**
+   * For an `expert` entry: the catalogue id this agent is described by. The
+   * gateway exports that expert at submit, so this is an addressing field, not
+   * a document — and unlike a Bot there is no owner to pair with it, because
+   * the expert catalogue is scoped by tenant rather than by person.
+   */
+  sourceExpertId?: string;
 }
 
 export interface DraftIssue {
   /** `submit` carries a gateway refusal, which belongs to no single field. */
-  field: 'goal' | 'agents' | 'identity' | 'options' | 'submit';
+  field: 'goal' | 'agents' | 'manifest' | 'identity' | 'options' | 'submit';
   message: string;
 }
 
@@ -129,7 +143,9 @@ export function validateDraft(draft: ComputeDraft): DraftIssue[] {
     const validation = validateManifest(ref.body.config_manifest ?? '');
     if (!validation.ok) {
       issues.push({
-        field: 'agents',
+        // Its own field: this message belongs on the manifest editor, and
+        // filing it under 'agents' made the roster alert print it as well.
+        field: 'manifest',
         message: `${ref.body.name.trim() || '未命名 Agent'} 的配置清单无法提交：${summarizeIssues(validation.issues)}`,
       });
       break;
@@ -194,8 +210,15 @@ export function validateDraft(draft: ComputeDraft): DraftIssue[] {
 
   const optionIssue = validateOptions(draft.options)[0];
   if (optionIssue) issues.push({ field: 'options', message: optionIssue.message });
-  // Only a roster that provisions Bots needs an execution-permission Bot.
-  const needsIdentity = draft.refs.some((ref) => ref.body.kind === 'bot');
+  // Only an agent that provisions a Bot needs an execution-permission Bot, and
+// only when it has no source of its own. A bot-origin entry runs as the Bot it
+// was exported from, so the run-level picker does not govern it.
+  const needsIdentity = draft.refs.some(
+    (ref) =>
+      ref.body.kind === 'bot' &&
+      ref.origin !== 'bot' &&
+      !(ref.identityBotId || '').trim(),
+  );
   if (needsIdentity && !(draft.identityBotId || '').trim()) {
     issues.push({ field: 'identity', message: IDENTITY_REQUIRED_MESSAGE });
   }
@@ -280,12 +303,55 @@ export function toSubmitDTO(
       if (role) entry.role = role;
       const instructions = (ref.body.instructions || '').trim();
       if (instructions) entry.instructions = instructions;
+      // A bot reference runs as the Bot it was exported from unless the
+      // operator pointed it elsewhere. Sending the run-level value here would
+      // override that default and make an agent provision from one Bot's
+      // configuration while applying for another's passport.
+      const perAgentIdentity = (ref.identityBotId || '').trim();
+      if (perAgentIdentity && perAgentIdentity !== botId) {
+        entry.identity_bot_id = perAgentIdentity;
+      }
       return entry;
     });
-    const identityBot = (draft.identityBotId || '').trim();
-    if (identityBot) dto.identity_bot_id = identityBot;
+    // The run-level source is not sent alongside bot references: every entry
+    // resolves to its own Bot, so a run-level value could only be consulted
+    // for an agent that has none — which this form never produces.
     const botOptions = normalizeOptions(draft.options);
     if (botOptions) dto.options = botOptions;
+    return dto;
+  }
+  const expertRefs = draft.refs.filter((ref) => ref.origin === 'expert');
+  if (expertRefs.length > 0) {
+    // Same exactly-one-form rule as bot references: the gateway refuses a mixed
+    // roster, so refuse it here first with a message about the roster rather
+    // than letting it come back as a 422.
+    if (expertRefs.length !== draft.refs.length) {
+      throw new Error('同一次运行不能混用以专家为依据与定义为依据的 Agent');
+    }
+    dto.expert_refs = expertRefs.map((ref) => {
+      const expertId = (ref.sourceExpertId || '').trim();
+      if (!expertId) {
+        throw new Error(`${ref.alias.trim() || '未命名 Agent'} 还没有选择来源专家，无法提交`);
+      }
+      const entry: NonNullable<SubmitRunDTO['expert_refs']>[number] = {
+        expert_id: expertId,
+      };
+      const alias = ref.alias.trim();
+      if (alias) entry.alias = alias;
+      const role = (ref.body.role || '').trim();
+      if (role) entry.role = role;
+      const instructions = (ref.body.instructions || '').trim();
+      if (instructions) entry.instructions = instructions;
+      // No per-agent identity is sent: an expert has no source Bot, so it runs
+      // under the run-level source like any inline agent.
+      return entry;
+    });
+    // The run-level source IS sent: unlike bot references, every expert agent
+    // still needs a passport and none of them brings its own.
+    const expertIdentity = (draft.identityBotId || '').trim();
+    if (expertIdentity) dto.identity_bot_id = expertIdentity;
+    const expertOptions = normalizeOptions(draft.options);
+    if (expertOptions) dto.options = expertOptions;
     return dto;
   }
   dto.agent_refs = draft.refs.map((ref) => {
@@ -533,6 +599,10 @@ export function createAgentRefDraft(partial: Partial<AgentRefDraft> = {}): Agent
     // produced an entry that looked selected but had no source to submit.
     ...(partial.sourceBotId ? { sourceBotId: partial.sourceBotId } : {}),
     ...(partial.sourceBotOwnerId ? { sourceBotOwnerId: partial.sourceBotOwnerId } : {}),
+    // An expert-sourced entry addresses its expert here. Same reason as the Bot
+    // pair above: this constructor is a whitelist, and dropping the id left an
+    // entry that looked selected but had nothing to submit.
+    ...(partial.sourceExpertId ? { sourceExpertId: partial.sourceExpertId } : {}),
     ...(partial.sourceDocument ? { sourceDocument: partial.sourceDocument } : {}),
     ...(partial.sourceDocumentWarnings
       ? { sourceDocumentWarnings: partial.sourceDocumentWarnings }
@@ -588,6 +658,42 @@ export function createBotSourceRef(
     alias: name,
     sourceBotId: botId,
     sourceBotOwnerId: bot.ownerId,
+    ...(exported
+      ? { sourceDocument: exported.document, sourceDocumentWarnings: exported.warnings }
+      : {}),
+  });
+}
+
+/**
+ * A roster entry sourced from an expert in the collaboration-square catalogue.
+ *
+ * Like a Bot source, nothing is exported here: the gateway produces the document
+ * at submit. Unlike a Bot source there is no owner to address — the catalogue is
+ * tenant-scoped — and no per-agent identity, because an expert has no source Bot
+ * to borrow a passport from.
+ */
+export function createExpertSourceRef(
+  expert: {
+    expert_id: string;
+    name: string;
+    description?: string;
+  },
+  /** The export fetched when the expert was selected, carried so the card's
+   * YAML panel renders what was already fetched instead of racing its own. */
+  exported?: { document: string; warnings: string[] },
+): AgentRefDraft {
+  const name = (expert.name || expert.expert_id).trim();
+  return createAgentRefDraft({
+    origin: 'expert',
+    body: createAgentDraft({
+      name,
+      // Same reason as a Bot source: role is required, so seed it from the
+      // expert's own description rather than opening on an invalid form.
+      role: (expert.description || '').trim() || name,
+      kind: 'bot',
+    }),
+    alias: name,
+    sourceExpertId: expert.expert_id,
     ...(exported
       ? { sourceDocument: exported.document, sourceDocumentWarnings: exported.warnings }
       : {}),

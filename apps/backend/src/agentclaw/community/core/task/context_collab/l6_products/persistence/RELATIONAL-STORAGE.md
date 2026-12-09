@@ -1,5 +1,16 @@
 # Relational business storage — implementation boundary
 
+## Scope: retained runtime and optional DSL engine
+
+The five-table/no-persisted-attempt description below is the retained legacy
+runtime contract. Explicit `collaboration_dsl_v1` instances instead use the
+[DSL UoW and additive schema](../collaboration_runtime/README.md#persistence-and-rollout-reads),
+including the existing Task table, new dispatch/template tables and isolated
+`collaboration_dsl.*` journal. New nullable columns leave legacy rows unchanged;
+legacy readers/scanners reject or exclude DSL engines. No running instance or
+Profile is converted automatically.
+
+
 Owner: Backend context_collab L6. The ProductProfileService creation/read seam is
 now wired through [ProductBusinessRepositoryAdapter](product_business_repository_adapter.py)
 to these five business tables. Profile/Collet creation, authorized reads, synchronous
@@ -104,7 +115,13 @@ and [SQL/DI regression evidence](../../../../../../../../tests/community/reposit
   the new `ProductProfileRepository`/`RolloutRepository` binding. Profile and
   Collet creation use the business repository; `get_collet`/`locate` reconstruct
   only facts represented by the five tables plus the deterministic business
-  execution key. Dispatch audits store the actual provider `run_id` and complete
+  execution key. `get_current_collet` is the focused query used by
+  `query_collet_rollout(..., all_rollout=False)`: in one transaction it selects
+  the persisted current rollout and only its stages, checks G1 read access, then returns the revision,
+  stop fact and `CurrentColletView`. It intentionally does not reconstruct
+  `RuntimeSnapshot` records or provider routes; those integrity paths remain
+  behind `get_collet`. Dispatch audits store the actual provider
+  `run_id` and complete
   `route` alongside the session in `product-runtime-stage-audit@2`. Missing or
   malformed new-format routes fail closed, rather than falling back to the Collet
   owner. The [route reader](runtime_provider_routes.py)

@@ -1,23 +1,27 @@
 import type { TodoStatus } from './models';
 
-export const TODO_STATUS_OPTIONS: Array<{ value: 'all' | TodoStatus; label: string }> = [
-  { value: 'all', label: '全部' },
-  { value: 'not_started', label: '未开始' },
-  { value: 'in_progress', label: '进行中' },
-  { value: 'interrupted', label: '已中断' },
-  { value: 'pending_action', label: '待处理' },
-  { value: 'completed', label: '已完成' },
-  { value: 'cancelled', label: '已取消' },
+export const TODO_STATUS_VALUES: TodoStatus[] = [
+  'not_started',
+  'in_progress',
+  'interrupted',
+  'pending_action',
+  'completed',
+  'cancelled',
 ];
 
 export const TODO_STATUS_LABEL: Record<TodoStatus, string> = {
-  not_started: '未开始',
+  not_started: '待自动处理',
   in_progress: '进行中',
   interrupted: '已中断',
-  pending_action: '待处理',
+  pending_action: '待人工介入',
   completed: '已完成',
   cancelled: '已取消',
 };
+
+export const TODO_STATUS_OPTIONS: Array<{ value: 'all' | TodoStatus; label: string }> = [
+  { value: 'all', label: '全部' },
+  ...TODO_STATUS_VALUES.map((value) => ({ value, label: TODO_STATUS_LABEL[value] })),
+];
 
 export const TODO_STATUS_CLASS: Record<TodoStatus, string> = {
   not_started: 'border-border bg-muted text-muted-foreground',
@@ -34,12 +38,12 @@ const PRODUCT_TODO_INTERACTION_STATUSES = new Set<TodoStatus>([
   'interrupted',
 ]);
 
-/** 历史 Context 互动仅在 Bot 明确等待人工时开启。 */
+/** 历史 Context 互动仅在 Bot 明确等待人工介入时开启。 */
 export function canInteractWithTodo(status: TodoStatus): boolean {
   return status === 'pending_action';
 }
 
-/** Product 互动在已绑定 Product Collet 的进行、待处理、中断状态均可发起。 */
+/** Product 互动在已绑定 Product Collet 的进行、待人工介入、中断状态均可发起。 */
 export function canInteractWithProductTodo(status: TodoStatus): boolean {
   return PRODUCT_TODO_INTERACTION_STATUSES.has(status);
 }

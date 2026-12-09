@@ -214,35 +214,6 @@ describe('BotTable 表格结构', () => {
   });
 });
 
-describe('BotTable health check action', () => {
-  test('健康检查入口随「三个点」气泡菜单展示并触发回调', () => {
-    const bot = mapBotDto({ bot_id: 'b1', bot_name: 'Openclaw Bot', engine: 'openclaw', status: 'ACTIVE' }).item;
-    const onHealthCheck = jest.fn();
-    renderTable(bot, {
-      onHealthCheck,
-      getHealthCheckAvailability: () => ({ action: 'health-check', visible: true, enabled: true }),
-      onAction: jest.fn().mockResolvedValue(undefined),
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 Openclaw Bot' }));
-    screen.getByRole('button', { name: 'Openclaw Bot 健康检查' });
-    fireEvent.click(screen.getByRole('button', { name: 'Openclaw Bot 健康检查' }));
-    expect(onHealthCheck).toHaveBeenCalledWith(bot);
-  });
-
-  test('hides health check when availability is invisible', () => {
-    const bot = mapBotDto({ bot_id: 'b2', bot_name: 'TEClaw Bot', engine: 'teclaw', status: 'ACTIVE' }).item;
-    renderTable(bot, {
-      onHealthCheck: noop,
-      getHealthCheckAvailability: () => ({ action: 'health-check', visible: false, enabled: false }),
-      onAction: jest.fn().mockResolvedValue(undefined),
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 TEClaw Bot' }));
-    expect(screen.queryByRole('button', { name: 'TEClaw Bot 健康检查' })).not.toBeInTheDocument();
-  });
-});
-
 describe('BotTable task instances action', () => {
   test('opens the scoped list from the「三个点」menu for an explicit collaborator', () => {
     const bot = mapBotDto({ bot_id: 'task-bot', bot_name: 'Task Bot', engine: 'openclaw', status: 'ACTIVE' }).item;
@@ -944,8 +915,6 @@ describe('Agent Coding Bot row actions', () => {
     renderTable(bot, {
       onConversation: noop,
       onEdit: noop,
-      onHealthCheck: noop,
-      getHealthCheckAvailability: () => ({ action: 'health-check', visible: false, enabled: false }),
       getLogAction: () => ({ action: 'logs', visible: true, enabled: true }),
       onOpenLogs: noop,
       onOpenTaskInstances,
@@ -963,11 +932,10 @@ describe('Agent Coding Bot row actions', () => {
 
     expect(screen.getByRole('button', { name: '去使用 Agent Coding 模版 Bot' })).toBeInTheDocument();
     const primaryActions = within(screen.getByRole('group', { name: 'Agent Coding 模版 Bot 操作' }));
-    // 行内只剩「去使用」一个入口；任务实例/健康检查/管理操作在三个点气泡内。
+    // 行内只剩「去使用」一个入口；任务实例/管理操作在三个点气泡内。
     expect(primaryActions.getAllByRole('button')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: '查看 Agent Coding 模版 Bot 详情' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '编辑 Agent Coding 模版 Bot' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Agent Coding 模版 Bot 健康检查' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '查看 Agent Coding 模版 Bot 日志' })).not.toBeInTheDocument();
 
     expect(screen.getByRole('button', { name: '管理 Agent Coding 模版 Bot' })).toBeInTheDocument();
@@ -1340,50 +1308,5 @@ describe('编辑锁 standing 门控接线（fix-edit-lock-steal-permission-ux）
   });
 });
 
-/** 详情入口收口到状态菜单「查看发布详情」（用户反馈：直出按钮与菜单项重复，删除直出按钮）。 */
-describe('发布失败详情入口（add-servicebot-failed-reset-draft）', () => {
-  const failedBot = () =>
-    mapBotDto({
-      bot_id: 'b-fail',
-      card_id: 'service:b-fail:3255',
-      publication_version: 2,
-      bot_name: '失败服务Bot',
-      bot_type: 'service',
-      kind: 'service',
-      engine: 'openclaw',
-      publish: { id: 3255, status: 'failed', version: 2 },
-      actions: ['view', 'retry'],
-    }).item;
-
-  test('BotTable 透传 onPublicationDetail，失败行经状态下拉「查看发布详情」打开详情', async () => {
-    const load = jest.spyOn(botEditorService, 'listLifecycle').mockResolvedValue([
-      {
-        publicationId: 3255,
-        cardId: 'service:b-fail:3255',
-        version: 2,
-        status: 'deploying',
-        internalStatus: 'failed',
-        availableActions: ['retry'],
-        createdAt: '',
-        updatedAt: '',
-      },
-    ]);
-    const onPublicationDetail = jest.fn();
-    const bot = failedBot();
-    renderTable(bot, {
-      onAction: jest.fn().mockResolvedValue(undefined),
-      onPublicationChanged: jest.fn().mockResolvedValue(undefined),
-      onPublicationDetail,
-    });
-    expect(screen.queryByRole('button', { name: '查看失败详情' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '失败服务Bot 发布状态' }));
-    fireEvent.click(await screen.findByRole('button', { name: '查看发布详情' }));
-    expect(onPublicationDetail).toHaveBeenCalledWith(bot);
-    load.mockRestore();
-  });
-
-  test('失败行不再直出「查看失败详情」独立按钮', () => {
-    renderTable(failedBot(), { onPublicationDetail: jest.fn() });
-    expect(screen.queryByRole('button', { name: '查看失败详情' })).not.toBeInTheDocument();
-  });
-});
+/** 「查看发布详情」入口与发布详情 Drawer 已整体下线；失败行菜单回归保障见
+ *  BotStatusPublicationMenu.test.tsx（守卫未下发动作的失败行仍可见、且不出现详情入口）。 */

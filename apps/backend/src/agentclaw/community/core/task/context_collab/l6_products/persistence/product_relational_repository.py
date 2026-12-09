@@ -77,6 +77,7 @@ from .runtime_relational_codec import (
     status,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+    CurrentColletView,
     ProductRuntimeAuthorization,
 )
 from .product_successor_writer import append_successor
@@ -376,6 +377,8 @@ class SqlProductBusinessRepository:
         if row is None or row.product_profile_id is None:
             raise Missing("product Collet not found in this scope")
         self._exact(row, axes)
+        if row.execution_engine is not None:
+            raise Invalid("legacy runtime cannot operate a DSL Collet")
         if (
             row.content is None
             or row.status is None
@@ -453,17 +456,68 @@ class SqlProductBusinessRepository:
             parents,
             revision=int(root.context_version),
             stopped=product_stopped(session, axes, root),
-            provider_run_ids={key: route.run_id for key, route in provider_routes.items()},
+            provider_run_ids={
+                key: route.run_id for key, route in provider_routes.items()
+            },
             provider_routes=provider_routes,
         )
+        self._assert_bounded(asdict(result))
+        return result
+
+    def _current(self, session, root, axes) -> CurrentColletView:
+        profile = self._profile(session, root.product_profile_id, axes).definition
+        specs, _policy = compile_configuration(profile.composition, profile.stages)
+        rollout = (
+            self._query(session, ColletRolloutRow, axes)
+            .filter(
+                ColletRolloutRow.collet_id == root.id,
+                ColletRolloutRow.id == root.current_rollout_id,
+            )
+            .one_or_none()
+        )
+        if rollout is None:
+            raise Invalid("current rollout does not belong to this Collet")
+        self._exact(rollout, axes)
+        rows = (
+            self._query(session, StageRolloutRow, axes)
+            .filter(StageRolloutRow.collet_rollout_id == rollout.id)
+            .all()
+        )
+        by_name = {}
+        for row in rows:
+            self._exact(row, axes)
+            if row.name in by_name or row.name not in {spec.name for spec in specs}:
+                raise Invalid("stored stages disagree with immutable Profile YAML")
+            by_name[row.name] = stage_from_row(row)
+        if len(by_name) != len(specs):
+            raise Invalid("missing or excessive current product stages")
+        raw_owner = load(root.actor_ref)
+        shape(raw_owner, {"principal_type", "principal_id"})
+        current = ColletRollout(
+            root.id,
+            rollout.id,
+            [by_name[spec.name] for spec in specs],
+            rollout.content,
+            status(rollout.status),
+        )
+        self._assert_bounded(current.to_dict())
+        return CurrentColletView(
+            owner=PrincipalRef.from_dict(raw_owner),
+            revision=int(root.context_version),
+            current_rollout_id=root.current_rollout_id,
+            stopped=product_stopped(session, axes, root),
+            rollout=current,
+        )
+
+    @staticmethod
+    def _assert_bounded(value) -> None:
         size = 0
         for chunk in json.JSONEncoder(ensure_ascii=False, allow_nan=False).iterencode(
-            asdict(result)
+            value
         ):
             size += len(chunk.encode())
             if size > MAX_SNAPSHOT_BYTES:
                 raise Invalid("business aggregate exceeds 12 MiB")
-        return result
 
     def get_collet(
         self, collet_id: int, context: ActorContext
@@ -475,6 +529,17 @@ class SqlProductBusinessRepository:
             owner = PrincipalRef.from_dict(load(root.actor_ref))
             self.authorization.check("read", context, owner)
             return self._read(session, root, axes)
+
+    def get_current_collet(
+        self, collet_id: int, context: ActorContext
+    ) -> CurrentColletView:
+        positive_id(collet_id)
+        with self._transaction() as session:
+            axes = self._axes()
+            root = self._root(session, collet_id, axes)
+            owner = PrincipalRef.from_dict(load(root.actor_ref))
+            self.authorization.check("read", context, owner)
+            return self._current(session, root, axes)
 
     def locate(
         self, identity: int, kind: str, context: ActorContext

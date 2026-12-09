@@ -4,6 +4,7 @@
  */
 import { isEnvelopeFailure } from '@/services/backendApi/types';
 import type { Envelope, ExecuteTaskRequest } from './taskModel';
+import { workflowSendToken } from './workflowCommand';
 
 export type RelayModeCoverageSmokePhase =
   | 'plan_single_bot'
@@ -32,11 +33,22 @@ export interface TaskComposerForm {
   acceptances: string[];
   taskType: 'dynamic' | 'workflow';
   workflowId?: string;
+  /** Menu-only command alias; canonical workflowId remains the selection identity. */
+  workflowCommand?: string;
   background?: string;
   deliverables?: string[];
   constraints?: string[];
   resources?: string[];
   hidden_flags?: TaskCardHiddenFlags;
+}
+
+/** Scope ties menu data and unsent workflow chips to one human, auth epoch, Bot, and session. */
+export interface WorkflowMenuScope {
+  userId: string;
+  /** Exact engine identity `${botId}:${ownerId}`. */
+  botRef: string;
+  sessionKey: string;
+  authEpoch: number;
 }
 
 export interface TaskComposerContext {
@@ -47,13 +59,15 @@ export interface TaskComposerContext {
   mainSessionName?: string;
   sourceGroupId?: string;
   parentTaskId?: string | null;
+  /** Narrow scope for the executable-workflows menu. Absent means the menu is unavailable. */
+  workflowScope?: WorkflowMenuScope;
 }
 
-/** 工作流选中态（+ 号 chip + 发送拦截用）。command 来自 facade.command，作为指令 workflow_id 用此值；未就绪时兜底 workflowId。 */
+/** 工作流选中态（+ 号 chip + 发送拦截用）。command 来自 executable API 的受测子集；缺失时使用 canonical workflowId。 */
 export interface WorkflowSelection {
   workflowId: string;
   title: string;
-  /** 详情接口 facade.command，发送指令 workflow_id 用此值；未就绪时兜底 workflowId。 */
+  /** executable API 返回的 command 子集；发送指令 workflow_id 用此值，缺失时使用 canonical workflowId。 */
   command?: string;
 }
 
@@ -93,7 +107,11 @@ export function buildExecuteRequest(form: TaskComposerForm, ctx: TaskComposerCon
     owner_bot_id: ctx.ownerBotId,
     execution_config: {
       task_type: form.taskType,
-      ...(form.taskType === 'workflow' && form.workflowId ? { workflow_id: form.workflowId } : {}),
+      ...(form.taskType === 'workflow' && form.workflowCommand
+        ? { workflow_id: form.workflowCommand }
+        : form.taskType === 'workflow' && form.workflowId
+          ? { workflow_id: form.workflowId }
+          : {}),
       main_session_id: ctx.mainSessionId,
       main_session_name: ctx.mainSessionName,
       source_group_id: ctx.sourceGroupId,
@@ -119,7 +137,7 @@ export function buildTaskInstructions(content: string, selections: ComposerSelec
   const text = content.trim();
   return selections.map((selection) =>
     selection.kind === 'workflow'
-      ? `/task workflow_id='${selection.workflow.command ?? selection.workflow.workflowId}' ${text}`
+      ? `/task workflow_id='${workflowSendToken(selection.workflow)}' ${text}`
       : `/skill/task-intake ${text}`,
   );
 }

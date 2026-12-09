@@ -6,20 +6,44 @@ the same operations on the internal `/api/bots/...` routes for authenticated use
 Spec: `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md` (builds on
 `apps/backend/specs/2026-10-15-openapi-v1-acli-clis/`).
 
-- **Every add, remove and cancel is a task-queue task** (`tasks.py`). The API
-  enqueues it and waits up to 30 s unless `async` is asked for; a task still
-  running is answered `202` with the operation, read back by its id.
-- **One add or remove per runtime.** A runtime is a bot's stage (`draft`, or a
-  service bot's `verify` / `online`); its add and remove share the idempotency
-  key `acli:op:{bot_pk}:{stage}`, its cancels `acli:cancel:{bot_pk}:{stage}`.
-- **`ac_acli_operation`** links the operation id the API returns to its task and
-  to the engine operation the task started. Status is the task's.
-- **The engine is the source of truth for what is installed**: a runtime's CLIs
-  are listed from its container. The Passport grant is written (and read back)
-  before an install and never revoked, so installed in any stage ⇒ granted.
-- **The market search needs no container.** The catalogue is the same for every
-  bot, so `AcliMarketSearch` calls the market API at the configured
-  `acli_market.search_url`.
+- **CLI writes require a reachable runtime.** Personal Bots and service drafts
+  commit SkillSet ownership and delivery intents with the keyed worker wake
+  in the mutation transaction. The CLI batch can proceed independently of
+  Skill and MCP projection.
+- **One package runs per Bot and stage.** The worker drains persisted intents
+  using the existing runtime operation and cancel tasks. One failure leaves
+  successful packages in place and records the failed package for retry.
+  A later action for the same package supersedes the older intent.
+- **Operation IDs can be polled as soon as a package is queued.**
+  `ac_acli_operation` links the public operation ID to the queue task once it
+  is dispatched. A Direct request waits up to 30 s for the operation. An
+  unfinished operation returns `202`. Verify and online retain their
+  low-level operation semantics.
+- **Draft reads separate desired state, delivery and installation.** Installation comes from
+  the Engine listing. An installed package without a managed or Default source is
+  `legacy_runtime`. OpenClaw exposes tools in the former NAS ledger for
+  observation. Its market installs and removals use the local runtime.
+  SkillSet and background reconciliation process recorded delivery intents.
+- **Passport grants are retained.** Committed installs batch grants through
+  the independent CLI scope. The worker verifies the grant before submitting
+  an install. Capability removal and runtime uninstall retain the grant.
+  Cancelling changes the operation and delivery status.
+- Database schema for managed delivery and SkillSet membership is in
+  [the incremental DDL](../skill_center/sql/2026_12_06_managed_cli.sql).
+- **The Engine persists CLI snapshots.** Managed install and uninstall update
+  the Engine's draft under `<bot-data>/cli/draft/{engine}/`. Service Build
+  copies the Engine's pointer and the archive it references into the versioned
+  artifact. See the [publication boundary](../service_bot/README.md#market-cli-publication).
+- **Managed uninstall matches the installed market package name.** The worker
+  checks the Adapter's tool list before submitting standard `POST /uninstall`.
+  If the package is absent, including on a retry, the worker completes without
+  submitting an uninstall or triggering snapshot publication.
+- **The market is independent of Bot runtimes.** The OpenAPI list and detail
+  use `CliMarketService` and `CLICenterPlugin`. The default catalog is empty.
+  Community deployments can set `user_config.cli_center.registry_config_path`
+  to a JSON array of catalog entries, or use the existing
+  `user_config.acli_market.search_url` search when no file is configured.
+  `AcliMarketSearch` also serves the internal ACLI list and install metadata.
 
 ## Context Boundary
 
@@ -28,7 +52,10 @@ purpose: Add, remove, cancel and list a bot runtime's acli market CLIs as task-q
 provides:
   - AcliCliService
   - AcliCliServiceProtocol
+  - ManagedCliDelivery
   - AcliMarketSearch
+  - CliMarketService
+  - CliMarketServiceProtocol
   - AcliPort
   - ArcaAcliPort
   - BotCli
@@ -42,11 +69,12 @@ consumes:
   - "CollaboratorServiceProtocol (core.bot_collaborator) — who may read a bot's CLIs"
   - "DeviceAdapterTransport (plugin_api) — the hop to the engine's /api/cli/acli/* endpoints (teclaw: /api/v1/cli/acli/*)"
   - "TaskQueueService, HandlerRegistry, TaskQueueRepositoryProtocol (core.task_queue, core.repository) — the operations run as tasks"
-  - "DatabasePlugin (plugin_api) — the ac_acli_operation rows"
+  - "DatabasePlugin (plugin_api) — ac_acli_operation and ac_bot_cli_delivery"
+  - "CLICenterPlugin (plugin_api) — public and published CLI catalog list and detail"
   - "HttpClient (plugin_api) — the general client, for the market's search API"
 consumed_by:
   - "adapters/http/openapi_v1/bots/acli_clis.py — list, add and remove a bot's CLIs"
-  - "adapters/http/openapi_v1/market/acli_clis.py — the market search"
+  - "adapters/http/openapi_v1/market/acli_clis.py — catalog list and detail"
   - "adapters/http/acli_clis/router.py — the internal /api/bots routes for the same operations"
 internal_dependencies:
   - agentclaw.community.core.acli_clis

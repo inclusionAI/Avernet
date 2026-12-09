@@ -28,7 +28,6 @@ from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout impor
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
-    StageRolloutDetails,
 )
 from agentclaw.community.core.repository.protocols.task.todo_progress_projection import (
     TodoProgressProjectionRepositoryProtocol,
@@ -41,6 +40,7 @@ from agentclaw.community.core.task.todos.models import (
     MAX_ACTOR_ID_LENGTH,
     MAX_TODO_ID_LENGTH,
     TodoRecord,
+    TodoMode,
 )
 from agentclaw.community.core.task.todos.product_creation_models import (
     build_single_bot_stage,
@@ -147,23 +147,6 @@ def _safe_text(value: Any) -> str:
     return value.strip()[:_MAX_SAFE_TEXT_LENGTH]
 
 
-def _ignored_message_count(messages: list[Any]) -> int:
-    return sum(
-        not (isinstance(message, dict) and _message_has_text(message))
-        for message in messages
-    )
-
-
-def _message_has_text(message: dict[str, Any]) -> bool:
-    for key in ("text", "content", "message"):
-        candidate = message.get(key)
-        if isinstance(candidate, str) and candidate.strip():
-            return True
-        if isinstance(candidate, dict) and isinstance(candidate.get("text"), str):
-            return bool(candidate["text"].strip())
-    return False
-
-
 def _artifact_output(artifact: Any) -> TodoProgressOutput | None:
     name = _safe_text(getattr(artifact, "name", ""))
     kind = _safe_text(getattr(artifact, "type", "artifact"))
@@ -233,6 +216,39 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             todo_id=normalized_todo_id,
             actor_id=normalized_actor_id,
         )
+        if todo.mode is TodoMode.PLATFORM_AUTO:
+            from .todo_dsl_projection import dsl_progress
+
+            context = ActorContext(
+                PrincipalRef("human", normalized_actor_id), "todo_product"
+            )
+            with actor_context_scope(context):
+                try:
+                    raw = (
+                        await self._product_profiles.query_collet_rollout(
+                            todo.product_collet_id, False
+                        )
+                        if todo.product_collet_id
+                        else []
+                    )
+                    return await dsl_progress(
+                        todo,
+                        raw,
+                        normalized_expanded_stage,
+                        self._product_profiles,
+                        limit,
+                    )
+                except TodoNotFoundError:
+                    raise
+                except Exception:
+                    return TodoProgress(
+                        todo.todo_id,
+                        todo.status,
+                        TodoRuntimeKind.PRODUCT_COLLET,
+                        True,
+                        "product_progress_unavailable",
+                        (),
+                    )
         all_stages = await asyncio.to_thread(
             self._todos.list_stages,
             todo_id=normalized_todo_id,
@@ -289,7 +305,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             with actor_context_scope(context):
                 raw_rollouts = await self._product_profiles.query_collet_rollout(
                     todo.product_collet_id,
-                    True,
+                    False,
                 )
             runtime = parse_product_rollouts(raw_rollouts)
             projected = self._project_stages(stages, runtime, review_stages)
@@ -321,17 +337,9 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             )
         details_failure: str | None = None
         details_fetched = False
-        messages_complete: bool | None = None
-        if selected is not None and selected.session_id:
+        if selected is not None:
             try:
-                with actor_context_scope(context):
-                    details = await self._product_profiles.query_stage_rollout_details(
-                        selected.stage_rollout_id,
-                        limit=limit,
-                    )
-                messages_complete = details_complete(details.complete)
-                projected = await self._apply_details(
-                    details,
+                projected = await self._apply_projection_details(
                     projected,
                     selected_stage_code or "",
                     todo.todo_id,
@@ -346,7 +354,6 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                 **{
                     **stage.__dict__,
                     "details_loaded": details_fetched,
-                    "messages_complete": messages_complete,
                 }
             )
             for stage in projected
@@ -476,10 +483,6 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
         current_by_code: dict[str, StageRollout] = {
             stage.name: stage for stage in runtime.current.stages
         }
-        attempt_counts: dict[str, int] = {}
-        for rollout in runtime.rollouts:
-            for stage in rollout.stages:
-                attempt_counts[stage.name] = attempt_counts.get(stage.name, 0) + 1
 
         review_stage_instances = {
             stage.stage_key.removesuffix("__approval"): stage.stage_instance_id
@@ -543,8 +546,12 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                         }
                         else None
                     ),
-                    attempt_count=attempt_counts.get(stage.stage_key, 0),
-                    updated_at=stage.updated_at.isoformat(),
+                    attempt_count=0,
+                    updated_at=(
+                        runtime_stage.updated_at
+                        if runtime_stage is not None and runtime_stage.updated_at
+                        else stage.updated_at.isoformat()
+                    ),
                     stage_rollout_id=(
                         runtime_stage.stage_rollout_id
                         if runtime_stage is not None
@@ -565,14 +572,12 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             )
         return tuple(projected)
 
-    async def _apply_details(
+    async def _apply_projection_details(
         self,
-        details: StageRolloutDetails,
         stages: tuple[TodoStageProgress, ...],
         stage_code: str,
         todo_id: str,
     ) -> tuple[TodoStageProgress, ...]:
-        ignored = _ignored_message_count(details.messages)
         projected_stage = next(
             (stage for stage in stages if stage.code == stage_code),
             None,
@@ -619,10 +624,10 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                             "summary": summary,
                             "current_step": current_step,
                             "steps": persisted_steps,
-                            "ignored_message_count": ignored,
                             "updated_at": (
                                 cursor.last_seen_at.isoformat()
                                 if cursor is not None
+                                and stage.status is TodoProgressStageStatus.IN_PROGRESS
                                 else stage.updated_at
                             ),
                         }
@@ -663,7 +668,6 @@ def _projected_step(
     return TodoProgressStep(
         step_id=record.progress_step_id,
         name=record.title,
-        status=record.status,
         detail=_projected_step_detail(record),
         occurred_at=record.occurred_at,
     )
@@ -679,11 +683,6 @@ def _projected_step_detail(record: TodoProgressProjectionStepRecord) -> str:
     if not remainder or remainder.startswith("当前正在进行："):
         return ""
     return record.detail
-
-
-def details_complete(value: bool | None) -> bool | None:
-    """Do not claim completeness unless the runtime explicitly said it is complete."""
-    return True if value is True else value
 
 
 def _visible_product_stages(

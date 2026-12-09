@@ -1,7 +1,7 @@
 """The public surface's configured ``user_id`` bypass (``openapi.user_id_bypass``).
 
 A caller authenticated as a person may name only themselves — ``require_user_id``
-answers 403 otherwise (``test_explicit_user_id.py``). This block lists ids that
+answers 403 otherwise (``test_explicit_user_id_seam.py``). This block lists ids that
 are accepted **as-is** for any such caller: the comparison is skipped for them.
 It ships empty, and the provider refuses a non-empty list in ``pre``/``prod``
 (``tests/community/di/test_openapi_user_id_bypass_config_provider.py``).
@@ -11,7 +11,7 @@ else loosens, the 401 still comes first, an app with no binding or no injector
 resolves to *no* bypass, and a provider that refuses its block is loud rather
 than read as empty.
 
-The probe app mirrors the one ``test_explicit_user_id.py`` builds — one route
+The probe app mirrors the one ``test_explicit_user_id_seam.py`` builds — one route
 shaped like a real user-scoped handler, with the app-level handlers from
 ``app.py`` — and shares its route address and caller id with it.
 """
@@ -43,7 +43,7 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
 from agentclaw.community.di.openapi_user_id_bypass_config import (
     OpenApiUserIdBypassConfig,
 )
-from tests.community.adapters.http.openapi_v1.test_explicit_user_id import (
+from tests.community.adapters.http.openapi_v1.test_explicit_user_id_seam import (
     _CALLER,
     _PROBE,
 )
@@ -51,7 +51,7 @@ from tests.community.adapters.http.openapi_v1.test_explicit_user_id import (
 
 @pytest.fixture
 def probe_app() -> FastAPI:
-    """The same probe ``test_explicit_user_id.py`` builds: one user-scoped route.
+    """The same probe ``test_explicit_user_id_seam.py`` builds: one user-scoped route.
 
     The app-level handlers come from ``app.py`` rather than a local copy, for
     the reason given there. No injector is attached: that is the state every

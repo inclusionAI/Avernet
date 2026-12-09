@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from agentclaw.community.adapters.http.openapi_v1.schemas_runtime_projection import (
@@ -62,6 +64,16 @@ class SkillSetSkillItem(BaseModel):
     description: str | None = Field(default=None, description="Optional Skill description.")
 
 
+class SkillSetCliItem(BaseModel):
+    """A CLI supplied by a SkillSet, with catalog metadata when available."""
+
+    cli_code: str = Field(description="Bare CLI package code.")
+    name: str | None = Field(default=None, description="Catalog display name.")
+    command: str | None = Field(default=None, description="Command exposed by the CLI.")
+    description: str | None = Field(default=None, description="Catalog description of the CLI.")
+    icon: str | None = Field(default=None, description="Catalog icon URL.")
+
+
 class SkillSetMcpItem(BaseModel):
     """An explicit MCP server member of a SkillSet."""
 
@@ -94,8 +106,18 @@ class SkillSetMcpPermissionRequest(BaseModel):
     error: str | None = Field(default=None, description="Failure reason when the request was rejected.")
 
 
+class SkillSetCliResourceItem(SkillSetCliItem):
+    """A SkillSet CLI resource enriched with display and Caller identity information."""
+
+    cli_name: str | None = Field(default=None, description="Display name from the catalog or Passport, falling back to the CLI code.")
+    cli_desc: str | None = Field(default=None, description="Description from the catalog or Passport.")
+    identity_mode: Literal["owner", "caller"] | None = Field(
+        default=None, description="Identity mode from the Passport grant, defaulting to owner."
+    )
+
+
 class SkillSetResourceItem(SkillSetItem):
     """Read-only resource projection for a SkillSet."""
 
     mcps: list[dict] = Field(default_factory=list, description="MCP resources associated with the set.")
-    clis: list[dict] = Field(default_factory=list, description="CLI resources projected only for System Default.")
+    clis: list[SkillSetCliResourceItem] = Field(default_factory=list, description="CLI members supplied by the SkillSet.")

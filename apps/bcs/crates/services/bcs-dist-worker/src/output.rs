@@ -82,6 +82,17 @@ async fn format_event(
     Ok(FormattedOutputEvent { id: event.id, tid: event.tid, body })
 }
 
+impl WorkerOutputReader {
+    async fn format_restored(&self, restored: Option<RestoredTask>) -> Result<Option<RestoredTask>, StoreError> {
+        let Some(mut restored) = restored else { return Ok(None) };
+        let view = match &mut restored {
+            RestoredTask::Final(view) | RestoredTask::Live { view, .. } => view,
+        };
+        format_view(self.blobs.as_ref(), self.output.as_ref(), view).await?;
+        Ok(Some(restored))
+    }
+}
+
 #[async_trait]
 impl DistTaskOutputReaderPort for WorkerOutputReader {
     async fn get_view(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<TaskView>, StoreError> {
@@ -91,12 +102,13 @@ impl DistTaskOutputReaderPort for WorkerOutputReader {
     }
 
     async fn restore(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<RestoredTask>, StoreError> {
-        let Some(mut restored) = self.reader.restore(scope, tid).await? else { return Ok(None); };
-        let view = match &mut restored {
-            RestoredTask::Final(view) | RestoredTask::Live { view, .. } => view,
-        };
-        format_view(self.blobs.as_ref(), self.output.as_ref(), view).await?;
-        Ok(Some(restored))
+        let restored = self.reader.restore(scope, tid).await?;
+        self.format_restored(restored).await
+    }
+
+    async fn restore_at_stream_tail(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<RestoredTask>, StoreError> {
+        let restored = self.reader.restore_at_stream_tail(scope, tid).await?;
+        self.format_restored(restored).await
     }
 
     async fn validate_resume(&self, scope: &TaskScope, cursor: &TaskCursor) -> Result<ResumeCheck, StoreError> {

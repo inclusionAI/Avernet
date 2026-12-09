@@ -58,6 +58,27 @@ def _agent(**overrides) -> dict:
     return spec
 
 
+def _bot_ref(**overrides) -> dict:
+    ref = {"bot_id": "20261127_abc", "owner_id": "49912"}
+    ref.update(overrides)
+    return ref
+
+
+def _bot_refs_body(**overrides) -> dict:
+    """A body whose roster is bot references, not inline agents.
+
+    The roster forms are mutually exclusive, so the inline default `_body`
+    supplies has to be dropped rather than merged with `bot_refs`.
+    """
+    body = {
+        "tenant": "teamclaw",
+        "goal": "summarize the incident timeline",
+        "bot_refs": [_bot_ref()],
+    }
+    body.update(overrides)
+    return body
+
+
 def _error_types(exc: ValidationError) -> set[str]:
     return {err["type"] for err in exc.value.errors()}
 
@@ -394,3 +415,27 @@ class TestIdentityBotId:
         ))
         assert req.agents[0].identity_bot_id == ""
         assert req.agents[1].identity_bot_id == "20261110_abc"
+
+
+class TestBotRefIdentityBotId:
+    """A bot reference may name the identity its own agent runs under."""
+
+    def test_a_bot_ref_without_a_source_is_accepted(self):
+        # Optional: an existing caller sends the run-level source only.
+        dto = SubmitRunDTO(**_bot_refs_body())
+        assert dto.bot_refs[0].identity_bot_id is None
+
+    def test_a_bot_ref_carries_its_own_source_verbatim(self):
+        dto = SubmitRunDTO(**_bot_refs_body(bot_refs=[_bot_ref(identity_bot_id="b9")]))
+        assert dto.bot_refs[0].identity_bot_id == "b9"
+
+    def test_over_length_bot_ref_source_rejected(self):
+        with pytest.raises(ValidationError) as exc:
+            SubmitRunDTO(**_bot_refs_body(bot_refs=[_bot_ref(identity_bot_id="x" * 65)]))
+        assert "string_too_long" in _error_types(exc)
+
+    def test_the_run_level_field_remains_optional_alongside_it(self):
+        # Both are optional; naming neither is still a valid document.
+        dto = SubmitRunDTO(**_bot_refs_body())
+        assert dto.identity_bot_id is None
+        assert dto.bot_refs[0].identity_bot_id is None

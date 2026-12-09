@@ -159,7 +159,6 @@ async def resolve_bot_refs(
     refs: list[BotRefDTO],
     *,
     owner_id: str,
-    identity_bot_id: str | None,
     request: Request,
     tenant: str,
 ) -> tuple[list[AgentSpec], list[RunAgentBotRef]]:
@@ -171,6 +170,10 @@ async def resolve_bot_refs(
 
     Every reader is resolved here, once, and a deployment that did not bind one
     refuses the bot-reference form rather than serving it half-resolved.
+
+    Identity is settled per reference — the caller's own choice for that entry,
+    else the Bot it was exported from. The run-level source is deliberately not
+    read here: it governs only agents that have no source of their own.
     """
     deps = {
         "bot_repo": BotRepository,
@@ -200,9 +203,14 @@ async def resolve_bot_refs(
         spec, name, source_owner_id = await _export_bot_reference(
             ref, owner_id=owner_id, request=request, **resolved
         )
-        if spec.kind is AgentKind.BOT and (identity_bot_id or "").strip():
+        if spec.kind is AgentKind.BOT:
+            # An agent exported from a Bot runs as that Bot unless the caller
+            # says otherwise. The run-level value is only a fallback: applying
+            # it over a reference's own Bot would make an agent provision from
+            # X's configuration while applying for a passport under Y.
+            own = (ref.identity_bot_id or "").strip()
             spec = dataclasses.replace(
-                spec, identity_bot_id=(identity_bot_id or "").strip()
+                spec, identity_bot_id=own or (ref.bot_id or "").strip()
             )
         specs.append(spec)
         # ``run_id`` is stamped by the service once the run row exists; the

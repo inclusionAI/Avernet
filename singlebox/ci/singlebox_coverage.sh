@@ -17,8 +17,8 @@ mode="${SINGLEBOX_COVERAGE_MODE:-real}"
 model_config_mode="${SINGLEBOX_COVERAGE_MODEL_CONFIG_MODE:-mock}"
 module_manifest="$script_dir/singlebox_coverage_modules.yaml"
 bcs_coverage_dir="$repo_root/apps/bcs/target/cov-e2e"
-bcs_line_min="${SINGLEBOX_COVERAGE_BCS_LINE_MIN:-54}"
-bcs_method_min="${SINGLEBOX_COVERAGE_BCS_METHOD_MIN:-48}"
+bcs_line_min="${SINGLEBOX_COVERAGE_BCS_LINE_MIN:-60}"
+bcs_method_min="${SINGLEBOX_COVERAGE_BCS_METHOD_MIN:-56}"
 coverage_standalone_root=""
 coverage_standalone_runtime=""
 repair_provider_fixture=""
@@ -84,7 +84,7 @@ wait_bcs_companions() {
   cat "$report_dir/bcs/companions.log"
   if [[ "$status" -ne 0 ]]; then
     local log
-    for log in companion-build caller oauth; do
+    for log in companion-build caller oauth cell; do
       [[ ! -f "$report_dir/bcs/$log.log" ]] || tail -n 100 "$report_dir/bcs/$log.log"
     done
   fi
@@ -328,6 +328,7 @@ run_real_singlebox() {
     env SINGLEBOX_COVERAGE=1 SINGLEBOX_COVERAGE_DIR="$coverage_root/raw" OCB_SKIP_GIT_HOOKS=1 SINGLEBOX_MODEL_CONFIG_MODE="$model_config_mode" \
     principal_signing_key="$SINGLEBOX_GATEWAY_PRINCIPAL_SIGNING_KEY" \
     AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="$SINGLEBOX_GATEWAY_PRINCIPAL_SIGNING_KEY" \
+    BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY="$SINGLEBOX_GATEWAY_PRINCIPAL_SIGNING_KEY" \
     AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE="$SINGLEBOX_GATEWAY_PRINCIPAL_SIGNING_KEY" \
     BCS_E2E_APP_IDENTITY=1 BCS_DEBUG=true BCS_COVERAGE_FORCE_REBUILD="${BCS_COVERAGE_FORCE_REBUILD:-1}" \
     BCS_BIN="$bcs_coverage_dir/llvm-cov-target/debug/bcs" \
@@ -568,6 +569,7 @@ run_bcs_e2e() {
     BCS_E2E_CHANGED_LINE_MIN="${BCS_E2E_CHANGED_LINE_MIN:-65}" \
     BCS_E2E_CHANGED_BASE_REF="${BCS_E2E_CHANGED_BASE_REF:-${SINGLEBOX_BASE_REF:-origin/dev}}" \
     AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="$SINGLEBOX_GATEWAY_PRINCIPAL_SIGNING_KEY" \
+    BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY="$SINGLEBOX_GATEWAY_PRINCIPAL_SIGNING_KEY" \
     bash "$repo_root/apps/bcs/scripts/e2e_coverage.sh" \
       --skip-start "$@" \
       --bcs-line-min "$bcs_line_min" \

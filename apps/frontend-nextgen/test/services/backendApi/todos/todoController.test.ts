@@ -74,11 +74,12 @@ describe('todoController', () => {
     });
   });
 
-  it('下发当前用户、空间、状态、负责人和搜索条件', async () => {
+  it('下发当前用户、空间、状态、执行方、负责人和搜索条件', async () => {
     await listTodos({
       spaceId: 10,
       status: 'pending_action',
       botId: 'bot-1',
+      ownerId: 'owner-1',
       keyword: '方案',
       page: 2,
       pageSize: 20,
@@ -91,6 +92,7 @@ describe('todoController', () => {
         keyword: '方案',
         status: 'pending_action',
         bot_id: 'bot-1',
+        owner_user_id: 'owner-1',
         page: 2,
         page_size: 20,
         user_id: 'human-1',
@@ -235,12 +237,12 @@ describe('todoController', () => {
       retryOnTransient: true,
     });
 
-    await listTodoSourceWorkItems('P/1', '  支付  ');
+    await listTodoSourceWorkItems('P/1', { spaceId: 10, query: '  支付  ' });
     expect(request).toHaveBeenLastCalledWith(
       '/openapi/v1/collaboration/tasks/todos/sources/dima/projects/P%2F1/work-items',
       {
         method: 'GET',
-        params: { query: '支付', user_id: 'human-1' },
+        params: { query: '支付', space_id: 10, user_id: 'human-1' },
         operation: 'list-todo-source-work-items',
         retryOnTransient: true,
       },
@@ -259,11 +261,11 @@ describe('todoController', () => {
   });
 
   it('Dima 工作项空搜索不下发 query', async () => {
-    await listTodoSourceWorkItems('P1', '   ');
+    await listTodoSourceWorkItems('P1', { spaceId: 10, query: '   ' });
 
     expect(request).toHaveBeenCalledWith(
       '/openapi/v1/collaboration/tasks/todos/sources/dima/projects/P1/work-items',
-      expect.objectContaining({ params: userParams }),
+      expect.objectContaining({ params: { space_id: 10, user_id: 'human-1' } }),
     );
   });
 

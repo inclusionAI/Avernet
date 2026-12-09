@@ -6,8 +6,11 @@ import {
 } from '@/services/taskEscortParity/workspaceNavigation';
 
 it.each([
-  ['', 'dashboard'],
-  ['?view=workbench', 'issues'],
+  ['', 'runs'],
+  ['?host=yes', 'runs'],
+  ['?workflowId=wf-a&runId=run-a', 'runs'],
+  ['?runId=run-a', 'runs'],
+  ['?view=workbench', 'workbench'],
   ['?view=runs&tab=editor', 'runs'],
   ['?view=missing', 'dashboard'],
   ['?view=constructor', 'dashboard'],
@@ -36,9 +39,8 @@ it('writes canonical plus reference aliases, strips demo and preserves arbitrary
     host: 'yes',
     runId: 'run-a',
     workflowId: 'wf-a',
-    view: 'issues',
-    tab: 'evolution',
-    evoTab: 'diagnosis',
+    view: 'workbench',
+    tab: 'workbench',
     analysisId: 'analysis-a',
     issueSignature: 'node/a ? error',
   });
@@ -51,14 +53,15 @@ it('writes canonical plus reference aliases, strips demo and preserves arbitrary
 it('changing workflow resets every old workflow detail focus without dropping view or host data', () => {
   const next = new URLSearchParams(
     workspaceSelectionSearch(
-      '?host=yes&demo=1&productNavigation=1&view=runs&workflowId=wf-a&runId=r&analysisId=a&issueSignature=i&repairTaskId=p&baseline=b&current=c&nodeId=n',
+      '?host=yes&demo=1&productNavigation=1&view=workbench&approvalId=41&workflowId=wf-a&runId=r&analysisId=a&issueSignature=i&repairTaskId=p&baseline=b&current=c&nodeId=n',
       'wf-b',
       'wf-a',
     ),
   );
-  expect(Object.fromEntries(next)).toEqual({ host: 'yes', view: 'runs', workflowId: 'wf-b' });
-  const same = new URLSearchParams(workspaceSelectionSearch('?workflowId=wf-a&runId=r', 'wf-a', 'wf-a'));
+  expect(Object.fromEntries(next)).toEqual({ host: 'yes', view: 'workbench', workflowId: 'wf-b' });
+  const same = new URLSearchParams(workspaceSelectionSearch('?workflowId=wf-a&runId=r&approvalId=41', 'wf-a', 'wf-a'));
   expect(same.get('runId')).toBe('r');
+  expect(same.get('approvalId')).toBe('41');
 });
 
 it.each(['', '?view=editor&workflowId=wf-a&runId=real-run&analysisId=analysis-a&host=yes&host=other&period=30d'])(
@@ -80,4 +83,15 @@ it('actual destinations cannot inherit the guide marker', () => {
   const same = new URLSearchParams(workspaceSelectionSearch(search, 'wf-a', 'wf-a'));
   expect(same.has('productNavigation')).toBe(false);
   expect(same.get('runId')).toBe('r');
+});
+
+it('repair handoff IDs survive editor navigation but never transfer to a different workflow', () => {
+  const editor = workspaceNavigationSearch('?workflowId=wf-a&runId=run-a', 'editor', {
+    repairRunId: 'run-a', repairDiagnosisId: 'diagnosis-a',
+  });
+  expect(new URLSearchParams(editor).get('repairDiagnosisId')).toBe('diagnosis-a');
+  const other = new URLSearchParams(workspaceSelectionSearch(editor, 'wf-b', 'wf-a'));
+  expect(other.has('repairRunId')).toBe(false);
+  expect(other.has('repairDiagnosisId')).toBe(false);
+  expect(other.get('workflowId')).toBe('wf-b');
 });

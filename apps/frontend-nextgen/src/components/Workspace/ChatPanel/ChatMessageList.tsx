@@ -1,7 +1,7 @@
-import { ChatRunIndicator } from './ChatRunIndicator';
+import { getCapabilities } from '@/capabilities';
 import { Button } from '@/components/ui';
-import { UserMessageText } from '@/components/Workspace/ChatPanel/UserMessageText';
 import { ChatMessageSkeleton } from '@/components/Workspace/ChatPanel/ChatMessageSkeleton';
+import { UserMessageText } from '@/components/Workspace/ChatPanel/UserMessageText';
 import {
   MessageCopyAction,
   MessageInteractionToolbar,
@@ -9,21 +9,31 @@ import {
 } from '@/components/Workspace/MessageInteractionToolbar';
 import { getMessageSpacingClass } from '@/components/Workspace/messagePresentation';
 import { MessageSenderLayout, MessageSenderMeta } from '@/components/Workspace/MessageSenderMeta';
+import { workflowRunAixUiPlugin } from '@/components/Workspace/WorkflowRunCard/markdownPlugin';
+import { WorkflowRunMessageScope, workflowRunRenderers } from '@/components/Workspace/WorkflowRunCard/messageRenderers';
+import {
+  getProjectedWorkflowRun,
+  projectWorkflowRunMessages,
+  type WorkflowRunReference,
+} from '@/domain/workflowRunCard';
 import { useHistoryPrependAnchor } from '@/pages/Workspace/hooks/useHistoryPrependAnchor';
 import type { MessageInteractions } from '@/pages/Workspace/hooks/useMessageInteractions';
 import { getLatestUserMessageId, getMessageText } from '@/pages/Workspace/hooks/useMessageInteractions';
 import { useStickToBottom } from '@/pages/Workspace/hooks/useStickToBottom';
-import { getCapabilities } from '@/capabilities';
 import type { Block, ChatMessage } from '@tc-chat/core';
 import { Bubble } from '@tc-chat/ui/es/Bubble';
 import { ChatLayout } from '@tc-chat/ui/es/ChatLayout';
-import { aixUiPlugin, fileRefPlugin } from '@tc-chat/ui/es/MarkdownRender';
+import { fileRefPlugin } from '@tc-chat/ui/es/MarkdownRender';
 import { SystemNotice } from '@tc-chat/ui/es/SystemNotice';
 import { ArrowDown } from 'lucide-react';
-import { useCallback, useEffect, useRef, type MutableRefObject, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type MutableRefObject, type ReactNode } from 'react';
+import { ChatRunIndicator } from './ChatRunIndicator';
 
 interface ChatMessageListProps {
   messages: ChatMessage[];
+  authenticatedUserId?: string | null;
+  conversationKey?: string;
+  onOpenWorkflowRun?: (reference: WorkflowRunReference) => void;
   isRequesting: boolean;
   isLoadingMessages: boolean;
   interactions: MessageInteractions;
@@ -46,6 +56,9 @@ interface ChatMessageListProps {
 
 export function ChatMessageList({
   messages,
+  authenticatedUserId,
+  conversationKey = '',
+  onOpenWorkflowRun,
   isRequesting,
   isLoadingMessages,
   interactions,
@@ -63,6 +76,7 @@ export function ChatMessageList({
   emptyPlaceholder,
   highlightMessageId,
 }: ChatMessageListProps) {
+  const projected = useMemo(() => projectWorkflowRunMessages(messages, getMessageBlocks), [messages, getMessageBlocks]);
   const latestUserMessageId = getLatestUserMessageId(messages);
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
@@ -105,107 +119,118 @@ export function ChatMessageList({
         <ChatMessageSkeleton />
       ) : (
         <div data-workspace-message-scroll-region="single-chat" className="flex min-h-0 flex-1 flex-col">
-          <ChatLayout.List
-            className="h-full bg-background px-3 py-3 sm:py-4 sm:pl-14 sm:pr-3"
-            messages={messages}
-            computeItemKey={(message) => message.id}
-            isStreaming={isRequesting}
-            followOutput="auto"
-            hasMore={hasMoreHistory}
-            isLoadingMore={isLoadingMoreHistory}
-            onLoadMore={loadMoreWithAnchor}
-            emptyPlaceholder={emptyPlaceholder ?? (readOnly ? '暂无历史消息' : '发送一条消息开始对话')}
-            renderItem={(message, index) => {
-              if (message.role === 'system') {
-                // dmore 系统消息：居中弱化纯文字条（12px 弱灰），无 severity 图标。
+          <WorkflowRunMessageScope
+            authenticatedUserId={authenticatedUserId}
+            conversationKey={conversationKey}
+            onOpenWorkflowRun={onOpenWorkflowRun}
+          >
+            <ChatLayout.List
+              className="h-full bg-background px-3 py-3 sm:py-4 sm:pl-14 sm:pr-3"
+              messages={messages}
+              computeItemKey={(message) => message.id}
+              isStreaming={isRequesting}
+              followOutput="auto"
+              hasMore={hasMoreHistory}
+              isLoadingMore={isLoadingMoreHistory}
+              onLoadMore={loadMoreWithAnchor}
+              emptyPlaceholder={emptyPlaceholder ?? (readOnly ? '暂无历史消息' : '发送一条消息开始对话')}
+              renderItem={(message, index) => {
+                if (message.role === 'system') {
+                  // dmore 系统消息：居中弱化纯文字条（12px 弱灰），无 severity 图标。
+                  return (
+                    <SystemNotice showIcon={false} className="text-content-soft">
+                      {message.content}
+                    </SystemNotice>
+                  );
+                }
+                const isLastMessage = index === messages.length - 1;
+                const blocks = projected.get(message.id);
+                if (!blocks) return null; // A duplicate-only run receipt has no visible row or toolbar.
+                const sender = resolveSender(message);
+                const messageText = getMessageText(message);
+                // Project every user text block, but collapse only single-text messages.
+                // Copy/edit below intentionally retain the original message.
+                const userText =
+                  message.role === 'user'
+                    ? (text: string) => (
+                        <UserMessageText
+                          content={text}
+                          collapsible={blocks.length === 1 && blocks[0].type === 'text'}
+                          forceExpanded={isRequesting && message.id === latestUserMessageId}
+                        />
+                      )
+                    : undefined;
                 return (
-                  <SystemNotice showIcon={false} className="text-content-soft">
-                    {message.content}
-                  </SystemNotice>
-                );
-              }
-              const isLastMessage = index === messages.length - 1;
-              const sender = resolveSender(message);
-              const messageText = getMessageText(message);
-              const blocks = getMessageBlocks(message);
-              // Project every user text block, but collapse only single-text messages.
-              // Copy/edit below intentionally retain the original message.
-              const userText = message.role === 'user'
-                ? (text: string) => (
-                    <UserMessageText
-                      content={text}
-                      collapsible={blocks.length === 1 && blocks[0].type === 'text'}
-                      forceExpanded={isRequesting && message.id === latestUserMessageId}
-                    />
-                  )
-                : undefined;
-              return (
-                // 分组间距(mb-4/mb-6)落在消息项外壳：操作行随内容列渲染在气泡紧下方，
-                // 不再隔着 mb 间距悬浮（dmore 实测：操作图标 x=36 与正文左对齐、距正文 ~8px）。
-                <div
-                  data-message-id={message.id}
-                  className={`group relative rounded-lg transition-colors ${
-                    message.id === highlightMessageId ? 'bg-selected' : ''
-                  } ${getMessageSpacingClass(messages, index)}`}
-                >
-                  <MessageSenderLayout
-                    avatar={sender.avatar}
-                    align={message.role === 'user' ? 'right' : 'left'}
-                    meta={
-                      <MessageSenderMeta
-                        name={sender.name}
-                        time={getMessageTime(message)}
-                        align={message.role === 'user' ? 'right' : 'left'}
-                      />
-                    }
+                  // 分组间距(mb-4/mb-6)落在消息项外壳：操作行随内容列渲染在气泡紧下方，
+                  // 不再隔着 mb 间距悬浮（dmore 实测：操作图标 x=36 与正文左对齐、距正文 ~8px）。
+                  <div
+                    data-message-id={message.id}
+                    className={`group relative rounded-lg transition-colors ${
+                      message.id === highlightMessageId ? 'bg-selected' : ''
+                    } ${getMessageSpacingClass(messages, index)}`}
                   >
-                    <Bubble
-                      className="message-bubble-compact [--aix-markdown-font-size:13px] [--aix-font-size-base:13px]"
-                      sender={{
-                        role: message.role,
-                        align: message.role === 'user' ? 'right' : 'left',
-                        name: undefined,
-                        bubbleColor: message.role === 'user' ? 'hsl(var(--muted))' : undefined,
-                        maxWidth: '48rem',
-                      }}
-                      timestamp={undefined}
-                      blocks={blocks}
-                      preset="openclaw"
-                      renderText={userText}
-                      markdown={{ preset: 'full', extensions: [aixUiPlugin, fileRefPlugin] }}
-                      tool={{ defaultCollapsed: !(isLastMessage && isRequesting) }}
-                      isStreaming={isLastMessage && isRequesting && message.role === 'assistant'}
-                      actions={
-                        message.role === 'assistant' ? (
-                          <MessageInteractionToolbar
-                            onEdit={readOnly ? undefined : () => onEditMessage(message)}
-                            isEditable={false}
-                            showCopy={false}
-                            onCopy={() => interactions.copyText(getCurrentMessageText(message.id, messageText))}
-                            isStreaming={!readOnly && isLastMessage && isRequesting}
-                            onStop={readOnly ? undefined : onStop}
-                          />
-                        ) : undefined
-                      }
-                    />
-                    <MessageCopyAction
-                      testId={`message-copy-action-${message.id}`}
+                    <MessageSenderLayout
+                      avatar={sender.avatar}
                       align={message.role === 'user' ? 'right' : 'left'}
-                      withinContentColumn
-                      onCopy={() => interactions.copyText(getCurrentMessageText(message.id, messageText))}
-                      onEdit={readOnly ? undefined : () => onEditMessage(message)}
-                      isEditable={
-                        !readOnly &&
-                        message.role === 'user' &&
-                        message.id === latestUserMessageId &&
-                        Boolean(messageText.trim())
+                      meta={
+                        <MessageSenderMeta
+                          name={sender.name}
+                          time={getMessageTime(message)}
+                          align={message.role === 'user' ? 'right' : 'left'}
+                        />
                       }
-                    />
-                  </MessageSenderLayout>
-                </div>
-              );
-            }}
-          />
+                    >
+                      <Bubble
+                        className="message-bubble-compact [--aix-markdown-font-size:13px] [--aix-font-size-base:13px]"
+                        sender={{
+                          role: message.role,
+                          align: message.role === 'user' ? 'right' : 'left',
+                          name: undefined,
+                          bubbleColor: message.role === 'user' ? 'hsl(var(--muted))' : undefined,
+                          // The SDK treats assistant maxWidth as a fixed width. Keep the timeline inside
+                          // the available chat column on mobile as well as beside the detail drawer.
+                          maxWidth: blocks.some(getProjectedWorkflowRun) ? 'min(100%, 48rem)' : '48rem',
+                        }}
+                        timestamp={undefined}
+                        blocks={blocks}
+                        renderers={workflowRunRenderers}
+                        preset="openclaw"
+                        renderText={userText}
+                        markdown={{ preset: 'full', extensions: [workflowRunAixUiPlugin, fileRefPlugin] }}
+                        tool={{ defaultCollapsed: !(isLastMessage && isRequesting) }}
+                        isStreaming={isLastMessage && isRequesting && message.role === 'assistant'}
+                        actions={
+                          message.role === 'assistant' ? (
+                            <MessageInteractionToolbar
+                              onEdit={readOnly ? undefined : () => onEditMessage(message)}
+                              isEditable={false}
+                              showCopy={false}
+                              onCopy={() => interactions.copyText(getCurrentMessageText(message.id, messageText))}
+                              isStreaming={!readOnly && isLastMessage && isRequesting}
+                              onStop={readOnly ? undefined : onStop}
+                            />
+                          ) : undefined
+                        }
+                      />
+                      <MessageCopyAction
+                        testId={`message-copy-action-${message.id}`}
+                        align={message.role === 'user' ? 'right' : 'left'}
+                        withinContentColumn
+                        onCopy={() => interactions.copyText(getCurrentMessageText(message.id, messageText))}
+                        onEdit={readOnly ? undefined : () => onEditMessage(message)}
+                        isEditable={
+                          !readOnly &&
+                          message.role === 'user' &&
+                          message.id === latestUserMessageId &&
+                          Boolean(messageText.trim())
+                        }
+                      />
+                    </MessageSenderLayout>
+                  </div>
+                );
+              }}
+            />
+          </WorkflowRunMessageScope>
         </div>
       )}
       {!readOnly && isRequesting ? <ChatRunIndicator /> : null}

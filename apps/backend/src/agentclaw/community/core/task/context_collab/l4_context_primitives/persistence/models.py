@@ -1,6 +1,6 @@
 """ORM storage for Collet, independent Task authority and append-only Events.
 
-Models mirror the currently deployed schema exactly. New writes serialize L4
+Models retain the baseline plus explicit nullable DSL migration additions. Legacy writes serialize L4
 scope/audit/resources/creation facts and the root-Task pointer into the real
 ``context_spec`` column. Tests build these models on SQLite.
 ``current_snapshot`` is retained only for explicit legacy decoding; new writes
@@ -91,6 +91,8 @@ class ContextCollabColletModel(Base):
     )
     product_profile_id = Column(AutoIncrementBigInteger, nullable=True)
     current_rollout_id = Column(AutoIncrementBigInteger, nullable=True)
+    execution_engine = Column(String(32), nullable=True)
+    execution_snapshot = Column(_medium_text(), nullable=True)
     # 创建主体引用(与初始 task.created 事件的 actor_ref 同值);可空:
     # 外部部分行可以没有;P1 创建路径恒写。
     actor_ref = Column(String(2048), nullable=True)
@@ -219,9 +221,27 @@ class ContextCollabTaskModel(Base):
     parent_task_ref = Column(String(128), nullable=True)
     task_version = Column(BigInteger, nullable=False)
     task_data = Column(_medium_text(), nullable=False)
+    execution_engine = Column(String(32), nullable=True)
+    collet_id = Column(UnsignedAutoIncrementBigInteger, nullable=True)
+    collet_rollout_id = Column(AutoIncrementBigInteger, nullable=True)
+    stage_rollout_id = Column(AutoIncrementBigInteger, nullable=True)
+    predecessor_task_id = Column(String(128), nullable=True)
     env, avernet_tenant, gmt_create, gmt_modified = _base_axes()
 
     __table_args__ = (
+        Index(
+            "idx_cc_task_scope_stage", "avernet_tenant", "env", "stage_rollout_id", "id"
+        ),
+        Index(
+            "idx_cc_task_scope_rollout",
+            "avernet_tenant",
+            "env",
+            "collet_rollout_id",
+            "id",
+        ),
+        Index(
+            "idx_cc_task_predecessor", "avernet_tenant", "env", "predecessor_task_id"
+        ),
         Index(
             "uk_context_collab_task", "avernet_tenant", "env", "task_id", unique=True
         ),

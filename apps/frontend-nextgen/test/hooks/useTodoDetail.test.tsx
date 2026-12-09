@@ -60,7 +60,6 @@ const todoProgress: TodoProgress = {
         {
           stepId: 'message-1',
           name: '形成需求理解',
-          status: 'in_progress',
           detail: '形成需求理解',
         },
       ],
@@ -257,6 +256,27 @@ test('执行进度接口失败不阻断待办详情和事件加载', async () =>
   expect(result.current.progressError).toBe('进度服务暂不可用');
   expect(result.current.error).toBeNull();
   expect(result.current.events).toEqual([]);
+});
+
+test('待自动处理待办不请求未就绪的 Product 互动', async () => {
+  mockedService.loadTodo.mockResolvedValue(pendingDispatchTodo);
+  mockedService.loadTodoProgress.mockResolvedValue({
+    ...todoProgress,
+    status: 'not_started',
+    runtimeKind: 'product_runtime_pending',
+  });
+  mockedService.loadTodoProductInteractionPage.mockRejectedValueOnce(
+    new Error('Todo product runtime is not ready'),
+  );
+
+  const { result } = renderHook(() => useTodoDetail('todo-1'));
+
+  await waitFor(() => expect(result.current.selectedTodo).toEqual(pendingDispatchTodo));
+  await waitFor(() => expect(result.current.progressLoading).toBe(false));
+
+  expect(result.current.progress?.runtimeKind).toBe('product_runtime_pending');
+  expect(mockedService.loadTodoProductInteractionPage).not.toHaveBeenCalled();
+  expect(result.current.productInteractionError).toBeNull();
 });
 
 test('B 事件接口失败时不阻断 A 的详情和互动加载', async () => {
@@ -496,7 +516,6 @@ test('加载历史子步骤和自动刷新不会互相覆盖已加载详情', as
           {
             stepId: 'step-history',
             name: '完成需求分析',
-            status: 'completed',
             detail: '',
           },
         ],
