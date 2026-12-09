@@ -6,15 +6,78 @@ from collections.abc import Callable
 from typing import Any
 
 from secbaas.community.api.sse import StreamChunk
+from secbaas.community.logger import get_logger
+from secbaas.community.tracer import get_tracer_plugin
 
 from ._chat_errors import (
     exception_ws_error_code,
     is_rate_limit_error,
     is_rate_limit_error_code,
 )
-from ._ws_failure import WsErrorChunk
+from ._session_state import SessionState
+from ._ws_failure import WsErrorChunk, WsFrame
+
+logger = get_logger("core-bot-run")
 
 LLM_RATE_LIMIT_ERROR_CODE = "LLM_CALL_RATE_LIMIT_EXCEEDED"
+
+
+def apply_terminal_event(
+    state: SessionState,
+    session_key: str,
+    error_msg: str,
+    source: str,
+    emit: Callable[[SessionState, StreamChunk], None],
+    *,
+    terminal_state: str = "error",
+    error_code: str = "",
+    ws_error_code: str | None = None,
+    pending_frame: WsFrame | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> None:
+    """Apply a terminal WS chat/agent event (error or rate_limit) to SessionState.
+
+    恢复该 session 捕获的 trace context，使终态日志的 traceid 关联原始请求
+    （断连回调在后台 task 中执行，无活跃 context；引擎事件经 _with_session_trace
+    已恢复，重复 attach 同一 context 幂等无害）。
+    """
+    msg = error_msg or f"{source} {terminal_state}"
+    if error_code:
+        msg = f"{error_code} - {msg}"
+    tracer = get_tracer_plugin()
+    token = (
+        tracer.attach_context(state.trace_context)
+        if state.trace_context is not None
+        else None
+    )
+    try:
+        logger.warning(
+            "[%s] %s: sessionKey=%s, errMsg=%s",
+            source,
+            terminal_state,
+            session_key,
+            msg,
+        )
+        state.state = terminal_state
+        state.error_message = msg
+        state.chat_complete.set()
+        state.ws_error = None
+        if terminal_state == "error" and (
+            ws_error_code is not None or pending_frame is not None
+        ):
+            state.ws_error = WsErrorChunk(
+                type="error",
+                content=msg,
+                error_code=ws_error_code,
+                pending_frame=pending_frame,
+            )
+        chunk = state.ws_error or StreamChunk(
+            type=terminal_state, content=msg, metadata=metadata
+        )
+        emit(state, chunk)
+    finally:
+        if token is not None:
+            tracer.detach_context(token)
 
 
 def record_run_failure(

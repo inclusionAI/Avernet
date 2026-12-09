@@ -21,10 +21,10 @@ from ._interaction_protocol import (
     EngineInteractionRequestedEvent,
     EngineInteractionResolvedEvent,
 )
+from ._run_outcome import apply_terminal_event
 from ._session_key_matcher import SessionKeyMatcher
 from ._session_state import SessionState
 from ._ws_failure import (
-    WsErrorChunk,
     WsFrame,
     event_error_code,
     event_matches_ack,
@@ -203,67 +203,50 @@ class AsyncChatEvents:
         error_code: str = "",
         ws_error_code: str | None = None,
         pending_frame: WsFrame | None = None,
-        *,
-        terminal_state: str = "error",
-        metadata: dict[str, Any] | None = None,
     ) -> None:
-        msg = error_msg or f"{source} {terminal_state}"
-        if error_code:
-            msg = f"{error_code} - {msg}"
-        tracer = get_tracer_plugin()
-        token = (
-            tracer.attach_context(state.trace_context)
-            if state.trace_context is not None
-            else None
+        apply_terminal_event(
+            state,
+            session_key,
+            error_msg,
+            source,
+            AsyncChatEvents._emit_stream_chunk,
+            terminal_state="error",
+            error_code=error_code,
+            ws_error_code=ws_error_code,
+            pending_frame=pending_frame,
         )
-        try:
-            logger.warning(
-                "[%s] %s: sessionKey=%s, errMsg=%s",
-                source,
-                terminal_state,
-                session_key,
-                msg,
-            )
-            state.state = terminal_state
-            state.error_message = msg
-            state.chat_complete.set()
-            state.ws_error = None
-            if terminal_state == "error" and (
-                ws_error_code is not None or pending_frame is not None
-            ):
-                state.ws_error = WsErrorChunk(
-                    type="error",
-                    content=msg,
-                    error_code=ws_error_code,
-                    pending_frame=pending_frame,
-                )
-            chunk = state.ws_error or StreamChunk(
-                type=terminal_state, content=msg, metadata=metadata
-            )
-            AsyncChatEvents._emit_stream_chunk(state, chunk)
-        finally:
-            if token is not None:
-                tracer.detach_context(token)
 
     @staticmethod
     def _handle_terminal_rate_limit(
         state: SessionState, session_key: str, payload: dict[str, Any]
     ) -> None:
         reason = payload.get("stopReason") or "rate_limit"
-        AsyncChatEvents._handle_terminal_error(
+        apply_terminal_event(
             state,
             session_key,
             payload.get("errorMessage", ""),
             "chat",
+            AsyncChatEvents._emit_stream_chunk,
             terminal_state="rate_limit",
             metadata={"stopReason": reason},
         )
 
     @_with_session_trace("_on_chat")
     def _on_chat(
-        self, payload: dict[str, Any], *, session_key: str, state: SessionState | None
+        self,
+        payload: dict[str, Any],
+        *,
+        session_key: str,
+        state: SessionState | None,
     ) -> None:
-        """内部 chat 事件处理器（由 @_with_session_trace 恢复 trace context）。"""
+        """内部 chat 事件处理器。
+
+        根据 payload 中的 sessionKey 分发到对应的 _SessionState。
+        如果没有 sessionKey 或找不到对应的 state，则忽略该事件。
+
+        由 @_with_session_trace 装饰器自动查找 state 并恢复 trace context，
+        使日志的 traceid 能正确关联原始请求。
+        """
         logger.debug("session cnt=%s", len(self._sessions))
         chat_state = payload.get("state", "")
         event_run_id = payload.get("runId") or payload.get("run_id")
@@ -277,6 +260,9 @@ class AsyncChatEvents:
             return
         if chat_state == "delta":
             state.content = text
+            # Only the incremental delta text goes downstream. BCS self-accumulates
+            # deltas by run_id, so we must NOT send the cumulative `message` (it
+            # would persist growing supersets). No metadata needed.
             delta_text = payload.get("deltaText") or payload.get("delta") or ""
             self._emit_stream_chunk(
                 state, StreamChunk(type="delta", content=delta_text)
