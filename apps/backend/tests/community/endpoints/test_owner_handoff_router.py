@@ -46,7 +46,7 @@ from tests.community.framework import (
 ROOT = "/api/bots/owner-handoffs"
 
 
-def _register_command(method, suffix, *, forbidden):
+def _register_command(method, suffix, *, forbidden, bot_type="service"):
     params = {}
     body = (
         {"bot_pk": 1, "new_owner_id": "B", "request_key": "http-request"}
@@ -59,10 +59,11 @@ def _register_command(method, suffix, *, forbidden):
         for user in ["A", "B", "C"]:
             make_staff_user(world, user_id=user)
         bot = make_bot(
-            world, bot_id="service", owner_id="A",
+            world, bot_id="service", owner_id="A", bot_type=bot_type,
             binding_id=make_active_local_device(world, owner_id="A"),
         )
         passport = Passport()
+        passport.bot_type = bot_type
         service = OwnerHandoffService(
             OwnerHandoffRepository(world.get(DatabasePlugin)),
             passport,
@@ -103,7 +104,7 @@ def _register_command(method, suffix, *, forbidden):
     endpoint_test(
         method=method,
         path=ROOT + suffix,
-        scenario="forbidden" if forbidden else "ok",
+        scenario=("forbidden" if forbidden else "ok") + f"-{bot_type}",
         input=CaseInput(
             path_params=params, headers={"x-user-id": actor}, json_body=body
         ),
@@ -122,4 +123,5 @@ for _method, _suffix in [
     ("GET", "/{operation_id}/authorization"),
 ]:
     for _forbidden in [False, True]:
-        _register_command(_method, _suffix, forbidden=_forbidden)
+        for _bot_type in ["service", "personal"]:
+            _register_command(_method, _suffix, forbidden=_forbidden, bot_type=_bot_type)

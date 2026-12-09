@@ -77,6 +77,9 @@ def test_activation_roster_and_source_mutation_are_one_serial_order(
     other = CommunitySqliteDatabase(str(race_url))
     sink = BoundedSink()
     sync = synchronizer(database, sink)
+    activation_repository = knowledge_sync.SpaceKnowledgeSyncRepository(
+        database, enabled_capture(database)
+    )
     roster_read, release, write_attempted, committed = (Event() for _ in range(4))
     save = knowledge_sync._save_snapshot
 
@@ -130,7 +133,10 @@ def test_activation_roster_and_source_mutation_are_one_serial_order(
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
             activation = pool.submit(
-                sync.ensure_synced, space_id=space_id, environment="pre"
+                activation_repository.activate,
+                space_id=space_id,
+                environment="pre",
+                app="agentclaw",
             )
             try:
                 await_checkpoint(roster_read, activation, "activation roster read")
@@ -141,15 +147,14 @@ def test_activation_roster_and_source_mutation_are_one_serial_order(
                 assert not committed.wait(timeout=0.5)
             finally:
                 release.set()
-            try:
-                activation.result(timeout=60)
-            except SpaceKnowledgeError as exc:
-                # Deletion may win immediately after the first snapshot commits.
-                assert mutation == "delete" and exc.code == "RESOURCE_NOT_FOUND"
+            activation.result(timeout=60)
             change.result(timeout=60)
     finally:
         release.set()
         other._engine.dispose()
+    # Race activation against the source writer only. Deliver after both commit:
+    # ensure_synced would also race its acknowledgement with the source writer,
+    # imposing the driver's busy timeout on an unrelated third transaction.
     while sync.deliver_next(space_id=space_id, environment="pre"):
         pass
     current = history(database, space_id)[-1]

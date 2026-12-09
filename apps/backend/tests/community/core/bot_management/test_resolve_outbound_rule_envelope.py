@@ -48,7 +48,7 @@ def _bot_query(bot):
 class _BotQueryStub:
     bot = None
 
-    def get_by_id_and_owner(self, bot_id, owner_id):
+    def get_by_id_and_entity(self, bot_id, entity_id):
         return self.bot
 
     # Other BotQueryProtocol members are unused by the function under test.
@@ -158,3 +158,20 @@ def test_returns_none_when_provisioning_strategy_raises():
         theta_master_key_secret=_THETA_SECRET,
     )
     assert result is None
+
+
+def test_transferred_personal_bot_resolves_envelope_by_entity():
+    class TransferredBot:
+        def get_by_id_and_owner(self, *args):
+            raise AssertionError("resource lookup must not use the current Owner")
+
+        def get_by_id_and_entity(self, bot_id, entity_id):
+            assert (bot_id, entity_id) == ("bot-1", "original-entity")
+            return {**_bot(), "entity_id": entity_id, "owner_id": "new-owner"}
+
+    result = resolve_outbound_rule_envelope(
+        bot_id="bot-1", owner_id="original-entity", bot_query=TransferredBot(),
+        template_service=_TemplateServiceStub(_template("enc:v1:" + symmetric_encrypt("custom-key", "master"))),
+        secret_resolver=_Resolver({_THETA_SECRET: _Secret("master")}), theta_master_key_secret=_THETA_SECRET,
+    )
+    assert result == {"outbound_api_key": "custom-key"}

@@ -475,7 +475,9 @@ def resolve_outbound_rule_envelope(
     fallback, zero regression) when there is no custom key, a dependency is
     missing, or resolution fails.
 
-    ``bot_query`` duck-types ``BotQueryProtocol.get_by_id_and_owner`` and
+    ``owner_id`` is the immutable entity coordinate from the device, not the
+    current personnel Owner. This remains valid after responsibility handoff.
+    ``bot_query`` duck-types ``BotQueryProtocol.get_by_id_and_entity`` and
     ``template_service`` duck-types ``TemplateConfigReader.get_template_config``;
     typed as ``Any`` so the neutral composition root does not reverse-import
     ``core/devices`` (see architecture review).
@@ -499,7 +501,7 @@ def resolve_outbound_rule_envelope(
         )
         return None
 
-    bot = bot_query.get_by_id_and_owner(bot_id, owner_id)
+    bot = bot_query.get_by_id_and_entity(bot_id, owner_id)
     if not bot:
         logger.warning(
             "[engines.resolve_outbound_rule_envelope] fallback: "
