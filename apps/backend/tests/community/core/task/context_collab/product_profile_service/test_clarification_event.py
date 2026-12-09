@@ -139,3 +139,102 @@ def test_parse_rollout_event_preserves_legacy_and_rejects_unknown_types():
 def test_clarification_events_are_strict(data):
     with pytest.raises(Invalid):
         parse_rollout_event(data)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {
+            "type": "CLARIFICATION_REQUIRED",
+            "stage_rollout_id": 42,
+            "todo_id": 123,
+            "question": "question",
+            "context": "context",
+        },
+        {
+            "type": "CLARIFICATION_REQUIRED",
+            "stage_rollout_id": 42,
+            "todo_id": "todo_123",
+            "question": "q" * 5000,
+            "context": "context",
+        },
+        {
+            "type": "CLARIFICATION_RESULT",
+            "stage_rollout_id": 42,
+            "clarification_ref": "evt_0123456789abcdef0123456789abcXXX",
+            "result": "confirmed",
+            "conclusion": "done",
+            "participants": [],
+            "confirmed_at": "2026-12-09T12:30:00+08:00",
+        },
+        {
+            "type": "CLARIFICATION_RESULT",
+            "stage_rollout_id": 42,
+            "clarification_ref": "evt_0123456789abcdef0123456789abcdef",
+            "result": "confirmed",
+            "conclusion": "done",
+            "participants": "[]",
+            "confirmed_at": "2026-12-09T12:30:00+08:00",
+        },
+        {
+            "type": "CLARIFICATION_RESULT",
+            "stage_rollout_id": 42,
+            "clarification_ref": "evt_0123456789abcdef0123456789abcdef",
+            "result": "confirmed",
+            "conclusion": "done",
+            "participants": ["149844", "149844"],
+            "confirmed_at": "2026-12-09T12:30:00+08:00",
+        },
+        {
+            "type": "CLARIFICATION_RESULT",
+            "stage_rollout_id": 42,
+            "clarification_ref": "evt_0123456789abcdef0123456789abcdef",
+            "result": "confirmed",
+            "conclusion": "done",
+            "participants": [],
+            "confirmed_at": "2026-12-09T12:30:00",
+        },
+        {
+            "type": "CLARIFICATION_RESULT",
+            "stage_rollout_id": 42,
+            "clarification_ref": "evt_0123456789abcdef0123456789abcdef",
+            "result": "confirmed",
+            "conclusion": "d" * 20_000,
+            "participants": [],
+            "confirmed_at": "2026-12-09T12:30:00+08:00",
+        },
+    ],
+)
+def test_clarification_events_reject_malformed_payloads(data):
+    with pytest.raises(Invalid):
+        parse_rollout_event(data)
+
+
+@pytest.mark.parametrize("data", [None, [], "RUN_FINISHED"])
+def test_parse_rollout_event_requires_a_mapping(data):
+    with pytest.raises(Invalid):
+        parse_rollout_event(data)
+
+
+def test_clarification_required_rejects_wrong_type_directly():
+    with pytest.raises(Invalid):
+        ClarificationRequiredEvent(
+            type="CLARIFICATION_RESULT",
+            stage_rollout_id=42,
+            todo_id="todo_123",
+            question="Is this required?",
+            context="Clarification context.",
+        )
+
+
+def test_clarification_result_rejects_wrong_type_directly():
+    with pytest.raises(Invalid):
+        ClarificationResultEvent(
+            type="CLARIFICATION_REQUIRED",
+            stage_rollout_id=42,
+            clarification_ref="evt_0123456789abcdef0123456789abcdef",
+            result="confirmed",
+            conclusion="done",
+            participants=[],
+            confirmed_at="2026-12-09T12:30:00+08:00",
+        )
