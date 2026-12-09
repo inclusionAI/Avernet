@@ -23,12 +23,17 @@ class DirectTests(unittest.TestCase):
         self.client = Mock()
         self.client.call.return_value = dict(submitted=True, bot_uuid='expert', session_id='sid', run_id='id')
 
-    def test_consultation_reuses_issued_session_after_first_request(self):
+    def test_consultation_uses_stable_session_from_first_request(self):
+        def ack(*args):
+            return dict(submitted=True, bot_uuid='expert', session_id=args[-1], run_id='id')
+
+        self.client.call.side_effect = ack
         for _ in range(2):
             direct_chat.submit(self.directory, self.client, 'entry', 'expert', 'question', 'tool-id')
         first, second = self.client.call.call_args_list
-        self.assertNotIn('--session-id', first.args)
-        self.assertEqual(second.args[-2:], ('--session-id', 'sid'))
+        self.assertRegex(first.args[-1], r'^bench-direct:[0-9a-f]{64}$')
+        self.assertEqual(first.args[-2:], ('--session-id', second.args[-1]))
+        self.assertEqual(second.args[-2:], first.args[-2:])
 
     def test_unknown_admission_never_replayed_or_declared_clean(self):
         self.client.call.side_effect = RuntimeError('lost ack')
@@ -58,11 +63,16 @@ class DirectTests(unittest.TestCase):
         self.assertEqual(runtime.poll(1)['output'], 'OK')
         for updates in [dict(content_truncated=True), dict(error_message='error'),
                         dict(response={'content': ' '}), dict(state='unknown'), dict(is_terminal=False)]:
-            self.client.call.return_value = {**self.status(), **updates}
-            self.assertEqual(runtime.poll(1)['status'], 'failed')
-        self.client.call.return_value = {**self.status(), 'run_id': 'child'}
-        with self.assertRaises(ValueError):
-            runtime.poll(1)
+            # Each case is a separate run; a verified terminal response is cached.
+            with self.subTest(updates=updates), tempfile.TemporaryDirectory() as raw:
+                runtime.directory = Path(raw)
+                self.client.call.return_value = {**self.status(), **updates}
+                self.assertEqual(runtime.poll(1)['status'], 'failed')
+        with tempfile.TemporaryDirectory() as raw:
+            runtime.directory = Path(raw)
+            self.client.call.return_value = {**self.status(), 'run_id': 'child'}
+            with self.assertRaises(ValueError):
+                runtime.poll(1)
 
     def test_cancel_then_confirm_and_close_admissions(self):
         runtime = self.runtime()

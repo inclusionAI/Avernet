@@ -6,6 +6,17 @@ from .evidence import collect_member, archived_tool_calls
 from core.transcript import build_transcript
 
 
+def create_runtime(config, source, output):
+    """Select the native execution adapter at the local composition boundary."""
+    if config.get('strategy') == 'a2a':
+        from .direct_runtime import DirectRuntime
+        return DirectRuntime(config, source, output)
+    if config.get('strategy') == 'solo':
+        from .solo import SoloRuntime
+        return SoloRuntime(config, source, output)
+    return LocalRuntime(config, source, output)
+
+
 class LocalRuntime:
     def __init__(self, config, source, output):
         self.config, self.source, self.output = config, source, output
