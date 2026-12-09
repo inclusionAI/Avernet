@@ -88,6 +88,8 @@ export function mapTodoDto(dto: TodoDto): TodoRecord {
     templateVersionId: stringValue(dto.template_version_id) || undefined,
     templateName: stringValue(dto.template_name_snapshot) || undefined,
     status: statusValue(dto.status),
+    pendingActionKind: stringValue(dto.pending_action_kind) || undefined,
+    stateReason: stringValue(dto.state_reason) || undefined,
     collabContextId: collabContextId || undefined,
     sourceType: dto.source_type === 'dima' ? 'dima' : 'manual',
     sourceImportMode: dto.source_type === 'dima'
