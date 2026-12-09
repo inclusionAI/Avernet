@@ -49,6 +49,7 @@ from secbaas.community.core.service.bot_session import DefaultSessionService
 from secbaas.community.core.utils.env_utils import get_current_env
 from secbaas.community.logger import get_logger
 
+from . import _chat_errors as chat_errors
 from ._async_chat_client import ConcurrentSessionError
 from ._async_chat_client_pool import AsyncChatClientPool
 from ._async_session_client import AsyncSessionClient
@@ -59,7 +60,6 @@ from ._bot_run_utils import (
     safe_client_msg,
     strip_agent_main_prefix,
 )
-from ._chat_errors import RequestNotSentError
 from ._internal_protocols import BotService
 
 if TYPE_CHECKING:
@@ -439,7 +439,7 @@ class BaasBotService(BotService):
                         attachments=attachments,
                     )
                     break
-                except RequestNotSentError:
+                except chat_errors.RequestNotSentError:
                     if attempts >= 1:
                         raise
                     attempts += 1
@@ -459,20 +459,16 @@ class BaasBotService(BotService):
                     )
             self._mark_session_completed(baas_session_id, result={"content": content})
             return BotResponse(content=content)
-        except TimeoutError:
+        except (BotServiceError, TimeoutError):
             raise
-        except ConcurrentSessionError as e:
-            self._mark_session_failed(
-                baas_session_id, err_msg=f"Concurrent request: {e}"
-            )
-            raise BotServiceError(
-                f"Concurrent request on session {session_id}: {e}"
-            ) from e
         except Exception as e:
-            logger.warning("Failed to send message: %s", e)
-            self._mark_session_failed(baas_session_id, err_msg=safe_client_msg(e))
-            raise BotServiceError(
-                f"Failed to send message: {safe_client_msg(e)}"
+            raise chat_errors.translate_send_error(
+                e,
+                session_id,
+                baas_session_id,
+                self._mark_session_failed,
+                safe_client_msg,
+                ConcurrentSessionError,
             ) from e
 
     async def send_message_stream(

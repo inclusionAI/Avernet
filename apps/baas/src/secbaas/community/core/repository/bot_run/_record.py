@@ -18,6 +18,7 @@ class RunStatus(Enum):
     FAILED = "FAILED"
     TIME_OUT = "TIME_OUT"
     ABORTED = "ABORTED"
+    RATE_LIMIT = "RATE_LIMIT"
 
 
 TERMINAL_STATUSES: frozenset[str] = frozenset(
@@ -26,6 +27,7 @@ TERMINAL_STATUSES: frozenset[str] = frozenset(
         RunStatus.FAILED.value,
         RunStatus.TIME_OUT.value,
         RunStatus.ABORTED.value,
+        RunStatus.RATE_LIMIT.value,
     }
 )
 
