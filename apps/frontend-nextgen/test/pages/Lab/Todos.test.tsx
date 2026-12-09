@@ -290,6 +290,25 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(mockedHistory.push).toHaveBeenCalledWith('/lab');
   });
 
+  it('列表状态按 pending_action_kind 换文案并展示细分原因', async () => {
+    mockedService.loadTodos.mockResolvedValueOnce({
+      items: [{
+        ...awaitingAcceptanceTodo,
+        pendingActionKind: 'blocked',
+        stateReason: '等待外部依赖恢复',
+      }],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+    });
+
+    render(<LabTodosPage />);
+    const table = await screen.findByRole('table', { name: '待办列表' });
+
+    expect(within(table).getByText('待解除阻塞')).toBeInTheDocument();
+    expect(within(table).getByText('等待外部依赖恢复')).toBeInTheDocument();
+  });
+
   it('长标题截断后悬浮仍展示完整标题', async () => {
     const longTitle =
       '这是一个用于验证列表截断展示的超长待办标题，悬浮时必须能完整读取';

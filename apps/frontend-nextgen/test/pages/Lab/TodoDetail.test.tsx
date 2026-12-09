@@ -317,6 +317,33 @@ describe('TodoDetailPage', () => {
     expect(within(sidebar).getByText(completedAt)).toBeInTheDocument();
   });
 
+  it('按 pending_action_kind 换状态文案，并在详情展示细分原因', async () => {
+    mockedService.loadTodo.mockResolvedValue({
+      ...todo,
+      pendingActionKind: 'planned_human_stage',
+      stateReason: '等待发起人确认',
+    });
+
+    render(<TodoDetailPage />);
+    const sidebar = await screen.findByRole('complementary', { name: '待办详情' });
+
+    expect(within(sidebar).getByText('等待人工处理')).toBeInTheDocument();
+    expect(within(sidebar).getByText('细分原因:')).toBeInTheDocument();
+    expect(within(sidebar).getByText('等待发起人确认')).toBeInTheDocument();
+  });
+
+  it('无 state_reason 时以 kind 映射作为细分原因', async () => {
+    mockedService.loadTodo.mockResolvedValue({
+      ...todo,
+      pendingActionKind: 'requirement_confirmation',
+    });
+
+    render(<TodoDetailPage />);
+    const sidebar = await screen.findByRole('complementary', { name: '待办详情' });
+
+    expect(within(sidebar).getAllByText('需求确认中')).toHaveLength(2);
+  });
+
   it('切换互动视图并提交互动', async () => {
     render(<TodoDetailPage />);
     await screen.findByRole('heading', { name: 'Q3 竞品分析' });
