@@ -14,6 +14,7 @@ engine/bootloader/tests/test_service_bot_transition_permissions.py
 engine/bootloader/bootstrapping/README.md
   s_ea9e6c4566eec9::t_441e42a926fbe0 18-19
   s_ea9e6c4566eec9::t_0f2572c0dc3d62 15-17
+  s_ea9e6c4566eec9::t_944031ed705a7f 12-14
 engine/bootloader/tests/test_service_bot_transition_transfer.py
   s_ea9e6c4566eec9::t_91a94191580338 39
   s_ea9e6c4566eec9::t_0f2572c0dc3d62 231-246
@@ -57,6 +58,7 @@ engine/bootloader/bootstrapping/service_permission_snapshot.py
     "t_594ef78d891b38": 5,
     "t_795ba460aadecb": 9,
     "t_91a94191580338": 9,
+    "t_944031ed705a7f": 2,
     "t_98f04e375143e2": 16,
     "t_9a7378e72ebc1a": 9,
     "t_e352465b53b8f5": 5,
