@@ -10,7 +10,7 @@ from dependency_injector.wiring import Provide, inject
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from fastapi.responses import StreamingResponse
 
-from secbaas.community.adapters.web.routers.open_api._rate_limit_http import (
+from secbaas.community.adapters.web.rate_limit import (
     build_rate_limit_http_exception,
 )
 from secbaas.community.adapters.web.routers.open_api.dependencies import (

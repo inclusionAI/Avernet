@@ -39,8 +39,8 @@ from secbaas.community.core.service.bcn.uplink import BcnUplinkCallback, UplinkC
 from secbaas.community.core.service.bot_run import (
     BotRunAbortSurface,
     build_caller_identity_metadata,
+    record_deliver_failure,
 )
-from secbaas.community.core.service.bot_run._rate_limit import record_deliver_failure
 from secbaas.community.logger import get_logger
 
 logger = get_logger("core-service")

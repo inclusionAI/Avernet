@@ -13,14 +13,14 @@ from dependency_injector.wiring import Provide, inject
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 
+from secbaas.community.adapters.web.rate_limit import (
+    build_rate_limit_http_exception,
+)
 from secbaas.community.adapters.web.routers.gateway.dependencies import (
     GatewayAuthContext,
     check_bot_access,
     get_bot_chat_context,
     validate_jwt_token,
-)
-from secbaas.community.adapters.web.routers.open_api._rate_limit_http import (
-    build_rate_limit_http_exception,
 )
 from secbaas.community.adapters.web.routers.open_api.model import (
     ExtraInfo,
