@@ -1609,3 +1609,44 @@ def test_gate_failure_requires_replan_and_new_rollout() -> None:
     assert repository.rows["gate_failure:todo_1:1001"].response == (
         TodoProductInteractionResponse(type="DO_NOTHING", message="保持原方案")
     )
+
+
+def test_clarification_facts_project_to_paired_timeline_events():
+    from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+        ClarificationRecord,
+        SessionRoute,
+    )
+    from agentclaw.community.core.task.todos.services.todo_product_interaction_timeline import (
+        _clarification_events,
+    )
+
+    events = _clarification_events(
+        "todo-1",
+        (
+            ClarificationRecord(
+                event_ref="evt_0123456789abcdef0123456789abcdef",
+                stage_rollout_id=101,
+                todo_id="todo-1",
+                question="是否包含历史数据？",
+                context="需求澄清阶段",
+                route=SessionRoute("l1", "session-1", "bot-1", "owner-1", "", "run-1"),
+                result="confirmed",
+                conclusion="包含最近三个月数据",
+                participants=("149844",),
+                confirmed_at="2026-12-09T10:00:00+08:00",
+                closed=True,
+                required_at="2026-12-09T01:00:00+00:00",
+                result_at="2026-12-09T02:00:00+00:00",
+            ),
+        ),
+        {101: ("clarification", "需求澄清", 7)},
+    )
+
+    assert [event.event_type.value for event in events] == [
+        "clarification_required",
+        "clarification_result",
+    ]
+    assert events[0].clarification_question == "是否包含历史数据？"
+    assert events[0].clarification_ref == events[1].clarification_ref
+    assert events[1].clarification_conclusion == "包含最近三个月数据"
+    assert events[1].clarification_participants == ("149844",)

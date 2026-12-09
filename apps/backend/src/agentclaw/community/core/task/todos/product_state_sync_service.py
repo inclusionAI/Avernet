@@ -53,6 +53,7 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
 from agentclaw.community.core.task.todos.product_state_sync_models import (
     TodoProductStateSyncResult,
 )
+from agentclaw.community.core.task.todos.stage_models import TodoPendingActionKind
 from agentclaw.community.core.task.todos.services.todo_product_progress_service import (
     parse_product_rollouts,
 )
@@ -211,14 +212,25 @@ class TodoProductStateSyncService:
                             return await self._persist_running_after_automation(todo)
                 target_status = TodoStatus.PENDING_ACTION
 
+        pending_action_kind, state_reason = await self._projected_reason(
+            todo=todo,
+            runtime_stage=runtime_stage,
+        )
+        needs_projection = (
+            target_status is not todo.status
+            or pending_action_kind != todo.pending_action_kind
+            or state_reason != todo.state_reason
+        )
         transitioned = 0
-        if target_status is not todo.status:
+        if needs_projection:
             try:
                 await asyncio.to_thread(
-                    self._todos.transition_status,
+                    self._todos.project_product_state,
                     todo_id=todo.todo_id,
                     expected_status=todo.status,
                     new_status=target_status,
+                    pending_action_kind=pending_action_kind,
+                    state_reason=state_reason,
                 )
                 transitioned = 1
             except TodoStateConflictError:
@@ -226,7 +238,11 @@ class TodoProductStateSyncService:
                     self._todos.get_todo,
                     todo_id=todo.todo_id,
                 )
-                if current.status is not target_status:
+                if (
+                    current.status is not target_status
+                    or current.pending_action_kind != pending_action_kind
+                    or current.state_reason != state_reason
+                ):
                     return 0, None
 
         if target_status is TodoStatus.IN_PROGRESS:
@@ -242,6 +258,32 @@ class TodoProductStateSyncService:
             now=now,
         )
         return transitioned, delivered
+
+    async def _projected_reason(
+        self,
+        *,
+        todo: TodoRecord,
+        runtime_stage: StageRollout,
+    ) -> tuple[str | None, str | None]:
+        clarification_kind = TodoPendingActionKind.REQUIREMENT_CONFIRMATION.value
+        if runtime_stage.status is StatusEnum.REVIEWING:
+            actor_id = todo.owner_id or todo.created_by
+            with actor_context_scope(
+                ActorContext(
+                    actor=PrincipalRef("human", actor_id),
+                    source="todo_product_state_sync",
+                )
+            ):
+                clarification = (
+                    await self._product_profiles.query_open_clarification(
+                        runtime_stage.stage_rollout_id
+                    )
+                )
+            if clarification is not None:
+                return clarification_kind, "需求确认中"
+        if todo.pending_action_kind == clarification_kind:
+            return None, None
+        return todo.pending_action_kind, todo.state_reason
 
     async def _sync_dsl(self, todo, now):
         from agentclaw.community.core.task.todos.services.todo_dsl_projection import (

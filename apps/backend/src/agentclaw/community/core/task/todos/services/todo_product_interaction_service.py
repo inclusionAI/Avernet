@@ -77,6 +77,7 @@ from agentclaw.community.core.task.todos.progress_projection_models import (
 )
 from agentclaw.community.core.task.todos.services.todo_product_interaction_timeline import (
     _artifact_event,
+    _clarification_events,
     _local_events,
     _progress_event,
     _stage_completion_occurred_at,
@@ -733,12 +734,27 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         for row in projection_rows:
             rows_by_stage_rollout.setdefault(row.stage_rollout_id, []).append(row)
 
+        query_clarifications = getattr(
+            self._product_profiles, "query_clarifications", None
+        )
+        clarifications = (
+            await query_clarifications(visible_stage_rollout_ids)
+            if query_clarifications is not None
+            else ()
+        )
+        stage_context: dict[int, tuple[str, str, int]] = {}
+
         events: list[TodoProductInteractionTimelineEvent] = []
         for rollout in tuple(runtime.rollouts):
             for runtime_stage in rollout.stages:
                 visible_stage = stage_by_code.get(runtime_stage.name)
                 if visible_stage is None:
                     continue
+                stage_context[runtime_stage.stage_rollout_id] = (
+                    runtime_stage.name,
+                    visible_stage.stage_name,
+                    rollout.rollout_id,
+                )
                 rows = tuple(
                     rows_by_stage_rollout.get(runtime_stage.stage_rollout_id, ())
                 )
@@ -784,6 +800,9 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                     )
                     if event is not None:
                         events.append(event)
+        events.extend(
+            _clarification_events(todo.todo_id, clarifications, stage_context)
+        )
         return events
 
     async def _fail(
