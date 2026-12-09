@@ -57,16 +57,6 @@ jest.mock('@/services/botWorkshop/botManagementActionService', () => ({
     }),
   },
 }));
-jest.mock('@/services/botHealthCheck', () => ({
-  botHealthCheckService: {
-    toTarget: jest.fn((bot: { id: string }) => ({
-      botId: bot.id,
-      userId: 'u1',
-      context: { entityId: 'e1' },
-    })),
-    resolveAvailability: jest.fn(() => ({ visible: true, enabled: true })),
-  },
-}));
 
 const mockedIdentity = useBotWorkshopRequestIdentity as jest.MockedFunction<typeof useBotWorkshopRequestIdentity>;
 const mockedSpaceContext = useSpaceContext as jest.MockedFunction<typeof useSpaceContext>;
@@ -291,23 +281,6 @@ it('从列表进入编辑页时携带列表 display_state 映射出的运行阶�
   expect(history.push).toHaveBeenCalledWith(
     '/bot-workshop/detail?type=edit&id=service-bot-1&runtime_stage=draft&owner_id=owner-1',
   );
-});
-
-it('点击健康检查时导航到独立健康检查页面', async () => {
-  mockedIdentity.mockReturnValue({ ready: true, loading: false, error: undefined });
-  mockedList.mockResolvedValue({ items: [], page: 1, pageSize: 20, warnings: [] });
-
-  const { result } = renderHook(() => useBotWorkshop());
-  const bot = {
-    id: 'bot-1',
-    name: '测试 Bot',
-    runtime: { engine: 'openclaw', visibleInOpenCore: true },
-    harnessContext: { entityId: 'e1' },
-  } as unknown as BotDomain;
-
-  result.current.openHealthCheck(bot);
-
-  await waitFor(() => expect(history.push).toHaveBeenCalledWith('/bot-workshop/health-check?id=bot-1'));
 });
 
 it('后端授予 chat 时无需 edit 也可进入 Bot 会话', () => {

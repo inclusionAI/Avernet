@@ -1,5 +1,14 @@
 import type { BotRuntime } from '@/adapters/bot-runtime/types';
-import type { BotHarnessContext } from './botHealthCheck';
+
+/**
+ * Bot 健康体检 harness 的实体寻址上下文（后端库存接口随 Bot 下发）。
+ * 健康检查前端页面已下线，但 harnessContext 仍被发布流程（botPolicy）消费，故保留于此。
+ */
+export interface BotHarnessContext {
+  entityType: string;
+  entityId: string;
+  botPublishId?: string;
+}
 
 export type BotOwnership = 'personal' | 'team';
 export type BotDeployment = 'local' | 'cloud';
@@ -80,9 +89,6 @@ export interface BotDomain {
   rawDisplayState?: string;
   runtime: BotRuntimeDomain;
   harnessContext?: BotHarnessContext;
-  healthScore?: number;
-  healthyInstances?: number;
-  totalInstances?: number;
   lock?: BotLock;
   /** 当前用户是否可操作草稿服务 Bot 的【发起评测】入口；由服务 Bot、生命周期和编辑权限推导。 */
   canOpenServiceBotEvaluation?: boolean;
@@ -357,8 +363,7 @@ export type BotAction =
   | 'evaluation'
   | 'activate'
   | 'claim-lock'
-  | 'authorize'
-  | 'health-check';
+  | 'authorize';
 
 export type BotInventoryAction =
   | 'view'
@@ -398,5 +403,3 @@ export interface BotActionAvailability {
   disabledReason?: string;
   dangerous?: boolean;
 }
-
-export type { BotHarnessContext } from './botHealthCheck';

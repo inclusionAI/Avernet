@@ -1,5 +1,4 @@
 import type { BotEditorSkill } from '@/domain/botEditor';
-import type { BotHealthCapability } from '@/domain/botHealthCheck';
 import type {
   CodingBotRestoredSessionItem,
   CodingBotSessionArchiveAvailability,
@@ -680,7 +679,6 @@ export interface AppCapabilities {
   /** 任务副屏 V2 会话联动(P4,spec §3.2):跳转到任务节点关联会话;Open Core 默认站内会话路由。 */
   navigateToConversation: (target: TaskSessionJumpTarget) => CapabilityResult<null>;
   getRuntimeRouteRedirect: (context: RuntimeRouteContext) => CapabilityResult<string | null>;
-  getBotHealthCapability: () => CapabilityResult<BotHealthCapability>;
   /** Whether the deployment provides the session recovery API. Unavailable when omitted. */
   getSessionRecoveryEnabled?: () => CapabilityResult<boolean>;
   /** Deployment-specific practice guide and service Bot contacts for recovery settings. */

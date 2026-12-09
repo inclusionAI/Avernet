@@ -214,35 +214,6 @@ describe('BotTable 表格结构', () => {
   });
 });
 
-describe('BotTable health check action', () => {
-  test('健康检查入口随「三个点」气泡菜单展示并触发回调', () => {
-    const bot = mapBotDto({ bot_id: 'b1', bot_name: 'Openclaw Bot', engine: 'openclaw', status: 'ACTIVE' }).item;
-    const onHealthCheck = jest.fn();
-    renderTable(bot, {
-      onHealthCheck,
-      getHealthCheckAvailability: () => ({ action: 'health-check', visible: true, enabled: true }),
-      onAction: jest.fn().mockResolvedValue(undefined),
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 Openclaw Bot' }));
-    screen.getByRole('button', { name: 'Openclaw Bot 健康检查' });
-    fireEvent.click(screen.getByRole('button', { name: 'Openclaw Bot 健康检查' }));
-    expect(onHealthCheck).toHaveBeenCalledWith(bot);
-  });
-
-  test('hides health check when availability is invisible', () => {
-    const bot = mapBotDto({ bot_id: 'b2', bot_name: 'TEClaw Bot', engine: 'teclaw', status: 'ACTIVE' }).item;
-    renderTable(bot, {
-      onHealthCheck: noop,
-      getHealthCheckAvailability: () => ({ action: 'health-check', visible: false, enabled: false }),
-      onAction: jest.fn().mockResolvedValue(undefined),
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 TEClaw Bot' }));
-    expect(screen.queryByRole('button', { name: 'TEClaw Bot 健康检查' })).not.toBeInTheDocument();
-  });
-});
-
 describe('BotTable task instances action', () => {
   test('opens the scoped list from the「三个点」menu for an explicit collaborator', () => {
     const bot = mapBotDto({ bot_id: 'task-bot', bot_name: 'Task Bot', engine: 'openclaw', status: 'ACTIVE' }).item;
@@ -944,8 +915,6 @@ describe('Agent Coding Bot row actions', () => {
     renderTable(bot, {
       onConversation: noop,
       onEdit: noop,
-      onHealthCheck: noop,
-      getHealthCheckAvailability: () => ({ action: 'health-check', visible: false, enabled: false }),
       getLogAction: () => ({ action: 'logs', visible: true, enabled: true }),
       onOpenLogs: noop,
       onOpenTaskInstances,
@@ -963,11 +932,10 @@ describe('Agent Coding Bot row actions', () => {
 
     expect(screen.getByRole('button', { name: '去使用 Agent Coding 模版 Bot' })).toBeInTheDocument();
     const primaryActions = within(screen.getByRole('group', { name: 'Agent Coding 模版 Bot 操作' }));
-    // 行内只剩「去使用」一个入口；任务实例/健康检查/管理操作在三个点气泡内。
+    // 行内只剩「去使用」一个入口；任务实例/管理操作在三个点气泡内。
     expect(primaryActions.getAllByRole('button')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: '查看 Agent Coding 模版 Bot 详情' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '编辑 Agent Coding 模版 Bot' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Agent Coding 模版 Bot 健康检查' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '查看 Agent Coding 模版 Bot 日志' })).not.toBeInTheDocument();
 
     expect(screen.getByRole('button', { name: '管理 Agent Coding 模版 Bot' })).toBeInTheDocument();

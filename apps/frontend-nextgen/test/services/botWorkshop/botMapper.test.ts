@@ -40,7 +40,6 @@ describe('botMapper', () => {
       bot_type: 'service',
       status: 'ACTIVE',
       publish_status: 'success',
-      health_score: 96,
       lock: { status: 'owned-by-other', holder_name: '协作者' },
       owner_entity_id: 'user-owner-1',
     });
@@ -50,7 +49,6 @@ describe('botMapper', () => {
     expect(result.item.serviceMode).toBe('service');
     expect(result.item.runtime.engine).toBe('openclaw');
     expect(result.item.lifecycle).toBe('running');
-    expect(result.item.healthScore).toBe(96);
     expect(result.item.ownerId).toBe('user-owner-1');
     expect(result.warnings).toEqual([]);
   });
