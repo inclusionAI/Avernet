@@ -1,0 +1,72 @@
+apps/baas/tests/e2e/contracts/test_auth.py
+  s_36c61bf705e970::t_392ac1db7e3d2f 32-37,57-59,62-66,69-87,90-94,96-98,100-128,130-145,171-173,176-180
+  s_a6d9567cac2a2c::t_7a2f72f55fd9f8 1-31,41-56,60-61,67-68,89,129,146-170,174-175
+  s_a6d9567cac2a2c::t_a5d6b4a8d848cf 95,99
+  s_a6d9567cac2a2c::t_d485879ba23049 38-40,88
+apps/baas/tests/e2e/contracts/test_simulator.py
+  s_3ccccd82de1328::t_caa289c0bc45ea 1-46,53-57,61-65,69-73,77-89,91,95-108,110-130,138-151,155-173,179-180,189-190,225-229,235-239,246,248-249,255-256
+  s_a6d9567cac2a2c::t_78b95fbd01d054 90,109,209-218,220-224
+  s_36c61bf705e970::t_392ac1db7e3d2f 47-52,58-60,66-68,74-76,92-94,131-134,137,152-154,174-178,181-188,191-208,219,230-234,240-242,250-254
+  s_3ccccd82de1328::t_e0ce932ca3b155 135-136,243-245,247
+apps/baas/tests/e2e/FEATURE-MAP.md
+  s_3ccccd82de1328::t_ff075f71c7f6e7 1-24
+apps/baas/tests/e2e/contracts/conftest.py
+  s_a6d9567cac2a2c::t_4d42314f1e03b0 1-83,89-112
+  s_36c61bf705e970::t_392ac1db7e3d2f 84-88
+apps/baas/tests/e2e/contracts/test_config.py
+  s_36c61bf705e970::t_392ac1db7e3d2f 1-218
+apps/baas/tests/e2e/contracts/test_bot_guards.py
+  s_a6d9567cac2a2c::t_5b18a60b522dd0 92
+  s_36c61bf705e970::t_392ac1db7e3d2f 30-61,93,96,100,134,149,200,202,207,211,213,215
+  s_a6d9567cac2a2c::t_f819d37ce76ed5 1-29,62-91,94-95,97-99,101-133,135-148,150-199,201,203-206,208-210,212,214
+.github/workflows/e2e-gates.yml
+  s_a6d9567cac2a2c::t_f14348b33c51e9 45-47,58-64,67,105
+FEATURE-MAP.md
+  s_a6d9567cac2a2c::t_d8d449d5978d27 9,30
+apps/baas/README.md
+  s_a6d9567cac2a2c::t_68d6de2bfa904f 18
+apps/baas/tests/e2e/contracts/http_contract.py
+  s_3ccccd82de1328::t_dc0f3ba770a871 1-17
+apps/baas/tests/e2e/contracts/pytest.ini
+  s_a6d9567cac2a2c::t_d95395a86c587d 1-2
+docs/verify/e2e-standard.md
+  s_3ccccd82de1328::t_b02d3157cf4b58 78,81
+tests/e2e/avernet_e2e/cli.py
+  s_a6d9567cac2a2c::t_f41309b46b7197 12,181,305-307,309-314,354,379-380
+tests/e2e/avernet_e2e/gates.py
+  s_a6d9567cac2a2c::t_1f6a32e2459545 307-309,312-315,390-393
+tests/e2e/test_framework_self.py
+  s_a6d9567cac2a2c::t_2077a91aac5767 238-289
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c73122c2ee5d04ed61cdba2844cdf06805572f4d",
+  "prompts": {},
+  "sessions": {
+    "s_36c61bf705e970": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a244d5-1a19-7f72-a23e-b49d4439e247",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_3ccccd82de1328": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a241ba-03d9-7db0-b9bd-e6883b77073d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_a6d9567cac2a2c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2472f-8147-7df2-a176-eb0d62a21860",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,38 @@
+apps/evolverun/clawweb/README.md
+  h_5f06d4d8b4bdd5 24
+apps/evolverun/clawweb/public/modules/workflow/docs/run-recovery.md
+  h_5f06d4d8b4bdd5 91-104,106-114,118-123,128-135
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/run-recovery-batches.test.ts
+  h_5f06d4d8b4bdd5 37,171-176
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/run-recovery-direct.test.ts
+  h_5f06d4d8b4bdd5 7,12,38-41,51-52,58,66-84,88,102-139,141-155,185,198,207
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-batch/direct.ts
+  h_5f06d4d8b4bdd5 13-20,36,38,45-47,50-52,55-57,61,63-87,115-120,134-135,145-149,153-155
+apps/evolverun/clawweb/public/modules/workflow/web/api/run-recovery-direct-protocol.ts
+  h_5f06d4d8b4bdd5 18,21-22,24-26,31,36,39
+apps/evolverun/clawweb/public/modules/workflow/web/api/run-recovery.ts
+  h_5f06d4d8b4bdd5 23-24,28-42
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/RecoveryBatchView.tsx
+  h_5f06d4d8b4bdd5 38-39,44
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/RecoveryScopeForm.tsx
+  h_5f06d4d8b4bdd5 24,27,33-34,62-63,68,72,78,83
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/RunRecoveryDirectDialog.tsx
+  h_5f06d4d8b4bdd5 24,27-28,31,34,46-54,61-62,74-75,77-93,99-103,109-110,112-113,121,123-124,134-135,138
+apps/evolverun/clawweb/public/modules/workflow/web/components/run-recovery/__tests__/RunRecoveryDirect.test.tsx
+  h_5f06d4d8b4bdd5 25-26,33-35,39-49,79,103,129-142,146-238,243-269
+apps/evolverun/clawweb/public/modules/workflow/web/hooks/useDirectRunRecovery.ts
+  h_5f06d4d8b4bdd5 2,8-15,19-35,72-73,84,91-93,97-145,147-149,151,153-157,161-163,166
+apps/evolverun/clawweb/public/modules/workflow/web/types/run-recovery.ts
+  h_5f06d4d8b4bdd5 51,53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a99373bacc6645244f79d77a209c16240585672b",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
