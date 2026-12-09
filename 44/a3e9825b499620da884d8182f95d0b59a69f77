@@ -1,0 +1,32 @@
+apps/baas/docs/diagnostics/arca-sdk-exception-boundaries.md
+  s_fb4f97477fc18d::t_cec2b89c06bcb2 84-87
+  s_fb4f97477fc18d::t_c516819e92c4e3 12-16
+  s_fb4f97477fc18d::t_c770385249ac85 47-52
+apps/baas/docs/diagnostics/README.md
+  s_fb4f97477fc18d::t_cc8e125237bccc 10
+apps/baas/docs/diagnostics/investigation.md
+  s_fb4f97477fc18d::t_8d2c8c27efc82e 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "44a3e9825b499620da884d8182f95d0b59a69f77",
+  "prompts": {},
+  "sessions": {
+    "s_fb4f97477fc18d": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "bdfbc9ec-e800-428f-ab3f-e67579e8e819",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8d2c8c27efc82e": 1,
+    "t_c516819e92c4e3": 1,
+    "t_c770385249ac85": 1,
+    "t_cc8e125237bccc": 1,
+    "t_cec2b89c06bcb2": 1
+  }
+}
