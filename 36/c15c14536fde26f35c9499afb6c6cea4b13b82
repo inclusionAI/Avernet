@@ -34,5 +34,8 @@ apps/backend/tests/community/architecture/test_service_api_conformance.py
       },
       "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
     }
+  },
+  "trace_turns": {
+    "t_9baa2bf00c0f90": 8
   }
 }
