@@ -1,0 +1,14 @@
+apps/gateway/configs/schemas/bots.openapi.json
+  h_109ba21d0fda5e 24562,24565,51858-51895,51939-51953,52022,52048,52249-52263,84085,84355,84643,85455,125488,125736,125813-125827,126012,126089-126103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "47ae6973ee457842d90d184357c4b36780810cf8",
+  "prompts": {},
+  "humans": {
+    "h_109ba21d0fda5e": {
+      "author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
