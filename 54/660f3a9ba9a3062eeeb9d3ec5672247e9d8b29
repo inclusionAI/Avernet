@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/contracts.py
+  s_6a65e1215daa61::t_160f2245a9013e 3,124,128-130
+apps/backend/tests/community/architecture/test_collaboration_candidate_boundary.py
+  s_6a65e1215daa61::t_9370bef0d10ec1 1-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "54660f3a9ba9a3062eeeb9d3ec5672247e9d8b29",
+  "prompts": {},
+  "sessions": {
+    "s_6a65e1215daa61": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "432eb123-20cf-43d5-ba1d-2bb5a3a95c38",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
