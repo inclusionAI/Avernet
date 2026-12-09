@@ -1,7 +1,9 @@
 import BotAvatar from '@/components/BotWorkshop/BotAvatar';
-import type { Block, ChatMessage, TextBlock } from '@tc-chat/core';
+import { workflowRunAixUiPlugin } from '@/components/Workspace/WorkflowRunCard/markdownPlugin';
+import { workflowRunRenderers } from '@/components/Workspace/WorkflowRunCard/messageRenderers';
+import type { Block, TextBlock } from '@tc-chat/core';
 import { Bubble } from '@tc-chat/ui/es/Bubble';
-import { aixUiPlugin, fileRefPlugin } from '@tc-chat/ui/es/MarkdownRender';
+import { fileRefPlugin } from '@tc-chat/ui/es/MarkdownRender';
 
 interface DebugMessageLike {
   role?: string;
@@ -19,14 +21,14 @@ export function getDebugMessageBlocks(message: DebugMessageLike): Block[] {
 }
 
 interface DebugAssistantMessageProps {
-  message: ChatMessage;
+  blocks: Block[];
   botName: string;
   avatarUrl: string;
   isStreaming: boolean;
 }
 
 /** 复用对话协作的 Bubble 渲染，让 thinking、工具调用与正文增量连续出现。 */
-export function DebugAssistantMessage({ message, botName, avatarUrl, isStreaming }: DebugAssistantMessageProps) {
+export function DebugAssistantMessage({ blocks, botName, avatarUrl, isStreaming }: DebugAssistantMessageProps) {
   return (
     <div
       className="group"
@@ -43,9 +45,10 @@ export function DebugAssistantMessage({ message, botName, avatarUrl, isStreaming
           avatar: <BotAvatar name={botName} avatarUrl={avatarUrl} className="size-8 rounded-full" />,
           maxWidth: '100%',
         }}
-        blocks={getDebugMessageBlocks(message)}
+        blocks={blocks}
+        renderers={workflowRunRenderers}
         preset="openclaw"
-        markdown={{ preset: 'full', extensions: [aixUiPlugin, fileRefPlugin] }}
+        markdown={{ preset: 'full', extensions: [workflowRunAixUiPlugin, fileRefPlugin] }}
         thinking={{ defaultExpanded: true }}
         tool={{ defaultCollapsed: false }}
         isStreaming={isStreaming}
@@ -55,7 +58,7 @@ export function DebugAssistantMessage({ message, botName, avatarUrl, isStreaming
 }
 
 /** 尚未创建 assistant 占位消息时的兜底等待态，视觉与正常流式气泡完全一致。 */
-export function DebugThinkingReply({ botName, avatarUrl }: Omit<DebugAssistantMessageProps, 'message' | 'isStreaming'>) {
+export function DebugThinkingReply({ botName, avatarUrl }: Omit<DebugAssistantMessageProps, 'blocks' | 'isStreaming'>) {
   return (
     <div role="status" aria-live="polite" aria-label={`${botName} 正在思考`}>
       <Bubble
@@ -69,7 +72,7 @@ export function DebugThinkingReply({ botName, avatarUrl }: Omit<DebugAssistantMe
         }}
         blocks={[]}
         preset="openclaw"
-        markdown={{ preset: 'full', extensions: [aixUiPlugin, fileRefPlugin] }}
+        markdown={{ preset: 'full', extensions: [workflowRunAixUiPlugin, fileRefPlugin] }}
         isStreaming
       />
     </div>
