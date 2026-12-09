@@ -2,8 +2,9 @@
 
 ## Provided and consumed boundaries
 
-`ChatMessageList` projects **assistant text blocks only** into read-only cards.
-It does not write SDK messages. `domain/workflowRunCard.ts` exports the frontend
+The standard conversation (`ChatMessageList`) and the Bot Workshop debug
+conversation (`DebugChatPanel`) project **assistant text blocks only** into
+read-only cards. Neither writes SDK messages. `domain/workflowRunCard.ts` exports the frontend
 `WorkflowRunReference { workflowId, runId }` and normalizes this exact v1 wire:
 
 ```text
@@ -37,7 +38,10 @@ the recognized wire fragment, not the surrounding body. A duplicate-only receipt
 
 `onOpenWorkflowRun(reference)` flows through ChatMessageList → ChatPanel →
 ConversationInteractiveStage. The stage's owner supplies formal drawer navigation.
-This component owns no URL, editor, panel mutex or workflow mutation.
+DebugChatPanel uses the same TaskEscortPanel and opens the exact run in its own
+memory history, scoped to the current Human, space, Bot, runtime and session.
+It enables run reads and navigation only after the current chat history is
+ready. WorkflowRunCard owns no URL, editor, panel mutex or workflow mutation.
 
 ## Identity, progress and lifecycle
 
@@ -94,6 +98,8 @@ cleanup. Card and detail never race independent caches.
 - `test/components/Workspace/WorkflowRunCard/ChatMessageList.workflowRun.test.tsx`:
   real SDK Bubble/MessageRenderer/MarkdownRenderer, body/tool/file preservation,
   references and callback.
+- `test/components/BotWorkshop/DebugChatPanel.workflowRun.test.tsx`: debug-chat
+  rendering, reserved-tag handling, and exact-run drawer navigation.
 - Existing ChatPanel, ConversationInteractiveStage and TaskEscort run-detail
   suites cover the assembly and formal consumer.
 
