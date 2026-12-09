@@ -1,0 +1,14 @@
+apps/baas/tests/unit/core/service/bot_run/test_teclaw_rate_limit.py
+  h_a129abc57ede46 654-781
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9b6bb5d64ab738afa00e8ad60a65f5a370b7c130",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
