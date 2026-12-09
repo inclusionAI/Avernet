@@ -1243,7 +1243,9 @@ class TestGenericExceptionHandlers:
         data = response.json()
         assert data["detail"]["error"] == "RATE_LIMITED"
 
-    def test_device_connection_failed_maps_to_502_with_context(self, client, mock_facade):
+    def test_device_connection_failed_maps_to_502_with_context(
+        self, client, mock_facade
+    ):
         """DEVICE_CONNECTION_FAILED maps to HTTP 502 with structured context."""
         mock_facade["get_device_info"].side_effect = DeviceFacadeException(
             operation="get_device_info",
