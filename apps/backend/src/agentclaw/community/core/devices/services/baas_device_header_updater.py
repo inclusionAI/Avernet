@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agentclaw.community.core.devices.errors import DeviceServiceError
+from agentclaw.community.core.devices.errors import DeviceHeaderUpdateFailure, DeviceServiceError
 from agentclaw.community.core.devices.models import AllocatedDevice
 from agentclaw.community.core.service_bot.services.deploy.provider_resolver import (
     TECLAW_DEVICE_PROVIDER,
@@ -179,11 +179,7 @@ class BaasDeviceHeaderUpdater:
             raise BaasDeviceHeaderUpdateError(
                 f"BaaS 设备缺少 provider_device_id: device_uuid={device_uuid}"
             )
-        self._baas_service.update_device_outbound_rule(
-            paas_device_id,
-            outbound_rule,
-            **({"mode": "replace"} if device.device_provider == TECLAW_DEVICE_PROVIDER else {}),
-        )
+        self._update_physical_device(device, paas_device_id, outbound_rule)
         logger.info(
             f"[BaasDeviceHeaderUpdater.update] Single device updated: "
             f"device_id={device.device_id}, device_uuid={device_uuid}, "
@@ -225,11 +221,7 @@ class BaasDeviceHeaderUpdater:
                     f"device_id={device.device_id}, device_uuid={device_uuid}"
                 )
                 continue
-            self._baas_service.update_device_outbound_rule(
-                paas_device_id,
-                outbound_rule,
-                **({"mode": "replace"} if device.device_provider == TECLAW_DEVICE_PROVIDER else {}),
-            )
+            self._update_physical_device(device, paas_device_id, outbound_rule)
             updated_devices.append(
                 {
                     "device_uuid": device_uuid,
@@ -242,6 +234,18 @@ class BaasDeviceHeaderUpdater:
                 f"paas_device_id={paas_device_id}"
             )
         return updated_devices
+
+    def _update_physical_device(
+        self, device: AllocatedDevice, paas_device_id: str, outbound_rule: object,
+    ) -> None:
+        try:
+            self._baas_service.update_device_outbound_rule(
+                paas_device_id,
+                outbound_rule,
+                **({"mode": "replace"} if device.device_provider == TECLAW_DEVICE_PROVIDER else {}),
+            )
+        except Exception as exc:
+            raise DeviceHeaderUpdateFailure(str(exc), sandbox_id=paas_device_id) from exc
 
     @staticmethod
     def _is_active(device: dict) -> bool:

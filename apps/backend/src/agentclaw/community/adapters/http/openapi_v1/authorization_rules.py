@@ -1,7 +1,9 @@
 """Per-route authorization inventory; vocabulary lives in models_authorization."""
-
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
+from .authorization_rules_evolution import AUTHORIZATION as EVOLUTION_AUTHORIZATION
+from .authorization_rules_bot_mcp import BOT_MCP_AUTHORIZATION
 from .authorization_rules_catalog import CATALOG_AUTHORIZATION
+from .authorization_rules_config_manifest import CONFIG_MANIFEST_AUTHORIZATION
 from .authorization_rules_genome import GENOME_AUTHORIZATION
 from .authorization_rules_metadata import METADATA_AUTHORIZATION
 from .authorization_rules_retiring import RETIRING_AUTHORIZATION
@@ -49,6 +51,12 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("POST", "/openapi/v1/bots/{bot_id}/collaboration/repair"): OWNER_SCOPED,
     ("GET", "/openapi/v1/bots/{bot_id}/local/start-progress"): OWNER_SCOPED,
     **METADATA_AUTHORIZATION,
+    **{
+        ('POST', '/openapi/v1/bots/' + operation): NoCheck(
+            'configured environment/tenant/application trust gate; template scope is checked by ManagedBotService'
+        )
+        for operation in ('template-queries', 'template-config-for-others', 'restart-for-others', 'status-for-others')
+    },
     ("GET", "/openapi/v1/bots/{bot_id}/access"): NoCheck(
         "transitional; the handler checks the configured app_name allowlist"
     ),
@@ -65,6 +73,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("PUT", "/openapi/v1/bots/{bot_id}"): OWNER_SCOPED,
     ("POST", "/openapi/v1/bots/{bot_id}/activate"): Check(PermissionLevel.OWNER),
     ("POST", "/openapi/v1/bots/{bot_id}/recycle"): Check(PermissionLevel.OWNER),
+    ("GET", "/openapi/v1/bots/{bot_id}/recycle-operations/{operation_id}"): Check(PermissionLevel.OWNER),
     ("GET", "/openapi/v1/bots/{bot_id}/approvals/mode"): Check(PermissionLevel.MEMBER),
     ("PUT", "/openapi/v1/bots/{bot_id}/approvals/mode"): Check(
         PermissionLevel.MEMBER, explicit=True
@@ -102,45 +111,6 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("POST", "/openapi/v1/bots/{bot_id}/iam-token"): ServiceChecked(
         PermissionLevel.MEMBER, "…openapi_v1.engine_runtime.sessions.file_access"
     ),
-    # Config manifest. Read at MEMBER, write at ADMIN — the same split the
-    # channels rows above make, and for the same reason: reading how a bot is
-    # configured is part of working on it, while replacing that configuration
-    # decides what the bot is. There is no reason a collaborator who may read a
-    # bot's channels may not read its manifest, which is why these are not
-    # OWNER_SCOPED like the startup script beside them.
-    #
-    # No EDIT_LOCK. The lock asks who holds the Bot's *draft*, and a manifest is
-    # not drafted — one `PUT` replaces the whole document, and the row it lands
-    # on is guarded by its own uniqueness key rather than by a lease.
-    ("GET", "/openapi/v1/bots/{bot_id}/config-manifest"): Check(PermissionLevel.MEMBER),
-    (
-        "GET",
-        "/openapi/v1/bots/{bot_id}/config-manifest/capabilities",
-    ): Check(PermissionLevel.MEMBER),
-    ("PUT", "/openapi/v1/bots/{bot_id}/config-manifest"): Check(PermissionLevel.ADMIN),
-    (
-        "DELETE",
-        "/openapi/v1/bots/{bot_id}/config-manifest",
-    ): Check(PermissionLevel.ADMIN),
-    # Apply takes its own bar rather than the document group's: it rewrites a
-    # bot's whole configuration, which is owner-level on its own terms, and it
-    # is a broad mutation so it carries the lock. Decided on apply's shape, not
-    # derived from the categories it touches. Three of the six are owner-only
-    # through their own endpoints and a manifest must not be the way around
-    # them — held per category by the dominance test in
-    # ``test_config_manifest_apply_bars.py``, which is also where the full
-    # reasoning lives (W10's spec, *Apply Declares Its Own Bars*).
-    ("POST", "/openapi/v1/bots/{bot_id}/config-manifest/apply"): Check(
-        PermissionLevel.OWNER, EDIT_LOCK
-    ),
-    # The reads sit at MEMBER beside GET .../config-manifest: reading how a bot
-    # is configured is part of working on it, and a report carries no secret.
-    ("GET", "/openapi/v1/bots/{bot_id}/config-manifest/applies/{apply_id}"): Check(
-        PermissionLevel.MEMBER
-    ),
-    ("GET", "/openapi/v1/bots/{bot_id}/config-manifest/last-apply"): Check(
-        PermissionLevel.MEMBER
-    ),
     # W9's CLI tools take the config-manifest group's bars, because they are
     # the same area reached a different way: a manifest apply converges exactly
     # this set. Reading what a bot has is part of working on it; installing an
@@ -158,6 +128,9 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         "/openapi/v1/bots/{bot_id}/cli-tools/{name}",
     ): Check(PermissionLevel.ADMIN),
     ("GET", "/openapi/v1/bots/{bot_id}/channels"): Check(PermissionLevel.MEMBER),
+    ("GET", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"): Check(PermissionLevel.MEMBER),
+    ("POST", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"): Check(PermissionLevel.ADMIN, EDIT_LOCK),
+    ("DELETE", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings/{binding_id}"): Check(PermissionLevel.ADMIN, EDIT_LOCK),
     ("POST", "/openapi/v1/bots/{bot_id}/channels"): Check(
         PermissionLevel.ADMIN, EDIT_LOCK
     ),
@@ -296,6 +269,12 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         "resource address validation is not actor authorization"
     ),
     ("GET", "/openapi/v1/bots/{bot_id}/lifecycle"): Check(PermissionLevel.MEMBER),
+    ("GET", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/progress"): Check(
+        PermissionLevel.MEMBER
+    ),
+    ("GET", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/can-rollback"): Check(
+        PermissionLevel.ADMIN
+    ),
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/advance"): Check(
         PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
     ),
@@ -314,6 +293,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/restart"): Check(
         PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
     ),
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/reset-to-draft"): Check(PermissionLevel.MEMBER, EDIT_LOCK, explicit=True),
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/retry"): Check(
         PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
     ),
@@ -323,21 +303,15 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/upgrade"): Check(
         PermissionLevel.ADMIN, EDIT_LOCK
     ),
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/rollback"): Check(
+        PermissionLevel.ADMIN, EDIT_LOCK, explicit=True
+    ),
     ("DELETE", "/openapi/v1/bots/{bot_id}/local"): OWNER_SCOPED,
     ("GET", "/openapi/v1/bots/{bot_id}/local"): OWNER_SCOPED,
     ("GET", "/openapi/v1/bots/{bot_id}/local/auth-status"): OWNER_SCOPED,
     ("POST", "/openapi/v1/bots/{bot_id}/local/open-folder"): OWNER_SCOPED,
     ("POST", "/openapi/v1/bots/{bot_id}/local/restart"): OWNER_SCOPED,
-    ("GET", "/openapi/v1/bots/{bot_id}/mcps"): Check(PermissionLevel.MEMBER),
-    ("POST", "/openapi/v1/bots/{bot_id}/mcps/{server_code}/activate"): Check(
-        PermissionLevel.MEMBER, explicit=True
-    ),
-    ("POST", "/openapi/v1/bots/{bot_id}/mcps/{server_code}/deactivate"): Check(
-        PermissionLevel.MEMBER, explicit=True
-    ),
-    ("PATCH", "/openapi/v1/bots/{bot_id}/mcps/{server_code}/call-type"): Check(
-        PermissionLevel.OWNER, EDIT_LOCK
-    ),
+    **BOT_MCP_AUTHORIZATION,
     ("PATCH", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/call-type"): Check(
         PermissionLevel.OWNER, EDIT_LOCK
     ),
@@ -445,15 +419,15 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     (
         "POST",
         "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/upload-intents",
-    ): Check(PermissionLevel.MEMBER, explicit=True),
+    ): ServiceChecked(PermissionLevel.MEMBER, "…openapi_v1.engine_runtime.sessions.file_access"),
     (
         "POST",
         "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/upload-complete",
-    ): Check(PermissionLevel.MEMBER, explicit=True),
+    ): ServiceChecked(PermissionLevel.MEMBER, "…openapi_v1.engine_runtime.sessions.file_access"),
     (
         "DELETE",
         "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/{resource_id}",
-    ): Check(PermissionLevel.MEMBER, explicit=True),
+    ): ServiceChecked(PermissionLevel.MEMBER, "…openapi_v1.engine_runtime.sessions.file_access"),
     (
         "GET",
         "/openapi/v1/bots/{bot_id}/sessions/{session_id}/files/{resource_id}/content",
@@ -648,6 +622,9 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("GET", "/openapi/v1/bots/authorized"): NoCheck(
         "a collection, not one addressed bot"
     ),
+    ("GET", "/openapi/v1/bots/aicoding/work-items"): NoCheck(
+        "the signed human's own work-item aggregate, not one addressed bot"
+    ),
     ("GET", "/openapi/v1/bots/routines/all"): NoCheck(
         "a collection, not one addressed bot"
     ),
@@ -701,8 +678,9 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("GET", "/openapi/v1/experts"): NoCheck("tenant-identical expert catalogue"),
     ("GET", "/openapi/v1/experts/categories"): NoCheck("tenant-identical expert catalogue"),
     ("GET", "/openapi/v1/experts/{expert_id}"): NoCheck("tenant-identical expert catalogue"),
-    ("POST", "/openapi/v1/bots/market/skills"): NoCheck("tenant-identical marketplace"),
-    ("GET", "/openapi/v1/bots/market/clis"): NoCheck("tenant-identical marketplace"),
+    ("POST", "/openapi/v1/experts/{expert_id}/config-manifest/export"): NoCheck(
+        "tenant-identical expert catalogue; read-only, writes nothing"
+    ),
     ("GET", "/openapi/v1/bots/mcp/servers"): NoCheck(
         "tenant-identical MCP catalogue and per-caller config"
     ),
@@ -991,6 +969,8 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     **RETIRING_AUTHORIZATION,
     **TASK_BBS_AUTHORIZATION,
     **GENOME_AUTHORIZATION,
+    **EVOLUTION_AUTHORIZATION,
+    **CONFIG_MANIFEST_AUTHORIZATION,
 }
 
 # The table asserts its own shape while it imports (Instruction #2551): a

@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from agentclaw.community.core.repository.capability_desired_state_types import DesiredStateMutation
+from agentclaw.community.core.ports.activation_port import DirectSkillRemoval
 from agentclaw.community.core.ports.mcp_config import McpConfigWriteIntent
 
 from injector import inject
@@ -47,11 +49,14 @@ from agentclaw.community.core.skill_center.errors import (
     SkillSetControlPlaneNotFoundError,
     SkillSetRuntimeReconcileError,
 )
+from agentclaw.community.core.skill_center.mcp_apply_policy import is_manifest_mcp_install
+from agentclaw.community.core.skill_center.services.mcp_admission import resolve_mcp_catalog_detail
 from agentclaw.community.core.skill_center.policies.platform_default_mcp import (
     PlatformDefaultMcpPolicy,
 )
 from agentclaw.community.core.skill_center.runtime_projection_contract import (
     BotRuntimeProjectorProtocol,
+    ProjectionScope,
 )
 from agentclaw.community.core.skill_center.desktop_skill_recovery_protocol import (
     DesktopSkillRecoveryServiceProtocol,
@@ -150,15 +155,17 @@ class DirectActivationService(DirectActivationServiceProtocol):
         mutation_result = None
 
         def mutation():
-            nonlocal mutation_result
-            mutation_result = self._repository.claim_apply_skill(
+            return self._repository.claim_apply_skill(
                 bot_id=bot_id,
                 owner_id=resource_owner_id,
                 skill_id=str(skill["id"]),
                 engine_type=bot_engine_type(bot),
                 default_engine_types=bot_default_engine_types(bot),
             )
-            return mutation_result
+
+        def committed(result: DesiredStateMutation) -> None:
+            nonlocal mutation_result
+            mutation_result = result
 
         try:
             result = await self._flow.apply(
@@ -167,6 +174,7 @@ class DirectActivationService(DirectActivationServiceProtocol):
                 engine_type=bot_engine_type(bot),
                 runtime_required=project,
                 mutation=mutation,
+                on_committed=committed,
                 scope_from_result=skill_claim_scope,
             )
             self._log_manifest_source_transitions(
@@ -202,15 +210,17 @@ class DirectActivationService(DirectActivationServiceProtocol):
         mutation_result = None
 
         def mutation():
-            nonlocal mutation_result
-            mutation_result = self._repository.remove_apply_skill(
+            return self._repository.remove_apply_skill(
                 bot_id=bot_id,
                 owner_id=resource_owner_id,
                 skill_id=str(skill["id"]),
                 engine_type=bot_engine_type(bot),
                 default_engine_types=bot_default_engine_types(bot),
             )
-            return mutation_result
+
+        def committed(result: DesiredStateMutation) -> None:
+            nonlocal mutation_result
+            mutation_result = result
 
         try:
             result = await self._flow.apply(
@@ -219,6 +229,7 @@ class DirectActivationService(DirectActivationServiceProtocol):
                 engine_type=bot_engine_type(bot),
                 runtime_required=project,
                 mutation=mutation,
+                on_committed=committed,
                 scope_from_result=skill_release_scope,
             )
             self._log_manifest_source_transitions(
@@ -236,6 +247,48 @@ class DirectActivationService(DirectActivationServiceProtocol):
                 ) from None
             raise
         return {**skill, **result}
+
+    async def remove_apply_skills_batch(
+        self, *, skill_ids: frozenset[int], bot_id: str, owner_id: str,
+        actor_id: str, apply_id: str | None,
+    ) -> dict[int, DirectSkillRemoval]:
+        bot = self._bot(bot_id=bot_id, owner_id=owner_id, actor_id=actor_id)
+        entity_id = stable_resource_owner_id(bot)
+        skills = self._skill_query.resolve_skills_for_removal(
+            skill_ids=skill_ids, bot_id=bot_id, bot=bot, actor_id=actor_id,
+        )
+        removed = self._flow.remove_deferred_skills(
+            bot_id=bot_id, entity_id=entity_id,
+            mutation=lambda: self._repository.remove_apply_skills_batch(
+                bot_id=bot_id, owner_id=entity_id, skills=skills,
+                engine_type=bot_engine_type(bot), default_engine_types=bot_default_engine_types(bot),
+            ),
+        )
+        for skill_id, result in removed.items():
+            if result.changed:
+                self._log_manifest_source_transitions(
+                    apply_id=apply_id, bot_id=bot_id, capability_type="skill",
+                    identity=str(skill_id),
+                    transitions=(("direct", "none"),),
+                )
+        try:
+            self._audit_log_repo.insert_batch([
+                self._audit_data(
+                    bot_id=bot_id, owner_id=str(bot["owner_id"]), actor_id=actor_id,
+                    action="skill_manifest_remove",
+                )
+                for result in removed.values() if not result.refused
+            ])
+        except Exception:
+            if any(result.changed for result in removed.values()):
+                raise ApplyDesiredStateCommittedError(
+                    "Manifest desired state committed before follow-up failure"
+                ) from None
+            raise
+        return {
+            skill_id: removed.get(skill_id, DirectSkillRemoval(refused=True))
+            for skill_id in skill_ids
+        }
 
     async def _set_skill_active(
         self, *, skill_id: str, bot_id: str, owner_id: str, actor_id: str,
@@ -402,12 +455,21 @@ class DirectActivationService(DirectActivationServiceProtocol):
     ) -> dict[str, Any]:
         """An apply's Direct claim and preserve/clear/replace action; refused when a Set supplies it."""
         bot = self._bot(bot_id=bot_id, owner_id=owner_id, actor_id=actor_id)
-        self._require_mcp_permission(actor_id=actor_id, server_code=server_code)
+        manifest = is_manifest_mcp_install()
+        if manifest:
+            resolve_mcp_catalog_detail(self._mcp_center, server_code)
+        else:
+            self._require_mcp_permission(actor_id=actor_id, server_code=server_code)
         mutation_result = None
+        delivered_mcp_codes = frozenset()
+
+        def projected(receipt):
+            nonlocal delivered_mcp_codes
+            if receipt.passport_updated is True and receipt.passport_mcp_codes is not None:
+                delivered_mcp_codes = receipt.delivered_mcp_codes & receipt.passport_mcp_codes
 
         def mutation():
-            nonlocal mutation_result
-            mutation_result = self._repository.claim_apply_mcp(
+            return self._repository.claim_apply_mcp(
                 bot_id=bot_id,
                 owner_id=stable_resource_owner_id(bot),
                 server_code=server_code,
@@ -418,7 +480,10 @@ class DirectActivationService(DirectActivationServiceProtocol):
                 engine_type=bot_engine_type(bot),
                 default_engine_types=bot_default_engine_types(bot),
             )
-            return mutation_result
+
+        def committed(result: DesiredStateMutation) -> None:
+            nonlocal mutation_result
+            mutation_result = result
 
         try:
             result = await self._flow.apply(
@@ -427,10 +492,17 @@ class DirectActivationService(DirectActivationServiceProtocol):
                 engine_type=bot_engine_type(bot),
                 runtime_required=project,
                 mutation=mutation,
-                scope_from_result=mcp_claim_scope,
-                # Explicit config still reaches the claim to consume aliases.
-                # Only an effective supply/config delta requires MCP delivery.
-                skip_projection_when_unchanged=True,
+                on_committed=committed,
+                on_projection=projected,
+                scope_from_result=(lambda mutation: ProjectionScope(
+                    mcp=True,
+                    claimed_mcp=mutation.mcp_codes | frozenset({server_code}),
+                    updated_mcp=mutation.updated_mcp_codes,
+                )) if manifest else mcp_claim_scope,
+                # A repeated Manifest claim retries actual delivery, even when
+                # the stored installation and config were already identical.
+                record_projection_when_unchanged=manifest,
+                skip_projection_when_unchanged=not manifest,
             )
             self._log_manifest_source_transitions(
                 apply_id=apply_id, bot_id=bot_id, capability_type="mcp",
@@ -446,6 +518,7 @@ class DirectActivationService(DirectActivationServiceProtocol):
                     "Manifest desired state committed before follow-up failure"
                 ) from None
             raise
+        result["_manifest_delivered_mcp_codes"] = delivered_mcp_codes
         return result
 
     async def remove_apply_mcp(
@@ -463,8 +536,7 @@ class DirectActivationService(DirectActivationServiceProtocol):
         mutation_result = None
 
         def mutation():
-            nonlocal mutation_result
-            mutation_result = self._repository.remove_apply_mcp(
+            return self._repository.remove_apply_mcp(
                 bot_id=bot_id,
                 owner_id=stable_resource_owner_id(bot),
                 server_code=server_code,
@@ -474,7 +546,10 @@ class DirectActivationService(DirectActivationServiceProtocol):
                 engine_type=bot_engine_type(bot),
                 default_engine_types=bot_default_engine_types(bot),
             )
-            return mutation_result
+
+        def committed(result: DesiredStateMutation) -> None:
+            nonlocal mutation_result
+            mutation_result = result
 
         try:
             result = await self._flow.apply(
@@ -483,6 +558,7 @@ class DirectActivationService(DirectActivationServiceProtocol):
                 engine_type=bot_engine_type(bot),
                 runtime_required=project,
                 mutation=mutation,
+                on_committed=committed,
                 scope_from_result=mcp_release_scope,
             )
             self._log_manifest_source_transitions(
@@ -578,10 +654,11 @@ class DirectActivationService(DirectActivationServiceProtocol):
     @staticmethod
     def _log_manifest_source_transitions(
         *, apply_id: str | None, bot_id: str, capability_type: str,
-        identity: str, mutation: Any,
+        identity: str, mutation: DesiredStateMutation | None = None,
+        transitions: tuple[tuple[str, str], ...] = (),
     ) -> None:
         """Emit only persistence-source facts; logging can never fail Apply."""
-        for from_source, to_source in getattr(mutation, "source_transitions", ()):
+        for from_source, to_source in mutation.source_transitions if mutation is not None else transitions:
             try:
                 logger.info(
                     "[manifest_apply] source_transition apply_id=%s bot_id=%s "
@@ -630,11 +707,15 @@ class DirectActivationService(DirectActivationServiceProtocol):
     def _audit(
         self, *, bot_id: str, owner_id: str, actor_id: str, action: str
     ) -> None:
-        self._audit_log_repo.insert(
-            {
-                "bot_id": bot_id,
-                "owner_id": owner_id,
-                "operator_id": actor_id,
-                "detail": f'{{"action":"{action}"}}',
-            }
-        )
+        self._audit_log_repo.insert(self._audit_data(
+            bot_id=bot_id, owner_id=owner_id, actor_id=actor_id, action=action,
+        ))
+
+    @staticmethod
+    def _audit_data(*, bot_id: str, owner_id: str, actor_id: str, action: str) -> dict:
+        return {
+            "bot_id": bot_id,
+            "owner_id": owner_id,
+            "operator_id": actor_id,
+            "detail": f'{{"action":"{action}"}}',
+        }

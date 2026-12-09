@@ -23,6 +23,7 @@ from .skill_editor_request import (
 )
 
 from .skill_center_types import (
+    LocalSkillDeletionCandidate,
     SpaceCreateData,
     SpaceRecord,
     SpaceSkillCreateData,
@@ -320,6 +321,19 @@ class SkillVersionMaterializationRepositoryProtocol(Protocol):
 @runtime_checkable
 class SkillRepository(Protocol):
     """技能 Repository 接口"""
+
+    @abstractmethod
+    def get_by_ids(self, skill_ids: frozenset[int]) -> dict[int, dict]: ...
+
+    @abstractmethod
+    def preflight_local_skill_deletion(
+        self, *, bot_id: str, owner_id: str, skill_ids: frozenset[int],
+    ) -> dict[int, LocalSkillDeletionCandidate]: ...
+
+    @abstractmethod
+    def delete_bot_local_skills(
+        self, *, owner_id: str, bot_id: str, packages: dict[int, tuple[str, str]],
+    ) -> frozenset[int]: ...
 
     @abstractmethod
     def get_by_id(self, skill_id: str) -> dict | None: ...

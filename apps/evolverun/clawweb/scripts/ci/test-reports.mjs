@@ -55,6 +55,7 @@ export function writeReports(root, output, rows, metadata) {
         if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('DTD is not allowed in JUnit reports');
         const data = parser.parse(xml);
         const list = data.testsuites?.testsuite ?? data.testsuite;
+        if (row.total > 0 && !list) throw new Error('Missing suites in JUnit report');
         if (list) for (const suite of Array.isArray(list) ? list : [list]) {
           suite['@_name'] = `${row.name}: ${suite['@_name'] || 'tests'}`;
           suites.push(suite);

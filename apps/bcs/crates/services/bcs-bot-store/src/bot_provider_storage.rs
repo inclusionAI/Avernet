@@ -149,7 +149,7 @@ impl DbProviderStore {
                     env.as_str().into(), false.into(), record.webhook_url.clone().into()])));
         }
         if let Some(card) = card {
-            steps.extend(crate::a2a::registration_card_steps(card, &env)?);
+            steps.extend(crate::a2a::registration_card_steps(card, &env, self.flavor)?);
         }
         // Ownership pieces share the same Bot-row-first lock order
         // (Human ACTOR row is a separate bcs_bots row after the

@@ -38,6 +38,9 @@ const delay = (duration: number) =>
     setTimeout(resolve, duration);
   });
 
+/** Mock 申请新建单号计数器：每次申请递增，模拟真实后端「每次申请产生新单号」的契约语义。 */
+let mockFriendRequestSeq = 0;
+
 async function readJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, { signal });
   if (response.status === 404) throw new CollaborationSquareError('target_invalid', '内容已取消公开或不可访问');
@@ -108,7 +111,17 @@ export class MockCollaborationSquareAdapter implements CollaborationSquareGatewa
     }
     const next: BotRelationshipStatus = botId === 'sample-product-bot' ? 'applying' : 'friend';
     bot.relationshipStatus = next;
-    return { status: next };
+    // 与真实 adapter 契约同步：applying 时透传本次新建的申请单号（重试链写回本地依赖它）。
+    return next === 'applying' ? { status: next, pendingRequestId: `mock-friend-request-${++mockFriendRequestSeq}` } : { status: next };
+  }
+
+  async cancelBotFriendRequest(_requestId: string) {
+    void _requestId;
+    await delay(240);
+    // Mock 侧无申请单记录：撤回语义近似为把「申请中」目标恢复为可申请态（none）。
+    for (const bot of this.bots) {
+      if (bot.relationshipStatus === 'applying') bot.relationshipStatus = 'none';
+    }
   }
 
   async openBotConversation(botId: string, _context: HumanBotActionContext) {

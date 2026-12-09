@@ -19,8 +19,19 @@ from agentclaw.community.adapters.http.task.schemas_callback import (  # noqa: F
     TaskCallbackRequest as TaskCallbackRequest,
     TaskNodeCallbackRequest as TaskNodeCallbackRequest,
 )
+from agentclaw.community.adapters.http.task.schemas_grants import (
+    TaskGrantRequestDTO as TaskGrantRequestDTO,
+    TaskGrantResultDTO as TaskGrantResultDTO,
+    TaskRevokeRequestDTO as TaskRevokeRequestDTO,
+    TaskRevokeResultDTO as TaskRevokeResultDTO,
+)
 from agentclaw.community.adapters.http.task.schemas_relay_dispatch import (
     TaskDispatchRequestDTO as TaskDispatchRequestDTO,
+)
+from agentclaw.community.adapters.http.task.schemas_settings import (
+    TaskSettingRequestDTO as TaskSettingRequestDTO,
+    TaskSettingStateDTO as TaskSettingStateDTO,
+    TaskSettingType as TaskSettingType,
 )
 from agentclaw.community.adapters.http.task.schemas_runtime_profile import RuntimeProfileDTO
 from agentclaw.community.core.task.repository.serializers import task_spec_from_dict
@@ -143,6 +154,13 @@ class ExecutionConfigDTO(BaseModel):
     runtime_profile: RuntimeProfileDTO | None = Field(
         None,
         description="任务级执行策略快照;runtime_profile.allowed_run_modes 是后继节点执行模态白名单",
+    )
+    source_channel: Literal["dingtalk", "webchat"] | None = Field(
+        None,
+        description=(
+            "用户原始消息渠道;与 source_type 语义正交。"
+            "缺省表示非钉钉或未知,不能从当前 Relay 运行会话反推"
+        ),
     )
 
 
@@ -270,7 +288,12 @@ class TaskOpResultDTO(BaseModel):
         None, description="失败原因(success=false 时透出 error,便于排查)"
     )
     extend_props: dict[str, Any] = Field(
-        default_factory=dict, description="操作结果扩展属性"
+        default_factory=dict,
+        description=(
+            "操作结果扩展属性。Relay 成功创建时固定包含 orchestration_mode、"
+            "root_node_id、root_execution_instruction 以及 relay_execution_context"
+            "{task_id,node_id,relay_token,backend_url}；后者与根指令来自同一次权威根节点投影"
+        ),
     )
 
 
@@ -357,6 +380,13 @@ class TaskInfoRecordDTO(BaseModel):
     owner_user_name: str | None = Field(None, description="归属用户名称")
     owner_bot_id: str = Field(..., description="归属 botId")
     owner_bot_name: str | None = Field(None, description="归属 Bot 名称")
+    owner_bot_entity_id: str | None = Field(
+        None,
+        description=(
+            "归属 Bot 的创建锚点(ac_bots.entity_id 原文);与 owner_bot_id 组成唯一性"
+            "展示 id '{bot_id}:{entity_id}'。null 表示关联 Bot 行不可解析,不以 owner 伪装。"
+        ),
+    )
     execution_config: dict[str, Any] | None = Field(
         None, description="执行配置(task_type/yaml/workflow_id + 透传键)"
     )
@@ -464,6 +494,7 @@ class DoneOutputDTO(BaseModel):
 class LatestTaskContextDTO(BaseModel):
     spec: TaskSpecDTO
     all_done_output: list[DoneOutputDTO] = Field(default_factory=list)
+    reusable_facts: list[dict[str, Any]] = Field(default_factory=list)
     gaps: list[str] = Field(default_factory=list)
 
 
@@ -503,6 +534,7 @@ def task_context_to_dto(context) -> LatestTaskContextDTO:
             for item in context.all_done_output
         ],
         gaps=list(context.gaps),
+        reusable_facts=list(context.reusable_facts),
     )
 
 
@@ -845,6 +877,7 @@ def task_info_record_to_dto(record) -> TaskInfoRecordDTO:
         owner_user_name=getattr(record, "owner_user_name", None),
         owner_bot_id=record.owner_bot_id,
         owner_bot_name=getattr(record, "owner_bot_name", None),
+        owner_bot_entity_id=getattr(record, "owner_bot_entity_id", None),
         execution_config=(
             dict(record.execution_config)
             if record.execution_config is not None
@@ -927,74 +960,3 @@ def op_result_to_dto(result) -> TaskOpResultDTO:
 
 # ===== task_loop inbound callback schemas —— 已拆出到 schemas_callback.py =====
 # 回调 DTO 仍在本模块 re-export,保持既有 `from .schemas import TaskCallbackRequest` 入口不变。
-
-
-
-# ===== 任务认领 Bot 授权(grant/revoke)DTO =====
-# 对齐 api-contract §1:`bcs_bot_id` = real:entity(bot_id:owner_user_id);
-# cookie/referer 取自请求头(schema 内不承载,router 注入),operator = 登录态用户(staffId)。
-# stateless:api-key 服务端持有,不落本地表;/grant、/revoke 端点对外在 openapi v1 task router。
-
-
-class TaskGrantRequestDTO(BaseModel):
-    """前端开启「任务认领」grant 公共 api-key 给某 Bot 的请求体。"""
-
-    model_config = ConfigDict(extra="ignore")
-
-    bcs_bot_id: str = Field(
-        ...,
-        description="被授权 Bot的 real:entity(bot_id:owner_user_id,即 /mine 的 bot.id 原值);"
-        "遗留无 ':' 由后端用登录态 operator 补 owner 段",
-    )
-
-
-class TaskGrantResultDTO(BaseModel):
-    """grant 成功回包。"""
-
-    bcs_bot_id: str = Field(..., description="被授权 Bot 的 real:entity")
-    api_key_prefix: str = Field(..., description="授权所用 api-key 前缀(secbaas 主键)")
-    grant_status: str = Field(..., description="授权状态(granted)")
-    operator: str = Field(..., description="执行 grant 的用户 id")
-
-
-class TaskRevokeRequestDTO(BaseModel):
-    """关闭「任务认领」撤销授权的请求体。"""
-
-    model_config = ConfigDict(extra="ignore")
-
-    bcs_bot_id: str = Field(..., description="撤销授权 Bot 的 real:entity")
-
-
-class TaskRevokeResultDTO(BaseModel):
-    """revoke 成功回包。"""
-
-    bcs_bot_id: str = Field(..., description="撤销授权 Bot 的 real:entity")
-    grant_status: str = Field(..., description="授权状态(revoked)")
-
-
-# ===== 通用任务开关 DTO =====
-
-
-TaskSettingType = Literal[
-    "search_skill",
-    "skill_report_enabled",
-    "harness_poller",
-    "relay_execution",
-]
-
-
-class TaskSettingRequestDTO(BaseModel):
-    """设置一种任务开关。"""
-
-    model_config = ConfigDict(extra="ignore")
-
-    setting_type: TaskSettingType = Field(..., description="任务开关类型")
-    enabled: bool = Field(..., description="是否启用")
-
-
-class TaskSettingStateDTO(BaseModel):
-    """任务开关当前状态。"""
-
-    setting_type: TaskSettingType = Field(..., description="任务开关类型")
-    enabled: bool = Field(..., description="当前开关状态")
-    env: str = Field(..., description="生效环境(prod/pre/dev)")

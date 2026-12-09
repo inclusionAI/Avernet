@@ -35,6 +35,7 @@ from agentclaw.community.adapters.http.openapi_v1.deprecated import (
 from agentclaw.community.adapters.http.openapi_v1.admission import (
     ADMISSION,
     ADMITTING_MODES,
+    admission_for,
     HARNESS_SCOPED_OPERATIONS,
     SKILL_SCOPED_OPERATIONS,
     AdmissionMode,
@@ -229,6 +230,16 @@ def test_every_grant_checked_operation_declares_its_modes_dependency(mode):
         key
         for key, ctx in _operations()
         if _depends_on(_dependant_of(ctx), dependency)
+        # Human-only Bot routes still use OwnerIdDep (also consumed by the
+        # centralized Check gate), which transitively declares the addressed
+        # grant dependency. That does not admit Apps: both REFUSED and its
+        # explicit refusal must hold. The refusal inventory below pins both;
+        # never exclude a route with only one of these protections.
+        and not (
+            mode is AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT
+            and ADMISSION.get(key) is AdmissionMode.REFUSED
+            and _depends_on(_dependant_of(ctx), refuse_app_only_caller)
+        )
     }
 
     unchecked = sorted(f"{m} {p}" for m, p in expected - actual)
@@ -359,7 +370,7 @@ def test_every_mode_is_used(mode: AdmissionMode):
     entries are re-labelled, leaving the definition and its docstring behind as
     documentation of a policy that is no longer applied anywhere.
     """
-    assert any(value is mode for value in ADMISSION.values()), (
+    assert any(admission_for(operation) is mode for operation in ADMISSION), (
         f"AdmissionMode.{mode.name} is defined but assigned to no operation"
     )
 

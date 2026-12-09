@@ -11,11 +11,12 @@ It owns none of what *produces* a desired state. Two compilers emit it
 through `DesiredStateCompiler`:
 
 - the **Bot Config Manifest** (`core/bot_config_manifest/compiler/`) compiles
-  the bot's stored document: grammar, source resolution, fetch, filing bytes
-  in the content store;
+  the bot's stored document or the YAML submitted for synchronous preview:
+  grammar, source resolution, fetch, filing bytes in the content store;
 - the **Genome Registry** (`core/bot_genome/compile.py`) compiles a revision.
 
-The engine never reads a Manifest document. A compiled file names content
+The compiler loads stored documents and validates submitted ones. The engine
+passes submitted YAML to the compiler through `SubmittedDocumentCompiler`. A compiled file names content
 already in the content store by digest; a first public Center reference may
 need read-only preview during capability resolution. The private
 `fetch_budget` leaf owns one 500 MiB / 300 second allowance per execution.
@@ -68,15 +69,32 @@ materialiser. Reads use the SkillCenter Apply snapshot without reconciliation.
 The snapshot's asset catalog stays keyed by actual asset ID. Historical Center
 membership aliases are resolved within each Set by UUID; Default exclusions
 still use that Set's raw membership key. Aliases never shadow Direct assets.
+Default preflight and materialization use available members: missing historical
+assets, offline assets and Center references without a published supply are
+skipped, while dependency and service failures remain errors. The complete raw
+membership remains the exclusion target and is never deleted by Apply.
 An unchanged Direct Skill installation still reaches the claim flow so Device
 delivery can retry runtime projection. The report keeps `unchanged` and exposes
 any pending/degraded projection; Platform delegates retain their no-projection
-behavior, and dry-run performs no writes or projection.
+behavior. Dry run stops after planning and can still fetch and cache sources.
+For a live platform-managed TeClaw Apply, the closing redelivery records the
+MCP codes in the artifact actually accepted by the runtime. The Passport-only
+projection returns the codes actually written to its scope; permission notes
+use only the intersection with successful declared entries. Unbound, failed,
+legacy or otherwise unconfirmed deliveries have no MCP receipt.
 Explicit active ordinary Sets and applicable Default references also retry the
 existing projection flow on unchanged desired state. Inactive unchanged Set
 declarations remain no-ops. Set replacement tracks resolved prior supply and
 recorded Set-owned installations separately from historical raw membership keys,
 so cleanup cannot retire an unrelated Direct or unknown-source installation.
+
+Deferred manifests resolve current Direct Skill names from a fresh Skill-only
+snapshot, revoke them under one Bot/binding fence, and append the combined
+Skill/MCP release scope after commit. Collaborator audit rows share one insert
+and each actual revocation emits its source transition. Workspace clear uses
+one addressed device filesystem for its fresh listing and the deletes; known
+files go directly to the file-delete operation. Protected roots are excluded
+before any descendant is listed.
 
 An MCP entry carries a configuration action separately from its supply:
 Manifest treats an absent `config` and an explicit `{}` as clearing the
@@ -125,6 +143,7 @@ provides:
   - DesiredCliTool
   - DesiredEngineConfig
   - DesiredStateCompiler  # the compiler contract both producers implement
+  - SubmittedDocumentCompiler  # preview-only input via the producer compiler
   - StateRef  # (kind, reference) — what an apply run converges to; each compiler registers its kind
   - ApplyCompletionHandler  # completion.py: a producer's subscriber, told when an apply of its kind ends
   - ApplyOutcome
@@ -184,6 +203,7 @@ consumed_by:
   - "di/modules/apply_engine_module, bot_management_module — binds ports, strategies, compilers and the run service"
   - "plugins/community/agentswarm — reads a bot's last apply"
 internal_dependencies:
+  - agentclaw.community.core.acli_clis.service
   - agentclaw.community.core.base
   - agentclaw.community.core.bot_management.engines.registry  # the runtime-engine routing policy the resources materialiser addresses workspaces through
   - agentclaw.community.core.bot_management.render_screen_service_protocol  # the render-screen service the bot_config render_screen handler converges a copy's screens through
@@ -192,6 +212,8 @@ internal_dependencies:
   - agentclaw.community.core.config_compose.models  # the collector-shaped refs the managed-files reader yields to the teclaw composer
   - agentclaw.community.core.config_compose.protocols  # ManagedFilesReader + PlatformOwnershipReader, the compose seams the managed-files reader inherits
   - agentclaw.community.core.content_store
+  - agentclaw.community.core.devices.services.device_context
+  - agentclaw.community.core.devices.services.device_filesystem
   - agentclaw.community.core.mcp
   - agentclaw.community.core.ports
   - agentclaw.community.core.repository

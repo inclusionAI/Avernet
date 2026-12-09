@@ -1,3 +1,4 @@
+import { getCapabilities } from '@/capabilities';
 import type { LocalBotAuthorizationRequest } from '@/domain/botWorkshop';
 import { restartPublishStageOf } from '@/domain/botWorkshop';
 import {
@@ -21,6 +22,7 @@ import type { BotCopyRetryResult } from '@/services/backendApi/bots/botControlle
 import { BackendRequestError } from '@/services/backendApi/httpClient';
 import type { BackendUnknownRecord } from '@/services/backendApi/types';
 import { isSameHumanIdentity } from '@/domain/userIdentity';
+import { BOT_NAME_MAX_LEN } from '@/utils/botName';
 import { runAfterCreateActions } from './agentCodingAfterCreateService';
 import { agentCodingTemplateService, type AgentCodingTemplate } from './agentCodingTemplateService';
 import { botAvatarService } from './botAvatarService';
@@ -279,12 +281,13 @@ export const botWorkshopService = {
     const name = input.name.trim();
     if (!name) throw new Error('请输入 Bot 名称');
     if (name.includes('@')) throw new Error('Bot 名称不能包含 @');
-    if (name.length > 40) throw new Error('Bot 名称不能超过 40 个字符');
+    if (name.length > BOT_NAME_MAX_LEN) throw new Error(`Bot 名称不能超过 ${BOT_NAME_MAX_LEN} 个字符`);
     const description = input.description.trim();
     // 后端 extra="forbid":excludes 必须进 request_detail,avatar_url 不进 body。
     const request_detail = input.excludes.length ? { excludes: input.excludes } : undefined;
     const response = await copyBot({
       source_bot_id: input.sourceBotId,
+      source_owner_id: input.sourceOwnerId ?? '',
       bot_name: name,
       bot_desc: description,
       ...(request_detail ? { request_detail } : {}),
@@ -347,13 +350,21 @@ export const botWorkshopService = {
     }
     // AgentCoding 的 Bot 管理页重启等价于用户确认后执行模板重载。沿用 open-claw
     // 的既有 wire 契约传字符串 'true'；其他引擎保持无 body 重启，不受影响。
-    const target = bot.runtime.isAgentCodingBot
-      ? {
-          userId: userId ?? '',
-          ownerId: bot.ownerId,
-          extraConfigs: { confirmed_template_update: 'true' },
-        }
-      : undefined;
+    let target: Parameters<typeof restartBot>[1];
+    if (bot.runtime.isAgentCodingBot) {
+      const prepared =
+        (await getCapabilities().prepareCodingBotRestart?.({ botId: bot.id, ownerId: bot.ownerId, userId })) ?? {};
+      const extraConfigs = { ...prepared, confirmed_template_update: 'true' };
+      // OpenAPI restart has no request-body contract and silently drops
+      // `extra_configs`; a Configured snapshot needs the legacy management route.
+      if (prepared.template_config) {
+        const submit = getCapabilities().submitCodingBotRestart;
+        if (!submit) throw new Error('当前部署不支持 Coding Bot 模板重启');
+        const response = await submit({ botId: bot.id, ownerId: bot.ownerId, userId, extraConfigs });
+        return (response.data ?? undefined) as unknown as BotRestartResponse | undefined;
+      }
+      target = { userId: userId ?? '', ownerId: bot.ownerId, extraConfigs };
+    }
     const response = await restartBot(bot.id, target);
     // restart 接口返回已落库的 Bot 记录：同步引擎（openclaw）此时已是 PENDING，
     // coding 引擎携带 ext.aicoding.restart journal，由前端据此启动重启追踪。

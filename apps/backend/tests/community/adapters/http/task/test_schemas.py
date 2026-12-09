@@ -5,8 +5,12 @@ import pytest
 from pydantic import ValidationError
 
 from agentclaw.community.adapters.http.task.schemas import (
+    ExecutionConfigDTO,
+    RequestTaskSpecDTO,
     TaskCallbackRequest,
     TaskDispatchRequestDTO,
+    TaskInfoRequestDTO,
+    task_info_request_from_dto,
     TaskNodeCallbackRequest,
     _normalize_execution_config,
     execution_graph_to_product_status,
@@ -67,6 +71,27 @@ def test_workflow_source_literal():
 def test_required_fields_enforced():
     with pytest.raises(ValidationError):
         TaskCallbackRequest(task_id="t1", workflow_source="bcn")  # 缺必填
+
+
+def test_execute_request_preserves_task_source_channel():
+    request = task_info_request_from_dto(TaskInfoRequestDTO(
+        task_spec=RequestTaskSpecDTO(),
+        source_type="api",
+        owner_user_id="user-1",
+        owner_bot_id="bot-1",
+        execution_config=ExecutionConfigDTO(
+            task_type="dynamic",
+            source_channel="dingtalk",
+        ),
+    ))
+
+    assert request.source_type.value == "api"
+    assert request.execution_config["source_channel"] == "dingtalk"
+
+
+def test_execute_request_rejects_unknown_source_channel():
+    with pytest.raises(ValidationError):
+        ExecutionConfigDTO(task_type="dynamic", source_channel="sms")
 
 
 def test_op_result_to_dto_returns_extend_props():
@@ -143,6 +168,31 @@ def test_node_context_dto_projects_used_executor_ids() -> None:
         )
     )
     assert dto.used_executor_ids == ["bot-1", "bot-2"]
+
+
+def test_node_context_dto_projects_reusable_facts() -> None:
+    spec = TaskSpec(
+        context=Context(title="目标"), goal=Goal(objective="完成", acceptances=[])
+    )
+    fact = {
+        "subject": "uctcore:risk_profile_s6",
+        "claim_type": "query_result",
+        "value": {"status": "healthy"},
+        "source_node_id": "n-previous",
+    }
+    dto = node_context_to_dto(
+        TaskContext(
+            spec=spec,
+            all_done_output=[],
+            gaps=[],
+            task_id="t1",
+            node_id="n1",
+            root_task_spec=spec,
+            current_task_spec=spec,
+            reusable_facts=[fact],
+        )
+    )
+    assert dto.reusable_facts == [fact]
 
 
 
@@ -470,19 +520,64 @@ def test_relay_dispatch_request_ignores_unknown_but_rejects_empty_fields() -> No
         TaskDispatchRequestDTO.model_validate({**valid, "target_node_id": " "})
 
 
-def test_task_settings_dtos_accept_relay_execution() -> None:
-    request = TaskSettingRequestDTO(
+def test_task_settings_dtos_accept_switch_and_value_settings() -> None:
+    switch_request = TaskSettingRequestDTO(
         setting_type="relay_execution",
         enabled=True,
     )
-    state = TaskSettingStateDTO(
+    switch_state = TaskSettingStateDTO(
         setting_type="relay_execution",
         enabled=True,
         env="dev",
     )
+    value_request = TaskSettingRequestDTO(
+        setting_type="relay_group_viewer_user_ids",
+        value="146836,10001",
+    )
+    value_state = TaskSettingStateDTO(
+        setting_type="relay_group_viewer_user_ids",
+        value="146836,10001",
+        env="dev",
+    )
+    percent_request = TaskSettingRequestDTO(
+        setting_type="task_intake_rollout_percent",
+        value="50",
+    )
+    percent_state = TaskSettingStateDTO(
+        setting_type="task_intake_rollout_percent",
+        value="50",
+        env="dev",
+    )
 
-    assert request.setting_type == "relay_execution"
-    assert state.setting_type == "relay_execution"
+    assert switch_request.setting_type == "relay_execution"
+    assert switch_state.setting_type == "relay_execution"
+    assert value_request.value == "146836,10001"
+    assert value_state.value == "146836,10001"
+    assert percent_request.value == "50"
+    assert percent_state.value == "50"
+
+
+def test_task_settings_dtos_reject_wrong_setting_payload() -> None:
+    with pytest.raises(ValidationError):
+        TaskSettingRequestDTO(
+            setting_type="relay_group_viewer_user_ids", enabled=True
+        )
+    with pytest.raises(ValidationError):
+        TaskSettingRequestDTO(
+            setting_type="relay_execution", enabled=True, value="146836"
+        )
+    with pytest.raises(ValidationError):
+        TaskSettingStateDTO(
+            setting_type="relay_group_viewer_user_ids", value=" ", env="dev"
+        )
+
+
+def test_task_settings_dtos_reject_invalid_rollout_percent() -> None:
+    for value in ("", "  ", "abc", "-1", "101", "10.0"):
+        with pytest.raises(ValidationError):
+            TaskSettingRequestDTO(
+                setting_type="task_intake_rollout_percent", value=value
+            )
 
 
 def test_task_settings_dtos_reject_unknown_setting_type() -> None:

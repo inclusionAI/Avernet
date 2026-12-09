@@ -1,5 +1,5 @@
 import { backendRequest } from '../httpClient';
-import type { BotRuntimeStage } from '@/domain/botWorkshop';
+import type { BotRuntimeStage, ResourceRuntimeScope } from '@/domain/botWorkshop';
 import type { BackendApiEnvelope, BackendApiPage, BackendUnknownRecord } from '../types';
 import { userScopedParams } from './botController';
 import type { ChannelDto } from './botEditorChannelDtos';
@@ -80,6 +80,8 @@ export interface RoutineWrite {
   timeout_secs: number;
 }
 export interface BotEditorModelDto extends BackendUnknownRecord {
+  runtime?: string;
+  engine?: string[];
   model_id: string;
   name: string;
   provider: string;
@@ -108,6 +110,7 @@ export interface SkillSetResourceDto extends SkillSetDto {
   clis: Array<{
     cli_code?: string;
     resource_code?: string;
+    command?: string | null;
     code?: string;
     name?: string;
     description?: string;
@@ -131,6 +134,14 @@ export interface RenderScreenDto extends BackendUnknownRecord {
   created_at?: string;
   updated_at?: string;
 }
+export interface ServiceDeploymentDto extends BackendUnknownRecord {
+  action: string;
+  target: string;
+  status: string;
+  error_message?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+}
 export interface ServicePublicationDto extends BackendUnknownRecord {
   publication_id: number;
   card_id: string;
@@ -139,7 +150,7 @@ export interface ServicePublicationDto extends BackendUnknownRecord {
   internal_status: string;
   live_version?: number;
   available_actions: string[];
-  deployment?: BackendUnknownRecord;
+  deployment?: ServiceDeploymentDto;
   approval?: BackendUnknownRecord;
   created_at: string;
   updated_at: string;
@@ -175,8 +186,35 @@ export interface IdentityFileDto {
   file_path: string;
 }
 const path = (botId: string, group: string) => `/openapi/v1/bots/${botId}/${group}`;
-const request = <T>(url: string, method = 'GET', params: BackendUnknownRecord = {}, data?: unknown) =>
-  backendRequest<BackendApiEnvelope<T>>(url, { method, params: userScopedParams(params), data });
+/**
+ * 会话侧只读资源目录的运行环境寻址（openspec add-chat-drawer-bot-resource-tab）：
+ * workshop 编辑面不传时条件展开不落键，请求形态与既有逐字节一致。
+ * 类型本体在 @/domain/botWorkshop（分层：Controller/Service/Hook 均自 Domain 取型）。
+ */
+const resourceScopeParams = (scope?: ResourceRuntimeScope): BackendUnknownRecord =>
+  scope?.stage || scope?.deviceUuid
+    ? {
+        ...(scope.stage ? { stage: scope.stage } : {}),
+        ...(scope.deviceUuid ? { device_uuid: scope.deviceUuid } : {}),
+      }
+    : {};
+/** 锁操作专属请求选项：锁失败由 useBotWorkshopLocks 的 loading→error toast 单独呈现，抑制全局默认错误投递。 */
+export interface EditLockRequestOptions {
+  suppressErrorNotification?: boolean;
+}
+const request = <T>(
+  url: string,
+  method = 'GET',
+  params: BackendUnknownRecord = {},
+  data?: unknown,
+  requestOptions?: EditLockRequestOptions,
+) =>
+  backendRequest<BackendApiEnvelope<T>>(url, {
+    method,
+    params: userScopedParams(params),
+    data,
+    ...requestOptions,
+  });
 
 export const botEditorController = {
   listSkills: (
@@ -305,10 +343,10 @@ export const botEditorController = {
     ),
   setSkillSetMcp: (botId: string, setId: string, serverCode: string, active: boolean, ownerId?: string) =>
     request(path(botId, `skill-sets/${setId}/mcps/${encodeURIComponent(serverCode)}`), active ? 'PUT' : 'DELETE', { owner_id: ownerId }),
-  listResources: (botId: string, directory = '', ownerId?: string, suppressErrorNotification = false) =>
+  listResources: (botId: string, directory = '', ownerId?: string, suppressErrorNotification = false, scope?: ResourceRuntimeScope) =>
     backendRequest<BackendApiEnvelope<BackendApiPage<ResourceDto>>>(path(botId, 'resources'), {
       method: 'GET',
-      params: userScopedParams({ path: directory, page: 1, page_size: 100, owner_id: ownerId }),
+      params: userScopedParams({ path: directory, page: 1, page_size: 100, owner_id: ownerId, ...resourceScopeParams(scope) }),
       suppressErrorNotification,
     }),
   createDirectory: (botId: string, resourcePath: string, ownerId?: string) =>
@@ -322,21 +360,22 @@ export const botEditorController = {
       rawBody: content,
       headers: { 'Content-Type': 'application/octet-stream' },
     }),
-  previewResource: (botId: string, resourcePath: string, ownerId?: string) =>
+  previewResource: (botId: string, resourcePath: string, ownerId?: string, scope?: ResourceRuntimeScope) =>
     request<{ path: string; content_type: string; content: string }>(path(botId, 'resources/preview'), 'GET', {
       path: resourcePath,
       owner_id: ownerId,
+      ...resourceScopeParams(scope),
     }),
-  downloadResource: (botId: string, resourcePath: string, ownerId?: string) =>
+  downloadResource: (botId: string, resourcePath: string, ownerId?: string, scope?: ResourceRuntimeScope) =>
     backendRequest<Blob>(path(botId, 'resources/download'), {
       method: 'GET',
-      params: userScopedParams({ path: resourcePath, owner_id: ownerId }),
+      params: userScopedParams({ path: resourcePath, owner_id: ownerId, ...resourceScopeParams(scope) }),
       responseType: 'blob',
     }),
-  downloadResourceDirectory: (botId: string, resourcePath: string, ownerId?: string) =>
+  downloadResourceDirectory: (botId: string, resourcePath: string, ownerId?: string, scope?: ResourceRuntimeScope) =>
     backendRequest<Blob>(path(botId, 'resources/download-dir'), {
       method: 'GET',
-      params: userScopedParams({ path: resourcePath, owner_id: ownerId }),
+      params: userScopedParams({ path: resourcePath, owner_id: ownerId, ...resourceScopeParams(scope) }),
       responseType: 'blob',
     }),
   listRoutines: (botId: string, ownerId?: string) =>
@@ -389,12 +428,24 @@ export const botEditorController = {
     request<ChannelDto>(path(botId, `channels/${channelId}/status`), 'PUT', { owner_id: ownerId }, { status }),
   deleteChannel: (botId: string, channelId: number, ownerId?: string) =>
     request(path(botId, `channels/${channelId}`), 'DELETE', { owner_id: ownerId }),
-  getCallerContext: (botId: string, ownerId?: string) =>
-    request<{
+  getCallerContext: (botId: string, ownerId?: string, options?: { suppressErrorNotification?: boolean }) =>
+    backendRequest<BackendApiEnvelope<{
       editable: boolean;
+      /**
+       * 聚合 Caller 判定:任一 MCP/CLI 以 caller 身份执行即为 'caller'。
+       * 编辑器「调用身份配置」与定时任务 caller_mode 由此判定;
+       * 可选以兼容旧网关/mock。后端 CallerContext 必回。
+       */
+      bot_call_type?: 'caller' | 'owner';
       mcp_call_types: Record<string, 'caller' | 'owner'>;
       cli_call_types: Record<string, 'caller' | 'owner'>;
-    }>(path(botId, 'caller-context'), 'GET', { stage: 'draft', owner_id: ownerId }),
+    }>>(path(botId, 'caller-context'), {
+      method: 'GET',
+      params: userScopedParams({ stage: 'draft', owner_id: ownerId }),
+      // 2026-11-19 二轮勘误:本接口授权 owner/collaborator-only,「空间成员但非协作」等形态按契约
+      // 正常 404(非故障),运行时判定语义的探测请求失败一律零提示(不投 httpClient 默认错误 toast)。
+      suppressErrorNotification: options?.suppressErrorNotification,
+    }),
   updateMcpCallType: (botId: string, serverCode: string, callType: 'caller' | 'owner', ownerId?: string) =>
     request<{ server_code: string; call_type: 'caller' | 'owner'; bot_call_type: 'caller' | 'owner' }>(
       path(botId, `mcps/${encodeURIComponent(serverCode)}/call-type`),
@@ -431,8 +482,11 @@ export const botEditorController = {
     request(path(botId, `render-screens/${id}`), 'DELETE', { owner_id: ownerId }),
   getLifecycle: (botId: string, ownerId?: string) =>
     request<{ bot_id: string; items: ServicePublicationDto[] }>(path(botId, 'lifecycle'), 'GET', { owner_id: ownerId }),
-  upgradeLifecycle: (botId: string, publicationId: number, ownerId?: string) =>
-    request<ServicePublicationDto>(path(botId, `lifecycle/${publicationId}/upgrade`), 'POST', { owner_id: ownerId }),
+  upgradeLifecycle: (botId: string, publicationId: number, ownerId?: string, userId?: string) =>
+    request<ServicePublicationDto>(path(botId, `lifecycle/${publicationId}/upgrade`), 'POST', {
+      owner_id: ownerId,
+      user_id: userId,
+    }),
   advanceLifecycle: (botId: string, stage: 'prestable' | 'online', ownerId?: string) =>
     request(path(botId, 'lifecycle/advance'), 'POST', { owner_id: ownerId }, { stage }),
   restartLifecycle: (botId: string, stage: 'prestable' | 'online', ownerId?: string) =>
@@ -440,14 +494,52 @@ export const botEditorController = {
   cancelStaging: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle/cancel-staging'), 'POST', { owner_id: ownerId }),
   offlineLifecycle: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle/offline'), 'POST', { owner_id: ownerId }),
   retryLifecycle: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle/retry'), 'POST', { owner_id: ownerId }),
+  /**
+   * 失败版本退回草稿（frontend-interaction.md §3）：契约要求 query 显式 entity_id
+   * （owner_id 为其退役别名，不再传递）；body 仅 version。错误由调用层统一呈现。
+   */
+  resetToDraftLifecycle: (
+    botId: string,
+    version: number,
+    entityId: string,
+    options?: EditLockRequestOptions,
+  ) =>
+    request<ServicePublicationDto>(
+      path(botId, 'lifecycle/reset-to-draft'),
+      'POST',
+      { entity_id: entityId },
+      { version },
+      options,
+    ),
   deleteLifecycleDraft: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle'), 'DELETE', { owner_id: ownerId }),
-  getEditLock: (botId: string, ownerId?: string) =>
-    request<EditLockDto>(path(botId, 'edit-lock'), 'GET', { owner_id: ownerId }),
+  getPublishProgress: (botId: string, publicationId: number, ownerId?: string, options?: EditLockRequestOptions) =>
+    request<BackendUnknownRecord>(path(botId, `lifecycle/${publicationId}/progress`), 'GET', { owner_id: ownerId }, undefined, options),
+  /**
+   * 成功时版本回滚资格查询(只读,ADMIN 门控):仅 SUCCESS 且六条件满足时
+   * can_rollback=true,带 target_publish_id/target_version 给确认弹窗命名目标版本。
+   */
+  canRollbackPublication: (botId: string, publicationId: number, ownerId?: string) =>
+    request<{ can_rollback: boolean; target_publish_id?: number; target_version?: number; reason?: string }>(
+      path(botId, `lifecycle/${publicationId}/can-rollback`),
+      'GET',
+      { owner_id: ownerId },
+    ),
+  /** 成功时回滚到上一正式版本(ADMIN,带 EDIT_LOCK);202 接受,返回 target_publish_id 供前端切进度轮询。 */
+  rollbackPublication: (botId: string, publicationId: number, ownerId?: string, options?: EditLockRequestOptions) =>
+    request<{ rolled_back_publish_id: number; target_publish_id: number; target_version?: number; target_status?: string }>(
+      path(botId, `lifecycle/${publicationId}/rollback`),
+      'POST',
+      { owner_id: ownerId },
+      undefined,
+      options,
+    ),
+  getEditLock: (botId: string, ownerId?: string, requestOptions?: EditLockRequestOptions) =>
+    request<EditLockDto>(path(botId, 'edit-lock'), 'GET', { owner_id: ownerId }, undefined, requestOptions),
   /** 成功响应也可能 acquired=false；抢占必须另经用户确认。 */
-  acquireEditLock: (botId: string, ownerId?: string) =>
-    request<EditLockDto>(path(botId, 'edit-lock'), 'POST', { owner_id: ownerId }),
-  stealEditLock: (botId: string, ownerId?: string) =>
-    request<EditLockDto>(path(botId, 'edit-lock/steal'), 'POST', { owner_id: ownerId }),
-  releaseEditLock: (botId: string, ownerId?: string) =>
-    request<{ released: boolean }>(path(botId, 'edit-lock'), 'DELETE', { owner_id: ownerId }),
+  acquireEditLock: (botId: string, ownerId?: string, requestOptions?: EditLockRequestOptions) =>
+    request<EditLockDto>(path(botId, 'edit-lock'), 'POST', { owner_id: ownerId }, undefined, requestOptions),
+  stealEditLock: (botId: string, ownerId?: string, requestOptions?: EditLockRequestOptions) =>
+    request<EditLockDto>(path(botId, 'edit-lock/steal'), 'POST', { owner_id: ownerId }, undefined, requestOptions),
+  releaseEditLock: (botId: string, ownerId?: string, requestOptions?: EditLockRequestOptions) =>
+    request<{ released: boolean }>(path(botId, 'edit-lock'), 'DELETE', { owner_id: ownerId }, undefined, requestOptions),
 };

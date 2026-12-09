@@ -61,10 +61,10 @@ root = pathlib.Path(os.environ['CASE_ROOT'])
 sys.exit(int(os.environ.get('BUILD_RC','0')))
 ''')
     cargo.chmod(0o755)
-    for name in ('caller', 'oauth'):
+    for name in ('caller', 'oauth', 'cell'):
         (scripts / f'{name}_e2e_coverage.sh').write_text(f'''#!/bin/bash
 set -eu
-test "$1" = --run-only
+{('test "$1" = --run-only' if name != 'cell' else 'test "$#" = 0')}
 test -f "$CASE_ROOT/build.json"
 test "$BCS_E2E_DIAGNOSTICS_DIR" = "$CASE_ROOT/reports/grpc-binding"
 touch "$CASE_ROOT/{name}-started"
@@ -98,12 +98,17 @@ def command(root):
             '--report-dir', str(root / 'reports')]
 
 
-@pytest.mark.parametrize('caller_rc,oauth_rc', [('0', '0'), ('17', '0'), ('0', '19')])
-def test_builds_companion_bins_once_then_overlaps_and_joins_all_runs(companion_repo, caller_rc, oauth_rc):
+@pytest.mark.parametrize('caller_rc,oauth_rc,cell_rc', [('0', '0', '0'), ('17', '0', '0'),
+                                                       ('0', '19', '0'), ('0', '0', '21')])
+def test_builds_companion_bins_once_then_overlaps_and_joins_all_runs(
+    companion_repo, caller_rc, oauth_rc, cell_rc,
+):
     root, env = companion_repo
-    result = subprocess.run(command(root), env={**env, 'CALLER_RC': caller_rc, 'OAUTH_RC': oauth_rc},
-                            capture_output=True, text=True, timeout=15)
-    assert result.returncode == (int(caller_rc) or int(oauth_rc)), result.stderr
+    result = subprocess.run(
+        command(root), env={**env, 'CALLER_RC': caller_rc, 'OAUTH_RC': oauth_rc, 'CELL_RC': cell_rc},
+        capture_output=True, text=True, timeout=15,
+    )
+    assert result.returncode == (int(caller_rc) or int(oauth_rc) or int(cell_rc)), result.stderr
     build = json.loads((root / 'build.json').read_text())
     assert build['args'] == ['build', '-p', 'bcs', '--features', 'test-utils',
                              '--bin', 'bcs-caller-e2e', '--bin', 'bcs-oauth-e2e',
@@ -111,9 +116,11 @@ def test_builds_companion_bins_once_then_overlaps_and_joins_all_runs(companion_r
     assert build['flags'] == '-Cinstrument-coverage -Clink-dead-code'
     assert build['target'].endswith('target/cov-e2e/llvm-cov-target')
     assert (root / 'caller-finished').exists() and (root / 'oauth-finished').exists()
+    assert (root / 'cell-finished').exists()
     timings = json.loads((root / 'reports/companion-timings.json').read_text())
     assert timings['phases']['caller']['exit_code'] == int(caller_rc)
     assert timings['phases']['oauth']['exit_code'] == int(oauth_rc)
+    assert timings['phases']['cell']['exit_code'] == int(cell_rc)
     assert timings['status'] == ('passed' if result.returncode == 0 else 'failed')
     assert (root / 'target/cov-e2e/llvm-cov-target/bcs-shared.profraw').read_text() == 'do not remove'
 
@@ -125,6 +132,7 @@ def test_failed_build_invalidates_prior_success_and_does_not_start_tests(compani
     assert json.loads((root / 'target/cov-e2e/oauth_e2e.json').read_text())['status'] == 'failed'
     assert not (root / 'caller-started').exists()
     assert not (root / 'oauth-started').exists()
+    assert not (root / 'cell-started').exists()
 
 
 def test_sigterm_stops_owned_descendants_and_records_failure(companion_repo):
@@ -164,7 +172,8 @@ def test_run_only_wrappers_use_prebuilt_bins_without_touching_shared_evidence(tm
         grpc_peer.chmod(0o755)
     shared = runtime / 'bcs-shared.profraw'
     shared.write_text('shared')
-    names = (['caller_execution_story.py', 'task_cache_story.py', 'custom_binding_story.py', 'custom_binding_story.py']
+    names = (['caller_execution_story.py', 'task_cache_story.py', 'custom_binding_story.py',
+              'custom_binding_story.py', 'a2a_test_user_story.py']
              if name == 'caller' else ['oauth/story.py'])
     events = tmp_path / 'events'
     for story in names:
@@ -182,6 +191,10 @@ def test_run_only_wrappers_use_prebuilt_bins_without_touching_shared_evidence(tm
     cargo = tools / 'cargo'
     cargo.write_text('#!/bin/sh\nexit 99\n')
     cargo.chmod(0o755)
+    # Exercise the CI TLS branch on every host running the wrapper test.
+    uname = tools / 'uname'
+    uname.write_text('#!/bin/sh\ntest "$1" = -s && echo Linux\n')
+    uname.chmod(0o755)
     diagnostics = tmp_path / 'reports/grpc-binding'
     env = {**os.environ, 'EVENTS': str(events), 'PATH': str(tools) + ':' + os.environ['PATH'],
            'BCS_E2E_DIAGNOSTICS_DIR': str(diagnostics)}

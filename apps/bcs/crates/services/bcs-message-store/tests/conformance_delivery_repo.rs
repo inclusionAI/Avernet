@@ -366,7 +366,7 @@ async fn sqlite_large_backlog_is_bounded_and_alias_reads_are_indexed() -> Result
 }
 
 #[tokio::test]
-async fn task_prefix_batch_is_indexed_deduplicates_and_retains_uncertain_expiry() -> Result<(), Box<dyn std::error::Error>> {
+async fn task_prefix_batch_without_lookup_columns_deduplicates_and_retains_uncertain_expiry() -> Result<(), Box<dyn std::error::Error>> {
     use bcs_service_api::port::repo::message_delivery::{DeliveryLookup, MessageDeliveryRepoPort};
     let db = Arc::new(LocalSqliteDbPlugin::new()?);
     migrations::run_sqlite_migrations(db.as_ref()).await?;
@@ -394,22 +394,16 @@ async fn task_prefix_batch_is_indexed_deduplicates_and_retains_uncertain_expiry(
     assert!(rows.iter().all(|r| r.delivery_id != "old"));
     let queries = recording.queries.lock().unwrap();
     assert_eq!(queries.len(), 1, "a maximum batch is one query, not per-ref N+1");
-    let statement = queries[0].0.clone();
     drop(queries);
-    // Same SQL/params with EXPLAIN proves all selector paths use their indexes.
-    let plan = db.query(DbStatement::with_params(format!("EXPLAIN QUERY PLAN {}", statement.sql()), statement.params().to_vec())).await?;
-    let plan = format!("{plan:?}");
-    assert!(plan.contains("idx_delivery_task_lookup_intent"), "{plan}");
-    assert!(plan.contains("idx_delivery_task_lookup_id"), "{plan}");
-    assert!(plan.contains("idx_delivery_task_lookup_uncertain"), "{plan}");
-    assert!(!plan.contains("SCAN known"), "uncertainty suppression must use indexed identity lookups: {plan}");
+    let indexes = db.query(DbStatement::new("SELECT name FROM sqlite_master WHERE name LIKE 'idx_delivery_task_lookup_%'")).await?;
+    assert!(indexes.is_empty(), "fresh installations need no lookup indexes");
     recording.queries.lock().unwrap().clear();
     let prefixes = std::iter::once("abcdef12".to_string())
         .chain((1..20).map(|n| format!("{n:08x}"))).collect();
     let legacy_intents = (1..=256).map(|n| format!("{n:032x}")).collect();
     let rows = repo.lookup(DeliveryLookup::TaskPrefixes { prefixes, retained_after_ms:100, legacy_intents }).await?;
     assert_eq!(rows.len(), 2);
-    assert_eq!(recording.queries.lock().unwrap()[0].0.params().len(), 696, "bounded below SQLite's 999 bind limit");
+    assert_eq!(recording.queries.lock().unwrap()[0].0.params().len(), 301, "bounded below SQLite's 999 bind limit");
     assert_eq!(recording.queries.lock().unwrap().len(), 1, "20 DISTINCT selectors also use one query");
     let rows = repo.lookup(DeliveryLookup::TaskPrefix { prefix:"abcdef120".into(), retained_after_ms:100, legacy_intents:Vec::new() }).await?;
     assert_eq!(rows.len(), 1);

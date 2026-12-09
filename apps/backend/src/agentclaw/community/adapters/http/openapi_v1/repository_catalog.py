@@ -6,7 +6,7 @@ import asyncio
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Path, Query, Request
-from pydantic import AfterValidator
+from pydantic import AfterValidator, BaseModel, Field
 
 from agentclaw.community.adapters.http.openapi_v1.contracts import (
     Envelope,
@@ -120,7 +120,20 @@ async def get_repository_skill(
     return envelope(skill, request)
 
 
-@router.post("/repository/sync", response_model=Envelope[dict[str, Any]])
+class RepositorySyncResult(BaseModel):
+    """Publication outcome for the environment's Git Skill catalog."""
+
+    synced: bool = Field(description="Whether repository synchronization completed.")
+    blocked: int = Field(
+        default=0, ge=0, description="Number of retained skills whose Git source is missing."
+    )
+
+
+@router.post(
+    "/repository/sync",
+    response_model=Envelope[RepositorySyncResult],
+    response_model_exclude_unset=True,
+)
 @envelope_errors
 async def sync_repository_skills(
     request: Request,
@@ -128,7 +141,7 @@ async def sync_repository_skills(
     service: RepositoryCatalogServiceProtocol = Injected(
         RepositoryCatalogServiceProtocol
     ),
-) -> Envelope[dict[str, Any]]:
+) -> Envelope[RepositorySyncResult]:
     """Synchronously run the established global master fetch and DB scan once."""
     result = await asyncio.to_thread(service.sync)
     if result["status"] == "in_progress":
@@ -137,4 +150,10 @@ async def sync_repository_skills(
         raise RepositoryCatalogSyncFailedError()
     # GitSyncService owns fetch/extract/DB scan/cache refresh as one operation.
     # Calling sync_skills_from_git here would scan the same master tree twice.
-    return envelope({"synced": bool(result["result"].get("synced"))}, request)
+    sync = result["result"]
+    synced = bool(sync.get("synced"))
+    blocked = (sync.get("database") or {}).get("blocked", [])
+    data = RepositorySyncResult(synced=synced)
+    if blocked:
+        data.blocked = len(blocked)
+    return envelope(data, request)

@@ -1,6 +1,5 @@
 import { notifySuccess } from '@/components/ui/notify';
-import type { TodoStatus } from '@/domain/todos/models';
-import { useSpaceContext } from '@/hooks/useSpaceContext';
+import type { CreateTodoInput, TodoStatus } from '@/domain/todos/models';
 import { addTodo, loadTodos } from '@/services/todos/todoService';
 import { useTodoStore } from '@/stores/todoStore';
 import { safeReportError } from '@/utils/errorToast';
@@ -9,15 +8,30 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const DEFAULT_PAGE = 1;
 const DEFAULT_PAGE_SIZE = 10;
 
-export function useTodos() {
-  const currentSpaceId = useSpaceContext((state) => state.currentSpaceId);
-  const currentSpace = useSpaceContext((state) => state.currentSpace);
-  const initialized = useSpaceContext((state) => state.initialized);
-  const [page, setPage] = useState(DEFAULT_PAGE);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [keyword, setKeywordState] = useState('');
-  const [status, setStatusState] = useState<TodoStatus | undefined>();
-  const [botId, setBotIdState] = useState<string | undefined>();
+interface UseTodosInitialState {
+  page?: number;
+  pageSize?: number;
+  keyword?: string;
+  status?: TodoStatus;
+  botId?: string;
+  templateId?: string;
+  ownerId?: string;
+}
+
+interface UseTodosOptions {
+  currentSpaceId?: number;
+  initialized: boolean;
+  initialState?: UseTodosInitialState;
+}
+
+export function useTodos({ currentSpaceId, initialized, initialState }: UseTodosOptions) {
+  const [page, setPage] = useState(initialState?.page ?? DEFAULT_PAGE);
+  const [pageSize, setPageSize] = useState(initialState?.pageSize ?? DEFAULT_PAGE_SIZE);
+  const [keyword, setKeywordState] = useState(initialState?.keyword ?? '');
+  const [status, setStatusState] = useState<TodoStatus | undefined>(initialState?.status);
+  const [botId, setBotIdState] = useState<string | undefined>(initialState?.botId);
+  const [templateId, setTemplateIdState] = useState<string | undefined>(initialState?.templateId);
+  const [ownerId, setOwnerIdState] = useState<string | undefined>(initialState?.ownerId);
   const requestId = useRef(0);
 
   const todos = useTodoStore((state) => state.todos);
@@ -45,6 +59,8 @@ export function useTodos() {
         ...(trimmedKeyword ? { keyword: trimmedKeyword } : {}),
         ...(status ? { status } : {}),
         ...(botId ? { botId } : {}),
+        ...(templateId ? { templateId } : {}),
+        ...(ownerId ? { ownerId } : {}),
         page,
         pageSize,
       });
@@ -57,12 +73,32 @@ export function useTodos() {
     } finally {
       if (currentRequestId === requestId.current) setLoading(false);
     }
-  }, [botId, currentSpaceId, keyword, page, pageSize, setError, setLoading, setTodos, status]);
+  }, [
+    botId,
+    currentSpaceId,
+    keyword,
+    ownerId,
+    page,
+    pageSize,
+    setError,
+    setLoading,
+    setTodos,
+    status,
+    templateId,
+  ]);
 
   useEffect(() => {
-    if (!initialized || currentSpaceId === undefined) return;
+    if (!initialized || currentSpaceId === undefined) {
+      requestId.current += 1;
+      setTodos([], 0);
+      setLoading(false);
+      return;
+    }
     void refresh();
-  }, [currentSpaceId, initialized, refresh]);
+    return () => {
+      requestId.current += 1;
+    };
+  }, [currentSpaceId, initialized, refresh, setLoading, setTodos]);
 
   const setKeyword = useCallback((value: string) => {
     setKeywordState(value);
@@ -79,8 +115,18 @@ export function useTodos() {
     setPage(DEFAULT_PAGE);
   }, []);
 
+  const setTemplateId = useCallback((value: string | undefined) => {
+    setTemplateIdState(value);
+    setPage(DEFAULT_PAGE);
+  }, []);
+
+  const setOwnerId = useCallback((value: string | undefined) => {
+    setOwnerIdState(value);
+    setPage(DEFAULT_PAGE);
+  }, []);
+
   const create = useCallback(
-    async (input: { title: string; description: string; botId: string }) => {
+    async (input: Omit<CreateTodoInput, 'spaceId'>) => {
       if (currentSpaceId === undefined) {
         safeReportError(new Error('当前空间未就绪'), { title: '创建待办失败' });
         return null;
@@ -102,7 +148,6 @@ export function useTodos() {
   );
 
   return {
-    currentSpace,
     currentSpaceId,
     todos,
     total,
@@ -111,6 +156,8 @@ export function useTodos() {
     keyword,
     status,
     botId,
+    templateId,
+    ownerId,
     loading,
     mutationLoading,
     error,
@@ -122,6 +169,8 @@ export function useTodos() {
     setKeyword,
     setStatus,
     setBotId,
+    setTemplateId,
+    setOwnerId,
     refresh,
     create,
   };

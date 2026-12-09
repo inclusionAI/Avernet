@@ -9,6 +9,9 @@ from agentclaw.community.core.models.skill import (
     SkillSet,
     SkillSetSkill,
 )
+from agentclaw.community.core.models.space_skill import SkillVersion
+from agentclaw.community.core.models.skill_installation_source import SkillInstallationSourceKind
+from agentclaw.community.core.repository.implementations.skill_center.tables import skill_installations
 from agentclaw.community.core.models.mcp import (
     BotMCPConfig,
     BotMCPInstallation,
@@ -175,6 +178,11 @@ def test_center_skill_unexclusion_rejects_ordinary_membership_with_stale_row_id(
         session.add_all([default, ordinary, skill])
         session.flush()
         session.add_all([
+            SkillVersion(
+                skill_id=skill.id, version_ordinal=2, status="PUBLISHED",
+                sc_version_number="2", name="center", metadata_json='{"mcp_dependencies":[]}',
+                created_by="owner", env="dev",
+            ),
             SkillSetSkill(
                 skill_set_id=default.id, skill_id=skill.id,
                 skill_uuid="uuid-a", env="dev",
@@ -435,11 +443,11 @@ def test_excluding_an_unresolvable_member_still_retires_its_installation():
                     skill_set_id=default.id, skill_id=offline.id,
                     skill_uuid="offline-uuid", env="dev",
                 ),
-                BotSkillInstallation(
-                    bot_id="bot", owner_id="owner", skill_id=offline.id,
-                    env="dev",
-                ),
             ]
+        )
+        skill_installations.install(
+            session, bot_id="bot", owner_id="owner", skill_id=int(offline.id), env="dev",
+            source_kind=SkillInstallationSourceKind.DEFAULT, source_set_id=int(default.id),
         )
 
     excluded = repository.exclude_default_skill(

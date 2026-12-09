@@ -184,6 +184,8 @@ export function AgentCodingSection({
             />
           ) : (
             <DynamicTemplateFields
+              // 模板切换时重建有状态字段，防止旧模型/token 与新配置的 effect 相互回写。
+              key={`${selected.key}:${selected.versionId}`}
               fields={selected.fields as BotTemplateField[]}
               value={value.values}
               contextValues={{ ...selected.config, ...value.values }}

@@ -107,6 +107,7 @@ fn api_auth_section(body: &str) -> bcs_config_api::api_auth::ApiAuthConfig {
 /// `BcsConfig::from_file`, i.e. the real value-domain-guarded parse path.
 fn parse_full(content: &str) -> Result<BcsConfig, String> {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("catalog-labels.toml"),include_str!("../../../../configs/catalog-labels.toml")).unwrap();
     let path = dir.path().join("bcs-config.toml");
     std::fs::write(&path, content).unwrap();
     BcsConfig::from_file(&path).map_err(|e| e.to_string())
@@ -317,7 +318,7 @@ bots_base_dir = "/tmp/bcs-api-auth-test"
 }
 
 #[test]
-fn absent_api_section_keeps_legacy_compatibility() {
+fn raw_parse_represents_absent_auth_but_startup_requires_it() {
     let config = parse_full(
         r#"
 bots_base_dir = "/tmp/bcs-api-auth-test"
@@ -327,9 +328,36 @@ chain = ["session"]
 "#,
     )
     .unwrap();
+    // The raw/offline representation keeps `None` so DB-only tooling can parse
+    // a config that never starts the V1 server.
     assert!(config.api.auth.is_none());
     // The legacy chain is untouched by the new section.
     assert_eq!(config.auth.chain, ["session"]);
+}
+
+#[tokio::test]
+async fn absent_api_section_is_rejected_by_server_selection() {
+    let config = parse_full(
+        r#"
+bots_base_dir = "/tmp/bcs-api-auth-test"
+
+[auth]
+chain = ["session"]
+"#,
+    )
+    .unwrap();
+    let error = bcs::api_auth_wiring::select_v1_authentication(
+        &config,
+        Some(bcs::identity_wiring::memory_identity_ports().auth_session_identity),
+        std::sync::Arc::new(bcs_secret_local::NoopSecretAccess),
+    )
+    .await
+    .err()
+    .expect("an absent [api.auth] must not select compatibility authentication");
+    assert!(
+        error.to_string().contains("api.auth"),
+        "server rejection names api.auth: {error}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -571,6 +599,7 @@ fn trusted_origins_require_a_cookie_source() {
 
 fn write_overlay_result(base: &str, overlay: &str) -> Result<BcsConfig, String> {
     let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("catalog-labels.toml"),include_str!("../../../../configs/catalog-labels.toml")).unwrap();
     std::fs::write(dir.path().join("bcs-config.toml"), base).unwrap();
     // The env overlay file must exist under whichever suffix the ambient
     // SERVER_ENV resolves to; write one copy per suffix.
@@ -825,6 +854,7 @@ fn unknown_extension_value_domain_failure_is_not_retried_as_toml() {
     // its own error when the file extension is unknown: the TOML fallback is
     // reserved for JSON *syntax* parse failures only.
     let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("catalog-labels.toml"),include_str!("../../../../configs/catalog-labels.toml")).unwrap();
     let path = dir.path().join("bcs-config.conf");
     std::fs::write(
         &path,

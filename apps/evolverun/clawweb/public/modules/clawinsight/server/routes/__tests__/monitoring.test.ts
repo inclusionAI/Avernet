@@ -664,7 +664,7 @@ it("stores the complete v3 snapshot without leaking it in ACKs, UI DTOs or rejec
   const [stored] = await db.query("SELECT runtime_identity, entity_id FROM insight_monitoring_diagnose WHERE event_id = ?", [event.eventId]);
   expect(JSON.parse(String(stored.runtime_identity))).toEqual(event.runtimeIdentity);
   expect(stored.entity_id).toBe(event.entityId);
-  expect(recovery.trigger).toHaveBeenCalledWith(expect.objectContaining({ runtimeIdentity: event.runtimeIdentity, entityId: event.entityId }));
+  expect(recovery.trigger).toHaveBeenCalledWith(expect.objectContaining({ runtimeIdentity: event.runtimeIdentity, entityId: event.entityId }), expect.any(AbortSignal));
   await stop(); recovery = undefined; await start();
   const ack = await post(event);
   expect(ack.status).toBe(200);
@@ -675,6 +675,70 @@ it("stores the complete v3 snapshot without leaking it in ACKs, UI DTOs or rejec
     expect(JSON.stringify(response)).not.toContain(runtimeIdentity.TOKEN);
     expect(JSON.stringify(response)).not.toContain(runtimeIdentity.CLIENT_ID);
   }
+});
+
+describe("diagnosticExt monitoring storage", () => {
+  const diagnosticExt = { usage: { input_tokens: 20, output_tokens: null } };
+  const cases: { id: string; valid: boolean; eventPatch: { diagnosticExt?: unknown } }[] = JSON.parse(
+    readFileSync(new URL("./diagnostic-ext-cases.json", import.meta.url), "utf8"));
+  it.each(cases)("checks wire case $id through storage", async ({ valid, eventPatch }) => {
+    const reply = await post({ ...unresolved, ...eventPatch });
+    expect(reply.status).toBe(valid ? 201 : 400);
+    const rows = await db.query("SELECT diagnostic_ext_json FROM insight_monitoring_diagnose");
+    expect(rows).toHaveLength(valid ? 1 : 0);
+    if (valid) {
+      const value = rows[0].diagnostic_ext_json;
+      if (eventPatch.diagnosticExt === undefined) expect(value).toBeNull();
+      else expect(JSON.parse(String(value))).toEqual(eventPatch.diagnosticExt);
+    }
+  });
+  it.each([true, false])("keeps the first extension across mixed-version replay (newFirst=%s)", async newFirst => {
+    const measured = { ...diagnosticExt, context: { input_chars: 99 } };
+    const event = { ...unresolved, diagnosticExt: newFirst ? measured : diagnosticExt };
+    expect((await post(event)).status).toBe(201);
+    const replay = await post({ ...event, diagnosticExt: newFirst ? diagnosticExt : measured });
+    expect(replay.status).toBe(200);
+    expect(replay.body.duplicate).toBe(true);
+    expect(replay.body).not.toHaveProperty("diagnosticExt");
+    expect((await get(event.botId)).body.items[0]).not.toHaveProperty("diagnosticExt");
+    const rows = await db.query("SELECT diagnostic_ext_json FROM insight_monitoring_diagnose");
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(String(rows[0].diagnostic_ext_json))).toEqual(event.diagnosticExt);
+  });
+  it("stores partial usage for UNRESOLVED and keeps the first value on replay", async () => {
+    const event = { ...unresolved, diagnosticExt };
+    const first = await post(event);
+    expect(first.status).toBe(201);
+    expect(first.body).not.toHaveProperty("diagnosticExt");
+    expect((await post({ ...unresolved, diagnosticExt: { usage: { input_tokens: 0, output_tokens: 0 } } })).body)
+      .toMatchObject({ accepted: true, duplicate: true });
+    const rows = await db.query("SELECT diagnostic_ext_json FROM insight_monitoring_diagnose WHERE event_id = ?", [event.eventId]);
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(String(rows[0].diagnostic_ext_json))).toEqual(diagnosticExt);
+    expect((await get(event.botId)).body.items[0]).not.toHaveProperty("diagnosticExt");
+    expect((await post({ ...event, systemDiagnosis: "changed diagnosis" })).status).toBe(409);
+  });
+  it("keeps SQL NULL when an old event is replayed with measured context", async () => {
+    expect((await post(unresolved)).status).toBe(201);
+    const replay = await post({ ...unresolved, diagnosticExt: { ...diagnosticExt, context: { input_chars: 99 } } });
+    expect(replay.status).toBe(200);
+    expect(replay.body.duplicate).toBe(true);
+    expect((await db.query("SELECT diagnostic_ext_json FROM insight_monitoring_diagnose"))[0].diagnostic_ext_json)
+      .toBeNull();
+  });
+  it("upgrades an existing local table without changing existing diagnoses", async () => {
+    expect((await post(unresolved)).status).toBe(201);
+    await db.exec("ALTER TABLE insight_monitoring_diagnose DROP COLUMN diagnostic_ext_json");
+    await initializeMonitoringSqlite(db);
+    const rows = await db.query("SELECT event_id, diagnostic_ext_json FROM insight_monitoring_diagnose");
+    expect(rows).toEqual([{ event_id: unresolved.eventId, diagnostic_ext_json: null }]);
+  });
+  it.each([null, { ...diagnosticExt, context: [] }, { ...diagnosticExt, context: { input_chars: [] } },
+    { usage: { input_tokens: -1, output_tokens: 2 } }, { usage: { input_tokens: 2 } },
+    { usage: { input_tokens: 2, output_tokens: 3, total_tokens: 5 } }])("rejects invalid usage (%j)", async value => {
+    expect((await post({ ...unresolved, diagnosticExt: value })).status).toBe(400);
+    expect((await db.query("SELECT COUNT(*) AS n FROM insight_monitoring_diagnose"))[0].n).toBe(0);
+  });
 });
 
 describe("sessionNasPath monitoring storage and trigger boundary", () => {

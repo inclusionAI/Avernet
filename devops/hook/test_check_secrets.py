@@ -20,6 +20,28 @@ def test_relay_test_generation_is_an_explicit_placeholder() -> None:
     assert _findings(_diff('"relay_token": "generation-1",')) == []
 
 
+def test_javascript_runtime_member_calls_are_not_plaintext_credentials() -> None:
+    for path in ["example.js", "example.jsx", "example.ts", "example.tsx"]:
+        line = "FIELD: input.clientSecret.trim(),".replace("FIELD", "client_secret")
+        assert _findings(_diff(line, path=path)) == []
+
+
+def test_javascript_member_call_exception_does_not_hide_literals() -> None:
+    secret = "a-real-looking-" + "secret-value-12345"
+    for expression in [
+        '"VALUE"',
+        'input.clientSecret.trim() || "VALUE"',
+        'input.clientSecret.trim() + "VALUE"',
+        'input.clientSecret.trim("VALUE")',
+    ]:
+        line = "client_" + "secret: " + expression.replace("VALUE", secret) + ","
+        assert _findings(_diff(line, path="example.ts")), expression
+    line = ('FIELD: input.clientSecret.trim(), other: "ghp_' + 'a' * 30 + '"').replace(
+        "FIELD", "client_secret",
+    )
+    assert _findings(_diff(line, path="example.ts"))
+
+
 def test_agentswarm_public_protocol_label_is_not_a_credential() -> None:
     field = "_ZERO_CHECK_OPEN_API_" + "TOKEN"
     label = "OPEN_API:app:agentswarm"
@@ -144,3 +166,44 @@ def test_rust_initializer_field_is_not_a_type_declaration() -> None:
 def test_rust_prior_struct_does_not_exempt_a_later_initializer() -> None:
     source = 'pub struct Empty {} fn f() { let config = Config { SLOT: ' + 'AbCdEf0123456789XYZ }; }'
     assert _findings(_diff(source.replace("SLOT", "token"), path="example.rs"))
+
+
+def test_python_getattr_credential_field_is_a_reference_but_default_is_not() -> None:
+    line = 'proxy_SLOT = getattr(info, "a2a_proxy_SLOT", "")'.replace("SLOT", "token")
+    assert _findings(_diff(line)) == []
+    secret = "AbCdEf" + "0123456789XYZ-secret-value"
+    for expression in [
+        'getattr(info, "a2a_proxy_SLOT", "VALUE")',
+        'getattr(info, "VALUE", "")',
+    ]:
+        line = 'proxy_SLOT = ' + expression.replace("VALUE", secret)
+        findings = _findings(_diff(line.replace("SLOT", "token")))
+        assert findings
+        assert all(secret not in finding.content for finding in findings)
+
+
+def test_python_header_mapping_preserves_runtime_and_literal_distinction() -> None:
+    line = 'headers={"X-PROXYPASS-SLOT": proxy_SLOT} if proxy_SLOT else {},'.replace("SLOT", "token")
+    assert _findings(_diff(line)) == []
+    secret = "AbCdEf" + "0123456789XYZ-secret-value"
+    for expression in ['"VALUE"', 'wrap("VALUE")']:
+        line = 'headers={"X-PROXYPASS-SLOT": ' + expression + '} if proxy_SLOT else {},'
+        findings = _findings(_diff(line.replace("SLOT", "token").replace("VALUE", secret)))
+        assert findings
+        assert all(secret not in finding.content for finding in findings)
+
+
+def test_python_call_can_end_in_unchanged_diff_context() -> None:
+    diff = "\n".join([
+        "+++ b/example.py", "@@ -1,3 +1,4 @@",
+        "-    result = resolve_proxy_face(info,",
+        "+    base, withheld, proxy_SLOT = resolve_proxy_face(",
+        "+        info, engine_type=engine_type,",
+        "         connection_type=connection_type,", "     )",
+    ]).replace("SLOT", "token")
+    assert _findings(diff) == []
+    # A literal on a retained argument line must not gain an exemption either.
+    secret = "AbCdEf" + "0123456789XYZ-secret-value"
+    assert _findings(diff.replace("connection_type=connection_type", 'connection_type="' + secret + '"'))
+    # Context never becomes a new finding by itself.
+    assert _findings(_diff('result = runtime_value') + '\n password="' + secret + '"') == []

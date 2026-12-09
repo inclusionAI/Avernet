@@ -15,6 +15,19 @@ only when the Engine upload response contains its explicit read-only marker. Oth
 without being classified as read-only. This does not promise atomic writes or
 change the permissions of the underlying filesystem.
 
+## Guarded device restart
+
+A background caller can supply `require_active_binding_id` to `restart_bot` /
+`restart_bot_async` so automatic recovery defers with `DeviceRestartDeferred`
+whenever the Bot or binding is no longer `ACTIVE`, the binding changed, the
+Bot restart lock is held, or an existing BaaS/coding restart is already in
+flight. When preconditions pass, it executes the standard restart lifecycle.
+
+A recovery marker is binding-private (`device_props.passport_recovery`). Write
+it through the row-locked property compare-and-set with the expected device,
+provider, status, and physical identity. Ordinary property updates and binding
+reuse preserve the marker.
+
 ## Staff template overrides
 
 Staff template overrides (`system/personal_bot_test_template_whitelist`) match
@@ -25,6 +38,12 @@ engines retain normal template selection, including explicit template UIDs.
 Different UUIDs for the same owner and bucket are ambiguous and fall back.
 This lookup does not broaden eligibility for ARCA-to-BaaS restart migration.
 
+## Market CLI startup
+
+Bootstrap reconciles Passport and returns the Default CLI manifest version,
+digest and CLI codes. Engine startup restores its market CLI snapshot from
+`<bot-data>` using the runtime stage or versioned migration path.
+
 ## Context Boundary
 
 ```yaml
@@ -33,6 +52,7 @@ provides:
   - "DeviceService"
   - "DeviceBindingRepository protocol"
   - "Engine health & readiness services"
+  - "SandboxInstanceProbe"
   - "Device error types"
   - "Device event types"
   - "LayoutInitializationConfirmationProtocol"
@@ -42,10 +62,16 @@ consumes:
   - "StoragePath"
   - "SystemConfig"
   - "BaasService"
+  - "TracerPlugin"
   - "PassportPlugin"
   - "DeviceAccessor (models only)"
   - "Layout initialization confirmation implementation"
 internal_dependencies:
+  - agentclaw.community.core.mcp.services.cli_passport_scope
+  - agentclaw.community.core.repository.protocols.chat
+  - agentclaw.community.plugin_api.object_storage
+  - agentclaw.community.core.ports.runtime_binding
+  - agentclaw.community.core.ports.manifest_delivery  # confirmed whole-artifact MCP receipt
   - agentclaw.community.core.access    # configured super-admin scope for instance restart
   - agentclaw.community.core.repository.protocols.bot    # repository contracts consumed by this module
   - agentclaw.community.core.repository.protocols.devices    # repository contracts consumed by this module
@@ -79,6 +105,7 @@ internal_dependencies:
   - agentclaw.community.plugin_api.outbound_rules    # OutboundRuleProvider (kernel rule) injected into ArcaDeviceService (B6)
   - agentclaw.community.plugin_api.eval_env    # DYNAMIC_ENV_TAG_KEY 常量引用（eval 设备路由）
   - agentclaw.community.plugin_api.passport
+  - agentclaw.community.plugin_api.tracer  # correlation for instance diagnostics
   - agentclaw.community.plugin_api.sandbox_runtime    # SandboxRuntimeClient — ARCA SDK I/O seam (B6)
   - agentclaw.community.plugin_api.secret_resolver    # build_outbound_operation_rule 接 SecretResolver, 收口 Mist→layotto 硬依赖
   - agentclaw.community.utils

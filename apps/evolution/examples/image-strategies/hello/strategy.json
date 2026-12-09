@@ -1,0 +1,8 @@
+{
+  "sdk": 1,
+  "id": "examples/hello",
+  "version": "1.0.0",
+  "entrypoint": "hello_strategy:Strategy",
+  "needs": {},
+  "params_schema": {"type": "object", "additionalProperties": false}
+}

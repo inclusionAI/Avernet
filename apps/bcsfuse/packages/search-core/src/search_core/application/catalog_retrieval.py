@@ -25,7 +25,7 @@ class CatalogRetrieval:
                     i
                     for i in result.items
                     if self.catalog.eligible(
-                        i.item_id, request.filters
+                        i.item_id, request.filters_for(i.item_id)
                     )
                 ),
             )

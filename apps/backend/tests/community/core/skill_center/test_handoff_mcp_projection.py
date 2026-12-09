@@ -77,6 +77,8 @@ async def test_real_installations_and_collector_reach_device_after_handoff(tmp_p
         scope=ProjectionScope(mcp=True, claimed_mcp=frozenset({"mcp.weather"})),
     )
     assert result.status is RuntimeProjectionStatus.CONVERGED
+    assert result.delivered_mcp_codes == frozenset({"mcp.weather"})
+    assert result.passport_mcp_codes == frozenset({"mcp.weather"})
     service._resolver.resolve_for_bot.assert_called_once_with("bot", "successor")
     delivered = service._mcp_sync_service.sync_mcp_details_for_bot.await_args.kwargs
     assert delivered["entity_id"] == "owner"
@@ -111,3 +113,25 @@ def test_current_owner_snapshot_keeps_original_default_exclusions(tmp_path):
     assert service.collect_bot_active_mcps(
         entity_id="owner", bot_id="bot", user_id="successor", capability_snapshot=snapshot
     ) == []
+
+
+def test_committed_mcp_collection_reads_installations_without_flushing(tmp_path, monkeypatch):
+    db = _Database()
+    _seed(db)
+    service = _service(db, tmp_path)
+    bot = {"id": 1, "bot_id": "bot", "owner_id": "successor", "entity_id": "owner",
+           "active_engine": _ENGINE, "env": "dev"}
+    service._bot_repo = Mock()
+    service._bot_repo.get_by_id_and_entity.return_value = bot
+    service.synchronize_bot_installations(bot_id="bot", entity_id="owner")
+    service._bot_repo.get_by_id_and_entity.assert_called_once_with("bot", "owner")
+    flush = Mock(side_effect=AssertionError("installation write under Bot fence"))
+    monkeypatch.setattr(service._reader, "synchronize_installations", flush)
+
+    mcps = service.collect_bot_active_mcps(
+        entity_id="owner", bot_id="bot", user_id="successor",
+        engine_type=_ENGINE, committed_bot=bot,
+    )
+
+    assert [entry["server_code"] for entry in mcps] == ["mcp.weather"]
+    flush.assert_not_called()

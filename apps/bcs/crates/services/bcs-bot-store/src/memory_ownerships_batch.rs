@@ -6,7 +6,7 @@
 //! the snapshot-based batch spine with semantics mirroring
 //! `bcs-edge-permission-store` exactly (conformance-paired).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use bcs_service_api::ServiceResult;
 use bcs_service_api::types::bot_authority::{
@@ -35,42 +35,44 @@ impl MemoryBotRepo {
         // In process the whole state is one snapshot: read each facet once.
         let env = resolve_env();
         let state = self.authority.read().await;
-        let deleted = self.deleted_bot_ids.read().await;
-        let bots = self.bots.read().await;
-        let legacy_fallback = self
-            .legacy_created_by_fallback
-            .load(std::sync::atomic::Ordering::SeqCst);
-        let mut seen = HashSet::with_capacity(bot_ids.len());
-        let mut projections = HashMap::with_capacity(bot_ids.len());
-        for bot_id in bot_ids
-            .iter()
-            .filter(|bot_id| seen.insert(bot_id.as_str()))
-        {
-            let projection = if deleted.contains(bot_id)
-                || !bots.get(bot_id).is_some_and(|bot| {
-                    bot.actor_kind == bcs_service_api::ActorKind::Bot
-                })
-            {
+        enum Target { NotBot, Warm(Option<String>), Cold }
+        let targets = {
+            // Match the lifecycle writer: authority -> bots -> deleted IDs.
+            let bots = self.bots.read().await;
+            let deleted = self.deleted_bot_ids.read().await;
+            let mut targets = HashMap::with_capacity(bot_ids.len());
+            for id in bot_ids {
+                targets.entry(id).or_insert_with(|| match bots.get(id) {
+                    _ if deleted.contains(id) => Target::NotBot,
+                    Some(bot) if bot.actor_kind == bcs_service_api::ActorKind::Bot => Target::Warm(bot.created_by.clone()),
+                    Some(_) => Target::NotBot,
+                    None => Target::Cold,
+                });
+            }
+            targets
+        };
+        let legacy_fallback = self.legacy_created_by_fallback.load(std::sync::atomic::Ordering::SeqCst);
+        let mut projections = HashMap::with_capacity(targets.len());
+        for (bot_id, target) in targets {
+            let version = state.ownership_versions.get(&(env.clone(), bot_id.clone())).copied().unwrap_or(0);
+            let registered = match &target {
+                Target::Warm(_) => true,
+                Target::NotBot => false,
+                // At most one file read per initialized cold target. Neither the
+                // registry map nor the tombstone set is locked across this I/O.
+                Target::Cold => version != 0 && self.disk_agent_bot(bot_id).await?.is_some(),
+            };
+            let projection = if !registered {
                 None
             } else {
-                let version = state
-                    .ownership_versions
-                    .get(&(env.clone(), bot_id.clone()))
-                    .copied()
-                    .unwrap_or(0);
                 if version == 0 {
                     // Migration-window shim parity with `roles_for`: the
                     // legacy creator fact applies only when enabled.
-                    if legacy_fallback {
-                        bots.get(bot_id)
-                            .and_then(|bot| bot.created_by.clone())
-                            .map(|creator| BotOwnershipView {
-                                bot_id: bot_id.clone(),
-                                owner_user_id: creator.clone(),
-                                owner_actor_id: human_actor_id(&creator),
-                            })
-                    } else {
-                        None
+                    match target {
+                        Target::Warm(Some(creator)) if legacy_fallback => Some(BotOwnershipView {
+                            bot_id: bot_id.clone(), owner_actor_id: human_actor_id(&creator), owner_user_id: creator,
+                        }),
+                        _ => None,
                     }
                 } else {
                     let owners: Vec<&String> = state
@@ -118,6 +120,18 @@ mod tests {
 
     use bcs_service_api::BotCapabilities;
     use bcs_service_api::port::repo::BotRepoPort;
+
+    #[tokio::test]
+    async fn waiting_for_registry_does_not_pin_tombstones() {
+        let repo = MemoryBotRepo::new();
+        let ids = [String::from("fixture")];
+        let _registry = repo.bots.write().await;
+        let mut read = tokio_test::task::spawn(repo.memory_ownership_projection(&ids));
+        tokio_test::assert_pending!(read.poll());
+        let mut humans = tokio_test::task::spawn(crate::memory::authority::memory_live_humans(&repo));
+        tokio_test::assert_pending!(humans.poll());
+        assert!(repo.deleted_bot_ids.try_write().is_ok());
+    }
 
     #[tokio::test]
     async fn repeated_ids_share_one_registry_snapshot() {

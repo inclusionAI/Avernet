@@ -11,6 +11,7 @@ import { history } from '@umijs/max';
 import { load } from 'js-yaml';
 import { webcrypto } from 'node:crypto';
 import { TextEncoder } from 'node:util';
+import { installReactFlowGeometry } from '../mocks/reactFlowGeometry';
 
 jest.mock('@umijs/max', () => ({ history: jest.requireActual('history').createMemoryHistory() }));
 jest.mock('@/services/backendApi/httpClient', () => ({ backendRequest: jest.fn() }));
@@ -29,6 +30,11 @@ jest.mock('@/services/taskEscortParity/workflowAuthoringService', () => ({
   },
 }));
 const api = jest.mocked(workflowAuthoringService);
+let restoreGeometry: () => void;
+beforeAll(() => {
+  restoreGeometry = installReactFlowGeometry();
+});
+afterAll(() => restoreGeometry());
 const request = jest.mocked(backendRequest);
 const spec = {
   id: 'wf',
@@ -48,6 +54,16 @@ const context: TaskEscortParityContext = {
   navigate: jest.fn(),
   refreshWorkflows: jest.fn(),
 };
+
+const workflows = [
+  {
+    id: 'wf',
+    title: '真实护航',
+    runCount: null,
+    lastStatus: null,
+    ownerId: null,
+  },
+];
 function job(overrides: Partial<WorkflowAiDraftJob> = {}): WorkflowAiDraftJob {
   return {
     kind: 'modification',
@@ -169,7 +185,7 @@ beforeEach(() => {
 });
 
 it('edits, validates and explicitly applies YAML before updating the graph; extensions survive', async () => {
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   await ready();
   const yaml = await yamlView();
   fireEvent.change(yaml, { target: { value: editorYaml(nextSpec) } });
@@ -186,7 +202,7 @@ it('edits, validates and explicitly applies YAML before updating the graph; exte
 });
 
 it('preserves invalid or failed-save drafts and never publishes after a failed save', async () => {
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   await ready();
   const yaml = await yamlView();
   const text = editorYaml({ ...spec, title: '未保存编辑' });
@@ -215,7 +231,7 @@ it('preserves invalid or failed-save drafts and never publishes after a failed s
 });
 
 it('saves before publishing, reports publish failure honestly and retains saved YAML', async () => {
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   await ready();
   const yaml = await yamlView();
   fireEvent.change(yaml, { target: { value: editorYaml(nextSpec) } });
@@ -249,7 +265,7 @@ it('saves before publishing, reports publish failure honestly and retains saved 
 });
 
 it('sends the full unsaved YAML to AI and requires preview, validation and reviewed application', async () => {
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   await ready();
   const yaml = await yamlView(),
     unsaved = editorYaml({ ...spec, extension: { keep: true, unsaved: '必须传给 AI' } });
@@ -282,7 +298,7 @@ it('sends the full unsaved YAML to AI and requires preview, validation and revie
 });
 
 it('keeps the candidate stale after local edits and cannot apply it over a newer draft', async () => {
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   await ready();
   const yaml = await yamlView();
   await generate();
@@ -299,7 +315,7 @@ it('keeps the candidate stale after local edits and cannot apply it over a newer
 it('exposes async progress and cancel, ignores non-cooperative late completions', async () => {
   const waiting = deferred<WorkflowAiDraftJob>();
   api.waitForModification.mockReturnValue(waiting.promise);
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   await ready();
   await generate();
   await waitFor(() => expect(api.waitForModification).toHaveBeenCalled());
@@ -318,7 +334,7 @@ it.each(['identity', 'workflow'] as const)(
   async (change) => {
     const waiting = deferred<WorkflowAiDraftJob>();
     api.waitForModification.mockReturnValue(waiting.promise);
-    const { rerender } = render(<WorkflowEditorPage context={context} />);
+    const { rerender } = render(<WorkflowEditorPage context={context} workflows={workflows} />);
     await ready();
     await generate();
     await waitFor(() => expect(api.waitForModification).toHaveBeenCalled());
@@ -331,6 +347,7 @@ it.each(['identity', 'workflow'] as const)(
           userId: change === 'identity' ? 'bob' : 'alice',
           workflowId: change === 'workflow' ? 'other' : 'wf',
         }}
+        workflows={workflows}
       />,
     );
     expect(signal?.aborted).toBe(true);
@@ -343,7 +360,7 @@ it.each(['identity', 'workflow'] as const)(
 
 it('supports failed generation retry without touching saved content', async () => {
   api.waitForModification.mockRejectedValueOnce(new Error('任务轮询失败'));
-  render(<WorkflowEditorPage context={context} />);
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
   await ready();
   await generate();
   expect(await screen.findByRole('alert')).toHaveTextContent('任务轮询失败');
@@ -354,7 +371,7 @@ it('supports failed generation retry without touching saved content', async () =
 });
 
 it('guards dirty exits, keeps drafts on stay and releases history only on explicit discard', async () => {
-  const { unmount } = render(<WorkflowEditorPage context={context} />);
+  const { unmount } = render(<WorkflowEditorPage context={context} workflows={workflows} />);
   await ready();
   const yaml = await yamlView();
   fireEvent.change(yaml, { target: { value: editorYaml(nextSpec) } });
@@ -372,4 +389,26 @@ it('guards dirty exits, keeps drafts on stay and releases history only on explic
   const clean = new Event('beforeunload', { cancelable: true });
   window.dispatchEvent(clean);
   expect(clean.defaultPrevented).toBe(false);
+});
+
+it('protects unapplied node drafts in split view and shares inspector changes with visual undo', async () => {
+  render(<WorkflowEditorPage context={context} workflows={workflows} />);
+  await ready();
+  fireEvent.click(screen.getByRole('button', { name: '对照' }));
+  fireEvent.click(screen.getByRole('button', { name: /原节点.*approval/ }));
+  const name = await screen.findByRole('textbox', { name: '节点名称' });
+  fireEvent.change(name, { target: { value: '待应用名称' } });
+  expect(screen.getByRole('textbox', { name: '工作流 YAML' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '保存工作流' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '发布工作流' })).toBeDisabled();
+  const unload = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(unload);
+  expect(unload.defaultPrevented).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '应用节点配置' }));
+  await waitFor(() => expect(screen.getByRole('textbox', { name: '工作流 YAML' })).toBeEnabled());
+  expect((screen.getByRole('textbox', { name: '工作流 YAML' }) as HTMLTextAreaElement).value).toContain('待应用名称');
+  fireEvent.click(screen.getByRole('button', { name: '撤销' }));
+  expect((screen.getByRole('textbox', { name: '工作流 YAML' }) as HTMLTextAreaElement).value).toContain('原节点');
+  expect(api.save).not.toHaveBeenCalled();
+  expect(api.publish).not.toHaveBeenCalled();
 });

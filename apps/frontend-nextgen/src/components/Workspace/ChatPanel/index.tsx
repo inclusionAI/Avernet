@@ -1,4 +1,5 @@
 import { getCapabilities } from '@/capabilities';
+import { markElementReady } from '@/tracking/perf';
 import { Empty } from '@/components/ui';
 import { ChatMessageSkeleton } from '@/components/Workspace/ChatPanel/ChatMessageSkeleton';
 import { ChatPanelHeader } from '@/components/Workspace/ChatPanel/ChatPanelHeader';
@@ -17,11 +18,11 @@ import {
 } from '@/pages/Workspace/hooks/useMessageInteractions';
 import { useTaskSidePanelStore } from '@/stores/taskSidePanelStore';
 import { ChatLayout } from '@tc-chat/ui/es/ChatLayout';
-import type { SubmitContext } from '@tc-chat/ui/es/Sender';
-import type { SenderRef } from '@tc-chat/ui/es/Sender';
+import type { SubmitContext, SenderRef } from '@tc-chat/ui/es/Sender';
 import { Sender, ToolbarButton } from '@tc-chat/ui/es/Sender';
 import { Headphones, RefreshCw, Sparkles } from 'lucide-react';
 import { useCallback, useEffect } from 'react';
+import { ChatRunActions } from './ChatRunActions';
 import { ChatEmptyState } from './ChatEmptyState';
 import { ChatMessageList } from './ChatMessageList';
 import type { ChatPanelProps } from './chatPanelContracts';
@@ -32,6 +33,7 @@ export function ChatPanel({
   viewer,
   authenticatedUserId,
   authenticatedUserName,
+  onOpenWorkflowRun,
   userAvatarUrl,
   messages,
   isRequesting,
@@ -81,8 +83,7 @@ export function ChatPanel({
     isRequesting,
     onStop,
   });
-  // 消息区两态强制（Spec AC-3/AC-7，预览反馈第五轮）：空消息一律骨架屏，确认后的真空会话
-  // 才显示空态；demo 模式不接入（保持演示空态）。
+  // 历史确认前展示骨架；真空会话展示空态，demo 保持演示空态。
   const messageAreaSkeleton = useMessageAreaSkeleton({ messages, status: connectionStatus, historyReady });
   const { editingMessageId, editMessage, cancelEdit, finishEdit } = useMessageEdit({
     sessionId: target?.id,
@@ -104,7 +105,6 @@ export function ChatPanel({
     );
     messageInteractions.quoteMessage(selectedMessage.id, sender.name, text);
   };
-
   const explainSelectedMessage = (text: string) => {
     if (!target) return;
     const selectedMessage = messages.find((message) => message.id === messageInteractions.selection?.messageId);
@@ -123,16 +123,17 @@ export function ChatPanel({
     finishEdit();
     senderRef?.current?.focus();
   };
-  // 把 bridge 的 inputRef.current 同步到 senderRef.current（native Sender ref），保证 aixcore 卡片
-  // bridge.getInputRef().insert(text) 能填入主屏输入框（根因 5 修复）。
+  // 同步 native Sender ref，保证卡片 bridge 能填入主屏输入框。
   useEffect(() => {
     if (inputRef) (inputRef as { current: SenderRef | null }).current = senderRef?.current ?? null;
   });
+  // page_ready 证据：对话面板（含 Sender 输入框）挂载即核心控件就绪；契约不匹配的页自然忽略。
+  useEffect(() => {
+    markElementReady('composer-ready');
+  }, []);
   // 空态欢迎文案的产品名经 capability 解析（Open=Avernet；internal=TeamClaw），不硬编码。
   const brand = getCapabilities().getProductBrand().value;
-  // 空态富化（真空会话）：Bot 头像标记 + 主副文案 + 开场指令的常规空态解剖
-  // （不借用消息几何，避免被误读为已有消息）；开场 chips 仅在可交互且命令面板装配时
-  // 提供——点击写入输入框并聚焦，Sender 命令面板随之唤起。
+  // 真空会话的开场 chips 写入输入框并聚焦，唤起 Sender 命令面板。
   const insertDraft = useCallback(
     (text: string) => {
       senderRef?.current?.insert(text);
@@ -155,8 +156,7 @@ export function ChatPanel({
   const resolvedMode = mode ?? (isSupport ? 'support' : 'demo');
   const isInteractive = interactive ?? resolvedMode !== 'demo';
   const chatLabel = resolvedMode === 'bot' ? 'Bot 单聊' : '在线客服';
-  // 连接状态文案：输入为 useSessionDisplayStatus 合成语义（Spec: docs/specs/workspace-session-connection-display.md），
-  // 不再消费业务 phase——「准备中」等实现细节已在合成层收敛为 connecting；错误详情仍取 provider phase 的 error 信息。
+  // 消费 useSessionDisplayStatus 合成语义；错误详情仍取 provider phase。
   const connectionCopy =
     resolvedMode === 'demo'
       ? { label: '未接入', tone: 'neutral' as const, detail: '演示会话尚未接入在线服务' }
@@ -169,7 +169,6 @@ export function ChatPanel({
       : connectionStatus === 'error'
       ? { label: '连接失败', tone: 'error' as const, detail: supportState.error || `${chatLabel}连接失败` }
       : { label: '已断开', tone: 'neutral' as const, detail: `${chatLabel}未建立` };
-
   const submit = (content: string, context?: SubmitContext) => {
     if (!content.trim() || isRequesting) return;
     const outgoingContent = messageInteractions.quote
@@ -180,7 +179,6 @@ export function ChatPanel({
     finishEdit();
     onSend(outgoingContent, context);
   };
-
   return (
     // relative 供副屏右上「收起」悬浮钮绝对定位（SidePanelCollapseButton）。
     <section className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
@@ -203,13 +201,15 @@ export function ChatPanel({
           onManageFiles={onManageFiles}
           actions={headerActions}
         />
-
         {/* 单聊 HTTP 历史就绪即展示；未提供独立就绪信号的场景保留原骨架策略。 */}
         {resolvedMode !== 'demo' && messageAreaSkeleton ? (
           <ChatMessageSkeleton />
         ) : (
           <ChatMessageList
             messages={messages}
+            authenticatedUserId={authenticatedUserId}
+            conversationKey={sessionCode ?? target.id}
+            onOpenWorkflowRun={onOpenWorkflowRun}
             isRequesting={isRequesting}
             isLoadingMessages={!historyReady && isLoadingMessages}
             interactions={messageInteractions}
@@ -235,10 +235,6 @@ export function ChatPanel({
             }
           />
         )}
-
-        {/* 单聊输入框用原生 <Sender>(forwardRef,暴露 SenderRef)替代 <ChatLayout.Sender>(普通函数组件,非 forwardRef,
-            ref 恒 null)。ref={senderRef} 经 useChatBridge.setInputRef 注册到全局桥,使 aixcore 卡片
-            bridge.getInputRef().insert(text) 填入主屏输入框(根因 5 修复,对齐 open-claw ChatInputArea)。 */}
         <div className="flex shrink-0 flex-col gap-2 bg-background px-3 py-1.5 sm:px-6 sm:py-2">
           {editingMessageId ? <MessageEditBar onCancel={cancelEdit} /> : null}
           <MessageQuoteBar quote={messageInteractions.quote} onClear={messageInteractions.clearQuote} />
@@ -255,7 +251,10 @@ export function ChatPanel({
             placeholder={composerPlaceholder ?? '可使用 /file 引用文件、/skill 调用能力'}
             fileChip={fileChip}
             command={command}
-            slots={{ header: composerHeader }}
+            slots={{
+              header: composerHeader,
+              suffix: isRequesting ? <ChatRunActions onStop={onStop} /> : undefined,
+            }}
             toolbar={{
               left:
                 taskComposer || modelSelector || connectionCopy.detail || fileToolbar ? (
@@ -280,7 +279,6 @@ export function ChatPanel({
         </div>
           </>
         )}
-
         {sidePaneEnabled ? (
           <ChatLayoutPanelSlot
             ref={panelRef}

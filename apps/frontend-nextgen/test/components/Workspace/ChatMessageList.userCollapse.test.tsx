@@ -15,6 +15,7 @@ jest.mock('@/components/ui', () => {
   return {
     Button: ({ children, ...rest }: { children?: React.ReactNode }) =>
       React.createElement('button', { type: 'button', ...rest }, children),
+    Spin: () => React.createElement('span', { 'data-testid': 'spin-stub' }),
   };
 });
 

@@ -27,6 +27,7 @@ ChannelConversationPageEnvelope:
     code: { const: 20000 }
     message: { type: string }
     data: { $ref: "#/ChannelConversationPage" }
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id: { type: string }
 
 ChannelConversationsBySessionPath:

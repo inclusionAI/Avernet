@@ -39,9 +39,7 @@ use crate::plugins::{
     build_registered_leader_election, build_registered_llm_provider,
     build_registered_security_gateway, build_registered_user_directory,
 };
-use bcs_api_http::v1::gateway_principal::{
-    GatewayPrincipalReSigner, GatewayPrincipalTokenVerifier, GatewayPrincipalTrust,
-};
+use bcs_api_http::v1::gateway_principal::{GatewayPrincipalReSigner, GatewayPrincipalTrust};
 use bcs_api_http::v1::openapi::SessionFileUrlProjector;
 use bcs_api_http::{ApiState, PrincipalVerifier};
 use bcs_app_bot::{BotServiceConfig, BotServiceImpl, InternalBotAttributesServiceImpl};
@@ -78,11 +76,9 @@ use bcs_collaboration_store::MemoryCollaborationStore;
 use bcs_collaboration_template::{CollaborationTemplateServiceImpl, FileCollaborationTemplateRepo};
 use bcs_db_api::DbSqlFlavor;
 use bcs_friend::FriendCore;
-#[cfg(any(test, feature = "test-utils"))]
-use bcs_friend::FriendRequestCore;
 use bcs_friend_store::DbFriendStore;
 #[cfg(any(test, feature = "test-utils"))]
-use bcs_friend_store::{MemoryFriendRepo, MemoryFriendRequestRepo};
+use bcs_friend_store::MemoryFriendRepo;
 use bcs_invite_code_store::{DbInviteCodeStore, MemoryInviteCodeRepo};
 use bcs_fuse_client::FuseClient;
 use bcs_fusion::{FuseClientService, FuseWorkerProfileService, LocalFusionService};
@@ -187,6 +183,7 @@ mod resource_builders;
 mod server_construct;
 mod server_infrastructure;
 mod server_run;
+mod v1_http_tracing;
 mod state;
 #[cfg(test)]
 mod state_default_tests;
@@ -207,8 +204,6 @@ use ws_dispatch::*;
 use ws_handlers::*;
 
 pub use resource_builders::resolve_config_secrets;
-#[cfg(any(test, feature = "test-utils"))]
-pub(crate) use resource_builders::gateway_principal_verifier_for_tests;
 pub use state::{BcsServer, BcsServerExtensions, BcsServerState};
 
 
@@ -383,6 +378,7 @@ mod tests {
         );
         config.group_session_ws.signing_key_secret =
             "custom-group-session-ws-test-secret".to_string();
+        config.api.auth = Some(crate::api_auth_wiring::test_gateway_api_auth());
 
         let server = BcsServer::new_allowing_private_outbound_for_tests(config);
 
@@ -396,23 +392,26 @@ mod tests {
     async fn public_constructor_does_not_install_test_group_session_signing_key() {
         let tmp = tempfile::TempDir::new().expect("temp dir");
         let mut config = BcsConfig::default();
-        config.gateway_principal.signing_key_env =
-            "BCS_TEST_GATEWAY_PRINCIPAL_SIGNING_KEY".to_string();
-        config.secret.provider = "noop".to_string();
+        // The explicit V1 chain is required before any side effect; the public
+        // constructor must still not seed the fixed TEST group-session key.
+        config.api.auth = Some(crate::api_auth_wiring::test_gateway_api_auth());
+        config.secret.provider = "env".to_string();
         config.session_files.backend.insert(
             "data_dir".to_string(),
             toml::Value::String(tmp.path().to_string_lossy().into_owned()),
         );
 
+        // Supply only the explicit gateway key through the configured env
+        // secret backend; the group-session key stays absent.
         unsafe {
             std::env::set_var(
-                "BCS_TEST_GATEWAY_PRINCIPAL_SIGNING_KEY",
+                "BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY",
                 "test-only-gateway-principal-signing-key",
             );
         }
         let server = BcsServer::new(config);
         unsafe {
-            std::env::remove_var("BCS_TEST_GATEWAY_PRINCIPAL_SIGNING_KEY");
+            std::env::remove_var("BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY");
         }
         let error = match server.build_router().await {
             Ok(_) => panic!("public constructor must not install the fixed test signing key"),
@@ -743,6 +742,7 @@ mod tests {
             "data_dir".to_string(),
             toml::Value::String(tmp.path().to_string_lossy().into_owned()),
         );
+        config.api.auth = Some(crate::api_auth_wiring::test_gateway_api_auth());
         let server = BcsServer::new_allowing_private_outbound_for_tests(config);
         let (tx, mut rx) = tokio::sync::mpsc::channel(1);
 
@@ -798,6 +798,7 @@ mod tests {
             "data_dir".to_string(),
             toml::Value::String(tmp.path().to_string_lossy().into_owned()),
         );
+        config.api.auth = Some(crate::api_auth_wiring::test_gateway_api_auth());
         let server = BcsServer::new_allowing_private_outbound_for_tests(config);
 
         let first = bot_ws_dispatch_state(&server.state);
@@ -823,6 +824,7 @@ mod tests {
             toml::Value::String(_tmp.path().to_string_lossy().into_owned()),
         );
         config.async_chat_run_timeout_ms = 5_000;
+        config.api.auth = Some(crate::api_auth_wiring::test_gateway_api_auth());
         let server = BcsServer::new_allowing_private_outbound_for_tests(config);
 
         let provider = server

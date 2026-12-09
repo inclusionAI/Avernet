@@ -512,7 +512,8 @@ mod tests {
         // Both commands have read the live Bot and now wait for authority.
         tokio_test::assert_pending!(sync.poll());
         drop(guard);
-        assert!(tokio_test::assert_ready!(retire.poll()).expect("retirement"));
+        // Retirement can await durable revocation before releasing its write guard.
+        assert!(retire.await.expect("retirement"));
         let result = tokio_test::assert_ready!(sync.poll()).expect("retired bot is a no-op");
         assert_eq!(result, OwnershipChange::unchanged(bot));
         let state = repo.authority_state().read().await;

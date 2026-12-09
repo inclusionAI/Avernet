@@ -3,6 +3,13 @@
 Read before pushing or changing test/CI gates. Commands below run from the
 repository root. Backend and other module guides select the affected checks.
 
+## Agent Documentation Gate
+
+Moving guidance can break existing links to files or sections. The E2E quality
+workflow checks active agent docs, including the root `docs/agents/*.md` guides,
+for relative links, Markdown heading anchors, and local script paths. Run
+`python3 -I scripts/check_agent_docs.py` after moving guidance.
+
 ## Pre-push Module Selection
 
 Install the repository hooks separately in every Git worktree:
@@ -20,6 +27,12 @@ corresponding added line with the matched sensitive value partially masked,
 alongside its file, line, and rule, so authors can locate and remove it without
 leaking the complete credential into terminal or CI logs. This check is always
 enabled and is independent of the lint/test mode below.
+
+Use explicit dummy placeholders (for example `dummy`) for test credentials,
+not realistic-looking fixed secrets. JavaScript/TypeScript zero-argument
+member calls are runtime references only when they occupy the complete
+assignment value; literal arguments, fallbacks and concatenations do not
+receive that exemption. Recognizable provider tokens remain blocked.
 
 By default the pre-push hook runs in **lint-only** mode: for changed Python
 modules it runs the fast `python_sast_local.sh` SAST/lint gate, but skips the
@@ -80,7 +93,12 @@ owns a Backend job. The dedicated workflow has no `on.paths` filter: every
 matching `pull_request`/`push` event creates the workflow and its
 `Backend unit tests` job, the change-detection step always runs, and only the
 setup/test/upload steps are skipped when no Backend-relevant path changed; the
-detection job then reports success. BCS-only edits to the shared workflow
+detection job then reports success. Backend-relevant paths include
+`apps/backend/`, `apps/evolution/`, `packages/genome-contracts/`, the Legacy
+Skill compatibility entrypoint and the dedicated Backend workflow. The workflow
+pathspec regression tests live in
+`singlebox/ci/tests/test_unit_test_workflow_diff.py`.
+BCS-only edits to the shared workflow
 therefore do not run full Backend tests, while Backend workflow edits still run
 the unchanged gate.
 
@@ -90,11 +108,16 @@ tree changes are outside the natural boundary of a pre-push hook.
 The unified `singlebox/ci/singlebox_coverage.sh` starts one standalone product
 stack and reuses it for Backend acceptance and BCS user-story E2E. BCS runs as
 an LLVM-instrumented server; the gate requires all BCS E2E stories to pass,
-runtime line coverage of at least 54%, method coverage of at least 48%,
+runtime line coverage of at least 60%, method coverage of at least 56%,
 100% HTTP endpoint and bcs-cli leaf-command coverage, and E2E changed-line
 coverage above 65% for changes with at least 20 instrumentable changed lines in
 the BCS E2E scope (no exemption; smaller or out-of-scope changes are reported
-only). BCS reports merge with `--failure-mode all`: one truncated runtime
+only). Within measured Rust files, the [item classifier](../../apps/bcs/scripts/rust_test_cfg.py)
+excludes complete lines of recognized items only when their `cfg` requires
+`test` or a BCS test feature (`test-utils`, `test-support`). For example,
+`any(test, unix)` remains in scope because it also builds on production Unix.
+Unrecognized conditions and uncertain item boundaries do not justify an exclusion.
+BCS reports merge with `--failure-mode all`: one truncated runtime
 profile does not poison the remaining valid profiles, and the report still
 fails closed when aggregation produces no valid coverage. Its canonical
 artifacts are copied to `singlebox/.dependencies/coverage/singlebox/reports/bcs/`

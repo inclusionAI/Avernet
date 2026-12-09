@@ -12,10 +12,20 @@ export type SpaceBot = {
   botType?: string | null;
   hasServiceBot?: boolean;
   unambiguousEnvironment?: boolean;
+  /** Exact directory identity for host consumers that persist per-Bot settings. */
+  directoryId?: string;
+  entityId?: string;
+  ownerVerified?: boolean;
+  /** Host-verified explicit collaboration for the requesting actor; display only. */
+  isCollaborator?: boolean;
 };
 export type TeamclawBotDirectory = (input: {
   identity: RequestIdentity;
   space: AccessibleSpace;
+  target?: Pick<SpaceBot, 'ownerId' | 'botId' | 'env'>;
+  /** Batch exact lookups retain the single-target ambiguity rejection for each logical Bot. */
+  targets?: readonly Pick<SpaceBot, 'ownerId' | 'botId' | 'env'>[];
+  includeDirectoryIdentity?: boolean;
 }) => Promise<SpaceBot[]>;
 export type TeamclawScope = {
   identity: RequestIdentity;

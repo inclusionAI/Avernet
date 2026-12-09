@@ -1,39 +1,50 @@
-# BCN 评测案例
+# BCN 本地评测案例
 
-[case.template.md](case.template.md) 用于人工编写或后续自动生成 Case，格式沿用单 Agent 模板。模板含占位内容和未实现的代码 Judge，不能直接作为正式案例运行。
+每个案例包含一份任务与评分规则（`case.md`），以及一套被测 Agent 的成员模板（`profiles/`）。首次验证成员间通信可运行两人直聊案例；验证文件分发与工作区 Skill 可运行批次编号查询；比较不同协作策略可运行报价选择。
 
-一套完整评测资产：
+## 案例列表
 
-```text
-<任务目录>/
-├── case.md
-└── profiles/
-    ├── bots.json
-    ├── manager/
-    └── worker/
-```
+下表列出案例设计对应的策略。除 Solo 报价案例外，均使用案例目录下的默认 Profile。
 
-生成步骤：
+| 案例 | 执行策略 | 成员数 | 验证内容 | 评分 |
+| --- | --- | ---: | --- | --- |
+| [00 主从连通性](task_00_connectivity/case.md) | manager-worker | 2 | 派工、成员回复、协调员交付 | 代码 |
+| [01 用户反馈功能方案](task_01_singlebox_feedback_plan/case.md) | manager-worker | 5 | 综合产品、研发、验证和客服意见形成方案 | 代码 10%，模型 90% |
+| [02 疏散路线决策](task_02_evacuation_routes/README.md) | manager-worker | 4 | 汇合分散的路线信息，评估成员最终选择；案例说明含来源与许可 | 代码 |
+| [03 供应商报价选择](task_03_quote_selection/case.md) | solo、manager-worker、peer-to-peer、a2a | 1 或 2 | 比较同一采购题在不同策略下的交付 | 代码 |
+| [04 对等群连通性](task_04_peer_connectivity/case.md) | peer-to-peer | 2 | 双向路由、回执送达及入口成员收卷 | 代码 |
+| [05 两人直聊连通性](task_05_a2a_connectivity/case.md) | a2a | 2 | 专家生成回执，入口收到并交付 | 代码 |
+| [06 预置文件与 Skill 连通性](task_06_workspace_connectivity/case.md) | a2a | 2 | 专家按工作区 Skill 读取批次文件，入口回复批次编号 | 代码 |
 
-1. 复制模板为 `<任务目录>/case.md`，填写任务、预期行为和评分规则。`id` 使用字母、数字、下划线或连字符，并与任务目录命名保持一致。
-2. 按任务选择 `automated`、`llm_judge` 或 `hybrid`。实现所需代码 Judge，填写具体 Rubric；替换全部占位内容，删除生成说明注释及不适用章节。Hybrid 默认代码/模型各50%，可用 `grading_weights` 调整；Rubric 内部权重另行定义并合计100%。
-3. 配套完整 Profile：可从下方现有案例复制再调整。`profiles/bots.json` 的 `entry_member` 指向一个成员的 `profile` 别名，每个 `source` 目录至少包含 AGENTS.md、IDENTITY.md、KNOWLEDGE.md，并保留该成员实际需要的其他资源。Case 不定义入口成员，不重复声明模型评分维度。
-4. 先用 `--check` 验证结构，再在基础服务已启动的环境执行。结构校验不会判断任务质量、占位内容或 Judge 业务正确性；生成器必须先完成这些内容。
+## 运行批次编号查询
 
-在 Avernet 根目录校验：
+在 Avernet 仓库根目录执行。首次使用请先完成[环境准备](../../clawweb-skills/clawevolve-skills/clawbench-bcn/README.md#环境准备)。Backend 和 BCS 已健康时可直接运行评测。
 
 ```bash
-python3 apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bench.py run --mode local \
-  --bench-dir apps/evolverun/bench-case/bcn-bench-case/<任务目录> --check
+BENCH=apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bench.py
+CASES=apps/evolverun/bench-case/bcn-bench-case
+python3 "$BENCH" run --mode local --strategy a2a --bench-dir "$CASES/task_06_workspace_connectivity"
 ```
 
-实际评测移除 `--check`。完整启动、查看结果和报告流程见 [Skill README](../../clawweb-skills/clawevolve-skills/clawbench-bcn/README.md)。
+用户问“这批货的批次编号是什么？”入口成员 lead 咨询 expert。expert 读取本地 Skill 和批次文件，返回编号，lead 随后向用户交付。该案例得 1 分要求评分器在同一次咨询中找到专家成功读取两个文件的记录，并核对回执送达和最终答案。
 
-已有案例：
+以下为一次实测输出节选：
 
-| 案例 | 目标 | 评分方式 |
-| --- | --- | --- |
-| [task_00_connectivity](task_00_connectivity/case.md) | 两成员派发、回复与正式完成 | automated |
-| [task_01_singlebox_feedback_plan](task_01_singlebox_feedback_plan/case.md) | 五成员共同制定业务方案 | hybrid |
+```text
+[10:39:04] 执行结果: completed
+[10:39:05] 本次Bot已停止，端口退出检查通过
+[10:39:05] 执行代码评分
+[10:39:06] 执行=completed；评分=completed；得分=1.0
+[10:39:06] evaluation-request.json 已就绪；等待独立评测 Agent 生成报告
+```
 
-Case/Profile 成套生成和维护。当前 `workspace_files` 仅支持空列表；评分依据只保留在评测端，只有 Prompt 下发给被测群。
+终端会打印运行目录。查看 `result.json` 可确认本次得分，`artifacts/final.md` 保存正式交付，`artifacts/transcript.json` 可用于核对成员调用和回复。详细报告另行生成。四种策略的启动命令和评分状态见[运行手册](../../clawweb-skills/clawevolve-skills/clawbench-bcn/README.md)。
+
+## 编写案例
+
+1. 从[案例模板](case.template.md)创建 `task_<编号>_<名称>/case.md`，填写与目录名一致的 ID、用户 Prompt、预期行为及评分规则。Runner 将 Prompt 发给被测团队，参考答案和评分代码留在评测端。
+2. 在 `profiles/bots.json` 中声明成员。每个成员的 `source` 指向模板目录，`entry_member` 引用入口成员的 `profile` 别名。每份成员模板包含 `AGENTS.md`、`IDENTITY.md` 和 `KNOWLEDGE.md`。
+3. 将任务材料放在对应成员的 `files/` 下，业务 Skill 放在 `skills/<技能名>/SKILL.md`，填写 YAML 的 `name` 和 `description`。启动时 Runner 将整份成员目录复制到本次独立 workspace，保留相对路径。OpenClaw 自动发现工作区 Skill，无需预注册。`bots.json` 的 `skills` 字段用于声明 BCS 能力标签。Case 的 `workspace_files` 可省略，填写时仅支持空列表。
+4. 用对应运行命令加 `--check` 校验 Case 和 Profile 结构，再去掉该参数实跑。结构检查不会启动 Agent 或执行评分。
+
+[批次文件](task_06_workspace_connectivity/profiles/expert/files/batch.json)和[配套 Skill](task_06_workspace_connectivity/profiles/expert/skills/receipt-check/SKILL.md)展示了资源应放置的位置。多个成员需要相同静态输入时，可分别放入各自模板；各 workspace 中的副本独立。

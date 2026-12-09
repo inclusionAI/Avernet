@@ -3,7 +3,7 @@
 //! DocumentCas with private versions, exact EQ and create-if-absent.
 //!
 //! The version space is split into bands of 10^9 per epoch: a Worker commits at
-//! `epoch × 10^9 + commit_seq`, a seal jumps to `epoch × 10^9`, a Connector claim
+//! `epoch × 10^9 + commit_seq`, a seal jumps to `epoch × 10^9`, a Connector takeover
 //! to `holder_epoch × 10^9`, and every other write uses `read + 1` inside the band
 //! it read. Written with `WriteCondition::Newer` ("greater wins, equal rejected").
 
@@ -35,7 +35,7 @@ pub fn seal(epoch: WorkerEpoch) -> Result<Version, StoreError> {
     band_start(epoch.0).map(Version)
 }
 
-/// A Connector claim of a dispatch: `new_holder_epoch × 10^9`.
+/// A Connector claim using the GT fence (in particular a takeover): `new_holder_epoch × 10^9`.
 pub fn claim(new_holder_epoch: HolderEpoch) -> Result<Version, StoreError> {
     band_start(new_holder_epoch.0).map(Version)
 }

@@ -11,14 +11,14 @@ import jwt
 from injector import singleton
 
 from agentclaw.community.adapters.http.openapi_v1.dependencies import PRINCIPAL_HEADER
+from agentclaw.community.api.task.todo_artifact_query_service import (
+    TodoArtifactQueryServiceProtocol,
+)
 from agentclaw.community.api.task.todo_artifact_service import (
     TodoArtifactServiceProtocol,
 )
-from agentclaw.community.core.bot_public.catalog_metadata import (
-    BotCatalogAddress,
-    BotCatalogMetadata,
-    BotCatalogMetadataPage,
-    BotCatalogMetadataServiceProtocol,
+from agentclaw.community.api.task.todo_source_service import (
+    TodoSourceServiceProtocol,
 )
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.task.todos import (
@@ -47,6 +47,20 @@ from agentclaw.community.core.task.todos.models import (
     TodoRecord,
     TodoStatus,
 )
+from agentclaw.community.core.task.todos.product_creation_models import (
+    EnsureProductColletResult,
+    TodoProductColletStatus,
+)
+from agentclaw.community.core.task.todos.product_creation_protocol import (
+    TodoProductCreationServiceProtocol,
+)
+from agentclaw.community.core.task.todos.source_models import (
+    TodoSourceDraft,
+    TodoSourceInput,
+    TodoSourceProject,
+    TodoSourceWorkItem,
+)
+from agentclaw.community.core.task.todos.stage_models import TodoStageRecord
 from agentclaw.community.core.task.todos.collaboration.protocol import (
     TodoCollaborationContextRequest,
     TodoCollaborationEventRequest,
@@ -155,24 +169,6 @@ class _FixedBots:
         ]
 
 
-class _FixedBotCatalogMetadata:
-    def search_public_bot_metadata(self, **kwargs):
-        items = tuple(
-            BotCatalogMetadata(
-                address=BotCatalogAddress(
-                    bot_id=bot_uuid.rsplit(":", 1)[0],
-                    entity_id=bot_uuid.rsplit(":", 1)[1],
-                ),
-                kind="bot",
-                bot_uuid=bot_uuid,
-                actor_kind="bot",
-                visibility="public",
-            )
-            for bot_uuid in kwargs["bot_uuids"]
-        )
-        return BotCatalogMetadataPage(total=len(items), items=items)
-
-
 def _artifact_record(
     *, kind: TodoArtifactKind = TodoArtifactKind.TEXT
 ) -> TodoArtifactRecord:
@@ -207,6 +203,17 @@ def _artifact_record(
     )
 
 
+class _FixedTodoArtifactQuery:
+    async def list_artifacts(self, **_kwargs: Any) -> tuple[TodoArtifactRecord, ...]:
+        return (_artifact_record(kind=TodoArtifactKind.FILE),)
+
+    async def read_file(self, **_kwargs: Any) -> TodoArtifactDownload:
+        return TodoArtifactDownload(
+            record=_artifact_record(kind=TodoArtifactKind.FILE),
+            payload=b"report",
+        )
+
+
 class _FixedTodoArtifacts:
     def issue_execution(self, **_kwargs: Any) -> TodoExecutionCredential:
         return TodoExecutionCredential(execution_id="todoexec_1", token="todo-token")
@@ -236,8 +243,64 @@ class _FixedTodoArtifacts:
         )
 
 
+class _FixedProductCreation:
+    """Factory for endpoint-slicing; real runtime Product calls stay isolated."""
+
+    def __init__(self, repository: _InMemoryTodos) -> None:
+        self._repository = repository
+
+    async def start_product_todo(self, **kwargs: Any) -> TodoRecord:
+        todo = self._repository.get_todo(
+            todo_id=kwargs["todo_id"],
+            actor_id=kwargs["actor_id"],
+        )
+        if todo.status is not TodoStatus.NOT_STARTED:
+            raise TodoStateConflictError("Only not-started Todos can run")
+        return _todo(status=TodoStatus.IN_PROGRESS)
+
+    async def ensure_product_collet(self, **_kwargs: Any) -> EnsureProductColletResult:
+        return EnsureProductColletResult(
+            status=TodoProductColletStatus.READY,
+            todo=_todo(status=TodoStatus.IN_PROGRESS),
+        )
+
+
+class _FixedTodoSources:
+    def list_projects(self, **_kwargs: Any) -> tuple[TodoSourceProject, ...]:
+        return (TodoSourceProject(id="dima-project-1", name="Todo Project"),)
+
+    def list_work_items(self, **kwargs: Any) -> tuple[TodoSourceWorkItem, ...]:
+        return (
+            TodoSourceWorkItem(
+                id="dima-task-1",
+                project_id=kwargs["project_id"],
+                category="task",
+                title="Import this Dima task",
+                status="处理中",
+                updated_at="2026-11-21T08:00:00Z",
+            ),
+        )
+
+    def load_work_item_draft(self, **kwargs: Any) -> TodoSourceDraft:
+        return TodoSourceDraft(
+            source_type="dima",
+            project_id=kwargs["project_id"],
+            work_item_id=kwargs["work_item_id"],
+            category="task",
+            title="Import this Dima task",
+            description="Full Dima work-item detail",
+            source_url="https://dima.example.invalid/work-items/dima-task-1",
+            source_updated_at="2026-11-21T08:00:00Z",
+        )
+
+
 def _bind_artifact_world(world) -> None:
     _enable_public_auth(world)
+    world.injector.binder.bind(
+        TodoArtifactQueryServiceProtocol,
+        to=_FixedTodoArtifactQuery(),
+        scope=singleton,
+    )
     world.injector.binder.bind(
         TodoArtifactServiceProtocol,
         to=_FixedTodoArtifacts(),
@@ -245,9 +308,18 @@ def _bind_artifact_world(world) -> None:
     )
 
 
+def _bind_source_world(world) -> None:
+    _enable_public_auth(world)
+    world.injector.binder.bind(
+        TodoSourceServiceProtocol,
+        to=_FixedTodoSources(),
+        scope=singleton,
+    )
+
+
 def _todo(
     *,
-    status: TodoStatus = TodoStatus.PENDING,
+    status: TodoStatus = TodoStatus.NOT_STARTED,
     context_id: str | None = None,
     todo_id: str = "todo_1",
 ) -> TodoRecord:
@@ -274,7 +346,7 @@ class _InMemoryTodos:
         self.todo = _todo(
             todo_id="todo_created",
             context_id=None,
-            status=TodoStatus.PENDING,
+            status=TodoStatus.NOT_STARTED,
         )
         self.todo = replace(
             self.todo,
@@ -291,6 +363,22 @@ class _InMemoryTodos:
         if self.todo.todo_id != kwargs["todo_id"]:
             raise TodoNotFoundError(f"Todo {kwargs['todo_id']} not found")
         return self.todo
+
+    def get_source_binding(self, *, todo_id: str) -> TodoSourceInput | None:
+        return None
+
+    def get_source_bindings(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, TodoSourceInput]:
+        return {}
+
+    def get_completed_at_by_todo_ids(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, datetime]:
+        return {}
+
+    def list_stages(self, *, todo_id: str) -> tuple[TodoStageRecord, ...]:
+        return ()
 
     def list_todos(self, **kwargs: Any) -> TodoPage:
         if self.todo.space_id != kwargs["space_id"]:
@@ -314,7 +402,10 @@ class _InMemoryTodos:
         return (self.todo,)[: kwargs["limit"]]
 
     def bind_context_if_pending(self, **kwargs: Any) -> TodoRecord:
-        if self.todo.status is not TodoStatus.PENDING or self.todo.collab_context_id:
+        if (
+            self.todo.status is not TodoStatus.NOT_STARTED
+            or self.todo.collab_context_id
+        ):
             raise TodoStateConflictError("Todo is not available for context binding")
         self.todo = replace(
             self.todo,
@@ -343,7 +434,7 @@ class _InMemoryTodos:
 def _bind_todo_world(
     world,
     *,
-    status: TodoStatus = TodoStatus.PENDING,
+    status: TodoStatus = TodoStatus.NOT_STARTED,
     context_id: str | None = None,
     seed_context: bool = False,
     seed_interaction: str | None = None,
@@ -355,12 +446,12 @@ def _bind_todo_world(
     binder.bind(TodoRepositoryProtocol, to=repository, scope=singleton)
     binder.bind(SpaceAccessServiceProtocol, to=_FixedSpaceAccess(), scope=singleton)
     binder.bind(BotRepository, to=_FixedBots(), scope=singleton)
+    binder.bind(TodoCollaborationPort, to=collaboration, scope=singleton)
     binder.bind(
-        BotCatalogMetadataServiceProtocol,
-        to=_FixedBotCatalogMetadata(),
+        TodoProductCreationServiceProtocol,
+        to=_FixedProductCreation(repository),
         scope=singleton,
     )
-    binder.bind(TodoCollaborationPort, to=collaboration, scope=singleton)
     binder.bind(
         TodoArtifactServiceProtocol,
         to=_FixedTodoArtifacts(),
@@ -450,7 +541,7 @@ def list_todos_forbidden():
 @endpoint_test(
     method="POST",
     path="/openapi/v1/collaboration/tasks/todos",
-    scenario="create_pending",
+    scenario="create_not_started",
     input=CaseInput(
         query_params={"user_id": _USER_ID},
         headers=_principal_headers(),
@@ -467,7 +558,7 @@ def list_todos_forbidden():
     ),
 )
 def create_todo_ok():
-    """A Space member creates a pending Todo for an eligible Bot."""
+    """A Space member creates a not-started Todo for an eligible Bot."""
 
 
 @endpoint_test(
@@ -493,8 +584,155 @@ def create_todo_validation_failed():
 
 @endpoint_test(
     method="GET",
+    path="/openapi/v1/collaboration/tasks/todos/sources/dima/projects",
+    scenario="list_visible_projects",
+    input=CaseInput(
+        query_params=QUERY,
+        headers=_principal_headers(),
+    ),
+    seed=_bind_source_world,
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "code": 200000,
+            "data": [
+                {
+                    "id": "dima-project-1",
+                    "name": "Todo Project",
+                    "kind": "project",
+                }
+            ],
+        },
+    ),
+)
+def list_dima_projects_ok():
+    """The authenticated Human can list their visible Dima projects."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/collaboration/tasks/todos/sources/dima/projects",
+    scenario="wrong_user",
+    input=CaseInput(
+        query_params={"user_id": "someone-else"},
+        headers=_principal_headers(),
+    ),
+    seed=_bind_source_world,
+    expect=ExpectError(status=403),
+)
+def list_dima_projects_forbidden():
+    """Dima projects cannot be read through another Human's identity."""
+
+
+@endpoint_test(
+    method="GET",
+    path=(
+        "/openapi/v1/collaboration/tasks/todos/sources/dima/projects/"
+        "{project_id}/work-items"
+    ),
+    scenario="list_project_work_items",
+    input=CaseInput(
+        path_params={"project_id": "dima-project-1"},
+        query_params={**QUERY, "space_id": _SPACE_ID, "query": "Import"},
+        headers=_principal_headers(),
+    ),
+    seed=_bind_source_world,
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "code": 200000,
+            "data": [
+                {
+                    "id": "dima-task-1",
+                    "project_id": "dima-project-1",
+                    "category": "task",
+                }
+            ],
+        },
+    ),
+)
+def list_dima_work_items_ok():
+    """The authenticated Human can search selectable Dima work items."""
+
+
+@endpoint_test(
+    method="GET",
+    path=(
+        "/openapi/v1/collaboration/tasks/todos/sources/dima/projects/"
+        "{project_id}/work-items"
+    ),
+    scenario="wrong_user",
+    input=CaseInput(
+        path_params={"project_id": "dima-project-1"},
+        query_params={"user_id": "someone-else", "space_id": _SPACE_ID},
+        headers=_principal_headers(),
+    ),
+    seed=_bind_source_world,
+    expect=ExpectError(status=403),
+)
+def list_dima_work_items_forbidden():
+    """Dima work items cannot be searched through another Human's identity."""
+
+
+@endpoint_test(
+    method="GET",
+    path=(
+        "/openapi/v1/collaboration/tasks/todos/sources/dima/projects/"
+        "{project_id}/work-items/{work_item_id}"
+    ),
+    scenario="load_editable_draft",
+    input=CaseInput(
+        path_params={
+            "project_id": "dima-project-1",
+            "work_item_id": "dima-task-1",
+        },
+        query_params=QUERY,
+        headers=_principal_headers(),
+    ),
+    seed=_bind_source_world,
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "code": 200000,
+            "data": {
+                "source_type": "dima",
+                "project_id": "dima-project-1",
+                "work_item_id": "dima-task-1",
+                "title": "Import this Dima task",
+            },
+        },
+    ),
+)
+def get_dima_work_item_draft_ok():
+    """One selected Dima item becomes editable Todo fields."""
+
+
+@endpoint_test(
+    method="GET",
+    path=(
+        "/openapi/v1/collaboration/tasks/todos/sources/dima/projects/"
+        "{project_id}/work-items/{work_item_id}"
+    ),
+    scenario="wrong_user",
+    input=CaseInput(
+        path_params={
+            "project_id": "dima-project-1",
+            "work_item_id": "dima-task-1",
+        },
+        query_params={"user_id": "someone-else"},
+        headers=_principal_headers(),
+    ),
+    seed=_bind_source_world,
+    expect=ExpectError(status=403),
+)
+def get_dima_work_item_draft_forbidden():
+    """Dima detail cannot be loaded through another Human's identity."""
+
+
+@endpoint_test(
+    method="GET",
     path="/openapi/v1/collaboration/tasks/todos/{todo_id}",
-    scenario="get_pending",
+    scenario="get_not_started",
     input=CaseInput(
         path_params={"todo_id": "todo_1"},
         query_params={"user_id": _USER_ID},
@@ -503,11 +741,11 @@ def create_todo_validation_failed():
     seed=lambda world: _bind_todo_world(world),
     expect=ExpectSuccess(
         status=200,
-        json_contains={"code": 200000, "data": {"status": "pending"}},
+        json_contains={"code": 200000, "data": {"status": "not_started"}},
     ),
 )
 def get_todo_ok():
-    """The owner reads a pending Todo."""
+    """The owner reads a not-started Todo."""
 
 
 @endpoint_test(
@@ -529,7 +767,7 @@ def get_todo_not_found():
 @endpoint_test(
     method="POST",
     path="/openapi/v1/collaboration/tasks/todos/{todo_id}/run",
-    scenario="dispatch_pending",
+    scenario="dispatch_not_started",
     input=CaseInput(
         path_params={"todo_id": "todo_1"},
         query_params={"user_id": _USER_ID},
@@ -542,12 +780,12 @@ def get_todo_not_found():
         status=200,
         json_contains={
             "code": 200000,
-            "data": {"status": "in_progress", "collab_context_id": "context_todo_1"},
+            "data": {"status": "in_progress"},
         },
     ),
 )
 def run_todo_ok():
-    """Starting attaches the B collaboration Context."""
+    """Starting prepares the Product runtime and advances the Todo."""
 
 
 @endpoint_test(

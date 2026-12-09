@@ -9,13 +9,30 @@ use crate::routes;
 use crate::state::HttpAppState;
 
 pub fn build_router(state: HttpAppState) -> Router {
+    let (legacy, delivery) = split_router(state);
+    legacy.merge(delivery)
+}
+
+/// Compatibility constructor for hosts that compose the legacy and v1 stacks separately.
+pub fn split_router(state: HttpAppState) -> (Router, Router) {
+    (build_legacy_router(state.clone()), standalone_delivery_router(state))
+}
+
+/// The production host mounts this router separately from its v1 tracing stack.
+pub fn build_legacy_router(state: HttpAppState) -> Router {
     mount_channel_http_ingress(build_api_routes(), &state)
         .route("/health", get(routes::health::health))
         .with_state(state)
 }
 
+fn standalone_delivery_router(state: HttpAppState) -> Router {
+    bcs_api_http::message_delivery_router(state.services.message_flow.clone(), std::sync::Arc::new(state))
+}
+
 pub fn build_api_router(state: HttpAppState) -> Router {
-    mount_channel_http_ingress(build_api_routes(), &state).with_state(state)
+    mount_channel_http_ingress(build_api_routes(), &state)
+        .with_state(state.clone())
+        .merge(standalone_delivery_router(state))
 }
 
 fn mount_channel_http_ingress(
@@ -44,6 +61,7 @@ fn channel_http_method_router(method: ChannelHttpMethod) -> MethodRouter<HttpApp
 fn build_api_routes() -> Router<HttpAppState> {
     Router::new()
         .merge(routes::collaboration_drafts::router())
+        .route("/tasks/dispatch", post(routes::task_handle::dispatch).layer(DefaultBodyLimit::max(8 * 1024 * 1024)))
         .route("/tasks/status", post(routes::task_handle::status))
         .route("/tasks/cancel", post(routes::task_handle::cancel))
         .route("/manifest", get(routes::manifest::get_manifest))
@@ -150,6 +168,10 @@ fn build_api_routes() -> Router<HttpAppState> {
                 .post(routes::providers::register_provider_bot),
         )
         .route(
+            "/providers/{provider_id}/bot-detail",
+            get(routes::providers::get_provider_bot),
+        )
+        .route(
             "/providers/{provider_id}/bots/by-task-modes",
             get(routes::providers::list_provider_bots_by_task_modes),
         )
@@ -221,16 +243,6 @@ fn build_api_routes() -> Router<HttpAppState> {
             "/friends/requests/{id}/reject",
             post(routes::friends::reject_friend_request),
         )
-        .route(
-            "/collaboration/friend-connections/requests",
-            post(routes::friend_connections::create_friend_request)
-                .get(routes::friend_connections::list_friend_requests),
-        )
-        .route("/collaboration/friend-connections/requests/{id}/accept", post(routes::friend_connections::accept_friend_request))
-        .route("/collaboration/friend-connections/requests/{id}/reject", post(routes::friend_connections::reject_friend_request))
-        .route("/collaboration/friend-connections/requests/{id}/cancel", post(routes::friend_connections::cancel_friend_request))
-        .route("/collaboration/friend-connections/{actor}", delete(routes::friend_connections::revoke_friend))
-        .route("/collaboration/friend-connections", get(routes::friend_connections::list_friends_by_actor))
         .route("/bots/search", get(routes::bots::search_bots))
         .route(
             "/bots/{id}/admission",
@@ -405,11 +417,6 @@ fn build_api_routes() -> Router<HttpAppState> {
         )
         .route("/sessions/{sid}/chat", post(routes::sessions::session_chat))
         .route("/admin/message-delivery/policy", get(routes::delivery_policy::get).put(routes::delivery_policy::put))
-        .route("/openapi/v1/collaboration/messages/{message_id}/deliveries", get(routes::message_deliveries::get))
-        .route("/openapi/v1/collaboration/sessions/{session_id}/message-deliveries/query", post(routes::message_deliveries::query))
-        .route("/openapi/v1/collaboration/messages/{message_id}/deliveries/{delivery_id}/cancel", post(routes::message_deliveries::cancel_one))
-        .route("/openapi/v1/collaboration/messages/{message_id}/deliveries/{delivery_id}/resolve", post(routes::message_deliveries::resolve_one))
-        .route("/openapi/v1/collaboration/messages/{message_id}/deliveries/cancel", post(routes::message_deliveries::cancel_message))
         .route(
             "/sessions/{sid}/messages",
             get(routes::sessions::get_session_messages),

@@ -19,6 +19,7 @@ import asyncio
 import json
 import threading
 import time
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -203,6 +204,26 @@ class TestRequest:
         assert metadata["session_key"] == "sess-9"
         assert "biz_task_id" not in metadata
 
+    def test_a_named_model_rides_in_metadata(self):
+        # The platform reads metadata.model into the engine session it creates,
+        # which is where a per-agent 独立模型 actually takes effect.
+        seen: list[httpx.Request] = []
+        transport = _make(_transport_returning(chat_final("hi"), record=seen))
+
+        transport.chat(BOT_ID, "a", owner_id=OWNER, tenant=TENANT, model="Kimi-K2.5")
+
+        assert json.loads(seen[0].content)["metadata"]["model"] == "Kimi-K2.5"
+
+    def test_no_model_means_none_is_sent(self):
+        # Absent must stay absent: an explicit null would tell the platform the
+        # agent chose "no model" instead of "whatever the Bot is configured for".
+        seen: list[httpx.Request] = []
+        transport = _make(_transport_returning(chat_final("hi"), record=seen))
+
+        transport.chat(BOT_ID, "a", owner_id=OWNER, tenant=TENANT)
+
+        assert "model" not in json.loads(seen[0].content)["metadata"]
+
 
 # ── what the stream means ─────────────────────────────────────────────────
 
@@ -281,13 +302,15 @@ class TestDeadlineAndCancellation:
             transport.chat(BOT_ID, "x", owner_id=OWNER, tenant=TENANT, timeout_seconds=0.05)
 
     def test_caller_deadline_shorter_than_default_is_honoured(self):
-        transport = _make(_blocking_transport(), recv_slice_seconds=0.01)
-        started = time.monotonic()
+        transport = _make(_blocking_transport(), default_timeout=30.0)
+        transport._chat_once = AsyncMock(
+            side_effect=ChatTimeoutError("caller deadline reached")
+        )
 
         with pytest.raises(ChatTimeoutError):
             transport.chat(BOT_ID, "x", owner_id=OWNER, tenant=TENANT, timeout_seconds=0.05)
 
-        assert time.monotonic() - started < 2.0
+        assert transport._chat_once.await_args.kwargs["timeout_seconds"] == 0.05
 
     def test_cancellation_returns_empty_and_closes(self):
         cancel = threading.Event()

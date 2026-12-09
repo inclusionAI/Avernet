@@ -626,7 +626,7 @@ impl bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoPort for 
         use bcs_service_api::port::repo::message_delivery::DeliveryLookup as Q;
         if let Q::TaskPrefixes { ref prefixes, retained_after_ms, ref legacy_intents } = scope {
             if prefixes.is_empty() || prefixes.len() > 20 { return Err(bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoError::Invalid("invalid task batch".into())); }
-            let rows = self.list_deliveries(None).await?;
+            let rows = self.task_lookup_history().await?;
             let mut found = std::collections::BTreeMap::new();
             for prefix in prefixes {
                 for row in crate::task_lookup::memory(&rows, prefix, retained_after_ms, legacy_intents)? { found.insert(row.delivery_id.clone(), row); }
@@ -634,7 +634,7 @@ impl bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoPort for 
             return Ok(found.into_values().collect());
         }
         if let Q::TaskPrefix { ref prefix, retained_after_ms, ref legacy_intents } = scope {
-            return crate::task_lookup::memory(&self.list_deliveries(None).await?, prefix, retained_after_ms, legacy_intents);
+            return crate::task_lookup::memory(&self.task_lookup_history().await?, prefix, retained_after_ms, legacy_intents);
         }
         if matches!(&scope, Q::Ids(ids) if ids.len() > 8) { return Err(bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoError::Invalid("delivery recovery batch too large".into())); }
         if let Q::CanonicalRun {bot, session, run} = &scope {
@@ -751,6 +751,17 @@ impl bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoPort for 
 }
 
 impl MemoryMessageRepo {
+    async fn task_lookup_history(&self) -> Result<Vec<bcs_domain::message_delivery::PersistedMessageDelivery>, bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoError> {
+        use bcs_service_api::port::repo::message_delivery::TASK_HANDLE_HISTORY_LIMIT;
+        let sessions = self.sessions.read().await;
+        let rows: Vec<_> = sessions.values().flat_map(|session| &session.deliveries)
+            .take(TASK_HANDLE_HISTORY_LIMIT + 1).collect();
+        if rows.len() > TASK_HANDLE_HISTORY_LIMIT {
+            return Err(bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoError::TaskHistoryLimit);
+        }
+        Ok(rows.into_iter().cloned().collect())
+    }
+
     async fn delivery_transaction(&self,
         changes: Vec<bcs_service_api::port::repo::message_delivery::DeliveryCompareAndSet>,
         admission: Vec<bcs_service_api::port::repo::message_delivery::AdmitMessageDeliveries>,

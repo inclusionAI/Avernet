@@ -69,15 +69,15 @@ def _record() -> BotPublishRecord:
     )
 
 
-def _probe_result() -> RuntimeLayoutProbeResult:
+def _probe_result(engine: str = "openclaw") -> RuntimeLayoutProbeResult:
     return RuntimeLayoutProbeResult(
         status=RuntimeLayoutProbeStatus.READY,
-        engine="openclaw",
+        engine=engine,
         layout_contract_version="skills-pool-p3-v1",
         preparation_id="preparation-1",
         evidence={
             "resolved_layout": {
-                "engine": "openclaw",
+                "engine": engine,
                 "layout_contract_version": "skills-pool-p3-v1",
                 "active_root": "/home/admin/.openclaw/workspace/skills",
                 "local_root": (
@@ -103,7 +103,7 @@ def _probe_result() -> RuntimeLayoutProbeResult:
     )
 
 
-def _runner(producer, *, ext=None):
+def _runner(producer, *, ext=None, engine="openclaw", **kwargs):
     ext_state = Mock()
     ext_state.owner_id.return_value = "u1"
     ext_state.get_latest_ext_snapshot.return_value = (
@@ -112,10 +112,11 @@ def _runner(producer, *, ext=None):
     )
     bot_service = Mock()
     bot_service.get_bot_by_address.return_value = {
+        "id": 1,
         "bot_id": "b1",
         "owner_id": "u1",
         "entity_id": "u1",
-        "active_engine": "openclaw",
+        "active_engine": engine,
         "env": "dev",
     }
     baas_service = Mock()
@@ -129,7 +130,7 @@ def _runner(producer, *, ext=None):
     projector = Mock()
     projector.project = AsyncMock()
     probe = Mock()
-    probe.probe_bot = AsyncMock(return_value=_probe_result())
+    probe.probe_bot = AsyncMock(return_value=_probe_result(engine))
     runner = BuildStageRunner(
         ext_state=ext_state,
         bot_service=bot_service,
@@ -138,14 +139,16 @@ def _runner(producer, *, ext=None):
         provider_behaviors=behaviors,
         runtime_projector=projector,
         runtime_layout_probe=probe,
+        **kwargs,
     )
     return runner, ext_state, projector, probe
 
 
 @pytest.mark.asyncio
-async def test_filesystem_producer_receives_one_fresh_observation() -> None:
+@pytest.mark.parametrize("engine", ["openclaw", "aicoding"])
+async def test_filesystem_producer_receives_one_fresh_observation(engine) -> None:
     producer = _Producer(filesystem=True)
-    runner, ext_state, projector, probe = _runner(producer)
+    runner, ext_state, projector, probe = _runner(producer, engine=engine)
 
     result = await runner.build(_record(), "operator")
 
@@ -154,7 +157,7 @@ async def test_filesystem_producer_receives_one_fresh_observation() -> None:
         bot_id="b1", owner_id="u1", scope=ProjectionScope(skills=True)
     )
     probe.probe_bot.assert_awaited_once_with(
-        bot_id="b1", user_id="u1", engine="openclaw"
+        bot_id="b1", user_id="u1", engine=engine, for_service_build=True
     )
     observation = producer.requests[0].layout_observation
     assert observation is not None
@@ -206,3 +209,18 @@ async def test_successful_retry_clears_stale_build_error_fields() -> None:
     assert result.status == PublishStatus.BUILT
     built_ext = ext_state.commit_built_artifact.call_args.kwargs["ext"]
     assert built_ext == {"keep": "value", "migration_path": "/snapshot/1"}
+
+
+@pytest.mark.asyncio
+async def test_build_rejects_in_flight_cli_delivery_before_projection() -> None:
+    producer = _Producer(filesystem=False)
+    in_flight = Mock(return_value=True)
+    runner, ext_state, projector, _ = _runner(producer, cli_delivery_in_flight=in_flight)
+
+    result = await runner.build(_record(), "owner")
+
+    assert result.status == PublishStatus.FAILED
+    in_flight.assert_called_once_with(_record().source_bot_pk)
+    projector.project.assert_not_awaited()
+    assert not producer.requests
+    ext_state.commit_built_artifact.assert_not_called()

@@ -54,9 +54,28 @@ fn edit(value: &mut Value, e: &JsonEdit) -> StoreResult<()> {
     }
     Ok(())
 }
+fn merge(target: &mut Value, patch: Value) {
+    if let Value::Object(fields) = patch {
+        if !target.is_object() {
+            *target = Value::Object(Default::default());
+        }
+        if let Value::Object(map) = target {
+            for (key, value) in fields {
+                if value.is_null() {
+                    map.remove(&key);
+                } else {
+                    merge(map.entry(key).or_insert(Value::Null), value);
+                }
+            }
+        }
+    } else {
+        *target = patch;
+    }
+}
 #[async_trait]
 impl JsonStorePlugin for Model {
     async fn get_json(&self, key: &str) -> StoreResult<Option<Versioned<Value>>> {
+        self.probe_call("r","json.get_json",key);
         let mut s = self.state.lock().unwrap();
         s.expire_values(key, self.time());
         s.kind(key, "json")?;
@@ -81,6 +100,7 @@ impl JsonStorePlugin for Model {
         m: JsonMutation,
         e: Expiry,
     ) -> StoreResult<WriteOutcome> {
+        self.probe_call("w","json.mutate_json",key);
         expiry(None, e, self.time())?;
         if let JsonMutation::Patch(edits) = &m {
             if edits.is_empty() {
@@ -121,6 +141,12 @@ impl JsonStorePlugin for Model {
         let expires = expiry(s.json.get(key).and_then(|x| x.expires), e, self.time())?;
         let next = match m {
             JsonMutation::Replace(value) => Some(value),
+            JsonMutation::Merge(patch) => {
+                let mut value = s.json[key].value.clone();
+                if !value.is_object() { return Err(invalid("merge requires an object")); }
+                merge(&mut value, Value::Object(patch));
+                Some(value)
+            }
             JsonMutation::Delete => None,
             JsonMutation::Patch(edits) => {
                 let mut value = s.json[key].value.clone();

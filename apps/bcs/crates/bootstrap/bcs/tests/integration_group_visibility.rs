@@ -58,6 +58,12 @@ fn create_test_config(bots_dir: &PathBuf) -> BcsConfig {
         "strict_container_validation": false,
         "bcs_endpoint": null,
         "default_visibility": null,
+        "api": {
+            "auth": {
+                "chain": ["gateway"],
+                "gateway": { "signing_key_secret": "bcs-api-principal-signing-key" }
+            }
+        },
         "logging": {
             "default_level": "info",
             "console": true,
@@ -1900,6 +1906,12 @@ async fn test_create_group_returns_chat_url() {
         "bcs_endpoint": null,
         "default_visibility": null,
         "botchat_url": "https://botchat.example.com",
+        "api": {
+            "auth": {
+                "chain": ["gateway"],
+                "gateway": { "signing_key_secret": "bcs-api-principal-signing-key" }
+            }
+        },
         "logging": {
             "default_level": "info",
             "console": true,

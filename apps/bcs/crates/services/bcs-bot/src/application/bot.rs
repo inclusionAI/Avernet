@@ -482,8 +482,8 @@ impl BotManagementService for Bot {
 
         let bot = self
             .registry
-            .get(&command.bot_id)
-            .await
+            .retirement_target(&command.bot_id)
+            .await?
             .ok_or_else(|| ServiceError::BotNotFound(command.bot_id.clone()))?;
         // 删除 (spec §8: "Bot 配置、状态、删除、onboard |
         // 使用当前角色"): a BUSINESS operation, so the gate

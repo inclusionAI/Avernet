@@ -91,6 +91,36 @@ def _env(name: str, fallback: str = "") -> str:
     return (os.environ.get(name) or os.environ.get(fallback) or "").strip()
 
 
+def _card_trace_id(message: NotifyMessage) -> str:
+    """Resolve the stable diagnostic ID for one DingTalk card attempt."""
+
+    return _trace_id(message.extra or {}, fallback="unknown")
+
+
+def _trace_id(*sources: object, fallback: str) -> str:
+    """Prefer a gateway trace ID and otherwise the stable card business ID."""
+
+    for source in sources:
+        for key in ("traceId", "trace_id", "traceid"):
+            value = (
+                source.get(key)
+                if isinstance(source, dict)
+                else getattr(source, key, None)
+            )
+            if value not in (None, ""):
+                return str(value)
+    return fallback
+
+
+def _dingtalk_account_id(recipient: str) -> str:
+    """Normalize a numeric employee ID to Ant Ding's six-digit width."""
+
+    value = recipient.strip()
+    if value.isascii() and value.isdigit():
+        return value.zfill(6)
+    return value
+
+
 class CommunityNotifySender(NotifySenderPlugin):
     """Community profile: log-only notification sender.
 
@@ -198,14 +228,16 @@ class DingTalkNotifySender(NotifySenderPlugin):
                     channel,
                 )
                 return None
+            trace_id = _card_trace_id(message)
             try:
                 return self._send_dingtalk_card(message)
             except Exception as exc:  # 永不抛异常 —— strict card 结果就是发送结果。
                 log.warning(
                     "[DingTalkNotifySender] strict DingTalk card failed "
-                    "(recipient=%s, title=%r): %s",
+                    "(recipient=%s, title=%r, traceid=%s): %s",
                     message.recipient,
                     message.title[:80],
+                    trace_id,
                     exc,
                 )
                 return None
@@ -218,10 +250,12 @@ class DingTalkNotifySender(NotifySenderPlugin):
             extra_keys = sorted(message.extra.keys()) if message.extra else []
             log.warning(
                 "[DingTalkNotifySender] dingtalk card failed "
-                "(recipient=%s, title=%r, extra keys=%s): %s",
+                "(recipient=%s, title=%r, extra keys=%s, "
+                "traceid=%s): %s",
                 message.recipient,
                 message.title[:80],
                 extra_keys,
+                _card_trace_id(message),
                 exc,
                 exc_info=True,
             )
@@ -276,8 +310,9 @@ class DingTalkNotifySender(NotifySenderPlugin):
     def _recipient_account_id(self, message: NotifyMessage) -> str:
         """Resolve the DingTalk recipient account for the active sender mode."""
         if self._config is not None:
-            return message.recipient
-        return _env("TASK_DISCOVERY_DINGTALK_ACCOUNT_ID") or message.recipient
+            return _dingtalk_account_id(message.recipient)
+        recipient = _env("TASK_DISCOVERY_DINGTALK_ACCOUNT_ID") or message.recipient
+        return _dingtalk_account_id(recipient)
 
     def _send_dingtalk_card(self, message: NotifyMessage) -> str | None:
         """Send one interactive card and return its business ID on success."""
@@ -316,6 +351,7 @@ class DingTalkNotifySender(NotifySenderPlugin):
         extra = message.extra or {}
         account_id = self._recipient_account_id(message)
         card_biz_id = extra.get("card_biz_id") or f"discover_things_{int(time.time())}"
+        trace_id = _trace_id(extra, fallback=str(card_biz_id))
         # card_data 由 _send_notification 填好（已含 click/session_url/workitem_*…）
         card_data = extra.get("card_data")
         if not card_data:
@@ -332,7 +368,7 @@ class DingTalkNotifySender(NotifySenderPlugin):
         # 惰性导入 corp 钉钉 SDK
         log.info(
             "[DingTalkNotifySender] sending card (recipient=%s, template=%s, "
-            "robot=%s, card_biz_id=%s, account_id=%s, "
+            "robot=%s, card_biz_id=%s, account_id=%s, traceid=%s, "
             "card_data_len=%d, credential_sources: ak_id=%s, ak_secret=%s, "
             "robot_code=%s, template_id=%s)",
             account_id,
@@ -340,6 +376,7 @@ class DingTalkNotifySender(NotifySenderPlugin):
             robot_code,
             card_biz_id,
             account_id,
+            trace_id,
             len(card_data),
             self._resolve_source("ak_id"),
             self._resolve_source("ak_secret"),
@@ -384,22 +421,25 @@ class DingTalkNotifySender(NotifySenderPlugin):
             log.warning(
                 "[DingTalkNotifySender] card sent but BUSINESS FAILURE "
                 "(ret_code=%s, recipient=%s, template=%s, robot=%s, "
-                "card_biz_id=%s) -> %s",
+                "card_biz_id=%s, traceid=%s) -> %s",
                 ret_code,
                 account_id,
                 template_id,
                 robot_code,
                 card_biz_id,
+                _trace_id(resp, resp_map, fallback=str(card_biz_id)),
                 json.dumps(resp_map, ensure_ascii=False),
             )
             return None
+        trace_id = _trace_id(resp, resp_map, fallback=str(card_biz_id))
         log.info(
             "[DingTalkNotifySender] card sent OK (recipient=%s, template=%s, "
-            "robot=%s, card_biz_id=%s) -> %s",
+            "robot=%s, card_biz_id=%s, traceid=%s) -> %s",
             account_id,
             template_id,
             robot_code,
             card_biz_id,
+            trace_id,
             json.dumps(resp_map, ensure_ascii=False),
         )
         return str(card_biz_id)

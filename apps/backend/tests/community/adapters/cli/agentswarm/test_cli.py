@@ -142,7 +142,7 @@ def test_submit_waits_and_prints_report(client, stub, tmp_path, capsys, monkeypa
     spec_path = tmp_path / "spec.json"
     spec_path.write_text(json.dumps({
         "goal": "ship it",
-        "agents": [{"name": "a1", "role": "worker"}],
+        "agents": [{"name": "a1", "role": "worker", "kind": "llm"}],
         "idempotency_key": "cli-1",
     }), encoding="utf-8")
     rc = agentswarm.main(
@@ -166,7 +166,7 @@ def test_submit_tenant_flag_beats_env(client, stub, tmp_path, capsys, monkeypatc
     spec_path = tmp_path / "spec.json"
     spec_path.write_text(json.dumps({
         "goal": "ship it",
-        "agents": [{"name": "a1", "role": "worker"}],
+        "agents": [{"name": "a1", "role": "worker", "kind": "llm"}],
     }), encoding="utf-8")
     rc = agentswarm.main(
         ["submit", "--spec", str(spec_path), "--tenant", TENANT],
@@ -183,7 +183,7 @@ def test_spec_tenant_used_when_no_override(client, stub, tmp_path, capsys):
     spec_path.write_text(json.dumps({
         "tenant": TENANT,
         "goal": "ship it",
-        "agents": [{"name": "a1", "role": "worker"}],
+        "agents": [{"name": "a1", "role": "worker", "kind": "llm"}],
     }), encoding="utf-8")
     rc = agentswarm.main(
         ["submit", "--spec", str(spec_path)],
@@ -203,7 +203,7 @@ def test_spec_tenant_conflict_with_env_warns(client, stub, tmp_path, capsys,
     spec_path.write_text(json.dumps({
         "tenant": "tenant-spec",
         "goal": "ship it",
-        "agents": [{"name": "a1", "role": "worker"}],
+        "agents": [{"name": "a1", "role": "worker", "kind": "llm"}],
     }), encoding="utf-8")
     capsys.readouterr()
     rc = agentswarm.main(
@@ -235,7 +235,7 @@ def test_submit_unresolved_tenant_maps_server_422_to_rc1(
     spec_path = tmp_path / "spec.json"
     spec_path.write_text(json.dumps({
         "goal": "ship it",
-        "agents": [{"name": "a1", "role": "worker"}],
+        "agents": [{"name": "a1", "role": "worker", "kind": "llm"}],
     }), encoding="utf-8")
     rc = agentswarm.main(["submit", "--spec", str(spec_path)], client=client)
     assert rc == 1

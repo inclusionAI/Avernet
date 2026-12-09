@@ -6,12 +6,41 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
 import uuid
-from a2a_story import A2aStory, Peer
-from caller_execution_story import free_port
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from a2a_story import A2aStory, Peer  # noqa: E402
+from caller_execution_story import free_port  # noqa: E402
+from local_principal_env import isolated_principal_env  # noqa: E402
+
+
+def mesh_down_send(story, peer, grpc_peer, server_log):
+    """The mesh endpoint refuses the connection: nothing reaches the agent and
+    the delivery is reported as outcome unknown, never resent on its own."""
+    grpc_peer.send_signal(signal.SIGTERM)
+    grpc_peer.wait(timeout=10)
+    assert grpc_peer.returncode == 0, "gRPC mock peer exited abnormally"
+    with peer.lock:
+        before = len(peer.requests)
+    sent = story.request("POST", "/sessions/" + story.stream_session + "/chat",
+                         {"message": "A2A question while the mesh is down"})
+    delivery_id = sent["queue_admission"]["deliveries"][0]["delivery_id"]
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if any("delivery outcome unknown" in line and delivery_id in line
+               for line in server_log.read_text(errors="replace").splitlines()):
+            break
+        time.sleep(0.1)
+    else:
+        raise AssertionError("A refused mesh connection was not reported as an unknown delivery outcome")
+    with peer.lock:
+        assert len(peer.requests) == before, "A request reached the agent although the mesh was down"
+    story.checks += 2
 
 
 def main():
@@ -70,10 +99,22 @@ def main():
                     "service_name": "lf.a2a.v1.A2AService"}]}
                 server_args = ["--trace-output", str(log_dir / "network-traces.json")]
                 config["logging"].setdefault("modules", {})["bcs_a2a_http"] = "debug"
+            # The printed default has no api.auth; the live V1 chain is explicit.
+            config["api"] = {"auth": {
+                "chain": ["gateway"],
+                "gateway": {
+                    "issuers": ["gateway", "backend"], "audience": "bcs", "key_id": "bare",
+                    "signing_key_secret": "bcs-api-principal-signing-key",
+                },
+            }}
             path = root / "config.json"
+            (root / "catalog-labels.toml").write_bytes((Path(__file__).resolve().parents[2] / "configs/catalog-labels.toml").read_bytes())
             path.write_text(json.dumps(config))
-            env = dict(os.environ, SERVER_ENV="local", CUSTOM_E2E_SIGNING_KEY=uuid.uuid4().hex,
+            principal_key = uuid.uuid4().hex
+            env = dict(os.environ, SERVER_ENV="local",
                        CUSTOM_E2E_BCN_GROUP_SESSION_WS_JWT=uuid.uuid4().hex)
+            env = isolated_principal_env(env, key=principal_key, prefix="CUSTOM_E2E_",
+                                         legacy_key_env="CUSTOM_E2E_SIGNING_KEY")
             story = A2aStory(base, "custombindingowner", peer,
                              cancel_via_workbench=bool(args.grpc_peer_binary))
             with (log_dir / "server.log").open("w") as log:
@@ -96,6 +137,7 @@ def main():
                     if args.grpc_peer_binary:
                         assert peer.rpc_methods == {"SendMessage", "SendStreamingMessage", "GetTask", "CancelTask", "SubscribeToTask"}, "gRPC story did not exercise every RPC"
                         assert grpc_peer.poll() is None, "gRPC mock peer exited during delivery"
+                        mesh_down_send(story, peer, grpc_peer, log_dir / "server.log")
                     print(f"{label} E2E: {story.checks} HTTP checks; streaming, polling, recovery and cancel passed")
                 finally:
                     try:

@@ -85,7 +85,8 @@ class DefaultSubagentFactory:
             return AvernetSubagent(spec, run, self._platform,
                                    agent_id=agent_id, attempt=attempt,
                                    ready_poll_timeout=ready_poll,
-                                   setup_delay_seconds=self._subagent_setup_delay)
+                                   setup_delay_seconds=self._subagent_setup_delay,
+                                   llm=self._llm)
         return LLMBackedSubagent(spec, run, self._llm, agent_id,
                                  attempt=attempt,
                                  setup_delay_seconds=self._subagent_setup_delay)
@@ -287,6 +288,14 @@ class DefaultSubagentFactory:
         return True
 
     def _sweep_legacy_belt(self, run: Run, agents) -> list[str]:
+        """Pre-ledger rows: the recorded bot_id, else the legacy two-part id.
+
+        Only values this agent can be shown to own are addressed — its recorded
+        ``bot_id``, and the historical ``bot_id_for(run, agent)`` derivation.
+        No three-part id is guessed here: the ledger sweep above already covers
+        every per-attempt persona, and a blind guess could reach a persona this
+        sweep has no evidence for.
+        """
         destroyed: list[str] = []
         from agentclaw.community.plugins.community.agentswarm.host import bot_id_for
 

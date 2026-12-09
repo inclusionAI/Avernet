@@ -36,7 +36,9 @@ run_integration_tests() {
     log_stage
     echo "[INTEGRATION] test-it: integration tests"
     mkdir -p "$REPORT_DIR"
-    _run_pytest uv run pytest tests/integration/ -v -m integration \
+    # The directory owns stage membership, including unmarked integration tests.
+    # An explicit selection replaces pytest.ini's default unit-only expression.
+    _run_pytest uv run pytest tests/integration/ -v -m "not e2e" \
         --junitxml="$REPORT_DIR/it.xml" \
         --cov=src/secbaas \
         --cov-report=xml:"$REPORT_DIR/cov-it.xml" \
@@ -49,12 +51,13 @@ run_integration_tests() {
 
 run_ci_tests() {
     log_stage
-    echo "[CI] test-ci: arch + unit + integration (exclude e2e-boot and e2e-asgi)"
+    echo "[CI] test-ci: architecture and non-integration tests"
     mkdir -p "$REPORT_DIR"
     _run_pytest uv run pytest tests/ \
         -v \
         --cov=src/secbaas \
         --ignore=tests/e2e \
+        --ignore=tests/integration \
         --junitxml="$REPORT_DIR/ci.xml" \
         --cov-report=xml:"$REPORT_DIR/cov-ci.xml" \
         --cov-report=html:"$REPORT_DIR/html-ci" \

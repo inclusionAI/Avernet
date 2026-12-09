@@ -97,6 +97,7 @@ from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
 )
 from agentclaw.community.core.devices.services.device_service import DeviceService
+from agentclaw.community.core.acli_clis.repository.delivery import CliDeliveryRepository
 from agentclaw.community.core.service_bot.services.deploy.teclaw_file_promotion import (
     TeclawFilePromotion,
 )
@@ -123,6 +124,9 @@ from agentclaw.community.core.service_bot.services.bot_process import (
     PersonalBotProcess,
     ServiceBotProcess,
 )
+from agentclaw.community.plugin_api.service_bot_release_audit import ServiceBotReleaseAuditPlugin
+from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.plugins.community.service_bot_release_audit import DatabaseServiceBotReleaseAudit
 from agentclaw.community.core.service_bot.services.bot_publish_service import BotPublishService
 from agentclaw.community.core.service_bot.services.service_artifact_lineage_reader import (
     ServiceArtifactLineageReader,
@@ -275,19 +279,14 @@ class ServiceBotModule(Module):
         )
 
     def configure(self, binder: Binder) -> None:
+        # Audit writes share the publication repository transaction in every profile.
+        binder.bind(ServiceBotReleaseAuditPlugin, to=DatabaseServiceBotReleaseAudit, scope=singleton)
         binder.bind(WorkspacePathFactory, to=WorkspacePathFactory, scope=singleton)
         # Offloads an oversized config_artifact out of the ac_bot_publish.ext
         # TEXT column into object storage; injected into the repo below.
         binder.bind(
             ConfigArtifactOffloader,
             to=ConfigArtifactOffloader,
-            scope=singleton,
-        )
-        # Single unified ORM impl — runs on prod OceanBase and SQLite
-        # via the injected DatabasePlugin (@inject ctor).
-        binder.bind(
-            BotPublishRepositoryProtocol,
-            to=UnifiedBotPublishRepository,
             scope=singleton,
         )
         binder.bind(
@@ -302,6 +301,16 @@ class ServiceBotModule(Module):
             to=OrmPublishOperationRepository,
             scope=singleton,
         )
+
+    @singleton
+    @provider
+    @inject
+    def publication_repository(
+        self, db: DatabasePlugin, offload: ConfigArtifactOffloader,
+        audit: ServiceBotReleaseAuditPlugin,
+    ) -> BotPublishRepositoryProtocol:
+        # Configured publication writes always get the selected audit Plugin.
+        return UnifiedBotPublishRepository(db, offload, audit)
 
     @singleton
     @provider
@@ -704,6 +713,7 @@ class ServiceBotModule(Module):
         publish_operation_repo: PublishOperationRepository,
         runtime_projector: ApiBotRuntimeProjectorProtocol,
         runtime_layout_probe: RuntimeLayoutProbeServiceProtocol,
+        cli_deliveries: CliDeliveryRepository,
     ) -> PublishFlowService:
         """Construct ``PublishFlowService``.
 
@@ -715,6 +725,7 @@ class ServiceBotModule(Module):
         OSS client) power the teclaw build-time file snapshot.
         """
         return PublishFlowService(
+            cli_delivery_in_flight=cli_deliveries.has_in_flight,
             employee_publication_provider=lambda: injector.get(DigitalEmployeePublicationProtocol),
             bot_publish_service=bot_publish_service,
             bot_build_service=bot_build_service,
@@ -752,6 +763,8 @@ class ServiceBotModule(Module):
         registry: HandlerRegistry,
         flow: PublishFlowService,
         task_queue_service: TaskQueueService,
+        publishes: BotPublishRepositoryProtocol,
+        bindings: DeviceBindingRepository,
     ) -> PublishTaskLifecycle:
         """Register the durable publish task handlers into the shared
         ``HandlerRegistry``. A singleton ``Lifecycle`` so discovery runs its

@@ -10,7 +10,7 @@ use std::sync::{Arc, atomic::Ordering};
 
 use bcs_config::resolve_env_str as resolve_env;
 use bcs_config_api::message_delivery::{BotDeliveryMode, DeliveryPolicy};
-use bcs_service_api::port::repo::session_speaking_lease::{AcquireLease, LeaseAcquire, SpeakingLeaseRepoPort as _SpeakingLeaseRepoPort};
+use bcs_service_api::port::repo::session_speaking_lease::{AcquireLease, LeaseAcquire};
 use bcs_service_api::WebSendLeaseClaim;
 use bcs_session_store::MemorySpeakingLeaseRepo;
 use bcs_service_api::{
@@ -91,7 +91,19 @@ fn ingress(actor: &str) -> AuthenticatedHumanCallerIngress {
     .expect("valid ingress")
 }
 
-struct CallerEnabledControlPlane { owner_driver: bool }
+struct CallerEnabledControlPlane {
+    owner_driver: bool,
+    worker_config: std::sync::Mutex<WorkerCallerConfig>,
+}
+
+#[derive(Clone, Copy)]
+enum WorkerCallerConfig { Enabled, Disabled, Unconfigured, Unavailable }
+
+impl CallerEnabledControlPlane {
+    fn new(owner_driver: bool) -> Self {
+        Self { owner_driver, worker_config: std::sync::Mutex::new(WorkerCallerConfig::Enabled) }
+    }
+}
 
 /// The pure-Owner deployment shape: every bot reads caller-unconfigured, so
 /// the session fences as a Plain group and the Human's speech is ordinary
@@ -141,14 +153,24 @@ impl BotControlPlaneCoreService for CallerUnconfiguredControlPlane {
 impl BotControlPlaneCoreService for CallerEnabledControlPlane {
     async fn get_caller_configuration(
         &self,
-        _bot_id: &str,
+        bot_id: &str,
         _env: &str,
     ) -> ServiceResult<Option<BotCallerConfiguration>> {
+        let enabled = if bot_id == "bot-observer" {
+            match *self.worker_config.lock().unwrap() {
+                WorkerCallerConfig::Enabled => true,
+                WorkerCallerConfig::Disabled => false,
+                WorkerCallerConfig::Unconfigured => return Ok(Some(BotCallerConfiguration { snapshot: None })),
+                WorkerCallerConfig::Unavailable => return Err(bcs_service_api::ServiceError::InternalError("test config unavailable".into())),
+            }
+        } else {
+            !self.owner_driver || bot_id != "bot-driver"
+        };
         Ok(Some(BotCallerConfiguration {
             snapshot: Some(CallerIdentitySnapshot {
                 source_revision: 1,
                 caller_identity: CallerIdentityConfig {
-                    enabled: !self.owner_driver || _bot_id != "bot-driver",
+                    enabled,
                     minimum_isolation: CallerMinimumIsolation::CallerContainer,
                 },
             }),
@@ -185,7 +207,6 @@ impl BotControlPlaneCoreService for CallerEnabledControlPlane {
 }
 
 struct Fixture {
-    support: support::FlowTestSupport,
     flow: Arc<BcsMessageFlow>,
     service: Arc<ManagedMessageDelivery>,
     handoff: Arc<HumanCallerDeliveryHandoff>,
@@ -207,6 +228,10 @@ async fn fixture_with_plane(
         if p.bot_uuid == "bot-driver" { p.role = ParticipantRole::Manager; }
         if p.bot_uuid == "bot-observer" { p.role = ParticipantRole::Worker; }
     }
+    let mut alice = group.participants.iter().find(|p| p.bot_uuid == "human_1").unwrap().clone();
+    alice.bot_uuid = "human_alice".into();
+    alice.bot_name = Some("Alice".into());
+    group.participants.push(alice);
     support.group.upsert(group.clone()).await.unwrap();
     let repo = Arc::new(MemoryMessageRepo::new().with_environment(resolve_env()));
     let service = Arc::new(ManagedMessageDelivery::new(repo.clone()));
@@ -237,7 +262,7 @@ async fn fixture_with_plane(
             handoff: handoff.clone() as Arc<dyn HumanCallerDeliveryHandoffService>,
             admission: service.clone(),
             control_plane: if caller_enabled_plane {
-                Arc::new(CallerEnabledControlPlane { owner_driver: false })
+                Arc::new(CallerEnabledControlPlane::new(false))
             } else {
                 Arc::new(CallerUnconfiguredControlPlane)
             },
@@ -250,7 +275,7 @@ async fn fixture_with_plane(
     policy.queue_ttl_ms = Some(300_000);
     let admin = CallerContext::Human(HumanActor { actor_id: "human_operator".into(), staff_no: "operator".into() });
     flow.replace_delivery_policy(admin, 0, policy).await.unwrap();
-    Fixture { support, flow, service, handoff, ledger }
+    Fixture { flow, service, handoff, ledger }
 }
 
 async fn dispatch_row(f: &Fixture) -> (String, bcs_domain::message_delivery::PersistedMessageDelivery) {

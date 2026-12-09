@@ -256,6 +256,7 @@ async def test_v6_upgrade_preserves_existing_records_and_does_not_enable_or_repl
     state.set_enabled("binding", False, now_ms=10000)
     with sqlite3.connect(path / "dws_hosting.sqlite3") as db:
         db.execute("ALTER TABLE executions DROP COLUMN review_json")
+        db.execute("DROP TABLE deferred_inbox")
         db.execute("PRAGMA user_version = 6")
         controls = db.execute(
             "SELECT enabled,epoch,rule_version,rule_text FROM bindings"
@@ -264,7 +265,7 @@ async def test_v6_upgrade_preserves_existing_records_and_does_not_enable_or_repl
     assert restored.model_dump() == old.model_dump()
     assert restored.review is None  # No backfilled reason for historical rejections.
     with sqlite3.connect(path / "dws_hosting.sqlite3") as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 8
         assert (
             db.execute(
                 "SELECT enabled,epoch,rule_version,rule_text FROM bindings"

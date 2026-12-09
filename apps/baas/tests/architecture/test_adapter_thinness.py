@@ -17,7 +17,7 @@ Derived from the Microkernel Architecture Constitution:
   4. Domain imports — adapters must not import from ``community.core.service``
      or ``community.domain`` at module level.
 
-KNOWN PRE-EXISTING VIOLATIONS (documented in RULES-MANIFEST.md):
+KNOWN PRE-EXISTING VIOLATIONS:
 - ``routers/open_api/dependencies.py`` — auth policy logic
 - ``routers/open_api/session_router.py`` — _check_app_type auth logic
 - ``_filter_headers`` duplicated in paas_facade_router.py and bot_http_router.py
@@ -144,7 +144,8 @@ def test_no_new_asyncio_orchestration_in_adapters():
     if known:
         warnings.warn(
             f"\nKnown asyncio orchestration in {len(known)} adapter file(s) "
-            f"(pre-existing debt, see RULES-MANIFEST.md):\n" + "\n".join(known)
+            f"(see _KNOWN_THINNESS_VIOLATIONS in this test module):\n"
+            + "\n".join(known)
         )
 
     if new:
@@ -188,7 +189,8 @@ def test_no_session_state_mutation_in_adapters():
     if known:
         warnings.warn(
             f"\nKnown session state mutations in {len(known)} adapter file(s) "
-            f"(pre-existing debt, see RULES-MANIFEST.md):\n" + "\n".join(known)
+            f"(see _KNOWN_THINNESS_VIOLATIONS in this test module):\n"
+            + "\n".join(known)
         )
 
     if new:

@@ -83,6 +83,9 @@ class _Repository:
         self.update_calls = []
         self.add_mcp_calls = []
 
+    def commit_capability_mutation(self, *, mutation, **_kwargs):
+        return mutation()
+
     def skill_batch(self, **_kwargs):
         return nullcontext()
 
@@ -366,6 +369,9 @@ class _DefaultResourceRepository(_ResourceRepository):
     def list_sets(self, **kwargs) -> list[dict]:
         self.list_set_calls.append(kwargs)
         return [{"id": "global-default", "is_default": True}]
+
+    def list_set_clis(self, **kwargs):
+        return []
 
     def get_set(self, **kwargs):
         return {

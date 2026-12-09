@@ -1,9 +1,13 @@
+import { pageRecoverySummaries } from './monitoring-page-recovery-summaries.js';
+import type { RecoveryReader } from '../services/monitoring/contracts.js';
 import { appendRecoveryResult } from "./monitoring-recovery-results.js";
 import type { MonitoringRecoveryResult } from "../services/monitoring/contracts.js";
 import type { IDatabase, Row } from "@avernet/clawweb-shared/server/db";
 import { CHECK_VERSION, DIAGNOSIS_VERSION, DIAGNOSIS_V3_VERSION, DIAGNOSIS_V4_VERSION, MonitoringError, type BotCheck, type DiagnosisEvent, type DiagnosisItem,
   type DiagnosisPage, type DiagnosisQuery, type MonitoringStore, type MonitoringTarget, type ResolvedReport, type MonitoringWindow } from "../services/monitoring/contracts.js";
 import { parseCheck, parseDiagnosis } from "../services/monitoring/validation.js";
+import { buildRecoveryTarget } from "../services/monitoring/session-recovery-trigger.js";
+import type { RecoveryRequest } from "../services/repair/session-recovery/contracts.js";
 import { CHECKS_TABLE, DIAGNOSES_TABLE, verifyMonitoringSchema } from "./monitoring-schema-check.js";
 
 import { target, targetKey, targetParams, targetWhere } from '../services/monitoring/target.js';
@@ -50,12 +54,12 @@ function checkFromRow(row: Row): BotCheck {
     checkedAt: iso(row.checked_at_ms), lastSuccessfulCheckAt: iso(row.last_successful_check_at_ms), status: row.status }, integer(row.checked_at_ms));
 }
 function item(event: DiagnosisEvent): DiagnosisItem {
-  const { eventId: _event, engine: _engine, runtimeIdentity: _runtimeIdentity, sessionNasPath: _sessionNasPath, ...result } = event;
+  const { eventId: _event, engine: _engine, runtimeIdentity: _runtimeIdentity, sessionNasPath: _sessionNasPath, diagnosticExt: _diagnosticExt, ...result } = event;
   return result;
 }
-// NAS metadata is first-write-only, not part of diagnosis content equality.
+// NAS and usage metadata are first-write-only.
 function diagnosisContent(event: DiagnosisEvent): string {
-  const { sessionNasPath: _path, ...content } = event;
+  const { sessionNasPath: _path, diagnosticExt: _diagnosticExt, ...content } = event;
   return JSON.stringify(content);
 }
 function isDuplicate(error: unknown): boolean {
@@ -83,6 +87,25 @@ export class MonitoringRepository implements MonitoringStore {
   }
   async summaries(targets: readonly MonitoringTarget[], window: MonitoringWindow) {
     return this.run(() => readMonitoringSummaries(this.db, targets.map(target), window));
+  }
+  /** Resolve the report for an already-authorized recovery task. */
+  async diagnosisForRecovery(request: RecoveryRequest) {
+    return this.run(async () => {
+      const rows = await this.db.query(
+        `SELECT ${columns.join(', ')} FROM ${DIAGNOSES_TABLE} WHERE event_id = ? AND bot_id = ? AND env = ?`,
+        [request.event_id, request.target.bot_id, request.target.env],
+      );
+      for (const row of rows) {
+        const event = eventFromRow(row);
+        const recoveryTarget = buildRecoveryTarget(event);
+        if (event.eventId !== request.event_id || event.sessionKey !== request.session_key
+          || recoveryTarget?.bot_id !== request.target.bot_id || recoveryTarget.entity_id !== request.target.entity_id
+          || recoveryTarget.env !== request.target.env || recoveryTarget.engine !== request.target.engine) continue;
+        const { diagnosisId, decision, diagnosedAt, handlerName, businessProblemCategory, businessDiagnosis, systemDiagnosis } = event;
+        return { diagnosisId, decision, diagnosedAt, handlerName, businessProblemCategory, businessDiagnosis, systemDiagnosis };
+      }
+      return null;
+    });
   }
   async listCheckedTargets(): Promise<MonitoringTarget[]> {
     return this.run(async () => {
@@ -117,9 +140,11 @@ export class MonitoringRepository implements MonitoringStore {
         if (name === "confidence") return value === null ? null : JSON.stringify(value);
         return value;
       });
+      const diagnosticExtJson = event.diagnosticExt === undefined ? null : JSON.stringify(event.diagnosticExt);
       try {
-        const result = await this.db.exec(`INSERT INTO ${DIAGNOSES_TABLE} (${columns.join(", ")}, received_at_ms)
-          VALUES (${[...values, receivedAt].map(() => "?").join(", ")})`, [...values, receivedAt]);
+        const params = [...values, receivedAt, diagnosticExtJson];
+        const result = await this.db.exec(`INSERT INTO ${DIAGNOSES_TABLE} (${columns.join(", ")}, received_at_ms, diagnostic_ext_json)
+          VALUES (${params.map(() => "?").join(", ")})`, params);
         if (result.affectedRows !== 1) throw new Error("Insert did not persist");
         return true;
       } catch (error) {
@@ -177,7 +202,10 @@ export class MonitoringRepository implements MonitoringStore {
       return { check: row.bot_id == null ? null : checkFromRow(row), count: integer(row.diagnosis_count) };
     });
   }
-  async listDiagnoses(input: MonitoringTarget, query: DiagnosisQuery): Promise<DiagnosisPage> {
+  async hasDiagnosisHistory(input: MonitoringTarget): Promise<boolean> {
+    return this.run(async () => (await this.db.query(`SELECT 1 FROM ${DIAGNOSES_TABLE} WHERE ${targetWhere()} LIMIT 1`, targetParams(target(input)))).length !== 0);
+  }
+  async listDiagnoses(input: MonitoringTarget, query: DiagnosisQuery, reader?: RecoveryReader): Promise<DiagnosisPage> {
     return this.run(async () => {
       const resolved = target(input);
       const botId = resolved.botId;
@@ -223,8 +251,10 @@ export class MonitoringRepository implements MonitoringStore {
       if (!rows.length) throw new Error("Missing count result");
       const counts = { all: integer(rows[0].all_count), alert: integer(rows[0].alert_count), pass: integer(rows[0].pass_count), unresolved: integer(rows[0].unresolved_count) };
       const total = counts[query.decision.toLowerCase() as keyof typeof counts];
+      const events = rows.filter(row => row.event_id != null).map(eventFromRow);
+      const summaries = reader && await pageRecoverySummaries(this.db, events, reader);
       return { botId, page: query.page, pageSize: query.pageSize, total, totalPages: Math.ceil(total / query.pageSize), counts, problemTypes,
-        items: rows.filter((row) => row.event_id != null).map((row) => item(eventFromRow(row))) };
+        items: events.map(event => ({ ...item(event), ...(summaries && { recoverySummary: summaries.get(event.eventId) }) })) };
     });
   }
 }

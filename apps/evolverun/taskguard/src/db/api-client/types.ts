@@ -97,5 +97,7 @@ export interface IApiClient {
   ): Promise<ApiResponse<T>>;
   post<T = unknown>(path: string, body?: unknown): Promise<ApiResponse<T>>;
   put<T = unknown>(path: string, body?: unknown): Promise<ApiResponse<T>>;
+  /** Optional transport capability: ok requires HTTP 2xx and an actual `success: true` response. */
+  putWithExplicitSuccess?<T = unknown>(path: string, body: unknown): Promise<ApiResponse<T>>;
   delete<T = unknown>(path: string): Promise<ApiResponse<T>>;
 }

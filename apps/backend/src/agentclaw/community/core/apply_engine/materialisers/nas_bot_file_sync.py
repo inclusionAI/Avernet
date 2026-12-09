@@ -61,6 +61,15 @@ _SYNC_FAILED_REASON = "bot workspace sync failed"
 # cannot read its own workspace. Mirrors publish's restore path (``--chown``).
 _CHOWN = "1000:1000"
 
+#: Copy-only rsync excludes — entries the copy convergence drops that publish's
+#: own ``_migrate_bot_instance`` path must not. ``.bcs/`` holds BCS coordination
+#: state (``session.json``: the bot's BCS session/token registration) bound to
+#: the source instance; cloning it onto a fresh bot would alias another bot's
+#: BCS identity. Deliberately kept here rather than on the shared
+#: ``EngineBuildPlan.rsync_excludes`` so publish keeps its current behaviour —
+#: only the copy tree (this port) skips it.
+_COPY_ONLY_RSYNC_EXCLUDES = (".bcs/",)
+
 
 class NasBotFileSyncPort(BotFileSyncPort):
     """Converge a source bot's NAS workspace onto the destination's via rsync.
@@ -170,10 +179,20 @@ class NasBotFileSyncPort(BotFileSyncPort):
             # System baseline ignore (sessions / .git / mcporter.json / …) read
             # off the same build plan publish reads — one source of truth.
             *(f"--exclude={rule}" for rule in build_plan.rsync_excludes),
+            # Copy-only baseline: instance-bound state publish still ships (kept
+            # off the shared list so publish is untouched). See
+            # ``_COPY_ONLY_RSYNC_EXCLUDES`` for why ``.bcs/`` is copy-only.
+            *(f"--exclude={rule}" for rule in _COPY_ONLY_RSYNC_EXCLUDES),
             # The caller's manifest excludes, already governed literal-relative
-            # paths by ``normalize_build_ignore_path``. Anchored to the source
-            # root so the rule names a path, not a basename anywhere in the tree.
-            *(f"--exclude=/{rule}" for rule in excludes),
+            # paths by ``normalize_build_ignore_path``. The paths are authored
+            # relative to the workspace namespace (``build_plan.workspace_subdir``),
+            # e.g. ``1124.pdf`` resolves under ``<root>/workspace/1124.pdf`` — not
+            # the engine root. Anchoring ``/{rule}`` to the transfer root (``<root>``)
+            # would look for ``<root>/1124.pdf`` and never match, so the rule would
+            # be silently a no-op and the file copied. Anchor under the workspace
+            # subdir instead so the rule names a path, not a basename anywhere in
+            # the tree, and actually matches the authored path.
+            *(f"--exclude=/{build_plan.workspace_subdir}/{rule}" for rule in excludes),
             f"{source_path}/",
             f"{target_path}/",
         ]

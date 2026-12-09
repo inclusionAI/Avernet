@@ -9,6 +9,9 @@
   application enforces Provider/resource authorization. Responses use the V1
   `code/message/data/request_id` envelope and no-store headers; creation Location
   stays under this prefix. Framework/path/body/method errors are also enveloped.
+  AgentCard protocol/authentication errors explain the required method, JSON format,
+  size limit or Provider-admin credential. Internal failures return safe support
+  guidance with request_id, not raw exception details; shared non-A2A errors are unchanged.
   Card payloads preserve unknown fields. Chat and run controls remain exclusively
   on the legacy `/a2a/...` routes.
 
@@ -50,7 +53,19 @@
 
 - Versioned `/openapi/v1/collaboration/**` and `/api/v1/collaboration/**` HTTP delivery
   boundaries.
+- [Message delivery queries, cancellation and resolution](src/v1/openapi/routes/message_deliveries.rs)
+  return raw success JSON and traced v1 error envelopes. Bootstrap injects
+  `MessageFlowService` and the existing group-chat Bot-token/Human caller resolver.
+  These routes share v1 tracing but are not behind the generic Principal/invite-code gate;
+  Session and message access checks remain in the application service. The
+  [V1 delivery operations](../../../service-api/bcs-service-api/src/application/v1/message_delivery.rs)
+  separate the public application error from its log-only reason; the adapter
+  serializes only the public error and logs the reason with the request ID.
 - Request/response DTO translation and the common response envelope.
+- Request-scoped `traceId` on standard V1 JSON envelopes. The host's HTTP
+  tracing layer supplies the server ID before authentication. The separately
+  mounted session-token and native Human browser routers share the same
+  envelope behavior, including early browser-context and authentication errors.
 - The ten-operation Event Subscription and Delivery management surface,
   including write-only Webhook credentials, cursor pagination, optimistic
   revisions, synchronous test, DLQ replay, and audited skip adaptation.
@@ -80,6 +95,7 @@
 
 - `service-api/*`
 - HTTP and serialization utility crates
+- `bcs-network-tracing` for the resolved HTTP server trace ID extension
 
 ## Forbidden dependencies
 
@@ -158,13 +174,13 @@ the existing strict-session snapshot, and `/openapi/v1/auth/user` forwards it
 without another credential-chain run or database query. Sources constructed
 with `pin` keep a null avatar unless they explicitly supply one.
 
-## Compatibility current-user selection
+## Current-user selection
 
-Bootstrap may inject `ApiState.auth_user_verifier` for the legacy-configured
-OAuth facade when `[api.auth]` is absent. Only `GET /openapi/v1/auth/user`
-uses it; protected V1 routes retain `principal_verifier`. The adapter selects
-one verifier before authentication, never retries another source on failure.
-Explicit chains do not install this override.
+`GET /openapi/v1/auth/user` uses the single unified V1 verifier built from the
+explicit `[api.auth]` chain, exactly like the protected V1 routes. There is no
+separate compatibility verifier and no `ApiState.auth_user_verifier` field.
+The legacy native router (`/collaboration/user/**`) keeps its own independent
+legacy chain and is never switched to this V1 verifier.
 
 ## Invite-code issuance
 
@@ -173,3 +189,13 @@ than discarding it. Application enforces the configured issuer-user allowlist;
 being under `/api/v1` or passing the Cookie Origin check is not authorization.
 The request body remains count-only, and authorization denial maps to 403 with
 no authentication-source fallback.
+
+## A2A business-failure diagnostics
+
+A2A's transport boundary retains a request-local body snapshot under its existing
+2 MiB limit. Only failures produce `bcs_business_warning` records, through the
+neutral `bcs-observability` auxiliary API. Original field values (including unknown
+Card fields) are retained after credential redaction, not reconstructed from
+normalized application commands. Invalid JSON is explicitly omitted; successful
+requests emit no payload. The existing response envelope and admission behavior
+are unchanged. See `docs/observability/request-operation-logging.md` in BCS.

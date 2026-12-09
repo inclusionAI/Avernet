@@ -37,6 +37,7 @@ from secbaas.community.core.service.bot_run import (
     BotServiceSelector,
     CallerBotService,
     ClawBotService,
+    DefaultBotRunAbortService,
     QueueTaskMessageDispatcher,
     ResultGuardExecutor,
     SerializingExecutor,
@@ -94,6 +95,8 @@ from secbaas.community.core.service.sse import (
 from secbaas.community.core.service.template_manage import DefaultDeviceTemplateService
 from secbaas.community.core.service.tenant_manage import DefaultTenantManageService
 from secbaas.community.spi.sandbox import PaasSandboxPlugins
+
+from ._chat_transport import build_chat_transport
 
 
 def _real_bot_service_plugin(
@@ -239,6 +242,7 @@ class CoreServiceContainer(containers.DeclarativeContainer):
 
     # Provided by ApplicationContainer (cross-container wiring)
     secret_plugin = providers.Dependency()
+    changeflow_plugin = providers.Dependency()
     bot_repo = providers.Dependency()
     device_repo = providers.Dependency()
     auth_plugin = providers.Dependency()
@@ -298,6 +302,7 @@ class CoreServiceContainer(containers.DeclarativeContainer):
 
     chat_client_pool = providers.Singleton(
         AsyncChatClientPool,
+        transport_factory=providers.Object(build_chat_transport),
         max_size=config.chat_client_pool.max_size,
         max_conns_per_sandbox=config.chat_client_pool.max_conns_per_sandbox,
         max_concurrent_per_conn=config.chat_client_pool.max_concurrent_per_conn,
@@ -603,6 +608,7 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         bot_service=bot_crud_service,
         device_service=device_service,
         lock_service=distributed_lock_service,
+        cf_observer=changeflow_plugin,
     )
 
     bot_management_service = providers.Singleton(
@@ -801,6 +807,11 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         lock_service=distributed_lock_service,
         config=bot_request_worker_config,
         engine_abort_notifier=engine_abort_notifier,
+    )
+
+    bot_run_abort_service = providers.Singleton(
+        DefaultBotRunAbortService,
+        abort_surface=bot_request_worker,
     )
 
     # BCN 下行服务依赖 bot_request_worker 作为 chat.abort 的取消接入面

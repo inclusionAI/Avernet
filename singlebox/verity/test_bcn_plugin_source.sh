@@ -222,8 +222,9 @@ test_stack_script_has_npm_branch() {
   local src; src="$(cat "${PROJECT_ROOT}/apps/bcs/scripts/start_bcs_bots.sh")"
   assert_contains "$src" 'BCN_PLUGIN_SOURCE="${BCN_PLUGIN_SOURCE:-source}"'
   assert_contains "$src" 'if [ "$BCN_PLUGIN_SOURCE" = "npm" ]; then'
-  # build must be skipped in npm mode
-  assert_contains "$src" '[ "$BCN_PLUGIN_SOURCE" != "npm" ]'
+  # build must be skipped in npm mode (the build branch lives in the plugin helper)
+  assert_contains "$(cat "${PROJECT_ROOT}/apps/bcs/scripts/bcs_bots/plugin.sh")" \
+    '[ "$BCN_PLUGIN_SOURCE" != "npm" ]'
 }
 
 test_session_bot_uuid_requires_usable_session() {
@@ -282,11 +283,15 @@ JSON
 test_stack_config_allows_plugin_path_refresh() {
   local tmp; tmp="$(mktemp -d)"
   local funcs="${tmp}/stack-match-functions.sh"
-  awk '
-    /^profile_dir_for\(\)/ {emit=1}
-    /^load_bot_ports\(\)/ {emit=0}
-    emit {print}
-  ' "${PROJECT_ROOT}/apps/bcs/scripts/start_bcs_bots.sh" > "$funcs"
+  {
+    awk '
+      /^profile_dir_for\(\)/ {emit=1}
+      /^source "\$SCRIPT_DIR\/bcs_bots\// {emit=0}
+      emit {print}
+    ' "${PROJECT_ROOT}/apps/bcs/scripts/start_bcs_bots.sh"
+    sed -n '/^config_has_bcs_core_tools()/,$p' \
+      "${PROJECT_ROOT}/apps/bcs/scripts/bcs_bots/config_checks.sh"
+  } > "$funcs"
 
   local profile_root="${tmp}/profiles"
   local workspace_root="${tmp}/workspaces"

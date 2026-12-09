@@ -457,6 +457,7 @@ BotEnvelope:
       type: string
     data:
       $ref: "#/Bot"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -475,6 +476,7 @@ BotPageEnvelope:
       type: string
     data:
       $ref: "#/BotPage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -493,6 +495,7 @@ BotCandidatePageEnvelope:
       type: string
     data:
       $ref: "#/BotCandidatePage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -511,6 +514,7 @@ BotCandidateSearchEnvelope:
       type: string
     data:
       $ref: "#/BotCandidateSearchResult"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -529,6 +533,7 @@ BotListEnvelope:
       type: string
     data:
       $ref: "#/BotList"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -926,6 +931,7 @@ CollaborationGroupDetail:
   type: object
   additionalProperties: false
   required:
+    - catalog_labels
     - group_id
     - version
     - kind
@@ -939,6 +945,8 @@ CollaborationGroupDetail:
     - created_at
     - updated_at
   properties:
+    catalog_labels:
+      $ref: "#/CatalogLabels"
     group_id:
       type: string
     version:
@@ -991,6 +999,7 @@ DirectMessageGroupDetail:
   type: object
   additionalProperties: false
   required:
+    - catalog_labels
     - group_id
     - version
     - kind
@@ -1002,6 +1011,8 @@ DirectMessageGroupDetail:
     - created_at
     - updated_at
   properties:
+    catalog_labels:
+      $ref: "#/CatalogLabels"
     group_id:
       type: string
     version:
@@ -1122,6 +1133,7 @@ GroupPageEnvelope:
       type: string
     data:
       $ref: "#/GroupPage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -1140,6 +1152,7 @@ GroupDetailEnvelope:
       type: string
     data:
       $ref: "#/GroupDetail"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -1158,6 +1171,7 @@ CreatedGroupDetailEnvelope:
       type: string
     data:
       $ref: "#/GroupDetail"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -1185,6 +1199,7 @@ DeleteResultEnvelope:
       type: string
     data:
       $ref: "#/DeleteResult"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -1874,6 +1889,7 @@ InvitationPreviewEnvelope:
       type: string
     data:
       $ref: "#/InvitationPreview"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2178,6 +2194,7 @@ SessionDetailEnvelope:
       type: string
     data:
       $ref: "#/SessionDetail"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2196,6 +2213,7 @@ CreatedSessionEnvelope:
       type: string
     data:
       $ref: "#/SessionDetail"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2214,6 +2232,7 @@ SessionPageEnvelope:
       type: string
     data:
       $ref: "#/SessionPage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2234,6 +2253,7 @@ SessionMessagesEnvelope:
       type: array
       items:
         $ref: "#/GroupMessage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2252,6 +2272,7 @@ SessionCompletionEnvelope:
       type: string
     data:
       $ref: "#/SessionCompletionResult"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2270,6 +2291,7 @@ ParticipantEnvelope:
       type: string
     data:
       $ref: "#/Participant"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2288,6 +2310,7 @@ SessionParticipantEnvelope:
       type: string
     data:
       $ref: "#/SessionParticipant"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2306,6 +2329,7 @@ CreatedInvitationEnvelope:
       type: string
     data:
       $ref: "#/Invitation"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2324,6 +2348,7 @@ RegisterTokenEnvelope:
       type: string
     data:
       $ref: "./openapi/register.yaml#/RegisterTokenResult"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2342,6 +2367,7 @@ BotRegistrationEnvelope:
       type: string
     data:
       $ref: "./openapi/register.yaml#/BotRegistrationResult"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2360,6 +2386,7 @@ InvitationAcceptanceEnvelope:
       type: string
     data:
       $ref: "#/InvitationAcceptResult"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2378,6 +2405,7 @@ FriendshipPageEnvelope:
       type: string
     data:
       $ref: "#/FriendshipPage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2396,6 +2424,7 @@ CreatedFriendRequestEnvelope:
       type: string
     data:
       $ref: "#/FriendRequest"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2414,6 +2443,7 @@ FriendRequestPageEnvelope:
       type: string
     data:
       $ref: "#/FriendRequestPage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2433,6 +2463,7 @@ CreatedFriendConnectionRequestEnvelope:
       type: string
     data:
       $ref: "#/FriendConnectionCreateResult"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2451,6 +2482,7 @@ FriendConnectionRequestPageEnvelope:
       type: string
     data:
       $ref: "#/FriendConnectionRequestPage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2469,6 +2501,7 @@ FriendConnectionRequestDecisionEnvelope:
       type: string
     data:
       $ref: "#/FriendConnectionRequest"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2487,6 +2520,7 @@ FriendConnectionPageEnvelope:
       type: string
     data:
       $ref: "#/FriendConnectionPage"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
 
@@ -2505,5 +2539,33 @@ FriendRequestDecisionEnvelope:
       type: string
     data:
       $ref: "#/FriendRequest"
+    traceId: {$ref: './shared.yaml#/TraceId'}
     request_id:
       type: string
+
+
+CatalogLabelsInput:
+  type: object
+  description: >-
+    Whole-object replacement using the standalone catalog-labels.toml dictionary.
+    Outer null is rejected; known-key null/empty arrays remove keys. Values are
+    exact configured strings, de-duplicated before configured multiplicity checks.
+    Unknown keys (even null/[]) and unknown values reject the entire request.
+  additionalProperties:
+    oneOf:
+      - type: array
+        items:
+          type: string
+          minLength: 1
+      - type: "null"
+
+CatalogLabels:
+  type: object
+  description: Normalized catalog management metadata, separate from raw Card JSON.
+  additionalProperties:
+    type: array
+    minItems: 1
+    uniqueItems: true
+    items:
+      type: string
+      minLength: 1

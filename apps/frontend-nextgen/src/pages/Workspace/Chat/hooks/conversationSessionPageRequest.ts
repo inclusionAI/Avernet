@@ -52,17 +52,28 @@ export function stillMineOrigin(
   );
 }
 
-/** 列表分页请求主体(首拉/加载更多共用):请求身份读取、缓存命中判定、条件一致性写回。 */
+/** 列表分页请求主体(首拉/加载更多共用):请求身份读取、缓存命中判定、条件一致性写回。
+ * perfOp(可选):展开打点句柄,useConversationSessions 只在"未展开→展开"transition 起闸。
+ * 终态口径与旧 loadFirstPage 接线一致——去重/缓存命中=success(列表即将/已经可见)、请求成败
+ * 如实、代次/过滤/归属漂移与已归档=cancelled;不携带 op 的补刷/分页路径 no-op 不受影响。 */
 export function loadSessionPage(
   ctx: ConversationSessionRequestContext,
   isPending: (botId: string, section: ConversationBotSection) => boolean,
   view: ConversationBotView,
   more: boolean,
+  perfOp?: string | null,
 ): void {
   const botId = view.bot.botId;
   const sectionOf: ConversationBotSection = view.section;
   const userIdNow = ctx.userId.current;
-  if (!userIdNow || !view.bot.chatable || isPending(botId, sectionOf)) return;
+  const perf = getCapabilities().perfTelemetry;
+  const finish = (terminal: 'success' | 'failed' | 'cancelled', failStage?: 'request') => {
+    if (perfOp) perf.actionEnd(perfOp, terminal, failStage);
+  };
+  if (!userIdNow || !view.bot.chatable || isPending(botId, sectionOf)) {
+    finish('cancelled');
+    return;
+  }
   // 多实例服务 Bot 实例范围(capability 缺省 null → 零行为):首拉幂等触发实例清单加载
   // (服务 Bot 专用,其余 no-op);多实例解析后自动选中写入 Store(过滤代次+1)经既有
   // scopeSignature 触发重拉,此间在途的未带范围响应由 revision 写回校验自动丢弃。
@@ -86,13 +97,22 @@ export function loadSessionPage(
     ? managedCache?.sessions
     : store.friendBotSessionsByBotId[botId];
   const requestKey = requestKeyOf(botId, sectionOf, origin, scope, sessionKey, revision, more);
-  if (ctx.inFlight.has(requestKey)) return;
+  if (ctx.inFlight.has(requestKey)) {
+    finish('success'); // 在途去重命中:同请求已在飞,列表随其可见(与旧 loadFirstPage 收口口径一致)
+    return;
+  }
   if (more && (!state || !state.hasMore || state.loading || state.isLoadingMore)) return;
   const cachedHit = isManagedConversationSection(sectionOf)
     ? managedCache?.origin === origin && managedCache?.scope === scope && !managedCache?.sessions.error
     : Boolean(state && !state.error);
-  if (!more && cachedHit && !(state?.hasMore && state.items.length === 0 && !state.nextCursor)) return;
-  if (isManagedConversationSection(sectionOf) && scope === 'archived') return;
+  if (!more && cachedHit && !(state?.hasMore && state.items.length === 0 && !state.nextCursor)) {
+    finish('success'); // 缓存命中:列表即刻可见
+    return;
+  }
+  if (isManagedConversationSection(sectionOf) && scope === 'archived') {
+    finish('cancelled');
+    return;
+  }
   ctx.inFlight.add(requestKey);
   const generation = ctx.generation.current;
   const page = sessionRequestPage(state, scope, more);
@@ -139,15 +159,25 @@ export function loadSessionPage(
         )
   ).then((result) => {
     ctx.inFlight.delete(requestKey);
-    if (ctx.generation.current !== generation) return;
+    if (ctx.generation.current !== generation) {
+      finish('cancelled'); // 用户切换/卸载使在途响应整体作废
+      return;
+    }
     const latestStore = useConversationStore.getState();
     // 过滤代次变化(范围/归属/搜索,含 A→B→A)即丢弃:旧响应不得写回或复原已清除的过滤。
-    if (filterRevisionOf(botId, latestStore) !== revision) return;
-    if (isManagedConversationSection(sectionOf) && !stillMineOrigin(botId, scope, origin)) return;
+    if (filterRevisionOf(botId, latestStore) !== revision) {
+      finish('cancelled');
+      return;
+    }
+    if (isManagedConversationSection(sectionOf) && !stillMineOrigin(botId, scope, origin)) {
+      finish('cancelled');
+      return;
+    }
     const latest = isManagedConversationSection(sectionOf)
       ? latestStore.sessionsByBotId[botId]?.sessions
       : latestStore.friendBotSessionsByBotId[botId];
     if (!result.ok) {
+      finish('failed', 'request');
       if (!more) {
         writeSessionState(
           botId,
@@ -162,7 +192,7 @@ export function loadSessionPage(
       return;
     }
     const hydrateFavorites = () => {
-      if (scope !== 'all' || origin === 'others') return;
+      if (scope !== 'all' || (origin === 'others' && view.bot.isAgentCodingBot !== true)) return;
       void hydrateConversationFavorites(view, userIdNow, result.data, origin, () => {
         const current = useConversationStore.getState();
         return ctx.generation.current === generation && ctx.userId.current === userIdNow &&
@@ -174,11 +204,13 @@ export function loadSessionPage(
     };
     if (!more) {
       writeSessionState(botId, sectionOf, scope, firstPageOf(result.data.items, result.data.total, result.data), origin);
+      finish('success');
       hydrateFavorites();
       return;
     }
     if (latest) {
       writeSessionState(botId, sectionOf, scope, nextPageOf(latest, result, page), origin);
+      finish('success');
       hydrateFavorites();
     }
   });

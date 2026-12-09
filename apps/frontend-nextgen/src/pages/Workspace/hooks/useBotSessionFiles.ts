@@ -25,8 +25,6 @@ export function useBotSessionFiles(
   stage?: BotRuntimeStage,
   /** 多实例选中实例(openspec add-session-files-device-uuid),缺省不携带 */
   deviceUuid?: string,
-  /** Caller 模式 Bot 运行时定位(openspec add-session-files-caller-runtime-target),缺省不携带 */
-  callerRuntimeTarget?: 'service' | 'caller_instance',
 ): UseBotSessionFilesResult {
   const store = useBotSessionFileStore();
   const { setIsLoadingList, setReadyFiles, resetForSession } = store;
@@ -44,23 +42,22 @@ export function useBotSessionFiles(
     }
     const requestId = ++requestIdRef.current;
     setIsLoadingList(true);
+    // 显式位参(2026-11-19 勘误):条件 spread 会让缺省位被后值顶替(device_uuid 槽吃 caller 值)。
+    // undefined 占位与可选参数省略等价,各值归位。
     const readyRes = await botSessionFileService.loadReady(
       botId,
       sessionId,
       userId,
       ownerId,
       friendUserId,
-      ...(stage ? ([stage] as const) : []),
-      // 多实例选中实例定位(openspec add-session-files-device-uuid),缺省不携带
-      ...(deviceUuid ? ([deviceUuid] as const) : []),
-      // Caller 模式 Bot 运行时定位(openspec add-session-files-caller-runtime-target),缺省不携带
-      ...(callerRuntimeTarget ? ([callerRuntimeTarget] as const) : []),
+      stage,
+      deviceUuid,
     );
     if (requestIdRef.current !== requestId) return;
     setIsLoadingList(false);
     if (readyRes.ok) setReadyFiles(readyRes.data.items);
     else toast.error(readyRes.error.friendlyMessage);
-  }, [botId, sessionId, userId, ownerId, friendUserId, stage, deviceUuid, callerRuntimeTarget, setIsLoadingList, setReadyFiles]);
+  }, [botId, sessionId, userId, ownerId, friendUserId, stage, deviceUuid, setIsLoadingList, setReadyFiles]);
 
   useEffect(() => {
     // 懒加载(2026-10-21):进入会话不再默认调 file 接口(选会话≠有查看文件清单的诉求);
@@ -70,22 +67,21 @@ export function useBotSessionFiles(
       requestIdRef.current++;
       setIsLoadingList(false);
     };
-  }, [botId, sessionId, userId, ownerId, friendUserId, stage, deviceUuid, callerRuntimeTarget, resetForSession, setIsLoadingList]);
+  }, [botId, sessionId, userId, ownerId, friendUserId, stage, deviceUuid, resetForSession, setIsLoadingList]);
 
   const deleteFile = useCallback(
     async (file: BotSessionFileView) => {
       if (!botId || !sessionId || !userId) return false;
+      // 好友全链携带 f_user_id(2026-11-19 需求追加),与列表同源同值。
       const res = await botSessionFileService.remove(
         botId,
         sessionId,
         file.resourceId,
         userId,
         ownerId,
-        ...(stage ? ([stage] as const) : []),
-        // 多实例选中实例定位(openspec add-session-files-device-uuid 扩展段),缺省不携带
-        ...(deviceUuid ? ([deviceUuid] as const) : []),
-        // Caller 模式 Bot 运行时定位(openspec add-session-files-caller-runtime-target),缺省不携带
-        ...(callerRuntimeTarget ? ([callerRuntimeTarget] as const) : []),
+        stage,
+        deviceUuid,
+        friendUserId,
       );
       if (res.ok) {
         store.removeReadyFile(file.resourceId);
@@ -95,7 +91,7 @@ export function useBotSessionFiles(
       toast.error(res.error.friendlyMessage);
       return false;
     },
-    [botId, sessionId, userId, ownerId, stage, deviceUuid, callerRuntimeTarget, store],
+    [botId, sessionId, userId, ownerId, friendUserId, stage, deviceUuid, store],
   );
 
   const downloadFile = useCallback(
@@ -110,11 +106,9 @@ export function useBotSessionFiles(
               file.resourceId,
               userId,
               ownerId,
-              ...(stage ? ([stage] as const) : []),
-              // 多实例选中实例定位(openspec add-session-files-device-uuid 扩展段),缺省不携带
-              ...(deviceUuid ? ([deviceUuid] as const) : []),
-              // Caller 模式 Bot 运行时定位(openspec add-session-files-caller-runtime-target)
-              ...(callerRuntimeTarget ? ([callerRuntimeTarget] as const) : []),
+              stage,
+              deviceUuid,
+              friendUserId,
             )
           : await botSessionFileService.resolveContentUrl(
               botId,
@@ -123,9 +117,9 @@ export function useBotSessionFiles(
               userId,
               ownerId,
               'attachment',
-              ...(stage ? ([stage] as const) : []),
-              ...(deviceUuid ? ([deviceUuid] as const) : []),
-              ...(callerRuntimeTarget ? ([callerRuntimeTarget] as const) : []),
+              stage,
+              deviceUuid,
+              friendUserId,
             );
       } catch (err) {
         toast.error(err instanceof Error ? err.message : '下载失败');
@@ -142,7 +136,7 @@ export function useBotSessionFiles(
       a.click();
       a.remove();
     },
-    [botId, sessionId, userId, ownerId, stage, deviceUuid, callerRuntimeTarget],
+    [botId, sessionId, userId, ownerId, friendUserId, stage, deviceUuid],
   );
 
   const previewFile = useCallback(
@@ -157,11 +151,9 @@ export function useBotSessionFiles(
           userId,
           ownerId,
           'inline',
-          ...(stage ? [stage] as const : []),
-          // 多实例选中实例定位(openspec add-session-files-device-uuid 扩展段),缺省不携带
-          ...(deviceUuid ? [deviceUuid] as const : []),
-          // Caller 模式 Bot 运行时定位(openspec add-session-files-caller-runtime-target),缺省不携带
-          ...(callerRuntimeTarget ? [callerRuntimeTarget] as const : []),
+          stage,
+          deviceUuid,
+          friendUserId,
         );
       } catch (err) {
         toast.error(err instanceof Error ? err.message : '预览失败');
@@ -169,7 +161,7 @@ export function useBotSessionFiles(
       }
       window.open(url, '_blank', 'noopener,noreferrer');
     },
-    [botId, sessionId, userId, ownerId, stage, deviceUuid, callerRuntimeTarget],
+    [botId, sessionId, userId, ownerId, friendUserId, stage, deviceUuid],
   );
 
   return {

@@ -498,6 +498,22 @@ impl Group {
         }
     }
 
+    /// Bot recipients in the lead role for SessionContext; old rosters without
+    /// an explicit lead use the configured driver. Other recipients get Inject.
+    pub fn context_lead_bot_ids<'a>(
+        &'a self,
+        roster: &'a [Participant],
+    ) -> std::collections::BTreeSet<&'a str> {
+        let role = self.group_strategy.lead_role();
+        if !roster.iter().any(|p| p.role == role) {
+            return [self.driver_bot.as_str()].into();
+        }
+        roster.iter()
+            .filter(|p| p.is_bot() && p.role == role)
+            .map(|p| p.bot_uuid.as_str())
+            .collect()
+    }
+
     /// Get participant bot IDs (all participants including users).
     pub fn participant_ids(&self) -> Vec<&str> {
         self.participants

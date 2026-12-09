@@ -12,6 +12,7 @@ from agentclaw.community.core.devices.services.device_context import (
     DeviceOfflineError,
 )
 from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasBotNotFoundError,
     BaasNoActiveDevicesError,
     BaasTransientServiceError,
 )
@@ -69,6 +70,14 @@ class BaasConnInfoBuilder:
         except BaasNoActiveDevicesError as error:
             raise DeviceOfflineError(
                 f"No active device for binding={binding.id}"
+            ) from error
+        except BaasBotNotFoundError as error:
+            # BaaS 侧 bot 记录已不存在(发布被回收/过期/未发布),属预期业务态:
+            # 对齐 NO_ACTIVE_DEVICES 的降级语义,让 cron 列表等调用方按
+            # "device offline" 而非通用 ConnInfoBuildError 处置。
+            raise DeviceOfflineError(
+                f"Bot not found on BaaS for binding={binding.id} "
+                f"(bot released, expired or unpublished)"
             ) from error
         except BaasTransientServiceError as error:
             raise DeviceConnectionUnavailableError(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 import time
 from typing import Any
@@ -21,6 +22,7 @@ from agentclaw.community.core.bot_collaborator.protocols import (
 from agentclaw.community.core.bot_management.errors import BotLookupAmbiguousError
 from agentclaw.community.core.caller_identity.contracts import (
     CALLER_IDENTITY_CAPABILITY,
+    CallerBcsSyncError,
     CallerCallTypeInvalidError,
     CallerCliNotFoundError,
     CallerCliSyncError,
@@ -62,6 +64,7 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.core.caller_identity.caller_identity_service_protocol import CallerIdentityServiceProtocol
 from agentclaw.community.plugin_api.passport import PassportPlugin
+from agentclaw.community.core.skill_center.services.skill_set_clis import BotCliCollector
 
 
 logger = get_logger()
@@ -77,6 +80,7 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
         collaborator_repository: CollaboratorRepositoryProtocol,
         lock_repository: BotCollabLockRepositoryProtocol,
         mcp_provider: BotMCPProvider,
+        cli_collector: BotCliCollector,
         repository: CallerIdentityRepositoryProtocol,
         mcp_sync_service: CallerMcpSyncProtocol,
         passport_plugin: PassportPlugin | None = None,
@@ -92,9 +96,9 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
         self._collaborator_service = collaborator_service
         self._lock_repository = lock_repository
         self._mcp_provider = mcp_provider
+        self._cli_collector = cli_collector
         self._repository = repository
         self._mcp_sync_service = mcp_sync_service
-        self._passport_plugin = passport_plugin
         self._cli_scope_reconciler = cli_scope_reconciler or (
             CliPassportScopeReconciler(
                 passport_plugin=passport_plugin,
@@ -175,18 +179,8 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
         )
         owner_id = str(bot["owner_id"])
         engine_type = str(bot["active_engine"])
-        active_mcps = self._mcp_provider.collect_bot_active_mcps(
-            entity_id=str(bot["entity_id"]),
-            bot_id=bot_id,
-            user_id=owner_id,
-            entity_type=str(bot.get("entity_type") or "staff"),
-            engine_type=engine_type,
-        )
-        effective_mcps = {
-            str(item["server_code"]): item
-            for item in active_mcps
-            if isinstance(item, Mapping) and item.get("server_code")
-        }
+        effective_mcps = self._effective_mcps(bot)
+        effective_cli_codes = self._cli_collector.collect_bot_active_clis(bot)
         if server_code not in effective_mcps:
             raise CallerMcpNotFoundError
 
@@ -211,6 +205,8 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
                 call_type=normalized_call_type,
                 modifier_id=actor_id,
                 effective_server_codes=set(effective_mcps),
+                effective_cli_codes=effective_cli_codes,
+                collect_effective_cli_codes=self._cli_collector.collect_bot_active_clis,
                 lock_key=lock_key,
                 lock_holder_user_id=actor_id,
                 lock_epoch=lock_epoch,
@@ -249,6 +245,7 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
                 engine_type=engine_type,
                 mutation=mutation,
                 effective_server_codes=set(effective_mcps),
+                effective_cli_codes=effective_cli_codes,
                 actor_id=actor_id,
                 lock_epoch=lock_epoch,
             )
@@ -286,7 +283,7 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
         lock_epoch: int | None = None,
         entity_id: str | None = None,
     ) -> CliCallTypeUpdateResult:
-        """Persist one CLI override and synchronously refresh full Passport scope."""
+        """Persist one CLI override and synchronize the independent Passport scope."""
         started = time.monotonic()
         logger.info(
             "cli_call_type_update_requested bot_id=%s cli_code=%s actor_id=%s "
@@ -304,7 +301,15 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
             bot, bot_id=bot_id, actor_id=actor_id, call_type=normalized_call_type,
             resource_type="cli", resource_code=cli_code,
         )
-        owner_id = str(bot["owner_id"])
+        engine_type = str(bot["active_engine"])
+        effective_cli_codes = self._cli_collector.collect_bot_active_clis(bot)
+        if cli_code not in effective_cli_codes:
+            logger.warning(
+                "cli_call_type_update_failed bot_id=%s cli_code=%s actor_id=%s "
+                "phase=validate_cli error_type=%s duration_ms=%s",
+                bot_id, cli_code, actor_id, "CliNotFound", int((time.monotonic() - started) * 1000),
+            )
+            raise CallerCliNotFoundError
         if self._cli_scope_reconciler is None:
             logger.error(
                 "cli_call_type_update_failed bot_id=%s cli_code=%s actor_id=%s "
@@ -312,55 +317,7 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
                 bot_id, cli_code, actor_id, "Unavailable", int((time.monotonic() - started) * 1000),
             )
             raise CallerCliSyncError
-        engine_type = str(bot["active_engine"])
-        if not self._cli_scope_reconciler.supports_profile(bot=bot):
-            logger.warning(
-                "cli_call_type_update_failed bot_id=%s cli_code=%s actor_id=%s "
-                "phase=profile error_type=%s engine_type=%s duration_ms=%s",
-                bot_id,
-                cli_code,
-                actor_id,
-                "UnsupportedCliProfile",
-                engine_type,
-                int((time.monotonic() - started) * 1000),
-            )
-            raise CallerIdentityReadOnlyError
-        try:
-            current_cli_items = self._cli_scope_reconciler.current_passport_cli_items(
-                bot=bot
-            )
-        except Exception as exc:
-            logger.error(
-                "cli_call_type_update_failed bot_id=%s cli_code=%s actor_id=%s "
-                "phase=query_scope error_type=%s duration_ms=%s",
-                bot_id, cli_code, actor_id, type(exc).__name__,
-                int((time.monotonic() - started) * 1000),
-            )
-            raise CallerCliSyncError from exc
-        if cli_code not in {str(item.get("cli_code") or "") for item in current_cli_items}:
-            logger.warning(
-                "cli_call_type_update_failed bot_id=%s cli_code=%s actor_id=%s "
-                "phase=validate_cli error_type=%s duration_ms=%s",
-                bot_id, cli_code, actor_id, "CliNotFound", int((time.monotonic() - started) * 1000),
-            )
-            raise CallerCliNotFoundError
-        active_mcps = self._mcp_provider.collect_bot_active_mcps(
-            entity_id=str(bot["entity_id"]),
-            bot_id=bot_id,
-            user_id=owner_id,
-            entity_type=str(bot.get("entity_type") or "staff"),
-            engine_type=engine_type,
-        )
-        effective_server_codes = {
-            str(item["server_code"])
-            for item in active_mcps
-            if isinstance(item, Mapping) and item.get("server_code")
-        }
-        effective_cli_codes = {
-            str(item["cli_code"])
-            for item in current_cli_items
-            if item.get("cli_code")
-        }
+        effective_server_codes = set(self._effective_mcps(bot))
         lock_key = f"{bot_id}:{stable_resource_owner_id(bot)}"
         # COSEC: the target entity's lock is independent of the editing actor.
         lock = self._lock_repository.get_by_key(lock_key)
@@ -387,6 +344,7 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
                 lock_epoch=lock_epoch,
                 effective_server_codes=effective_server_codes,
                 effective_cli_codes=effective_cli_codes,
+                collect_effective_cli_codes=self._cli_collector.collect_bot_active_clis,
                 # COSEC: clients cannot supply this internal authorization.
                 allow_owner_transition=(
                     normalized_call_type is McpCallType.OWNER
@@ -410,10 +368,14 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
             )
             raise CallerIdentityReadOnlyError from exc
         try:
-            self._cli_scope_reconciler.reconcile(
+            await asyncio.to_thread(
+                self._cli_scope_reconciler.ensure_cli_grants,
                 bot=bot,
-                force_update=True,
-                requested_cli_identity_modes={cli_code: normalized_call_type.value},
+                items=[{
+                    "cli_code": cli_code, "cli_name": cli_code, "cli_desc": "",
+                    "identity_mode": normalized_call_type.value,
+                }],
+                require_draft_identity=True,
             )
         except Exception as exc:
             self._compensate_cli_after_sync_failure(
@@ -452,6 +414,52 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
             call_type=normalized_call_type,
             bot_call_type=mutation.bot_call_type,
         )
+
+    def _effective_mcps(
+        self, bot: Mapping[str, Any], *, committed: bool = False,
+    ) -> dict[str, dict[str, Any]]:
+        read_options = {"committed_bot": bot} if committed else {}
+        active_mcps = self._mcp_provider.collect_bot_active_mcps(
+            entity_id=str(bot["entity_id"]),
+            bot_id=str(bot["bot_id"]),
+            user_id=str(bot["owner_id"]),
+            entity_type=str(bot.get("entity_type") or "staff"),
+            engine_type=str(bot["active_engine"]),
+            **read_options,
+        )
+        return {
+            str(item["server_code"]): dict(item)
+            for item in active_mcps
+            if isinstance(item, Mapping) and item.get("server_code")
+        }
+
+    def recompute_after_cli_change(self, bot: Mapping[str, Any]) -> None:
+        """Refresh effective Caller mode after a committed capability change."""
+        if bot.get("bot_type") != "service":
+            return
+
+        self._mcp_provider.synchronize_bot_installations(
+            bot_id=str(bot["bot_id"]), entity_id=str(bot["entity_id"]),
+        )
+
+        def collect(locked_bot: Mapping[str, Any]) -> tuple[set[str], set[str]]:
+            return (
+                set(self._effective_mcps(locked_bot, committed=True)),
+                self._cli_collector.collect_bot_active_clis(locked_bot),
+            )
+
+        result = self._repository.recompute_draft_call_type(
+            bot_pk=int(bot["id"]), collect_effective_codes=collect,
+        )
+        if result is not None:
+            call_type, revision, owner_id = result
+            try:
+                self._bcs_caller_sync.sync_caller_config(
+                    bot_id=str(bot["bot_id"]), owner_id=owner_id,
+                    enabled=call_type is McpCallType.CALLER, source_revision=revision,
+                )
+            except CallerBcsSyncError:
+                logger.warning("caller_config_bcs_sync_after_cli_change_failed bot_id=%s", bot["bot_id"])
 
     def get_context(
         self,
@@ -687,6 +695,7 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
         engine_type: str,
         mutation: Any,
         effective_server_codes: set[str],
+        effective_cli_codes: set[str],
         actor_id: str,
         lock_epoch: int | None,
     ) -> None:
@@ -698,6 +707,8 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
                 previous_explicit_call_type=mutation.previous_explicit_call_type,
                 modifier_id=actor_id,
                 effective_server_codes=effective_server_codes,
+                effective_cli_codes=effective_cli_codes,
+                collect_effective_cli_codes=self._cli_collector.collect_bot_active_clis,
                 expected_revision=mutation.revision,
                 lock_key=f"{bot_id}:{stable_resource_owner_id(bot)}",
                 lock_holder_user_id=actor_id,
@@ -748,6 +759,7 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
                 lock_epoch=lock_epoch,
                 effective_server_codes=effective_server_codes,
                 effective_cli_codes=effective_cli_codes,
+                collect_effective_cli_codes=self._cli_collector.collect_bot_active_clis,
             )
             logger.warning(
                 "cli_call_type_update_compensated bot_id=%s cli_code=%s actor_id=%s "

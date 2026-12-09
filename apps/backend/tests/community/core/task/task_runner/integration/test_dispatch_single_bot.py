@@ -371,20 +371,54 @@ def test_prompt_formatter_relay_mode_injects_event_protocol_only():
         node,
     )
 
-    assert "【分布式接力执行 S1-S6】" in prompt
+    assert prompt.startswith("[task-execute]")
     assert "backend_url=http://backend" in prompt
-    assert "--backend-url" in prompt
-    assert "/api/v1/collaboration/tasks/t1/nodes/c1/context" in prompt
-    assert "event_type=EXECUTION_RESULT" in prompt
-    assert "PLAN_RESULT" in prompt and "DISPATCH_RESULT" not in prompt
+    assert "task_id=t1" in prompt
+    assert "node_id=c1" in prompt
     assert "relay_token" in prompt
-    assert "S6" in prompt
+    assert "读取最新 task-loop/SKILL.md" in prompt
+    for stage in ("S0", "S1", "S2", "S3", "S4", "S5", "S6"):
+        assert stage not in prompt
+    assert "--backend-url" not in prompt
+    assert "EXECUTION_RESULT" not in prompt
+    assert "PLAN_RESULT" not in prompt
     assert '"status": "SUCCESS"' not in prompt
     assert "唯一允许的节点回投" not in prompt
     assert "holder_id" not in prompt
     assert "relay_turn" not in prompt
-    assert "target_node_id" in prompt
-    assert "TaskDispatcher.dispatch(target_node)" in prompt
+    assert "TaskDispatcher.dispatch(target_node)" not in prompt
+
+
+def test_relay_prompt_omits_source_channel():
+    graph = TaskExecutionGraph(
+        run_id=1,
+        loop_round=0,
+        status=Status.RUNNING,
+        task_id="t1",
+        extend_props={
+            "execution_config": {
+                "orchestration_mode": "relay",
+                "source_channel": "dingtalk",
+            }
+        },
+    )
+    node = _node()
+    node.node_run_graph = graph
+    node.run_info.extend_props["relay_token"] = "attempt-1"
+
+    prompt = PromptFormatterImpl().format_execute(
+        {
+            "mode": "execute",
+            "node_instruction": "分析行业",
+            "execution_mode": "single_bot",
+            "backend": "http://backend",
+            "task_id": "t1",
+            "node_id": "c1",
+        },
+        node,
+    )
+
+    assert "source_channel" not in prompt
 
 
 def test_static_relay_prompt_waits_for_every_member_and_preserves_markdown():
@@ -645,7 +679,8 @@ def test_dispatch_single_bot_2_group_bypass_creates_two_person_group():
     观察者 participant),走 BcsGroupHandle 收敛,不发 send_message;originator 不设人类(BCS 拒人类
     建群 → 403);run_mode 落库 single_bot→coop_group 且 extend_props.actual_run_mode=single_bot。"""
     exe, bot, bcs, poller, graph = _exe2()  # execution_config={} → singlebot_2_group 默认 true
-    ok = _run(exe.dispatch([_node("drv", {"assignee_owner_id": "35983"})]))
+    node = _node("drv", {"assignee_owner_id": "35983"})
+    ok = _run(exe.dispatch([node]))
     assert ok == [True]
     assert bot.sent == []  # 旁路:不直发
     assert len(bcs.created) == 1
@@ -656,8 +691,13 @@ def test_dispatch_single_bot_2_group_bypass_creates_two_person_group():
     assert req.routing_policy == {"default_bot_final_delivery": "inject_observers"}
     assert req.originator is None  # manager 作建群 caller,不设人类 originator(BCS 拒人类建群)
     assert poller.registered == []  # 默认 Push(skill_report),singlebot_2_group 不注册 Pull poller
+    assert node.run_info.run_mode == "coop_group"
+    assert node.run_info.assignee == "g2g"
+    assert node.run_info.extend_props["actual_run_mode"] == "single_bot"
+    assert node.run_info.extend_props["assign_id"] == "drv"
     flip = [p for p in graph.patches if p.run_mode == "coop_group"]
     assert flip and flip[0].extend_props_patch.get("actual_run_mode") == "single_bot"
+    assert flip[0].extend_props_patch["assign_id"] == "drv"
 
 
 def test_dispatch_single_bot_2_group_preserves_composite_driver_identity():
@@ -684,10 +724,13 @@ def test_dispatch_single_bot_2_group_uses_relay_protocol_in_relay_mode():
     assert ok == [True]
     assert bot.sent == []
     context = bcs.created[0].context
-    assert "【分布式接力执行 S1-S6】" in context
+    request = bcs.created[0]
+    assert {"bot_uuid": "human_35983", "bot_name": "35983", "role": "observer"} in request.participants
+    assert {"bot_uuid": "human_146836", "bot_name": "146836", "role": "observer"} in request.participants
+    assert context.startswith("[task-execute]")
     assert "backend_url=https://backend.example" in context
-    assert "EXECUTION_RESULT" in context
-    assert "PLAN_RESULT" in context and "DISPATCH_RESULT" not in context
+    assert "读取最新 task-loop/SKILL.md" in context
+    assert "S1" not in context and "S4" not in context and "S6" not in context
     assert "【业务节点执行协议】" not in context
     assert '"status": "SUCCESS"' not in context
     assert "唯一允许的节点回投" not in context

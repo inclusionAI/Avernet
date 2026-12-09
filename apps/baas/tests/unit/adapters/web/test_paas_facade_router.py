@@ -197,7 +197,7 @@ class TestCreateDeviceEndpoint:
         assert "create_device" in result["detail"]["context"]["operation"]
 
     def test_create_device_platform_unavailable(self, client, mock_facade):
-        """PLATFORM_UNAVAILABLE error maps to 503 status code."""
+        """PLATFORM_UNAVAILABLE error maps to 502 status code."""
         original_error = PaasError(
             ErrorCode.PLATFORM_UNAVAILABLE, "Arca platform is not reachable"
         )
@@ -218,8 +218,8 @@ class TestCreateDeviceEndpoint:
 
         response = client.post("/api/v1/paas/devices", json=request_data)
 
-        # Verify: 503 for PLATFORM_UNAVAILABLE
-        assert response.status_code == 503
+        # Verify: 502 for PLATFORM_UNAVAILABLE
+        assert response.status_code == 502
         result = response.json()
         assert result["detail"]["error_code"] == "PLATFORM_UNAVAILABLE"
 
@@ -386,7 +386,7 @@ class TestExecuteCommandEndpoint:
         assert response.status_code == 422  # Validation error
 
     def test_execute_command_device_unavailable(self, client, mock_facade):
-        """Device unavailable returns 503."""
+        """Device unavailable returns 502."""
         original_error = PaasError(
             ErrorCode.DEVICE_UNAVAILABLE, "Device is not responding"
         )
@@ -405,7 +405,7 @@ class TestExecuteCommandEndpoint:
             "/api/v1/paas/devices/sandbox-abc@42/commands", json=request_data
         )
 
-        assert response.status_code == 503
+        assert response.status_code == 502
         result = response.json()
         assert result["detail"]["error_code"] == "DEVICE_UNAVAILABLE"
 
@@ -886,7 +886,7 @@ class TestGetDeviceInfoEndpoint:
 
         response = client.get("/api/v1/paas/devices/sandbox-abc@42/info")
 
-        assert response.status_code == 503
+        assert response.status_code == 502
         data = response.json()
         assert data["detail"]["error_code"] == "DEVICE_UNAVAILABLE"
 
@@ -954,7 +954,7 @@ class TestUpdateOutboundOperationRuleEndpoint:
         assert data["detail"]["error_code"] == "DEVICE_NOT_FOUND"
 
     def test_update_outbound_rule_device_unavailable(self, client, mock_facade):
-        """Device unavailable returns 503."""
+        """Device unavailable returns 502."""
         facade_exception = DeviceFacadeException(
             operation="update_outbound_operation_rule",
             platform_type="ARCA",
@@ -971,7 +971,7 @@ class TestUpdateOutboundOperationRuleEndpoint:
             json={"header_operation_rules": []},
         )
 
-        assert response.status_code == 503
+        assert response.status_code == 502
         data = response.json()
         assert data["detail"]["error_code"] == "DEVICE_UNAVAILABLE"
 
@@ -1242,3 +1242,25 @@ class TestGenericExceptionHandlers:
         assert response.status_code == 500
         data = response.json()
         assert data["detail"]["error"] == "RATE_LIMITED"
+
+    def test_device_connection_failed_maps_to_502_with_context(self, client, mock_facade):
+        """DEVICE_CONNECTION_FAILED maps to HTTP 502 with structured context."""
+        mock_facade["get_device_info"].side_effect = DeviceFacadeException(
+            operation="get_device_info",
+            platform_type="ARCA",
+            template_id=42,
+            paas_device_id="ARCA-123@42",
+            original_error=PaasError(
+                ErrorCode.DEVICE_CONNECTION_FAILED,
+                "Physical provider confirmed this sandbox could not be connected",
+            ),
+        )
+
+        response = client.get("/api/v1/paas/devices/ARCA-123@42/info")
+
+        assert response.status_code == 502
+        detail = response.json()["detail"]
+        assert detail["error_code"] == "DEVICE_CONNECTION_FAILED"
+        assert detail["context"]["operation"] == "get_device_info"
+        assert detail["context"]["platform_type"] == "ARCA"
+        assert detail["context"]["paas_device_id"] == "ARCA-123@42"

@@ -5,7 +5,7 @@ import { BOT_COPY_FEATURE_ENABLED } from '@/hooks/useBotWorkshopCopyHost';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import React from 'react';
 import { BotStatusPublicationMenu } from './BotStatusPublicationMenu';
-import { lifecycleLabel } from './config';
+import { botLifecycleLabel } from './config';
 
 export interface BotStatusCellProps {
   bot: BotDomain;
@@ -13,6 +13,7 @@ export interface BotStatusCellProps {
   onToggleProgress?: () => void;
   onPublicationChanged?: () => Promise<void>;
   onPublicationGateBlocked?: (bot: BotDomain) => void;
+  onViewPublishProgress?: (bot: BotDomain, publicationId: number, internalStatus?: string, version?: number) => void;
 }
 
 /**
@@ -50,6 +51,7 @@ const BotStatusCell: React.FC<BotStatusCellProps> = ({
   onToggleProgress,
   onPublicationChanged,
   onPublicationGateBlocked,
+  onViewPublishProgress,
 }) => {
   // 复制进行中(gated by 特性开关):copy_state 非空时,该 bot 仍是「复制中」态,
   // 状态列直接展示复制进度文案替代生命周期状态(部署/发布菜单在此态无意义),
@@ -68,6 +70,15 @@ const BotStatusCell: React.FC<BotStatusCellProps> = ({
   }
 
   const failureReason = bot.lifecycle === 'failed' ? bot.disabledActions.restart : undefined;
+  // 纯草稿服务 Bot 的源实例可能残留上次发布尝试的 FAILED/ERROR（reset 退回草稿
+  // 不清理源实例）。主状态保持草稿，实例异常降级为 Tooltip 子标提示，恢复走草稿
+  // 记录自带的 RESTART 操作（后端 bot 级容器重启）。
+  const draftInstanceHint =
+    bot.serviceMode === 'service' &&
+    bot.lifecycle === 'draft' &&
+    ['FAILED', 'ERROR'].includes(bot.rawStatus?.toUpperCase() ?? '')
+      ? '草稿实例异常，可通过操作菜单「重启」恢复'
+      : undefined;
   const personalCloud = bot.serviceMode === 'non-service' && bot.deployment === 'cloud';
   const recoveryLabel = personalCloud
     ? ({ RECYCLED: '已回收', REACTIVATING: '激活中', RECYCLING: '回收中' } as Record<string, string>)[
@@ -80,7 +91,7 @@ const BotStatusCell: React.FC<BotStatusCellProps> = ({
       ? '已回收'
       : bot.serviceMode === 'service' && bot.lifecycle === 'failed'
       ? '部署失败'
-      : lifecycleLabel[bot.lifecycle]);
+      : botLifecycleLabel(bot));
   const statusDisplay = (
     <span className="inline-flex items-center gap-1.5">
       <span aria-hidden className={`size-2 shrink-0 rounded-full ${dotColor(bot.lifecycle)}`} />
@@ -93,6 +104,7 @@ const BotStatusCell: React.FC<BotStatusCellProps> = ({
       bot={bot}
       onPublicationChanged={onPublicationChanged}
       onPublicationGateBlocked={onPublicationGateBlocked}
+      onViewPublishProgress={onViewPublishProgress}
     >
       {statusDisplay}
     </BotStatusPublicationMenu>
@@ -124,7 +136,8 @@ const BotStatusCell: React.FC<BotStatusCellProps> = ({
         </TooltipProvider>
       </div>
     );
-  if (!failureReason) {
+  const statusHint = failureReason ?? draftInstanceHint;
+  if (!statusHint) {
     return status;
   }
 
@@ -134,7 +147,7 @@ const BotStatusCell: React.FC<BotStatusCellProps> = ({
         <TooltipTrigger asChild>
           <span className="inline-flex">{status}</span>
         </TooltipTrigger>
-        <TooltipContent>{failureReason}</TooltipContent>
+        <TooltipContent>{statusHint}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
   );

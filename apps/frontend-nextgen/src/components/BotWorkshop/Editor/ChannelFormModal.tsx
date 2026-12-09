@@ -4,14 +4,15 @@ import { Modal, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalT
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
 import type { BotChannel, BotChannelInput, ChannelBindingMode, ChannelStage } from '@/domain/botAdvancedConfig';
+import { serviceBotStageLabel } from '@/domain/botWorkshop';
 import { Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { BcnChannelFields, ChannelSwitch } from './ChannelModeFields';
 
 const stageOptions: Array<{ value: ChannelStage; label: string }> = [
-  { value: 'draft', label: '草稿' },
-  { value: 'verify', label: '预发' },
-  { value: 'online', label: '线上' },
+  { value: 'draft', label: serviceBotStageLabel.draft },
+  { value: 'verify', label: serviceBotStageLabel.verify },
+  { value: 'online', label: serviceBotStageLabel.online },
 ];
 
 export const emptyChannelInput: BotChannelInput = {
@@ -31,6 +32,7 @@ export const emptyChannelInput: BotChannelInput = {
   robotCode: '',
   groupChatScope: 'per_sender',
   outboundVisibility: 'full_transcript',
+  finalOnly: false,
 };
 
 const fromChannel = (channel: BotChannel): BotChannelInput => ({
@@ -78,15 +80,18 @@ export function ChannelFormModal({
   const valid = Boolean(
     form.clientId.trim() &&
       (Boolean(channel?.hasSecret) || form.clientSecret.trim()) &&
-    (form.bindingMode !== 'bcn_gateway' || form.robotCode?.trim()) &&
+      (form.bindingMode !== 'bcn_gateway' || form.robotCode?.trim()) &&
       (!selectStage || Boolean(channel) || form.stage) &&
       (!form.enableStreamingCards || (form.cardTemplateId.trim() && (!isPlugin || form.cardTemplateKey.trim()))),
   );
   const submit = async () => {
+    if (saving || !valid) return;
     setSaving(true);
     try {
       await onSubmit({ ...form, allowlist: form.allowlist.filter(Boolean) });
       onOpenChange(false);
+    } catch {
+      // 请求层统一展示错误；失败时保留表单和用户已填写的内容。
     } finally {
       setSaving(false);
     }
@@ -147,7 +152,7 @@ export function ChannelFormModal({
               {channel ? <span className="block text-muted-foreground">创建后不可修改</span> : null}
             </label>
           ) : null}
-          {!isPlugin ? <BcnChannelFields form={form} onChange={setForm} /> : null}
+          {!isPlugin ? <BcnChannelFields form={form} onChange={setForm} credentialsOnly /> : null}
           <label className="space-y-2 text-sm font-medium">
             <span>
               app_key <span className="text-destructive">*</span>
@@ -171,6 +176,7 @@ export function ChannelFormModal({
               onChange={(event) => setForm({ ...form, clientSecret: event.target.value })}
             />
           </label>
+          {!isPlugin ? <BcnChannelFields form={form} onChange={setForm} optionsOnly /> : null}
           <div className="md:col-span-2 xl:col-span-3">
             <ChannelSwitch
               label="启用钉钉端流式输出"

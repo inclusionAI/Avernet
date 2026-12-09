@@ -5,11 +5,13 @@ Each case must fail before serving HTTP and report the expected field/category.
 """
 import copy
 import json
+from pathlib import Path
 import subprocess
 
 
 def reject(env, config, root, expected, overrides=None, raw=None, suffix='json'):
     path = root / ('invalid.' + suffix)
+    (root / 'catalog-labels.toml').write_bytes((Path(__file__).resolve().parents[3] / 'configs/catalog-labels.toml').read_bytes())
     path.write_text(raw if raw is not None else json.dumps(config))
     child_env = env.env()
     for key, value in (overrides or {}).items():
@@ -31,6 +33,15 @@ def reject(env, config, root, expected, overrides=None, raw=None, suffix='json')
 
 
 def invalid_configs(env):
+    # The whole section is required for a V1 server: an absent `api` table and
+    # an empty `api` table are both startup errors, never a compat fallback.
+    config, root, _ = env.config()
+    config.pop('api')
+    reject(env, config, root, 'api.auth')
+    config, root, _ = env.config()
+    config['api'] = {}
+    reject(env, config, root, 'api.auth')
+
     config, data, base = env.config()
     del config['api']['auth']['success_redirect_path']
     with env.server(config, data, base):

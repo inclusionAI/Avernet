@@ -1,4 +1,5 @@
 import BotAvatar from '@/components/BotWorkshop/BotAvatar';
+import { getCapabilities } from '@/capabilities';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
 import { DebugChatInput } from '@/components/BotWorkshop/Editor/DebugChatInput';
 import { DebugUserMessage } from '@/components/BotWorkshop/Editor/DebugUserMessage';
@@ -40,6 +41,8 @@ export function DebugChatPanel({
   runtimeStage,
   ownerId,
   fullscreen = false,
+  composerDisabled = false,
+  composerDisabledPlaceholder,
   onClose,
   onToggleFullscreen,
 }: {
@@ -48,6 +51,9 @@ export function DebugChatPanel({
   runtimeStage?: BotRuntimeStage;
   ownerId?: string;
   fullscreen?: boolean;
+  /** 外部整体禁用输入区（如查看正式运行服务 Bot 时禁止在调试面板发言）。 */
+  composerDisabled?: boolean;
+  composerDisabledPlaceholder?: string;
   onClose?: () => void;
   onToggleFullscreen?: () => void;
 }) {
@@ -75,20 +81,26 @@ export function DebugChatPanel({
     (botId: string) => botEditorService.registerRenderScreenLibraries(botId, ownerId ?? bot.ownerId),
     [bot.ownerId, ownerId],
   );
-  const debug = useBotChat(chatBot, session, undefined, registerRenderScreenLibraries, identityId);
+  const debug = useBotChat(
+    chatBot, session, undefined, registerRenderScreenLibraries, identityId,
+    { subjectScoped: false },
+  );
   const clearContext = useDebugChatClearContext(chatBot, identityId, session?.sessionId, debug.reloadHistory);
   const handleSessionModelChange = useCallback((_botId: string, sessionId: string, model: string) => {
     setSessions((items) => items.map((item) => (item.sessionId === sessionId ? { ...item, model } : item)));
     setSession((current) => (current?.sessionId === sessionId ? { ...current, model } : current));
   }, []);
-  const botModels = useBotModels(chatBot, session, identityId, handleSessionModelChange);
+  const botModels = useBotModels(
+    chatBot, session, identityId, handleSessionModelChange, true,
+    { subjectScoped: false },
+  );
   const loadSessions = useCallback(async () => {
     if (!identityId) {
       setLoading(false);
       return;
     }
     setLoading(true);
-    const result = await botSessionService.listSessions(chatBot, identityId);
+    const result = await botSessionService.listSessions(chatBot, identityId, false);
     setLoading(false);
     if (!result.ok) {
       toast.error(result.error.friendlyMessage);
@@ -105,8 +117,15 @@ export function DebugChatPanel({
   const create = async () => {
     if (!identityId) return;
     setCreatingSession(true);
+    // 与对话页 create_session 同链路（语雀"如果是一个接口可以不用测"）——entry
+    // 维度切分后看板可单列调试侧样本，不新增 action 类型。
+    const perf = getCapabilities().perfTelemetry;
+    const perfOp = perf.actionStart('create_session', { dims: { entry: 'debug_chat', bot_id: bot.id } });
     try {
-      const result = await botSessionService.createSession(chatBot, identityId, 'Bot 工坊调试');
+      const result = await botSessionService.createSession(
+        chatBot, identityId, '新对话', { subjectScoped: false },
+      );
+      if (perfOp) perf.actionEnd(perfOp, result.ok ? 'success' : 'failed', result.ok ? undefined : 'request');
       if (!result.ok) {
         toast.error(result.error.friendlyMessage);
         return;
@@ -252,12 +271,14 @@ export function DebugChatPanel({
           userId={identityId}
           isRequesting={debug.chat.isRequesting}
           onClear={clearContext}
+          composerDisabled={composerDisabled}
+          composerDisabledPlaceholder={composerDisabledPlaceholder}
           modelSelector={
             <BotModelSelector
               models={botModels.models}
               activeModelId={botModels.activeModelId}
               loading={botModels.isLoadingModels}
-              disabled={!session}
+              disabled={!session || composerDisabled}
               onSelect={(modelId) => void botModels.selectModel(modelId)}
             />
           }

@@ -32,6 +32,13 @@ codes live only in a temporary directory/in memory and are not artifacts.
 
 ## Acceptance journeys
 
+- Session retirement (`session_retirement.py`): on both SQLite and memory, a Human
+  retires a Bot that leads a chat and is the initial assignee of a separate workflow.
+  Repeated V1 launches and the legacy endpoint return `404 bot_not_found`; listing
+  Sessions confirms no rows were added. A nonmember still gets 403. After a memory
+  restart on the same data directory, the retired Bot stays missing and the surviving
+  registration alone does not authorize retirement.
+
 - SQLite and memory: all four providers log in, project the current user,
   refresh across V1/legacy entries, invalidate old tokens, revoke refreshed
   descendants, and protect new logins from stale logout.
@@ -41,21 +48,23 @@ codes live only in a temporary directory/in memory and are not artifacts.
 - Credential/Origin boundaries: empty, duplicate, tampered, expired, foreign-env,
   legacy and superseded tokens; protected reads/writes, user-context mismatch,
   untrusted origins and first-success chain precedence.
-- Deployment compatibility: absent `[api.auth]`, gateway-only, gateway-first,
-  OAuth-only/disabled provider and independent explicit versus legacy origins.
+- Explicit cutover: missing/empty `api` is a startup rejection; gateway-only,
+  gateway-first, OAuth-only/disabled provider and independent explicit versus
+  legacy origins.
 - Default environment: with all environment-selection variables absent, both
   entry families retain `local`, the same internal user ID, and cross-entry
   refresh/revoke behavior over both SQLite and memory.
-- Rollback: removing `[api.auth]` restores the compatibility OAuth facade;
-  explicit gateway-only closes V1 only; disabling legacy OAuth too closes both.
+- Cutover modes: removing `[api.auth]` is rejected before startup; explicit
+  gateway-only closes V1 only; disabling legacy OAuth too closes both.
 - Friend-connect surface (memory only, `friend_surface.py`): the memory-mode
   companion is the only e2e runtime wiring the edge-permission in-memory
   stores behind the real `DbConnectService`. The scenario registers fresh
   bots via real human logins and drives the new friend framework full link
   with assertions: legacy `/friends/*` create -> duplicate-pending echo ->
   pending inbox -> receiver-only accept/reject (wrong caller 403) -> edges on
-  `/collaboration/friend-connections` and legacy friend list -> accepted/
+  `/openapi/v1/collaboration/friend-connections` and legacy friend list -> accepted/
   rejected projections -> already-friends idempotency -> unknown target 404,
+  a v1 withdrawal read back from the sender’s cancelled requests,
   plus the v1 openapi friendship surface (owner-scoped create/list, non-owner
   403, owner accept/reject read back from the decided store row with DB-managed
   timestamps, and the connect-backed friendship delete). This keeps the

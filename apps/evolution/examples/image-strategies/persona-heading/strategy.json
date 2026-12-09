@@ -1,0 +1,9 @@
+{
+  "sdk": 1,
+  "id": "examples/add-persona-heading",
+  "version": "1.0.0",
+  "entrypoint": "heading_strategy:Strategy",
+  "needs": {"candidates@1": {}},
+  "mutation_capability": [{"gene": "persona", "include": ["SOUL.md"], "operations": ["update"]}],
+  "params_schema": {"type": "object", "additionalProperties": false}
+}

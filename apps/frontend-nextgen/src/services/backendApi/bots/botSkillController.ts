@@ -1,4 +1,4 @@
-import { backendRequest } from '../httpClient';
+import { backendRequest, type BackendRequestOptions } from '../httpClient';
 import type { BackendApiEnvelope, BackendApiPage, BackendUnknownRecord } from '../types';
 
 /** Skill DTO — 对应 openapi schema Skill。 */
@@ -34,10 +34,15 @@ export function listBotSkills(params?: BackendUnknownRecord) {
   });
 }
 // 查询某个 Bot 的 Skill 列表（按 bot_id）。
-export function listBotSkillsByBot(botId: string, params: BotRequestParams & { page?: number; page_size?: number }) {
+export function listBotSkillsByBot(
+  botId: string,
+  params: BotRequestParams & { page?: number; page_size?: number },
+  options?: Pick<BackendRequestOptions, 'suppressErrorNotification'>,
+) {
   return backendRequest<BackendApiEnvelope<BackendApiPage<BotSkillDto>>>(BOT_SKILL_ENDPOINTS.listByBot(botId), {
     method: 'GET',
     params: params as unknown as Record<string, unknown>,
+    suppressErrorNotification: options?.suppressErrorNotification,
   });
 }
 // 激活 Skill。

@@ -1,5 +1,10 @@
 //! Worker control application boundary. The delivery layer must authenticate
 //! and bind an exact node/incarnation before constructing the source argument.
+//!
+//! Also exports the Connector's boundary, `ConnectorRuntimeFacade`
+//! (snapshot, drain and partition handoff over the Connector engine; see
+//! `connector.rs`). The Connector engine is built elsewhere with its ports.
+mod isolation;
 use async_trait::async_trait;
 use bcs_dist_model::{Instance, RequestId, ShardId};
 use bcs_service_api::{
@@ -10,7 +15,12 @@ use bcs_service_api::{
     },
     types::dist_runtime::*,
 };
+pub use isolation::WorkerIsolationApplication;
 use std::{sync::Arc, time::Duration};
+
+mod connector;
+pub use connector::ConnectorRuntimeFacade;
+
 pub struct WorkerRuntimeApplication {
     control: Arc<dyn DistRuntimeControlPort>,
 }

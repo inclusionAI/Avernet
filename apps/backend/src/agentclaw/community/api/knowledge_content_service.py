@@ -41,6 +41,9 @@ class KnowledgeContentServiceProtocol(Protocol):
     async def cancel_knowledge_base_deletion(
         self, *, kb_id: str, access: ContentAccess
     ) -> ContentReply: ...
+    async def data_sources(
+        self, *, kb_id: str, access: ContentAccess, offset: int, limit: int
+    ) -> ContentReply: ...
     async def sources(
         self,
         *,
@@ -94,6 +97,8 @@ class KnowledgeContentServiceProtocol(Protocol):
         offset: int,
         limit: int,
         source: Literal["personal", "team"] | None = None,
+        pagination: Literal["cursor"] | None = None,
+        cursor: str | None = None,
     ) -> ContentReply: ...
     async def book_imports(
         self, *, kb_id: str, access: ContentAccess, offset: int, limit: int

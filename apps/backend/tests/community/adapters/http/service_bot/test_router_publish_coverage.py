@@ -342,13 +342,62 @@ async def test_update_publish_status_success_and_errors():
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_update_publish_status_reset_guard_blocks_stale_failed():
+    """failed → draft 仅最新失败版本可退（OpenSpec add-reset-draft-newer-version-guard）。"""
+    req = UpdatePublishStatusRequest(source_status="failed", target_status="draft", failed_status="")
+    service = MagicMock()
+    service.get_publish_by_id.return_value = Record(ext={"source_status": "building"})
+    service.can_reset_to_draft.return_value = (False, "已有更新的版本 v4，不能退回草稿")
+
+    resp = await router_publish.update_publish_status(1, req, user=_USER, publish_service=service)
+    assert_error(resp, 409, "已有更新的版本 v4，不能退回草稿")
+    service.update_publish_status_with_ext.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_publish_status_reset_guard_allows_latest_failed():
+    req = UpdatePublishStatusRequest(source_status="failed", target_status="draft", failed_status="")
+    service = MagicMock()
+    service.get_publish_by_id.return_value = Record(ext={"source_status": "building"})
+    service.can_reset_to_draft.return_value = (True, "")
+    service.update_publish_status_with_ext.return_value = Record(ext={"new": "value"})
+
+    resp = await router_publish.update_publish_status(1, req, user=_USER, publish_service=service)
+    assert resp.success is True
+    service.update_publish_status_with_ext.assert_called_once_with(
+        publish_id=1,
+        target_status="draft",
+        # failed_status="" 语义即清空失败点标记，与 facade reset 行为一致
+        ext={"source_status": ""},
+        source_status="failed",
+        expected_ext={"source_status": "building"},
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_publish_status_guard_skipped_for_other_transitions():
+    """守卫只作用于 failed → draft；其他状态迁移（如 draft → built）不得触发守卫查询。"""
+    service = MagicMock()
+    service.get_publish_by_id.return_value = Record(ext=None)
+    service.update_publish_status_with_ext.return_value = Record(ext={})
+    req = UpdatePublishStatusRequest(source_status="draft", target_status="built", failed_status="building")
+
+    resp = await router_publish.update_publish_status(1, req, user=_USER, publish_service=service)
+    assert resp.success is True
+    service.can_reset_to_draft.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_offline_publish_success_and_errors():
     service = MagicMock()
     service.offline_publish = AsyncMock(return_value={"success": True, "message": "offline ok"})
     resp = await router_publish.offline_publish(1, user=_USER, publish_service=service)
     assert resp.success is True
     assert resp.message == "offline ok"
-    service.offline_publish.assert_awaited_once_with(publish_id=1)
+    service.offline_publish.assert_awaited_once_with(publish_id=1, operator_id="u1")
 
     service.offline_publish = AsyncMock(return_value={})
     resp = await router_publish.offline_publish(1, user=_USER, publish_service=service)
@@ -561,7 +610,9 @@ async def test_retry_publish_for_others_success_and_errors():
     flow.retry = AsyncMock(return_value=ModelDumpResult(message="retried"))
     resp = await router_publish.retry_publish_for_others(1, user=_ADMIN, publish_service=publish_service, flow_service=flow)
     assert resp.success is True
-    flow.retry.assert_awaited_once_with(publish_id=1, operator="owner-9")
+    flow.retry.assert_awaited_once_with(
+        publish_id=1, operator="owner-9", audit_operator_id="100000"
+    )
 
     flow.retry = AsyncMock(return_value=DictOnlyResult(status=PublishStatus.FAILED, message="failed"))
     resp = await router_publish.retry_publish_for_others(1, user=_ADMIN, publish_service=publish_service, flow_service=flow)
@@ -627,7 +678,9 @@ async def test_upgrade_bot_type_for_others_success_and_errors():
     service.upgrade_bot_to_service.return_value = {"bot": {"id": "bot"}, "publish_record": Record()}
     resp = await router_publish.upgrade_bot_type_for_others(request=req, user=_ADMIN, publish_service=service)
     assert resp.success is True
-    service.upgrade_bot_to_service.assert_called_once_with(bot_id="bot", owner_id="owner-2")
+    service.upgrade_bot_to_service.assert_called_once_with(
+        bot_id="bot", owner_id="owner-2", audit_operator_id="100000"
+    )
 
     resp = await router_publish.upgrade_bot_type_for_others(request=req, user=_ANON, publish_service=service)
     assert_error(resp, 400, "无法获取用户信息")

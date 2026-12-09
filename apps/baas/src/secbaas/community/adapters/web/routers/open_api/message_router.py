@@ -24,12 +24,14 @@ from secbaas.community.adapters.web.routers.open_api.model import (
     InteractionResolveErrorEnvelope,
     InteractionResolveResponse,
     InteractionResolveSuccessEnvelope,
+    MessageAbortResponse,
+    MessageAbortResponseData,
+    MessagePollResponse,
+    MessagePollResponseData,
     MessageRequest,
     MessageResponse,
     MessageResponseData,
     MessageResultData,
-    MessageResultResponse,
-    MessageResultResponseData,
     StreamMessageRequest,
 )
 from secbaas.community.adapters.web.session_id import extract_response_session_id
@@ -43,6 +45,8 @@ from secbaas.community.api.bot_runtime import (
     BotChatContext,
     BotNotAvailableError,
     BotNotFoundError,
+    BotRunAbortService,
+    BotRunAlreadyTerminatedError,
     BotRunner,
     BotServiceError,
     TooManyRequestsError,
@@ -74,7 +78,7 @@ router = APIRouter(prefix="/openapi/v1", tags=["messages"])
         400: {"description": "Invalid parameters"},
         401: {"description": "Authentication failed"},
         404: {"description": "Bot not found"},
-        503: {"description": "Bot unavailable"},
+        409: {"description": "Bot unavailable"},
         500: {"description": "Internal server error"},
     },
 )
@@ -181,7 +185,7 @@ async def deliver_message(
     except BotNotAvailableError as e:
         logger.warning(f"deliver_message bot not available: bot_id={bot_id}, error={e}")
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=status.HTTP_409_CONFLICT,
             detail={"code": 60001, "message": str(e)},
         )
     except BotServiceError as e:
@@ -213,7 +217,7 @@ async def deliver_message(
         403: {"description": "Forbidden"},
         404: {"description": "Bot not found"},
         429: {"description": "Too many requests"},
-        503: {"description": "Bot unavailable"},
+        409: {"description": "Bot unavailable"},
         500: {"description": "Internal server error"},
     },
 )
@@ -294,7 +298,7 @@ async def deliver_message_stream(
         )
     except BotNotAvailableError as e:
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=status.HTTP_409_CONFLICT,
             detail={"code": 60001, "message": str(e)},
         )
     except BotServiceError as e:
@@ -412,7 +416,7 @@ async def resolve_message_interaction(
 
 @router.get(
     "/messages/{message_id}",
-    response_model=MessageResultResponse,
+    response_model=MessagePollResponse,
     summary="Query message result",
     description="Query the processing result of a message delivery by message_id",
     responses={
@@ -426,7 +430,7 @@ async def get_message_result(
     message_id: str,
     api_key_record: APIKeyRecord = Depends(validate_api_key),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
-) -> MessageResultResponse:
+) -> MessagePollResponse:
     """Query message result endpoint
 
     Args:
@@ -435,7 +439,7 @@ async def get_message_result(
         bot_runner: BotRunner instance
 
     Returns:
-        MessageResultResponse: Message result response
+        MessagePollResponse: Message result response
     """
     try:
         logger.info(
@@ -464,7 +468,7 @@ async def get_message_result(
                 f"get_message_result api_key mismatch: message_id={message_id}, "
                 f"expected={api_key_record.api_key_prefix}, actual={message_info.api_key_prefix}"
             )
-            return MessageResultResponse(
+            return MessagePollResponse(
                 code=OpenAPICode.BUSINESS_ERROR,
                 message=f"Message not found: {message_id}",
                 data=None,
@@ -489,10 +493,14 @@ async def get_message_result(
             f"get_message_result success: message_id={message_id}, status={message_info.status}"
         )
 
-        return MessageResultResponse(
+        error_code = None
+        if message_info.status == "FAILED":
+            error_code = message_info.error_code or "DEFAULT"
+
+        return MessagePollResponse(
             code=0,
             message="success",
-            data=MessageResultResponseData(
+            data=MessagePollResponseData(
                 message_id=message_info.run_id,
                 bot_id=message_info.bot_id,
                 session_id=session_id,
@@ -501,6 +509,7 @@ async def get_message_result(
                 completed_at=message_info.completed_at,
                 result=result_data,
                 error=message_info.error,
+                error_code=error_code,
             ),
         )
 
@@ -509,4 +518,123 @@ async def get_message_result(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": 40401, "message": f"Message not found: {message_id}"},
+        )
+
+
+@router.post(
+    "/messages/{message_id}/abort",
+    response_model=MessageAbortResponse,
+    summary="Abort message delivery",
+    description=(
+        "Best-effort abort running message runs by message_id, scoped to the "
+        "message's bot and session"
+    ),
+    responses={
+        200: {"description": "Abort request handled"},
+        401: {"description": "Authentication failed"},
+        403: {"description": "Forbidden"},
+        404: {"description": "Message not found"},
+        410: {"description": "Message run already terminated"},
+        500: {"description": "Internal server error"},
+    },
+)
+@inject
+async def abort_message(
+    message_id: str,
+    api_key_record: APIKeyRecord = Depends(validate_api_key),
+    bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
+    bot_run_abort_service: BotRunAbortService = Depends(
+        Provide[ApplicationContainer.services.bot_run_abort_service]
+    ),
+) -> MessageAbortResponse:
+    """Abort message delivery endpoint.
+
+    Delegate the stored message's ``(bot_id, session_id)`` to the transport-
+    neutral run-cancellation service. That service marks runs ``ABORTED``,
+    finishes queue work, cancels local tasks, and best-effort notifies the
+    engine. The engine client alone cannot make these state changes, so its
+    ``abort`` method is intentionally not called here.
+    """
+    try:
+        logger.info(
+            f"abort_message: message_id={message_id}, "
+            f"api_key_prefix={api_key_record.api_key_prefix}"
+        )
+
+        if api_key_record.app_type not in ("system", "app"):
+            logger.warning(
+                f"abort_message forbidden: app_type={api_key_record.app_type}"
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": OpenAPICode.FORBIDDEN,
+                    "message": get_code_message(OpenAPICode.FORBIDDEN),
+                },
+            )
+
+        message_info = bot_runner.get_result(message_id)
+
+        bot_id = validate_policy(api_key_record, message_info.bot_id)
+
+        # Validate message ownership to prevent horizontal privilege escalation
+        if message_info.api_key_prefix != api_key_record.api_key_prefix:
+            logger.warning(
+                f"abort_message api_key mismatch: message_id={message_id}, "
+                f"expected={api_key_record.api_key_prefix}, "
+                f"actual={message_info.api_key_prefix}"
+            )
+            return MessageAbortResponse(
+                code=OpenAPICode.BUSINESS_ERROR,
+                message=f"Message not found: {message_id}",
+                data=None,
+            )
+
+        session_id = extract_response_session_id(
+            message_info.metadata, message_info.result_extra
+        )
+        abort_result = await bot_run_abort_service.abort_runs_by_session(
+            session_id, bot_id
+        )
+
+        logger.info(
+            f"abort_message handled: message_id={message_id}, "
+            f"session_id={session_id}, aborted={abort_result.aborted}, "
+            f"aborted_run_ids={abort_result.aborted_run_ids}"
+        )
+
+        return MessageAbortResponse(
+            code=0,
+            message="success",
+            data=MessageAbortResponseData(
+                aborted=abort_result.aborted,
+                aborted_run_ids=abort_result.aborted_run_ids,
+            ),
+        )
+
+    except BotRunAlreadyTerminatedError as e:
+        logger.info(
+            f"abort_message already terminated: message_id={message_id}, "
+            f"session_id={e.session_id}"
+        )
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail={"code": "run_terminated", "message": str(e)},
+        )
+    except KeyError:
+        logger.warning(f"abort_message not found: message_id={message_id}")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": 40401, "message": f"Message not found: {message_id}"},
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(
+            f"abort_message unexpected error: message_id={message_id}, error={e}",
+            exc_info=True,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail={"code": 50001, "message": f"Internal server error: {str(e)}"},
         )

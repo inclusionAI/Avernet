@@ -7,6 +7,7 @@ from typing import Any
 
 from injector import inject
 
+from agentclaw.community.core.mcp.services.cli_defaults import ACLI_ENGINES
 from agentclaw.community.core.bot_management.addressing import (
     BotAddressResolver,
     stable_resource_owner_id,
@@ -44,6 +45,7 @@ from agentclaw.community.core.skill_center.legacy_skill_set_compatibility import
 from agentclaw.community.core.skill_center.runtime_projection_contract import (
     BotRuntimeProjectorProtocol,
     ProjectionScope,
+    RuntimeProjectionResult,
 )
 from agentclaw.community.core.skill_center.desktop_skill_recovery_protocol import (
     DesktopSkillRecoveryServiceProtocol,
@@ -67,12 +69,16 @@ from agentclaw.community.core.skill_center.services.skill_set_resource_projectio
     list_skill_set_resources,
 )
 
+from agentclaw.community.core.acli_clis.managed_delivery import ManagedCliDelivery
+from agentclaw.community.core.acli_clis.protocols import CliMarketServiceProtocol
+
+from ._skill_set_cli_commands import SkillSetCliCommands
 from ._skill_set_membership_commands import _SkillSetMembershipCommands
 from .skill_set_apply_service import SkillSetApplyService
 
 
 class SkillSetManagementService(
-    SkillSetApplyService, _SkillSetMembershipCommands, SkillSetManagementServiceProtocol
+    SkillSetApplyService, _SkillSetMembershipCommands, SkillSetCliCommands, SkillSetManagementServiceProtocol
 ):
     @inject
     def __init__(
@@ -89,8 +95,12 @@ class SkillSetManagementService(
         mcp_config: MCPConfigServiceProtocol,
         ext_info_provider: Callable[[str], Mapping[str, Any] | None],
         recovery: DesktopSkillRecoveryServiceProtocol,
+        cli_delivery: ManagedCliDelivery | None = None,
+        cli_market: CliMarketServiceProtocol | None = None,
     ) -> None:
         self._repository = repository
+        self._cli_delivery = cli_delivery
+        self._cli_market = cli_market
         self._bot_repo = bot_repo
         self._bot_address_resolver = BotAddressResolver(bot_repo)
         self._runtime = runtime
@@ -267,16 +277,23 @@ class SkillSetManagementService(
         )
         return item
 
-    def delete_set(
+    async def delete_set(
         self, *, bot_id: str, owner_id: str, user_id: str, set_id: str
     ) -> None:
         bot = self._bot(bot_id=bot_id, owner_id=owner_id, user_id=user_id)
+        cli_options = {}
+        if self._cli_delivery is not None and self._engine(bot) in ACLI_ENGINES:
+            has_clis = bool(self._list_clis(bot=bot, set_id=set_id))
+            if has_clis:
+                await self._cli_delivery.probe_draft(bot)
+            cli_options["cli_online"] = has_clis
         self._repository.delete_set(
             bot_id=bot_id,
             owner_id=stable_resource_owner_id(bot),
             set_id=set_id,
             engine_type=self._engine(bot),
             default_engine_types=self._default_engine_types(bot),
+            **cli_options,
         )
         self._audit(
             bot_id=bot_id,
@@ -425,6 +442,7 @@ class SkillSetManagementService(
             self._require_set_mcp_permissions(
                 bot_id=bot_id, actor_id=user_id, set_id=set_id, bot=bot
             )
+        cli_options = await self._cli_activation_options(bot, set_id, user_id)
         return await self._mutate(
             bot=bot,
             bot_id=bot_id,
@@ -438,6 +456,7 @@ class SkillSetManagementService(
                 active=True,
                 engine_type=self._engine(bot),
                 default_engine_types=self._default_engine_types(bot),
+                **cli_options,
             ),
         )
 
@@ -445,6 +464,7 @@ class SkillSetManagementService(
         self, *, bot_id: str, owner_id: str, user_id: str, set_id: str
     ) -> dict:
         bot = self._bot(bot_id=bot_id, owner_id=owner_id, user_id=user_id)
+        cli_options = await self._cli_activation_options(bot, set_id, user_id)
         return await self._mutate(
             bot=bot,
             bot_id=bot_id,
@@ -460,6 +480,7 @@ class SkillSetManagementService(
                 active=False,
                 engine_type=self._engine(bot),
                 default_engine_types=self._default_engine_types(bot),
+                **cli_options,
             ),
         )
 
@@ -468,6 +489,7 @@ class SkillSetManagementService(
     ) -> dict:
         """Compatibility command that adds this Set without disabling peers."""
         bot = self._legacy_bot(bot_id=bot_id, owner_id=owner_id, actor_id=actor_id)
+        cli_options = await self._cli_activation_options(bot, set_id, actor_id)
         return await self._mutate(
             bot=bot,
             bot_id=bot_id,
@@ -481,6 +503,7 @@ class SkillSetManagementService(
                 active=True,
                 engine_type=self._engine(bot),
                 default_engine_types=self._default_engine_types(bot),
+                **cli_options,
             ),
         )
 
@@ -511,6 +534,9 @@ class SkillSetManagementService(
         scope_from_result: Callable[[DesiredStateMutation], ProjectionScope]
         | None = None,
         skip_projection_when_unchanged: bool = False,
+        on_committed: Callable[[DesiredStateMutation], None] | None = None,
+        on_projection: Callable[[RuntimeProjectionResult], None] | None = None,
+        record_projection_when_unchanged: bool = False,
     ) -> dict:
         """Apply one desired-state mutation and synchronously reconcile runtime.
 
@@ -524,6 +550,10 @@ class SkillSetManagementService(
         below passes exactly one. The flow enforces that; neither is a
         "forgot to say" default.
         """
+        async def deliver_clis(result: DesiredStateMutation) -> None:
+            if self._cli_delivery is not None and result.cli_actions:
+                await self._cli_delivery.committed(bot=bot, actions=result.cli_actions)
+
         result = await self._flow.apply(
             bot=bot,
             bot_id=bot_id,
@@ -533,6 +563,10 @@ class SkillSetManagementService(
             scope=scope,
             scope_from_result=scope_from_result,
             skip_projection_when_unchanged=skip_projection_when_unchanged,
+            on_committed=on_committed,
+            on_projection=on_projection,
+            record_projection_when_unchanged=record_projection_when_unchanged,
+            after_commit=deliver_clis if self._cli_delivery is not None else None,
         )
         self._audit(
             bot_id=bot_id,

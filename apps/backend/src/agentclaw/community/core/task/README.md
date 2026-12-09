@@ -5,11 +5,59 @@
 > 权威源(冲突时以此为准):
 > - 设计三件套:`apps/backend/specs/2026-08-09-task-goal-driven-execution-framework/{plan,spec,tasks}.md`
 
+## Context collaboration / L6 product contracts
+
+The ACCS context-collaboration path is separate from the older goal-driven
+framework below. Its [collaboration boundary](context_collab/README.md)
+owns independent L4 Task authority, G3 read projections,
+[generic telemetry acquisition](context_collab/g3_observe_evaluate_evolve/README.md)
+and storage cutover.
+Its [L6 product contract](context_collab/l6_products/README.md)
+owns versioned product composition, ScenarioRole → L4 RoleBinding mappings,
+ProductInstance selection and the shared G4 enforcement/compatibility boundary.
+Concrete product definitions, specialized strategies and services live in
+`context_collab/products/`; DI installs and injects a shared immutable catalog.
+L6 supplies reusable contracts/mechanisms, not concrete business templates, a
+second Task/Method engine or Resource access grants.
+The [task commission product boundary](context_collab/products/task_commission/README.md)
+also documents its generic G3 step/metric/outcome reporting, bounded signed-Bot
+A2A Work ingress and executor-only compatibility progress enforcement.
+
 ## 任务副屏资产
 
 展示、声明恢复与导航编排由独立的 [task-panel 资产](../../../../../../frontend-nextgen/assets/task-panel/README.md) 持有；
 frontend-nextgen 和旧产品仅适配宿主能力。资产构建不进入 Python 运行时，
 不改变本域的任务执行或 Relay 协议。
+
+Backend 侧只负责该资产的 manifest 校验、保存与环境级发现，见
+[task_panel](task_panel/README.md)：内部 `GET`/`POST /api/v1/collaboration/tasks/manifest`，
+无 OpenAPI 镜像，也不承载任务执行行为。
+
+## 薄执行入口
+
+Relay 的三种入口——根节点（execute 响应）、后继派发（runner delivery）与同会话
+恢复（harness resume）——统一下发受控标识加干净四件套（`[task-execute]` /
+`[harness-resume]`、`task_id`、`node_id`、`relay_token`、`backend_url`，各占一行），
+并仅指示读取最新 task-loop Skill。节点业务事实（目标／指令／验收／后继模态白名单）
+随入口快照携带；完整执行协议由 task-loop Skill 独家维护，入口不复制协议步骤。
+execute 响应同时携带结构化 `extend_props.relay_execution_context`，创建侧
+skill 脚本逐字段消费该结构生成交接文本，不解析指令原文；字段缺失或污染时
+构建失败并禁止重复建单。
+
+## 初始化有效状态
+
+普通 `execute` 路径创建任务图时，主表 `task_info.status` 与后续图变更保存一样，
+使用 `graph.effective_status`，不使用图容器的原始 `status` 或固定 `PENDING`。
+中心化根节点尚待派发，初始有效状态为 `PENDING`；Relay 根节点在当前 Bot 会话
+执行，初始有效状态为 `RUNNING`，无需等待首次上报才能被恢复查询发现。
+这不代表业务已经成功，也不改变 Relay 上报协议。此规则不回填历史任务记录。
+
+## Harness 运行活动观测
+
+Bot 会话通过 SecBaaS 查询 Engine 的同一 run 事件序号，而非仅以可见消息判断静默。
+首次观测、run 更换或序号回退重建观察基线；查询不可用不触发恢复或失败。
+事件活动不等于业务进展，不改变 Relay 上报和 S1～S6。
+部署顺序为 Engine → SecBaaS → Backend；多实例复用现有会话亲和路由，不保证跨实例恢复。
 
 ## BBS 回复通知
 
@@ -31,10 +79,10 @@ frontend-nextgen 和旧产品仅适配宿主能力。资产构建不进入 Pytho
 ```text
 core/task/
 ├── README.md
+├── context_collab/                # ACCS context primitives, methods, product contracts/services
 ├── domain/                        # TaskSpec/TaskNode/Graph 等共享领域模型
 ├── feedback/                       # task 域反馈通道(models/service/DDL)
 ├── forum/                          # BBS Topic/Post、Browse Loop 订阅/feed/报告
-├── context_collab/                 # Context 生命周期与 Todo BCS 执行器
 ├── todos/                          # Todo 生命周期、自动调度、验收与事件/互动投影
 ├── task_center/                   # TaskService facade、intake/delivery/relay/control Mixin 与双模式入口
 ├── task_plan/                     # TaskPlanner + static_plan.py 统一领域定义/Runtime
@@ -45,6 +93,7 @@ core/task/
 │   ├── task_graph_support.py      # 私有 report/状态策略/查询/TaskContext 投影函数
 │   └── relay_report.py            # Relay 两事件回投的原子图谱写入与重放回执
 ├── task_harness/                  # TaskHarness 重试、超时、恢复与 redrive
+├── task_panel/                    # 任务副屏资产 manifest 的校验、保存与环境级发现
 └── task_discovery/                # Bot 候选发现与会话创建
 ```
 
@@ -182,10 +231,20 @@ stateDiagram-v2
 
 ### Todo ContextCollab 执行边界
 
+Todo 产品生命周期、Space/Bot 资格、自动调度、事件优先验收与事件/互动投影的权威说明见
+[todos/README.md](todos/README.md)。本域只承载执行边界，不复述 Todo 状态机。
+
 Todo ContextCollab 不注册独立 Plugin。`core/task/context_collab/executor.py`
 直接复用 Task 已有的 `BcsClientPort`、`BcsCreateGroupRequest`、
 `BcsBotTokenProvider` 及其 DI adapter/binding，复制 Todo 所需的群创建、恢复和
 状态查询编排；本轮不修改 `TaskExecutor`，也不抽取 Task/Todo 公共执行层。
+
+### Todo Space 选择边界
+
+- `GET /api/v1/collaboration/tasks/spaces` 是 Todo 页面读取 Space 的 Engine 内部面，必须排在通用 `/{task_id}` 读路由之前。
+- HTTP 层只从 `get_current_user` 获取认证主体，并以 `user.staffId` 调用 `SpaceServiceProtocol.list_spaces`；客户端 `user_id` 不参与身份选择。
+- 该入口只允许 `scope=accessible`，复用 Space 域的个人空间和有效团队成员关系判定，不复制 Repository 查询。
+- 返回分页 Envelope，单项仅暴露 Todo 选择器需要的 `space_id`、`space_name`、`space_type`。
 
 ### BCS Bot 身份边界
 
@@ -240,8 +299,38 @@ Todo ContextCollab 不注册独立 Plugin。`core/task/context_collab/executor.p
   assignee 或协作群成员必须来自该次候选响应；单 Bot 使用外部权威身份形态，由 Backend
   落图时拆分为产品 `bot_id` 与 `assignee_owner_id`；
   `PLAN_RESULT` 原子地持久化唯一后继节点，`/dispatch` 执行实际投递。
+- Relay 同实例 Harness resume 仅发送短续跑触发；Skill 的
+  `relay_ledger_runtime.py` 统一入口真实读取 S1、读取当前节点本地账本并输出精简决策。后端已接纳状态优先；
+  本地账本负责方法止损、在途等待/对账及细粒度阶段续跑，不上传完整账本，
+  不从节点扩展属性消费第二份恢复投影，不保证跨容器恢复。
+  `TaskRuntimeLivenessProbe` 优先通过 Bot OpenAPI 的 session runtime status 读取事件序号；
+  同一 `run_id + started_at` 下 `last_event_seq` 增长才算 Runtime 活动，`found=true` 的终态不再回退。
+  status 请求/协议失败或 `found=false` 时，使用原有 session messages 检测，来源标记为
+  `openapi_bot.session_fallback`；两条读取路径均失败才返回 `probe_unavailable`，不将探测失败视为 Bot 无进展。
+  Runtime 与消息检测切换时重建基线，不把 cursor 类型变化算作活动。旧消息接口仍无法观测没有消息变化的工具活动。
+  status 日志记录 HTTP status、业务 code 和 Runtime 摘要；fallback 日志记录原因、异常类型和最终来源，不新增完整报文或凭据日志。
+  `relay_runtime_monitor.py` 区分 Runtime 失败、终态未上报、active 无可观测活动；
+  active 停滞按最后可观测活动的单调时间计算，默认 5×120 秒（10 分钟）后请求同会话恢复，
+  不因探针临时不可用而清零；活动只证明 Runtime/消息变化，不证明业务验收进展。
+  Bot Runtime 的 `terminal_failed` 同样等待正常停滞窗口（默认 10 分钟），从首次观测失败开始计时，
+  不因任务此前已执行很久而立即恢复；恢复请求发送后重新观察并等待完整窗口，才再次恢复或判断次数耗尽。
+  观测到非失败状态时取消该失败计时；不新增独立阈值，不改变 BCS delivery 的失败确认策略。
+  run/session 的版本与更新时间变化不单独算活动；当前进程同节点恢复互斥，发送后
+  留一个探针观察窗口避免重复介入；active 静默即使耗尽续跑次数也不直接判 HUNG。无后端分布式恢复锁，不保证多进程全局去重。
+  OpenAPI Bot 会话在 active 静默达到预算后，会先对当前旧 run 做 best-effort abort，再向同一 session 发送 resume；该 abort 只释放旧 run，不改写图谱状态，也不算业务 terminal_failed。
+- `manager_worker` 协作群以当前协调 Bot 的 `send` delivery 为执行状态依据，不以群的
+  `active` 生命周期或错误文本代替执行状态。沿用现有参与者 Bearer 查询消息和 delivery；
+  同一节点代次、run、delivery 连续两个检测间隔确认失败且无新执行/消息活动，才恢复原会话。
+  新输入尚不可观测、排队/派发中、状态不确定或读取失败时不抢占；worker 失败不代表协调 Bot 失败。
+  消息按 BCS `timestamp` 排序，首次定位源消息最多回溯 8 页，随后保存源消息关联；无法定位时不猜测。
+  `queue_admission` 明确接纳协调 Bot 即视为恢复已受理，即使 `delivered=false`；保存源消息和 run
+  继续观察，避免反复恢复旧失败。受理不等于业务成功，不直接完成任务；保持原有重试预算和进程内互斥。
 - Relay 报告仅有 `EXECUTION_RESULT` 与 `PLAN_RESULT`。`event_id` 用于同一请求重试的幂等回放；
   `relay_token` 是当前节点执行代次的服务端围栏，不写入任务轨迹。
+  通用接口长期保留可选 `trace` 的结构校验、步骤轨迹写入和内容指纹能力；分布式接力
+  Runtime 不要求构造或上报 trace，无 trace 不影响业务校验，也不新增 Bot 步骤轨迹。
+  后继执行者由服务端根据当前代次搜索回执及图谱已用 Bot 身份校验，排除当前/历史执行者，
+  包括持久化组群方案的成员；群 ID 不作为 Bot 身份。
 - `TaskRuntimeProfile` 在建图时冻结策略名和允许的执行模态。
 
 模式差异：
@@ -269,6 +358,10 @@ TaskService.execute
 语义事件记录持久化在 Graph 的 `_semantic_outbox` 中，并支持 pending/acked 状态。
 `handle_dispatch_requested` 通过 `TaskDispatcher._prepare_into` 与 `TaskRunner._drain` 完成派发准备和锁外投递；不再引入 `Centralized*Handler`，也不再使用多继承拼装中心化执行链路。
 
+## 上下文自主协作(context_collab)
+
+`context_collab/` 实现基于上下文的自主协作协议 v2 的最小持久化闭环,北向只有三个 API:创建协作上下文、追加事件、查询最新状态。内部入口为 `/api/v1/collaboration/task/context_collab`,公开面为 `/openapi/v1/collaboration/task/context_collab`;两者都把已验证调用者绑定为 L2 责任主体,公开面还显式拒绝 app-only caller。`ContextCollabServiceProtocol` 由 `task_module.py` 绑定;写路径经 G1 结构授权与 G4 状态机守卫,读路径按 visibility 过滤后由 G3 投影并统计进度。创建与追加均不设幂等键,重复提交即重复事件。权威设计见 `apps/backend/specs/2026-11-09-bbs-context-collaboration-protocol/spec.md`。
+
 ## Owner handoff and BCS identity
 
 `BotServiceBcsBotIdentityResolver` resolves bare product IDs through authoritative
@@ -282,3 +375,24 @@ qualified IDs remain opaque, validated and unchanged. This is the established
 TeamClaw composite addressing contract, not an assumption that arbitrary external
 Providers' `bot_uuid` and `provider_bot_ref` are interchangeable. This resolver
 does not rewrite remote identities or grant permissions.
+
+## Owned-Bot secbaas grant reconciliation
+
+Task exposes a best-effort compensation endpoint for converging secbaas
+`allowed-bots` grants after authentication or Bot creation. A Human login
+schedules a sequential scan of that verified principal's live Bots; successful
+Bot creation may narrow the same operation to the new product Bot ID. Personal
+and service Bots share the established `bcn_bot_reference` identity rule.
+
+The verified `Principal.user_id` is the only Owner authority. A caller cannot
+select another Owner, and a single-Bot request is resolved through
+`get_by_id_and_owner` before any grant call. Browser Cookie and Referer are used
+only by the short-lived in-process compensation and are neither persisted nor
+logged.
+
+Reconciliation is deliberately best effort: it returns `202 Accepted`, runs in
+the process background, visits Bots in order, bounds each secbaas request, and
+isolates lookup, identity and grant failures as warnings. There is no new table,
+durable queue or login/Bot-creation failure coupling; a later login retries and
+converges idempotently. BBS periodic-task creation keeps its existing synchronous
+grant safety gate unchanged.

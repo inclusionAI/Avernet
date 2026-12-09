@@ -56,6 +56,12 @@ fn create_test_config(bots_dir: &PathBuf) -> BcsConfig {
         "strict_container_validation": false,
         "bcs_endpoint": null,
         "default_visibility": null,
+        "api": {
+            "auth": {
+                "chain": ["gateway"],
+                "gateway": { "signing_key_secret": "bcs-api-principal-signing-key" }
+            }
+        },
         "logging": {
             "default_level": "info",
             "console": true,

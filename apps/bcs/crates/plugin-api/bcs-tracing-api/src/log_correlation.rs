@@ -24,6 +24,10 @@ impl LogCorrelation {
         })))
     }
 
+    pub fn trace_id(&self) -> &str {
+        &self.0.trace_id
+    }
+
     pub fn fields(&self) -> [(&'static str, &str); 2] {
         [(self.0.trace_name, &self.0.trace_id), (self.0.span_name, &self.0.span_id)]
     }

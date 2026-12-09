@@ -14,8 +14,12 @@ export class SqliteDatabase implements IDatabase {
 
   constructor(private db: Database.Database, private inTransaction = false) {}
 
+  isInTransaction(): boolean {
+    return this.inTransaction || this.transactionScope.getStore()?.active === true;
+  }
+
   private exclusive<T>(fn: () => T | Promise<T>): Promise<T> {
-    if (this.inTransaction || this.transactionScope.getStore()?.active) return Promise.resolve().then(fn);
+    if (this.isInTransaction()) return Promise.resolve().then(fn);
     const next = this.tail.then(fn);
     this.tail = next.catch(() => undefined);
     return next;
@@ -37,7 +41,7 @@ export class SqliteDatabase implements IDatabase {
   }
 
   transaction<T>(fn: (db: IDatabase) => Promise<T>): Promise<T> {
-    if (this.inTransaction || this.transactionScope.getStore()?.active) return fn(this);
+    if (this.isInTransaction()) return fn(this);
     return this.exclusive(async () => {
       this.db.exec('BEGIN IMMEDIATE');
       const scope = { active: true };
@@ -57,4 +61,9 @@ export class SqliteDatabase implements IDatabase {
   close(): Promise<void> {
     return this.exclusive(() => { this.db.close(); });
   }
+}
+
+/** Reports transaction handles and root handles used inside their own transaction. */
+export function isSQLiteInTransaction(db: IDatabase): boolean {
+  return db instanceof SqliteDatabase && db.isInTransaction();
 }

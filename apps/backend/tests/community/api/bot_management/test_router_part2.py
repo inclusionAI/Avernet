@@ -645,7 +645,7 @@ class TestCreateBot:
 
     def test_overlong_bot_name_returns_400(self, client):
         tc, svc, passport = client
-        resp = tc.post("/api/bots", json={"bot_name": "a" * 33})
+        resp = tc.post("/api/bots", json={"bot_name": "a" * 129})
         data = resp.json()
         assert data["success"] is False
         assert data["error_code"] == 400
@@ -739,14 +739,14 @@ class TestCreateBot:
         passport_kwargs = passport.apply_first_agent_passport.call_args.kwargs
         assert passport_kwargs.get("bot_name") == "Bot 1"
 
-    def test_bot_name_at_32_char_boundary_passes(self, client):
-        """D: 32 字符为允许的最长长度，不应被 400 拦截。"""
+    def test_bot_name_at_128_char_boundary_passes(self, client):
+        """D: 128 字符为允许的最长长度，不应被 400 拦截。"""
         tc, svc, passport = client
         passport.apply_first_agent_passport.return_value = {
             "token": "tok123",
             "agent_code": "agent-test",
         }
-        name = "a" * 32
+        name = "a" * 128
         resp = tc.post("/api/bots", json={"bot_name": name})
         data = resp.json()
         assert data["success"] is True
@@ -844,6 +844,34 @@ class TestGetAuthStatus:
         data = resp.json()
         assert data["success"] is False
         assert data["error_code"] == 429
+
+    def test_issued_bot_name_exists_returns_409(self, client, caplog):
+        # 服务层 create_bot 在授权 ISSUED 后才拒绝重名（Race：首次校验通过，
+        # 排程期间他人占用了该 bot_name）→ 必须映射 409 且仅记 WARNING，
+        # 而不是落进通用 500 以 ERROR 级别记日志（CDO 线上噪音来源）。
+        import logging
+
+        tc, svc, passport = client
+        passport.query_auth_status.return_value = {"status": "ISSUED", "token": "tok"}
+        svc.create_bot.side_effect = BotNameExistsError(
+            "Bot name 'NewBot' already exists"
+        )
+        with caplog.at_level(logging.INFO, logger="start"):
+            resp = tc.post(
+                "/api/bots/auth-status",
+                json={"bot_id": "bot1", "bot_name": "NewBot"},
+            )
+        data = resp.json()
+        assert data["success"] is False
+        assert data["error_code"] == 409
+        assert data["message"] == "Bot name 'NewBot' already exists"
+        records = [
+            record
+            for record in caplog.records
+            if "bot_router.get_auth_status" in record.message
+        ]
+        assert records
+        assert all(record.levelno == logging.WARNING for record in records)
 
     def test_issued_retained_creation_returns_retry_handle(self, client):
         tc, svc, passport = client

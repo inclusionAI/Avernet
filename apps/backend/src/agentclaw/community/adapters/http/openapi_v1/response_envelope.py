@@ -27,11 +27,27 @@ def unmapped_error_response(
     request: Request,
     *,
     headers: Mapping[str, str] | None = None,
+    detail: str | None = None,
 ) -> JSONResponse:
+    """The envelope for a failure with no mapped error type.
+
+    ``detail`` — the reason the handler raised with — is forwarded for a 409
+    only. That is the one status where the phrase cannot separate the cases a
+    caller has to act on differently: a name already taken and a version that
+    moved on both arrive as "Conflict".
+
+    Everywhere else the phrase is the contract. Forwarding a handler's detail
+    would rewrite the wire message of unrelated endpoints — the harness answers
+    404 with "Patch 999 not found", which is a diagnostic for its own logs, not
+    a change to what a 404 means here.
+    """
     try:
-        message = HTTPStatus(http_status).phrase
+        phrase = HTTPStatus(http_status).phrase
     except ValueError:
-        message = "Error"
+        phrase = "Error"
+    message = phrase
+    if http_status == 409 and detail and detail.strip():
+        message = detail.strip()
     return error_response_for(http_status, message, request, headers=headers)
 
 

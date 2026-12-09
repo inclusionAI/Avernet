@@ -87,6 +87,14 @@ class BotServiceProtocol(Protocol):
 
     def update_bot_ext(self, *args: Any, **kwargs: Any) -> Any: ...
 
+    # Trusted workbench identity-confirmation entry (public ext PATCH and the
+    # owner-facing ext update both converge here): idempotently provisions the
+    # accs managed team once the architect flag is committed. best-effort —
+    # never converts a persisted ext write into a reported failure.
+    def ensure_accs_team_on_architect_identity(
+        self, bot_id: str, user_id: str
+    ) -> Any: ...
+
     def delete_bot(self, *args: Any, **kwargs: Any) -> Any: ...
 
     def restart_bot(self, *args: Any, **kwargs: Any) -> Any: ...

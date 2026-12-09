@@ -5,6 +5,7 @@ impl BcsServer {
     ///
     /// Public builds use local storage and standalone leader election.
     pub async fn new_with_storage(config: BcsConfig) -> crate::Result<Self> {
+        crate::api_auth_wiring::required_api_auth(&config)?;
         let infrastructure_plugins = InfrastructurePlugins::from_config(&config).await?;
         Self::new_with_infrastructure(
             config,
@@ -20,11 +21,11 @@ impl BcsServer {
         extensions: BcsServerExtensions,
     ) -> crate::Result<Self> {
         use bcs_service_api::BotRegistryCoreService;
+        crate::api_auth_wiring::required_api_auth(&config)?;
         let card_changes = super::catalog_wiring::select_card_changes(&config, extensions.card_changes.clone())?;
         let GatewayPrincipalAuthResources {
             group_session_secret_access,
             invite_token_secret,
-            gateway_principal_verifier,
         } = super::auth_resources::build_gateway_principal_auth_resources(&config).await?;
         let outbound_url_guard = outbound_url_guard_from_config(&config);
         let admin_invocation_runs = Arc::new(AdminInvocationStore::default());
@@ -163,7 +164,7 @@ impl BcsServer {
             );
         let (a2a_bot_management, a2a_card_queries, a2a_cards) = super::a2a_wiring::build_card_management(
             db_plugin.clone(), db_flavor, provider_repos.bot_providers.clone(),
-            provider_core.clone(), bot_registry.clone(), bot_repo.clone(), outbound_url_guard.clone(), config.a2a_grpc.as_ref(),
+            provider_core.clone(), bot_registry.clone(), bot_repo.clone(), config.catalog_label_policy.clone(), outbound_url_guard.clone(), config.a2a_grpc.as_ref(),
             card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>),
         )?;
         register_late_lifecycles(&lifecycle, fuse_client.as_ref(), card_changes.clone(),
@@ -367,8 +368,7 @@ impl BcsServer {
                 .with_chat_run_timeout_ms(config.provider_chat_run_timeout_ms),
         );
         let a2a_transport = super::a2a_wiring::build_delivery(db_plugin.clone(), db_flavor,
-            provider_repos.provider_credentials.clone(), outbound_url_guard.clone(),
-            config.a2a_grpc.as_ref(), config.a2a_http_identity.as_ref())?;
+            provider_repos.provider_credentials.clone(), outbound_url_guard.clone(), &config)?;
         let provider_stream_gray_list = create_provider_stream_gray_list(&config);
         let raw_bot_delivery: Arc<dyn BotDeliveryPort> = Arc::new(
             bcs_provider_http::BotTransportMux::new(ws_bot_delivery, provider_transport.clone()).with_a2a(a2a_transport.clone()),
@@ -758,16 +758,15 @@ impl BcsServer {
             eventing_runtime.lifecycle.as_ref(),
             eventing_runtime.provisioning_lifecycle.as_ref(),
         );
-        // The FULL V1 authentication selection (legacy chain + explicit
-        // `[api.auth]` assembly or the compat Gateway verifier), built
-        // before the OpenAPI state pins its principal verifier.
+        // The FULL V1 authentication selection (legacy chain + the explicit
+        // `[api.auth]` assembly), built before the OpenAPI state pins its
+        // principal verifier.
         let authentication = super::auth_resources::build_authentication_selection(
             &config,
             &infrastructure_plugins,
             &extensions,
             &bot_registry,
             group_session_secret_access.clone(),
-            gateway_principal_verifier.clone(),
         )
         .await?;
         let (openapi_v1, internal_bot_attributes_service) = build_openapi_v1_state(
@@ -960,7 +959,7 @@ impl BcsServer {
         });
 
         delivery_startup_guard.0 = None;
-        Ok(Self { config, state })
+        Ok(Self { config, state, v1_tracer: None })
     }
 
 }

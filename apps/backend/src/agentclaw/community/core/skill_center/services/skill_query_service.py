@@ -200,17 +200,13 @@ class SkillQueryService(SkillQueryServiceProtocol, SharedSkillPort):
         bot = self._require_view_access(
             bot_id=bot_id, owner_id=owner_id, actor_id=actor_id
         )
-        # Synchronize effective Installation state first, then read the
-        # independent Set-reachability relation used to include bridged and
-        # inactive members on the page.
-        self._reader.synchronize_installations(
+        plan = self._reader.synchronize_installations(
             bot_id=bot_id, owner_id=owner_id, bot=bot
         )
-        member_ids = self._reader.member_skill_ids(bot=bot)
         return self._skill_repo.list_bot_skills(
             bot_id=bot_id,
             user_id=stable_resource_owner_id(bot),
-            skill_set_member_ids=member_ids,
+            skill_set_member_ids=plan.member_skill_ids,
             page=page,
             page_size=page_size,
             active=active,
@@ -294,6 +290,27 @@ class SkillQueryService(SkillQueryServiceProtocol, SharedSkillPort):
             user_id=user_id,
         )
         return skill
+
+    def resolve_skills_for_removal(
+        self, *, skill_ids: frozenset[int], bot_id: str, bot: dict, actor_id: str,
+    ) -> dict[int, str]:
+        """Authorize Bot access once and retain each asset kind's visibility rules."""
+        self._authorize_view_access(bot_id=bot_id, bot=bot, actor_id=actor_id)
+        owner_id = stable_resource_owner_id(bot)
+        visible = {}
+        for skill_id, skill in self._skill_repo.get_by_ids(skill_ids).items():
+            try:
+                kind = self._kind_for(skill)
+                if kind == SkillAssetKind.LOCAL:
+                    self._require_local_owner(skill, bot_id, owner_id)
+                elif kind == SkillAssetKind.REPO:
+                    self._require_shared_repo(skill)
+                else:
+                    self._require_center_access(skill=skill, actor_id=actor_id)
+            except LocalSkillNotFoundError:
+                continue
+            visible[skill_id] = str(skill["name"])
+        return visible
 
     # ── Shared skills by name or path (the apply engine's SharedSkillPort) ──
 
@@ -542,12 +559,18 @@ class SkillQueryService(SkillQueryServiceProtocol, SharedSkillPort):
             bot_id=bot_id, owner_id=owner_id, actor_id=user_id
         )
         resource_id = stable_resource_owner_id(bot)
-        if (
-            str(skill.get("user_id") or "") != resource_id
-            or str(skill.get("bolt_id")) != bot_id
-        ):
-            raise LocalSkillNotFoundError()
+        self._require_local_owner(skill, bot_id, resource_id)
         return skill, bot, resource_id
+
+    @staticmethod
+    def _require_local_owner(skill: dict, bot_id: str, owner_id: str) -> None:
+        if str(skill.get("user_id") or "") != owner_id or str(skill.get("bolt_id")) != bot_id:
+            raise LocalSkillNotFoundError()
+
+    @staticmethod
+    def _require_shared_repo(skill: dict) -> None:
+        if skill.get("user_id") or not str(skill.get("git_path") or "").startswith("git://"):
+            raise LocalSkillNotFoundError()
 
     def _require_view_access(
         self, *, bot_id: str, owner_id: str, actor_id: str
@@ -722,10 +745,7 @@ class _RepoAssetAdapter:
         # Legacy Repo rows are system-owned.  Their repository implementation
         # persists a historical ``bolt_id='default'`` sentinel, so ownership
         # must be determined by the governed source scheme, never that column.
-        if skill.get("user_id") or not str(skill.get("git_path") or "").startswith(
-            "git://"
-        ):
-            raise LocalSkillNotFoundError()
+        self._service._require_shared_repo(skill)
         bot = self._service._require_view_access(
             bot_id=bot_id, owner_id=owner_id, actor_id=user_id
         )

@@ -1,6 +1,7 @@
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
 import { botSessionService } from '@/services/workspace/botSessionService';
 import type { DomainError } from '@/services/workspace/identityService';
+import { getCapabilities } from '@/capabilities';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useCallback, useEffect, useMemo } from 'react';
 import { toast } from 'sonner';
@@ -81,7 +82,12 @@ export function useBotSessions(
   const createSession = useCallback(
     async (bot: ChatBotView, title: string = '新会话'): Promise<BotChatSessionView | null> => {
       if (!activeIdentityId) return null;
+      // 常用操作打点（语雀"操作返回时间"）：新建会话端到端；sessionKind 不喂 S2/S3
+      // 键——create 接口由 fetch-hook 抽 S1 信号推 new（见 infer.ts 推断链）。
+      const perf = getCapabilities().perfTelemetry;
+      const perfOp = perf.actionStart('create_session', { dims: { entry: 'chat', bot_id: bot.botId } });
       const res = await botSessionService.createSession(bot, activeIdentityId, title);
+      if (perfOp) perf.actionEnd(perfOp, res.ok ? 'success' : 'failed', res.ok ? undefined : 'request');
       if (!res.ok) {
         notifyError(errOf(res));
         return null;

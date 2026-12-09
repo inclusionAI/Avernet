@@ -12,6 +12,7 @@ export function beijingDateRange(days: number, now = new Date()) {
 }
 
 type Props = {
+  hideRecordControls?: boolean;
   selected: BotOption | null; isAdmin: boolean; revision: number; loading: boolean;
   startDate: string; endDate: string;
   onBotChange: (bot: BotOption) => void;
@@ -43,8 +44,8 @@ export function MonitoringControls(props: Props) {
     : '全部时间';
   return <section className="monitor-context" aria-label="监控筛选" ref={root}>
     <div className="control-row">
-      <MonitoringBotSelector selected={selected} isAdmin={isAdmin} revision={revision} startDate={startDate} endDate={endDate} onSelect={onBotChange} onUnavailable={props.onUnavailable} />
-      <div className="control-block date-control">
+      <MonitoringBotSelector hideAllScope selected={selected} isAdmin={isAdmin} revision={revision} startDate={startDate} endDate={endDate} onSelect={onBotChange} onUnavailable={props.onUnavailable} />
+      {!props.hideRecordControls && <><div className="control-block date-control">
         <span className="label">会话时间</span>
         <button ref={dateButton} type="button" className="control-button" aria-label="选择会话时间范围" aria-expanded={menu === 'date'} aria-controls={`${id}-dates`} onClick={() => { setDraft({ startDate, endDate }); setMenu(menu === 'date' ? null : 'date'); }}><Icon name="calendar" /><span className="date-label">{dateLabel}</span><Icon name="chevron" className="chevron" /></button>
         {menu === 'date' && <div className="popover date-menu" id={`${id}-dates`} ref={dateMenu}>
@@ -60,7 +61,7 @@ export function MonitoringControls(props: Props) {
           <div className="date-actions"><button type="button" onClick={() => { setMenu(null); dateButton.current?.focus(); }}>取消</button><button type="button" className="primary" disabled={invalidDates} onClick={() => apply(draft)}>应用</button></div>
         </div>}
       </div>
-      <div className="refresh-area"><button type="button" className={`refresh ${loading ? 'busy' : ''}`} disabled={loading} onClick={onRefresh}><Icon name="refresh" /><span>{loading ? '刷新中…' : '刷新'}</span></button></div>
+      <div className="refresh-area"><button type="button" className={`refresh ${loading ? 'busy' : ''}`} disabled={loading} onClick={onRefresh}><Icon name="refresh" /><span>{loading ? '刷新中…' : '刷新'}</span></button></div></>}
     </div>
     {children}
   </section>;

@@ -15,6 +15,14 @@ class DeviceServiceError(Exception):
         self.message = message
 
 
+class DeviceHeaderUpdateFailure(DeviceServiceError):
+    """A provider attempted an outbound-header update on this physical target."""
+
+    def __init__(self, message: str, *, sandbox_id: str) -> None:
+        super().__init__(message)
+        self.sandbox_id = sandbox_id
+
+
 class DeviceUnavailableError(DeviceServiceError):
     """The provider confirmed that the requested connection target is unavailable."""
 

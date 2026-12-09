@@ -63,10 +63,15 @@ def format_task_node_business_instruction(
         if not relay_token:
             raise ValueError("Relay execution requires a run-generation token")
         return format_relay_execution_instruction(
-            task_id=task_id, node_id=node_id, relay_token=relay_token,
-            backend_url=backend,
+            relay_execution_context={
+                "task_id": task_id,
+                "node_id": node_id,
+                "relay_token": relay_token,
+                "backend_url": backend,
+            },
             objective=objective,
-            instruction=instruction, acceptances=acceptances,
+            instruction=instruction,
+            acceptances=acceptances,
             allowed_run_modes=allowed_run_modes,
         )
 

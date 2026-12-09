@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from json import JSONDecodeError
 
+import httpx
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
@@ -108,9 +109,11 @@ from agentclaw.community.adapters.http.openapi_v1.errors_genome import (
     GENOME_ENVELOPE_ERROR_CODES,
     GENOME_ENVELOPE_ERRORS,
 )
+from agentclaw.community.adapters.http.openapi_v1.errors_managed_bots import MANAGED_BOT_HTTP_ERRORS
 from agentclaw.community.adapters.http.openapi_v1.errors_source_credentials import (
     SOURCE_CREDENTIALS_ENVELOPE_ERRORS,
 )
+from agentclaw.community.adapters.http.openapi_v1.errors_service_publish import SERVICE_PUBLISH_ENVELOPE_ERRORS
 from agentclaw.community.adapters.http.openapi_v1.errors_space import SpaceErrorCode, SpacePublicErrorMessage
 from agentclaw.community.adapters.http.openapi_v1.errors_space_skill import SPACE_SKILL_ERROR_CODES, SPACE_SKILL_HTTP_ERRORS
 from agentclaw.community.adapters.http.openapi_v1.task.errors_todo import (
@@ -147,6 +150,7 @@ from agentclaw.community.core.bot_management.services.bot_service import (
     DeviceLimitError,
 )
 from agentclaw.community.core.bot_dormant.recycle_service import RecycleReleaseFailed
+from agentclaw.community.core.bot_management.engines.restart_contract import RecycleUnavailable
 from agentclaw.community.core.bot_management.bot_quota import (
     BotQuotaBusyError,
     BotQuotaExceededError,
@@ -190,6 +194,7 @@ from agentclaw.community.core.cron.errors import (
     CronApiTimeoutError,
     CronRelayError,
 )
+from agentclaw.community.api.cli_market_service import CliMarketEntryNotFoundError
 from agentclaw.community.api.acli_cli_service import (
     AcliBotNotRunningError,
     AcliCliNameMismatchError,
@@ -206,6 +211,8 @@ from agentclaw.community.api.acli_cli_service import (
     AcliOperationNotFoundError,
     AcliRequestRejectedError,
     AcliStageNotAllowedError,
+    CliDeliveryNotRetryableError,
+    CliDeliverySupersededError,
 )
 from agentclaw.community.core.caller_identity.contracts import (
     CallerCallTypeInvalidError,
@@ -219,6 +226,7 @@ from agentclaw.community.core.caller_identity.contracts import (
     CallerMcpSyncError,
 )
 from agentclaw.community.core.engine_runtime.errors import (
+    EngineCallerRuntimePreparingError,
     EngineBotTypeNotSupportedError,
     EngineHistoryDepthExceededError,
     EngineSessionCursorError,
@@ -420,6 +428,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     AcliGrantSyncError: (502, "The CLI grant could not be synchronized"),
     AcliMarketNotConfiguredError: (501, "The acli market is not configured"),
     AcliMarketUnavailableError: (502, "The acli market is unavailable"),
+    CliMarketEntryNotFoundError: (404, "Not found"),
     MissingPrincipalError: (401, "Unauthorized"),
     # Byte-identical to the line above, deliberately. "You sent no principal" and
     # "your principal did not verify" must be indistinguishable, or the response
@@ -436,6 +445,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     # asked for; both ids are on the warning line in ``principal.py``.
     UserIdMismatchError: (403, "Forbidden"),
     BotAccessCheckForbiddenError: (403, "Forbidden"),
+    **MANAGED_BOT_HTTP_ERRORS,
     SpaceAccessDeniedError: (403, "Forbidden"),
     SpaceNotFoundError: (404, "Not found"),
     SpaceMemberInvalidError: (400, "Invalid space member"),
@@ -567,6 +577,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     ),
     BotOperationNotAllowedError: (409, "Operation not supported for this bot"),
     RecycleReleaseFailed: (502, "Bot resource release failed"),
+    RecycleUnavailable: (503, "Bot recycle service unavailable"),
     BotInventoryOperationNotAllowedError: (409, "Operation not supported for this bot"),
     BotInventoryPermissionError: (404, "Not found"),
     BotInventoryUpstreamError: (502, "Desktop service error"),
@@ -667,6 +678,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     RepositoryCatalogSyncInProgressError: (409, "Repository synchronization is already in progress"),
     RepositoryCatalogSyncFailedError: (502, "Repository synchronization failed"),
     **errors_skill_center.SKILL_CENTER_ENVELOPE_ERRORS,
+    **SERVICE_PUBLISH_ENVELOPE_ERRORS,
     **SOURCE_CREDENTIALS_ENVELOPE_ERRORS,
     **GENOME_ENVELOPE_ERRORS,
     **TODO_HTTP_ERRORS,
@@ -755,6 +767,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     ),
     # Retryable: cold, dormant or restarting. Distinct from 404 (the bot IS the
     # caller's) and from 500 (nothing is broken).
+    EngineCallerRuntimePreparingError: (409, "Caller runtime is preparing"),
     EngineDeviceNotReadyError: (409, "Bot device is not ready"),
     # NOT retryable as-is: the named stage has no live runtime (nothing
     # validating for verify, nothing released for online, or a published stage
@@ -881,11 +894,20 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     ContextCollabVersionConflict: (409, "Context version conflict"),
     ContextCollabValidationError: (422, "Invalid context collab request"),
     ContextCollabParentEventError: (422, "Parent event not found"),
+    # A raw ``httpx.HTTPStatusError`` is an upstream HTTP call that failed with
+    # a non-2xx status no service translated — the identity/resources routes
+    # leak exactly this, surfacing upstream outages as 500 [Unhandled
+    # exception]. On the read paths this guards the failure is never the
+    # caller's fault, so it joins the fixed-message 502 upstream family;
+    # device-level 404s never arrive (every ``DeviceFileSystem`` provider
+    # returns ``None`` first — absence is empty content, not an error).
+    httpx.HTTPStatusError: (502, "Upstream service error"),
 }
 # Most public categories retain the ordinary ``xxx000`` business code.  A
 # small, explicit override table lets a category expose a stable actionable
 # subcode without changing any existing public response.
 ENVELOPE_ERROR_CODES: dict[type[Exception], int] = {
+    EngineCallerRuntimePreparingError: 409113,
     PersonalSpaceDeletionError: SpaceErrorCode.PERSONAL_SPACE_NOT_DELETABLE,
     SpaceNotEmptyError: SpaceErrorCode.SPACE_NOT_EMPTY,
     SkillCenterTeamCreateError: SpaceErrorCode.SKILL_CENTER_TEAM_CREATE_FAILED,
@@ -922,23 +944,6 @@ ENVELOPE_ERROR_CODES: dict[type[Exception], int] = {
     ServicePublicationGatePendingError: 409210,
 }
 
-_SKILL_SET_CONFLICT_CODES: dict[str, tuple[int, str]] = {
-    "RESOURCE_DIRECT_ACTIVE": (409201, "Resource is directly active"),
-    "RESOURCE_MANAGED_BY_SKILL_SET": (409202, "Resource is managed by a SkillSet"),
-    "RESOURCE_MANAGED_BY_PLATFORM_POLICY": (
-        409210,
-        "Resource is managed by the platform Default policy",
-    ),
-    "RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET": (409203, "Resource belongs to another SkillSet"),
-    "SYSTEM_DEFAULT_IMMUTABLE": (409204, "System Default SkillSet is immutable"),
-    "SKILL_SET_ACTIVE": (409205, "Active SkillSet cannot be deleted"),
-    "SKILL_SET_NAME_CONFLICT": (409206, "SkillSet name already exists"),
-    "IDEMPOTENCY_KEY_REUSED": (409207, "Idempotency key was reused with a different request"),
-    "BOT_MUTATION_BUSY": (409208, "Another SkillSet mutation is in progress"),
-    "SKILL_SET_STATE_CHANGED_RETRY": (409211, "SkillSet state changed; retry the request"),
-}
-
-
 def mapped_error_response(exc: Exception, request: Request) -> JSONResponse | None:
     """The enveloped response for ``exc``, or ``None`` if it is not mapped.
 
@@ -959,11 +964,15 @@ def mapped_error_response(exc: Exception, request: Request) -> JSONResponse | No
             request,
             headers={"Retry-After": "10"},
         )
+    if isinstance(exc, CliDeliveryNotRetryableError):
+        return error_response_for(409, exc.detail, request, code=409212)
+    if isinstance(exc, CliDeliverySupersededError):
+        return error_response_for(409, exc.detail, request, code=409213)
     if isinstance(exc, SkillSetControlPlaneConflictError):
-        code, message = _SKILL_SET_CONFLICT_CODES.get(
+        code, message = errors_skill_center.SKILL_SET_CONFLICT_CODES.get(
             str(exc), (409000, "SkillSet state conflicts with this operation")
         )
-        return error_response_for(409, message, request, code=code)
+        return error_response_for(409, message, request, code=code, data=error_data(exc))
     if isinstance(exc, CronRelayError) and exc.error_code in (400, 403, 409):
         # These are domain rejections (including a non-ACTIVE device), not
         # engine outages. Use the fixed HTTP phrase, never internal error text.
@@ -976,5 +985,6 @@ def mapped_error_response(exc: Exception, request: Request) -> JSONResponse | No
                 request,
                 code=ENVELOPE_ERROR_CODES.get(error_type),
                 data=error_data(exc),
+                headers={"Retry-After": "3"} if isinstance(exc, EngineCallerRuntimePreparingError) else None,
             )
     return None

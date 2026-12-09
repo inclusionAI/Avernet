@@ -147,3 +147,11 @@ class MessageContent:
     text: str
     # 未来可扩展: attachments, images, files 等
     attachments: list[dict[str, Any]] | None = None
+
+
+@dataclass(slots=True, frozen=True)
+class BotRunAbortResult:
+    """Result of aborting running runs for one bot/session pair."""
+
+    aborted: bool
+    aborted_run_ids: list[str]
