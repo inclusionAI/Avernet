@@ -135,12 +135,16 @@ export function createMonitoringBrowserService(store: MonitoringStore, directory
       const bot = await visible(p, ref);
       queryKeys(query, ['start', 'end']);
       const [summary] = await store.summaries([bot], parseWindow(query, now()));
-      return option(bot, summary, p.tenant, configurations ? (await recoveryConfigurations(configurations, [bot], legacyConfig))[0] : undefined);
+      const result = option(bot, summary, p.tenant, configurations ? (await recoveryConfigurations(configurations, [bot], legacyConfig))[0] : undefined);
+      if (configurations && !summary && !result.configuration?.diagnosisEnabled && store.hasDiagnosisHistory) {
+        result.hasDiagnosisHistory = await store.hasDiagnosisHistory(bot);
+      }
+      return result;
     },
     async diagnoses(p, ref, query) {
       const bot = await visible(p, ref);
       const parsed = browserDiagnosisQuery(query, now());
-      return store.listDiagnoses(bot, parsed);
+      return store.listDiagnoses(bot, parsed, { userId: p.staffId, isAdmin: p.isGlobalAdmin === true });
     },
     async enroll(p, input) {
       if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).join(',') !== 'botRef'

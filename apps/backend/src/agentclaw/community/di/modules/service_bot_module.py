@@ -97,6 +97,7 @@ from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
 )
 from agentclaw.community.core.devices.services.device_service import DeviceService
+from agentclaw.community.core.acli_clis.repository.delivery import CliDeliveryRepository
 from agentclaw.community.core.service_bot.services.deploy.teclaw_file_promotion import (
     TeclawFilePromotion,
 )
@@ -275,6 +276,7 @@ class ServiceBotModule(Module):
             injector.get(BotRepository), injector.get(RuntimeBindingResolutionService),
             injector.get(DeviceBindingRepository), injector.get(CollaboratorServiceProtocol),
             injector.get(FileCountRuntime), env_utils.get_current_env(),
+            injector.get(BuildIgnoreRepositoryProtocol), injector.get(EngineSandboxRegistry),
         )
 
     def configure(self, binder: Binder) -> None:
@@ -712,6 +714,7 @@ class ServiceBotModule(Module):
         publish_operation_repo: PublishOperationRepository,
         runtime_projector: ApiBotRuntimeProjectorProtocol,
         runtime_layout_probe: RuntimeLayoutProbeServiceProtocol,
+        cli_deliveries: CliDeliveryRepository,
     ) -> PublishFlowService:
         """Construct ``PublishFlowService``.
 
@@ -723,6 +726,7 @@ class ServiceBotModule(Module):
         OSS client) power the teclaw build-time file snapshot.
         """
         return PublishFlowService(
+            cli_delivery_in_flight=cli_deliveries.has_in_flight,
             employee_publication_provider=lambda: injector.get(DigitalEmployeePublicationProtocol),
             bot_publish_service=bot_publish_service,
             bot_build_service=bot_build_service,
@@ -760,6 +764,8 @@ class ServiceBotModule(Module):
         registry: HandlerRegistry,
         flow: PublishFlowService,
         task_queue_service: TaskQueueService,
+        publishes: BotPublishRepositoryProtocol,
+        bindings: DeviceBindingRepository,
     ) -> PublishTaskLifecycle:
         """Register the durable publish task handlers into the shared
         ``HandlerRegistry``. A singleton ``Lifecycle`` so discovery runs its

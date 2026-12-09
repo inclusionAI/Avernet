@@ -1,6 +1,7 @@
 import { useId, type ChangeEvent } from 'react'
 import type { WorkflowNode } from '@avernet/clawweb-shared/web/types'
 import { editorIsReadOnly, useEditorStore } from '../../editor/store'
+import NotificationRecipientsField from './NotificationRecipientsField'
 import JsonDraftField, { isRecord } from './JsonDraftField'
 
 export const inputClass = 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-primary disabled:opacity-50'
@@ -85,7 +86,7 @@ export default function NodeFields({ node, onPatch }: { node: WorkflowNode; onPa
   const simpleArgs = executor.args === undefined || (Array.isArray(executor.args) && executor.args.every(value => typeof value === 'string'))
   const args = simpleArgs && Array.isArray(executor.args) ? executor.args as string[] : []
   const agent = executor.type === 'embedded-agent' || executor.type === 'subagent'
-  const supported = ['embedded-agent', 'subagent', 'cli-script', 'mcp-call', 'human', 'approval', 'done'].includes(executor.type)
+  const supported = ['embedded-agent', 'subagent', 'cli-script', 'mcp-call', 'human', 'approval', 'notification', 'done'].includes(executor.type)
 
   return <div className="space-y-5">
     {agent && <>
@@ -115,6 +116,16 @@ export default function NodeFields({ node, onPatch }: { node: WorkflowNode; onPa
       {structured('inputSchema', '输入字段定义')}
       {structured('actions', '确认、修订与拒绝动作')}
       {structured('saveAs', '输入保存规则')}
+    </>}
+    {executor.type === 'notification' && <>
+      {text('title', '通知标题', false, '必填；此标题属于消息快照，不是画布上的节点名称。')}
+      {text('summary', '通知摘要（可选）', true)}
+      <JsonDraftField label="通知字段（可选）" value={executor.fields} draftKey={`node:${node.id}:executor.fields`}
+        onApply={value => setField('fields', value)} allowRemove={Object.hasOwn(executor, 'fields')} onRemove={() => setField('fields', undefined)}
+        validate={value => Array.isArray(value) && value.every(field => isRecord(field) && typeof field.label === 'string' && field.label.trim() && typeof field.value === 'string') ? null : '字段必须是 label / value 字符串对象数组。'} />
+      {text('content', '通知正文（可选）', true)}
+      <NotificationRecipientsField nodeId={node.id} value={executor.recipients} onChange={value => setField('recipients', value)} />
+      <p className="text-xs text-muted-foreground">通知不等待回应；平台受理不代表送达或已读。v1 不提供重新发送操作。</p>
     </>}
     {executor.type === 'approval' && <>
       {text('message', '审批内容', true)}

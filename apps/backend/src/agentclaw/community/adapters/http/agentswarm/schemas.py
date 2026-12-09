@@ -207,6 +207,46 @@ class BotRefDTO(BaseModel):
     )
 
 
+class ExpertRefDTO(BaseModel):
+    """An agent described by an expert from the collaboration-square catalog.
+
+    The expert is exported at submit and the document snapshotted onto the run,
+    so the run executes what it was submitted with even if the catalog entry
+    changes afterwards. No definition is created and no bot is created: this is
+    a roster source, not a durable artifact.
+
+    Deliberately simpler than :class:`BotRefDTO`. An expert has no owner (the
+    catalog is platform-owned and scoped by tenant, never by the caller), no
+    ``bot_id``, and no identity source of its own — it therefore carries no
+    ``identity_bot_id`` and falls through to the run-level one, exactly as an
+    inline agent does.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    expert_id: str = Field(
+        max_length=64,
+        description=(
+            "The expert whose persona this agent is provisioned from. Resolved "
+            "in the caller's catalog scope; an expert outside it is refused "
+            "exactly as an unknown one."
+        ),
+    )
+    alias: str | None = Field(
+        default=None,
+        max_length=128,
+        description=(
+            "Optional catalog name to spawn this agent under. Defaults to the "
+            "expert's own name; a run may reference the same expert twice with "
+            "distinct aliases."
+        ),
+    )
+    role: str = Field(default="", max_length=20000)
+    instructions: str = Field(default="", max_length=20000)
+    engine: str | None = Field(default=None, max_length=64)
+    bot_type: str | None = Field(default=None, max_length=32)
+
+
 class SubmitRunDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -227,8 +267,19 @@ class SubmitRunDTO(BaseModel):
         description=(
             "The roster as references to existing Bots. Each Bot's "
             "configuration is exported at submit and snapshotted onto the run. "
-            "Supply exactly one of `agents`, `agent_refs` or `bot_refs`: "
-            "mixing them is refused."
+            "Supply exactly one of `agents`, `agent_refs`, `bot_refs` or "
+            "`expert_refs`: mixing them is refused."
+        ),
+    )
+    expert_refs: list[ExpertRefDTO] = Field(
+        default_factory=list,
+        max_length=64,
+        description=(
+            "The roster as references to experts from the collaboration-square "
+            "catalog. Each expert is exported at submit as a self-contained "
+            "document and snapshotted onto the run. Supply exactly one of "
+            "`agents`, `agent_refs`, `bot_refs` or `expert_refs`: mixing them "
+            "is refused."
         ),
     )
     provider: ProviderKind | None = None
@@ -257,17 +308,19 @@ class SubmitRunDTO(BaseModel):
                 ("agents", self.agents),
                 ("agent_refs", self.agent_refs),
                 ("bot_refs", self.bot_refs),
+                ("expert_refs", self.expert_refs),
             )
             if value
         ]
         if len(forms) > 1:
             raise ValueError(
-                "supply exactly one of 'agents', 'agent_refs' or 'bot_refs'; "
-                f"got {', '.join(repr(f) for f in forms)}"
+                "supply exactly one of 'agents', 'agent_refs', 'bot_refs' or "
+                f"'expert_refs'; got {', '.join(repr(f) for f in forms)}"
             )
         if not forms:
             raise ValueError(
-                "a submit needs 'agents', 'agent_refs' or 'bot_refs'"
+                "a submit needs 'agents', 'agent_refs', 'bot_refs' or "
+                "'expert_refs'"
             )
         return self
 
@@ -391,6 +444,24 @@ class AgentCatalogSpecDTO(BaseModel):
         description=(
             "The source Bot's owner, reported beside the id because a bot_id is "
             "not globally unique."
+        ),
+    )
+    source_expert_id: str | None = Field(
+        default=None,
+        description=(
+            "The collaboration-square expert this entry was exported from; null "
+            "unless the run was submitted with `expert_refs`. Reported per "
+            "catalog entry like the Bot and definition fields, so a reader can "
+            "tell all three roster sources apart."
+        ),
+    )
+    source_expert_name: str | None = Field(
+        default=None,
+        description=(
+            "The expert's display name at submit, so a reader can show what the "
+            "operator picked instead of a catalogue slug. Captured with the id "
+            "on the run's snapshot; a later rename does not change what this "
+            "run reports."
         ),
     )
 

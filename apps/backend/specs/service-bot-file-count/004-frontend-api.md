@@ -12,6 +12,7 @@
 | entity_id | string | 是 | Bot 所属 entity；不是授权凭据 |
 | stage | string | 是 | `draft`、`verify`、`online` |
 | path | string | 是 | 1–4096 字符，目标目录；不支持 version 参数 |
+| timeout_seconds | number | 否 | 默认 2.0；有限正数，最大 120 秒；扫描预算 |
 
 示例：
 
@@ -42,6 +43,10 @@ OpenClaw 中 `workspace/test_ignore` 相对当前引擎根目录；也可传允�
         "path": "workspace/test_ignore",
         "status": "success",
         "file_count": 12,
+        "skills_local_file_count": 2,
+        "timeout_seconds": 2.0,
+        "complete": true,
+        "timed_out": false,
         "elapsed_ms": 35
       }
     ]
@@ -63,7 +68,9 @@ OpenClaw 中 `workspace/test_ignore` 相对当前引擎根目录；也可传允�
 
 ## 失败与部分成功
 
-实例失败时保留该实例的身份、路径和耗时，`file_count=null`；`status` 为 `failed` 或 `timeout`，另带稳定的 `error_code`。某个实例失败不会抹去其他实例的成功结果，外层 `success=false`。
+实例因网络、上游或文件系统错误失败时保留身份、路径和耗时，`file_count=null`；`status` 为 `failed` 或 `timeout`，另带稳定的 `error_code`。某个实例失败不会抹去其他实例的成功结果，外层 `success=false`。Engine 扫描预算到期则返回 `status=success`、`complete=false`、`timed_out=true` 及已累计的部分数量，不属于下面的失败示例。
+
+以下示例表示 Backend 等待 Engine 响应超过网络调用预算（扫描预算加 2 秒），没有取得可信的扫描结果：
 
 ```json
 {
@@ -73,8 +80,10 @@ OpenClaw 中 `workspace/test_ignore` 相对当前引擎根目录；也可传允�
   "path": "workspace/test_ignore",
   "status": "timeout",
   "file_count": null,
-  "elapsed_ms": 120000,
-  "error_code": "scan_timeout"
+  "skills_local_file_count": null,
+  "timeout_seconds": 2.0,
+  "elapsed_ms": 4000,
+  "error_code": "timeout"
 }
 ```
 
@@ -84,13 +93,88 @@ OpenClaw 中 `workspace/test_ignore` 相对当前引擎根目录；也可传允�
 | not_directory / path_not_found | 目标不是目录或目录不存在 |
 | permission_denied | 运行实例没有目录读取权限 |
 | directory_changed | 扫描期间目录发生变化，可重试 |
-| scan_timeout / timeout | 查询超时，可手动重试 |
+| timeout | 网络调用预算到期，结果未知，可手动重试 |
+| scan_timeout | 上游明确返回超时失败，结果未知；不表示本协议的扫描预算到期 |
 | busy | 查询繁忙，稍后重试 |
 | unsupported | 当前引擎不支持文件计数 |
 | engine_call_failed / invalid_engine_response / scan_failed | 查询失败，携带 request_id 联系排查 |
 
-无权限、Bot 不匹配、阶段未绑定等前置失败可能没有 `results`。不要使用 `file_count || 0` 或把失败显示成零；只有 `status=success` 才展示数量。页面可保留成功实例、对失败实例显示“未知”，并提供用户主动重试入口。
+无权限、Bot 不匹配、阶段未绑定等前置失败可能没有 `results`。不要使用 `file_count || 0` 或把失败显示成零；只有 `status=success` 才展示数量，并用 `complete` 区分完整与部分结果。页面可保留成功实例、对失败实例显示“未知”，并提供用户主动重试入口。
 
 本接口需要 Backend 与 Engine 同时具备新协议；旧 Engine 不会降级为全量文件列表查询。
 
-当前支持生产 OpenClaw 文件端口；尚未定义唯一物理根的 Claude Code 和内存测试引擎返回 `unsupported`。每个 Backend 请求最多同时查询 2 个实例，每实例连接/调用截止 150 秒；每个 Engine 进程最多 2 个扫描，扫描截止 120 秒，满载立即返回 `busy`，不排队。worker回收可能增加少量耗时；多实例分批执行时整个请求可能超过150秒。前端请求超时和部署网关超时也需要覆盖实际等待时间，本次不会自动修改网关配置。
+当前共享计数器支持已定义规范物理根的 OpenClaw 和 Claude Code；尚未定义布局的引擎返回 `unsupported`。每个 Backend 请求最多同时查询 2 个实例，每实例连接/调用截止为 `timeout_seconds + 2` 秒；每个 Engine 进程最多 2 个扫描，默认扫描预算 2 秒、可配置最大 120 秒，满载立即返回 `busy`，不排队。worker回收可能增加少量耗时；多实例分批执行时整个请求可能超过单实例预算。前端请求超时和部署网关超时也需要覆盖实际等待时间，本次不会自动修改网关配置。
+
+
+## Effective counts
+
+Add `count_mode=effective` to the existing GET request to apply the latest saved
+build-ignore configuration. Local Skills content and its aliases remain included
+unless a saved user rule excludes their logical paths. Omitting the parameter keeps `raw` counting. Both modes include the scan budget
+and completion metadata described below. The backend chooses the configuration for the
+authorized Bot and its actual engine; clients cannot supply exclusion paths.
+
+Every successful instance in both modes includes `skills_local_file_count`: the
+number of local Skills entries included in `file_count`, not an additional total.
+It uses the Engine layout stores and their aliases; an unrelated business
+directory named `skills-local` is not automatically classified as local content.
+Rules remove matching entries from both counts. For example, total 9/local 2
+becomes total 6/local 2 after excluding three ordinary files. No file list or
+individual filename is returned.
+
+For effective results, both `data` and every instance result include:
+
+```json
+{
+  "count_mode": "effective",
+  "rule_source": "build_ignore",
+  "ignore_revision": 3,
+  "exclude_local_skills": false
+}
+```
+
+The backend reads one immutable configuration snapshot for all instances. A new
+query observes a new revision; changing rules does not alter a scan already in
+progress. A missing configuration is an empty rule set at revision zero. A
+configuration read error fails the operation rather than silently using no rules.
+
+Rules are literal paths relative to the engine's primary root, even when querying
+a subdirectory. A rule removes that path and its descendants, without matching
+similarly named siblings. `stage=draft&path=.` is recommended for a preview of the
+current draft's filtered source files. The same current configuration is applied
+for verify/online queries; it is not a historical release snapshot. Direct
+requests for additional allowed roots that lack this build namespace return
+`unsupported` in effective mode; raw retains its previous access boundaries.
+
+This count is a live filtered source count, **not the final artifact count**.
+Default build exclusions, additional source roots, generated configuration and
+build-time copies are not simulated. Runtime installation publish-ignore rules
+are a separate configuration and do not participate. Multiple instances remain
+separate; never sum replica counts. Failed instances keep both `file_count=null` and `skills_local_file_count=null`.
+
+Effective mode requires an Engine that supports the versioned filtered request.
+An older Engine or a response missing the matching mode/revision fails clearly;
+the backend never labels a raw count as effective or falls back to enumeration.
+
+
+## Scan budgets and partial results
+
+Both `raw` and `effective` accept `timeout_seconds`: default `2.0`, finite,
+greater than zero and at most `120`. Each Engine instance receives this exact
+budget. Backend transport waits at most the scan budget plus two seconds for
+network transfer and worker termination/reaping. Multi-instance requests still
+run with the existing bounded concurrency; this is not a whole-request deadline.
+
+Every successful instance result includes `timeout_seconds`, `complete` and
+`timed_out`. `complete` and `timed_out` are strict boolean opposites. A finished
+scan returns `complete=true, timed_out=false`. When the scan budget is exhausted,
+the Engine stops/reaps its worker and returns the accumulated total and local Skills subset from one committed checkpoint with
+`complete=false, timed_out=true`. Such a partial result is successful and may be
+zero; display it as a partial count, never as the final directory total. No worker
+continues scanning after the response.
+
+Transport errors, invalid paths, permissions and other failures still retain
+both counts null; they cannot be relabeled as partial results. Backend validates
+the exact budget, completion metadata and integer subset `0 <= skills_local_file_count <= file_count`. Engines lacking these fields are
+incompatible and return `invalid_engine_response`, rather than claiming support
+for the two-second default.

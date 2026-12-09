@@ -27,6 +27,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.method_composition 
     MethodCompositionEdge,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+    CurrentColletView,
     RuntimeSnapshot,
     SessionRoute,
     StageRecord,
@@ -114,6 +115,9 @@ class ProductBusinessRepositoryAdapter:
         history = self.business.get_collet(collet_id, context)
         profile = self.business.get_profile(history.collet.profile_id).definition
         return self._snapshot(profile, history)
+
+    def get_current_collet(self, collet_id: int) -> CurrentColletView:
+        return self.business.get_current_collet(collet_id, current_actor_context())
 
     def locate(self, identity: int, kind: str) -> RuntimeSnapshot:
         context = current_actor_context()

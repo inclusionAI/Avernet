@@ -6,7 +6,7 @@ import { history } from '@umijs/max';
 import { ArrowLeft } from 'lucide-react';
 
 /** 待办详情页头：返回入口、标题和状态标识。 */
-export function TodoDetailHeader({ todo }: { todo: TodoRecord }) {
+export function TodoDetailHeader({ todo, returnSearch = '' }: { todo: TodoRecord; returnSearch?: string }) {
   return (
     <header className="border-b border-divider bg-background px-4 pt-6 pb-4 sm:px-6 lg:px-10">
       <div className="mx-auto flex w-full max-w-[1200px] items-center gap-3">
@@ -15,7 +15,7 @@ export function TodoDetailHeader({ todo }: { todo: TodoRecord }) {
           size="icon"
           aria-label="返回待办列表"
           className="size-8 rounded-lg bg-muted/70 hover:bg-muted"
-          onClick={() => history.push('/lab/todos')}
+          onClick={() => history.push(`/lab/todos${returnSearch}`)}
         >
           <ArrowLeft className="size-4" aria-hidden />
         </Button>

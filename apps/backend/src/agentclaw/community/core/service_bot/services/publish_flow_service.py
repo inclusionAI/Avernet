@@ -193,6 +193,7 @@ class PublishFlowService(
         publish_operation_repo: PublishOperationRepository,
         runtime_projector: BotRuntimeProjectorProtocol,
         runtime_layout_probe: RuntimeLayoutProbeServiceProtocol,
+        cli_delivery_in_flight: Callable[[int], bool] | None = None,
         employee_publication_provider: Callable[[], DigitalEmployeePublicationProtocol] | None = None,
     ):
         """Initialize the flow processing service.
@@ -285,6 +286,7 @@ class PublishFlowService(
             provider_behaviors=self._provider_behaviors,
             runtime_projector=runtime_projector,
             runtime_layout_probe=runtime_layout_probe,
+            cli_delivery_in_flight=cli_delivery_in_flight,
             employee_publication_provider=employee_publication_provider,
         )
 

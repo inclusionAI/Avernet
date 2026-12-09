@@ -8,7 +8,9 @@ Engine 通用配置
 """
 
 import json
+import logging
 import os
+import re
 import shlex
 from dataclasses import dataclass
 from enum import StrEnum
@@ -39,12 +41,36 @@ DEFAULT_MCPORTER_CONFIG_PATH = "~/.mcporter/mcporter.json"
 # 默认最大连接数（0 表示不限制）
 DEFAULT_MAX_CONNECTIONS = 0
 
-#: Where acli installs market tools. Shared by every engine and by the default
-#: CLIs the image installs at boot, so one acli record covers them all. It is
-#: on persisted storage (``/home/admin``) and is the directory the agent image
-#: puts on ``PATH``, so it is fixed rather than configurable: any other
-#: directory would install tools the agent cannot run.
-ACLI_INSTALL_DIR = "/home/admin/.agentclaw/bin"
+#: Engine-owned market CLI runtime. The bootloader adds this bin to PATH.
+ACLI_INSTALL_DIR = "/opt/agentclaw/bin"
+ACLI_LEGACY_INSTALL_DIR = "/home/admin/.agentclaw/bin"
+ACLI_BOT_DATA_ROOTS = (Path("/opt/nfs/bot-data"), Path("/home/admin/nfs/bot-data"))
+
+
+def find_acli_draft_dir() -> Path | None:
+    if os.getenv("MIGRATION_PATH") or os.getenv("SOURCE_DIR"):
+        return None
+    stage = os.getenv("STAGE", "").partition("-")[0].lower()
+    if os.getenv("BOT_TYPE") != "personal" and stage in {"verify", "online", "caller"}:
+        return None
+    override = os.getenv("AGENTCLAW_BOT_DATA_ROOT")
+    if override:
+        root = Path(override) if Path(override).is_dir() else None
+    else:
+        root = next((candidate for candidate in ACLI_BOT_DATA_ROOTS if os.path.ismount(candidate)), None)
+    if root is None:
+        logging.getLogger("engine.acli").warning(
+            "market_cli_bot_data_missing action=continue_local_installation"
+        )
+        return None
+    engine = _resolve_default_engine()
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", engine):
+        raise ValueError("invalid market CLI engine")
+    root = root.resolve()
+    draft = root / "cli" / "draft" / engine
+    if draft.resolve() != draft:
+        raise ValueError("invalid market CLI Draft snapshot path")
+    return draft
 
 
 @dataclass(frozen=True)
@@ -575,6 +601,28 @@ def load_file_count_roots(engine: str) -> tuple[Path, tuple[Path, ...]]:
         root = workspace_root().parent
         return root, (root, root.parent / "openclawExt")
     raise FileCountError("unsupported")
+
+
+def load_file_count_local_skill_roots(engine: str) -> tuple[Path, ...]:
+    """Resolve exact local content stores and their legacy bridge from the layout owner."""
+    from engine.community.core.skills.layout_planner import (
+        LAYOUT_CONTRACT_VERSION, LayoutIdentity, RuntimeLayoutContext,
+        resolve_filesystem_skill_layout,
+    )
+    from engine.community.kernel.file_count import FileCountError
+
+    if engine == "claude_code":
+        layout = _claude_code_file_layout(Path.home())
+    elif engine == "openclaw":
+        from engine.community.plugin_api.workspace_root import workspace_root
+
+        layout = resolve_filesystem_skill_layout(
+            LayoutIdentity(engine_type=engine, layout_contract_version=LAYOUT_CONTRACT_VERSION),
+            RuntimeLayoutContext(home=Path.home(), openclaw_root=workspace_root().parent),
+        )
+    else:
+        raise FileCountError("unsupported")
+    return tuple(dict.fromkeys((layout.legacy_local, layout.pool_local, layout.local_bridge)))
 
 
 def get_local_base_url() -> str:

@@ -1,6 +1,7 @@
 import { workflowVersionSourceLabel } from '../../utils/workflow-version-source'
 import type { WorkflowVersionSource } from '../../../server/contracts/workflow-version-source'
 import { useState } from 'react'
+import { useClientUser } from '@avernet/clawweb-shared/web/hooks/useClientUser'
 import { useWorkflowHistory, useDeleteWorkflow, useRestoreWorkflowVersion, useFacadeBindings, useWorkflowAccess } from '../../api/hooks'
 import { formatTimeShort } from '../../utils/time'
 import PermissionPanel from '../PermissionPanel'
@@ -46,6 +47,7 @@ export default function ManagementTab({ workflowId, workflowTitle, onDeleted }: 
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('permissions')
   const [expandedHistoryWorkflowId, setExpandedHistoryWorkflowId] = useState<string | null>(null)
 
+  const { user } = useClientUser()
   const { data: access, isLoading: accessLoading } = useWorkflowAccess(workflowId)
   const { data, isLoading, isError, error, refetch } = useWorkflowHistory(workflowId)
   const { data: allFacades, refetch: refetchFacades } = useFacadeBindings()
@@ -60,6 +62,7 @@ export default function ManagementTab({ workflowId, workflowTitle, onDeleted }: 
   const hiddenHistoryCount = Math.max(0, history.length - DEFAULT_VISIBLE_HISTORY_COUNT)
   const facades = (allFacades ?? []).filter((f) => f.workflowId === workflowId)
   const canEdit = access?.canEdit === true
+  const canManageSettings = user?.isAdmin === true || canEdit
 
   const handleDelete = () => {
     const name = workflowTitle || workflowId
@@ -159,7 +162,7 @@ export default function ManagementTab({ workflowId, workflowTitle, onDeleted }: 
         )}
       </SectionCard>
 
-      {canEdit ? <SectionCard title="工作流设置">
+      {canManageSettings ? <SectionCard title="工作流设置">
         <div className="mb-4 flex items-center gap-1 border-b border-gray-200">
           {SETTINGS_TABS.map((tab) => (
             <button

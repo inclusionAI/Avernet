@@ -14,7 +14,7 @@ Paths below are relative to that prefix; workflow and job IDs are URL-encoded.
 | --- | --- |
 | Read spec / permissions | `GET /workflows/:id`, `GET /workflows/:id/access` |
 | Validate YAML or spec | `POST /workflows/validate` |
-| Clone an existing workflow | `GET /workflows/clone-candidates`, `POST /workflows/clone/preview`, then explicit `POST /workflows/clone` |
+| Clone an existing workflow | Select the source from the shared `GET /api/workflows/space-accessible` list, then `POST /workflows/clone/preview` and explicit `POST /workflows/clone` |
 | Generate a new candidate | Select an editable source workflow, then use its receipt-bound AI-draft protocol; review the generated document under the new target ID before creating it |
 | Create blank / reviewed AI workflow | Explicit `POST /auto-heal/save` with `createOnly: true`; not an overwrite of an existing workflow |
 | Modify a draft with AI | `GET /workflows/:id/ai-drafts/capabilities`; `POST` to `/prepare`, the draft collection, `/:draftId/poll` and `/:draftId/cancel` beneath `/workflows/:id/ai-drafts` |
@@ -34,8 +34,10 @@ not grant permissions: the server must authorize the bound identity.
 
 - An empty workflow list does not block creation when identity/space readiness
   is established. Validate the target ID and title; blank creation and cloning
-  are explicit persistence actions, not previews. Clone from server-provided
-  candidates and preview, not from a local node-only copy.
+  are explicit persistence actions, not previews. Clone and AI source selection
+  reuse the page's shared `GET /api/workflows/space-accessible` list (current-space
+  and current-user scoped), not a second candidate list. After selection, preview
+  and creation still use their explicit clone-preview and clone operations.
 - AI generation/modification produces a **candidate**, not a saved workflow.
   Review the preview and validation errors/warnings, then explicitly apply.
   Invalid or stale candidates cannot be applied. Existing-workflow candidates
@@ -51,6 +53,33 @@ not grant permissions: the server must authorize the bound identity.
   Applying node properties updates only the local canvas/YAML draft; saving and
   publishing remain separate explicit actions. Script files remain read-only
   Pack snapshots. Warn before discarding dirty work.
+
+## Generate a repair draft from diagnosis
+
+In **问题与优化**, select one or more available pending suggestions from the
+confirmed active deployment. The button that opens the selector does not
+submit. The explicit confirmation calls `POST /workflow-repairs/reviewed-generation`
+with the reviewed item IDs, their exact `selectionDigest` values, the current
+target snapshot key, its exact configuration digest and a unique `requestId`. The browser never falls back to
+legacy unreviewed generation. The server must advertise `reviewedGeneration`
+and recheck edit permission, selected content and item state before freezing
+the task against its server-owned baseline. A valid receipt opens the task
+detail; it is not evidence that draft generation has finished. Historical-version details are read-only, and this
+flow never applies suggestions, publishes, or starts a trial run.
+
+If the create result is unknown, `GET /workflow-repairs/requests/lookup` checks
+that exact `workflowId` and `requestId`. Only after a successful lookup returns
+no revision may the user explicitly retry, and only if the original deployment
+is still active. Retry keeps the original payload and request ID unchanged.
+Neither an empty lookup nor a rejected retry settles the original submission.
+A found task opens its detail. If the saved draft has not been dispatched or
+the provider definitively rejected dispatch, an editor can explicitly retry
+that existing revision. Uncertain dispatches cannot be retried from that page.
+Pending requests survive workspace navigation in the same browser tab and are
+isolated by identity, space and workflow. If the deployment changes, keep the
+old request available for exact lookup and review new suggestions for the new
+deployment separately. Known initial rejections retain the selection and
+instructions for correction or refresh.
 
 ## Isolation and cancellation
 

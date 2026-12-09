@@ -140,9 +140,13 @@ test('锁定时不可执行发布操作', async () => {
   expect(screen.queryByRole('button', { name: '下线' })).not.toBeInTheDocument();
 });
 
-test('历史评测记录入口对无编辑权限用户置灰并展示说明', async () => {
+test('历史评测记录入口仅对有编辑权限用户可见', async () => {
   const openHistory = jest.fn();
-  const botWithoutPermission = { ...bot, canOpenEvalHistory: false, evalGateVisible: true, actions: ['view'] };
+  const botWithoutPermission = {
+    ...bot,
+    canOpenEvalHistory: false,
+    actions: ['view'],
+  };
 
   render(
     <BotManagementRuntimeItems
@@ -154,24 +158,11 @@ test('历史评测记录入口对无编辑权限用户置灰并展示说明', as
     />,
   );
 
-  const entry = screen.getByRole('button', { name: /历史评测记录/ });
-  expect(entry).toBeDisabled();
-  fireEvent.mouseMove(entry);
-  expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
-
-  const help = screen.getByLabelText('历史评测记录说明');
-  fireEvent.mouseMove(help);
-  fireEvent.pointerMove(help, { pointerType: 'mouse' });
-  expect(await screen.findByRole('tooltip')).toHaveTextContent(
-    '仅具有当前服务 Bot 编辑权限的人可查看历史评测记录',
-  );
-  fireEvent.click(entry);
-  expect(openHistory).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: /历史评测记录/ })).not.toBeInTheDocument();
 
   const botWithPermission = {
     ...bot,
     canOpenEvalHistory: true,
-    evalGateVisible: true,
     actions: ['view', 'edit', 'delete'],
   };
   render(
@@ -185,13 +176,12 @@ test('历史评测记录入口对无编辑权限用户置灰并展示说明', as
   );
 
   const historyEntries = screen.getAllByRole('button', { name: /历史评测记录/ });
-  expect(historyEntries).toHaveLength(2);
+  expect(historyEntries).toHaveLength(1);
   const enabledEntry = historyEntries.find((item) => !item.hasAttribute('disabled'));
   expect(enabledEntry).toBeDefined();
   fireEvent.click(enabledEntry!);
   expect(openHistory).toHaveBeenCalledTimes(1);
 });
-
 test('禁用删除支持整行悬停与键盘聚焦提示，不能触发删除', async () => {
   const confirm = jest.fn();
   render(

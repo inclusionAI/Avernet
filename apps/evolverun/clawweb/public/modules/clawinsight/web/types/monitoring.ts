@@ -1,6 +1,13 @@
 /** Read-only browser contract. Never import server runtime or reporting credentials here. */
 export type Decision = 'ALERT' | 'PASS' | 'UNRESOLVED';
+import type { SessionRecoveryTask } from './session-recovery';
+export type RecoverySummary = { kind: 'none' } | { kind: 'unavailable' } | {
+  kind: 'task'; taskId: string; status: SessionRecoveryTask['status']; phase: SessionRecoveryTask['phase'];
+  completionReason: NonNullable<SessionRecoveryTask['completionReason']> | null;
+  effect: NonNullable<SessionRecoveryTask['judgment']>['effect']; effectSource: 'task' | 'reported' | 'none';
+};
 export type DiagnosisItem = {
+  recoverySummary?: RecoverySummary;
   schemaVersion?: string; // Missing version is legacy/unknown, never assumed v4.
   diagnosisId: string; botId: string; decision: Decision;
   occurredAt: string | null; diagnosedAt: string;
@@ -26,6 +33,7 @@ export type MonitoringQuery = {
 };
 export type BotScope = 'mine' | 'monitored' | 'all';
 export type BotOption = {
+  hasDiagnosisHistory?: boolean;
   configuration?: { diagnosisEnabled: boolean; recoveryEnabled: boolean; version: number };
   botRef: string; botName: string; botId: string; ownerId: string; env: string;
   activeEngine?: string; botType?: string | null;

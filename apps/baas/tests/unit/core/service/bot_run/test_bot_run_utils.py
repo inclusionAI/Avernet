@@ -749,6 +749,14 @@ class TestBuildCallerBinding:
         assert info.bot_id == BOT_ID
         assert info.entity_id == ""
 
+    def test_engine_type_carried_from_queue_meta(self):
+        info = build_caller_binding(BOT_ID, "sbx-3", engine_type="aicoding")
+        assert info.engine_type == "aicoding"
+
+    def test_engine_type_missing_keeps_default(self):
+        info = build_caller_binding(BOT_ID, "sbx-4", engine_type=None)
+        assert info.engine_type == "openclaw"
+
 
 class TestResolveCallerBinding:
     """测试 BotBindingResolver.resolve_caller_binding：公共拉起 + typed 凭据。"""

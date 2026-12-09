@@ -51,8 +51,10 @@ def test_workflow_triggers_bcs_and_runs_canonical_gate():
     assert "bash singlebox/ci/singlebox_coverage.sh" in workflow
     assert "python3 singlebox/ci/verify_singlebox_coverage_artifacts.py" in workflow
     assert "singlebox/ci/tests/test_singlebox_coverage_workflow.py" in workflow
-    assert 'SINGLEBOX_COVERAGE_BCS_LINE_MIN: "54"' in workflow
-    assert 'SINGLEBOX_COVERAGE_BCS_METHOD_MIN: "48"' in workflow
+    assert 'SINGLEBOX_COVERAGE_BCS_LINE_MIN: "60"' in workflow
+    assert 'SINGLEBOX_COVERAGE_BCS_METHOD_MIN: "56"' in workflow
+    assert '--bcs-line-min "$SINGLEBOX_COVERAGE_BCS_LINE_MIN"' in workflow
+    assert '--bcs-method-min "$SINGLEBOX_COVERAGE_BCS_METHOD_MIN"' in workflow
     assert "--bcs-router-min 100" in workflow
     assert "--bcs-cli-min 100" in workflow
 

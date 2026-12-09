@@ -4,10 +4,8 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 from urllib.parse import quote
-
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
-
 from agentclaw.community.adapters.http.openapi_v1.authorization import PublicAPIRoute
 from agentclaw.community.adapters.http.openapi_v1.contracts import (
     Envelope,
@@ -88,7 +86,6 @@ from .dima_import_schemas import (
     ImportDimaTodosRequest,
     ImportDimaTodosResponse,
 )
-
 from .schemas import (
     CancelTodoRequest,
     CompleteTodoStageRequest,
@@ -112,7 +109,6 @@ from .schemas import (
 
 OwnersDep = Annotated[str, Query(min_length=1, description=USER_ID_DESCRIPTION)]
 
-
 def _auth_request(request: Request, principal: Principal) -> AuthRequestContext:
     return AuthRequestContext(
         cookies=dict(request.cookies),
@@ -122,14 +118,12 @@ def _auth_request(request: Request, principal: Principal) -> AuthRequestContext:
         verified_actor_user_id=caller_owner_id(principal),
     )
 
-
 router = APIRouter(
     prefix="/openapi/v1/collaboration/tasks/todos",
     tags=["todos"],
     route_class=PublicAPIRoute,
     dependencies=[Depends(refuse_app_only_caller)],
 )
-
 PrincipalDep = Annotated[Principal, Depends(require_principal)]
 
 
@@ -148,7 +142,7 @@ async def list_todos(
         default=None,
         max_length=MAX_TITLE_LENGTH,
         description=(
-            "Case-insensitive text matched against title, description, and Bot name."
+            "Case-insensitive text matched against the Todo title."
         ),
     ),
     status: TodoStatusSchema | None = Query(
@@ -236,18 +230,24 @@ async def create_todo(
         response_object = TodoResponse.from_record(result)
     else:
         request_executor = body.executor
-        executor = TodoExecutorSelection(
-            type=(
-                TodoExecutorKind(request_executor.type)
+        executor = (
+            None
+            if body.mode == "platform_auto"
+            else TodoExecutorSelection(
+                type=(
+                    TodoExecutorKind(request_executor.type)
+                    if request_executor is not None
+                    else TodoExecutorKind.BOT
+                ),
+                id=request_executor.id
                 if request_executor is not None
-                else TodoExecutorKind.BOT
-            ),
-            id=request_executor.id
-            if request_executor is not None
-            else body.bot_id or "",
-            revision_id=(
-                request_executor.revision_id if request_executor is not None else None
-            ),
+                else body.bot_id or "",
+                revision_id=(
+                    request_executor.revision_id
+                    if request_executor is not None
+                    else None
+                ),
+            )
         )
         if body.owner is None:
             raise ValueError("owner is required for product Todo creation")
@@ -262,6 +262,8 @@ async def create_todo(
                 user_name=body.owner.user_name,
             ),
         }
+        if body.mode == "platform_auto":
+            product_args["mode"] = body.mode
         if source is not None:
             product_args["source"] = source
         result = await run_in_threadpool(  # allow-run-in-threadpool
@@ -362,6 +364,10 @@ async def list_dima_work_items(
     request: Request,
     principal: PrincipalDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
+    space_id: int = Query(
+        gt=0,
+        description="Todo Space whose Dima source bindings are checked for imports.",
+    ),
     query: str | None = Query(
         default=None,
         max_length=MAX_TITLE_LENGTH,
@@ -376,6 +382,7 @@ async def list_dima_work_items(
         actor_id=actor_id,
         auth_request=_auth_request(request, principal),
         project_id=project_id,
+        space_id=space_id,
         query=query,
     )
     return envelope(
@@ -467,7 +474,7 @@ async def list_dima_auto_import_rules(
     space_id: int | None = Query(
         default=None,
         gt=0,
-        description="Only return rules owned by this Product Space.",
+        description="Only return rules stored in this Product Space.",
     ),
     status: Literal["enabled", "disabled"] | None = Query(
         default=None,
@@ -475,7 +482,7 @@ async def list_dima_auto_import_rules(
     ),
     service: TodoAutoImportServiceProtocol = Injected(TodoAutoImportServiceProtocol),
 ) -> Envelope[list[TodoAutoImportRuleResponse]]:
-    """List the authenticated Human's automatic Dima import rules."""
+    """List automatic Dima import rules visible to one Space member."""
     actor_id = call_user(user_id=user_id, principal=principal)
     rules = await run_in_threadpool(
         service.list_rules,
@@ -642,13 +649,13 @@ async def get_todo_progress(
         default=None,
         min_length=1,
         max_length=256,
-        description="Optional persisted stage code whose session details should load.",
+        description="Optional persisted stage code whose sub-step projection loads.",
     ),
     message_limit: int = Query(
         default=50,
         ge=1,
         le=200,
-        description="Bounded number of session messages loaded for the selected stage.",
+        description="Compatibility bound; persisted sub-step projection read.",
     ),
     service: TodoProductProgressServiceProtocol = Injected(
         TodoProductProgressServiceProtocol
@@ -938,6 +945,7 @@ async def list_todo_artifacts(
     request: Request,
     principal: PrincipalDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
+    include_history: bool = Query(default=False, description="Include history."),
     service: TodoArtifactQueryServiceProtocol = Injected(
         TodoArtifactQueryServiceProtocol
     ),
@@ -947,6 +955,7 @@ async def list_todo_artifacts(
     records = await service.list_artifacts(
         todo_id=todo_id,
         actor_id=actor_id,
+        include_history=include_history,
     )
     return envelope(
         [TodoArtifactRecordResponse.from_record(record) for record in records],

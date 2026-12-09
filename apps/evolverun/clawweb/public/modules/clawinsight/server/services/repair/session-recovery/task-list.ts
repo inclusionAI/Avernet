@@ -58,7 +58,7 @@ export function presentRecoveryTask(
   if (state.completionReason === 'user_continued') {
     end = timeline.find(event => event.kind === 'termination' && event.payload.completion_reason === 'user_continued');
   } else if (state.status === 'canceled') {
-    end = timeline.find(event => event.kind === 'termination' && event.payload.actor_role);
+    end = timeline.find(event => event.kind === 'termination' && (event.payload.actor_role || event.payload.completion_reason === 'owner_timeout'));
   } else if (state.status === 'completed' && judgment?.effect === 'recovered') {
     end = timeline.findLast(event => {
       const candidate = event.payload.judgment as Partial<NonNullable<RecoveryStoredTask['judgment']>> | undefined;

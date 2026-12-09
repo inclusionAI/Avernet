@@ -10,7 +10,7 @@ from ...l4_context_primitives.product_status import StatusEnum
 from .contracts import HarnessActionKind
 
 COLLET_MAX_AGE = timedelta(hours=12)
-WORK_MESSAGES_GRACE = timedelta(minutes=30)
+WORK_MESSAGES_GRACE = timedelta(minutes=10)
 
 
 def creation_window(now: datetime) -> tuple[datetime, datetime]:
@@ -87,3 +87,10 @@ def intervention_id(
         allow_nan=False,
     )
     return "product-harness-v1:" + sha256(encoded.encode()).hexdigest()
+
+
+def mode_decision_due(now: datetime, created_at: datetime) -> bool:
+    """Deferred decisions have a strict five-minute grace, independent of idle rules."""
+    if now.tzinfo is None or created_at.tzinfo is None:
+        raise Invalid("mode decision clocks must be timezone-aware")
+    return now - created_at > timedelta(minutes=5)

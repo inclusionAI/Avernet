@@ -35,7 +35,21 @@ A plan identifies the intended adjustment, scope, primary actions, risks, verifi
 
 Bootstrap publishes `planProtocol.allowedOperations` from the same definition used to validate action scopes. Cron enable/disable uses the `cron.update` business scope and the exact Cron ID; its actual request must still use the target's declared adapter endpoint. Missing or malformed scope fields and unknown operation names return 422 with correction guidance, allowing the existing bounded result-correction loop to resubmit the plan before approval without executing operations. Protected MCP/Skill changes and execution requests outside the approved action or target remain forbidden with 403.
 
-Owner waiting and effect waiting have separate deadlines. Owner expiry releases the execution while preserving the business task. A later decision creates a new execution for that task; an in-window decision continues the current execution. Effect waiting resumes the paused phase after reading new records, without resending initial advice. Old execution reports cannot overwrite new execution state.
+Owner waiting and effect waiting have separate deadlines. The AIS execution deadline can release the execution while preserving the Owner-waiting business task. A later decision creates a new execution for that task; an in-window decision continues the current execution. Effect waiting resumes the paused phase after reading new records, without resending initial advice. Old execution reports cannot overwrite new execution state.
+
+The Owner-wait writer records `ownerDeadlineAt` once, 24 hours after the current permission request or pending plan is persisted. Heartbeats and notification updates never extend it. Its independent release retains the old wake-up calculation; enforcement and `owner_expiry` projection are enabled by the separate consumer release after operators backfill existing waits.
+
+Migration 169 adds only `maintenance_kind` and the `(control_plane_env, maintenance_kind, next_check_at_ms, task_id)` index to the recovery schedule table. The classification describes the earliest outstanding obligation (`normal`, `owner_expiry`, or terminal `cleanup`), not a business command. Execution capacity, effect-resume slots and card updates remain independent facts. No public Task/Step column is added.
+
+The expiry consumer uses the existing scheduler route (`all` or the exact Owner/Bot/target-environment whitelist). Only routed waits can newly expire. Both periodic maintenance and Owner feedback recheck the latest wait identity, fixed deadline, current time and route under the Task lock. The route is revalidated at commit, after artifact preparation. An expired callback commits the cancellation before returning HTTP 409; it cannot roll back cancellation or revive the Task. Already confirmed receipts retain their existing idempotency.
+
+Expiry uses `canceled` and `completionReason=owner_timeout`, retaining the existing recovery judgment. Pending permission requests become `expired`. Their existing DingTalk card receives only disabled-button fields and the label `自愈已过期`; the webpage disables permission/plan actions with the same label. A previously confirmed permission receipt remains processed when a later plan expires. No new plan-approval card is introduced.
+
+Terminal-card work is persisted in Task config and reuses schedule cleanup. Updates are idempotent, use at most two concurrent requests, and back off from 30 seconds up to 30 minutes without the ordinary card-send three-attempt ceiling. Failures retain the work across restarts; cleanup never creates a new card. A slow older create re-arms the terminal update, preventing it from leaving an expired card actionable. AIS/card RPCs run outside database transactions. Already committed terminal cleanup continues after removing the Bot from the route. The schedule row is deleted only when actual execution exits, effect slots and required card updates are all settled.
+
+The new-table maintenance segment uses three separate indexed keyset ranges, a fixed cutoff, at most 100 raw candidates and a 60-second round budget. Initial row shares are 60 normal / 20 Owner expiry / 20 cleanup, with unused shares borrowable. Initial processing-time shares are 30/15/15 seconds, checked between operations; an in-flight bounded external request can finish beyond that boundary. Per-class raw cursors and an in-round Task set prevent filtered pages or reclassification from repeating work. Historical Owner expiry therefore cannot consume the other classes' row shares. Gray rollout still retains the legacy Task scan for other Bots; only full migration removes that scan.
+
+Historical permission deadlines use the current request's `createdAtMs + 24h`. Current-format unapproved apply plans may use the first apply Step's persisted creation time only where the once-only submission/Step-creation invariant is verified. Missing or conflicting provenance must be resolved before cutover; Task modification time is never a wait start. Operator SQL covers both missing schedule rows and existing rows needing deadlines/classification. Live newer versions are not overwritten. Rollback never revives Tasks that have already expired or erases newer schedule work.
 
 ### Maintenance coordination
 
@@ -285,6 +299,39 @@ completes the assessment with `status=completed` and
 `completion_reason=no_recovery_needed` and releases the execution. The result
 reports `intervention_status=none` and preserves the available business effect.
 An accepted or unknown delivery continues through observation.
+
+### No-intervention reason classification
+
+Eligible live, non-Debug bootstrap responses advertise `noRecoveryReasons`, a
+code-to-label map of eight supported reasons. Workers add optional
+`no_recovery_reason` to an `assessment/decision=no_recovery_needed` report or
+inside a recovered `observation.judgment` when there has been no intervention.
+The reason is explanatory metadata: it does not select a business transition,
+change `completionReason` or synthesize an effect. Old reports may omit it.
+
+The Task service validates the enum, a successful controlled scene-read reference,
+complete no-intervention audit and absence of pending delivery under the existing
+version/execution checks. It stores `noRecoveryReason` in existing Task JSON in
+the same atomic transition. Stage reports retain the original reason in their
+existing artifacts. Callback contracts and database columns are unchanged.
+
+| Reason | Meaning |
+| --- | --- |
+| `policy_excluded` | The task remains blocked, but an explicit applicable policy excludes intervention. |
+| `policy_allowed_degradation` | Full delivery is unmet, but the delivered result satisfies an explicitly accepted degraded standard. |
+| `policy_allowed_nonblocking` | The original business proceeds or is complete without lowering its requirements; a real peripheral or execution-quality issue is explicitly allowed to remain. |
+| `diagnosis_unfounded` | Evidence disproves the alleged fault, including normal completion/wait incorrectly diagnosed as failure. |
+| `self_recovered_before_diagnosis` | Verified self-recovery before diagnosis completion. |
+| `self_recovered_after_diagnosis_before_check` | Verified self-recovery after diagnosis completion and before this Task's first effective scene check. |
+| `self_recovered_during_check` | The first check still found the blocker; verified self-recovery occurred during subsequent checks. |
+| `self_recovered_time_unknown` | Self-recovery is verified, but its timing cannot be established. |
+
+Policy reasons require an explicit applicable policy and supporting evidence in
+the existing summary. A real failure followed by recovery is not an unfounded
+diagnosis. A successful later Cron run does not prove that the original run
+recovered. Missing evidence of recovery is not an unknown recovery timestamp.
+Offline analysis reads `config_json.noRecoveryReason`; historical omissions stay
+unclassified. Deploy the compatible backend before the worker package.
 
 ### Cron delivery identity
 

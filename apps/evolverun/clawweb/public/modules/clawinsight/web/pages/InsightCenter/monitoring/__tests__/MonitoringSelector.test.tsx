@@ -127,28 +127,9 @@ describe('bounded searchable Bot selector', () => {
     expect(screen.queryByText('Bot 001')).not.toBeInTheDocument();
   });
 });
-describe('unmonitored Bot contact information', () => {
-  it.each([true, false])('is display-only when canRequestEnrollment=%s', canRequestEnrollment => {
-    render(<MonitoringEnrollment bot={{ ...bot('001'), capabilities: { canView: true, canRequestEnrollment } }} />);
-    expect(screen.getByRole('region', { name: '未监控 Bot' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '此 Bot 尚未开启诊断监控。' })).toBeInTheDocument();
-    expect(screen.getByText('Bot 001 · default · 001')).toBeInTheDocument();
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link')).not.toBeInTheDocument();
-    expect(screen.queryByText(/正在开发|暂不支持|敬请期待|加入监控后/)).not.toBeInTheDocument();
-    expect(api.enroll).not.toHaveBeenCalled();
-  });
-  it('updates identity without enrollment requests or timers, including after unmount', async () => {
-    vi.useFakeTimers();
-    const mounted = render(<MonitoringEnrollment bot={bot('001')} />);
-    mounted.rerender(<MonitoringEnrollment bot={bot('002')} />);
-    expect(screen.queryByText('Bot 001 · default · 001')).not.toBeInTheDocument();
-    expect(screen.getByText('Bot 002 · default · 002')).toBeInTheDocument();
-    expect(vi.getTimerCount()).toBe(0);
-    mounted.unmount();
-    await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
-    expect(api.enroll).not.toHaveBeenCalled();
-    expect(vi.getTimerCount()).toBe(0);
-  });
+it('does not offer settings when the host has no settings action', () => {
+  render(<MonitoringEnrollment />);
+  expect(screen.getByRole('region', { name: '未接入诊断' })).toBeInTheDocument();
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  expect(api.enroll).not.toHaveBeenCalled();
 });

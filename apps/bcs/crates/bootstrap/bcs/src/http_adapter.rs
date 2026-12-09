@@ -154,7 +154,6 @@ pub(crate) async fn build_http_app_state(state: Arc<BcsServerState>) -> HttpAppS
         .with_auth_chain(state.auth_chain.clone(), state.auth_config.clone())
         .with_outbound_url_guard(state.outbound_url_guard.clone())
         .with_admin_invocation_runs(state.admin_invocation_runs.clone())
-        .with_connect(state.connect_service.clone())
         .with_admission(state.admission_service.clone())
         .with_user_identity(Arc::new(
             ChainUserIdentityPort::new(state.auth_chain.clone()),

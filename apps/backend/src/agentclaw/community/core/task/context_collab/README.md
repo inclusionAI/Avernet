@@ -1,5 +1,25 @@
 # Context collaboration: authority, telemetry and read projections
 
+## Opt-in collaboration DSL (2026-12-08)
+
+[`collaboration.py`](collaboration.py) owns the internal DSL Host and candidate-
+scope hook Protocols plus `CandidateScope` / `CandidateScopeBinding`. The engine,
+Todo hooks and DI share these collaboration-owned contracts without extending
+`plugin_api/` or placing contracts directly in `core/task/`. Host adapters import
+`agentclaw.community.core.task.context_collab.collaboration`; no old-path
+forwarding module is provided. Scheduling, fail-closed candidate checks and
+persisted payload shapes are unchanged by this module relocation.
+
+The same product facade now accepts optional template/DSL selections. See the
+[config@3 definition boundary](l6_products/collaboration_dsl/README.md),
+[admission/storage/host prerequisites](l6_products/collaboration_runtime/README.md)
+and [independent L5 interpreter](l5_methods/collaboration_runtime/README.md).
+It preserves legacy defaults and uses an explicit persisted engine discriminator,
+multiple root heads and L4 TaskHandoffPayload with configured skills. Public
+defaults reject execution without a capable host; local tests do not establish
+live planning/recruitment/group/skill or target-database readiness.
+
+
 ## Product runtime v2 (2026-11-26)
 
 The new [ProductProfileService](l6_products/product_profile_service/README.md)
@@ -51,7 +71,11 @@ state remains process-local.
   exposes `TelemetryServiceProtocol` for generic Observation, MetricDefinition/
   MetricSample and Outcome, separate from Work. Root API imports remain compatible.
 - **Consumes:** injected `DatabasePlugin`, product catalog, MethodStore,
-  authorization and delivery ports. DI chooses concrete implementations;
+  authorization, candidate-scope hooks and delivery ports. The DSL candidate
+  boundary knows public discovery or Bot-ID allowlists, not business Spaces.
+  Business products supply their named hooks through DI (see
+  [candidate scopes](l6_products/collaboration_runtime/README.md#candidate-scope-hooks)).
+  DI chooses concrete implementations;
   HTTP adapters translate requests but do not own Task transitions.
 - **Dependencies:** L4 primitive models and narrow write operations use L2/L3
   references and domain errors, not L5/L6 composition types.
@@ -870,6 +894,7 @@ Worker completion evidence belongs in Task events and Stage output refs; it is
 not a G3 telemetry-only observation. Root acceptance remains separate. The
 [Swarm integration test](../../../../../../tests/community/core/task/context_collab/products/test_task_commission_end_to_end_swarm.py)
 checks child Work SQL reload and five phase artifacts.
+
 
 ### Todo consumer compatibility
 

@@ -11,7 +11,11 @@ import { getMessageSpacingClass } from '@/components/Workspace/messagePresentati
 import { MessageSenderLayout, MessageSenderMeta } from '@/components/Workspace/MessageSenderMeta';
 import { workflowRunAixUiPlugin } from '@/components/Workspace/WorkflowRunCard/markdownPlugin';
 import { WorkflowRunMessageScope, workflowRunRenderers } from '@/components/Workspace/WorkflowRunCard/messageRenderers';
-import { projectWorkflowRunMessages, type WorkflowRunReference } from '@/domain/workflowRunCard';
+import {
+  getProjectedWorkflowRun,
+  projectWorkflowRunMessages,
+  type WorkflowRunReference,
+} from '@/domain/workflowRunCard';
 import { useHistoryPrependAnchor } from '@/pages/Workspace/hooks/useHistoryPrependAnchor';
 import type { MessageInteractions } from '@/pages/Workspace/hooks/useMessageInteractions';
 import { getLatestUserMessageId, getMessageText } from '@/pages/Workspace/hooks/useMessageInteractions';
@@ -183,7 +187,9 @@ export function ChatMessageList({
                           align: message.role === 'user' ? 'right' : 'left',
                           name: undefined,
                           bubbleColor: message.role === 'user' ? 'hsl(var(--muted))' : undefined,
-                          maxWidth: '48rem',
+                          // The SDK treats assistant maxWidth as a fixed width. Keep the timeline inside
+                          // the available chat column on mobile as well as beside the detail drawer.
+                          maxWidth: blocks.some(getProjectedWorkflowRun) ? 'min(100%, 48rem)' : '48rem',
                         }}
                         timestamp={undefined}
                         blocks={blocks}

@@ -33,6 +33,25 @@ Backend 侧只负责该资产的 manifest 校验、保存与环境级发现，�
 [task_panel](task_panel/README.md)：内部 `GET`/`POST /api/v1/collaboration/tasks/manifest`，
 无 OpenAPI 镜像，也不承载任务执行行为。
 
+## 薄执行入口
+
+Relay 的三种入口——根节点（execute 响应）、后继派发（runner delivery）与同会话
+恢复（harness resume）——统一下发受控标识加干净四件套（`[task-execute]` /
+`[harness-resume]`、`task_id`、`node_id`、`relay_token`、`backend_url`，各占一行），
+并仅指示读取最新 task-loop Skill。节点业务事实（目标／指令／验收／后继模态白名单）
+随入口快照携带；完整执行协议由 task-loop Skill 独家维护，入口不复制协议步骤。
+execute 响应同时携带结构化 `extend_props.relay_execution_context`，创建侧
+skill 脚本逐字段消费该结构生成交接文本，不解析指令原文；字段缺失或污染时
+构建失败并禁止重复建单。
+
+## 初始化有效状态
+
+普通 `execute` 路径创建任务图时，主表 `task_info.status` 与后续图变更保存一样，
+使用 `graph.effective_status`，不使用图容器的原始 `status` 或固定 `PENDING`。
+中心化根节点尚待派发，初始有效状态为 `PENDING`；Relay 根节点在当前 Bot 会话
+执行，初始有效状态为 `RUNNING`，无需等待首次上报才能被恢复查询发现。
+这不代表业务已经成功，也不改变 Relay 上报协议。此规则不回填历史任务记录。
+
 ## Harness 运行活动观测
 
 Bot 会话通过 SecBaaS 查询 Engine 的同一 run 事件序号，而非仅以可见消息判断静默。

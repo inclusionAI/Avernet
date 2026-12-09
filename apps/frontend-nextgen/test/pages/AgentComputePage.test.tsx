@@ -194,6 +194,15 @@ describe('Agent Compute 列表（PRD v1.7 §1：主页面是运行列表）', ()
     expect(screen.getAllByRole('button', { name: '新建计算任务' })).toHaveLength(2);
   });
 
+  test('列表页头部描述与实验室入口计算任务卡保持一致', async () => {
+    listRunsMock.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 });
+    render(<AgentComputeListPage />);
+
+    await screen.findByText('暂无计算任务');
+    expect(screen.getByText('自动拆分任务、调度多个Agent 并行计算，并汇总结果。')).toBeInTheDocument();
+    expect(screen.queryByText(/定义一个或多个执行 Agent/)).toBeNull();
+  });
+
   test('列表页不再渲染对话副屏', async () => {
     listRunsMock.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 });
     render(<AgentComputeListPage />);
@@ -278,8 +287,39 @@ describe('Agent Compute 详情页（PRD v1.7 §7 整页布局）', () => {
     expect(within(catalog).getByText('provider/Kimi-K2.6')).toBeInTheDocument();
     // A submission from the library and one created blank are different origins,
     // and the run has to say which it was.
-    expect(within(catalog).getByText('定义库')).toBeInTheDocument();
+    expect(within(catalog).getByText('来源 Agent 库')).toBeInTheDocument();
     expect(within(catalog).getByText('空白创建')).toBeInTheDocument();
+  });
+
+  test('每一个来源都能被认出来：Agent 库 / Bot / 专家 / 空白', async () => {
+    // All four origins exist, and the badge used to be a two-way ternary — so an
+    // expert entry, which has neither a definition nor a Bot, was described as
+    // 空白创建: a source it never came from.
+    const svc = jest.requireMock('@/services/agentswarm/service');
+    (svc.getRunDetail as jest.Mock).mockResolvedValue(detail({
+      agent_catalog: [
+        { name: 'from-lib', kind: 'bot', definition_id: 'def-1', definition_row_id: 7 },
+        { name: 'from-bot', kind: 'bot', source_bot_id: 'bot_9', source_bot_owner_id: 'u1' },
+        {
+          name: 'from-expert',
+          kind: 'bot',
+          source_expert_id: 'backend-api-design-expert',
+          source_expert_name: '后端与 API 设计专家',
+        },
+        { name: 'from-scratch', kind: 'llm', definition_id: null },
+      ],
+    }));
+
+    render(<AgentComputeRunPage />);
+
+    const catalog = await screen.findByLabelText('提交时的 Agent 配置');
+    expect(within(catalog).getByText('来源 Agent 库')).toBeInTheDocument();
+    expect(within(catalog).getByText('来源 Bot')).toBeInTheDocument();
+    expect(within(catalog).getByText('来源专家')).toBeInTheDocument();
+    expect(within(catalog).getByText('空白创建')).toBeInTheDocument();
+    // The expert's display name is what a reader recognises; the id is only the
+    // address, so it belongs in the tooltip.
+    expect(within(catalog).getByTitle(/来源专家 后端与 API 设计专家/)).toBeInTheDocument();
   });
 
   test('阶段产出同时给出指令与输出', async () => {

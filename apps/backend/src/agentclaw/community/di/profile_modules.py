@@ -188,7 +188,12 @@ def modules_for(profile: DeployProfile) -> list[Module]:
             CommunityOutboundRulesModule,
         )
 
+        from agentclaw.community.di.modules.testing_cli_center_module import (
+            TestingCliCenterModule,
+        )
+
         column = _common_test_doubles(manager_sync_fake=profile is DeployProfile.TEST) + [
+            TestingCliCenterModule(),
             # Token vault — empty-key (encrypt = passthrough); no SecretResolver dep.
             TestTokenVaultModule(),
             # The reuse column's concerns, now community:

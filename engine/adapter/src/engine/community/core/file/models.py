@@ -17,6 +17,10 @@ class CountFilesResult:
     path: str
     file_count: int
     elapsed_ms: int
+    skills_local_file_count: int = 0
+    complete: bool = True
+    timed_out: bool = False
+    timeout_seconds: float = 2.0
 
 
 @dataclass

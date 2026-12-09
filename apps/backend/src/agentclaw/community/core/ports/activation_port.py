@@ -29,9 +29,26 @@ of resolving to an inherited ``...`` stub that silently returns ``None``.
 from __future__ import annotations
 
 from abc import abstractmethod
+from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
 from agentclaw.community.core.ports.mcp_config import McpConfigWriteIntent
+
+
+@dataclass(frozen=True)
+class DirectSkillRemoval:
+    changed: bool = False
+    mcp_codes: frozenset[str] = frozenset()
+    refused: bool = False
+
+
+@runtime_checkable
+class DeferredSkillRemovalPort(Protocol):
+    @abstractmethod
+    async def remove_apply_skills_batch(
+        self, *, skill_ids: frozenset[int], bot_id: str, owner_id: str,
+        actor_id: str, apply_id: str | None,
+    ) -> dict[int, DirectSkillRemoval]: ...
 
 
 @runtime_checkable

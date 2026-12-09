@@ -36,7 +36,7 @@ describe('diagnosis record title', () => {
     expect(getDiagnosisTitle(item)).toBe(expected);
     render(<DiagnosisRecord item={item} open={false} toggle={vi.fn()} />);
     expect(screen.getByText(expected)).toHaveAttribute('title', expected);
-    expect(screen.getByRole('button')).toHaveTextContent('trace-1');
+    expect(screen.getByRole('button')).toHaveTextContent('session-1');
   });
   it('preserves raw classification and uncertain field labels when diagnosis fails', () => {
     render(<DiagnosisRecord item={{ ...base, decision: 'UNRESOLVED', businessProblemCategory: '旧分类', businessProblemSubtype: '旧子类' }} open toggle={vi.fn()} />);

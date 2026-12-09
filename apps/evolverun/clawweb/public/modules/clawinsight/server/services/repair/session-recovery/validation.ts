@@ -2,7 +2,8 @@ import { parseBotRuntimeIdentity } from "@avernet/clawweb-shared/server/services
 import { SessionRecoveryError } from "./errors.js";
 import { containsSecret } from "@avernet/clawweb-shared/server/services/redaction";
 import type { RecoveryRequest } from "./contracts.js";
-import type { RecoveryOwnerHandoffContent } from "./task-contracts.js";
+import { RECOVERY_NO_RECOVERY_REASONS, type RecoveryNoRecoveryReason, type RecoveryOwnerHandoffContent, type RecoveryStoredTask } from "./task-contracts.js";
+import { recoveryMessagePending } from "./result.js";
 import { cronRunSessionId } from "./session-identity.js";
 
 function invalid(message: string): never { throw new SessionRecoveryError(422, "invalid_session_recovery", message); }
@@ -62,4 +63,20 @@ export function parseRequest(raw: unknown): RecoveryRequest {
     ...(traceId === undefined ? {} : { trace_id: traceId }),
     ...(faultAtMs === undefined ? {} : { fault_at_ms: faultAtMs }),
     target: { bot_id: botId, entity_id: entityId, env: target.env, engine: target.engine, ...(runtimeIdentity ? { runtime_identity: runtimeIdentity } : {}) }, session_key: sessionKey };
+}
+
+/** Validate provenance and eligibility; the worker explains the factual classification in its existing summary. */
+export function validateNoRecoveryReason(task: RecoveryStoredTask, raw: unknown, evidenceIds: readonly string[]): RecoveryNoRecoveryReason | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "string" || !Object.hasOwn(RECOVERY_NO_RECOVERY_REASONS, raw)) invalid("未知的无需自愈细分原因");
+  if (task.simulation || task.level === "debug" || task.interventionStatus !== "none" || recoveryMessagePending(task)) {
+    invalid("无需自愈细分原因仅用于已确认未干预、无待确认投递的真实任务");
+  }
+  const reads = new Set(task.timeline.filter(event => event.kind === "operation" && event.payload.status === "succeeded")
+    .map(event => event.payload.raw_tool_call_id ?? event.payload.tool_call_id));
+  if (!task.evidence.some(item => evidenceIds.includes(item.evidence_id)
+    && ["session_read", "trajectory_read", "runtime_inspect"].includes(item.source) && reads.has(item.tool_call_id))) {
+    invalid("无需自愈细分原因必须引用成功的现场读取证据");
+  }
+  return raw as RecoveryNoRecoveryReason;
 }

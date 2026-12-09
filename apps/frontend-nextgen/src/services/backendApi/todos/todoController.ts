@@ -101,6 +101,7 @@ export interface DimaImportResponseDto extends BackendUnknownRecord {
 }
 
 export interface TodoDto extends BackendUnknownRecord {
+  mode?: string;
   todo_id?: string | number;
   id?: string | number;
   space_id?: number | string;
@@ -117,6 +118,7 @@ export interface TodoDto extends BackendUnknownRecord {
   collab_context_id?: string;
   source_type?: 'manual' | 'dima';
   source_import_mode?: 'manual' | 'automatic' | null;
+  source_metadata?: Record<string, string> | null;
   completed_at?: string | null;
   created_at?: string;
   updated_at?: string;
@@ -149,6 +151,7 @@ export interface TodoArtifactDto extends BackendUnknownRecord {
   kind?: string;
   content?: BackendUnknownRecord;
   created_at?: string;
+  stage_code?: string | null;
 }
 
 export interface TodoPageDto {
@@ -213,6 +216,7 @@ export interface TodoProductInteractionPageDto extends BackendUnknownRecord {
   can_send?: boolean;
   blocking_interaction_id?: string | null;
   timeline?: TodoProductInteractionTimelineDto;
+  artifacts?: TodoArtifactDto[];
 }
 
 export interface TodoProgressDto extends BackendUnknownRecord {
@@ -255,6 +259,10 @@ export interface TodoSourceWorkItemDto extends BackendUnknownRecord {
   title?: string;
   status?: string | null;
   updated_at?: string | null;
+  priority_name?: string | null;
+  source_url?: string | null;
+  created_at?: string | null;
+  already_imported?: boolean;
 }
 
 export interface TodoSourceDraftDto extends BackendUnknownRecord {
@@ -282,6 +290,7 @@ export interface TodoAutoImportRuleDto extends BackendUnknownRecord {
   cron_expression?: string;
   timeout_secs?: number | string;
   status?: string;
+  created_by?: string;
   cursor_updated_at?: string | null;
   created_at?: string;
   updated_at?: string;
@@ -390,7 +399,7 @@ export function getTodoProgress(todoId: string, options?: { expandedStageCode?: 
   });
 }
 
-function executorData(input: CreateTodoInput['executor']): BackendUnknownRecord {
+function executorData(input: NonNullable<CreateTodoInput['executor']>): BackendUnknownRecord {
   return {
     type: input.type,
     id: input.id,
@@ -399,12 +408,16 @@ function executorData(input: CreateTodoInput['executor']): BackendUnknownRecord 
 }
 
 export function createTodo(input: CreateTodoInput) {
+  const platformAuto = input.mode === 'platform_auto';
+  if (!platformAuto && !input.executor) throw new Error('Todo executor is required');
   const data: BackendUnknownRecord = {
     space_id: input.spaceId,
     title: input.title,
     description: input.description,
-    ...(input.executor.type === 'bot' ? { bot_id: input.executor.id } : {}),
-    executor: executorData(input.executor),
+    ...(platformAuto ? { mode: 'platform_auto' } : {
+      ...(input.executor?.type === 'bot' ? { bot_id: input.executor.id } : {}),
+      executor: executorData(input.executor!),
+    }),
     owner: { user_id: input.owner.userId, user_name: input.owner.userName },
   };
   if (input.source) {
@@ -578,10 +591,16 @@ export function listTodoSourceProjects() {
   });
 }
 
-export function listTodoSourceWorkItems(projectId: string, query?: string) {
+export function listTodoSourceWorkItems(
+  projectId: string,
+  options: { spaceId: number; query?: string },
+) {
   return backendRequest<BackendApiEnvelope<TodoSourceWorkItemDto[]>>(TODO_ENDPOINTS.dimaWorkItems(projectId), {
     method: 'GET',
-    params: userScopedParams(query?.trim() ? { query: query.trim() } : {}),
+    params: userScopedParams({
+      space_id: options.spaceId,
+      ...(options.query?.trim() ? { query: options.query.trim() } : {}),
+    }),
     operation: 'list-todo-source-work-items',
     retryOnTransient: true,
   });

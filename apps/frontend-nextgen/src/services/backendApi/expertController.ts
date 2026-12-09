@@ -24,6 +24,18 @@ export function requestExpertDetail(expertId: string, signal?: AbortSignal) {
   });
 }
 
+/** The manifest document an expert would contribute, with what it omits.
+ *
+ * No `user_id`: like every other expert read, the catalogue is tenant-scoped and
+ * the call acts as no user. */
+export function requestExpertManifestExport(expertId: string, signal?: AbortSignal) {
+  return backendRequest<
+    BackendApiEnvelope<{ expert_id: string; document: string; warnings: string[] }>
+  >(`${EXPERT_ENDPOINT}/${encodeURIComponent(expertId)}/config-manifest/export`, {
+    method: 'POST', params: undefined, injectUserId: false, signal,
+  });
+}
+
 
 /** Uses the same caller resolution as ordinary Bot creation on non-Workspace pages. */
 export function requestExpertBotCreation(expertId: string, body: AvernetBotCreateRequest) {

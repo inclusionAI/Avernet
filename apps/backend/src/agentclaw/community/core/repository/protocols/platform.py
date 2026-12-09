@@ -13,6 +13,8 @@ from abc import abstractmethod
 from typing import Any, List, Optional, Protocol, Sequence, TYPE_CHECKING, runtime_checkable
 
 if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
     from agentclaw.community.core.quality.models import QualityTaskRecord
     from agentclaw.community.core.session_resources.types import SessionResourceRecord
     from agentclaw.community.core.task_queue.types import (
@@ -28,6 +30,18 @@ class TaskQueueRepositoryProtocol(Protocol):
     """Durable store for queued tasks with DB-level single-claimer semantics."""
 
     # ── enqueue ─────────────────────────────────────────────────────────
+    @abstractmethod
+    def signal_in_transaction(
+        self, *, session: Session, task_type: str, payload: dict, deadline_seconds: int,
+        env: str, app: str, idempotency_key: str, trace_id: str | None,
+        trace_carrier: dict | None,
+    ) -> None:
+        """Persist a keyed wake with its work under the caller's serialization fence."""
+        ...
+
+    @abstractmethod
+    def complete_if_current(self, *, task_id: int, worker_id: str, payload: dict) -> bool: ...
+
     @abstractmethod
     def enqueue(
         self,

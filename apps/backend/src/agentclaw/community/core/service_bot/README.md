@@ -67,6 +67,20 @@ conflict; the operation starts no build, restart or provider task. The existing
 MEMBER and collaborative edit-lock requirements still apply. See the
 [public lifecycle contract](../../../../../docs/openapi-v1/service-bot-openapi-contract.zh-CN.md).
 
+## Market CLI publication
+
+An in-flight CLI delivery can change the draft snapshot, so Build checks for
+`pending` and `running` deliveries before proceeding. The ARCA snapshot producer
+copies `<bot-data>/cli/draft/{engine}/` as an opaque directory into
+`<bot-data>/{version}/{engine}/cli/`. Missing and empty draft directories are
+skipped. Build rejects symbolic links, special files and trees whose regular
+files total more than 500 MiB. It stages the full directory on the same
+filesystem and publishes it with one rename or directory exchange. A failed
+copy or unsupported exchange leaves the previous CLI directory in place.
+The Engine Adapter and Bootloader own the snapshot format and checksum
+validation. Verify, Online and Caller use the same versioned migration path
+for Engine-owned restoration. See the [CLI Phase 1 spec](../../../../../../../docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md).
+
 ## Context Boundary
 
 ```yaml
@@ -508,3 +522,30 @@ Audit change/workflow checks gate audit-marker writes only. Native retry cleanup
 always runs, and restarting cleanup retains its original dict guard only. This
 preserves the pre-audit cleanup behavior even under concurrent retries; native
 concurrency policy is outside this audit change. No ledger query or lock is added.
+
+## Filtered source file counts
+
+The existing read-only file-count operation defaults to raw counting. Its
+`count_mode=effective` option reads one build-ignore snapshot for the authorized
+Bot's engine, then sends the same paths and revision to each selected current
+instance. Runtime installation ignore settings are separate. The Engine owns
+physical layout and includes local Skills content and its aliases in `file_count`,
+with `skills_local_file_count` identifying that subset after user rules. Both
+raw and effective counts return this subset from the same scan/checkpoint,
+including on budget expiry. Backend validates the nonnegative subset range and never
+constructs engine-specific filesystem paths. Invalid or unreadable configuration
+fails before scanning, and an old Engine cannot silently supply a raw count.
+
+Filtered counts describe a live source tree, not the completed artifact: default
+build exclusions, extra source roots, generated files and build-time copies are
+not simulated. Each replica remains a separate result and failures retain null
+counts. See the [file-count interface](../../../../../specs/service-bot-file-count/004-frontend-api.md#effective-counts)
+for modes, revision metadata and compatibility.
+
+
+Both count modes accept a finite positive `timeout_seconds` budget (default 2,
+maximum 120). Every successful instance carries the matching budget and strict
+`complete`/`timed_out` booleans. A stopped, reaped scan may succeed with a partial
+count, including zero; consumers must label it partial. Transport and filesystem
+errors retain null counts. Backend grants two additional seconds for transport
+and cleanup, and rejects old Engine responses without this completion contract.

@@ -57,7 +57,11 @@ principal; the row records the actor. A revision, like an apply, speaks only
 for the bot's Direct skills and MCP servers: capture leaves out what the bot's
 skill sets supply (the platform's default MCP servers included), and the apply
 neither counts nor removes it. A Center skill is delivered by name and a
-shared-repository skill by path (`SharedSkillPort`). No Manifest document is
+shared-repository skill by path (`SharedSkillPort`). Capture reads Direct Local
+Skill packages through the Skill factory using the recorded locator without its
+`local://` scheme; resolution and package reads retain the factory's Bot-scoped
+path validation. An invalid or unreadable package refuses capture and drift
+observation rather than silently omitting the skill. No Manifest document is
 written by anything in this package; the `/config-manifest` endpoints keep
 working as before and are unrelated. Promoting a service bot's verify or
 online stage through the publish pipeline is inclusionAI/Avernet#3212.
@@ -183,3 +187,32 @@ internal_dependencies:
   - agentclaw.community.utils.avernet_tenant_guard
   - agentclaw.community.utils.env_utils
 ```
+
+### Read-only HTTP drift observation
+
+`GET /openapi/v1/bots/{bot_id}/genome/drift` exposes `GenomeRegistryProtocol.drift`
+through the existing MEMBER and addressed-Bot application-delegation gates.
+The success envelope contains `data.drift`, either `{active, observed}` or null.
+Null includes an absent active baseline; consumers requiring a parent must also
+resolve active. Observation failures propagate; they are not "no drift".
+This operation records no content/revision, moves no refs and starts no apply.
+It is an additive Service API delivery operation for isolated Evolution providers.
+
+## Frozen Run mutation authorization
+
+`RunScope.mutation_scope` optionally carries the shared `FrozenMutationScope`
+(`avernet_genome.mutation_scope`). This is Run authorization metadata, outside
+Genome/patch content hashes. `None` preserves legacy `allowed_genes` behavior;
+a present empty scope grants nothing. Scope is frozen by the Backend Run service from strategy
+capability, Binding, existing parent inventory/ownership and policy, not inferred
+by Registry from a strategy name.
+
+Registry independently checks the patch's base spec: only existing Persona and
+local-origin Skill updates are permitted, with **every** `skill.update` member
+checked against allowed targets and pins. Whole-Skill add/remove and other gene
+operations refuse. The existing shape, evidence, policy and result-spec checks
+still apply before content/revision writes. Scope does not grant publication, activation, ref movement or Apply.
+
+See the [Backend Run contract](../evolution_runs/README.md), [Registry rejection tests](../../../../../tests/community/core/bot_genome/test_mutation_scope.py) and [offline Run tests](../../../../../tests/community/contracts/test_evolution_offline_run.py).
+
+A scoped RSI owner decision may authorize delivery of precisely one improved candidate. Its immutable authorization is retained in `ac_genome_promotion.authorization`; normal promotions retain NULL and still refuse a raw candidate. Delivery/settlement, partial labels, and the active CAS remain owned by Genome. See [migration and acceptance](../../../../../../../docs/specs/2026-12-03-evolution-backend-control/preflight.md).

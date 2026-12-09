@@ -1,4 +1,5 @@
 import BotAvatar from '@/components/BotWorkshop/BotAvatar';
+import { getCapabilities } from '@/capabilities';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
 import { DebugChatInput } from '@/components/BotWorkshop/Editor/DebugChatInput';
 import { DebugUserMessage } from '@/components/BotWorkshop/Editor/DebugUserMessage';
@@ -116,10 +117,15 @@ export function DebugChatPanel({
   const create = async () => {
     if (!identityId) return;
     setCreatingSession(true);
+    // 与对话页 create_session 同链路（语雀"如果是一个接口可以不用测"）——entry
+    // 维度切分后看板可单列调试侧样本，不新增 action 类型。
+    const perf = getCapabilities().perfTelemetry;
+    const perfOp = perf.actionStart('create_session', { dims: { entry: 'debug_chat', bot_id: bot.id } });
     try {
       const result = await botSessionService.createSession(
         chatBot, identityId, '新对话', { subjectScoped: false },
       );
+      if (perfOp) perf.actionEnd(perfOp, result.ok ? 'success' : 'failed', result.ok ? undefined : 'request');
       if (!result.ok) {
         toast.error(result.error.friendlyMessage);
         return;

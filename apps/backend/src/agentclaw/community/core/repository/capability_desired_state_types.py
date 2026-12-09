@@ -5,6 +5,20 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 
+@dataclass(frozen=True, slots=True)
+class CliSetScope:
+    bot_id: str
+    owner_id: str
+    engine_type: str
+    default_engine_types: tuple[str, ...]
+
+    def set_arguments(self) -> dict:
+        return dict(
+            bot_id=self.bot_id, owner_id=self.owner_id, engine_type=self.engine_type,
+            default_engine_types=self.default_engine_types,
+        )
+
+
 @dataclass(frozen=True)
 class CapabilityDesiredState:
     installations: set[int]
@@ -56,6 +70,8 @@ class DesiredStateMutation:
     """MCP codes whose Bot-scoped connection override changed."""
     mcp_scope_unknown: bool = False
     """Set cleanup could not prove that every removed Skill has no MCP dependency."""
+    cli_actions: tuple[tuple[str, str], ...] = ()
+    """CLI delivery candidates, authorized only after synchronous projection succeeds."""
     source_transitions: tuple[tuple[str, str], ...] = ()
     """Internal, configuration-free ``(from_source, to_source)`` audit facts.
 
@@ -76,8 +92,7 @@ class InstallationFlushPlan:
     flush errs safe and keeps a row an active Set accounts for.
     ``mcps_to_install``/``mcps_to_uninstall`` are the identical split for the
     same Sets' MCP members. ``member_skill_ids`` is the reachability union
-    the public listing needs — Default-Set exclusions are already removed,
-    and are the only thing removed.
+    the public listing needs, after Default exclusions and owner eligibility.
     """
 
     member_skill_ids: frozenset[int]

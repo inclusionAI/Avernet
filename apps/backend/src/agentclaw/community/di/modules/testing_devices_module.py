@@ -29,7 +29,6 @@ from injector import Binder, Injector, Module, inject, provider, singleton
 from agentclaw.community.api.baas_service import BaasServiceProtocol
 from agentclaw.community.core.bot_management.token_vault import TokenVault
 from agentclaw.community.core.repository.protocols.bot import BotRepository
-from agentclaw.community.core.repository.protocols.identity import CallerIdentityRepositoryProtocol
 from agentclaw.community.core.bot_management.services.bot_service import BotService
 from agentclaw.community.core.bot_management.services.data_init_service import DataInitService
 from agentclaw.community.core.devices.protocols import (
@@ -138,7 +137,7 @@ class TestingDevicesModule(Module):
         token_vault: TokenVault,
         passport_plugin: PassportPlugin,
         sandbox_client: SandboxRuntimeClient,
-        caller_identity_repository: CallerIdentityRepositoryProtocol,
+        cli_scope_reconciler: CliPassportScopeReconciler,
         layout_confirmation: LayoutInitializationConfirmationProtocol,
     ) -> DeviceService:
         """Local-only ``DeviceServiceRouter`` build (singlebox via BaaS)."""
@@ -183,10 +182,7 @@ class TestingDevicesModule(Module):
             arca_baas_rollout_policy=arca_baas_rollout_policy,
             passport_plugin=passport_plugin,
             sandbox_client=sandbox_client,
-            cli_scope_reconciler=CliPassportScopeReconciler(
-                passport_plugin=passport_plugin,
-                identity_repository=caller_identity_repository,
-            ),
+            cli_scope_reconciler=cli_scope_reconciler,
         )
 
     @singleton

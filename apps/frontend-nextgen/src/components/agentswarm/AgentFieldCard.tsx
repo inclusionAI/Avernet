@@ -5,7 +5,11 @@ import { Label } from '@/components/ui/Label';
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { spawnName, type AgentDraft, type AgentRefDraft } from '@/domain/agentswarm/draft';
-import { useBotSourceExport, type BotSourceDocument } from '@/hooks/useBotSourceExport';
+import {
+  useBotSourceExport,
+  useExpertSourceExport,
+  type SourceDocument,
+} from '@/hooks/useBotSourceExport';
 import { AgentBasicFields } from './AgentBasicFields';
 import { ManifestField } from './ManifestField';
 import { isSynthesized, readManifestInstructions } from '@/domain/agentswarm/synthManifest';
@@ -72,7 +76,7 @@ export function AgentEditor({
   // The document this Bot will contribute. The picker already fetched it at
   // selection and the entry carries it in; the hook only fetches for an entry
   // that arrived without one, so the panel never races the picker.
-  const embedded: BotSourceDocument | null =
+  const embedded: SourceDocument | null =
     activeRef?.origin === 'bot'
       ? {
           document: activeRef.sourceDocument ?? '',
@@ -80,11 +84,18 @@ export function AgentEditor({
         }
       : null;
   const sourceBotId = activeRef?.origin === 'bot' ? activeRef.sourceBotId ?? '' : '';
-  const { preview: exportPreview, error: exportError } = useBotSourceExport({
+  const botExport = useBotSourceExport({
     sourceBotId,
     tenant,
     embedded,
   });
+  const sourceExpertId = activeRef?.origin === 'expert' ? activeRef.sourceExpertId ?? '' : '';
+  const expertExport = useExpertSourceExport({ sourceExpertId, embedded });
+  // Both sources contribute a document to the same panel; only one can be
+  // active on any entry, so the two are folded rather than switched on at
+  // every read site below.
+  const exportPreview = sourceExpertId ? expertExport.preview : botExport.preview;
+  const exportError = sourceExpertId ? expertExport.error : botExport.error;
 
   // An empty roster is a reachable state: the last entry is removable, and the
   // submit refuses it until another agent is added. Render that state instead
@@ -110,6 +121,9 @@ export function AgentEditor({
   // A bot-sourced entry is not a body of its own: identity, capabilities and
   // model belong to the Bot it points at, so only name and role stay editable.
   const isBotSource = activeRef.origin === 'bot';
+  const isExpertSource = activeRef.origin === 'expert';
+  /** Both are external sources: the entry holds no document of its own. */
+  const isExternalSource = isBotSource || isExpertSource;
   const synthesized = isSynthesized(agent.config_manifest);
 
   return (
@@ -143,7 +157,13 @@ export function AgentEditor({
                   ? '新建 · 未保存'
                   : item.origin === 'bot'
                     ? `第 ${itemIndex + 1} 个 · 来自 Bot`
-                    : `第 ${itemIndex + 1} 个 · 来自 Agent 库`}
+                    : item.origin === 'expert'
+                      ? `第 ${itemIndex + 1} 个 · 来自专家`
+                      : // A library entry, and any origin added later that this
+                        // column has not been taught about: calling it the
+                        // library was flatly wrong for an expert entry, so the
+                        // fallback now says only what it knows.
+                        `第 ${itemIndex + 1} 个 · 来自 Agent 库`}
               </span>
             </Button>
           );
@@ -160,6 +180,8 @@ export function AgentEditor({
         <p className="m-0 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
           {activeRef.origin === 'bot'
             ? `来自我的 Bot：提交时会导出该 Bot 的配置并快照到本次运行，之后修改 Bot 不影响本次运行。身份与能力沿用该 Bot，名称与角色只作用于本次运行。`
+            : activeRef.origin === 'expert'
+              ? `来自专家市场：提交时会导出该专家的身份定义并快照到本次运行，之后专家目录更新不影响本次运行。名称与角色只作用于本次运行。`
             : readOnly
               ? `来自我的 Agent 库：本次运行引用该定义，修改定义请到下方「我的 Agent 库」。这里只可改本次运行的名称。`
               : `新建 Agent：提交时会先保存到「我的 Agent 库」，再以定义引用提交。`}
@@ -174,7 +196,8 @@ export function AgentEditor({
             <AgentBasicFields
               agent={agent}
               readOnly={readOnly}
-              isBotSource={isBotSource}
+              isExternalSource={isExternalSource}
+              isExpert={isExpertSource}
               showErrors={showErrors}
               duplicateNames={duplicateNames}
               onNameBlur={onNameBlur}
@@ -183,7 +206,7 @@ export function AgentEditor({
           </TabsContent>
 
           <TabsContent value="capabilities" className="space-y-4 pt-4">
-            {readOnly || isBotSource ? (
+            {readOnly || isExternalSource ? (
               // A reference is the stored definition: its model is that
               // definition's, so showing a picker would promise an edit that
               // does not belong here. Rename or remove the entry to change what
@@ -192,7 +215,8 @@ export function AgentEditor({
               <div className="space-y-1.5">
                 <Label>独立模型</Label>
                 <p className="m-0 rounded-md bg-muted px-3 py-2 text-xs">
-                  {agent.model || (isBotSource ? '沿用所选 Bot' : '跟随执行默认模型')}
+                  {agent.model ||
+                    (isBotSource ? '沿用所选 Bot' : isExpertSource ? '沿用所选专家' : '跟随执行默认模型')}
                 </p>
               </div>
             ) : (
@@ -202,6 +226,21 @@ export function AgentEditor({
                 value={agent.model ?? null}
                 onChange={(model) => onChange({ model })}
               />
+            )}
+            {isExpertSource && (
+              <div className="space-y-1.5">
+                <Label>来源专家</Label>
+                <p className="m-0 rounded-md bg-muted px-3 py-2 text-xs">
+                  {/* The expert's name, not its catalogue id. The id is the
+                      addressing value, not what the operator picked — showing
+                      it read as an unexplained slug. It seeds body.name at
+                      selection, so that is the value to display; the id is the
+                      fallback only for an entry that somehow lost one. */}
+                  {activeRef.sourceExpertId
+                    ? `${agent.name.trim() || activeRef.sourceExpertId}（提交时导出其配置）`
+                    : '尚未选择来源专家，请移除后重新添加'}
+                </p>
+              </div>
             )}
             {activeRef.origin === 'bot' && (
               // The Bot was chosen in the add dialog, which is the one place a
@@ -223,12 +262,14 @@ export function AgentEditor({
               agent={agent}
               synthesized={synthesized}
               error={manifestError}
-              readOnly={readOnly || isBotSource}
-              source={isBotSource ? 'bot' : 'definition'}
+              readOnly={readOnly || isExternalSource}
+              source={isBotSource ? 'bot' : isExpertSource ? 'expert' : 'definition'}
               exportedDocument={
-                isBotSource ? exportPreview?.document ?? (embedded?.document || undefined) : undefined
+                isExternalSource
+                  ? (exportPreview?.document ?? embedded?.document ?? undefined)
+                  : undefined
               }
-              exportError={isBotSource ? exportError ?? undefined : undefined}
+              exportError={isExternalSource ? exportError ?? undefined : undefined}
               onChange={(patch) => {
                 // Editing the YAML's SOUL.md writes the same text back to 指令, so
                 // the two fields never disagree about the persona.

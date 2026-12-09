@@ -18,6 +18,7 @@ interface WorkspaceScope {
   loading?: boolean;
   error?: string;
   userId?: string;
+  spaceId?: string;
   retry?: () => void;
 }
 
@@ -26,10 +27,12 @@ export function useTaskEscortWorkspaceContext(scope: WorkspaceScope) {
   const location = useTaskEscortLocation();
   const page = readWorkspacePage(location.search);
   const query = useMemo(() => Object.fromEntries(new URLSearchParams(location.search)), [location.search]);
-  // List readiness is identity-bound, not workflow-bound: selecting a workflow must not reload the list.
+  // List readiness is identity/space-bound, not workflow-bound: selecting must not reload the list.
+  const scopeReady = scope.ready && !!scope.spaceId;
   const listContext: TaskEscortParityContext = {
     scopeKey: scope.key,
-    ready: scope.ready,
+    spaceId: scope.spaceId,
+    ready: scopeReady,
     userId: scope.userId,
     workflowId: '',
     workflow: null,
@@ -37,7 +40,13 @@ export function useTaskEscortWorkspaceContext(scope: WorkspaceScope) {
     navigate: () => undefined,
     refreshWorkflows: () => undefined,
   };
-  const read = useCallback((signal: AbortSignal) => readTaskEscortWorkflows(scope.userId, signal), [scope.userId]);
+  const read = useCallback(
+    (signal: AbortSignal) => {
+      if (!scope.spaceId) throw new Error('未获取到当前空间');
+      return readTaskEscortWorkflows(scope.spaceId, signal);
+    },
+    [scope.spaceId],
+  );
   const resource = useTaskEscortRead(listContext, 'workspace-workflows', read);
   const workflows = resource.data ?? [];
   const explicitSelection = query.workflowId !== undefined;
@@ -50,9 +59,9 @@ export function useTaskEscortWorkspaceContext(scope: WorkspaceScope) {
       ? '所选工作流不存在或当前身份无权访问，请选择其他工作流或刷新。'
       : undefined;
   const refreshWorkflows = useCallback(() => {
-    if (scope.ready) resource.refresh();
+    if (scopeReady) resource.refresh();
     else scope.retry?.();
-  }, [scope.ready, scope.retry, resource.refresh]);
+  }, [scopeReady, scope.retry, resource.refresh]);
   const navigate = useCallback(
     (target: PageId, params?: Record<string, string | undefined>) => {
       // Never capture render-time location: dashboard may navigate then select in a single event.
@@ -83,26 +92,26 @@ export function useTaskEscortWorkspaceContext(scope: WorkspaceScope) {
     },
     [history],
   );
-  const pendingCreated = useRef<{ scopeKey: string; userId: string | undefined; id: string } | null>(null);
+  const pendingCreated = useRef<{ scopeKey: string; userId: string | undefined; spaceId: string | undefined; id: string } | null>(null);
   const openCreatedWorkflow = useCallback(
     (id: string) => {
-      pendingCreated.current = { scopeKey: scope.key, userId: scope.userId, id };
+      pendingCreated.current = { scopeKey: scope.key, userId: scope.userId, spaceId: scope.spaceId, id };
       navigate('editor', { workflowId: id });
     },
-    [scope.key, scope.userId, navigate],
+    [scope.key, scope.userId, scope.spaceId, navigate],
   );
   useEffect(() => {
     const pending = pendingCreated.current;
     if (!pending) return;
-    if (pending.scopeKey !== scope.key || pending.userId !== scope.userId) {
+    if (pending.scopeKey !== scope.key || pending.userId !== scope.userId || pending.spaceId !== scope.spaceId) {
       pendingCreated.current = null;
       return;
     }
-    if (scope.ready && page === 'editor' && query.workflowId === pending.id) {
+    if (scopeReady && page === 'editor' && query.workflowId === pending.id) {
       pendingCreated.current = null;
       resource.refresh();
     }
-  }, [scope.key, scope.userId, scope.ready, page, query.workflowId, resource.refresh]);
+  }, [scope.key, scope.userId, scope.spaceId, scopeReady, page, query.workflowId, resource.refresh]);
   const selectWorkflow = useCallback(
     (id: string) => {
       if (!workflows.some((row) => row.id === id)) return;
@@ -114,10 +123,11 @@ export function useTaskEscortWorkspaceContext(scope: WorkspaceScope) {
   );
   const context: TaskEscortParityContext = {
     scopeKey: scope.key,
-    ready: scope.ready && !resource.loading && !resource.error && !!workflow,
-    creationReady: scope.ready && !!scope.userId?.trim(),
-    loading: (!scope.ready && !!scope.loading) || resource.loading,
-    error: !scope.ready ? scope.error : resource.error ?? selectionError,
+    spaceId: scope.spaceId,
+    ready: scopeReady && !resource.loading && !resource.error && !!workflow,
+    creationReady: scopeReady && !!scope.userId?.trim(),
+    loading: (!scopeReady && !!scope.loading) || resource.loading,
+    error: !scopeReady ? scope.error : resource.error ?? selectionError,
     userId: scope.userId,
     workflowId: workflow?.id ?? '',
     workflow,
@@ -127,10 +137,10 @@ export function useTaskEscortWorkspaceContext(scope: WorkspaceScope) {
     openCreatedWorkflow,
   };
   // Neither an explicit guide marker nor a missing workflow may turn an unavailable collection
-  // into a successful empty state or override an identity/selection failure.
+  // into a successful empty state or override an identity/space/selection failure.
   const emptyWorkspace = resource.data?.length === 0 && !explicitSelection;
   const showIntroduction =
-    scope.ready &&
+    scopeReady &&
     !context.loading &&
     !context.error &&
     !!resource.data &&

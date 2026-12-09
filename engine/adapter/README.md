@@ -73,6 +73,27 @@ and leaves the draft untouched so the snapshot can preserve the link as-is.
 A regular layout probe still reports the missing target as invalid. Layout
 markers, shared Skill storage and mount evidence retain their usual checks.
 
+### OpenClaw market CLI snapshots
+
+Personal Bot and Draft ACLI operations install market tools in
+`/opt/agentclaw/bin` and persist the runtime tree under `cli/draft/<engine>/`
+on the Bot data mount. The adapter accepts a directory explicitly configured
+with `AGENTCLAW_BOT_DATA_ROOT`. Otherwise it checks for a mount point at
+`/opt/nfs/bot-data` and `/home/admin/nfs/bot-data` in order.
+Bootloader restores the archive named by `cli-bundle.json`. Removing the last
+market CLI writes an explicit empty pointer.
+
+One file lock covers legacy market CLI migration, the ACLI operation and
+snapshot publication. A write failure reports a failed operation and retains
+the legacy NAS files for retry. The standard
+`POST /api/cli/acli/uninstall` publishes the snapshot even when the requested
+tool is already absent locally. A committed pointer ends the
+legacy import, including when it describes an empty installation. The next
+successful operation retires any residual market files on the legacy NAS.
+A missing mount emits
+`market_cli_bot_data_missing` and permits local ACLI operations. Published
+instances use the snapshot selected by Bootloader.
+
 ### Personal DWS hosting
 
 See the [hosting contract and recovery diagnostics](src/engine/community/core/dws_hosting/README.md#backlog-and-restart-recovery)

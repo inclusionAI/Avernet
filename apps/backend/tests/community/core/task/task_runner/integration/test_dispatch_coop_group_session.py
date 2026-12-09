@@ -59,6 +59,26 @@ class _TaskSettingsOff:
         return False
 
 
+class _TaskSettingsViewers:
+    def __init__(self, value):
+        self.value = value
+
+    def is_enabled(self, setting_type):
+        return True
+
+    def get_value(self, *, setting_type, env):
+        assert setting_type == "relay_group_viewer_user_ids"
+        return self.value
+
+
+class _TaskSettingsUnavailable:
+    def is_enabled(self, setting_type):
+        return True
+
+    def get_value(self, *, setting_type, env):
+        raise RuntimeError("settings down")
+
+
 def _run(coro):
     return asyncio.new_event_loop().run_until_complete(coro)
 
@@ -203,6 +223,79 @@ def test_form_coop_group_no_human_observer_when_owner_absent():
     req = bcs.created[0]
     assert all(not str(p.get("bot_uuid", "")).startswith("human_") for p in req.participants)
     assert req.routing_policy is None
+
+
+def _human_participants(req):
+    return [
+        p
+        for p in req.participants
+        if str(p.get("bot_uuid", "")).startswith("human_")
+    ]
+
+
+def test_relay_group_appends_default_viewer_and_deduplicates_owner():
+    """接力群无配置时固定追加 146836 viewer;与 owner 相同则去重,不产生重复 participant。"""
+    bcs = _Bcs()
+    exe = TaskExecutor(bot=None, bcs=bcs, formatter=PromptFormatterImpl(), context=_Ctx(), sink=None,
+                       poller=_Poller(), identity_resolver=_DoubleBcsBotIdentityResolver())
+    _run(exe.form_coop_group(GroupFormation(
+        bot_ids=["drv", "w1"], collab_mode="manager_worker",
+        extend_props={"relay_execution": True, "owner_user_id": "146836"},
+    )))
+    req = bcs.created[0]
+    assert _human_participants(req) == [
+        {"bot_uuid": "human_146836", "bot_name": "146836", "role": "observer"}
+    ]
+    assert req.routing_policy == {"default_bot_final_delivery": "inject_observers"}
+
+
+def test_relay_group_appends_configured_viewers_and_owner():
+    """接力群读取 task/settings 的值班 viewer 列表,保留顺序并去重。"""
+    bcs = _Bcs()
+    exe = TaskExecutor(bot=None, bcs=bcs, formatter=PromptFormatterImpl(), context=_Ctx(), sink=None,
+                       poller=_Poller(), identity_resolver=_DoubleBcsBotIdentityResolver(),
+                       task_settings=_TaskSettingsViewers("146836, 10001,,146836"))
+    _run(exe.form_coop_group(GroupFormation(
+        bot_ids=["drv", "w1"], collab_mode="manager_worker",
+        extend_props={"relay_execution": True, "owner_user_id": "35983"},
+    )))
+    req = bcs.created[0]
+    assert _human_participants(req) == [
+        {"bot_uuid": "human_35983", "bot_name": "35983", "role": "observer"},
+        {"bot_uuid": "human_146836", "bot_name": "146836", "role": "observer"},
+        {"bot_uuid": "human_10001", "bot_name": "10001", "role": "observer"},
+    ]
+
+
+def test_relay_group_falls_back_to_default_viewer_when_config_read_fails():
+    bcs = _Bcs()
+    exe = TaskExecutor(bot=None, bcs=bcs, formatter=PromptFormatterImpl(), context=_Ctx(), sink=None,
+                       poller=_Poller(), identity_resolver=_DoubleBcsBotIdentityResolver(),
+                       task_settings=_TaskSettingsUnavailable())
+    _run(exe.form_coop_group(GroupFormation(
+        bot_ids=["drv", "w1"], collab_mode="manager_worker",
+        extend_props={"relay_execution": True, "owner_user_id": "35983"},
+    )))
+    req = bcs.created[0]
+    assert _human_participants(req) == [
+        {"bot_uuid": "human_35983", "bot_name": "35983", "role": "observer"},
+        {"bot_uuid": "human_146836", "bot_name": "146836", "role": "observer"},
+    ]
+
+
+def test_relay_group_without_owner_still_appends_default_viewer():
+    """接力群即使没有 owner 也必须追加固定值班 viewer。"""
+    bcs = _Bcs()
+    exe = TaskExecutor(bot=None, bcs=bcs, formatter=PromptFormatterImpl(), context=_Ctx(), sink=None,
+                       poller=_Poller(), identity_resolver=_DoubleBcsBotIdentityResolver())
+    _run(exe.form_coop_group(GroupFormation(
+        bot_ids=["drv", "w1"], collab_mode="manager_worker",
+        extend_props={"relay_execution": True},
+    )))
+    req = bcs.created[0]
+    assert _human_participants(req) == [
+        {"bot_uuid": "human_146836", "bot_name": "146836", "role": "observer"}
+    ]
 
 
 class _OwnerDash:

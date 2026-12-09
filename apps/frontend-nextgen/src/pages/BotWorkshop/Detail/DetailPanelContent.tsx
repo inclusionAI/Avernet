@@ -1,5 +1,4 @@
 // Bot 详情主面板区:从 index.tsx 拆出的「当前子菜单 → 面板」分发视图。
-// 只做展示与分发,数据钩子仍留在页面(index.tsx)持有,避免两级重复拉取。
 import type { BotEditorPanelContext } from '@/capabilities/types';
 import type { ComponentType } from 'react';
 import { CapabilityPanel } from '@/components/BotWorkshop/Editor/CapabilityPanel';
@@ -18,6 +17,7 @@ import { useBotEditor } from '@/hooks/useBotEditor';
 import { useHostingTabs } from './useHostingTabs';
 import { desktopCapabilityPolicy } from '@/services/botWorkshop/desktopCapabilityPolicy';
 import { useDesktopFolder } from '@/hooks/useDesktopFolder';
+import { useBotWorkshopCliAvailability } from '@/hooks/useBotWorkshopClis';
 import { BotEditorExtensionContent } from './BotEditorExtensionContent';
 import { MainTab } from './detailTabs';
 
@@ -59,6 +59,9 @@ export function DetailPanelContent({
   ownerId?: string;
   onOpenFolder: ReturnType<typeof useDesktopFolder>;
 }) {
+  const capabilityOpen = tab === 'capability' && !more && !ExtensionPanel && !editor.loading;
+  const cliVisible = useBotWorkshopCliAvailability(capabilityOpen, authenticatedUserId);
+
   return editor.loading && (more || tab !== 'resource') ? (
     <Spin tip="加载编辑配置…" />
   ) : more === 'md' ? (
@@ -70,7 +73,13 @@ export function DetailPanelContent({
     />
   ) : more === 'channel' ? (
     <ChannelConfigPanel
+      botId={bot.id}
+      engine={bot.runtime.engine}
+      ownerId={ownerId ?? bot.ownerId}
       channels={advanced.channels}
+      loading={advanced.loading}
+      error={advanced.channelError}
+      onReload={advanced.reload}
       editable={editable}
       serviceBot={bot.serviceMode === 'service'}
       onCreate={advanced.createChannel}
@@ -114,6 +123,9 @@ export function DetailPanelContent({
     <DwsHostingPanel key={`${bot.id}:${bot.ownerId}`} botId={bot.id} />
   ) : tab === 'capability' ? (
     <CapabilityPanel
+      key={JSON.stringify([bot.id, ownerId ?? bot.ownerId, authenticatedUserId])}
+      cliOptions={{ serviceBot: bot.serviceMode === 'service' }}
+      cliVisible={cliVisible}
       authenticatedUserId={authenticatedUserId}
       compact={compact}
       desktop={bot.deployment === 'local'}
@@ -121,7 +133,7 @@ export function DetailPanelContent({
       onLocalDelete={editor.deleteSkill}
       onLocalUpload={editor.uploadSkill}
       botId={bot.id}
-      ownerId={bot.ownerId}
+      ownerId={ownerId ?? bot.ownerId}
       skillSets={editor.skillSets}
       mySkills={editor.skills.filter((skill) => skill.source === 'local')}
       availableMcps={editor.availableMcps}

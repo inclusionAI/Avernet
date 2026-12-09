@@ -11,6 +11,7 @@ if TYPE_CHECKING:
         AcceptanceVerdict,
         TodoPage,
         TodoRecord,
+        TodoMode,
         TodoStatus,
     )
     from agentclaw.community.core.task.todos.source_models import TodoSourceInput
@@ -19,7 +20,9 @@ if TYPE_CHECKING:
         TodoStageRecord,
         TodoStageStatus,
     )
-    from agentclaw.community.core.task.todos.stage_outcome_models import TodoStageOutcome
+    from agentclaw.community.core.task.todos.stage_outcome_models import (
+        TodoStageOutcome,
+    )
 
 
 @runtime_checkable
@@ -36,6 +39,7 @@ class TodoRepositoryProtocol(Protocol):
         created_by: str,
         source: TodoSourceInput | None = None,
         participant_bindings: tuple[TodoParticipantBinding, ...] = (),
+        mode: TodoMode = ...,
     ) -> TodoRecord: ...
 
     @abstractmethod
@@ -130,6 +134,17 @@ class TodoRepositoryProtocol(Protocol):
         ...
 
     @abstractmethod
+    def get_imported_source_item_ids(
+        self,
+        *,
+        space_id: int,
+        source_type: str,
+        source_item_ids: tuple[str, ...],
+    ) -> set[str]:
+        """Return source item IDs already bound in the requested Space."""
+        ...
+
+    @abstractmethod
     def get_completed_at_by_todo_ids(
         self, *, todo_ids: tuple[str, ...]
     ) -> dict[str, datetime]:
@@ -167,16 +182,13 @@ class TodoRepositoryProtocol(Protocol):
         """Atomically store the Human decision and resulting A state."""
         ...
 
-
     @abstractmethod
     def list_stages(self, *, todo_id: str) -> tuple[TodoStageRecord, ...]:
         """Return the fixed ordered stage timeline for one Todo."""
         ...
 
     @abstractmethod
-    def apply_stage_outcome(
-        self, *, outcome: TodoStageOutcome
-    ) -> TodoRecord:
+    def apply_stage_outcome(self, *, outcome: TodoStageOutcome) -> TodoRecord:
         """Atomically apply one stage outcome to the stage and Todo projection."""
         ...
 

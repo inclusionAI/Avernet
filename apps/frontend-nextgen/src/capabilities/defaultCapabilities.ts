@@ -121,15 +121,6 @@ export const defaultCapabilities: AppCapabilities = {
   // 守卫（阿里云形态 spaces=false 时 SpaceAdmin 页 replace 回落 /ticket-center），不在运行期重定向。
   // 返回 null。internal overlay 仍显式 override 为 null 作为防御性回归护栏（见 src/extensions/internal.ts）。
   getRuntimeRouteRedirect: () => ({ status: 'available', value: null }),
-  getBotHealthCapability: () => ({
-    status: 'available',
-    value: {
-      dimensions: ['configuration'],
-      showRadar: false,
-      showLogDetails: false,
-      showRawSnapshot: false,
-    },
-  }),
   getCurrentOpenApiUserId: (context) => {
     const normalized = normalizeOpenApiUserId(context?.activeIdentityId);
     if (!normalized) return unsupported(undefined, '缺少当前用户身份');
@@ -404,5 +395,6 @@ export const defaultCapabilities: AppCapabilities = {
     markElementReady: () => {},
     markStreamBodyRoot: () => {},
     markStreamPhase: () => {},
+    markBodyRenderComplete: () => {},
   },
 };

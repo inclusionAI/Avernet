@@ -13,7 +13,7 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.collet i
     Collet,
 )
 from .collet_rollout import ColletRollout
-from .rollout_contracts import SessionRoute
+from .rollout_contracts import CurrentColletView, SessionRoute
 
 
 @dataclass(frozen=True)
@@ -39,6 +39,9 @@ class ProductBusinessReader(Protocol):
     def get_collet(
         self, collet_id: int, context: ActorContext
     ) -> ProductBusinessHistory: ...
+    def get_current_collet(
+        self, collet_id: int, context: ActorContext
+    ) -> CurrentColletView: ...
     def locate(
         self, identity: int, kind: str, context: ActorContext
     ) -> ProductBusinessHistory: ...
