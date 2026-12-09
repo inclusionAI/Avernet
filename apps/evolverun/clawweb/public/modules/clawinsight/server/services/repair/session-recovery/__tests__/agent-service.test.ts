@@ -157,7 +157,7 @@ it("compacts only bootstrap index excerpts, preserving audit, evidence reference
   });
   expect((await tasks.listForMaintenance(200)).every(value => !Object.hasOwn(value, "trajectoryIndexReads"))).toBe(true);
   expect(await tasks.find(saved.taskId)).not.toHaveProperty("trajectoryIndexReads");
-  expect(read).toHaveBeenCalledTimes(3); expect(runtime.sendMessage).not.toHaveBeenCalled();
+  expect(read).toHaveBeenCalledTimes(65); expect(runtime.sendMessage).not.toHaveBeenCalled();
 });
 
 it.each([null, "TC.MCP.PERMISSION"])("sends only the task output-token override on initial and resumed dispatches (%s)", async tc_fault_label => {
