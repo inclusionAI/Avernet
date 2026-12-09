@@ -17,7 +17,6 @@ Paths below are relative to that prefix; workflow and job IDs are URL-encoded.
 | Clone an existing workflow | `GET /workflows/clone-candidates`, `POST /workflows/clone/preview`, then explicit `POST /workflows/clone` |
 | Generate a new candidate | Select an editable source workflow, then use its receipt-bound AI-draft protocol; review the generated document under the new target ID before creating it |
 | Create blank / reviewed AI workflow | Explicit `POST /auto-heal/save` with `createOnly: true`; not an overwrite of an existing workflow |
-| Grant the selected Bot after creation | `PUT /workflows/:id/bot-permissions`, then `GET` the same route to verify the exact grant configuration |
 | Modify a draft with AI | `GET /workflows/:id/ai-drafts/capabilities`; `POST` to `/prepare`, the draft collection, `/:draftId/poll` and `/:draftId/cancel` beneath `/workflows/:id/ai-drafts` |
 | Save without publishing | Read `/workflows/:id/editor-draft` and `/pack-version`; explicitly `POST /workflows/:id/unified-save` with the observed draft token and Git baseline, then verify both stored snapshots |
 | Publish | Read `/auto-heal/editor-deploy/snapshot-v2/state`; review the complete saved-tree diff, then explicitly `POST /auto-heal/editor-deploy/snapshot-v2` with the reviewed candidate commit, draft token, active commit, and `autoRun: false` |
@@ -52,39 +51,6 @@ not grant permissions: the server must authorize the bound identity.
   Applying node properties updates only the local canvas/YAML draft; saving and
   publishing remain separate explicit actions. Script files remain read-only
   Pack snapshots. Warn before discarding dirty work.
-
-## New-workflow Bot authorization
-
-Blank, clone and AI creation share a required employee ID and current-space Bot
-selector at the bottom of the form. The employee ID defaults to the signed-in
-user and is editable; the Bot must be explicitly selected from the complete
-space-scoped inventory. Missing space, loading/failed inventory, an empty list
-or a selection no longer in that list blocks a new create. The explicit space
-ID comes from workspace context, never from parsing its scope key.
-
-After the create response confirms the requested workflow ID, the
-[permission controller](../src/services/backendApi/harnessFlow/workflowCreationPermissionController.ts)
-sends the entered employee ID as `botOwnerId`, the selected `botId`, and numeric
-`canView`, `canExecute`, `canEdit` flags of `1`. The original signed-in user
-remains the request's query `user_id` and explicit `X-User-Id` header on both
-PUT and GET; the PUT also includes `X-Workflow-Management-CSRF: 1`. Editing the
-employee ID does not impersonate that user, change workflow ownership or bypass
-server-side edit authorization.
-The dialog closes and navigates only after `{ ok: true }` and a readback matching
-the exact employee/Bot pair with all three flags set. The existing GET can read
-across environments: this confirms returned grant configuration, not a specific
-physical database row or effective permission for every later action.
-
-Creation and granting are separate writes, not an atomic transaction. If
-creation is confirmed but granting or its readback fails, keep the original
-workflow and grant target, freeze the form, and offer **重试授权**. Retry only the
-same idempotent grant and readback, never creation or cloning. Unknown creation
-outcomes retain the existing replay lock. Identity/space changes and unmount
-abort local requests and reject late callbacks; they do not roll back writes
-already accepted by the server. No step deploys or executes the workflow.
-
-Source requirements and validation history:
-[workflow-creation permissions spec](../../../docs/specs/2026-12-08-workflow-creation-permissions/spec.md).
 
 ## Generate a repair draft from diagnosis
 
