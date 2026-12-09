@@ -96,6 +96,7 @@ _STAGE_ADDRESSED_ELSEWHERE = {
     ("get", "/openapi/v1/bots/{bot_id}/clis"),
     ("post", "/openapi/v1/bots/{bot_id}/clis"),
     ("delete", "/openapi/v1/bots/{bot_id}/clis/{cli_code}"),
+    ("post", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/retry"),
     ("post", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/install/cancel"),
     ("post", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/uninstall/cancel"),
     ("get", "/openapi/v1/bots/{bot_id}/cli-operations"),
@@ -112,6 +113,10 @@ _REQUIRED_OWNER_OPERATIONS = {
 }
 
 _OWNER_ADDRESSED_ELSEWHERE = {
+    # BCN bindings belong to (owner, bot_id), independently of runtime stage.
+    ("get", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"),
+    ("post", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"),
+    ("delete", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings/{binding_id}"),
     # Caller status names the source owner and has no stage-selection input.
     ("get", "/openapi/v1/bots/{bot_id}/caller-instance/status"),
     # Service-Bot evaluation addresses a bot by (owner, bot_id), but takes no
@@ -146,6 +151,7 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("get", "/openapi/v1/bots/{bot_id}/clis"),
     ("post", "/openapi/v1/bots/{bot_id}/clis"),
     ("delete", "/openapi/v1/bots/{bot_id}/clis/{cli_code}"),
+    ("post", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/retry"),
     ("post", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/install/cancel"),
     ("post", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/uninstall/cancel"),
     ("get", "/openapi/v1/bots/{bot_id}/cli-operations"),
@@ -294,6 +300,10 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("delete", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}"),
     ("post", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/activate"),
     ("post", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/deactivate"),
+    # SkillSet membership is configuration scoped by the Bot owner.
+    ("get", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis"),
+    ("put", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis/{cli_code}"),
+    ("delete", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis/{cli_code}"),
     ("get", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/skills"),
     ("put", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/skills/{skill_id}"),
     ("delete", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/skills/{skill_id}"),

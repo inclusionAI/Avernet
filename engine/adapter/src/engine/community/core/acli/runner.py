@@ -11,15 +11,10 @@ name or keyword is one argument and can never become a second command. Inputs
 are still validated before a process starts, because an argument that begins
 with ``-`` would be read by acli as a flag.
 
-**``HOME`` is moved onto persisted storage.** acli keeps its record of what it
-installed in ``$HOME/.acli/tools`` and appends a ``PATH`` line to
-``$HOME/.profile``. The container's real ``HOME`` (``/root``) does not survive
-a restart, while ``/home/admin`` does, so every install and uninstall runs with
-``HOME`` set to ``<parent of install_dir>/acli-home``. The install directory
-itself is the engine's choice (``engine.community.config.ACLI_INSTALL_DIR``);
-the platform names only the tool. That keeps acli's record
-beside the programs it describes, so an uninstall after a restart still finds
-the tool, and keeps the ``.profile`` edit out of the real home.
+Market tools and their acli ledger live together on the local runtime disk.
+``HOME`` and ``ACLI_HOME`` point at the sibling ``acli-home`` directory.
+The old NAS ledger is visible until the operation migrates it.
+Install and uninstall share a file lock with migration and bundle packaging.
 
 **Failures raise :class:`AcliError`** with a short code and acli's own error
 text, masked and bounded. Raw output is logged (masked, truncated) and never
@@ -28,13 +23,16 @@ returned: it is a tool's chatter, not an API.
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import json
 import logging
 import os
 import re
 import signal
+import stat
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -54,10 +52,9 @@ _MAX_NAME_LENGTH = 256
 #: their prefix, so both kinds end up in the same ``PATH`` entry.
 _INSTALL_DIR_NAME = "bin"
 ACLI_HOME_NAME = "acli-home"
+CLI_BUNDLE_LOCK = "/tmp/agentclaw-cli.lock"
 
-#: One acli install or uninstall. Long because tools land on NAS, where a
-#: package with many files takes minutes; an operation is never tied to the
-#: request that started it, so nothing waits on this but the operation.
+#: Bound each install or uninstall, including waiting for a bundle pack.
 CHANGE_TIMEOUT_SECONDS = 1800.0
 QUERY_TIMEOUT_SECONDS = 30.0
 #: How long to wait for a killed process group to be reaped before giving up
@@ -70,6 +67,17 @@ _SECRET_RE = re.compile(
     r"(?i)((?:token|secret|password|passwd|api[_-]?key|access[_-]?key|authorization|"
     r"cookie|credential)[\"']?\s*[:=]\s*[\"']?(?:bearer\s+)?|bearer\s+)([^\s\"',;&]+)"
 )
+
+
+def _open_cli_bundle_lock(path: str) -> int:
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    try:
+        return os.open(path, flags)
+    except FileNotFoundError:
+        try:
+            return os.open(path, flags | os.O_CREAT | os.O_EXCL, 0o644)
+        except FileExistsError:
+            return os.open(path, flags)
 
 
 class AcliError(Exception):
@@ -135,13 +143,7 @@ def validate_install_dir(install_dir: str) -> Path:
 
 
 def acli_home_for(install_dir: Path) -> Path:
-    """The ``HOME`` acli runs with: ``<parent of install_dir>/acli-home``.
-
-    For ``/home/admin/.agentclaw/bin`` that is ``/home/admin/.agentclaw/acli-home``.
-    acli records what it installed under ``$HOME/.acli/tools``; keeping that on
-    persisted storage beside the programs lets an uninstall after a container
-    restart still find the tool. Nothing else configures this path.
-    """
+    """Keep the acli ledger beside the binaries it describes."""
     return install_dir.parent / ACLI_HOME_NAME
 
 
@@ -152,9 +154,9 @@ def _installed_tool(tools: list[Mapping[str, Any]], name: str) -> AcliTool | Non
     (``di``) records the market name (``deepinsight-cli``); matching the
     command as well lets the cleanup of such an install still find it.
     """
-    match = next((t for t in tools if t["name"] == name), None) or next(
-        (t for t in tools if t.get("command") == name), None
-    )
+    match = next((t for t in tools if t["name"] == name), None)
+    if match is None:
+        match = next((t for t in tools if t.get("command") == name), None)
     if match is None:
         return None
     return AcliTool(
@@ -190,7 +192,8 @@ class AcliRunner:
     """Run acli. Each call is one acli process; callers keep changes one at a time."""
 
     def __init__(
-        self, *, environ: Mapping[str, str], install_dir: str, executable: str = "acli"
+        self, *, environ: Mapping[str, str], install_dir: str, executable: str = "acli",
+        legacy_install_dir: str | None = None,
     ) -> None:
         """``environ`` and ``install_dir`` come from the composition root.
 
@@ -200,6 +203,7 @@ class AcliRunner:
         """
         try:
             self._install_dir = validate_install_dir(install_dir)
+            self._legacy_dir = validate_install_dir(legacy_install_dir) if legacy_install_dir else None
         except AcliError as error:
             raise ValueError(error.message) from error
         # The process environment acli inherits, supplied by the composition
@@ -209,25 +213,36 @@ class AcliRunner:
 
     @property
     def home(self) -> Path:
-        """The persisted directory acli runs with as ``HOME``."""
+        """The local directory acli runs with as ``HOME``."""
         return acli_home_for(self._install_dir)
 
     @property
     def executable(self) -> str:
         return self._executable
 
-    async def install(self, name: str, *, on_spawn: SpawnHook | None = None) -> AcliTool:
+    @property
+    def install_root(self) -> Path:
+        return self._install_dir.parent
+
+    @property
+    def legacy_root(self) -> Path | None:
+        return self._legacy_dir.parent if self._legacy_dir is not None else None
+
+    async def install(
+        self, name: str, *, on_spawn: SpawnHook | None = None, lock_fd: int | None = None,
+    ) -> AcliTool:
         """Install ``name`` into the engine's install directory and describe it."""
         validate_name(name)
         directory = self._install_dir
-        payload = await self._run(
+        payload = await self._run_change(
             ["install", name, "--install-dir", str(directory), "--yes"],
             env=self._env_for(directory, failure_code="install_failed"),
-            timeout=CHANGE_TIMEOUT_SECONDS,
             failure_code="install_failed",
             on_spawn=on_spawn,
+            lock_fd=lock_fd,
         )
-        cli = payload.get("cli") if isinstance(payload.get("cli"), Mapping) else {}
+        cli_payload = payload.get("cli")
+        cli = cli_payload if isinstance(cli_payload, Mapping) else {}
         installed = AcliTool(
             name=str(payload.get("name") or cli.get("name") or ""),
             command=str(payload.get("command") or cli.get("command") or ""),
@@ -241,17 +256,38 @@ class AcliRunner:
     async def list_tools(self) -> list[AcliTool]:
         """Every tool acli has installed here. Read-only."""
         env = self._env_for(self._install_dir, failure_code="list_failed")
+        tools = await self._list_installed(env, failure_code="list_failed", on_spawn=None)
+        if self._legacy_dir is not None:
+            legacy_home = acli_home_for(self._legacy_dir)
+            if (legacy_home / ".acli" / "tools").is_dir():
+                try:
+                    legacy = await self._list_installed(
+                        self._home_env(legacy_home), failure_code="list_failed", on_spawn=None,
+                    )
+                except AcliError as error:
+                    log.warning("[acli] legacy listing unavailable: %s", error.code)
+                else:
+                    local_names = {tool["name"] for tool in tools}
+                    tools.extend(tool for tool in legacy if tool["name"] not in local_names)
         return [
             AcliTool(
                 name=str(t["name"]), command=str(t.get("command") or ""),
                 description=str(t.get("description") or ""),
                 version=str(t.get("version") or ""),
             )
-            for t in await self._list_installed(env, failure_code="list_failed", on_spawn=None)
+            for t in tools
         ]
 
+    async def local_codes(self, *, failure_code: str, on_spawn: SpawnHook | None) -> list[str]:
+        tools = await self._list_installed(
+            self._env_for(self._install_dir, failure_code=failure_code),
+            failure_code=failure_code,
+            on_spawn=on_spawn,
+        )
+        return [validate_name(tool["name"]) for tool in tools]
+
     async def find_installed(
-        self, name: str, *, failure_code: str, on_spawn: SpawnHook | None = None
+        self, name: str, *, failure_code: str, on_spawn: SpawnHook | None = None,
     ) -> AcliTool | None:
         """The tool acli installed that ``name`` (market name or command) refers to."""
         validate_name(name)
@@ -259,19 +295,21 @@ class AcliRunner:
         tools = await self._list_installed(env, failure_code=failure_code, on_spawn=on_spawn)
         return _installed_tool(tools, name)
 
-    async def remove(self, name: str, *, on_spawn: SpawnHook | None = None) -> None:
+    async def remove(
+        self, name: str, *, on_spawn: SpawnHook | None = None, lock_fd: int | None = None,
+    ) -> None:
         """Uninstall the tool acli recorded as ``name`` (a market name from the listing).
 
         acli's exit status is the result: a tool acli says it removed is not
-        listed again to check.
+        listed again by the runner to check.
         """
         validate_name(name)
-        await self._run(
+        await self._run_change(
             ["tool", "uninstall", name, "--yes"],
             env=self._env_for(self._install_dir, failure_code="uninstall_failed"),
-            timeout=CHANGE_TIMEOUT_SECONDS,
             failure_code="uninstall_failed",
             on_spawn=on_spawn,
+            lock_fd=lock_fd,
         )
 
     async def _list_installed(
@@ -309,7 +347,55 @@ class AcliRunner:
         except OSError as error:
             log.warning("[acli] cannot prepare HOME=%s: %s", home, error)
             raise AcliError(failure_code, f"cannot prepare acli home under {install_dir.parent}") from error
-        return {**self._environ, "HOME": str(home)}
+        return self._home_env(home)
+
+    def _home_env(self, home: Path) -> dict[str, str]:
+        return {
+            **self._environ,
+            "HOME": str(home),
+            "ACLI_HOME": str(home),
+        }
+
+    async def _run_change(
+        self, args: Sequence[str], *, env: Mapping[str, str],
+        failure_code: str, on_spawn: SpawnHook | None, lock_fd: int | None,
+    ) -> dict[str, Any]:
+        deadline = time.monotonic() + CHANGE_TIMEOUT_SECONDS
+        if lock_fd is None:
+            async with self.change_lock(failure_code) as lock_fd:
+                return await self._run(
+                    args, env=env, failure_code=failure_code, on_spawn=on_spawn,
+                    timeout=max(0, deadline - time.monotonic()), pass_fds=(lock_fd,),
+                )
+        # The subprocess keeps the lock if its parent exits before it.
+        return await self._run(
+            args, env=env, failure_code=failure_code, on_spawn=on_spawn,
+            timeout=CHANGE_TIMEOUT_SECONDS, pass_fds=(lock_fd,),
+        )
+
+    @staticmethod
+    @asynccontextmanager
+    async def change_lock(failure_code: str) -> AsyncIterator[int]:
+        deadline = time.monotonic() + CHANGE_TIMEOUT_SECONDS
+        try:
+            lock = os.fdopen(_open_cli_bundle_lock(CLI_BUNDLE_LOCK), "rb")
+        except OSError as error:
+            raise AcliError(failure_code, "cannot open CLI bundle lock") from error
+        with lock:
+            try:
+                if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
+                    raise OSError("invalid market CLI lock")
+                while True:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        if time.monotonic() >= deadline:
+                            raise AcliError("timeout", "timed out waiting for CLI bundle lock")
+                        await asyncio.sleep(0.05)
+            except OSError as error:
+                raise AcliError(failure_code, "cannot acquire CLI bundle lock") from error
+            yield lock.fileno()
 
     @staticmethod
     async def _kill_group(proc: asyncio.subprocess.Process) -> None:
@@ -336,6 +422,7 @@ class AcliRunner:
         timeout: float,
         failure_code: str,
         on_spawn: SpawnHook | None = None,
+        pass_fds: tuple[int, ...] = (),
     ) -> dict[str, Any]:
         argv = [self._executable, *args, "--json"]
         started = time.monotonic()
@@ -349,6 +436,7 @@ class AcliRunner:
                 # Its own process group, so a timeout or a cancelled request
                 # can kill acli together with whatever it spawned.
                 start_new_session=True,
+                pass_fds=pass_fds,
             )
         except (FileNotFoundError, PermissionError) as error:
             log.warning("[acli] unavailable argv=%s: %s", argv[:3], error)

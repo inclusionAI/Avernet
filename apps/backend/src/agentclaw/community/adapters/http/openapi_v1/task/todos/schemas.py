@@ -88,6 +88,22 @@ class TodoSourceWorkItemResponse(BaseModel):
         default=None,
         description="Provider update timestamp when Dima returned one.",
     )
+    priority_name: str | None = Field(
+        default=None,
+        description="Dima priority label when the provider returned one.",
+    )
+    source_url: str | None = Field(
+        default=None,
+        description="Dima work-item URL for opening the original item.",
+    )
+    created_at: str | None = Field(
+        default=None,
+        description="Dima work-item creation timestamp when returned.",
+    )
+    already_imported: bool = Field(
+        default=False,
+        description="Whether this work item already has a Todo in the requested Space.",
+    )
 
     @classmethod
     def from_record(cls, record: TodoSourceWorkItem) -> "TodoSourceWorkItemResponse":
@@ -98,6 +114,10 @@ class TodoSourceWorkItemResponse(BaseModel):
             title=record.title,
             status=record.status,
             updated_at=record.updated_at,
+            priority_name=record.priority_name,
+            source_url=record.source_url,
+            created_at=record.created_at,
+            already_imported=record.already_imported,
         )
 
 
@@ -126,7 +146,10 @@ class TodoSourceDraftResponse(BaseModel):
     )
     metadata: dict[str, str] = Field(
         default_factory=dict,
-        description="Whitelisted Dima field snapshot, such as processor identity.",
+        description=(
+            "Whitelisted Dima field snapshot, such as processor identity "
+            "and the optional participants_json participant list."
+        ),
     )
 
     @classmethod
@@ -735,6 +758,10 @@ class TodoArtifactRecordResponse(BaseModel):
     created_at: str = Field(
         description="Artifact creation timestamp in ISO-8601 format."
     )
+    stage_code: str | None = Field(
+        default=None,
+        description="Stable Todo stage code that owns this artifact.",
+    )
 
     @classmethod
     def from_record(cls, record: TodoArtifactRecord) -> "TodoArtifactRecordResponse":
@@ -749,6 +776,7 @@ class TodoArtifactRecordResponse(BaseModel):
             kind=TodoArtifactKindSchema(record.artifact_kind.value),
             content=content,
             created_at=record.created_at.isoformat(),
+            stage_code=record.stage_code,
         )
 
 
@@ -882,6 +910,13 @@ class TodoResponse(BaseModel):
             "Dima import mode; null for Todos without an external source."
         ),
     )
+    source_metadata: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "Bounded source-field snapshot. Dima Todo drafts may include "
+            "participants_json, while manually created Todos return an empty object."
+        ),
+    )
     completed_at: str | None = Field(
         default=None,
         description="ISO-8601 completion timestamp of the final completed stage.",
@@ -929,6 +964,7 @@ class TodoResponse(BaseModel):
             owner_name=record.owner_name,
             source_type=record.source_type,
             source_import_mode=record.source_import_mode,
+            source_metadata=record.source_metadata,
             completed_at=record.completed_at.isoformat()
             if record.completed_at
             else None,

@@ -6,13 +6,12 @@ Spec: ``apps/backend/specs/2026-10-21-acli-cli-operations/spec.md``.
   API enqueues it and, unless ``async`` was asked for, waits up to 30 s for it
   to end; a task still running then is answered as an operation to poll. How
   long the request waits never changes what the task does (D10).
-* **One add or remove per runtime at a time.** A runtime is a bot's stage —
-  ``draft`` for any bot, ``verify`` / ``online`` for a service bot — and its
-  operations share one idempotency key. A second request while one is live
-  is refused with the live operation (``AcliOperationInProgressError``).
-* **The engine is the source of truth for what is installed** (D8): listing
-  asks the stage's container. The Passport grant is written before an install
-  and never revoked (D9), so anything installed in any stage is granted.
+* **One add or remove per runtime at a time.** Personal Bot and service draft
+  requests queue managed delivery; verify and online retain the low-level
+  runtime operation and return a conflict when another operation holds it.
+* **The engine reports installation.** Draft reads combine it with managed
+  desired state and delivery progress. Passport grants are confirmed before
+  installation, and removing a package keeps its grant.
 """
 from __future__ import annotations
 
@@ -20,6 +19,7 @@ import asyncio
 import time
 import uuid
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 from agentclaw.community.core.acli_clis.errors import (
@@ -38,7 +38,11 @@ from agentclaw.community.core.acli_clis.errors import (
     AcliOperationNotFoundError,
     AcliRequestRejectedError,
     AcliStageNotAllowedError,
+    CliDeliveryNotRetryableError,
 )
+from agentclaw.community.core.acli_clis.managed_delivery import ManagedCliDelivery
+from agentclaw.community.core.mcp.services.cli_defaults import ACLI_ENGINES, cli_set_scope, default_cli_items
+from agentclaw.community.core.repository.protocols.capability_desired_state import CapabilityDesiredStateRepositoryProtocol
 from agentclaw.community.core.acli_clis.market import AcliMarketSearch
 from agentclaw.community.core.acli_clis.operations import (
     CANCEL_TASK_DEADLINE_SECONDS,
@@ -101,12 +105,11 @@ from agentclaw.community.core.service_bot.types import PublishStage
 from agentclaw.community.core.task_queue.services.task_queue_service import TaskQueueService
 from agentclaw.community.core.task_queue.types import TaskRecord, TaskStatus
 from agentclaw.community.log import get_logger
+from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
+from agentclaw.community.utils.cli_catalog import catalog_cli_code
 
 logger = get_logger()
 
-#: Engines whose containers ship acli and its endpoints (``/api/cli/acli/*``;
-#: teclaw serves them under ``/api/v1/cli/acli/*``).
-ACLI_ENGINES = frozenset({"openclaw", "claude_code", "teclaw"})
 SERVICE_BOT_TYPE = "service"
 #: How long a sync call waits for its operation (D2), and how often it looks.
 SYNC_WAIT_SECONDS = 30.0
@@ -130,6 +133,8 @@ class AcliCliService(AcliCliServiceProtocol):
         task_queue: TaskQueueService,
         task_repository: TaskQueueRepositoryProtocol,
         store: AcliOperationStore,
+        managed_delivery: ManagedCliDelivery | None = None,
+        capabilities: CapabilityDesiredStateRepositoryProtocol | None = None,
     ) -> None:
         self._bots = bot_repository
         self._locks = lock_repository
@@ -142,6 +147,8 @@ class AcliCliService(AcliCliServiceProtocol):
         self._tasks = task_queue
         self._task_repo = task_repository
         self._store = store
+        self._managed = managed_delivery
+        self._capabilities = capabilities
 
     # ── reads ────────────────────────────────────────────────────────────
 
@@ -156,18 +163,40 @@ class AcliCliService(AcliCliServiceProtocol):
         """
         bot = await asyncio.to_thread(self._readable_bot, bot_id, entity_id, actor_id)
         runtime = self._runtime(bot, stage)
+        managed = self._managed is not None and self._capabilities is not None and runtime.stage == PublishStage.DRAFT
         try:
             tools = await self._port.list_tools(runtime)
         except AcliPortError as error:
-            raise _container_error(error.code, error.message) from error
+            if not managed or error.code not in {"not_running", "engine_unreachable", "timeout"}:
+                raise _container_error(error.code, error.message) from error
+            tools = []
         defaults = self._default_codes(bot)
+        desired: set[str] = set()
+        deliveries = {}
+        if managed:
+            assert self._capabilities is not None and self._managed is not None
+            scope = cli_set_scope(bot)
+            excluded, desired, deliveries = await asyncio.gather(
+                asyncio.to_thread(self._capabilities.excluded_default_cli_codes, scope=scope),
+                asyncio.to_thread(
+                    self._capabilities.list_managed_cli_codes, scope=scope, bot_pk=int(bot["id"]),
+                ),
+                asyncio.to_thread(self._managed.repository.list, bot_pk=int(bot["id"]), stage=runtime.stage),
+            )
+            defaults = default_cli_items(bot).keys() - excluded
+        installed = {tool.name: tool.description for tool in tools}
         overrides = self._identities.list_draft_cli_call_types(
             int(bot["id"]), str(bot["active_engine"])
         )
-        granted = {
-            str(item["cli_code"]): item
-            for item in self._reconciler.current_passport_cli_items(bot=bot)
-        }
+        try:
+            granted = {
+                str(item["cli_code"]): item
+                for item in await asyncio.to_thread(self._reconciler.current_passport_cli_items, bot=bot)
+            }
+        except Exception:
+            if not managed:
+                raise
+            granted = {}
 
         def item(code: str, description: str) -> BotCli:
             held = granted.get(code, {})
@@ -178,11 +207,19 @@ class AcliCliService(AcliCliServiceProtocol):
                 identity_mode=_mode(overrides.get(code))
                 or str(held.get("identity_mode") or "owner"),
                 default=code in defaults,
+                desired=code in desired or code in defaults,
+                installed=code in installed,
+                legacy_runtime=managed and code in installed and (
+                    code not in desired and code not in deliveries and code not in defaults
+                ),
+                delivery_status=deliveries[code].status if code in deliveries else None,
+                last_error=deliveries[code].last_error if code in deliveries else None,
+                last_operation_id=deliveries[code].operation_id if code in deliveries else None,
             )
 
-        listed = [item(tool.name, tool.description) for tool in tools]
+        listed = [item(code, description) for code, description in installed.items()]
         seen = {cli.cli_code for cli in listed}
-        listed += [item(code, "") for code in sorted(defaults) if code not in seen]
+        listed += [item(code, "") for code in sorted((defaults | desired | deliveries.keys()) - seen)]
         return listed
 
     async def search_market(
@@ -214,10 +251,7 @@ class AcliCliService(AcliCliServiceProtocol):
         """
         bot = await asyncio.to_thread(self._readable_bot, bot_id, entity_id, actor_id)
         runtime = self._runtime(bot, stage)
-        record = await asyncio.to_thread(
-            self._store.latest, bot_pk=int(bot["id"]), stage=runtime.stage,
-            kind=OperationKind.OPERATION,
-        )
+        record = await asyncio.to_thread(self._running_operation_record, int(bot["id"]), runtime.stage)
         if record is None:
             return None
         view = await asyncio.to_thread(self._view, record)
@@ -242,6 +276,12 @@ class AcliCliService(AcliCliServiceProtocol):
         )
         runtime = self._runtime(bot, stage)
         listed = await self._market_entry(cli_code)
+        if self._managed is not None and runtime.stage == PublishStage.DRAFT:
+            return await self._change_managed(
+                bot, runtime, actor_id, cli_code, AcliAction.INSTALL, lock_epoch=lock_epoch, run_async=run_async,
+            )
+        if self._managed is not None:
+            await self._managed.probe(runtime)
         identity_mode = await asyncio.to_thread(self._kept_identity, bot, cli_code)
         payload = self._payload(
             bot, runtime, entity_id=entity_id, actor_id=actor_id, kind=OperationKind.OPERATION,
@@ -266,13 +306,60 @@ class AcliCliService(AcliCliServiceProtocol):
             self._writable_bot, bot_id, entity_id, actor_id, lock_epoch
         )
         runtime = self._runtime(bot, stage)
+        if self._managed is not None and runtime.stage == PublishStage.DRAFT:
+            return await self._change_managed(
+                bot, runtime, actor_id, cli_code, AcliAction.UNINSTALL, lock_epoch=lock_epoch, run_async=run_async,
+            )
         if cli_code in self._default_codes(bot):
             raise AcliDefaultCliError(cli_code)
+        if self._managed is not None:
+            await self._managed.probe(runtime)
         payload = self._payload(
             bot, runtime, entity_id=entity_id, actor_id=actor_id, kind=OperationKind.OPERATION,
             action=AcliAction.UNINSTALL, cli_code=cli_code,
         )
         return await self._run(payload, run_async=run_async)
+
+    async def _change_managed(
+        self, bot: Mapping[str, Any], runtime: AcliRuntime, actor_id: str, cli_code: str,
+        action: AcliAction, *, lock_epoch: int | None, run_async: bool,
+    ) -> AcliOutcome:
+        deadline = time.monotonic() + SYNC_WAIT_SECONDS
+        if catalog_cli_code({"cli_code": cli_code}) != cli_code:
+            raise AcliRequestRejectedError("invalid_input", "CLI code must be a bare package name")
+        assert self._capabilities is not None and self._managed is not None
+        installed = await self._managed.probe(runtime)
+        operation_id = await asyncio.to_thread(
+            self._capabilities.mutate_direct_cli,
+            bot=dict(bot), cli_code=cli_code, installed=action == AcliAction.INSTALL,
+            actor_id=actor_id, lock_epoch=lock_epoch, runtime_installed=cli_code in installed,
+            cli_signal=self._managed.signal(bot, actor_id),
+        )
+        await self._managed.committed(bot=bot, actions=((cli_code, action.value),))
+        view = await asyncio.to_thread(self._view_of_id, operation_id)
+        return await self._answer(view, runtime, run_async=run_async, deadline=deadline)
+
+    async def retry(
+        self, *, bot_id: str, entity_id: str, actor_id: str, cli_code: str,
+        lock_epoch: int | None, stage: str | None = None,
+    ) -> AcliOutcome:
+        bot = await asyncio.to_thread(self._writable_bot, bot_id, entity_id, actor_id, lock_epoch)
+        runtime = self._runtime(bot, stage)
+        if self._managed is None or runtime.stage != PublishStage.DRAFT:
+            raise CliDeliveryNotRetryableError
+        await self._managed.probe_draft(bot)
+        delivery = await asyncio.to_thread(self._managed.retry, bot=dict(bot), code=cli_code, actor_id=actor_id)
+        return AcliOutcome(operation=await asyncio.to_thread(self._view_of_id, delivery.operation_id))
+
+    def _running_operation_record(self, bot_pk: int, stage: PublishStage) -> AcliOperationRecord | None:
+        if self._managed is not None and stage == PublishStage.DRAFT:
+            task = self._managed.current_task(bot_pk=bot_pk, stage=stage)
+            if task is not None:
+                operation_id = (task.payload or {}).get("operation_id")
+                if operation_id:
+                    return self._store.get(operation_id)
+            return None
+        return self._store.latest(bot_pk=bot_pk, stage=stage, kind=OperationKind.OPERATION)
 
     async def cancel(
         self,
@@ -292,18 +379,35 @@ class AcliCliService(AcliCliServiceProtocol):
             self._writable_bot, bot_id, entity_id, actor_id, lock_epoch
         )
         runtime = self._runtime(bot, stage)
-        target = await asyncio.to_thread(
-            self._store.latest, bot_pk=int(bot["id"]), stage=runtime.stage,
-            kind=OperationKind.OPERATION,
-        )
+        target = await asyncio.to_thread(self._running_operation_record, int(bot["id"]), runtime.stage)
         if target is None or target.action != action or target.cli_code != cli_code or not (
             await asyncio.to_thread(self._view, target)
         ).running:
+            if self._managed is not None and runtime.stage == PublishStage.DRAFT:
+                cancelled = await asyncio.to_thread(
+                    self._managed.repository.cancel_pending,
+                    scope=cli_set_scope(bot), bot_pk=int(bot["id"]),
+                    stage=runtime.stage.value, code=cli_code, action=action,
+                )
+                if cancelled is not None:
+                    return AcliOutcome(
+                        operation=AcliOperation(
+                            id=cancelled.operation_id,
+                            kind=OperationKind.CANCEL,
+                            action=action,
+                            cli_code=cli_code,
+                            stage=runtime.stage,
+                            status=OperationStatus.SUCCEEDED,
+                            step=None,
+                        )
+                    )
             raise AcliOperationNotActiveError(f"no {action} of {cli_code!r} is running")
         payload = self._payload(
             bot, runtime, entity_id=entity_id, actor_id=actor_id, kind=OperationKind.CANCEL,
             action=action, cli_code=cli_code, target_operation_id=target.operation_id,
         )
+        if self._managed is not None and runtime.stage == PublishStage.DRAFT:
+            payload = replace(payload, managed=True, tenant=get_current_avernet_tenant())
         return await self._run(payload, run_async=run_async)
 
     # ── running an operation ─────────────────────────────────────────────
@@ -348,14 +452,18 @@ class AcliCliService(AcliCliServiceProtocol):
         return await self._answer(view, payload.runtime, run_async=run_async)
 
     async def _answer(
-        self, view: AcliOperation, runtime: AcliRuntime, *, run_async: bool
+        self, view: AcliOperation, runtime: AcliRuntime, *,
+        run_async: bool, deadline: float | None = None,
     ) -> AcliOutcome:
         if run_async:
             return AcliOutcome(operation=view)
-        deadline = time.monotonic() + SYNC_WAIT_SECONDS
-        while view.running and time.monotonic() < deadline:
-            await asyncio.sleep(WAIT_POLL_SECONDS)
+        if deadline is None:
+            deadline = time.monotonic() + SYNC_WAIT_SECONDS
+        remaining = deadline - time.monotonic()
+        while view.running and remaining > 0:
+            await asyncio.sleep(min(WAIT_POLL_SECONDS, remaining))
             view = await asyncio.to_thread(self._view_of_id, view.id)
+            remaining = deadline - time.monotonic()
         if view.running:
             return AcliOutcome(operation=view)
         if view.status == OperationStatus.SUCCEEDED:
@@ -397,10 +505,20 @@ class AcliCliService(AcliCliServiceProtocol):
 
     def _view(self, record: AcliOperationRecord, task: TaskRecord | None = None) -> AcliOperation:
         """The operation as the API reports it: its task's status, read now."""
-        task = task or self._task_repo.get_by_id(record.task_id)
+        task = task or (self._task_repo.get_by_id(record.task_id) if record.task_id else None)
         status = task.status if task is not None else TaskStatus.FAILED
         error_code = error_message = None
-        if status in (TaskStatus.PENDING, TaskStatus.RUNNING):
+        if record.task_id == 0 and self._managed is not None:
+            delivery = self._managed.repository.get(
+                bot_pk=record.bot_pk, stage=record.stage, code=record.cli_code,
+            )
+            state = (
+                OperationStatus.RUNNING if delivery is not None
+                and delivery.operation_id == record.operation_id
+                and delivery.status in {"pending", "running"}
+                else OperationStatus.CANCELLED
+            )
+        elif status in (TaskStatus.PENDING, TaskStatus.RUNNING):
             state = OperationStatus.RUNNING
         elif status == TaskStatus.SUCCEEDED:
             state = OperationStatus.SUCCEEDED

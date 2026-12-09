@@ -34,6 +34,7 @@ from typing import Any
 
 from agentclaw.community.core.bot_copy.manifest_document import (
     build_manifest_document,
+    derive_direct_cli_codes,
     derive_skill_sets_from_snapshot,
 )
 
@@ -66,7 +67,7 @@ WARN_ENGINE_CONFIG = (
     "engine configuration was not exported: the platform has no materializer "
     "for it, so a document declaring it would be refused"
 )
-WARN_CLI_TOOLS = "platform-installed command-line tools were not exported"
+WARN_CLI_TOOLS = "uploaded CLI binaries (cli_tools) were not exported"
 WARN_TASK_NAV = (
     "task navigation was not exported: it clones the source bot's workflow "
     "permissions at apply time and would bind every consumer to this bot"
@@ -116,7 +117,7 @@ class BotExportObservations:
     #: MCP server codes enabled directly on the bot. Non-empty → the source had
     #: MCP, which this document does not carry.
     mcp_codes: frozenset[str] = frozenset()
-    #: Platform-installed CLI tool names. Non-empty → not carried.
+    #: Uploaded binary names from the independent cli_tools store.
     cli_tool_names: tuple[str, ...] = ()
     #: Whether the source carries engine configuration. The default is
     #: ``False`` — "nothing observed" is not "observed and unknown", and
@@ -192,6 +193,7 @@ class BotManifestExporter:
             excludes=excludes,
             render_screen_rows=render_screen_rows,
             skill_sets=derive_skill_sets_from_snapshot(skill_snapshot),
+            direct_cli_codes=derive_direct_cli_codes(skill_snapshot),
             # An exported document is meant to be reusable by a bot that is not
             # a clone of the source, so it must not carry a live grant clone.
             task_nav=False,

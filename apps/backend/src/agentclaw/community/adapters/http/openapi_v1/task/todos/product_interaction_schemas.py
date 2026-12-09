@@ -13,6 +13,8 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteractionTimelineEvent,
 )
 
+from .schemas import TodoArtifactRecordResponse
+
 TodoProductInteractionKindSchema = Literal["human_message", "stop_request", "gate_failure"]
 TodoProductInteractionDeliveryStateSchema = Literal[
     "sending",
@@ -279,6 +281,9 @@ class TodoProductInteractionPageResponse(BaseModel):
     timeline: TodoProductInteractionTimelineSchema = Field(
         description="Concise Product history projected for the interaction view.",
     )
+    artifacts: list[TodoArtifactRecordResponse] = Field(
+        description="Historical Product artifacts usable by the interaction timeline.",
+    )
 
     @classmethod
     def from_record(cls, record) -> "TodoProductInteractionPageResponse":
@@ -290,4 +295,8 @@ class TodoProductInteractionPageResponse(BaseModel):
             can_send=record.can_send,
             blocking_interaction_id=record.blocking_interaction_id,
             timeline=TodoProductInteractionTimelineSchema.from_record(record.timeline),
+            artifacts=[
+                TodoArtifactRecordResponse.from_record(artifact)
+                for artifact in record.artifacts
+            ],
         )

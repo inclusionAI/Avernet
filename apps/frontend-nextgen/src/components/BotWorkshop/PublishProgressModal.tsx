@@ -20,16 +20,21 @@ function formatTime(value?: string): string | null {
  * verification). Shows the online publication's BaaS progress (overall bar,
  * per-stage, per-device).
  *
- * One action — the success-regret rollback button — surfaces only when the
- * displayed publication is SUCCESS-terminal and `GET /can-rollback` reports the
- * previous version is restorable (ADMIN-gated server-side). The button is the
- * modal's sole operation; progress remains read-only otherwise. After a rollback
- * the poll target switches to `target_publish_id` (the restored previous
- * version's ONLINE_PUB→SUCCESS deploy).
+ * One action — the rollback button — surfaces in two terminal shapes:
+ *  - 成功回滚: publication is SUCCESS-terminal and `GET /can-rollback` reports
+ *    the previous version is restorable (ADMIN-gated server-side). Reverses a
+ *    successful v2 take-over.
+ *  - 失败回滚: publication is FAILED-terminal (灰度在线发布失败) and
+ *    `GET /can-rollback` reports the predecessor is restorable. Re-deploys v1 on
+ *    every device (BaaS destroys+re-creates, including already-destroyed ones).
+ * The button is the modal's sole operation; progress remains read-only otherwise.
+ * After a rollback the poll target switches to `target_publish_id` (the restored
+ * previous version's ONLINE_PUB→SUCCESS deploy).
  */
 export function PublishProgressModal({
   bot,
   publicationId,
+  version,
   internalStatus: internalStatusProp,
   userId,
   onRollbackSuccess,
@@ -37,6 +42,8 @@ export function PublishProgressModal({
 }: {
   bot?: BotDomain;
   publicationId?: number;
+  /** Service Bot version from the lifecycle list. */
+  version?: number;
   /** Publication internal_status snapshot when the modal opened (case-insensitive).
    *  Refreshed from can-rollback responses while the modal is open. Only success
    *  (正式运行) surfaces the rollback button — staging/试运行 never roll back. */
@@ -80,24 +87,35 @@ export function PublishProgressModal({
     [],
   );
 
-  // The rollback button is for 正式运行 (publication internal_status === SUCCESS)
-  // only — 试运行 (VALIDATING) publications never roll back, so the button is not
-  // surfaced at all (not even disabled). Within a SUCCESS publication the eligibility
-  // is decided by the domain can_rollback six-condition gate; ineligible → disabled
-  // with a reason tooltip. can-rollback is fetched once BaaS progress reaches SUCCESS.
+  // The rollback button surfaces for two terminal shapes — never for 试运行:
+  //  - 成功回滚 (正式运行): internal_status === SUCCESS && BaaS progress SUCCESS.
+  //    Reverses a successful v2 take-over: v2 SUCCESS→DRAFT, predecessor
+  //    UPGRADED→SUCCESS, re-deploy v1 artifact on the shared bot_uuid.
+  //  - 失败回滚 (灰度在线失败): internal_status === FAILED && BaaS progress FAILED.
+  //    v2 灰度在线失败时部分沙箱已销毁,把所有实例全部重打回 v1: v2 FAILED→DRAFT,
+  //    predecessor SUCCESS stays (asymmetric flip), execute_rollback re-deploys
+  //    v1; BaaS update_device destroys+re-creates every device regardless of state.
+  // Eligibility within those shapes is decided by the domain can_rollback gate;
+  // ineligible → disabled with a reason tooltip. can-rollback is fetched once BaaS
+  // progress reaches a rollback-eligible terminal (SUCCESS or FAILED).
   //
   // internal_status is read fresh from the lifecycle list (not the can-rollback
   // response) so a deploy that completes while the modal is open (deploying →
-  // SUCCESS) updates the gate without reopening — the caller's snapshot may lag.
+  // SUCCESS/FAILED) updates the gate without reopening — the caller's snapshot
+  // may lag.
   useEffect(() => {
-    if (!bot?.id || !polledPublicationId || progressStatus !== 'SUCCESS') {
+    if (
+      !bot?.id ||
+      !polledPublicationId ||
+      (progressStatus !== 'SUCCESS' && progressStatus !== 'FAILED')
+    ) {
       setCanRollback(undefined);
       return;
     }
     let active = true;
     // Refresh internal_status from the lifecycle list before deciding eligibility:
-    // a deploy that just completed moves the publication to SUCCESS even though the
-    // snapshot passed when the modal opened was still a deploying/试运行 state.
+    // a deploy that just completed moves the publication to SUCCESS/FAILED even
+    // though the snapshot passed when the modal opened was still a deploying state.
     botEditorService
       .listLifecycle(bot.id, bot.ownerId)
       .then((items) => {
@@ -110,9 +128,11 @@ export function PublishProgressModal({
       })
       .then((current) => {
         if (!active) return;
-        // Only SUCCESS (正式运行) publications are rollback-eligible; 试运行
-        // never rolls back, so skip the can-rollback fetch entirely for them.
-        if ((current?.internalStatus ?? '').toLowerCase() !== 'success') {
+        // Only SUCCESS (正式运行) or FAILED (灰度在线失败) publications are
+        // rollback-eligible; 试运行/部署中 never rolls back, so skip the
+        // can-rollback fetch entirely for them.
+        const status = (current?.internalStatus ?? '').toLowerCase();
+        if (status !== 'success' && status !== 'failed') {
           setCanRollback(undefined);
           return null;
         }
@@ -143,14 +163,22 @@ export function PublishProgressModal({
   const TERMINAL_STATUSES = new Set(['SUCCESS', 'FAILED', 'REJECTED', 'REVOKED']);
   const isTerminal = !!progressStatus && TERMINAL_STATUSES.has(progressStatus);
   const endAt = isTerminal ? formatTime(timeline?.gmt_modified) : null;
-  // The rollback button is shown only for 正式运行 (internal_status === SUCCESS) whose
-  // BaaS progress has reached SUCCESS. 试运行 (VALIDATING) never surfaces it. Within a
-  // SUCCESS publication: eligible → enabled; ineligible → disabled with a tooltip naming
-  // the domain reason (e.g. first release has no predecessor); canRollback undefined →
-  // disabled with a loading hint while the eligibility fetch is in flight.
-  const isFormalRunning = (internalStatus ?? '').toLowerCase() === 'success';
-  const showRollbackButton = isFormalRunning && progressStatus === 'SUCCESS';
+  // The rollback button is shown for 正式运行 (internal_status === SUCCESS, BaaS
+  // progress SUCCESS) or 灰度在线失败 (internal_status === FAILED, BaaS progress
+  // FAILED). 试运行/部署中 never surfaces it.
+  // - 成功回滚:露出后由后端 can_rollback 决定 enabled/disabled(false → disabled +
+  //   tooltip,因为成功态只有"无前驱"等条件性拒绝,用户应看到为何不可)。
+  // - 失败回滚:只有后端 can_rollback===true 才露;false 不露(verify 环境失败也落
+  //   FAILED,但后端据 ext.source_status==ONLINE_PUB 守门拒掉,前端不该让用户看到
+  //   灰色的试运行失败按钮,故 fetch 完不露)。canRollback undefined(fetch 在途)不露,
+  //   等结果确定后再决定显示(避免闪现 disabled 后又消失)。
+  const statusLower = (internalStatus ?? '').toLowerCase();
+  const isFormalRunning = statusLower === 'success';
+  const isFailedRollback = statusLower === 'failed';
   const rollbackEligible = Boolean(canRollback?.canRollback);
+  const showRollbackButton =
+    (isFormalRunning && progressStatus === 'SUCCESS') ||
+    (isFailedRollback && progressStatus === 'FAILED' && rollbackEligible);
   const rollbackDisabledReason = canRollback?.reason;
   return (
     <Modal open={Boolean(bot)} onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -161,7 +189,7 @@ export function PublishProgressModal({
             <div className="mt-2 flex flex-wrap items-start gap-x-8 gap-y-1 text-left text-xs text-muted-foreground">
               <span className="flex flex-col gap-0.5">
                 <span>版本</span>
-                <span className="whitespace-nowrap font-medium text-foreground">V{polledPublicationId}</span>
+                <span className="whitespace-nowrap font-medium text-foreground">V{version ?? polledPublicationId}</span>
               </span>
               <span className="flex flex-col gap-0.5">
                 <span>发布单</span>
@@ -235,12 +263,20 @@ export function PublishProgressModal({
       <ConfirmDialog
         open={confirmOpen}
         loading={rollbackPending}
-        title="回滚到上一版本"
-        description={`确认将「${bot?.name ?? bot?.id}」当前正式版本回滚到${
-          canRollback?.targetVersion !== undefined && canRollback?.targetVersion !== null
-            ? ` V${canRollback.targetVersion}`
-            : '上一版本'
-        }？回滚后将按原分批发布重新部署上一版本，当前版本降为草稿。`}
+        title={isFailedRollback ? '回滚失败版本到上一版本' : '回滚到上一版本'}
+        description={
+          isFailedRollback
+            ? `「${bot?.name ?? bot?.id}」灰度在线发布失败，确认将所有实例回滚到${
+                canRollback?.targetVersion !== undefined && canRollback?.targetVersion !== null
+                  ? ` V${canRollback.targetVersion}`
+                  : '上一正式版本'
+              }？所有实例（含已销毁的）将重新部署上一版本，当前失败版本降为草稿。`
+            : `确认将「${bot?.name ?? bot?.id}」当前正式版本回滚到${
+                canRollback?.targetVersion !== undefined && canRollback?.targetVersion !== null
+                  ? ` V${canRollback.targetVersion}`
+                  : '上一版本'
+              }？回滚后将按原分批发布重新部署上一版本，当前版本降为草稿。`
+        }
         confirmText="回滚"
         confirmVariant="destructive"
         onCancel={() => setConfirmOpen(false)}

@@ -44,6 +44,9 @@ its Protocol is given real signatures.
 from __future__ import annotations
 
 import inspect
+
+from agentclaw.community.api.cli_market_service import CliMarketServiceProtocol
+from agentclaw.community.core.acli_clis.market_service import CliMarketService
 from agentclaw.community.api.bot_knowledge_service import (
     BotKnowledgePublicationSelectionProtocol,
     BotKnowledgeServiceProtocol,
@@ -480,8 +483,11 @@ from agentclaw.community.core.evolution_catalog.service import EvolutionCatalogS
 
 from agentclaw.community.api.evolution_run_service import EvolutionRunServiceProtocol
 from agentclaw.community.core.evolution_runs.service import OfflineRuns
+from agentclaw.community.api.bcn_channel_service import BcnChannelServiceProtocol
+from agentclaw.community.core.channel.services.bcn_channel_service import BcnChannelService
 
 _PAIRS = [
+    (BcnChannelServiceProtocol, BcnChannelService),
     (BotRetirementProtocol, BotRetirementService),
     (EvolutionRunServiceProtocol, OfflineRuns),
     (EvolutionBindingServiceProtocol, EvolutionBindingService),
@@ -495,6 +501,7 @@ _PAIRS = [
     (TodoProductStateSyncServiceProtocol, TodoProductStateSyncService),
     (TodoBotTeamServiceProtocol, TodoBotTeamService),
     (TodoBotTeamTemplateLifecycleProtocol, TodoTemplateService),
+    (CliMarketServiceProtocol, CliMarketService),
     (TodoTemplateManagementServiceProtocol, TodoTemplateService),
     (TaskCommissionServiceProtocol, TaskCommissionService),
     (EngineSessionFilesProtocol, EngineSessionFilesService),

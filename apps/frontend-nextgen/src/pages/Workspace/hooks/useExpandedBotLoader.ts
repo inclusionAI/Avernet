@@ -1,4 +1,5 @@
 import type { ChatBotView } from '@/services/workspace/botSessionService';
+import { getCapabilities } from '@/capabilities';
 import type { MutableRefObject } from 'react';
 import { useEffect, useRef } from 'react';
 
@@ -13,7 +14,7 @@ export function useExpandedBotLoader(
   chatBots: ChatBotView[],
   expandedBotIds: string[],
   activeIdentityId: string | null,
-  loadFirstPage: (bot: ChatBotView, userId: string) => Promise<void>,
+  loadFirstPage: (bot: ChatBotView, userId: string, perfOp?: string | null) => Promise<void>,
   loadedRef: MutableRefObject<Set<string>>,
 ): void {
   const prevExpandedRef = useRef<Set<string>>(new Set());
@@ -22,11 +23,15 @@ export function useExpandedBotLoader(
     const prev = prevExpandedRef.current;
     const next = new Set(expandedBotIds);
     prevExpandedRef.current = next;
+    const perf = getCapabilities().perfTelemetry;
     for (const bot of chatBots) {
       if (!bot.chatable || bot.isAgentCodingBot || !next.has(bot.botId)) continue;
       const justExpanded = !prev.has(bot.botId);
       if (loadedRef.current.has(bot.botId) && !justExpanded) continue;
-      void loadFirstPage(bot, activeIdentityId);
+      // 展开打点只挂"未展开 → 展开"transition（真实用户交互语义）；数据面终态由
+      // loadFirstPage 回报。只做数据面（loader 补刷/去重路径不带 op，静默）。
+      const perfOp = justExpanded ? perf.actionStart('expand_session_list', { dims: { bot_id: bot.botId } }) : null;
+      void loadFirstPage(bot, activeIdentityId, perfOp);
     }
   }, [activeIdentityId, chatBots, expandedBotIds, loadFirstPage, loadedRef]);
 }

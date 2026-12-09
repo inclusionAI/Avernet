@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Modal, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle } from '@/components/ui/Modal';
 import { Segmented } from '@/components/ui/Segmented';
-import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
+import type { TaskEscortParityContext, TaskEscortWorkflowSummary } from '@/domain/taskEscortParity/types';
 import { useWorkflowCreation, type WorkflowCreationSource } from '@/hooks/taskEscortParity/useWorkflowCreation';
 import { useId } from 'react';
 import { WorkflowCloneSource } from './WorkflowCloneSource';
@@ -11,6 +11,7 @@ import { WorkflowCreationPermissions } from './WorkflowCreationPermissions';
 
 interface Props {
   context: TaskEscortParityContext;
+  workflows: TaskEscortWorkflowSummary[];
   onClose: () => void;
   initialSource?: WorkflowCreationSource;
 }
@@ -19,7 +20,7 @@ const modes: { value: WorkflowCreationSource; label: string }[] = [
   { value: 'existing', label: '基于已有工作流' },
   { value: 'ai', label: 'AI 生成' },
 ];
-export function WorkflowCreationDialog({ context, onClose, initialSource = 'blank' }: Props) {
+export function WorkflowCreationDialog({ context, workflows, onClose, initialSource = 'blank' }: Props) {
   const creation = useWorkflowCreation(context, onClose, initialSource);
   const id = useId();
   const titleId = useId();
@@ -58,6 +59,7 @@ export function WorkflowCreationDialog({ context, onClose, initialSource = 'blan
           {form.source === 'ai' && (
             <WorkflowCloneSource
               context={context}
+              workflows={workflows}
               sourceId={form.aiSourceWorkflowId}
               purpose="ai"
               disabled={creation.formLocked}
@@ -67,6 +69,7 @@ export function WorkflowCreationDialog({ context, onClose, initialSource = 'blan
           {form.source === 'existing' && (
             <WorkflowCloneSource
               context={context}
+              workflows={workflows}
               sourceId={form.sourceWorkflowId}
               disabled={creation.formLocked}
               onSelect={(sourceWorkflowId, sourceTitle) =>

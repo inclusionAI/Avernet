@@ -27,6 +27,24 @@ npm run check:open-core
 npm run ci
 ```
 
+## Bot editor channels
+
+Plugin channels retain their existing Bot Channel CRUD. BCN has a separate
+list/create/read-only-detail/delete panel backed by the Bot-scoped
+`/channels/bcn-bindings` API; it does not use the plugin enable switch. The
+Backend resolves historical composite and bare targets and forwards the current
+Human's authentication to BCN. The list shows the configured callback URL,
+actual target, provider environment, send mode and read-only status. Missing
+creation times stay empty. Form options include sender identity, final-only
+output and streaming cards. Channels are requested when the editor's channel
+panel opens; BCN is requested only when its tab mounts. Loading failures expose
+retry rather than an empty-success state, and writes guard against duplicates.
+TeClaw retains ordinary channel management only, matching the legacy frontend:
+the binding-method selector and BCN panel are hidden, so no BCN query is issued.
+Deploy the compatible Backend before this frontend. Regression coverage is in
+`ChannelConfigPanel.test.tsx`, `useBotAdvancedConfig.test.ts` and
+`useBotBcnChannels.test.ts`.
+
 ## Scheduled-task runtime targets
 
 Refreshing execution history sends `GET /routines/{id}/runs` with the task's
@@ -102,6 +120,21 @@ and rotates or clears selection; the existing route projection updates the URL
 so refresh does not restore the departed target. Failed DELETEs preserve selection.
 Regression coverage: [leave and refresh](test/pages/Workspace/hooks/useGroupSessions.leaveRefresh.test.tsx)
 and [Session service](test/services/workspace/sessionService.test.ts).
+
+## CLI delivery in Bot Workshop
+
+The capability panel adds market CLI packages through SkillSets. Member rows
+show the package name, command, and delivery state. The panel polls while a
+package is pending or running and offers a per-package retry for failed and
+cancelled deliveries, including removals that are still being delivered.
+Removing a Default member excludes it from the Default source.
+
+The panel hides runtime packages marked `legacy_runtime`. An effective service
+Bot CLI can switch between Owner and Caller when the draft editor and
+caller-context both permit editing.
+
+[Phase 1 API contract](../../docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md) ·
+[Workshop contract tests](test/components/BotWorkshop/CapabilitySetManager.cli.test.tsx)
 
 ## Group and Session invitation links
 

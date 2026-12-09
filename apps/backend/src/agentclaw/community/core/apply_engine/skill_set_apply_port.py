@@ -43,4 +43,5 @@ class SkillSetApplyPort(Protocol):
         default_change: DefaultExclusionChange,
         platform_default_codes: frozenset[str],
         retry_mcp_codes: frozenset[str] = frozenset(),
+        direct_clis: frozenset[str] | None = None,
     ) -> SkillSetApplyResult: ...

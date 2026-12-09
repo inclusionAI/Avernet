@@ -169,6 +169,9 @@ class TodoAutoImportRuleResponse(BaseModel):
     status: Literal["enabled", "disabled"] = Field(
         description="Whether the backend scheduler should dispatch this rule to its scheduler Bot."
     )
+    created_by: str = Field(
+        description="Creator who owns editing and enable/disable permission for this rule."
+    )
     cursor_updated_at: str | None = Field(
         description="Latest fully scanned Dima update time, or null before the first scan."
     )
@@ -200,6 +203,7 @@ class TodoAutoImportRuleResponse(BaseModel):
             cron_expression=record.cron_expression,
             timeout_secs=record.timeout_secs,
             status=record.status.value,
+            created_by=record.created_by,
             cursor_updated_at=(
                 _iso_datetime(record.cursor_updated_at)
                 if record.cursor_updated_at is not None

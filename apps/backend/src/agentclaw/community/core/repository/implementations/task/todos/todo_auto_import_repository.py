@@ -157,14 +157,13 @@ class TodoAutoImportRepository(TodoAutoImportRepositoryProtocol):
     def list_rules(
         self,
         *,
-        created_by: str,
         space_id: int | None = None,
         status: TodoAutoImportRuleStatus | None = None,
     ) -> tuple[TodoAutoImportRuleRecord, ...]:
         with self._db.orm_session() as db:
             query = self._scope(
                 db.query(TodoAutoImportRuleModel), TodoAutoImportRuleModel
-            ).filter(TodoAutoImportRuleModel.created_by == created_by)
+            )
             if space_id is not None:
                 query = query.filter(TodoAutoImportRuleModel.space_id == space_id)
             if status is not None:

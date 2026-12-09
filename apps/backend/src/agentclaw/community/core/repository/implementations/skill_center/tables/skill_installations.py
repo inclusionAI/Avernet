@@ -74,6 +74,10 @@ def _record_source(session, installation, kind, set_id, *, created: bool) -> boo
         installation_id=installation.id,
         avernet_tenant=get_current_avernet_tenant(),
     ).with_for_update().one_or_none()
+    if row is not None and row.source_kind == SkillInstallationSourceKind.DIRECT and (
+        kind is SkillInstallationSourceKind.SKILL_SET
+    ):
+        return False
     if not created and kind is SkillInstallationSourceKind.DEFAULT:
         if row is None or row.source_kind != SkillInstallationSourceKind.DEFAULT:
             return False
@@ -106,6 +110,15 @@ def sources(
     if locked:
         rows = rows.with_for_update()
     return {int(skill_id): (kind, set_id) for skill_id, kind, set_id in rows.all()}
+
+
+def direct_ids(session, *, bot_id: str, owner_id: str, env: str) -> set[int]:
+    return {
+        skill_id for skill_id, (kind, _) in sources(
+            session, bot_id=bot_id, owner_id=owner_id, env=env
+        ).items()
+        if kind == SkillInstallationSourceKind.DIRECT
+    }
 
 
 def _delete_sources(session, rows) -> None:

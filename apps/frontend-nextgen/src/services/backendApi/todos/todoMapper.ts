@@ -92,6 +92,7 @@ export function mapTodoDto(dto: TodoDto): TodoRecord {
     sourceImportMode: dto.source_type === 'dima'
       ? dto.source_import_mode === 'automatic' ? 'automatic' : 'manual'
       : undefined,
+    sourceMetadata: dto.source_metadata ?? {},
     completedAt: stringValue(dto.completed_at) || undefined,
     createdAt: stringValue(dto.created_at ?? dto.gmt_create),
     updatedAt: stringValue(dto.updated_at ?? dto.gmt_modified),
@@ -268,7 +269,8 @@ export function mapTodoArtifactDto(dto: TodoArtifactDto): TodoArtifact | null {
   const kind = stringValue(dto.kind).toLowerCase();
   const content = recordValue(dto.content);
   const isFinalArtifact = Boolean(content.is_final_artifact);
-  const base = { artifactId, todoId, executionId, artifactName, createdAt };
+  const stageCode = typeof dto.stage_code === 'string' && dto.stage_code ? dto.stage_code : undefined;
+  const base = { artifactId, todoId, executionId, artifactName, createdAt, stageCode };
 
   if (!artifactId || !todoId || !executionId) return null;
   if (kind === 'text') {
@@ -404,7 +406,6 @@ function mapTodoProgressStageDto(dto: Record<string, unknown>): TodoStageProgres
     steps: (Array.isArray(dto.steps) ? dto.steps : []).map(recordValue).map((step) => ({
       stepId: stringValue(step.step_id),
       name: stringValue(step.name),
-      status: progressStatus(step.status),
       detail: stringValue(step.detail),
       occurredAt: optionalString(step.occurred_at),
     })),
@@ -604,5 +605,8 @@ export function mapTodoProductInteractionPageDto(
     canSend: Boolean(dto.can_send),
     blockingInteractionId: optionalString(dto.blocking_interaction_id),
     timeline: mapTodoProductTimelineDto(timeline),
+    artifacts: (Array.isArray(dto.artifacts) ? dto.artifacts : [])
+      .map(mapTodoArtifactDto)
+      .filter((artifact): artifact is TodoArtifact => artifact !== null),
   };
 }

@@ -83,25 +83,22 @@ class Identities:
 
 
 class AgentPass:
-    """The bot's grant list, written through ``add_cli``."""
+    """An in-memory Passport CLI scope, independent of MCP resources."""
 
     def __init__(self, codes: list[str]) -> None:
         self.items = [
             {"cli_code": c, "cli_name": c, "cli_desc": f"{c} desc", "identity_mode": "owner"}
             for c in codes
         ]
-        self.add_error: Exception | None = None
         #: A Passport that accepts a write and does not keep it.
         self.drops_writes = False
 
-    def current_passport_cli_items(self, *, bot):
-        return [dict(item) for item in self.items]
+    def query_agent_passport(self, bot_id, owner_id):
+        return {"clis": [dict(item) for item in self.items], "mcps": []}
 
-    def add_cli(self, *, bot, item):
-        if self.add_error:
-            raise self.add_error
+    def update_cli_identity_to_agent_principal(self, *, bot_id, user_id, cli_items):
         if not self.drops_writes:
-            self.items.append(dict(item))
+            self.items = [dict(item) for item in cli_items]
 
     @property
     def codes(self) -> list[str]:
@@ -160,7 +157,9 @@ class Engine:
         if queue:
             raise queue.pop(0)
 
-    async def submit(self, runtime: AcliRuntime, *, action: str, name: str) -> EngineOperation:
+    async def submit(
+        self, runtime: AcliRuntime, *, action: str, name: str,
+    ) -> EngineOperation:
         self.engines.append(runtime.engine)
         self.calls.append(("submit", runtime.stage, action, name))
         self._raise("submit")
@@ -325,9 +324,9 @@ class Worker:
         return await call
 
 
-def handlers(*, store, engine, bots, agentpass, queue):
+def handlers(*, store, engine, bots, reconciler, queue):
     return (
-        AcliOperationTaskHandler(store=store, port=engine, bots=bots, reconciler=agentpass),
+        AcliOperationTaskHandler(store=store, port=engine, bots=bots, reconciler=reconciler),
         AcliCancelTaskHandler(store=store, port=engine, tasks=queue),
     )
 

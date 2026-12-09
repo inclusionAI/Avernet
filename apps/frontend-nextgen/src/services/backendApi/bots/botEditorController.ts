@@ -110,6 +110,7 @@ export interface SkillSetResourceDto extends SkillSetDto {
   clis: Array<{
     cli_code?: string;
     resource_code?: string;
+    command?: string | null;
     code?: string;
     name?: string;
     description?: string;

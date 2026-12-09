@@ -7,6 +7,7 @@
 // 拉取整个目录(当前 Service 只有组合目录一个入口)。
 import type { ConversationBotView } from '@/domain/conversation/types';
 import { conversationService } from '@/services/workspace/conversationService';
+import { markRequestReady } from '@/tracking/perf';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useConversationTeamDirectory } from './useConversationTeamDirectory';
 
@@ -71,6 +72,10 @@ export function useConversationDirectory(userId: string | null): ConversationDir
     void conversationService.listDirectory(userId).then((result) => {
       // 卸载或用户切换/重试后丢弃,而不是 abort(generation 兜底;Service 无 signal 参数)。
       if (!active || generation !== generationRef.current) return;
+      // page_ready 证据（成败均回执）：这里是对话页目录的真源——SPA 重访时本 Hook 必随
+      // listDirectory 终态重打一次（全局 useOwnedBots 不重访重拉，曾致 conversation 重访
+      // 结构性 timeout——2026-12-08 预发 71 条实证）。契约不匹配的页自然忽略。
+      markRequestReady('chat/my-bots');
       if (!result.ok) {
         setState({
           managedBots: [],

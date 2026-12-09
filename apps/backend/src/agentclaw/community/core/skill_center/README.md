@@ -1,14 +1,42 @@
 # `agentclaw.community.core.skill_center`
 
-Skill Center domain — Bot capability desired state (Skills and MCPs), market
-sync, repository sync, skill auth, propagation logging.
+Skill Center domain — Bot capability desired state (Skills, MCPs and CLIs),
+market sync, repository sync, skill auth, propagation logging.
+
+## Managed market CLI membership
+
+An ordinary SkillSet reserves its CLI member codes while inactive. Enabling
+the Set stages installs, and disabling it stages uninstalls while retaining
+membership. The Default Set draws from the YAML manifest and static engine
+defaults. Per-Bot exclusions suppress that source and let an ordinary Set
+claim an excluded code. Restoring Default requires releasing the ordinary
+claim first. The Caller aggregate uses the current engine's managed supply
+and Default codes, with per-CLI identity overrides preserved.
+
+A managed CLI member write or Set activation change involving CLI members
+first checks Engine support and Draft runtime reachability. The Bot mutation
+fence protects ownership checks against a transaction-scoped snapshot keyed
+by Bot, Owner, tenant and environment. Membership and per-package delivery
+intents commit together. The legacy Default exclusion entry still records
+exclusions for platform defaults and only stages CLI delivery on supported
+Engines.
+
+An **Effective Capability** is a Skill, MCP or CLI the Bot is intended to use.
+CLI delivery can proceed when Skill/MCP projection is pending. The Engine
+reports actual installation, and failed deliveries can be retried individually.
+A **Legacy Runtime CLI** is an installed dynamic CLI without a managed or
+Default source. Runtime reads expose it without changing desired state. Users
+can explicitly adopt or uninstall it.
+[Managed delivery](../acli_clis/README.md) ·
+[OpenAPI membership and delivery contract](../../../../../docs/openapi-v1/README.md#cli-catalog-skillset-membership-and-runtime-delivery)
 
 ## Context Boundary
 
 ```yaml
-purpose: "Skill Center domain — Bot capability desired state (Skills and MCPs), market sync, repository sync, skill auth, propagation logging."
+purpose: "Skill Center domain — Bot capability desired state (Skills, MCPs and CLIs), market sync, repository sync, skill auth, propagation logging."
 provides:
   - "SkillSetService"
+  - "BotCliCollector"
   - "MarketSyncService"
   - "RepositoryCatalogService"
   - "GitSyncService"
@@ -145,6 +173,8 @@ consumes:
   - "DesktopSkillRecoveryConfig"
   - "ServiceArtifactLineageReaderProtocol"
 internal_dependencies:
+  - agentclaw.community.core.repository.protocols.publishing
+  - agentclaw.community.core.acli_clis
   - agentclaw.community.core.apply_engine.fetch_budget # execution ledger shared by exact package acquisition; absent outside Apply
   - agentclaw.community.core.ports.activation_port # deferred Direct Skill removal facts
   - agentclaw.community.core.ports.mcp_config  # shared Direct MCP preserve / clear / replace command types
@@ -174,6 +204,8 @@ internal_dependencies:
   - agentclaw.community.core.work_orders
   - agentclaw.community.core.repository.protocols.skill_installation
   - agentclaw.community.core.repository.protocols.skills_pool    # Skills Pool repository contracts consumed by this module
+  - agentclaw.community.core.repository.protocols.config # environment-level Default Skill policy reads
+  - agentclaw.community.core.repository.protocols.default_skill_allowlist # operator rollout transactions
   - agentclaw.community.core.repository.protocols.capability_desired_state
   - agentclaw.community.core.repository.protocols.devices # current physical binding for capability delivery
   - agentclaw.community.core.repository.capability_desired_state_types
@@ -425,6 +457,41 @@ the tool a backfill invokes for each affected Bot; selecting the Bots and pacing
 the calls stays with whoever drives it. It is DB-side only, exactly like the
 flush it runs, so a Bot converged this way still needs a runtime projection
 before its engine sees the change.
+
+### Default Skill owner rollout
+
+Platform Default Skills can be rolled out by the current Bot owner's staff ID.
+Use the operator-only `/api/ops/default-skill-allowlist` API to prepare a rule
+before adding the Skill to the platform Default. An empty staff list withholds
+Default supply from every Bot. Patching an enabled rule changes supply on the
+next read or backfill. Deleting the rule restores normal Default supply.
+The revision is shared by all tenant rules in the environment and must match
+on every edit. The operator response includes `enabled`, which is false
+when the row is absent or disabled. PUT and PATCH return HTTP 409 for a
+disabled row. A revision-checked DELETE can still remove its stored rules.
+The generic Common Config API excludes the rules from its read and write surface.
+
+Bot-level MCP permission checks and applications filter restricted Default
+Skill dependencies by the persisted Bot owner's staff ID. They resolve the
+caller's entity or owner locator first and fall back to a unique Bot ID when
+the caller has no matching locator. A missing or ambiguous Bot leaves
+restricted dependencies out of the request.
+
+Skill Set views use the scoped Bot entity when the requested Bot ID matches
+the view and accept either its entity or current owner as the caller locator.
+If an explicit caller locator conflicts with that entity, the view tries the
+legacy locator on its own. An unresolved address hides restricted Default
+Skills and keeps unrestricted entries visible.
+
+Reconciliation can plan from an initial policy read. Before writing
+Installations, it locks the Bot and re-reads the policy within the same
+transaction. Explicit Default exclusions, restores, and Direct Skill writes
+(including Apply claims and removals) also use the locked policy and the
+persisted Bot owner. An invalid or unreadable enabled document stops
+reconciliation before it changes Installations. Narrowing a rule withdraws
+only Default provenance and records no opt-out. Runtime cleanup occurs on the
+next complete projection. An already published Service Bot needs a new release
+to receive the updated supply.
 
 MCP Direct activation and ordinary SkillSet MCP membership share the same
 active-only desired-state and best-effort projection boundary as Skills. The MCP

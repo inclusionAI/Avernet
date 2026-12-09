@@ -24,6 +24,10 @@ class StageRollout:
     artifacts: list[Artifact]
     acceptances: list[AcceptanceResult]
     error_msg: str
+    # Empty strings preserve legacy runtime snapshots predating rollout-local
+    # timestamps; relational storage and new rollouts always populate both facts.
+    created_at: str = ""
+    updated_at: str = ""
 
     def __post_init__(self) -> None:
         from agentclaw.community.core.task.context_collab.l4_context_primitives.product_values import (
@@ -42,6 +46,8 @@ class StageRollout:
             self.input,
             self.session_id,
             self.error_msg,
+            self.created_at,
+            self.updated_at,
         ):
             text(value, empty=True)
         if (

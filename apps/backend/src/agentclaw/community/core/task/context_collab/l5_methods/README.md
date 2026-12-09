@@ -183,6 +183,7 @@ This is the local implementation boundary, not a new ACCS wire operation.
 purpose: Method contracts and operations over L4 primitives, independent of product composition.
 provides:
   - MethodProfile
+  - CurrentColletView
   - MultiRolloutMethodPolicy
   - MultiRolloutController
   - MethodRunPort
@@ -203,6 +204,7 @@ provides:
   - SwarmDriver
   - SwarmExecutionControl
   - SwarmExecutionOperations
+  - ProductBusinessReader
 consumes:
   - MultiRolloutStrategyPort
   - MultiRolloutIsolationPort

@@ -18,9 +18,12 @@ opt-in per task type, declared at handler registration.
 
 from __future__ import annotations
 
+import uuid
+
 from injector import inject
 
-from typing import Optional
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Optional
 
 from agentclaw.community.core.repository.protocols.platform import (
     TaskQueueRepositoryProtocol,
@@ -36,6 +39,9 @@ from agentclaw.community.di.config import TaskQueueConfig
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.tracer import TracerPlugin
 from agentclaw.community.utils.env_utils import get_current_env
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 logger = get_logger()
 
@@ -128,6 +134,26 @@ class TaskQueueService:
             # would race the worker against our own uncommitted insert.
             self._wakeup.notify()
         return result
+
+    def keyed_signal(
+        self, task_type: str, payload: dict, deadline_seconds: int, *, key: str,
+    ) -> Callable[[Session], None]:
+        """Prepare a task wake to persist inside an adopter's DB transaction."""
+        payload = {**payload, "wake_id": uuid.uuid4().hex}
+        trace_id, trace_carrier = self._capture_trace()
+
+        def persist(session: Session) -> None:
+            self._repo.signal_in_transaction(
+                session=session, task_type=task_type, payload=payload, deadline_seconds=deadline_seconds,
+                env=get_current_env(), app=self._config.app, idempotency_key=key,
+                trace_id=trace_id, trace_carrier=trace_carrier,
+            )
+
+        return persist
+
+    def notify_committed_work(self) -> None:
+        """Nudge the in-process worker after the adopter commits its keyed wake."""
+        self._wakeup.notify()
 
     def _capture_trace(self) -> tuple[Optional[str], Optional[dict]]:
         """The current trace as ``(id, carrier)``, or ``(None, None)``.

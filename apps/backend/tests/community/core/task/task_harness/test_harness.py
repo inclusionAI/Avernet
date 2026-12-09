@@ -7,6 +7,7 @@ run_poll_loop stop_event 停止、不抢正向(不直接写 HUNG)。
 from __future__ import annotations
 
 import threading
+from types import SimpleNamespace
 
 import pytest
 
@@ -111,14 +112,12 @@ class _FakeRelayRecovery:
     def __init__(self, error: Exception | None = None):
         self.error = error
         self.nodes = []
-        self.resume_steps = []
         self.abort_before_resume_run_ids = []
 
-    async def resume(self, node, *, resume_step=None, abort_before_resume_run_id=None):
+    async def resume(self, node, *, abort_before_resume_run_id=None):
         if self.error is not None:
             raise self.error
         self.nodes.append(node)
-        self.resume_steps.append(resume_step)
         self.abort_before_resume_run_ids.append(abort_before_resume_run_id)
         from agentclaw.community.core.task.task_harness.relay_session_recovery import (
             RelayResumeResult,
@@ -468,7 +467,6 @@ class TestHarnessOnlyPollsExecutionLeaves:
         assert node.status == Status.RUNNING
         assert node.run_info.extend_props["relay_token"] == "token-1"
         assert len(recovery.nodes) == 1
-        assert recovery.resume_steps == ["S1-S4a"]
         assert recovery.abort_before_resume_run_ids == ["old-run"]
         assert node.run_info.extend_props["relay_harness_resume_attempts"] == 1
         assert h._runtime_seen[("t1", "c1")]["no_progress"] == 0
@@ -484,7 +482,7 @@ class TestHarnessOnlyPollsExecutionLeaves:
             "schema_version": 1, "recovery_anchor": "S4A_RECONCILE"
         }
 
-        assert resolve_relay_resume_step("t1", node, svc) == "S1-S4a"
+        assert resolve_relay_resume_step("t1", node, svc) == "execute"
 
     def test_relay_resume_is_step_aware_after_accepted_execution(
         self, svc, graph
@@ -498,7 +496,35 @@ class TestHarnessOnlyPollsExecutionLeaves:
         )
         node = svc._get_node(graph, "c1")
 
-        assert resolve_relay_resume_step("t1", node, svc) == "S5"
+        assert resolve_relay_resume_step("t1", node, svc) == "plan"
+
+    def test_relay_recovery_action_prioritizes_dispatch(self, graph):
+        node = graph.tasks[0]
+        accepted_plan = SimpleNamespace(
+            accepted_plan_report=object(),
+            accepted_execution_patch=object(),
+        )
+        class GraphWithAcceptedPlan:
+            def get_node_context(self, task_id, node_id):
+                return accepted_plan
+
+        assert resolve_relay_resume_step("t1", node, GraphWithAcceptedPlan()) == "dispatch"
+
+    def test_relay_recovery_action_reports_empty_context_projection(self, graph):
+        node = graph.tasks[0]
+        class EmptyContextGraph:
+            def get_node_context(self, task_id, node_id):
+                return None
+
+        assert resolve_relay_resume_step("t1", node, EmptyContextGraph()) == "context"
+
+    def test_relay_recovery_action_reports_context_projection_failure(self, graph):
+        node = graph.tasks[0]
+        class BrokenGraph:
+            def get_node_context(self, task_id, node_id):
+                raise RuntimeError("graph unavailable")
+
+        assert resolve_relay_resume_step("t1", node, BrokenGraph()) == "context"
 
     def test_relay_terminal_success_window_starts_after_observation(
         self, svc, graph
@@ -566,7 +592,6 @@ class TestHarnessOnlyPollsExecutionLeaves:
         assert resets == []
         assert node.status == Status.RUNNING
         assert len(recovery.nodes) == 1
-        assert recovery.resume_steps == ["S1-S4a"]
         assert node.run_info.extend_props["relay_harness_resume_run_id"] == "r-resume"
         assert rec.patches == []
 

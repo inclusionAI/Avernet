@@ -194,6 +194,15 @@ describe('Agent Compute 列表（PRD v1.7 §1：主页面是运行列表）', ()
     expect(screen.getAllByRole('button', { name: '新建计算任务' })).toHaveLength(2);
   });
 
+  test('列表页头部描述与实验室入口计算任务卡保持一致', async () => {
+    listRunsMock.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 });
+    render(<AgentComputeListPage />);
+
+    await screen.findByText('暂无计算任务');
+    expect(screen.getByText('自动拆分任务、调度多个Agent 并行计算，并汇总结果。')).toBeInTheDocument();
+    expect(screen.queryByText(/定义一个或多个执行 Agent/)).toBeNull();
+  });
+
   test('列表页不再渲染对话副屏', async () => {
     listRunsMock.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 });
     render(<AgentComputeListPage />);

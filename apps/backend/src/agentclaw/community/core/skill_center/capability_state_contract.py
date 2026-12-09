@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from agentclaw.community.core.repository.capability_desired_state_types import InstallationFlushPlan
     # Deferred: skills_pool consumers import this contract while their own
     # package __init__ is still executing, so a module-level import of
     # skills_pool.models here would close an import cycle.
@@ -61,7 +62,7 @@ class BotCapabilityStateReaderProtocol(Protocol):
         bot_id: str,
         owner_id: str,
         bot: Mapping[str, Any] | None = None,
-    ) -> None:
+    ) -> InstallationFlushPlan:
         """Materialize the configured reader scope before an effective read."""
         ...
 
@@ -91,11 +92,13 @@ class BotCapabilityStateReaderProtocol(Protocol):
         bot_id: str,
         owner_id: str,
         bot: Mapping[str, Any] | None = None,
+        synchronize: bool = True,
     ) -> BotCapabilitySnapshot:
-        """Synchronize once, then read exact Skills and installed MCP codes.
+        """Read exact Skills and installed MCP codes, synchronizing by default.
 
         Consume only within the current projection; after a write or retry,
         obtain a new snapshot. This does not include engine Policy MCPs.
+        Callers holding the Bot write lock must synchronize before taking it.
         """
         ...
 

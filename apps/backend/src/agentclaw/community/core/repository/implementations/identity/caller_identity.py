@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
+from typing import Any
+
 from injector import inject
 
 from agentclaw.community.core.bot_collaborator.models import BotCollabLockModel
 from agentclaw.community.core.caller_identity.contracts import (
+    CallerCliNotFoundError,
     CliCallTypeMutationResult,
     CallerIdentityIrreversibleError,
     DraftCallTypeCompensationResult,
@@ -22,6 +26,7 @@ from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.core.repository.protocols.identity import CallerIdentityRepositoryProtocol
+from agentclaw.community.core.repository.implementations.skill_center.bot_mutation_fence import _begin_sqlite_write
 
 
 logger = get_logger()
@@ -83,6 +88,8 @@ class CallerIdentityRepository(
         call_type: McpCallType,
         modifier_id: str,
         effective_server_codes: set[str],
+        effective_cli_codes: set[str] | None = None,
+        collect_effective_cli_codes: Callable[[Mapping[str, Any]], set[str]] | None = None,
         lock_key: str,
         lock_holder_user_id: str,
         lock_epoch: int | None,
@@ -91,6 +98,7 @@ class CallerIdentityRepository(
         normalized_call_type = McpCallType.parse(call_type)
         env = get_current_env()
         with self._db.transactional_orm_session() as session:
+            _begin_sqlite_write(session)
             if lock_epoch is not None:
                 # COSEC: verify the exact lock inside the write transaction so a
                 # released or stolen lock cannot authorize a stale mutation.
@@ -130,6 +138,8 @@ class CallerIdentityRepository(
             )
             if bot.active_engine != engine_type:
                 raise CallerIdentityEngineChangedError
+            if collect_effective_cli_codes is not None:
+                effective_cli_codes = collect_effective_cli_codes(bot.to_dict())
             row = (
                 session.query(BotMcpCallConfigModel)
                 .filter(
@@ -165,15 +175,17 @@ class CallerIdentityRepository(
                 bot_pk=bot_pk,
                 engine_type=engine_type,
                 effective_server_codes=effective_server_codes,
+                effective_cli_codes=effective_cli_codes,
                 env=env,
             )
             # COSEC: the aggregate transition is checked while holding the Bot
             # row lock; only the service-authorized admin exception may downgrade.
-            if (
-                bot.call_type == McpCallType.CALLER.value
+            removes_last_caller = (
+                previous is McpCallType.CALLER
+                and normalized_call_type is McpCallType.OWNER
                 and aggregate is McpCallType.OWNER
-                and not allow_owner_transition
-            ):
+            )
+            if removes_last_caller and not allow_owner_transition:
                 logger.warning(
                     "caller_mcp_call_type_update_rejected_irreversible "
                     "bot_pk=%s server_code=%s previous_bot_call_type=%s "
@@ -184,7 +196,7 @@ class CallerIdentityRepository(
                     aggregate.value,
                 )
                 raise CallerIdentityIrreversibleError
-            if bot.call_type == McpCallType.CALLER.value and aggregate is McpCallType.OWNER:
+            if removes_last_caller:
                 logger.info(
                     "caller_owner_transition_authorized bot_pk=%s resource_type=mcp "
                     "resource_code=%s actor_id=%s engine_type=%s env=%s",
@@ -223,12 +235,14 @@ class CallerIdentityRepository(
         lock_epoch: int | None,
         effective_server_codes: set[str] | None = None,
         effective_cli_codes: set[str] | None = None,
+        collect_effective_cli_codes: Callable[[Mapping[str, Any]], set[str]] | None = None,
         allow_owner_transition: bool = False,
     ) -> CliCallTypeMutationResult:
         """Save one CLI override and atomically refresh the Bot aggregate."""
         normalized_call_type = McpCallType.parse(call_type)
         env = get_current_env()
         with self._db.transactional_orm_session() as session:
+            _begin_sqlite_write(session)
             self._verify_lock(
                 session,
                 lock_key=lock_key,
@@ -244,6 +258,10 @@ class CallerIdentityRepository(
             )
             if bot.active_engine != engine_type:
                 raise CallerIdentityEngineChangedError
+            if collect_effective_cli_codes is not None:
+                effective_cli_codes = collect_effective_cli_codes(bot.to_dict())
+            if effective_cli_codes is not None and cli_code not in effective_cli_codes:
+                raise CallerCliNotFoundError
             row = (
                 session.query(BotCliCallConfigModel)
                 .filter(
@@ -287,11 +305,12 @@ class CallerIdentityRepository(
             )
             # COSEC: keep the established caller-to-owner guard while holding
             # the Bot row lock; only a trusted admin exception may downgrade.
-            if (
-                bot.call_type == McpCallType.CALLER.value
+            removes_last_caller = (
+                previous is McpCallType.CALLER
+                and normalized_call_type is McpCallType.OWNER
                 and aggregate is McpCallType.OWNER
-                and not allow_owner_transition
-            ):
+            )
+            if removes_last_caller and not allow_owner_transition:
                 logger.warning(
                     "caller_cli_call_type_update_rejected_irreversible "
                     "bot_pk=%s cli_code=%s previous_bot_call_type=%s "
@@ -302,7 +321,7 @@ class CallerIdentityRepository(
                     aggregate.value,
                 )
                 raise CallerIdentityIrreversibleError
-            if bot.call_type == McpCallType.CALLER.value and aggregate is McpCallType.OWNER:
+            if removes_last_caller:
                 logger.info(
                     "caller_owner_transition_authorized bot_pk=%s resource_type=cli "
                     "resource_code=%s actor_id=%s engine_type=%s env=%s",
@@ -344,9 +363,11 @@ class CallerIdentityRepository(
         lock_epoch: int | None,
         effective_server_codes: set[str] | None = None,
         effective_cli_codes: set[str] | None = None,
+        collect_effective_cli_codes: Callable[[Mapping[str, Any]], set[str]] | None = None,
     ) -> bool:
         env = get_current_env()
         with self._db.transactional_orm_session() as session:
+            _begin_sqlite_write(session)
             self._verify_lock(
                 session,
                 lock_key=lock_key,
@@ -376,9 +397,13 @@ class CallerIdentityRepository(
                 .one_or_none()
             )
             if previous_explicit_call_type is None:
-                if row is None or int(row.revision) != expected_revision:
+                if row is None:
+                    if expected_revision != 0:
+                        return False
+                elif int(row.revision) == expected_revision:
+                    session.delete(row)
+                else:
                     return False
-                session.delete(row)
             elif row is None:
                 session.add(BotCliCallConfigModel(
                     bot_pk=bot_pk,
@@ -396,6 +421,8 @@ class CallerIdentityRepository(
             else:
                 return False
             session.flush()
+            if collect_effective_cli_codes is not None:
+                effective_cli_codes = collect_effective_cli_codes(bot.to_dict())
             aggregate = self._aggregate(
                 session,
                 bot_pk=bot_pk,
@@ -417,6 +444,45 @@ class CallerIdentityRepository(
             caller_config_revision,
         )
         return True
+
+    def list_default_cli_exclusions(self, *, bot: dict) -> set[str]:
+        from agentclaw.community.core.mcp.services.cli_defaults import cli_set_scope
+        from agentclaw.community.core.repository.implementations.skill_center.cli_control_plane import (
+            read_default_cli_exclusions,
+        )
+
+        with self._db.orm_session() as session:
+            return read_default_cli_exclusions(session, cli_set_scope(bot))
+
+    def recompute_draft_call_type(
+        self,
+        *,
+        bot_pk: int,
+        collect_effective_codes: Callable[[Mapping[str, Any]], tuple[set[str], set[str]]],
+    ) -> tuple[McpCallType, int, str] | None:
+        """Refresh the aggregate under the Bot fence, preserving sparse rows."""
+        env = get_current_env()
+        with self._db.transactional_orm_session() as session:
+            _begin_sqlite_write(session)
+            bot = (
+                session.query(BotModel)
+                .filter_by(id=bot_pk, env=env, is_delete=0, bot_type="service")
+                .with_for_update()
+                .one_or_none()
+            )
+            if bot is None:
+                return None
+            server_codes, cli_codes = collect_effective_codes(bot.to_dict())
+            aggregate = self._aggregate(
+                session, bot_pk=bot_pk, engine_type=bot.active_engine,
+                effective_server_codes=server_codes, effective_cli_codes=cli_codes, env=env,
+            )
+            if aggregate.value == bot.call_type:
+                return None
+            revision = int(bot.caller_config_revision or 0) + 1
+            bot.call_type = aggregate.value
+            bot.caller_config_revision = revision
+            return aggregate, revision, str(bot.owner_id)
 
     def list_draft_cli_call_types(
         self,
@@ -446,6 +512,8 @@ class CallerIdentityRepository(
         previous_explicit_call_type: McpCallType | None,
         modifier_id: str,
         effective_server_codes: set[str],
+        effective_cli_codes: set[str] | None = None,
+        collect_effective_cli_codes: Callable[[Mapping[str, Any]], set[str]] | None = None,
         expected_revision: int,
         lock_key: str,
         lock_holder_user_id: str,
@@ -453,6 +521,7 @@ class CallerIdentityRepository(
     ) -> DraftCallTypeCompensationResult:
         env = get_current_env()
         with self._db.transactional_orm_session() as session:
+            _begin_sqlite_write(session)
             if lock_epoch is not None:
                 lock = (
                     session.query(BotCollabLockModel)
@@ -523,11 +592,14 @@ class CallerIdentityRepository(
                 row.call_type = previous_explicit_call_type.value
                 row.modifier_id = modifier_id
             session.flush()
+            if collect_effective_cli_codes is not None:
+                effective_cli_codes = collect_effective_cli_codes(bot.to_dict())
             aggregate = self._aggregate(
                 session,
                 bot_pk=bot_pk,
                 engine_type=engine_type,
                 effective_server_codes=effective_server_codes,
+                effective_cli_codes=effective_cli_codes,
                 env=env,
             )
             revision = expected_revision + 1

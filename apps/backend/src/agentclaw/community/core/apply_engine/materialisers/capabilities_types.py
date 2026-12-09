@@ -53,6 +53,7 @@ class SkillSet:
     is_active: bool
     skills: tuple[Skill, ...]
     mcp: tuple[str, ...]
+    clis: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -252,7 +253,8 @@ def default_delta(
     if enabled:
         # All applicable stale exclusions are reset, but only actual members restore supply.
         return DefaultExclusionChange(
-            remove_skills=snapshot.skill_exclusions, remove_mcps=snapshot.mcp_exclusions
+            remove_skills=snapshot.skill_exclusions - snapshot.hidden_default_skills,
+            remove_mcps=snapshot.mcp_exclusions
         )
     return DefaultExclusionChange(
         add_skills=skills - snapshot.skill_exclusions,

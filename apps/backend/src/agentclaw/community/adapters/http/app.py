@@ -88,7 +88,7 @@ from agentclaw.community.adapters.http.bot_chat.relation_router import router as
 from agentclaw.community.adapters.http.system_config.router import router as system_config_router  # noqa: E402
 from agentclaw.community.adapters.http.common_config.router import router as common_config_router  # noqa: E402
 from agentclaw.community.adapters.http.bot_common_config.router import router as bot_common_config_router  # noqa: E402
-from agentclaw.community.adapters.http.skills_pool import router as skills_pool_ops_router  # noqa: E402
+from agentclaw.community.adapters.http.ops import router as ops_router  # noqa: E402
 from agentclaw.community.adapters.http.beta_quota.router import router as beta_quota_router  # noqa: E402
 from agentclaw.community.adapters.http.task.bbs import digest_router as bbs_digest_internal_router  # noqa: E402
 from agentclaw.community.adapters.http.task.bbs import read_router as bbs_internal_read_router, router as bbs_internal_router  # noqa: E402
@@ -384,9 +384,9 @@ _DOMAIN_ERROR_STATUS_MAP: dict[type[DomainError], int] = {
     _TodoErrors.TodoArtifactObjectNotFoundError: 404,
     _TodoErrors.TodoArtifactStorageNotConfiguredError: 503, _TodoErrors.TodoSourceUnavailableError: 503,
     _TodoErrors.TodoArtifactStorageError: 502, _TodoErrors.TodoSourceResponseError: 502,
-    _TodoErrors.TodoTemplateValidationError: 400,
-    _TodoErrors.TodoTemplateNotFoundError: 404,
-    _TodoErrors.TodoTemplateStateConflictError: 409, _TodoErrors.TodoSourceAlreadyImportedError: 409, _TodoErrors.TodoAutoImportRuleNotFoundError: 404, _TodoErrors.TodoAutoImportRuleDisabledError: 409, _TodoErrors.TodoAutoImportCursorConflictError: 409,
+    _TodoErrors.TodoTemplateValidationError: 400, _TodoErrors.TodoTemplateNotFoundError: 404,
+    _TodoErrors.TodoTemplateStateConflictError: 409, _TodoErrors.TodoSourceAlreadyImportedError: 409, _TodoErrors.TodoAutoImportRuleNotFoundError: 404, _TodoErrors.TodoAutoImportRuleDisabledError: 409,
+    _TodoErrors.TodoAutoImportCursorConflictError: 409, _TodoErrors.TodoBotTeamEditForbiddenError: 403, _TodoErrors.TodoBotTeamArchiveForbiddenError: 403, _TodoErrors.TodoBotTeamAutoImportUseError: 409,
     **ACLI_CLI_ERROR_STATUS,
     **CONTEXT_COLLAB_ERROR_STATUS,
 }
@@ -902,7 +902,7 @@ app.include_router(org_user_router)  # GET /api/v1/org/user?user_id=<work_no>: d
 app.include_router(system_config_router)
 app.include_router(common_config_router)
 app.include_router(bot_common_config_router)
-app.include_router(skills_pool_ops_router)
+app.include_router(ops_router)
 app.include_router(beta_quota_router)
 app.include_router(bbs_internal_read_router)
 app.include_router(bbs_digest_internal_router)
