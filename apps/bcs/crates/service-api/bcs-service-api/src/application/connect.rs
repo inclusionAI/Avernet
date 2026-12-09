@@ -121,7 +121,7 @@ pub trait ConnectService: Send + Sync {
         self.revoke_friend(first, second, request_auth).await
     }
 
-    /// Friend list (any direction, default-profile edge), enriched.
+    /// Friend list (reciprocal Bot edges or a directed Human→Bot edge), enriched.
     async fn list_friends(&self, actor: &str) -> ServiceResult<Vec<FriendListEntry>>;
 
     /// Bounded friend list with the same directional semantics as list_friends.

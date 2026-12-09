@@ -165,30 +165,10 @@ impl Fixture {
         self
     }
 
-    /// A bot→bot friendship is exactly one approved PermissionProfile edge on
-    /// the peer's ACTIVE default profile (`dev` env): the same shape Connect
-    /// writes, seeded straight into the shared stores (no legacy mirror).
     pub(super) async fn with_friendship(self, a: &str, b: &str) -> Self {
-        let profile = self
-            .profiles
-            .ensure_default_profile(b, "dev")
-            .await
-            .expect("fixture default profile");
-        self.grants
-            .insert_grant(bcs_domain::edge_permission::EdgeGrant {
-                edge_id: 0,
-                env: "dev".into(),
-                from_id: a.into(),
-                to_id: b.into(),
-                grant_kind: bcs_domain::edge_permission::GrantKind::PermissionProfile,
-                grant_ref_id: profile,
-                rules: None,
-                status: bcs_domain::edge_permission::EdgeStatus::Approved,
-                originator_policy_type: Default::default(),
-                originator_policy_data: None,
-            })
-            .await
-            .expect("fixture friend edge");
+        bcs_test_support::friend_edges::seed_friendship(
+            self.profiles.as_ref(), self.grants.as_ref(), a, b, "dev",
+        ).await;
         self
     }
 }

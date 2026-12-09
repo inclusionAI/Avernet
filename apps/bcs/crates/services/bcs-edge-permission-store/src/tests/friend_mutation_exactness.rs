@@ -157,9 +157,10 @@ async fn check_revoke_matrix(repo: &dyn EdgeGrantRepoPort, profiles: &dyn Permis
     let mut expected = vec![forward, reverse];
     expected.sort_unstable();
     assert_eq!(revoked, expected);
-    for (peer, env, expected_friend) in [("A", "dev", false), ("b", "dev", true), ("B ", "dev", true), ("B", "DEV", true)] {
+    assert!(!repo.has_friend_edge("A", "B", "dev").await.unwrap());
+    for (peer, env) in [("b", "dev"), ("B ", "dev"), ("B", "DEV")] {
         let actor = if peer == "b" { "a" } else { "A" };
-        assert_eq!(repo.has_friend_edge(actor, peer, env).await.unwrap(), expected_friend, "{actor} -> {peer} in {env}");
+        assert!(repo.is_authorized(actor, peer, env).await, "must preserve {actor} -> {peer} in {env}");
     }
 }
 

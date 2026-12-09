@@ -42,8 +42,11 @@ pub fn friend_peers_cte(
             }
         }
     };
+    let human = actor.starts_with("human_");
     push_branch();
-    push_branch();
+    if !human {
+        push_branch();
+    }
 
     let exact = |outbound: bool| {
         if flavor != DbSqlFlavor::Mysql {
@@ -61,32 +64,40 @@ pub fn friend_peers_cte(
                AND CAST(p.bot_id AS BINARY) = CAST(g.to_id AS BINARY){candidates}"
         )
     };
-    let sql = format!(
-        "WITH friend_ids(peer_id) AS (
-           SELECT {outbound_id} AS peer_id FROM edge_grants g
-           JOIN permission_profiles p ON p.id = g.grant_ref_id
-             AND p.env = g.env AND p.bot_id = g.to_id
-             AND p.is_default = 1 AND p.status = 'active'
-           WHERE g.from_id = ? AND g.env = ? AND g.status = 'approved'
-             AND g.grant_kind = 'permission_profile'{}{}
-           UNION
-           SELECT {inbound_id} AS peer_id FROM edge_grants g
-           JOIN permission_profiles p ON p.id = g.grant_ref_id
-             AND p.env = g.env AND p.bot_id = g.to_id
-             AND p.is_default = 1 AND p.status = 'active'
-           WHERE g.to_id = ? AND g.env = ? AND g.status = 'approved'
-             AND g.grant_kind = 'permission_profile'{}{}
-         )",
-        outbound_candidates.unwrap_or_default(),
-        exact(true),
-        inbound_candidates.unwrap_or_default(),
-        exact(false),
-    );
-    (sql, params)
+    let live_edge = "FROM edge_grants g JOIN permission_profiles p ON p.id = g.grant_ref_id
+        AND p.env = g.env AND p.bot_id = g.to_id AND p.is_default = 1 AND p.status = 'active'";
+    let valid = "g.status = 'approved' AND g.grant_kind = 'permission_profile'";
+    let human_peer = human_peer_predicate(flavor);
+    let outbound = format!("SELECT {outbound_id} AS peer_id, 1 AS outgoing {live_edge}
+        WHERE g.from_id = ? AND g.env = ? AND {valid}{}{}",
+        outbound_candidates.unwrap_or_default(), exact(true));
+    let peers = if human {
+        // Human→Bot is sufficient. Never manufacture a friendship targeting a Human.
+        format!("SELECT DISTINCT peer_id FROM ({outbound}) outbound WHERE NOT ({human_peer})")
+    } else {
+        let inbound = format!("SELECT {inbound_id} AS peer_id, 0 AS outgoing {live_edge}
+            WHERE g.to_id = ? AND g.env = ? AND {valid}{}{}",
+            inbound_candidates.unwrap_or_default(), exact(false));
+        // For a Bot peer require an actual edge in each direction, not two rows
+        // in one direction. Human peers only need the incoming Human→Bot edge.
+        format!("SELECT peer_id FROM (
+            {outbound} AND {outbound_id} != {inbound_id}
+            UNION ALL {inbound}
+        ) directions GROUP BY peer_id
+        HAVING MIN(outgoing) = 0 AND (MAX(outgoing) = 1 OR {human_peer})")
+    };
+    (format!("WITH friend_ids(peer_id) AS ({peers})"), params)
 }
 
-/// Build the directed Human→Bot friend lookup with the same exact environment
-/// and active-default-profile-owner predicate as the either-direction CTE.
+/// `peer_id` uses byte-exact identity; the reserved Human prefix is case-sensitive.
+pub(super) fn human_peer_predicate(flavor: DbSqlFlavor) -> &'static str {
+    match flavor {
+        DbSqlFlavor::Mysql => "SUBSTR(peer_id, 1, 6) = CAST('human_' AS BINARY)",
+        DbSqlFlavor::Sqlite => "SUBSTR(peer_id, 1, 6) COLLATE BINARY = 'human_'",
+    }
+}
+
+/// Build the directed Human→Bot lookup against each target's active default profile.
 pub fn human_friend_bots_statement(
     flavor: DbSqlFlavor,
     human_id: &str,

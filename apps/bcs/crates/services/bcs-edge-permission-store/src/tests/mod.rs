@@ -203,7 +203,7 @@ async fn insert_grant_after_revoke_reactivates_the_same_row_in_place() {
 }
 
 #[tokio::test]
-async fn has_friend_edge_any_direction() {
+async fn human_to_bot_edge_is_visible_to_both_actors() {
     let store = sqlite_store().await;
     let ref_id = seed_default(&store, "bot_b", "dev").await;
     // a (human) → b : friend edge (ref = b's default).
@@ -244,9 +244,11 @@ async fn friend_page_conformance_filters_deduplicates_and_counts_before_paging()
     // Deliberately unsorted. Near-prefix IDs must remain Bots, not Humans.
     for peer in ["human_2002", "humanX1001", "bot-z", "Human_1001", "human_1001", "bot-A", "bot-a"] {
         store.insert_grant(default_grant(peer, "bot-main", "dev", bot_default)).await.unwrap();
+        if !peer.starts_with("human_") {
+            let peer_default = seed_default(&store, peer, "dev").await;
+            store.insert_grant(default_grant("bot-main", peer, "dev", peer_default)).await.unwrap();
+        }
     }
-    let peer_default = seed_default(&store, "bot-z", "dev").await;
-    store.insert_grant(default_grant("bot-main", "bot-z", "dev", peer_default)).await.unwrap();
     assert!(store.list_active_grants("bot-main", "human_1001", "dev").await.is_empty());
 
     let repo: &dyn EdgeGrantRepoPort = &store;

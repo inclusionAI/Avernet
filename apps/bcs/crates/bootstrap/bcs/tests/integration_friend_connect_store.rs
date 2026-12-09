@@ -154,6 +154,14 @@ async fn edge_only_memory_admission_and_discovery_flip_on_revoke() {
         })
         .await
         .expect("insert live edge without any legacy mirror write");
+    assert_eq!(state.services.actor_directory.list_actors(actor_page()).await.unwrap().total, 0);
+    assert!(matches!(
+        state.services.group_management.create_dm(dm("edge-one-way")).await,
+        Err(GroupUseCaseError::Forbidden(_))
+    ));
+    bcs_test_support::friend_edges::seed_friend_grant(
+        state.permission_profiles.as_ref(), state.edge_grants.as_ref(), &target, &caller, &env,
+    ).await;
     let discovered = state
         .services
         .actor_directory
@@ -167,7 +175,7 @@ async fn edge_only_memory_admission_and_discovery_flip_on_revoke() {
         .group_management
         .create_dm(dm("edge-live"))
         .await
-        .expect("the same edge admits protected collaboration");
+        .expect("the reciprocal pair admits protected collaboration");
 
     state
         .edge_grants

@@ -398,10 +398,7 @@ pub(super) fn friend_list_statement(
             message: "invalid friend pagination bounds".into(), request_id: None,
         });
     }
-    let prefix = match flavor {
-        EdgeGrantSqlFlavor::Mysql => "SUBSTR(peer_id, 1, 6) = CAST('human_' AS BINARY)",
-        EdgeGrantSqlFlavor::Sqlite => "SUBSTR(peer_id, 1, 6) COLLATE BINARY = 'human_'",
-    };
+    let prefix = friend_queries::human_peer_predicate(flavor);
     let filter = match query.target_type {
         None => "1 = 1".to_string(),
         Some(ActorKind::Human) => prefix.to_string(),

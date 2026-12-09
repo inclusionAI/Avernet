@@ -109,30 +109,10 @@ impl Fixture {
         Self::build(None, Some(Arc::new(FailingEdgeGrantRepo)), None).await
     }
 
-    /// ONE approved PermissionProfile edge from `a` to `b`'s ACTIVE
-    /// default profile (`dev` env): the exact live-edge shape Connect
-    /// writes, seeded straight into the shared stores.
     async fn befriend(&self, a: &str, b: &str) {
-        let profile = self
-            .profiles
-            .ensure_default_profile(b, "dev")
-            .await
-            .expect("befriend default profile");
-        self.edge_grants
-            .insert_grant(bcs_domain::edge_permission::EdgeGrant {
-                edge_id: 0,
-                env: "dev".into(),
-                from_id: a.into(),
-                to_id: b.into(),
-                grant_kind: bcs_domain::edge_permission::GrantKind::PermissionProfile,
-                grant_ref_id: profile,
-                rules: None,
-                status: bcs_domain::edge_permission::EdgeStatus::Approved,
-                originator_policy_type: Default::default(),
-                originator_policy_data: None,
-            })
-            .await
-            .expect("befriend friend edge");
+        bcs_test_support::friend_edges::seed_friendship(
+            self.profiles.as_ref(), self.edge_grants.as_ref(), a, b, "dev",
+        ).await;
     }
 
     async fn new_with_bots(bots: Arc<BotCore>) -> Self {

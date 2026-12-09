@@ -248,9 +248,11 @@ impl MemoryEdgeGrantStore {
     ) -> Vec<String> {
         let (outbound, inbound) = self.friend_edge_candidates(actor, env, peer_ids).await;
         let mut cache: HashMap<String, Option<u64>> = HashMap::new();
-        let mut friends: HashSet<String> = HashSet::new();
-
+        let mut outbound_bots = HashSet::new();
         for (peer, grant_ref_id) in outbound {
+            if peer == actor || peer.starts_with("human_") {
+                continue;
+            }
             let default = match cache.get(&peer) {
                 Some(default) => *default,
                 None => {
@@ -260,20 +262,20 @@ impl MemoryEdgeGrantStore {
                 }
             };
             if default == Some(grant_ref_id) {
-                friends.insert(peer);
+                outbound_bots.insert(peer);
             }
         }
 
-        // Inbound friend edges are keyed on the actor's own default profile:
-        // a peer can only be a friend of a bot that has a default profile.
-        if let Some(actor_default) = self.default_profile_id(actor, env).await {
-            for (peer, grant_ref_id) in inbound {
-                if grant_ref_id == actor_default {
-                    friends.insert(peer);
-                }
-            }
-        }
-
+        let friends = if actor.starts_with("human_") {
+            outbound_bots
+        } else if let Some(actor_default) = self.default_profile_id(actor, env).await {
+            inbound.into_iter().filter_map(|(peer, grant_ref_id)| {
+                (grant_ref_id == actor_default && (peer.starts_with("human_") || outbound_bots.contains(&peer)))
+                    .then_some(peer)
+            }).collect()
+        } else {
+            HashSet::new()
+        };
         let mut out: Vec<String> = friends.into_iter().collect();
         out.sort();
         out

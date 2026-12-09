@@ -1,5 +1,15 @@
 # bcs-service-api Context
 
+## Reciprocal Bot friendships
+
+Two Bots are friends only while each holds an approved grant referencing the other
+Bot's active default profile in the same environment. A Human's single outgoing
+grant to a Bot's active default profile is visible from either end. Pair, batch,
+list and Connect duplicate checks share this rule; directional execution grants do not.
+Existing single Bot grants require a fresh Connect request to establish friendship;
+there is no automatic repair, schema or Rust signature change. Custom implementations
+of the edge port must enforce the same rule. See the [change spec](../../../specs/2026-12-09-reciprocal-bot-friendship/spec.md).
+
 ## Version 10.0.0 — strict edge-owned friendship reads
 
 `EdgeGrantRepoPort::find_friend_peers(actor, env, peer_ids)` is the single

@@ -73,7 +73,7 @@ impl DbPlugin for CountingDb {
     }
 }
 
-async fn fixture() -> (Arc<CountingDb>, DbEdgeGrantStore, DbPermissionProfileStore) {
+async fn sqlite_fixture() -> Arc<dyn DbPlugin> {
     let inner = Arc::new(bcs_db_local::LocalSqliteDbPlugin::new().unwrap());
     for statement in [
         "CREATE TABLE edge_grants (\
@@ -98,14 +98,7 @@ async fn fixture() -> (Arc<CountingDb>, DbEdgeGrantStore, DbPermissionProfileSto
     ] {
         inner.execute(DbStatement::new(statement)).await.unwrap();
     }
-    let db = Arc::new(CountingDb {
-        inner,
-        reads: Mutex::new(Reads::default()),
-        fail_on_query: AtomicUsize::new(0),
-    });
-    let store = DbEdgeGrantStore::sqlite(db.clone());
-    let profiles = DbPermissionProfileStore::sqlite(db.clone());
-    (db, store, profiles)
+    inner
 }
 
 fn grant(from: &str, to: &str, ref_id: u64) -> EdgeGrant {
@@ -123,13 +116,37 @@ fn grant(from: &str, to: &str, ref_id: u64) -> EdgeGrant {
     }
 }
 
+#[path = "../../../test-support/authority_mysql_chain.rs"]
+mod mysql_chain;
+
+#[tokio::test]
+#[ignore = "requires an empty disposable database in BCS_TEST_MYSQL_URL"]
+async fn mysql_reciprocal_candidate_read_budget() {
+    let database = mysql_chain::MysqlConformanceDb::open_empty().await;
+    database.apply_full_migration_chain().await;
+    verify_read_budget(database.plugin.clone(), DbSqlFlavor::Mysql).await;
+    database.close().await;
+}
+
 #[tokio::test]
 async fn friend_candidate_reads_are_bounded_and_atomic_on_failure() {
-    let (db, store, profiles) = fixture().await;
+    verify_read_budget(sqlite_fixture().await, DbSqlFlavor::Sqlite).await;
+}
+
+async fn verify_read_budget(inner: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) {
+    let db = Arc::new(CountingDb {
+        inner,
+        reads: Mutex::new(Reads::default()),
+        fail_on_query: AtomicUsize::new(0),
+    });
+    let store = DbEdgeGrantStore::new(db.clone(), flavor);
+    let profiles = DbPermissionProfileStore::new(db.clone(), flavor);
     let all: Vec<String> = (0..257).map(|index| format!("peer-{index:03}")).collect();
+    let actor_profile = profiles.ensure_default_profile("A", "dev").await.unwrap();
     for peer in &all {
         let profile = profiles.ensure_default_profile(peer, "dev").await.unwrap();
         store.insert_grant(grant("A", peer, profile)).await.unwrap();
+        store.insert_grant(grant(peer, "A", actor_profile)).await.unwrap();
     }
 
     for count in [0usize, 1, 100, 101, 257] {

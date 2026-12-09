@@ -1,4 +1,4 @@
-use bcs_service_api::port::repo::{EdgeGrantRepoPort, PermissionProfileRepoPort};
+use bcs_service_api::port::repo::EdgeGrantRepoPort;
 use super::*;
 
 fn services_builder_with_group_use_cases(
@@ -762,27 +762,12 @@ async fn add_group_member_route_allows_private_friend_target() {
         ))
         .await
         .unwrap();
-    // Admission reads ONLY the live edge store now: seed the same pair as
-    // one approved default-profile edge (the Connect write shape).
     let profiles = Arc::new(bcs_edge_permission_store::memory::MemoryPermissionProfileStore::new());
     let edge_grants: Arc<dyn EdgeGrantRepoPort> =
         Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(profiles.clone()));
-    let profile = profiles.ensure_default_profile("private-bot", "dev").await.unwrap();
-    edge_grants
-        .insert_grant(bcs_domain::edge_permission::EdgeGrant {
-            edge_id: 0,
-            env: "dev".into(),
-            from_id: "driver-bot".into(),
-            to_id: "private-bot".into(),
-            grant_kind: bcs_domain::edge_permission::GrantKind::PermissionProfile,
-            grant_ref_id: profile,
-            rules: None,
-            status: bcs_domain::edge_permission::EdgeStatus::Approved,
-            originator_policy_type: Default::default(),
-            originator_policy_data: None,
-        })
-        .await
-        .unwrap();
+    bcs_test_support::friend_edges::seed_friendship(
+        profiles.as_ref(), edge_grants.as_ref(), "driver-bot", "private-bot", "dev",
+    ).await;
     let services = Services::builder()
         .registry(registry.clone())
         .group(groups.clone())

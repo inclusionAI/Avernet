@@ -4,7 +4,6 @@ use std::time::Duration;
 use axum::{Json, Router, body::Bytes, extract::State, http::{Method, StatusCode, Uri}};
 use bcs::{BcsConfig, BcsServer};
 use bcs_fuse_client::BcsFuseApiVersion;
-use bcs_domain::edge_permission::{EdgeGrant, EdgeStatus, GrantKind};
 use bcs_service_api::application::ActorSearchCommand;
 use bcs_service_api::{BotCapabilities, Group, GroupMutableFieldsPatch, GroupStrategy, PatchBotInternalAttributes, Skill, UserVisibility};
 use serde_json::{Value, json};
@@ -202,19 +201,9 @@ async fn v2_wiring_syncs_agents_and_public_groups_and_preserves_search_response(
     // A private friend can collaborate. A non-friend and the caller itself are
     // filtered locally; the legacy context keeps the original candidates.
     let env = bcs_config::resolve_env_str();
-    let profile = state.permission_profiles.ensure_default_profile("card-agent", &env).await.unwrap();
-    state.edge_grants.insert_grant(EdgeGrant {
-        edge_id: 0,
-        env,
-        from_id: "caller".into(),
-        to_id: "card-agent".into(),
-        grant_kind: GrantKind::PermissionProfile,
-        grant_ref_id: profile,
-        rules: None,
-        status: EdgeStatus::Approved,
-        originator_policy_type: Default::default(),
-        originator_policy_data: None,
-    }).await.unwrap();
+    bcs_test_support::friend_edges::seed_friendship(
+        state.permission_profiles.as_ref(), state.edge_grants.as_ref(), "caller", "card-agent", &env,
+    ).await;
     *catalog_state.search_response.lock().unwrap() = Some(json!({
         "items":[{"id":"card-agent","name":"Billing","summary":"RRF result","score":0.02,"score_source":"rrf","extensions":{}}],
         "status":"degraded","reasons":["reranker_unavailable"]

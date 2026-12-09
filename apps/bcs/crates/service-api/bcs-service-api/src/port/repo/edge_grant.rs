@@ -31,13 +31,13 @@ pub trait EdgeGrantRepoPort: Send + Sync {
 
     /// Is `from` authorized to reach `to` in `env`? True iff at least one
     /// active approved edge `from → to` exists (friend OR non-friend: rules,
-    /// non-default profile, etc.). This is the admission-edge superset of
-    /// [`Self::has_friend_edge`] — it admits via ANY active edge, not just the
-    /// default-profile friend edge (D12).
+    /// non-default profile, etc.). This is directed authorization; it does not
+    /// imply friendship and does not require a reverse grant.
     async fn is_authorized(&self, from: &str, to: &str, env: &str) -> bool;
 
-    /// Return the distinct requested peers joined to `actor` by an approved
-    /// active-default-profile edge in either direction (D12). Implementations
+    /// For two distinct Bots, require an approved edge in EACH direction to that
+    /// direction's target Bot's active default profile in `env`. For Human/Bot,
+    /// only Human→Bot qualifies and the peer is visible from either end. Implementations
     /// deduplicate candidates and bound each storage read to at most 100 IDs.
     /// Empty input performs no read. Storage failures never become an empty or
     /// partially populated friend set.
@@ -48,19 +48,19 @@ pub trait EdgeGrantRepoPort: Send + Sync {
         peer_ids: &[String],
     ) -> ServiceResult<HashSet<String>>;
 
-    /// `are_friends(x, y)` = any approved default-profile edge x→y OR y→x (D12).
+    /// Pair form of the same reciprocal Bot / directed Human friendship predicate.
     async fn has_friend_edge(&self, x: &str, y: &str, env: &str) -> ServiceResult<bool> {
         let ids = [y.to_owned()];
         Ok(self.find_friend_peers(x, env, &ids).await?.contains(y))
     }
 
-    /// Friends of `actor` (any direction, default-profile edge) — ordered actor
+    /// Friends of `actor` using the same predicate as `find_friend_peers` — ordered actor
     /// IDs only. This compatibility read is unpaged; pair/candidate checks must
     /// use the bounded methods above instead of filtering this full relation.
     async fn list_friends(&self, actor: &str, env: &str) -> ServiceResult<Vec<String>>;
 
-    /// Store-owned filtering, deduplication, counting and pagination of approved
-    /// active-default-profile edges in either direction. Human IDs start with
+    /// Store-owned filtering, deduplication, counting and pagination of the
+    /// same friend peers as `list_friends`. Human IDs start with
     /// the exact, case-sensitive prefix `human_`; all other IDs are Bots.
     /// Read failures are errors, never successful empty/partial pages.
     async fn list_friends_paginated(

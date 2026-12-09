@@ -30,6 +30,15 @@ async fn seed_matrix(
     rules_grant.grant_kind = GrantKind::Rules;
     repo.insert_grant(rules_grant).await.unwrap();
 
+    // Each of these reverse edges is valid; its opposite is revoked, wrong-ref,
+    // in another environment, rules-typed or references an inactive profile.
+    for peer in ["B ", "b", "D", "E", "F", "A"] {
+        repo.insert_grant(default_grant(peer, "A", "dev", a)).await.unwrap();
+    }
+    let human_profile = profiles.ensure_default_profile(HUMAN, "dev").await.unwrap();
+    for from in ["wrong-way", "human_other"] {
+        repo.insert_grant(default_grant(from, HUMAN, "dev", human_profile)).await.unwrap();
+    }
     let human_friend = profiles.ensure_default_profile("H", "dev").await.unwrap();
     repo.insert_grant(default_grant(HUMAN, "H", "dev", human_friend)).await.unwrap();
 
@@ -41,16 +50,29 @@ async fn seed_matrix(
 async fn assert_matrix(repo: &dyn EdgeGrantRepoPort) {
     let candidates = ["B", "C", "B", "B ", "b", "D", "E"].map(str::to_owned);
     let peers = repo.find_friend_peers("A", "dev", &candidates).await.unwrap();
-    assert_eq!(peers, HashSet::from(["B".into(), "C".into()]));
-    assert!(repo.has_friend_edge("C", "A", "dev").await.unwrap());
+    assert_eq!(peers, HashSet::from(["B".into()]));
+    assert!(!repo.has_friend_edge("C", "A", "dev").await.unwrap());
+    assert!(!repo.has_friend_edge("A", "C", "dev").await.unwrap());
     assert!(!repo.has_friend_edge("A", "D", "dev").await.unwrap());
     assert!(repo.find_friend_peers("A", "dev", &[]).await.unwrap().is_empty());
 
     assert!(repo.find_friend_peers("A", "dev", &["F".into()]).await.unwrap().is_empty());
     assert!(repo.find_friend_peers("A ", "dev", &["B".into()]).await.unwrap().is_empty());
     assert!(repo.find_friend_peers("a", "dev", &["B".into()]).await.unwrap().is_empty());
-    assert_eq!(repo.list_friends("A", "dev").await.unwrap(), vec!["B", "C"]);
+    assert_eq!(repo.list_friends("A", "dev").await.unwrap(), vec!["B"]);
 
+    assert!(!repo.has_friend_edge("A", "A", "dev").await.unwrap());
+    for from in ["wrong-way", "human_other"] {
+        assert!(!repo.has_friend_edge(from, HUMAN, "dev").await.unwrap());
+        assert!(!repo.has_friend_edge(HUMAN, from, "dev").await.unwrap());
+    }
+    let page = FriendListQuery { target_type: None, offset: 0, limit: 100 };
+    for (actor, expected) in [("A", vec!["B"]), ("B", vec!["A"]), ("C", vec![]),
+                              (HUMAN, vec!["H"]), ("H", vec![HUMAN])] {
+        let result = repo.list_friends_paginated(actor, "dev", page).await.unwrap();
+        assert_eq!(result.total, expected.len() as u64);
+        assert_eq!(result.items, expected, "roster for {actor}");
+    }
     // Human→Bot keeps its direction, while friendship reads agree at both ends.
     assert_eq!(
         repo.find_friend_peers(HUMAN, "dev", &["H".into()]).await.unwrap(),
@@ -66,9 +88,11 @@ async fn assert_chunk_sizes(
     profiles: &dyn PermissionProfileRepoPort,
 ) {
     let all: Vec<String> = (0..257).map(|index| format!("chunk-{index:03}")).collect();
+    let actor_profile = profiles.ensure_default_profile("A", "dev").await.unwrap();
     for peer in &all {
         let profile = profiles.ensure_default_profile(peer, "dev").await.unwrap();
         repo.insert_grant(default_grant("A", peer, "dev", profile)).await.unwrap();
+        repo.insert_grant(default_grant(peer, "A", "dev", actor_profile)).await.unwrap();
     }
     for count in [0usize, 1, 100, 101, 257] {
         let mut candidates = all[..count].to_vec();

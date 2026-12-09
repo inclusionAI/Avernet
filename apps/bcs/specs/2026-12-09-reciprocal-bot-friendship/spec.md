@@ -1,10 +1,10 @@
 # Bot↔Bot 好友必须双向有效
 
-归属：BCS 边权限。基线：`dev@547a4f9590`。状态：设计待审，尚未实施。
+归属：BCS 边权限。基线：`dev@547a4f9590`。状态：已在功能分支实施，未发布。实施和验证见[实施记录](plan.md)。
 
 ## 判定契约
 
-一次新的 Bot↔Bot 申请获批时，Connect 已在同一事务写入两条边。但[当前好友查询](../../crates/services/bcs-edge-permission-store/src/friend_queries.rs)取出边和入边的并集：只剩一条边时，两端仍能互相查到，也无法按正常流程重新申请。本变更收紧[好友读取契约](../../crates/service-api/bcs-service-api/src/port/repo/edge_grant.rs)，不改变审批事务。
+一次新的 Bot↔Bot 申请获批时，Connect 已在同一事务写入两条边。但基线的[好友查询](../../crates/services/bcs-edge-permission-store/src/friend_queries.rs)取出边和入边的并集：只剩一条边时，两端仍能互相查到，也无法按正常流程重新申请。本变更收紧[好友读取契约](../../crates/service-api/bcs-service-api/src/port/repo/edge_grant.rs)，不改变审批事务。
 
 在同一环境中，`有效(X→Y)` 指一条 `approved` 的 `permission_profile` 授权，其引用的是目标 Bot Y 当前 active 的默认 profile。Actor ID、环境和 profile 所属 Bot 的匹配保持精确。
 
@@ -19,7 +19,7 @@
 - 在[共享 SQL 查询](../../crates/services/bcs-edge-permission-store/src/friend_queries.rs)和[内存实现](../../crates/services/bcs-edge-permission-store/src/memory.rs)分别实现同一规则。Bot↔Bot 对符合条件的两个方向取交集，Human→Bot 按方向单独判定。保留既有 Actor 标识规则、查询错误传播和每批最多 100 个不同候选的界限；不让每个调用方自行查两次。
 - `has_friend_edge`、批量候选、未分页和分页好友名单、发现的 `is_friend` 标记，以及 Group、Session、A2A **依赖好友关系的分支**使用同一结果。先筛选好友再计算总数和分页。可公开发现、当前管理权限等独立准入条件不变；`is_authorized` 仍判断定向授权，不改为好友检查。
 - Connect 的创建前检查及[事务内去重](../../crates/services/bcs-edge-permission-store/src/connect_write.rs)都不能把单边 Bot 对当作 `AlreadyFriends`。若已有有效 pending 申请，仍复用它；否则两端均可按既有策略重新发起。只有正常审批或自动通过才可写齐边。读取和重放旧决定均不补边。
-- 不增加表、DDL、回填或旧表兼容。显式解除关系仍可清理残余的有效好友边，不得撤销 rules 或非默认 profile 授权。
+- 不增加表、DDL、回填或旧表兼容。新旧版本并存时，对历史单边 Bot 对的判定不同；只有相关读者和 Connect 实例都切换后才能依赖新契约。显式解除关系仍可清理残余的有效好友边，不得撤销 rules 或非默认 profile 授权。
 
 ## 验收
 

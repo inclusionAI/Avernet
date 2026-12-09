@@ -8,7 +8,7 @@ When a change yields verified reusable knowledge, update its owning documentatio
 
 ## Existing change records
 
-- [Reciprocal Bot friendship](2026-12-09-reciprocal-bot-friendship/spec.md) — proposed shared read contract for Bot↔Bot; Human→Bot remains one-way.
+- [Reciprocal Bot friendship](2026-12-09-reciprocal-bot-friendship/spec.md) — shared Bot↔Bot read contract implemented on the feature branch; Human→Bot remains one-way.
 
 - [Direct A2A implementation amendment](2026-11-26-distributed-runner-spi/implementation.md) — SPEC #4469 delivery scope for PR #4509; production authorization remains deferred under #4544.
 

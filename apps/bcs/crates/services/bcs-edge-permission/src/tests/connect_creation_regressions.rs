@@ -1,6 +1,27 @@
 use super::*;
 
 #[tokio::test]
+async fn partial_bot_pair_needs_a_fresh_approval() {
+    for (from, to) in [("atomic:a", "atomic:b"), ("atomic:b", "atomic:a")] {
+        let (db, sync, notices) = bot_friend_fixture().await;
+        let service = service_on_db(db.clone(), sync, notices);
+        let edges = DbEdgeGrantStore::sqlite(db.clone());
+        let original = service.create_connect("atomic:a", "atomic:b", None, None).await.unwrap();
+        edges.revoke_grant(original.edge_ids[1], "dev").await.unwrap();
+        assert!(service.approve(&original.request_ids[0], "atomic:b", None).await.unwrap().is_empty());
+        db.execute(DbStatement::new("UPDATE bcs_bots SET friend_check_in_strategy='APPROVAL'")).await.unwrap();
+        let pending = service.create_connect(from, to, None, None).await.unwrap();
+        assert_eq!(pending.status, ConnectStatus::Pending);
+        assert!(!edges.has_friend_edge(from, to, "dev").await.unwrap());
+        let replay = service.create_connect(to, from, None, None).await.unwrap();
+        assert_eq!(replay.request_ids, vec![pending.request_ids[0].clone()]);
+        assert_eq!(service.approve(&pending.request_ids[0], to, None).await.unwrap().len(), 2);
+        assert!(edges.has_friend_edge(from, to, "dev").await.unwrap());
+        assert!(service.create_connect(from, to, None, None).await.unwrap().request_ids.is_empty());
+    }
+}
+
+#[tokio::test]
 async fn an_orphan_connect_can_be_closed_but_never_approved() {
     for (terminal, from, to) in [
         (RequestStatus::Cancelled, "atomic:a", "atomic:b"),

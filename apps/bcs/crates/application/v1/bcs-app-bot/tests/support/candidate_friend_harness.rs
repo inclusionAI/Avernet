@@ -777,6 +777,12 @@ pub async fn harness_with(
 
     let mut candidates = Vec::new();
     for seed in seeds {
+        let acting_profile = profile_store.ensure_default_profile(ACTING_BOT, &seed.env).await.unwrap();
+        if seed.kind == ActorKind::Human {
+            insert_edge(&db, &seed.id, ACTING_BOT, &seed.env, acting_profile, seed.edge_status).await;
+            continue;
+        }
+        insert_edge(&db, &seed.id, ACTING_BOT, &seed.env, acting_profile, "approved").await;
         let profile_id = profile_store
             .ensure_default_profile(&seed.id, &seed.env)
             .await
@@ -799,9 +805,7 @@ pub async fn harness_with(
             seed.edge_status,
         )
         .await;
-        if seed.kind == ActorKind::Bot {
-            candidates.push(record(&seed.id, ActorKind::Bot, &env));
-        }
+        candidates.push(record(&seed.id, ActorKind::Bot, &env));
     }
 
     let connect = Arc::new(DbConnectService::new(
