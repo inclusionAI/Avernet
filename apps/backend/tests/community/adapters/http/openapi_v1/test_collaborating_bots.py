@@ -114,7 +114,7 @@ def test_lists_only_collaborations_and_keeps_entity_and_owner_separate():
     assert data["total"] == 1
     assert data["items"] == [
         {
-            "bcn_bot_id": "shared-1:owner-1",
+            "bcn_bot_id": "shared-1:team-entity-8",
             "avatar_url": None,
             "bot_id": "shared-1",
             "bot_name": "Shared Bot",

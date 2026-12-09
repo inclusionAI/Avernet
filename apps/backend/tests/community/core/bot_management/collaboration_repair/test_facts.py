@@ -149,7 +149,7 @@ def test_owner_change_never_leaks_into_the_stable_address(db: DatabasePlugin) ->
 @pytest.mark.parametrize(
     "bot_type,bot_id,reference,expected",
     [
-        ("personal", "b", None, "b:owner"),
+        ("personal", "b", None, "b:staff_original"),
         ("desktop", "b", None, "b:owner"),
         ("service", "default", None, "default:owner"),
         ("service", "b", None, "b:staff_original"),
