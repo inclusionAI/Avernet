@@ -9,8 +9,7 @@ use bcs_service_api::core::{
 };
 use bcs_service_api::{
     BotCandidateSearchCoreService, BotCandidateSearchMode, BotCandidateSearchQuery,
-    BotCandidateVisibility, BotRegistryCoreService, FriendCoreService, FriendRequestCoreService,
-    FriendRequestDirection, FusionCoreService, GroupCoreService, OrganizationCoreService,
+    BotCandidateVisibility, BotRegistryCoreService, FusionCoreService, GroupCoreService, OrganizationCoreService,
     RelationCoreService, RoutingCoreService, ServiceError,
     SystemMessageDispatcherService, SystemMessageProducerService,
 };
@@ -44,11 +43,14 @@ pub async fn bot_candidate_search_core_service_contract_tests<
         limit: 20,
     };
 
-    let result = svc.search_candidates(empty_query.clone()).await;
+    let result = svc.search_candidates(empty_query.clone()).await.expect("empty query result");
     assert_eq!(result.mode, BotCandidateSearchMode::EmptyQuery);
     assert!(result.hits.is_empty());
 
-    let legacy = svc.search_candidates_for_legacy(empty_query).await;
+    let legacy = svc
+        .search_candidates_for_legacy(empty_query)
+        .await
+        .expect("legacy empty query result");
     assert_eq!(legacy.result.mode, BotCandidateSearchMode::EmptyQuery);
     assert!(legacy.result.hits.is_empty());
     assert!(legacy.recommend_response.is_none());
@@ -61,12 +63,16 @@ async fn assert_candidate_search_scenario<T: BotCandidateSearchCoreService + ?Si
     svc: &T,
     scenario: BotCandidateSearchContractScenario,
 ) {
-    let normal = svc.search_candidates(scenario.query.clone()).await;
+    let normal = svc
+        .search_candidates(scenario.query.clone())
+        .await
+        .expect("candidate search result");
     assert_candidate_search_result(&normal, &scenario);
 
     let legacy = svc
         .search_candidates_for_legacy(scenario.query.clone())
-        .await;
+        .await
+        .expect("legacy candidate search result");
     assert_candidate_search_result(&legacy.result, &scenario);
     assert_eq!(
         legacy.recommend_response,
@@ -126,53 +132,6 @@ pub async fn worker_profile_core_service_contract_tests<T: WorkerProfileCoreServ
 pub async fn bot_registry_core_service_contract_tests<T: BotRegistryCoreService + ?Sized>(
     _svc: &T,
 ) {
-}
-
-pub async fn friend_core_service_contract_tests<T: FriendCoreService + ?Sized>(svc: &T) {
-    svc.add_friendship("core-alice", "core-bob")
-        .await
-        .expect("add friendship");
-    svc.add_friendship("core-bob", "core-alice")
-        .await
-        .expect("add friendship idempotent reverse");
-
-    assert!(svc.are_friends("core-alice", "core-bob").await);
-    assert!(svc.are_friends("core-bob", "core-alice").await);
-    assert_eq!(
-        svc.list_friends("core-alice").await,
-        vec!["core-bob".to_string()]
-    );
-    assert!(
-        svc.are_all_friends("core-alice", &["core-bob".to_string()])
-            .await
-            .is_ok()
-    );
-    assert!(matches!(
-        svc.are_all_friends("core-alice", &["core-missing".to_string()])
-            .await,
-        Err(ServiceError::NotFriends(_))
-    ));
-    assert_eq!(
-        svc.remove_all_friendships("core-alice")
-            .await
-            .expect("remove friendships"),
-        1
-    );
-    assert!(!svc.are_friends("core-alice", "core-bob").await);
-}
-
-pub async fn friend_request_core_service_contract_tests<T: FriendRequestCoreService + ?Sized>(
-    svc: &T,
-) {
-    assert!(matches!(
-        svc.get_request("core-missing-request").await,
-        Err(ServiceError::FriendRequestNotFound(_))
-    ));
-    assert!(
-        svc.list_requests("core-alice", FriendRequestDirection::All, None)
-            .await
-            .is_empty()
-    );
 }
 
 pub async fn fusion_core_service_contract_tests<T: FusionCoreService + ?Sized>(_svc: &T) {}

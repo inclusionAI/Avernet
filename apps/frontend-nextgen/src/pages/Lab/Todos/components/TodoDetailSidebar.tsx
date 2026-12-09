@@ -42,7 +42,7 @@ function sourceParticipantNames(todo: TodoRecord): string[] {
 }
 
 export function TodoDetailSidebar({ todo, currentSpaceName }: TodoDetailSidebarProps) {
-  const executorName = todo.templateId
+  const executorName = todo.mode === 'platform_auto' ? '平台代理' : todo.templateId
     ? todo.templateName || todo.templateId
     : todo.botName || todo.botId;
   const participantNames = sourceParticipantNames(todo);

@@ -300,6 +300,39 @@ completes the assessment with `status=completed` and
 reports `intervention_status=none` and preserves the available business effect.
 An accepted or unknown delivery continues through observation.
 
+### No-intervention reason classification
+
+Eligible live, non-Debug bootstrap responses advertise `noRecoveryReasons`, a
+code-to-label map of eight supported reasons. Workers add optional
+`no_recovery_reason` to an `assessment/decision=no_recovery_needed` report or
+inside a recovered `observation.judgment` when there has been no intervention.
+The reason is explanatory metadata: it does not select a business transition,
+change `completionReason` or synthesize an effect. Old reports may omit it.
+
+The Task service validates the enum, a successful controlled scene-read reference,
+complete no-intervention audit and absence of pending delivery under the existing
+version/execution checks. It stores `noRecoveryReason` in existing Task JSON in
+the same atomic transition. Stage reports retain the original reason in their
+existing artifacts. Callback contracts and database columns are unchanged.
+
+| Reason | Meaning |
+| --- | --- |
+| `policy_excluded` | The task remains blocked, but an explicit applicable policy excludes intervention. |
+| `policy_allowed_degradation` | Full delivery is unmet, but the delivered result satisfies an explicitly accepted degraded standard. |
+| `policy_allowed_nonblocking` | The original business proceeds or is complete without lowering its requirements; a real peripheral or execution-quality issue is explicitly allowed to remain. |
+| `diagnosis_unfounded` | Evidence disproves the alleged fault, including normal completion/wait incorrectly diagnosed as failure. |
+| `self_recovered_before_diagnosis` | Verified self-recovery before diagnosis completion. |
+| `self_recovered_after_diagnosis_before_check` | Verified self-recovery after diagnosis completion and before this Task's first effective scene check. |
+| `self_recovered_during_check` | The first check still found the blocker; verified self-recovery occurred during subsequent checks. |
+| `self_recovered_time_unknown` | Self-recovery is verified, but its timing cannot be established. |
+
+Policy reasons require an explicit applicable policy and supporting evidence in
+the existing summary. A real failure followed by recovery is not an unfounded
+diagnosis. A successful later Cron run does not prove that the original run
+recovered. Missing evidence of recovery is not an unknown recovery timestamp.
+Offline analysis reads `config_json.noRecoveryReason`; historical omissions stay
+unclassified. Deploy the compatible backend before the worker package.
+
 ### Cron delivery identity
 
 A direct OpenClaw Cron execution key can differ from its persisted conversation key.

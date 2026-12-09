@@ -1,5 +1,27 @@
 # Product configuration and durable rollouts
 
+## Optional collaboration selection (config@3)
+
+`create_product_profile(name, stages, *, collaboration=None)` and
+`create_product_collet(profile_id, content, *, collaboration=None, mode="manual", candidate_scope_binding=None)` accept
+[CollaborationOptions](../collaboration_dsl/README.md). All other product methods
+and URLs remain the same. The legacy description below applies when the final
+definition is config@1/@2; it is not a restriction on the explicit config@3 branch.
+[The internal adapter](../collaboration_runtime/README.md) owns frozen template/DSL
+selection, Collet override/receipt rules, platform skill bindings and independent
+SQL storage. Query, interactive, review and Stage messages route by the actual
+Collet engine. DSL rollout lists have one current head per root and a null single
+current pointer; they never pretend to be legacy MultiRolloutControl.
+
+For the Todo product only, `mode="platform_auto"` commits a pending Collet and
+returns before assistant prediction. It requires a server-side named candidate
+scope binding and accepts a request receipt but no chosen
+collaboration definition. The [delegation contract](../collaboration_runtime/README.md#todo-platform-auto-delegation)
+owns the three allowed modes, strict assistant JSON, default central relay,
+original-user delegation and G2 recovery. Ordinary callers retain `manual`;
+this optional library parameter does not add a Product HTTP route.
+
+
 Owner: Backend `context_collab` L6. The [Service API](contracts.py) has seven async
 methods, implemented by [ProductProfileService](service.py). A separate
 `ProductProfileConfigAdminProtocol` / [ProductProfileConfigAdmin](config_admin.py)
@@ -138,8 +160,10 @@ unchanged.
 separate maintenance capability, bound to a narrow config-only SQL repository.
 It requires a trusted authenticated human actor, including for library/repository
 callers, but deliberately checks neither super-admin membership nor target Profile
-ownership/access. Every logged-in human may replace any reachable Profile across
-tenants and environments, including ONLINE Profiles. The retained `Admin` API
+ownership/access. Every logged-in human may replace any reachable **legacy**
+Profile across tenants and environments, including ONLINE Profiles. Non-legacy
+engine rows are rejected before writing; this config@1/@2-only tool cannot
+downgrade a config@3 DSL Profile or change its engine. The retained `Admin` API
 name is for import/DI compatibility, not an administrator permission requirement.
 It validates the entire versioned YAML config and stores the supplied text
 verbatim. The repository selects by primary key without tenant/environment or

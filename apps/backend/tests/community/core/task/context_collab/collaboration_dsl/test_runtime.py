@@ -1,0 +1,287 @@
+import json
+
+import pytest
+
+from agentclaw.community.core.errors import Forbidden
+from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabVersionConflict as Conflict,
+)
+from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
+    ActorContext,
+    actor_context_scope,
+)
+from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
+    PrincipalRef,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.collaboration_runtime.worker import (
+    CollaborationWorker,
+)
+
+
+from .fixtures import inline, options, finish
+
+
+@pytest.mark.asyncio
+async def test_existing_facade_template_multi_root_and_inheritance(runtime):
+    h = runtime
+    profile = await h.facade.create_product_profile(
+        "central", "", collaboration=options()
+    )
+    collet = await h.facade.create_product_collet(profile.id, "ship feature")
+    heads = await h.facade.query_collet_rollout(collet.id, False)
+    assert len(heads) == 2 and heads.current_rollout_id is None
+    assert len({r.to_dict()["content"] for r in heads}) == 2
+    assert all(r.to_dict()["predecessor_id"] is None for r in heads)
+    await h.dsl.worker.drive(collet.id, h.actor)
+    assert len([c for c in h.host.calls if c[0] == "dispatch"]) == 2
+    await finish(h, collet)
+    await h.dsl.worker.drive(collet.id, h.actor)
+    await finish(h, collet, request="report-2")
+    await h.dsl.worker.drive(collet.id, h.actor)
+    state = h.storage.read(collet.id, h.actor)
+    assert state.collet["status"] == "SUCCEEDED"
+    assert all(not d["payload"]["relay_grant"] for d in state.dispatches.values())
+
+
+@pytest.mark.asyncio
+async def test_collet_override_no_profile_mutation_and_create_receipt(runtime):
+    h = runtime
+    profile = await h.facade.create_product_profile(
+        "central", "", collaboration=options()
+    )
+    override = inline('single(candidates=["bot-a"])', request_id="create-1")
+    collet = await h.facade.create_product_collet(
+        profile.id, "one", collaboration=override
+    )
+    replay = await h.facade.create_product_collet(
+        profile.id, "one", collaboration=override
+    )
+    assert replay.id == collet.id
+    assert len(await h.facade.query_collet_rollout(collet.id, False)) == 1
+    assert (
+        await h.facade.create_product_profile("central", "")
+    ).definition == profile.definition
+    with pytest.raises(Conflict):
+        await h.facade.create_product_collet(
+            profile.id, "changed", collaboration=override
+        )
+
+
+@pytest.mark.asyncio
+async def test_confirmed_error_adds_dispatch_not_task_and_budget(runtime):
+    h = runtime
+    profile = await h.facade.create_product_profile(
+        "single", "", collaboration=inline('single(candidates=["bot-a"])')
+    )
+    collet = await h.facade.create_product_collet(profile.id, "one")
+    for index in range(3):
+        await h.dsl.worker.drive(collet.id, h.actor)
+        await finish(
+            h,
+            collet,
+            event="report_error",
+            body={"error_type": "execution_failed"},
+            request=f"failure-{index}",
+        )
+    state = h.storage.read(collet.id, h.actor)
+    assert len(state.tasks) == 1 and len(state.dispatches) == 3
+    assert state.collet["status"] == "FAILED"
+
+
+@pytest.mark.asyncio
+async def test_unknown_delivery_never_resends_on_restart(runtime):
+    h = runtime
+    profile = await h.facade.create_product_profile(
+        "single", "", collaboration=inline('single(candidates=["bot-a"])')
+    )
+    collet = await h.facade.create_product_collet(profile.id, "one")
+    h.host.fail = "dispatch"
+    with pytest.raises(RuntimeError):
+        await h.dsl.worker.drive(collet.id, h.actor)
+    h.host.fail = None
+    await CollaborationWorker(h.storage, h.host).drive(collet.id, h.actor)
+    assert len([c for c in h.host.calls if c[0] == "dispatch"]) == 1
+    assert (
+        next(iter(h.storage.read(collet.id, h.actor).dispatches.values()))["status"]
+        == "DELIVERY_UNKNOWN"
+    )
+
+
+@pytest.mark.asyncio
+async def test_each_root_latest_successor_and_precise_task_intervention(runtime):
+    h = runtime
+    p = await h.facade.create_product_profile(
+        "parallel",
+        "",
+        collaboration=inline(
+            'multi_rollout(single(candidates=["bot-a"]),max_rollout_num=2)'
+        ),
+    )
+    c = await h.facade.create_product_collet(p.id, "goal")
+    original = await h.facade.query_collet_rollout(c.id, False)
+    a, b = [v.to_dict()["id"] for v in original]
+    change = json.dumps({"kind": "rollout", "objective": "new goal"})
+    await h.facade.interactive(a, "feedback-1", change)
+    await h.facade.interactive(a, "feedback-1", change)
+    heads = await h.facade.query_collet_rollout(c.id, False)
+    assert len(heads) == 2
+    assert {r.to_dict()["id"] for r in heads} != {a, b}
+    assert b in {r.to_dict()["id"] for r in heads}
+    assert len(await h.facade.query_collet_rollout(c.id)) == 3
+    state = h.storage.read(c.id, h.actor)
+    stage = next(s for s in state.stages if s["rollout_id"] == b)
+    old = stage["active_task_id"]
+    await h.facade.interactive(
+        b,
+        "feedback-stage",
+        json.dumps(
+            {"kind": "stage", "stage_rollout_id": stage["id"], "objective": "refined"}
+        ),
+    )
+    after = h.storage.read(c.id, h.actor)
+    new = next(s for s in after.stages if s["id"] == stage["id"])["active_task_id"]
+    assert new != old and after.tasks[new]["predecessor_task_id"] == old
+    assert len(after.rollouts) == 3
+
+
+@pytest.mark.asyncio
+async def test_open_discuss_real_group_contract(runtime):
+    h = runtime
+    p = await h.facade.create_product_profile(
+        "discussion",
+        "",
+        collaboration=options(
+            "open_discuss",
+            {"discussion_mode": "group", "min_participants": 2, "max_participants": 2},
+        ),
+    )
+    c = await h.facade.create_product_collet(p.id, "discuss")
+    await h.dsl.worker.drive(c.id, h.actor)
+    state = h.storage.read(c.id, h.actor)
+    assert len(state.stages) == 1 and len(state.tasks) == 1
+    dispatch = next(iter(state.dispatches.values()))
+    assert len(dispatch["members"]) == 2
+    assert [c[0] for c in h.host.calls].count("group") == 1
+    assert (
+        len({c[2]["group"]["session_id"] for c in h.host.calls if c[0] == "dispatch"})
+        == 1
+    )
+
+
+@pytest.mark.asyncio
+async def test_distributed_first_worker_and_next_permission(runtime):
+    h = runtime
+    p = await h.facade.create_product_profile(
+        "relay", "", collaboration=options("relay_distributed", {"max_rollout_num": 1})
+    )
+    c = await h.facade.create_product_collet(p.id, "relay")
+    await h.dsl.worker.drive(c.id, h.actor)
+    state = h.storage.read(c.id, h.actor)
+    dispatch = next(iter(state.dispatches.values()))
+    assert list(dispatch["members"]) == ["bot-a"]
+    assert dispatch["payload"]["relay_grant"]
+    assert "custom-plan-next" in dispatch["instruction"]
+    await finish(
+        h,
+        c,
+        event="propose_next",
+        body={
+            "mode": "single",
+            "participants": ["bot-b"],
+            "objective": "next goal",
+            "acceptance": ["tested"],
+        },
+        request="next",
+    )
+    await finish(h, c, request="first-done")
+    await h.dsl.worker.drive(c.id, h.actor)
+    assert len(h.storage.read(c.id, h.actor).tasks) == 2
+    assert not any(c[0] == "plan" for c in h.host.calls)
+
+
+@pytest.mark.asyncio
+async def test_product_namespace_and_missing_host_fail_closed(runtime):
+    h = runtime
+    with actor_context_scope(ActorContext(PrincipalRef("human", "intruder"), "test")):
+        with pytest.raises(Forbidden):
+            await h.facade.create_product_profile("bad", "", collaboration=options())
+    p = await h.facade.create_product_profile("good", "", collaboration=options())
+    h.host.fail = "require"
+    with pytest.raises(RuntimeError):
+        await h.facade.create_product_collet(p.id, "goal")
+    from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
+        ColletRow,
+    )
+
+    with h.storage.transaction() as session:
+        assert h.storage.query(session, ColletRow).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_stage_messages_preserve_existing_facade_limit_contract(runtime):
+    from agentclaw.community.core.task.context_collab.errors import (
+        ContextCollabValidationError as Invalid,
+    )
+
+    h = runtime
+    profile = await h.facade.create_product_profile(
+        "stage-limits", "", collaboration=inline('single(candidates=["bot-a"])')
+    )
+    collet = await h.facade.create_product_collet(profile.id, "goal")
+    await h.dsl.worker.drive(collet.id, h.actor)
+    state = h.storage.read(collet.id, h.actor)
+    stage_id = state.stages[0]["id"]
+    details = await h.facade.query_stage_rollout_details(stage_id, limit=200)
+    assert details.stage_rollout_id == stage_id
+    calls = [c for c in h.host.calls if c[0] == "messages"]
+    assert len(calls) == 1 and calls[0][2]["limit"] == 200
+    for limit in (0, 201, True):
+        with pytest.raises(Invalid):
+            await h.facade.query_stage_rollout_details(stage_id, limit=limit)
+    assert len([c for c in h.host.calls if c[0] == "messages"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_engine_probe_preserves_legacy_auth_and_scalar_validation(runtime):
+    import asyncio
+    from contextvars import Context
+
+    from agentclaw.community.core.task.context_collab.errors import (
+        ContextCollabValidationError as Invalid,
+    )
+
+    for identity in (0, True, "1", {}, [], 9223372036854775808):
+        with pytest.raises(Invalid):
+            await runtime.facade.query_stage_rollout_details(identity)
+    with pytest.raises(Forbidden, match="authenticated actor scope"):
+        await Context().run(asyncio.create_task, runtime.facade.query_collet_rollout(0))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("source", "roots", "tasks"),
+    [
+        ('multi_rollout(single(candidates=["bot-a"]),max_rollout_num=3)', 3, 3),
+        (
+            'parallel(multi_rollout(single(candidates=["bot-a"]),max_rollout_num=3),single(candidates=["bot-b"]))',
+            1,
+            4,
+        ),
+    ],
+)
+async def test_max_rollout_num_materializes_all_root_and_nested_candidates(
+    runtime, source, roots, tasks
+):
+    h = runtime
+    profile = await h.facade.create_product_profile(
+        "width", "", collaboration=inline(source)
+    )
+    collet = await h.facade.create_product_collet(profile.id, "goal")
+    state = h.storage.read(collet.id, h.actor)
+    assert len(state.rollouts) == roots
+    assert len(state.tasks) == tasks
+    await CollaborationWorker(h.storage, h.host).drive(collet.id, h.actor)
+    assert len([call for call in h.host.calls if call[0] == "dispatch"]) == tasks
+    for i in range(tasks):
+        await finish(h, collet, request=f"candidate-{i}")
+    assert h.storage.read(collet.id, h.actor).collet["status"] == "SUCCEEDED"

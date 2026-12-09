@@ -4,6 +4,7 @@ from sqlalchemy import select, update
 
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabNotFoundError,
+    ContextCollabValidationError,
 )
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     ActorContext,
@@ -38,14 +39,18 @@ class SqlProductProfileConfigRepository(ProductProfileConfigRepository):
         positive_id(profile_id)
         decode_config(config)
         with self._db.transactional_orm_session() as session:
-            identity = session.execute(
-                select(ProductProfileRow.id)
+            row = session.execute(
+                select(ProductProfileRow.id, ProductProfileRow.execution_engine)
                 .where(ProductProfileRow.id == profile_id)
                 .with_for_update()
                 .execution_options(skip_avernet_tenant_guard=True)
-            ).scalar_one_or_none()
-            if identity is None:
+            ).one_or_none()
+            if row is None:
                 raise ContextCollabNotFoundError("ProductProfile not found")
+            if row.execution_engine is not None:
+                raise ContextCollabValidationError(
+                    "legacy config replacement cannot modify a DSL Profile"
+                )
             session.execute(
                 update(ProductProfileRow)
                 .where(ProductProfileRow.id == profile_id)

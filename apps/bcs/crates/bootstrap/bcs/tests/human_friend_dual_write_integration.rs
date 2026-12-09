@@ -1,19 +1,6 @@
-//! I.4 — Friend dual-write integration tests (Human Actor V1).
-//!
-//! Service-layer integration test for tasks F.1 / F.2 / F.3 / F.4 / F.5 /
-//! F.6 / F.7 / F.8. We wire `FriendCore` (with `MemoryRelationStore`
-//! injected for dual-write) + `FriendRequestCore` against a hand-rolled
-//! `TestRegistry` so each test can dial in `actor_kind` + `visibility` per
-//! actor without spinning up the full BCS HTTP server.
-//!
-//! The HTTP/WS layer of F.7 ("reject inviting a Human into a group") is
-//! covered by the inline `add_participant` handler check in `server.rs`;
-//! this file exercises the equivalent service-layer guard via direct
-//! calls so the contract stays under regression.
-//!
-//! All tests use `bcs_config::resolve_env_str()` for the env string — same
-//! function the production dual-write uses, so memory-mode and
-//! production-mode tests stay aligned.
+//! Edge-only Human Actor integration. Real memory Connect stores decide friendships;
+//! the separate relation store exercises owner edges and one-way subscriptions.
+//! The registry supplies actor kind and visibility without starting HTTP.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -21,20 +8,19 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use tokio::sync::RwLock;
 
-use bcs_friend::{FriendCore, FriendRequestCore};
-use bcs_friend_store::{MemoryFriendRepo, MemoryFriendRequestRepo};
+use bcs_service_api::port::repo::EdgeGrantRepoPort;
+use bcs_service_api::application::connect::ConnectService;
 use bcs_relation::MemoryRelationStore;
 use bcs_service_api::{
     ActorKind, ActorStatus, AgentCredentials, BotCapabilities,
-    BotRegistryCoreService, FriendCoreService, FriendRequestCoreService, RegisteredBot,
-    RelationCoreService, ServiceError, ServiceResult,
+    BotRegistryCoreService, RegisteredBot,
+    RelationCoreService, ServiceResult,
 };
 
 // ============================================================================
 // TestRegistry — minimal in-memory registry that lets tests dial in
 // `actor_kind` and `visibility` per bot without using the full BotCore
-// (which is file-backed). Mirrors the inline `TestRegistry` in
-// `bcs-friend::tests` but with mutable `actor_kind` + `visibility` fields.
+// (which is file-backed).
 // ============================================================================
 
 #[derive(Default)]
@@ -168,317 +154,105 @@ impl BotRegistryCoreService for TestRegistry {
 // Fixture wiring
 // ============================================================================
 
+
+
 struct Fixture {
-    friend: Arc<FriendCore>,
-    request: Arc<FriendRequestCore>,
+    connect: std::sync::Arc<bcs_edge_permission::DbConnectService>,
+    edges: std::sync::Arc<bcs_edge_permission_store::memory::MemoryEdgeGrantStore>,
     relation: Arc<MemoryRelationStore>,
     registry: Arc<TestRegistry>,
     env: String,
 }
 
 fn build_fixture() -> Fixture {
+    use bcs_edge_permission_store::memory::{
+        MemoryBotActorConfigStore, MemoryEdgeGrantStore, MemoryPermissionProfileStore,
+        MemoryPermissionRequestStore,
+    };
+
     let relation: Arc<MemoryRelationStore> = Arc::new(MemoryRelationStore::new());
-    // Inject relation graph so add_friendship triggers F.1 dual-write.
-    let friend_repo = Arc::new(MemoryFriendRepo::new());
-    let friend: Arc<FriendCore> = Arc::new(
-        FriendCore::with_repo(friend_repo)
-            .with_relation(relation.clone() as Arc<dyn RelationCoreService>),
-    );
     let registry: Arc<TestRegistry> = Arc::new(TestRegistry::new());
-    let request_repo = Arc::new(MemoryFriendRequestRepo::new());
-    let request = Arc::new(FriendRequestCore::with_repo(
-        request_repo,
-        friend.clone() as Arc<dyn FriendCoreService>,
-        registry.clone() as Arc<dyn BotRegistryCoreService>,
+    let env = bcs_config::resolve_env_str();
+    let profiles = Arc::new(MemoryPermissionProfileStore::new());
+    let edges = Arc::new(MemoryEdgeGrantStore::new(profiles.clone()));
+    let requests = Arc::new(MemoryPermissionRequestStore::for_connect(edges.clone()));
+    let bot_config = Arc::new(MemoryBotActorConfigStore::new(registry.clone()));
+    let connect = Arc::new(bcs_edge_permission::DbConnectService::new(
+        edges.clone(), profiles, requests, bot_config, None,
+        Arc::new(bcs_service_api::NoopFriendConnectNotificationPort),
+        Arc::new(bcs_service_api::port::NoopFriendAuthSyncPort),
+        env.clone(),
     ));
-    Fixture {
-        friend,
-        request,
-        relation,
-        registry,
-        env: bcs_config::resolve_env_str(),
-    }
+    Fixture { connect, edges, relation, registry, env }
 }
 
-// ============================================================================
-// I.4: Friend dual-write tests
-// ============================================================================
+async fn create_and_approve(fx: &Fixture, caller: &str, target: &str) {
+    let pending = fx.connect.create_connect(caller, target, None, None).await.unwrap();
+    assert!(!pending.request_ids.is_empty());
+    fx.connect.approve(&pending.request_ids[0], target, None).await.unwrap();
+    assert!(fx.edges.has_friend_edge(caller, target, &fx.env).await.unwrap());
+}
 
-/// F.1: accept_request → friendship + 2 relation edges (both is_creator=FALSE).
+
 #[tokio::test]
-async fn test_accept_dual_writes_friendship_and_two_relation_edges() {
+async fn accept_creates_only_live_friend_edges() {
     let fx = build_fixture();
     fx.registry.put("alice", ActorKind::Bot, "protected").await;
     fx.registry.put("bob", ActorKind::Bot, "protected").await;
-
-    let req = fx.request.create_request("alice", "bob").await.unwrap();
-    fx.request.accept_request(&req.id).await.unwrap();
-
-    // bcs_friendships row
-    assert!(fx.friend.are_friends("alice", "bob").await);
-
-    // bcs_actor_relations: 2 edges, both is_creator=FALSE
-    let e1 = fx.relation.get_edge("alice", "bob", &fx.env).await.unwrap();
-    let e2 = fx.relation.get_edge("bob", "alice", &fx.env).await.unwrap();
-    assert!(e1.is_some(), "alice → bob edge must exist");
-    assert!(e2.is_some(), "bob → alice edge must exist");
-    assert!(!e1.unwrap().is_creator);
-    assert!(!e2.unwrap().is_creator);
+    create_and_approve(&fx, "alice", "bob").await;
+    assert!(fx.relation.get_edge("alice", "bob", &fx.env).await.unwrap().is_none());
+    assert!(fx.relation.get_edge("bob", "alice", &fx.env).await.unwrap().is_none());
 }
 
-/// F.2: remove_all_friendships preserves owner edges (`is_creator=TRUE`)
-/// and purges only the friend edges.
 #[tokio::test]
-async fn test_remove_all_preserves_owner_edges() {
+async fn revoke_does_not_touch_owner_relation_edges() {
     let fx = build_fixture();
     fx.registry.put("alice", ActorKind::Bot, "protected").await;
     fx.registry.put("bob", ActorKind::Bot, "protected").await;
-
-    // Establish friendship + an owner edge alice→bob (is_creator=TRUE).
-    let req = fx.request.create_request("alice", "bob").await.unwrap();
-    fx.request.accept_request(&req.id).await.unwrap();
-    fx.relation
-        .ensure_owner_edges("alice", "bob", &fx.env)
-        .await
-        .unwrap();
-
-    // Sanity: owner edge alice→bob is_creator=TRUE
-    let owner = fx.relation.get_edge("alice", "bob", &fx.env).await.unwrap();
-    assert!(owner.unwrap().is_creator);
-
-    // Remove all friendships for alice
-    fx.friend.remove_all_friendships("alice").await.unwrap();
-
-    // Friendship row gone
-    assert!(!fx.friend.are_friends("alice", "bob").await);
-
-    // Owner edge alice→bob (is_creator=TRUE) MUST survive
-    let after_owner = fx.relation.get_edge("alice", "bob", &fx.env).await.unwrap();
-    assert!(after_owner.is_some(), "owner edge must be preserved");
-    assert!(after_owner.unwrap().is_creator);
-    // Reverse bot→human edge (is_creator=FALSE, written by ensure_owner_edges)
-    // is a friend-shaped edge; per requirements 3.13#9 + F.2 spec, the
-    // remove_all_friend_edges contract only preserves `is_creator=TRUE` rows,
-    // so the reverse edge MAY be removed — we only assert the canonical owner
-    // edge survives, which is what permission checks rely on.
+    fx.relation.ensure_owner_edges("alice", "bob", &fx.env).await.unwrap();
+    create_and_approve(&fx, "alice", "bob").await;
+    fx.connect.revoke_friend("alice", "bob", None).await.unwrap();
+    assert!(!fx.edges.has_friend_edge("alice", "bob", &fx.env).await.unwrap());
+    let owner = fx.relation.get_edge("alice", "bob", &fx.env).await.unwrap().unwrap();
+    assert!(owner.is_creator);
+    assert!(fx.relation.get_edge("bob", "alice", &fx.env).await.unwrap().is_some());
 }
 
-/// F.3: Human↔Human create_request → 400, no rows written.
 #[tokio::test]
-async fn test_human_to_human_request_rejected() {
+async fn human_to_human_request_is_rejected_without_writes() {
     let fx = build_fixture();
-    fx.registry
-        .put("human_a", ActorKind::Human, "protected")
-        .await;
-    fx.registry
-        .put("human_b", ActorKind::Human, "protected")
-        .await;
-
-    let result = fx.request.create_request("human_a", "human_b").await;
-    assert!(matches!(
-        result,
-        Err(ServiceError::InvalidOperation { ref message, .. })
-            if message.contains("用户之间")
-    ));
-
-    // No friendship, no relation edges
-    assert!(!fx.friend.are_friends("human_a", "human_b").await);
-    assert!(
-        fx.relation
-            .get_edge("human_a", "human_b", &fx.env)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    fx.registry.put("human_a", ActorKind::Human, "protected").await;
+    fx.registry.put("human_b", ActorKind::Human, "protected").await;
+    assert!(fx.connect.create_connect("human_a", "human_b", None, None).await.is_err());
+    assert!(!fx.edges.has_friend_edge("human_a", "human_b", &fx.env).await.unwrap());
+    assert!(fx.relation.get_edge("human_a", "human_b", &fx.env).await.unwrap().is_none());
 }
 
-/// F.5: visibility=private blocks new friend request → Unauthorized.
 #[tokio::test]
-async fn test_private_target_blocks_request() {
+async fn private_target_blocks_new_request() {
     let fx = build_fixture();
     fx.registry.put("alice", ActorKind::Bot, "protected").await;
     fx.registry.put("bob", ActorKind::Bot, "private").await;
-
-    let result = fx.request.create_request("alice", "bob").await;
-    assert!(matches!(
-        result,
-        Err(ServiceError::Unauthorized(ref msg)) if msg.contains("好友申请")
-    ));
-
-    // No row written
-    assert!(!fx.friend.are_friends("alice", "bob").await);
-    assert!(
-        fx.relation
-            .get_edge("alice", "bob", &fx.env)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(fx.connect.create_connect("alice", "bob", None, None).await.is_err());
+    assert!(!fx.edges.has_friend_edge("alice", "bob", &fx.env).await.unwrap());
 }
 
-/// F.8: visibility=public auto-accepts → friendship + dual-write, no pending row.
 #[tokio::test]
-async fn test_public_target_auto_accepts_with_dual_write() {
+async fn one_way_subscription_is_not_a_friend_edge() {
     let fx = build_fixture();
     fx.registry.put("alice", ActorKind::Bot, "protected").await;
-    fx.registry.put("bob", ActorKind::Bot, "public").await;
-
-    let req = fx.request.create_request("alice", "bob").await.unwrap();
-
-    // Accept synthesized response with a real id
-    assert!(!req.id.is_empty());
-    assert_eq!(req.status, bcs_service_api::FriendRequestStatus::Accepted);
-
-    // Friendship + dual-write
-    assert!(fx.friend.are_friends("alice", "bob").await);
-    assert!(
-        fx.relation
-            .get_edge("alice", "bob", &fx.env)
-            .await
-            .unwrap()
-            .is_some()
-    );
-    assert!(
-        fx.relation
-            .get_edge("bob", "alice", &fx.env)
-            .await
-            .unwrap()
-            .is_some()
-    );
+    fx.registry.put("public_bot", ActorKind::Bot, "public").await;
+    fx.relation.add_relation_edge("alice", "public_bot", &fx.env).await.unwrap();
+    assert!(fx.relation.get_edge("alice", "public_bot", &fx.env).await.unwrap().is_some());
+    assert!(fx.relation.get_edge("public_bot", "alice", &fx.env).await.unwrap().is_none());
+    assert!(!fx.edges.has_friend_edge("alice", "public_bot", &fx.env).await.unwrap());
 }
 
-/// F.6: add_relation_edge writes only one direction (caller→target),
-/// and that single edge MUST NOT show up in `list_friends_via_relation`
-/// (it requires the reverse edge to also exist with is_creator=FALSE).
 #[tokio::test]
-async fn test_subscribe_one_way_relation_not_in_friends() {
-    let fx = build_fixture();
-    fx.registry.put("alice", ActorKind::Bot, "protected").await;
-    fx.registry
-        .put("public_bot", ActorKind::Bot, "public")
-        .await;
-
-    fx.relation
-        .add_relation_edge("alice", "public_bot", &fx.env)
-        .await
-        .unwrap();
-
-    // Forward edge exists, reverse does not
-    assert!(
-        fx.relation
-            .get_edge("alice", "public_bot", &fx.env)
-            .await
-            .unwrap()
-            .is_some()
-    );
-    assert!(
-        fx.relation
-            .get_edge("public_bot", "alice", &fx.env)
-            .await
-            .unwrap()
-            .is_none()
-    );
-
-    // alice's friend list (via relation) MUST NOT include public_bot
-    let friends = fx
-        .relation
-        .list_friends_via_relation("alice", &fx.env)
-        .await
-        .unwrap();
-    assert!(
-        !friends.contains(&"public_bot".to_string()),
-        "one-way relation edge must not surface as friend, got: {:?}",
-        friends
-    );
-}
-
-/// F.4: list_friends_via_relation returns only bidirectional non-creator pairs.
-/// - alice ↔ bob (friend, is_creator=FALSE both directions): IN
-/// - alice → carol (one-way subscribe): OUT
-/// - alice → mybot (owner, is_creator=TRUE): OUT
-#[tokio::test]
-async fn test_list_friends_via_relation_bidirectional_semantics() {
-    let fx = build_fixture();
-    let alice = "human_alice";
-    fx.registry.put(alice, ActorKind::Human, "protected").await;
-    fx.registry.put("bob", ActorKind::Bot, "protected").await;
-    fx.registry.put("carol", ActorKind::Bot, "public").await;
-    fx.registry.put("mybot", ActorKind::Bot, "protected").await;
-
-    // bob: real friend (bidirectional, is_creator=FALSE)
-    fx.relation
-        .add_friend_edges(alice, "bob", &fx.env)
-        .await
-        .unwrap();
-    // carol: one-way subscribe (caller→target only)
-    fx.relation
-        .add_relation_edge(alice, "carol", &fx.env)
-        .await
-        .unwrap();
-    // mybot: alice owns mybot (is_creator=TRUE)
-    fx.relation
-        .ensure_owner_edges(alice, "mybot", &fx.env)
-        .await
-        .unwrap();
-
-    let friends = fx
-        .relation
-        .list_friends_via_relation(alice, &fx.env)
-        .await
-        .unwrap();
-
-    assert!(
-        friends.contains(&"bob".to_string()),
-        "bidirectional friend missing"
-    );
-    assert!(
-        !friends.contains(&"carol".to_string()),
-        "one-way subscribe must not be friend"
-    );
-    assert!(
-        !friends.contains(&"mybot".to_string()),
-        "owner edge (is_creator=TRUE) must not surface as friend"
-    );
-}
-
-/// F.7 (service-layer guard equivalent): when an actor's `actor_kind=Human`,
-/// any "invite into group" path MUST refuse. The HTTP handler check lives in
-/// `server.rs::add_participant`; here we replicate the actor_kind look-up to
-/// guard against regressions in the registry contract that the handler
-/// depends on.
-#[tokio::test]
-async fn test_registry_actor_kind_for_invite_guard() {
+async fn registry_actor_kind_remains_independent_of_visibility() {
     let fx = build_fixture();
     fx.registry.put("human_x", ActorKind::Human, "public").await;
     fx.registry.put("bot_y", ActorKind::Bot, "public").await;
-
-    // Production handler logic: kind == Human → reject regardless of visibility.
-    let kind = fx.registry.get("human_x").await.map(|b| b.actor_kind);
-    assert_eq!(kind, Some(ActorKind::Human));
-
-    let kind_b = fx.registry.get("bot_y").await.map(|b| b.actor_kind);
-    assert_eq!(kind_b, Some(ActorKind::Bot));
-}
-
-/// F.3 defense-in-depth: even if an attacker bypasses create_request and
-/// directly calls accept on a synthesized H↔H pending row, accept_request
-/// MUST also reject. We simulate by pre-seeding the pending row through the
-/// happy create path (Bot↔Bot), then mutating the registry to flip both
-/// sides to Human and re-running accept.
-///
-/// NOTE: there's no public API to inject a raw pending row, so we test the
-/// reject path indirectly via a fresh create that should fail at the
-/// create-time gate. This is a documentation-style assertion that the
-/// gate is at create-time; the accept-time defense-in-depth lives inside
-/// `FriendRequestStore::accept_request` and is unit-tested in `bcs-friend`.
-#[tokio::test]
-async fn test_human_human_create_gate_consistent_with_documented_behavior() {
-    let fx = build_fixture();
-    fx.registry.put("h1", ActorKind::Human, "protected").await;
-    fx.registry.put("h2", ActorKind::Human, "protected").await;
-
-    let res = fx.request.create_request("h1", "h2").await;
-    assert!(res.is_err(), "H↔H create must fail");
-    // No pending row created, so accept_request would never even find it.
-    assert!(!fx.friend.are_friends("h1", "h2").await);
+    assert_eq!(fx.registry.get("human_x").await.map(|b| b.actor_kind), Some(ActorKind::Human));
+    assert_eq!(fx.registry.get("bot_y").await.map(|b| b.actor_kind), Some(ActorKind::Bot));
 }

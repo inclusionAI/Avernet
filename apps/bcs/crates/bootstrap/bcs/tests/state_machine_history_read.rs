@@ -90,13 +90,15 @@ fn routers(db: Arc<ReadOnlyHistoryDb>, env: &str, user: &str, cutoff: u64) -> [R
         bcs_bot_store::MemoryBotRepo::new(),
     ));
     let facade = Arc::new(SessionServiceImpl::new(services.session_launch.clone(), services.session_management.clone(),
-        services.group.clone(), services.registry.clone(), services.friend.clone(), session_repo.clone(),
+        services.group.clone(), services.registry.clone(), Arc::new(bcs_test_support::NoopEdgeGrantRepo),
+        env.to_string(), session_repo.clone(),
         services.group_message_history.clone(), services.collaboration_runtime.clone(), services.system_message.clone(),
     ).with_bot_authority_hook(authority.clone()).with_session_authorization_core(
         Arc::new(bcs_session::SessionAuthorizationCoreImpl::new(session_repo))));
     let group = Arc::new(
         bcs_app_group::GroupServiceImpl::new(services.group.clone(), services.registry.clone(),
-        services.friend.clone(), services.session_management.clone(), services.group_management.clone(),
+        Arc::new(bcs_test_support::NoopEdgeGrantRepo), env.to_string(),
+        services.session_management.clone(), services.group_management.clone(),
         )
         .with_bot_authority_hook(authority.clone()),
     );
@@ -106,13 +108,13 @@ fn routers(db: Arc<ReadOnlyHistoryDb>, env: &str, user: &str, cutoff: u64) -> [R
         base_url: None, group_link_url: None, session_link_url: None,
         bot_authority: None,
     });
-    let invitations = Arc::new(bcs_app_invitation::InvitationFriendshipServiceImpl::new(services.friend.clone(),
-        Arc::new(bcs_test_support::NoopFriendService), services.group.clone(), services.session_management.clone(),
+    let invitations = Arc::new(bcs_app_invitation::InvitationFriendshipServiceImpl::new(
+        services.group.clone(), services.session_management.clone(),
         services.registry.clone(), invite, Vec::new(), bcs_app_invitation::InvitationFriendshipServiceConfig { default_ttl_seconds: 60 })
     .with_bot_authority_hook(authority));
     let register = Arc::new(bcs_app_register::RegisterServiceImpl::new(Vec::new()));
     let identity = Arc::new(Identity(user.into()));
-    let api = bcs_api_http::router(ApiState::new(group, facade.clone(), facade, invitations.clone(), register, invitations, identity.clone()));
+    let api = bcs_api_http::router(ApiState::new(group, facade.clone(), facade, invitations.clone(), register, identity.clone()));
     let legacy = bcs_http::router::build_router(HttpAppState::new(services).with_user_identity(identity));
     [legacy, api]
 }

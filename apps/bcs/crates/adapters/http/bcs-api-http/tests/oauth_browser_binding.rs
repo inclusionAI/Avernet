@@ -51,7 +51,7 @@ mod noops {
 #[path = "oauth_browser_binding/callback_query.rs"]
 mod callback_query;
 
-use noops::{NoopFriendshipService, NoopGroupService, NoopInvitationService, NoopMessageService,
+use noops::{NoopGroupService, NoopInvitationService, NoopMessageService,
             NoopRegisterService, NoopSessionService};
 
 // ---------------------------------------------------------------------------
@@ -267,7 +267,6 @@ fn test_router(
         Arc::new(NoopMessageService),
         Arc::new(NoopInvitationService),
         Arc::new(NoopRegisterService),
-        Arc::new(NoopFriendshipService),
         Arc::new(MissingVerifier),
     )
     .with_auth_service(service, public_base_url.to_string());
@@ -742,7 +741,6 @@ async fn without_oauth_user_projects_the_verified_human_and_login_fails_closed()
         Arc::new(NoopMessageService),
         Arc::new(NoopInvitationService),
         Arc::new(NoopRegisterService),
-        Arc::new(NoopFriendshipService),
         Arc::new(NoopHarnessVerifier),
     );
     let app = router(state);
@@ -816,7 +814,6 @@ fn user_router_with_failing_verifier(
         Arc::new(NoopMessageService),
         Arc::new(NoopInvitationService),
         Arc::new(NoopRegisterService),
-        Arc::new(NoopFriendshipService),
         Arc::new(FailingHarnessVerifier(failure)),
     );
     router(state)

@@ -110,6 +110,7 @@ impl DbPlugin for MysqlDbPlugin {
                                     .into_iter()
                                     .map(row_to_db_row)
                                     .collect::<DbResult<Vec<_>>>()?;
+                                statement.validate_transaction_u64_columns(&rows)?;
                                 results.push(DbTransactionStepResult::Rows(rows));
                             }
                             PreparedTransactionStep::Execute(statement) => {

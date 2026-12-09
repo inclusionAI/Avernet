@@ -476,7 +476,7 @@ async fn members_app(
         bcs_group::GroupManagement::with_defaults(
             group_store.clone(),
             registry,
-            Arc::new(bcs_test_support::NoopFriendCoreService),
+            Arc::new(bcs_test_support::NoopEdgeGrantRepo),
         )
         // The app layer re-checks the SAME live
         // edge through its own hook.

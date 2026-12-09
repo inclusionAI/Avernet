@@ -15,6 +15,7 @@ from ...l6_products.product_profile_service.contracts import (
 )
 from ...runtime_logging import runtime_span
 from .contracts import (
+    PendingModeRecovery,
     HARNESS_ACTOR,
     MESSAGES,
     ColletHarnessRepository,
@@ -35,6 +36,7 @@ class ColletHarness:
         products: ProductProfileServiceProtocol,
         delivery: OpenApiBotDeliveryPort | None,
         *,
+        mode_recovery: PendingModeRecovery | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     ) -> None:
         self._repository, self._products, self._delivery = (
@@ -43,6 +45,7 @@ class ColletHarness:
             delivery,
         )
         self._clock = clock
+        self._mode_recovery = mode_recovery
         self._after_ids: dict[tuple[str, str], int] = {}
         self._tick_lock = asyncio.Lock()
 
@@ -52,6 +55,14 @@ class ColletHarness:
             raise ValueError("harness limit must be an integer in 1..1000")
         async with self._tick_lock:
             with actor_context_scope(HARNESS_ACTOR):
+                if self._mode_recovery is not None:
+                    try:
+                        await self._mode_recovery.recover_due(self._clock(), limit)
+                    except Exception as exc:
+                        logger.warning(
+                            "CONTEXT_COLLAB_ERROR, harness.mode_recovery_failed error_type=%s",
+                            type(exc).__name__,
+                        )
                 scope = (get_current_avernet_tenant(), get_current_env())
                 identities = await asyncio.to_thread(
                     self._repository.scan,

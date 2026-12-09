@@ -13,7 +13,8 @@ async def test_count_current_stage_instances(world, stage):
 
     seed_publish_ignore(world, stage=stage)
     world.get(DeviceAdapterTransport).set_response("invoke", {
-        "success": True, "data": {"path": "/workspace", "file_count": 7, "elapsed_ms": 1},
+        "success": True, "data": {"path": "/workspace", "file_count": 7, "skills_local_file_count": 3, "elapsed_ms": 1,
+                                  "timeout_seconds": 2.0, "complete": True, "timed_out": False},
     })
     service = world.get(FileCountServiceProtocol)
     result = await service.query(
@@ -23,11 +24,12 @@ async def test_count_current_stage_instances(world, stage):
     assert result["success"] is True
     assert result["stage"] == stage
     assert result["results"][0]["file_count"] == 7
+    assert result["results"][0]["skills_local_file_count"] == 3
     call = world.get(DeviceAdapterTransport).calls_to("invoke")[0]
     assert call.args[0]["device_uuid"] == "replica-a"
     assert call.args[0]["bot_uuid"] == "ignore-runtime"
     assert call.args[1:3] == ("GET", "/api/file/count")
-    assert call.kwargs["params"] == {"path": "/workspace", "request_id": "count-request"}
+    assert call.kwargs["params"] == {"path": "/workspace", "request_id": "count-request", "timeout_seconds": 2.0}
 
 
 @pytest.mark.asyncio
@@ -66,7 +68,7 @@ async def test_domain_failures_do_not_scan(case, error):
     bindings = Mock(get_by_id=Mock(return_value=None if case == "binding" else SimpleNamespace(
         id=1, device_provider="unknown" if case == "provider" else "baas", device_id="d")))
     runtime = SimpleNamespace(targets=AsyncMock(return_value=[]), query=AsyncMock())
-    service = FileCountService(bots, resolver, bindings, permissions, runtime, "dev")
+    service = FileCountService(bots, resolver, bindings, permissions, runtime, "dev", Mock(), Mock())
     with pytest.raises(FileCountError, match=error):
         await service.query(FileCountQuery("bot", "owner", "online", ".", "r"), "actor", is_admin=False)
     runtime.query.assert_not_called()
@@ -105,7 +107,8 @@ async def test_multi_instance_bounded_and_partial_results(world):
             active -= 1
         if conn["device_uuid"] == "b":
             raise TimeoutError("secret-value")
-        return {"success": True, "data": {"path": ".", "file_count": 0, "elapsed_ms": 1}}
+        return {"success": True, "data": {"path": ".", "file_count": 0, "skills_local_file_count": 0, "elapsed_ms": 1,
+                                         "timeout_seconds": 2.0, "complete": True, "timed_out": False}}
 
     world.get(DeviceAdapterTransport).set_override("invoke", invoke)
     pending = asyncio.create_task(world.get(FileCountServiceProtocol).query(
@@ -159,3 +162,39 @@ def test_public_protocol_is_owning_core_protocol():
     from agentclaw.community.plugins.community.file_count_runtime import HttpFileCountRuntime
     assert FileCountServiceProtocol is CoreProtocol
     assert issubclass(HttpFileCountRuntime, FileCountRuntime)
+
+
+@pytest.mark.asyncio
+async def test_effective_count_uses_real_saved_build_ignore(world):
+    from agentclaw.community.api.file_count_service import FileCountServiceProtocol
+    from agentclaw.community.core.repository.protocols.build_ignore import BuildIgnoreRepositoryProtocol
+    from agentclaw.community.kernel.file_count import FileCountQuery
+    from agentclaw.community.plugin_api.device_adapter_transport import DeviceAdapterTransport
+    from tests.community.factories.publish_ignore import seed_publish_ignore
+
+    seed_publish_ignore(world, stage="draft")
+    from agentclaw.community.core.repository.protocols.bot import BotRepository
+    world.get(BotRepository).update_by_owner("ignore-bot", "ignore_owner", {"active_engine": "openclaw"})
+    config, _ = world.get(BuildIgnoreRepositoryProtocol).change(
+        env="dev", bot_id="ignore-bot", entity_id="ignore_owner", engine_type="openclaw",
+        operation="add", path="workspace/runs", modifier="ignore_owner",
+    )
+    transport = world.get(DeviceAdapterTransport)
+    transport.set_response("invoke", {"success": True, "data": {
+        "path": ".", "file_count": 5, "skills_local_file_count": 2, "elapsed_ms": 1, "count_mode": "effective",
+        "timeout_seconds": 2.0, "complete": True, "timed_out": False,
+        "rule_source": "build_ignore", "ignore_revision": config.revision,
+        "exclude_local_skills": False,
+    }})
+    result = await world.get(FileCountServiceProtocol).query(
+        FileCountQuery("ignore-bot", "ignore_owner", "draft", ".", "effective-request", "effective"),
+        "ignore_owner", is_admin=False,
+    )
+    assert result["success"] is True
+    assert result["ignore_revision"] == config.revision
+    assert result["results"][0]["file_count"] == 5
+    assert result["results"][0]["skills_local_file_count"] == 2
+    call = transport.calls_to("invoke")[0]
+    assert call.args[1:3] == ("POST", "/api/file/count")
+    assert call.kwargs["body"]["paths"] == ["workspace/runs"]
+    assert call.kwargs["body"]["ignore_revision"] == config.revision

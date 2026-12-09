@@ -26,6 +26,7 @@ from agentclaw.community.di import config as cfg
 from agentclaw.community.core.bot_management.services.bot_service import BotNotFoundError
 from agentclaw.community.core.devices.services.device_context import ConnInfoBuildError, DeviceOfflineError, DeviceConnectionUnavailableError
 from agentclaw.community.core.service_bot.baas_service_errors import BaasNoDevicesFoundError
+from agentclaw.community.plugin_api.sandbox_runtime import SandboxFileReadError
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
 from agentclaw.community.adapters.http.auth.dependencies import get_current_user as _get_current_user
 from agentclaw.community.log import get_logger
@@ -201,6 +202,11 @@ async def update_status(
     except FileNotFoundError as e:
         logger.exception(f"[update_status] FileNotFoundError: channel_id={channel_id}, status={status}, error={e}")
         raise HTTPException(status_code=500, detail=f"同步失败：openclaw.json不存在 - {e}") from e
+    except (DeviceOfflineError, DeviceConnectionUnavailableError, SandboxFileReadError) as e:
+        # 容器/设备 runtime 暂不可用（如 engine 未初始化时 /api/file/read 返回
+        # 5xx）：读取失败≠文件缺失，不能误报“openclaw.json不存在”。
+        logger.exception(f"[update_status] device unavailable: channel_id={channel_id}, status={status}, error={e}")
+        raise HTTPException(status_code=503, detail="同步失败：设备暂不可用，请稍后重试") from e
     except ValueError as e:
         logger.exception(f"[update_status] ValueError: channel_id={channel_id}, status={status}, error={e}")
         raise HTTPException(status_code=400, detail=f"同步失败：{e}") from e
@@ -261,6 +267,10 @@ async def update_channel(
         except FileNotFoundError as e:
             logger.exception(f"[update_channel] FileNotFoundError: channel_id={channel_id}, error={e}")
             raise HTTPException(status_code=500, detail=f"同步失败：openclaw.json不存在 - {e}") from e
+        except (DeviceOfflineError, DeviceConnectionUnavailableError, SandboxFileReadError) as e:
+            # 同 update_status：读取失败≠文件缺失，runtime 暂不可用报 503 引导重试。
+            logger.exception(f"[update_channel] device unavailable: channel_id={channel_id}, error={e}")
+            raise HTTPException(status_code=503, detail="同步失败：设备暂不可用，请稍后重试") from e
         except ValueError as e:
             logger.exception(f"[update_channel] ValueError: channel_id={channel_id}, error={e}")
             raise HTTPException(status_code=400, detail=f"同步失败：{e}") from e

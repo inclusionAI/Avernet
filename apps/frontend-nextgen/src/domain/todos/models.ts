@@ -1,4 +1,6 @@
 /** 待办工作台领域模型。组件只依赖这些领域类型，不依赖后端 DTO。 */
+export type TodoMode = 'manual' | 'platform_auto';
+
 export type TodoStatus =
   | 'not_started'
   | 'in_progress'
@@ -229,6 +231,7 @@ export type TodoArtifact =
     });
 
 export interface TodoRecord {
+  mode?: TodoMode;
   todoId: string;
   spaceId: number;
   title: string;
@@ -282,7 +285,8 @@ export interface CreateTodoInput {
   spaceId: number;
   title: string;
   description: string;
-  executor: TodoExecutor;
+  mode?: TodoMode;
+  executor?: TodoExecutor;
   owner: TodoOwner;
   source?: TodoCreateSource;
 }

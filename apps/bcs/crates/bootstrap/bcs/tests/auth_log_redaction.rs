@@ -354,7 +354,6 @@ fn assemble(backend: IdentityBackend, exchange_works: bool, tag: &'static str) -
         Arc::new(api_state_noops::NoopMessageService),
         Arc::new(api_state_noops::NoopInvitationService),
         Arc::new(api_state_noops::NoopRegisterService),
-        Arc::new(api_state_noops::NoopFriendshipService),
         Arc::new(FailingVerifier),
     )
     .with_auth_service(v1_service, "https://bcs.example.com/openapi/v1/auth".to_string());

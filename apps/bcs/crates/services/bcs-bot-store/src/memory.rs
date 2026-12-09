@@ -6,6 +6,8 @@
 mod registration_create;
 #[path = "memory_agent_bots.rs"]
 mod agent_bots;
+#[path = "memory_edge_grants.rs"]
+mod edge_grants;
 #[path = "memory_bot_repo_port.rs"]
 mod bot_repo_port;
 #[path = "memory_control_plane.rs"]
@@ -61,17 +63,20 @@ mod profile;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use edge_grants::empty_edge_grants;
+pub use edge_grants::WeakMemoryPermissionProfileRepo;
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 use tokio::sync::{Mutex, RwLock, oneshot};
 use tracing::{debug, warn};
 
 use bcs_config::resolve_env_str as resolve_env;
-use bcs_service_api::port::repo::BotRepoPort;
+use bcs_service_api::port::repo::{BotRepoPort, EdgeGrantRepoPort, PermissionProfileRepoPort};
 use bcs_service_api::types::bot_profile::AvatarChange;
 use bcs_service_api::{
     BindingChannels,
@@ -134,7 +139,6 @@ pub struct BotConnection {
 }
 
 /// In-memory implementation of [`BotRepoPort`].
-#[derive(Debug)]
 pub struct MemoryBotRepo {
     bots: RwLock<BTreeMap<String, RegisteredBotInner>>,
     /// Serializes local record read-modify-write operations through persistence
@@ -167,6 +171,9 @@ pub struct MemoryBotRepo {
     /// MemoryBotRepo Arc: profile records, active-default
     /// index, u64 allocator starting at 1).
     profiles: RwLock<permission_profile::MemoryProfileState>,
+    /// Live friendship reads used by actor discovery. Composition replaces the
+    /// isolated empty store with the same store Connect writes.
+    edge_grants: std::sync::RwLock<Arc<dyn EdgeGrantRepoPort>>,
     /// Legacy `created_by` fallback role reads for the ownership
     /// migration window (bootstrap config
     /// `bot_authority.legacy_created_by_fallback`); only the
@@ -176,6 +183,12 @@ pub struct MemoryBotRepo {
     /// (bot_id, env) (spec §10.7.2). Mirrors the `$.caller` sub-object
     /// the SQL repository keeps inside `bcs_bots.bot_info`.
     caller_configurations: RwLock<HashMap<(String, String), bcs_service_api::port::repo::CallerIdentitySnapshot>>,
+}
+
+impl std::fmt::Debug for MemoryBotRepo {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("MemoryBotRepo").finish_non_exhaustive()
+    }
 }
 
 /// Persisted capabilities format.
@@ -331,13 +344,21 @@ impl RegisteredBotInner {
 }
 
 impl MemoryBotRepo {
-    /// Create a new bot registry.
+    /// Create a registry whose discovery friend set is an isolated empty store.
+    /// Composition roots must install their shared edge store before serving.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Create a new bot registry with a base directory for persistence.
+    /// Create a registry with an isolated empty discovery friend set.
     pub fn with_base_dir(bots_base_dir: PathBuf) -> Self {
+        Self::with_base_dir_and_edge_grants(bots_base_dir, empty_edge_grants())
+    }
+
+    pub fn with_base_dir_and_edge_grants(
+        bots_base_dir: PathBuf,
+        edge_grants: Arc<dyn EdgeGrantRepoPort>,
+    ) -> Self {
         Self {
             bots: RwLock::new(BTreeMap::new()),
             record_write_lock: Mutex::new(()),
@@ -351,9 +372,18 @@ impl MemoryBotRepo {
             task_modes: RwLock::new(HashMap::new()),
             authority: RwLock::new(authority::MemoryAuthorityState::default()),
             profiles: RwLock::new(permission_profile::MemoryProfileState::default()),
+            edge_grants: std::sync::RwLock::new(edge_grants),
             legacy_created_by_fallback: AtomicBool::new(false),
             caller_configurations: RwLock::new(HashMap::new()),
         }
+    }
+
+    pub fn set_edge_grants(&self, edge_grants: Arc<dyn EdgeGrantRepoPort>) {
+        *self.edge_grants.write().expect("edge grant wiring lock") = edge_grants;
+    }
+
+    fn edge_grants(&self) -> Arc<dyn EdgeGrantRepoPort> {
+        self.edge_grants.read().expect("edge grant wiring lock").clone()
     }
 
     /// Sync binding channel index for a bot.
@@ -433,22 +463,7 @@ impl MemoryBotRepo {
 
 impl Default for MemoryBotRepo {
     fn default() -> Self {
-        Self {
-            bots: RwLock::new(BTreeMap::new()),
-            record_write_lock: Mutex::new(()),
-            control_plane_audit: RwLock::new(HashMap::new()),
-            token_to_bot: RwLock::new(HashMap::new()),
-            deleted_bot_ids: RwLock::new(HashSet::new()),
-            binding_channel_index: RwLock::new(HashMap::new()),
-            bot_info_overrides: RwLock::new(HashMap::new()),
-            bots_base_dir: PathBuf::from("."),
-            pending_requests: RwLock::new(HashMap::new()),
-            task_modes: RwLock::new(HashMap::new()),
-            authority: RwLock::new(authority::MemoryAuthorityState::default()),
-            profiles: RwLock::new(permission_profile::MemoryProfileState::default()),
-            legacy_created_by_fallback: AtomicBool::new(false),
-            caller_configurations: RwLock::new(HashMap::new()),
-        }
+        Self::with_base_dir(PathBuf::from("."))
     }
 }
 

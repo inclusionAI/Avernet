@@ -23,9 +23,10 @@ use bcs_service_api::{
     ChatRunMetricCount, DeliveryBlockContext, DeliveryBlockReason, DeliveryBlockSurface,
     DeliveryMetricKind, DeliveryMetricTarget, DirectChatClientKind, DirectChatRunEvent,
     DirectChatRunLifecycleHook, DirectChatRunReason, DirectChatRunSnapshotPort,
-    FriendCoreService, MetricsResult, OrganizationCoreService, ProviderTransportPreference,
+    MetricsResult, OrganizationCoreService, ProviderTransportPreference,
     RegisteredBot, ServiceError, ServiceResult,
 };
+use bcs_service_api::port::repo::EdgeGrantRepoPort;
 use serde_json::Value;
 use tokio::sync::mpsc;
 
@@ -43,7 +44,13 @@ pub use run_store::{
 pub struct A2aChat {
     bot_delivery: Arc<dyn BotDeliveryPort>,
     registry: Arc<dyn BotRegistryCoreService>,
-    friend: Arc<dyn FriendCoreService>,
+    /// The ONLY friendship predicate for target reachability: a live
+    /// active-default-profile edge in `env`, read fallibly. Queued and
+    /// direct admission share the same guards — no separate re-judgment.
+    edge_grants: Arc<dyn EdgeGrantRepoPort>,
+    /// The environment the grants above are scoped to, fixed at
+    /// construction by the composition root.
+    env: String,
     run_store: Arc<ChatRunStore>,
     chat_run_events: Arc<dyn ChatRunEventPort>,
     chat_run_cleanup: Arc<dyn ChatRunCleanupPort>,
@@ -73,14 +80,16 @@ impl A2aChat {
         run_store: Arc<ChatRunStore>,
         default_timeout_ms: u64,
         registry: Arc<dyn BotRegistryCoreService>,
-        friend: Arc<dyn FriendCoreService>,
+        edge_grants: Arc<dyn EdgeGrantRepoPort>,
+        env: String,
     ) -> Self {
         Self::new_with_run_ports(
             bot_delivery,
             run_store,
             default_timeout_ms,
             registry,
-            friend,
+            edge_grants,
+            env,
             Arc::new(NoopChatRunEventPort),
             Arc::new(NoopChatRunCleanupPort),
         )
@@ -91,14 +100,16 @@ impl A2aChat {
         run_store: Arc<ChatRunStore>,
         default_timeout_ms: u64,
         registry: Arc<dyn BotRegistryCoreService>,
-        friend: Arc<dyn FriendCoreService>,
+        edge_grants: Arc<dyn EdgeGrantRepoPort>,
+        env: String,
         chat_run_events: Arc<dyn ChatRunEventPort>,
         chat_run_cleanup: Arc<dyn ChatRunCleanupPort>,
     ) -> Self {
         Self {
             bot_delivery,
             registry,
-            friend,
+            edge_grants,
+            env,
             run_store,
             chat_run_events,
             chat_run_cleanup,
@@ -742,10 +753,13 @@ impl A2aChat {
 
         match target.capabilities.visibility.as_str() {
             "public" => Ok(target),
-            "protected" if self.friend.are_friends(from_bot_id, target_bot_id).await => Ok(target),
+            // The friendship branch is the live default-profile edge pair
+            // read ONLY — fallible, propagated; a storage failure is never
+            // a swallow-as-false NotFriends.
+            "protected" if self.edge_grants.has_friend_edge(from_bot_id, target_bot_id, &self.env).await? => Ok(target),
             "protected" => Err(ServiceError::NotFriends(vec![target_bot_id.to_string()])),
             // "private" or unknown: friends can still reach, strangers get 404
-            _ if self.friend.are_friends(from_bot_id, target_bot_id).await => Ok(target),
+            _ if self.edge_grants.has_friend_edge(from_bot_id, target_bot_id, &self.env).await? => Ok(target),
             _ => Err(ServiceError::BotNotFound(target_bot_id.to_string())),
         }
     }
@@ -764,7 +778,7 @@ impl A2aChat {
 
         match target.capabilities.visibility.as_str() {
             "public" | "protected" => Ok(target),
-            _ if self.friend.are_friends(from_bot_id, target_bot_id).await => Ok(target),
+            _ if self.edge_grants.has_friend_edge(from_bot_id, target_bot_id, &self.env).await? => Ok(target),
             _ => Err(ServiceError::BotNotFound(target_bot_id.to_string())),
         }
     }

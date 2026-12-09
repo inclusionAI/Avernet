@@ -101,9 +101,9 @@ pub struct ActorCapabilitiesView {
 /// Actor directory application service.
 #[async_trait]
 pub trait ActorDirectoryService: Send + Sync {
-    async fn list_actors(&self, command: ActorListCommand) -> ActorListResult;
+    async fn list_actors(&self, command: ActorListCommand) -> ServiceResult<ActorListResult>;
 
-    async fn search_actors(&self, command: ActorSearchCommand) -> ActorSearchResult;
+    async fn search_actors(&self, command: ActorSearchCommand) -> ServiceResult<ActorSearchResult>;
 
     async fn update_actor_status_for_caller(
         &self,

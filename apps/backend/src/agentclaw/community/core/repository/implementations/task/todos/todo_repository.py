@@ -36,6 +36,7 @@ from agentclaw.community.core.task.todos.models import (
     AcceptanceVerdict,
     TodoPage,
     TodoRecord,
+    TodoMode,
     TodoStatus,
 )
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
@@ -99,6 +100,7 @@ class TodoRepository(TodoSourceBindingMixin, TodoRepositoryProtocol):
         created_by: str,
         source: TodoSourceInput | None = None,
         participant_bindings: tuple[TodoParticipantBinding, ...] = (),
+        mode: TodoMode = TodoMode.MANUAL,
     ) -> TodoRecord:
         if source is not None:
             existing_todo_id = self._find_source_todo_id(
@@ -113,6 +115,7 @@ class TodoRepository(TodoSourceBindingMixin, TodoRepositoryProtocol):
         try:
             with self._transaction() as db:
                 row = TodoModel(
+                    mode=mode.value,
                     todo_id=todo_id,
                     space_id=space_id,
                     title=title,
@@ -204,6 +207,7 @@ class TodoRepository(TodoSourceBindingMixin, TodoRepositoryProtocol):
                     status=record.status.value,
                     collab_context_id=record.collab_context_id,
                     product_collet_id=record.product_collet_id,
+                    mode=record.mode.value,
                     created_by=record.created_by,
                     env=get_current_env(),
                     avernet_tenant=get_current_avernet_tenant(),

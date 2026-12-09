@@ -377,6 +377,8 @@ class SqlProductBusinessRepository:
         if row is None or row.product_profile_id is None:
             raise Missing("product Collet not found in this scope")
         self._exact(row, axes)
+        if row.execution_engine is not None:
+            raise Invalid("legacy runtime cannot operate a DSL Collet")
         if (
             row.content is None
             or row.status is None

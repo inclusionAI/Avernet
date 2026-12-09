@@ -42,10 +42,13 @@ use bcs_api_http::{
 };
 use bcs_api_http::v1::common::{PrincipalVerificationState, verify_principal};
 use bcs_service_api::application::v1::{
-    AcceptFriendRequest, ApplicationError, AuthenticatedCaller, AuthenticatedUserIdentity,
-    BotRegistration, CreateBotFriendRequest, DeleteBotFriendship, DeleteResult, FriendRequest,
-    FriendRequestStatus, Friendship, FriendshipService, IssueRegisterToken, ListBotFriendRequests,
-    ListBotFriendships, Page, RegisterBot, RegisterService, RegisterTokenView, RejectFriendRequest,
+    AcceptFriendConnectionRequest, ApplicationError, AuthenticatedCaller, AuthenticatedUserIdentity,
+    BotRegistration, CancelFriendConnectionRequest, CreateFriendConnectionRequest,
+    DeleteFriendConnection, DeleteResult, FriendConnectionActor, FriendConnectionActorType,
+    FriendConnectionCreateResult, FriendConnectionPage, FriendConnectionRequestPage,
+    FriendConnectionRequestStatus, FriendConnectionRequestView, FriendConnectionService,
+    IssueRegisterToken, ListFriendConnectionRequests, ListFriendConnections, RegisterBot,
+    RegisterService, RegisterTokenView, RejectFriendConnectionRequest,
 };
 use register_support::{NoopGroupService, NoopInvitationService, NoopSessionMessageService, NoopSessionService};
 use serde_json::Value;
@@ -742,7 +745,7 @@ async fn expected_user_comparison_still_precedes_downstream_handling() {
 }
 
 #[derive(Default)]
-struct CountingFriendshipService {
+struct CountingFriendConnectionService {
     accepts: AtomicUsize,
 }
 
@@ -766,64 +769,77 @@ impl RegisterService for NoopRegisterService {
 }
 
 #[async_trait]
-impl FriendshipService for CountingFriendshipService {
-    async fn list_bot_friendships(
+impl FriendConnectionService for CountingFriendConnectionService {
+    async fn create_friend_connection_request(
         &self,
-        _command: ListBotFriendships,
-    ) -> Result<Page<Friendship>, ApplicationError> {
-        Err(ApplicationError::internal("friendship not configured"))
+        _command: CreateFriendConnectionRequest,
+    ) -> Result<FriendConnectionCreateResult, ApplicationError> {
+        Err(ApplicationError::internal("friend connection not configured"))
     }
 
-    async fn delete_bot_friendship(
+    async fn list_friend_connection_requests(
         &self,
-        _command: DeleteBotFriendship,
-    ) -> Result<DeleteResult, ApplicationError> {
-        Err(ApplicationError::internal("friendship not configured"))
+        _command: ListFriendConnectionRequests,
+    ) -> Result<FriendConnectionRequestPage, ApplicationError> {
+        Err(ApplicationError::internal("friend connection not configured"))
     }
 
-    async fn create_bot_friend_request(
+    async fn accept_friend_connection_request(
         &self,
-        _command: CreateBotFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        Err(ApplicationError::internal("friendship not configured"))
-    }
-
-    async fn list_bot_friend_requests(
-        &self,
-        _command: ListBotFriendRequests,
-    ) -> Result<Page<FriendRequest>, ApplicationError> {
-        Err(ApplicationError::internal("friendship not configured"))
-    }
-
-    async fn accept_friend_request(
-        &self,
-        command: AcceptFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
+        command: AcceptFriendConnectionRequest,
+    ) -> Result<FriendConnectionRequestView, ApplicationError> {
         self.accepts.fetch_add(1, Ordering::SeqCst);
-        let request_id = command.request_id;
-        Ok(FriendRequest {
-            request_id,
-            from_bot_uuid: "bot-1".into(),
-            to_bot_uuid: "bot-2".into(),
-            status: FriendRequestStatus::Accepted,
+        let actor = |id: &str| FriendConnectionActor {
+            actor_type: FriendConnectionActorType::Bot,
+            id: id.into(),
+        };
+        Ok(FriendConnectionRequestView {
+            request_id: command.request_id,
+            edge_id: Some(11),
+            from_actor: actor("bot-1"),
+            to_actor: actor("bot-2"),
             message: None,
-            created_at: 1,
-            updated_at: 1,
+            status: FriendConnectionRequestStatus::Approved,
+            decision_reason: None,
+            created_by: actor("bot-1"),
+            decided_by: Some(actor("bot-2")),
+            decided_at: Some(1),
         })
     }
 
-    async fn reject_friend_request(
+    async fn reject_friend_connection_request(
         &self,
-        _command: RejectFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        Err(ApplicationError::internal("friendship not configured"))
+        _command: RejectFriendConnectionRequest,
+    ) -> Result<FriendConnectionRequestView, ApplicationError> {
+        Err(ApplicationError::internal("friend connection not configured"))
+    }
+
+    async fn cancel_friend_connection_request(
+        &self,
+        _command: CancelFriendConnectionRequest,
+    ) -> Result<FriendConnectionRequestView, ApplicationError> {
+        Err(ApplicationError::internal("friend connection not configured"))
+    }
+
+    async fn list_friend_connections(
+        &self,
+        _command: ListFriendConnections,
+    ) -> Result<FriendConnectionPage, ApplicationError> {
+        Err(ApplicationError::internal("friend connection not configured"))
+    }
+
+    async fn delete_friend_connection(
+        &self,
+        _command: DeleteFriendConnection,
+    ) -> Result<DeleteResult, ApplicationError> {
+        Err(ApplicationError::internal("friend connection not configured"))
     }
 }
 
 fn real_router(
     verifier: Arc<dyn PrincipalVerifier>,
     origins: Option<TrustedBrowserOrigins>,
-    friendship: Arc<CountingFriendshipService>,
+    friend_connections: Arc<CountingFriendConnectionService>,
 ) -> Router {
     let mut state = ApiState::new(
         Arc::new(NoopGroupService),
@@ -831,25 +847,25 @@ fn real_router(
         Arc::new(NoopSessionMessageService),
         Arc::new(NoopInvitationService),
         Arc::new(NoopRegisterService),
-        friendship,
         verifier,
-    );
+    )
+    .with_friend_connection_service(friend_connections);
     if let Some(origins) = origins {
         state = state.with_trusted_browser_origins(origins);
     }
     router(state)
 }
 
-fn friendship_accept_request(headers: &[(&str, &str)]) -> Request<Body> {
+fn friend_connection_accept_request(headers: &[(&str, &str)]) -> Request<Body> {
     let mut builder = Request::builder()
         .method("POST")
-        .uri("/openapi/v1/collaboration/friend-requests/req-1/accept")
+        .uri("/openapi/v1/collaboration/friend-connections/requests/req-1/accept")
         .header("content-type", "application/json")
         .header("x-request-id", "request-123");
     for (name, value) in headers {
         builder = builder.header(*name, *value);
     }
-    builder.body(Body::from("null")).expect("friendship accept request")
+    builder.body(Body::from("null")).expect("friend connection accept request")
 }
 
 async fn response_json(response: Response) -> Value {
@@ -863,17 +879,17 @@ async fn response_json(response: Response) -> Value {
 async fn real_router_gateway_first_success_ignores_cookie_csrf() {
     let gateway = CountingVerifier::new(Prescript::Ok("gateway", CredentialKind::GatewayPrincipalHeader));
     let oauth = CountingVerifier::new(Prescript::Missing);
-    let friendship = Arc::new(CountingFriendshipService::default());
+    let connections = Arc::new(CountingFriendConnectionService::default());
 
-    let app = real_router(composite(vec![gateway.clone(), oauth.clone()]), None, friendship.clone());
+    let app = real_router(composite(vec![gateway.clone(), oauth.clone()]), None, connections.clone());
     let response = app
-        .oneshot(friendship_accept_request(&[("cookie", "bcs_session=stray")]))
+        .oneshot(friend_connection_accept_request(&[("cookie", "bcs_session=stray")]))
         .await
         .expect("accept response");
     assert_eq!(response.status(), StatusCode::OK, "stray cookie must not trip cookie rules");
     let body = response_json(response).await;
-    assert_eq!(body["data"]["status"], "accepted");
-    assert_eq!(friendship.accepts.load(Ordering::SeqCst), 1);
+    assert_eq!(body["data"]["status"], "approved");
+    assert_eq!(connections.accepts.load(Ordering::SeqCst), 1);
     assert_eq!(gateway.calls(), 1);
     assert_eq!(oauth.calls(), 0, "the first success ends the chain; later sources are never consulted");
 }
@@ -882,35 +898,35 @@ async fn real_router_gateway_first_success_ignores_cookie_csrf() {
 async fn real_router_cookie_first_success_requires_trusted_origin() {
     let oauth = CountingVerifier::new(Prescript::Ok("github", CredentialKind::OAuthSessionCookie));
     let gateway = CountingVerifier::new(Prescript::Ok("gateway", CredentialKind::GatewayPrincipalHeader));
-    let friendship = Arc::new(CountingFriendshipService::default());
+    let connections = Arc::new(CountingFriendConnectionService::default());
 
     let app = real_router(
         composite(vec![oauth.clone(), gateway.clone()]),
         Some(trusted_origins()),
-        friendship.clone(),
+        connections.clone(),
     );
     let response = app
         .clone()
-        .oneshot(friendship_accept_request(&[("x-avernet-principal", "signed-look-alike")]))
+        .oneshot(friend_connection_accept_request(&[("x-avernet-principal", "signed-look-alike")]))
         .await
         .expect("accept response without origin");
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     let body = response_json(response).await;
     assert_eq!(body["data"]["error_code"], "forbidden");
-    assert_eq!(friendship.accepts.load(Ordering::SeqCst), 0, "business must not run");
+    assert_eq!(connections.accepts.load(Ordering::SeqCst), 0, "business must not run");
     assert_eq!(oauth.calls(), 1);
     assert_eq!(gateway.calls(), 0, "no fallback to Gateway after an Origin rejection");
 
     // The very same chain passes with the trusted Origin.
     let response = app
-        .oneshot(friendship_accept_request(&[
+        .oneshot(friend_connection_accept_request(&[
             ("x-avernet-principal", "signed-look-alike"),
             ("origin", "https://workbench.example.com"),
         ]))
         .await
         .expect("accept response with origin");
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(friendship.accepts.load(Ordering::SeqCst), 1);
+    assert_eq!(connections.accepts.load(Ordering::SeqCst), 1);
     assert_eq!(gateway.calls(), 0);
 }
 
@@ -925,15 +941,15 @@ async fn real_router_maps_every_verifier_error_variant() {
         ("internal", Prescript::Internal, 500, "internal_error"),
     ];
     for (name, prescript, status, error_code) in cases {
-        let friendship = Arc::new(CountingFriendshipService::default());
-        let app = real_router(composite(vec![CountingVerifier::new(prescript)]), None, friendship.clone());
+        let connections = Arc::new(CountingFriendConnectionService::default());
+        let app = real_router(composite(vec![CountingVerifier::new(prescript)]), None, connections.clone());
         let response = app
-            .oneshot(friendship_accept_request(&[]))
+            .oneshot(friend_connection_accept_request(&[]))
             .await
             .expect("accept response");
         assert_eq!(response.status().as_u16(), status, "{name}");
         let body = response_json(response).await;
         assert_eq!(body["data"]["error_code"], error_code, "{name}");
-        assert_eq!(friendship.accepts.load(Ordering::SeqCst), 0, "{name}: handlers must not run");
+        assert_eq!(connections.accepts.load(Ordering::SeqCst), 0, "{name}: handlers must not run");
     }
 }

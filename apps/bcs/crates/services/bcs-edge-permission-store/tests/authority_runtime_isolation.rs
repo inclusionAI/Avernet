@@ -130,11 +130,11 @@ async fn assert_no_runtime_permission(store: &DbEdgeGrantStore) {
         "a management edge must not authorize admission"
     );
     assert!(
-        !store.has_friend_edge(HUMAN, BOT, ENV).await,
+        !store.has_friend_edge(HUMAN, BOT, ENV).await.unwrap(),
         "a management edge is not a friend edge"
     );
     assert!(
-        store.list_friends(HUMAN, ENV).await.is_empty(),
+        store.list_friends(HUMAN, ENV).await.unwrap().is_empty(),
         "a management edge must not grant friendship"
     );
 }
@@ -205,7 +205,7 @@ async fn legitimate_runtime_profile_restores_existing_behavior() {
     assert_eq!(listed.len(), 1, "only the runtime edge is visible");
     assert_eq!(listed[0].grant_kind, bcs_domain::edge_permission::GrantKind::PermissionProfile);
     assert!(store.is_authorized(HUMAN, BOT, ENV).await);
-    assert!(store.has_friend_edge(HUMAN, BOT, ENV).await);
+    assert!(store.has_friend_edge(HUMAN, BOT, ENV).await.unwrap());
     // The runtime surface never exposes the coexisting owner edge.
     assert!(
         listed
@@ -249,7 +249,7 @@ async fn revoking_the_management_edge_does_not_break_runtime_grants() {
     assert_eq!(listed.len(), 1, "only the runtime edge survives");
     assert_eq!(listed[0].edge_id, profile_edge_id);
     assert!(store.is_authorized(HUMAN, BOT, ENV).await);
-    assert_eq!(store.list_friends(HUMAN, ENV).await, vec![BOT.to_string()]);
+    assert_eq!(store.list_friends(HUMAN, ENV).await.unwrap(), vec![BOT.to_string()]);
 }
 
 #[tokio::test]

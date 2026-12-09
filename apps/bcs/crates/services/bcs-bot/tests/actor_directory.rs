@@ -9,12 +9,12 @@ use bcs_service_api::{
     ActorDirectoryService, ActorListCommand, ActorSearchCommand, BotCandidateSearchCoreResult,
     BotCandidateSearchCoreService, BotCandidateSearchHit, BotCandidateSearchMode,
     BotCandidateSearchQuery, BotCandidateVisibility, BotCapabilities, BotRegistryCoreService,
-    FriendCoreService, LegacyBotCandidateSearchCoreResult, ProviderAuthMode,
+    LegacyBotCandidateSearchCoreResult, ProviderAuthMode,
     ProviderBotBindingRepoPort, ProviderBotCoreService, ProviderCoreService,
     ProviderCredentialRepoPort, ProviderRepoPort, RegisterProviderBotParams, RelationCoreService,
     Skill,
 };
-use bcs_test_support::{NoopFriendCoreService, NoopRelationCoreService, NoopWorkerProfileService};
+use bcs_test_support::{NoopEdgeGrantRepo, NoopRelationCoreService, NoopWorkerProfileService};
 
 struct RecordingCandidateSearch {
     result: LegacyBotCandidateSearchCoreResult,
@@ -35,36 +35,34 @@ impl BotCandidateSearchCoreService for RecordingCandidateSearch {
     async fn search_candidates(
         &self,
         query: BotCandidateSearchQuery,
-    ) -> BotCandidateSearchCoreResult {
+    ) -> bcs_service_api::ServiceResult<BotCandidateSearchCoreResult> {
         self.queries.lock().unwrap().push(query);
-        self.result.result.clone()
+        Ok(self.result.result.clone())
     }
 
     async fn search_candidates_for_legacy(
         &self,
         query: BotCandidateSearchQuery,
-    ) -> LegacyBotCandidateSearchCoreResult {
+    ) -> bcs_service_api::ServiceResult<LegacyBotCandidateSearchCoreResult> {
         self.queries.lock().unwrap().push(query);
-        self.result.clone()
+        Ok(self.result.clone())
     }
 }
 
 fn directory_with_default_search(
     registry: Arc<dyn BotRegistryCoreService>,
-    friend: Arc<dyn FriendCoreService>,
     relation: Arc<dyn RelationCoreService>,
 ) -> ActorDirectory {
     let worker_profiles: Arc<dyn WorkerProfileCoreService> =
         Arc::new(NoopWorkerProfileService);
     let candidate_search = Arc::new(BotCandidateSearchCore::new(
         registry.clone(),
-        friend.clone(),
+        Arc::new(NoopEdgeGrantRepo),
         worker_profiles.clone(),
         0.0,
     ));
     ActorDirectory::new(
         registry,
-        friend,
         relation,
         worker_profiles,
         candidate_search,
@@ -150,7 +148,6 @@ async fn list_actors_marks_provider_downlink_bots() {
 
     let directory = directory_with_default_search(
         registry,
-        Arc::new(NoopFriendCoreService),
         Arc::new(NoopRelationCoreService),
     );
     let result = directory
@@ -161,7 +158,8 @@ async fn list_actors_marks_provider_downlink_bots() {
             limit: 10,
             ..ActorListCommand::default()
         })
-        .await;
+        .await
+        .expect("actor directory result");
 
     let ws_bot = result
         .bots
@@ -195,7 +193,6 @@ async fn search_actors_delegates_empty_query_to_core_and_returns_empty_legacy_sh
     ));
     let directory = ActorDirectory::new(
         Arc::new(BotCore::memory()),
-        Arc::new(NoopFriendCoreService),
         Arc::new(NoopRelationCoreService),
         Arc::new(NoopWorkerProfileService),
         candidate_search.clone(),
@@ -208,7 +205,8 @@ async fn search_actors_delegates_empty_query_to_core_and_returns_empty_legacy_sh
             cooperatable_only: false,
             limit: 20,
         })
-        .await;
+        .await
+        .expect("actor directory result");
 
     assert!(result.bots.is_empty());
     assert_eq!(result.context.recommend_response, None);
@@ -314,7 +312,6 @@ async fn search_actors_projects_semantic_order_enrichment_context_status_and_dow
     ));
     let directory = ActorDirectory::new(
         registry,
-        Arc::new(NoopFriendCoreService),
         Arc::new(NoopRelationCoreService),
         Arc::new(NoopWorkerProfileService),
         candidate_search.clone(),
@@ -327,7 +324,8 @@ async fn search_actors_projects_semantic_order_enrichment_context_status_and_dow
             cooperatable_only: false,
             limit: 20,
         })
-        .await;
+        .await
+        .expect("actor directory result");
 
     assert_eq!(
         result
@@ -396,7 +394,6 @@ async fn candidate_search_is_an_explicit_constructor_dependency() {
 
     let directory = ActorDirectory::new(
         registry,
-        Arc::new(NoopFriendCoreService),
         Arc::new(NoopRelationCoreService),
         Arc::new(NoopWorkerProfileService),
         candidate_search.clone(),
@@ -408,7 +405,7 @@ async fn candidate_search_is_an_explicit_constructor_dependency() {
         cooperatable_only: true,
         limit: 9,
     };
-    let result = directory.search_actors(command).await;
+    let result = directory.search_actors(command).await.expect("actor search result");
 
     assert_eq!(result.bots.len(), 1);
     assert_eq!(result.bots[0].bot_uuid, "shared-core-bot");
@@ -458,7 +455,6 @@ async fn search_actors_restores_fallback_score_and_skill_summary() {
     ));
     let directory = ActorDirectory::new(
         registry,
-        Arc::new(NoopFriendCoreService),
         Arc::new(NoopRelationCoreService),
         Arc::new(NoopWorkerProfileService),
         candidate_search.clone(),
@@ -471,7 +467,8 @@ async fn search_actors_restores_fallback_score_and_skill_summary() {
             cooperatable_only: true,
             limit: 7,
         })
-        .await;
+        .await
+        .expect("actor directory result");
 
     assert_eq!(result.bots.len(), 1);
     assert_eq!(result.bots[0].score, Some(0.0));
@@ -557,7 +554,6 @@ async fn owner_directory_fixture(
         Arc::new(BotCore::with_repo(repo.clone()));
     let directory = directory_with_default_search(
         registry,
-        Arc::new(bcs_test_support::NoopFriendCoreService),
         Arc::new(bcs_test_support::NoopRelationCoreService),
     )
     .with_bot_authority_hook(bcs_test_support::authority_hook_for(repo.clone()));
@@ -664,7 +660,6 @@ async fn non_human_caller_keeps_the_legacy_creator_contract() {
         .expect("creator relation edge");
     let directory = directory_with_default_search(
         registry,
-        Arc::new(bcs_test_support::NoopFriendCoreService),
         relation,
     );
     directory
@@ -687,7 +682,6 @@ async fn unwired_authority_hook_fails_the_human_leg_closed() {
         Arc::new(BotCore::with_repo(repo2));
     let unwired = directory_with_default_search(
         registry2,
-        Arc::new(bcs_test_support::NoopFriendCoreService),
         Arc::new(bcs_test_support::NoopRelationCoreService),
     );
     let error = unwired

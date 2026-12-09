@@ -394,8 +394,6 @@ dependencies = [
  "bcs-edge-permission-store",
  "bcs-event-store",
  "bcs-eventing",
- "bcs-friend",
- "bcs-friend-store",
  "bcs-fuse-client",
  "bcs-fusion",
  "bcs-group",
@@ -554,6 +552,7 @@ name = "bcs-admin"
 version = "0.1.4-beta.3"
 dependencies = [
  "anyhow",
+ "async-trait",
  "bcs",
  "bcs-bot",
  "bcs-bot-store",
@@ -565,6 +564,8 @@ dependencies = [
  "bcs-db-migrations",
  "bcs-db-mysql",
  "bcs-domain",
+ "bcs-edge-permission",
+ "bcs-edge-permission-store",
  "bcs-group-store",
  "bcs-message-store",
  "bcs-service-api",
@@ -667,7 +668,6 @@ dependencies = [
  "bcs-domain",
  "bcs-edge-permission",
  "bcs-edge-permission-store",
- "bcs-friend",
  "bcs-service-api",
  "bcs-test-support",
  "serde_json",
@@ -749,7 +749,8 @@ dependencies = [
  "bcs-db-api",
  "bcs-db-local",
  "bcs-db-migrations",
- "bcs-friend",
+ "bcs-domain",
+ "bcs-edge-permission-store",
  "bcs-group",
  "bcs-group-store",
  "bcs-relation",
@@ -803,7 +804,6 @@ dependencies = [
  "bcs-domain",
  "bcs-edge-permission",
  "bcs-edge-permission-store",
- "bcs-friend",
  "bcs-group",
  "bcs-relation",
  "bcs-service-api",
@@ -862,7 +862,7 @@ dependencies = [
  "bcs-db-local",
  "bcs-db-migrations",
  "bcs-domain",
- "bcs-friend",
+ "bcs-edge-permission-store",
  "bcs-group",
  "bcs-group-store",
  "bcs-jwt",
@@ -1508,11 +1508,13 @@ dependencies = [
 name = "bcs-db-migrations"
 version = "0.1.4-beta.3"
 dependencies = [
+ "async-trait",
  "bcs-db-api",
  "bcs-db-local",
  "hex",
  "serde_json",
  "sha2",
+ "tempfile",
  "tokio",
 ]
 
@@ -1835,7 +1837,6 @@ dependencies = [
  "bcs-db-local",
  "bcs-domain",
  "bcs-edge-permission-store",
- "bcs-friend",
  "bcs-group-store",
  "bcs-relation",
  "bcs-service-api",
@@ -1917,43 +1918,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bcs-friend"
-version = "0.1.4-beta.3"
-dependencies = [
- "async-trait",
- "bcs-config",
- "bcs-db-local",
- "bcs-domain",
- "bcs-friend-store",
- "bcs-service-api",
- "bcs-test-support",
- "tempfile",
- "tokio",
- "tokio-test",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "bcs-friend-store"
-version = "0.1.4-beta.3"
-dependencies = [
- "async-trait",
- "bcs-config",
- "bcs-db-api",
- "bcs-db-local",
- "bcs-domain",
- "bcs-service-api",
- "bcs-test-support",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-test",
- "tracing",
-]
-
-[[package]]
 name = "bcs-fuse-client"
 version = "0.1.4-beta.3"
 dependencies = [
@@ -1998,8 +1962,8 @@ dependencies = [
  "bcs-db-local",
  "bcs-db-migrations",
  "bcs-domain",
+ "bcs-edge-permission-store",
  "bcs-event-store",
- "bcs-friend",
  "bcs-group-store",
  "bcs-relation",
  "bcs-service-api",
@@ -2084,7 +2048,7 @@ dependencies = [
  "bcs-db-api",
  "bcs-db-local",
  "bcs-domain",
- "bcs-friend",
+ "bcs-edge-permission-store",
  "bcs-group",
  "bcs-group-store",
  "bcs-message-flow",
@@ -2336,7 +2300,6 @@ dependencies = [
  "bcs-edge-permission",
  "bcs-edge-permission-store",
  "bcs-event-store",
- "bcs-friend",
  "bcs-group",
  "bcs-group-store",
  "bcs-human-notify-api",
@@ -2617,7 +2580,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-service-api"
-version = "9.1.0"
+version = "10.0.0"
 dependencies = [
  "async-trait",
  "bcs-config-api",
@@ -2927,7 +2890,7 @@ dependencies = [
  "bcs-bot-store",
  "bcs-config",
  "bcs-domain",
- "bcs-friend",
+ "bcs-edge-permission-store",
  "bcs-group",
  "bcs-group-store",
  "bcs-interaction",

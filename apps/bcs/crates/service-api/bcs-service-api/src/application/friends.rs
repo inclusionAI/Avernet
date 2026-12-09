@@ -3,9 +3,8 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use crate::core::{
-    DynamicStatusResponse, FriendRequest, FriendRequestDirection, FriendRequestStatus, ServiceError,
-};
+use crate::core::{DynamicStatusResponse, ServiceError};
+use crate::types::{FriendRequest, FriendRequestDirection, FriendRequestStatus};
 use crate::principal::RequestAuthHeaders;
 
 /// Create a friend request from the resolved caller to `to_bot`.

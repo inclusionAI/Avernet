@@ -160,16 +160,141 @@ stop and review a database-specific recovery plan; do not erase history, reuse
 records or automatically narrow columns. Disposable draft/test databases may be
 rebuilt. This source change executes no cleanup against any existing database.
 
-The remaining collaboration consumers still use friendship/relation mirrors;
-Connect continues its existing reverse writeback for those consumers, not as a
-list source or a way to resume legacy requests. Retiring every legacy consumer
-is outside this cutover.
+The remaining collaboration consumers were migrated off the mirrors in the
+2026-12 follow-up; the reverse writeback, the mirror stores and the two legacy
+tables no longer exist. See [retiring the legacy friendship
+tables](#retiring-the-legacy-friendship-tables-sqlite-048--mysql-050) for the
+schema retirement, rollout limits and the rollback boundary.
 
 Evidence: `crates/services/bcs-db-migrations/src/migrations/friend_cutover_tests.rs`
-checks unchanged history and no request import; the real SQLite bootstrap/HTTP
-case in `crates/bootstrap/bcs/tests/integration_friend_cutover.rs` covers old
-requests, new decisions, mirror-independent lists, revocation and restart.
+checked unchanged history and no request import (its no-import case now lives
+on, extended, in `retire_legacy_friendship_tests.rs`); the real SQLite
+bootstrap/HTTP case in `crates/bootstrap/bcs/tests/integration_friend_cutover.rs`
+covered old requests, new decisions, mirror-independent lists, revocation and
+restart and now also proves the retirement migration end to end.
 See the [change specification](../specs/2026-11-11-edge-friend-cutover/spec.md).
+
+## Retiring the legacy friendship tables (SQLite 048 / MySQL 050)
+
+**Production friendship data has already been migrated to the edge-permission
+model (confirmed 2026-12-07).** Do not rerun the legacy ETL or backfill from
+`bcs_friendships` or `bcs_friend_requests`. This release retires the old code and
+schema; the data-migration confirmation does not mean the production tables or
+views have already been dropped. Remote DDL is a separate DBA rollout step.
+
+The 2026-12 release removes the legacy friendship implementation entirely:
+the mirror stores, the dual writes and the two tables
+`bcs_friendships` / `bcs_friend_requests` (plus their six indexes) are gone.
+Friendship state is edge-owned (`edge_grants`, `permission_profiles`,
+`permission_requests`) and the new binaries never read, write, create or probe
+the retired objects. `bcs_actor_relations` is untouched: no numbered migration
+deletes its historical mirror rows, and those rows no longer participate in
+any friendship computation.
+
+**Bootstrap vs. replay are different paths.** A fresh SQLite database never
+creates the retired tables: startup bootstrap owns the two CREATE phases
+(tables first, indexes after versioned migrations) and both phases skip the
+frozen retired-object set, so a new database at the current chain tail and
+every later restart stay clean. Replaying the historical versioned chain —
+MySQL `001_init_schema.sql` and the intermediate SQLite versions — can still
+create or alter the two tables transiently; that is an artifact of
+unmodifiable history, not runtime support. The chain therefore includes the
+retirement migration: SQLite `048_retire_legacy_friendship.sql`
+and MySQL `050_retire_legacy_friendship.sql`, each exactly
+`DROP TABLE IF EXISTS` for the two tables. The drops are idempotent and safe
+to rerun; an interrupted apply records no success and converges on retry, and
+no retired object is ever recreated afterwards.
+
+**Rollout limits.**
+
+1. Drain every instance and writer that still reads or mirrors the legacy
+   tables before deploying the new binaries. A new binary must not share one
+   SQLite file with a process that still reads the legacy schema: the first
+   boot of the new binary executes the retirement migration against that file.
+2. Take the SQLite backup BEFORE the first boot of the new binary, and the
+   remote backup before any DDL window, per the existing recoverable-backup
+   rule. Post-boot backups cannot restore the pre-retirement schema.
+3. MySQL/OceanBase physical retirement follows the normal remote migration
+   flow (`bcs-admin db migrate --dialect mysql --check-files/--check-db`,
+   apply through the DBA process); it is never executed at application
+   startup. Deploy and verify the new binaries do not depend on the retired
+   tables first; the DBA may then schedule the physical DROP later. Deferring
+   the DROP is not a rollback window — see the boundary below.
+4. Restart behavior: SQLite startups rerun the filtered bootstrap, so a
+   restart never rebuilds the retired tables or indexes. Versioned history,
+   names and checksums stay byte-identical; the retirement only adds one
+   table-retirement record per dialect; MySQL 051 independently appends the
+   subsequent ETL-view cleanup record.
+
+**Rollback boundary.** The boundary is the first friendship change written
+after mirror writes stop — not the physical DROP. Once traffic is open and a
+deployment cannot prove zero such changes, treat the boundary as crossed:
+old binaries would read stale legacy tables and disagree with the edge-owned
+truth. Never roll binaries back across it directly. Any return requires write
+freeze, independent reconciliation of every post-cutover grant/decision and a
+reviewed schema+data restore plan. The operator-facing record with the full
+procedure is
+[../specs/2026-12-07-retire-legacy-friendship/rollback-handoff.md](../specs/2026-12-07-retire-legacy-friendship/rollback-handoff.md).
+
+Execution coverage: SQLite retirement, upgrade/interruption and restart
+behavior run in the committed suite. The full MySQL history chain including
+the 050 table retirement and 051 ETL-view cleanup is exercised by the
+`BCS_TEST_MYSQL_URL`-gated
+`full_mysql_migration_chain_applies_and_preserves_history`. Phase 4 checks that only
+one concurrent revoke changes the two friend edges and that replaying a stale
+approval leaves them revoked. It also checks Bot discovery page/count with retained
+case-insensitive edge/profile collations: case-only and trailing-space Bot IDs
+do not inherit the exact peer's friendship. MySQL results do not substitute
+for running this gate on the deployed OceanBase version. The legacy
+ETL/reconciliation and shadow-compare entries are retired together with the
+tables; see [etl/README.md](etl/README.md).
+
+## Retiring persistent legacy ETL views (MySQL 051)
+
+| Version | File | Purpose |
+| --- | --- | --- |
+| 051 | `mysql/051_retire_legacy_friendship_etl_views.sql` | Drop the three persistent views left by the retired friendship ETL |
+
+The historical one-off ETL created `v_ac_bot_map`, `v_ac_bot_friend_latest`
+and `v_bcs_friend_requests_latest`. Deleting its scripts does not remove these
+objects from an upgraded database. In particular, 050 drops
+`bcs_friend_requests` but leaves `v_bcs_friend_requests_latest` invalid:
+`mysqldump` can fail with error 1356 while inspecting the view's fields.
+A database with this residue is not backup-clean even though migration 050
+is recorded successfully.
+
+051 executes only three exact-name `DROP VIEW IF EXISTS` statements. It works
+with valid, invalid, missing or partially removed ETL views, including fresh
+installations that never ran the ETL. It does not drop the System A source
+tables (`ac_bots` / `ac_bot_friend`), touch unrelated views, or change any
+edge/profile/request/relation rows. SQLite has no corresponding persistent ETL
+views and no new migration. Frozen 001–050 files, names and recorded checksums
+stay unchanged.
+
+Apply through the normal remote DBA migration flow, not application startup.
+Use `bcs-admin db migrate --dialect mysql --check-files` and `--check-db` to
+inspect the chain and pending 051, then apply through the approved DDL process.
+An interrupted 051 has no success record; rerunning the migration tolerates
+already-dropped views and records completion only after all statements succeed.
+A previously recorded 050 remains unchanged. After 051, verify that the three
+names are absent from `information_schema.views` for the selected schema and
+run the normal `mysqldump` backup without `--force` or view-exclusion workarounds.
+If residue already blocks the pre-DDL logical backup, use the established
+recoverable-backup procedure; do not treat a failed/partial dump as a backup.
+Do not recreate retired views or replay the retired ETL as a rollback measure.
+The friendship rollback boundary above remains unchanged.
+
+Verification: the ordinary `bcs-admin` unit suite checks the exact cleanup SQL,
+its separate 051 identity and the unchanged two-DROP 050 body. The ordinary
+SQLite suite also exercises shared view cleanup, partial execution, replay and
+retained-row assertions without adding a SQLite migration. The disposable
+MySQL full-chain gate covers a fresh chain without ETL views and an actual
+049 → 050 → 051 upgrade with the real retired-table view dependency, two valid
+ETL-named views, interrupted cleanup, repeated SQL/runner execution, retained
+rows/history and an unrelated
+view. Actual `mysqldump` acceptance is separate from those catalog assertions:
+reproduce success before 050, error 1356 after 050, then success after 051 on a
+new disposable database. MySQL evidence does not certify OceanBase behavior.
 
 ## Bot authority generated columns (MySQL/OceanBase 036)
 
@@ -433,7 +558,7 @@ Each migration is recorded only after all of its steps succeed. Re-running
 startup must be idempotent, and checksum mismatches fail startup.
 
 The current SQLite migration chain records consecutive versions `001` through
-`030` (30 versions total).
+`048` (48 versions total).
 Versions whose schema is already created by the startup bootstrap record
 progress as no-ops; version `007` repairs the HumanInput output metadata on
 existing databases, versions `008` and `009` add their tables through the
@@ -454,6 +579,11 @@ the fixed Loop snapshot plan, progression/session recovery indexes, saved
 failure/Judge state and opening/dispatch checkpoints in one migration.
 Version `030` adds Provider identity, delivery mode and webhook metadata to Bots,
 with a unique environment-scoped Provider/ref index and no new table.
+Versions `031`–`047` are described in their feature sections in this document
+(delivery session lookup, group context presets, message activity indexes,
+catalog labels, distributed immutable objects, among others). Version `048`
+retires the two legacy friendship tables; see
+[Retiring the legacy friendship tables](#retiring-the-legacy-friendship-tables-sqlite-048--mysql-050).
 
 Versions `001`–`021` are defined in Rust. Independent SQL files were introduced
 for `022`–`027` by the message congestion-control change; the runner loads them

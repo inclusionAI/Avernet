@@ -170,7 +170,7 @@ async fn caller_app() -> CallerApp {
         .with_control_plane(control_plane),
     );
     let services = Services::builder()
-        .bot_query(Arc::new(Bot::new(registry_service.clone())))
+        .bot_query(Arc::new(Bot::new(registry_service.clone(), Arc::new(bcs_test_support::NoopEdgeGrantRepo))))
         .registry(registry_service.clone())
         .provider_core(provider_core_service)
         .provider_bot_core(provider_bot_core)

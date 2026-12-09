@@ -13,7 +13,7 @@ import { cronJobId } from "./session-identity.js";
 import { effectResumeAction, effectResumeDispatchExpired, recoveryEffectWait } from "./effect-resume.js";
 import { definitiveEffect, recheckError, recheckUnavailable, validateEffectRecheckJudgment } from "./effect-recheck.js";
 import { recoveryMessagePending } from "./result.js";
-import { parseOwnerHandoffContent, parseRequest } from "./validation.js";
+import { parseOwnerHandoffContent, parseRequest, validateNoRecoveryReason } from "./validation.js";
 import { confirmOwnerRequest, hasAssessmentDelivery, requestOwnerCooperation, validateOwnerHandoffEvidence } from "./owner-cooperation.js";
 import { RecoveryOwnerCards } from "./owner-cards.js";
 import { expireOwnerWait, ownerWaitExpired } from "./owner-expiry.js";
@@ -186,6 +186,8 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       if (!["message", "environment", "observe", "wait_cron", "no_recovery_needed"].includes(input.decision) || typeof input.summary !== "string" || !input.summary.trim()
         || input.summary.length > 8000 || containsSecret(input.summary) || !Array.isArray(input.evidence_ids) || !input.evidence_ids.length) this.fail(422, "初始判断需要决策、理由及已保存的证据");
       validateRecoveryEvidenceReferences(value, input.evidence_ids);
+      if (input.no_recovery_reason !== undefined && input.decision !== "no_recovery_needed") this.fail(422, "初评仅在 no_recovery_needed 结果中填写细分原因");
+      const noRecoveryReason = validateNoRecoveryReason(value, input.no_recovery_reason, input.evidence_ids);
       if (input.decision === "no_recovery_needed") {
         if (value.interventionStatus !== "none" || recoveryMessagePending(value)) {
           this.fail(422, "已有干预、投递或审计状态未确认，不能结束为无需自愈；按现有阶段处理");
@@ -196,7 +198,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
           && ["session_read", "trajectory_read", "runtime_inspect"].includes(item.source) && reads.has(item.tool_call_id))) {
           this.fail(422, "无需自愈需引用成功的现场读取，说明正常业务状态或适用的排除条件");
         }
-        return { ...value, status: "completed", completionReason: "no_recovery_needed", version: value.version + 1,
+        return { ...value, ...(noRecoveryReason ? { noRecoveryReason } : {}), status: "completed", completionReason: "no_recovery_needed", version: value.version + 1,
           observationDeadlineAt: null, ownerDeadlineAt: null, cronWait: undefined, requiresFreshObservation: false,
           judgment: { delivery: "unconfirmed", response: "unknown", effect: value.judgment?.effect ?? "unknown",
             summary: input.summary, evidence_ids: input.evidence_ids },
@@ -260,6 +262,8 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
         if (!existing) stored.push(item);
       }
       let observing = { ...value, evidence: stored };
+      if (judgment.no_recovery_reason !== undefined && judgment.effect !== "recovered") this.fail(422, "效果回报仅在已确认恢复且未干预时填写无需自愈细分原因");
+      const noRecoveryReason = validateNoRecoveryReason(observing, judgment.no_recovery_reason, judgment.evidence_ids);
       if (value.phase === "plan" && judgment.effect === "recovered") {
         // Planning can discover recovery; keep the last message's original observation deadline.
         const message = value.timeline.findLast(event => event.kind === "operation"
@@ -268,7 +272,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
         observing = { ...observing, phase: "observe", observationDeadlineAt: value.observationDeadlineAt
           ?? (typeof finishedAt === "number" ? finishedAt + this.deps.observationMs : null) };
       }
-      return { ...value, ...observeRecovery(observing, judgment, this.now()),
+      return { ...value, ...observeRecovery(observing, judgment, this.now()), ...(noRecoveryReason ? { noRecoveryReason } : {}),
         timeline: [...value.timeline, this.event("observation", "agent", judgment.summary, { judgment, evidence })] };
     }, finalSummary, source);
     if (["completed", "failed", "waiting_effect"].includes(task.status)) await this.deps.agent.release(task);

@@ -9,6 +9,7 @@ import { ApprovalWorkbench } from '@/pages/TaskEscort/ApprovalWorkbench';
 import { Dashboard } from '@/pages/TaskEscort/Dashboard';
 import { taskEscortService } from '@/services/taskEscort/taskEscortService';
 import { workflowAuthoringService } from '@/services/taskEscortParity/workflowAuthoringService';
+import { workflowCreationPermissionService } from '@/services/taskEscortParity/workflowCreationPermissionService';
 import { readTaskEscortWorkflows } from '@/services/taskEscortParity/workspaceService';
 import { navigationItems } from '@/shell/navigation';
 import '@testing-library/jest-dom';
@@ -101,6 +102,17 @@ jest.mock('@/services/taskEscort/taskEscortService', () => ({
   },
 }));
 jest.mock('@/services/taskEscortParity/workspaceService', () => ({ readTaskEscortWorkflows: jest.fn() }));
+jest.mock('@/hooks/taskEscortParity/useWorkflowCreationBots', () => ({
+  useWorkflowCreationBots: jest.fn(() => ({
+    options: [{ id: 'bot-a', name: '发布助手' }],
+    loading: false, error: undefined, ready: true, retry: jest.fn(),
+  })),
+}));
+jest.mock('@/services/taskEscortParity/workflowCreationPermissionService', () => ({
+  workflowCreationPermissionService: { grant: jest.fn() },
+}));
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.scrollIntoView ??= () => undefined;
 jest.mock('@/services/taskEscortParity/workflowAuthoringService', () => ({
   workflowAuthoringService: { createBlank: jest.fn() },
 }));
@@ -118,6 +130,7 @@ const items = [
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(workflowCreationPermissionService.grant).mockResolvedValue(undefined);
   mockEditorDirty = false;
   Object.assign(mockScope, { key: 'user-a:97', spaceId: '97', userId: 'user-a', ready: true, loading: false, error: undefined });
   read.mockResolvedValue(rows);
@@ -552,6 +565,11 @@ it.each([false, true])(
     await screen.findByRole('heading', { name: /让任务执行有迹可循/ });
     fireEvent.click(screen.getByRole('button', { name: empty ? '创建第一个工作流' : '新建工作流' }));
     expect(workflowAuthoringService.createBlank).not.toHaveBeenCalled();
+    expect(workflowCreationPermissionService.grant).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: '工号' })).toHaveValue('user-a');
+    fireEvent.change(screen.getByRole('textbox', { name: '工号' }), { target: { value: 'employee-42' } });
+    fireEvent.keyDown(screen.getByRole('combobox', { name: '当前空间 Bot' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('option', { name: /发布助手.*bot-a/ }));
     fireEvent.change(screen.getByRole('textbox', { name: '工作流 ID' }), { target: { value: created.id } });
     fireEvent.change(screen.getByRole('textbox', { name: '工作流名称' }), { target: { value: created.title } });
     read.mockResolvedValue([{ ...rows[0], ...created }]);
@@ -561,6 +579,10 @@ it.each([false, true])(
       { workflowId: created.id, title: created.title },
       { user_id: 'user-a' },
       expect.any(AbortSignal),
+    );
+    expect(workflowCreationPermissionService.grant).toHaveBeenCalledTimes(1);
+    expect(workflowCreationPermissionService.grant).toHaveBeenCalledWith(
+      created.id, { botOwnerId: 'employee-42', botId: 'bot-a' }, 'user-a', expect.any(AbortSignal),
     );
     expect(new URLSearchParams(history.location.search).has('productNavigation')).toBe(false);
     expect(new URLSearchParams(history.location.search).has('runId')).toBe(false);

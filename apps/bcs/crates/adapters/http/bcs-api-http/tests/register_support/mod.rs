@@ -4,15 +4,15 @@ use async_trait::async_trait;
 use axum::http::HeaderMap;
 use bcs_api_http::{ApiState, CredentialKind, PrincipalVerificationError, PrincipalVerifier, VerifiedRequestIdentity, router};
 use bcs_service_api::application::v1::{
-    AcceptFriendRequest, AcceptInvitation, AddGroupParticipant, AddSessionParticipant,
+    AcceptInvitation, AddGroupParticipant, AddSessionParticipant,
     ApplicationError, AuthenticatedCaller, AuthenticatedUserIdentity, CompleteSession,
-    CreateBotFriendRequest, CreateGroup, CreateGroupInvitation, CreateSession,
-    CreateSessionInvitation, CreateSessionOutcome, DeleteBotFriendship, DeleteGroup,
-    DeleteGroupParticipant, DeleteResult, DeleteSession, DeleteSessionParticipant, FriendRequest,
-    Friendship, FriendshipService, GetGroup, GetSession, GroupDetail, GroupService, GroupSummary,
-    Invitation, InvitationAcceptResult, InvitationService, ListBotFriendRequests,
-    ListBotFriendships, ListGroups, ListSessionMessages, ListSessions, Page, RegisterService,
-    RejectFriendRequest, SessionCompletionResult, SessionDetail, SessionMessageService,
+    CreateGroup, CreateGroupInvitation, CreateSession,
+    CreateSessionInvitation, CreateSessionOutcome, DeleteGroup,
+    DeleteGroupParticipant, DeleteResult, DeleteSession, DeleteSessionParticipant,
+    GetGroup, GetSession, GroupDetail, GroupService, GroupSummary,
+    Invitation, InvitationAcceptResult, InvitationService,
+    ListGroups, ListSessionMessages, ListSessions, Page, RegisterService,
+    SessionCompletionResult, SessionDetail, SessionMessageService,
     SessionParticipant, SessionService, SessionSummary, UpdateGroup, UpdateGroupParticipant,
     UpdateSession, UpdateSessionParticipant,
 };
@@ -225,53 +225,6 @@ impl InvitationService for NoopInvitationService {
     }
 }
 
-pub(crate) struct NoopFriendshipService;
-
-#[async_trait]
-impl FriendshipService for NoopFriendshipService {
-    async fn list_bot_friendships(
-        &self,
-        _command: ListBotFriendships,
-    ) -> Result<Page<Friendship>, ApplicationError> {
-        Err(ApplicationError::internal("friendship not configured"))
-    }
-
-    async fn delete_bot_friendship(
-        &self,
-        _command: DeleteBotFriendship,
-    ) -> Result<DeleteResult, ApplicationError> {
-        Err(ApplicationError::internal("friendship not configured"))
-    }
-
-    async fn create_bot_friend_request(
-        &self,
-        _command: CreateBotFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        Err(ApplicationError::internal("friendship not configured"))
-    }
-
-    async fn list_bot_friend_requests(
-        &self,
-        _command: ListBotFriendRequests,
-    ) -> Result<Page<FriendRequest>, ApplicationError> {
-        Err(ApplicationError::internal("friendship not configured"))
-    }
-
-    async fn accept_friend_request(
-        &self,
-        _command: AcceptFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        Err(ApplicationError::internal("friendship not configured"))
-    }
-
-    async fn reject_friend_request(
-        &self,
-        _command: RejectFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        Err(ApplicationError::internal("friendship not configured"))
-    }
-}
-
 // Shared support: exercised by register/bot-self/authority-registration
 // suites; not every includer calls it.
 #[allow(dead_code)]
@@ -286,7 +239,6 @@ pub(crate) fn test_state(service: Arc<dyn RegisterService>) -> ApiState {
         Arc::new(NoopSessionMessageService),
         Arc::new(NoopInvitationService),
         service,                         // register slot (5th service)
-        Arc::new(NoopFriendshipService), // friendship slot
         Arc::new(HeaderVerifier { caller: caller() }),
     )
 }

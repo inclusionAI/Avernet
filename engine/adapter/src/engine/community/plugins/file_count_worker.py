@@ -7,10 +7,48 @@ from __future__ import annotations
 import errno
 from contextlib import contextmanager
 import json
+import mmap
 import os
 from pathlib import Path
 import stat
+import struct
 import sys
+
+
+PROGRESS_SIZE = 49
+START_SCAN = b"\x01"
+PROGRESS_ERRORS = (
+    "invalid_path", "path_forbidden", "not_directory", "path_not_found", "directory_changed",
+    "permission_denied", "scan_failed", "unsupported",
+)
+_PROGRESS_RECORD = struct.Struct("=QQQ")
+
+
+def read_progress(buffer) -> tuple[int, int, int]:
+    """Read only the committed slot, after the worker has been reaped."""
+    return _PROGRESS_RECORD.unpack_from(buffer, buffer[48] * 24)
+
+
+class Progress:
+    """Fixed two-slot checkpoint, no locks or per-file IPC/log output."""
+
+    def __init__(self, buffer=None):
+        self.buffer = buffer
+        self.total = 0
+        self.skills_local_total = 0
+
+    def publish(self, state: int = 0) -> None:
+        # COSEC: commit a complete inactive slot with one byte; kill cannot expose a torn count.
+        if self.buffer is None:
+            return
+        slot = 1 - self.buffer[48]
+        _PROGRESS_RECORD.pack_into(self.buffer, slot * 24, self.total, self.skills_local_total, state)
+        self.buffer[48] = slot
+
+    def advance(self, is_local: bool = False) -> None:
+        self.total += 1
+        self.skills_local_total += int(is_local)
+        self.publish()
 
 
 class ScanError(Exception):
@@ -26,7 +64,7 @@ def _identity(metadata):
 
 
 @contextmanager
-def _resolve(path: Path, roots: tuple[Path, ...], hops=0):
+def _resolve(path: Path, roots: tuple[Path, ...], hops=0, terminal_stat_only=False):
     """Retain and verify all opened ancestors, including across link expansion."""
     descriptors = [os.open("/", os.O_RDONLY | os.O_DIRECTORY)]
     ancestors = []
@@ -51,7 +89,7 @@ def _resolve(path: Path, roots: tuple[Path, ...], hops=0):
                 destination = destination.joinpath(*path.parts[index + 2:])
                 resolved_target = False
                 try:
-                    with _resolve(destination, roots, hops + 1) as resolved:
+                    with _resolve(destination, roots, hops + 1, terminal_stat_only) as resolved:
                         resolved_target = True
                         yield resolved
                 except (FileNotFoundError, NotADirectoryError):
@@ -61,7 +99,7 @@ def _resolve(path: Path, roots: tuple[Path, ...], hops=0):
                 _same_entry(parent, component, metadata)
                 break
             current = next_path
-            if stat.S_ISDIR(metadata.st_mode):
+            if stat.S_ISDIR(metadata.st_mode) and not (terminal_stat_only and index == len(path.parts) - 2):
                 child = _open_directory(parent, component)
                 descriptors.append(child)
                 if _identity(os.fstat(child)) != _identity(metadata):
@@ -101,15 +139,27 @@ def _same_entry(parent: int, name: str, original: os.stat_result) -> None:
         raise ScanError("directory_changed")
 
 
-def _scan(directory: int, physical: Path, roots: tuple[Path, ...], active: set, skipped: dict) -> int:
+def _scan(
+    directory: int, physical: Path, roots: tuple[Path, ...], active: set, skipped: dict,
+    *, logical: Path | None = None, ignored: frozenset[Path] = frozenset(), local_roots: tuple[Path, ...] = (),
+    progress: Progress | None = None, is_local: bool = False,
+) -> int:
+    logical = physical if logical is None else logical
+    is_local = is_local or any(physical.is_relative_to(root) or logical.is_relative_to(root) for root in local_roots)
     before = os.fstat(directory)
     active = active | {_identity(before)}
     total = 0
     with os.scandir(directory) as entries:
         for entry in entries:
+            logical_child = logical / entry.name
+            physical_child = physical / entry.name
+            if logical_child in ignored:
+                continue
             metadata = entry.stat(follow_symlinks=False)
             if stat.S_ISREG(metadata.st_mode):
                 total += 1
+                if progress is not None:
+                    progress.advance(is_local or any(physical_child.is_relative_to(root) for root in local_roots))
             elif stat.S_ISDIR(metadata.st_mode):
                 child = _open_directory(directory, entry.name)
                 try:
@@ -119,20 +169,27 @@ def _scan(directory: int, physical: Path, roots: tuple[Path, ...], active: set, 
                     if _identity(opened) in active:
                         skipped["cycle"] = skipped.get("cycle", 0) + 1
                     else:
-                        total += _scan(child, physical / entry.name, roots, active, skipped)
+                        total += _scan(child, physical_child, roots, active, skipped,
+                                       logical=logical_child, ignored=ignored, local_roots=local_roots, progress=progress, is_local=is_local)
                     _same_entry(directory, entry.name, opened)
                 finally:
                     os.close(child)
             elif stat.S_ISLNK(metadata.st_mode):
+                target_regular = False
                 try:
-                    with _resolve(physical / entry.name, roots) as (child, target, resolved):
+                    with _resolve(physical_child, roots) as (child, target, resolved):
                         if stat.S_ISREG(target.st_mode):
                             total += 1
+                            target_regular = True
                         elif child is not None:
                             if _identity(target) in active:
                                 raise SkipLink("cycle")
-                            total += _scan(child, resolved, roots, active, skipped)
+                            total += _scan(child, resolved, roots, active, skipped,
+                                           logical=logical_child, ignored=ignored, local_roots=local_roots, progress=progress, is_local=is_local)
                     _same_entry(directory, entry.name, metadata)
+                    if target_regular and progress is not None:
+                        progress.advance(is_local or any(physical_child.is_relative_to(root) or resolved.is_relative_to(root)
+                                                        for root in local_roots))
                 except SkipLink as error:
                     reason = str(error)
                     skipped[reason] = skipped.get(reason, 0) + 1
@@ -142,9 +199,24 @@ def _scan(directory: int, physical: Path, roots: tuple[Path, ...], active: set, 
     return total
 
 
+def _local_targets(local_roots: tuple[Path, ...], roots: tuple[Path, ...]) -> tuple[Path, ...]:
+    """Identify local store aliases without opening or enumerating their contents."""
+    targets = set(local_roots)
+    for local in local_roots:
+        try:
+            with _resolve(local, roots, terminal_stat_only=True) as (_, _, physical):
+                targets.add(physical)
+        except (FileNotFoundError, NotADirectoryError, PermissionError, SkipLink):
+            # Missing/abnormal stores retain their layout identity without widening roots.
+            continue
+    return tuple(targets)
+
+
 def count(
     root: str, path: str, skipped: dict | None = None, *,
     allowed_roots: tuple[Path, ...] | None = None,
+    paths: tuple[str, ...] | None = None, local_roots: tuple[Path, ...] = (),
+    progress: Progress | None = None,
 ) -> int:
     """Count logical entries; skip abnormal links inside the allowed roots."""
     if not path.strip() or "\x00" in path or len(path) > 4096:
@@ -163,6 +235,14 @@ def count(
     requested = requested if requested.is_absolute() else trusted / requested
     if not any(requested.is_relative_to(allowed) for allowed in roots):
         raise ScanError("path_forbidden")
+    ignored = frozenset()
+    if paths is not None:
+        if not requested.is_relative_to(trusted):
+            raise ScanError("unsupported")
+        ignored = frozenset(trusted / item for item in paths)
+        if any(part in ignored for part in (requested, *requested.parents)):
+            return 0
+    local_roots = _local_targets(local_roots, roots)
     if skipped is None:
         skipped = {}
     scanning = False
@@ -171,7 +251,8 @@ def count(
             if directory is None:
                 raise ScanError("not_directory")
             scanning = True
-            return _scan(directory, physical, roots, set(), skipped)
+            return _scan(directory, physical, roots, set(), skipped,
+                         logical=requested, ignored=ignored, local_roots=local_roots, progress=progress)
     except SkipLink as error:
         reason = str(error)
         skipped[reason] = skipped.get(reason, 0) + 1
@@ -187,10 +268,30 @@ def count(
 
 
 def main() -> None:
+    buffer = None
+    progress = Progress()
     try:
+        if "--progress-fd" in sys.argv[4:]:
+            index = sys.argv.index("--progress-fd", 4)
+            buffer = mmap.mmap(int(sys.argv[index + 1]), PROGRESS_SIZE)
+            progress = Progress(buffer)
+            # COSEC: never scan before the parent owns the Process and explicitly releases it.
+            if sys.stdin.buffer.read(1) != START_SCAN:
+                raise ScanError("scan_failed")
         skipped = {}
         roots = tuple(Path(item) for item in json.loads(sys.argv[3])) if len(sys.argv) > 3 else None
-        result = {"file_count": count(sys.argv[1], sys.argv[2], skipped, allowed_roots=roots)}
+        options = {}
+        if buffer is not None or (len(sys.argv) > 4 and sys.argv[4] == "effective"):
+            # COSEC: parent-validated policy arrives over bounded stdin, never shell or argv.
+            payload = sys.stdin.buffer.read(6 * 1024 * 1024 + 65537)
+            if len(payload) > 6 * 1024 * 1024 + 65536:
+                raise ScanError("invalid_path")
+            policy = json.loads(payload)
+            options = {"paths": None if policy["paths"] is None else tuple(policy["paths"]),
+                       "local_roots": tuple(Path(item) for item in policy["local_roots"])}
+        result = {"file_count": count(sys.argv[1], sys.argv[2], skipped, allowed_roots=roots,
+                                      progress=progress, **options),
+                  "skills_local_file_count": progress.skills_local_total}
         if skipped:
             result["skipped_links"] = skipped
     except ScanError as error:
@@ -198,6 +299,13 @@ def main() -> None:
     except Exception:
         # 以下为安全注释COSEC：IPC 和日志都不输出原始异常或文件系统内部路径。
         result = {"error": "scan_failed"}
+    if "error" in result:
+        code = result["error"] if result["error"] in PROGRESS_ERRORS else "scan_failed"
+        progress.publish(2 + PROGRESS_ERRORS.index(code))
+    else:
+        progress.publish(1)
+    if buffer is not None:
+        buffer.close()
     print(json.dumps(result))
 
 

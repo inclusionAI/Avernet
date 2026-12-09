@@ -16,6 +16,7 @@
     reason = "test assertions intentionally fail fast"
 )]
 
+use bcs_edge_permission_store::memory::{MemoryEdgeGrantStore, MemoryPermissionProfileStore};
 use std::sync::Arc;
 
 use bcs_bot::BotCore;
@@ -73,7 +74,7 @@ impl Fixture {
         GroupManagement::new(
             self.group.clone(),
             self.registry.clone(),
-            Arc::new(bcs_friend::FriendCore::memory()),
+            Arc::new(MemoryEdgeGrantStore::new(Arc::new(MemoryPermissionProfileStore::new()))),
             self.relation.clone(),
             GroupConfig::default(),
             Arc::new(bcs_session::SessionManagementServiceImpl::new(

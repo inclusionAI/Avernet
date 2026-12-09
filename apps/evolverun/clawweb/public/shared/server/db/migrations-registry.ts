@@ -1,3 +1,4 @@
+import { workflowNotificationMigrations } from '../schema-workflow-notifications.js';
 import { migrations } from '../schema.js';
 import { workflowSnapshotMigrations } from '../schema-workflow-snapshot.js';
 import { ordinaryRunRequestMigrations } from '../schema-ordinary-run-request.js';
@@ -16,7 +17,7 @@ export function collectMigrations() {
   const registry = [
     ...migrations, ...workflowSnapshotMigrations, ...ordinaryRunRequestMigrations,
     ...aistudioTrainMigrations, ...distributedLockMigrations, ...approvalConsumptionMigrations,
-    ...approvalInputSnapshotMigrations, ...runRecoveryBatchMigrations,
+    ...approvalInputSnapshotMigrations, ...runRecoveryBatchMigrations, ...workflowNotificationMigrations,
   ].sort((left, right) => left.version - right.version);
   for (const { version } of aistudioTrainMigrations) {
     if (registry.filter(migration => migration.version === version).length !== 1) {
@@ -45,6 +46,11 @@ export function collectMigrations() {
   for (const { version } of [...retryAuditMigrations, ...retryAuditProducerMigrations, ...auditedRetryNodeMigrations]) {
     if (registry.filter(migration => migration.version === version).length > 1) {
       throw new Error(`Conflicting retry audit migration version ${version}`);
+    }
+  }
+  for (const { version } of workflowNotificationMigrations) {
+    if (registry.filter(migration => migration.version === version).length !== 1) {
+      throw new Error(`Conflicting workflow notification migration version ${version}`);
     }
   }
   return registry;

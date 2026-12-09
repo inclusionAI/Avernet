@@ -276,6 +276,7 @@ class ServiceBotModule(Module):
             injector.get(BotRepository), injector.get(RuntimeBindingResolutionService),
             injector.get(DeviceBindingRepository), injector.get(CollaboratorServiceProtocol),
             injector.get(FileCountRuntime), env_utils.get_current_env(),
+            injector.get(BuildIgnoreRepositoryProtocol), injector.get(EngineSandboxRegistry),
         )
 
     def configure(self, binder: Binder) -> None:

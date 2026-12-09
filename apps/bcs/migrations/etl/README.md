@@ -1,66 +1,44 @@
-# ETL: 好友关系 → 边权限 全量迁移
+# ETL: 好友关系 → 边权限 全量迁移（已退役）
 
-## 概述
+**状态：2026-12-08 起全部退役，不可执行。** 本目录只保留这份历史说明，作为设计
+与审计证据；原来的一次性迁移内容不再随仓库分发。
 
-把 System A（`ac_bot_friend`, 人→Bot）+ System B（`bcs_friendships`/`bcs_friend_requests`, Bot↔Bot）的历史好友数据迁移到 08-12 边权限表（`edge_grants`/`permission_profiles`/`permission_requests`）。`ac_bot_friend` 和 `bcs_friend_requests` 按关系维度取 latest-status 后迁移，避免历史流水中的旧状态污染新事实源。
+旧流程（Phase 0 补录 → Phase 2 全量 ETL → Phase 3 增量对账 → Phase 4 shadow →
+Phase 5 cutover）服务于「`ac_bot_friend` + `bcs_friendships`/`bcs_friend_requests` →
+`edge_grants`/`permission_profiles`/`permission_requests`」的数据迁移。该迁移已由用户
+于 2026-12-07 确认在线完成（见
+[退役设计稿](../../specs/2026-12-07-retire-legacy-friendship/spec.md) 的数据前提），
+旧好友链路随后收敛为边权限单链路，两张旧表随 SQLite 048 / MySQL 050
+退役迁移物理移除（[迁移总说明](../README.md#retiring-the-legacy-friendship-tables-sqlite-048--mysql-050)）。
 
-## 前置条件
+历史 ETL 还创建了三个持久 view：`v_ac_bot_map`、`v_ac_bot_friend_latest`、
+`v_bcs_friend_requests_latest`。删除脚本不会删除数据库中的 view；050 删表后，
+最后一个 view 会失效并导致 `mysqldump` 报 1356。独立的 MySQL
+`051_retire_legacy_friendship_etl_views.sql` 用 `DROP VIEW IF EXISTS` 清理这三个名字，
+兼容 view 有效、失效、缺失和部分清理状态，但不增加任何数据兼容/回填逻辑，也不改
+已冻结的 050、System A 源表或新链路数据。SQLite 不增加版本。应用程序不负责清理；
+按正常远端 DDL 流程执行后验证备份，见
+[051 清理与备份验证](../README.md#retiring-persistent-legacy-etl-views-mysql-051)。
 
-1. Phase 1 Build 已部署：五表 DDL（`014_edge_permission.sql`）已 apply + ensure 端点已上线。
-2. Phase 0 补录完成：所有 `ac_bots` 中的 bot 都已在 BCS 注册（`scripts/phase0_backfill_missing_bots.py`）。
-3. 备份：对 `ac_bot_friend`、`bcs_friendships`、`bcs_friend_requests`、`bcs_actor_relations` 做快照。
-4. 明确 System B SoR：好友关系以 `bcs_friendships` 为准；`bcs_actor_relations` 中 `is_creator=0` 的 bot↔bot 关系只作为镜像缓存，不单独迁移。脚本会输出镜像 drift 检查，非 0 时必须先人工修复或补充迁移来源。
+因此，本目录不再提供任何上线或对账步骤：
 
-## 执行步骤
+- 全量 ETL 与增量对账 SQL（原 `full_etl_friend_migration.sql` /
+  `incremental_reconciliation.sql`）已删除。它们以旧双写时代的表结构为前提，重跑只会
+  污染已退役语义；历史原文保留在 git 历史中。
+- Phase 0 补录脚本 `phase0_backfill_missing_bots.py` 已删除：除本退役流程外没有任何
+  独立消费者（CI、Singlebox、Backend 均无引用，其自身注释也把用途绑定在本迁移的
+  Phase 0/Installment 5 上）。它读写的 `ac_bots.ext.bcs.bot_uuid` 映射不再由新的
+  对账步骤消费。
+- Singlebox shadow-compare 可执行入口（原
+  `singlebox/apps/bcs/shadow_compare_friend_checks.py`）已随旧存储删除一并退役：旧读不再
+  存在，新旧读比对没有第二侧可比。
 
-### Phase 0: 补录缺失 bot
+当前的发布与回滚边界以 [交接记录](../../specs/2026-12-07-retire-legacy-friendship/rollback-handoff.md)
+为准：回滚分界是第一笔不再镜像的关系变更，不是 DROP；越界或已删表一律不得直接回切。
 
-```bash
-BCS_BASE_URL=http://localhost:21000 \
-BCS_SERVICE_KEY=<admin-key> \
-DB_HOST=<mysql> DB_USER=<user> DB_PASSWORD=<pw> DB_NAME=<db> \
-python3 scripts/phase0_backfill_missing_bots.py --env prod --dry-run   # 先看有多少缺失
-python3 scripts/phase0_backfill_missing_bots.py --env prod              # 执行补录
-```
+需要历史上下文时读：
 
-### Phase 2: 全量 ETL
-
-```sql
--- 替换 <your_database> 为目标数据库名
--- 按 env 分批；所有 INSERT IGNORE 幂等可重跑
-USE <your_database>;
-SOURCE src/bcs/migrations/etl/full_etl_friend_migration.sql;
-```
-
-脚本顺序（在同一文件中）：
-0. default profile 批量 seed（每 bot 一条 wildcard-allow）
-1. bot_uuid 映射视图 `v_ac_bot_map` + latest-status 视图 `v_ac_bot_friend_latest` / `v_bcs_friend_requests_latest`
-2. System A latest ACCEPTED → 人→Bot 边 (1 条) + approved request
-3. System A latest PENDING/REJECTED/CANCELLED → permission_requests (无 edge)
-4. System B `bcs_friendships` → Bot↔Bot 双向 2 边 + 2 approved requests
-5. System B latest `bcs_friend_requests` pending/rejected → permission_requests
-
-### 对账
-
-文件末尾的 reconciliation 查询验证，输出字段尽量统一为 `check_name/env/old_count/new_count/diff/result` 或 `check_name/env/*_count/result`：
-- `bcs_actor_relations` 镜像 drift 必须为 0
-- System A bot 映射 orphan 必须为 0
-- System B friendship orphan bot 必须为 0
-- 人→Bot 边数 = `ac_bot_friend` latest ACCEPTED 数（按 env）
-- Bot↔Bot 边数 = `bcs_friendships` × 2（按 env）
-- default profile 覆盖 = `bcs_bots` 数（按 env）
-- System B latest accepted request 必须存在对应 `bcs_friendships`
-- System B latest 非 accepted request 不应仍存在 `bcs_friendships`
-- approved request 必须有对应 approved edge
-- approved edge 必须有对应 approved request
-- 非 approved request 不应挂 approved edge
-
-### 重放
-
-所有 INSERT 用 `INSERT IGNORE` + 自然键/临时映射表 → 可重跑。第二次跑 `affected_rows=0`，计数不变。
-
-## 后续
-
-- Phase 3 增量对账：手动重跑全量 ETL 拾取新增，再执行 `incremental_reconciliation.sql` 做 latest-status 双向 reconciliation（UPDATE + REVOKE）。
-- Phase 4 shadow（Installment 5）：新读 vs 旧读并行比对。
-- Phase 5 cutover + 退役（Installment 6）：翻转读写到 BCS → 旧冻结 → drop 旧表。
+- [2026-11-11 edge-friend cutover spec](../../specs/2026-11-11-edge-friend-cutover/spec.md) ——
+  旧 cutover 阶段的镜像/兼容设计。
+- [2026-12-07 retire legacy friendship spec](../../specs/2026-12-07-retire-legacy-friendship/spec.md) ——
+  本次单链路收敛与退役验收。

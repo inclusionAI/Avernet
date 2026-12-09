@@ -9,9 +9,10 @@ use bcs_db_api::{
     DbError, DbExecuteResult, DbHealth, DbPlugin, DbResult, DbRow, DbStatement, DbTransactionStep,
     DbTransactionStepResult, DbValue,
 };
-use bcs_friend::FriendCore;
 use bcs_group::{GroupConfig, GroupCore, GroupManagement, MemoryGroupRepo};
 use bcs_group_store::MySqlGroupStore;
+use bcs_edge_permission_store::memory::{MemoryEdgeGrantStore, MemoryPermissionProfileStore};
+use bcs_service_api::port::repo::{EdgeGrantRepoPort, PermissionProfileRepoPort};
 use bcs_relation::RelationCore;
 use bcs_service_api::application::v1::{
     ApplicationError, AuthenticatedBotIdentity, AuthenticatedCaller, AuthenticatedUserIdentity,
@@ -29,7 +30,7 @@ use bcs_service_api::{
     ChannelBindingCleanupPort, CollaborationDefinition, CollaborationDefinitionRef,
     CollaborationRuntimeError, CollaborationRuntimeService, ConfigureGroupRuntimeCommand,
     ConfigureGroupRuntimeOutcome, CreateOrReactivateCommand, CreateOrReactivateOutcome,
-    DefaultDelivery, DefinitionYamlSource, FriendCoreService, FriendRepoPort, Group,
+    DefaultDelivery, DefinitionYamlSource, Group,
     GroupCollaborationDefinitionView, GroupCoreService, GroupHistoryCommand, GroupHistoryResult,
     GroupMessageHistoryService, GroupStrategy, GroupUseCaseError, HandleBotTerminalEventCommand,
     HandleBotTerminalEventOutcome, NewSessionParams, Participant, ParticipantMode, ParticipantRole,
@@ -48,6 +49,9 @@ use bcs_app_group::{GroupProvisioningReconciler, GroupServiceImpl};
 #[path = "v1_group_service/create_notify_mode.rs"]
 mod create_notify_mode;
 
+#[path = "v1_group_service/edge_only.rs"]
+mod edge_only;
+
 /// A live Human ACTOR row on the shared bots registry (the
 /// authority guards' Human existence source).
 async fn ensure_human_actor(fixture: &Fixture, user_id: &str) {
@@ -64,7 +68,8 @@ struct Fixture {
     service: GroupServiceImpl,
     groups: Arc<GroupCore>,
     bots: Arc<BotCore>,
-    friends: Arc<FriendCore>,
+    profiles: Arc<dyn PermissionProfileRepoPort>,
+    edge_grants: Arc<dyn EdgeGrantRepoPort>,
     relation: Arc<RelationCore>,
     sessions: Arc<SessionManagementServiceImpl>,
     /// The authority store backing the Group facade's
@@ -100,8 +105,34 @@ impl Fixture {
         Self::build(Some(runtime), None, None).await
     }
 
-    async fn new_with_friends(friends: Arc<FriendCore>) -> Self {
-        Self::build(None, Some(friends), None).await
+    async fn new_with_failing_edge_grants() -> Self {
+        Self::build(None, Some(Arc::new(FailingEdgeGrantRepo)), None).await
+    }
+
+    /// ONE approved PermissionProfile edge from `a` to `b`'s ACTIVE
+    /// default profile (`dev` env): the exact live-edge shape Connect
+    /// writes, seeded straight into the shared stores.
+    async fn befriend(&self, a: &str, b: &str) {
+        let profile = self
+            .profiles
+            .ensure_default_profile(b, "dev")
+            .await
+            .expect("befriend default profile");
+        self.edge_grants
+            .insert_grant(bcs_domain::edge_permission::EdgeGrant {
+                edge_id: 0,
+                env: "dev".into(),
+                from_id: a.into(),
+                to_id: b.into(),
+                grant_kind: bcs_domain::edge_permission::GrantKind::PermissionProfile,
+                grant_ref_id: profile,
+                rules: None,
+                status: bcs_domain::edge_permission::EdgeStatus::Approved,
+                originator_policy_type: Default::default(),
+                originator_policy_data: None,
+            })
+            .await
+            .expect("befriend friend edge");
     }
 
     async fn new_with_bots(bots: Arc<BotCore>) -> Self {
@@ -113,7 +144,8 @@ impl Fixture {
         let groups = Arc::new(GroupCore::with_repo(group_repo.clone()));
         let bots = Arc::new(BotCore::memory());
         let relation = Arc::new(RelationCore::memory());
-        let friends = Arc::new(FriendCore::memory().with_relation(relation.clone()));
+        let profiles = Arc::new(MemoryPermissionProfileStore::new());
+        let edge_grants = Arc::new(MemoryEdgeGrantStore::new(profiles.clone()));
         let sessions = Arc::new(SessionManagementServiceImpl::new(
             Arc::new(MemorySessionRepo::new()),
             group_repo,
@@ -124,7 +156,7 @@ impl Fixture {
             GroupManagement::new(
                 groups.clone(),
                 bots.clone(),
-                friends.clone(),
+                edge_grants.clone(),
                 relation.clone(),
                 GroupConfig::default(),
                 sessions.clone(),
@@ -138,7 +170,8 @@ impl Fixture {
         let service = GroupServiceImpl::new(
             groups.clone(),
             bots.clone(),
-            friends.clone(),
+            edge_grants.clone(),
+            "dev".to_string(),
             sessions.clone(),
             management,
         )
@@ -149,7 +182,8 @@ impl Fixture {
             service,
             groups,
             bots,
-            friends,
+            profiles,
+            edge_grants,
             relation: relation.clone(),
             sessions,
             authority_repo,
@@ -163,7 +197,8 @@ impl Fixture {
         let groups = Arc::new(GroupCore::with_repo(group_repo.clone()));
         let bots = Arc::new(BotCore::memory());
         let relation = Arc::new(RelationCore::memory());
-        let friends = Arc::new(FriendCore::memory().with_relation(relation.clone()));
+        let profiles = Arc::new(MemoryPermissionProfileStore::new());
+        let edge_grants = Arc::new(MemoryEdgeGrantStore::new(profiles.clone()));
         let sessions = Arc::new(SessionManagementServiceImpl::new(
             Arc::new(MemorySessionRepo::new()),
             group_repo,
@@ -174,7 +209,7 @@ impl Fixture {
             GroupManagement::new(
                 groups.clone(),
                 bots.clone(),
-                friends.clone(),
+                edge_grants.clone(),
                 relation.clone(),
                 GroupConfig::default(),
                 sessions.clone(),
@@ -189,7 +224,8 @@ impl Fixture {
         let service = GroupServiceImpl::new(
             groups.clone(),
             bots.clone(),
-            friends.clone(),
+            edge_grants.clone(),
+            "dev".to_string(),
             sessions.clone(),
             management,
         )
@@ -201,7 +237,8 @@ impl Fixture {
             service,
             groups,
             bots,
-            friends,
+            profiles,
+            edge_grants,
             relation,
             sessions,
             authority_repo,
@@ -210,23 +247,25 @@ impl Fixture {
 
     async fn build(
         runtime: Option<Arc<dyn CollaborationRuntimeService>>,
-        friends: Option<Arc<FriendCore>>,
+        edge_grants: Option<Arc<dyn EdgeGrantRepoPort>>,
         bots: Option<Arc<BotCore>>,
     ) -> Self {
-        Self::build_with_group_repo(runtime, friends, bots, Arc::new(MemoryGroupRepo::new())).await
+        Self::build_with_group_repo(runtime, edge_grants, bots, Arc::new(MemoryGroupRepo::new())).await
     }
 
     async fn build_with_group_repo(
         runtime: Option<Arc<dyn CollaborationRuntimeService>>,
-        friends: Option<Arc<FriendCore>>,
+        edge_grants: Option<Arc<dyn EdgeGrantRepoPort>>,
         bots: Option<Arc<BotCore>>,
         group_repo: Arc<dyn bcs_service_api::port::repo::GroupRepoPort>,
     ) -> Self {
         let groups = Arc::new(GroupCore::with_repo(group_repo.clone()));
         let bots = bots.unwrap_or_else(|| Arc::new(BotCore::memory()));
         let relation = Arc::new(RelationCore::memory());
-        let friends = friends
-            .unwrap_or_else(|| Arc::new(FriendCore::memory().with_relation(relation.clone())));
+        let profiles = Arc::new(MemoryPermissionProfileStore::new());
+        let edge_grants = edge_grants.unwrap_or_else(|| {
+            Arc::new(MemoryEdgeGrantStore::new(profiles.clone()))
+        });
         let sessions = Arc::new(SessionManagementServiceImpl::new(
             Arc::new(MemorySessionRepo::new()),
             group_repo,
@@ -237,7 +276,7 @@ impl Fixture {
             GroupManagement::new(
                 groups.clone(),
                 bots.clone(),
-                friends.clone(),
+                edge_grants.clone(),
                 relation.clone(),
                 GroupConfig::default(),
                 sessions.clone(),
@@ -251,7 +290,8 @@ impl Fixture {
         let mut service = GroupServiceImpl::new(
             groups.clone(),
             bots.clone(),
-            friends.clone(),
+            edge_grants.clone(),
+            "dev".to_string(),
             sessions.clone(),
             management,
         )
@@ -266,7 +306,8 @@ impl Fixture {
             service,
             groups,
             bots,
-            friends,
+            profiles,
+            edge_grants,
             relation,
             sessions,
         }
@@ -284,7 +325,8 @@ impl Fixture {
         let groups = Arc::new(GroupCore::with_repo(group_repo.clone()));
         let bots = Arc::new(BotCore::memory());
         let relation = Arc::new(RelationCore::memory());
-        let friends = Arc::new(FriendCore::memory().with_relation(relation.clone()));
+        let profiles = Arc::new(MemoryPermissionProfileStore::new());
+        let edge_grants = Arc::new(MemoryEdgeGrantStore::new(profiles.clone()));
         let concrete_sessions = Arc::new(SessionManagementServiceImpl::new(
             Arc::new(MemorySessionRepo::new()),
             group_repo,
@@ -295,7 +337,7 @@ impl Fixture {
             GroupManagement::new(
                 groups.clone(),
                 bots.clone(),
-                friends.clone(),
+                edge_grants.clone(),
                 relation.clone(),
                 GroupConfig::default(),
                 concrete_sessions.clone(),
@@ -309,7 +351,8 @@ impl Fixture {
         let mut service = GroupServiceImpl::new(
             groups.clone(),
             bots.clone(),
-            friends.clone(),
+            edge_grants.clone(),
+            "dev".to_string(),
             sessions,
             management,
         )
@@ -323,7 +366,8 @@ impl Fixture {
             service,
             groups,
             bots,
-            friends,
+            profiles,
+            edge_grants,
             relation,
             sessions: concrete_sessions,
             authority_repo,
@@ -465,61 +509,52 @@ impl DbPlugin for DriverThenFailingDb {
     }
 }
 
-struct FailingFriendRepo;
+/// Every friend read fails: admission surfaces the storage failure,
+/// never a swallow-as-false deny.
+struct FailingEdgeGrantRepo;
 
 #[async_trait]
-impl FriendRepoPort for FailingFriendRepo {
-    async fn list_friends(&self, _bot_id: &str) -> ServiceResult<Vec<String>> {
-        Err(ServiceError::InternalError(
-            "friend store unavailable".into(),
-        ))
+impl EdgeGrantRepoPort for FailingEdgeGrantRepo {
+    async fn list_active_grants(&self, _: &str, _: &str, _: &str) -> Vec<bcs_domain::edge_permission::EdgeGrant> {
+        Vec::new()
     }
 
-    async fn are_friends(&self, _bot_a: &str, _bot_b: &str) -> ServiceResult<bool> {
-        Err(ServiceError::InternalError(
-            "friend store unavailable".into(),
-        ))
+    async fn is_authorized(&self, _: &str, _: &str, _: &str) -> bool {
+        false
     }
 
-    async fn add_friendship(&self, _bot_a: &str, _bot_b: &str) -> ServiceResult<()> {
-        Err(ServiceError::InternalError(
-            "friend store unavailable".into(),
-        ))
+    async fn find_friend_peers(
+        &self,
+        _: &str,
+        _: &str,
+        _: &[String],
+    ) -> ServiceResult<std::collections::HashSet<String>> {
+        Err(ServiceError::InternalError("edge store unavailable".into()))
     }
 
-    async fn remove_all_friendships(&self, _bot_id: &str) -> ServiceResult<usize> {
-        Err(ServiceError::InternalError(
-            "friend store unavailable".into(),
-        ))
-    }
-}
-
-#[derive(Default)]
-struct FirstFriendCheckThenFailingRepo {
-    checks: AtomicUsize,
-}
-
-#[async_trait]
-impl FriendRepoPort for FirstFriendCheckThenFailingRepo {
-    async fn list_friends(&self, _bot_id: &str) -> ServiceResult<Vec<String>> {
-        Ok(Vec::new())
+    async fn list_friends(&self, _: &str, _: &str) -> ServiceResult<Vec<String>> {
+        Err(ServiceError::InternalError("edge store unavailable".into()))
     }
 
-    async fn are_friends(&self, _bot_a: &str, _bot_b: &str) -> ServiceResult<bool> {
-        if self.checks.fetch_add(1, Ordering::SeqCst) == 0 {
-            return Ok(true);
-        }
-        Err(ServiceError::InternalError(
-            "friend store unavailable after validation".into(),
-        ))
+    async fn list_friends_paginated(
+        &self,
+        _: &str,
+        _: &str,
+        _: bcs_service_api::port::repo::edge_grant::FriendListQuery,
+    ) -> ServiceResult<bcs_service_api::port::repo::edge_grant::FriendIdsPage> {
+        Err(ServiceError::InternalError("edge store unavailable".into()))
     }
 
-    async fn add_friendship(&self, _bot_a: &str, _bot_b: &str) -> ServiceResult<()> {
-        Ok(())
+    async fn insert_grant(&self, _: bcs_domain::edge_permission::EdgeGrant) -> ServiceResult<u64> {
+        Err(ServiceError::InternalError("edge store unavailable".into()))
     }
 
-    async fn remove_all_friendships(&self, _bot_id: &str) -> ServiceResult<usize> {
-        Ok(0)
+    async fn revoke_grant(&self, _: u64, _: &str) -> ServiceResult<()> {
+        Err(ServiceError::InternalError("edge store unavailable".into()))
+    }
+
+    async fn get_default_profile_id(&self, _: &str, _: &str) -> Option<u64> {
+        None
     }
 }
 

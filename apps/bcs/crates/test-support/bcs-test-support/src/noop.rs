@@ -107,73 +107,6 @@ impl DeliveryPolicyBlockInstrumentationHook for NoopDeliveryPolicyBlockInstrumen
 }
 
 #[derive(Debug, Default)]
-pub struct NoopFriendCoreService;
-
-#[async_trait]
-impl FriendCoreService for NoopFriendCoreService {
-    async fn list_friends(&self, _bot_id: &str) -> Vec<String> {
-        Vec::new()
-    }
-
-    async fn are_friends(&self, _bot_a: &str, _bot_b: &str) -> bool {
-        false
-    }
-
-    async fn are_all_friends(&self, _bot_id: &str, others: &[String]) -> ServiceResult<()> {
-        if others.is_empty() {
-            Ok(())
-        } else {
-            Err(ServiceError::NotFriends(others.to_vec()))
-        }
-    }
-
-    async fn add_friendship(&self, _bot_a: &str, _bot_b: &str) -> ServiceResult<()> {
-        Ok(())
-    }
-
-    async fn remove_all_friendships(&self, _bot_id: &str) -> ServiceResult<usize> {
-        Ok(0)
-    }
-}
-
-#[derive(Debug, Default)]
-pub struct NoopFriendRequestCoreService;
-
-#[async_trait]
-impl FriendRequestCoreService for NoopFriendRequestCoreService {
-    async fn create_request(&self, _from_bot: &str, _to_bot: &str) -> ServiceResult<FriendRequest> {
-        Err(ServiceError::InternalError(
-            "Noop implementation".to_string(),
-        ))
-    }
-
-    async fn accept_request(&self, _request_id: &str) -> ServiceResult<()> {
-        Ok(())
-    }
-
-    async fn reject_request(&self, _request_id: &str) -> ServiceResult<()> {
-        Ok(())
-    }
-
-    async fn get_request(&self, request_id: &str) -> ServiceResult<FriendRequest> {
-        Err(ServiceError::FriendRequestNotFound(request_id.to_string()))
-    }
-
-    async fn list_requests(
-        &self,
-        _bot_id: &str,
-        _direction: FriendRequestDirection,
-        _status_filter: Option<FriendRequestStatus>,
-    ) -> Vec<FriendRequest> {
-        Vec::new()
-    }
-
-    async fn cancel_pending_requests(&self, _bot_id: &str) -> ServiceResult<usize> {
-        Ok(0)
-    }
-}
-
-#[derive(Debug, Default)]
 pub struct NoopBotRegistryCoreService;
 
 #[async_trait]
@@ -208,6 +141,17 @@ impl BotRegistryCoreService for NoopBotRegistryCoreService {
 
     async fn list_bots_by_creator(&self, _created_by: &str) -> Vec<RegisteredBot> {
         Vec::new()
+    }
+
+    async fn list_bots_by_name_and_cooperatable_with(
+        &self,
+        _name: &str,
+        _bot_uuid: &str,
+        _cooperatable_only: bool,
+        _offset: usize,
+        _limit: usize,
+    ) -> ServiceResult<(Vec<(RegisteredBot, bool)>, usize)> {
+        Ok((Vec::new(), 0))
     }
 
     async fn discover(&self, _query: &str) -> Vec<RegisteredBot> {
@@ -815,18 +759,6 @@ impl RelationCoreService for NoopRelationCoreService {
         ))
     }
 
-    async fn add_friend_edges(&self, _a: &str, _b: &str, _env: &str) -> ServiceResult<()> {
-        Ok(())
-    }
-
-    async fn remove_friend_edges(&self, _a: &str, _b: &str, _env: &str) -> ServiceResult<()> {
-        Ok(())
-    }
-
-    async fn remove_all_friend_edges(&self, _actor_id: &str, _env: &str) -> ServiceResult<()> {
-        Ok(())
-    }
-
     async fn add_relation_edge(
         &self,
         _caller: &str,
@@ -836,13 +768,6 @@ impl RelationCoreService for NoopRelationCoreService {
         Ok(())
     }
 
-    async fn list_friends_via_relation(
-        &self,
-        _actor_id: &str,
-        _env: &str,
-    ) -> ServiceResult<Vec<String>> {
-        Ok(Vec::new())
-    }
 }
 
 #[derive(Debug, Default)]
@@ -1567,20 +1492,20 @@ pub struct NoopActorDirectoryService;
 
 #[async_trait]
 impl ActorDirectoryService for NoopActorDirectoryService {
-    async fn list_actors(&self, _command: ActorListCommand) -> ActorListResult {
-        ActorListResult {
+    async fn list_actors(&self, _command: ActorListCommand) -> ServiceResult<ActorListResult> {
+        Ok(ActorListResult {
             bots: Vec::new(),
             total: 0,
-        }
+        })
     }
 
-    async fn search_actors(&self, _command: ActorSearchCommand) -> ActorSearchResult {
-        ActorSearchResult {
+    async fn search_actors(&self, _command: ActorSearchCommand) -> ServiceResult<ActorSearchResult> {
+        Ok(ActorSearchResult {
             bots: Vec::new(),
             context: ActorSearchContext {
                 recommend_response: None,
             },
-        }
+        })
     }
 
     async fn update_actor_status_for_caller(

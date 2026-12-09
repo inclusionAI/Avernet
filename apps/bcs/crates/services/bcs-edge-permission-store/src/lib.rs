@@ -23,7 +23,7 @@ pub use authority::DbBotAuthorityStore;
 /// `bcs-bot-store`'s registration composites, never executed here.
 pub use authority::lifecycle;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -36,7 +36,7 @@ pub use bcs_service_api::port::repo::EdgeGrantRepoPort;
 use bcs_service_api::port::repo::edge_grant::{FriendIdsPage, FriendListQuery};
 use bcs_domain::ActorKind;
 pub use bcs_service_api::port::repo::PermissionProfileRepoPort;
-pub use bcs_service_api::port::repo::PermissionRequestRepoPort;
+pub use bcs_service_api::port::repo::{ConnectCreationOutcome, ConnectDecisionCommand, ConnectDecisionOutcome, PermissionRequestRepoPort};
 pub use bcs_service_api::port::repo::BotActorConfigRepoPort;
 use bcs_service_api::{ServiceError, ServiceResult};
 use sha2::{Digest, Sha256};
@@ -55,11 +55,15 @@ pub use edge_grants::DbEdgeGrantStore;
 mod profiles;
 pub use profiles::DbPermissionProfileStore;
 mod requests;
+mod connect_write;
 pub use requests::DbPermissionRequestStore;
 mod bot_config;
 pub use bot_config::DbBotActorConfigStore;
 mod mapping;
 use mapping::*;
+/// Pure friendship SQL constructors shared with the Bot store.
+pub mod friend_queries;
+pub use friend_queries::friend_peers_cte;
 
 #[cfg(test)]
 mod tests;

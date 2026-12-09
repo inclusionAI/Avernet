@@ -161,7 +161,7 @@ compatibility, not as an admin requirement. No `/products` or public `/openapi/v
 alias is added.
 
 **Access impact:** any authenticated human who can reach this route can replace
-any Profile config in the connected database, including another tenant's
+any **legacy** Profile config in the connected database, including another tenant's
 production-labeled ONLINE Profile. Login is not target-level authorization.
 Deployments must account for this capability at ingress; the internal URL alone
 does not limit who can reach it. Other endpoints and admin permissions are
@@ -177,6 +177,8 @@ strict compiler validates schema, composition/policy limits and the Stage DAG;
 unknown JSON fields, duplicate YAML keys, blank/invalid config and content above
 65,535 UTF-8 bytes fail with 422. The 2 MiB pre-parse request guard remains active.
 The supplied YAML is stored verbatim, including comments and formatting.
+Non-legacy execution-engine rows (including config@3 DSL Profiles) fail with 422
+before any write; this endpoint cannot downgrade them to config@1/@2.
 
 ```json
 {

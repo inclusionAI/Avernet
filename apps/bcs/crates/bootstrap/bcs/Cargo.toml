@@ -181,7 +181,6 @@ bcs-security-gateway-local = { workspace = true }
 bcs-fusion      = { workspace = true }
 bcs-fuse-client = { workspace = true }
 bcs-leader-election = { workspace = true }
-bcs-friend      = { workspace = true }
 bcs-relation    = { workspace = true }
 bcs-system-message = { workspace = true }
 bcs-secret   = { workspace = true }
@@ -207,7 +206,6 @@ bcs-provider-http = { workspace = true }
 bcs-a2a-http = { workspace = true }
 bcs-app-a2a-bot = { workspace = true }
 bcs-bot-store = { workspace = true }
-bcs-friend-store = { workspace = true }
 bcs-group-store = { workspace = true }
 bcs-group-context-store = { workspace = true }
 # Noop edge-permission service impls back the `connect`/`admission`

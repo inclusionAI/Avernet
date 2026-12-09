@@ -1,5 +1,16 @@
 # Relational business storage — implementation boundary
 
+## Scope: retained runtime and optional DSL engine
+
+The five-table/no-persisted-attempt description below is the retained legacy
+runtime contract. Explicit `collaboration_dsl_v1` instances instead use the
+[DSL UoW and additive schema](../collaboration_runtime/README.md#persistence-and-rollout-reads),
+including the existing Task table, new dispatch/template tables and isolated
+`collaboration_dsl.*` journal. New nullable columns leave legacy rows unchanged;
+legacy readers/scanners reject or exclude DSL engines. No running instance or
+Profile is converted automatically.
+
+
 Owner: Backend context_collab L6. The ProductProfileService creation/read seam is
 now wired through [ProductBusinessRepositoryAdapter](product_business_repository_adapter.py)
 to these five business tables. Profile/Collet creation, authorized reads, synchronous

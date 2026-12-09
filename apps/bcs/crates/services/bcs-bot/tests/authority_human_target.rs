@@ -20,7 +20,7 @@ async fn cannot_delete_human_who_owns_live_bot() {
         } },
     }).await.unwrap();
     let hook = bcs_test_support::bot_authority::authority_hook_for(repo.clone());
-    let app = Bot::new(core.clone()).with_bot_core(core.clone()).with_bot_authority(hook);
+    let app = Bot::new(core.clone(), Arc::new(bcs_test_support::NoopEdgeGrantRepo)).with_bot_core(core.clone()).with_bot_authority(hook);
     let result = app.leave_bot(BotLeaveCommand { caller_actor_id: Some("human_alice".into()),
         human_actor_id: Some("human_alice".into()), bot_id: "human_alice".into() }).await;
     assert!(result.is_err(), "must reject removal of the owner Human while its owned Bot is live");

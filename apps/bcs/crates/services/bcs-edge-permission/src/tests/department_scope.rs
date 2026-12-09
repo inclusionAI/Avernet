@@ -175,7 +175,7 @@ use super::*;
         assert!(res.auto_accepted);
         assert_eq!(res.edge_ids.len(), 1);
         assert_eq!(res.request_ids.len(), 1);
-        assert!(eg.has_friend_edge("human_1", "x:pub", "dev").await);
+        assert!(eg.has_friend_edge("human_1", "x:pub", "dev").await.unwrap());
         let active = eg.list_active_grants("human_1", "x:pub", "dev").await;
         assert_eq!(active.len(), 1, "public auto should create a durable edge");
         let r = rq.get(&res.request_ids[0], "dev").await.expect("approved req");

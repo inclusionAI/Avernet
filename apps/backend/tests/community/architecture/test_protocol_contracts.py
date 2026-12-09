@@ -16,6 +16,7 @@ the local impl is the executable spec, and the suite exercises an
 upper-layer consumer with the local impl injected via the ``world``
 fixture. See ``docs/arch/protocol-contract-tests.md``.
 """
+
 from __future__ import annotations
 
 import ast
@@ -29,7 +30,7 @@ from agentclaw.community.plugin_api.base import Plugin
 
 
 _THIS_FILE = pathlib.Path(__file__).resolve()
-_BACKEND_ROOT = _THIS_FILE.parents[3]              # .../apps/backend
+_BACKEND_ROOT = _THIS_FILE.parents[3]  # .../apps/backend
 # B11: the contract suites split into the community and corp test trees.
 _CONTRACTS_DIRS = (
     _BACKEND_ROOT / "tests" / "community" / "contracts",
@@ -64,6 +65,7 @@ def _discover_plugin_modules() -> set[str]:
     domain-specific protocol does not silently drop its contract gate.
     """
     import agentclaw.community.plugin_api as pkg
+
     modules: set[str] = set()
     module_names = [
         mod_info.name
@@ -80,7 +82,11 @@ def _discover_plugin_modules() -> set[str]:
                 continue
             if getattr(obj, "__module__", None) != mod.__name__:
                 continue
-            if Plugin in getattr(obj, "__mro__", ()):
+            if (
+                Plugin in getattr(obj, "__mro__", ())
+                or name in _NESTED_PLUGIN_MODULES
+                and getattr(obj, "_is_protocol", False)
+            ):
                 modules.add(name)
                 break
     return modules
@@ -93,8 +99,9 @@ def _suite_has_test(path: pathlib.Path) -> bool:
     except (SyntaxError, OSError):
         return False
     for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
-                and node.name.startswith("test_"):
+        if isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef)
+        ) and node.name.startswith("test_"):
             return True
     return False
 
@@ -135,3 +142,16 @@ def test_no_stale_exemptions():
             "EXEMPT_PROTOCOLS contains entries that aren't real plugin modules — "
             "typo or removed Protocol:\n  " + "\n  ".join(stale)
         )
+
+
+@pytest.mark.parametrize(
+    "protocol_name", ["CollaborationHost", "CollaborationCandidateScopeHook"]
+)
+def test_task_collaboration_protocols_have_a_consumer_contract_suite(protocol_name):
+    module = importlib.import_module(
+        "agentclaw.community.core.task.context_collab.collaboration"
+    )
+    protocol = getattr(module, protocol_name)
+    assert protocol.__module__ == module.__name__
+    assert getattr(protocol, "_is_protocol", False)
+    assert _suite_has_test(_CONTRACTS_DIRS[0] / "test_collaboration.py")

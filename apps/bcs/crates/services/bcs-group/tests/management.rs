@@ -10,7 +10,7 @@ use bcs_service_api::{
     BotRuntimeConnectionService, BotRuntimeDisconnectCommand, BotRuntimeStatusCommand,
     BotRuntimeStatusOutcome, BotUseCaseError, CanResolveInteraction, CanResolveInteractionCommand,
     DefaultDelivery, DmCreateCommand,
-    EnsureOwnerEdgesResult, FriendCoreService, Group, GroupDetailCommand,
+    EnsureOwnerEdgesResult, Group, GroupDetailCommand,
     HumanMentionNotifyMode,
     GroupAddMemberCommand, GroupCreateCommand, GroupCreateParticipantCommand, GroupDeleteCommand, GroupRemoveMemberCommand,
     GroupListCommand, GroupManagementService, GroupParticipantModeCommand,
@@ -37,8 +37,6 @@ mod builders;
 mod session_support;
 #[path = "management/support/registry.rs"]
 mod registry_support;
-#[path = "management/support/friend.rs"]
-mod friend_support;
 #[path = "management/support/relation.rs"]
 mod relation_support;
 #[path = "management/support/runtime.rs"]
@@ -48,7 +46,6 @@ use fixture::Fixture;
 use builders::{bot, create_cmd, human, participant};
 use session_support::{StaticSessionManagement, test_session};
 use registry_support::FakeRegistry;
-use friend_support::FakeFriendCoreService;
 use relation_support::FakeRelationCoreService;
 use runtime_support::FakeBotRuntimeConnectionService;
 
@@ -65,10 +62,14 @@ mod query_projections;
 mod query_lists;
 #[path = "management/members.rs"]
 mod members;
+#[path = "management/reachability_policy.rs"]
+mod reachability_policy;
 #[path = "management/mutations.rs"]
 mod mutations;
 #[path = "management/dm.rs"]
 mod dm;
+#[path = "management/edge_only.rs"]
+mod edge_only;
 #[path = "management/deletion.rs"]
 mod deletion;
 #[path = "management/visibility.rs"]

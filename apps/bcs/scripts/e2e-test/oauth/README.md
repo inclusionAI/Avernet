@@ -59,18 +59,20 @@ codes live only in a temporary directory/in memory and are not artifacts.
 - Friend-connect surface (memory only, `friend_surface.py`): the memory-mode
   companion is the only e2e runtime wiring the edge-permission in-memory
   stores behind the real `DbConnectService`. The scenario registers fresh
-  bots via real human logins and drives the new friend framework full link
+  bots via real human logins and drives the friend framework full link
   with assertions: legacy `/friends/*` create -> duplicate-pending echo ->
   pending inbox -> receiver-only accept/reject (wrong caller 403) -> edges on
   `/openapi/v1/collaboration/friend-connections` and legacy friend list -> accepted/
   rejected projections -> already-friends idempotency -> unknown target 404,
-  a v1 withdrawal read back from the sender’s cancelled requests,
-  plus the v1 openapi friendship surface (owner-scoped create/list, non-owner
-  403, owner accept/reject read back from the decided store row with DB-managed
-  timestamps, and the connect-backed friendship delete). This keeps the
+  plus the v1 openapi friend-connection surface under
+  `/openapi/v1/collaboration/friend-connections[..]` (owner-scoped create and
+  sent list, a non-receiver 403 decision that leaves the request pending,
+  receiver-side owner accept/reject read back from the decided request row,
+  the edge-backed connection list, the owner removal through the new DELETE,
+  and a re-request that revives the same connection). This keeps the
   in-memory store implementations, the `EdgeConnectFriendService` facade and
-  the v1 friendship application/adapter layer covered end to end; run it
-  standalone with `python3 friend_surface.py --binary <bcs-oauth-e2e path>`.
+  the v1 friend-connection application/adapter layer covered end to end; run
+  it standalone with `python3 friend_surface.py --binary <bcs-oauth-e2e path>`.
   Disabled-provider refresh is rejected without a new cookie, while legacy
   refresh and logout remain governed by their independent contracts.
 - Pending-state capacity: fill the public URL endpoint to its documented limit,

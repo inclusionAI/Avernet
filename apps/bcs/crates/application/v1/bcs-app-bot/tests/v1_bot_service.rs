@@ -10,7 +10,6 @@ use async_trait::async_trait;
 use bcs_app_bot::{BotServiceConfig, BotServiceImpl};
 use bcs_bot::{BotCandidateSearchCore, BotControlPlaneCore, BotCore, EmptyWorkerProfileCoreService};
 use bcs_bot_store::{MemoryBotRepo, MemoryProviderStore};
-use bcs_friend::FriendCore;
 use bcs_service_api::application::connect::{
     FriendEntriesPage, FriendListQuery,
 };
@@ -27,17 +26,16 @@ use bcs_service_api::{
     BotCandidateSearchMode as CoreCandidateSearchMode, BotCandidateSearchQuery,
     BotCandidateVisibility, BotCapabilities, BotControlPlaneCoreService,
     BotControlPlaneDescriptor, BotControlPlaneRecord, BotControlPlaneView, BotRegistryCoreService,
-    BotRepoPort, FriendCoreService, LegacyBotCandidateSearchCoreResult, ProviderBotBinding,
+    BotRepoPort, LegacyBotCandidateSearchCoreResult, ProviderBotBinding,
     ProviderBotBindingRepoPort, ProviderRecord, ProviderRepoPort, RegisteredBot, ServiceError,
     ServiceResult, Skill,
 };
 use bcs_domain::edge_permission::{FriendListEntry, PermissionRequest, RequestStatus};
-use bcs_test_support::{NoopBotRegistryCoreService, NoopConnectService, NoopFriendCoreService};
+use bcs_test_support::{NoopBotRegistryCoreService, NoopConnectService};
 
 struct Fixture {
     service: BotServiceImpl,
     repo: Arc<MemoryBotRepo>,
-    friends: Arc<FriendCore>,
     connect: Arc<RecordingConnectService>,
     providers: Arc<MemoryProviderStore>,
     _temp: tempfile::TempDir,
@@ -48,7 +46,6 @@ impl Fixture {
         let temp = tempfile::tempdir().expect("temp dir");
         let repo = Arc::new(MemoryBotRepo::with_base_dir(temp.path().to_path_buf()));
         let registry: Arc<dyn BotRegistryCoreService> = Arc::new(BotCore::with_repo(repo.clone()));
-        let friends = Arc::new(FriendCore::memory());
         let connect = Arc::new(RecordingConnectService::default());
         let providers = Arc::new(MemoryProviderStore::new());
         let control_plane: Arc<dyn BotControlPlaneCoreService> = Arc::new(
@@ -58,7 +55,6 @@ impl Fixture {
         let service = BotServiceImpl::new(
             control_plane,
             registry,
-            friends.clone(),
             connect.clone(),
             Arc::new(RecordingCandidateSearch::empty()),
             BotServiceConfig { env: env.clone() },
@@ -67,7 +63,6 @@ impl Fixture {
         Self {
             service,
             repo,
-            friends,
             connect,
             providers,
             _temp: temp,
@@ -400,14 +395,14 @@ impl BotCandidateSearchCoreService for RecordingCandidateSearch {
     async fn search_candidates(
         &self,
         _query: BotCandidateSearchQuery,
-    ) -> BotCandidateSearchCoreResult {
+    ) -> ServiceResult<BotCandidateSearchCoreResult> {
         panic!("OpenAPI V1 must use the authorized candidate-search entry point")
     }
 
     async fn search_candidates_for_legacy(
         &self,
         _query: BotCandidateSearchQuery,
-    ) -> LegacyBotCandidateSearchCoreResult {
+    ) -> ServiceResult<LegacyBotCandidateSearchCoreResult> {
         panic!("OpenAPI V1 must not call the legacy candidate-search entry point")
     }
 

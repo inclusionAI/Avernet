@@ -36,6 +36,8 @@ def test_exact_schema_types_defaults_keys_and_unsigned_parent():
         "avernet_tenant",
         "env",
         "collet_rollout_id",
+        "node_key",
+        "active_task_id",
         "name",
         "status",
         "assignee_type",
@@ -48,6 +50,7 @@ def test_exact_schema_types_defaults_keys_and_unsigned_parent():
         "gmt_create",
         "gmt_modified",
     }
+    assert stage.c.node_key.nullable and stage.c.active_task_id.nullable
     dialect = mysql.dialect()
     assert str(stage.c.acceptances.type.compile(dialect=dialect)) == "VARCHAR(8192)"
     assert str(stage.c.error_msg.type.compile(dialect=dialect)) == "TEXT"
@@ -126,6 +129,16 @@ def test_migration_columns_have_database_comments():
         (
             ColletRolloutRow,
             {
+                "idx_cc_rollout_root": (
+                    [
+                        "avernet_tenant",
+                        "env",
+                        "collet_id",
+                        "root_rollout_id",
+                        "generation",
+                    ],
+                    False,
+                ),
                 "uk_cc_rollout_order": (["collet_id", "ordinal"], True),
                 "uk_cc_rollout_collet_id": (["collet_id", "id"], True),
                 "idx_cc_rollout_predecessor": (["collet_id", "predecessor_id"], False),
@@ -138,6 +151,10 @@ def test_migration_columns_have_database_comments():
         (
             StageRolloutRow,
             {
+                "idx_cc_stage_node": (
+                    ["avernet_tenant", "env", "collet_rollout_id", "node_key"],
+                    False,
+                ),
                 "idx_cc_stage_scope_rollout": (
                     ["avernet_tenant", "env", "collet_rollout_id", "id"],
                     False,

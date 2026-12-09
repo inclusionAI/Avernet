@@ -1,10 +1,9 @@
-//! Versioned Invitation + Friendship application facade for the BCN V1 API.
+//! Versioned Invitation + Friend-Connection application facade for the BCN V1 API.
 //!
-//! Implements both [`InvitationService`] and [`FriendshipService`]. The facade
-//! owns Caller-based resource authorization and V1 projections while
-//! delegating friendship/friend-request side effects to the legacy
-//! [`FriendService`] use-case facade (itself converged onto the edge-permission
-//! connect use case), friendship listing to [`FriendCoreService`], and
+//! Implements [`InvitationService`], [`FriendConnectionService`] and the Bot
+//! Owner friend roster. The facade owns Caller-based resource authorization
+//! and V1 projections while delegating friend-connection lifecycle effects to
+//! the [`ConnectService`] (the edge-permission connect use case) and
 //! invitation accept-join side effects to the legacy [`InviteService`]
 //! (`join_group_by_invite` / `join_session_by_invite`). No HTTP type crosses
 //! this boundary.
@@ -31,8 +30,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use bcs_domain::{
-    edge_permission::{PermissionRequest, RequestStatus as EdgeRequestStatus},
-    invite_token_decode_and_verify, invite_token_encode, ActorKind, FriendRequestStatus,
+    edge_permission::PermissionRequest,
+    invite_token_decode_and_verify, invite_token_encode, ActorKind,
     InviteTargetType, InviteTokenError, InviteTokenPayload,
 };
 use bcs_service_api::application::v1::{
@@ -45,23 +44,20 @@ use bcs_service_api::application::v1::{
         FriendConnectionView, ListFriendConnectionRequests, ListFriendConnections,
         RejectFriendConnectionRequest,
     },
-    friendship::FriendRequestDirection,
     invitation::InvitationState,
-    AcceptFriendRequest, AcceptInvitation, ApplicationError, CreateBotFriendRequest,
-    CreateGroupInvitation, CreateSessionInvitation, DeleteBotFriendship, DeleteResult,
-    FriendshipService, InvitationAcceptResult, InvitationService, InvitationTargetType,
-    Invitation, ListBotFriendRequests, ListBotFriendships, Page, Principal,
-    RejectFriendRequest, require_authenticated_user, require_human,
+    AcceptInvitation, ApplicationError,
+    CreateGroupInvitation, CreateSessionInvitation, DeleteResult,
+    InvitationAcceptResult, InvitationService, InvitationTargetType,
+    Invitation, Principal,
+    require_authenticated_user, require_human,
 };
 use bcs_service_api::port::bot_authority::BotAuthorityPort;
 use bcs_service_api::{
     application::{ConnectService, ConnectStatus, RequestDirection},
-    BotRegistryCoreService, CreateFriendRequestCommand, FriendCoreService,
-    FriendRequest as DomainFriendRequest, FriendRequestDecisionCommand,
-    FriendRequestDirection as DomainFriendRequestDirection, FriendService, FriendUseCaseError,
-    Friendship as DomainFriendship, Group as DomainGroup, GroupCoreService, GroupKind,
+    BotRegistryCoreService,
+    Group as DomainGroup, GroupCoreService, GroupKind,
     GroupStatus, GroupStrategy, InviteService, InviteUseCaseError, JoinByInviteCommand,
-    ListFriendRequestsCommand, ParticipantRole, RegisteredBot, ServiceError,
+    ParticipantRole, RegisteredBot, ServiceError,
     SessionManagementService, SessionUseCaseError,
 };
 
@@ -85,22 +81,16 @@ pub struct InvitationFriendshipServiceConfig {
     pub default_ttl_seconds: u64,
 }
 
-/// OpenAPI v1 Invitation + Friendship facade.
+/// OpenAPI v1 Invitation + Friend-Connection facade.
 ///
-/// Holds the legacy friend use-case facade (friend-request mutations/reads),
-/// the `FriendCoreService` friendship listing, invitation token
-/// mint/verify (via the shared `bcs_domain` HMAC helpers and `token_secret`),
-/// and Human-only invitation accept-join. `GroupManagementService` is
+/// Holds invitation token mint/verify (via the shared `bcs_domain` HMAC
+/// helpers and `token_secret`), the edge-permission connect use case behind
+/// the friend-connection use cases, the Bot Owner friend roster, and
+/// Human-only invitation accept-join. `GroupManagementService` is
 /// intentionally absent: V1 accept delegates to the legacy `InviteService`
 /// `join_*_by_invite`, which routes through `GroupCoreService` /
 /// `SessionManagementService` directly (see module docs).
 pub struct InvitationFriendshipServiceImpl {
-    friends: Arc<dyn FriendCoreService>,
-    /// Legacy friend use-case facade. It is converged onto the edge-permission
-    /// connect use case, so every friend-request mutation and read below runs
-    /// through the same owner-notification/edge lifecycle as the new friend
-    /// APIs.
-    legacy_friend: Arc<dyn FriendService>,
     groups: Arc<dyn GroupCoreService>,
     sessions: Arc<dyn SessionManagementService>,
     registry: Arc<dyn BotRegistryCoreService>,
@@ -116,10 +106,7 @@ pub struct InvitationFriendshipServiceImpl {
 }
 
 impl InvitationFriendshipServiceImpl {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
-        friends: Arc<dyn FriendCoreService>,
-        legacy_friend: Arc<dyn FriendService>,
         groups: Arc<dyn GroupCoreService>,
         sessions: Arc<dyn SessionManagementService>,
         registry: Arc<dyn BotRegistryCoreService>,
@@ -128,8 +115,6 @@ impl InvitationFriendshipServiceImpl {
         config: InvitationFriendshipServiceConfig,
     ) -> Self {
         Self {
-            friends,
-            legacy_friend,
             groups,
             sessions,
             registry,
@@ -205,293 +190,6 @@ impl InvitationFriendshipServiceImpl {
                 )
             })
     }
-
-    /// Row 11: the authenticated User may manage the Bot
-    /// through its CURRENT `can_manage` edge; the
-    /// historical `created_by` no longer authorizes
-    /// (bot-authority plan Task 6.3, spec §3.2/§3.3).
-    async fn authorize_bot_resource(
-        &self,
-        caller: &bcs_service_api::application::v1::AuthenticatedCaller,
-        bot_uuid: &str,
-    ) -> Result<(), ApplicationError> {
-        let user = require_authenticated_user(caller)?;
-        self.load_bot(bot_uuid).await?;
-        let controls = self
-            .human_controls_bot(&user.id, bot_uuid)
-            .await?;
-        if controls {
-            Ok(())
-        } else {
-            Err(ApplicationError::forbidden(format!(
-                "Authenticated User cannot manage Bot '{bot_uuid}'"
-            )))
-        }
-    }
-
-    // ── friendship projections ─────────────────────────────────────────
-
-    async fn ensure_bot_resource(
-        &self,
-        caller: &bcs_service_api::application::v1::AuthenticatedCaller,
-        bot_uuid: &str,
-    ) -> Result<(), ApplicationError> {
-        self.authorize_bot_resource(caller, bot_uuid).await
-    }
-
-    /// Rebuild the V1 projection after a friend-request decision.
-    ///
-    /// The legacy `accept/reject_friend_request` commands answer with no row,
-    /// so read the decided request from the connect store by id. The legacy
-    /// facade listing cannot serve this: its `created_by == from_id`
-    /// projection drops the Bot↔Bot reverse pending row, yet deciding that
-    /// reverse row is legal and the mutation already happened. A missing row
-    /// is a server inconsistency after a successful decision, so it maps to an
-    /// internal error (never a 404).
-    async fn decided_friend_request(
-        &self,
-        receiver: &str,
-        request_id: &str,
-    ) -> Result<FriendRequest, ApplicationError> {
-        let request = self
-            .connect_service()?
-            .get_request(request_id)
-            .await
-            .map_err(|error| {
-                ApplicationError::internal(format!(
-                    "friend request '{request_id}' (receiver '{receiver}') is not readable from \
-                     the connect store after the decision: {error}"
-                ))
-            })?;
-        Ok(project_connect_friend_request(&request))
-    }
-}
-
-#[async_trait]
-impl FriendshipService for InvitationFriendshipServiceImpl {
-    async fn list_bot_friendships(
-        &self,
-        command: ListBotFriendships,
-    ) -> Result<Page<Friendship>, ApplicationError> {
-        self.ensure_bot_resource(&command.caller, &command.bot_uuid)
-            .await?;
-        if command.limit == 0 || command.limit > 100 {
-            return Err(ApplicationError::invalid(
-                "invalid_request",
-                "limit must be between 1 and 100",
-            ));
-        }
-        let (friendships, total) = self
-            .friends
-            .list_friendships_paginated(&command.bot_uuid, command.offset, command.limit)
-            .await
-            .map_err(map_service_error)?;
-        let items = friendships.iter().map(project_friendship).collect();
-        Ok(Page {
-            items,
-            total,
-            offset: command.offset,
-            limit: command.limit,
-        })
-    }
-
-    async fn delete_bot_friendship(
-        &self,
-        command: DeleteBotFriendship,
-    ) -> Result<DeleteResult, ApplicationError> {
-        // The contract allows either endpoint of the friendship to initiate
-        // deletion ("Principal cannot manage either friendship endpoint").
-        // Try the primary bot_uuid first; fall back to the friend endpoint.
-        match self
-            .ensure_bot_resource(&command.caller, &command.bot_uuid)
-            .await
-        {
-            Ok(()) => {}
-            Err(_) => {
-                self.ensure_bot_resource(&command.caller, &command.friend_bot_uuid)
-                    .await?;
-            }
-        }
-        // Friendship removal is owned by the edge-permission connect use case,
-        // so the V1 delete cannot diverge from the friend edges the new
-        // friend-connect APIs read. `deleted` stays "an edge was revoked".
-        let revoked = self
-            .connect_service()?
-            .revoke_friend(&command.bot_uuid, &command.friend_bot_uuid, None)
-            .await
-            .map_err(map_service_error)?;
-        Ok(DeleteResult {
-            deleted: !revoked.is_empty(),
-        })
-    }
-
-    async fn create_bot_friend_request(
-        &self,
-        command: CreateBotFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        self.ensure_bot_resource(&command.caller, &command.bot_uuid)
-            .await?;
-        let request = self
-            .legacy_friend
-            .create_friend_request(CreateFriendRequestCommand {
-                caller_actor_id: command.bot_uuid,
-                to_bot: command.to_bot_uuid,
-                request_auth: command.request_auth.clone(),
-            })
-            .await
-            .map_err(map_friend_use_case_error)?;
-        Ok(project_friend_request(&request))
-    }
-
-    async fn list_bot_friend_requests(
-        &self,
-        command: ListBotFriendRequests,
-    ) -> Result<Page<FriendRequest>, ApplicationError> {
-        self.ensure_bot_resource(&command.caller, &command.bot_uuid)
-            .await?;
-        if command.limit == 0 || command.limit > 100 {
-            return Err(ApplicationError::invalid(
-                "invalid_request",
-                "limit must be between 1 and 100",
-            ));
-        }
-        let direction = match command.direction {
-            FriendRequestDirection::Sent => DomainFriendRequestDirection::Sent,
-            FriendRequestDirection::Received => DomainFriendRequestDirection::Received,
-        };
-        let mut requests = self
-            .legacy_friend
-            .list_friend_requests(ListFriendRequestsCommand {
-                caller_actor_id: command.bot_uuid.clone(),
-                direction,
-                // V1 status is the domain vocabulary (`pending|accepted|
-                // rejected`), and only an explicitly requested status is
-                // pushed down to the facade.
-                status_filter: command.status,
-            })
-            .await
-            .map_err(map_friend_use_case_error)?;
-        // The facade returns the matching rows without V1 ordering. Sort
-        // `created_at` DESC with a `request_id` ASC tie-breaker, then apply
-        // offset/limit so V1 pagination is stable. Listing failures propagate
-        // (HTTP 500) instead of masking them as an empty 200 page.
-        requests.sort_by(|a, b| {
-            b.created_at
-                .cmp(&a.created_at)
-                .then_with(|| a.id.cmp(&b.id))
-        });
-        let total = requests.len() as u64;
-        let items = requests
-            .iter()
-            .skip(saturating_usize(command.offset))
-            .take(saturating_usize(command.limit))
-            .map(project_friend_request)
-            .collect();
-        Ok(Page {
-            items,
-            total,
-            offset: command.offset,
-            limit: command.limit,
-        })
-    }
-
-    async fn accept_friend_request(
-        &self,
-        command: AcceptFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        let to_bot = self
-            .legacy_friend
-            .friend_request_receiver(&command.request_id)
-            .await
-            .map_err(map_friend_use_case_error)?;
-        // Only the receiver may accept; this also covers Human-owned bots via
-        // `authorize_bot_resource`.
-        self.ensure_bot_resource(&command.caller, &to_bot).await?;
-        self.legacy_friend
-            .accept_friend_request(FriendRequestDecisionCommand {
-                caller_actor_id: to_bot.clone(),
-                request_id: command.request_id.clone(),
-                request_to_bot: Some(to_bot.clone()),
-                request_auth: command.request_auth.clone(),
-            })
-            .await
-            .map_err(map_friend_use_case_error)?;
-        self.decided_friend_request(&to_bot, &command.request_id)
-            .await
-    }
-
-    async fn reject_friend_request(
-        &self,
-        command: RejectFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        let to_bot = self
-            .legacy_friend
-            .friend_request_receiver(&command.request_id)
-            .await
-            .map_err(map_friend_use_case_error)?;
-        self.ensure_bot_resource(&command.caller, &to_bot).await?;
-        self.legacy_friend
-            .reject_friend_request(FriendRequestDecisionCommand {
-                caller_actor_id: to_bot.clone(),
-                request_id: command.request_id.clone(),
-                request_to_bot: Some(to_bot.clone()),
-                request_auth: command.request_auth.clone(),
-            })
-            .await
-            .map_err(map_friend_use_case_error)?;
-        self.decided_friend_request(&to_bot, &command.request_id)
-            .await
-    }
-}
-
-// V1 friendship types are imported unqualified via `application::v1`; the
-// domain projections live under their aliased names so the two never clash.
-use bcs_service_api::application::v1::{FriendRequest, Friendship};
-
-// ── projection helpers ────────────────────────────────────────────────
-
-fn project_friendship(friendship: &DomainFriendship) -> Friendship {
-    Friendship {
-        bot_uuid: friendship.bot_uuid.clone(),
-        friend_bot_uuid: friendship.friend_bot_uuid.clone(),
-        created_at: friendship.created_at,
-    }
-}
-
-fn project_friend_request(request: &DomainFriendRequest) -> FriendRequest {
-    FriendRequest {
-        request_id: request.id.clone(),
-        from_bot_uuid: request.from_bot.clone(),
-        to_bot_uuid: request.to_bot.clone(),
-        status: request.status.clone(),
-        message: None,
-        created_at: request.created_at,
-        updated_at: request.updated_at,
-    }
-}
-
-/// Project a decided connect request onto the V1 friend-request wire shape.
-///
-/// The connect vocabulary is `pending|approved|rejected|cancelled`; V1 speaks
-/// `pending|accepted|rejected`, so `approved` maps to `accepted` and the
-/// terminal `cancelled` state projects as `rejected` (mirroring the legacy
-/// facade's status projection).
-fn project_connect_friend_request(request: &PermissionRequest) -> FriendRequest {
-    FriendRequest {
-        request_id: request.request_id.clone(),
-        from_bot_uuid: request.from_id.clone(),
-        to_bot_uuid: request.to_id.clone(),
-        status: match request.status {
-            EdgeRequestStatus::Pending => FriendRequestStatus::Pending,
-            EdgeRequestStatus::Approved => FriendRequestStatus::Accepted,
-            EdgeRequestStatus::Rejected | EdgeRequestStatus::Cancelled => {
-                FriendRequestStatus::Rejected
-            }
-        },
-        message: None,
-        created_at: request.created_at,
-        updated_at: request.updated_at,
-    }
 }
 
 fn now_secs() -> u64 {
@@ -501,21 +199,7 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-fn saturating_usize(value: u64) -> usize {
-    usize::try_from(value).unwrap_or(usize::MAX)
-}
-
 // ── error mappers ─────────────────────────────────────────────────────
-
-/// Map the legacy `FriendService` use-case error onto the V1 friendship
-/// contract: a facade deny is a 403, everything else keeps the stable
-/// `ServiceError` projection below.
-fn map_friend_use_case_error(error: FriendUseCaseError) -> ApplicationError {
-    match error {
-        FriendUseCaseError::Forbidden(message) => ApplicationError::forbidden(message),
-        FriendUseCaseError::Service(error) => map_service_error(error),
-    }
-}
 
 fn map_session_error(error: SessionUseCaseError) -> ApplicationError {
     match error {

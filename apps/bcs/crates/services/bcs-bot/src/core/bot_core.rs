@@ -543,16 +543,14 @@ impl BotRegistryCoreService for BotCore {
         name: &str,
         bot_uuid: &str,
         cooperatable_only: bool,
-        friend_uuids: &HashSet<String>,
         offset: usize,
         limit: usize,
-    ) -> (Vec<(RegisteredBot, bool)>, usize) {
+    ) -> ServiceResult<(Vec<(RegisteredBot, bool)>, usize)> {
         self.repo
             .list_bots_by_name_and_cooperatable_with(
                 name,
                 bot_uuid,
                 cooperatable_only,
-                friend_uuids,
                 offset,
                 limit,
             )

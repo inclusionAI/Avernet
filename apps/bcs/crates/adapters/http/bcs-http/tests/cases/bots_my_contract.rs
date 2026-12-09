@@ -67,9 +67,9 @@ fn services_builder_with_bot_use_cases_and_control_plane(
     control_plane: Arc<dyn BotControlPlaneCoreService>,
 ) -> ServicesBuilder {
     let bot_use_cases = Arc::new(
-        Bot::new_with_friend(
+        Bot::new(
             registry,
-            Arc::new(bcs_test_support::NoopFriendCoreService),
+            Arc::new(bcs_test_support::NoopEdgeGrantRepo),
         )
         // Ruling T6c-1: the legacy /bots/my page
         // lists through the control-plane union

@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 
 use bcs_service_api::{
     ActorStatus, BotCapabilities, BotConnectParams, BotRegistryCoreService,
@@ -32,15 +31,9 @@ async fn noop_registry_queries_and_default_helpers_are_empty() {
     assert!(service.find_by_name("helper").await.is_empty());
 
     let (page, total) = service
-        .list_bots_by_name_and_cooperatable_with(
-            "helper",
-            "requester",
-            true,
-            &HashSet::new(),
-            0,
-            20,
-        )
-        .await;
+        .list_bots_by_name_and_cooperatable_with("helper", "requester", true, 0, 20)
+        .await
+        .expect("noop discovery result");
     assert!(page.is_empty());
     assert_eq!(total, 0);
 

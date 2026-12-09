@@ -301,6 +301,10 @@ class CreateTodoRequest(BaseModel):
         max_length=MAX_DESCRIPTION_LENGTH,
         description="Todo objective persisted by A and passed to B when automatically dispatched.",
     )
+    mode: Literal["manual", "platform_auto"] = Field(
+        default="manual",
+        description="platform_auto delegates executor and collaboration mode to the platform.",
+    )
     bot_id: str | None = Field(
         default=None,
         min_length=1,
@@ -322,6 +326,16 @@ class CreateTodoRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_executor_compatibility(self) -> "CreateTodoRequest":
+        if self.mode == "platform_auto":
+            if (
+                self.bot_id is not None
+                or self.executor is not None
+                or self.owner is None
+            ):
+                raise ValueError(
+                    "platform_auto requires owner and forbids bot_id/executor"
+                )
+            return self
         if self.bot_id is None and self.executor is None:
             raise ValueError("bot_id or executor must be provided")
         if (
@@ -857,6 +871,9 @@ class TodoInteractionResponse(TodoEventResponse):
 class TodoResponse(BaseModel):
     """Public Todo payload including its responsible Human projection."""
 
+    mode: Literal["manual", "platform_auto"] = Field(
+        default="manual", description="Persisted execution selection mode."
+    )
     todo_id: str = Field(description="A-owned Todo identifier.")
     space_id: int = Field(description="Product Space containing this Todo.")
     title: str = Field(description="Todo title shown in the workbench.")
@@ -906,9 +923,7 @@ class TodoResponse(BaseModel):
     )
     source_import_mode: Literal["manual", "automatic"] | None = Field(
         default=None,
-        description=(
-            "Dima import mode; null for Todos without an external source."
-        ),
+        description=("Dima import mode; null for Todos without an external source."),
     )
     source_metadata: dict[str, str] = Field(
         default_factory=dict,
@@ -943,6 +958,7 @@ class TodoResponse(BaseModel):
         product_runtime_status: TodoProductColletStatus | None = None,
     ) -> "TodoResponse":
         return cls(
+            mode=record.mode.value,
             todo_id=record.todo_id,
             space_id=record.space_id,
             title=record.title,
