@@ -19,7 +19,7 @@ multiple root heads and L4 TaskHandoffPayload with configured skills. Public
 defaults reject execution without a capable host; local tests do not establish
 live planning/recruitment/group/skill or target-database readiness. The
 [production execution Host](l6_products/collaboration_host/README.md) now implements
-real L1/BCS effects, signed Bot task ingress and original-operation recovery;
+real L1/BCS effects, trusted-network task ingress and original-operation recovery;
 its explicit schema/configuration/skill/provider prerequisites remain required.
 
 

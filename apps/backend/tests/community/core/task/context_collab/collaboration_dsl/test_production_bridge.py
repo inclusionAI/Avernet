@@ -1,169 +1,251 @@
-"""Signed ingress -> native task bridge -> SQL authority and real HTTP adapters."""
+"""Trusted-network ingress -> native task bridge -> SQL authority/HTTP adapters.
 
-import secrets
-from datetime import datetime, timedelta, timezone
-import jwt
+No Gateway, login, credential or signature is installed. External providers are
+simulated; this does not verify a deployed ingress's network access controls.
+"""
+
+from copy import deepcopy
+
 import pytest
 from fastapi import FastAPI
-from agentclaw.community.adapters.http.app import _domain_error_handler
-from agentclaw.community.core.errors import DomainError
 from fastapi.testclient import TestClient
 from fastapi_injector import attach_injector
 from injector import Injector
+
+from agentclaw.community.adapters.http.app import _domain_error_handler
 from agentclaw.community.adapters.http.task.context_collab.task_commands import router
-from agentclaw.community.adapters.http.task import commission_a2a_auth
-from agentclaw.community.core.gateway_principal import PrincipalVerifierConfig
+from agentclaw.community.core.errors import DomainError
 from agentclaw.community.core.task.context_collab.collaboration import (
     CollaborationTaskBridge,
 )
-from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
+from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
+    current_actor_context,
+)
+from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
+from agentclaw.community.utils.env_utils import get_current_env
 from .host_fixtures import production as production
 from .test_production_host import create, active
-from .fixtures import inline
+from .fixtures import inline, options
 
 
 @pytest.fixture
-def signed_client(production, monkeypatch):
-    key = secrets.token_hex(32)
-    monkeypatch.setattr(
-        commission_a2a_auth,
-        "get_principal_verifier_config",
-        lambda: PrincipalVerifierConfig(key, "backend", "gateway"),
-    )
+def internal_client(production):
     app = FastAPI()
     app.add_exception_handler(DomainError, _domain_error_handler)
     app.include_router(router)
     injector = Injector(auto_bind=False)
     injector.binder.bind(CollaborationTaskBridge, to=production.bridge)
     attach_injector(app, injector)
-
-    def headers(
-        *, bot="bot-a", owner="owner-bot-a", tenant=None, expired=False, human=False
-    ):
-        now = datetime.now(timezone.utc)
-        tenant = tenant or get_current_avernet_tenant()
-        principals = [
-            {
-                "type": "bot",
-                "tenant": tenant,
-                "bot": {
-                    "bot_uuid": bot,
-                    "owner_id": owner,
-                    "app_id": 1,
-                    "agent_code": "worker",
-                    "tenant": tenant,
-                },
-            }
-        ]
-        if human:
-            principals = [{"type": "user", "user": {"staff_id": owner}}]
-        token = jwt.encode(
-            {
-                "iss": "gateway",
-                "aud": "backend",
-                "iat": now - timedelta(minutes=10),
-                "exp": now + timedelta(minutes=-1 if expired else 5),
-                "principals": principals,
-            },
-            key,
-            algorithm="HS256",
-        )
-        return {"X-Avernet-Principal": token}
-
     with TestClient(app) as client:
-        yield client, headers
+        yield client
+
+
+def identity(collet, dispatch, bot_id="bot-a", request_id="read"):
+    return {
+        "collet_id": collet.id,
+        "bot_id": bot_id,
+        "task_id": dispatch["task_id"],
+        "attempt_id": dispatch["dispatch_id"],
+        "request_id": request_id,
+    }
 
 
 @pytest.mark.asyncio
-async def test_signed_artifact_report_and_replay(production, signed_client):
-    h = production
+async def test_no_auth_artifact_report_and_replay(production, internal_client):
+    h, client = production, internal_client
     collet = await create(h, inline('single(candidates=["bot-a"])'))
     d = active(h, collet)
-    client, headers = signed_client
-    base = {
-        "collet_id": collet.id,
-        "task_id": d["task_id"],
-        "attempt_id": d["dispatch_id"],
-        "request_id": "file",
-    }
+    base = identity(collet, d, request_id="file")
+    actor_before = current_actor_context()
     response = client.post(
         "/dsl/artifacts",
-        headers=headers(),
         json={**base, "name": "result", "content": "真实任务结果"},
     )
     assert response.status_code == 200, response.text
     artifact = response.json()["data"]
+    # Same attribution, request and content reuse the original immutable artifact.
+    assert (
+        client.post(
+            "/dsl/artifacts",
+            json={**base, "name": "result", "content": "真实任务结果"},
+        ).json()
+        == response.json()
+    )
     payload = {
         **base,
         "request_id": "complete",
         "event": "report_final",
         "payload": {"artifacts": [artifact]},
     }
-    response = client.post("/dsl/commands", headers=headers(), json=payload)
-    assert response.status_code == 200 and response.json()["data"]["accepted"]
+    response = client.post("/dsl/commands", json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["accepted"]
     count = len(h.providers.sent)
-    assert (
-        client.post("/dsl/commands", headers=headers(), json=payload).json()
-        == response.json()
-    )
+    assert client.post("/dsl/commands", json=payload).json() == response.json()
     assert len(h.providers.sent) == count
+    assert current_actor_context() == actor_before
+    await h.dsl.worker.drive(collet.id, h.actor)
+    assert h.storage.read(collet.id, h.actor).collet["status"] == "SUCCEEDED"
 
 
 @pytest.mark.asyncio
-async def test_signed_identity_cannot_be_overridden_or_replaced_by_sso(
-    production, signed_client
+async def test_internal_ingress_preserves_identity_fences_and_bounds(
+    production, internal_client
 ):
-    h = production
+    h, client = production, internal_client
     collet = await create(h, inline('single(candidates=["bot-a"])'))
     d = active(h, collet)
-    client, headers = signed_client
     payload = {
-        "collet_id": collet.id,
-        "task_id": d["task_id"],
-        "attempt_id": d["dispatch_id"],
-        "request_id": "read",
+        **identity(collet, d),
         "event": "read_dependencies",
         "payload": {},
     }
-    for bad in (
+    before = deepcopy(h.storage.read(collet.id, h.actor).tasks)
+    # Headers are not credentials or authority for this trusted-network ingress.
+    for headers in (
         {},
-        {"X-Avernet-Principal": "forged"},
-        headers(expired=True),
-        headers(human=True),
+        {"X-Avernet-Principal": "not-a-signature"},
+        {"Authorization": "Bearer ignored", "Cookie": "ignored=value"},
     ):
+        response = client.post("/dsl/commands", json=payload, headers=headers)
+        assert response.status_code == 200, response.text
+    for field in ("actor", "owner_id", "tenant", "env", "route"):
         assert (
-            client.post("/dsl/commands", json=payload, headers=bad).status_code == 401
+            client.post(
+                "/dsl/commands", json={**payload, field: "not-accepted"}
+            ).status_code
+            == 422
         )
     assert (
         client.post(
-            "/dsl/commands", headers=headers(), json={**payload, "actor": "bot-a"}
+            "/dsl/commands", json={k: v for k, v in payload.items() if k != "bot_id"}
         ).status_code
         == 422
     )
-    # These are correctly signed but NOT admitted. No owner impersonation.
+    for bot in ("", " " * 2, "x" * 257):
+        assert (
+            client.post("/dsl/commands", json={**payload, "bot_id": bot}).status_code
+            == 422
+        )
+    assert (
+        client.post("/dsl/commands", json={**payload, "bot_id": "bot-b"}).status_code
+        == 403
+    )
+    for field in ("task_id", "attempt_id"):
+        assert (
+            client.post("/dsl/commands", json={**payload, field: "unknown"}).status_code
+            == 422
+        )
     assert (
         client.post(
-            "/dsl/commands",
-            headers=headers(bot="bot-b", owner="owner-bot-b"),
-            json=payload,
+            "/dsl/artifacts",
+            json={**identity(collet, d, "bot-b"), "name": "bad", "content": "bad"},
         ).status_code
         == 403
     )
+    for resource in ("commands", "artifacts"):
+        assert client.post("/dsl/" + resource, content=b"x" * 65537).status_code == 413
+    assert h.storage.read(collet.id, h.actor).tasks == before
+
+
+@pytest.mark.asyncio
+async def test_internal_bridge_keeps_server_tenant_and_environment(
+    production, internal_client, monkeypatch
+):
+    h, client = production, internal_client
+    collet = await create(h, inline('single(candidates=["bot-a"])'))
+    payload = {
+        **identity(collet, active(h, collet)),
+        "event": "read_dependencies",
+        "payload": {},
+    }
+    with avernet_tenant_scope("foreign"):
+        assert client.post("/dsl/commands", json=payload).status_code == 404
+    with monkeypatch.context() as patch:
+        patch.setenv("SERVER_ENV", "pre" if get_current_env() != "pre" else "dev")
+        assert client.post("/dsl/commands", json=payload).status_code == 404
+    assert client.post("/dsl/commands", json=payload).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_no_auth_group_attributes_each_worker_and_fences_coordinator(
+    production, internal_client
+):
+    h, client = production, internal_client
+    collet = await create(
+        h,
+        options(
+            "open_discuss",
+            {"discussion_mode": "group", "min_participants": 2, "max_participants": 2},
+        ),
+    )
+    d = active(h, collet)
+    bots = d["payload"]["execution_context"]["roster"]
+    artifacts = []
+    for bot in bots:
+        response = client.post(
+            "/dsl/artifacts",
+            json={
+                **identity(collet, d, bot, "artifact"),
+                "name": "result",
+                "content": bot,
+            },
+        )
+        assert response.status_code == 200, response.text
+        artifacts.append(response.json()["data"])
+    response = client.post(
+        "/dsl/commands",
+        json={
+            **identity(collet, d, bots[0]),
+            "event": "read_dependencies",
+            "payload": {},
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert {
+        a["creator_bot"] for a in response.json()["data"]["member_artifacts"]
+    } == set(bots)
+    payload = {
+        **identity(collet, d, bots[1], "complete"),
+        "event": "report_final",
+        "payload": {"artifacts": artifacts},
+    }
+    assert client.post("/dsl/commands", json=payload).status_code == 403
+    response = client.post("/dsl/commands", json={**payload, "bot_id": bots[0]})
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["accepted"]
+
+
+@pytest.mark.asyncio
+async def test_internal_bridge_rejects_superseded_attempt_artifacts(
+    production, internal_client
+):
+    h, client = production, internal_client
+    collet = await create(h, inline('single(candidates=["bot-a"])'))
+    base = identity(collet, active(h, collet))
+    response = client.post(
+        "/dsl/commands",
+        json={
+            **base,
+            "event": "report_error",
+            "payload": {"error_type": "worker_failed"},
+        },
+    )
+    assert response.status_code == 200, response.text
     assert (
         client.post(
-            "/dsl/commands", headers=headers(owner="wrong-owner"), json=payload
+            "/dsl/artifacts", json={**base, "name": "late", "content": "late"}
         ).status_code
-        == 403
+        == 409
     )
-    assert (
-        client.post(
-            "/dsl/commands", headers=headers(tenant="foreign"), json=payload
-        ).status_code
-        == 404
+    response = client.post(
+        "/dsl/commands",
+        json={
+            **base,
+            "request_id": "late",
+            "event": "read_dependencies",
+            "payload": {},
+        },
     )
-    assert (
-        client.post(
-            "/dsl/commands", headers=headers(), content=b"x" * 65537
-        ).status_code
-        == 413
-    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"] == {"accepted": False, "late": True}

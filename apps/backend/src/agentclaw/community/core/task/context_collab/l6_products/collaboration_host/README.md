@@ -3,7 +3,7 @@
 This internal L6 adapter implements the collaboration-owned
 [`CollaborationHost`](../../collaboration.py) contract. The L6 DSL interpreter owns
 transitions; this Host bridges **real provider operations**, verified Skill
-Center/runtime observations and authenticated task results. It does not install
+Center/runtime observations and deployment-network trusted task results. It does not install
 skills, seed templates, grant Bot access or convert legacy executions.
 
 ## Execution and authority
@@ -30,22 +30,26 @@ skills, seed templates, grant Bot access or convert legacy executions.
   it is not in the execution roster and cannot upload/report for workers. Real
   BCS access/friendship and participant credentials must permit these operations.
   Untrusted text cannot add mentions or reroute recipients.
-- The handoff supplies the signed Bot-only HTTP bridge at `command_base_url`.
-  The instruction includes the complete unchanged handoff as base64 (safe from
-  group mention routing) and overall task objective. Existing offline skill CLIs
-  prepare the six command arguments; `read_dependencies` transport unwraps
-  `data.dependencies` for CLI checking and supplies actual bodies in
-  `data.artifacts`/`data.member_artifacts`. Workers use their normal Gateway Bot
-  Bearer credential; Gateway signs the principal. No browser cookie, owner impersonation, caller-supplied actor,
-  self-signed header or anonymous legacy report fallback is allowed. The bridge
-  independently matches the signed Bot AND current owner to an assigned member,
-  and checks task/attempt fences and trusted tenant/environment.
+- The handoff supplies the internal HTTP bridge at `command_base_url`.
+  Workers call Backend directly; neither Gateway, login, Bearer credentials nor
+  `X-Avernet-Principal` signatures are required. The instruction includes the
+  complete unchanged handoff as base64 (safe from group mention routing), overall
+  objective and the precise recipient's `bot_id`. Existing offline skill CLIs
+  prepare command arguments; transport adds this frozen member ID for attribution.
+  `read_dependencies` unwraps `data.dependencies` for CLI checking and supplies
+  actual bodies in `data.artifacts`/`data.member_artifacts`.
+  **Deployment ingress must restrict these read/write routes to trusted callers.**
+  The application implements no network ACL. A submitted `bot_id` is not proof of
+  identity: any reachable caller can name a frozen member. The service reads with
+  a fixed internal system actor, checks exact frozen membership, then binds the
+  attributed member for task commands. It never borrows the Collet owner or
+  accepts caller-selected tenant/environment. Task/attempt fences still apply.
 - Artifacts are immutable, scoped UTF-8 text (32 KiB per artifact; aggregate
   verification budget 256 KiB). Their hash, creator, Collet, task and attempt are
-  recorded on authenticated upload. The existing `task_artifact` table stores
+  recorded on trusted-network upload. The existing `task_artifact` table stores
   canonical `TextContent` and its standard domain hash. A scoped
-  `collaboration_dsl.artifact_registered` Event binds the manifest to the signed
-  author, Collet, task and attempt; both INSERTs commit in one transaction under
+  `collaboration_dsl.artifact_registered` Event binds the manifest to the attributed
+  member, Collet, task and attempt; both INSERTs commit in one transaction under
   the Collet lock. Reads require that provenance and compare the actual manifest,
   never authorize from the shared table alone. The shared fields retain the real
   Task ID, Stage node ID, attempt number and provider session; the full Bot alias
@@ -55,7 +59,7 @@ skills, seed templates, grant Bot access or convert legacy executions.
   stage-file IDs are **not** provenance. `read_dependencies` returns actual accepted bodies.
   A separately configured, non-worker reviewer must cover every acceptance
   criterion with supported artifact IDs before completion. Group all/quorum
-  also requires distinct authenticated contributors with original shared-session
+  also requires distinct attributed contributors with original shared-session
   delivery evidence; only the coordinator can submit aggregate completion.
 - Host/provider receipts are durable and scoped in append-only
   `collaboration_dsl.host_operation.reserved/observed` events in the existing
@@ -81,7 +85,7 @@ URLs and IDs here are **examples**, not deployable credentials or installed asse
 ```json
 {
   "host": {
-    "command_base_url": "https://gateway.example/backend/api/v1/collaboration/task/dsl",
+    "command_base_url": "http://backend.example:8080/api/v1/collaboration/task/dsl",
     "planner_bots": ["planner-bot-id"],
     "reviewer_bots": ["independent-reviewer-id"],
     "group_sender_bot": "platform-sender-id"
@@ -111,16 +115,18 @@ Production enablement order:
    frozen snapshots. Set name-only handoff skill bindings and deploy compatible
    task skill CLIs; activate and verify those skills on all eligible workers.
 3. Configure real L1 OpenAPI delivery/API grants, BCS client/participant sender
-   credential, planning/review Bots and the reachable Gateway bridge URL. Install
-   normal Bot Gateway credentials on workers and the signed-principal verifier
-   on Backend. Do not put any of these secrets into TaskConfig, DSL or this repo.
+   credential, planning/review Bots and the reachable Backend bridge URL. Backend
+   serves `/api/v1/collaboration/task/dsl`; it defines no `/backend` prefix. Restrict
+   bridge access at deployment ingress; no Gateway signing key or worker inbound
+   credential is required for these two routes. Outbound L1/BCS credentials remain
+   necessary. Do not put secrets into TaskConfig, DSL or this repo.
 4. Deploy DI and HTTP routes together. The production Host binds when its actual
    required outbound ports are installed; incomplete lightweight/legacy profiles
    retain the unavailable fail-closed Host. The harness lifecycle shares actual
    running readiness with admission. Schedule in every intended trusted tenant/env
    scope; a running process alone does not prove other scopes are being pumped.
 5. Enable a canary `platform_auto` Todo. Verify selected mode, original Collet
-   activation, real provider sessions, authenticated artifact/report receipts,
+   activation, real provider sessions, attributed artifact/report receipts,
    accepted stage/overall evidence and final Todo projection. Existing selected
    pending Collets resume admission in place through the harness; **do not create
    duplicate Collets or re-predict already persisted modes**.
@@ -137,15 +143,56 @@ provider mutation is attempted, uncertainty is retained and cannot be retried as
 new work. Inspect scoped Host journal progress and original provider facts; logs
 must not include artifact text, model replies or credentials.
 
+### Execution-chain logs
+
+Key admission, scope, worker, Host, planner/reviewer, group, task-command and
+artifact entrypoints emit `CONTEXT_COLLAB， ` (full-width comma) with
+`state=entered/returned` and elapsed time. Exceptions and handled failures use
+`CONTEXT_COLLAB_ERROR, ` (ASCII comma). Recoverable candidate skips and pump
+failures keep WARNING severity; cancellation is INFO and rethrown. A normal
+method return is not evidence that a task completed.
+
+Filter by `collet_id` in the bounded JSON `fields`, then `operation_id`, `kind`,
+`task_id`/`attempt_id` and `bot_id` where available. Task-local diagnostic context
+propagates through async calls and IO threads, is reset on exit (including
+failure/cancellation), and is never stored on the singleton Host. Before a
+Collet exists, use its `profile_id`; `dsl.collet.activated` and
+`mode_decision.pending_created` associate the persisted Collet ID. Exceptions
+include `error_type/error_site` and the explicitly wrapped root
+`cause_type/cause_site`, never exception messages or traceback locals.
+
+| Marker / safe reason | Distinguishing evidence and next check |
+| --- | --- |
+| `todo.candidates.summary` / `todo.candidates.excluded` | Business hook listing and exclusion counts; inspect Todo eligibility/membership, not public discovery. No Space IDs enter generic collaboration logs. |
+| `dsl.candidate_scope.resolved` / `empty_candidate_scope` | Scope kind and count; empty allowlist fails at G1 preflight, before the production Host. An empty scope need not surface as `CollaborationHostNotReady`. |
+| `dsl.candidate.rejected`: `bot_address_not_found`, `bot_address_ambiguous` | Exact candidate reference and address failure type/site; check current address/owner uniqueness. |
+| `dsl.candidate.skill_rejected`: `missing_active_skill`, `ambiguous_active_skill`, `historical_skill_mismatch` | Bot, required skill name and match count; inspect active installations, not desired config. Historical bindings remain exact. |
+| `dsl.candidate.runtime_probe` / `dsl.candidate.runtime_verify`; `runtime_mapping_unverified`, `skill_check_timeout` | Probe/verify failure site, or valid flag and mapping status; inspect actual engine mapping readiness. No raw probe/evidence is logged. |
+| `dsl.candidates.summary` / `candidate_time_budget_exhausted` | Pool, checked, rejected, duplicate and eligible counts plus time-budget exhaustion; zero eligible Bots raises `no_verified_candidates`. |
+| `dsl.candidate.sender_excluded` / `dsl.candidates.workers_ready` | Platform sender filtered from execution workers. `no_worker_distinct_from_sender` means none remain; `insufficient_eligible_bots` gives eligible/required counts. |
+| `dsl.host.prepare`, `dsl.decision.prepare`, `dsl.group.prepare` | Read-only preparation failure, with phase and cause/site. `no_independent_decision_bot` distinguishes an empty/excluded decision pool; `bcs_credential_unavailable` distinguishes a missing sender credential. |
+| `dsl.decision.invalid_reply` / `dsl.decision.provider_failed` | Invalid structured decision or a terminal failed run; no model output is printed. |
+| `dsl.worker.preflight` / `dsl.worker.execute` / `dsl.worker.commit` | Locate the failed phase by operation ID. Preflight/HostNotReady remains releasable; attempted provider effects retain UNKNOWN as before. `dsl.worker.operation_committed` follows the durable transition only. |
+| `dsl.pump_failed` | Per-Collet isolation boundary, now including safe root cause/site; search preceding operation/Bot diagnostics rather than inferring a cause from the wrapper class alone. |
+| `mode_decision.fallback` / `mode_decision.selected` | Prediction failure and the persisted selected template; no task content or raw prediction is printed. |
+
+Normal entries require INFO logging. Failure/rejection reasons remain available
+at WARNING/ERROR, even when INFO is disabled. The
+[diagnostic tests](../../../../../../../../tests/community/core/task/context_collab/collaboration_dsl/test_runtime_diagnostics.py)
+cover correlated candidate rejection, empty/sender-only scopes, preparation,
+pump causes and UNKNOWN no-resend behavior. These logs improve diagnosis; they
+do not establish the root cause of a previously observed live failure or repair
+missing deployment prerequisites.
+
 The [native Host tests](../../../../../../../../tests/community/core/task/context_collab/collaboration_dsl/test_production_host.py)
-and [signed HTTP bridge tests](../../../../../../../../tests/community/core/task/context_collab/collaboration_dsl/test_production_bridge.py)
+and [trusted-network HTTP bridge tests](../../../../../../../../tests/community/core/task/context_collab/collaboration_dsl/test_production_bridge.py)
 use real local SQL, native services and real HTTP adapters with simulated external
 transports. They do not constitute a live Bot/Gateway/BCS or production DB test.
 
 ## Context Boundary
 
 ```yaml
-purpose: Bridge durable collaboration effects to scoped real Bot/BCS execution and authenticated, provenance-checked task evidence.
+purpose: Bridge durable collaboration effects to scoped real Bot/BCS execution and attributed, provenance-checked task evidence.
 provides:
   - ProductionCollaborationHost
   - HostCandidates
@@ -178,8 +225,13 @@ internal_dependencies:
 
 ### Change impact
 
-DSL admission, harness recovery, signed Bot reporting and existing delivery/BCS
+DSL admission, harness recovery, internal task reporting and existing delivery/BCS
 providers must agree on frozen task identities, name-only/legacy-exact skill shapes and
 original-operation semantics.
-Changes affect platform-auto Todo execution but do not change legacy product
-reports, generic Bot APIs or the platform-wide Plugin API.
+Changes affect DSL task reporting but do not change legacy product reports,
+commission A2A authentication, generic Bot APIs or the platform-wide Plugin API.
+The internal bridge now requires a body `bot_id` and its library Protocol takes
+`invoke(command)`, not signed Bot/owner arguments. Deploy Host instructions and
+HTTP/core/DI together. Existing frozen tasks/receipts are not rewritten; workers
+with older instructions must add their exact dispatched Bot reference as `bot_id`.
+Old signed evidence remains readable; new attribution is not authentication.
