@@ -1,0 +1,21 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/monitoring-records-repository.ts
+  s_52a84f6bc04f19::t_d2e66e05a2f26f 67-80,108-111,118,125-126,128,140
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/__tests__/records.test.ts
+  s_52a84f6bc04f19::t_474c270335141e 303-337
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "7d23d5399b7e0382a676e2591c8cc5ab0f42b567",
+  "prompts": {},
+  "sessions": {
+    "s_52a84f6bc04f19": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24042-ceb6-7801-bb8e-cf51d7fd71ed",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

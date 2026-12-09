@@ -1,0 +1,30 @@
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatMessage.tsx
+  s_7949a6d999a21d::t_1ed9656064d638 2-4,6,24,31,48-49,51,61,75
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanel.tsx
+  s_7949a6d999a21d::t_1ed9656064d638 6,8-10,18-19,93-111,260-268,271,274,288-290,293,319-326
+apps/frontend-nextgen/src/components/Workspace/WorkflowRunCard/README.md
+  s_7949a6d999a21d::t_1ed9656064d638 5-7,41-44,101-102
+apps/frontend-nextgen/test/components/BotWorkshop/DebugChatPanel.workflowRun.test.tsx
+  s_7949a6d999a21d::t_eb5d7e37288f67 105-108
+  s_7949a6d999a21d::t_d93aa778d2020d 1-104,109-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "afe2b0b2da90289b1d2409a3aa08c206e0fe5356",
+  "prompts": {},
+  "sessions": {
+    "s_7949a6d999a21d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2490c-c87a-7f11-a20e-7b73f3181936",
+        "model": "GPT-6.2-SOL"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1ed9656064d638": 58,
+    "t_eb5d7e37288f67": 60
+  }
+}

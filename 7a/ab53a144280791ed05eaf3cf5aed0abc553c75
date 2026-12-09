@@ -1,0 +1,50 @@
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client.py
+  h_56e8fcc64455cc 35-39,45-53,194-252,296,444-445,482-486,520-521,1608-1609,1612,1663-1667,1669-1688,1691-1693,1703-1704,1707,1861,1878-1973,1975,1977-1979,1996-2007,2009,2017-2054,2056-2098,2102
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client_pool.py
+  h_56e8fcc64455cc 30,37,120
+apps/baas/src/secbaas/community/core/service/bot_run/_baas_service.py
+  h_56e8fcc64455cc 61-65,416-418,520-522,612-614,848-850,944-952,955,959-965
+apps/baas/src/secbaas/community/core/service/bot_run/_bot_websocket_client.py
+  h_56e8fcc64455cc 128-129,131-133,135-165,167-168,170,176,184,186,192,194-196,198-239,241-248,250-266,434,437,450,457-460,487-491,500-504
+apps/baas/src/secbaas/community/core/service/bot_run/_claw_service.py
+  h_56e8fcc64455cc 42-45,246-249,317-320,385-388,576,776-782,784,786-789
+apps/baas/src/secbaas/community/core/service/bot_run/_proxypass_token.py
+  h_56e8fcc64455cc 1-44
+apps/baas/src/secbaas/community/core/service/bot_runtime/dispatcher/_base_dispatcher.py
+  h_56e8fcc64455cc 97,105,108,115-117,121,125,134-137
+apps/baas/src/secbaas/community/core/service/bot_runtime/dispatcher/_wss_dispatcher.py
+  h_56e8fcc64455cc 75,84,94,120,125,143,150,160,172
+apps/baas/src/secbaas/community/core/service/paas/_facade.py
+  h_56e8fcc64455cc 910,956-957,972-973,977-978,993-996
+apps/baas/src/secbaas/community/plugins/bot/teclaw/_stub.py
+  h_56e8fcc64455cc 399
+apps/baas/src/secbaas/community/plugins/sandbox/docker/stub/_stub_docker_sandbox_plugin.py
+  h_56e8fcc64455cc 146
+apps/baas/src/secbaas/community/plugins/sandbox/k8s/real/_real_k8s_sandbox.py
+  h_56e8fcc64455cc 732
+apps/baas/src/secbaas/community/plugins/sandbox/k8s/stub/_stub_k8s_sandbox.py
+  h_56e8fcc64455cc 242
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_client.py
+  h_56e8fcc64455cc 2074,2076,2080-2093,2107-2165,2169,2183
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_client_coverage.py
+  h_56e8fcc64455cc 1302-1313,1319-1323,3181-3501
+apps/baas/tests/unit/core/service/bot_run/test_baas_service.py
+  h_56e8fcc64455cc 16,3660-3855
+apps/baas/tests/unit/core/service/bot_run/test_bot_websocket_client.py
+  h_56e8fcc64455cc 1306-1452
+apps/baas/tests/unit/core/service/bot_run/test_claw_service.py
+  h_56e8fcc64455cc 37,909-910,913-917,930-933,935-938
+apps/baas/tests/unit/core/service/bot_runtime/dispatcher/test_base_dispatcher.py
+  h_56e8fcc64455cc 116,118-122,160-161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "7aab53a144280791ed05eaf3cf5aed0abc553c75",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}
