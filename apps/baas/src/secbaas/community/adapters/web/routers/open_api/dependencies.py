@@ -1,5 +1,7 @@
 """Open API dependency injection"""
 
+from typing import Any
+
 from dependency_injector.wiring import Provide, inject
 from fastapi import Depends, Header, HTTPException, Request, status
 
@@ -12,6 +14,13 @@ from secbaas.community.api.api_gateway import (
 from secbaas.community.api.bot_runtime import BotChatContext
 from secbaas.community.api.open_api import OpenAPICode
 from secbaas.community.bootstrap import ApplicationContainer
+
+#: Canonical caller-identity metadata keys consumed by BotRunner
+#: (``core.service.bot_run._bot_run_utils``).
+CALLER_IDENTITY_METADATA_KEY = "user_id"
+OPENAPI_IAM_TOKEN_METADATA_KEY = "iam_token"
+CALLER_TOKEN_METADATA_KEY = "caller_token"
+_MAX_CALLER_USER_ID_LENGTH = 128
 
 
 def get_api_key_from_header(authorization: str | None = Header(None)) -> str:
@@ -218,3 +227,65 @@ def validate_policy(
             },
         )
     return matched
+
+
+def _inject_caller_credential(
+    metadata: dict[str, Any],
+    context: BotChatContext,
+) -> str | None:
+    """Return the caller execution credential, injecting the IAM cookie if needed."""
+    credential = metadata.get(OPENAPI_IAM_TOKEN_METADATA_KEY) or metadata.get(
+        CALLER_TOKEN_METADATA_KEY
+    )
+    if credential:
+        return str(credential)
+    if context.iam_token:
+        metadata[OPENAPI_IAM_TOKEN_METADATA_KEY] = context.iam_token
+        return context.iam_token
+    return None
+
+
+def prepare_caller_identity_metadata(
+    metadata: dict[str, Any] | None,
+    context: BotChatContext,
+) -> dict[str, Any]:
+    """Declare and gate the OpenAPI acting-user identity.
+
+    External platforms (for example a Cortex guard) declare the acting user via
+    the canonical ``metadata.user_id`` key. To stop an arbitrary client value
+    from becoming the session ownership key, the entry adapter requires a
+    caller execution credential (``metadata.iam_token``, the authenticated
+    ``IAM_TOKEN`` cookie, or canonical ``caller_token``) unless the API key is
+    a trusted internal ``system`` integration. The credential stays in memory;
+    ``normalize_caller_identity_metadata`` turns it into the canonical caller
+    identity and the caller-connection layer verifies it for the declared user.
+    """
+    prepared = dict(metadata or {})
+    declared = prepared.get(CALLER_IDENTITY_METADATA_KEY)
+    if declared is None:
+        return prepared
+
+    normalized = str(declared).strip()
+    if not normalized:
+        prepared.pop(CALLER_IDENTITY_METADATA_KEY, None)
+        return prepared
+    if len(normalized) > _MAX_CALLER_USER_ID_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": 40004, "message": "metadata.user_id is too long"},
+        )
+    prepared[CALLER_IDENTITY_METADATA_KEY] = normalized
+    credential = _inject_caller_credential(prepared, context)
+    if credential is None and context.app_type != "system":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": 40303,
+                "message": (
+                    "metadata.user_id requires a caller execution credential "
+                    "(metadata.iam_token or the IAM_TOKEN cookie) unless the API "
+                    "key is a trusted system integration"
+                ),
+            },
+        )
+    return prepared

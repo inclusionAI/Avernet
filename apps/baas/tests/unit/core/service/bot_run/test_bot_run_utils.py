@@ -301,6 +301,28 @@ class TestResolveUserId:
 
         assert session_key == "agent:bot-id:session:run-1:user:518491"
 
+    def test_caller_user_id_skips_personal_bot_short_circuit(self):
+        """caller 模式把 binding 重建成 personal 时，显式 caller 身份仍应生效。"""
+        metadata = {"user_id": "518491"}
+        binding_info = MockBotBindingInfo(
+            entity_id="bot-owner-entity", bot_type="personal"
+        )
+        context = MockBotChatContext(app_id="cortex-app-id")
+
+        result = resolve_user_id(metadata, binding_info, context, "bot_id")
+        assert result == "518491"
+
+    def test_blank_caller_user_id_keeps_personal_bot_short_circuit(self):
+        """caller 身份为空白时不破坏个人 bot 的既有 owner 短路。"""
+        metadata = {"user_id": "   "}
+        binding_info = MockBotBindingInfo(
+            entity_id="bot-owner-entity", bot_type="personal"
+        )
+        context = MockBotChatContext(app_id="app789")
+
+        result = resolve_user_id(metadata, binding_info, context, "bot_id")
+        assert result == "bot-owner-entity"
+
 
 # ==================== Tests: extract_lifecycle_stage ====================
 
@@ -805,6 +827,14 @@ class TestBuildCallerBinding:
     def test_engine_type_missing_keeps_default(self):
         info = build_caller_binding(BOT_ID, "sbx-4", engine_type=None)
         assert info.engine_type == "openclaw"
+
+    def test_bot_type_carried_when_provided(self):
+        info = build_caller_binding(BOT_ID, "sbx-5", bot_type="service")
+        assert info.bot_type == "service"
+
+    def test_bot_type_missing_keeps_personal_default(self):
+        info = build_caller_binding(BOT_ID, "sbx-6", bot_type=None)
+        assert info.bot_type == "personal"
 
 
 class TestResolveCallerBinding:

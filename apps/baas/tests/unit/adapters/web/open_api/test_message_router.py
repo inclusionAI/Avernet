@@ -64,12 +64,12 @@ def _make_api_key_record(app_type="system", app_id="bot-1:entity-1", tenant="t1"
     )
 
 
-def _make_context():
+def _make_context(app_type="system", iam_token=None):
     return BotChatContext(
         api_key_prefix="kp-001",
         app_id="bot-1:entity-1",
-        app_type="system",
-        iam_token=None,
+        app_type=app_type,
+        iam_token=iam_token,
         tenant="t1",
     )
 
@@ -451,6 +451,86 @@ class TestDeliverMessage:
                 )
         assert exc.value.status_code == 500
         assert exc.value.detail["code"] == 50001
+
+
+# ── deliver_message: caller identity ─────────────────────────
+
+
+class TestDeliverMessageCallerIdentity:
+    @pytest.mark.asyncio
+    async def test_system_app_declares_acting_user(self):
+        """system API key（Cortex 守护）可直接声明 acting user。"""
+        api_key = _make_api_key_record(app_type="system")
+        ctx = _make_context(app_type="system")
+        req = _make_message_request(metadata={"user_id": "518491"})
+
+        mock_runner = AsyncMock()
+        mock_runner.deliver_message = AsyncMock(return_value=("msg-ci-1", "sess-ci-1"))
+
+        with patch(
+            "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
+            return_value="bot-1:entity-1",
+        ):
+            await deliver_message(
+                request=req,
+                api_key_record=api_key,
+                context=ctx,
+                bot_runner=mock_runner,
+                eval_session_log=_make_eval_session_log(),
+            )
+
+        passed = mock_runner.deliver_message.await_args.kwargs["metadata"]
+        assert passed["user_id"] == "518491"
+
+    @pytest.mark.asyncio
+    async def test_app_user_id_without_credential_is_rejected(self):
+        """第三方 app API key 只声明 user_id 而不带凭据 → 403。"""
+        api_key = _make_api_key_record(app_type="app")
+        ctx = _make_context(app_type="app")
+        req = _make_message_request(metadata={"user_id": "518491"})
+
+        mock_runner = AsyncMock()
+
+        with patch(
+            "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
+            return_value="bot-1:entity-1",
+        ):
+            with pytest.raises(HTTPException) as exc:
+                await deliver_message(
+                    request=req,
+                    api_key_record=api_key,
+                    context=ctx,
+                    bot_runner=mock_runner,
+                    eval_session_log=_make_eval_session_log(),
+                )
+        assert exc.value.status_code == 403
+        assert exc.value.detail["code"] == 40303
+
+    @pytest.mark.asyncio
+    async def test_iam_cookie_is_forwarded_as_caller_credential(self):
+        """IAM_TOKEN cookie 注入为 caller 执行凭据，供下游校验 acting user。"""
+        api_key = _make_api_key_record(app_type="app")
+        ctx = _make_context(app_type="app", iam_token="cookie-token")
+        req = _make_message_request(metadata={"user_id": "518491"})
+
+        mock_runner = AsyncMock()
+        mock_runner.deliver_message = AsyncMock(return_value=("msg-ci-2", "sess-ci-2"))
+
+        with patch(
+            "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
+            return_value="bot-1:entity-1",
+        ):
+            await deliver_message(
+                request=req,
+                api_key_record=api_key,
+                context=ctx,
+                bot_runner=mock_runner,
+                eval_session_log=_make_eval_session_log(),
+            )
+
+        passed = mock_runner.deliver_message.await_args.kwargs["metadata"]
+        assert passed["user_id"] == "518491"
+        assert passed["iam_token"] == "cookie-token"
 
 
 # ── deliver_message: callback_url ────────────────────────────

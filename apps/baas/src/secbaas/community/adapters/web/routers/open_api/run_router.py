@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from secbaas.community.adapters.web.routers.open_api.dependencies import (
     get_bot_chat_context,
+    prepare_caller_identity_metadata,
     validate_api_key,
 )
 from secbaas.community.adapters.web.routers.open_api.model import (
@@ -76,7 +77,7 @@ async def run_chat(
         RunResponse: Conversation response
     """
     try:
-        metadata = request.metadata or {}
+        metadata = prepare_caller_identity_metadata(request.metadata, context)
 
         logger.info(
             f"run_chat: bot_id={api_key_record.app_id}, "

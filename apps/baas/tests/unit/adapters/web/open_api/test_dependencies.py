@@ -16,6 +16,7 @@ from secbaas.community.adapters.web.routers.open_api.dependencies import (
     get_iam_token_from_cookie,
     match_allowed_bots,
     parse_bot_id,
+    prepare_caller_identity_metadata,
     validate_api_key,
     validate_policy,
 )
@@ -23,6 +24,17 @@ from secbaas.community.api.api_gateway import APIKeyRecord
 from secbaas.community.api.bot_runtime import BotChatContext
 from secbaas.community.api.open_api import OpenAPICode
 from secbaas.community.core.service.bot_run import BotServiceSelector
+
+
+def _make_context(app_type="system", iam_token=None):
+    return BotChatContext(
+        api_key_prefix="kp-001",
+        app_id="bot-1:entity-1",
+        app_type=app_type,
+        iam_token=iam_token,
+        tenant="tenant-1",
+    )
+
 
 # ── helper ────────────────────────────────────────────────────
 
@@ -474,3 +486,54 @@ class TestValidatePolicy:
         record = _make_api_key_record(policy='{"allowed_bots": ["a:1", "b:2"]}')
         with pytest.raises(HTTPException):
             validate_policy(record, "d:4")
+
+
+# ── prepare_caller_identity_metadata ─────────────────────────
+
+
+class TestPrepareCallerIdentityMetadata:
+    def test_no_user_id_is_passthrough(self):
+        metadata = {"biz_task_id": "t-1"}
+        assert prepare_caller_identity_metadata(metadata, _make_context()) == metadata
+
+    def test_none_metadata_returns_empty(self):
+        assert prepare_caller_identity_metadata(None, _make_context()) == {}
+
+    def test_blank_user_id_is_dropped(self):
+        prepared = prepare_caller_identity_metadata({"user_id": "   "}, _make_context())
+        assert "user_id" not in prepared
+
+    def test_system_app_may_declare_user_id_without_credential(self):
+        prepared = prepare_caller_identity_metadata(
+            {"user_id": 518491}, _make_context(app_type="system")
+        )
+        assert prepared["user_id"] == "518491"
+
+    def test_app_user_id_without_credential_is_rejected(self):
+        with pytest.raises(HTTPException) as exc:
+            prepare_caller_identity_metadata(
+                {"user_id": "518491"}, _make_context(app_type="app")
+            )
+        assert exc.value.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_app_user_id_with_metadata_iam_token_is_allowed(self):
+        prepared = prepare_caller_identity_metadata(
+            {"user_id": "518491", "iam_token": "tok-1"},
+            _make_context(app_type="app"),
+        )
+        assert prepared["user_id"] == "518491"
+        assert prepared["iam_token"] == "tok-1"
+
+    def test_iam_cookie_is_injected_as_execution_credential(self):
+        prepared = prepare_caller_identity_metadata(
+            {"user_id": "518491"},
+            _make_context(app_type="app", iam_token="cookie-token"),
+        )
+        assert prepared["iam_token"] == "cookie-token"
+
+    def test_too_long_user_id_is_rejected(self):
+        with pytest.raises(HTTPException) as exc:
+            prepare_caller_identity_metadata(
+                {"user_id": "u" * 129}, _make_context(app_type="system")
+            )
+        assert exc.value.status_code == status.HTTP_400_BAD_REQUEST

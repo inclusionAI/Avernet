@@ -20,6 +20,9 @@ class RunRequest(BaseModel):
             "Recognized keys: "
             "biz_task_id (str, optional): Caller-assigned business task identifier. Defaults to run_id when absent. "
             "biz_scene (str, optional): Business scene/category tag. Defaults to 'default' when absent."
+            "user_id (str, optional): Acting user identity when delivering on behalf of a human; "
+            "requires iam_token (or the authenticated IAM_TOKEN cookie). "
+            "iam_token (str, optional): Caller execution credential paired with user_id; kept in memory only."
         ),
     )
 
@@ -107,6 +110,9 @@ class MessageRequest(BaseModel):
             "Recognized keys: "
             "biz_task_id (str, optional): Caller-assigned business task identifier. Defaults to run_id when absent. "
             "biz_scene (str, optional): Business scene/category tag. Defaults to 'default' when absent. "
+            "user_id (str, optional): Acting user identity when delivering on behalf of a human; "
+            "requires iam_token (or the authenticated IAM_TOKEN cookie). "
+            "iam_token (str, optional): Caller execution credential paired with user_id; kept in memory only. "
             "eval_id (str, optional): Eval environment routing identifier, injected from X-Eval-Id header. "
             "default_tag (str, optional): Eval environment tag, injected from X-Agentclaw-Default-Tag header. "
             "bot_options.lifecycle_stage (str, optional): Bot lifecycle stage, set to 'eval' for eval routing."
@@ -126,6 +132,9 @@ class StreamMessageRequest(BaseModel):
             "Recognized keys: "
             "biz_task_id (str, optional): Caller-assigned business task identifier. Defaults to run_id when absent. "
             "biz_scene (str, optional): Business scene/category tag. Defaults to 'default' when absent. "
+            "user_id (str, optional): Acting user identity when delivering on behalf of a human; "
+            "requires iam_token (or the authenticated IAM_TOKEN cookie). "
+            "iam_token (str, optional): Caller execution credential paired with user_id; kept in memory only. "
             "eval_id (str, optional): Eval environment routing identifier, injected from X-Eval-Id header. "
             "default_tag (str, optional): Eval environment tag, injected from X-Agentclaw-Default-Tag header. "
             "bot_options.lifecycle_stage (str, optional): Bot lifecycle stage, set to 'eval' for eval routing."

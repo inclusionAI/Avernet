@@ -237,6 +237,12 @@ class TestRunnerCallerMode:
         # 拉起仍挂起：请求已返回，未入队
         assert message_id
         assert session_id
+        # 计划会话键必须编码真实 caller，而不是被 caller binding 的
+        # personal 短路替换成 bot owner entity。
+        planned_session_ids = [
+            call.args[1] for call in mock_run_repo.update_session_id.call_args_list
+        ]
+        assert any(":user:u-1" in sid for sid in planned_session_ids)
         dispatcher.dispatch_send.assert_not_awaited()
 
         # 容器就绪 → 后台任务组 caller binding 并入队
