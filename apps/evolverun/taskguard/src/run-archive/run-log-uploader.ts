@@ -17,6 +17,7 @@
  */
 
 import type { IRunLogRepository, RunLogInsert } from "../db/repositories/types.js";
+import { isCriticalRunLogMessage } from "./run-log-policy.js";
 
 const UPLOAD_INTERVAL_MS = 30_000;
 const FLUSH_ALL_TIMEOUT_MS = 10_000;
@@ -26,23 +27,50 @@ const DIAG_LOG_INTERVAL_MS = 60_000;
 const MAX_CONSECUTIVE_FAILURES = 5;
 const DEGRADED_COOLDOWN_MS = 60_000;
 
-/** Higher number = more important when the buffer is full. */
-function levelPriority(level: string | null | undefined): number {
-  switch ((level ?? "").trim().toLowerCase()) {
-    case "error":
-    case "fatal":
-      return 3;
-    case "warn":
-      return 2;
-    case "info":
-      return 1;
-    default:
-      return 0;
+/** Sources that are cheap/control-plane and should survive routine-info eviction. */
+const CONTROL_SOURCES = new Set(["human", "guardian", "engine", "fire-and-forget"]);
+
+/**
+ * Priority used by the bounded buffer. Critical info rows (node succeeded,
+ * flow completed/blocked/crashed, failures) must outrank routine progress
+ * chatter even though both carry `level=info`. The same classifier drives the
+ * drop counters, so a terminal-info eviction is never silently missed.
+ */
+function entryPriority(entry: Pick<RunLogInsert, "level" | "source" | "message">): number {
+  const level = (entry.level ?? "").trim().toLowerCase();
+  if (level === "error" || level === "fatal") return 4;
+  if (level === "warn") return 3;
+  if (level === "info") {
+    if (isCriticalRunLogMessage(entry.message)) return 2;
+    const source = (entry.source ?? "").trim().toLowerCase();
+    if (CONTROL_SOURCES.has(source)) return 2;
+    return 1;
   }
+  return 0;
 }
 
 function isCriticalPriority(priority: number): boolean {
   return priority >= 2;
+}
+
+/** Result of the final shutdown upload, exposed for diagnostics and tests. */
+export interface RunLogFlushResult {
+  /** Entries the shutdown path tried to persist. */
+  attempted: number;
+  /** Entries the repository confirmed as written. */
+  confirmed: number;
+  /** attempted - confirmed (also set to attempted when the flush timed out). */
+  unwritten: number;
+  /** True when flushAll ran while the uploader was in a degraded window. */
+  degradedBypassed: boolean;
+  /** True when the final flush hit FLUSH_ALL_TIMEOUT_MS. */
+  timedOut: boolean;
+}
+
+interface UploadLoopResult {
+  attempted: number;
+  confirmed: number;
+  skippedDegraded: boolean;
 }
 
 export interface RunLogUploaderOptions {
@@ -50,6 +78,8 @@ export interface RunLogUploaderOptions {
   maxEntriesPerFlow?: number;
   /** Hard cap for the whole in-memory queue across all flows. */
   maxTotalEntries?: number;
+  /** Injectable clock (milliseconds since epoch), used by tests. */
+  now?: () => number;
 }
 
 export interface RunLogUploaderStats {
@@ -59,6 +89,7 @@ export interface RunLogUploaderStats {
   consecutiveFailures: number;
   degraded: boolean;
   uploadCount: number;
+  lastFlush: RunLogFlushResult | null;
 }
 
 export class RunLogUploader {
@@ -70,12 +101,16 @@ export class RunLogUploader {
   private lastDiagTime = 0;
   private readonly maxEntriesPerFlow: number;
   private readonly maxTotalEntries: number;
+  private readonly now: () => number;
   private readonly flowEntryCounts = new Map<string, number>();
+  /** Avoid re-running message regexes on every eviction scan for the same entry. */
+  private readonly priorityCache = new WeakMap<RunLogInsert, number>();
   private consecutiveFailures = 0;
   private degradedUntil = 0;
   private droppedEntries = 0;
   private droppedCriticalEntries = 0;
   private lastDropWarningAt = 0;
+  private lastFlushResult: RunLogFlushResult | null = null;
 
   constructor(repo: IRunLogRepository, options?: RunLogUploaderOptions) {
     this.repo = repo;
@@ -87,6 +122,7 @@ export class RunLogUploader {
       this.maxEntriesPerFlow,
       Math.floor(options?.maxTotalEntries ?? DEFAULT_MAX_TOTAL_ENTRIES),
     );
+    this.now = options?.now ?? Date.now;
   }
 
   /**
@@ -117,13 +153,13 @@ export class RunLogUploader {
 
   /** Drop a lower-value entry from the same flow to make room for `incoming`. */
   private evictFromFlow(incoming: RunLogInsert): boolean {
-    const incomingPriority = levelPriority(incoming.level);
+    const incomingPriority = this.priorityOf(incoming);
     let victimIndex = -1;
     let victimPriority = incomingPriority;
     for (let index = 0; index < this.queue.length; index += 1) {
       const candidate = this.queue[index];
       if (candidate.flow_id !== incoming.flow_id) continue;
-      const priority = levelPriority(candidate.level);
+      const priority = this.priorityOf(candidate);
       if (priority < victimPriority) {
         victimPriority = priority;
         victimIndex = index;
@@ -139,7 +175,7 @@ export class RunLogUploader {
       for (let index = 0; index < this.queue.length; index += 1) {
         const candidate = this.queue[index];
         if (candidate.flow_id !== incoming.flow_id) continue;
-        if (levelPriority(candidate.level) <= incomingPriority) {
+        if (this.priorityOf(candidate) <= incomingPriority) {
           this.removeAt(index);
           return true;
         }
@@ -150,11 +186,11 @@ export class RunLogUploader {
 
   /** Drop a lower-value entry across all flows when the global cap is hit. */
   private evictAny(incoming: RunLogInsert): boolean {
-    const incomingPriority = levelPriority(incoming.level);
+    const incomingPriority = this.priorityOf(incoming);
     let victimIndex = -1;
     let victimPriority = incomingPriority;
     for (let index = 0; index < this.queue.length; index += 1) {
-      const priority = levelPriority(this.queue[index].level);
+      const priority = this.priorityOf(this.queue[index]);
       if (priority < victimPriority) {
         victimPriority = priority;
         victimIndex = index;
@@ -166,7 +202,7 @@ export class RunLogUploader {
     }
     if (isCriticalPriority(incomingPriority)) {
       for (let index = 0; index < this.queue.length; index += 1) {
-        if (levelPriority(this.queue[index].level) <= incomingPriority) {
+        if (this.priorityOf(this.queue[index]) <= incomingPriority) {
           this.removeAt(index);
           return true;
         }
@@ -187,12 +223,20 @@ export class RunLogUploader {
     this.recordDrop(victim);
   }
 
+  private priorityOf(entry: RunLogInsert): number {
+    const cached = this.priorityCache.get(entry);
+    if (cached !== undefined) return cached;
+    const priority = entryPriority(entry);
+    this.priorityCache.set(entry, priority);
+    return priority;
+  }
+
   private recordDrop(entry: RunLogInsert): void {
     this.droppedEntries += 1;
-    if (isCriticalPriority(levelPriority(entry.level))) {
+    if (isCriticalPriority(this.priorityOf(entry))) {
       this.droppedCriticalEntries += 1;
     }
-    const now = Date.now();
+    const now = this.now();
     if (now - this.lastDropWarningAt >= DIAG_LOG_INTERVAL_MS) {
       this.lastDropWarningAt = now;
       console.warn(
@@ -209,8 +253,9 @@ export class RunLogUploader {
       droppedEntries: this.droppedEntries,
       droppedCriticalEntries: this.droppedCriticalEntries,
       consecutiveFailures: this.consecutiveFailures,
-      degraded: Date.now() < this.degradedUntil,
+      degraded: this.now() < this.degradedUntil,
       uploadCount: this.uploadCount,
+      lastFlush: this.lastFlushResult,
     };
   }
 
@@ -243,30 +288,86 @@ export class RunLogUploader {
   /**
    * 立即触发上报，等待完成（最多 10 秒超时）。
    * 在 SIGINT/SIGTERM 信号处理中调用。
+   *
+   * Shutdown must not be skipped just because the uploader is inside a
+   * degraded cooldown window: the process is about to exit, so this is the
+   * last chance to persist buffered warn/error rows.
    */
   async flushAll(): Promise<void> {
     if (this.queue.length === 0) {
+      this.lastFlushResult = {
+        attempted: 0,
+        confirmed: 0,
+        unwritten: 0,
+        degradedBypassed: false,
+        timedOut: false,
+      };
       console.log("[RunLogUploader] flushAll: no pending entries");
       return;
     }
 
-    console.log(`[RunLogUploader] flushAll: flushing ${this.queue.length} pending entries...`);
+    const pending = this.queue.length;
+    const degradedBypassed = this.now() < this.degradedUntil;
+    console.log(
+      `[RunLogUploader] flushAll: flushing ${pending} pending entries ` +
+      `(degradedBypassed=${degradedBypassed})...`,
+    );
 
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      await Promise.race([
-        this.uploadLoop(),
-        new Promise<void>((resolve) => {
+      const outcome = await Promise.race([
+        this.uploadLoop(true),
+        new Promise<"timeout">((resolve) => {
           timeout = setTimeout(() => {
-            console.warn(`[RunLogUploader] flushAll timed out after ${FLUSH_ALL_TIMEOUT_MS}ms, ${this.queue.length} entries dropped`);
-            this.queue = [];
-            this.flowEntryCounts.clear();
-            resolve();
+            resolve("timeout");
           }, FLUSH_ALL_TIMEOUT_MS);
         }),
       ]);
-    } catch {
-      console.warn(`[RunLogUploader] flushAll error, ${this.queue.length} entries dropped`);
+      if (outcome === "timeout") {
+        this.lastFlushResult = {
+          attempted: pending,
+          confirmed: 0,
+          unwritten: pending,
+          degradedBypassed,
+          timedOut: true,
+        };
+        console.warn(
+          `[RunLogUploader] flushAll timed out after ${FLUSH_ALL_TIMEOUT_MS}ms: ` +
+          `attempted=${pending}, confirmed=0, unwritten=${pending}`,
+        );
+        this.queue = [];
+        this.flowEntryCounts.clear();
+        return;
+      }
+      const unwritten = Math.max(0, outcome.attempted - outcome.confirmed);
+      this.lastFlushResult = {
+        attempted: outcome.attempted,
+        confirmed: outcome.confirmed,
+        unwritten,
+        degradedBypassed,
+        timedOut: false,
+      };
+      const message =
+        `[RunLogUploader] flushAll: attempted=${outcome.attempted}, ` +
+        `confirmed=${outcome.confirmed}, unwritten=${unwritten}`;
+      if (unwritten > 0) {
+        console.warn(message);
+      } else {
+        console.log(message);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.lastFlushResult = {
+        attempted: pending,
+        confirmed: 0,
+        unwritten: pending,
+        degradedBypassed,
+        timedOut: false,
+      };
+      console.warn(
+        `[RunLogUploader] flushAll error: ${msg}; ` +
+        `attempted=${pending}, confirmed=0, unwritten=${pending}`,
+      );
       this.queue = [];
       this.flowEntryCounts.clear();
     } finally {
@@ -278,17 +379,21 @@ export class RunLogUploader {
    * 核心上报循环：取队列全部条目，调用 repo.insertBatch()，
    * 不管成功失败都清除队列，防止内存无限增长。
    * 连续失败达到阈值后进入降级窗口，窗口内不再尝试数据库。
+   *
+   * `force` is only used by flushAll/SIGINT/SIGTERM: it bypasses the degraded
+   * cooldown for one bounded final attempt.
    */
-  private async uploadLoop(): Promise<void> {
+  private async uploadLoop(force = false): Promise<UploadLoopResult> {
     if (this.queue.length === 0) {
-      return; // 无数据，跳过
+      return { attempted: 0, confirmed: 0, skippedDegraded: false }; // 无数据，跳过
     }
-    if (Date.now() < this.degradedUntil) {
-      return; // 降级窗口：保留缓冲，等待数据库恢复
+    if (!force && this.now() < this.degradedUntil) {
+      // 降级窗口：保留缓冲，等待数据库恢复（关停路径以 force=true 绕过）
+      return { attempted: 0, confirmed: 0, skippedDegraded: true };
     }
 
     // ── Diagnostic heartbeat: log queue state every 5 minutes ──
-    const now = Date.now();
+    const now = this.now();
     if (now - this.lastDiagTime > 300_000) {
       this.lastDiagTime = now;
       console.log(
@@ -309,26 +414,31 @@ export class RunLogUploader {
         this.consecutiveFailures = 0;
         this.uploadCount += sent;
         console.log(`[RunLogUploader] upload: sent=${sent}, ok=true`);
+        return { attempted: sent, confirmed: sent, skippedDegraded: false };
       } else if (count > 0) {
         this.consecutiveFailures = 0;
         this.uploadCount += count;
+        this.droppedEntries += sent - count;
         console.warn(
           `[RunLogUploader] upload: sent=${sent}, ok=partial, ` +
           `confirmed=${count}, dropped=${sent - count}`,
         );
+        return { attempted: sent, confirmed: count, skippedDegraded: false };
       } else {
         this.noteUploadFailure(sent, `insertBatch returned ${count}`);
+        return { attempted: sent, confirmed: 0, skippedDegraded: false };
       }
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
       this.noteUploadFailure(sent, errMsg);
+      return { attempted: sent, confirmed: 0, skippedDegraded: false };
     }
   }
 
   private noteUploadFailure(sent: number, reason: string): void {
     this.consecutiveFailures += 1;
     if (this.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-      this.degradedUntil = Date.now() + DEGRADED_COOLDOWN_MS;
+      this.degradedUntil = this.now() + DEGRADED_COOLDOWN_MS;
       this.consecutiveFailures = 0;
       this.droppedEntries += sent;
       console.warn(
