@@ -215,17 +215,20 @@ async fn gateway_principal_signing_key_can_come_from_secret_access() {
             "mist-test-signing-key".to_string(),
         )]));
 
-    let result = build_gateway_principal_verifier_from_secret_access(&config, access).await;
+    let material = resolve_gateway_principal_material(&config, access.clone())
+        .await
+        .expect("Mist-backed Gateway Principal signing key must resolve");
+    assert_eq!(material.as_deref(), Some("mist-test-signing-key"));
 
-    if let Err(error) = result {
-        let message = error.to_string();
-        assert!(!message.contains("mist-test-signing-key"));
-        panic!("Mist-backed Gateway Principal signing key must be accepted: {message}");
-    }
+    // A successful build is the assertion: an Err would panic with the
+    // field-path-only BcsError text (never the resolved key material).
+    let _resigner = build_gateway_principal_resigner(&config, access)
+        .await
+        .expect("Mist-backed Gateway Principal signing key must be accepted");
 }
 
-#[test]
-fn blank_gateway_principal_trust_or_lookup_config_is_rejected() {
+#[tokio::test]
+async fn blank_gateway_principal_trust_or_lookup_config_is_rejected() {
     for field in ["issuers", "audience", "key_id", "signing_key_env"] {
         let mut config = trust_config();
         match field {
@@ -235,24 +238,51 @@ fn blank_gateway_principal_trust_or_lookup_config_is_rejected() {
             "signing_key_env" => config.signing_key_env = " ".to_string(),
             _ => unreachable!("known trust config field"),
         }
-        assert!(matches!(
-            build_gateway_principal_verifier(&config, Some("explicit-test-key")),
-            Err(crate::BcsError::InvalidConfig(_))
-        ));
+        assert!(config.validate().is_err());
+        assert!(
+            matches!(
+                build_gateway_principal_resigner(
+                    &config,
+                    Arc::new(InMemorySecretAccess::new()),
+                )
+                .await,
+                Err(crate::BcsError::InvalidConfig(_))
+            ),
+            "{field} must be rejected by the resigner builder as InvalidConfig"
+        );
     }
     // Empty issuer list and duplicate issuers are also rejected.
     let mut empty = trust_config();
     empty.issuers = vec![];
+    assert!(empty.validate().is_err());
     assert!(matches!(
-        build_gateway_principal_verifier(&empty, Some("explicit-test-key")),
+        build_gateway_principal_resigner(&empty, Arc::new(InMemorySecretAccess::new())).await,
         Err(crate::BcsError::InvalidConfig(_))
     ));
     let mut duplicate = trust_config();
     duplicate.issuers = vec!["gateway".to_string(), "gateway".to_string()];
+    assert!(duplicate.validate().is_err());
     assert!(matches!(
-        build_gateway_principal_verifier(&duplicate, Some("explicit-test-key")),
+        build_gateway_principal_resigner(&duplicate, Arc::new(InMemorySecretAccess::new())).await,
         Err(crate::BcsError::InvalidConfig(_))
     ));
+
+    // Resolved-but-blank material is a builder failure too, and the error
+    // never echoes the (blank) material or the logical secret name's value.
+    let mut blank_material = trust_config();
+    blank_material.signing_key_secret = Some("blank-material".to_string());
+    let access: Arc<dyn bcs_service_api::port::SecretAccessPort> =
+        Arc::new(InMemorySecretAccess::with_entries([(
+            "blank-material",
+            String::new(),
+            "   ".to_string(),
+        )]));
+    let error = match build_gateway_principal_resigner(&blank_material, access).await {
+        Err(error) => error,
+        Ok(_) => panic!("blank Gateway Principal signing material must fail the resigner build"),
+    };
+    assert!(matches!(error, crate::BcsError::InvalidConfig(_)));
+    assert!(!error.to_string().contains("   "));
 }
 
 #[tokio::test]

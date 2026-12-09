@@ -42,7 +42,7 @@ def test_sync_http_contract_preserves_structured_blocked_results():
         created=0,
         updated=0,
         deleted=0,
-        failed=1,
+        failed=0,
         skipped=0,
         errors=[],
         blocked=[
@@ -108,10 +108,12 @@ class TestSkillServiceSync:
             git_sync_service_factory=MagicMock(),
         )
 
-        result = svc.sync_skills_from_git()
+        discovered_git_paths: set[str] = set()
+        result = svc.sync_skills_from_git(discovered_git_paths=discovered_git_paths)
 
         assert result["failed"] == 0
         assert result["created"] == 1
+        assert discovered_git_paths == {"git://infra/dima-mcp"}
         created = mock_skill_repo.create.call_args.args[0]
         assert created["git_path"] == "git://infra/dima-mcp"
         assert created["name"] == "dima"
@@ -188,7 +190,7 @@ class TestSkillServiceSync:
         result = svc.sync_skills_from_git()
 
         assert result["deleted"] == 0
-        assert result["failed"] == 1
+        assert result["failed"] == 0
         assert result["blocked"] == [
             {
                 "code": "SOURCE_MISSING_IN_USE",

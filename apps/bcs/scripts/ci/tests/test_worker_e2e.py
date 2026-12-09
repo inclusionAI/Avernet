@@ -22,14 +22,22 @@ def valid_report():
     return {
         'status': 'passed', 'store': 'memory_mock', 'durable_store': False, 'archive': 'sqlite',
         'checks': [
+            'direct_admission_stream_and_reply', 'direct_confirmed_cancel_preserves_context',
+            'direct_mixed_parts_survive_blob_and_final_status',
+            'direct_connector_drain_hands_partitions_to_peer',
+            'direct_expired_sending_does_not_resend',
+            'direct_expired_claimed_never_sent',
+            'direct_first_results_across_bindings',
             'gateway_http_retry_conflict_once', 'gateway_http_concurrent_first_request',
             'gateway_http_sse_get_task_consistency', 'document_projection_atomic_patch_and_unknown',
+            'inbox_collision_and_lost_reply',
             'finish_archive_restore_and_late_cancel', 'append_archive_restore_and_late_cancel',
-            'cancel_independent_of_runner', 'quarantine_and_control_authorization',
-            'blocked_and_control_authorization', 'memory_store_worker_takeover',
+            'cancel_independent_of_runner', 'invalid_runner_decision_fails_only_current_task',
+            'unsupported_runner_state_does_not_isolate_or_consume', 'memory_store_worker_takeover',
             'graceful_handoff_preserves_pending_task', 'human_reply_dispatch_input_once',
             'holder_input_acceptance_and_cancel_unknown', 'live_follow_snapshot_trim_gap_restore',
             'sending_unknown_late_evidence_without_rerun',
+            'terminal_checkpoint_diagnostics_are_payload_free',
         ],
     }
 

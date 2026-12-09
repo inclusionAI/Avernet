@@ -10,7 +10,7 @@ use bcs_dist_store::codec::{
 };
 use bcs_store_api::stream::{StreamEntry, StreamId};
 use std::num::NonZeroU32;
-use bcs_dist_store::error::{NEED_CONTRACT, from_read, from_write, need_contract};
+use bcs_dist_store::error::{from_read, from_write};
 use bcs_dist_store::identity::{digest_fields, digest_json};
 use bcs_dist_store::layout::{HeartbeatCopy, KeyLayout};
 use bcs_dist_store::version;
@@ -57,7 +57,12 @@ fn key_names_match_the_catalogue() {
         node: "conn-03".into(),
         incarnation: "1794370950".into(),
     };
-    assert_eq!(l.held(&conn).unwrap(), "bcn:v1:held:c01:main:conn-03:1794370950");
+    let pool = PoolId("a2a".into());
+    assert_eq!(l.partition_owner(&pool, 3).unwrap(), "bcn:v1:c01:main:a2a:p0003:owner");
+    assert_eq!(l.partition_held(&pool, 3).unwrap(), "bcn:v1:c01:main:a2a:p0003:held");
+    assert_ne!(l.partition_owner(&pool, 42).unwrap(), l.owner(shard));
+    assert!(l.partition_owner(&PoolId("a:b".into()), 0).is_err());
+    assert_eq!(KeyLayout::instance_text(&conn).unwrap(), "conn-03:1794370950");
     assert_eq!(
         l.heartbeat(HeartbeatCopy::B, &conn).unwrap(),
         "bcn:v1:hb:c01:main:b:conn-03:1794370950"
@@ -87,6 +92,30 @@ fn ids_must_carry_a_shard() {
     for bad in ["7f3a9c", "x0042.7f3a9c", "s.7f3a9c", "s0042", "s99999999999.a"] {
         assert!(KeyLayout::shard_of(&Sid(bad.into())).is_err(), "{bad:?}");
     }
+}
+
+#[test]
+fn shard_prefix_failures_keep_their_store_codes() {
+    for bad in ["x0042.7f3a9c", "s.7f3a9c", "s0042", "7f3a9c", "s+1.7f3a9c"] {
+        assert_eq!(
+            KeyLayout::shard_of(&Sid(bad.into())),
+            Err(StoreError::Invalid {
+                code: "id_without_shard_prefix".into()
+            }),
+            "{bad:?}"
+        );
+    }
+    for bad in ["s4294967296.a", "s99999999999.a"] {
+        assert_eq!(
+            KeyLayout::shard_of(&Sid(bad.into())),
+            Err(StoreError::Invalid {
+                code: "shard_out_of_range".into()
+            }),
+            "{bad:?}"
+        );
+    }
+    // The store applies no charset policy on the rest: an empty rest is accepted.
+    assert_eq!(KeyLayout::shard_of(&Sid("s0042.".into())).unwrap(), ShardId(42));
 }
 
 #[test]
@@ -121,12 +150,6 @@ fn errors_keep_unknown_apart_and_hide_provider_text() {
     assert!(matches!(from_read(&unknown), StoreError::NotApplied { .. }));
     let invalid = from_write(&PluginError::InvalidInput("secret detail".into()), "adm-1");
     assert!(matches!(invalid, StoreError::Invalid { ref code } if !code.contains("secret")));
-    assert_eq!(
-        need_contract(),
-        StoreError::NotApplied {
-            code: NEED_CONTRACT.into()
-        }
-    );
 }
 
 #[test]

@@ -1,8 +1,6 @@
-import { BotDisplayAvatar } from '@/components/Workspace/BotDisplayAvatar';
-import { Avatar } from '@/components/ui';
 import type { ParticipantSummaryView } from '@/domain/collaboration/types';
-import { imageAvatarSource } from '@/utils/avatarSource';
 import { cn } from '@/utils/cn';
+import { GroupParticipantAvatar } from '../GroupParticipantAvatar';
 
 /** 头像堆最多展示成员数（dmore artboard-010「运营协作」行：2 个 16px 真实头像 + N+ 徽标）。 */
 const AVATAR_STACK_MAX = 2;
@@ -34,16 +32,7 @@ export function GroupAvatarStack({
           key={participant.actorId ?? participant.name}
           className={cn('rounded-full ring-1 ring-background', index > 0 && (size === 20 ? '-ml-3' : '-ml-[7px]'))}
         >
-          {participant.kind === 'bot' ? (
-            <BotDisplayAvatar
-              botId={participant.actorId}
-              name={participant.name}
-              avatarUrl={participant.avatarUrl}
-              size={size}
-            />
-          ) : (
-            <Avatar name={participant.name} src={imageAvatarSource(participant.avatarUrl)} size={size} />
-          )}
+          <GroupParticipantAvatar participant={participant} size={size} />
         </span>
       ))}
       {remaining > 0 && (

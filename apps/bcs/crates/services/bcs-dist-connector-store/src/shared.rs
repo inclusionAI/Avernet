@@ -7,11 +7,9 @@
 //! `bcn:v1:c01:main:s0042:disp:s0042.7f3a9c.b21e.n2.a1`; the value is the
 //! dispatch JSON described in `doc.rs`.
 //!
-//! Every `disp` write here is conditional with `WriteCondition::Newer(v)`:
-//! it applies only when `v` is above every version the document ever had,
-//! and then `v` becomes its version. Equal is rejected. This is what fences
-//! a holder: a claim jumps to `epoch x 10^9`, other holder writes use
-//! `read + 1`; whoever wrote first wins and the other write is rejected.
+//! Claims of a pristine inline document use exact-version merge. Other claims
+//! use `Newer(epoch × 10^9)` and holder updates use `Newer(read + 1)`.
+//! A rejected comparison never licenses an external send.
 
 use crate::doc::{self, ConnectorState, DispatchDoc};
 use crate::queue::DispatchBoardConfig;
@@ -31,7 +29,7 @@ use std::sync::Arc;
 pub(crate) struct Shared {
     /// The `disp` documents.
     pub json: Arc<dyn JsonStorePlugin>,
-    /// The held index (one sorted set per Connector instance).
+    /// The held index (one sorted set per command partition).
     pub zset: Arc<dyn ZSetStorePlugin>,
     /// The command-stream partitions.
     pub stream: Arc<dyn StreamStorePlugin>,
@@ -39,7 +37,7 @@ pub(crate) struct Shared {
     pub membership: Arc<dyn MembershipPort>,
     /// Builds every key name; validates ids before they reach the store.
     pub layout: KeyLayout,
-    /// Wall clock; gives the held-index score (claim time in ms).
+    /// Wall clock; gives the held-index score (first listed, in ms).
     pub clock: Arc<dyn Clock>,
     pub config: DispatchBoardConfig,
 }
@@ -77,22 +75,21 @@ impl Shared {
         connector: &ConnectorState,
     ) -> Result<Wrote, StoreError> {
         let mutation = doc::connector_write(old, execution, connector)?;
-        self.mutate(did, version, mutation).await
+        self.mutate(did, WriteCondition::Newer(version), mutation).await
     }
 
-    /// Applies `mutation` to `disp:<did>` if `version` is above the stored
-    /// one. Only a store error of unknown outcome becomes [`Wrote::Unknown`];
+    /// Applies the given whole-key write condition. Only a store error of unknown outcome becomes [`Wrote::Unknown`];
     /// every other store error is returned as an error.
     pub async fn mutate(
         &self,
         did: &Did,
-        version: Version,
+        condition: WriteCondition,
         mutation: bcs_store_api::json::JsonMutation,
     ) -> Result<Wrote, StoreError> {
         let key = self.layout.disp(did)?;
         let outcome = self
             .json
-            .mutate_json(&key, WriteCondition::Newer(version), mutation, Expiry::Preserve)
+            .mutate_json(&key, condition, mutation, Expiry::Preserve)
             .await;
         match outcome {
             Ok(WriteOutcome::Applied { version }) => Ok(Wrote::Applied(version)),

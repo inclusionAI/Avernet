@@ -1,3 +1,4 @@
+import { getCapabilities } from '@/capabilities';
 import { Button } from '@/components/ui/Button';
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/components/ui/Drawer';
 import { Input } from '@/components/ui/Input';
@@ -5,9 +6,10 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover
 import { Switch } from '@/components/ui/Switch';
 import type { RecoveryBotOption, RecoveryBotOptionsPage } from '@/domain/recovery/types';
 import { recoveryService } from '@/services/recovery/recoveryService';
-import { Bot, ChevronDown } from 'lucide-react';
+import { Activity, ArrowUpRight, Bot, ChevronDown, CircleAlert, ListChecks } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ErrorBox } from '../shared';
+import { RecoveryBotIdentity } from './RecoveryBotIdentity';
 
 function useBotOptions(spaceId: string, visible: boolean) {
   const [search, setSearch] = useState('');
@@ -135,10 +137,7 @@ export function RecoveryBotFilter({
               key={bot.botRef}
               onClick={() => pick(bot)}
             >
-              <span className="block truncate text-sm font-medium">{bot.botName}</span>
-              <span className="block truncate text-xs text-muted-foreground">
-                {bot.botId} · {bot.ownerId} · {bot.env}
-              </span>
+              <RecoveryBotIdentity bot={bot} insideButton />
             </Button>
           ))}
         </div>
@@ -158,6 +157,7 @@ export function RecoverySettings({
   onClose(): void;
   onChanged(): void;
 }) {
+  const guide = getCapabilities().getSessionRecoverySettingsGuide?.().value;
   const options = useBotOptions(spaceId, true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -193,14 +193,38 @@ export function RecoverySettings({
       <DrawerContent size="lg" className="max-w-full" showClose={!busy} closeLabel="关闭自愈设置">
         <DrawerHeader>
           <DrawerTitle className="text-lg font-semibold">自愈设置</DrawerTitle>
-          <DrawerDescription className="text-sm text-muted-foreground">
-            诊断自愈会监测 Bot 的会话。发现异常时，系统会分析原因，并尝试让原任务继续执行。
-          </DrawerDescription>
         </DrawerHeader>
-        <p className="mb-4 rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">
-          展示当前空间的 Bot。批量设置覆盖此空间内所有可自行设置的生产 Bot，包含当前搜索和分页之外的 Bot。 桌面
-          Bot 暂不支持诊断自愈。
-        </p>
+        <div className="mb-4 space-y-2">
+          <div className="flex items-start gap-3 rounded-lg border border-primary/20 bg-primary/5 p-3">
+            <Activity className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+            <div className="min-w-0">
+              <DrawerDescription className="m-0 text-sm leading-6 text-foreground">
+                诊断自愈会监测 Bot 的会话。发现任务卡住或执行异常时，系统会分析原因，并尝试让原任务继续执行。
+              </DrawerDescription>
+              {guide?.practiceUrl && (
+                <Button asChild variant="outline" size="sm" className="mt-2 text-primary">
+                  <a href={guide.practiceUrl} target="_blank" rel="noopener noreferrer">
+                    查看诊断自愈实践案例 <ArrowUpRight className="size-3.5" aria-hidden />
+                  </a>
+                </Button>
+              )}
+            </div>
+          </div>
+          <div className="flex items-start gap-3 rounded-lg bg-muted/50 p-3">
+            <ListChecks className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <p className="m-0 text-sm leading-6 text-muted-foreground">
+              用 Bot 旁的开关可单独开启或关闭。「一键全开」和「一键全关」覆盖当前空间内所有可自行设置的生产 Bot，
+              包含搜索和分页之外的 Bot。跨空间展示的 Bot 仅供查看。
+            </p>
+          </div>
+          <div className="flex items-start gap-3 rounded-lg border border-warning/20 bg-warning/10 p-3">
+            <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+            <p className="m-0 text-sm leading-6 text-foreground">
+              仅支持 OpenClaw、TE 引擎，桌面 Bot 暂不支持。服务 Bot 需评估后由平台开启
+              {guide?.serviceContacts ? `，请联系${guide.serviceContacts}。` : '。'}
+            </p>
+          </div>
+        </div>
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <Input
             aria-label="搜索我的 Bot"
@@ -241,24 +265,11 @@ export function RecoverySettings({
             const enabled = Boolean(config?.diagnosisEnabled && config.recoveryEnabled);
             const unavailable =
               bot.configurationDisabledReason || (bot.canConfigure === false ? '当前 Bot 不可自行设置' : '');
-            const engine = bot.activeEngine?.toLowerCase();
-            const engineLabel = engine === 'openclaw' ? 'OpenClaw' : engine === 'teclaw' ? 'TE' : bot.activeEngine;
-            const typeLabel =
-              bot.botType === 'personal'
-                ? '个人 Bot'
-                : bot.botType === 'service'
-                ? '服务 Bot'
-                : bot.botType === 'desktop'
-                ? '桌面 Bot'
-                : bot.botType;
             return (
               <li className="flex items-center gap-3 py-3" key={bot.botRef}>
                 <Bot className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                 <div className="min-w-0 flex-1">
-                  <p className="m-0 break-words text-sm font-medium">{bot.botName}</p>
-                  <p className="m-0 break-words text-xs text-muted-foreground">
-                    {[bot.botId, engineLabel, typeLabel, bot.env].filter(Boolean).join(' · ')}
-                  </p>
+                  <RecoveryBotIdentity bot={bot} />
                   {unavailable && <p className="m-0 mt-1 text-xs text-muted-foreground">{unavailable}</p>}
                 </div>
                 <span className="shrink-0 text-xs text-muted-foreground">{enabled ? '已开启' : '已关闭'}</span>

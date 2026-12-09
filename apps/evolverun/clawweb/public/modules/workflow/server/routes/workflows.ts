@@ -65,43 +65,19 @@ function parseJsonObject(raw: string | null | undefined): Record<string, unknown
   }
 }
 
-/**
- * Map a raw http_callback_configs row (snake_case, notify_on as JSON string)
- * to the camelCase DTO the frontend expects (notifyOn as string[]).
- * Defensive against missing/null/invalid JSON so a bad row never crashes the UI.
- */
-function mapCallbackRow(row: HttpCallbackConfigRow) {
-  let notifyOn: string[];
-  try {
-    const parsed = row.notify_on != null ? JSON.parse(row.notify_on) : [];
-    notifyOn = Array.isArray(parsed) ? parsed : [];
-  } catch {
-    notifyOn = [];
-  }
-  return {
-    id: row.id,
-    configId: row.config_id,
-    workflowId: row.workflow_id,
-    name: row.name,
-    url: row.url,
-    secret: row.secret,
-    enabled: row.enabled === 1,
-    notifyOn,
-    timeoutMs: row.timeout_ms,
-    maxRetries: row.max_retries,
-    retryDelayMs: row.retry_delay_ms,
-    includeNodeOutput: row.include_node_output === 1,
-    gmtCreate: row.gmt_create,
-    gmtModified: row.gmt_modified,
-  };
-}
-
 import type { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
-import type { WorkflowNotificationConfigRepository } from "../repositories/workflow-notification-config-repository.js";
+import {
+  MissingNotificationSecretError,
+  type DingTalkNotifyEvent,
+  type WorkflowNotificationConfigRepository,
+} from "../repositories/workflow-notification-config-repository.js";
+import { isConfigSecretMask } from "../validators/http-callback-config-validator.js";
+import { isWorkflowNotificationEvent } from "../contracts/workflow-notification-events.js";
+import { registerWorkflowCallbackConfigRoutes } from "./workflow-callback-configs.js";
 import { registerWorkflowHistoryListRoute } from "./workflow-history-list.js";
 import type { WorkflowVersionSourceService } from "../contracts/workflow-version-source.js";
 import type { WorkflowDeployHistoryRepository } from "../repositories/workflow-deploy-history-repository.js";
-import type { HttpCallbackConfigRepository, HttpCallbackConfigRow } from "../repositories/http-callback-config-repository.js";
+import type { HttpCallbackConfigRepository } from "../repositories/http-callback-config-repository.js";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
 import { validateSpec, validateYaml, type ValidationResult } from "../validators/workflow-validator.js";
 import { registerWorkflowListRoutes, workflowsCache } from "./workflows-list.js";
@@ -702,26 +678,39 @@ export function createWorkflowsRouter(
       return;
     }
     try {
-      const queryPermissionId = req.query.permissionId as string | undefined;
-      const queryBotId = req.query.botId as string | undefined;
-      const queryBotOwnerId = req.query.botOwnerId as string | undefined;
-
-      const permissionId = queryPermissionId == null ? null : Number(queryPermissionId);
-      if (queryPermissionId != null && (!Number.isInteger(permissionId) || Number(permissionId) <= 0)) {
+      const { permissionId: queryPermissionId, botId: queryBotId, botOwnerId: queryBotOwnerId } = req.query;
+      const permissionId = typeof queryPermissionId === "string" && /^\d+$/.test(queryPermissionId)
+        ? Number(queryPermissionId) : null;
+      if (queryPermissionId !== undefined && (permissionId === null || !Number.isSafeInteger(permissionId) || permissionId <= 0)) {
         res.status(400).json({ error: "Bad Request", message: "permissionId must be a positive integer" });
         return;
       }
-      if (permissionId == null && !queryBotOwnerId) {
+      const botId = typeof queryBotId === "string" ? queryBotId : undefined;
+      const botOwnerId = typeof queryBotOwnerId === "string" ? queryBotOwnerId : undefined;
+      if (queryBotId !== botId || queryBotOwnerId !== botOwnerId) {
+        res.status(400).json({ error: "Bad Request", message: "botId and botOwnerId must be single query values" });
+        return;
+      }
+      const hasTuple = botOwnerId !== undefined || botId !== undefined;
+      if ((permissionId === null || hasTuple) && !botOwnerId?.trim()) {
         res.status(400).json({ error: "Bad Request", message: "Missing required query parameter: botOwnerId" });
+        return;
+      }
+      if (permissionId !== null && hasTuple && botId === undefined) {
+        res.status(400).json({ error: "Bad Request", message: "botId is required with permissionId and botOwnerId (empty for owner-level permissions)" });
         return;
       }
 
       // Normalize: empty string → null (owner-level permission)
-      const normalizedBotId = (!queryBotId || queryBotId.trim() === "") ? null : queryBotId;
-
+      const normalizedBotId = botId?.trim() ? botId : null;
+      // Check the tuple against the same workflow-scoped grants exposed by GET.
+      // Still delete by workflow and ID, never by tuple as a fallback (it can match another grant).
+      const matchesTuple = permissionId === null || !hasTuple || (await botPermRepo.findByWorkflowId(workflowId)).some(row =>
+        row.id === permissionId && row.bot_owner_id === botOwnerId && (row.bot_id || null) === normalizedBotId,
+      );
       const deleted = permissionId == null
-        ? await botPermRepo.delete(normalizedBotId, queryBotOwnerId!, workflowId)
-        : await botPermRepo.deleteById(permissionId, workflowId);
+        ? await botPermRepo.delete(normalizedBotId, botOwnerId!, workflowId)
+        : matchesTuple && await botPermRepo.deleteById(permissionId, workflowId);
       if (!deleted) {
         res.status(404).json({ error: "Not Found", message: "Permission record not found" });
         return;
@@ -738,8 +727,9 @@ export function createWorkflowsRouter(
   /** GET /:workflowId/notification-config — get notification config for a workflow editor */
   router.get("/:workflowId/notification-config", asyncHandler(async (req: Request, res: Response) => {
     const workflowId = String(req.params.workflowId);
-    if (!await requireWorkflowAccess(req, res, botPermRepo, workflowId, "edit")) return;
+    res.set("Cache-Control", "no-store");
     try {
+      if (!await requireWorkflowAccess(req, res, botPermRepo, workflowId, "edit")) return;
       if (!notificationConfigRepo) {
         res.json(null);
         return;
@@ -749,53 +739,67 @@ export function createWorkflowsRouter(
         res.json(null);
         return;
       }
+      const management = req.query.projection === "management";
       res.json({
         workflowId: row.workflow_id,
         robotCode: row.robot_code,
-        appSecret: row.app_secret,
+        ...(management ? { hasSecret: Boolean(row.app_secret) } : { appSecret: row.app_secret }),
         onFailureUsers: JSON.parse(row.on_failure_users),
         onFailureGroups: JSON.parse(row.on_failure_groups),
         onFailureMessageTitle: row.on_failure_message_title,
         onFailureMessageIncludeRunLink: row.on_failure_message_include_run_link === 1,
-        notifyOn: parseJsonArray(row.notify_on),
+        notifyOn: management && row.notify_on == null ? null : parseJsonArray(row.notify_on),
         eventOptions: parseJsonObject(row.event_options),
       });
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.error("[workflows] request failed:", captureApiError(res, error)); res.status(500).json({ error: "Internal Server Error", message: msg });
+    } catch {
+      console.error("[workflows] GET notification-config failed:", "NOTIFICATION_CONFIG_REQUEST_FAILED");
+      res.status(500).json({ error: "Internal Server Error", message: "Internal error" });
     }
   }));
 
   /** PUT /:workflowId/notification-config — upsert notification config for a workflow editor */
   router.put("/:workflowId/notification-config", asyncHandler(async (req: Request, res: Response) => {
     const workflowId = String(req.params.workflowId);
-    if (!await requireWorkflowAccess(req, res, botPermRepo, workflowId, "edit")) return;
-    if (!notificationConfigRepo) {
-      res.status(503).json({ error: "Service Unavailable", message: "Database not configured" });
-      return;
-    }
     try {
+      if (!await requireWorkflowAccess(req, res, botPermRepo, workflowId, "edit")) return;
+      if (!notificationConfigRepo) {
+        res.status(503).json({ error: "Service Unavailable", message: "Database not configured" });
+        return;
+      }
       const {
         robotCode, appSecret, onFailureUsers, onFailureGroups,
         onFailureMessageTitle, onFailureMessageIncludeRunLink, notifyOn, eventOptions,
-      } = req.body as {
+      } = (req.body ?? {}) as {
         robotCode?: string;
         appSecret?: string;
         onFailureUsers?: Array<{ userId: string; name?: string }>;
         onFailureGroups?: Array<{ openConversationId: string; name?: string }>;
         onFailureMessageTitle?: string | null;
         onFailureMessageIncludeRunLink?: boolean;
-        notifyOn?: string[];
+        notifyOn?: DingTalkNotifyEvent[];
         eventOptions?: Record<string, unknown>;
       };
 
-      if (!robotCode || !appSecret) {
-        res.status(400).json({ error: "Bad Request", message: "robotCode and appSecret are required" });
+      if (typeof robotCode !== "string" || !robotCode.trim() || robotCode.length > 255) {
+        res.status(400).json({ error: "Bad Request", message: "robotCode must be a non-blank string of at most 255 characters" });
+        return;
+      }
+      if (appSecret !== undefined && (typeof appSecret !== "string" || !appSecret.trim() || appSecret.length > 255)) {
+        res.status(400).json({ error: "Bad Request", message: "appSecret must be a non-blank string of at most 255 characters" });
+        return;
+      }
+      if (appSecret !== undefined && isConfigSecretMask(appSecret)) {
+        res.status(400).json({ error: "Bad Request", message: "appSecret must not be a masked placeholder; omit it to keep the current secret" });
         return;
       }
 
       if (!Array.isArray(onFailureUsers) || !Array.isArray(onFailureGroups)) {
         res.status(400).json({ error: "Bad Request", message: "onFailureUsers and onFailureGroups must be arrays" });
+        return;
+      }
+
+      if (notifyOn !== undefined && (!Array.isArray(notifyOn) || !notifyOn.every(isWorkflowNotificationEvent))) {
+        res.status(400).json({ error: "Bad Request", message: "notifyOn must be an array of supported notification events" });
         return;
       }
 
@@ -806,27 +810,31 @@ export function createWorkflowsRouter(
         onFailureGroups,
         onFailureMessageTitle: onFailureMessageTitle ?? null,
         onFailureMessageIncludeRunLink: onFailureMessageIncludeRunLink !== false,
-        notifyOn: notifyOn && notifyOn.length > 0 ? (notifyOn as import("../repositories/workflow-notification-config-repository.js").DingTalkNotifyEvent[]) : undefined,
+        notifyOn,
         eventOptions: eventOptions && Object.keys(eventOptions).length > 0 ? eventOptions : undefined,
       });
 
       workflowsCache.invalidate();
       res.json({ ok: true });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.error("[workflows] request failed:", captureApiError(res, error)); res.status(500).json({ error: "Internal Server Error", message: msg });
+      if (error instanceof MissingNotificationSecretError) {
+        res.status(400).json({ error: "Bad Request", message: error.message });
+        return;
+      }
+      console.error("[workflows] PUT notification-config failed:", "NOTIFICATION_CONFIG_REQUEST_FAILED");
+      res.status(500).json({ error: "Internal Server Error", message: "Internal error" });
     }
   }));
 
   /** DELETE /:workflowId/notification-config — delete notification config for a workflow editor */
   router.delete("/:workflowId/notification-config", asyncHandler(async (req: Request, res: Response) => {
     const workflowId = String(req.params.workflowId);
-    if (!await requireWorkflowAccess(req, res, botPermRepo, workflowId, "edit")) return;
-    if (!notificationConfigRepo) {
-      res.status(503).json({ error: "Service Unavailable", message: "Database not configured" });
-      return;
-    }
     try {
+      if (!await requireWorkflowAccess(req, res, botPermRepo, workflowId, "edit")) return;
+      if (!notificationConfigRepo) {
+        res.status(503).json({ error: "Service Unavailable", message: "Database not configured" });
+        return;
+      }
       const deleted = await notificationConfigRepo.delete(workflowId);
       if (!deleted) {
         res.status(404).json({ error: "Not Found", message: "Notification config not found" });
@@ -834,157 +842,13 @@ export function createWorkflowsRouter(
       }
       workflowsCache.invalidate();
       res.json({ ok: true });
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.error("[workflows] request failed:", captureApiError(res, error)); res.status(500).json({ error: "Internal Server Error", message: msg });
-    }
-  }));
-
-  // ── HTTP Callback Config endpoints ──────────────────────────
-
-  /** GET /:workflowId/callback-configs — list all HTTP callback configs for a workflow */
-  router.get("/:workflowId/callback-configs", asyncHandler(async (req: Request, res: Response) => {
-    const workflowId = String(req.params.workflowId);
-    if (!await requireWorkflowAccess(req, res, botPermRepo, workflowId, "edit")) return;
-    if (!httpCallbackConfigRepo) {
-      res.status(503).json({ error: "Service Unavailable", message: "Database not configured" });
-      return;
-    }
-    try {
-      const rows = await httpCallbackConfigRepo.findByWorkflowId(workflowId);
-      // Map rows to camelCase DTOs and mask secrets — only show last 4 chars
-      const masked = rows.map((row) => {
-        const dto = mapCallbackRow(row);
-        return { ...dto, secret: dto.secret.length > 4 ? `****${dto.secret.slice(-4)}` : "****" };
-      });
-      res.json(masked);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.error("[workflows] GET callback-configs failed:", msg, captureApiError(res, error));
+    } catch {
+      console.error("[workflows] DELETE notification-config failed:", "NOTIFICATION_CONFIG_REQUEST_FAILED");
       res.status(500).json({ error: "Internal Server Error", message: "Internal error" });
     }
   }));
 
-  /** POST /:workflowId/callback-configs — create a new HTTP callback config */
-  router.post("/:workflowId/callback-configs", asyncHandler(async (req: Request, res: Response) => {
-    const workflowId = String(req.params.workflowId);
-    if (!await requireWorkflowAccess(req, res, botPermRepo, workflowId, "edit")) return;
-    if (!httpCallbackConfigRepo) {
-      res.status(503).json({ error: "Service Unavailable", message: "Database not configured" });
-      return;
-    }
-    try {
-      const { name, url, secret, notifyOn, enabled, timeoutMs, maxRetries, retryDelayMs, includeNodeOutput } = req.body as {
-        name: string;
-        url: string;
-        secret?: string;
-        notifyOn: string[];
-        enabled?: boolean;
-        timeoutMs?: number;
-        maxRetries?: number;
-        retryDelayMs?: number;
-        includeNodeOutput?: boolean;
-      };
-
-      if (!name || !url || !Array.isArray(notifyOn) || notifyOn.length === 0) {
-        res.status(400).json({ error: "Bad Request", message: "name, url, and notifyOn (non-empty array) are required" });
-        return;
-      }
-      // Validate URL format
-      try { new URL(url); } catch { res.status(400).json({ error: "Bad Request", message: "url must be a valid URL" }); return; }
-      // Validate notifyOn event values
-      const VALID_NOTIFY_EVENTS = new Set(["workflow_started", "node_started", "node_succeeded", "node_failed", "node_skipped", "workflow_succeeded", "workflow_failed"]);
-      const invalidEvents = notifyOn.filter((e: string) => !VALID_NOTIFY_EVENTS.has(e));
-      if (invalidEvents.length > 0) {
-        res.status(400).json({ error: "Bad Request", message: `Invalid notifyOn events: ${invalidEvents.join(", ")}` });
-        return;
-      }
-
-      const configId = `cfg:${workflowId}:${Date.now().toString(36)}`;
-      const row = await httpCallbackConfigRepo.insert({
-        configId,
-        workflowId,
-        name,
-        url,
-        secret: secret ?? "",
-        enabled,
-        notifyOn,
-        timeoutMs,
-        maxRetries,
-        retryDelayMs,
-        includeNodeOutput,
-      });
-      workflowsCache.invalidate();
-      const dto = mapCallbackRow(row);
-      res.status(201).json({ ...dto, secret: dto.secret.length > 4 ? `****${dto.secret.slice(-4)}` : "****" });
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.error("[workflows] POST callback-configs failed:", msg, captureApiError(res, error));
-      res.status(500).json({ error: "Internal Server Error", message: "Internal error" });
-    }
-  }));
-
-  /** PUT /:workflowId/callback-configs/:configId — update an HTTP callback config */
-  router.put("/:workflowId/callback-configs/:configId", asyncHandler(async (req: Request, res: Response) => {
-    const workflowId = String(req.params.workflowId);
-    if (!await requireWorkflowAccess(req, res, botPermRepo, workflowId, "edit")) return;
-    if (!httpCallbackConfigRepo) {
-      res.status(503).json({ error: "Service Unavailable", message: "Database not configured" });
-      return;
-    }
-    try {
-      const configId = String(req.params.configId);
-      const existing = await httpCallbackConfigRepo.findByConfigId(configId);
-      if (!existing) {
-        res.status(404).json({ error: "Not Found", message: "Callback config not found" });
-        return;
-      }
-
-      const { name, url, secret, notifyOn, enabled, timeoutMs, maxRetries, retryDelayMs, includeNodeOutput } = req.body as Record<string, unknown>;
-      const updated = await httpCallbackConfigRepo.update(configId, {
-        ...(typeof name === "string" ? { name } : {}),
-        ...(typeof url === "string" ? { url } : {}),
-        ...(typeof secret === "string" ? { secret } : {}),
-        ...(Array.isArray(notifyOn) ? { notifyOn: notifyOn as string[] } : {}),
-        ...(typeof enabled === "boolean" ? { enabled } : {}),
-        ...(typeof timeoutMs === "number" ? { timeoutMs } : {}),
-        ...(typeof maxRetries === "number" ? { maxRetries } : {}),
-        ...(typeof retryDelayMs === "number" ? { retryDelayMs } : {}),
-        ...(typeof includeNodeOutput === "boolean" ? { includeNodeOutput } : {}),
-      });
-      workflowsCache.invalidate();
-      const dto = updated ? mapCallbackRow(updated) : null;
-      res.json(dto ? { ...dto, secret: dto.secret.length > 4 ? `****${dto.secret.slice(-4)}` : "****" } : { ok: true });
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.error("[workflows] PUT callback-configs failed:", msg, captureApiError(res, error));
-      res.status(500).json({ error: "Internal Server Error", message: "Internal error" });
-    }
-  }));
-
-  /** DELETE /:workflowId/callback-configs/:configId — delete an HTTP callback config */
-  router.delete("/:workflowId/callback-configs/:configId", asyncHandler(async (req: Request, res: Response) => {
-    const workflowId = String(req.params.workflowId);
-    if (!await requireWorkflowAccess(req, res, botPermRepo, workflowId, "edit")) return;
-    if (!httpCallbackConfigRepo) {
-      res.status(503).json({ error: "Service Unavailable", message: "Database not configured" });
-      return;
-    }
-    try {
-      const configId = String(req.params.configId);
-      const deleted = await httpCallbackConfigRepo.deleteByConfigId(configId);
-      if (!deleted) {
-        res.status(404).json({ error: "Not Found", message: "Callback config not found" });
-        return;
-      }
-      workflowsCache.invalidate();
-      res.json({ ok: true });
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.error("[workflows] DELETE callback-configs failed:", msg, captureApiError(res, error));
-      res.status(500).json({ error: "Internal Server Error", message: "Internal error" });
-    }
-  }));
+  registerWorkflowCallbackConfigRoutes(router, botPermRepo, httpCallbackConfigRepo, toEpochSec);
 
   return router;
 }

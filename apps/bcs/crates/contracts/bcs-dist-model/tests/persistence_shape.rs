@@ -2,6 +2,18 @@ use bcs_dist_model::*;
 use serde_json::json;
 
 #[test]
+fn session_limits_round_trip_without_a_runner_step_cap() -> Result<(), serde_json::Error> {
+    let wire = json!({
+        "max_queued_tasks": 32,
+        "task_timeout_millis": 60_000,
+        "max_inline_bytes": 65_536,
+    });
+    let limits: SessionLimits = serde_json::from_value(wire.clone())?;
+    assert_eq!(serde_json::to_value(limits)?, wire);
+    Ok(())
+}
+
+#[test]
 fn admission_identity_has_no_physical_queue_offset() -> Result<(), serde_json::Error> {
     let wire = json!({"sid":"session-a","tid":"task-a","input_id":"input-a","business_digest":"content-a"});
     let receipt: AdmissionReceipt = serde_json::from_value(wire.clone())?;

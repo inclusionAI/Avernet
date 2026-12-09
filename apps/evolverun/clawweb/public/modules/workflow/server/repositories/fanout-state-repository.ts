@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { FlowRunMarkerError, normalizeFlowRunMarkers, type FlowRunMarkers } from '../services/flow-run-markers.js';
 import type { IDatabase, FlowControlAppConfig } from '@avernet/clawweb-shared/server/db';
 import { FlowRunLinkRepository } from '@avernet/clawweb-shared/server/repositories/flow-run-link-repository';
+import { hasAuditedRetryOwner } from './legacy-retry-write-fence.js';
 
 type ObjectValue = Record<string, unknown>;
 type Child = ObjectValue & {
@@ -339,18 +340,28 @@ export class FanoutStateRepository {
   }
   private async read(flowId: string, db = this.db, current = false): Promise<RunRow | null> {
     this.available();
-    const lock = current && (db.dbType === 'mysql' || db.dbType === 'zdas') ? ' FOR UPDATE' : '';
+    const lock = current && db.dialect.driver === 'mysql2' ? ' FOR UPDATE' : '';
     const rows = await db.query<RunRow>(`SELECT flow_id, workflow_id, status, origin_session_key, state_json FROM flow_runs WHERE flow_id = ?${lock}`, [flowId]);
     return rows[0] ?? null;
   }
-  private async require(flowId: string, db = this.db, current = false): Promise<RunRow> {
-    const row = await this.read(flowId, db, current);
+
+  /** Lock and resolve the run as the legacy write will, then check ownership on the same transaction. */
+  private async readForWrite(tx: IDatabase, flowId: string): Promise<RunRow | null> {
+    const row = await this.read(flowId, tx, true);
+    if (await hasAuditedRetryOwner(tx, flowId)
+      || (row && row.flow_id !== flowId && await hasAuditedRetryOwner(tx, row.flow_id))) {
+      throw new FanoutStorageError(409, 'Run is owned by audited retry', 'AUDITED_RETRY_OWNS_RUN');
+    }
+    return row;
+  }
+
+  private requireRun(row: RunRow | null): RunRow {
     if (!row) throw new FanoutStorageError(404, 'Flow run not found');
     return row;
   }
 
   async getGroup(parentFlowId: string, nodeId: string): Promise<{ group: ObjectValue | null; parentStatus: string }> {
-    const row = await this.require(parentFlowId);
+    const row = this.requireRun(await this.read(parentFlowId));
     const group = storedGroup(parseState(row.state_json), parentFlowId, nodeId);
     return { group: group && cleanGroup(group), parentStatus: row.status };
   }
@@ -370,18 +381,12 @@ export class FanoutStateRepository {
     const next = cleanGroup(input.group);
     validateGroup(next, parentFlowId, nodeId);
     valid(next.revision === (input.expectedRevision === null ? 0 : input.expectedRevision + 1), 'revision must advance by exactly one');
-    // Serialize claims with managed creation and first start on the parent row.
-    // On MySQL, locking before the deadline statement also avoids using its
-    // statement-start timestamp from before a row-lock wait.
-    const lockBeforeWrite = next.status === 'succeeded'
-      || next.children.some(child => Object.hasOwn(child, 'dispatchClaimToken'));
-    const persist = async (db: IDatabase) => {
-      if (lockBeforeWrite) await db.exec('UPDATE flow_runs SET flow_id = flow_id WHERE flow_id = ?', [parentFlowId]);
+    this.available();
+    // Serialize every group revision with v2 registration, managed creation,
+    // and first start. Lock before any time-sensitive mutation is evaluated.
+    return this.db.transaction(async db => {
       for (let attempt = 0; attempt < maxCasAttempts; attempt++) {
-        // A locking read sees current data even inside a caller's existing
-        // MySQL repeatable-read transaction with an older snapshot.
-        const lockingRead = lockBeforeWrite && (db.dbType === 'mysql' || db.dbType === 'zdas');
-        const row = await this.require(parentFlowId, db, lockBeforeWrite);
+        const row = this.requireRun(await this.readForWrite(db, parentFlowId));
         const state = parseState(row.state_json);
         const current = storedGroup(state, parentFlowId, nodeId);
         conflict(current ? current.revision === input.expectedRevision : input.expectedRevision === null, 'Group revision conflict');
@@ -418,7 +423,7 @@ export class FanoutStateRepository {
             // fail closed even for foreign or malformed rows. Parent is locked
             // first, matching managed creation/checkpoint lock ordering.
             const childRows = await db.query<{ flow_id: string }>(
-              `SELECT flow_id FROM flow_runs WHERE flow_id = ?${lockingRead ? ' FOR UPDATE' : ''}`,
+              `SELECT flow_id FROM flow_runs WHERE flow_id = ?${db.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`,
               [current.children[newClaimIndex].childFlowId]);
             conflict(childRows.length === 0, 'Child already exists; dispatch claim is not authorized');
           }
@@ -438,11 +443,11 @@ export class FanoutStateRepository {
         if (result.affectedRows > 0) return { group: next, parentStatus: row.status };
       }
       throw new FanoutStorageError(409, 'Concurrent parent state update or expired deadline');
-    };
-    return lockBeforeWrite ? this.db.transaction(persist) : persist(this.db);
+    });
   }
 
-  /** Legacy mirror writes cannot author, delete, or rewind authoritative groups. */
+  /** Called by the parent-locked run mirror after its ownership check.
+   * Legacy mirrors cannot author, delete, or rewind authoritative groups. */
   async updateMirror(flowId: string, stateJson: string): Promise<boolean> {
     const incoming = parseState(stateJson);
     conflict(!Object.hasOwn(incoming, '_fanoutIdentity') && !Object.hasOwn(incoming, '_fanoutRevision'), 'Managed child checkpoints require revision CAS');
@@ -474,7 +479,7 @@ export class FanoutStateRepository {
   }
 
   async getChild(parentFlowId: string, childFlowId: string): Promise<FanoutChildRecord> {
-    return this.childRecord(await this.require(childFlowId), parentFlowId);
+    return this.childRecord(this.requireRun(await this.read(childFlowId)), parentFlowId);
   }
 
   private validateChildState(state: ObjectValue, identity: ObjectValue): void {
@@ -515,8 +520,7 @@ export class FanoutStateRepository {
     // The parent lock then fences cancellation; flow_id uniquely fences duplicates.
     return this.db.transaction(async tx => {
       await tx.exec('UPDATE workflow_specs SET workflow_id = workflow_id WHERE workflow_id = ?', [input.workflowId]);
-      await tx.exec('UPDATE flow_runs SET flow_id = flow_id WHERE flow_id = ?', [parentFlowId]);
-      const parent = await this.require(parentFlowId, tx, true);
+      const parent = this.requireRun(await this.readForWrite(tx, parentFlowId));
       const g = storedGroup(parseState(parent.state_json), parentFlowId, input.parentNodeId);
       conflict(g && g.groupExecutionId === input.groupExecutionId, 'No matching durable group');
       const child = g.children.find(c => c.childFlowId === childFlowId);
@@ -544,7 +548,7 @@ export class FanoutStateRepository {
         childWorkflowId: input.workflowId,
       };
       conflict(existingLink === null || equal(existingLink, link), 'Child link already has a different parent');
-      const existing = await this.read(childFlowId, tx, true);
+      const existing = await this.readForWrite(tx, childFlowId);
       if (existing) {
         const run = this.childRecord(existing, parentFlowId);
         conflict(equal(run.stateJson._fanoutIdentity, identity), 'Child ID already has a different launch identity');
@@ -578,7 +582,7 @@ export class FanoutStateRepository {
         throw error;
       }
       if (existingLink === null) await links.insert(link);
-      return { created: true, run: this.childRecord(await this.require(childFlowId, tx), parentFlowId) };
+      return { created: true, run: this.childRecord(this.requireRun(await this.read(childFlowId, tx)), parentFlowId) };
     });
   }
 
@@ -593,10 +597,9 @@ export class FanoutStateRepository {
     return this.db.transaction(async tx => {
       // A false -> true execution claim shares the start fence: cancellation of
       // the parent/attempt cannot slip between authorization and the child CAS.
-      await tx.exec('UPDATE flow_runs SET flow_id = flow_id WHERE flow_id = ?', [parentFlowId]);
-      await tx.exec('UPDATE flow_runs SET flow_id = flow_id WHERE flow_id = ?', [childFlowId]);
+      const parent = await this.readForWrite(tx, parentFlowId);
       for (let attempt = 0; attempt < maxCasAttempts; attempt++) {
-        const row = await this.require(childFlowId, tx, true);
+        const row = this.requireRun(await this.readForWrite(tx, childFlowId));
         const current = this.childRecord(row, parentFlowId);
         conflict(current.revision === input.expectedRevision, 'Child revision conflict');
         conflict(!terminal.has(row.status), 'Child is terminal');
@@ -606,10 +609,10 @@ export class FanoutStateRepository {
         conflict(current.stateJson._fanoutStarted !== true || incoming._fanoutStarted !== false, 'Child started claim cannot be reversed');
         let deadline = this.deadlineGuard();
         if (current.stateJson._fanoutStarted === false && incoming._fanoutStarted === true) {
-          const parent = await this.require(parentFlowId, tx, true);
-          const group = storedGroup(parseState(parent.state_json), parentFlowId, String(identity.parentNodeId));
+          const parentRow = this.requireRun(parent);
+          const group = storedGroup(parseState(parentRow.state_json), parentFlowId, String(identity.parentNodeId));
           const child = group?.children.find(c => c.childFlowId === childFlowId);
-          conflict(parentActive.has(parent.status) && group?.status === 'running'
+          conflict(parentActive.has(parentRow.status) && group?.status === 'running'
             && group.groupExecutionId === identity.groupExecutionId && child
             && !Object.hasOwn(child, 'dispatchClaimToken')
             && ['dispatch_pending', 'dispatch_unknown', 'running'].includes(child.status), 'Child execution is no longer authorized');

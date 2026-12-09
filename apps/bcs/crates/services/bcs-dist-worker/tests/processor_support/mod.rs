@@ -51,35 +51,38 @@ impl Clock for ClockAt {
 }
 pub struct Directory;
 #[async_trait]
-impl DistGroupDirectoryPort for Directory {
+impl DistSessionDirectoryPort for Directory {
+    async fn authorize(&self, _: &TaskScope, _: &SessionTarget) -> Result<(), DirectoryError> {
+        Ok(())
+    }
     async fn resolve(
         &self,
         _: &TaskScope,
-        _: &GroupId,
-    ) -> Result<FrozenGroupDefinition, GroupDirectoryError> {
-        Err(GroupDirectoryError::NotFound)
+        _: &SessionTarget,
+    ) -> Result<FrozenSessionProposal, DirectoryError> {
+        Err(DirectoryError::NotFound)
     }
-    async fn load_workflow(
-        &self,
-        _: &TaskScope,
-        _: &WorkflowRef,
-    ) -> Result<bcs_domain::collaboration::StateMachineDefinition, GroupDirectoryError> {
-        Ok(serde_json::from_value(serde_json::json!({})).unwrap())
-    }
+
 }
 #[derive(Default)]
 pub struct FinishingRunner {
     pub calls: AtomicUsize,
     pub text: usize,
 }
+#[async_trait::async_trait]
 impl DistRunnerCoreService for FinishingRunner {
-    fn init(&self, _: &EvaluationContext<'_>) -> Result<RunnerState, RunnerError> {
+    fn validate_session(
+        &self, _: &SessionSpec, _: &serde_json::Value,
+    ) -> Result<Arc<dyn std::any::Any + Send + Sync>, RunnerError> {
+        Ok(Arc::new(()))
+    }
+    async fn init(&self, _: &EvaluationContext<'_>) -> Result<RunnerState, RunnerError> {
         Ok(RunnerState {
             format_version: 1,
             value: serde_json::Value::Null,
         })
     }
-    fn reduce(
+    async fn reduce(
         &self,
         _: &EvaluationContext<'_>,
         state: &RunnerState,
@@ -95,7 +98,7 @@ impl DistRunnerCoreService for FinishingRunner {
             actions: vec![
                 ActionIntent::Show {
                     tid: tid.clone(),
-                    node: NodeId("n".into()),
+                    source: CorrelationKey("n".into()),
                     artifact_id: ArtifactId("answer".into()),
                     class: OutputClass::Output,
                     update: ArtifactUpdate::Upsert {
@@ -191,6 +194,9 @@ impl SessionStorePort for FaultSessions {
             Ok(result)
         }
     }
+    fn committed_control(&self, proof: &CommitReceipt) -> Option<bcs_service_api::port::repo::distributed::control::ControlSnapshot> {
+        self.inner.committed_control(proof)
+    }
     async fn resolve_commit(
         &self,
         o: &SessionOwnership,
@@ -222,6 +228,8 @@ pub struct Fixture {
     pub publisher: Arc<FaultPublisher>,
     pub dispatch: Arc<StoreDispatch>,
     pub queue: bcs_dist_connector_store::StoreDispatchQueue,
+    /// Connector partition owner records the queue checks claims against.
+    pub partitions: Arc<CoordinationStore>,
     pub runtime: Arc<WorkerRuntime>,
     pub processor: WorkerProcessor,
     pub clock: Arc<ClockAt>,
@@ -246,7 +254,21 @@ impl Fixture {
         receipts: usize,
         shards: Vec<ShardId>,
     ) -> Self {
+        Self::with_coordination_documents(
+            runner, readers, watches, receipts, shards, |model| model,
+        ).await
+    }
+    pub async fn with_coordination_documents(
+        runner: Arc<dyn DistRunnerCoreService>,
+        readers: usize,
+        watches: usize,
+        receipts: usize,
+        shards: Vec<ShardId>,
+        documents: impl FnOnce(Arc<Model>) -> Arc<dyn bcs_store_api::document::DocumentStorePlugin>,
+    ) -> Self {
         let model = Arc::new(Model::default());
+        let coordination_documents = documents(model.clone());
+        let shared_documents = std::ptr::addr_eq(Arc::as_ptr(&coordination_documents), Arc::as_ptr(&model));
         let scan_budget = Arc::new(
             bcs_dist_store::budget::SharedScanBudget::new(
                 bcs_dist_store::budget::ScanBudgetConfig::default(),
@@ -256,7 +278,7 @@ impl Fixture {
         let layout = KeyLayout::new("processor", "test").unwrap();
         let clock = Arc::new(ClockAt(AtomicI64::new(1000)));
         let coordination = Arc::new(
-            CoordinationStore::new(model.clone(), model.clone(), model.clone(), layout.clone())
+            CoordinationStore::new(coordination_documents, model.clone(), model.clone(), layout.clone())
                 .unwrap(),
         );
         let control = Arc::new(FaultControl {
@@ -284,20 +306,22 @@ impl Fixture {
         config.max_readers = readers;
         config.max_watches = watches;
         config.max_receipts = receipts;
-        let inbox = Arc::new(
-            StoreInboxProducer::new(
-                scan_budget.clone(),
-                Arc::new(OutputProjectionService),
-                model.clone(),
-                model.clone(),
-                model.clone(),
-                model.clone(),
-                layout.clone(),
-                clock.clone(),
-                config,
-            )
-            .unwrap(),
-        );
+        let inbox = StoreInboxProducer::new(
+            scan_budget.clone(),
+            Arc::new(OutputProjectionService),
+            model.clone(),
+            model.clone(),
+            model.clone(),
+            layout.clone(),
+            clock.clone(),
+            config,
+        )
+        .unwrap();
+        let inbox = Arc::new(if shared_documents {
+            inbox.with_session_store(coordination.clone()).unwrap()
+        } else {
+            inbox
+        });
         let db = Arc::new(bcs_db_local::LocalSqliteDbPlugin::new().unwrap());
         bcs_db_migrations::run_sqlite_migrations(db.as_ref())
             .await
@@ -307,22 +331,25 @@ impl Fixture {
             inner: archive.clone(),
             fail_read: AtomicBool::new(false),
         });
-        let feed = Arc::new(
-            StoreTaskFeed::new(
-                TaskFeedStores {
-                    documents: model.clone(),
-                    streams: model.clone(),
-                    index: model.clone(),
-                    blobs: archive.clone(),
-                    results: archive.clone(),
-                },
-                Arc::new(OutputProjectionService),
-                layout.clone(),
-                TaskFeedConfig::default(),
-            )
-            .unwrap(),
-        );
+        let feed = StoreTaskFeed::new(
+            TaskFeedStores {
+                documents: model.clone(),
+                streams: model.clone(),
+                index: model.clone(),
+                blobs: archive.clone(),
+                results: archive.clone(),
+            },
+            Arc::new(OutputProjectionService),
+            layout.clone(),
+            TaskFeedConfig::default(),
+        ).unwrap();
+        let feed = Arc::new(if shared_documents {
+            feed.with_confirmed_working_commits(coordination.clone()).unwrap()
+        } else {
+            feed
+        });
         let publisher = Arc::new(FaultPublisher {
+            combined_control: AtomicBool::new(false),
             inner: feed.clone(),
             lose_append: AtomicBool::new(false),
             append_calls: AtomicUsize::new(0),
@@ -332,11 +359,18 @@ impl Fixture {
             failure_entered: tokio::sync::Notify::new(),
             failure_resume: tokio::sync::Notify::new(),
         });
+        let partitions = Arc::new(
+            CoordinationStore::new(model.clone(), model.clone(), model.clone(), layout.clone())
+                .unwrap()
+                .with_partition_owners(PoolId("pool".into()))
+                .unwrap(),
+        );
         let queue = bcs_dist_connector_store::StoreDispatchQueue::new(
             model.clone(),
             model.clone(),
             model.clone(),
             coordination.clone(),
+            partitions.clone(),
             layout.clone(),
             clock.clone(),
             bcs_dist_connector_store::DispatchBoardConfig::new(
@@ -345,22 +379,28 @@ impl Fixture {
             ),
         )
         .unwrap();
-        let dispatch = Arc::new(
-            StoreDispatch::new(
-                DispatchStores {
-                    scan_budget: scan_budget.clone(),
-                    documents: model.clone(),
-                    streams: model.clone(),
-                    index: model.clone(),
-                    membership: coordination.clone(),
-                },
-                layout.clone(),
-                DispatchConfig::default(),
-            )
-            .unwrap(),
-        );
+        let dispatch = StoreDispatch::new(
+            DispatchStores {
+                scan_budget: scan_budget.clone(),
+                documents: model.clone(),
+                streams: model.clone(),
+                index: model.clone(),
+                membership: coordination.clone(),
+            },
+            layout.clone(),
+            DispatchConfig::default(),
+        )
+        .unwrap();
+        let dispatch = Arc::new(if shared_documents {
+            dispatch.with_session_store(coordination.clone()).unwrap()
+        } else {
+            dispatch
+        });
         let consumer = Arc::new(FaultConsumer {
             inner: inbox.clone(),
+            event_driven: AtomicBool::new(false),
+            discard_wakes: AtomicBool::new(false),
+            targeted_reads: Arc::new(std::sync::Mutex::new(vec![])),
             fail: Arc::new(AtomicBool::new(false)),
             opens: Arc::new(AtomicUsize::new(0)),
             failed_watch: Arc::new(std::sync::Mutex::new(None)),
@@ -393,7 +433,6 @@ impl Fixture {
                 admission: Arc::new(StoreAdmissionControl::new((*inbox).clone(), feed.clone())),
                 runner,
                 projection: Arc::new(OutputProjectionService),
-                directory: Arc::new(Directory),
                 tasks: feed.clone(),
                 output: publisher.clone(),
                 blobs: blobs.clone(),
@@ -405,6 +444,7 @@ impl Fixture {
                 },
             },
             ProcessorConfig::default(),
+            PoolId("pool".into()),
         )
         .unwrap();
         Self {
@@ -420,6 +460,7 @@ impl Fixture {
             feed,
             publisher,
             queue,
+            partitions,
             dispatch,
             runtime,
             processor,
@@ -431,7 +472,12 @@ impl Fixture {
         self.admit_for(spec(), name).await
     }
     pub async fn admit_for(&self, definition: SessionSpec, name: &str) -> Tid {
+        self.admit_for_at(definition, name, TimestampMillis(0)).await
+    }
+    pub async fn admit_for_at(&self, definition: SessionSpec, name: &str, at: TimestampMillis) -> Tid {
         let mut metadata = metadata();
+        metadata.created_at = at;
+        metadata.updated_at = at;
         metadata.sid = definition.sid.clone();
         metadata.scope = definition.scope.clone();
         metadata.tid = Tid(format!("{}.{}", definition.sid.0, name));
@@ -491,17 +537,17 @@ pub fn spec() -> SessionSpec {
             tenant: TenantId("t".into()),
             principal: PrincipalId("p".into()),
         },
-        kind: SessionKind::FsmGroup,
-        group: GroupId("g".into()),
-        workflow: WorkflowRef {
-            definition_id: "wf".into(),
+        target: SessionTarget::Group { group: GroupId("g".into()) },
+        mode_envelope: ModeConfigEnvelope {
+            mode: CollaborationMode::StateMachine,
+            mode_version: 1,
             revision: "1".into(),
             digest: Digest("wf-digest".into()),
+            payload: Payload::Inline(serde_json::json!({})),
         },
-        participants: vec![],
+        authorized_agents: vec![],
         limits: SessionLimits {
             max_queued_tasks: 32,
-            max_task_steps: 100,
             task_timeout_millis: 60000,
             max_inline_bytes: 65536,
         },
@@ -511,6 +557,7 @@ pub fn spec() -> SessionSpec {
 }
 pub fn metadata() -> TaskSnapshot {
     TaskSnapshot {
+        deadline: None,
         schema_version: 1,
         scope: spec().scope,
         sid: spec().sid,
@@ -534,6 +581,13 @@ impl Fixture {
     pub async fn replacement(
         &self,
         runner: Arc<dyn DistRunnerCoreService>,
+    ) -> (Arc<WorkerRuntime>, WorkerProcessor) {
+        self.replacement_in_pool(runner, PoolId("pool".into())).await
+    }
+    pub async fn replacement_in_pool(
+        &self,
+        runner: Arc<dyn DistRunnerCoreService>,
+        pool: PoolId,
     ) -> (Arc<WorkerRuntime>, WorkerProcessor) {
         let runtime = WorkerRuntime::start(
             "replacement".into(),
@@ -565,7 +619,6 @@ impl Fixture {
                 )),
                 runner,
                 projection: Arc::new(OutputProjectionService),
-                directory: Arc::new(Directory),
                 tasks: self.feed.clone(),
                 output: self.publisher.clone(),
                 blobs: self.blobs.clone(),
@@ -577,6 +630,7 @@ impl Fixture {
                 },
             },
             ProcessorConfig::default(),
+            pool,
         )
         .unwrap();
         (runtime, processor)

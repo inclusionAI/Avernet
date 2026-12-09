@@ -72,6 +72,8 @@ impl Fixture {
                 commit_seq: source.commit.sequence,
                 consumed: source.commit.consumed.clone(),
                 tasks: VecDeque::new(),
+                downstream_generation: 0,
+                pending_cancel_did: None,
                 runner_state: None,
                 dispatch_seq: BTreeMap::new(),
                 deadlines: vec![],
@@ -141,6 +143,7 @@ pub fn final_effect() -> (EffectSource, FinalTaskRecord) {
 }
 pub fn source_for(commit: &CommitReceipt, record: &FinalTaskRecord) -> EffectSource {
     EffectSource {
+        control_revision: None,
         commit: commit.clone(),
         effect_id: EffectId {
             sid: record.sid.clone(),

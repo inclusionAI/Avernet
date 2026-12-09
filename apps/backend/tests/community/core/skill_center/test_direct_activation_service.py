@@ -66,15 +66,11 @@ class _Repository:
 
     def install_mcp(self, **kwargs) -> DesiredStateMutation:
         self.install_mcp_calls.append(kwargs)
-        return replace(
-            self._mutation(), mcp_codes=frozenset({kwargs["server_code"]})
-        )
+        return replace(self._mutation(), mcp_codes=frozenset({kwargs["server_code"]}))
 
     def uninstall_mcp(self, **kwargs) -> DesiredStateMutation:
         self.uninstall_mcp_calls.append(kwargs)
-        return replace(
-            self._mutation(), mcp_codes=frozenset({kwargs["server_code"]})
-        )
+        return replace(self._mutation(), mcp_codes=frozenset({kwargs["server_code"]}))
 
     def install_skill(self, **kwargs) -> DesiredStateMutation:
         self.install_skill_calls.append(kwargs)
@@ -319,7 +315,9 @@ async def test_mcp_direct_activation_checks_permission_before_writing():
     service = _service(repository=repository, mcp_center=mcp_center)
 
     await service.activate_mcp(
-        bot_id="bot-1", owner_id="true-owner", actor_id="true-owner",
+        bot_id="bot-1",
+        owner_id="true-owner",
+        actor_id="true-owner",
         server_code="mcp.weather",
     )
 
@@ -342,7 +340,9 @@ async def test_mcp_direct_activation_denies_before_writing():
 
     with pytest.raises(McpPermissionDeniedError):
         await service.activate_mcp(
-            bot_id="bot-1", owner_id="true-owner", actor_id="true-owner",
+            bot_id="bot-1",
+            owner_id="true-owner",
+            actor_id="true-owner",
             server_code="mcp.weather",
         )
     assert repository.install_mcp_calls == []
@@ -355,7 +355,9 @@ async def test_mcp_direct_deactivation_needs_no_marketplace_permission():
     service = _service(repository=repository, mcp_center=mcp_center)
 
     await service.deactivate_mcp(
-        bot_id="bot-1", owner_id="true-owner", actor_id="true-owner",
+        bot_id="bot-1",
+        owner_id="true-owner",
+        actor_id="true-owner",
         server_code="mcp.weather",
     )
 
@@ -373,7 +375,9 @@ async def test_mcp_direct_deactivation_needs_no_marketplace_permission():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method_name", ["activate_mcp", "deactivate_mcp"])
-async def test_direct_mcp_commands_pass_complete_policy_to_transactional_guard(method_name: str):
+async def test_direct_mcp_commands_pass_complete_policy_to_transactional_guard(
+    method_name: str,
+):
     repository = _Repository()
     mcp_center = _McpCenter(allowed=True)
     policy = _PlatformDefaultMcpPolicy("mcp.policy")
@@ -384,12 +388,18 @@ async def test_direct_mcp_commands_pass_complete_policy_to_transactional_guard(m
     )
 
     await getattr(service, method_name)(
-        bot_id="bot-1", owner_id="true-owner", actor_id="true-owner", server_code="mcp.policy",
+        bot_id="bot-1",
+        owner_id="true-owner",
+        actor_id="true-owner",
+        server_code="mcp.policy",
     )
     assert policy.bots[0]["bot_id"] == "bot-1"
-    calls = repository.install_mcp_calls if method_name == "activate_mcp" else repository.uninstall_mcp_calls
+    calls = (
+        repository.install_mcp_calls
+        if method_name == "activate_mcp"
+        else repository.uninstall_mcp_calls
+    )
     assert calls[0]["platform_default_codes"] == frozenset({"mcp.policy"})
-
 
 
 @pytest.mark.asyncio
@@ -402,11 +412,14 @@ async def test_existing_manifest_direct_platform_mcp_can_be_removed_normally():
     )
 
     await service.deactivate_mcp(
-        bot_id="bot-1", owner_id="true-owner", actor_id="true-owner",
+        bot_id="bot-1",
+        owner_id="true-owner",
+        actor_id="true-owner",
         server_code="mcp.policy",
     )
 
     assert repository.uninstall_mcp_calls[0]["server_code"] == "mcp.policy"
+
 
 @pytest.mark.asyncio
 async def test_mcp_commands_refuse_a_non_collaborating_actor():
@@ -415,7 +428,9 @@ async def test_mcp_commands_refuse_a_non_collaborating_actor():
 
     with pytest.raises(SkillSetAccessDeniedError):
         await service.activate_mcp(
-            bot_id="bot-1", owner_id="true-owner", actor_id="stranger",
+            bot_id="bot-1",
+            owner_id="true-owner",
+            actor_id="stranger",
             server_code="mcp.weather",
         )
     assert repository.install_mcp_calls == []
@@ -443,7 +458,9 @@ async def test_skill_direct_activation_writes_and_reports_the_asset():
     service = _service(repository=repository, audit=audit)
 
     result = await service.activate_skill(
-        skill_id="7", bot_id="bot-1", owner_id="true-owner",
+        skill_id="7",
+        bot_id="bot-1",
+        owner_id="true-owner",
         actor_id="true-owner",
     )
 
@@ -467,7 +484,9 @@ async def test_repo_skill_takes_the_addressed_bot_and_owner():
     service = _service(repository=repository)
 
     result = await service.deactivate_skill(
-        skill_id="8", bot_id="bot-1", owner_id="true-owner",
+        skill_id="8",
+        bot_id="bot-1",
+        owner_id="true-owner",
         actor_id="true-owner",
     )
 
@@ -483,7 +502,9 @@ async def test_skill_wire_masks_authorization_failure_as_not_found():
 
     with pytest.raises(LocalSkillNotFoundError):
         await service.activate_skill(
-            skill_id="7", bot_id="bot-1", owner_id="true-owner",
+            skill_id="7",
+            bot_id="bot-1",
+            owner_id="true-owner",
             actor_id="stranger",
         )
 
@@ -491,17 +512,37 @@ async def test_skill_wire_masks_authorization_failure_as_not_found():
 @pytest.mark.asyncio
 async def test_skill_runtime_failure_keeps_committed_desired_state_and_reports_pending():
     repository = _Repository()
-    service = _service(repository=repository, runtime=_FailingRuntime())
+    events = []
+
+    def commit(*, mutation, **_kwargs):
+        result = mutation()
+        events.append("committed")
+        return result
+
+    class _FailingDelivery(_SuccessfulRuntime):
+        async def project(self, **_kwargs):
+            events.append("projection attempted")
+            raise RuntimeError("device unavailable")
+
+    repository.commit_capability_mutation = commit
+    service = _service(repository=repository, runtime=_FailingDelivery())
 
     result = await service.activate_skill(
-        skill_id="7", bot_id="bot-1", owner_id="true-owner",
+        skill_id="7",
+        bot_id="bot-1",
+        owner_id="true-owner",
         actor_id="true-owner",
     )
 
+    assert events == ["committed", "projection attempted"]
+    assert len(repository.install_skill_calls) == 1
     assert repository.restore_calls == []
     assert result["active"] is True
     assert result["runtime_projection"]["status"] == "PENDING"
-    assert result["runtime_projection"]["issues"][0]["code"] == "RUNTIME_PROJECTION_UNAVAILABLE"
+    assert (
+        result["runtime_projection"]["issues"][0]["code"]
+        == "RUNTIME_PROJECTION_UNAVAILABLE"
+    )
 
 
 @pytest.mark.asyncio
@@ -513,14 +554,22 @@ async def test_a_not_ready_bot_commits_desired_state_and_returns_pending():
 
     repository = _Repository()
     service = DirectActivationService(
-        repository, _PendingBots(), _Skills(), _SuccessfulRuntime(),
-        _Authorization(), _Audit(), _McpCenter(allowed=True), _Reader(),
+        repository,
+        _PendingBots(),
+        _Skills(),
+        _SuccessfulRuntime(),
+        _Authorization(),
+        _Audit(),
+        _McpCenter(allowed=True),
+        _Reader(),
         _PlatformDefaultMcpPolicy(),
         MagicMock(),
     )
 
     result = await service.activate_skill(
-        skill_id="7", bot_id="bot-1", owner_id="true-owner",
+        skill_id="7",
+        bot_id="bot-1",
+        owner_id="true-owner",
         actor_id="true-owner",
     )
 
@@ -545,14 +594,22 @@ async def test_a_visible_center_asset_is_directly_activatable_but_local_addressi
 
     repository = _Repository()
     service = DirectActivationService(
-        repository, _Bots(), _MoreSkills(), _SuccessfulRuntime(),
-        _Authorization(), _Audit(), _McpCenter(allowed=True), _Reader(),
+        repository,
+        _Bots(),
+        _MoreSkills(),
+        _SuccessfulRuntime(),
+        _Authorization(),
+        _Audit(),
+        _McpCenter(allowed=True),
+        _Reader(),
         _PlatformDefaultMcpPolicy(),
         MagicMock(),
     )
 
     result = await service.activate_skill(
-        skill_id="9", bot_id="bot-1", owner_id="true-owner",
+        skill_id="9",
+        bot_id="bot-1",
+        owner_id="true-owner",
         actor_id="true-owner",
     )
     assert result["active"] is True
@@ -560,7 +617,9 @@ async def test_a_visible_center_asset_is_directly_activatable_but_local_addressi
     # must not resolve.
     with pytest.raises(LocalSkillNotFoundError):
         await service.activate_skill(
-            skill_id="7", bot_id="another-bot", owner_id="true-owner",
+            skill_id="7",
+            bot_id="another-bot",
+            owner_id="true-owner",
             actor_id="true-owner",
         )
     assert [call["skill_id"] for call in repository.install_skill_calls] == ["9"]
@@ -589,7 +648,9 @@ async def test_an_idempotent_deactivate_still_projects_the_runtime():
     service = _service(repository=_UnchangedRepository(), runtime=runtime)
 
     result = await service.deactivate_skill(
-        skill_id="7", bot_id="bot-1", owner_id="true-owner",
+        skill_id="7",
+        bot_id="bot-1",
+        owner_id="true-owner",
         actor_id="true-owner",
     )
 
@@ -611,8 +672,10 @@ async def test_activating_one_mcp_claims_only_that_code():
     service = _service(runtime=runtime)
 
     await service.activate_mcp(
-        server_code="mcp.weather", bot_id="bot-1",
-        owner_id="true-owner", actor_id="true-owner",
+        server_code="mcp.weather",
+        bot_id="bot-1",
+        owner_id="true-owner",
+        actor_id="true-owner",
     )
 
     (scope,) = runtime.scopes
@@ -628,8 +691,10 @@ async def test_deactivating_one_mcp_releases_only_that_code():
     service = _service(runtime=runtime)
 
     await service.deactivate_mcp(
-        server_code="mcp.weather", bot_id="bot-1",
-        owner_id="true-owner", actor_id="true-owner",
+        server_code="mcp.weather",
+        bot_id="bot-1",
+        owner_id="true-owner",
+        actor_id="true-owner",
     )
 
     (scope,) = runtime.scopes
@@ -677,12 +742,13 @@ async def test_activating_a_dependency_free_skill_leaves_the_mcp_half_alone():
     service = _service(runtime=runtime)
 
     await service.activate_skill(
-        skill_id="8", bot_id="bot-1", owner_id="true-owner", actor_id="true-owner",
+        skill_id="8",
+        bot_id="bot-1",
+        owner_id="true-owner",
+        actor_id="true-owner",
     )
 
-    (scope,) = runtime.scopes
-    assert scope.skills is True
-    assert scope.mcp is False, "no dependencies, so no MCP projection"
+    assert runtime.scopes == [ProjectionScope(skills=True)]
 
 
 @pytest.mark.asyncio
@@ -699,7 +765,10 @@ async def test_activating_a_skill_claims_the_mcps_it_depends_on():
     service = _service(repository=repository, runtime=runtime)
 
     await service.activate_skill(
-        skill_id="8", bot_id="bot-1", owner_id="true-owner", actor_id="true-owner",
+        skill_id="8",
+        bot_id="bot-1",
+        owner_id="true-owner",
+        actor_id="true-owner",
     )
 
     (scope,) = runtime.scopes
@@ -716,7 +785,10 @@ async def test_deactivating_a_skill_releases_the_mcps_it_depended_on():
     service = _service(repository=repository, runtime=runtime)
 
     await service.deactivate_skill(
-        skill_id="8", bot_id="bot-1", owner_id="true-owner", actor_id="true-owner",
+        skill_id="8",
+        bot_id="bot-1",
+        owner_id="true-owner",
+        actor_id="true-owner",
     )
 
     (scope,) = runtime.scopes
@@ -752,21 +824,33 @@ async def test_record_only_mcp_activation_writes_desired_state_on_a_pending_bot(
     repository = _Repository()
     audit = _Audit()
     service = DirectActivationService(
-        repository, _PendingBotsForRecordOnly(), _Skills(), _NeverProjects(),
-        _Authorization(), audit, _McpCenter(allowed=True), _Reader(),
+        repository,
+        _PendingBotsForRecordOnly(),
+        _Skills(),
+        _NeverProjects(),
+        _Authorization(),
+        audit,
+        _McpCenter(allowed=True),
+        _Reader(),
         _PlatformDefaultMcpPolicy(),
         MagicMock(),
     )
     result = await service.activate_mcp(
-        server_code="github", bot_id="bot-1", owner_id="true-owner",
-        actor_id="true-owner", project=False,
+        server_code="github",
+        bot_id="bot-1",
+        owner_id="true-owner",
+        actor_id="true-owner",
+        project=False,
     )
     assert result["changed"] is True
     assert [c["server_code"] for c in repository.install_mcp_calls] == ["github"]
     assert audit.actions  # the audit row is still written
     await service.deactivate_mcp(
-        server_code="github", bot_id="bot-1", owner_id="true-owner",
-        actor_id="true-owner", project=False,
+        server_code="github",
+        bot_id="bot-1",
+        owner_id="true-owner",
+        actor_id="true-owner",
+        project=False,
     )
     assert [c["server_code"] for c in repository.uninstall_mcp_calls] == ["github"]
 
@@ -782,9 +866,16 @@ async def test_manifest_claim_logs_safe_source_transition(monkeypatch):
         info,
     )
     service = DirectActivationService(
-        repository, _PendingBotsForRecordOnly(), _Skills(), _NeverProjects(),
-        _Authorization(), _Audit(), _McpCenter(allowed=True), _Reader(),
-        _PlatformDefaultMcpPolicy(), MagicMock(),
+        repository,
+        _PendingBotsForRecordOnly(),
+        _Skills(),
+        _NeverProjects(),
+        _Authorization(),
+        _Audit(),
+        _McpCenter(allowed=True),
+        _Reader(),
+        _PlatformDefaultMcpPolicy(),
+        MagicMock(),
     )
 
     result = await service.claim_apply_mcp(
@@ -814,9 +905,16 @@ async def test_manifest_command_marks_a_post_commit_audit_failure():
 
     repository = _Repository()
     service = DirectActivationService(
-        repository, _PendingBotsForRecordOnly(), _Skills(), _NeverProjects(),
-        _Authorization(), _FailingAudit(), _McpCenter(allowed=True), _Reader(),
-        _PlatformDefaultMcpPolicy(), MagicMock(),
+        repository,
+        _PendingBotsForRecordOnly(),
+        _Skills(),
+        _NeverProjects(),
+        _Authorization(),
+        _FailingAudit(),
+        _McpCenter(allowed=True),
+        _Reader(),
+        _PlatformDefaultMcpPolicy(),
+        MagicMock(),
     )
 
     with pytest.raises(ApplyDesiredStateCommittedError):
@@ -837,18 +935,30 @@ async def test_manifest_command_marks_a_post_commit_audit_failure():
 async def test_record_only_skill_activation_writes_desired_state_on_a_pending_bot():
     repository = _Repository()
     service = DirectActivationService(
-        repository, _PendingBotsForRecordOnly(), _Skills(), _NeverProjects(),
-        _Authorization(), _Audit(), _McpCenter(allowed=True), _Reader(),
+        repository,
+        _PendingBotsForRecordOnly(),
+        _Skills(),
+        _NeverProjects(),
+        _Authorization(),
+        _Audit(),
+        _McpCenter(allowed=True),
+        _Reader(),
         _PlatformDefaultMcpPolicy(),
         MagicMock(),
     )
     await service.activate_skill(
-        skill_id="7", bot_id="bot-1", owner_id="true-owner", actor_id="true-owner",
+        skill_id="7",
+        bot_id="bot-1",
+        owner_id="true-owner",
+        actor_id="true-owner",
         project=False,
     )
     assert len(repository.install_skill_calls) == 1
     await service.deactivate_skill(
-        skill_id="7", bot_id="bot-1", owner_id="true-owner", actor_id="true-owner",
+        skill_id="7",
+        bot_id="bot-1",
+        owner_id="true-owner",
+        actor_id="true-owner",
         project=False,
     )
     assert len(repository.uninstall_skill_calls) == 1
@@ -862,52 +972,87 @@ async def test_record_only_skips_the_runtime_where_the_default_reports_it_pendin
     what the teclaw strategy means: the artifact is the projection."""
     repository = _Repository()
     service = DirectActivationService(
-        repository, _PendingBotsForRecordOnly(), _Skills(), _NeverProjects(),
-        _Authorization(), _Audit(), _McpCenter(allowed=True), _Reader(),
+        repository,
+        _PendingBotsForRecordOnly(),
+        _Skills(),
+        _NeverProjects(),
+        _Authorization(),
+        _Audit(),
+        _McpCenter(allowed=True),
+        _Reader(),
         _PlatformDefaultMcpPolicy(),
         MagicMock(),
     )
     by_default = await service.activate_mcp(
-        server_code="github", bot_id="bot-1", owner_id="true-owner",
+        server_code="github",
+        bot_id="bot-1",
+        owner_id="true-owner",
         actor_id="true-owner",
     )
     assert by_default["runtime_projection"]["status"] == "PENDING"
-    assert by_default["runtime_projection"]["issues"][0]["code"] == "BOT_RUNTIME_NOT_READY"
+    assert (
+        by_default["runtime_projection"]["issues"][0]["code"] == "BOT_RUNTIME_NOT_READY"
+    )
     record_only = await service.activate_mcp(
-        server_code="github", bot_id="bot-1", owner_id="true-owner",
-        actor_id="true-owner", project=False,
+        server_code="github",
+        bot_id="bot-1",
+        owner_id="true-owner",
+        actor_id="true-owner",
+        project=False,
     )
     assert record_only["runtime_projection"]["status"] == "SKIPPED"
     assert record_only["runtime_projection"]["reason"] == "RUNTIME_NOT_REQUIRED"
-    assert [c["server_code"] for c in repository.install_mcp_calls] == ["github", "github"]
+    assert [c["server_code"] for c in repository.install_mcp_calls] == [
+        "github",
+        "github",
+    ]
 
 
 @pytest.mark.asyncio
 async def test_manifest_unchanged_direct_claim_retries_its_mcp_projection():
-    from agentclaw.community.core.skill_center.mcp_apply_policy import manifest_mcp_install_scope
+    from agentclaw.community.core.skill_center.mcp_apply_policy import (
+        manifest_mcp_install_scope,
+    )
+
     class UnchangedRepository(_Repository):
         def claim_apply_mcp(self, **kwargs):
-            return DesiredStateMutation({}, False, CapabilityDesiredState(set(), {}, {}))
+            return DesiredStateMutation(
+                {}, False, CapabilityDesiredState(set(), {}, {})
+            )
 
     runtime = _ScopeRecordingRuntime()
     service = _service(repository=UnchangedRepository(), runtime=runtime)
     service._mcp_center.get_mcp_detail = lambda code: {"server_code": code}
     with manifest_mcp_install_scope():
         await service.claim_apply_mcp(
-            server_code="mcp.weather", config=None, bot_id="bot-1",
-            owner_id="true-owner", actor_id="true-owner", apply_id="apply-1",
+            server_code="mcp.weather",
+            config=None,
+            bot_id="bot-1",
+            owner_id="true-owner",
+            actor_id="true-owner",
+            apply_id="apply-1",
         )
-    assert runtime.scopes == [ProjectionScope(mcp=True, claimed_mcp=frozenset({"mcp.weather"}))]
+    assert runtime.scopes == [
+        ProjectionScope(mcp=True, claimed_mcp=frozenset({"mcp.weather"}))
+    ]
 
 
 @pytest.mark.asyncio
 async def test_non_manifest_unchanged_direct_claim_does_not_reproject():
     class UnchangedRepository(_Repository):
         def claim_apply_mcp(self, **kwargs):
-            return DesiredStateMutation({}, False, CapabilityDesiredState(set(), {}, {}))
+            return DesiredStateMutation(
+                {}, False, CapabilityDesiredState(set(), {}, {})
+            )
 
     runtime = _ScopeRecordingRuntime()
     service = _service(repository=UnchangedRepository(), runtime=runtime)
-    await service.claim_apply_mcp(server_code="mcp.weather", config=None, bot_id="bot-1",
-                                  owner_id="true-owner", actor_id="true-owner", apply_id="genome")
+    await service.claim_apply_mcp(
+        server_code="mcp.weather",
+        config=None,
+        bot_id="bot-1",
+        owner_id="true-owner",
+        actor_id="true-owner",
+        apply_id="genome",
+    )
     assert runtime.scopes == []

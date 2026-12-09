@@ -22,10 +22,10 @@ describe.each([false, true])('SidebarNavList (collapsed=%s)', (collapsed) => {
       />,
     );
 
-  it('任务护航紧邻智能进化之前，保留独立点击目的地', () => {
+  it('工作流紧邻智能进化之前，点击不指定标签页的独立入口', () => {
     const onNavigate = jest.fn();
     renderNavigation('/workspace/chat', onNavigate);
-    const escort = screen.getByRole('button', { name: '任务护航' });
+    const escort = screen.getByRole('button', { name: '工作流' });
     const buttons = screen.getAllByRole('button');
     expect(buttons[buttons.indexOf(escort) + 1]).toHaveAccessibleName('智能进化');
     fireEvent.click(escort);
@@ -39,7 +39,7 @@ describe.each([false, true])('SidebarNavList (collapsed=%s)', (collapsed) => {
     '直接访问护航路径 %s 时，只高亮护航入口',
     (path) => {
       const view = renderNavigation(path);
-      expect(screen.getByRole('button', { name: '任务护航' })).toHaveClass('bg-selected');
+      expect(screen.getByRole('button', { name: '工作流' })).toHaveClass('bg-selected');
       expect(screen.getByRole('button', { name: '智能进化' })).not.toHaveClass('bg-selected');
       expect(view.container.querySelectorAll('button.bg-selected')).toHaveLength(1);
     },
@@ -57,7 +57,7 @@ describe.each([false, true])('SidebarNavList (collapsed=%s)', (collapsed) => {
     expect(screen.getByRole('button', { name: '智能进化' })).toHaveClass('bg-selected');
     expect(view.container.querySelectorAll('button.bg-selected')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Bot 管理' })).not.toHaveClass('bg-selected');
-    expect(screen.getByRole('button', { name: '任务护航' })).not.toHaveClass('bg-selected');
+    expect(screen.getByRole('button', { name: '工作流' })).not.toHaveClass('bg-selected');
   });
 
   it.each(['/space-admin', '/ticket-center', '/evolution-factory-other', '/bot-workshop-other'])(
@@ -140,8 +140,8 @@ it.each([false, true])('overlay 合并后护航仍紧邻进化之前，保留其
     />,
   );
   const labels = screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent);
-  expect(labels.slice(-6)).toEqual(['Bot 管理', '能力管理', '能力市场', '任务护航', '智能进化', '尾部扩展']);
-  expect(screen.getByRole('button', { name: '任务护航' })).toHaveClass('bg-selected');
+  expect(labels.slice(-6)).toEqual(['Bot 管理', '能力管理', '能力市场', '工作流', '智能进化', '尾部扩展']);
+  expect(screen.getByRole('button', { name: '工作流' })).toHaveClass('bg-selected');
   expect(screen.getByRole('button', { name: '智能进化' })).not.toHaveClass('bg-selected');
   fireEvent.click(screen.getByRole('button', { name: '智能进化' }));
   expect(onNavigate).toHaveBeenCalledWith('/evolution-factory');

@@ -182,7 +182,9 @@ from .bots.classification import router as classification_router
 from .bots.overview import router as bot_overview_router
 from .bot_access_check import router as bot_access_check_router
 from .collaboration_bots import public_router as collaboration_public_router
-from agentclaw.community.adapters.http.bot_public.risk_routes import openapi_router as risk_openapi_router
+from agentclaw.community.adapters.http.bot_public.risk_routes import (
+    openapi_router as risk_openapi_router,
+)
 from .collaborating_bots import router as collaborating_bots_router
 from .task import task_router
 from .task.context_collab import router as task_context_collab_router
@@ -193,6 +195,7 @@ from .bots.acli_clis import router as acli_clis_router
 from .bots.cli_tools import router as cli_tools_router
 from .bots.config_manifest import router as config_manifest_router
 from .bots.config_manifest_apply import router as config_manifest_apply_router
+from .bots.config_manifest_export import router as config_manifest_export_router
 from .bots.create_with_manifest import router as create_with_manifest_router
 from .bots.copy import router as bot_copy_router
 from .bots.collaboration_repair import router as collaboration_repair_router
@@ -206,6 +209,7 @@ from .desktop_metadata import router as desktop_metadata_router
 from .diagnostics import router as diagnostics_router
 from .dormant import router as dormant_router
 from .editors import router as editors_router
+from .evolution import router as evolution_router
 from .deprecated import (
     ADDRESSED_GROUPS as _LEGACY_ADDRESSED,
     ENGINE_RUNTIME_GROUPS as _LEGACY_ENGINE_RUNTIME,
@@ -220,6 +224,7 @@ from .contracts import (
 )
 from .dependencies import require_principal
 from .principal import require_granted_addressed_bot, require_granted_own_bot
+from .engine_runtime.engine.default_model import router as engine_default_model_router
 from .engine_runtime.approvals import router as engine_approvals_router
 from .engine_runtime.connection import router as engine_connection_router
 from .engine_runtime.engine import router as engine_engine_router
@@ -241,6 +246,11 @@ from .task.bbs import read_router as bbs_read_router
 from .task.bbs import browse_open_router
 from .task.feedback import read_router as feedback_read_router
 from .task.todos import router as todo_router
+from .task.todos.auto_import_agent_router import (
+    router as todo_auto_import_agent_router,
+)
+from .task.todos.state_sync_router import router as todo_state_sync_router
+from .task.todos.bot_team_router import router as todo_bot_team_router
 from .task.todos.template_capability_router import (
     router as todo_template_capability_router,
 )
@@ -251,6 +261,7 @@ from .render_screens import router as render_screens_router
 from .repository_catalog import router as repository_catalog_router
 from .routines import router as routines_router
 from .routines.owner_router import router as routines_owner_router
+from .aicoding.work_items import router as aicoding_work_items_router
 from .skills import (
     publish_status_router as skill_publish_status_router,
     readme_router as skill_readme_router,
@@ -321,6 +332,14 @@ _MIXED_GROUPS = [
 # retiring addresses. See "Mount order" above. Splitting them across lists is
 # about which *response table* each gets; it does not change that they all
 # precede `bots`.
+# Self-service literals under the bots namespace: no caller-selectable
+# user_id query. These routes derive the acting human from the signed
+# principal, so they cannot answer the standard owner-mismatch 403 and mount
+# with the base error table. Admission stays declared in ``admission.py``.
+_SELF_SERVICE_SUBGROUPS = [
+    aicoding_work_items_router,
+]
+
 _OPEN_SUBGROUPS = [
     managed_bots_router,
     classification_router,
@@ -406,12 +425,16 @@ _SUBGROUPS = [
 # declares it explicitly so the admission rule is visible where the public
 # surface is assembled. FastAPI caches the shared dependency per request.
 _ADDRESSED_BOT_SUBGROUPS = [
+    evolution_router,
     engine_version_router,
     # The config manifest is collaborator-scoped (MEMBER to read, ADMIN to
     # write), so it may address a shared bot and takes the addressed-owner
     # grant rather than the own-bot one.
     config_manifest_router,
     config_manifest_apply_router,
+    # Export reads a bot's configuration on the manifest's own read bar and
+    # addresses a shared bot the same way; it writes nothing.
+    config_manifest_export_router,
     # The genome registry is collaborator-scoped on the manifest's bars
     # (MEMBER to read, ADMIN to record) and addresses a shared bot the same way.
     genome_router,
@@ -485,7 +508,6 @@ _GRANT_CHECKED_SUBGROUPS = [
 # their order relative to each other and to `_SUBGROUPS` is free. They are still
 # mounted before the bots router for the one rule stated above, not because any
 # of them needs it.
-from .engine_runtime.engine.default_model import router as engine_default_model_router
 
 _ENGINE_RUNTIME_GROUPS = [
     engine_default_model_router,
@@ -538,7 +560,9 @@ def build_public_router() -> APIRouter:
     """
     public = APIRouter(route_class=PublicAPIRoute)
     # Explicit business locators, no acting-user query dimension.
-    public.include_router(service_envs_router, responses=ERROR_RESPONSES, dependencies=_PUBLIC_AUTH)
+    public.include_router(
+        service_envs_router, responses=ERROR_RESPONSES, dependencies=_PUBLIC_AUTH
+    )
     # The caller's own identity — the one operation whose answer IS the user,
     # so it takes no ``user_id`` and can answer no 403: it gets the base error
     # table, not the user-scoped one. The caller is the sole top-level public
@@ -597,7 +621,9 @@ def build_public_router() -> APIRouter:
         )
     # Tenant-identical marketplace queries. This literal group must be mounted
     # before the ``{bot_id}`` wildcard router below.
-    public.include_router(experts_router, responses=ERROR_RESPONSES, dependencies=_PUBLIC_AUTH)
+    public.include_router(
+        experts_router, responses=ERROR_RESPONSES, dependencies=_PUBLIC_AUTH
+    )
     public.include_router(
         market_router,
         responses=ERROR_RESPONSES,
@@ -620,6 +646,10 @@ def build_public_router() -> APIRouter:
         responses=USER_SCOPED_ERROR_RESPONSES,
         dependencies=_PUBLIC_AUTH,
     )
+    for router in _SELF_SERVICE_SUBGROUPS:
+        public.include_router(
+            router, responses=ERROR_RESPONSES, dependencies=_PUBLIC_AUTH
+        )
     for router in _GROUPS_WITHOUT_CALLER_SCOPE + _MIXED_GROUPS:
         public.include_router(
             router, responses=ERROR_RESPONSES, dependencies=_PUBLIC_AUTH
@@ -689,7 +719,12 @@ def build_public_router() -> APIRouter:
         )
 
     from .dws_hosting.router import router as dws_hosting_router
-    public.include_router(dws_hosting_router, responses=ENGINE_RUNTIME_ERROR_RESPONSES, dependencies=_PUBLIC_AUTH)
+
+    public.include_router(
+        dws_hosting_router,
+        responses=ENGINE_RUNTIME_ERROR_RESPONSES,
+        dependencies=_PUBLIC_AUTH,
+    )
 
     # bot-copy routes (`POST /copy`, `POST /copy/{operation_id}/retry`):
     # top-level literals under `/openapi/v1/bots`, mounted before the `bots`
@@ -713,7 +748,11 @@ def build_public_router() -> APIRouter:
         responses=USER_SCOPED_ERROR_RESPONSES,
         dependencies=_PUBLIC_AUTH,
     )
-    public.include_router(risk_openapi_router, responses=USER_SCOPED_ERROR_RESPONSES, dependencies=_PUBLIC_AUTH)
+    public.include_router(
+        risk_openapi_router,
+        responses=USER_SCOPED_ERROR_RESPONSES,
+        dependencies=_PUBLIC_AUTH,
+    )
     # Task public surface (execute/dashboard/list) — served at the external
     # contract path the gateway's `collaboration-tasks` domain routes to the
     # backend (pulled out of the broad collaboration→bcs namespace). Not
@@ -737,8 +776,23 @@ def build_public_router() -> APIRouter:
         dependencies=_PUBLIC_AUTH,
     )
     public.include_router(
+        todo_bot_team_router,
+        responses=SPACE_SCOPED_ERROR_RESPONSES,
+        dependencies=_PUBLIC_AUTH,
+    )
+    public.include_router(
+        todo_auto_import_agent_router,
+        responses=ERROR_RESPONSES,
+        dependencies=_PUBLIC_AUTH,
+    )
+    public.include_router(
         todo_router,
         responses=SPACE_SCOPED_ERROR_RESPONSES,
+        dependencies=_PUBLIC_AUTH,
+    )
+    public.include_router(
+        todo_state_sync_router,
+        responses=USER_SCOPED_ERROR_RESPONSES,
         dependencies=_PUBLIC_AUTH,
     )
     # Context collab public surface (create / append event / status) — the

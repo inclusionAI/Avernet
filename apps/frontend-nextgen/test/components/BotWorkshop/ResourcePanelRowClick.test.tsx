@@ -119,6 +119,26 @@ test('目录节点支持在当前目录新建子文件夹并刷新该目录', as
   await waitFor(() => expect(onLoadDirectory).toHaveBeenCalledWith('docs'));
 });
 
+test('新建目录提交中按钮锁定 loading 态，完成后关闭弹窗', async () => {
+  let resolveCreate!: () => void;
+  const onCreateDirectory = jest.fn().mockImplementation(
+    () => new Promise<void>((resolve) => { resolveCreate = resolve; }),
+  );
+  renderPanel({ onCreateDirectory });
+
+  fireEvent.click(screen.getByRole('button', { name: '新建目录' }));
+  fireEvent.change(screen.getByPlaceholderText('输入目录名称'), { target: { value: 'assets' } });
+  fireEvent.click(screen.getByRole('button', { name: '创建' }));
+
+  expect(onCreateDirectory).toHaveBeenCalledWith('assets');
+  // 提交未返回前 loading 态：创建/取消全部禁用，防止重复提交与中途改路径
+  expect(screen.getByRole('button', { name: '创建' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '取消' })).toBeDisabled();
+
+  resolveCreate();
+  await waitFor(() => expect(screen.queryByRole('button', { name: '创建' })).not.toBeInTheDocument());
+});
+
 test('文件和目录节点都支持复制路径', () => {
   const { onCopyPath } = renderPanel();
 

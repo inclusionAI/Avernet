@@ -15,6 +15,7 @@ Public BaaS owns the community lifecycle services and provider contracts; the OC
 - [Architecture decisions](docs/adr/README.md)
 - [E2E architecture](docs/e2e/architecture.md)
 - [Tests](tests/README.md)
+- [Code-First E2E Feature Map](tests/e2e/FEATURE-MAP.md)
 - [Flow navigation](docs/flows/README.md)
 - [Diagnostic navigation](docs/diagnostics/README.md)
 
@@ -27,6 +28,8 @@ Existing documents remain at their current paths. Check each document's status, 
 This package provides the core server that manages AI bot lifecycles: creation, sandbox provisioning, runtime scheduling, session management, API gateway, billing control, and third-party integrations.
 
 ## Quick Start
+
+Run the following commands from `apps/baas/`.
 
 ```bash
 # Install dependencies
@@ -164,8 +167,8 @@ just test
 
 `bash scripts/ci_test.sh` (or `just test-ci`) enforces the same changed-line
 coverage gate (threshold 90) as the GitHub CI job in
-`.github/workflows/unit-tests.yml`: when `--base` is omitted it is derived via
-`singlebox/lib/resolve_base_ref.sh` (the merge base of `origin/dev` by default,
+[unit-tests.yml](../../.github/workflows/unit-tests.yml): when `--base` is omitted it is derived via
+[resolve_base_ref.sh](../../singlebox/lib/resolve_base_ref.sh) (the merge base of `origin/dev` by default,
 following the pre-push target contract `AVERNET_PRE_PUSH_MERGE_TARGET` >
 `avernet.prePush.mergeTarget` > `origin/dev`); if the target cannot be fetched,
 the gate fails loudly instead of silently skipping. `just test` runs only the

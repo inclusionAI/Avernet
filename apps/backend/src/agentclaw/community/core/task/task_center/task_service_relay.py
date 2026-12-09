@@ -28,11 +28,10 @@ from agentclaw.community.utils.env_utils import get_current_env
 
 logger = logging.getLogger("task.relay")
 
-# Temporary production duty-domain fallback. Search quality work is still in
-# progress; once the normal catalog consistently returns duty bots, remove this
-# table and the private fallback helper below with it. Bot catalogs are
-# environment-isolated, so these production identities must not be injected
-# into the pre catalog.
+# Temporary duty-domain fallback. Search quality work is still in progress;
+# once the normal catalog consistently returns duty bots, remove this table
+# pair and the private fallback helper below with it. Bot catalogs are
+# environment-isolated, so each environment only receives its own identities.
 _TEMPORARY_DUTY_CANDIDATES: tuple[BotCandidate, ...] = (
     BotCandidate(
         bot_id="20260407_025zmn4f:378611",
@@ -65,13 +64,36 @@ _TEMPORARY_DUTY_CANDIDATES: tuple[BotCandidate, ...] = (
         description="Natural-language data and feature generation",
     ),
 )
+_TEMPORARY_PRE_DUTY_CANDIDATES: tuple[BotCandidate, ...] = (
+    BotCandidate(
+        bot_id="20261020_xa4pi64f:146836",
+        name="RiskProfilePlus-任务分身",
+        description="RP+平台：securitydataservice 取数、ODPS 回流、View 构建、traceId 诊断",
+    ),
+    BotCandidate(
+        bot_id="20261014_dpv2dfuk:35983",
+        name="UCT20值班助手",
+        description="策略配置 / 切流评估 / Trace 耗时 / 策略下发链路 / 下发链路监控",
+    ),
+    BotCandidate(
+        bot_id="20261014_im6mcv40:35983",
+        name="aliuct值班助手",
+        description="UCT1.0 / aliuct：策略拦截 / 超时 / 未命中 / 引擎答疑 / 策略仿真",
+    ),
+    BotCandidate(
+        bot_id="20261014_fnr8p3xe:35983",
+        name="FeaturePro",
+        description="FeaturePro 平台：特征创建/迁移/验证/报错诊断",
+    ),
+)
 
 
 class TaskServiceRelayMixin:
     _temporary_duty_candidates: tuple[BotCandidate, ...] = _TEMPORARY_DUTY_CANDIDATES
+    _temporary_pre_duty_candidates: tuple[BotCandidate, ...] = _TEMPORARY_PRE_DUTY_CANDIDATES
 
-    def _build_relay_root_execution_instruction(self, task_id: str) -> str:
-        """Build the first baton for the existing requester/Bot session."""
+    def _relay_root_execution(self, task_id: str) -> tuple[str, dict[str, str]]:
+        """Build the thin baton and structured identity from one root snapshot."""
         backend_url = str(self._api_base_url or "").strip().rstrip("/")
         if not backend_url:
             raise TaskStateError(
@@ -86,12 +108,14 @@ class TaskServiceRelayMixin:
         relay_token = str(root.run_info.extend_props.get("relay_token") or "")
         if not relay_token:
             raise TaskStateError("relay root node has no run generation")
-        execution_config = graph.extend_props.get("execution_config") or {}
-        return format_relay_execution_instruction(
-            task_id=task_id,
-            node_id=root.node_id,
-            relay_token=relay_token,
-            backend_url=backend_url,
+        context = {
+            "task_id": task_id,
+            "node_id": root.node_id,
+            "relay_token": relay_token,
+            "backend_url": backend_url,
+        }
+        instruction = format_relay_execution_instruction(
+            relay_execution_context=context,
             objective=root.task_spec.goal.objective,
             instruction=task_spec_instruction(root.task_spec),
             acceptances=[
@@ -99,8 +123,17 @@ class TaskServiceRelayMixin:
                 for item in root.task_spec.goal.acceptances
             ],
             allowed_run_modes=list(TaskRuntimeProfile.run_modes_from_graph(graph)),
-            source_channel=execution_config.get("source_channel"),
         )
+        return instruction, context
+
+    def _relay_root_result_props(self, task_id: str) -> dict[str, Any]:
+        instruction, context = self._relay_root_execution(task_id)
+        return {
+            "orchestration_mode": "relay",
+            "root_node_id": context["node_id"],
+            "root_execution_instruction": instruction,
+            "relay_execution_context": context,
+        }
 
     async def report(self, command: TaskReportCommand) -> TaskReportResult:
         """Apply the business report independently of optional observation data.
@@ -195,27 +228,35 @@ class TaskServiceRelayMixin:
         return self._report_fact("NODE_PATCH", {"patch": patch})
 
     def _temporary_duty_fallback(
-        self, candidates: list[BotCandidate]
+        self,
+        candidates: list[BotCandidate],
+        *,
+        retrieval_failed: bool = False,
     ) -> tuple[list[BotCandidate], str, int]:
-        """Apply the temporary duty fallback directly inside search.
+        """Apply the temporary duty fallback after successful semantic retrieval.
 
         This is intentionally one small, removable policy method in the search
-        interface rather than a separate pluggable module.  The fallback is
-        production-only: pre has a different Bot catalog and must not receive
-        these production identities.  If normal search already returns one duty
-        bot, keep the search result unchanged so the fallback does not overwhelm
-        relevance ranking.
+        interface rather than a separate pluggable module.  Prod and pre use the
+        semantic-search result first.  If semantic search already returns duty
+        bots, return only those matched duty bots; if a non-empty search returns
+        no duty bot, return the environment duty list directly.  Any empty
+        semantic search, successful or failed, stays empty.
         """
-        if get_current_env() != "prod":
+        if not candidates:
+            return candidates, "search_failed" if retrieval_failed else "search_empty", 0
+        environment = get_current_env()
+        if environment == "prod":
+            duty_candidates = self._temporary_duty_candidates
+        elif environment == "pre":
+            duty_candidates = self._temporary_pre_duty_candidates
+        else:
             return candidates, "search", 0
-        duty_ids = {candidate.bot_id for candidate in self._temporary_duty_candidates}
-        if any(candidate.bot_id in duty_ids for candidate in candidates):
-            return candidates, "search", 0
-        return (
-            [*candidates, *self._temporary_duty_candidates],
-            "search_plus_fallback",
-            len(self._temporary_duty_candidates),
-        )
+
+        duty_ids = {candidate.bot_id for candidate in duty_candidates}
+        matched = [candidate for candidate in candidates if candidate.bot_id in duty_ids]
+        if matched:
+            return matched, "search", 0
+        return list(duty_candidates), "search_plus_fallback", len(duty_candidates)
 
     async def search_bots(
         self, *, query: str, task_id: str, node_id: str, relay_token: str,
@@ -264,8 +305,11 @@ class TaskServiceRelayMixin:
                 description=str(item.get("bot_desc") or item.get("description") or ""),
                 score=score,
             ))
+        retrieval_failed = not candidates and bool(raw.get("failed_keywords"))
         candidates, candidate_source, fallback_candidate_count = (
-            self._temporary_duty_fallback(candidates)
+            self._temporary_duty_fallback(
+                candidates, retrieval_failed=retrieval_failed
+            )
         )
         self._graph.append_action_event(
             task_id,

@@ -38,7 +38,10 @@ class HostingOutbox(Protocol):
     def enqueue(
         self, binding_id: str, turn_id: str, *, now_ms: int, label_suffix: str = ""
     ) -> DeliveryRecord | None:
-        """Persist immutable content from a resolved decision/manual task; idempotent."""
+        """Persist immutable content from a resolved decision/manual task; idempotent.
+
+        No new reply or owner notice for source messages at least five minutes old.
+        """
         ...
 
     def get(self, binding_id: str, delivery_id: str) -> DeliveryRecord: ...
@@ -58,7 +61,11 @@ class HostingOutbox(Protocol):
     def start_send(
         self, claim: DeliveryRecord, *, now_ms: int
     ) -> DeliveryRecord | None:
-        """Last transactional epoch/intake gate before I/O; revocation after it is in-flight."""
+        """Last transactional epoch/intake/source-age gate before I/O.
+
+        Expired unsent work cancels silently; after this transition delivery is
+        in-flight and expiry is not evidence of success or permission to retry.
+        """
         ...
 
     def preflight_failed(

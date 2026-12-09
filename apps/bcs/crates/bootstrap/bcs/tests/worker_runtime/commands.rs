@@ -2,9 +2,13 @@
 use super::{assembly::Host, workload::*};
 use async_trait::async_trait;
 use bcs_dist_model::*;
+use bcs_dist_store::inbox::{Clock, SystemClock};
+use bcs_dist_worker::WorkerTaskAdmission;
 use bcs_service_api::{
     application::dist_runtime::DistWorkerIsolationService,
+    core::dist_admission::{TaskAdmissionCommand, TaskAdmissionCoreService},
     port::{
+        dist_agent::FrozenSessionProposal,
         dist_runtime::*,
         repo::distributed::{control::*, inbox::*, result::*, session::*, task_feed::*},
     },
@@ -35,16 +39,34 @@ fn field<'a>(v: &'a Value, key: &str) -> anyhow::Result<&'a str> {
 impl Host {
     pub async fn command(&mut self, request: Value) -> anyhow::Result<Value> {
         match field(&request, "op")? {
+            "direct_listen" => Ok(json!(super::direct::listen(self, field(&request, "agent_url")?).await?)),
+            "advance_connector_store_clock" => {
+                let millis = request["millis"].as_i64().filter(|ms| *ms >= 0)
+                    .ok_or_else(|| anyhow::anyhow!("expected nonnegative millis"))?;
+                self.send_permit_clock.0.fetch_add(millis, Ordering::SeqCst);
+                Ok(Value::Null)
+            }
+            "connector_pending" => {
+                let engines = self.connectors.0.lock().unwrap().clone();
+                let mut pending = 0;
+                for engine in engines {
+                    pending += engine.snapshot().await?.pending_effects;
+                }
+                Ok(json!(pending))
+            }
+            "drain_connector" => super::direct::drain_connector(self).await,
             "gateway_listen" => Ok(json!(self.gateway_listen().await?)),
             "admit" => {
                 let sid = Sid(field(&request, "sid")?.into());
                 let tid = Tid(field(&request, "tid")?.into());
                 let spec = specification(sid.clone());
-                let task = metadata(&spec, tid.clone());
-                let result = self
-                    .inbox
-                    .admit(AdmitRequest {
-                        scope: scope(),
+                let admission = WorkerTaskAdmission::new(
+                    self.inbox.clone(),
+                    Arc::new(|| SystemClock.now()),
+                );
+                let result = admission
+                    .admit(&scope(), TaskAdmissionCommand {
+                        received_at: None,
                         input: InputEnvelope {
                             schema_version: 1,
                             sid,
@@ -55,8 +77,13 @@ impl Host {
                                 payload: Payload::Inline(request["payload"].clone()),
                             },
                         },
-                        create_session: Some(spec),
-                        create_task: Some(task),
+                        create_session: Some(FrozenSessionProposal {
+                            target: spec.target,
+                            mode_envelope: spec.mode_envelope,
+                            authorized_agents: spec.authorized_agents,
+                            limits: spec.limits,
+                        }),
+                        start_task: true,
                     })
                     .await?;
                 Ok(json!(format!("{result:?}")))
@@ -109,6 +136,13 @@ impl Host {
                     .get_final(&scope(), &Tid(field(&request, "tid")?.into()))
                     .await?,
             )?),
+            "trace_worker_session" => {
+                let sid = Sid(field(&request, "sid")?.into());
+                let start = request["start"].as_bool().unwrap_or(false);
+                Ok(super::storage::trace_worker_session(
+                    &self.model, &self.layout.ckpt(&sid)?, &self.layout.inbox(&sid)?, start,
+                ))
+            }
             "checkpoint" => Ok(serde_json::to_value(
                 self.coordination
                     .load(&Sid(field(&request, "sid")?.into()))
@@ -139,6 +173,7 @@ impl Host {
             }
             "dispatch" => self.dispatch_command(&request).await,
             "storage" => super::storage::command(self.model.as_ref(), &request).await,
+            "inbox_explicit_retries" => super::storage::inbox_explicit_retries().await,
             "runtime" => {
                 let w = self.workers.last().unwrap().runtime.snapshot().await?;
                 Ok(

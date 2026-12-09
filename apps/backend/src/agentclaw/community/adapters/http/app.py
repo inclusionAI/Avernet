@@ -11,11 +11,9 @@ registrations, construct ``app``, and register the exception handlers, the
 health endpoint and every router. Nothing here builds an injector, opens a
 connection, reads a secret or starts a thread — that is what makes the result
 safe to ``fork``.
-
 Phase 2, :func:`finalize_worker_runtime`: everything a worker owns. Inline at
 the bottom of this module under ``eager`` (the default); once per worker after
 the fork under ``preload``.
-
 Otherwise unchanged: ``_app_lifespan`` drives every ``Lifecycle`` participant in
 the worker's injector (``bootstrap`` → ``startup`` → yield → ``shutdown`` →
 ``teardown``), middleware bodies live in
@@ -90,7 +88,7 @@ from agentclaw.community.adapters.http.bot_chat.relation_router import router as
 from agentclaw.community.adapters.http.system_config.router import router as system_config_router  # noqa: E402
 from agentclaw.community.adapters.http.common_config.router import router as common_config_router  # noqa: E402
 from agentclaw.community.adapters.http.bot_common_config.router import router as bot_common_config_router  # noqa: E402
-from agentclaw.community.adapters.http.skills_pool import router as skills_pool_ops_router  # noqa: E402
+from agentclaw.community.adapters.http.ops import router as ops_router  # noqa: E402
 from agentclaw.community.adapters.http.beta_quota.router import router as beta_quota_router  # noqa: E402
 from agentclaw.community.adapters.http.task.bbs import digest_router as bbs_digest_internal_router  # noqa: E402
 from agentclaw.community.adapters.http.task.bbs import read_router as bbs_internal_read_router, router as bbs_internal_router  # noqa: E402
@@ -130,7 +128,7 @@ from agentclaw.community.adapters.http.enums.router import router as enums_route
 from agentclaw.community.adapters.http.mcp import router as mcp_router  # noqa: E402
 from agentclaw.community.adapters.http.cron import router as cron_router  # noqa: E402
 from agentclaw.community.adapters.http.cron.cron_noauth_router import router as cron_noauth_router  # noqa: E402
-from agentclaw.community.adapters.http.aicoding import notify_router  # noqa: E402
+from agentclaw.community.adapters.http.aicoding import register_routers as register_aicoding_routers  # noqa: E402
 from agentclaw.community.adapters.http.aicoding.architect_rebind_router import router as architect_rebind_router  # noqa: E402
 from agentclaw.community.adapters.http.bot_management import router as bot_management_router  # noqa: E402
 from agentclaw.community.adapters.http.digital_employee import router as digital_employee_router  # noqa: E402
@@ -376,7 +374,9 @@ _DOMAIN_ERROR_STATUS_MAP: dict[type[DomainError], int] = {
     SkillSetControlPlaneLockUnavailableError: 409,
     SkillSetRuntimeReconcileError: 500,
     _TodoErrors.TodoNotFoundError: 404, _TodoErrors.TodoStateConflictError: 409,
-    _TodoErrors.TodoBotScopeError: 403, _TodoErrors.TodoBotAmbiguousError: 409,
+    _TodoErrors.TodoProductInteractionInFlightError: 409, _TodoErrors.TodoProductInteractionNotCancellableError: 409, _TodoErrors.TodoProductInteractionTerminalTodoError: 409,
+    _TodoErrors.TodoProductInteractionTransitionError: 409, _TodoErrors.TodoProductInvalidRuntimeBindingError: 409, _TodoErrors.TodoProductRuntimeNotReadyError: 409,
+    _TodoErrors.TodoProductRuntimeUnavailableError: 503, _TodoErrors.TodoBotScopeError: 403, _TodoErrors.TodoBotAmbiguousError: 409,
     _TodoErrors.TodoExecutionAuthError: 401, _TodoErrors.TodoSourceAuthError: 401,
     _TodoErrors.TodoArtifactNotFoundError: 404, _TodoErrors.TodoSourceWorkItemNotFoundError: 404,
     _TodoErrors.TodoArtifactContentError: 422,
@@ -384,9 +384,9 @@ _DOMAIN_ERROR_STATUS_MAP: dict[type[DomainError], int] = {
     _TodoErrors.TodoArtifactObjectNotFoundError: 404,
     _TodoErrors.TodoArtifactStorageNotConfiguredError: 503, _TodoErrors.TodoSourceUnavailableError: 503,
     _TodoErrors.TodoArtifactStorageError: 502, _TodoErrors.TodoSourceResponseError: 502,
-    _TodoErrors.TodoTemplateValidationError: 400,
-    _TodoErrors.TodoTemplateNotFoundError: 404,
-    _TodoErrors.TodoTemplateStateConflictError: 409, _TodoErrors.TodoSourceAlreadyImportedError: 409,
+    _TodoErrors.TodoTemplateValidationError: 400, _TodoErrors.TodoTemplateNotFoundError: 404,
+    _TodoErrors.TodoTemplateStateConflictError: 409, _TodoErrors.TodoSourceAlreadyImportedError: 409, _TodoErrors.TodoAutoImportRuleNotFoundError: 404, _TodoErrors.TodoAutoImportRuleDisabledError: 409,
+    _TodoErrors.TodoAutoImportCursorConflictError: 409, _TodoErrors.TodoBotTeamEditForbiddenError: 403, _TodoErrors.TodoBotTeamArchiveForbiddenError: 403, _TodoErrors.TodoBotTeamAutoImportUseError: 409,
     **ACLI_CLI_ERROR_STATUS,
     **CONTEXT_COLLAB_ERROR_STATUS,
 }
@@ -416,15 +416,14 @@ def _uses_envelope_contract(request: Request) -> bool:
     )
 
 
-def _public_error_envelope(
-    status: int, request: Request, headers: dict[str, str] | None = None,
-) -> JSONResponse:
+def _public_error_envelope(status: int, request: Request,
+                           headers: dict[str, str] | None = None,
+                           detail: str | None = None) -> JSONResponse:
     """Envelope a public-surface failure that reached an app-level handler."""
     from agentclaw.community.adapters.http.openapi_v1.responses import (
         unmapped_error_response,
     )
-
-    return unmapped_error_response(status, request, headers=headers)
+    return unmapped_error_response(status, request, headers=headers, detail=detail)
 
 
 def _public_mapped_error(request: Request, exc: Exception) -> JSONResponse | None:
@@ -561,7 +560,8 @@ async def _http_exception_handler(
             params_suffix(request),
             exc_info=exc,
         )
-        return _public_error_envelope(exc.status_code, request, exc.headers)
+        return _public_error_envelope(exc.status_code, request, exc.headers,
+                                      exc.detail if isinstance(exc.detail, str) else None)
     # Internal ``/api`` routes keep FastAPI's ``{"detail": [...]}`` body, but its default
     # handler logs nothing at all — an ``HTTPException`` raised inside a route
     # left no record whatsoever. Log it here before delegating, so the response
@@ -902,7 +902,7 @@ app.include_router(org_user_router)  # GET /api/v1/org/user?user_id=<work_no>: d
 app.include_router(system_config_router)
 app.include_router(common_config_router)
 app.include_router(bot_common_config_router)
-app.include_router(skills_pool_ops_router)
+app.include_router(ops_router)
 app.include_router(beta_quota_router)
 app.include_router(bbs_internal_read_router)
 app.include_router(bbs_digest_internal_router)
@@ -969,7 +969,7 @@ app.include_router(batch_sync.router)
 app.include_router(installations_internal.internal_router)
 app.include_router(cron_router)
 app.include_router(cron_noauth_router)
-app.include_router(notify_router)
+register_aicoding_routers(app)
 # Harness Engineering: patch template management & diagnosis
 app.include_router(harness_router)
 # Economy Governance: notification & audit
@@ -985,6 +985,8 @@ app.include_router(enums_router)
 # Public OpenAPI surface, with its own authentication and contract.
 from agentclaw.community.adapters.http.openapi_v1 import build_public_router  # noqa: E402
 app.include_router(build_public_router())
+from agentclaw.community.adapters.http.evolution_publisher import router as evolution_publisher_router  # noqa: E402
+app.include_router(evolution_publisher_router)
 
 
 # =============================================================================

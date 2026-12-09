@@ -1,3 +1,4 @@
+import type { RecoveryRecordDetail, RecoveryRecordFilters, RecoveryRecordPage } from '@/domain/recovery/records';
 import type { RecoveryBotOptionsPage, RecoveryListPage, RecoveryStatus, RecoveryTask } from '@/domain/recovery/types';
 import { backendRequest, type BackendRequestOptions } from '../httpClient';
 
@@ -14,8 +15,12 @@ function request<T>(url: string, options: BackendRequestOptions = {}) {
 }
 
 export const recoveryApi = {
+  records: (params: RecoveryRecordFilters, signal?: AbortSignal) => request<RecoveryRecordPage>(`${base}/records`, { params, signal }),
+  record: (recordId: string, spaceId: string, signal?: AbortSignal) =>
+    request<RecoveryRecordDetail>(`${base}/records/${encodeURIComponent(recordId)}`, { params: { spaceId }, signal }),
   list: (
     params: {
+      spaceId: string;
       page: number;
       pageSize: number;
       botId?: string;

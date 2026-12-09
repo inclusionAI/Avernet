@@ -308,24 +308,30 @@ struct SelectiveRunner {
     bad: InvalidRunner,
     good: FinishingRunner,
 }
+#[async_trait::async_trait]
 impl DistRunnerCoreService for SelectiveRunner {
-    fn init(&self, context: &EvaluationContext<'_>) -> Result<RunnerState, RunnerError> {
+    fn validate_session(
+        &self, _: &SessionSpec, _: &serde_json::Value,
+    ) -> Result<Arc<dyn std::any::Any + Send + Sync>, RunnerError> {
+        Ok(Arc::new(()))
+    }
+    async fn init(&self, context: &EvaluationContext<'_>) -> Result<RunnerState, RunnerError> {
         if context.spec.sid == spec().sid {
-            self.bad.init(context)
+            self.bad.init(context).await
         } else {
-            self.good.init(context)
+            self.good.init(context).await
         }
     }
-    fn reduce(
+    async fn reduce(
         &self,
         context: &EvaluationContext<'_>,
         state: &RunnerState,
         inputs: &[RunnerInput],
     ) -> Result<Decision, RunnerError> {
         if context.spec.sid == spec().sid {
-            self.bad.reduce(context, state, inputs)
+            self.bad.reduce(context, state, inputs).await
         } else {
-            self.good.reduce(context, state, inputs)
+            self.good.reduce(context, state, inputs).await
         }
     }
 }
@@ -346,12 +352,13 @@ async fn isolated_session_yields_the_only_local_slot(blocked: bool) {
     .await;
     f.admit("isolated").await;
     f.warm().await;
+    if !blocked { quarantine(&f, "legacy-isolation").await; }
     for _ in 0..150 {
         let _ = f.step().await;
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         if let Some(c) = f.coordination.load_control(&spec().sid).await.unwrap()
             && match c.control.mode {
-                ControlMode::Blocked { isolation } => isolation.closure.is_some(),
+                ControlMode::Normal if blocked => f.sessions.release_calls.load(std::sync::atomic::Ordering::SeqCst) > 0,
                 ControlMode::Quarantined { isolation } => isolation.completion.is_some(),
                 _ => false,
             }
@@ -367,7 +374,8 @@ async fn isolated_session_yields_the_only_local_slot(blocked: bool) {
         .unwrap();
     assert!(matches!(
         isolated.control.mode,
-        ControlMode::Blocked { .. } | ControlMode::Quarantined { .. }
+        ControlMode::Normal if blocked
+    ) || matches!(isolated.control.mode, ControlMode::Quarantined { .. } if !blocked
     ));
     let retained = f.checkpoint().await;
     let mut sibling = spec();
@@ -526,23 +534,8 @@ async fn invalid_session_or_output_limits_never_create_a_task() {
     let mut bad_timeout = spec();
     bad_timeout.limits.task_timeout_millis = u64::MAX;
     let mut large_binding = spec();
-    large_binding.participants.push(ParticipantBinding {
-        node: NodeId("node".into()),
-        pool: PoolId("pool".into()),
-        target: AgentBinding {
-            agent: AgentId("a".into()),
-            binding_version: BindingVersion("1".into()),
-            credential_ref: CredentialRef("x".repeat(30_000)),
-        },
-        capabilities: DownstreamCapabilities {
-            idempotent_start: true,
-            idempotent_input: true,
-            query_by_request: true,
-            query_by_task: true,
-            subscribe: true,
-            resume_events: true,
-            cancel: true,
-        },
+    large_binding.authorized_agents.push(AuthorizedAgent {
+        agent: AgentId("x".repeat(30_000)),
     });
     for (case, definition, initial) in [
         ("oversized-outbox", spec(), bad_profile),

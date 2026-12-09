@@ -61,14 +61,14 @@ export function DemoConversation({
           <section className="ml-11 rounded-xl border border-primary/20 bg-primary/5 p-4" aria-label="护航状态提示">
             <div className="flex items-center gap-2 text-xs font-medium">
               <ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden="true" />
-              任务护航已就绪
+              工作流已就绪
               <span className="ml-auto text-[10px] font-normal text-muted-foreground">模拟状态</span>
             </div>
             <p className="mb-3 mt-2 text-xs leading-6 text-muted-foreground">
               从聊天侧打开运行概览与流程编辑器；收起后，演示草稿仍保留在本页内存中。
             </p>
             <Button variant="outline" size="sm" leftIcon={<ShieldCheck className="size-3" />} onClick={onOpenEscort}>
-              打开任务护航
+              打开工作流
             </Button>
           </section>
         </div>

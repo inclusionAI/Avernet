@@ -9,7 +9,7 @@ export type RecoveryLevel = "debug" | "approval" | "automatic";
 export type RecoveryTaskStatus = "running" | "waiting_owner" | "waiting_effect" | "completed" | "failed" | "canceled";
 export type RecoveryPhase = "assess" | "observe" | "plan" | "apply" | "verify";
 export type RecoveryEffect = "recovered" | "not_recovered" | "unknown" | "not_intervened";
-export const RECOVERY_COMPLETION_REASONS = ["user_continued", "target_unavailable", "owner_handoff", "mcp_permission_required", "no_recovery_needed"] as const;
+export const RECOVERY_COMPLETION_REASONS = ["user_continued", "target_unavailable", "owner_handoff", "mcp_permission_required", "no_recovery_needed", "owner_timeout"] as const;
 export type RecoveryCompletionReason = typeof RECOVERY_COMPLETION_REASONS[number];
 export type RecoveryInterventionStatus = "none" | "performed" | "unknown";
 /** Owner-facing business handoff, separate from the full investigation report. */
@@ -24,7 +24,7 @@ export type RecoveryOwnerRequestInput = {
 export type RecoveryOwnerRequest = RecoveryOwnerRequestInput & {
   requestId: string;
   revision: number;
-  status: "pending" | "confirmed";
+  status: "pending" | "confirmed" | "expired";
   resumePhase: RecoveryPhase;
   createdAtMs: number;
   feedback?: { userId: string; text: string; atMs: number };
@@ -69,12 +69,26 @@ export type RecoveryTimelineEvent = {
 export type RecoveryEffectWait = { firstAt: number; sinceAt: number; resumes: number };
 export type RecoveryEffectResumeSlot = { firstExecutionNo: number; lastExecutionNo?: number };
 export type RecoveryEffectResumeConfig = { id: number; version: number; concurrency: number } & import("./effect-resume.js").EffectResumePolicy;
-export type RecoveryExecution = AgentExecution & { effectRecheck?: { requestId: string; phase: "observe" | "verify" } };
+export type RecoveryExecution = AgentExecution & {
+  /** Persisted before the RPC boundary; unknown must never be inferred to mean not sent. */
+  dispatchState?: 'not_sent' | 'unknown' | 'submitted';
+  effectRecheck?: { requestId: string; phase: "observe" | "verify" } };
 export type RecoveryEffectRecheckAck = { task_id: string; status: "accepted"; execution_id: string }
   | { task_id: string; status: "result_queued"; result_version: number };
+/** Trusted context from Agent ticket verification; rechecked under the task lock. */
+export type RecoveryReportSource = { executionId: string; ticketDigest: string; phase: RecoveryPhase };
+
+export type RecoveryExecutionControl = Pick<RecoveryTaskState, "taskId" | "version" | "status" | "execution">;
+
 export type RecoveryMaintenanceTask = Pick<RecoveryTaskState,
-  "taskId" | "status" | "phase" | "controlPlaneEnvironment" | "observationDeadlineAt" | "effectWait" | "effectResumeSlot"> & {
+  "taskId" | "status" | "phase" | "controlPlaneEnvironment" | "observationDeadlineAt" | "effectWait" | "effectResumeSlot" | "execution" | "executionRetry" | "requiresFreshObservation"> & {
     compact: true;
+    maintenanceKind?: import("./schedule.js").RecoveryMaintenanceKind;
+    capacityState?: import("./schedule.js").RecoveryCapacityState;
+    ownerDeadlineAt?: number | null;
+    ownerCardExpiryUpdate?: import("./owner-wait.js").RecoveryOwnerCardExpiryUpdate;
+    completionReason?: RecoveryCompletionReason;
+    target?: import("./schedule.js").RecoveryScheduleTarget;
     publicBaseUrl?: string;
   };
 
@@ -85,6 +99,9 @@ export type RecoveryTaskState = {
   taskId: string;
   request: RecoveryRequest;
   level: RecoveryLevel;
+  /** Frozen at admission; absent only on tasks created before quota support. */
+  teamKey?: string;
+  quotaPool?: import('./quota.js').RecoveryQuotaPool;
   status: RecoveryTaskStatus;
   /** Why assessment or recovery ended normally. The MCP reason is read-only legacy compatibility. */
   completionReason?: RecoveryCompletionReason;
@@ -101,6 +118,7 @@ export type RecoveryTaskState = {
   /** Pre-intervention Cron observation; survives execution recovery, never extends itself. */
   cronWait?: { startedAt: number; deadlineAt: number };
   ownerDeadlineAt: number | null;
+  ownerCardExpiryUpdate?: import("./owner-wait.js").RecoveryOwnerCardExpiryUpdate;
   /** Absent on legacy tasks and ordinary terminal Owner handoffs. */
   ownerRequest?: RecoveryOwnerRequest;
   plan: (RecoveryPlan & { digest: string; approvedAt: number | null }) | null;
@@ -158,13 +176,42 @@ export type RecoveryEffectConfigCheck =
   | { environment: import("../common/task-control-plane.js").AgentControlPlaneEnvironment; config: RecoveryEffectResumeConfig | null;
       recheck: { register: boolean; diagnosisVersion: number } };
 
+export type RecoveryTaskDuplicate = Pick<RecoveryStoredTask, 'request' | 'simulation'>;
+
+export type RecoveryMaintenancePolicy = { available: true; config: RecoveryEffectResumeConfig | null } | { available: false };
+
+export interface RecoveryMaintenanceScan {
+  next(): Promise<RecoveryMaintenanceTask[]>;
+  beforeAction(taskId: string): Promise<boolean | void>;
+  complete(taskId: string): Promise<void>;
+  occupiedEffectSlots(): Promise<number>;
+}
+
+export type RecoveryTaskMutationContext = { ownerExpiryEnabled: boolean };
+export type RecoveryTaskCommitCheck = { ownerWait: true; assertLease?: () => void };
+
 export interface RecoveryTaskStore {
-  listTasks?(query: import('./task-list.js').RecoveryTaskListQuery, ownerId: string): Promise<import('./task-list.js').RecoveryTaskListPage>;
+  openMaintenance?(environment: import("../common/task-control-plane.js").AgentControlPlaneEnvironment,
+    jobEnded: (jobId: string) => Promise<boolean>, assertLease: () => void, policy: RecoveryMaintenancePolicy): Promise<RecoveryMaintenanceScan>;
+  /** Database-only identity read; old external stores can retain their full find implementation. */
+  findForDedup?(taskId: string): Promise<RecoveryTaskDuplicate | null>;
+  listTasks?(query: import('./task-list.js').RecoveryTaskListQuery, ownerId: string,
+    targets?: readonly import('./task-list.js').RecoveryTaskListTarget[]): Promise<import('./task-list.js').RecoveryTaskListPage>;
+  reserveExecution?(task: RecoveryStoredTask, change: (current: RecoveryStoredTask) => RecoveryTaskChange,
+    executionId: string, check?: RecoveryEffectConfigCheck): Promise<RecoveryStoredTask | null>;
+  reconcileExecution?(taskId: string, jobEnded: (jobId: string) => Promise<boolean>): Promise<boolean>;
   create(value: RecoveryStoredTask, stepId: string): Promise<void>;
+  /** Admission precedes preparation; returns false only for a matching existing task. */
+  createPrepared?(value: RecoveryStoredTask, stepId: string, prepare: () => Promise<void>, signal?: AbortSignal): Promise<boolean>;
   find(taskId: string, options?: { forBootstrap?: boolean }): Promise<RecoveryStoredTask | null>;
+  /** Row-locked execution control only; no phase reports or artifact hydration. Undefined means no write. */
+  updateExecution(taskId: string, change: (current: RecoveryExecutionControl) => RecoveryExecution | undefined): Promise<RecoveryExecutionControl | null>;
   listForEvent(eventId: string, ownerId: string, isAdmin: boolean): Promise<RecoveryStoredTask[]>;
-  update(taskId: string, expectedVersion: number, change: (current: RecoveryStoredTask) => RecoveryTaskChange,
-    effectResumeClaim?: RecoveryEffectConfigCheck): Promise<RecoveryStoredTask | null>;
+  update(taskId: string, expectedVersion: number, change: (current: RecoveryStoredTask, context: RecoveryTaskMutationContext) => RecoveryTaskChange,
+    effectResumeClaim?: RecoveryEffectConfigCheck, check?: RecoveryTaskCommitCheck): Promise<RecoveryStoredTask | null>;
+  /** Short, field-specific update of existing expired-card work; never hydrates or rewrites reports. */
+  updateOwnerCardExpiry?(taskId: string, requestId: string,
+    change: (current: import("./owner-wait.js").RecoveryOwnerCardExpiryUpdate | undefined) => import("./owner-wait.js").RecoveryOwnerCardExpiryUpdate | undefined): Promise<boolean>;
   claimRecheckDispatch?(stepId: string): Promise<boolean>;
   recordRecheckJob?(stepId: string, jobId: string, receipt: Record<string, string>): Promise<void>;
   latestDiagnosisEffect?(task: RecoveryStoredTask): Promise<{ version: number; effect: RecoveryEffect } | null>;

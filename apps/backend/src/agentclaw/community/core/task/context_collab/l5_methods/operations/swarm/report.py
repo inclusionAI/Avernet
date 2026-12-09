@@ -78,6 +78,12 @@ from agentclaw.community.core.task.context_collab.persistence.method_store impor
 )
 
 
+from agentclaw.community.log import get_logger
+from ...runtime_logging import runtime_logged
+
+logger = get_logger()
+
+
 class SwarmStageReportService:
     @inject
     def __init__(
@@ -97,6 +103,7 @@ class SwarmStageReportService:
             workflow_policies,
         )
 
+    @runtime_logged
     def start_task(
         self,
         collet_id: str,
@@ -212,6 +219,7 @@ class SwarmStageReportService:
             )
         return prepared.commit(self.writer)
 
+    @runtime_logged
     def report(self, report: StageExecutionReport, actor: ActorContext) -> None:
         with self.store.swarm_guard(current_axes(), report.collet_id):
             self._report(report, actor)
@@ -381,4 +389,13 @@ class SwarmStageReportService:
                 output_bindings=bindings,
             ),
             owner,
+        )
+
+        logger.info(
+            "CONTEXT_COLLAB， swarm.report.committed collet_id=%r binding_id=%r stage_id=%r allocation_id=%r artifact_count=%d status=SUCCEEDED",
+            report.collet_id,
+            report.binding_id,
+            report.stage_ref,
+            report.allocation_ref,
+            len(report.artifact_refs),
         )

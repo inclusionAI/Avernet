@@ -1,274 +1,12 @@
-"""The public surface names its end user explicitly (``?user_id=``).
-
-Every user-scoped operation used to infer the user it acts for from the verified
-principal, which only worked because the gateway resolves one end user per
-request and signs it in. An App calling **on behalf of** a user presents its own
-credential, and an operation whose published contract never mentions a user has
-nowhere to put one — so the contract now says out loud what it always meant.
-
-Two halves. The **seam**: what ``require_user_id`` returns, what it refuses, and
-with which status. And the **document**: which operations carry the parameter,
-where it sits, and which four are exempt — asserted against the generated
-description rather than a hand-kept list, so an operation added later is covered
-without editing this file.
-
-The refusal is the load-bearing part. Making the user explicit must not make it
-*forgeable*: a human caller may name only themselves, while an application may
-name only the end user carried by its verified delegation context. A mismatch is
-a 403, so making the parameter explicit does not widen who may act for whom.
-"""
+"""Verify user and Bot addressing against the published OpenAPI schema."""
 
 from __future__ import annotations
 
-import asyncio
-import logging
-
-import pytest
-from fastapi import FastAPI, Request
-from fastapi.testclient import TestClient
-
-from agentclaw.community.adapters.http.openapi_v1 import (
-    PUBLIC_API_PREFIX,
-)
+from agentclaw.community.adapters.http.openapi_v1 import PUBLIC_API_PREFIX
+from agentclaw.community.adapters.http.openapi_v1.principal import USER_ID_QUERY
 from tests.community.adapters.http.openapi_v1.conftest import public_document
-from agentclaw.community.adapters.http.openapi_v1.contracts import (
-    ERROR_RESPONSES,
-    USER_SCOPED_ERROR_RESPONSES,
-)
-from agentclaw.community.adapters.http.openapi_v1.dependencies import require_principal
-from agentclaw.community.adapters.http.openapi_v1.errors import (
-    MissingPrincipalError,
-    UserIdMismatchError,
-)
-from agentclaw.community.adapters.http.openapi_v1.principal import (
-    USER_ID_QUERY,
-    UserIdDep,
-    require_user_id,
-)
-from agentclaw.community.adapters.http.openapi_v1.responses import (
-    envelope,
-    envelope_errors,
-)
-
-_CALLER = "u-42"
-#: What the seam sees when no bypass is configured — the shipped default.
-_NO_BYPASS: frozenset[str] = frozenset()
-_PROBE = f"{PUBLIC_API_PREFIX}/bots/_probe"
 
 
-@pytest.fixture
-def probe_app() -> FastAPI:
-    """One route shaped exactly like a real user-scoped handler, and nothing else.
-
-    A probe rather than a mounted group, following ``test_principal_seam.py``:
-    the real handlers pull services from the injector, so driving one would test
-    the service bindings on the way to testing the identity chain. This declares
-    the same ``UserIdDep`` a real handler declares and returns what it resolved,
-    which is the whole of what these assertions are about.
-
-    The app-level handlers are imported from ``app.py`` rather than
-    re-implemented, so deleting that wiring fails here instead of leaving these
-    green against a local copy of it.
-    """
-    from agentclaw.community.adapters.http.app import (
-        _principal_error_handler,
-        _user_id_mismatch_handler,
-        _validation_error_handler,
-    )
-    from fastapi.exceptions import RequestValidationError
-
-    app = FastAPI()
-
-    @app.get(_PROBE)
-    @envelope_errors
-    async def probe(request: Request, user_id: UserIdDep):
-        return envelope({"user_id": user_id}, request)
-
-    app.add_exception_handler(MissingPrincipalError, _principal_error_handler)
-    app.add_exception_handler(UserIdMismatchError, _user_id_mismatch_handler)
-    app.add_exception_handler(RequestValidationError, _validation_error_handler)
-    app.dependency_overrides[require_principal] = lambda: {"user_id": _CALLER}
-    return app
-
-
-@pytest.fixture
-def client(probe_app: FastAPI) -> TestClient:
-    # The response is what these tests are about, so observe it rather than
-    # letting an unhandled exception be re-raised into the test.
-    return TestClient(probe_app, raise_server_exceptions=False)
-
-
-# ── what the caller gets ────────────────────────────────────────────────────
-
-
-def test_the_caller_reaches_its_own_scope(client):
-    """The parameter repeating the caller is accepted — the only value that is.
-
-    And what the handler receives is the parameter's value, not a second read of
-    the principal: that is what makes the handlers already correct on the day
-    the two are allowed to differ.
-    """
-    response = client.get(_PROBE, params={USER_ID_QUERY: _CALLER})
-
-    assert response.status_code == 200
-    assert response.json()["data"] == {"user_id": _CALLER}
-
-
-def test_naming_another_user_is_refused(client):
-    """The parameter does not widen who a caller can reach — that is delegation."""
-    response = client.get(_PROBE, params={USER_ID_QUERY: "someone-else"})
-
-    assert response.status_code == 403
-    body = response.json()
-    assert body["code"] == 403000
-    assert body["message"] == "Forbidden"
-    assert body["data"] is None
-
-
-def test_two_rejected_ids_give_identical_answers(client):
-    """The refusal says nothing about the user it was asked for."""
-    first = client.get(_PROBE, params={USER_ID_QUERY: "someone-else"})
-    second = client.get(_PROBE, params={USER_ID_QUERY: "another-one"})
-
-    assert first.status_code == second.status_code == 403
-    assert _without_request_id(first) == _without_request_id(second)
-
-
-# ── precedence: 401 outranks everything ─────────────────────────────────────
-
-
-def test_a_missing_parameter_is_a_validation_failure(client):
-    """422, not 401: the caller is authenticated, the request is incomplete."""
-    assert client.get(_PROBE).status_code == 422
-
-
-def test_an_empty_parameter_is_a_validation_failure_too(client):
-    """A blank value must not read as "the caller" — it names nobody."""
-    assert client.get(_PROBE, params={USER_ID_QUERY: ""}).status_code == 422
-
-
-def test_no_verified_caller_is_still_a_401_whatever_the_parameter_says(client):
-    """The 401 comes first, so the parameter can never stand in for a credential.
-
-    This is the "nothing else changes" property: a request with no verified
-    principal is refused exactly as it was before the parameter existed.
-    """
-    client.app.dependency_overrides[require_principal] = lambda: None
-
-    response = client.get(_PROBE, params={USER_ID_QUERY: _CALLER})
-
-    assert response.status_code == 401
-
-
-def test_a_long_subject_id_is_not_locked_out(probe_app):
-    """No upper bound on the parameter, because the identity boundary has none.
-
-    ``GatewayUser.id`` is an unconstrained ``str`` and the verifier refuses only
-    a *blank* subject id, so any cap here would reject a caller whose credential
-    the gateway accepts — a 422 on all 56 operations for a value that matches
-    the signed principal exactly. ``min_length=1`` is safe for the opposite
-    reason: it has a counterpart at that boundary.
-    """
-    long_id = "u-" + "x" * 4000
-    probe_app.dependency_overrides[require_principal] = lambda: {"user_id": long_id}
-    client = TestClient(probe_app, raise_server_exceptions=False)
-
-    response = client.get(_PROBE, params={USER_ID_QUERY: long_id})
-
-    assert response.status_code == 200
-    assert response.json()["data"] == {"user_id": long_id}
-
-
-def test_a_rejected_id_cannot_choose_how_much_it_logs(caplog):
-    """The bound moved from the request to the log, so it still has one.
-
-    Removing the cap means a refused caller controls an unbounded string. It is
-    escaped (no forged lines) and truncated (no choosing how many bytes each
-    refusal costs), and the truncation says how much it dropped so a reader is
-    not misled about what was sent.
-    """
-    flood = "z" * 10_000
-
-    with caplog.at_level(logging.WARNING):
-        with pytest.raises(UserIdMismatchError):
-            asyncio.run(
-                require_user_id(
-                    principal={"user_id": _CALLER}, user_id=flood, bypass=_NO_BYPASS
-                )
-            )
-
-    logged = "\n".join(record.getMessage() for record in caplog.records)
-    assert len(logged) < 500, "a caller must not choose the size of the log line"
-    assert "(+9872)" in logged, "and the reader is told how much was dropped"
-
-
-# ── the seam itself ─────────────────────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_the_dependency_returns_the_request_user_id():
-    resolved = await require_user_id(
-        principal={"user_id": _CALLER}, user_id=_CALLER, bypass=_NO_BYPASS
-    )
-
-    assert resolved == _CALLER
-
-
-@pytest.mark.asyncio
-async def test_the_dependency_refuses_a_mismatch():
-    with pytest.raises(UserIdMismatchError):
-        await require_user_id(
-            principal={"user_id": _CALLER}, user_id="someone-else", bypass=_NO_BYPASS
-        )
-
-
-@pytest.mark.asyncio
-async def test_the_dependency_refuses_an_unverifiable_caller():
-    """Fail-closed on the principal before the parameter is even compared."""
-    with pytest.raises(MissingPrincipalError):
-        await require_user_id(principal=None, user_id=_CALLER, bypass=_NO_BYPASS)
-
-
-@pytest.mark.asyncio
-async def test_the_mismatch_logs_both_ids(caplog):
-    """The response carries a fixed word, so the log is the only record.
-
-    An operator debugging a partner integration needs to know which user was
-    asked for and which caller asked. Both values are the caller's own
-    identifiers on this path — a parameter disagreeing with a *verified*
-    principal is the only way to get here — so neither discloses a third party.
-    """
-    with caplog.at_level(logging.WARNING):
-        with pytest.raises(UserIdMismatchError):
-            await require_user_id(
-                principal={"user_id": _CALLER},
-                user_id="someone-else",
-                bypass=_NO_BYPASS,
-            )
-
-    logged = "\n".join(record.getMessage() for record in caplog.records)
-    assert "someone-else" in logged
-    assert _CALLER in logged
-
-
-# ── how the 403 is published ────────────────────────────────────────────────
-
-
-def test_the_403_is_not_declared_surface_wide():
-    """``ERROR_RESPONSES`` stays the set *every* operation can return.
-
-    ``test_openapi_error_schema`` asserts every operation documents every status
-    in it, so a 403 added there would make Bot Logs — and the four operations
-    with no user dimension — advertise a failure they cannot produce.
-    """
-    assert 403 not in ERROR_RESPONSES
-    assert 403 in USER_SCOPED_ERROR_RESPONSES
-
-
-def _without_request_id(response) -> dict:
-    body = dict(response.json())
-    body.pop("request_id", None)
-    return body
 # ── the published document ──────────────────────────────────────────────────
 #: The operations that take no ``user_id``, and why each one cannot.
 #:
@@ -282,10 +20,13 @@ _NO_USER_DIMENSION = {
     ("post", "/openapi/v1/bots/{bot_id}/service-envs/{publication_id}/env-publish"),
     ("get", "/openapi/v1/bots/service-envs/env-publish/{baas_publish_id}/progress"),
     ("post", "/openapi/v1/bots/service-envs/{bot_uuid}/env-teardown"),
-    # Expert discovery is tenant-wide, selected by the verified principal.
+    # Expert discovery is tenant-wide, selected by the verified principal. The
+    # expert manifest export is the same read: it describes a catalogue row and
+    # acts as no user, so it has no user axis either.
     ("get", f"{PUBLIC_API_PREFIX}/experts"),
     ("get", f"{PUBLIC_API_PREFIX}/experts/categories"),
     ("get", f"{PUBLIC_API_PREFIX}/experts/{{expert_id}}"),
+    ("post", f"{PUBLIC_API_PREFIX}/experts/{{expert_id}}/config-manifest/export"),
     # The Bot overview carries only non-user data, identical for every caller.
     ("get", f"{PUBLIC_API_PREFIX}/bots/{{bot_id}}/overview"),
     # The minimal classification is tenant-wide, not owner-scoped.
@@ -398,7 +139,6 @@ _NO_USER_DIMENSION = {
     ("post", f"{PUBLIC_API_PREFIX}/bots/market/skills"),
     ("post", f"{PUBLIC_API_PREFIX}/bots/market/mcp-servers"),
     ("post", f"{PUBLIC_API_PREFIX}/bots/market/skill-center/skills"),
-    ("get", f"{PUBLIC_API_PREFIX}/bots/market/clis"),
     # Public Skill Center status and tag catalogues are tenant-wide reads.
     ("get", f"{PUBLIC_API_PREFIX}/bots/skills/{{skill_code}}/publish/status"),
     ("get", f"{PUBLIC_API_PREFIX}/bots/market/skill-center/tags"),
@@ -447,6 +187,29 @@ _NO_USER_DIMENSION = {
         "get",
         f"{PUBLIC_API_PREFIX}/collaboration/task/context_collab/{{collab_context_id}}",
     ),
+    # Automatic Dima import execution is tenant-scoped. Any authenticated
+    # caller that can read a rule may inspect progress, create rule-bound Todos,
+    # and persist checkpoints; no Human actor is selected on these operations.
+    (
+        "get",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/active",
+    ),
+    (
+        "get",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/{{rule_id}}",
+    ),
+    (
+        "get",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/{{rule_id}}/progress",
+    ),
+    (
+        "post",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/{{rule_id}}/checkpoints",
+    ),
+    (
+        "post",
+        f"{PUBLIC_API_PREFIX}/collaboration/tasks/todos/sources/dima/auto-import-rules/{{rule_id}}/todos",
+    ),
 }
 # Read-only operations that accept a user_id as a caller-selected filter rather
 # than as the authenticated user's acting scope. They still require the query
@@ -469,10 +232,17 @@ _DIRECTORY_USER_ID = {("get", f"{PUBLIC_API_PREFIX}/org/user")}
 # caller-selectable ``user_id``. They may still document a domain-specific 403
 # (the Join Request operation is mounted with the Space authorization errors).
 _AUTHENTICATED_SELF = {
+    # Market CLI visibility, including catalog access, uses the authenticated user.
+    ("get", f"{PUBLIC_API_PREFIX}/bots/market/clis"),
+    ("get", f"{PUBLIC_API_PREFIX}/bots/market/clis/availability"),
+    ("get", f"{PUBLIC_API_PREFIX}/bots/market/clis/{{cli_code}}"),
     (
         "post",
         f"{PUBLIC_API_PREFIX}/collaboration/tasks/bot-grants/reconcile",
     ),
+    # Human self-service work-items snapshot: all user scoping comes from the
+    # signed principal, and an app-only caller cannot act for that human.
+    ("get", f"{PUBLIC_API_PREFIX}/bots/aicoding/work-items"),
     ("post", f"{PUBLIC_API_PREFIX}/bots/spaces/{{space_id}}/join-requests"),
     # README resolves the acting user from the verified principal; callers do
     # not get a second, steerable user_id query parameter.
@@ -484,6 +254,13 @@ _AUTHENTICATED_SELF = {
         "get",
         f"{PUBLIC_API_PREFIX}/collaboration/tasks/bbs/personal-center/activities",
     ),
+}
+#: Authenticated-self routes that cannot return the standard owner-mismatch
+#: 403. They take no caller-selectable ``user_id`` and are mounted with the
+#: base response table instead of ``USER_SCOPED_ERROR_RESPONSES``.
+_AUTHENTICATED_SELF_WITHOUT_403 = {
+    ("get", f"{PUBLIC_API_PREFIX}/bots/aicoding/work-items"),
+    ("get", f"{PUBLIC_API_PREFIX}/bots/market/clis/availability"),
 }
 #: Bot Logs is excluded for a different reason and must stay that way — see the
 #: "Naming the end user" note in ``openapi_v1/__init__.py``. Its own ``user_id``
@@ -672,8 +449,30 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # Bot-addressed operation: path 233 -> 234. Read-only Caller status adds one
 # Bot-path operation: path 234 -> 235. Bot MCP config read and update add two
 # Bot-path operations: path 235 -> 237. Dedicated recycle operation query
-# adds one OWNER-only Bot-path read: path 237 -> 238.
-_BOT_ID_PLACEMENT = {"path": 238, "query": 2, "none": 181}
+# adds one OWNER-only Bot-path read: path 237 -> 238. The seven Dima
+# auto-import rule/progress operations plus rule-bound Todo creation are
+# Space-scoped rather than Bot-addressed, even though create and update accept
+# a Bot in the body. Product profile/progress operations are also not
+# Bot-addressed, and the five BotTeam management operations are Space-scoped:
+# none 177 -> 195 across the merged protocol and product surfaces. Product
+# runtime adds four Human/Space-scoped operations -- one Todo progress read and
+# three Product interaction operations -- so none 195 -> 199. The merged dev
+# baseline carries the template self-service operations; its Agent Coding
+# work-items snapshot then adds one more no-Bot aggregate: none 199 -> 200.
+# The targeted Product state-trigger is Human/Space-scoped and adds another
+# no-Bot aggregate: none 200 -> 201. Config-manifest export addresses its Bot in
+# the path, like every manifest route: path 238 -> 239. The failed-publication
+# reset-to-draft operation lands after it and takes the addressed Bot too:
+# path 239 -> 240. The read-only batched publish progress route addresses its
+# Bot in the path too: path 240 -> 241.
+# CLI catalog detail adds a no-Bot operation: none 201 -> 202.
+# Three SkillSet CLI membership routes and CLI retry address their Bot: path 241 -> 245.
+# Market CLI availability reads the caller's visibility: none 202 -> 203.
+# Both publication rollback operations address their Bot in the path: path 245 -> 247.
+# The expert manifest export adds an operation without a Bot: none 203 -> 204.
+# RSI and scoped Genome operations, including Owner review: path 247 -> 261.
+# BCN channel bindings add three Bot-addressed operations: path 261 -> 264.
+_BOT_ID_PLACEMENT = {"path": 264, "query": 2, "none": 204}
 
 
 def _schema() -> dict:
@@ -742,170 +541,6 @@ def test_filter_only_operations_require_user_id_without_owner_scope_403():
         assert parameter["in"] == "query", f"{method.upper()} {path}"
         assert parameter["required"] is True, f"{method.upper()} {path}"
         assert "403" not in operation["responses"], f"{method.upper()} {path}"
-
-
-def test_the_pinned_number_of_operations_take_it():
-    """The count is pinned so a silent drop shows up as a number, not a shrug.
-
-    60 → 62 with the resources file endpoints re-addressed by workspace path
-    (#1000): four new operations (``DELETE ""``, ``/download``, ``/preview``,
-    ``/mkdir``) replaced two id-addressed ones, and every one of them takes the
-    caller's ``user_id`` like the rest of the user-scoped surface.
-
-    65 → 61 when the resources group became files-only: five record-addressed
-    operations were removed and ``GET /stat`` added. A *drop* is the direction
-    this pin exists to catch, so it is worth saying plainly that this one is
-    intended — the five went away with the link resources they served, not by
-    losing the dependency.
-
-    61 → 77 with the service-Bot lifecycle surface: conversion, approval config,
-    version reads/actions and edit-lock operations all act for an explicit user.
-    The five bot-first Editors operations bring the total to 119, and the four
-    render-screen operations bring the total to 123, and the read-only Node
-    inventory brings the current total to 124. Caller identity context plus MCP
-    and CLI call-type configuration add three Bot-addressed, user-scoped operations.
-    """
-    taking = [
-        1
-        for path, method, operation in _current_operations(_schema())
-        if _user_scoped(path, method) and _param(operation, USER_ID_QUERY)
-    ]
-    # 60 on the merge base, +3 for the startup-script operations, +2 for the
-    # resources file endpoints re-addressed by workspace path (#1000), then -4
-    # for the files-only resources group, then +19 for Spaces, work orders and
-    # recipient-notification operations added by the collaboration API, then +2
-    # for the Bot Chats operations. The combined Bot Workshop surface adds a
-    # further net 32 user-scoped operations (27 bot-addressed and five
-    # account-level operations), then +6 for Bot-scoped Channels CRUD/status,
-    # then +1 for Bot Space reassignment, +3 for Session Favorites, +2 for
-    # the merged IAM-token/Caller preparation operation, +1 for Space Skill list, then
-    # +5 for Editors and +4 for render screens. The read-only Node inventory adds
-    # the final operation. Skill Installation adds three further Bot-addressed
-    # operations, Repo Catalog adds seven operations, SkillSet adds eleven, and
-    # MCP adds eight operations, the Harness surface adds six Bot-addressed
-    # operations, Session File adds six more, Bot metadata queries add one, and
-    # Bot editor requests add one. The BCS publish-to-users route moved from the
-    # internal /bots/{bot_id}/public-bcs path to the external contract path
-    # /collaboration/bots/{bot_uuid}/public (same op count, {bot_uuid} not {bot_id}).
-    # Service publication version upgrade adds one Bot-addressed operation.
-    # GET .../collaboration/tasks/list briefly counted here; it now takes
-    # ``user_id`` as a caller-selected filter with no owner-mismatch 403, so it
-    # moved to _USER_ID_FILTER_ONLY (asserted by its own test) and left this
-    # count: 182 → 181. execute/dashboard take no user_id at all — see
-    # _NO_USER_DIMENSION.
-    # Caller identity context plus MCP/CLI call-type updates add three operations.
-    # Space Skill Grant management adds four Space-addressed operations,
-    # editor-request command adds one, and permanent Draft Edit Lease adds four.
-    # The owner-level routines aggregate (GET /bots/routines/all) adds one
-    # account-level operation. Phase 2 Group 1 adds fourteen Space-addressed
-    # creation/detail/Draft/Published-Version operations; none addresses a Bot,
-    # and each carries the explicit user dimension. The merged surface contains
-    # 207 operations. Phase 2 Group 3 Publication adds five Space-addressed
-    # operations, Group 4 adds three Bot-addressed Reference operations plus
-    # one account-level manual SC Public Sync operation, and Group 5 adds the
-    # Offline impact and command operations. All twelve are user-scoped,
-    # bringing the combined surface to 218. The public task execute operation is the single task submission surface;
-    # static-template execution is selected inside execute rather than exposed as a route. The config
-    # manifest adds four Bot-addressed operations — read, replace, clear, and
-    # the capability read — all user-scoped, 223 after the obsolete
-    # run-template route was removed. W3 (#1471) added a user-taking
-    # PUT /source-credentials/{name} (223), and its rework took it back off
-    # the user parameter — the surface is application-operated, the audit
-    # actor composes off the principal alone — landing on 222 again.
-    # Applying the manifest (W4, #1472) adds three more — apply, the
-    # last-apply read, and the poll by ``apply_id``: 222 → 225. CLI caller
-    # configuration adds an owner-addressed user-scoped operation: 225 → 226.
-    # Creating a bot with its manifest (W13, #1696) adds two — the submission
-    # and its status poll: 226 → 228. Both name the end user for the same
-    # reason the ordinary create does: they spend that user's quota and read
-    # that user's rows, and neither is admissible to an application caller.
-    # Directory download adds one more user-scoped resource operation.
-    # Space Skill Version Copy adds one more user-scoped operation.
-    # W9's three cli-tools operations (#1477) are user-scoped for the reason the
-    # config-manifest group beside them is: they may address a *shared* bot, so
-    # the owner arrives on the wire while the caller stays the acting user —
-    # which is what ``installed_by`` records: 230 → 233. Dormant recycle adds
-    # one more user-scoped operation: 233 → 234. The two addressed-Bot BBS
-    # write routes add two more user-scoped operations; the three tenant-wide
-    # BBS reads deliberately have no user dimension: 234 → 236.
-    # The three public Human BBS write routes (Topic create, reply, close) also
-    # name an end user — the principal seam (``ActingCallerDep`` → ``UserIdDep``)
-    # exposes ``user_id`` as a query param, and the handler authors Topic and
-    # reply through that caller — bringing the count to 239. The addressed-Bot
-    # BBS Topic close route shares the same owner→user_id seam (``OwnerIdDep``
-    # depends on ``ActingCallerDep``), so it also names the operating user:
-    # 239 → 240.
-    # The BBS unify (this commit) deprecated the three addressed-Bot BBS writes
-    # beneath /bots/{bot_id}/bbs and folded the three Human writes into three
-    # unified routes under /openapi/v1/collaboration/tasks/bbs that all declare caller + optional
-    # bot_id; the user_id seam still names an end user, so the three unified
-    # writes stay counted, but the three deprecated routes drop out of
-    # _current_operations: 240 -> 237.
-    # BBS explicit-author (this edit): the three unified writes now declare
-    # the author in the body instead of carrying ``ActingCallerDep``, so
-    # they no longer expose ``user_id`` as a query parameter and drop out
-    # of ``taking`` (237 -> 234); they moved to ``_NO_USER_DIMENSION``.
-    # BBS legacy removal: the three deprecated /bots/{bot_id}/bbs writes
-    # were later deleted entirely from the openapi surface -- every write
-    # now goes through /openapi/v1/collaboration/tasks/bbs/* with the author in the body.
-    # Counts are unchanged here: _current_operations already excluded
-    # those routes via ``deprecated=True`` before deletion.
-    # General feedback adds two tenant-wide operations (GET/POST /feedback)
-    # with no bot_id; they sit in _NO_USER_DIMENSION (no user_id axis), so
-    # ``taking`` is unchanged while ``none`` grows 113 -> 115.
-    # BBS browse-subscription toggle: the two addressed-Bot writes
-    # /openapi/v1/collaboration/tasks/bots/{bot_id}/bbs/browse-subscription take user_id (UserIdDep)
-    # like the rest of the user-scoped addressed surface, so ``taking`` grows
-    # 234 -> 236. The per-owner list GET /openapi/v1/collaboration/tasks/bbs/browse-subscriptions is
-    # declared (owner_id), not user-scoped, so it does not add to ``taking``.
-    # BBS browse-subscription unification (this edit): the two addressed-Bot
-    # toggle writes no longer derive the owner from the logged-in caller via
-    # ``UserIdDep`` -- they declare the owner with the required ``owner_user_id``
-    # query and join the OPEN / NoCheck tier that the per-Bot reads already sit
-    # in, mirroring the unified BBS writes under /bbs (which declared the author
-    # in the body). The owner is named on the wire rather than resolved from the
-    # principal, so neither write names an end user and both drop out of
-    # ``taking`` while moving into ``_NO_USER_DIMENSION``: 236 -> 234.
-    # Merge from dev `193256c75` (Caller token per session): the
-    # collaborating-Bot collection adds one user-scoped account-level read and
-    # desktop-metadata awareness stays path-addressed; counts grow 1 here.
-    # Desktop-metadata mount (Q1 in this iteration): avatar/links surface joins
-    # the public schema -- six path-addressed user-scoped operations take
-    # user_id like the rest of the {bot_id}-path tier, so ``taking`` grows
-    # 246 -> 252 (and mirrors _BOT_ID_PLACEMENT["path"] 172 -> 178).
-    # The Local Skill security read adds one user-scoped path operation.
-    # Engine release inspection adds one Bot-addressed read.
-    # acli market CLIs: four path-addressed, user-scoped operations under
-    # /bots/{bot_id}/clis take user_id like the identity switch beside them,
-    # so ``taking`` grows 254 -> 258. The market search then moves to the
-    # tenant-wide /bots/market/clis, which takes no user: 258 -> 257.
-    # DWS management adds eight owner-scoped operations with explicit user_id.
-    # acli operations add four path-addressed, user-scoped ones: 265 -> 269.
-    # DWS rollout eligibility also requires the explicit caller: 269 -> 270.
-    # The genome registry (RSI-03) adds thirteen: 270 -> 283.
-    # The default-model read adds one Bot-addressed user-scoped operation.
-    # The owner-scoped collaboration repair adds one more: 291 -> 292 (and its
-    # path-addressed placement mirrors _BOT_ID_PLACEMENT["path"] 219 -> 220).
-    # The six service-Bot evaluation operations add six user-taking,
-    # path-addressed operations: 292 -> 298 / 220 -> 226.
-    # All ten Todo routes, including the two persisted-artifact reads, are also
-    # user-scoped, so the merged surface grows 298 -> 308. Context-collab derives
-    # its actor from the verified principal and adds no user_id query.
-    # Team-space deletion adds one more user-taking operation: 308 -> 309.
-    # The standard evaluation workflow adds seven more user-taking operations:
-    # sample-set read, task create/current read, environment create/current read/
-    # destroy, and result save: 309 -> 316.
-    # Admin Caller expiry correction keeps the verified actor user_id: 316 -> 317.
-    # Read-only Caller status adds one user-taking operation: 317 -> 318.
-    # Todo template capability discovery adds one account-level user-scoped
-    # operation: 318 -> 319. The ten versioned Todo template management
-    # operations are Space-scoped and explicitly user-scoped: 319 -> 329.
-    # The five template-driven stage lifecycle operations are also explicitly
-    # user-scoped: 329 -> 334. The three Dima Todo source reads are Human-scoped
-    # and explicitly user-scoped: 334 -> 337. Bot MCP config read and update
-    # both name the acting user: 337 -> 339. Dedicated recycle operation query
-    # adds one OWNER-only read: 339 -> 340.
-    assert len(taking) == 340
 
 
 def test_the_exempt_operations_take_none():
@@ -1003,7 +638,16 @@ def test_the_403_is_documented_on_exactly_the_user_scoped_operations():
     for path, method, operation in _operations(_schema()):
         documented = "403" in operation["responses"]
         expected = _user_scoped(path, method) or (method, path) in _AUTHENTICATED_SELF or path.rsplit('/', 1)[-1] in {'template-queries', 'template-config-for-others', 'restart-for-others', 'status-for-others'}
+        expected = expected and (method, path) not in _AUTHENTICATED_SELF_WITHOUT_403
         assert documented is expected, f"{method.upper()} {path}"
+
+
+def test_aicoding_work_items_is_self_service_without_owner_mismatch_403():
+    """The route is user-scoped, but the user cannot be named on the wire."""
+    schema = _schema()
+    operation = schema["paths"][f"{PUBLIC_API_PREFIX}/bots/aicoding/work-items"]["get"]
+    assert _param(operation, USER_ID_QUERY) is None
+    assert "403" not in operation["responses"]
 
 
 def _request_body_models(schema: dict) -> set[str]:

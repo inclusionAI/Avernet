@@ -12,8 +12,10 @@ from agentclaw.community.core.task.todos.models import (
     TodoInteractionMention,
     TodoPage,
     TodoRecord,
+    TodoMode,
     TodoStatus,
 )
+from agentclaw.community.core.task.todos.product_creation_models import TodoOwnerInput
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 from agentclaw.community.core.task.todos.stage_models import TodoStageRecord
 
@@ -31,6 +33,8 @@ class TodoServiceProtocol(Protocol):
         page: int,
         page_size: int,
         bot_id: str | None = None,
+        template_id: str | None = None,
+        owner_id: str | None = None,
         env: str | None = None,
     ) -> TodoPage: ...
 
@@ -47,7 +51,9 @@ class TodoServiceProtocol(Protocol):
         actor_id: str,
         title: str,
         description: str,
-        bot_id: str,
+        bot_id: str | None,
+        mode: TodoMode = TodoMode.MANUAL,
+        owner: TodoOwnerInput | None = None,
         source: TodoSourceInput | None = None,
         env: str | None = None,
     ) -> TodoRecord: ...

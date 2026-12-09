@@ -20,7 +20,7 @@ export function isDashboardForbidden(error: unknown): boolean {
 }
 
 /**
- * 管理员可见性探针：403 直接视为「不可见」且不投递全局错误提示，避免普通身份进入任务护航就收到无权 toast。
+ * 管理员可见性探针：403 直接视为「不可见」且不投递全局错误提示，避免普通身份进入工作流就收到无权 toast。
  * 其他错误保持抛出，由调用方按 unknown 处理，不误判为无权限。
  */
 export async function probeDashboardAccess(

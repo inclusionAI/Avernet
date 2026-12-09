@@ -1,0 +1,114 @@
+/** Transport-agnostic executable-workflow discovery service. */
+import {
+  ExecutableWorkflowError,
+  isValidExecutableWorkflowCommand,
+  type ExecutableWorkflowListInput,
+  type ExecutableWorkflowListResult,
+  type ExecutableWorkflowMetadataItem,
+  type ExecutableWorkflowMetadataReader,
+  type ExecutableWorkflowPermissionReader,
+  type ExecutableWorkflowService,
+  type ExecutableWorkflowTargetDirectory,
+} from "../contracts/executable-workflows.js";
+
+export function createExecutableWorkflowService(deps: {
+  target: ExecutableWorkflowTargetDirectory;
+  permissions: ExecutableWorkflowPermissionReader;
+  metadata: ExecutableWorkflowMetadataReader;
+}): ExecutableWorkflowService {
+  return {
+    async list(input: ExecutableWorkflowListInput): Promise<ExecutableWorkflowListResult> {
+      if (input.principal.kind !== "user") {
+        throw new ExecutableWorkflowError("USER_PRINCIPAL_REQUIRED");
+      }
+      const userId = input.principal.userId;
+
+      const authorization = await dependency(() => deps.target.authorizeTarget({
+        userId,
+        target: input.target,
+      }));
+      if (authorization.status !== "authorized") {
+        throw new ExecutableWorkflowError("BOT_ACCESS_DENIED");
+      }
+
+      const permissionSets = await dependency(() => deps.permissions.listExecutableSets({
+        userId,
+        target: input.target,
+        accessibleBots: authorization.accessibleBots,
+      }));
+      const userIds = new Set(permissionSets.userWorkflowIds);
+      const targetIds = new Set(permissionSets.targetWorkflowIds);
+      const authorizedIds = new Set([...userIds].filter(workflowId => targetIds.has(workflowId)));
+      if (authorizedIds.size === 0) {
+        return empty(input);
+      }
+
+      const metadataRows = await dependency(() => deps.metadata.listMetadata([...authorizedIds]));
+      type VisibleWorkflow = ExecutableWorkflowMetadataItem & { command: string };
+      const visible = new Map<string, VisibleWorkflow>();
+      for (const row of metadataRows) {
+        const workflowId = row.workflowId;
+        if (!authorizedIds.has(workflowId) || visible.has(workflowId)) continue;
+        const command = firstValidCommand([
+          row.facadeBindingCommand,
+          row.specFacadeCommand,
+          workflowId,
+        ]);
+        if (!command) {
+          console.warn(`[executable-workflows] ${JSON.stringify({
+            event: "unsupported-command",
+            workflowId,
+          })}`);
+          continue;
+        }
+        if (input.q !== undefined && input.q.length > 0
+          && !workflowId.includes(input.q) && !row.title.includes(input.q)) continue;
+        visible.set(workflowId, { ...row, command });
+      }
+
+      const rows = [...visible.values()].sort((left, right) =>
+        right.updatedAt - left.updatedAt || (left.workflowId < right.workflowId ? -1 : left.workflowId > right.workflowId ? 1 : 0));
+      const total = rows.length;
+      const offset = (input.page - 1) * input.pageSize;
+      const data = rows.slice(offset, offset + input.pageSize).map(row => ({
+        workflowId: row.workflowId,
+        title: row.title,
+        packId: row.packId,
+        command: row.command,
+        updatedAt: row.updatedAt,
+      }));
+      return {
+        data,
+        pagination: {
+          page: input.page,
+          pageSize: input.pageSize,
+          total,
+          totalPages: total === 0 ? 0 : Math.ceil(total / input.pageSize),
+        },
+      };
+    },
+  };
+}
+
+async function dependency<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof ExecutableWorkflowError) throw error;
+    throw new ExecutableWorkflowError("EXECUTABLE_WORKFLOWS_UNAVAILABLE");
+  }
+}
+
+function firstValidCommand(candidates: unknown[]): string | null {
+  for (const candidate of candidates) {
+    if (isValidExecutableWorkflowCommand(candidate)) return candidate;
+  }
+  return null;
+}
+
+function empty(input: ExecutableWorkflowListInput): ExecutableWorkflowListResult {
+  return {
+    data: [],
+    pagination: { page: input.page, pageSize: input.pageSize, total: 0, totalPages: 0 },
+  };
+}

@@ -1,5 +1,5 @@
-import { serviceBotStageLabel } from '@/domain/botWorkshop';
 import type { BotEditorRoutineInput } from '@/domain/botEditor';
+import { serviceBotStageLabel } from '@/domain/botWorkshop';
 export type RoutineStage = 'draft' | 'verify' | 'online';
 export const stageNames: Record<RoutineStage, string> = { ...serviceBotStageLabel, draft: '草稿态' };
 export interface RoutineTarget {
@@ -11,8 +11,16 @@ export interface RoutineScope {
   botId: string;
   userId: string;
   entityId?: string;
+  /** Legacy links address a Bot by owner; never relabel this as an entity. */
+  ownerId?: string;
   /** 链接查询参数指定的生效环境；线上容器清单等判定依赖它（详情记录不含发布状态）。 */
   stage?: RoutineStage;
+}
+export function routineIdentityParams(scope: RoutineScope) {
+  return {
+    user_id: scope.userId,
+    ...(scope.entityId ? { entity_id: scope.entityId } : scope.ownerId ? { owner_id: scope.ownerId } : {}),
+  };
 }
 export interface RoutineEnvironment {
   runtime_stage: RoutineStage;
@@ -26,6 +34,8 @@ export interface RoutineContext {
   owner_id: string;
   bot_type: string;
   engine: string;
+  template_type?: string;
+  template_config?: Record<string, unknown>;
   caller_mode?: boolean;
   supported: boolean;
   can_manage: boolean;
@@ -33,6 +43,8 @@ export interface RoutineContext {
   warning?: string;
 }
 export interface ManagedRoutine extends RoutineTarget {
+  runtime?: string;
+  engine_properties?: Record<string, unknown>;
   id: string;
   key: string;
   bot_id: string;
@@ -58,6 +70,9 @@ export interface RoutineCreateSelection extends RoutineTarget {
   device_uuids?: string[];
 }
 export interface RoutineForm extends BotEditorRoutineInput, RoutineTarget {
+  runtime?: string;
+  engine_properties?: Record<string, unknown>;
+  extensionState?: Record<string, unknown>;
   /** 多实例环境下的多选运行实例；单选（device_uuid）与编辑路径不使用。 */
   device_uuids?: string[];
 }
@@ -88,6 +103,8 @@ export interface RuntimePage<T> {
   failed_targets: FailedTarget[];
 }
 export interface RoutineDto extends RoutineTarget {
+  runtime?: string;
+  engine_properties?: Record<string, unknown>;
   routine_id: string;
   bot_id: string;
   owner_id?: string | null;
@@ -149,7 +166,7 @@ export const routineKey = (
   scope: RoutineScope,
 ) =>
   JSON.stringify([
-    row.owner_id ?? scope.entityId ?? scope.userId,
+    scope.entityId ?? scope.ownerId ?? row.owner_id ?? scope.userId,
     row.bot_id || scope.botId,
     row.runtime_stage ?? null,
     row.device_uuid ?? null,
@@ -160,10 +177,18 @@ export function addressFromKey(key: string | null, scope: RoutineScope): Routine
   if (!key) return undefined;
   try {
     const [owner, bot, stage, device, operator, id] = JSON.parse(key);
-    if (bot !== scope.botId || owner !== (scope.entityId ?? scope.userId) || typeof id !== 'string' || !id)
+    if (
+      bot !== scope.botId ||
+      owner !== (scope.entityId ?? scope.ownerId ?? scope.userId) ||
+      typeof id !== 'string' ||
+      !id
+    )
       return undefined;
     if (stage !== null && stage !== undefined && !isStage(stage)) return undefined;
-    if ((device !== null && device !== undefined && typeof device !== 'string') || (operator !== null && operator !== undefined && typeof operator !== 'string'))
+    if (
+      (device !== null && device !== undefined && typeof device !== 'string') ||
+      (operator !== null && operator !== undefined && typeof operator !== 'string')
+    )
       return undefined;
     return {
       id,

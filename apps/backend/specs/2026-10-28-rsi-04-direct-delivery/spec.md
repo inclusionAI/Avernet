@@ -198,7 +198,7 @@ latest published version (ADR 0002), and a new Center version is not drift.
 - [ ] `work-items.md` (+ zh-CN) RSI-03/RSI-04, `01-genome.md` §5.5/§11/§13.3,
       `08-promotion.md` §2.4/§7.1/§8.4/§10/§13 (P-2 recorded as decided, with
       #3212), the contract README and `manifest-v1-compatibility.md`, the
-      `bot_genome`, `apply_engine` and `skill_center` (`AGENTS.md`) docs and
+      `bot_genome`, `apply_engine` and the then-current Skill Center maintenance guide and
       `CONTEXT-MAP.md` say what the code does.
 - [ ] No file over 1,000 lines; no formatting churn; `T | None` only for real
       domain absence.

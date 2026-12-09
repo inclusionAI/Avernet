@@ -106,6 +106,18 @@ assert_status() {
     assert_eq "$desc" "$HTTP_STATUS" "$expected"
 }
 
+assert_not_contains() {
+    local desc="$1" haystack="$2" needle="$3"
+    if [[ "$haystack" != *"$needle"* ]]; then
+        pass "$desc"
+        TESTS_PASSED=$((TESTS_PASSED + 1))
+    else
+        fail "$desc ('$needle' unexpectedly found)"
+        TESTS_FAILED=$((TESTS_FAILED + 1))
+    fi
+    TESTS_TOTAL=$((TESTS_TOTAL + 1))
+}
+
 assert_json_eq() {
     local desc="$1" json="$2" path="$3" expected="$4"
     local actual

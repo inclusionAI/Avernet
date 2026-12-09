@@ -1,4 +1,4 @@
-use super::workload::{Directory, Runner, initial};
+use super::workload::{Runner, initial};
 use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_dist_projection::OutputProjectionService;
@@ -10,21 +10,37 @@ use bcs_dist_worker::{supervisor::*, *};
 use bcs_service_api::{
     port::{
         dist_runtime::*,
-        repo::distributed::{admission::*, ownership::*},
+        repo::distributed::ownership::*,
     },
     types::dist_runtime::*,
 };
-use bcs_test_support::store_model::Model;
+use bcs_test_support::store_model::{IO_MEASUREMENT_STAGE, Model};
 use std::{
     collections::BTreeMap,
     path::Path,
     sync::{Arc, Mutex, Weak},
     time::Duration,
 };
+/// In-process peer channel of the story's Connectors: a partition offer goes
+/// straight to the target engine's control port.
+#[derive(Default)]
+pub struct ConnectorPeers(pub Mutex<Vec<bcs_dist_connector::ConnectorEngine>>);
+#[async_trait]
+impl DistPeerPort for ConnectorPeers {
+    async fn handoff(&self, target: &MemberRecord, request: HandoffRequest) -> Result<HandoffOutcome, RuntimeError> {
+        let engines: Vec<_> = self.0.lock().unwrap().clone();
+        for candidate in engines {
+            if DistRuntimeControlPort::snapshot(&candidate).await?.instance == target.instance {
+                return DistRuntimeControlPort::accept_handoff(&candidate, request).await;
+            }
+        }
+        Err(RuntimeError { code: "peer_offline".into() })
+    }
+}
 #[derive(Default)]
 struct Peers(Mutex<BTreeMap<String, Weak<WorkerRuntime>>>);
 #[async_trait]
-impl DistWorkerPeerPort for Peers {
+impl DistPeerPort for Peers {
     async fn handoff(
         &self,
         target: &MemberRecord,
@@ -46,6 +62,9 @@ impl DistWorkerPeerPort for Peers {
         )
         .await
     }
+}
+#[async_trait]
+impl DistWorkerPeerPort for Peers {
     async fn source_done(
         &self,
         target: &MemberRecord,
@@ -76,7 +95,16 @@ pub struct Worker {
     pub processor: Arc<WorkerProcessor>,
     pub stopped: bool,
 }
+/// Only the send-permit Store clock is advanced: the actor and Worker keep wall time.
+#[derive(Default)]
+pub struct SendPermitClock(pub std::sync::atomic::AtomicI64);
+impl Clock for SendPermitClock {
+    fn now(&self) -> TimestampMillis {
+        TimestampMillis(SystemClock.now().0.saturating_add(self.0.load(std::sync::atomic::Ordering::SeqCst)))
+    }
+}
 pub struct Host {
+    shard: ShardId,
     pub model: Arc<Model>,
     pub layout: KeyLayout,
     pub inbox: Arc<StoreInboxProducer>,
@@ -85,6 +113,13 @@ pub struct Host {
     pub coordination: Arc<CoordinationStore>,
     pub dispatch: Arc<StoreDispatch>,
     pub queue: bcs_dist_connector_store::StoreDispatchQueue,
+    pub send_permit_clock: Arc<SendPermitClock>,
+    /// Connector partition owner records (one pool's worth; the story's
+    /// dispatches share one pool).
+    pub partitions: Arc<CoordinationStore>,
+    /// The Direct story's Connectors, in start order, reachable by each
+    /// other through this channel.
+    pub connectors: Arc<ConnectorPeers>,
     pub runner: Arc<Runner>,
     pub workers: Vec<Worker>,
     pub supervisor: DispatchSupervisor,
@@ -92,7 +127,15 @@ pub struct Host {
     peers: Arc<Peers>,
 }
 impl Host {
-    pub async fn new(path: &Path) -> Self {
+    pub fn direct_stores(&self) -> bcs::dist_direct_a2a::DirectA2aStores {
+        bcs::dist_direct_a2a::DirectA2aStores {
+            coordination: self.coordination.clone(), inbox: self.inbox.clone(),
+            feed: self.feed.clone(), archive: self.archive.clone(),
+        }
+    }
+
+    pub async fn new(path: &Path, direct: bool) -> Self {
+        let shard = ShardId(if direct { 0 } else { 1 });
         let model = Arc::new(Model::default());
         let layout = KeyLayout::new("singlebox", "worker-mock").unwrap();
         let budget = Arc::new(SharedScanBudget::new(ScanBudgetConfig::default()).unwrap());
@@ -104,7 +147,6 @@ impl Host {
             StoreInboxProducer::new(
                 budget.clone(),
                 Arc::new(OutputProjectionService),
-                model.clone(),
                 model.clone(),
                 model.clone(),
                 model.clone(),
@@ -134,13 +176,21 @@ impl Host {
             )
             .unwrap(),
         );
+        let partitions = Arc::new(
+            CoordinationStore::new(model.clone(), model.clone(), model.clone(), layout.clone())
+                .unwrap()
+                .with_partition_owners(PoolId(if direct { "direct-pool" } else { "fixture-pool" }.into()))
+                .unwrap(),
+        );
+        let send_permit_clock = Arc::new(SendPermitClock::default());
         let queue = bcs_dist_connector_store::StoreDispatchQueue::new(
             model.clone(),
             model.clone(),
             model.clone(),
             coordination.clone(),
+            partitions.clone(),
             layout.clone(),
-            Arc::new(SystemClock),
+            send_permit_clock.clone(),
             bcs_dist_connector_store::DispatchBoardConfig::new(
                 BackendId(layout.namespace_identity()),
                 DispatchConfig::default().command_streams,
@@ -171,12 +221,13 @@ impl Host {
                 now: Arc::new(|| SystemClock.now()),
             },
             SupervisorConfig {
-                shards: vec![ShardId(1)],
+                shards: vec![shard],
                 ..Default::default()
             },
         )
         .unwrap();
         let mut host = Self {
+            shard,
             model,
             layout,
             inbox,
@@ -184,6 +235,9 @@ impl Host {
             archive,
             coordination,
             queue,
+            send_permit_clock,
+            partitions,
+            connectors: Arc::new(ConnectorPeers::default()),
             dispatch,
             runner: Arc::new(Runner::default()),
             workers: vec![],
@@ -191,8 +245,36 @@ impl Host {
             budget,
             peers: Arc::new(Peers::default()),
         };
-        host.add_worker("worker-a").await;
+        if direct {
+            let peers = host.peers.clone();
+            let (runtime, processor, supervisor) = host.direct_stores().worker(
+                "worker-direct".into(), "http://worker-direct.example.test".into(),
+                Self::worker_config(shard),
+                ProcessorConfig { cancel_grace: Duration::from_secs(2), ..Default::default() },
+                PoolId("direct-pool".into()),
+                move |_| Ok(peers), host.budget.clone(), host.dispatch.clone(),
+            ).await.unwrap();
+            host.workers.push(Worker { runtime, processor: Arc::new(processor), stopped: false });
+            host.supervisor = supervisor;
+        } else {
+            host.add_worker("worker-a").await;
+        }
         host
+    }
+    fn worker_config(shard: ShardId) -> WorkerConfig {
+        WorkerConfig {
+            shards: vec![shard],
+            heartbeat_interval: Duration::from_millis(50),
+            lease_ttl: Duration::from_secs(1),
+            request_timeout: Duration::from_millis(200),
+            exit_margin: Duration::from_millis(5),
+            check_interval: Duration::from_millis(5),
+            candidate_backoff: Duration::from_millis(5),
+            max_active_sessions: 8,
+            max_acquires_per_tick: 4,
+            max_shards_per_tick: 1,
+            ..Default::default()
+        }
     }
     pub async fn add_worker(&mut self, name: &str) {
         let coordination = Arc::new(
@@ -204,27 +286,21 @@ impl Host {
             )
             .unwrap(),
         );
+        let inbox = Arc::new((*self.inbox).clone()
+            .with_session_store(coordination.clone()).unwrap());
+        let feed = Arc::new((*self.feed).clone()
+            .with_confirmed_working_commits(coordination.clone()).unwrap());
+        let dispatch = Arc::new((*self.dispatch).clone()
+            .with_session_store(coordination.clone()).unwrap());
         let runtime = WorkerRuntime::start(
             name.into(),
             format!("http://{name}.example.test"),
-            WorkerConfig {
-                shards: vec![ShardId(1)],
-                heartbeat_interval: Duration::from_millis(50),
-                lease_ttl: Duration::from_secs(1),
-                request_timeout: Duration::from_millis(200),
-                exit_margin: Duration::from_millis(5),
-                check_interval: Duration::from_millis(5),
-                candidate_backoff: Duration::from_millis(5),
-                max_active_sessions: 8,
-                max_acquires_per_tick: 4,
-                max_shards_per_tick: 1,
-                ..Default::default()
-            },
+            Self::worker_config(self.shard),
             coordination.clone(),
             coordination.clone(),
             coordination.clone(),
-            self.inbox.clone(),
-            self.inbox.clone(),
+            inbox.clone(),
+            inbox.clone(),
             self.peers.clone(),
             Arc::new(|_| Ok(initial())),
         )
@@ -240,20 +316,20 @@ impl Host {
                 scan_budget: self.budget.clone(),
                 control: coordination,
                 admission: Arc::new(StoreAdmissionControl::new(
-                    (*self.inbox).clone(),
-                    self.feed.clone(),
+                    (*inbox).clone(),
+                    feed.clone(),
                 )),
                 runner: self.runner.clone(),
                 projection: Arc::new(OutputProjectionService),
-                directory: Arc::new(Directory),
-                tasks: self.feed.clone(),
-                output: self.feed.clone(),
+                tasks: feed.clone(),
+                output: feed,
                 blobs: self.archive.clone(),
                 results: self.archive.clone(),
-                dispatch: self.dispatch.clone(),
+                dispatch,
                 now: Arc::new(|| SystemClock.now()),
             },
             ProcessorConfig::default(),
+            PoolId("fixture-pool".into()),
         )
         .unwrap();
         self.workers.push(Worker {
@@ -272,12 +348,10 @@ impl Host {
                 }
                 worker.runtime.heartbeat().await?;
                 worker.runtime.tick().await?;
-                if let Err(error) = worker.processor.tick().await {
+                if let Err(error) = IO_MEASUREMENT_STAGE.scope("processor", worker.processor.tick()).await {
                     processor_errors.push(error.code);
                 }
             }
-            self.inbox.repair(ShardId(1)).await?;
-            self.inbox.discover(ShardId(1)).await?;
             let report = self.supervisor.tick().await;
             anyhow::ensure!(report.failures == 0, "supervisor failed: {report:?}");
             tokio::time::sleep(Duration::from_millis(2)).await;
@@ -287,13 +361,14 @@ impl Host {
 }
 
 impl Host {
-    /// Drive real graceful handoff while the destination keeps serving ticks.
+    /// Drive real graceful handoff while both processors keep serving ticks.
     /// Both Workers share this process's mock; no Store restart is involved.
     pub async fn handoff_cycle(&mut self) -> anyhow::Result<serde_json::Value> {
         use bcs_service_api::application::dist_runtime::DistWorkerRuntimeService;
         use std::sync::atomic::{AtomicBool, Ordering};
         let source_index = self.workers.len() - 1;
         let source = self.workers[source_index].runtime.clone();
+        let source_processor = self.workers[source_index].processor.clone();
         self.add_worker("worker-handoff-target").await;
         let target = self.workers.last().unwrap().runtime.clone();
         let processor = self.workers.last().unwrap().processor.clone();
@@ -324,6 +399,14 @@ impl Host {
             async {
                 let mut errors = vec![];
                 while !finished.load(Ordering::SeqCst) {
+                    // Drain fences new rounds, but the embedding processor must
+                    // keep completing recovery and committed effects on source.
+                    // Its attempts to read/start new work are expected to fail.
+                    if let Err(error) = source_processor.tick().await
+                        && error.code != "worker_not_ready"
+                    {
+                        errors.push(format!("source: {}", error.code));
+                    }
                     if let Err(error) = target.heartbeat().await {
                         errors.push(error.code);
                     }
@@ -339,7 +422,7 @@ impl Host {
             },
         );
         self.workers[source_index].stopped = true;
-        anyhow::ensure!(driven.is_empty(), "handoff destination failed: {driven:?}");
+        anyhow::ensure!(driven.is_empty(), "handoff processors failed: {driven:?}");
         let after = self.coordination.current(ShardId(1)).await?.unwrap();
         Ok(
             serde_json::json!({"outcome":format!("{:?}",drained?),"previous_owner":before.claim.owner.instance,"owner":after.claim.owner.instance,"target":target.instance(),"handoff_recorded":after.handoff.is_some()}),

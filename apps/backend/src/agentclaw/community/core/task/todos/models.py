@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
+
+from agentclaw.community.core.task.todos.source_models import TodoSourceImportMode
 
 MAX_TODO_ID_LENGTH = 64
 MAX_TITLE_LENGTH = 200
@@ -25,6 +28,11 @@ MAX_ACTOR_NAME_LENGTH = 256
 MAX_INTERACTION_MENTIONS = 20
 
 
+class TodoMode(StrEnum):
+    MANUAL = "manual"
+    PLATFORM_AUTO = "platform_auto"
+
+
 class TodoStatus(StrEnum):
     """Product states that can be persisted on a Todo resource."""
 
@@ -41,17 +49,6 @@ class TodoStatus(StrEnum):
     PENDING_ACCEPTANCE = PENDING_ACTION
 
 
-# Public response schemas and workbench filters use this explicit order.
-TODO_STATUS_ORDER: tuple[TodoStatus, ...] = (
-    TodoStatus.NOT_STARTED,
-    TodoStatus.IN_PROGRESS,
-    TodoStatus.PENDING_ACTION,
-    TodoStatus.INTERRUPTED,
-    TodoStatus.COMPLETED,
-    TodoStatus.CANCELLED,
-)
-
-
 class AcceptanceVerdict(StrEnum):
     APPROVED = "approved"
     REJECTED = "rejected"
@@ -60,6 +57,9 @@ class AcceptanceVerdict(StrEnum):
 class TodoAcceptanceTargetKind(StrEnum):
     EVENT = "event"
     ARTIFACT = "artifact"
+
+
+TodoSourceType = Literal["manual", "dima"]
 
 
 class TodoInteractionMentionActorType(StrEnum):
@@ -105,6 +105,14 @@ class TodoRecord:
     pending_action_kind: str | None = None
     state_reason: str | None = None
     requested_action: str | None = None
+    owner_id: str = ""
+    owner_name: str = ""
+    product_collet_id: int | None = None
+    source_type: TodoSourceType = "manual"
+    source_import_mode: TodoSourceImportMode | None = None
+    source_metadata: dict[str, str] = field(default_factory=dict)
+    completed_at: datetime | None = None
+    mode: TodoMode = TodoMode.MANUAL
 
 
 @dataclass(frozen=True)

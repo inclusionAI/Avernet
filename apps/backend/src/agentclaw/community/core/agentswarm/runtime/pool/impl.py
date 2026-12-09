@@ -536,6 +536,12 @@ class SubagentRuntime:
         from agentclaw.community.core.agentswarm.service.protocols import (
             AgentSwarmConfigError,
         )
+        # ``terminal`` is the additive, duck-typed marker a subagent uses to say
+        # "this failure will recur for this persona" without the pool importing
+        # the plugin that raised it. An eval that rejected every answer is one:
+        # a new attempt would ask the same judge about the same work.
+        if getattr(exc, "terminal", False):
+            return True
         return isinstance(exc, (NonRetryableProvisioningError, AgentSwarmConfigError))
 
     async def _journal_intent(self, subagent: Any, spec: AgentSpec,
@@ -731,4 +737,7 @@ class SubagentRuntime:
             "result": result_payload,
             "artifact_key": artifact_key,
             "token_usage": raw.token_usage if raw else None,
+            # The model the provider reported serving for this agent. Recorded
+            # so the run's own reports can tell which model did the work.
+            "model": raw.model if raw else None,
         }

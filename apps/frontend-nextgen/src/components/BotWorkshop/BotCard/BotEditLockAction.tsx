@@ -8,10 +8,15 @@ export function BotEditLockAction({
   bot,
   onClaimLock,
   onReleaseLock,
+  canManageLock = true,
 }: {
   bot: BotDomain;
   onClaimLock?: (bot: BotDomain) => Promise<void>;
   onReleaseLock?: (bot: BotDomain) => Promise<void>;
+  /** 当前用户具备编辑 standing（Owner / 显式协作者）。缺省 true 保持既有调用点行为；
+   *  false 时锁操作渲染为禁用态——空间可见 ≠ 协作身份，无 standing 的抢锁请求
+   *  会被后端以权限拒绝（防枚举 404）。 */
+  canManageLock?: boolean;
 }) {
   const lock = bot.lock;
   const retired = ['released', 'upgraded'].includes(bot.rawPublishStatus?.toLowerCase() ?? '');
@@ -20,6 +25,32 @@ export function BotEditLockAction({
     (!lock && !bot.needsEditLock && !bot.hasCollaborators)
   ) return null;
   const enterEditor = bot.lifecycle === 'draft';
+  if (!canManageLock) {
+    const holder = lock?.holderName || lock?.holderUserId;
+    return (
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="inline-flex">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 px-1 text-xs text-muted-foreground cursor-not-allowed"
+                leftIcon={lock ? <Lock className="size-3.5" /> : <LockOpen className="size-3.5" />}
+                aria-label={`${holder ? `${holder} 正在编辑` : '已锁定'}：${bot.name}（你尚无协作权限）`}
+                disabled
+              >
+                {holder ? `${holder} 编辑中` : '需协作权限'}
+              </Button>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>
+            {holder ? `${holder} 正在编辑该 Bot。` : ''}你尚无该 Bot 的协作权限，编辑需先申请编辑权限
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    );
+  }
   const mine = lock?.status === 'mine';
   const other = lock?.status === 'other';
   const holder = lock?.holderName || lock?.holderUserId || '其他协作者';

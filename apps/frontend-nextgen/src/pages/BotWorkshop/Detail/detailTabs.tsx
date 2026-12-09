@@ -15,7 +15,7 @@ export type MainTab = 'capability' | 'resource' | 'routine' | 'escort' | 'hostin
 export const mainTabs: Array<{ key: MainTab; label: string; shortLabel?: string; icon: React.ReactNode }> = [
   { key: 'capability', label: '能力集', icon: <LayoutGrid className="size-4 shrink-0" /> },
   { key: 'resource', label: '资源', icon: <Database className="size-4 shrink-0" /> },
-  { key: 'escort', label: '任务护航', icon: <ShieldCheck className="size-4 shrink-0" /> },
+  { key: 'escort', label: '工作流', icon: <ShieldCheck className="size-4 shrink-0" /> },
   { key: 'hosting', label: '消息托管', shortLabel: '托管', icon: <MessageSquare className="size-4 shrink-0" /> },
 ];
 export const moreTabs: Array<{ key: MoreConfigTab; label: string; icon: React.ReactNode }> = [

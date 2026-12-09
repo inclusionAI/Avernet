@@ -56,6 +56,15 @@ from agentclaw.community.adapters.http.task.task_config_router import (
 from agentclaw.community.adapters.http.task.task_read_routes import (
     router as task_read_api_router,
 )
+from agentclaw.community.adapters.http.task.space_routes import (
+    router as space_api_router,
+)
+from agentclaw.community.adapters.http.task.todos.auto_import_agent_internal_router import (
+    router as todo_auto_import_agent_internal_router,
+)
+from agentclaw.community.adapters.http.task.todos.internal_router import (
+    router as todo_internal_router,
+)
 from agentclaw.community.adapters.http.task.callback_routes import (
     _dispatch,
     emit_relay_report_reject_trajectory,
@@ -66,7 +75,8 @@ from agentclaw.community.core.task.task_runner.client.callback_data_enricher imp
 from agentclaw.community.adapters.http.auth.dependencies import get_current_user
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
 from agentclaw.community.core.task.task_dispatch.task_settings import (
-    HARNESS_POLLER, RELAY_EXECUTION, SEARCH_SKILL, SKILL_REPORT,
+    HARNESS_POLLER, RELAY_EXECUTION, RELAY_GROUP_VIEWER_USER_IDS,
+    SEARCH_SKILL, SKILL_REPORT, TASK_INTAKE_ROLLOUT_PERCENT,
     TaskSettingsServiceProtocol,
 )
 from agentclaw.community.api.task.task_artifact_service import TaskArtifactApiServiceProtocol
@@ -101,6 +111,9 @@ router.include_router(benchmark_api_router)
 router.include_router(auto_api_router)
 router.include_router(manifest_api_router)
 router.include_router(task_read_api_router)
+router.include_router(space_api_router)
+router.include_router(todo_auto_import_agent_internal_router)
+router.include_router(todo_internal_router)
 router.include_router(task_config_router)
 router.include_router(artifact_api_router)
 router.include_router(artifact_object_file_router)
@@ -234,35 +247,48 @@ async def revoke_task_claim(
     )
 
 
-# ===== 通用任务开关(GET/POST /settings) =====
+# ===== 通用任务配置(GET/POST /settings) =====
 
 
 @router.get(
     "/settings",
     response_model=Envelope[list[TaskSettingStateDTO]],
+    response_model_exclude_none=True,
 )
 @envelope_errors
 async def get_task_settings(
     request: Request,
-    user: AuthenticatedUser = Depends(get_current_user),
     service: TaskSettingsServiceProtocol = Injected(TaskSettingsServiceProtocol),  # noqa: B008
 ) -> Envelope[list[TaskSettingStateDTO]]:
-    """读取全部已支持的任务开关状态。"""
+    """读取全部已支持的任务配置状态。"""
     env = get_current_env()
-    setting_types = (HARNESS_POLLER, SEARCH_SKILL, SKILL_REPORT, RELAY_EXECUTION)
+    setting_types = (
+        HARNESS_POLLER, SEARCH_SKILL, SKILL_REPORT, RELAY_EXECUTION,
+        RELAY_GROUP_VIEWER_USER_IDS,
+        TASK_INTAKE_ROLLOUT_PERCENT,
+    )
     states = [
-        TaskSettingStateDTO(
-            setting_type=setting_type,
-            enabled=service.get_enabled(setting_type=setting_type, env=env),
-            env=env,
+        (
+            TaskSettingStateDTO(
+                setting_type=setting_type,
+                value=service.get_value(setting_type=setting_type, env=env),
+                env=env,
+            )
+            if setting_type in {
+                RELAY_GROUP_VIEWER_USER_IDS, TASK_INTAKE_ROLLOUT_PERCENT,
+            }
+            else TaskSettingStateDTO(
+                setting_type=setting_type,
+                enabled=service.get_enabled(setting_type=setting_type, env=env),
+                env=env,
+            )
         )
         for setting_type in setting_types
     ]
     logger.info(
-        "[task][settings] GET all env=%s operator=%s states=%s",
+        "[task][settings] GET all env=%s states=%s",
         env,
-        user.id,
-        [(state.setting_type, state.enabled) for state in states],
+        [(state.setting_type, state.enabled, state.value) for state in states],
     )
     return envelope(states, request)
 
@@ -270,6 +296,7 @@ async def get_task_settings(
 @router.post(
     "/settings",
     response_model=Envelope[TaskSettingStateDTO],
+    response_model_exclude_none=True,
 )
 @envelope_errors
 async def set_task_setting(
@@ -278,26 +305,41 @@ async def set_task_setting(
     user: AuthenticatedUser = Depends(get_current_user),
     service: TaskSettingsServiceProtocol = Injected(TaskSettingsServiceProtocol),  # noqa: B008
 ) -> Envelope[TaskSettingStateDTO]:
-    """根据请求体开启或关闭指定任务开关。"""
+    """根据请求体写入一个任务开关或配置项。"""
     env = get_current_env()
-    enabled = service.set_enabled(
-        setting_type=body.setting_type,
-        enabled=body.enabled,
-        env=env,
-        operator=user.id,
-    )
+    if body.setting_type in {
+        RELAY_GROUP_VIEWER_USER_IDS, TASK_INTAKE_ROLLOUT_PERCENT,
+    }:
+        value = service.set_value(
+            setting_type=body.setting_type,
+            value=body.value or "",
+            env=env,
+            operator=user.id,
+        )
+        state = TaskSettingStateDTO(
+            setting_type=body.setting_type, value=value, env=env
+        )
+        requested_value = body.value
+    else:
+        enabled = service.set_enabled(
+            setting_type=body.setting_type,
+            enabled=bool(body.enabled),
+            env=env,
+            operator=user.id,
+        )
+        state = TaskSettingStateDTO(
+            setting_type=body.setting_type, enabled=enabled, env=env
+        )
+        requested_value = body.value
     logger.info(
         "[task][settings] POST setting_type=%s requested=%s effective=%s env=%s operator=%s",
         body.setting_type,
-        body.enabled,
-        enabled,
+        requested_value,
+        state.value if state.value is not None else state.enabled,
         env,
         user.id,
     )
-    return envelope(
-        TaskSettingStateDTO(setting_type=body.setting_type, enabled=enabled, env=env),
-        request,
-    )
+    return envelope(state, request)
 
 
 # ===== 回投 / BBS 接力 =====
@@ -816,7 +858,10 @@ async def get_task_internal(
         service.get_task_dashboard, task_id
     )
     # 产物清单纯读库(2026-10-27):不再先去 BCS 查 session_file 回填,直接收 DB 行。
-    artifact_rows = await run_in_threadpool(artifact_service.list_artifacts, graph.task_id)
+    artifact_rows = await run_in_threadpool(  # allow-run-in-threadpool: TaskArtifactApiServiceProtocol method is synchronous.
+        artifact_service.list_artifacts,
+        graph.task_id,
+    )
     return envelope(
         graph_to_dto(
             graph,

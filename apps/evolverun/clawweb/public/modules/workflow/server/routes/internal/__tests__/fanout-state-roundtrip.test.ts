@@ -19,11 +19,12 @@ const db = {
     return { affectedRows: 1 };
   },
   query: async (sql: string) => {
+    if (sql.includes("FROM flow_retry_requests")) return [];
     if (sql.includes("SELECT state_json FROM flow_runs")) return [{ state_json: stateJson }];
     return [{
       flow_id: "parent",
       workflow_id: "cct-drill-evaluation",
-      status: "running",
+      status: "running", retry_epoch: 0, completed_at: null, current_phase: null, params_json: null,
       state_json: stateJson,
     }];
   },

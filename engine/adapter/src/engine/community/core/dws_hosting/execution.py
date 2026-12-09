@@ -3,6 +3,8 @@
 import asyncio
 import json
 import re
+import time
+from collections.abc import Callable
 from contextlib import aclosing
 
 from engine.community.core.dws_hosting.results import parse_decision
@@ -31,6 +33,11 @@ from engine.community.kernel.dws_execution import HostingDecision
 from engine.community.kernel.dws_connection import DwsError
 
 from engine.community.core.dws_hosting.name_rules import NAME_RULE_CONTRACT
+
+
+def _now_ms() -> int:
+    return time.time_ns() // 1_000_000
+
 
 OUTPUT_CONTRACT = NAME_RULE_CONTRACT + """You are handling a batch of direct messages on behalf of the account owner.
 Apply the confirmed rules below to decide and generate in this single turn.
@@ -150,14 +157,30 @@ class HostingExecutor:
         repair: HostingFormatRepair | None = None,
         dialogue: HostingDialogue | None = None,
         owner_activity: HostingOwnerActivity | None = None,
+        *,
+        clock_ms: Callable[[], int] | None = None,
     ):
         self.state, self.executions, self.engine = state, executions, engine
         self.context = context
         self.repair = repair
         self.dialogue = dialogue
         self.owner_activity = owner_activity
+        self.clock_ms = clock_ms or _now_ms
+
+    async def _expired(
+        self, binding_id: str, turn_id: str, *, before_dispatch: bool = False
+    ) -> bool:
+        return await durable_call(
+            self.executions.expire,
+            binding_id,
+            turn_id,
+            now_ms=self.clock_ms(),
+            before_dispatch=before_dispatch,
+        )
 
     async def execute(self, binding_id: str, turn_id: str) -> ExecutionRecord | None:
+        if await self._expired(binding_id, turn_id):
+            return None
         turn = await durable_call(self.state.get_turn, binding_id, turn_id)
         context = await self.context.prepare(turn) if self.context is not None else None
         request = invocation_for(turn, context)
@@ -172,6 +195,8 @@ class HostingExecutor:
                 request = request.model_copy(update={"dialogue_snapshot": snapshot})
             except DwsError:
                 history_error = True
+        if await self._expired(binding_id, turn_id):
+            return None
         reserved = await durable_call(self.executions.reserve, turn, request)
         if reserved is None:
             return None
@@ -193,11 +218,17 @@ class HostingExecutor:
                 context.reason,
                 ended=True,
             )
+        if await self._expired(binding_id, turn_id, before_dispatch=True):
+            return await self.executions_record(binding_id, turn_id)
         scope = await classify_scope(self.engine, request, turn.rule_version)
+        if await self._expired(binding_id, turn_id, before_dispatch=True):
+            return await self.executions_record(binding_id, turn_id)
         scoped = await durable_call(self.executions.record_scope, binding_id, turn_id, scope)
         if scoped.state != "dispatching":
             return scoped
         request = scoped.invocation
+        if await self._expired(binding_id, turn_id, before_dispatch=True):
+            return await self.executions_record(binding_id, turn_id)
         try:
             async with aclosing(self.engine.execute(request)) as updates:
                 async for update in updates:
@@ -240,6 +271,9 @@ class HostingExecutor:
         self, binding_id: str, turn_id: str, *, inspect_unknown: bool = True
     ) -> ExecutionRecord:
         record = await self.executions_record(binding_id, turn_id)
+        if record.state not in ("dispatching", "accepted", "unknown"):
+            if await self._expired(binding_id, turn_id):
+                return await self.executions_record(binding_id, turn_id)
         if record.state == "received":
             turn = await durable_call(self.state.get_turn, binding_id, turn_id)
             if (
@@ -278,6 +312,8 @@ class HostingExecutor:
                     "engine_failed",
                     ended=True,
                 )
+            if await self._expired(binding_id, turn_id):
+                return await self.executions_record(binding_id, turn_id)
             try:
                 decision = parse_decision(record.result.result_json, turn.rule_version)
             except ExecutionError as exc:
@@ -305,6 +341,8 @@ class HostingExecutor:
                             str(repair_error),
                             ended=True,
                         )
+            if await self._expired(binding_id, turn_id):
+                return await self.executions_record(binding_id, turn_id)
             try:
                 recent = (
                     tuple(
@@ -324,6 +362,8 @@ class HostingExecutor:
                     self.engine, record.invocation, decision, recent
                 )
             except ExecutionError as exc:
+                if await self._expired(binding_id, turn_id):
+                    return await self.executions_record(binding_id, turn_id)
                 return await durable_call(
                     self.executions.require_manual,
                     binding_id,
@@ -336,6 +376,8 @@ class HostingExecutor:
                         else {}
                     ),
                 )
+            if await self._expired(binding_id, turn_id):
+                return await self.executions_record(binding_id, turn_id)
             return await durable_call(
                 self.executions.resolve,
                 binding_id,

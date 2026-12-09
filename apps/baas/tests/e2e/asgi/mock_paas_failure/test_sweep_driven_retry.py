@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from tests.e2e.asgi.conftest import (
+    TEST_TENANT,
     APITestHelper,
     approve_publish,
     create_test_bot,
@@ -27,7 +28,74 @@ async def _run_sweep(bootstrap_init) -> None:
     await task.run()
 
 
+RUNTIME_ENV = "dev"
+"""Environment the in-process container writes publish records under
+(the seeded ``dev`` row), distinct from the request-level ``TEST_ENV``."""
+
+
 class TestSweepDrivenRetry:
+    @pytest.mark.asyncio
+    async def test_sweep_still_retries_days_old_publish(
+        self,
+        api: APITestHelper,
+        monkeypatch: pytest.MonkeyPatch,
+        unique_id: str,
+        bootstrap_init,
+    ) -> None:
+        """Retry has no publish-age limit: a days-old publish still advances."""
+        from datetime import UTC, datetime, timedelta
+
+        from sqlalchemy import update
+
+        from secbaas.community.core.database import DatabaseManager
+        from secbaas.community.core.repository.publish._orm_model import (
+            PublishModel,
+        )
+
+        monkeypatch.setenv("PAAS_MOCK_MODE", "true")
+
+        bot = await create_test_bot(
+            api,
+            f"sweep-old-{unique_id}",
+            deploy_config=HOOK_DEPLOY_CONFIG,
+            device_count=1,
+            callback_timeout_seconds=1,
+            publish_max_retry_times=1,
+        )
+        publish_id = bot["publish_id"]
+        assert (await approve_publish(api, publish_id)) == 200
+
+        aged = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=3)
+        with DatabaseManager().orm_session() as session:
+            session.execute(
+                update(PublishModel)
+                .where(PublishModel.id == publish_id)
+                .values(gmt_create=aged)
+            )
+        with DatabaseManager().orm_session() as session:
+            assert (
+                session.query(PublishModel.gmt_create)
+                .filter(PublishModel.id == publish_id)
+                .scalar()
+                == aged
+            )
+
+        await _run_sweep(bootstrap_init)
+
+        record_repo = bootstrap_init.repository.publish_record_repository()
+        records = record_repo.list_by_publish_id(
+            publish_id=publish_id, tenant=TEST_TENANT, env=RUNTIME_ENV
+        )
+        assert records
+        # An attempt is the retry counter moving past zero. With the old
+        # one-hour cut-off the record would sit at 0 forever.
+        assert all(r.extra_config.get("publish_retry_count", 0) >= 1 for r in records)
+
+        devices = await get_devices_from_progress(api, publish_id)
+        assert devices
+        for d in devices:
+            assert d.get("result_status") in ("SUCCESS", "FAILED", "PROCESSING")
+
     @pytest.mark.asyncio
     async def test_sweep_settles_stale_attempt_without_budget(
         self,

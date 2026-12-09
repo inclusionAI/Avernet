@@ -55,7 +55,7 @@ def _chain(instances, *, provider="arca", engine="openclaw"):
     service = CallerIdentityService(
         session_validator=CallerSessionValidator(binding_repository=bindings, runtime_bindings=Mock()),
         bot_repository=bots, collaborator_repository=Mock(), lock_repository=Mock(),
-        mcp_provider=Mock(), repository=Mock(), mcp_sync_service=Mock(),
+        mcp_provider=Mock(), cli_collector=Mock(), repository=Mock(), mcp_sync_service=Mock(),
         bcs_caller_sync=Mock(),
     )
     return service, updater, installer, binding

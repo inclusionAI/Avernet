@@ -4,7 +4,6 @@ import { useBotWorkshopRequestIdentity } from '@/hooks/useBotWorkshopEditorIdent
 import { useBotWorkshopNavigation } from '@/hooks/useBotWorkshopNavigation';
 import { useSpaceContext } from '@/hooks/useSpaceContext';
 import { useVisibleInterval } from '@/hooks/useVisibleInterval';
-import { botHealthCheckService } from '@/services/botHealthCheck';
 import type { BotCreateInput, BotDomain } from '@/services/botWorkshop';
 import {
   botWorkshopService,
@@ -22,6 +21,7 @@ import {
 import { canOpenDraftOrPrestableServiceCodingBot } from '@/services/botWorkshop/botPolicy';
 import { useBotWorkshopStore } from '@/stores/botWorkshopStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { markRequestReady } from '@/tracking/perf';
 import { history } from '@umijs/max';
 import { useCallback, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
@@ -30,7 +30,6 @@ import { Points } from '@/tracking/points';
 import { Tracert } from '@/utils/tracert';
 import { useBotWorkshopCopyHost } from './useBotWorkshopCopyHost';
 import { useBotWorkshopCreateFlow } from './useBotWorkshopCreateFlow';
-import { useBotWorkshopHealthCheck } from './useBotWorkshopHealthCheck';
 import { useBotWorkshopLocks } from './useBotWorkshopLocks';
 
 export function useBotWorkshop() {
@@ -88,11 +87,13 @@ export function useBotWorkshop() {
           loading: false,
           error: undefined,
         });
+        markRequestReady('workshop/bot-list');
       } catch (error) {
         if (sequence !== loadSequence.current) return;
         if (options?.silent) return;
         const message = error instanceof Error ? error.message : 'Bot 列表加载失败';
         state.setResult({ items: [], total: undefined, hasMore: undefined, loading: false, error: message });
+        markRequestReady('workshop/bot-list'); // 失败也回执：终态可观测
       }
     },
     [
@@ -144,7 +145,6 @@ export function useBotWorkshop() {
   }, [state.items, load]);
 
   const accessControl = useBotWorkshopAccess(currentOpenApiUserId, load);
-  const openHealthCheck = useBotWorkshopHealthCheck(currentOpenApiUserId);
   const runAction = useBotWorkshopActions(load, currentOpenApiUserId);
   const locks = useBotWorkshopLocks(load);
   const canEnterDetail = useCallback(
@@ -164,9 +164,6 @@ export function useBotWorkshop() {
     error: requestIdentity.error ?? spaceError ?? state.error,
     retry: load,
     ...navigation,
-    getHealthCheckAvailability: (bot: BotDomain) =>
-      botHealthCheckService.resolveAvailability(bot, currentOpenApiUserId),
-    openHealthCheck,
     openLogs: (bot: BotDomain) => {
       const params = new URLSearchParams({ bot_id: bot.id, bot_name: bot.name });
       if (bot.ownerId) params.set('owner_id', bot.ownerId);
@@ -174,7 +171,8 @@ export function useBotWorkshop() {
     },
     openTaskInstances: (bot: BotDomain) => {
       const params = new URLSearchParams({ bot_id: bot.id, bot_name: bot.name });
-      if (bot.ownerId) params.set('owner_id', bot.ownerId);
+      if (bot.entityId) params.set('entity_id', bot.entityId);
+      else if (bot.ownerId) params.set('owner_id', bot.ownerId);
       // 与 openDetail 同口径携带阶段：定时任务页的 Caller 配置、实例校验都按它取数。
       params.set('runtime_stage', resolveBotRuntimeStage(bot.lifecycle));
       history.push(`/bot-workshop/scheduled-tasks?${params.toString()}`);

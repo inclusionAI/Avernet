@@ -120,7 +120,7 @@ async fn encoded_byte_policy_externalizes_large_append_and_publishes_before_coun
 }
 
 #[tokio::test(start_paused = true)]
-async fn quiet_tail_deadline_survives_takeover_and_trim_requires_published_coverage() {
+async fn quiet_tail_deadline_survives_takeover_and_trim_preserves_text_delta_receipts() {
     let runner = Runner::new(Mode::Stream);
     let f = Fixture::new(runner.clone()).await;
     let tid = f.admit_for(session(), "quiet").await;
@@ -177,10 +177,10 @@ async fn quiet_tail_deadline_survives_takeover_and_trim_requires_published_cover
     }
     assert_eq!(f.snapshot(&tid).await.snapshot_event_id, Some(last));
     assert_eq!(runner.calls(), 3, "snapshot timeout is not a Runner input");
-    assert!(matches!(
-        f.feed.trim(retention).await.unwrap(),
-        TrimOutcome::Trimmed | TrimOutcome::AlreadyTrimmed
-    ));
+    assert_eq!(
+        f.feed.trim(retention).await.unwrap(), TrimOutcome::NotCovered,
+        "the published snapshot covers the text, but the stream row holds its exact replay receipt"
+    );
     let Some(RestoredTask::Live { view, .. }) =
         f.feed.restore(&session().scope, &tid).await.unwrap()
     else {

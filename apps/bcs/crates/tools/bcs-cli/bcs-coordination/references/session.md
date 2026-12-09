@@ -164,7 +164,7 @@ bcs-cli session add-member <session_id> --bot-uuid "<bot_uuid>" [--role <角色>
 bcs-cli session add-member "grp-001:1a2b3c4d" --bot-uuid "bot-dba" --role consultant
 ```
 
-> 添加成功后，所有参与者会收到 BotJoined 系统消息。
+> 首次添加会触发 `BotJoined` 系统消息。如果 Bot 已在该 Session 中，重复添加返回 HTTP 409（`participant_already_exists`），不再发送加入通知。
 
 ---
 

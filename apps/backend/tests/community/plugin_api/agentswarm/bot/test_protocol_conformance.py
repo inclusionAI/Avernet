@@ -57,6 +57,7 @@ class TestBotPlatformConformance:
         assert list(sig.parameters) == [
             "self", "bot_id", "message", "owner_id",
             "session_key", "cancel_event", "timeout_seconds", "tenant",
+            "continue_session",
         ]
         assert sig.parameters["bot_id"].annotation is BotId
         assert sig.parameters["session_key"].annotation == (str | None)
@@ -64,4 +65,6 @@ class TestBotPlatformConformance:
         assert (sig.parameters["cancel_event"].annotation
                 == (threading.Event | None))
         assert sig.parameters["cancel_event"].default is None
+        # Defaulted false, so a replay asks for FRESH without naming it.
+        assert sig.parameters["continue_session"].default is False
         assert sig.return_annotation is str

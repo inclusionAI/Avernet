@@ -43,7 +43,7 @@ impl StoreTaskFeed {
                     );
                 }
                 if state.task.is_none() {
-                    state.store.cursor_after(&state.cursor)?;
+                    let after = state.store.cursor_after(&state.cursor)?;
                     let task = state
                         .store
                         .task(&state.scope, &state.cursor.tid)
@@ -59,6 +59,7 @@ impl StoreTaskFeed {
                         .validate_limits(&task.output_limits)
                         .map_err(|_| invalid("follow_limits"))?;
                     bounded_bytes(&task, 256 * 1024)?;
+                    state.store.validate_stream_position(&task.sid, after).await?;
                     state.task = Some(task);
                 }
                 state
@@ -95,47 +96,39 @@ impl StoreTaskFeed {
             if self.has_gap(task, position).await? {
                 return Ok(FollowItem::Gap);
             }
-            let (_, head) = self.head(&cursor.sid).await?;
-            if position > head.completed_head {
-                return Err(invalid("output_cursor_future"));
+            let events = self
+                .page(&self.layout.ev(&cursor.sid)?, position, None)
+                .await?;
+            if events.is_empty() {
+                tokio::time::sleep(self.config.poll_interval).await;
+                continue;
             }
-            if let Some(through) = head.completed_head
-                && position < Some(through)
-            {
-                let events = self
-                    .page(&self.layout.ev(&cursor.sid)?, position, through)
-                    .await?;
-                let mut scanned = position;
-                let mut bytes = 0usize;
-                let mut items = Vec::new();
-                if events.is_empty() {
-                    scanned = Some(through);
-                }
-                for mut event in events {
-                    let id = event.id;
-                    if event.tid == cursor.tid {
-                        self.resolve_follow_event(task, &mut event).await?;
-                        let size = bounded_bytes(&event, DELIVERY_BYTES - 4096)
-                            .ok()
-                            .map(|encoded| encoded.len());
-                        if !items.is_empty()
-                            && size.is_none_or(|size| size > (DELIVERY_BYTES - 4096).saturating_sub(bytes))
-                        {
-                            break;
-                        }
-                        bytes = bytes.saturating_add(size.unwrap_or(DELIVERY_BYTES));
-                        items.push(event);
+            let mut scanned = position;
+            let mut bytes = 0usize;
+            let mut items = Vec::new();
+            for mut event in events {
+                let id = event.id;
+                if event.tid == cursor.tid {
+                    self.resolve_follow_event(task, &mut event).await?;
+                    let size = bounded_bytes(&event, DELIVERY_BYTES - 4096)
+                        .ok()
+                        .map(|encoded| encoded.len());
+                    if !items.is_empty()
+                        && size.is_none_or(|size| size > (DELIVERY_BYTES - 4096).saturating_sub(bytes))
+                    {
+                        break;
                     }
-                    scanned = Some(id);
+                    bytes = bytes.saturating_add(size.unwrap_or(DELIVERY_BYTES));
+                    items.push(event);
                 }
-                if self.has_gap(task, position).await? {
-                    return Ok(FollowItem::Gap);
-                }
-                let next = self.cursor(&cursor.sid, &cursor.tid, scanned)?;
-                *cursor = next.clone();
-                return Ok(FollowItem::Events { items, next });
+                scanned = Some(id);
             }
-            tokio::time::sleep(self.config.poll_interval).await;
+            if self.has_gap(task, position).await? {
+                return Ok(FollowItem::Gap);
+            }
+            let next = self.cursor(&cursor.sid, &cursor.tid, scanned)?;
+            *cursor = next.clone();
+            return Ok(FollowItem::Events { items, next });
         }
     }
     async fn resolve_follow_event(
@@ -146,8 +139,8 @@ impl StoreTaskFeed {
         match &mut event.body {
             OutputBody::Artifact { update, .. } => {
                 let payload = match update {
-                    ArtifactUpdate::Upsert { content } => content,
-                    ArtifactUpdate::AppendText { delta } => delta,
+                    ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => content,
+                    ArtifactUpdate::AppendText { delta } | ArtifactUpdate::AppendParts { delta } => delta,
                 };
                 let value = self
                     .payload(payload)

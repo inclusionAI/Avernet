@@ -8,10 +8,15 @@ import type { ExecutionStepLogRepository } from "../repositories/execution-step-
 import type { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
 import { resolveWorkflowActorId } from "@avernet/clawweb-shared/server/services/workflow-access";
-import { fixDurationMs, computeAvailableInterventions, allowsRuntimeMetadataFromStoredState, readRunRuntimeMetadata, toSafeRunFields, withoutRunLineage } from "./run-read-fields.js";
+import { fixDurationMs, computeAvailableInterventions, allowsRuntimeMetadataFromStoredState, allowsRetrySourceFromStoredState, readRunRuntimeMetadata, toSafeRunFields, withoutRunLineage } from "./run-read-fields.js";
 import { readVisibleRunLineage } from "./run-launch-lineage.js";
 import type { RunSubworkflowsReader, RunReadInspection } from "../contracts/run-subworkflows.js";
 import { installFanoutReadHandlers, projectRun, projectNodes, sendRunReadError } from "./run-subworkflows-http.js";
+import { selectsRunIdRetry, type RunRecoveryHttpOptions } from "../routes/run-baas-routes.js";
+import type { FlowRunDetail } from "@avernet/clawweb-shared/web/types";
+import { canOperateRunRecovery } from "./run-recovery-action.js";
+import { readResultSaveFailure } from "../repositories/result-save-failure-marker.js";
+import { canReadRun } from "./run-subworkflows-service.js";
 
 /**
  * Resolve view permission filter for runs/workflow-types endpoints.
@@ -47,8 +52,40 @@ export function createRunReadRouter(
   executionStepLogRepo: ExecutionStepLogRepository | null,
   runSubviews: RunSubworkflowsReader | null,
   exposeRuntimeMetadata = false,
+  recovery?: RunRecoveryHttpOptions,
 ): Router {
   const router = Router();
+  async function readRetryCapability(req: Request, res: Response, run: {
+    flow_id: string; workflow_id: string; origin_bot_id: string | null; result_json?: unknown;
+  }): Promise<Pick<FlowRunDetail, "retryDelivery" | "retrySourceBlocker"> | undefined> {
+    if (!recovery || (!recovery.retryByRun && !recovery.actions.inspectRetrySource && !recovery.actions.retryInNewSession)) return;
+    res.setHeader("Cache-Control", "private, no-store");
+    const source = { flowId: run.flow_id, workflowId: run.workflow_id, originBotId: run.origin_bot_id };
+    try {
+      const principal = await recovery.principal(req, res);
+      if (!principal || !await canOperateRunRecovery(principal, source, botPermRepo)) return;
+      // Check view access under the same verified principal, even on hosts without a detail guard.
+      if (principal.isAdmin !== true && (!botPermRepo
+        || !canReadRun(await botPermRepo.resolveRunViewScope(source.workflowId, principal.actorId), run))) return;
+    } catch {
+      // Do not disclose recovery diagnostics without verified execute authority.
+      console.warn("[run-read] retry source authorization unavailable");
+      return;
+    }
+    if (selectsRunIdRetry(recovery, source.originBotId)) {
+      return { retryDelivery: "run-id-mailbox", ...(readResultSaveFailure(run.result_json) && { retrySourceBlocker: "not_eligible" }) };
+    }
+    const delivery = recovery.actions.retryInNewSession === true ? { retryDelivery: "new-session-message" as const } : undefined;
+    if (!recovery.actions.inspectRetrySource) return delivery;
+    try {
+      return { ...delivery, retrySourceBlocker: await recovery.actions.inspectRetrySource(source.flowId, source) };
+    } catch {
+      // Keep the run readable when the evidence store cannot be queried.
+      console.warn("[run-read] retry source check unavailable");
+      return { ...delivery, retrySourceBlocker: "source_check_unavailable" };
+    }
+  }
+
   /** GET / — list flow runs, filtered by view permission if botOwnerId provided */
   router.get("/", asyncHandler(async (_req: Request, res: Response) => {
     if (!flowRunRepo) {
@@ -281,19 +318,25 @@ export function createRunReadRouter(
         res.status(404).json({ error: "Not Found", message: `Flow ${req.params.flowId} not found` });
         return;
       }
-      const nodes = await nodeExecRepo.findLatestByFlowId(run.flow_id);
-      const availableInterventions = res.locals.runRead?.managed || res.locals.runRead?.sensitiveChild ? [] : computeAvailableInterventions(run);
+      const nodes = run.status === "failed" || (typeof run.retry_epoch === "number" && run.retry_epoch > 0)
+        ? await nodeExecRepo.findLatestByFlowId(run.flow_id, "recovery-display")
+        : await nodeExecRepo.findLatestByFlowId(run.flow_id);
+      const availableInterventions = res.locals.runRead?.managed || res.locals.runRead?.sensitiveChild ? []
+        : computeAvailableInterventions(run).filter(action => !((recovery?.actions.retryInNewSession === true || selectsRunIdRetry(recovery, run.origin_bot_id)) && run.status === "failed" && action === "retry"));
       // Never expose credentials_json; add safe derived fields
       const safeRun = projectRun(toSafeRunFields(fixDurationMs(run) as Record<string, unknown>), inspection);
       const lineage = runSubviews && inspection ? await readVisibleRunLineage(runSubviews,
         { actorId: resolveWorkflowActorId(req), isAdmin: req.isAdmin === true }, inspection) : {};
+      const ordinaryInspection = !inspection?.managed && !inspection?.restricted && !inspection?.sensitiveChild;
       const includeMetadata = exposeRuntimeMetadata && (inspection
-        ? !inspection.managed && !inspection.restricted && !inspection.sensitiveChild
-        : allowsRuntimeMetadataFromStoredState(run.state_json));
+        ? ordinaryInspection : allowsRuntimeMetadataFromStoredState(run.state_json));
+      const retryCapability = run.status === "failed" && ordinaryInspection && allowsRetrySourceFromStoredState(run)
+        ? await readRetryCapability(req, res, run) : undefined;
       res.json({
         run: { ...safeRun, ...lineage, ...(includeMetadata ? readRunRuntimeMetadata(run.credentials_json) : {}) },
         nodes: projectNodes(nodes, inspection),
         availableInterventions,
+        ...retryCapability,
       });
     } catch (error) {
       sendRunReadError(res, error);
@@ -366,7 +409,8 @@ export function createRunReadRouter(
           originBotId: null, originSessionKey: null, originSessionId: null, hasCredentials: null });
         return;
       }
-      const availableInterventions = inspection?.managed ? [] : computeAvailableInterventions(run);
+      const availableInterventions = inspection?.managed ? [] : computeAvailableInterventions(run)
+        .filter(action => !(recovery?.actions.retryInNewSession === true && run.status === "failed" && action === "retry"));
       const canIntervene = availableInterventions.length > 0;
 
       res.json({

@@ -11,6 +11,7 @@ use bcs_store_api::{Version, WriteOutcome};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     future::Future,
+    sync::atomic::Ordering,
     time::{Duration, Instant},
 };
 
@@ -51,6 +52,12 @@ impl EqBudget {
             }
             tokio::time::sleep(delay).await;
         }
+        self.attempt_now(op)
+    }
+    pub fn attempt_now(&mut self, op: &str) -> Result<Duration, StoreError> {
+        if self.attempts >= 8 {
+            return Err(unknown(op));
+        }
         self.attempts += 1;
         Duration::from_millis(500)
             .checked_sub(self.start.elapsed())
@@ -70,12 +77,37 @@ impl EqBudget {
             .map_err(|_| unknown(op))?
     }
 }
+pub(super) struct WritePermit<'a> {
+    _io: tokio::sync::SemaphorePermit<'a>,
+    _mutation: Option<tokio::sync::RwLockReadGuard<'a, ()>>,
+}
+
 impl StoreInboxProducer {
     pub(super) async fn io_permit(&self) -> Result<tokio::sync::SemaphorePermit<'_>, StoreError> {
         tokio::time::timeout(Duration::from_millis(100), self.inner.io.acquire())
             .await
             .map_err(|_| pressure())?
             .map_err(|_| invalid("io_budget_closed"))
+    }
+
+    pub(super) fn check_writer(&self) -> Result<(), StoreError> {
+        if self.writer.as_ref().is_some_and(|writer| {
+            writer.fenced.load(Ordering::Acquire) || !(writer.is_current)()
+        }) {
+            return Err(crate::cell_generation::fenced());
+        }
+        Ok(())
+    }
+
+    pub(super) async fn write_permit(&self) -> Result<WritePermit<'_>, StoreError> {
+        self.check_writer()?;
+        let io = self.io_permit().await?;
+        let mutation = match &self.writer {
+            Some(writer) => Some(writer.mutations.read().await),
+            None => None,
+        };
+        self.check_writer()?;
+        Ok(WritePermit { _io: io, _mutation: mutation })
     }
 
     pub(super) async fn load<T: DeserializeOwned>(
@@ -116,7 +148,7 @@ impl StoreInboxProducer {
     ) -> Result<Option<Version>, StoreError> {
         let doc = encode_json(value)?;
         encoded_size(&doc, self.inner.config.max_document_bytes)?;
-        let _permit = self.io_permit().await?;
+        let _permit = self.write_permit().await?;
         let write = async {
             match version {
                 Some(v) => self.inner.documents.replace_document(key, v, &doc).await,

@@ -14,7 +14,8 @@ import {
   updateSession,
   updateSessionMemberMode,
 } from '@/services/backendApi/collaboration/sessionController';
-import { triggerAceLoginRedirect } from '@/services/backendApi/httpClient';
+import { BackendRequestError, triggerAceLoginRedirect } from '@/services/backendApi/httpClient';
+import type { BackendApiEnvelope } from '@/services/backendApi/types';
 import { useErrorNotifyStore } from '@/stores/errorNotifyStore';
 import { friendlyStatusFallback } from '@/utils/requestErrorHandler';
 import { useExternalAuthStore } from '@/stores/externalAuthStore';
@@ -24,6 +25,12 @@ import { mapBcsSessionItem, mapSessionDetail, mapSessionListItem, type BcsSessio
 
 function toDomainError(code: string, friendlyMessage: string): DomainError {
   return { code, friendlyMessage, canRetry: false };
+}
+
+function isDuplicateParticipant(err: unknown): err is BackendRequestError {
+  if (!(err instanceof BackendRequestError) || err.status !== 409) return false;
+  const envelope = err.data as BackendApiEnvelope<{ error_code: string }> | undefined;
+  return envelope?.data?.error_code === 'participant_already_exists';
 }
 
 const FAVORITES_STORAGE_PREFIX = 'teamclaw:collab:favorites:';
@@ -235,6 +242,12 @@ export const sessionService = {
       await addSessionParticipant(sessionId, actorId);
       return this.getSessionDetail(sessionId);
     } catch (err) {
+      if (isDuplicateParticipant(err)) {
+        // Cancel the pending POST error before awaiting the membership check.
+        if (err.toastKey) useErrorNotifyStore.getState().cancel(err.toastKey);
+        const detail = await this.getSessionDetail(sessionId);
+        if (!detail.ok || detail.data.participants.some(p => p.actorId === actorId)) return detail;
+      }
       const status = (err as { status?: number })?.status;
       if (status === 409) {
         return { ok: false, error: toDomainError('SESSION_CONFLICT', '会话状态已变更，请刷新后重试。') };
@@ -269,9 +282,21 @@ export const sessionService = {
     }
   },
 
-  /** 退出会话：从当前身份视角移除自己。 */
-  async leaveSession(sessionId: string, actorId: string): Promise<DomainResult<SessionView>> {
-    return this.removeMember(sessionId, actorId);
+  /** 退出后当前身份已无详情读取权限，只以 DELETE 结果为准，不再回查会话。 */
+  async leaveSession(sessionId: string, actorId: string): Promise<DomainResult<null>> {
+    try {
+      await deleteSessionParticipant(sessionId, actorId);
+      return { ok: true, data: null };
+    } catch (err) {
+      const status = (err as { status?: number })?.status;
+      if (status === 409) {
+        return { ok: false, error: toDomainError('SESSION_CONFLICT', '会话状态已变更，请刷新后重试。') };
+      }
+      return {
+        ok: false,
+        error: toDomainError('SESSION_LEAVE_FAILED', friendlyStatusFallback(status, '退出会话失败，请稍后重试。')),
+      };
+    }
   },
 
   /** 收藏/取消收藏会话：调用后端接口，返回最终收藏状态（collected 字段）。 */

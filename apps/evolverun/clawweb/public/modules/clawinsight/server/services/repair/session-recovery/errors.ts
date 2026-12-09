@@ -11,3 +11,6 @@ export class RecoveryResultCallbackError extends SessionRecoveryError {
     super(503, "recovery_result_unavailable", logFields.reason);
   }
 }
+
+export const scheduleUnavailable = () => new SessionRecoveryError(503, 'recovery_schedule_unavailable', '自愈调度数据未就绪，保留任务等待处理');
+export const scheduleConflict = () => new SessionRecoveryError(409, 'recovery_schedule_conflict', '自愈调度状态已变化，请重试');

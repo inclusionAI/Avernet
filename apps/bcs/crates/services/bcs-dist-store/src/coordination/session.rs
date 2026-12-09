@@ -1,4 +1,5 @@
 use super::*;
+use bcs_service_api::port::repo::distributed::control::ControlSnapshot;
 use async_trait::async_trait;
 
 // Dropping an acquire future during the provider write is also an unknown
@@ -20,6 +21,33 @@ impl Drop for AcquisitionWriteGuard<'_> {
         }
     }
 }
+// The CAS authorizing an outbox also fixes its predecessor. Competing owners
+// cannot authorize different successors to the same stream position.
+fn validate_output_sequence(before: &Checkpoint, after: &Checkpoint) -> Result<(), StoreError> {
+    let mut tip = before.last_event_id;
+    let batch = after.outbox.as_ref().ok_or_else(|| invalid("commit_batch"))?;
+    for effect in &batch.effects {
+        let (previous, events) = match &effect.kind {
+            EffectKind::AppendEvents { previous, events } => (previous, events.as_slice()),
+            EffectKind::PublishWorking { previous, event, .. } => (previous, std::slice::from_ref(event)),
+            _ => continue,
+        };
+        if *previous != tip || events.is_empty() {
+            return Err(invalid("commit_output_predecessor"));
+        }
+        for event in events {
+            if event.id.commit != after.commit_seq || tip.is_some_and(|id| id >= event.id) {
+                return Err(invalid("commit_output_sequence"));
+            }
+            tip = Some(event.id);
+        }
+    }
+    if tip != after.last_event_id {
+        return Err(invalid("commit_output_position"));
+    }
+    Ok(())
+}
+
 fn owner_valid(owner: &SessionOwnership) -> Result<(), StoreError> {
     if KeyLayout::shard_of(&owner.sid)? != owner.shard {
         return Err(invalid("session_shard"));
@@ -184,10 +212,13 @@ impl SessionStorePort for CoordinationStore {
     async fn load(&self, sid: &Sid) -> Result<Option<CheckpointEnvelope>, StoreError> {
         Ok(self.checkpoint(sid).await?.map(|x| x.value.envelope))
     }
+    async fn load_for_recovery(&self, sid: &Sid) -> Result<Option<RecoveryRead>, StoreError> {
+        Ok(self.checkpoint(sid).await?.map(|row| RecoveryRead { envelope: row.value.envelope, control_mode: Some(row.value.control.mode) }))
+    }
     async fn commit(&self, request: CommitRequest) -> Result<CommitOutcome, StoreError> {
         owner_valid(&request.owner)?;
         if request.expected_commit_seq.0.checked_add(1) != Some(request.candidate.commit_seq.0)
-            || request.candidate.format_version != 1
+            || request.candidate.format_version != Checkpoint::FORMAT_VERSION
         {
             return Err(invalid("commit_sequence_or_format"));
         }
@@ -269,6 +300,7 @@ impl SessionStorePort for CoordinationStore {
                 }
                 return Err(not_applied("session_control_paused"));
             }
+            validate_output_sequence(&current.value.checkpoint, &request.candidate)?;
             preserve_frozen_results(&current.value.checkpoint, &request.candidate)?;
             let progress = business_progress(&current.value.checkpoint, &request.candidate);
             let mut value = current.value;
@@ -285,13 +317,24 @@ impl SessionStorePort for CoordinationStore {
                 .await?
             {
                 let proof = receipt(sid, &value).ok_or_else(|| invalid("commit_receipt"))?;
-                self.remember(sid, Versioned { value, version })?;
+                let ordinary = matches!(request.purpose, CommitPurpose::Ordinary { .. });
+                self.remember_checkpoint(sid, Versioned { value, version }, ordinary)?;
                 return Ok(CommitOutcome::Committed(proof));
             }
             old = self.checkpoint(sid).await?;
             from_cache = false;
         }
         Err(not_applied("commit_contention"))
+    }
+    fn committed_control(&self, proof: &CommitReceipt) -> Option<ControlSnapshot> {
+        let stored = self.cached(&proof.sid).ok()??.value;
+        if receipt(&proof.sid, &stored).as_ref() != Some(proof) { return None; }
+        Some(ControlSnapshot {
+            owner: SessionOwnership { sid: proof.sid.clone(), shard: KeyLayout::shard_of(&proof.sid).ok()?, owner: stored.owner.clone() },
+            head: stored.checkpoint.commit_seq,
+            checkpoint_digest: crate::identity::digest_json(&serde_json::to_value(&stored.checkpoint).ok()?),
+            control: stored.control,
+        })
     }
     async fn resolve_commit(
         &self,
@@ -372,6 +415,66 @@ impl SessionStorePort for CoordinationStore {
 }
 
 impl CoordinationStore {
+    pub(crate) fn shares_document_backend(&self, layout: &KeyLayout, documents: &dyn DocumentStorePlugin) -> bool {
+        self.partitions.is_none() && self.layout == *layout
+            && std::ptr::addr_eq(Arc::as_ptr(&self.documents), documents)
+    }
+
+    pub(crate) fn has_commit_receipt(&self, expected: &CommitReceipt) -> bool {
+        let Ok(cache) = self.cache.lock() else { return false };
+        cache.get(&expected.sid.0)
+            .and_then(|entry| entry.checkpoint.as_ref())
+            .and_then(|cached| receipt(&expected.sid, &cached.value))
+            .as_ref() == Some(expected)
+    }
+
+    /// The initial Working status and a freshly committed text Delta may use
+    /// this receipt. Acquire and commit resolution do not seed it.
+    pub(crate) fn has_local_output_commit(&self, source: &EffectSource, kind: &EffectKind) -> bool {
+        let Some(revision) = source.control_revision else { return false };
+        let Ok(cache) = self.cache.lock() else { return false };
+        cache.get(&source.commit.sid.0)
+            .filter(|entry| entry.locally_committed && entry.holder == source.commit.owner)
+            .and_then(|entry| entry.checkpoint.as_ref())
+            .is_some_and(|cached| {
+                let saved = &cached.value;
+                saved.control.revision == revision
+                    && matches!(saved.control.mode, bcs_service_api::port::repo::distributed::control::ControlMode::Normal)
+                    && saved.control.active_attempt.is_none()
+                    && receipt(&source.commit.sid, saved).as_ref() == Some(&source.commit)
+                    && crate::evidence::verify_outbox(source, kind, &saved.checkpoint).is_ok()
+            })
+    }
+
+    /// Only a successful local checkpoint CAS arms this hint. Claim it before
+    /// output I/O so a retry (including cancellation or a lost reply) probes
+    /// durable evidence. The publisher separately checks the committed effect.
+    pub(crate) fn take_first_output_attempt(&self, source: &EffectSource) -> bool {
+        let Ok(mut cache) = self.cache.lock() else { return false };
+        let Some(entry) = cache.get_mut(&source.commit.sid.0) else { return false };
+        let index = source.effect_id.index.get();
+        if !entry.locally_committed || entry.holder != source.commit.owner
+            || index <= entry.last_output_attempt {
+            return false;
+        }
+        let Some(checkpoint) = &entry.checkpoint else { return false };
+        if source.control_revision != Some(checkpoint.value.control.revision)
+            || receipt(&source.commit.sid, &checkpoint.value).as_ref() != Some(&source.commit) {
+            return false;
+        }
+        entry.last_output_attempt = index;
+        true
+    }
+
+    /// Reuse proven outbox content only. A control or owner change may follow
+    /// the observation without revoking a committed CreateDispatch.
+    pub(crate) fn has_committed_dispatch(&self, source: &EffectSource, kind: &EffectKind) -> bool {
+        let Ok(cache) = self.cache.lock() else { return false };
+        cache.get(&source.commit.sid.0)
+            .and_then(|entry| entry.checkpoint.as_ref())
+            .is_some_and(|cached| crate::evidence::verify_outbox(source, kind, &cached.value.checkpoint).is_ok())
+    }
+
     async fn acquire_inner(
         &self,
         sid: &Sid,
@@ -381,7 +484,7 @@ impl CoordinationStore {
         if KeyLayout::shard_of(sid)? != claim.shard
             || initial.commit_seq != CommitSeq(0)
             || initial.outbox.is_some()
-            || initial.format_version != 1
+            || initial.format_version != Checkpoint::FORMAT_VERSION
             || initial.consumed.as_ref().is_some_and(|p| p.sid != *sid)
         {
             return Err(invalid("acquire_input"));

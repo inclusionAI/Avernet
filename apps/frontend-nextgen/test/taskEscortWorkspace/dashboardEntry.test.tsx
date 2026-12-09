@@ -1,7 +1,9 @@
 /** @jest-environment jsdom */
 import TaskEscortPage from '@/pages/TaskEscort';
 import { backendRequest } from '@/services/backendApi/httpClient';
+import { readTaskEscortWorkflows } from '@/services/taskEscortParity/workspaceService';
 import { taskEscortService } from '@/services/taskEscort/taskEscortService';
+import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { history } from '@umijs/max';
 
@@ -36,7 +38,7 @@ jest.mock('@umijs/max', () => {
   };
 });
 jest.mock('@/hooks/taskEscortWorkspace/useTaskEscortWorkspaceScope', () => ({
-  useTaskEscortWorkspaceScope: () => ({ key: 'real-user:real-space', userId: 'real-user', ready: true }),
+  useTaskEscortWorkspaceScope: () => ({ key: 'real-user:97', spaceId: '97', userId: 'real-user', ready: true }),
 }));
 jest.mock('@/hooks/taskEscortWorkspace/useTaskEscortDashboardAccess', () => ({
   useTaskEscortDashboardAccess: () => 'allowed',
@@ -45,8 +47,10 @@ jest.mock('@/services/backendApi/httpClient', () => ({ backendRequest: jest.fn()
 jest.mock('@/services/taskEscort/taskEscortService', () => ({
   taskEscortService: { listWorkflows: jest.fn(), listFlowRuns: jest.fn(), getFlowRun: jest.fn() },
 }));
+jest.mock('@/services/taskEscortParity/workspaceService', () => ({ readTaskEscortWorkflows: jest.fn() }));
 jest.mock('sonner', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }) }));
 const request = jest.mocked(backendRequest);
+const readWorkflows = jest.mocked(readTaskEscortWorkflows);
 const workspaceApi = jest.mocked(taskEscortService);
 const latestOverview = () =>
   request.mock.calls.filter(([url]) => url.endsWith('/dashboard/overview')).at(-1)?.[1]?.params;
@@ -58,6 +62,7 @@ const expectDays = async (days: number) =>
   });
 beforeEach(() => {
   jest.clearAllMocks();
+  readWorkflows.mockResolvedValue([{ id: 'real-a', title: '真实工作流 A', runCount: null, lastStatus: null, ownerId: null }]);
   workspaceApi.listWorkflows.mockResolvedValue([]);
   workspaceApi.listFlowRuns.mockResolvedValue([]);
   request.mockImplementation(async (url, options) => {
@@ -101,12 +106,37 @@ it('writes the shared period, preserves it away/back, and restores global reques
   expect(screen.getByRole('button', { name: '30天' }).getAttribute('aria-pressed')).toBe('true');
   act(() => history.forward());
   await expectDays(7);
-  fireEvent.click(screen.getByRole('button', { name: '运行概览' }));
+  fireEvent.click(screen.getByRole('tab', { name: '运行概览' }));
   await screen.findAllByText('real-a');
+  expect(new URLSearchParams(history.location.search).get('view')).toBe('runs');
   expect(new URLSearchParams(history.location.search).get('period')).toBe('7d');
-  fireEvent.click(screen.getByRole('button', { name: '数据大盘' }));
+  expect(new URLSearchParams(history.location.search).get('keep')).toBe('yes');
+  expect(history.location.hash).toBe('#detail');
+  expect(screen.getByRole('tab', { name: '数据大盘' })).toBeInTheDocument();
+  const runsSearch = history.location.search;
+  // Dashboard is admin-only: visible in the tab list for allowed users and still addressable by deep link.
+  const dashboardQuery = new URLSearchParams(runsSearch);
+  dashboardQuery.set('view', 'dashboard');
+  dashboardQuery.delete('tab');
+  dashboardQuery.delete('evoTab');
+  const overviewReads = () => request.mock.calls.filter(([url]) => url.endsWith('/dashboard/overview')).length;
+  const beforeReturn = overviewReads();
+  act(() => history.push(`${history.location.pathname}?${dashboardQuery}${history.location.hash}`));
   await screen.findByText('1,234');
+  await waitFor(() => expect(overviewReads()).toBeGreaterThan(beforeReturn));
   await expectDays(7);
+  expect(new URLSearchParams(history.location.search).get('view')).toBe('dashboard');
+  expect(new URLSearchParams(history.location.search).get('period')).toBe('7d');
+  act(() => history.back());
+  await screen.findAllByText('real-a');
+  expect(history.location.search).toBe(runsSearch);
+  expect(screen.getByRole('tab', { name: '运行概览', selected: true })).toBeInTheDocument();
+  const beforeForward = overviewReads();
+  act(() => history.forward());
+  await screen.findByText('1,234');
+  await waitFor(() => expect(overviewReads()).toBeGreaterThan(beforeForward));
+  await expectDays(7);
+  expect(screen.getByRole('button', { name: '7天' })).toHaveAttribute('aria-pressed', 'true');
   expect(new URLSearchParams(history.location.search).get('keep')).toBe('yes');
   expect(history.location.hash).toBe('#detail');
   expect(workspaceApi.listWorkflows).not.toHaveBeenCalled();

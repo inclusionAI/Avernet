@@ -17,6 +17,7 @@ import AggregationProgress from '../components/workflow-workspace/AggregationPro
 import type { RunEvolutionAnalysisResponse, WorkflowAnalysisProgressResponse } from '@avernet/clawweb-shared/web/api/client'
 import type { FlowRun, NodeExecution, WorkflowNode } from '@avernet/clawweb-shared/web/types'
 import RunArchivePanel from '../components/RunArchivePanel'
+import DingTalkNotificationPanel from '../components/dingtalk-notifications/NotificationPanel'
 import AutoHealPanel from '../components/AutoHealPanel'
 import ApprovalPanel from '../components/ApprovalPanel'
 import ApprovalSlidePanel from '../components/ApprovalSlidePanel'
@@ -24,7 +25,7 @@ import { useFlowApprovals } from '@avernet/clawweb-shared/web/api/hooks'
 import type { ApprovalCardSummary } from '@avernet/clawweb-shared/web/api/client'
 import type { SubworkflowGroupRef } from '../api/run-subworkflows'
 
-type TabId = 'nodes' | 'archive'
+type TabId = 'nodes' | 'archive' | 'dingtalk'
 
 const ANALYSIS_STATUS_LABEL: Record<string, { label: string; cls: string }> = {
   analyzing: { label: '分析中', cls: 'bg-amber-50 text-amber-700' },
@@ -46,16 +47,18 @@ function formatAnalysisElapsed(elapsedMs: number): string {
   return remainder > 0 ? `${minutes}分${remainder}秒` : `${minutes}分`
 }
 
-export default function RunDetail() {
+type RunDetailProps = { recoveryExecutionEnabled?: boolean }
+
+export default function RunDetail({ recoveryExecutionEnabled = true }: RunDetailProps) {
   const { flowId } = useParams<{ flowId: string }>()
   const [searchParams] = useSearchParams()
-  return <RunDetailContent key={flowId} flowId={flowId ?? ''} searchParams={searchParams} ancestors={flowId ? [flowId] : []} />
+  return <RunDetailContent key={flowId} flowId={flowId ?? ''} searchParams={searchParams} ancestors={flowId ? [flowId] : []} recoveryExecutionEnabled={recoveryExecutionEnabled} />
 }
 
-type RunDetailProps = { flowId: string; searchParams: URLSearchParams; ancestors: string[] }
+type RunDetailContentProps = RunDetailProps & { flowId: string; searchParams: URLSearchParams; ancestors: string[] }
 type HistoricalSnapshot = { nodes: WorkflowNode[] | undefined; isError: boolean; flowId: string }
 
-function ChildRunDetailContent(props: RunDetailProps) {
+function ChildRunDetailContent(props: RunDetailContentProps) {
   const observerId = useId()
   const client = useQueryClient()
   const queryKey = ['child-run-workflow-snapshot', observerId, props.flowId] as const
@@ -75,7 +78,7 @@ function ChildRunDetailContent(props: RunDetailProps) {
   return <RunDetailContent {...props} readOnly historicalSnapshot={{ nodes: query.isFetching ? undefined : query.data, isError: query.isError, flowId: props.flowId }} />
 }
 
-function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, historicalSnapshot }: RunDetailProps & { readOnly?: boolean; historicalSnapshot?: HistoricalSnapshot }) {
+function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, historicalSnapshot, recoveryExecutionEnabled }: RunDetailContentProps & { readOnly?: boolean; historicalSnapshot?: HistoricalSnapshot }) {
   const fromWorkspace = searchParams.get('from') === 'workspace'
   const workspaceView = searchParams.get('workspaceView')
   const [activeTab, setActiveTab] = useState<TabId>('nodes')
@@ -86,6 +89,7 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
   const [analyzeModalOpen, setAnalyzeModalOpen] = useState(false)
   const [autoHealRun, setAutoHealRun] = useState<FlowRun | null>(null)
   const [approvalCard, setApprovalCard] = useState<ApprovalCardSummary | null>(null)
+  const [checkingRetrySource, setCheckingRetrySource] = useState(false)
 
   const approvalsQuery = useFlowApprovals(flowId ?? '')
   const approvalCards = approvalsQuery.data?.items ?? []
@@ -99,6 +103,14 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
     error: runErrorObj,
     refetch: refetchRun,
   } = useFlowRun(flowId ?? '')
+  const checkRetrySource = useCallback(async () => {
+    setCheckingRetrySource(true)
+    try {
+      await refetchRun()
+    } finally {
+      setCheckingRetrySource(false)
+    }
+  }, [refetchRun])
   const analyzeMutation = useAnalyzeRun()
   const resetAnalysisMutation = useResetAnalysisRun()
   const analysisProgressQuery = useAnalysisProgress(
@@ -147,6 +159,7 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
   }, [])
 
   const run = runDetail?.run
+  const retrySourceBlocker = runDetail?.retrySourceBlocker
   const nodes = useMemo(() => runDetail?.nodes ?? [], [runDetail?.nodes])
   const workspaceReturnUrl = run?.workflow_id
     ? (() => {
@@ -237,7 +250,22 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
         </div>
       ) : run ? (
         <>
-          <RunSummaryHeader readOnly={readOnly} run={run} nodeCount={nodeProgress.total} succeededCount={nodeProgress.succeeded} failedCount={nodeProgress.failed} onAutoHeal={(selected) => setAutoHealRun(selected)} onApproval={() => setApprovalCard(pendingApprovals[0] ?? approvalCards[0])} pendingApprovalCount={pendingApprovals.length} />
+          <RunSummaryHeader
+            readOnly={readOnly}
+            recoveryExecutionEnabled={recoveryExecutionEnabled}
+            retrySourceBlocker={retrySourceBlocker}
+            retryDelivery={runDetail?.retryDelivery}
+            checkingRetrySource={checkingRetrySource}
+            onCheckRetrySource={checkRetrySource}
+            run={run}
+            nodes={nodes}
+            nodeCount={nodeProgress.total}
+            succeededCount={nodeProgress.succeeded}
+            failedCount={nodeProgress.failed}
+            onAutoHeal={(selected) => setAutoHealRun(selected)}
+            onApproval={() => setApprovalCard(pendingApprovals[0] ?? approvalCards[0])}
+            pendingApprovalCount={pendingApprovals.length}
+          />
 
           <div className="mt-5">
             <RunDagSection
@@ -257,6 +285,7 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
               flowId={flowId ?? ''}
               runStatus={run.status}
               nodes={nodes}
+              suppressRetry={runDetail?.retryDelivery !== undefined || retrySourceBlocker !== undefined || checkingRetrySource}
             />
           </div>}
 
@@ -316,6 +345,7 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
           <div className="mt-6 flex flex-wrap items-center justify-between gap-x-6 border-b border-border">
             <nav className="-mb-px flex gap-6" aria-label="运行详情视图">
               <TabButton active={activeTab === 'nodes'} onClick={() => { setLocateRequest(undefined); setActiveTab('nodes') }} label="节点" />
+              <TabButton active={activeTab === 'dingtalk'} onClick={() => { setLocateRequest(undefined); setActiveTab('dingtalk') }} label="钉钉通知" />
               <TabButton active={activeTab === 'archive'} onClick={() => { setLocateRequest(undefined); setActiveTab('archive') }} label="运行档案" />
             </nav>
             <p className="py-2 text-[11px] text-muted-foreground">日志统一至「运行档案 → 运行过程 → 运行日志」</p>
@@ -355,6 +385,10 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
                 />
                 </SubworkflowProvider>
               </div>
+            )}
+
+            {activeTab === 'dingtalk' && (
+              <DingTalkNotificationPanel flowId={flowId} readOnly={readOnly} />
             )}
 
             {activeTab === 'archive' && (

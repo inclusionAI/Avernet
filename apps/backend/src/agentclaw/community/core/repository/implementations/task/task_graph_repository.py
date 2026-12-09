@@ -873,7 +873,7 @@ class TaskGraphRepository(TaskGraphBbsOverviewMixin, TaskGraphRepositoryProtocol
                 db.query(TaskInfoModel)
                 .filter(
                     TaskInfoModel.task_id == task_id,
-                    TaskInfoModel.lease_owner == instance_id,
+                    TaskInfoModel.harness_owner == instance_id,
                 )
                 .with_for_update()
                 .first()
@@ -892,7 +892,7 @@ class TaskGraphRepository(TaskGraphBbsOverviewMixin, TaskGraphRepositoryProtocol
                 db.query(TaskInfoModel)
                 .filter(
                     TaskInfoModel.task_id == task_id,
-                    TaskInfoModel.lease_owner == instance_id,
+                    TaskInfoModel.harness_owner == instance_id,
                 )
                 .with_for_update()
                 .first()
@@ -900,7 +900,7 @@ class TaskGraphRepository(TaskGraphBbsOverviewMixin, TaskGraphRepositoryProtocol
             if row is None:
                 return False
             self._require_task_scope(row)
-            row.lease_owner = None
+            row.harness_owner = None
             row.lease_until = None
             db.flush()
             return True
@@ -919,7 +919,7 @@ class TaskGraphRepository(TaskGraphBbsOverviewMixin, TaskGraphRepositoryProtocol
             if row is None:
                 return False
             self._require_task_scope(row)
-            row.lease_owner = instance_id
+            row.harness_owner = instance_id
             row.lease_until = until
             row.heartbeat_at = now
             db.flush()

@@ -52,7 +52,7 @@ export function TaskEscortDemoPage({ brandName = 'Avernet' }: TaskEscortDemoPage
     <div className="task-escort-demo-host bg-background text-foreground" data-demo="task-escort" data-escort-open={openPanel === 'escort'}>
       <DemoNavigation brandName={brandName} />
       <DemoSessionSidebar favorite={favorite} />
-      <main className="task-escort-demo-chat" aria-label="任务护航演示聊天">
+      <main className="task-escort-demo-chat" aria-label="工作流演示聊天">
         <DemoConversation
           headerActions={{
             favorites: { favorite, disabled: false, onToggle: () => setFavorite((current) => !current) },

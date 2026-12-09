@@ -103,6 +103,12 @@ async fn missing_terminal_evidence_is_not_invented_and_old_revision_is_reloaded(
     assert!(h.board.reschedule_calls.lock().unwrap().is_empty());
     h.board.fake_evidence.store(false, Ordering::SeqCst);
     h.board.old_revision.store(true, Ordering::SeqCst);
+    // The completed schedule sweep waits a second before revisiting this shard.
+    tokio::time::advance(std::time::Duration::from_secs(1)).await;
+    h.drive(&mut s, 24).await;
+    assert_eq!(h.inbox.requests.lock().unwrap().len(), 1);
+    // The stale revision left the dispatch due for the following sweep.
+    tokio::time::advance(std::time::Duration::from_secs(1)).await;
     h.drive(&mut s, 24).await;
     assert_eq!(h.inbox.requests.lock().unwrap().len(), 2);
     let requests = h.inbox.requests.lock().unwrap().clone();
@@ -410,4 +416,170 @@ async fn accepted_dispatch_with_unknown_cancel_keeps_remote_supervision() {
     );
     assert!(record.view.control.cancel.is_some());
     assert!(record.view.execution.outcome.is_none());
+}
+
+// Regression: rotating away from every incomplete 100ms provider slice leaves
+// both retained scan jobs unpolled and holds the shared IO permits indefinitely.
+#[tokio::test(start_paused = true)]
+async fn full_topology_resumes_slow_scan_and_leaves_io_for_inbox_discovery() {
+    use bcs_dist_store::dispatch::{DispatchConfig, DispatchStores, StoreDispatch};
+    use bcs_dist_worker::supervisor::*;
+    use bcs_service_api::port::repo::distributed::budget::ScanBudgetPort;
+    use std::{sync::Arc, time::Duration};
+    let mut h = Harness::new().await;
+    let board = StoreDispatch::new(
+        DispatchStores {
+            scan_budget: h.f.scan_budget.clone(),
+            documents: Arc::new(slow_documents::SlowDocuments {
+                inner: h.f.model.clone(),
+                delay: Duration::from_millis(80),
+            }),
+            streams: h.f.model.clone(),
+            index: h.f.model.clone(),
+            membership: h.f.coordination.clone(),
+        },
+        h.f.layout.clone(),
+        DispatchConfig::default(),
+    ).unwrap();
+    Arc::get_mut(&mut h.board).unwrap().inner = Arc::new(board);
+    // Leave two shared IO slots, matching a small host storage pool.
+    let _other_io = (0..6).map(|_| h.f.scan_budget.try_io().unwrap()).collect::<Vec<_>>();
+    let mut s = DispatchSupervisor::new(
+        SupervisorPorts {
+            dispatch: h.board.clone(),
+            sessions: h.f.coordination.clone(),
+            inbox: h.inbox.clone(),
+            membership: h.members.clone(),
+            scan_budget: h.budget.clone(),
+            now: Arc::new(|| TimestampMillis(1000)),
+        },
+        SupervisorConfig {
+            shards: (0..1024).map(ShardId).collect(),
+            concurrency: 2,
+            ..Default::default()
+        },
+    ).unwrap();
+    use bcs_service_api::port::repo::distributed::inbox::InboxConsumerPort;
+    let mut discovered = 0;
+    for tick in 0..64 {
+        s.tick().await;
+        if tick >= 2 {
+            if let Ok(page) = h.f.inbox.enumerate_pending(ShardId(1), PageRequest {
+                after: None,
+                limit: std::num::NonZeroU32::new(128).unwrap(),
+            }).await {
+                if page.items.contains(&processor_support::spec().sid) {
+                    discovered += 1;
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(discovered >= 20, "retained dispatch scans starved actual Inbox discovery: {discovered}");
+    assert!(h.board.notify_calls.lock().unwrap().contains(&h.did), "dispatch was never discovered");
+    assert!(h.board.scan_calls.lock().unwrap().contains(&ShardId(2)), "completed shard did not yield");
+}
+
+#[tokio::test(start_paused = true)]
+async fn supervisor_accepts_full_production_topology() {
+    use bcs_dist_worker::supervisor::{DispatchSupervisor, SupervisorConfig, SupervisorPorts};
+    use std::sync::Arc;
+    let h = Harness::new().await;
+    let ports = SupervisorPorts {
+        dispatch: h.board.clone(),
+        sessions: h.f.coordination.clone(),
+        inbox: h.inbox.clone(),
+        membership: h.members.clone(),
+        scan_budget: h.budget.clone(),
+        now: Arc::new(|| TimestampMillis(1000)),
+    };
+    for count in [128, 1024, 8192] {
+        assert!(
+            DispatchSupervisor::new(
+                ports.clone(),
+                SupervisorConfig {
+                    shards: (0..count).map(ShardId).collect(),
+                    ..Default::default()
+                },
+            )
+            .is_ok(),
+            "count {count}"
+        );
+    }
+    assert!(
+        DispatchSupervisor::new(
+            ports,
+            SupervisorConfig {
+                shards: (0..8193).map(ShardId).collect(),
+                ..Default::default()
+            },
+        )
+        .is_err()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn partial_index_page_yields_to_the_next_shard_before_draining_a_hot_shard() {
+    use bcs_dist_store::{
+        dispatch::{DispatchConfig, DispatchStores, StoreDispatch},
+        layout::KeyLayout,
+    };
+    use bcs_dist_worker::supervisor::*;
+    use bcs_store_api::zset::{ZAddMode, ZSetEntry, ZSetStorePlugin};
+    use std::sync::Arc;
+    let mut h = Harness::new().await;
+    let layout = KeyLayout::new("supervisor", "indexed").unwrap();
+    let hot = ShardId(99);
+    let other = ShardId(1);
+    // All first-page entries are unreadable. They still use the page budget.
+    let pending: Vec<_> = (0..20)
+        .map(|i| ZSetEntry {
+            member: format!("1/s0099.session.task.d{i}"),
+            score: f64::from(i),
+        })
+        .collect();
+    h.f.model
+        .add(&layout.sched(hot), &pending, ZAddMode::InsertOnly)
+        .await
+        .unwrap();
+    Arc::get_mut(&mut h.board).unwrap().inner = Arc::new(
+        StoreDispatch::new(
+            DispatchStores {
+                scan_budget: h.f.scan_budget.clone(),
+                documents: h.f.model.clone(),
+                streams: h.f.model.clone(),
+                index: h.f.model.clone(),
+                membership: h.members.clone(),
+            },
+            layout,
+            DispatchConfig::default(),
+        )
+        .unwrap(),
+    );
+    let mut supervisor = DispatchSupervisor::new(
+        SupervisorPorts {
+            dispatch: h.board.clone(),
+            sessions: h.f.coordination.clone(),
+            inbox: h.inbox.clone(),
+            membership: h.members.clone(),
+            scan_budget: h.budget.clone(),
+            now: Arc::new(|| TimestampMillis(1000)),
+        },
+        SupervisorConfig {
+            shards: vec![hot, other],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    supervisor.tick().await;
+    supervisor.tick().await;
+    assert_eq!(h.board.scan_calls.lock().unwrap().as_slice(), &[hot, other]);
+    // Finish the two remaining hot-shard pages while the empty shard cools.
+    for _ in 0..8 {
+        supervisor.tick().await;
+    }
+    assert_eq!(h.board.scan_calls.lock().unwrap().as_slice(), &[hot, other, hot, hot]);
+    tokio::time::advance(std::time::Duration::from_secs(1)).await;
+    supervisor.tick().await;
+    assert_eq!(h.board.scan_calls.lock().unwrap().as_slice(), &[hot, other, hot, hot, other]);
 }

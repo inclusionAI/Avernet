@@ -19,6 +19,7 @@ pub(super) struct DecisionContext<'a> {
     pub dispatches: &'a BTreeMap<Did, DispatchSpec>,
     pub deadline_history: &'a BTreeMap<DeadlineId, Deadline>,
     pub registered_deadlines: &'a [Deadline],
+    pub dispatch_pool: &'a PoolId,
 }
 pub(super) struct ValidatedDecision {
     pub next_state: RunnerState,
@@ -49,7 +50,7 @@ pub(super) fn validate_decision(
         return Err(DecisionFailure::OutputQuota);
     }
     if encoded_size(&decision.next_state, limits.max_runner_state_bytes as usize).is_none() {
-        return Err(DecisionFailure::UnsafeState("runner_state_bound"));
+        return Err(DecisionFailure::Invalid("runner_state_bound"));
     }
     if decision.next_deadlines.len() > limits.max_actions as usize {
         return Err(DecisionFailure::Invalid("deadline_count"));
@@ -67,20 +68,20 @@ pub(super) fn validate_decision(
         match action {
             ActionIntent::Show {
                 tid,
-                node,
+                source,
                 artifact_id,
                 class,
                 update,
             } => {
                 task_identity(&context, &tid)?;
                 changes.push(ArtifactChange {
-                    node: node.clone(),
+                    source: source.clone(),
                     artifact_id: artifact_id.clone(),
                     class,
                     update: update.clone(),
                 });
                 events.push(OutputBody::Artifact {
-                    node,
+                    source,
                     artifact_id,
                     class,
                     update,
@@ -101,8 +102,8 @@ pub(super) fn validate_decision(
                 if status_change.is_some() {
                     return Err(DecisionFailure::Invalid("multiple_status_actions"));
                 }
-                if interactions.len() > 64 || encoded_size(&interactions, 64 * 1024).is_none() {
-                    return Err(DecisionFailure::Invalid("interaction_bound"));
+                if interactions.len() > 64 || encoded_size(&interactions, MAX_INTERACTION_METADATA_BYTES).is_none() {
+                    return Err(DecisionFailure::OutputQuota);
                 }
                 let mut ids = BTreeSet::new();
                 for interaction in &interactions {
@@ -110,7 +111,8 @@ pub(super) fn validate_decision(
                     if !ids.insert(&interaction.id) {
                         return Err(DecisionFailure::Invalid("interaction_identity"));
                     }
-                    dispatch(&context, &interaction.did, &created)?;
+                    let InteractionOrigin::Dispatch { did } = &interaction.origin;
+                    dispatch(&context, did, &created)?;
                 }
                 events.push(OutputBody::Status {
                     status,
@@ -118,31 +120,40 @@ pub(super) fn validate_decision(
                 });
                 status_change = Some((status, interactions));
             }
-            ActionIntent::StartDispatch(spec) => {
-                task_identity(&context, &spec.tid)?;
-                identity(&spec.did.0, limits)?;
-                if spec.schema_version != 1
-                    || spec.sid != context.spec.sid
-                    || !spec.did.0.starts_with(&format!("{}.", context.task.tid.0))
-                    || spec.attempt == 0
-                    || !created.insert(spec.did.clone())
-                    || context.dispatches.contains_key(&spec.did)
+            ActionIntent::StartDispatch(mut request) => {
+                task_identity(&context, &request.tid)?;
+                identity(&request.did.0, limits)?;
+                if request.schema_version != DISPATCH_SCHEMA_VERSION
+                    || request.sid != context.spec.sid
+                    || !request.did.0.starts_with(&format!("{}.", context.task.tid.0))
+                    || request.attempt == 0
+                    || !created.insert(request.did.clone())
+                    || context.dispatches.contains_key(&request.did)
                 {
                     return Err(DecisionFailure::Invalid("dispatch_identity"));
                 }
                 if context.dispatches.len() + created.len() > limits.max_dispatches as usize {
                     return Err(DecisionFailure::Invalid("dispatch_count"));
                 }
-                if !context.spec.participants.iter().any(|binding| {
-                    binding.node == spec.node
-                        && binding.target == spec.target
-                        && binding.pool == spec.pool
-                        && binding.capabilities == spec.capabilities
-                }) {
+                identity(&request.source.0, limits)?;
+                if let Some(downstream) = &request.downstream_context {
+                    identity(downstream, limits)?;
+                }
+                if !context.spec.authorized_agents.iter().any(|binding| binding.agent == request.agent) {
                     return Err(DecisionFailure::Invalid("dispatch_binding"));
                 }
-                payload(&spec.request, limits)?;
-                effects.push(EffectKind::CreateDispatch { spec });
+                identity(&context.dispatch_pool.0, limits)?;
+                payload(&request.request, limits)?;
+                // The Worker is the authority even for a plugin that proposes a
+                // later deadline. Freeze the actual Task timer into every call.
+                let id = super::lifecycle::task_timeout_id(&request.tid);
+                let deadline = context.registered_deadlines.iter().find(|d| d.id == id
+                    && matches!(&d.kind, DeadlineKind::Task { tid } if tid == &request.tid))
+                    .ok_or(DecisionFailure::UnsafeState("task_deadline_missing"))?;
+                request.deadline = deadline.at;
+                effects.push(EffectKind::CreateDispatch {
+                    spec: request.route(context.dispatch_pool.clone()),
+                });
             }
             ActionIntent::CancelDispatch { did, intent } => {
                 dispatch(&context, &did, &created)?;

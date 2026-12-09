@@ -29,6 +29,29 @@ A2A Work ingress and executor-only compatibility progress enforcement.
 frontend-nextgen 和旧产品仅适配宿主能力。资产构建不进入 Python 运行时，
 不改变本域的任务执行或 Relay 协议。
 
+Backend 侧只负责该资产的 manifest 校验、保存与环境级发现，见
+[task_panel](task_panel/README.md)：内部 `GET`/`POST /api/v1/collaboration/tasks/manifest`，
+无 OpenAPI 镜像，也不承载任务执行行为。
+
+## 薄执行入口
+
+Relay 的三种入口——根节点（execute 响应）、后继派发（runner delivery）与同会话
+恢复（harness resume）——统一下发受控标识加干净四件套（`[task-execute]` /
+`[harness-resume]`、`task_id`、`node_id`、`relay_token`、`backend_url`，各占一行），
+并仅指示读取最新 task-loop Skill。节点业务事实（目标／指令／验收／后继模态白名单）
+随入口快照携带；完整执行协议由 task-loop Skill 独家维护，入口不复制协议步骤。
+execute 响应同时携带结构化 `extend_props.relay_execution_context`，创建侧
+skill 脚本逐字段消费该结构生成交接文本，不解析指令原文；字段缺失或污染时
+构建失败并禁止重复建单。
+
+## 初始化有效状态
+
+普通 `execute` 路径创建任务图时，主表 `task_info.status` 与后续图变更保存一样，
+使用 `graph.effective_status`，不使用图容器的原始 `status` 或固定 `PENDING`。
+中心化根节点尚待派发，初始有效状态为 `PENDING`；Relay 根节点在当前 Bot 会话
+执行，初始有效状态为 `RUNNING`，无需等待首次上报才能被恢复查询发现。
+这不代表业务已经成功，也不改变 Relay 上报协议。此规则不回填历史任务记录。
+
 ## Harness 运行活动观测
 
 Bot 会话通过 SecBaaS 查询 Engine 的同一 run 事件序号，而非仅以可见消息判断静默。
@@ -60,7 +83,6 @@ core/task/
 ├── domain/                        # TaskSpec/TaskNode/Graph 等共享领域模型
 ├── feedback/                       # task 域反馈通道(models/service/DDL)
 ├── forum/                          # BBS Topic/Post、Browse Loop 订阅/feed/报告
-├── context_collab/                 # Context 生命周期与 Todo BCS 执行器
 ├── todos/                          # Todo 生命周期、自动调度、验收与事件/互动投影
 ├── task_center/                   # TaskService facade、intake/delivery/relay/control Mixin 与双模式入口
 ├── task_plan/                     # TaskPlanner + static_plan.py 统一领域定义/Runtime
@@ -71,6 +93,7 @@ core/task/
 │   ├── task_graph_support.py      # 私有 report/状态策略/查询/TaskContext 投影函数
 │   └── relay_report.py            # Relay 两事件回投的原子图谱写入与重放回执
 ├── task_harness/                  # TaskHarness 重试、超时、恢复与 redrive
+├── task_panel/                    # 任务副屏资产 manifest 的校验、保存与环境级发现
 └── task_discovery/                # Bot 候选发现与会话创建
 ```
 
@@ -208,10 +231,20 @@ stateDiagram-v2
 
 ### Todo ContextCollab 执行边界
 
+Todo 产品生命周期、Space/Bot 资格、自动调度、事件优先验收与事件/互动投影的权威说明见
+[todos/README.md](todos/README.md)。本域只承载执行边界，不复述 Todo 状态机。
+
 Todo ContextCollab 不注册独立 Plugin。`core/task/context_collab/executor.py`
 直接复用 Task 已有的 `BcsClientPort`、`BcsCreateGroupRequest`、
 `BcsBotTokenProvider` 及其 DI adapter/binding，复制 Todo 所需的群创建、恢复和
 状态查询编排；本轮不修改 `TaskExecutor`，也不抽取 Task/Todo 公共执行层。
+
+### Todo Space 选择边界
+
+- `GET /api/v1/collaboration/tasks/spaces` 是 Todo 页面读取 Space 的 Engine 内部面，必须排在通用 `/{task_id}` 读路由之前。
+- HTTP 层只从 `get_current_user` 获取认证主体，并以 `user.staffId` 调用 `SpaceServiceProtocol.list_spaces`；客户端 `user_id` 不参与身份选择。
+- 该入口只允许 `scope=accessible`，复用 Space 域的个人空间和有效团队成员关系判定，不复制 Repository 查询。
+- 返回分页 Envelope，单项仅暴露 Todo 选择器需要的 `space_id`、`space_name`、`space_type`。
 
 ### BCS Bot 身份边界
 
@@ -279,6 +312,9 @@ Todo ContextCollab 不注册独立 Plugin。`core/task/context_collab/executor.p
   `relay_runtime_monitor.py` 区分 Runtime 失败、终态未上报、active 无可观测活动；
   active 停滞按最后可观测活动的单调时间计算，默认 5×120 秒（10 分钟）后请求同会话恢复，
   不因探针临时不可用而清零；活动只证明 Runtime/消息变化，不证明业务验收进展。
+  Bot Runtime 的 `terminal_failed` 同样等待正常停滞窗口（默认 10 分钟），从首次观测失败开始计时，
+  不因任务此前已执行很久而立即恢复；恢复请求发送后重新观察并等待完整窗口，才再次恢复或判断次数耗尽。
+  观测到非失败状态时取消该失败计时；不新增独立阈值，不改变 BCS delivery 的失败确认策略。
   run/session 的版本与更新时间变化不单独算活动；当前进程同节点恢复互斥，发送后
   留一个探针观察窗口避免重复介入；active 静默即使耗尽续跑次数也不直接判 HUNG。无后端分布式恢复锁，不保证多进程全局去重。
   OpenAPI Bot 会话在 active 静默达到预算后，会先对当前旧 run 做 best-effort abort，再向同一 session 发送 resume；该 abort 只释放旧 run，不改写图谱状态，也不算业务 terminal_failed。
@@ -321,6 +357,10 @@ TaskService.execute
 
 语义事件记录持久化在 Graph 的 `_semantic_outbox` 中，并支持 pending/acked 状态。
 `handle_dispatch_requested` 通过 `TaskDispatcher._prepare_into` 与 `TaskRunner._drain` 完成派发准备和锁外投递；不再引入 `Centralized*Handler`，也不再使用多继承拼装中心化执行链路。
+
+## 上下文自主协作(context_collab)
+
+`context_collab/` 实现基于上下文的自主协作协议 v2 的最小持久化闭环,北向只有三个 API:创建协作上下文、追加事件、查询最新状态。内部入口为 `/api/v1/collaboration/task/context_collab`,公开面为 `/openapi/v1/collaboration/task/context_collab`;两者都把已验证调用者绑定为 L2 责任主体,公开面还显式拒绝 app-only caller。`ContextCollabServiceProtocol` 由 `task_module.py` 绑定;写路径经 G1 结构授权与 G4 状态机守卫,读路径按 visibility 过滤后由 G3 投影并统计进度。创建与追加均不设幂等键,重复提交即重复事件。权威设计见 `apps/backend/specs/2026-11-09-bbs-context-collaboration-protocol/spec.md`。
 
 ## Owner handoff and BCS identity
 

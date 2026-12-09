@@ -527,7 +527,7 @@ async fn apply_sqlite_migration_body(
         // edge_grants unique-key swap + approved-owner partial
         // unique index, and the two authority tables/indexes.
         37 => add_sqlite_bot_authority_schema(db).await,
-        38 => add_sqlite_task_handle_lookup(db).await,
+        38 => Ok(()), // Retain the published history slot without changing delivery storage.
         39 => {
             let steps = bcs_db_api::split_sql_statements(include_str!("../../../../migrations/sqlite/039_bot_a2a.sql"))
                 .into_iter()

@@ -1,23 +1,25 @@
 import type { BotEditorSkill } from '@/domain/botEditor';
-import type { ConversationSessionRequestRange } from '@/domain/conversation';
-import type { BotHealthCapability } from '@/domain/botHealthCheck';
 import type {
+  CodingBotRestoredSessionItem,
+  CodingBotSessionArchiveAvailability,
   CodingBotSessionArchiveItem,
+  CodingBotSessionArchivePreviewMessage,
+  CodingBotSessionArchivePreviewResult,
   CodingBotSessionArchiveRestoreRequestSummary,
   CodingBotSessionArchiveRestoreStatus,
   CodingBotSessionArchiveSource,
-  CodingBotSessionArchiveAvailability,
-  CodingBotSessionArchivePreviewMessage,
-  CodingBotSessionArchivePreviewResult,
-  CodingBotRestoredSessionItem,
   ConversationSessionArchiveListState,
+  ConversationSessionRequestRange,
 } from '@/domain/conversation';
 import type { SessionStatusPresentation } from '@/domain/conversation/sessionStatusProtocol';
 import type { NavigationItem } from '@/shell/navigation';
 import type { RouteMeta } from '@/shell/routeMeta';
 import type { ComponentType } from 'react';
 import type { ConversationComposerProps } from './conversationComposer';
+import type { PerfTelemetry, TrackerAdapter } from './telemetry';
 import type { UserMessagePresenter } from './userMessagePresentation';
+
+export type { PerfTelemetry, TrackerAdapter } from './telemetry';
 
 export interface BotEditorPanelContext {
   botId: string;
@@ -35,23 +37,6 @@ export interface BotEditorPanelExtension {
 }
 
 export type CapabilityStatus = 'available' | 'unsupported';
-
-/**
- * SPM 埋点上报 adapter（add-spm-tracking）。
- * 开源侧消费方只经 `Tracert` facade（src/utils/tracert.ts）传「语义点位常量」
- * （src/tracking/points.ts 声明，值为平台注册的中文点位名），不出现任何 SPM 码；
- * Open Core 默认 no-op（不上报、不加载任何 SDK），internal overlay 注入真实实现
- * （语义常量 → c/d 码映射由 overlay 的 src/internal/tracking 维护，经 window.Tracert 上报）。
- * 接口必须全同步吞错：埋点失败绝不影响业务主流程。
- */
-export interface TrackerAdapter {
-  /** 手动点击上报；params 为平台点位注册过的扩展参数（bot_id/session_id 等）。 */
-  click: (pointKey: string, params?: Record<string, unknown>) => void;
-  /** 手动/区块曝光上报；页面级 PV 由 B 位机制自动采集，不走本接口。 */
-  expo: (pointKey: string, params?: Record<string, unknown>) => void;
-  /** 运行期重配（如临时切换 B 位；常规流程由插件按路由 spmBPos 自动维护，业务不主动调用）。 */
-  config: (options: Record<string, unknown>) => void;
-}
 
 export interface CapabilityResult<T> {
   status: CapabilityStatus;
@@ -429,6 +414,8 @@ export interface CodingBotConversationHostProps {
   publishId?: string | number;
   /** 服务 Bot 发布元数据;必须与 publishId 成对出现。 */
   stage?: 'verify' | 'online';
+  /** Explicit service instance, shared with the host session-list range. */
+  deviceUuid?: string;
   /** Embedded 模式是唯一支持的宿主形态,由 Open 边界固定传入。 */
   mode: 'embed';
 }
@@ -477,13 +464,13 @@ export type CodingBotSessionActionResult =
   | { ok: false; message: string; code?: CodingBotSessionActionErrorCode };
 
 export type {
+  CodingBotRestoredSessionItem,
   CodingBotSessionArchiveItem,
+  CodingBotSessionArchivePreviewMessage,
+  CodingBotSessionArchivePreviewResult,
   CodingBotSessionArchiveRestoreRequestSummary,
   CodingBotSessionArchiveRestoreStatus,
   CodingBotSessionArchiveSource,
-  CodingBotRestoredSessionItem,
-  CodingBotSessionArchivePreviewMessage,
-  CodingBotSessionArchivePreviewResult,
   ConversationSessionArchiveListState,
 };
 
@@ -508,9 +495,7 @@ export interface CodingBotSessionArchiveListResultOk {
   restoreAvailability: CodingBotSessionArchiveAvailability;
 }
 
-export type CodingBotSessionArchiveListResult =
-  | CodingBotSessionArchiveListResultOk
-  | { ok: false; message: string };
+export type CodingBotSessionArchiveListResult = CodingBotSessionArchiveListResultOk | { ok: false; message: string };
 
 export interface CodingBotSessionArchiveRestoreInput {
   botId: string;
@@ -554,9 +539,7 @@ export interface CodingBotRestoredSessionListResultOk {
   items: CodingBotRestoredSessionItem[];
 }
 
-export type CodingBotRestoredSessionListResult =
-  | CodingBotRestoredSessionListResultOk
-  | { ok: false; message: string };
+export type CodingBotRestoredSessionListResult = CodingBotRestoredSessionListResultOk | { ok: false; message: string };
 
 export interface CodingBotSessionStatusQueryInput {
   /** The sidebar/compound Bot identity used by the conversation store. */
@@ -662,6 +645,7 @@ export interface BotModelBadgeContext {
 }
 
 export interface AppCapabilities {
+  resolveRoutineExtension?: import('./routines').ResolveRoutineExtension;
   /** Optional deployment preparation for a cloud Coding Bot's draft/default restart.
    * Returns extra_configs additions; rejection aborts restart. Never called for
    * local bots, engine-only actions, or published-service lifecycle restarts.
@@ -695,9 +679,12 @@ export interface AppCapabilities {
   /** 任务副屏 V2 会话联动(P4,spec §3.2):跳转到任务节点关联会话;Open Core 默认站内会话路由。 */
   navigateToConversation: (target: TaskSessionJumpTarget) => CapabilityResult<null>;
   getRuntimeRouteRedirect: (context: RuntimeRouteContext) => CapabilityResult<string | null>;
-  getBotHealthCapability: () => CapabilityResult<BotHealthCapability>;
   /** Whether the deployment provides the session recovery API. Unavailable when omitted. */
   getSessionRecoveryEnabled?: () => CapabilityResult<boolean>;
+  /** Deployment-specific practice guide and service Bot contacts for recovery settings. */
+  getSessionRecoverySettingsGuide?: () => CapabilityResult<{ practiceUrl: string; serviceContacts: string }>;
+  /** Conversation host for the recovery target environment; omitted hosts keep same-origin routing. */
+  getSessionRecoveryConversationOrigin?: (environment: 'pre' | 'prod') => CapabilityResult<string | undefined>;
   getCurrentOpenApiUserId: (context?: CurrentUserContext) => CapabilityResult<string | undefined>;
   /**
    * 当前登录 human 身份（花名/头像/在线）。Open Core 默认读 workspaceStore.identities
@@ -958,4 +945,10 @@ export interface AppCapabilities {
    * 消费方统一经 `Tracert` facade 调用，禁止业务代码直取本 capability。
    */
   trackerAdapter: TrackerAdapter;
+  /**
+   * 性能打点桥（见 `PerfTelemetry`）。Open Core 默认 no-op（actionStart 返回 null，
+   * 调用方持 null 句柄即可跳过全部后续标记）；internal overlay 注入真实采集实现。
+   * 消费语义与 `Tracert` 同规：打点失败绝不影响业务主流程，页面/动作归因由实现方自持。
+   */
+  perfTelemetry: PerfTelemetry;
 }

@@ -139,6 +139,7 @@ CollaborationTemplateListEnvelope:
       type: string
     data:
       $ref: "#/CollaborationTemplateListData"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -177,6 +178,7 @@ CollaborationTemplateDetailEnvelope:
       type: string
     data:
       $ref: "#/CollaborationTemplateDetail"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 

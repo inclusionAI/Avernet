@@ -223,15 +223,15 @@ it('queries full assignment intent and replaces the receipt with one confirmed t
 });
 
 
-it('stops a task resolved from a receipt with its complete intent instead of a Bot abort', async () => {
-  const intentId = `bcs_intent_${'12345678'.repeat(4)}`;
+it.each(['legacy', 'direct'])('stops a %s task using its complete handle', async (mode) => {
+  const intentId = mode === 'direct' ? '12345678-1234-4123-8123-123456789abc' : `bcs_intent_${'12345678'.repeat(4)}`;
   jest.mocked(queryWorkerTasks).mockResolvedValue([{ ref: intentId, status: 'running', running_s: 2 }]);
   jest.mocked(cancelWorkerTask).mockResolvedValue({ ref: intentId, status: 'cancelled' });
   const messages = [{ id: 'request', role: 'user', content: '派发' }, {
     id: 'manager', role: 'assistant', content: '', createdAt: Date.now(),
     blocks: [{ type: 'tool_execution', steps: [{ id: 'tool', tool: 'bcs_assign_task', status: 'success',
       input: JSON.stringify({ target_bot: 'ray', message: '检查日志' }),
-      output: JSON.stringify({ __bcs_coordination__: true, v: 2, tool: 'bcs_assign_task', status: 'stored', intent_id: intentId }),
+      output: JSON.stringify(mode === 'direct' ? { task_id: intentId, task_ref: 'T-12345678', status: 'dispatched' } : { __bcs_coordination__: true, v: 2, tool: 'bcs_assign_task', status: 'stored', intent_id: intentId }),
     }] }],
   }] as never;
   render(<ManagerWorkerTasks session={session} messages={messages} />);

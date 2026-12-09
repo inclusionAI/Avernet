@@ -1,16 +1,26 @@
 import { Button } from '@/components/ui/Button';
-import { Switch } from '@/components/ui/Switch';
-import { MANAGEMENT_WRITE_REASON, managementReasons, managementTime } from '@/domain/taskEscortParity/management';
-import type { ManagementRecordKind } from '@/domain/taskEscortParity/managementTypes';
+import { managementReasons, managementTime } from '@/domain/taskEscortParity/management';
+import type { ManagementJob, ManagementPolicy, ManagementRecordKind } from '@/domain/taskEscortParity/managementTypes';
+import type { ManagementPolicyWrite } from '@/domain/taskEscortParity/managementWriteTypes';
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
+import { useManagementMutation } from '@/hooks/taskEscortParity/useManagementMutation';
 import { useTaskEscortManagementResource } from '@/hooks/taskEscortParity/useTaskEscortManagement';
 import { managementService } from '@/services/taskEscortParity/managementService';
-import { useCallback, useId, useState } from 'react';
+import { ManagementWriteError, managementWrites } from '@/services/taskEscortParity/managementWrites';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { ManagementAutomationHistory } from './ManagementAutomationHistory';
-import { ManagementJobRecord } from './ManagementJobRecord';
-import { DisabledWrite, Fields, ReadState, yesNo } from './ManagementPrimitives';
+import {
+  ManagementAutomationPolicy,
+  type AutomationPolicyChanges,
+  type AutomationPolicySection,
+} from './ManagementAutomationPolicy';
+import { ManagementJobRecord, automationRetryLabel } from './ManagementJobRecord';
+import { Fields, ReadState } from './ManagementPrimitives';
 
-export function ManagementAutomation({ context }: { context: TaskEscortParityContext }) {
+function AutomationContent({ context }: { context: TaskEscortParityContext }) {
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [lastPolicy, setLastPolicy] = useState<ManagementPolicy | null>(null);
+  const [feedbackTarget, setFeedbackTarget] = useState<{ section: AutomationPolicySection; retry?: true }>();
   const [history, setHistory] = useState<ManagementRecordKind | null>(null);
   const policyRead = useCallback(
     (signal: AbortSignal) => managementService.policy(context.workflowId, context.userId!, signal),
@@ -22,9 +32,102 @@ export function ManagementAutomation({ context }: { context: TaskEscortParityCon
   );
   const policy = useTaskEscortManagementResource(context, 'automation:policy', policyRead);
   const status = useTaskEscortManagementResource(context, 'automation:status', statusRead, history !== null);
-  const reasonId = useId(),
-    historyId = useId();
-  const p = policy.data;
+  const mutation = useManagementMutation(context);
+  const historyId = useId();
+  const { data: p } = policy;
+  useEffect(() => {
+    // Keep already-open history mounted during policy reconciliation; only a fresh read enables writes.
+    if (p) setLastPolicy(p);
+  }, [p]);
+  const { success, clear } = mutation;
+  useEffect(() => {
+    if (!success) return;
+    const timer = setTimeout(clear, 2500);
+    return () => clearTimeout(timer);
+  }, [success, clear]);
+  const displayedPolicy = p ?? lastPolicy;
+  const { workflowId, userId } = context;
+  const unavailable = !context.ready || !userId?.trim() || !workflowId || mutation.pending || !p;
+  const eligibleJobs = new Map(status.data?.retryableJobs?.map((job) => [job.id, automationRetryLabel(job)]));
+  const canRetry = (job: ManagementJob) => {
+    const label = automationRetryLabel(job);
+    return label !== null && eligibleJobs.get(job.id) === label;
+  };
+  const refreshRecords = () => {
+    status.refresh();
+    setHistoryRevision((revision) => revision + 1);
+  };
+  const refreshPolicy = () => {
+    policy.refresh();
+    refreshRecords();
+  };
+  const save = (
+    changes: AutomationPolicyChanges,
+    section: AutomationPolicySection,
+    success: string,
+    clearSavedDraft?: () => void,
+  ) => {
+    if (unavailable || !userId || !p) return;
+    const input: ManagementPolicyWrite = {
+      enabled: p.enabled,
+      autoDraft: p.autoDraft,
+      dailyTime: p.dailyTime,
+      dailyConfigured: p.dailyConfigured,
+      expectedVersion: p.version,
+      ...changes,
+    };
+    void mutation.run(
+      async (signal) => {
+        setFeedbackTarget({ section });
+        try {
+          await managementWrites.savePolicy(workflowId, userId, input, signal);
+        } catch (error) {
+          // Even a lost receipt can follow a committed write; do not submit again against the old versions.
+          if (!signal.aborted) refreshPolicy();
+          throw error;
+        }
+      },
+      success,
+      () => {
+        clearSavedDraft?.();
+        refreshPolicy();
+      },
+    );
+  };
+  const retry = (job: ManagementJob, section: ManagementRecordKind) => {
+    if (unavailable || !userId || history !== section || !canRetry(job)) return;
+    void mutation.run(async (signal) => {
+      setFeedbackTarget({ section, retry: true });
+      try {
+        await managementWrites.retryAutomation(workflowId, userId, { jobId: job.id }, signal);
+      } catch (error) {
+        if (error instanceof ManagementWriteError && error.status === 409) {
+          throw new ManagementWriteError('该任务当前不可重试，请查看更新后的记录', 409);
+        }
+        throw error;
+      } finally {
+        // A rejected/unknown outcome may also have changed the server's retry range.
+        if (!signal.aborted) refreshRecords();
+      }
+    }, '本条任务已加入重试队列，请在对应记录查看进度');
+  };
+  const feedback = (section: AutomationPolicySection) => {
+    if (feedbackTarget?.section !== section) return null;
+    if (mutation.pending) return <p role="status">{feedbackTarget.retry ? '正在提交本条重试…' : '正在保存设置…'}</p>;
+    if (mutation.error)
+      return (
+        <p role="alert" className="text-destructive">
+          {mutation.error}
+        </p>
+      );
+    if (mutation.success)
+      return (
+        <p role="status" className="text-muted-foreground">
+          {mutation.success}
+        </p>
+      );
+    return null;
+  };
   const historyButton = (kind: ManagementRecordKind, label: string) => (
     <Button
       variant="link"
@@ -43,95 +146,27 @@ export function ManagementAutomation({ context }: { context: TaskEscortParityCon
           key={kind}
           context={context}
           kind={kind}
-          retryableJobs={status.data?.retryableJobs ?? null}
+          revision={historyRevision}
+          canRetry={canRetry}
+          retryDisabled={unavailable}
+          onRetry={(job) => retry(job, kind)}
+          onRefresh={refreshRecords}
         />
       </div>
     );
   return (
     <div className="space-y-4">
       <ReadState resource={policy} />
-      {p && (
-        <>
-          <Fields
-            fields={[
-              [
-                '自动任务执行环境',
-                p.executionEnvironment === null ? '未记录' : p.executionEnvironment === 'pre' ? '预发' : '生产',
-              ],
-              ['策略来源', { database: '数据库', environment: '环境配置', default: '服务端默认配置' }[p.source]],
-              ['配置版本', p.version],
-              ['更新时间', managementTime(p.updatedAtMs)],
-            ]}
-          />
-          <p id={reasonId} className="text-muted-foreground">
-            {MANAGEMENT_WRITE_REASON}；所有设置仅显示服务端当前值，不会即时保存、触发分析、生成草稿或发送通知。
-          </p>
-          <section aria-label="自动分析设置" className="space-y-3 rounded-xl border border-border p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="text-sm font-medium">自动分析</h3>
-              {historyButton('analysis', '查看自动分析记录')}
-            </div>
-            <div className="flex items-center gap-3">
-              <Switch aria-label="自动分析" checked={p.enabled} disabled aria-describedby={reasonId} />
-              <span>{p.enabled ? '已开启' : '已关闭'}</span>
-            </div>
-            <p className="text-muted-foreground">
-              失败后分析问题并生成建议，不修改工作流。已有任务状态以真实记录为准。
-            </p>
-            <h4 className="font-medium">每日草稿计划</h4>
-            <Fields
-              fields={[
-                ['计划状态', p.dailyConfigured ? (p.enabled ? '已配置并开启' : '已配置，当前暂停') : '尚未启用'],
-                ['每日执行时间', p.dailyTime],
-                ['时区', p.timezone],
-                [
-                  '最低影响',
-                  p.minimumImpact === null ? '未记录' : p.minimumImpact === 'high' ? '高等及以上' : '中等及以上',
-                ],
-              ]}
-            />
-            <DisabledWrite>保存每日草稿计划</DisabledWrite>
-            {historyPanel('analysis')}
-          </section>
-          <section aria-label="自动优化" className="space-y-3 rounded-xl border border-border p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="text-sm font-medium">自动优化</h3>
-              {historyButton('optimization', '查看自动优化记录')}
-            </div>
-            <div className="flex items-center gap-3">
-              <Switch aria-label="自动生成优化草稿" checked={p.autoDraft} disabled aria-describedby={reasonId} />
-              <span>自动生成优化草稿：{yesNo(p.autoDraft)}</span>
-            </div>
-            <p className="text-muted-foreground">
-              按每日计划从已有合格建议生成草稿，仍需人工审阅确认发布，不会自动部署。
-              {!p.enabled && '自动分析已关闭；已有任务继续核对。'}
-            </p>
-            <DisabledWrite>保存自动优化设置</DisabledWrite>
-            {historyPanel('optimization')}
-          </section>
-          <section aria-label="进化任务通知" className="space-y-3 rounded-xl border border-border p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="text-sm font-medium">进化任务通知</h3>
-              {historyButton('notification', '查看通知异常')}
-            </div>
-            <Fields
-              fields={[
-                [
-                  '通知人（工号）',
-                  p.notificationRecipients === null
-                    ? '未记录'
-                    : p.notificationRecipients.length
-                    ? p.notificationRecipients.join('、')
-                    : '未指定（按服务端负责人策略）',
-                ],
-                ['通知配置版本', p.notificationVersion],
-              ]}
-            />
-            <p className="text-muted-foreground">手动和自动优化任务完成或失败的通知，不依赖自动分析开关。</p>
-            <DisabledWrite>保存通知人</DisabledWrite>
-            {historyPanel('notification')}
-          </section>
-        </>
+      {!p && lastPolicy && <p className="text-muted-foreground">以下设置为上次读取的值，刷新完成后才能修改。</p>}
+      {displayedPolicy && (
+        <ManagementAutomationPolicy
+          policy={displayedPolicy}
+          disabled={unavailable}
+          save={save}
+          historyButton={historyButton}
+          historyPanel={historyPanel}
+          feedback={feedback}
+        />
       )}
       {history !== null && (
         <section aria-label="自动化状态快照" className="space-y-3 rounded-xl border border-border bg-muted p-4">
@@ -170,13 +205,7 @@ export function ManagementAutomation({ context }: { context: TaskEscortParityCon
                     <ul className="space-y-3">
                       {status.data.jobs.map((job) => (
                         <li key={job.id} className="space-y-2 rounded-lg border border-border p-3">
-                          <ManagementJobRecord
-                            workflowId={context.workflowId}
-                            job={job}
-                            retryable={
-                              status.data?.retryableJobs?.some((candidate) => candidate.id === job.id) === true
-                            }
-                          />
+                          <ManagementJobRecord workflowId={workflowId} job={job} />
                         </li>
                       ))}
                     </ul>
@@ -190,7 +219,7 @@ export function ManagementAutomation({ context }: { context: TaskEscortParityCon
                     <ul className="space-y-3">
                       {status.data.retryableJobs.map((job) => (
                         <li key={job.id} className="space-y-2 rounded-lg border border-border p-3">
-                          <ManagementJobRecord workflowId={context.workflowId} job={job} retryable />
+                          <ManagementJobRecord workflowId={workflowId} job={job} />
                         </li>
                       ))}
                     </ul>
@@ -226,5 +255,15 @@ export function ManagementAutomation({ context }: { context: TaskEscortParityCon
         </section>
       )}
     </div>
+  );
+}
+
+export function ManagementAutomation({ context }: { context: TaskEscortParityContext }) {
+  // Also reset local inputs if this panel is mounted without the keyed ManagementPage.
+  return (
+    <AutomationContent
+      key={JSON.stringify([context.scopeKey, context.workflowId, context.userId, context.ready])}
+      context={context}
+    />
   );
 }

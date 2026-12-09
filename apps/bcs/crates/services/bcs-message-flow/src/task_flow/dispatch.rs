@@ -4,14 +4,57 @@ pub async fn handle_task_dispatch(
     flow: &BcsMessageFlow,
     cmd: TaskDispatchCommand,
 ) -> ServiceResult<TaskDispatchOutcome> {
-    dispatch(flow, cmd, false).await
+    dispatch(flow, cmd, Origin::Coordination).await
+}
+
+pub(crate) async fn dispatch_coordination_echo(
+    flow: &BcsMessageFlow, cmd: TaskDispatchCommand, parent: &bcs_service_api::BotEventCommand, invocation: &str,
+) -> ServiceResult<TaskDispatchOutcome> {
+    dispatch(flow, cmd, Origin::CoordinationEcho { parent, invocation }).await
 }
 
 pub(crate) async fn dispatch_native(flow: &BcsMessageFlow, cmd: TaskDispatchCommand) -> ServiceResult<TaskDispatchOutcome> {
-    dispatch(flow, cmd, true).await
+    dispatch(flow, cmd, Origin::Native).await
 }
 
-async fn dispatch(flow: &BcsMessageFlow, mut cmd: TaskDispatchCommand, native: bool) -> ServiceResult<TaskDispatchOutcome> {
+#[derive(Clone, Copy)]
+pub(super) enum Origin<'a> {
+    Coordination,
+    CoordinationEcho { parent: &'a bcs_service_api::BotEventCommand, invocation: &'a str },
+    Native,
+    Session,
+}
+
+impl Origin<'_> {
+    pub(super) fn after_submission(self, error: ServiceError) -> ServiceError {
+        if matches!(self, Self::Session) {
+            ServiceError::InternalError(format!("task submission outcome uncertain: {error}"))
+        } else {
+            error
+        }
+    }
+}
+
+pub(super) async fn resolve_target(flow: &BcsMessageFlow, group: &Group, selector: &str) -> Option<Participant> {
+    if let Some(target) = group.participants.iter().find(|p| p.bot_uuid == selector)
+        .or_else(|| group.participants.iter().find(|p| p.bot_name.as_deref() == Some(selector))) {
+        return Some(target.clone());
+    }
+    for p in group.participants.iter().filter(|p| p.is_bot()) {
+        if flow.registry.get(&p.bot_uuid).await.is_some_and(|bot| bot.capabilities.name.as_deref() == Some(selector)) {
+            return Some(p.clone());
+        }
+    }
+    None
+}
+
+async fn target_caller_enabled(flow: &BcsMessageFlow, bot_id: &str) -> ServiceResult<bool> {
+    let Some(deps) = flow.caller_admission.as_ref() else { return Ok(false); };
+    Ok(deps.control_plane.get_caller_configuration(bot_id, &bcs_config::resolve_env_str()).await?
+        .and_then(|config| config.snapshot).is_some_and(|snapshot| snapshot.caller_identity.enabled))
+}
+
+pub(super) async fn dispatch(flow: &BcsMessageFlow, mut cmd: TaskDispatchCommand, origin: Origin<'_>) -> ServiceResult<TaskDispatchOutcome> {
     let (group_id, manager_session_id) = task_dispatch_scope(&cmd.group_id, &cmd.payload);
     let mut group = flow
         .group
@@ -40,26 +83,13 @@ async fn dispatch(flow: &BcsMessageFlow, mut cmd: TaskDispatchCommand, native: b
         }
     }
 
-    // Resolve target bot: match by bot_uuid first, then bot_name.
-    // If neither matches, fall back to registry capabilities.name.
-    let mut target = group
-        .participants
-        .iter()
-        .find(|participant| {
-            participant.bot_uuid == cmd.target_bot_id
-                || participant.bot_name.as_deref() == Some(cmd.target_bot_id.as_str())
-        })
-        .cloned();
-    if target.is_none() {
-        for p in group.participants.iter().filter(|p| p.is_bot()) {
-            if let Some(bot) = flow.registry.get(&p.bot_uuid).await {
-                if bot.capabilities.name.as_deref() == Some(cmd.target_bot_id.as_str()) {
-                    target = Some(p.clone());
-                    break;
-                }
-            }
-        }
-    }
+    let target = if matches!(origin, Origin::Session) {
+        // Preflight already checked Caller configuration for this canonical UUID.
+        // If membership changes, a name alias must never substitute another Worker.
+        group.participants.iter().find(|p| p.is_bot() && p.bot_uuid == cmd.target_bot_id).cloned()
+    } else {
+        resolve_target(flow, &group, &cmd.target_bot_id).await
+    };
     let Some(target) = target else {
         emit_unknown_task_target_notice(flow, &group, &group_id, manager_session_id.as_deref(), &cmd.target_bot_id).await;
         return Err(crate::task_rejection::reject(flow, &cmd, ServiceError::BotNotFound(cmd.target_bot_id.clone())).await);
@@ -93,18 +123,13 @@ async fn dispatch(flow: &BcsMessageFlow, mut cmd: TaskDispatchCommand, native: b
     };
     let message = task_message(&cmd.payload);
     let manager_session_id = manager_session_id.unwrap_or_else(|| group_id.clone());
-    // Read failures cannot select Owner. Resolve the canonical target first;
-    // model names, arbitrary parent fields and the latest session speaker
-    // never supply Caller authority.
-    let native_caller_enabled = if native {
-        match flow.caller_admission.as_ref() {
-            Some(deps) => deps.control_plane.get_caller_configuration(
-                &target_bot_id, &bcs_config::resolve_env_str()).await?
-                .and_then(|v| v.snapshot).is_some_and(|v| v.caller_identity.enabled),
-            None => false,
-        }
+    // Classify the resolved Bot, not a model-supplied alias or the parent Run.
+    // The same read decides whether to derive lineage and how to mark admission.
+    // A read failure must not select the ordinary transport.
+    let caller_enabled = if matches!(origin, Origin::Native | Origin::CoordinationEcho { .. }) {
+        target_caller_enabled(flow, &target_bot_id).await?
     } else { false };
-    if native_caller_enabled {
+    if matches!(origin, Origin::Native) && caller_enabled {
         cmd.caller_delegation = Some(flow.native_tasks.assignment(flow, &cmd,
             &group_id, &manager_session_id, &target_bot_id).await?);
     }
@@ -148,6 +173,19 @@ async fn dispatch(flow: &BcsMessageFlow, mut cmd: TaskDispatchCommand, native: b
         };
         Some(requested.clamp(policy.task_timeout_min_s, policy.task_timeout_max_s))
     } else { None };
+    if let Origin::CoordinationEcho { parent, invocation } = origin {
+        // An Owner Worker takes a normal task even when the Manager carries
+        // a live Caller lineage. Do not resolve or reserve Caller material
+        // for that hop, or try to issue an execution proof for it later.
+        cmd.caller_delegation = if caller_enabled {
+            let assignment = crate::caller_delegation::prepare_assignment(flow, parent, invocation, &target_bot_id).await?
+                .ok_or_else(|| ServiceError::InvalidOperation {
+                    message: "CALLER_EXECUTION_UNAVAILABLE: Caller Worker requires trusted parent identity".into(),
+                    request_id: None,
+                })?;
+            Some(assignment)
+        } else { None };
+    }
     if let Some(drain) = crate::queued_task::admission_mode(flow, &group, &manager_session_id, &target_bot_id).await? {
         let driver = group.participants.iter().find(|p| p.bot_uuid == cmd.driver_bot_id)
             .ok_or_else(|| crate::queued_task::error("task manager missing"))?;
@@ -163,22 +201,13 @@ async fn dispatch(flow: &BcsMessageFlow, mut cmd: TaskDispatchCommand, native: b
         // the trusted coordination edge's non-secret parent/invocation and
         // issuance purpose; no separate child registration or lifecycle.
         if let Some(delegation) = cmd.caller_delegation.as_ref() {
-            // Target's own caller configuration decides the issuance
-            // purpose (spec §8.3, review P1-2): the SAME per-target read
-            // web_send performs (control-plane enabled snapshot).
-            // Caller-enabled Worker → Execution identity; an absent or
-            // disabled config → DelegationOnly middle-hop — never a
-            // blanket purpose either way.
-            let target_caller_enabled = if native_caller_enabled { true } else { match flow.caller_admission.as_ref() {
-                Some(deps) => deps
-                    .control_plane
-                    .get_caller_configuration(&target_bot_id, &bcs_config::resolve_env_str())
-                    .await?
-                    .and_then(|config| config.snapshot)
-                    .is_some_and(|snapshot| snapshot.caller_identity.enabled),
-                None => false,
-            }};
-            let purpose = if target_caller_enabled { "execution" } else { "delegation_only" };
+            // Native and echo admission already read the canonical target.
+            // Preserve the existing contract for pre-derived commands.
+            let execution = match origin {
+                Origin::Native | Origin::CoordinationEcho { .. } => caller_enabled,
+                _ => target_caller_enabled(flow, &target_bot_id).await?,
+            };
+            let purpose = if execution { "execution" } else { "delegation_only" };
             for target in admission.targets.iter_mut() {
                 if let Value::Object(map) = &mut target.semantic_projection_json {
                     map.insert("caller_required".into(), Value::Bool(true));
@@ -217,7 +246,7 @@ async fn dispatch(flow: &BcsMessageFlow, mut cmd: TaskDispatchCommand, native: b
             target.run_id = Some(uuid::Uuid::new_v4().to_string());
         }
         let real_run_id = admission.targets.first().and_then(|t| t.run_id.clone());
-        let committed_row = output::admit_queued_dispatch(flow, &group, admission).await?;
+        let committed_row = output::admit_queued_dispatch(flow, &group, admission, origin).await?;
         if let (Some(port), Some(row), Some(intent_id)) = (
             flow.coordination_intents.as_ref(), committed_row.as_ref(),
             cmd.payload.get("assignment_intent_id").and_then(Value::as_str),
@@ -236,7 +265,7 @@ async fn dispatch(flow: &BcsMessageFlow, mut cmd: TaskDispatchCommand, native: b
         // stays fail-closed exactly like relay-disabled deployments (the
         // row converges IdentityUnavailable later, nothing upgrades it).
         if let Some(relay) = flow.caller_relay.as_ref() {
-            if !native && cmd.caller_delegation.is_some()
+            if matches!(origin, Origin::Coordination | Origin::CoordinationEcho { .. }) && cmd.caller_delegation.is_some()
                 && relay.allows_relay_edge(&cmd.driver_bot_id, &target_bot_id)
             {
                 match (flow.caller_admission.as_ref(), committed_row.as_ref(),
@@ -296,7 +325,7 @@ async fn dispatch(flow: &BcsMessageFlow, mut cmd: TaskDispatchCommand, native: b
                 ("session_id".into(), serde_json::json!(entry.session_id)),
                 ("status".into(), serde_json::json!("queued")),
                 ("assignment".into(), serde_json::json!({"content_type":"text/plain", "size_bytes":message.len(), "text":message, "truncated":false})),
-            ])).await?;
+            ])).await.map_err(|e| origin.after_submission(e))?;
         emit_task_ledger_status(flow, &group, &group_id, Some(&manager_session_id), &cmd.driver_bot_id).await;
         return Ok(TaskDispatchOutcome { task_id:effective_task_id, status:"queued".into(),
             real_run_id,
@@ -413,6 +442,14 @@ async fn dispatch(flow: &BcsMessageFlow, mut cmd: TaskDispatchCommand, native: b
             crate::task_failure::finish_legacy(flow, &effective_task_id, false, "未能连接到 Worker，任务尚未开始执行。").await?;
             return Err(if cmd.payload.get("assignment_intent_id").and_then(Value::as_str).is_some() {
                 crate::task_rejection::reported_failure(error.to_string())
+            } else if matches!(origin, Origin::Session) {
+                match error {
+                    ServiceError::BotNotFound(_) | ServiceError::Forbidden(_) | ServiceError::Unauthorized(_)
+                        | ServiceError::InvalidOperation { .. } => error,
+                    _ => ServiceError::InvalidOperation {
+                        message: "unable to resolve worker delivery target".into(), request_id: Some(effective_task_id),
+                    },
+                }
             } else { error });
         }
     };
@@ -500,7 +537,7 @@ async fn dispatch(flow: &BcsMessageFlow, mut cmd: TaskDispatchCommand, native: b
                     Some(target_bot_id.clone()),
                     &effective_task_id,
                 )
-                .await?;
+                .await.map_err(|e| origin.after_submission(e))?;
             }
             result
         }
@@ -550,7 +587,7 @@ async fn dispatch(flow: &BcsMessageFlow, mut cmd: TaskDispatchCommand, native: b
                 &cmd.driver_bot_id,
             )
             .await;
-            return Err(error);
+            return Err(origin.after_submission(error));
         }
     };
 

@@ -62,6 +62,7 @@ class TodoArtifactRecord:
     creator: str
     created_at: datetime
     updated_at: datetime
+    stage_code: str | None = None
 
 
 @dataclass(frozen=True)

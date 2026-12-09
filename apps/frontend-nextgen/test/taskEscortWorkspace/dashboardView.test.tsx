@@ -76,7 +76,7 @@ beforeEach(() => {
   hook.mockReturnValue(state() as any);
 });
 it('renders genuine admin dashboard sections and actual aggregate values, not sample lists/tabs/mode banners', () => {
-  const scope = { key: 'user:space', ready: true };
+  const scope = { key: 'user:97', spaceId: '97', userId: 'user', ready: true };
   render(<Dashboard demo={demo} scope={scope} />);
   expect(hook).toHaveBeenCalledWith(scope, '7d');
   expect(screen.getByRole('heading', { name: '管理员数据大盘' })).toBeTruthy();
@@ -91,7 +91,7 @@ it('renders genuine admin dashboard sections and actual aggregate values, not sa
   expect(screen.getByRole('img', { name: /运行质量趋势/ })).toBeTruthy();
   expect(screen.getByRole('table', { name: '工作流列表' })).toBeTruthy();
   expect(screen.queryByText(/研发效能|模拟快照|演示模式|样本不应渲染|99999/)).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '进入任务护航' }));
+  fireEvent.click(screen.getByRole('button', { name: '进入工作流' }));
   expect(demo.navigate).toHaveBeenCalledWith('workbench');
   fireEvent.click(screen.getByRole('button', { name: '今天' }));
   expect(demo.setPeriod).toHaveBeenCalledWith('today');

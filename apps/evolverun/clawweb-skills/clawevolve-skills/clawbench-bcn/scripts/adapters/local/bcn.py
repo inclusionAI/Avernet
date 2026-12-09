@@ -23,11 +23,12 @@ class BcnAdapter:
             raise RuntimeError(f"BCS CLI {args[0]} failed (exit {result.returncode}); inspect local service health/auth")
         return json.loads(result.stdout) if as_json else result.stdout
 
-    def create(self, members, prompt, topic, entry_member="ceo"):
+    def create(self, members, prompt, topic, entry_member="ceo", strategy="manager-worker"):
         if entry_member not in members:
             raise ValueError("Entry member is not in the team")
         # CreateGroup CLI prints labelled fields even with --json. No mutation retries.
-        output = self.call("create-group", "--manager", members[entry_member], "--participants",
+        flag = "--driver" if strategy == "peer-to-peer" else "--manager"
+        output = self.call("create-group", flag, members[entry_member], "--participants",
                            ",".join(v for k, v in members.items() if k != entry_member),
                            "--context", prompt, "--topic", topic, as_json=False)
         group = re.search(r"^\s*ID: (\S+)\s*$", output, re.M)

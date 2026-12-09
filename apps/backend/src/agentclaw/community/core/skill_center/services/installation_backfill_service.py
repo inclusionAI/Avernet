@@ -56,6 +56,7 @@ class InstallationBackfillService(InstallationBackfillServiceProtocol):
             bot_id=bot_id,
             owner_id=stable_resource_owner_id(bot),
             env=str(bot["env"]),
+            staff_id=str(bot.get("owner_id") or ""),
             engine_type=bot_engine_type(bot),
             default_engine_types=bot_default_engine_types(bot),
         )

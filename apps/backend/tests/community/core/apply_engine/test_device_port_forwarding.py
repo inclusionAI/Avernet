@@ -45,10 +45,11 @@ from agentclaw.community.core.apply_engine.resource_files import (
 from agentclaw.community.core.apply_engine.skill_package_upload import (
     DeviceSkillPackageUpload,
 )
-from agentclaw.community.core.ports.activation_port import ActivationPort
-from agentclaw.community.core.ports.identity_file_port import IdentityFilePort
-from agentclaw.community.core.ports.resource_file_port import ResourceFilePort
+from agentclaw.community.core.ports.activation_port import ActivationPort, DeferredSkillRemovalPort
+from agentclaw.community.core.ports.identity_file_port import IdentityFileSnapshotPort
+from agentclaw.community.core.ports.resource_file_port import ResourceFilePort, WorkspaceClearPort
 from agentclaw.community.core.ports.skill_package_upload_port import (
+    BatchLocalSkillDeletePort,
     BatchSkillPackageUploadPort,
     SkillPackageUploadPort,
 )
@@ -108,18 +109,20 @@ def _port_methods(port) -> list[str]:
 #: typed by a port and bound to a delegate on the ARCA path.
 _DEVICE_IMPLS = [
     (ActivationPort, DeviceActivation),
-    (IdentityFilePort, DeviceIdentity),
+    (IdentityFileSnapshotPort, DeviceIdentity),
     (ResourceFilePort, DeviceResource),
 ]
 
 _DEVICE_SURFACES = [
-    *_DEVICE_IMPLS,
-    (BatchSkillPackageUploadPort, DeviceSkillPackageUpload),
+    ((ActivationPort, DeferredSkillRemovalPort), DeviceActivation),
+    ((IdentityFileSnapshotPort,), DeviceIdentity),
+    ((ResourceFilePort, WorkspaceClearPort), DeviceResource),
+    ((BatchSkillPackageUploadPort, BatchLocalSkillDeletePort), DeviceSkillPackageUpload),
 ]
 
 _CASES = [
     pytest.param(port, impl, method, id=f"{impl.__name__}.{method}")
-    for port, impl in _DEVICE_IMPLS
+    for port, impl in [*_DEVICE_IMPLS, (DeferredSkillRemovalPort, DeviceActivation)]
     for method in _port_methods(port)
 ]
 
@@ -270,8 +273,8 @@ async def test_activation_delegate_pins_project(impl, expected, method) -> None:
     )
 
 
-@pytest.mark.parametrize(("port", "impl"), _DEVICE_SURFACES, ids=lambda o: getattr(o, "__name__", str(o)))
-def test_device_delegate_adds_no_surface_of_its_own(port, impl) -> None:
+@pytest.mark.parametrize(("ports", "impl"), _DEVICE_SURFACES)
+def test_device_delegate_adds_no_surface_of_its_own(ports, impl) -> None:
     """A delegate re-exposes the port and nothing else.
 
     The point of each wrapper is to narrow — 15 methods to 3 for identity, 7 to
@@ -287,7 +290,7 @@ def test_device_delegate_adds_no_surface_of_its_own(port, impl) -> None:
     extra = {
         m for m in dir(impl)
         if not m.startswith("_") and callable(getattr(impl, m))
-    } - set(_port_methods(port))
+    } - {method for port in ports for method in _port_methods(port)}
     assert not extra, (
-        f"{impl.__name__} exposes {sorted(extra)} beyond {port.__name__}."
+        f"{impl.__name__} exposes {sorted(extra)} beyond its declared ports."
     )

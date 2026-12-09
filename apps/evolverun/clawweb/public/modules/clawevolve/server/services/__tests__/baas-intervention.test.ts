@@ -461,3 +461,18 @@ it.each([307, 308])('never follows HTTP %s redirects with private draft input', 
     await Promise.all([source, sink].map(server => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))));
   }
 });
+
+it("requires an explicit numeric success code for run recovery without changing legacy acknowledgement", async () => {
+  const messageId = 'd0594cc0-0ef7-4c93-ab90-a3d95f4316ab';
+  const args = { ...params, messageId, retryTransientErrors: false };
+  const data = { message_id: messageId, session_id: params.sessionId };
+  for (const code of [undefined, "0", "BUSINESS_ERROR"]) {
+    const fetch = mockResponse({ code, data }, 200);
+    expect(await sendIntervention({ ...args, requireExplicitAcknowledgement: true })).toMatchObject({ ok: false, failureKind: "uncertain" });
+    expect(fetch).toHaveBeenCalledOnce();
+  }
+  mockResponse({ code: 0, data }, 200);
+  expect(await sendIntervention({ ...args, requireExplicitAcknowledgement: true })).toMatchObject({ ok: true, messageId });
+  mockResponse({ data }, 200);
+  expect(await sendIntervention(args)).toMatchObject({ ok: true, messageId });
+});

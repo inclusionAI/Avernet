@@ -78,11 +78,14 @@ def world():
         extend_props_patch={"group_id": "g1", "session_id": "s1"},
     ))
     node = graph_service._get_node(graph, "n1")
+    node.run_info.extend_props["relay_token"] = "relay-token"
     bcs = Bcs()
     tokens = SimpleNamespace(get_token=lambda bot: "test")
     clock = SimpleNamespace(now=100.0)
     probe = TaskRuntimeLivenessProbe(bcs=bcs, bot_tokens=tokens)
-    recovery = RelaySessionRecovery(bcs=bcs, bot_tokens=tokens)
+    recovery = RelaySessionRecovery(
+        bcs=bcs, bot_tokens=tokens, backend_url="http://localhost:8888"
+    )
     harness = TaskHarness(graph_service, clock=lambda: clock.now, runtime_probe=probe, relay_recovery=recovery)
     return SimpleNamespace(graph=graph, service=graph_service, node=node, bcs=bcs,
                            clock=clock, probe=probe, harness=harness)
@@ -91,6 +94,25 @@ def world():
 async def observe(world, advance=120):
     world.clock.now += advance
     return await world.harness._relay_runtime_harness("t1", world.node, elapsed=300, sla=900)
+
+
+@pytest.mark.asyncio
+async def test_missing_execution_start_recovers_same_group_session(world):
+    world.bcs.messages = [
+        {"id": "system-context", "timestamp": 1000, "message_type": "system",
+         "sender": "system", "content": "task"},
+    ]
+    world.bcs.deliveries = []
+    for _ in range(2):
+        await observe(world)
+        assert not world.bcs.sent
+    await observe(world)
+    assert len(world.bcs.sent) == 1
+    assert world.bcs.sent[0][1]["caller_bearer"] == "test"
+    props = world.node.run_info.extend_props
+    assert props["relay_harness_resume_attempts"] == 1
+    assert props["relay_harness_resume_run_id"] == "r2"
+    assert props["relay_harness_resume_message_id"] == "resume-source"
 
 
 @pytest.mark.asyncio
@@ -300,6 +322,7 @@ async def test_history_search_is_bounded_when_source_is_not_retained(world):
     result = await world.probe.probe(world.node)
     assert len(calls) == 8
     assert result.state == "activity_unknown"
+    assert result.detail["reason"] == "missing_delivery_source"
     assert not world.bcs.sent
 
 

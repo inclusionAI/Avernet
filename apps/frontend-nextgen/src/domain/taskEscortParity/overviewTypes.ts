@@ -24,7 +24,10 @@ export interface OverviewRuns {
   statusCounts: Record<string, number> | null;
 }
 export interface OverviewNodeExecution {
+  /** Persisted execution row ID when provided; not the attempt number. */
   id: string;
+  /** Set by the service from GET /runs/:id's current-row selection, never from attempt history. */
+  serverLatest?: true;
   runId: string;
   nodeId: string;
   title: string | null;

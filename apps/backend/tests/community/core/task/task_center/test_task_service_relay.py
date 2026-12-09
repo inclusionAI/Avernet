@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -102,7 +103,7 @@ async def test_search_bots_uses_configured_temporary_duty_fallback_without_overl
         relay_token="generation-1",
     )
 
-    assert [candidate.bot_id for candidate in candidates] == ["bot-1", "bot-2", "bot-3"]
+    assert [candidate.bot_id for candidate in candidates] == ["bot-2", "bot-3"]
     _, _, _, payload, _ = service._graph.events[-1]
     assert payload["candidate_source"] == "search_plus_fallback"
     assert payload["fallback_candidate_count"] == 2
@@ -133,11 +134,156 @@ async def test_search_bots_does_not_add_fallback_candidates_when_search_overlaps
 
 
 @pytest.mark.asyncio
-async def test_search_bots_skips_temporary_duty_fallback_in_pre(monkeypatch) -> None:
-    monkeypatch.setenv("SERVER_ENV", "pre")
+async def test_search_bots_returns_only_matched_duty_candidates(monkeypatch) -> None:
+    monkeypatch.setenv("SERVER_ENV", "prod")
+    service = _Service()
+    service._temporary_duty_candidates = (
+        BotCandidate(bot_id="bot-1", name="Risk Bot", description="duty"),
+        BotCandidate(bot_id="bot-2", name="Other Duty", description="duty"),
+        BotCandidate(bot_id="bot-3", name="Third Duty", description="duty"),
+    )
+    class _TwoCandidateSearch:
+        async def search_catalog(self, query, *, viewer_actor_type=None, viewer_actor_id=None, visibility=None):
+            return {
+                "candidates": [
+                    {
+                        "bot_uuid": "bot-1",
+                        "bot_name": "Risk Bot",
+                        "bot_desc": "risk analysis",
+                        "recommend": {"score": "0.91"},
+                    },
+                    {
+                        "bot_uuid": "bot-2",
+                        "bot_name": "Other Duty",
+                        "bot_desc": "other duty",
+                        "recommend": {"score": "0.88"},
+                    },
+                    {
+                        "bot_uuid": "bot-9",
+                        "bot_name": "Not Duty",
+                        "bot_desc": "unrelated",
+                        "recommend": {"score": "0.95"},
+                    },
+                ],
+                "raw_item_count": 3,
+                "failed_keywords": [],
+            }
+
+    service._relay_adapter = SimpleNamespace(search=_TwoCandidateSearch())
+
+    candidates = await service.search_bots(
+        query="payment risk",
+        task_id="task-1",
+        node_id="node-1",
+        relay_token="generation-1",
+    )
+    assert [candidate.bot_id for candidate in candidates] == ["bot-1", "bot-2"]
+    _, _, _, payload, _ = service._graph.events[-1]
+    assert payload["candidate_source"] == "search"
+    assert payload["fallback_candidate_count"] == 0
+    assert [item["bot_id"] for item in payload["candidates"]] == ["bot-1", "bot-2"]
+
+
+@pytest.mark.asyncio
+async def test_search_bots_keeps_valid_empty_search_empty(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("SERVER_ENV", "prod")
     service = _Service()
     service._temporary_duty_candidates = (
         BotCandidate(bot_id="bot-2", name="Fallback", description="duty", score=None),
+    )
+
+    class _EmptySearch:
+        async def search_catalog(self, query, *, viewer_actor_type=None, viewer_actor_id=None, visibility=None):
+            return {
+                "candidates": [],
+                "raw_item_count": 0,
+                "failed_keywords": [],
+            }
+
+    service._relay_adapter = SimpleNamespace(search=_EmptySearch())
+
+    candidates = await service.search_bots(
+        query="payment risk",
+        task_id="task-1",
+        node_id="node-1",
+        relay_token="generation-1",
+    )
+
+    assert candidates == []
+    _, _, _, payload, _ = service._graph.events[-1]
+    assert payload["candidate_source"] == "search_empty"
+    assert payload["fallback_candidate_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_search_bots_keeps_failed_semantic_search_empty(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("SERVER_ENV", "prod")
+    service = _Service()
+    service._temporary_duty_candidates = (
+        BotCandidate(bot_id="bot-2", name="Fallback", description="duty", score=None),
+    )
+
+    class _FailedSearch:
+        async def search_catalog(self, query, *, viewer_actor_type=None, viewer_actor_id=None, visibility=None):
+            return {
+                "candidates": [],
+                "raw_item_count": 0,
+                "failed_keywords": ["payment risk"],
+            }
+
+    service._relay_adapter = SimpleNamespace(search=_FailedSearch())
+
+    candidates = await service.search_bots(
+        query="payment risk",
+        task_id="task-1",
+        node_id="node-1",
+        relay_token="generation-1",
+    )
+
+    assert candidates == []
+    _, _, _, payload, _ = service._graph.events[-1]
+    assert payload["candidate_source"] == "search_failed"
+    assert payload["fallback_candidate_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_search_bots_uses_pre_temporary_duty_fallback(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("SERVER_ENV", "pre")
+    service = _Service()
+    service._temporary_pre_duty_candidates = (
+        BotCandidate(bot_id="bot-2", name="Pre Fallback", description="duty"),
+    )
+
+    candidates = await service.search_bots(
+        query="payment risk",
+        task_id="task-1",
+        node_id="node-1",
+        relay_token="generation-1",
+    )
+
+    assert [candidate.bot_id for candidate in candidates] == ["bot-2"]
+    _, _, _, payload, _ = service._graph.events[-1]
+    assert payload["candidate_source"] == "search_plus_fallback"
+    assert payload["fallback_candidate_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_search_bots_skips_temporary_duty_fallback_outside_prod_and_pre(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("SERVER_ENV", "dev")
+    service = _Service()
+    service._temporary_duty_candidates = (
+        BotCandidate(bot_id="bot-2", name="Fallback", description="duty"),
+    )
+    service._temporary_pre_duty_candidates = (
+        BotCandidate(bot_id="bot-3", name="Pre Fallback", description="duty"),
     )
 
     candidates = await service.search_bots(
@@ -153,7 +299,7 @@ async def test_search_bots_skips_temporary_duty_fallback_in_pre(monkeypatch) -> 
     assert payload["fallback_candidate_count"] == 0
 
 
-def test_build_relay_root_instruction_uses_task_graph_source_channel() -> None:
+def test_build_relay_root_instruction_is_thin_entry_with_identity() -> None:
     root = TaskNode(
         node_id="task-1",
         task_id="task-1",
@@ -176,21 +322,33 @@ def test_build_relay_root_instruction_uses_task_graph_source_channel() -> None:
         tasks=[root],
         task_id="task-1",
         extend_props={
-            "execution_config": {
-                "orchestration_mode": "relay",
-                "source_channel": "dingtalk",
-            },
+            "execution_config": {"orchestration_mode": "relay"},
             "runtime_profile": {"allowed_run_modes": ["single_bot", "coop_group"]},
         },
     )
     service = _Service()
     service._api_base_url = "https://backend.example"
-    service._graph = SimpleNamespace(query_task_dashboard=lambda _: graph)
+    service._graph = Mock()
+    service._graph.query_task_dashboard.return_value = graph
 
-    instruction = service._build_relay_root_execution_instruction("task-1")
+    props = service._relay_root_result_props("task-1")
+    assert service._graph.query_task_dashboard.call_count == 1
+    instruction = props["root_execution_instruction"]
+    context = props["relay_execution_context"]
 
-    assert "source_channel=dingtalk；" in instruction
-    assert "relay_token=generation-1" in instruction
+    lines = instruction.splitlines()
+    assert lines[0] == "[task-execute]"
+    assert "relay_token=generation-1" in lines
+    assert "backend_url=https://backend.example" in lines
+    assert "source_channel" not in instruction
+    assert props["orchestration_mode"] == "relay"
+    assert props["root_node_id"] == "task-1"
+    assert context == {
+        "task_id": "task-1",
+        "node_id": "task-1",
+        "relay_token": "generation-1",
+        "backend_url": "https://backend.example",
+    }
 
 
 # ===== report():上报即落轨迹(写时发射,读侧不再依赖投影重建) =====

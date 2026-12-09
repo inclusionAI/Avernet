@@ -55,7 +55,15 @@ pub enum FormattedFollowItem {
 /// display versions, artifacts or append operations. It never persists them.
 #[async_trait]
 pub trait DistTaskOutputReaderPort: Send + Sync {
+    /// Point lookup only. A subscription must use restore to establish its cursor.
+    async fn get_view(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<TaskView>, StoreError> {
+        Ok(self.restore(scope, tid).await?.map(RestoredTask::into_view))
+    }
     async fn restore(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<RestoredTask>, StoreError>;
+    /// Format a restore whose cursor starts at the observed stream tail.
+    async fn restore_at_stream_tail(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<RestoredTask>, StoreError> {
+        self.restore(scope, tid).await
+    }
     async fn validate_resume(&self, scope: &TaskScope, cursor: &TaskCursor) -> Result<ResumeCheck, StoreError>;
     fn follow(&self, scope: TaskScope, after: TaskCursor) -> BoxStream<'static, Result<FormattedFollowItem, StoreError>>;
     /// Inline snapshots are formatted; unresolved list references remain opaque

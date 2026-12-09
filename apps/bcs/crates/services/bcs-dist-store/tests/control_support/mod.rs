@@ -49,7 +49,6 @@ impl Fixture {
             storage.clone(),
             storage.clone(),
             storage.clone(),
-            storage.clone(),
             layout.clone(),
             Arc::new(FixedClock(100)),
             InboxProducerConfig::new(BackendId("model".into())),
@@ -92,6 +91,8 @@ impl Fixture {
             commit_seq: CommitSeq(0),
             consumed: None,
             tasks: Default::default(),
+            downstream_generation: 0,
+            pending_cancel_did: None,
             runner_state: None,
             dispatch_seq: Default::default(),
             deadlines: vec![],
@@ -380,6 +381,7 @@ impl Fixture {
             .checkpoint;
         let effect = &checkpoint.outbox.unwrap().effects[index];
         EffectSource {
+            control_revision: None,
             commit: receipt.clone(),
             effect_id: effect.id.clone(),
             content_digest: effect.content_digest.clone(),

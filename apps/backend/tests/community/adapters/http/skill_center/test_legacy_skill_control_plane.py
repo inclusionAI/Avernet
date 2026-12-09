@@ -358,6 +358,7 @@ async def test_legacy_sync_exposes_partial_database_failure_in_historical_db_syn
     )
     assert response.success is True
     assert response.data["synced"] is False
+    assert response.data["status"] == "failed"
     assert response.data["db_sync"]["failed"] == 1
 
 
@@ -547,7 +548,7 @@ async def test_legacy_exact_set_routes_keep_the_target_owner_for_collaborators()
                 "gmt_modified": "",
             }
 
-        def delete_set(self, **kwargs):
+        async def delete_set(self, **kwargs):
             self.operations.append(("delete_set", kwargs))
 
         def list_skills(self, **kwargs):

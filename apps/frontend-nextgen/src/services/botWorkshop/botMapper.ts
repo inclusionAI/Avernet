@@ -202,6 +202,7 @@ export function mapBotDto(dto: BackendUnknownRecord, addressedBotId?: string, cu
     publicationVersion: asNumber(dto.publication_version) ?? asNumber(asRecord(dto.publish).version),
     liveVersion: asNumber(dto.live_version),
     ownerId,
+    entityId: asString(dto.entity_id),
     ownerName: asString(dto.owner_name),
     entityKey: asString(dto.card_id) ?? `${spaceId ?? 'unknown'}:${botType}:${id}`,
     name: asString(dto.bot_name) ?? asString(dto.name) ?? '未命名 Bot',
@@ -229,9 +230,6 @@ export function mapBotDto(dto: BackendUnknownRecord, addressedBotId?: string, cu
           botPublishId: mapBotPublishId(dto),
         }
       : undefined,
-    healthScore: asNumber(dto.health_score),
-    healthyInstances: asNumber(dto.healthy_instances),
-    totalInstances: asNumber(dto.total_instances),
     needsEditLock: typeof lockRaw?.need_lock === 'boolean' ? lockRaw.need_lock : undefined,
     hasCollaborators: typeof lockRaw?.has_collaborators === 'boolean' ? lockRaw.has_collaborators : undefined,
     lock:

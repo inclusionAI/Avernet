@@ -730,7 +730,7 @@ class CliToolService:
         ``subpath`` is already spent is always ``False`` here: on the git road
         the compiler selected the one file and emitted no subpath, so the
         shaping step has nothing to look for.
-        """
+      """
         assert decl.content is not None  # ``install`` refused the None case
         data = await asyncio.to_thread(self._content.read, decl.content.digest)
         return data, False

@@ -12,6 +12,7 @@ async-trait = { workspace = true }
 bcs-dist-model = { workspace = true }
 bcs-service-api = { workspace = true }
 futures = { workspace = true }
+tracing = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }

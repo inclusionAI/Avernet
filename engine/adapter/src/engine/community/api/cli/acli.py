@@ -23,11 +23,12 @@ from __future__ import annotations
 
 import logging
 import os
+from pathlib import Path
 
 from engine.community.api.caps import check_capability
 from engine.community.api.cli.schemas import AcliOperationRequest
 from engine.community.api.response import ApiResponse
-from engine.community.config import ACLI_INSTALL_DIR
+from engine.community.config import ACLI_INSTALL_DIR, ACLI_LEGACY_INSTALL_DIR, find_acli_draft_dir
 from engine.community.core.acli.operations import (
     INSTALL,
     UNINSTALL,
@@ -35,9 +36,11 @@ from engine.community.core.acli.operations import (
     AcliOperations,
     OperationBusyError,
     OperationNotActiveError,
+    OperationStore,
 )
 from engine.community.core.acli.runner import AcliError, AcliRunner
 from engine.community.core.engine.capability import Capability
+from engine.community.manager import EngineManager
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
@@ -49,11 +52,32 @@ SYNC_WAIT_SECONDS = 30.0
 
 # This module wires the runner: it hands acli the process environment and the
 # engine's install directory, so neither is chosen by core code or by a caller.
-_ACLI_RUNNER = AcliRunner(environ=os.environ, install_dir=ACLI_INSTALL_DIR)
-_ACLI_OPERATIONS = AcliOperations(_ACLI_RUNNER)
+_ACLI_RUNNER = AcliRunner(
+    environ=os.environ, install_dir=ACLI_INSTALL_DIR, legacy_install_dir=ACLI_LEGACY_INSTALL_DIR,
+)
+# Operation receipts are local to a single container and must not be restored
+# with a bundle onto a different container.
+_ACLI_OPERATIONS = AcliOperations(
+    _ACLI_RUNNER, store=OperationStore(Path("/tmp/agentclaw-cli-operations")),
+    draft_dir=find_acli_draft_dir,
+)
+# Open-source community ``claude_code`` engine only (does not apply to
+# independently maintained enterprise/AICoding runtimes). It has no local-disk
+# restore contract, so its existing ledger and binaries stay together on the
+# persistent runtime path.
+_CLAUDE_ACLI_RUNNER = AcliRunner(environ=os.environ, install_dir=ACLI_LEGACY_INSTALL_DIR)
+_CLAUDE_ACLI_OPERATIONS = AcliOperations(_CLAUDE_ACLI_RUNNER)
+
+
+def _runner() -> AcliRunner:
+    if EngineManager.get_instance().engine == "claude_code":
+        return _CLAUDE_ACLI_RUNNER
+    return _ACLI_RUNNER
 
 
 def _operations() -> AcliOperations:
+    if EngineManager.get_instance().engine == "claude_code":
+        return _CLAUDE_ACLI_OPERATIONS
     return _ACLI_OPERATIONS
 
 
@@ -149,7 +173,7 @@ async def list_acli_tools() -> ApiResponse:
     """What acli has installed in this container. Read-only; runs beside an operation."""
     warning = check_capability(Capability.CLI_ACLI_LIST)
     try:
-        tools = await _ACLI_RUNNER.list_tools()
+        tools = await _runner().list_tools()
     except AcliError as error:
         return ApiResponse(success=False, error=error.code, message=error.message,
                            warning=warning)

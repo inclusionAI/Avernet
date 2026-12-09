@@ -29,6 +29,13 @@ fail() {
     exit 1
 }
 
+# The real module must load the Principal helper from its own source location;
+# BCS_DIR is isolated test data and must not need a fabricated copy.
+declare -F bcs_resolve_local_principal_env >/dev/null || \
+    fail "BCS module must load the Principal environment helper from the code tree"
+[ ! -e "${BCS_DIR}/scripts/local_principal_env.sh" ] || \
+    fail "isolated BCS data dir must not carry a fabricated Principal helper"
+
 write_local_template() {
     cp "${ROOT}/apps/bcs/configs/catalog-labels.toml" "${BCS_DIR}/configs/catalog-labels.toml"
     cat > "${BCS_DIR}/configs/bcs-config-local.toml" <<'EOF'

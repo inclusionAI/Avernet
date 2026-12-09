@@ -45,6 +45,10 @@ ruling lives in a companion reference: **[`engine-surface.md`](engine-surface.md
 ([简体中文](engine-surface.zh-CN.md)). This README stays the single status board;
 that file holds the inventory.
 
+AICoding-owned public product interfaces are governed by
+**[`aicoding-openapi-guidelines.zh-CN.md`](aicoding-openapi-guidelines.zh-CN.md)**.
+They are OCB-defined contracts, not Track C engine passthrough.
+
 ---
 
 ## The big picture (read this first)
@@ -792,6 +796,14 @@ the generated document — the 56 that take it, the 4 that do not, that `user_id
 is never a body field or a path segment, and that `bot_id`'s placement is
 unchanged — so a route that breaks the rule fails there rather than in review.
 
+**AICoding work-items is a different exception.** It has a user dimension, but
+that dimension is the signed human acting for themself: it takes no
+caller-selectable `user_id`, refuses an app-only caller with `401`, and cannot
+return the owner-mismatch `403` described in this rule. The generated document
+therefore publishes the base error table, not `USER_SCOPED_ERROR_RESPONSES`,
+and `test_explicit_user_id.py` records it in `_AUTHENTICATED_SELF` while
+excluding it from the 403 assertion.
+
 ---
 
 ## Operating shared bots and published stages (`?entity_id=`, `?stage=`)
@@ -1237,21 +1249,21 @@ literals the routes actually publish:
 
 <!-- reserved-component-names -->
 ```text
-all  approvals  authorized  authorized-apps  catalog  ceiling  check-name  copy  collaborations  connection  engine  identity
+aicoding  all  approvals  authorized  authorized-apps  catalog  ceiling  check-name  copy  collaborations  connection  engine  identity
 loadtest  local  logs  market  metadata  mcp  models  resources  routines  service-envs  sessions  skills  spaces
 source-credentials  with-manifest  work-order-notifications  work-orders
 template-queries  template-config-for-others  restart-for-others  status-for-others
 ```
 
-Eight of those twenty-seven — `approvals`, `connection`, `engine`, `identity`,
+Eight of those thirty — `approvals`, `connection`, `engine`, `identity`,
 `models`, `resources`, `routines`, and `sessions` — are held **only by the
 retiring addresses**. Bot-first addressing moved every bot-scoped component out
 of that segment. The tenant-level Skill Workbench status route now keeps
 `skills` current at this level, so once the deprecated addresses are removed the
-list is the nineteen that remain:
+list is the twenty-two that remain:
 
 ```text
-all  authorized  authorized-apps  catalog  ceiling  check-name  collaborations  loadtest  local  logs  market  metadata  mcp  skills
+aicoding  all  authorized  authorized-apps  catalog  ceiling  check-name  collaborations  loadtest  local  logs  market  metadata  mcp  skills
 source-credentials  spaces  with-manifest  work-order-notifications  work-orders
 template-queries  template-config-for-others  restart-for-others  status-for-others
 ```
@@ -1786,10 +1798,111 @@ manages the Bot's small configured set rather than a tenant-wide inventory.
 | DELETE | `/openapi/v1/bots/{bot_id}/channels/{channel_id}` | Deactivate and delete | `Envelope[Deleted]` |
 | PUT | `/openapi/v1/bots/{bot_id}/channels/{channel_id}/status` | Activate or deactivate | `Envelope[Channel]` |
 
+**Legacy BCN bindings:** the separate Bot-scoped
+`/channels/bcn-bindings` collection supports GET (list) and POST (create), with
+DELETE `/channels/bcn-bindings/{binding_id}`. These are Human-authenticated
+operations: application-only callers are refused. `user_id` names the caller;
+`entity_id` (or retiring `owner_id`) addresses the Bot. Reads retain MEMBER
+access; writes require ADMIN and the existing edit-lock policy. They forward
+only the current request's Cookie/Authorization and trace headers through the
+BCN-qualified client, not the unattended synchronization client's service token.
+
+The adapter reads both exact legacy `BotID:entity` targets (Owner fallback when
+the entity is absent) and bare Bot IDs linked by scoped Backend records,
+deduplicating by binding ID. Unattributable bare targets are not exposed. It does not
+rewrite targets. Creation uses the composite target and Robot Code account key,
+with app_key/app_secret, sender-identity forwarding, final-display mode and
+ordinary/streaming-card settings. Environment is server-owned. The response
+provides a deployment-configured callback address, the actual target, environment,
+read-only status and safe configuration; credentials are never returned. Missing
+provider creation timestamps remain null, not an invented date.
+
+Deletion verifies the binding belongs to the addressed Bot before contacting
+BCN. Linked Backend rows are removed after remote deletion; a failed local
+cleanup remains an error and is retryable. Unbound Backend configurations remain
+visible as `unbound`, and missing linked bindings as `binding_missing`, with local
+cleanup rather than a fabricated active status. Plugin CRUD/status and existing
+unattended synchronization are unchanged. Deploy the Backend routes before the
+frontend consuming them; publish the additive gateway schema and Human-only
+route-security rule with the deployment. No database migration is required.
+
 **Release gates:** deploy the Stage 3 DDL before Backend code and copy the
 regenerated `bots.openapi.json` plus matching route/security configuration to
 the independently managed OCB/Sofapy Gateway. Avernet's broad
 `/openapi/v1/bots/**` forwarding/security rule already covers these paths.
+
+### ✅ Todo workbench, templates and stages — **IMPLEMENTED**
+Todo routes live under `/openapi/v1/collaboration/tasks`. The workbench is a
+browser self-service surface: every route is human-scoped, `user_id` is
+required, and `TASK_TODO_ADMISSION` refuses application-only callers. Paths in
+the table are relative to that prefix. Space
+membership and roles are checked by `SpaceAccessService`; missing Todos and
+templates answer 404, access denial answers 403, and invalid lifecycle
+transitions answer 409. The
+authoritative product states, template/stage semantics and execution contract
+are in [core/task/todos](../../src/agentclaw/community/core/task/todos/README.md);
+this table is the HTTP surface only.
+
+| Method | Path | Purpose | Success |
+|---|---|---|---|
+| GET | `/todo-template-capabilities` | Exact V1 template features accepted by this build (user-invariant payload) | `Envelope[TodoTemplateCapabilities]` |
+| POST | `/todo-templates` | Create a template identity and first draft (Space Admin) | `201 Envelope[TodoTemplateDetail]` |
+| GET | `/todo-templates?space_id=` | List templates visible to a Space member (optional `status`) | `Envelope[Page[TodoTemplateRecord]]` |
+| GET | `/todo-templates/{template_id}` | Template metadata and ordered versions | `Envelope[TodoTemplateDetail]` |
+| GET | `/todo-templates/{template_id}/versions/{version_id}` | Read one exact draft or published version | `Envelope[TodoTemplateVersion]` |
+| POST | `/todo-templates/{template_id}/versions` | Copy the latest version into a new editable draft (Admin) | `201 Envelope[TodoTemplateVersion]` |
+| PUT | `/todo-templates/{template_id}/versions/{version_id}` | Replace one editable draft definition (Admin) | `Envelope[TodoTemplateVersion]` |
+| POST | `/todo-templates/{template_id}/versions/{version_id}/validate` | Run deterministic capability validation on a stored version | `Envelope[TodoTemplateVersion]` |
+| POST | `/todo-templates/{template_id}/versions/{version_id}/publish` | Publish one validated draft as immutable (Admin) | `Envelope[TodoTemplateVersion]` |
+| POST | `/todo-templates/{template_id}/archive` | Make a template read-only; no new drafts or Todos (Admin) | `Envelope[TodoTemplateRecord]` |
+| POST | `/todo-templates/{template_id}/activate` | Reactivate a previously archived template (Admin) | `Envelope[TodoTemplateRecord]` |
+| POST | `/todos/from-template` | Expand a published template version into a Todo (Space member) | `201 Envelope[Todo]` |
+| GET | `/todos/{todo_id}/stages` | Immutable expanded stage timeline | `Envelope[list[TodoStage]]` |
+| POST | `/todos/{todo_id}/stages/{stage_instance_id}/complete` | Complete the current Human stage as its owner or a Space admin; requires `summary` and `idempotency_key` | `Envelope[Todo]` |
+| POST | `/todos/{todo_id}/resume` | Resume an interrupted or blocked Todo | `Envelope[Todo]` |
+| POST | `/todos/{todo_id}/cancel` | Cancel explicitly as creator, current stage owner or Space admin | `Envelope[Todo]` |
+
+Template creation creates the identity and its first draft; creating a later
+draft copies the latest version. Published versions are immutable,
+and a template identity may be archived and reactivated. Template Todos pin one
+published version and advance through the ordered stages; Bot stages report and
+complete through the runtime protocol, while only a Human stage bound to its
+owner (or a Space admin) uses the Human completion route. The legacy workbench
+routes (`GET|POST /todos`, `/run`, `/events`, `/interactions`, `/acceptance`,
+`/artifacts`) retain their wire contracts; template Todos never use the legacy
+acceptance-reconciliation path.
+
+Bot teams, Dima auto-import and single-Todo product-state reconciliation add
+the following public groups. Paths are relative to
+`/openapi/v1/collaboration/tasks`; ownership, Space eligibility, runtime
+preparation and notification semantics are in
+[core/task/todos](../../src/agentclaw/community/core/task/todos/README.md).
+
+| Method | Path | Purpose | Access |
+|---|---|---|---|
+| POST | `/bot-teams` | Create a Bot team and publish its first revision | User; Space Admin |
+| GET | `/bot-teams?space_id=` | List Bot teams visible to the caller | User; Space member |
+| GET | `/bot-teams/{bot_team_id}` | Bot-team metadata and published revisions | User; Space member |
+| PUT | `/bot-teams/{bot_team_id}` | Publish a new immutable revision | User; Space Admin |
+| POST | `/bot-teams/{bot_team_id}/archive` | Block new Todos from the team | User; Space Admin |
+| GET | `/todos/sources/dima/projects` | List Dima workspaces/projects visible to the signed-in Human | User; `user_id` required |
+| GET | `/todos/sources/dima/projects/{project_id}/work-items?space_id=` | List import candidates and mark items already imported in that Space | User; Space member |
+| GET | `/todos/sources/dima/projects/{project_id}/work-items/{work_item_id}` | Read one Dima item as an editable Todo draft | User; `user_id` required |
+| GET | `/todos/sources/dima/auto-import-rules/active` | List enabled Dima import rules (`space_id` optional) | Tenant caller, app-only allowed |
+| GET | `/todos/sources/dima/auto-import-rules/{rule_id}` | Read one rule | Tenant caller, app-only allowed |
+| GET | `/todos/sources/dima/auto-import-rules/{rule_id}/progress` | Read persisted import checkpoints | Tenant caller, app-only allowed |
+| POST | `/todos/sources/dima/auto-import-rules/{rule_id}/todos` | Create a Todo with Space, Bot and owner fixed by the rule | Tenant caller, app-only allowed |
+| POST | `/todos/sources/dima/auto-import-rules/{rule_id}/checkpoints` | Record one item outcome and advance the monotonic cursor | Tenant caller, app-only allowed |
+| POST | `/todos/{todo_id}/product-state/sync` | Reconcile one visible Product Todo and publish its notification | User; `user_id` required |
+
+The BotTeam routes are a compatibility facade over the Template/Version/Stage
+services: they add no BotTeam tables and retain the physical `template_id` /
+`template_version_id` fields. Rule-bound creation ignores caller-supplied
+`space_id`, `bot_id` and `created_by`; an import conflict returns `409` with
+`data.existing_todo_id`. The external Agent drives the scan and calls the
+checkpoint route, not a Backend scheduler. The product-state route is a
+reconciliation trigger, not a send API: inactive or unbound Todos return a
+no-op result, and repeated calls are idempotent through stable delivery keys.
 
 ### ✅ totalfrank · P1 — mcp (8 endpoints) · `openapi_v1/mcp/router.py` — **IMPLEMENTED**
 Marketplace + tenants + the caller's unified per-server config. All 6 wired to
@@ -1816,6 +1929,16 @@ Headers without clearing API key, Bot URL, or Bot-specific endpoint choices.
 Normal Center endpoints resolve user and Bot Headers by case-insensitive name,
 with Bot values winning; custom Bot URLs do not inherit user credentials.
 The existing `/config` routes remain user-only and retain their wire contracts.
+
+Bot-addressed overrides use a separate pair,
+`GET|PUT /openapi/v1/bots/{bot_id}/mcps/{server_code}/config`. Read requires
+MEMBER access; write requires ADMIN access (and the Bot edit lock where
+applicable, plus a live app grant for application callers). The write updates
+only that Bot's explicit Header names and URL override and reports
+`desired_state.status` plus a best-effort `runtime_projection.status`; it does
+not install the MCP. The authoritative semantics, including masked reads,
+Header clearing and URL-redirect risk, are in
+[core/mcp](../../src/agentclaw/community/core/mcp/README.md#bot-mcp-configuration-openapi).
 
 The unified marketplace search also exposes
 `POST /openapi/v1/bots/market/mcp-servers`. Its JSON request supports the full
@@ -1855,68 +1978,55 @@ strict enums (`PROD`/`PRE`, `SSE`/`STREAMABLE_HTTP`). **Preserved fail-open:** a
 marketplace outage still reports the caller as permitted (advisory endpoint; the
 MCP server enforces) — pinned by a test so it reads as a decision, not a bug._
 
-### ✅ acli CLIs on a bot runtime (8 endpoints) · `openapi_v1/bots/acli_clis.py` — **IMPLEMENTED (2026-10-15, operations 2026-10-21)**
-Lets a caller manage the command-line tools a bot runtime runs from the internal
-acli market. **The runtime's container is the record** of what is installed;
-**the acli market is the only catalog** (no platform list, so a newly published
-tool needs no release). Specs: `apps/backend/specs/2026-10-15-openapi-v1-acli-clis/`
-and `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md`.
+### CLI catalog, SkillSet membership and runtime delivery
 
-| Method | Path | Bar | Purpose |
+Personal Bots and service Bot drafts persist market CLI desired state and
+process package delivery serially. Reads show desired state, delivery and
+container observations together. [Phase 1 contract](../../../../docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md)
+
+The following Bot-scoped paths are relative to `/openapi/v1/bots/{bot_id}`.
+Market paths are relative to `/openapi/v1/bots`.
+
+Clients can probe availability before loading the market or the Bot's CLI
+panel. When `managed_cli.enabled` is false, the catalog, CLI membership,
+Bot CLI reads, Direct installs and removals, and delivery retries return
+HTTP `403` with code `403000` to callers who pass the usual access checks. Device bootstrap
+continues to supply Default CLIs.
+
+| Method | Path | Permission | Purpose |
 |---|---|---|---|
-| GET | `/openapi/v1/bots/{bot_id}/clis?stage=` | MEMBER | The CLIs installed in the runtime, from its container, plus the bot's default CLIs: `cli_code`, `cli_name`, `cli_desc`, `identity_mode`, `default` |
-| GET | `/openapi/v1/bots/market/clis` | Any caller | Search the acli market (`keyword`, `page_no`, `page_size`). Not tied to a bot: the backend calls the market API at the configured `acli_market.search_url`; with none configured the answer is `501`, and an unreachable market is `502`. |
-| POST | `/openapi/v1/bots/{bot_id}/clis?stage=&async=` | OWNER + edit lock | `{cli_code}` (the **market name**, e.g. `deepinsight-cli`, not `di`): grant, then install |
-| DELETE | `/openapi/v1/bots/{bot_id}/clis/{cli_code}?stage=&async=` | OWNER + edit lock | Uninstall; the grant is kept |
-| POST | `/openapi/v1/bots/{bot_id}/clis/{cli_code}/install/cancel?stage=&async=` | OWNER + edit lock | Cancel the running add; whatever it installed is removed |
-| POST | `/openapi/v1/bots/{bot_id}/clis/{cli_code}/uninstall/cancel?stage=&async=` | OWNER + edit lock | Cancel the running remove; the tool is reinstalled if it was already removed |
-| GET | `/openapi/v1/bots/{bot_id}/cli-operations?stage=` | MEMBER | The runtime's running add or remove (at most one), or `null`; a cancel in progress shows as its `cancelling` step |
-| GET | `/openapi/v1/bots/{bot_id}/cli-operations/{operation_id}` | MEMBER | One operation, running or ended |
-| PATCH | `/openapi/v1/bots/{bot_id}/clis/{cli_code}/call-type` | OWNER + edit lock | Unchanged: switch `owner`/`caller` |
+| GET | `/market/clis/availability` | Verified principal | Read the deployment switch as `data.visible`. |
+| GET | `/market/clis`, `/market/clis/{cli_code}` | Verified principal | List or read public, published CLI entries by bare package code. Lists accept `keyword`, `category`, `sort_by`, `page_no` and `page_size`. |
+| GET | `/skill-sets/{set_id}/clis` | MEMBER | Read the set's CLI members or the Bot's applicable Default supply. |
+| PUT / DELETE | `/skill-sets/{set_id}/clis/{cli_code}` | Explicit MEMBER + edit lock | Add or remove an ordinary member, or restore or exclude Default supply. Changes to effective CLIs are delivered asynchronously. |
+| GET | `/clis?stage=` | MEMBER | Read the CLI's `desired`, `default`, `installed`, `legacy_runtime`, `delivery_status`, `last_error` and `last_operation_id`. |
+| POST | `/clis?stage=&async=` | OWNER + edit lock | Request a Direct install by bare package code, such as `{"cli_code":"deepinsight-cli"}`. |
+| DELETE | `/clis/{cli_code}?stage=&async=` | OWNER + edit lock | Remove a Direct CLI or explicitly uninstall an observed legacy package. |
+| POST | `/clis/{cli_code}/retry?stage=` | OWNER + edit lock | Requeue a failed or cancelled managed delivery that still matches desired state. Returns `202` with a new operation ID or `409213` for a superseded delivery. |
+| POST | `/clis/{cli_code}/{install\|uninstall}/cancel?stage=&async=` | OWNER + edit lock | Cancel the active delivery and keep desired state, SkillSet membership and Passport grants. |
+| GET | `/cli-operations?stage=`, `/cli-operations/{operation_id}` | MEMBER | Read the active runtime operation or poll an individual operation by ID. |
+| PATCH | `/clis/{cli_code}/call-type` | OWNER + edit lock | Switch the service Bot's CLI identity between `owner` and `caller`. |
 
-**Runtimes.** `stage` is `draft` (default), `verify` or `online` for a service
-bot; any other bot has one runtime and must omit it (`422`). A stage without a
-running container answers `409` with `code: not_running`.
+An inactive ordinary SkillSet retains ownership of its members. A Bot may
+exclude a package from Default before adding it to an ordinary SkillSet.
+Restoring Default requires releasing the ordinary member first.
+CLI membership writes return HTTP `501` if the Bot's active engine does not
+support market CLIs.
+An add or restore blocked by an ordinary SkillSet returns HTTP `409` with
+code `409203` and the owning set's decimal-string ID (`data.owning_skill_set_id`),
+name (`data.skill_set_name`) and activation state (`data.skill_set_is_active`).
 
-**Operations.** Every add, remove and cancel is an operation, run by a durable
-backend task whether or not the caller waits. Without `async` the call waits up
-to 30 s: an operation that ends in that time answers as before (`200` with
-`{cli_code, command, version}` / `deleted`, or the mapped error); one still
-running answers `202` with the operation. With `async=true` the answer is `202`
-at once. Poll `…/cli-operations/{operation_id}` for the outcome; never resubmit
-to learn it — a resubmit is a new request. An operation is
-`{operation_id, kind, action, cli_code, stage, status, step, error_code, error_message}`
-with `status` `running` / `succeeded` / `failed` / `cancelled` and, while
-running, `step` `granting` / `installing` / `uninstalling` / `cancelling`.
+Service Bots accept `draft` (the default), `verify` and `online`. Personal
+Bots omit `stage`. Direct requests for managed runtimes can queue behind
+other packages. The synchronous operation wait is capped at 30 seconds.
+An unfinished operation or an asynchronous request returns `202` with an
+`operation_id` to poll. Verify and online retain their low-level operations
+and return `409` for a competing operation.
 
-**One add or remove per runtime.** A second one while one is running answers
-`409` "Another CLI operation is in progress; try again later" with
-`data.operation` naming the running one. A cancel while its operation runs is
-accepted; a second cancel of the same operation answers with the first.
-
-**Grants are never revoked.** Add grants (read back) before it installs; remove
-only uninstalls. So anything installed in any stage is granted.
-
-| Status | When | `data` |
-|---|---|---|
-| 202 | Still running (`async`, or past the 30 s wait) | the operation |
-| 404 | An operation id this bot never had | — |
-| 409 | Another operation is running in the runtime | `{operation}` |
-| 409 | Removing a default CLI; nothing of that kind to cancel; the operation was cancelled (`cancelled`); the bot is not `ACTIVE` or the runtime has no running container (`not_running`); the engine does not provide these endpoints — an older build, or an engine that does not implement them (`engine_outdated`; any `404` to an install, uninstall, cancel or listing, never retried) | `{code, reason}` for the container cases |
-| 422 | Passing an alias (`di`) | `{market_name}` |
-| 422 | A `stage` on a bot that is not a service bot | — |
-| 422 | acli rejected the request (usually an unknown name; `install_failed`, `name_mismatch`) | `{code, reason}` |
-| 423 | Edit lock not held | — |
-| 501 | The bot's engine type has no acli (only openclaw and claude_code do), or the engine answered `501` | — |
-| 502 | acli or the container hop failed; the Passport grant did not hold (`grant_failed`) | `{code, reason}` |
-
-Where tools are installed is the engine's choice (`/home/admin/.agentclaw/bin`
-in both engines), on persisted storage and on the engine's `PATH`, so tools
-survive restarts and need none; the platform names only the tool. A removed
-CLI's caller/owner choice is kept, so re-adding it restores the identity the
-owner last set. Default CLIs are re-granted at every start and cannot be
-removed. The open-source image ships no acli: there, an add or remove fails
-with `code: acli_unavailable`.
+Installation requires a verified Passport grant. Successful uninstall clears
+the delivery record and retains the grant. A failed package keeps its desired
+state and delivery error while subsequent packages proceed. Draft reads keep
+showing persisted desired state and delivery when the container is unreachable.
 
 ### 🟩 lucas-xzp · P1 — resources (7 endpoints) · `openapi_v1/resources/router.py`
 The bot's workspace files and folders; storage location never exposed. Every

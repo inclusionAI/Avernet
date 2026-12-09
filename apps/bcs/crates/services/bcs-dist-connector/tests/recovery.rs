@@ -3,10 +3,8 @@
 
 mod rig;
 
-use bcs_dist_connector::delayed::{self, NEED_CONTRACT, UnresolvedKind};
 use bcs_dist_model::*;
 use bcs_service_api::core::dist_connector::{DistConnectorCoreService, Report, ReportCursor};
-use bcs_service_api::port::repo::distributed::common::StoreError;
 use bcs_service_api::port::repo::distributed::dispatch::*;
 use bcs_service_api::port::repo::distributed::inbox::InboxProducerPort;
 use bcs_service_api::port::repo::distributed::ownership::Liveness;
@@ -27,14 +25,125 @@ async fn former_holder(rig: &Rig, spec: DispatchSpec, phase: DispatchPhase) -> B
     held
 }
 
-fn spec_with(change: impl FnOnce(&mut DownstreamCapabilities)) -> DispatchSpec {
-    let mut spec = dispatch_spec(&did());
-    change(&mut spec.capabilities);
-    spec
-}
-
 fn dead_holders(rig: &mut Rig) {
     rig.membership = Arc::new(FixedLiveness(Liveness::Dead));
+}
+
+#[tokio::test]
+async fn conservative_recovery_does_not_send_claimed_or_sending_without_deduplication() {
+    for phase in [DispatchPhase::Claimed, DispatchPhase::Sending] {
+        let mut rig = Rig::new().await;
+        rig.config = rig.config.with_conservative_recovery("prior execution could not be confirmed");
+        let _old = former_holder(&rig, dispatch_spec(&did()), phase).await;
+        dead_holders(&mut rig);
+        rig.agent.on_start(Reply::Completed(Payload::Inline(json!({}))));
+        rig.worker.notify().await;
+        let _running = rig.start();
+        until("terminal failure", || async { rig.phase().await == "ended" }).await;
+        assert_eq!(rig.agent.count("start"), 0);
+        assert_eq!(rig.doc().await["execution"]["outcome"], "failed");
+        let reported = rig.inbox_events().await;
+        assert_eq!(reported.len(), 1);
+        assert_eq!(reported[0].1.payload, Payload::Inline(json!({
+            "state": "failed",
+            "code": "start_outcome_unknown",
+            "message": "prior execution could not be confirmed",
+        })));
+    }
+}
+
+#[tokio::test]
+async fn conservative_recovery_resends_claimed_only_with_the_original_id_when_idempotent() {
+    let mut rig = Rig::new().await;
+    rig.config = rig.config.with_conservative_recovery("prior execution could not be confirmed");
+    let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Claimed).await;
+    dead_holders(&mut rig);
+    rig.agent.change_capabilities(|caps| caps.idempotent_start = true);
+    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({}))));
+    rig.worker.notify().await;
+    let _running = rig.start();
+    until("dispatch finished", || async { rig.phase().await == "ended" }).await;
+    assert_eq!(rig.doc().await["execution"]["outcome"], "completed");
+    assert_eq!(rig.agent.count("start"), 1);
+    assert!(rig.agent.calls()[0].starts_with(&format!("start {DID}:start ")));
+}
+
+#[tokio::test]
+async fn expired_start_before_send_reports_failure_without_calling_the_agent() {
+    let rig = Rig::new().await;
+    let mut spec = dispatch_spec(&did());
+    spec.deadline = TimestampMillis(NOW);
+    rig.worker.create_spec(spec).await;
+    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({}))));
+    rig.worker.notify().await;
+    let _running = rig.start();
+    until("terminal report", || async { rig.phase().await == "ended" }).await;
+    assert_eq!(rig.agent.count("start"), 0);
+    assert_eq!(rig.doc().await["execution"]["outcome"], "failed");
+    assert_eq!(rig.kinds().await, ["error"]);
+}
+
+#[tokio::test]
+async fn expired_start_on_takeover_can_query_but_cannot_resend_even_if_idempotent() {
+    let mut rig = Rig::new().await;
+    let mut spec = dispatch_spec(&did());
+    spec.deadline = TimestampMillis(NOW + 1);
+    rig.now = Arc::new(|| TimestampMillis(NOW + 1));
+    rig.agent.change_capabilities(|c| { c.query_by_request = true; c.idempotent_start = true; });
+    let _old = former_holder(&rig, spec, DispatchPhase::Sending).await;
+    dead_holders(&mut rig);
+    rig.agent.on_request(found(TaskStatus::Completed, json!({})));
+    rig.agent.on_start(Reply::Completed(Payload::Inline(json!({}))));
+    rig.worker.notify().await;
+    let _running = rig.start();
+    until("terminal report", || async { rig.phase().await == "ended" }).await;
+    assert_eq!(rig.agent.count("start"), 0);
+    assert_eq!(rig.agent.count("query_request"), 1);
+    assert_eq!(rig.kinds().await, ["final"]);
+}
+
+#[tokio::test]
+async fn expired_start_after_intent_before_network_discards_the_first_permit() {
+    use bcs_store_api::json::JsonStorePlugin;
+    use futures::FutureExt;
+
+    for dedup in [false, true] {
+        let mut rig = Rig::new().await;
+        rig.agent.change_capabilities(|c| c.idempotent_start = dedup);
+        let spec = dispatch_spec(&did());
+        let deadline = spec.deadline;
+        // Advance the test clock at the durable phase boundary, not after a
+        // wall-clock sleep. The in-memory model's get_json never suspends.
+        let store = rig.store.clone();
+        rig.now = Arc::new(move || {
+            let doc = store.model.get_json(&disp_key()).now_or_never().unwrap().unwrap().unwrap();
+            if doc.value["execution"]["phase"] == "sending" { deadline } else { TimestampMillis(NOW) }
+        });
+        rig.worker.create_spec(spec).await;
+        rig.worker.notify().await;
+        let running = rig.start();
+        until("expired permit is unresolved", || async { running.pending_effects().await == 1 }).await;
+        assert_eq!(rig.phase().await, "sending");
+        assert_eq!(rig.agent.count("start"), 0);
+        assert!(rig.kinds().await.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn expired_start_without_query_does_not_mistake_sending_for_unsent() {
+    let mut rig = Rig::new().await;
+    let mut spec = dispatch_spec(&did());
+    spec.deadline = TimestampMillis(NOW + 1);
+    rig.now = Arc::new(|| TimestampMillis(NOW + 1));
+    rig.agent.change_capabilities(|c| c.idempotent_start = true);
+    let _old = former_holder(&rig, spec, DispatchPhase::Sending).await;
+    dead_holders(&mut rig);
+    rig.worker.notify().await;
+    let running = rig.start();
+    until("expired intent is unresolved", || async { running.pending_effects().await == 1 }).await;
+    assert_eq!(rig.agent.count("start"), 0);
+    assert_eq!(rig.phase().await, "sending");
+    assert!(rig.kinds().await.is_empty());
 }
 
 #[tokio::test]
@@ -130,7 +239,8 @@ async fn a_possibly_sent_call_is_not_resent_without_a_capability() {
 #[tokio::test]
 async fn an_idempotent_start_is_resent_with_the_same_request_id() {
     let mut rig = Rig::new().await;
-    let _old = former_holder(&rig, spec_with(|c| c.idempotent_start = true), DispatchPhase::Sending).await;
+    rig.agent.change_capabilities(|c| c.idempotent_start = true);
+    let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Sending).await;
     dead_holders(&mut rig);
     let events = rig.agent.start_stream();
     rig.worker.notify().await;
@@ -145,7 +255,8 @@ async fn an_idempotent_start_is_resent_with_the_same_request_id() {
 #[tokio::test]
 async fn an_agent_that_can_be_asked_is_asked_instead_of_resent() {
     let mut rig = Rig::new().await;
-    let _old = former_holder(&rig, spec_with(|c| c.query_by_request = true), DispatchPhase::Sending).await;
+    rig.agent.change_capabilities(|c| c.query_by_request = true);
+    let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Sending).await;
     dead_holders(&mut rig);
     rig.agent.on_request(found(TaskStatus::Working, json!({"task": {}})));
     rig.agent.on_task(found(TaskStatus::Working, json!({"task": {"id": "rt-77c2"}})));
@@ -163,7 +274,8 @@ async fn an_agent_that_can_be_asked_is_asked_instead_of_resent() {
 #[tokio::test]
 async fn an_agent_that_does_not_know_the_request_leaves_the_call_unresolved() {
     let mut rig = Rig::new().await;
-    let _old = former_holder(&rig, spec_with(|c| c.query_by_request = true), DispatchPhase::Sending).await;
+    rig.agent.change_capabilities(|c| c.query_by_request = true);
+    let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Sending).await;
     dead_holders(&mut rig);
     rig.agent.on_request(bcs_service_api::port::dist_agent::QueryOutcome::NotFound);
     rig.worker.notify().await;
@@ -186,25 +298,28 @@ async fn an_unknown_first_send_follows_the_same_policy() {
     assert_eq!(rig.agent.count("start"), 1);
     assert_eq!(rig.phase().await, "sending");
 
-    // Idempotent: sent again, same request id, then accepted.
-    let rig = Rig::new().await;
-    rig.worker.create_spec(spec_with(|c| c.idempotent_start = true)).await;
+    // A modeled durable receiver admitted the first call but lost its reply.
+    let mut rig = Rig::new().await;
+    Arc::get_mut(&mut rig.agent).unwrap().dedup_store = Some(Arc::default());
+    rig.agent.change_capabilities(|c| c.idempotent_start = true);
+    let mut spec = dispatch_spec(&did());
+    spec.downstream_context = Some("keep-this-context".into());
+    rig.worker.create_spec(spec).await;
     rig.worker.notify().await;
-    rig.agent.on_start(Reply::Unknown);
-    let events = rig.agent.start_stream();
     let _running = rig.start();
-    until("accepted", || async { rig.phase().await == "accepted" }).await;
+    until("the original call ends", || async { rig.phase().await == "ended" }).await;
     let calls = rig.agent.calls();
     assert_eq!(rig.agent.count("start"), 2);
-    assert_eq!(calls[0].split(' ').nth(1), calls[1].split(' ').nth(1), "same request id");
-    events.send(final_event()).unwrap();
-    until("the call ends", || async { rig.phase().await == "ended" }).await;
+    assert_eq!(calls[0], calls[1], "same original ID, target, payload and context");
+    assert_eq!(rig.agent.admissions.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(rig.doc().await["execution"]["outcome"], "completed");
 }
 
 #[tokio::test]
 async fn a_rejected_resend_does_not_fail_a_start_that_may_have_arrived() {
     let rig = Rig::new().await;
-    rig.worker.create_spec(spec_with(|c| c.idempotent_start = true)).await;
+    rig.agent.change_capabilities(|c| c.idempotent_start = true);
+    rig.worker.create_spec(dispatch_spec(&did())).await;
     rig.worker.notify().await;
     // The first send may have reached the agent; only the resend is refused.
     rig.agent.on_start(Reply::Unknown);
@@ -316,7 +431,8 @@ async fn a_holder_that_lost_the_call_stops_and_writes_nothing() {
 #[tokio::test]
 async fn an_actor_that_dies_is_resumed_under_a_new_generation() {
     let rig = Rig::new().await;
-    rig.worker.create_spec(spec_with(|c| c.idempotent_start = true)).await;
+    rig.agent.change_capabilities(|c| c.idempotent_start = true);
+    rig.worker.create_spec(dispatch_spec(&did())).await;
     rig.worker.notify().await;
     rig.agent.on_start(Reply::Panic);
     let events = rig.agent.start_stream();
@@ -332,7 +448,8 @@ async fn an_actor_that_dies_is_resumed_under_a_new_generation() {
 #[tokio::test]
 async fn a_failed_resume_is_retried_until_it_succeeds() {
     let rig = Rig::new().await;
-    rig.worker.create_spec(spec_with(|c| c.idempotent_start = true)).await;
+    rig.agent.change_capabilities(|c| c.idempotent_start = true);
+    rig.worker.create_spec(dispatch_spec(&did())).await;
     rig.worker.notify().await;
     rig.agent.on_start(Reply::Panic);
     let events = rig.agent.start_stream();
@@ -351,7 +468,8 @@ async fn a_resume_owed_from_a_failure_never_replaces_the_actor_that_settled_it()
     let mut rig = Rig::new().await;
     // Long enough for a hint to arrive between two rounds of the main loop.
     rig.config.receive_timeout = std::time::Duration::from_millis(1000);
-    rig.worker.create_spec(spec_with(|c| c.idempotent_start = true)).await;
+    rig.agent.change_capabilities(|c| c.idempotent_start = true);
+    rig.worker.create_spec(dispatch_spec(&did())).await;
     rig.worker.notify().await;
     rig.agent.on_start(Reply::Panic);
     let events = rig.agent.start_stream();
@@ -377,7 +495,8 @@ async fn a_resume_owed_from_a_failure_never_replaces_the_actor_that_settled_it()
 #[tokio::test]
 async fn a_resume_that_landed_without_an_answer_is_resumed_again() {
     let rig = Rig::new().await;
-    rig.worker.create_spec(spec_with(|c| c.idempotent_start = true)).await;
+    rig.agent.change_capabilities(|c| c.idempotent_start = true);
+    rig.worker.create_spec(dispatch_spec(&did())).await;
     rig.worker.notify().await;
     rig.agent.on_start(Reply::Panic);
     let events = rig.agent.start_stream();
@@ -398,12 +517,12 @@ async fn a_resume_that_landed_without_an_answer_is_resumed_again() {
 async fn a_request_id_lookup_that_already_has_the_result_ends_the_call() {
     // The agent can be asked by request id but offers no way to follow a task.
     let mut rig = Rig::new().await;
-    let spec = spec_with(|c| {
+    rig.agent.change_capabilities(|c| {
         c.query_by_request = true;
         c.subscribe = false;
         c.query_by_task = false;
     });
-    let _old = former_holder(&rig, spec, DispatchPhase::Sending).await;
+    let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Sending).await;
     dead_holders(&mut rig);
     rig.agent.on_request(found(TaskStatus::Completed, json!({"artifacts": [{"artifactId": "a-1"}]})));
     rig.worker.notify().await;
@@ -434,12 +553,43 @@ async fn a_takeover_of_a_call_whose_request_is_gone_fails_it_cleanly() {
 }
 
 #[tokio::test]
-async fn report_unresolved_needs_contract_d2() {
-    for kind in [UnresolvedKind::Uncertain, UnresolvedKind::NotSent] {
-        assert_eq!(
-            delayed::report_unresolved(&did(), kind).await,
-            Err(StoreError::NotApplied { code: NEED_CONTRACT.into() })
-        );
+async fn first_start_reaches_agent_after_a_single_held_indexed_dispatch_write_only_with_dedup() {
+    for (dedup, expected_writes) in [(true, 1), (false, 2)] {
+        let mut rig = Rig::new().await;
+        rig.config.not_sent_retries = 0; // permission for a first call, not a recovery resend
+        rig.agent.change_capabilities(|caps| caps.idempotent_start = dedup);
+        let mut spec = dispatch_spec(&did());
+        spec.downstream_context = Some("original-context".into());
+        rig.worker.create_spec(spec).await;
+        let _gate = rig.agent.gate_start();
+        rig.worker.notify().await;
+        rig.store.clear();
+        let _running = rig.start();
+        until("first agent call", || async { rig.agent.count("start") == 1 }).await;
+        let calls = rig.store.calls();
+        let writes: Vec<_> = calls.iter().enumerate().filter(|(_, c)| **c == format!("json.mutate {}", disp_key())).collect();
+        assert_eq!(writes.len(), expected_writes, "dedup={dedup}: {calls:?}");
+        let pre_permit = &calls[..=writes.last().unwrap().0];
+        let reads = pre_permit.iter().filter(|c| **c == format!("json.get {}", disp_key())).count();
+        assert_eq!(reads, if dedup { 1 } else { 4 }, "dedup={dedup}: {pre_permit:?}");
+        assert!(calls.iter().position(|c| c.starts_with("zset.add") && c.ends_with(":held")).unwrap() < writes[0].0);
+        let start = &rig.agent.calls()[0];
+        assert!(start.contains(&format!("{DID}:start")) && start.contains("original-context") && start.contains("compare") && start.contains("phase=sending"), "{start}");
     }
-    assert_eq!(NEED_CONTRACT, "need_contract_not_implemented");
+}
+
+#[tokio::test]
+async fn uncertain_start_outside_the_dedup_id_limit_queries_without_resending() {
+    let rig = Rig::new().await;
+    rig.worker.create().await; // fixed inspection key used by the scripted agent; never notified
+    let mut long = did();
+    long.0.push_str(&"x".repeat(256 - long.0.len())); // legal DID; `<did>:start` exceeds the contract
+    rig.agent.change_capabilities(|c| { c.idempotent_start = true; c.query_by_request = true; });
+    rig.worker.create_spec(dispatch_spec(&long)).await;
+    rig.agent.on_start(Reply::Unknown);
+    rig.worker.notify_did(&long).await;
+    let _running = rig.start();
+    until("uncertain send decision", || async { rig.agent.count("start") > 1 || rig.agent.count("query_request") > 0 }).await;
+    assert_eq!(rig.agent.count("start"), 1, "a capability outside its ID limit is not proof");
+    assert!(rig.agent.calls().iter().any(|c| c.starts_with(&format!("query_request {}:start ", long.0))));
 }

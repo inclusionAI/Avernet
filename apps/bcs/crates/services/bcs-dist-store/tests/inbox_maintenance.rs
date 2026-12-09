@@ -2,7 +2,7 @@
 mod common;
 use bcs_dist_model::*;
 use bcs_dist_store::{budget::SharedScanBudget, inbox::*, layout::KeyLayout};
-use bcs_service_api::port::repo::distributed::{admission::*, budget::*, common::*, inbox::*};
+use bcs_service_api::port::repo::distributed::{budget::*, common::*, inbox::*};
 use common::*;
 use bcs_store_api::{
     document::DocumentStorePlugin,
@@ -28,7 +28,6 @@ fn provider_with_budget(
         Arc::new(bcs_dist_projection::OutputProjectionService),
         store.clone(),
         store.clone(),
-        store.clone(),
         store,
         layout(),
         Arc::new(FixedClock(100)),
@@ -48,29 +47,6 @@ fn request(id: &str) -> AdmitRequest {
         create_session: Some(spec("g")),
         create_task: Some(task()),
     }
-}
-
-#[tokio::test]
-async fn maintenance_hooks_complete_without_a_shard_wide_admission_journal() {
-    let store = Arc::new(Recorder::default());
-    let p = provider(store, config());
-    p.admit(request("durable-admission")).await.unwrap();
-
-    let repair = p.repair(ShardId(42)).await.unwrap();
-    assert!(repair.round_complete);
-    assert_eq!(repair.examined, 0);
-    assert_eq!(repair.pending, 0);
-    assert_eq!(repair.completed_through, 0);
-
-    let discovery = p.discover(ShardId(42)).await.unwrap();
-    assert!(discovery.round_complete);
-    assert_eq!(discovery.examined, 0);
-    assert_eq!(discovery.pending, 0);
-
-    let observation = p.maintenance_observation(ShardId(42)).await.unwrap();
-    assert!(observation.capacity.is_none());
-    assert!(observation.repair_backlog.is_none());
-    assert!(observation.discovery_confirmed_age.is_none());
 }
 
 #[tokio::test]
@@ -127,7 +103,7 @@ async fn takeover_enumeration_uses_the_durable_active_index() {
 }
 
 #[tokio::test]
-async fn valid_single_io_profile_can_advance_maintenance() {
+async fn valid_single_io_profile_can_enumerate_pending_sessions() {
     let store = Arc::new(Recorder::default());
     let budget = Arc::new(
         SharedScanBudget::new(
@@ -146,15 +122,22 @@ async fn valid_single_io_profile_can_advance_maintenance() {
         Arc::new(bcs_dist_projection::OutputProjectionService),
         store.clone(),
         store.clone(),
-        store.clone(),
         store,
         layout(),
         Arc::new(FixedClock(100)),
         config,
     )
     .unwrap();
-    assert!(p.repair(ShardId(42)).await.unwrap().round_complete);
-    assert!(p.discover(ShardId(42)).await.unwrap().round_complete);
+    assert!(matches!(p.admit(request("pending")).await.unwrap(), AdmitOutcome::Accepted(_)));
+    let page = p
+        .enumerate_pending(
+            ShardId(42),
+            PageRequest { after: None, limit: NonZeroU32::new(2).unwrap() },
+        )
+        .await
+        .unwrap();
+    assert_eq!(page.items, vec![Sid(SID.into())]);
+    assert!(page.next.is_none());
 }
 
 #[tokio::test(start_paused = true)]
@@ -167,7 +150,7 @@ async fn takeover_scan_shrinks_to_budget_and_resumes_at_its_cursor() {
     store
         .add(
             &layout().active(shard),
-            &sids.map(|sid| ZSetEntry { score: 1.0, member: sid.into() }),
+            &sids.map(|sid| ZSetEntry { score: 1.0, member: serde_json::to_string(&(sid, 1_u64)).unwrap() }),
             ZAddMode::Upsert,
         )
         .await
@@ -291,7 +274,7 @@ async fn full_schedule_with_conflicting_start() -> (Arc<Recorder>, AdmitRequest)
     // A fresh helper starts with the first persisted key, which is hashed.
     pending.sort_by_key(|r| layout().admission(&r.scope, &r.input.input_id).unwrap());
     let mut loser = pending.remove(0);
-    loser.create_session.as_mut().unwrap().group = GroupId("other-group".into());
+    loser.create_session.as_mut().unwrap().target = SessionTarget::Group { group: GroupId("other-group".into()) };
     let sk = layout().schedule(&loser.input.sid).unwrap();
     let pause = store.pause_after("document.create", &sk, 1);
     abandon_at(&p, loser.clone(), pause).await;
@@ -356,4 +339,35 @@ async fn conflicting_start_replays_a_decision_written_only_to_the_slot() {
     let schedule = store.read_document(&sk).await.unwrap().unwrap().value;
     assert!(schedule["slots"].get(&key).is_none());
     assert_eq!(schedule["activation"], 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn retired_index_cleanup_shrinks_to_available_budget() {
+    let store = Arc::new(Recorder::default());
+    let budget = Arc::new(SharedScanBudget::new(bcs_dist_store::budget::ScanBudgetConfig {
+        burst: 4, ..Default::default()
+    }).unwrap());
+    let p = provider_with_budget(store.clone(), config(), budget);
+    for id in ["one", "two", "three", "four"] {
+        assert!(matches!(p.admit(request(id)).await.unwrap(), AdmitOutcome::Accepted(_)));
+    }
+    let active = layout().active(ShardId(42));
+    let rows_before = store.range(&active, &bcs_store_api::zset::ZSetRange {
+        min: std::ops::Bound::Unbounded, max: std::ops::Bound::Unbounded,
+        after: None, limit: NonZeroU32::new(128).unwrap(),
+    }).await.unwrap();
+    assert_eq!(rows_before.len(), 4);
+    p.enumerate_pending(ShardId(42), PageRequest { after: None, limit: NonZeroU32::MIN }).await.unwrap();
+    let first = store.range(&active, &bcs_store_api::zset::ZSetRange {
+        min: std::ops::Bound::Unbounded, max: std::ops::Bound::Unbounded,
+        after: None, limit: NonZeroU32::new(128).unwrap(),
+    }).await.unwrap();
+    assert_eq!(first.len(), 2, "a small budget must clean a partial batch, not starve forever");
+    tokio::time::advance(Duration::from_secs(1)).await;
+    p.enumerate_pending(ShardId(42), PageRequest { after: None, limit: NonZeroU32::MIN }).await.unwrap();
+    let rows = store.range(&layout().active(ShardId(42)), &bcs_store_api::zset::ZSetRange {
+        min: std::ops::Bound::Unbounded, max: std::ops::Bound::Unbounded,
+        after: None, limit: NonZeroU32::new(128).unwrap(),
+    }).await.unwrap();
+    assert_eq!(rows.len(), 1, "current confirmed publication must survive cleanup");
 }

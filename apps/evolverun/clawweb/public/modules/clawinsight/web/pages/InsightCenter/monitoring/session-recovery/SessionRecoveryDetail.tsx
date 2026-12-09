@@ -31,6 +31,7 @@ function unrecoveredOutcome(task: SessionRecoveryTask): boolean {
 }
 
 function taskStatusLabel(task: SessionRecoveryTask): string {
+  if (task.completionReason === 'owner_timeout') return '自愈已过期';
   if (task.status === 'waiting_owner' && task.ownerRequest?.status === 'pending') return '等待 Owner 配合';
   if (unrecoveredOutcome(task)) return '处理结束';
   if (isOwnerHandoff(task) && task.judgment?.effect === 'recovered') return ownerNotificationSent(task) ? '已恢复，已通知 Owner' : '已恢复，有后续建议';
@@ -447,6 +448,7 @@ function RecoveryPlan({ task, busy, ownerFeedback, cooperationDone, onFeedback, 
   if (!plan) return null;
   const awaitingPlan = task.status === 'waiting_owner' && task.ownerRequest?.status !== 'pending';
   return <section id="recovery-plan" className="sr-plan">
+    {task.completionReason === 'owner_timeout' && !plan.approvedAt && <div className="sr-actions"><button type="button" className="sr-button" disabled>自愈已过期</button></div>}
     <CardHeader title="修复方案" right={<StatusPill status={plan.approvedAt ? 'completed' : task.ownerRequest?.status === 'pending' ? 'neutral' : 'waiting_owner'}>{plan.approvedAt ? '方案已确认' : awaitingPlan ? '等待确认' : '方案已提交'}</StatusPill>} />
     <section className="sr-plan-block sr-plan-overview" aria-label="问题与处理思路">
       <h3>问题与处理思路</h3>
@@ -655,7 +657,7 @@ export default function SessionRecoveryDetail({ taskId, onBack }: { taskId: stri
   const stageSummary = task ? {
     completed: task.completionReason === 'no_recovery_needed' ? '评估已完成，本次无需自愈。可查看下方判断依据。' : isOwnerHandoff(task) ? (effect === 'recovered' ? (ownerNotificationSent(task) ? '原任务已恢复，已通知 Owner 后续建议，本次自愈已结束。' : '原任务已恢复，本次自愈已结束；Owner 通知未确认，请查看后续建议。') : ownerNotificationSent(task) ? '已通知 Owner 自行处理，本次自愈已结束。' : '本次自愈已结束；Owner 钉钉通知未确认，请查看处理指引。') : task.completionReason === 'target_unavailable' ? '目标运行环境已不可用，本次自愈已结束；原任务恢复效果未知。' : task.simulation ? '仿真已完成，可查看判断、拟发送消息或完整方案；未执行实际干预。' : task.completionReason === 'user_continued' ? '用户已继续对话，本次自愈已让路，不再自动干预。' : effect === 'recovered' ? '原任务已恢复，可查看下方处理过程和判断依据。' : '本次自愈处理已结束，恢复情况请查看效果判断。',
     failed: task && unrecoveredOutcome(task) ? '自愈处理已结束，原任务仍受阻，需继续处理。' : '本次自愈未完成，请查看失败说明和相关操作记录。',
-    canceled: '用户已停止本次自愈，后续处理已取消。',
+    canceled: task.completionReason === 'owner_timeout' ? '等待 Owner 处理超过24小时，本次自愈已过期。' : '用户已停止本次自愈，后续处理已取消。',
     waiting_owner: task.ownerRequest?.status === 'pending' ? '等待 Owner 处理待办。' : !task.canOperate ? '等待 Owner 处理配合事项并确认修复方案。' : task.plan?.owner_cooperation.length ? '请先处理方案中的配合事项，再确认完整方案。' : '请核对完整修复方案，确认后 Agent 将继续执行。',
     waiting_effect: '恢复效果尚未确定，等待原会话出现新的执行结果。',
     running: lastEvent?.summary || '等待任务执行记录。',
@@ -712,7 +714,7 @@ export default function SessionRecoveryDetail({ taskId, onBack }: { taskId: stri
     {!task ? <div role="status" className="sr-empty large">{error ? '任务未能加载，请重试。' : '正在读取任务…'}</div> : <>
       {!task.canOperate && <section role="status" className="sr-alert"><MonitoringIcon name="user" /><div><strong>{task.shared ? '共享的只读自愈任务' : 'Bot 协作者只读'}</strong><p>可查看方案、执行过程与恢复结果；方案确认、配合事项和人工标注仅任务 Owner 可操作。</p></div></section>}
       {task.status === 'canceled' && <section role={task.termination?.status === 'remote_stop_failed' ? 'alert' : 'status'} className="sr-alert">
-        <div><strong>本次自愈已停止</strong><p>{task.termination?.status === 'remote_stopped' ? 'AIS 已停止，后续自愈处理已取消。'
+        <div><strong>{task.completionReason === 'owner_timeout' ? '自愈已过期' : '本次自愈已停止'}</strong><p>{task.termination?.status === 'remote_stopped' ? 'AIS 已停止，后续自愈处理已取消。'
           : task.termination?.status === 'remote_stop_failed' ? '后续干预已禁止，但 AIS 停止请求未成功，可重试停止 AIS。'
           : '后续干预已禁止；AIS 尚未返回作业编号，派发回执返回后会补停。'}已完成的操作和调查记录保留。</p></div>
       </section>}

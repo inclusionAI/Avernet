@@ -27,7 +27,125 @@ npm run check:open-core
 npm run ci
 ```
 
+## Bot editor channels
+
+Plugin channels retain their existing Bot Channel CRUD. BCN has a separate
+list/create/read-only-detail/delete panel backed by the Bot-scoped
+`/channels/bcn-bindings` API; it does not use the plugin enable switch. The
+Backend resolves historical composite and bare targets and forwards the current
+Human's authentication to BCN. The list shows the configured callback URL,
+actual target, provider environment, send mode and read-only status. Missing
+creation times stay empty. Form options include sender identity, final-only
+output and streaming cards. Channels are requested when the editor's channel
+panel opens; BCN is requested only when its tab mounts. Loading failures expose
+retry rather than an empty-success state, and writes guard against duplicates.
+TeClaw retains ordinary channel management only, matching the legacy frontend:
+the binding-method selector and BCN panel are hidden, so no BCN query is issued.
+Deploy the compatible Backend before this frontend. Regression coverage is in
+`ChannelConfigPanel.test.tsx`, `useBotAdvancedConfig.test.ts` and
+`useBotBcnChannels.test.ts`.
+
+## Scheduled-task runtime targets
+
+Refreshing execution history sends `GET /routines/{id}/runs` with the task's
+reported stage and instance, even when a draft list omits `operator_id`. It does
+not trigger another execution or substitute the current Owner as the Caller.
+Backend validates the selected instance against the resolved runtime binding.
+The page requests online containers with `allow_unpublished=true`: a draft-only
+service Bot has an empty online list, while permission, binding and provider
+failures retain their error handling. No extra publication request or polling
+is added. Regression coverage lives in
+[target routing](test/services/botScheduledTasks/targets.test.ts),
+[runtime metadata](test/services/botScheduledTasks/metadata.test.ts) and
+[history refresh](test/pages/BotWorkshop/ScheduledTasks/RoutineDetail.history.test.tsx).
+
+## Bot management: friend roster
+
+Public settings reuses one friend roster for managed and external Bots. The
+managed Bot entry uses its directory Owner ID; the external Bot entry uses the
+[BCS mine projection](../bcs/api-contracts/v1/domain-models.yaml) and shows the
+roster only when `access_relation` is `owner`, not when it is missing or `manager`.
+BCS still checks current ownership for removal. Friend Bot avatars use the
+query result when available and the same ID-seeded fallback as Bot management;
+friend user avatars are unchanged. See the
+[friend roster regression tests](test/components/CollaborationPrivacy/BotFriendRoster.test.tsx).
+
+## Collaboration group list filters
+
+The group sidebar keeps participation as two equal-width tabs below search:
+“固定群成员” (`direct`) and “仅参与临时会话” (`session_only`). The tabs reuse the
+existing membership state and are hidden in restricted single-Group views.
+The filter popover contains only Group kinds; its active indicator reflects
+only the kind filter. See the [sidebar filter tests](test/pages/Workspace/components/GroupSidebar/GroupSidebar.filterPopover.test.tsx).
+
+Successful Session deletion from either the sidebar or the management panel
+refreshes the current role’s `session_only` Group list. The server decides
+whether the Group still has a Session for that role; an empty filtered or
+paginated view does not establish that the Group should disappear. See the
+[deletion regression tests](test/pages/Workspace/GroupWorkspaceArea.deleteSession.test.tsx).
+
+## Collaboration chat title and avatars
+
+The chat header shows the selected Session title and its own member avatars
+and counts. With no Session selected, it shows the Group name and roster.
+When only a total is available, the header does not infer a user/Bot split.
+The empty Session screen uses the Group list's avatar rendering: member
+images when available, with the same ID-seeded fallback for Bots. It keeps
+its existing three-avatar limit and overflow count. See the
+[header](test/pages/Workspace/components/GroupHeader.test.tsx) and
+[empty state](test/pages/Workspace/components/GroupChatPane/GroupChatEmptyState.test.tsx) tests.
+
+## Collaboration keyboard focus
+
+The [collaboration routes](src/pages/Workspace/Collaboration) use the brand-blue
+focus token for controls, including menus, dialogs, and mobile drawers rendered
+through portals. Native controls get a blue keyboard-focus outline unless they
+provide their own focus style. This does not change persistent selection or
+pressed-state backgrounds, validation colors, or the focus theme on other
+routes. See the [focus theme tests](test/pages/Workspace/Collaboration/focusTheme.test.ts).
+
+## Adding a Session member
+
+If a retried add returns `409 participant_already_exists`, the workspace reads
+Session detail once. It uses the refreshed roster only if it contains the requested
+actor. Other conflicts still fail without a read. See the [Session service tests](test/services/workspace/sessionService.test.ts).
+
+## Leaving a collaboration Session
+
+[Session leave](src/services/workspace/sessionService.ts) succeeds when the
+participant DELETE succeeds. It does not reload Session detail: the selected Bot
+may no longer have participant access. Removing another member still refreshes
+the detail. The workspace removes a successfully departed Session from its list
+and rotates or clears selection; the existing route projection updates the URL
+so refresh does not restore the departed target. Failed DELETEs preserve selection.
+Regression coverage: [leave and refresh](test/pages/Workspace/hooks/useGroupSessions.leaveRefresh.test.tsx)
+and [Session service](test/services/workspace/sessionService.test.ts).
+
+## CLI delivery in Bot Workshop
+
+The capability panel adds market CLI packages through SkillSets. Member rows
+show the package name, command, and delivery state. The panel polls while a
+package is pending or running and offers a per-package retry for failed and
+cancelled deliveries, including removals that are still being delivered.
+Removing a Default member excludes it from the Default source.
+
+The panel hides runtime packages marked `legacy_runtime`. An effective service
+Bot CLI can switch between Owner and Caller when the draft editor and
+caller-context both permit editing.
+
+[Phase 1 API contract](../../docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md) ·
+[Workshop contract tests](test/components/BotWorkshop/CapabilitySetManager.cli.test.tsx)
+
 ## Group and Session invitation links
+
+The Group header and Group management panel enable **分享协作群** only when
+the selected role appears in the Group roster, using list member summaries
+until full details are available. Public visibility, management permission,
+and Session-only participation do not count as Group membership. Switching
+to a non-member closes any open Group share popover and disables the button
+with the hint “当前角色不是协作群成员”. Session sharing is unchanged. See the
+[header](test/pages/Workspace/components/GroupHeader.test.tsx) and
+[management panel](test/pages/Workspace/components/ManagePanel/GroupManagePanel.test.tsx) tests.
 
 The [invitation landing hook](src/pages/Workspace/hooks/useInviteAccept.ts) first
 calls the authenticated, read-only [BCS invitation preflight](../bcs/api-contracts/v1/openapi/invitations.yaml).
@@ -102,6 +220,36 @@ Sidebar and route regressions are covered by
 [invitationSidebarNavigation.test.tsx](test/pages/Workspace/invitationSidebarNavigation.test.tsx),
 [useWorkspacePage.deepLinkLocation.test.tsx](test/pages/Workspace/hooks/useWorkspacePage.deepLinkLocation.test.tsx)
 and [useGroupSessionLocation.deepLink.test.tsx](test/pages/Workspace/hooks/useGroupSessionLocation.deepLink.test.tsx).
+
+## Collaboration message component resources
+
+[The group Provider](src/services/workspace/groupChatProvider.ts) prepares Bot
+CDN resources only for messages containing AixUI business components that need
+them. Ordinary text, code examples, empty Sessions and participants without
+such messages do not request Bot `render-screens`. Human and virtual system
+senders (including `bcs_state_machine`), cards without business components,
+explicit CDN URLs, and the pinned local task panel also do not trigger this
+request. Inline business components share the same CDN resolution path as side
+panels. Initial history, reload, older pages and
+live updates all prepare resources before delivery to the synchronous SDK
+renderer; live completion cannot overtake a pending update. BCS manifest
+loading remains separate. [The injector](src/services/bcs/libraryCdnInjector.ts)
+reuses completed and in-flight results by Bot ID and owner, including empty
+negative caches on failure. Clear/refresh invalidation prevents an obsolete
+request from replacing the new cache. Tests:
+[Provider delivery](test/services/workspace/groupChatProvider.cdn.test.ts) and
+[cache reuse](test/sidePanel/libraryCdnInjector.registerBotCdnList.test.ts).
+
+## Collaboration session member status
+
+The [session member list](src/pages/Workspace/components/ManagePanel/MemberList.tsx)
+shows Human `present` as 在线 and `absent` as 勿扰 alongside the existing Bot
+mode badges, even in the narrow management panel. This indicates participation
+in the Session, not global presence. The [mention menu](src/pages/Workspace/components/GroupChatPane/mentionHelpers.ts)
+keeps 勿扰 members visible but muted and unavailable for mouse or keyboard selection. In
+ManagerWorker groups, only the manager Bot can be selected; worker Bots remain
+listed with their role badges and `ALL-Bots` is not offered. Bot avatars reuse the
+same configured image and ID-based fallback as the member list.
 
 ## Group message sender identity
 
@@ -241,15 +389,22 @@ Regression tests cover
 [group URL state](test/pages/Workspace/hooks/useSessionFilePreview.test.tsx), and
 [shared preview rendering](test/pages/Workspace/components/GroupChatPane/SessionFilesPreviewPane.test.tsx).
 
-## Task Escort read-only workspace
+## Task Escort workspace
 
 **任务护航** is a separate management entry immediately above **智能进化**.
 It reads real workflow, execution, issue, repair, experience and management
-resources without changing the existing Evolution pages. Task Escort domain
-requests are GET-only; write actions stay unsupported, and read failures never
-fall back to demo data. Fixture modules are not reachable from the formal page.
+resources without changing the existing Evolution pages. Reads use the existing
+APIs; a failed read is not an empty result and never falls back to synthetic data. Fixture modules are not reachable from the formal page.
 See the [approved feature scope and validation handoff](specs/2026-11-18-task-escort-readonly/spec.md)
 and its [file ownership manifest](specs/2026-11-18-task-escort-readonly/ownership-manifest.json).
+The [UI alignment contract](docs/task-escort-ui-alignment-20261126.md#demo-shell-correction--2026-12-05)
+defines the reference shell: one shared header, no second sidebar, introduction
+without workspace controls, and a real-workflow context bar plus horizontal tabs
+inside the workspace. The approval Workbench is a tab of the selected workflow,
+not a separate inbox. Search starts with that workflow and the current user’s
+pending approvals; choosing another workflow starts a fresh list. Approval
+decisions still require server authorization. See the [Workbench contract](specs/2026-12-06-approval-workbench/spec.md#工作流工作台修订现行).
+
 ## Conversation session origins
 
 The conversation sidebar sends `f_user_id=<current Human>` for the current
@@ -383,6 +538,13 @@ sending onboarding instructions to the Bot.
 
 ## Evolution pages
 
+Recovery settings and the Bot filter share a Bot identity view: name, full Bot
+ID, Owner staff ID and engine/environment. Non-service Bots, service Bots,
+desktop Bots and explicit collaborators use primary, warning, success and purple
+badges respectively.
+The collaboration badge uses host-verified metadata, never Owner inequality or
+configuration eligibility. An unverified or absent Owner verification displays a dash.
+
 The [evolution pages](src/pages/EvolutionFactory/index.tsx) keep the existing
 space-scoped API and task controls. Task filters expose only supported category
 and status values. Missing scores remain unassessed; missing deltas are not
@@ -420,6 +582,12 @@ Presentation and interaction regression coverage lives in
 score display and output inspection. Run `npm test -- --runInBand test/evolution`
 in a configured frontend workspace.
 
+## RSI Bot panel
+
+Enable `RSI_ENABLED` to show the chat composer entry. The [panel](src/components/rsi/RsiPanel.tsx) talks only to Backend via the existing authenticated Gateway client. Select independently registered strategy and evaluator versions, save the binding with its ETag, then submit. Uncertain submissions retain the same binding and idempotency key across panel reloads. Compare parent/candidate scores, evidence and the actual Genome diff; the current owner may reject or explicitly approve an improved candidate, then verify its platform promotion, active and live drift. Baseline reconciliation is a separate, explicit Genome operation, not part of evaluating a candidate.
+
+See [deployment](docs/deployment.md) and the [pre-release checklist](../../docs/specs/2026-12-03-evolution-backend-control/preflight.md).
+
 ## TaskEscort sidebar
 
 The [TaskEscort navigation](src/pages/TaskEscort/Navigation.tsx) uses 14px labels,
@@ -430,6 +598,25 @@ Home/End for the 220–360px bounds (264px default). Width is stored locally und
 editor retains its 72px compact rail and mobile retains horizontal navigation
 without a resize handle. No global selection styles are changed during dragging.
 Regression coverage: [sidebar.test.tsx](test/taskEscortWorkspace/sidebar.test.tsx).
+
+## AgentCoding creation presentation
+
+The [creation dialog](src/components/BotWorkshop/CreateBotModal/index.tsx) retains
+a shared 710px maximum width for all engines, avoiding width changes when
+switching engines. Selecting `aicoding` retains the compact AgentCoding
+presentation and the icon with a two-line heading; other engines keep the
+inline heading. Template cards retain 12px titles, 10px descriptions, 9px
+capability tags and an 88px minimum height. Official templates omit the owner;
+market templates show the owner prefix. Manual links remain visible without
+hover, and selection uses the border/background without a check badge.
+AgentCoding configuration controls retain their pre-redesign presentation;
+creation validation, model options and after-create actions are unchanged.
+Dynamic configuration fields are scoped to the template key and version: switching
+templates reinitializes model selection and token state from the new template,
+without writing the previous selection back into the new draft.
+The shared avatar picker and local-device controls are not reverted.
+Regression coverage: [template cards](test/components/BotWorkshop/AgentCodingTemplateCard.test.tsx)
+and [creation dialog](test/components/BotWorkshop/CreateBotModal.test.tsx).
 
 ## AgentCoding after-create actions
 
@@ -500,3 +687,134 @@ engine-only refresh and restart-publication are excluded. Without an extension,
 confirmation-only restart behavior is unchanged. See
 [capability types](src/capabilities/types.ts) and
 [workshop service](src/services/botWorkshop/botWorkshopService.ts).
+
+## Scheduled tasks after Owner handoff
+
+Bot-management task links use the Bot's stable `entity_id` when available.
+Existing links containing `owner_id` keep that legacy query name; they are
+never relabeled as `entity_id`. Lists, Caller metadata and task operations use
+one address scope. Edit-lock reads use the current Owner returned by Bot detail
+as `owner_id`, independently of the stable resource address. The acting user's
+identity and existing management/lock requirements are unchanged.
+
+## Todo detail Product interaction
+
+Product interaction comments are submitted optimistically: valid input is
+cleared immediately and the local bubble shows `发送中`; failed sends keep the
+bubble in `发送失败` and restore the text for retry. The interaction view always
+renders the Backend-owned product timeline as the Todo assistant history before
+and after Human intervention, labels it “待办助手”, collapses older stage groups,
+and never uses the Product Bot team or template name as the conversation partner.
+Human dialogs remain the same Todo assistant conversation.
+
+When Progress reports a visible Product stage as manual-review
+`pending_action` and provides `reviewStageInstanceId`, the interaction view places
+a warning-styled review card above the timeline. The card shows
+“{阶段名}已完成，等待审核” with “审核不通过” and “确认通过” buttons.
+Each button calls the existing Todo stage-complete API with the hidden approval
+stage instance ID, a stable retry idempotency key, and the boolean human verdict;
+Backend wraps the verdict into the Product protocol progress event, then the UI
+refreshes progress and Todo state.
+
+## Todo progress child details
+
+Progress stage details are loaded for one stage at a time. The UI merges the
+returned snapshot with previously loaded details by stable `stageRolloutId`, so
+polling the current stage does not erase already loaded historical step cards,
+and expanding an older stage does not replace the current stage's displayed
+details. A loaded historical stage with no persisted step cards shows an explicit
+“暂无子步骤记录” empty state instead of looking like a failed request.
+
+## Single-chat run completion and silent periods
+
+The [WS lifecycle guard](src/services/workspace/botChatRunLifecycle.ts) keeps a
+request busy across tool, item, command-output and lifecycle `end` events. Only
+the matching chat terminal ends the run; SDK versions that skip empty
+error/aborted frames are reconciled at that boundary. The guard synchronizes
+inner Provider and outer Chat completion/error callbacks and discards foreign
+run/session terminals. A2A keeps its own recovery and cancellation implementation.
+
+WS requests opt into the existing `resumeEnabled` protocol. A server-issued
+read ticket stays in memory and enables `chat.status` after a 15-second event
+silence. Running status does not complete the UI. Reconnection waits for the
+protocol handshake, then uses `chat.resume`; replay sequence numbers prevent
+duplicate content. Neither status checks nor reconnect resend the user message.
+Older runtimes without tickets receive no status probes; they still require a
+chat terminal or explicit stop. Exhausted reconnect or failed recovery reports
+an error rather than pretending the engine finished successfully. A missing or
+expired recovery record does not prove the underlying work stopped.
+
+The [run indicator](src/components/Workspace/ChatPanel/ChatRunIndicator.tsx)
+provides animated dots and elapsed wait time independently of message blocks,
+including before the first assistant output. The composer shows an icon-only
+stop button beside the disabled send button during a run; both use the existing
+request state and stop callback. The indicator timer updates
+only that small component. Read-only history has no run controls. There is no
+text-based completion inference or per-token polling.
+
+Regression coverage: [lifecycle](test/services/workspace/botChatRunLifecycle.test.ts),
+[real SDK state transitions](test/services/workspace/botChatRunLifecycle.sdk.test.ts)
+and [silent-run controls](test/components/Workspace/ChatRunIndicator.test.tsx).
+Production diagnosis still requires matching run IDs, receive times and UI state;
+these tests do not establish the cause of an individual deployed incident.
+
+## Scheduled-task extensions
+
+The optional [RoutineExtension](src/capabilities/routines.ts) resolves from the
+Bot routine context. Without a registered extension, generic editor, list and
+save behavior remain unchanged. Extensions may initialize form state, render
+fields/model choices/details, provide readable commands and filter loaded rows.
+Filtering does not rewrite server pagination totals. Serialization explicitly
+picks command, runtime and engine properties; extensions cannot replace target,
+Caller, permissions or lock checks.
+
+The [Routine API schemas](../backend/src/agentclaw/community/adapters/http/openapi_v1/routines/schemas.py)
+add optional runtime and typed, allowlisted business engine properties. Omitted
+or null update fields preserve existing runtime policy. Model metadata may carry
+runtime and supported engines; the host does not infer runtime from labels.
+Deploy compatible backend support before an extension that sends these fields.
+
+## Recovery list results
+
+When an assessment ends with `completionReason=no_recovery_needed` and an unknown
+recovery effect, the list shows the neutral “无需自愈” result in both table and
+compact views. Existing recovered or not-recovered conclusions remain visible.
+Stopping a task without a verified outcome still shows “尚未确认”. This is a
+presentation rule; stored effects and task lifecycle remain unchanged.
+
+## Diagnosis and recovery settings link
+
+`/evolution-factory?tab=recovery&openMonitoringSettings=1` opens the recovery
+workspace and its settings drawer after the current space is ready. The same
+parameter selects recovery when `tab` is absent. Closing the drawer removes
+only `openMonitoringSettings`; Bot filters, space context and other URL
+parameters are retained. Opening this link never changes Bot configuration.
+
+## Template input provenance
+
+Coding-template creation records optional `template_config.user_modified` field/env keys
+for explicit differences from rendered defaults. Values stay in their original fields;
+no additional table or duplicated configuration is introduced. Metadata, capabilities
+and derived `AGENT_CONFIG` are not user-owned overrides. See the
+[provenance tests](test/services/botWorkshop/configUserOverrides.test.ts).
+
+Defaults emitted by a fixed application form are inherited, not manual edits. Derived form environment data omits credential fields, including inside arrays.
+
+## TaskEscort run actions
+
+The run list and summary share verified analysis, rerun, diagnosis, approval and
+deletion flows. See [run action contracts and failure semantics](docs/task-escort-run-actions.md)
+and [editor save/publish boundaries](docs/task-escort-authoring.md).
+
+## Todo platform-auto creation
+
+The Lab Todo creation dialog offers an unchecked-by-default “平台代理” checkbox.
+Selecting it disables the executor selector and submits `mode=platform_auto`
+without an executor or Bot ID, retaining the selected responsible Human. It can
+be used even when no BotTeam is available; reopening the dialog resets it.
+Ordinary creation keeps its existing executor payload. Lists and details label
+these tasks “平台代理”. The backend persists and asynchronously decides the
+collaboration mode; the UI does not call the assistant or infer a mode itself.
+See the [backend delegation contract](../backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#todo-platform-auto-delegation)
+for schema/configuration and fail-closed deployment requirements.
+Regression: [creation dialog](test/pages/Lab/Todos/components/TodoCreateModal.test.tsx).

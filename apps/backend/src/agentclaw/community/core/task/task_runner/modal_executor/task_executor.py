@@ -363,6 +363,7 @@ class TaskExecutor(TaskExecutorOwnerMixin, TaskExecutorRelayMixin, TaskExecutorB
         # BCS 身份(bot_id:owner_id)且不设人类(BCS 拒人类建群)。manager_worker 带
         # event_subscriptions → BCS require_human,需预发绑真实 BcsBotTokenProvider
         # (driver-bot session_token Bearer)才放行建群,否则建群被拒。
+        selected_bot_id = str(node.run_info.assignee or "").strip()
         driver_bot = openapi_bot_id
         gf = GroupFormation(
             bot_ids=[driver_bot],
@@ -403,14 +404,18 @@ class TaskExecutor(TaskExecutorOwnerMixin, TaskExecutorRelayMixin, TaskExecutorB
             "[task][task-executor] singlebot_2_group 建群成功 task=%s node=%s group_id=%s",
             node.task_id, node.node_id, gid,
         )
-        # 落库:run_mode single_bot→coop_group(收敛按协作群),extend_props 记 actual_run_mode=single_bot(原模式留痕)。
+        # 落库:run_mode single_bot→coop_group(收敛按协作群),extend_props 记
+        # actual_run_mode=single_bot(原模式留痕)和 assign_id(原产品 Bot ID,供执行者排除投影使用)。
         if self._graph is not None:
             self._report_node_patch(
                 TaskNodePatch(
                     task_id=node.task_id,
                     node_id=node.node_id,
                     run_mode="coop_group",
-                    extend_props_patch={"actual_run_mode": "single_bot"},
+                    extend_props_patch={
+                        "actual_run_mode": "single_bot",
+                        "assign_id": selected_bot_id,
+                    },
                 )
             )
             logger.info(
@@ -433,6 +438,8 @@ class TaskExecutor(TaskExecutorOwnerMixin, TaskExecutorRelayMixin, TaskExecutorB
                     run_id=None,
                 )
             )
+        node.run_info.extend_props["actual_run_mode"] = "single_bot"
+        node.run_info.extend_props["assign_id"] = selected_bot_id
         node.run_info.assignee = gid
         node.run_info.run_mode = "coop_group"
         self._persist_dispatch_ids(
@@ -907,21 +914,19 @@ class TaskExecutor(TaskExecutorOwnerMixin, TaskExecutorRelayMixin, TaskExecutorB
                         else:
                             req_kwargs["context"] += "\n" + _no_callback_instruction()
         # 人类观察者(P1):任务 owner 以 observer 角色被拉入协作群(chat/manager_worker),不发言。
-        # routing_policy.inject_observers 默认生效,终产投递给观察者;state_machine 群 participants 不得带 role,故跳过。
+        # 接力群额外追加可配置值班 viewer;routing_policy.inject_observers 默认生效,state_machine 跳过。
         if mode in _HUMAN_OBSERVER_MODES:
-            _owner_user_id = self._resolve_owner_user_id(gf)
-            if _owner_user_id:
+            observer_user_ids = self._human_observer_user_ids(gf)
+            if observer_user_ids:
                 req_kwargs["participants"] = list(req_kwargs.get("participants") or []) + [
-                    _human_observer_participant(_owner_user_id)
+                    _human_observer_participant(user_id) for user_id in observer_user_ids
                 ]
                 req_kwargs["routing_policy"] = dict(_HUMAN_OBSERVER_ROUTING_POLICY)
                 req_kwargs.setdefault("label", gf.group_name or "")
                 logger.info(
-                    "[task][task_executor] form_coop_group 追加人类观察者(不发言) mode=%s owner=%s → routing_policy=inject_observers",
-                    mode, _owner_user_id,
+                    "[task][task_executor] form_coop_group 追加人类观察者(不发言) mode=%s users=%s → routing_policy=inject_observers",
+                    mode, observer_user_ids,
                 )
-            else:
-                logger.info("[task][task_executor] form_coop_group 无 owner_user_id → 不拉人类观察者 mode=%s", mode)
 
         if _loop_task_id:
             key_kind = (

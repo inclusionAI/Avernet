@@ -1,10 +1,12 @@
-import { apiErrorDiagnostic, errorStack, type ApiDiagnosticResponse } from "./error-log-format.js";
+import { apiErrorDiagnostic, type ApiDiagnosticResponse } from "./error-log-format.js";
 import { formatHttpLog, httpLogLevel } from "@avernet/clawweb-shared/server/services/file-log-format";
 /**
  * Internal API Logger — structured logging for all ClawMind↔clawweb API calls.
- * Writes to both console (stdout) and a log file for production debugging.
+ * Rate-limits console summaries; every call is queued best-effort for the fixed log.
  */
-import { appendFileSync, mkdirSync } from "node:fs";
+import { createBoundedFileLogSink } from "@avernet/clawweb-shared/server/logging/bounded-file-log-sink";
+import { boundedLogValue } from "@avernet/clawweb-shared/server/logging/bounded-log-value";
+import { redactLogText } from "@avernet/clawweb-shared/server/logging/redact-log-text";
 import { join } from "node:path";
 import { homedir } from "node:os";
 
@@ -13,16 +15,39 @@ import { homedir } from "node:os";
 const LOG_DIR = join(homedir(), "logs", "clawweb");
 const LOG_FILE = join(LOG_DIR, "clawweb-internal-api.log");
 
-let logDirReady = false;
-let writeFailureReported = false;
+const sink = createBoundedFileLogSink({ filePath: LOG_FILE });
+export function flushInternalApiLog(): Promise<void> { return sink.flush(); }
 
-function ensureLogDir(): void {
-  if (logDirReady) return;
-  mkdirSync(LOG_DIR, { recursive: true });
-  logDirReady = true;
-}
+// Fixed severity buckets: no per-path/status map and no per-request stdout I/O.
+const summaries = {
+  INFO: { last: -Infinity, suppressed: 0 },
+  WARN: { last: -Infinity, suppressed: 0 },
+  ERROR: { last: -Infinity, suppressed: 0 },
+};
 
 type ApiLogMethod = "READ" | "WRITE" | "PUT" | "DELETE";
+
+export const RUN_COMPLETION_LOG_PATH = "/runs/:flowId/completion";
+export const NODE_RECONCILE_LOG_PATH = "/node-executions/:flowId/reconcile-stale-running";
+
+// Match the unsampled path: the distinguishing suffix may follow a long ID.
+function closeoutPath(method: ApiLogMethod, path: string): string | undefined {
+  if (method !== "PUT") return;
+  if (/^(?:\/api\/internal)?\/runs\/[^/?]+\/completion\/?(?:\?|$)/i.test(path)) return RUN_COMPLETION_LOG_PATH;
+  if (/^(?:\/api\/internal)?\/node-executions\/[^/?]+\/reconcile-stale-running\/?(?:\?|$)/i.test(path)) return NODE_RECONCILE_LOG_PATH;
+}
+
+function closeoutDetails(details: Record<string, unknown>): Record<string, unknown> {
+  // A numeric HTTP status is the entire allowlist. Do not enumerate or invoke getters.
+  const status: unknown = Object.getOwnPropertyDescriptor(details, "httpStatus")?.value
+    ?? Object.getOwnPropertyDescriptor(details, "status")?.value;
+  return typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599 ? { status } : {};
+}
+
+// The host's diagnostic handoff has a stack slot. Use a literal observation,
+// not a captured stack or anything derived from the exception/response.
+const closeoutFailure = Object.freeze({ message: "Workflow closeout failed",
+  stack: "Workflow closeout failure observed (exception withheld)", stackSource: "observation" as const });
 
 // Explicit workflow/runtime families only; unrelated reads retain the shared policy.
 const taskGuardInternalPaths = [
@@ -36,10 +61,14 @@ const taskGuardInternalPaths = [
 ];
 const taskGuardInternalEndpoints = ["/validate-bot", "/reads/run-requests", "/run-requests/failures"];
 function isTaskGuardPath(path: string): boolean {
-  const pathname = path.split("?")[0];
-  const internalPath = pathname.startsWith("/api/internal/") ? pathname.slice("/api/internal".length) : pathname;
-  return taskGuardInternalPaths.some(prefix => internalPath === prefix || internalPath.startsWith(prefix + "/"))
-    || taskGuardInternalEndpoints.some(endpoint => internalPath === endpoint || internalPath === endpoint + "/");
+  const offset = path.startsWith("/api/internal/") ? "/api/internal".length : 0;
+  const atEnd = (end: number) => end === path.length || path[end] === "?";
+  return taskGuardInternalPaths.some(prefix => path.startsWith(prefix, offset)
+    && (atEnd(offset + prefix.length) || path[offset + prefix.length] === "/"))
+    || taskGuardInternalEndpoints.some(endpoint => {
+      const end = offset + endpoint.length;
+      return path.startsWith(endpoint, offset) && (atEnd(end) || (path[end] === "/" && atEnd(end + 1)));
+    });
 }
 
 /**
@@ -49,13 +78,22 @@ function isTaskGuardPath(path: string): boolean {
 export function apiLog(method: ApiLogMethod, path: string, details: Record<string, unknown>, exception?: unknown, response?: ApiDiagnosticResponse): void {
   try {
     const now = new Date();
-    const status = details.httpStatus ?? details.status;
-    const taskGuard = isTaskGuardPath(path);
+    const closeout = closeoutPath(method, path);
+    const safePath = closeout ?? redactLogText(path, 1024);
+    const safeDetails = closeout ? closeoutDetails(details) : boundedLogValue(details, { maxChars: 8192 }) as Record<string, unknown>;
+    const status = safeDetails.httpStatus ?? safeDetails.status;
+    // A fail-closed redaction can hide the whole path, not its severity policy.
+    const taskGuard = isTaskGuardPath(path) || (path !== safePath && isTaskGuardPath(safePath));
     const level = taskGuard && typeof status === "number" && status >= 400 && status < 500
       ? "WARN" : httpLogLevel(status);
-    const diagnostic = !taskGuard ? undefined : exception !== undefined ? apiErrorDiagnostic(exception)
-      : level === "ERROR" ? apiErrorDiagnostic(typeof details.error === "string" ? details.error : `${method} ${path} ${status}`)
+    const originalDiagnostic = closeout || !taskGuard ? undefined : exception !== undefined ? apiErrorDiagnostic(exception)
+      : level === "ERROR" ? apiErrorDiagnostic(typeof safeDetails.error === "string" ? safeDetails.error : `${method} ${safePath} ${typeof status === "number" ? status : "failure"}`)
       : undefined;
+    const diagnostic = closeout && level === "ERROR" ? closeoutFailure : originalDiagnostic ? {
+      message: redactLogText(originalDiagnostic.message, 2048),
+      stack: redactLogText(originalDiagnostic.stack, 8192),
+      stackSource: originalDiagnostic.stackSource,
+    } : undefined;
     if (response && level === "ERROR" && diagnostic) {
       response.locals ??= {};
       response.locals.taskGuardApiDiagnostic = diagnostic;
@@ -64,30 +102,32 @@ export function apiLog(method: ApiLogMethod, path: string, details: Record<strin
     const entry = {
       ts: now.toISOString(),
       method,
-      path,
-      ...details,
+      path: safePath,
+      ...safeDetails,
       ...(stack ? { stack, stackSource: diagnostic!.stackSource } : {}),
     };
     const line = formatHttpLog(now, level, "internal-api", entry);
 
-    // Console output (always)
+    // Structured entries are retained best-effort even when stdout is broken or
+    // the summary is suppressed. The sink owns bounded queue/drop accounting.
+    sink.write(line + "\n");
+    const bucket = summaries[level];
+    const timestamp = now.getTime();
+    if (timestamp - bucket.last < 1000) {
+      bucket.suppressed = Math.min(bucket.suppressed + 1, Number.MAX_SAFE_INTEGER);
+      return;
+    }
+    const suppressed = bucket.suppressed;
+    bucket.last = timestamp;
+    bucket.suppressed = 0;
     const consoleMethod = level === "ERROR" ? "error" : level === "WARN" ? "warn" : "log";
-    const summary = `[internal-api] ${method} ${path} ${status ?? "pending"}`;
+    const label = status == null ? "pending" : typeof status === "string" ? redactLogText(status, 256)
+      : typeof status === "number" || typeof status === "boolean" ? String(status) : "[status]";
+    const summary = `[internal-api] ${method} ${safePath} ${label}` + (suppressed ? ` suppressed=${suppressed}` : "");
     if (stack) console[consoleMethod]("%s %s", summary, stack);
     else console[consoleMethod]("%s", summary);
-    ensureLogDir();
-    appendFileSync(LOG_FILE, line + "\n", "utf-8");
-    writeFailureReported = false;
-  } catch (error) {
-    // Keep serving requests, but make an unavailable log destination visible.
-    if (!writeFailureReported) {
-      writeFailureReported = true;
-      try {
-        console.error("[clawweb] Cannot write internal API log to %s %s", LOG_FILE, errorStack(error));
-      } catch {
-        // Both destinations can be unavailable during the same request.
-      }
-    }
+  } catch {
+    // Logging must not break serving requests, including hostile values/stdout.
   }
 }
 
@@ -95,12 +135,9 @@ export function apiLog(method: ApiLogMethod, path: string, details: Record<strin
  * Log a request body (truncated for large payloads).
  */
 export function apiLogBody(method: ApiLogMethod, path: string, body: unknown, extra: Record<string, unknown> = {}): void {
-  let bodyStr: string;
-  try {
-    bodyStr = typeof body === "string" ? body : JSON.stringify(body) ?? "";
-  } catch {
-    bodyStr = "[unserializable body]";
-  }
-  const truncated = bodyStr.length > 2000 ? bodyStr.substring(0, 2000) + "...[truncated]" : bodyStr;
-  apiLog(method, path, { bodyPreview: truncated, ...extra });
+  const closeout = closeoutPath(method, path);
+  if (closeout) return apiLog(method, closeout, extra);
+  const preview = boundedLogValue(body, { maxChars: 2000 });
+  const safeExtra = boundedLogValue(extra, { maxChars: 4096 }) as Record<string, unknown>;
+  apiLog(method, path, { bodyPreview: typeof preview === "string" ? preview : JSON.stringify(preview), ...safeExtra });
 }

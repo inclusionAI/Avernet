@@ -30,11 +30,13 @@ function errOf(res: { ok: false; error: DomainError }): DomainError {
  *
  * @param groupId 当前选中群（chat pane 的数据面，选中群切换必重拉）
  * @param expandedGroupIds 侧栏当前展开的群 id（未缓存的展开群会静默加载一次，之后复用缓存）
+ * @param refreshGroups 完整协作区的群目录刷新入口；受限页面没有该目录
  */
 export function useGroupSessions(
   groupId: string | null,
   expandedGroupIds: string[] = [],
   pinnedSession?: SessionView,
+  refreshGroups?: () => Promise<void>,
 ): UseGroupSessionsResult {
   const selectedSessionId = useWorkspaceStore((s) => s.selectedSessionId);
   const sessionSearchText = useWorkspaceStore((s) => s.sessionSearchText);
@@ -65,7 +67,7 @@ export function useGroupSessions(
     (id: string | null) => selectSession(pinnedSession ? null : id),
     [pinnedSession, selectSession],
   );
-  const { deleteSession, leaveSession } = useSessionMutations(applyMapUpdate, selectAfterRemoval);
+  const { deleteSession, leaveSession } = useSessionMutations(applyMapUpdate, selectAfterRemoval, refreshGroups);
 
   const EMPTY_SESSIONS: SessionView[] = useMemo(() => [], []);
 

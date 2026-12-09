@@ -83,6 +83,7 @@ export const Points = {
   lab: {
     openTasks: '实验室-进入任务',
     openCommunity: '实验室-进入社区',
+    openAgentCompute: '实验室-进入计算任务',
     cardsExpo: '实验室-功能卡曝光',
   },
   // —— 智能进化（/evolution-factory/*）——
@@ -117,8 +118,6 @@ export const Points = {
     viewLogs: 'Bot管理-查看日志',
     /** params: bot_id */
     viewTaskInstance: 'Bot管理-查看任务实例',
-    /** params: bot_id */
-    runHealthCheck: 'Bot管理-运行健康检查',
   },
   // —— 空间管理（/space-admin）——
   spaceAdmin: {

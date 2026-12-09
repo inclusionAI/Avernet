@@ -1,4 +1,7 @@
-//! The compatibility facade must retain secure refresh/logout without [api.auth].
+//! Explicit-cutover compatibility facade coverage: the legacy `/auth/*` entry
+//! and the explicit V1 OAuth entry share `bcs_session` and the same exact
+//! origin policy (V1 API auth plan, Task 5.2). No test here relies on the
+//! removed implicit compatibility assembly.
 use super::*;
 
 const TRUSTED: &str = "https://work.example";
@@ -6,16 +9,14 @@ const TRUSTED: &str = "https://work.example";
 #[tokio::test]
 async fn refresh_and_logout_accept_trusted_origins_on_both_entries() {
     let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_auth_and_cors(
+    let config = config_with_explicit_oauth(
         &tmp.path().to_path_buf(),
         full_oauth_config(),
         vec!["*".into(), "null".into(), TRUSTED.into()],
+        vec![TRUSTED.into()],
     );
-    assert!(config.api.auth.is_none());
-    let (addr, handle, state) = BcsServer::new_allowing_private_outbound_for_tests(config)
-        .run_on_random_port_with_state()
-        .await
-        .expect("start server");
+    assert!(config.api.auth.is_some());
+    let (addr, handle, state) = start_with_oauth_secrets_and_state(config).await;
     let engine = strict_engine_for(&state).await;
     let client = reqwest::Client::new();
     for base in ["/openapi/v1/auth", "/auth"] {
@@ -66,15 +67,13 @@ async fn refresh_and_logout_accept_trusted_origins_on_both_entries() {
 #[tokio::test]
 async fn compat_cookie_writes_reject_missing_untrusted_and_duplicate_origins() {
     let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_auth_and_cors(
+    let config = config_with_explicit_oauth(
         &tmp.path().to_path_buf(),
         full_oauth_config(),
         vec![TRUSTED.into()],
+        vec![TRUSTED.into()],
     );
-    let (addr, handle, state) = BcsServer::new_allowing_private_outbound_for_tests(config)
-        .run_on_random_port_with_state()
-        .await
-        .expect("start server");
+    let (addr, handle, state) = start_with_oauth_secrets_and_state(config).await;
     let (_, token) = seed_strict_session(&state, "Alice", "https://example.com/a.png").await;
     let engine = strict_engine_for(&state).await;
     let client = reqwest::Client::new();
@@ -106,10 +105,11 @@ async fn compat_cookie_writes_reject_missing_untrusted_and_duplicate_origins() {
 }
 
 #[tokio::test]
-async fn compat_cookie_writes_fail_closed_without_exact_origins() {
+async fn legacy_cookie_writes_fail_closed_without_exact_origins() {
     for origins in [
         vec![],
         vec!["*".into(), "null".into(), "https://*.example.com".into()],
+        vec!["https://work.example/not-an-origin".into()],
     ] {
         let tmp = tempfile::TempDir::new().expect("temp dir");
         let config =
@@ -119,21 +119,54 @@ async fn compat_cookie_writes_fail_closed_without_exact_origins() {
             .await
             .expect("start server");
         let (_, token) = seed_strict_session(&state, "Alice", "https://example.com/a.png").await;
-        for base in ["/openapi/v1/auth", "/auth"] {
-            for action in ["refresh", "logout"] {
-                let response = reqwest::Client::new()
-                    .post(format!("http://{addr}{base}/{action}"))
-                    .header("cookie", format!("bcs_session={token}"))
-                    .header("origin", TRUSTED)
-                    .timeout(Duration::from_secs(5))
-                    .send()
-                    .await
-                    .expect("untrusted write");
-                assert_eq!(response.status(), 403, "{base}/{action}");
-                assert!(challenge_cookie_from(&response).is_none());
-            }
+        for action in ["refresh", "logout"] {
+            let response = reqwest::Client::new()
+                .post(format!("http://{addr}/auth/{action}"))
+                .header("cookie", format!("bcs_session={token}"))
+                .header("origin", TRUSTED)
+                .timeout(Duration::from_secs(5))
+                .send()
+                .await
+                .expect("untrusted write");
+            assert_eq!(response.status(), 403, "/auth/{action}");
+            assert!(challenge_cookie_from(&response).is_none());
         }
         handle.abort();
+    }
+}
+
+/// The V1 entry cannot be started at all with missing or non-exact origins:
+/// the explicit `[api.auth]` validation runs before routes are published, so
+/// there is no "started but rejects every write" window.
+#[tokio::test]
+async fn explicit_oauth_rejects_missing_or_non_exact_trusted_origins_before_startup() {
+    for origins in [
+        Vec::<String>::new(),
+        vec!["*".into(), "null".into(), "https://*.example.com".into()],
+        vec!["https://work.example/not-an-origin".into()],
+    ] {
+        let tmp = tempfile::TempDir::new().expect("temp dir");
+        let config = config_with_explicit_oauth(
+            &tmp.path().to_path_buf(),
+            json!({ "chain": [] }),
+            Vec::new(),
+            origins.clone(),
+        );
+        let error = bcs::api_auth_wiring::select_v1_authentication(
+            &config,
+            Some(bcs::identity_wiring::memory_identity_ports().auth_session_identity),
+            oauth_secret_access(),
+        )
+        .await
+        .err()
+        .unwrap_or_else(|| {
+            panic!("explicit origins {origins:?} must be rejected before route publication")
+        });
+        let message = error.to_string().to_lowercase();
+        assert!(
+            message.contains("trusted") && message.contains("origin"),
+            "startup rejection names the explicit origins field: {error}"
+        );
     }
 }
 
@@ -162,26 +195,19 @@ async fn legacy_logout_without_cookie_is_idempotent() {
     handle.abort();
 }
 
+/// In the explicit mixed chain, the OAuth source is a first-class principal
+/// for the V1 protected surface; revocation is enforced on both the login and
+/// protected route families.
 #[tokio::test]
-async fn compat_origin_configuration_is_validated_before_routes_are_published() {
+async fn explicit_oauth_principal_is_accepted_on_protected_apis_and_revocable() {
     let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_auth_and_cors(
+    let config = config_with_explicit_oauth(
         &tmp.path().to_path_buf(),
         full_oauth_config(),
-        vec!["https://work.example/not-an-origin".into()],
+        Vec::new(),
+        vec![TRUSTED.into()],
     );
-    let result = BcsServer::new_allowing_private_outbound_for_tests(config)
-        .run_on_random_port()
-        .await;
-    assert!(matches!(result, Err(BcsError::InvalidConfig(_))));
-}
-
-#[tokio::test]
-async fn compat_current_user_accepts_oauth_without_changing_protected_api_trust() {
-    let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_auth(&tmp.path().to_path_buf(), full_oauth_config());
-    let (addr, handle, state) = BcsServer::new_allowing_private_outbound_for_tests(config)
-        .run_on_random_port_with_state().await.expect("start server");
+    let (addr, handle, state) = start_with_oauth_secrets_and_state(config).await;
     let (user_id, token) = seed_strict_session(&state, "Alice", "/avatar.png").await;
     let client = reqwest::Client::new();
     for family in ["/auth", "/openapi/v1/auth"] {
@@ -199,11 +225,17 @@ async fn compat_current_user_accepts_oauth_without_changing_protected_api_trust(
     let response = client.get(format!("http://{addr}/openapi/v1/collaboration/groups"))
         .header("cookie", format!("bcs_session={token}"))
         .send().await.expect("protected route");
-    assert_eq!(response.status(), 401, "compat must not accept cookies on protected APIs");
+    assert_eq!(
+        response.status(),
+        200,
+        "the explicitly configured OAuth source authenticates the V1 protected surface"
+    );
     strict_engine_for(&state).await.revoke(&token).await.expect("revoke");
-    let response = client.get(format!("http://{addr}/openapi/v1/auth/user"))
-        .header("cookie", format!("bcs_session={token}"))
-        .send().await.expect("revoked current user");
-    assert_eq!(response.status(), 401);
+    for path in ["/openapi/v1/auth/user", "/openapi/v1/collaboration/groups"] {
+        let response = client.get(format!("http://{addr}{path}"))
+            .header("cookie", format!("bcs_session={token}"))
+            .send().await.expect("revoked current user");
+        assert_eq!(response.status(), 401, "{path} rejects the revoked cookie");
+    }
     handle.abort();
 }

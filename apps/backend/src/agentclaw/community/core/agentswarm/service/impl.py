@@ -120,37 +120,53 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
         identity requirement -- and a source it happens to name is ignored
         rather than validated. Checked before any row is written: a refused
         submit must leave no run behind.
+
+        Each bot-kind agent carries its own source, settled by the adapter: a
+        bot reference uses its own Bot, everything else falls back to the
+        run-level value. Every distinct source is checked, because naming one
+        source and checking another would let a caller hand in an unverified
+        Bot. Agents sharing a source cause one lookup.
         """
-        if not any(a.kind is AgentKind.BOT for a in req.agents):
+        bot_agents = [a for a in req.agents if a.kind is AgentKind.BOT]
+        if not bot_agents:
             return
-        source_id = (req.identity_bot_id or "").strip()
-        if not source_id:
-            raise IdentitySourceRequired()
+        # source id -> the first agent that named it, for the refusal text.
+        # An agent with no source of its own inherits the run-level one, which
+        # is what a pure-inline roster relies on.
+        fallback = (req.identity_bot_id or "").strip()
+        sources: dict[str, str] = {}
+        for agent in bot_agents:
+            source_id = (agent.identity_bot_id or "").strip() or fallback
+            if not source_id:
+                raise IdentitySourceRequired()
+            sources.setdefault(source_id, agent.name)
         resolver = self._authorization_source
         if resolver is None:
-            # No seam bound: this composition cannot verify the source, so the
-            # named id is taken as given. Refusing here would make every
+            # No seam bound: this composition cannot verify the sources, so the
+            # named ids are taken as given. Refusing here would make every
             # service test that does not care about identity fail on wiring
             # it never exercised.
             return
-        answer = resolver.identity_source(
-            owner_id=(req.owner_id or "").strip(), bot_id=source_id,
-        )
-        if isinstance(answer, IdentitySourceRefusal):
-            raise IdentitySourceInvalid(
-                source_id, answer.code, message=answer.message,
-            )
-        if not isinstance(answer, str) or not answer.strip():
-            # Neither an agent code nor a reason: the seam answered something
-            # the contract does not define, so the source is unverified rather
-            # than silently accepted.
-            raise IdentitySourceInvalid(
-                source_id, IDENTITY_SOURCE_UNVERIFIED,
-                message=(
-                    f"identity source {source_id!r} could not be verified: the "
-                    "authorization seam returned no agent code"
-                ),
-            )
+        owner_id = (req.owner_id or "").strip()
+        for source_id, agent_name in sources.items():
+            answer = resolver.identity_source(owner_id=owner_id, bot_id=source_id)
+            if isinstance(answer, IdentitySourceRefusal):
+                raise IdentitySourceInvalid(
+                    source_id, answer.code,
+                    message=answer.message, agent_name=agent_name,
+                )
+            if not isinstance(answer, str) or not answer.strip():
+                # Neither an agent code nor a reason: the seam answered
+                # something the contract does not define, so the source is
+                # unverified rather than silently accepted.
+                raise IdentitySourceInvalid(
+                    source_id, IDENTITY_SOURCE_UNVERIFIED,
+                    message=(
+                        f"identity source {source_id!r} could not be verified: "
+                        "the authorization seam returned no agent code"
+                    ),
+                    agent_name=agent_name,
+                )
 
     def _write_provenance(self, run_id: str, roster: ResolvedRoster) -> None:
         """Record which definition version each catalog entry came from.
@@ -165,6 +181,20 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
         no worker ever owns this run, so the run is failed rather than left
         RUNNING with silent provenance loss.
         """
+        if not roster.refs and not roster.bot_refs:
+            return
+        if roster.bot_refs:
+            # The adapter cannot know the run id (it is minted here), so the
+            # rows arrive carrying an empty placeholder — stamp it, exactly as
+            # the definition rows above are stamped, or every run would collide
+            # on the same empty value in the unique key.
+            bot_rows = [
+                dataclasses.replace(ref, run_id=RunId(run_id))
+                for ref in roster.bot_refs
+            ]
+            self._ref_repo.replace_bots_for_run(
+                RunId(run_id), bot_rows[0].tenant, bot_rows,
+            )
         if not roster.refs:
             return
         rows = [
@@ -182,13 +212,44 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
     def _resolve_roster(self, req: SubmitRunRequest) -> ResolvedRoster:
         """Resolve a submit's roster to specs plus provenance.
 
-        Inline rosters pass through untouched. A reference roster is resolved in
-        **one batch read scoped to the caller**, so a definition owned by someone
-        else is never even loaded; an unknown, deleted or foreign reference
-        refuses the whole submit before any run or dispatch row exists.
+        Inline rosters pass through untouched apart from the run-level identity
+        source (below). A reference roster is resolved in **one batch read
+        scoped to the caller**, so a definition owned by someone else is never
+        even loaded; an unknown, deleted or foreign reference refuses the whole
+        submit before any run or dispatch row exists.
+
+        **The run-level identity source is stamped onto every bot-kind agent
+        that has none of its own**, here, for every roster form. A ``bot_refs``
+        agent arrives already carrying its source Bot; an inline agent, a
+        definition reference and an ``expert_refs`` agent have no source to
+        carry, so the run-level value is what they inherit. ``_require_identity_source``
+        validates that value but resolves each agent against its *own* field, so
+        without this stamp the fallback was checked and then discarded: the
+        agent reached the host with an empty ``identity_bot_id``, applied for
+        its own passport, and parked at the human authorization gate the
+        run-level source exists to skip.
         """
+        fallback = (req.identity_bot_id or "").strip()
         if not req.agent_refs:
-            return ResolvedRoster(specs=tuple(req.agents), refs=())
+            # The adapter resolves bot references into ordinary specs and hands
+            # their provenance along; an inline roster passes both through
+            # otherwise untouched.
+            specs = tuple(req.agents)
+            if fallback:
+                # Only an agent with no source of its own inherits the run-level
+                # one: a bot reference's own Bot must not be overwritten.
+                specs = tuple(
+                    dataclasses.replace(spec, identity_bot_id=fallback)
+                    if spec.kind is AgentKind.BOT
+                    and not (spec.identity_bot_id or "").strip()
+                    else spec
+                    for spec in specs
+                )
+            return ResolvedRoster(
+                specs=specs,
+                refs=(),
+                bot_refs=tuple(req.bot_ref_provenance),
+            )
 
         if req.agents:
             raise ValueError("supply either agents or agent_refs, not both")
@@ -369,9 +430,12 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
 
     def list_runs(self, tenant: str, status: RunStatus | None = None,
                   *, page: int = 1, page_size: int = 20,
-                  owner_id: str | None = None) -> RunPage:
+                  owner_id: str | None = None,
+                  sort: str | None = None, order: str | None = None,
+                  keyword: str | None = None) -> RunPage:
         return self._run_repo.list_page(
             TenantId(tenant), status, page, page_size, owner_id=owner_id,
+            sort=sort, order=order, keyword=keyword,
         )
 
     async def cancel(self, run_id: str, tenant: str) -> str:
@@ -494,6 +558,10 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
                 agent_id=str(agent.agent_id),
                 name=agent.name,
                 role=agent.role,
+                objective=(
+                    agent.task_spec.objective
+                    if getattr(agent, "task_spec", None) else None
+                ),
                 kind=agent.kind.value,
                 status=agent.status.value,
                 parent_agent_id=(
@@ -569,6 +637,10 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
             # an inline run (or a run predating definitions) has no rows here.
             agent_refs=(
                 self._ref_repo.get_for_run(rid, tid)
+                if self._ref_repo is not None else {}
+            ),
+            bot_refs=(
+                self._ref_repo.get_bots_for_run(rid, tid)
                 if self._ref_repo is not None else {}
             ),
             agents=tuple(agent_items),
@@ -728,6 +800,32 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
             return ""
         return "sha256:" + hashlib.sha256(document.encode("utf-8")).hexdigest()
 
+    @staticmethod
+    def _materialized_manifest(manifest_document: str, instructions: str) -> str:
+        """The document a definition stores: never blank.
+
+        A blank manifest is a valid *input* — it asks provisioning to synthesize
+        an identity-only persona from 指令 — but storing blank leaves the library
+        unable to show what that persona is, and every reader has to synthesize
+        it again to know. Store the synthesized document instead; the value is
+        the same one provisioning would have produced.
+
+        The instructions' own text is what lands in SOUL.md, so editing 指令
+        still changes the persona: the editor rewrites the document with it.
+        """
+        if manifest_document.strip():
+            return manifest_document
+        import yaml as _yaml
+        return _yaml.safe_dump(
+            {
+                "schema_version": 1,
+                "manifest": {
+                    "identity": [{"type": "SOUL.md", "content": instructions or ""}],
+                },
+            },
+            sort_keys=False, allow_unicode=True, default_flow_style=False,
+        )
+
     def create_definition(
         self, *, tenant: str, owner_id: str, name: str, role: str = "",
         instructions: str = "", kind: AgentKind = AgentKind.LLM,
@@ -736,6 +834,7 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
     ) -> AgentDefinition:
         validator = self._require_definition_validator()
         self._check_definition_role(role)
+        manifest_document = self._materialized_manifest(manifest_document, instructions)
         validator.validate_document(manifest_document)
         definition = AgentDefinition(
             definition_id=AgentDefinitionId(uuid.uuid4().hex),
@@ -786,6 +885,7 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
     ) -> AgentDefinition:
         validator = self._require_definition_validator()
         self._check_definition_role(role)
+        manifest_document = self._materialized_manifest(manifest_document, instructions)
         validator.validate_document(manifest_document)
 
         current = self._definition_repo.get_live(

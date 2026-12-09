@@ -96,6 +96,7 @@ _STAGE_ADDRESSED_ELSEWHERE = {
     ("get", "/openapi/v1/bots/{bot_id}/clis"),
     ("post", "/openapi/v1/bots/{bot_id}/clis"),
     ("delete", "/openapi/v1/bots/{bot_id}/clis/{cli_code}"),
+    ("post", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/retry"),
     ("post", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/install/cancel"),
     ("post", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/uninstall/cancel"),
     ("get", "/openapi/v1/bots/{bot_id}/cli-operations"),
@@ -112,6 +113,10 @@ _REQUIRED_OWNER_OPERATIONS = {
 }
 
 _OWNER_ADDRESSED_ELSEWHERE = {
+    # BCN bindings belong to (owner, bot_id), independently of runtime stage.
+    ("get", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"),
+    ("post", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"),
+    ("delete", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings/{binding_id}"),
     # Caller status names the source owner and has no stage-selection input.
     ("get", "/openapi/v1/bots/{bot_id}/caller-instance/status"),
     # Service-Bot evaluation addresses a bot by (owner, bot_id), but takes no
@@ -146,6 +151,7 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("get", "/openapi/v1/bots/{bot_id}/clis"),
     ("post", "/openapi/v1/bots/{bot_id}/clis"),
     ("delete", "/openapi/v1/bots/{bot_id}/clis/{cli_code}"),
+    ("post", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/retry"),
     ("post", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/install/cancel"),
     ("post", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/uninstall/cancel"),
     ("get", "/openapi/v1/bots/{bot_id}/cli-operations"),
@@ -201,6 +207,22 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("post", "/openapi/v1/bots/{bot_id}/genome/promotions"),
     ("get", "/openapi/v1/bots/{bot_id}/genome/promotions"),
     ("get", "/openapi/v1/bots/{bot_id}/genome/promotions/{promotion_id}"),
+    # RSI control records address the Bot, not a selected runtime. Baseline
+    # initialization and drift inspection use the same optional owner seam.
+    ("post", "/openapi/v1/bots/{bot_id}/genome/baseline:initialize"),
+    ("get", "/openapi/v1/bots/{bot_id}/genome/drift"),
+    ("get", "/openapi/v1/bots/{bot_id}/evolution/bindings"),
+    ("put", "/openapi/v1/bots/{bot_id}/evolution/bindings"),
+    ("post", "/openapi/v1/bots/{bot_id}/evolution/runs"),
+    ("get", "/openapi/v1/bots/{bot_id}/evolution/runs"),
+    ("get", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}"),
+    ("post", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}:cancel"),
+    ("post", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}/review"),
+    ("get", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}/candidates"),
+    ("get", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}/evidence"),
+    ("get", "/openapi/v1/bots/{bot_id}/evolution/runs/{run_id}/strategy-output"),
+    ("get", "/openapi/v1/bots/{bot_id}/evolution/strategies"),
+    ("get", "/openapi/v1/bots/{bot_id}/evolution/evaluators"),
     # W9's CLI tools take the config-manifest group's bars, so they address a
     # bot that may be someone else's the same way. No ``stage`` for the same
     # reason: a tool is installed on the bot, not on one of its runtimes — and
@@ -227,6 +249,7 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/cancel-staging"),
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/offline"),
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/retry"),
+    ("post", "/openapi/v1/bots/{bot_id}/lifecycle/reset-to-draft"),
     ("get", "/openapi/v1/bots/{bot_id}/edit-lock"),
     ("post", "/openapi/v1/bots/{bot_id}/edit-lock"),
     ("delete", "/openapi/v1/bots/{bot_id}/edit-lock"),
@@ -277,6 +300,10 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("delete", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}"),
     ("post", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/activate"),
     ("post", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/deactivate"),
+    # SkillSet membership is configuration scoped by the Bot owner.
+    ("get", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis"),
+    ("put", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis/{cli_code}"),
+    ("delete", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis/{cli_code}"),
     ("get", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/skills"),
     ("put", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/skills/{skill_id}"),
     ("delete", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/skills/{skill_id}"),
@@ -304,6 +331,10 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("get", "/openapi/v1/bots/{bot_id}/startup-script"),
     ("put", "/openapi/v1/bots/{bot_id}/startup-script"),
     ("delete", "/openapi/v1/bots/{bot_id}/startup-script"),
+    # Config-manifest export reads a shared bot's configuration on the
+    # manifest's own MEMBER bar, so it takes the addressed owner like the
+    # routes above rather than deriving one from the caller.
+    ("post", "/openapi/v1/bots/{bot_id}/config-manifest/export"),
     ("get", "/openapi/v1/bots/{bot_id}/data-init"),
     ("post", "/openapi/v1/bots/{bot_id}/data-init"),
     ("delete", "/openapi/v1/bots/{bot_id}/resources"),
@@ -328,6 +359,11 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     # ``owner_id`` seam -- so they stop carrying ``owner_id`` and drop out of
     # this pin (they still carry no ``stage``, since the switch is per-bot, not
     # a runtime). See ``test_explicit_user_id._NO_USER_DIMENSION``.
+    # The read-only batched publish progress route addresses its Bot by owner.
+    ("get", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/progress"),
+    # The success-regret rollback routes address their Bot by owner.
+    ("get", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/can-rollback"),
+    ("post", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/rollback"),
 }
 
 

@@ -74,6 +74,12 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, botId, en
     selectWorkflow(workflowId);
   };
 
+  // 从配置文本创建工作流会替换当前编辑内容，必须与切换工作流共用同一脏确认口径。
+  const requestCreateWorkflow = () => {
+    if (dirty && !window.confirm('当前工作流有未保存的修改，创建工作流将丢弃这些修改。是否继续？')) return;
+    setCreateOpen(true);
+  };
+
   const handleNodeClick = useCallback((nodeId: string) => {
     setSelectedNodeId((prev) => (prev === nodeId ? null : nodeId));
   }, []);
@@ -125,7 +131,7 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, botId, en
           variant="secondary"
           size="icon"
           aria-label="从工作流配置文本创建工作流"
-          onClick={() => setCreateOpen(true)}
+          onClick={requestCreateWorkflow}
         >
           <Plus aria-hidden className="h-4 w-4" />
         </Button>

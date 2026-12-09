@@ -74,16 +74,27 @@ pub trait DistGatewayCoreService: Send + Sync {
     ) -> Result<CoreAdmission, DistGatewayCoreError>;
     /// The group a session was frozen for at admission. NotFound when the
     /// session is absent or belongs to another scope.
-    async fn session_group(
+    async fn session_target(
         &self,
         scope: &TaskScope,
         sid: &Sid,
-    ) -> Result<GroupId, DistGatewayCoreError>;
+    ) -> Result<SessionTarget, DistGatewayCoreError>;
+    async fn get_task(&self, scope: &TaskScope, tid: &Tid) -> Result<TaskView, DistGatewayCoreError> {
+        Ok(self.restore_task(scope, tid).await?.view)
+    }
     async fn restore_task(
         &self,
         scope: &TaskScope,
         tid: &Tid,
     ) -> Result<RestoredTaskCut, DistGatewayCoreError>;
+    /// Get a fresh snapshot and continue after the observed stream tail.
+    async fn restore_task_at_stream_tail(
+        &self,
+        scope: &TaskScope,
+        tid: &Tid,
+    ) -> Result<RestoredTaskCut, DistGatewayCoreError> {
+        self.restore_task(scope, tid).await
+    }
     async fn validate_resume(
         &self,
         scope: &TaskScope,

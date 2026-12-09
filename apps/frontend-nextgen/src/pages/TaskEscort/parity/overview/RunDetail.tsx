@@ -1,5 +1,7 @@
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
 import { useTaskEscortRunDetail, useTaskEscortRunWorkflow } from '@/hooks/taskEscortParity/useTaskEscortRunDetail';
+import type { OverviewRun } from '@/domain/taskEscortParity/overviewTypes';
+import type { RunActionKind } from '@/hooks/taskEscortParity/useRunActions';
 import { useRef, useState } from 'react';
 import { NodeExecutionList } from './NodeExecutionList';
 import { Button, Empty, OverviewTabs, ReadFeedback } from './OverviewShared';
@@ -16,10 +18,12 @@ export function RunDetail({
   context,
   runId,
   onBack,
+  onAction,
 }: {
   context: TaskEscortParityContext;
   runId: string;
   onBack: () => void;
+  onAction?: (kind: RunActionKind, run: OverviewRun, refresh: () => void) => void;
 }) {
   const detail = useTaskEscortRunDetail(context, runId);
   const [tab, setTab] = useState<DetailTab>('nodes');
@@ -41,6 +45,7 @@ export function RunDetail({
             run={run}
             nodes={nodes}
             onRefresh={detail.refresh}
+            onAction={onAction ? (kind, selected) => onAction(kind, selected, detail.refresh) : undefined}
             onRelatedIssues={() =>
               context.navigate('issues', { runId: run.id, workflowId: context.workflowId })
             }

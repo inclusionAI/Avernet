@@ -4,10 +4,12 @@ import { runMigrations, type IDatabase } from '@avernet/clawweb-shared/server/db
 import { packOperationDdl, packOperationMigrations, renderPackOperationDdl } from '@avernet/clawweb-shared/server/schema-pack-operations';
 import { dialectFor, mysqlDialect, zdasDialect } from '@avernet/clawweb-shared/server/db/dialect';
 
-vi.mock('@avernet/clawweb-shared/server/schema', async original => ({
-  ...await original<typeof import('@avernet/clawweb-shared/server/schema')>(),
-  migrations: [], sqliteTriggers: [],
-}));
+vi.mock('@avernet/clawweb-shared/server/schema', async original => {
+  return {
+    ...await original<typeof import('@avernet/clawweb-shared/server/schema')>(),
+    migrations: [], sqliteTriggers: [],
+  };
+});
 vi.mock('@avernet/clawweb-shared/server/schema-workflow-snapshot', () => ({ workflowSnapshotMigrations: [] }));
 vi.mock('@avernet/clawweb-shared/server/schema-aistudio-train', () => ({ aistudioTrainMigrations: [] }));
 vi.mock('@avernet/clawweb-shared/server/schema-distributed-lock', () => ({ distributedLockMigrations: [] }));
@@ -36,7 +38,7 @@ describe('retired ClawWeb operation migration 149', () => {
     'starts on %s without a pack table before or after v149, regardless of DDL permission',
     async dbType => {
       for (const canDdl of [false, true]) {
-        for (const current of [0, 148, 149, 200]) {
+        for (const current of [0, 148, 149, 169, 170, 200]) {
           const exec = vi.fn<IDatabase['exec']>(async sql => {
             if (sql.includes('clawweb_pack_operations')) throw new Error('pack DDL must not run');
             if (!canDdl && sql.includes('schema_version')) throw new Error('CREATE command denied');
@@ -79,7 +81,14 @@ describe('retired ClawWeb operation migration 149', () => {
           expect([...exec.mock.calls, ...query.mock.calls].some(([sql]) => sql.includes('clawweb_pack_operations'))).toBe(false);
           expect(exec.mock.calls.some(([sql, params]) => sql.includes('INSERT INTO schema_version') && params?.[0] === 149)).toBe(false);
           const recorded = exec.mock.calls.filter(([sql]) => sql.includes('INSERT INTO schema_version')).map(([, params]) => params?.[0]);
-          expect(recorded).toEqual(canDdl && current < 150 && dbType !== 'zdas' ? [150, 151] : []);
+          // Additive notification v170 must not reactivate retired pack migration v149.
+          const activeVersions = dbType === 'zdas' ? [159, 161, 165, 166, 170] : [150, 151, 159, 161, 165, 166, 170];
+          expect(recorded).toEqual(canDdl ? activeVersions.filter(version => version > current) : []);
+          const notificationTables = exec.mock.calls.flatMap(([sql]) => {
+            const match = sql.match(/^CREATE TABLE IF NOT EXISTS (workflow_notifications|notification_deliveries)\b/);
+            return match ? [match[1]] : [];
+          });
+          expect(notificationTables).toEqual(canDdl && current < 170 ? ['workflow_notifications', 'notification_deliveries'] : []);
         }
       }
     },

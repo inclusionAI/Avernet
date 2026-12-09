@@ -20,6 +20,7 @@ import signal
 import socket
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 import tomllib
@@ -27,6 +28,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from local_principal_env import isolated_principal_env  # noqa: E402
 
 STORAGE_ERROR = "Internal error: caller configuration storage is unreadable"
 
@@ -209,9 +214,10 @@ def main() -> None:
         config_path = root / "bcs-config-local.json"
         (root / "catalog-labels.toml").write_bytes((Path(__file__).resolve().parents[2] / "configs/catalog-labels.toml").read_bytes())
         config_path.write_text(json.dumps(config))
+        principal_key = uuid.uuid4().hex
         env = dict(os.environ, SERVER_ENV="local",
-                   BCS_SECRET_BCN_GROUP_SESSION_WS_JWT=uuid.uuid4().hex,
-                   AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE=uuid.uuid4().hex)
+                   BCS_SECRET_BCN_GROUP_SESSION_WS_JWT=uuid.uuid4().hex)
+        env = isolated_principal_env(env, key=principal_key)
         story = Story(base_url, "callerstorage" + uuid.uuid4().hex, root / "bcs.db")
         log_path = root / "server.log"
         # Retain LLVM_PROFILE_FILE so the isolated BCS contributes to the

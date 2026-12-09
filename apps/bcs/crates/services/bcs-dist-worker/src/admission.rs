@@ -23,36 +23,29 @@ impl WorkerTaskAdmission {
         &self,
         scope: &TaskScope,
         command: &TaskAdmissionCommand,
+        now: TimestampMillis,
     ) -> Result<AdmitRequest, StoreError> {
-        let now = (self.now)();
         let input = command.input.clone();
         let create_session = command
             .create_session
             .as_ref()
             .map(|definition| {
-                let head = input
+                let shard = input
                     .sid
-                    .0
-                    .split_once('.')
-                    .map(|(head, _)| head)
-                    .unwrap_or("");
-                let shard = head
-                    .strip_prefix('s')
-                    .and_then(|s| s.parse().ok())
-                    .ok_or_else(|| invalid("session_id_format"))?;
+                    .shard()
+                    .map_err(|_| invalid("session_id_format"))?;
                 let digest = bcs_dist_encoding::digest_json(&serde_json::json!({
-                    "group": definition.group, "workflow": definition.workflow,
-                    "participants": definition.participants, "limits": definition.limits,
+                    "target": definition.target, "mode": definition.mode_envelope,
+                    "authorized_agents": definition.authorized_agents, "limits": definition.limits,
                 }));
                 Ok(SessionSpec {
-                    schema_version: 1,
+                    schema_version: SESSION_SCHEMA_VERSION,
                     sid: input.sid.clone(),
-                    shard: ShardId(shard),
+                    shard,
                     scope: scope.clone(),
-                    kind: SessionKind::FsmGroup,
-                    group: definition.group.clone(),
-                    workflow: definition.workflow.clone(),
-                    participants: definition.participants.clone(),
+                    target: definition.target.clone(),
+                    mode_envelope: definition.mode_envelope.clone(),
+                    authorized_agents: definition.authorized_agents.clone(),
                     limits: definition.limits.clone(),
                     digest,
                     created_at: now,
@@ -60,6 +53,7 @@ impl WorkerTaskAdmission {
             })
             .transpose()?;
         let create_task = command.start_task.then(|| TaskSnapshot {
+            deadline: None,
             schema_version: 1,
             scope: scope.clone(),
             sid: input.sid.clone(),
@@ -106,7 +100,7 @@ impl WorkerTaskAdmission {
                 original
                     .create_session
                     .as_ref()
-                    .is_some_and(|frozen| frozen.group == proposed.group)
+                    .is_some_and(|frozen| frozen.target == proposed.target)
             });
         if !same {
             return Ok(AdmitOutcome::ContentConflict);
@@ -124,6 +118,7 @@ impl TaskAdmissionCoreService for WorkerTaskAdmission {
         scope: &TaskScope,
         command: TaskAdmissionCommand,
     ) -> Result<AdmitOutcome, StoreError> {
+        let received_at = command.received_at.unwrap_or_else(|| (self.now)());
         if command.start_task != matches!(command.input.body, InputBody::User { .. })
             || (!command.start_task && command.create_session.is_some())
         {
@@ -132,14 +127,17 @@ impl TaskAdmissionCoreService for WorkerTaskAdmission {
         if let Some(original) = self.inbox.lookup(scope, &command.input.input_id).await? {
             return self.recover(scope, &command, original).await;
         }
-        let outcome = self.inbox.admit(self.initialize(scope, &command)?).await?;
-        if outcome == AdmitOutcome::ContentConflict {
-            // A missing lookup is observational, not a reservation. Another
-            // concurrent producer may have selected its initialization first.
+        let request = self.initialize(scope, &command, received_at)?;
+        let outcome = self.inbox.admit(request).await;
+        if matches!(outcome, Ok(AdmitOutcome::ContentConflict))
+            || matches!(&outcome, Err(StoreError::Invalid { code }) if code == "task_deadline_range")
+        {
+            // The initial miss is not a reservation: another gateway may have
+            // won with a valid earlier timestamp, even if our budget overflows.
             if let Some(original) = self.inbox.lookup(scope, &command.input.input_id).await? {
                 return self.recover(scope, &command, original).await;
             }
         }
-        Ok(outcome)
+        outcome
     }
 }

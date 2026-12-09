@@ -68,27 +68,47 @@ async fn format_event(
     let body = match event.body {
         OutputBody::Status { status, interactions } => FormattedOutputBody::Status { status, interactions },
         OutputBody::Terminal { status, result_ref } => FormattedOutputBody::Terminal { status, result_ref },
-        OutputBody::Artifact { node, artifact_id, class, update } => {
+        OutputBody::Artifact { source, artifact_id, class, update } => {
             let update = match update {
                 ArtifactUpdate::Upsert { content } => ArtifactUpdate::Upsert { content: Payload::Inline(inline(blobs, content).await?) },
                 ArtifactUpdate::AppendText { delta } => ArtifactUpdate::AppendText { delta: Payload::Inline(inline(blobs, delta).await?) },
+                ArtifactUpdate::UpsertParts { content } => ArtifactUpdate::UpsertParts { content: Payload::Inline(inline(blobs, content).await?) },
+                ArtifactUpdate::AppendParts { delta } => ArtifactUpdate::AppendParts { delta: Payload::Inline(inline(blobs, delta).await?) },
             };
-            let content = output.artifact(&ArtifactChange { node, artifact_id, class, update }).map_err(format_error)?;
+            let content = output.artifact(&ArtifactChange { source, artifact_id, class, update }).map_err(format_error)?;
             FormattedOutputBody::Artifact { content }
         }
     };
     Ok(FormattedOutputEvent { id: event.id, tid: event.tid, body })
 }
 
-#[async_trait]
-impl DistTaskOutputReaderPort for WorkerOutputReader {
-    async fn restore(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<RestoredTask>, StoreError> {
-        let Some(mut restored) = self.reader.restore(scope, tid).await? else { return Ok(None); };
+impl WorkerOutputReader {
+    async fn format_restored(&self, restored: Option<RestoredTask>) -> Result<Option<RestoredTask>, StoreError> {
+        let Some(mut restored) = restored else { return Ok(None) };
         let view = match &mut restored {
             RestoredTask::Final(view) | RestoredTask::Live { view, .. } => view,
         };
         format_view(self.blobs.as_ref(), self.output.as_ref(), view).await?;
         Ok(Some(restored))
+    }
+}
+
+#[async_trait]
+impl DistTaskOutputReaderPort for WorkerOutputReader {
+    async fn get_view(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<TaskView>, StoreError> {
+        let Some(mut view) = self.reader.get_view(scope, tid).await? else { return Ok(None) };
+        format_view(self.blobs.as_ref(), self.output.as_ref(), &mut view).await?;
+        Ok(Some(view))
+    }
+
+    async fn restore(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<RestoredTask>, StoreError> {
+        let restored = self.reader.restore(scope, tid).await?;
+        self.format_restored(restored).await
+    }
+
+    async fn restore_at_stream_tail(&self, scope: &TaskScope, tid: &Tid) -> Result<Option<RestoredTask>, StoreError> {
+        let restored = self.reader.restore_at_stream_tail(scope, tid).await?;
+        self.format_restored(restored).await
     }
 
     async fn validate_resume(&self, scope: &TaskScope, cursor: &TaskCursor) -> Result<ResumeCheck, StoreError> {

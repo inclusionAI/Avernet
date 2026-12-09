@@ -24,15 +24,15 @@
 //! (best effort, ordered per epoch); key events are deduplicated by their
 //! stable id.
 
-use crate::call::{Call, Flow, held_write};
-use crate::delayed::UnresolvedKind;
+use crate::call::{Call, Flow, UnresolvedKind, held_write};
 use crate::report::Admitted;
 use bcs_dist_model::*;
-use bcs_service_api::core::dist_connector::{Reattach, UncertainSend};
+use bcs_service_api::core::dist_connector::{Reattach, START_DEADLINE_EXPIRED, UncertainSend};
 use bcs_service_api::port::dist_agent::{
     QueryOutcome, RemoteEventStream, RemoteQuery, SendOutcome, StableSendRequest,
 };
-use bcs_service_api::port::repo::distributed::dispatch::{AcceptanceEvidence, SendOperation};
+use bcs_service_api::port::repo::distributed::dispatch::{AcceptanceEvidence, HolderError, SendOperation};
+use sha2::{Digest as _, Sha256};
 
 impl Call {
     /// Sends the call's request. `possibly_sent` = the dispatch was found in
@@ -52,37 +52,71 @@ impl Call {
     /// only watches for a cancel.
     pub async fn start(&mut self, possibly_sent: bool) -> Flow {
         let did = self.did().clone();
-        let target = self.spec().target.clone();
-        let capabilities = self.spec().capabilities.clone();
+        let target = self.spec().agent.clone();
         let request = self.spec().request.clone();
         let request_id = self.ports.rules.start_request_id(&did);
         let operation = SendOperation::Start {
             request_id: request_id.clone(),
         };
+        let first = self.held.take_first_start();
+        if let Some(permit) = &first
+            && (!possibly_sent || permit.did != did || &permit.holder != self.held.holder() || permit.operation != operation)
+        {
+            return Err(crate::call::Stop::Invalid);
+        }
+        let mut fresh = first.is_some();
+        let possibly_sent = possibly_sent && !fresh;
         let retries = self.config.not_sent_retries;
+        let mut capability_retries = 0;
         let (mut uncertain, mut not_sent, mut resends) = (possibly_sent, 0u32, 0u32);
         let mut backoff = self.backoff();
         loop {
+            if self.start_expired() {
+                return self.resolve_expired_start(operation, request_id).await;
+            }
             if uncertain {
+                // A previous capability observation (or the store's Sending phase)
+                // cannot authorize this retry. Check the original target and ID.
+                let Ok(mut capabilities) = self.ports.agent.capabilities(&target).await else {
+                    if capability_retries >= retries {
+                        return self.leave_start_unresolved("agent_capabilities_unavailable").await;
+                    }
+                    capability_retries += 1;
+                    backoff.wait().await;
+                    self.still_holder().await?;
+                    continue;
+                };
+                capabilities.idempotent_start &= crate::identity::dedup_covers(&request_id);
                 match self.ports.rules.uncertain_start(&capabilities) {
                     UncertainSend::Resend if resends < retries => resends += 1,
                     UncertainSend::Resend => {
-                        self.mark_unresolved(UnresolvedKind::Uncertain, "resend_exhausted").await;
-                        return Ok(());
+                        return self.leave_start_unresolved("resend_exhausted").await;
                     }
                     UncertainSend::AskAgent => {
                         if !possibly_sent {
                             // Give the agent a moment to register the request.
                             backoff.wait().await;
                         }
+                        if self.held.view().execution.phase == DispatchPhase::Claimed {
+                            // A recovered Claimed dispatch has no local send
+                            // intent, which is required to persist acceptance.
+                            let permit = held_write!(self, "recovered start intent", async {
+                                match self.held.begin_send(operation.clone()).await {
+                                    Err(HolderError::InvalidTransition { code }) if code == START_DEADLINE_EXPIRED => Ok(None),
+                                    result => result.map(Some),
+                                }
+                            });
+                            if permit.is_none() {
+                                return self.leave_start_unresolved(START_DEADLINE_EXPIRED).await;
+                            }
+                        }
                         return self.ask_agent(operation, request_id).await;
                     }
                     UncertainSend::Unresolved => {
-                        self.mark_unresolved(UnresolvedKind::Uncertain, "start_outcome_unknown").await;
-                        return Ok(());
+                        return self.leave_start_unresolved("start_outcome_unknown").await;
                     }
                 }
-            } else {
+            } else if !fresh {
                 // Nothing has left the process yet: a cancel ends the call here.
                 let view = held_write!(self, "dispatch read", self.held.refresh());
                 if view.control.cancel.is_some() {
@@ -95,8 +129,7 @@ impl Call {
             let Some(payload) = self.load(&request).await? else {
                 if uncertain {
                     // It may have been sent earlier and cannot be sent again.
-                    self.mark_unresolved(UnresolvedKind::Uncertain, "request_unavailable").await;
-                    return Ok(());
+                    return self.leave_start_unresolved("request_unavailable").await;
                 }
                 return self
                     .end_with_error("failed", "request_unavailable", FinalDispatchOutcome::Failed, "request_unavailable")
@@ -105,12 +138,30 @@ impl Call {
             // Send intent is durable before the network call (B3). On a later
             // pass the phase is already `sending`: the permit comes from a
             // fenced read, with no write.
-            held_write!(self, "send intent", self.held.begin_send(operation.clone()));
+            if !std::mem::take(&mut fresh) {
+                let permit = held_write!(self, "send intent", async {
+                    if self.start_expired() {
+                        return Ok(None);
+                    }
+                    match self.held.begin_send(operation.clone()).await {
+                        Err(HolderError::InvalidTransition { code }) if code == START_DEADLINE_EXPIRED => Ok(None),
+                        result => result.map(Some),
+                    }
+                });
+                if permit.is_none() {
+                    return self.resolve_expired_start(operation, request_id).await;
+                }
+            }
             let send = StableSendRequest {
                 request_id: request_id.clone(),
-                context_id: None,
+                context_id: self.spec().downstream_context.clone(),
                 payload,
             };
+            // The intent round trip can finish after expiry; a durable permit
+            // is not an extension of the deadline.
+            if self.start_expired() {
+                return self.resolve_expired_start(operation, request_id).await;
+            }
             match self.ports.agent.start(&target, send).await {
                 SendOutcome::Accepted { remote, events } => {
                     return self.accepted(operation, remote, events).await;
@@ -125,8 +176,7 @@ impl Call {
                 // that proves nothing about the earlier send, whose task may
                 // be running.
                 SendOutcome::Rejected { code } if uncertain => {
-                    self.mark_unresolved(UnresolvedKind::Uncertain, &code).await;
-                    return Ok(());
+                    return self.leave_start_unresolved(&code).await;
                 }
                 SendOutcome::Rejected { code } => {
                     let evidence = format!("rejected:{code}");
@@ -137,18 +187,17 @@ impl Call {
                 SendOutcome::NotSent { code } => {
                     not_sent += 1;
                     if not_sent > retries {
-                        let kind = if uncertain {
-                            UnresolvedKind::Uncertain
-                        } else {
-                            UnresolvedKind::NotSent
-                        };
-                        self.mark_unresolved(kind, &code).await;
+                        if uncertain {
+                            return self.leave_start_unresolved(&code).await;
+                        }
+                        self.mark_unresolved(UnresolvedKind::NotSent, &code).await;
                         return Ok(());
                     }
                     backoff.wait().await;
                 }
                 SendOutcome::OutcomeUnknown { code } => {
-                    tracing::warn!(did = %did.0, code, "start outcome unknown");
+                    tracing::warn!(did = %did.0, request_id = %request_id.0, code, "start outcome unknown");
+                    self.start_cause = Some(code);
                     if !uncertain {
                         uncertain = true;
                     } else {
@@ -159,11 +208,54 @@ impl Call {
         }
     }
 
+    async fn leave_start_unresolved(&mut self, cause: &str) -> Flow {
+        let Some(reason) = self.conservative_recovery_reason() else {
+            self.mark_unresolved(UnresolvedKind::Uncertain, cause).await;
+            return Ok(());
+        };
+        tracing::warn!(did = %self.did().0, cause, "failed to resolve recovered start");
+        let payload = Payload::Inline(serde_json::json!({
+            "state": "failed",
+            "code": "start_outcome_unknown",
+            "message": reason,
+        }));
+        if self.report(AgentEventKind::Error, None, payload).await? == Admitted::Yes {
+            self.finish(FinalDispatchOutcome::Failed, "start_outcome_unknown").await?;
+        }
+        Ok(())
+    }
+
+    fn start_expired(&self) -> bool {
+        (self.ports.now)() >= self.spec().deadline
+    }
+
+    /// Re-read on expiry only: a lost intent-write reply may already have
+    /// moved `claimed` to `sending`. Never turn uncertainty into a failure.
+    async fn resolve_expired_start(&mut self, operation: SendOperation, request_id: RequestId) -> Flow {
+        let view = held_write!(self, "expired start read", self.held.refresh());
+        match view.execution.phase {
+            DispatchPhase::Claimed if self.conservative_recovery_reason().is_some() => {
+                self.leave_start_unresolved(START_DEADLINE_EXPIRED).await
+            }
+            DispatchPhase::Claimed if view.control.cancel.is_some() => self.end_canceled_unsent().await,
+            DispatchPhase::Claimed => self.end_with_error(
+                "failed", START_DEADLINE_EXPIRED, FinalDispatchOutcome::Failed, START_DEADLINE_EXPIRED,
+            ).await,
+            DispatchPhase::Sending => {
+                if self.capabilities().await.is_some_and(|caps| caps.query_by_request) {
+                    return self.ask_agent(operation, request_id).await;
+                }
+                self.leave_start_unresolved(START_DEADLINE_EXPIRED).await
+            }
+            _ => Err(crate::call::Stop::Invalid),
+        }
+    }
+
     /// Asks the agent whether it knows the request (no resend). Found =
     /// the start did reach it: record the acceptance and go on as if the
     /// start had just been accepted.
     async fn ask_agent(&mut self, operation: SendOperation, request_id: RequestId) -> Flow {
-        let target = self.spec().target.clone();
+        let target = self.spec().agent.clone();
         let mut backoff = self.backoff();
         let mut tries = 0u32;
         loop {
@@ -172,8 +264,8 @@ impl Call {
                 // result: record the acceptance, then report that state
                 // before deciding whether the task must be followed at all.
                 QueryOutcome::Found { remote, status, snapshot } => {
-                    let evidence = AcceptanceEvidence { operation, remote };
-                    let cancel = held_write!(self, "acceptance", self.held.record_acceptance(evidence.clone()));
+                    let cancel = self.record_start_acceptance(operation, remote, "query", false).await?;
+                    self.start_cause = None;
                     self.report_task_state(status, snapshot).await?;
                     if !self.ended && !self.awaiting_input {
                         self.reattach().await?;
@@ -185,8 +277,7 @@ impl Call {
                     return Ok(());
                 }
                 QueryOutcome::Unsupported => {
-                    self.mark_unresolved(UnresolvedKind::Uncertain, "query_by_request_unsupported").await;
-                    return Ok(());
+                    return self.leave_start_unresolved("query_by_request_unsupported").await;
                 }
                 // "Not found" may only mean "not registered yet": ask a few
                 // times, and even then it is no proof, so the call is left
@@ -198,8 +289,7 @@ impl Call {
                             QueryOutcome::Unavailable { code } => code,
                             _ => "not_found_by_request".to_owned(),
                         };
-                        self.mark_unresolved(UnresolvedKind::Uncertain, &code).await;
-                        return Ok(());
+                        return self.leave_start_unresolved(&code).await;
                     }
                     backoff.wait().await;
                 }
@@ -220,8 +310,8 @@ impl Call {
         remote: RemoteTaskRef,
         events: Option<RemoteEventStream>,
     ) -> Flow {
-        let evidence = AcceptanceEvidence { operation, remote };
-        let cancel = held_write!(self, "acceptance", self.held.record_acceptance(evidence.clone()));
+        let cancel = self.record_start_acceptance(operation, remote, "send", events.is_some()).await?;
+        self.start_cause = None;
         match events {
             Some(stream) => self.events = Some(stream),
             None => self.reattach().await?,
@@ -233,11 +323,27 @@ impl Call {
         Ok(())
     }
 
+    async fn record_start_acceptance(
+        &mut self,
+        operation: SendOperation,
+        remote: RemoteTaskRef,
+        via: &'static str,
+        has_stream: bool,
+    ) -> Flow<Option<CancelIntent>> {
+        let evidence = AcceptanceEvidence { operation, remote };
+        let cancel = held_write!(self, "acceptance", self.held.record_acceptance(evidence.clone()));
+        let spec = self.spec();
+        tracing::info!(did = %spec.did.0, pool = %spec.pool.0, tid = %spec.tid.0, sid = %spec.sid.0,
+            holder_epoch = self.held.holder().epoch.0, via, has_stream,
+            remote_task_sha256 = %hex::encode(Sha256::digest(evidence.remote.task_id.as_bytes())),
+            "Connector downstream acceptance recorded");
+        Ok(cancel)
+    }
+
     /// Follows an accepted remote task again: after a takeover, a resume, or
     /// a stream that broke. The declared capabilities decide how.
     ///
-    /// The mode comes from `rules::reattach` over `/spec/capabilities`
-    /// (`DownstreamCapabilities`, written by the Worker):
+    /// The mode comes from `rules::reattach` over the agent's registered capabilities:
     /// - subscribe: open a new event stream (after one task read when the
     ///   agent can be queried by task); a failed subscribe is tried again on
     ///   the next tick;
@@ -248,10 +354,13 @@ impl Call {
     /// marked unresolved.
     pub async fn reattach(&mut self) -> Flow {
         self.reattach_due = false;
-        let target = self.spec().target.clone();
-        let capabilities = self.spec().capabilities.clone();
+        let target = self.spec().agent.clone();
         let Some(remote) = self.held.view().execution.remote.clone() else {
             self.mark_unresolved(UnresolvedKind::Uncertain, "no_remote_task").await;
+            return Ok(());
+        };
+        let Some(capabilities) = self.capabilities().await else {
+            self.reattach_due = true;
             return Ok(());
         };
         match self.ports.rules.reattach(&capabilities) {
@@ -321,7 +430,7 @@ impl Call {
     /// unavailable agent is not an agent result and is simply asked again
     /// later.
     pub async fn read_remote(&mut self) -> Flow<RemoteRead> {
-        let target = self.spec().target.clone();
+        let target = self.spec().agent.clone();
         let Some(remote) = self.held.view().execution.remote.clone() else {
             return Ok(RemoteRead::Gone);
         };

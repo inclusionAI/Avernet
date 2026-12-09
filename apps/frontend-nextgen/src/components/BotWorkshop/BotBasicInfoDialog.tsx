@@ -13,6 +13,7 @@ import {
 import { Textarea } from '@/components/ui/Textarea';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
 import { botAvatarService } from '@/services/botWorkshop/botAvatarService';
+import { BOT_NAME_MAX_LEN } from '@/utils/botName';
 import { cn } from '@/utils/cn';
 import { SquarePen } from 'lucide-react';
 import { toast } from 'sonner';
@@ -185,13 +186,13 @@ export function BotBasicInfoDialog({
               <label htmlFor="bot-basic-name" className="text-sm font-medium text-foreground">
                 名称
               </label>
-              <FieldCounter value={name.length} max={100} />
+              <FieldCounter value={name.length} max={BOT_NAME_MAX_LEN} />
             </div>
             <Input
               id="bot-basic-name"
               value={name}
               disabled={!editable || saving}
-              maxLength={100}
+              maxLength={BOT_NAME_MAX_LEN}
               autoFocus={open}
               onChange={(event) => setName(event.target.value)}
             />

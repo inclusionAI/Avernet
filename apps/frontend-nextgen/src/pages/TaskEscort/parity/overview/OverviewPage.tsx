@@ -2,6 +2,8 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { overviewListQuery, readOverviewFilters } from '@/domain/taskEscortParity/overview';
 import type { OverviewDays } from '@/domain/taskEscortParity/overviewTypes';
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
+import { useRunActions } from '@/hooks/taskEscortParity/useRunActions';
+import { RunActionsDialog } from './RunActionsDialog';
 import { useTaskEscortOverview } from '@/hooks/taskEscortParity/useTaskEscortOverview';
 import { RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -110,10 +112,12 @@ function OverviewContent({ context }: { context: TaskEscortParityContext }) {
       workflowId: context.workflowId,
       runId,
     });
+  const actions = useRunActions(context, state.refresh, (deletedId) => { if (runId === deletedId) navigate(); });
   return (
-    <div className="tcov min-w-0">
+    <div className="tcov min-w-0" tabIndex={-1} data-detail-focus-fallback>
+      {actions.selection && <RunActionsDialog key={JSON.stringify([context.scopeKey, context.userId, context.workflowId, actions.selection.run.id, actions.selection.kind])} context={context} actions={actions} />}
       {runId ? (
-        <RunDetail key={runId} context={context} runId={runId} onBack={() => navigate()} />
+        <RunDetail key={runId} context={context} runId={runId} onBack={() => navigate()} onAction={actions.open} />
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap justify-end gap-1" aria-label="概览时间范围">
@@ -193,6 +197,7 @@ function OverviewContent({ context }: { context: TaskEscortParityContext }) {
                   lastRun.current = id;
                   navigate(id);
                 }}
+                onAction={actions.open}
                 runRefs={runRefs}
               />
             ) : (
@@ -225,7 +230,7 @@ export function OverviewPage({ context }: { context: TaskEscortParityContext }) 
   if (!context.ready || !context.workflowId)
     return <Empty title="请选择真实工作流" description="运行概览与详情始终限定在当前工作流。" />;
   return (
-    <OverviewContent key={`${context.scopeKey}:${context.userId ?? ''}:${context.workflowId}`} context={context} />
+    <OverviewContent key={JSON.stringify([context.scopeKey, context.userId, context.workflowId])} context={context} />
   );
 }
 export default OverviewPage;

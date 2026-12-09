@@ -53,7 +53,19 @@
 
 - Versioned `/openapi/v1/collaboration/**` and `/api/v1/collaboration/**` HTTP delivery
   boundaries.
+- [Message delivery queries, cancellation and resolution](src/v1/openapi/routes/message_deliveries.rs)
+  return raw success JSON and traced v1 error envelopes. Bootstrap injects
+  `MessageFlowService` and the existing group-chat Bot-token/Human caller resolver.
+  These routes share v1 tracing but are not behind the generic Principal/invite-code gate;
+  Session and message access checks remain in the application service. The
+  [V1 delivery operations](../../../service-api/bcs-service-api/src/application/v1/message_delivery.rs)
+  separate the public application error from its log-only reason; the adapter
+  serializes only the public error and logs the reason with the request ID.
 - Request/response DTO translation and the common response envelope.
+- Request-scoped `traceId` on standard V1 JSON envelopes. The host's HTTP
+  tracing layer supplies the server ID before authentication. The separately
+  mounted session-token and native Human browser routers share the same
+  envelope behavior, including early browser-context and authentication errors.
 - The ten-operation Event Subscription and Delivery management surface,
   including write-only Webhook credentials, cursor pagination, optimistic
   revisions, synchronous test, DLQ replay, and audited skip adaptation.
@@ -83,6 +95,7 @@
 
 - `service-api/*`
 - HTTP and serialization utility crates
+- `bcs-network-tracing` for the resolved HTTP server trace ID extension
 
 ## Forbidden dependencies
 
@@ -161,13 +174,13 @@ the existing strict-session snapshot, and `/openapi/v1/auth/user` forwards it
 without another credential-chain run or database query. Sources constructed
 with `pin` keep a null avatar unless they explicitly supply one.
 
-## Compatibility current-user selection
+## Current-user selection
 
-Bootstrap may inject `ApiState.auth_user_verifier` for the legacy-configured
-OAuth facade when `[api.auth]` is absent. Only `GET /openapi/v1/auth/user`
-uses it; protected V1 routes retain `principal_verifier`. The adapter selects
-one verifier before authentication, never retries another source on failure.
-Explicit chains do not install this override.
+`GET /openapi/v1/auth/user` uses the single unified V1 verifier built from the
+explicit `[api.auth]` chain, exactly like the protected V1 routes. There is no
+separate compatibility verifier and no `ApiState.auth_user_verifier` field.
+The legacy native router (`/collaboration/user/**`) keeps its own independent
+legacy chain and is never switched to this V1 verifier.
 
 ## Invite-code issuance
 

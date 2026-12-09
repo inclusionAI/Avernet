@@ -1,4 +1,4 @@
-use crate::{WorkerConfig, rank_candidates};
+use crate::WorkerConfig;
 use bcs_dist_model::*;
 use bcs_service_api::{
     port::{
@@ -38,6 +38,7 @@ pub(crate) struct Session {
 pub(crate) struct Scan {
     pub queue: VecDeque<Sid>,
     pub next: Option<PageToken>,
+    pub restart_at: Option<Instant>,
 }
 #[derive(Clone)]
 pub(crate) enum AcquisitionStage {
@@ -72,6 +73,7 @@ pub(crate) struct Outgoing {
 }
 pub(crate) struct State {
     pub draining: bool,
+    pub quiescing: bool,
     pub stopped: bool,
     pub started: Instant,
     pub valid_until: Instant,
@@ -81,6 +83,7 @@ pub(crate) struct State {
     pub sessions: BTreeMap<Sid, Session>,
     pub scans: BTreeMap<ShardId, Scan>,
     pub acquisitions: BTreeMap<Sid, Acquisition>,
+    pub recovery_timers: BTreeMap<Sid, (ShardClaim, TimestampMillis)>,
     pub retries: BTreeMap<Sid, (ShardClaim, Instant)>,
     pub priority_shards: VecDeque<ShardId>,
     pub priority_turn: bool,
@@ -123,7 +126,12 @@ pub struct WorkerRuntime {
     pub(crate) peers: Arc<dyn DistWorkerPeerPort>,
     pub(crate) initialize: Arc<CheckpointInitializer>,
     pub(crate) state: Mutex<State>,
+    pub(crate) timer_changed: tokio::sync::Notify,
+    pub(crate) recovery_clock: std::sync::OnceLock<Arc<dyn Fn() -> TimestampMillis + Send + Sync>>,
     pub(crate) tick_guard: AsyncMutex<()>,
+    pub(crate) quiesced: tokio::sync::Notify,
+    pub(crate) signals: Mutex<crate::wake::Signals>,
+    pub(crate) processor_notify: tokio::sync::Notify,
     pub(crate) feeds: Mutex<BTreeMap<ShardId, SharedFeed>>,
     pub(crate) reader_restarts: std::sync::atomic::AtomicU64,
     pub(crate) scan_budget:
@@ -262,6 +270,7 @@ impl WorkerRuntime {
             state: Mutex::new(State {
                 draining: false,
                 stopped: false,
+                quiescing: false,
                 started: Instant::now(),
                 valid_until,
                 last_heartbeat: started,
@@ -271,6 +280,7 @@ impl WorkerRuntime {
                 scans: BTreeMap::new(),
                 acquisitions: BTreeMap::new(),
                 retries: BTreeMap::new(),
+                recovery_timers: BTreeMap::new(),
                 priority_shards: VecDeque::new(),
                 priority_turn: true,
                 recovery_cursor: None,
@@ -290,7 +300,12 @@ impl WorkerRuntime {
                 drain_progress: 0,
                 drain_retries: BTreeMap::new(),
             }),
+            timer_changed: Default::default(),
+            recovery_clock: Default::default(),
             tick_guard: AsyncMutex::new(()),
+            quiesced: tokio::sync::Notify::new(),
+            signals: Mutex::new(Default::default()),
+            processor_notify: tokio::sync::Notify::new(),
             feeds: Mutex::new(BTreeMap::new()),
             reader_restarts: std::sync::atomic::AtomicU64::new(0),
             scan_budget: Mutex::new(None),
@@ -317,18 +332,22 @@ impl WorkerRuntime {
         .await;
         let known = matches!(alive, Ok(Ok(Liveness::Alive)));
         let mut state = self.state()?;
-        state.confirmed_alive = known;
-        Ok(known && Instant::now() < state.valid_until)
+        // An explicit probe may revoke permission, but only a confirmed renewal
+        // may restore it. A visible membership record is not a renewal receipt.
+        state.confirmed_alive &= known;
+        Ok(state.confirmed_alive && Instant::now() < state.valid_until)
     }
     /// Supervised heartbeat and scanning run independently, so a busy recovery
     /// scan cannot starve renewal. This future owns both loops; it spawns no
     /// detached tasks. The host calls drain from its shutdown hook, then signals
     /// stop. Stopping without drain deliberately falls back to lease expiration.
     pub async fn run(&self, stop: tokio::sync::watch::Receiver<bool>) -> Result<(), RuntimeError> {
-        if *stop.borrow() {
+        let quiesced = self.quiesced.notified();
+        if *stop.borrow() || self.state()?.stopped {
             return Ok(());
         }
         let mut heartbeat_stop = stop.clone();
+        let timer_stop = stop.clone();
         let mut scan_stop = stop;
         let heartbeat = async {
             let mut interval = tokio::time::interval(self.config.heartbeat_interval);
@@ -360,14 +379,19 @@ impl WorkerRuntime {
                 }
             }
         };
-        tokio::select! {result=heartbeat=>result,result=scanning=>result}
+        tokio::select! {
+            _ = quiesced => Ok(()),
+            result = heartbeat => result,
+            result = scanning => result,
+            result = self.run_cold_timers(timer_stop) => result,
+        }
     }
     /// One bounded iteration. The caller may drive this from its existing task
     /// supervisor; this method never spawns an untracked detached loop.
     pub async fn tick(&self) -> Result<(), RuntimeError> {
         let _guard = self.tick_guard.lock().await;
         self.heartbeat().await?;
-        if !self.self_alive().await? || !self.ready_locked(&*self.state()?) {
+        if !self.ready_locked(&*self.state()?) {
             return Ok(());
         }
         self.resolve_claims().await?;
@@ -387,121 +411,10 @@ impl WorkerRuntime {
         }
         acquire_budget -= retry_limit - retry_budget;
         let mut failure = None;
-        let candidates = self.candidates().await?;
-        let count = self
-            .config
-            .shards
-            .len()
-            .min(self.config.max_shards_per_tick);
-        let mut liveness = BTreeMap::new();
-        let mut visited = std::collections::BTreeSet::new();
-        for _ in 0..count {
-            if !self.ready_locked(&*self.state()?) {
-                break;
-            }
-            let shard = {
-                let mut s = self.state()?;
-                // Alternate priority hints with the persistent scan so neither
-                // handoffs nor ordinary shards can starve the other.
-                let priority = if s.priority_turn && !s.priority_shards.is_empty() {
-                    s.priority_turn = false;
-                    s.priority_shards.pop_front()
-                } else {
-                    s.priority_turn = true;
-                    None
-                };
-                priority.unwrap_or_else(|| {
-                    let shard = self.config.shards[s.shard_cursor % self.config.shards.len()];
-                    s.shard_cursor = (s.shard_cursor + 1) % self.config.shards.len();
-                    shard
-                })
-            };
-            if !visited.insert(shard) {
-                continue;
-            }
-            let current = match self.bounded(self.owners.current(shard)).await {
-                Ok(current) => current,
-                Err(error) => {
-                    failure.get_or_insert(error);
-                    continue;
-                }
-            };
-            if let Some(record) = &current {
-                if record.claim.owner.instance == self.instance {
-                    self.state()?.shards.insert(shard, record.claim.clone());
-                    if let Some(h) = &record.handoff {
-                        let _ = self
-                            .bounded(self.owners.clear_handoff(&record.claim, &h.request_id))
-                            .await?;
-                    }
-                    continue;
-                }
-                {
-                    let mut state = self.state()?;
-                    state.shards.remove(&shard);
-                    state.retries.retain(|_, (claim, _)| claim.shard != shard);
-                }
-                // Do not rebalance healthy owners; uncertain liveness is not death.
-                let identity = (
-                    &record.claim.owner.instance.node,
-                    &record.claim.owner.instance.incarnation,
-                );
-                let key = (identity.0.clone(), identity.1.clone());
-                let live = if let Some(live) = liveness.get(&key) {
-                    *live
-                } else {
-                    let live = self
-                        .bounded(self.membership.liveness(&record.claim.owner.instance))
-                        .await?;
-                    liveness.insert(key, live);
-                    live
-                };
-                if live != Liveness::Dead {
-                    self.state()?.candidates_since.remove(&shard);
-                    continue;
-                }
-            }
-            let instances = candidates
-                .iter()
-                .map(|m| m.instance.clone())
-                .collect::<Vec<_>>();
-            let ranked = rank_candidates(shard, &instances, self.config.identity);
-            let Some(rank) = ranked.iter().position(|i| *i == self.instance) else {
-                continue;
-            };
-            let since = *self
-                .state()?
-                .candidates_since
-                .entry(shard)
-                .or_insert_with(Instant::now);
-            if since.elapsed()
-                < self
-                    .config
-                    .candidate_backoff
-                    .saturating_mul(u32::try_from(rank).unwrap_or(u32::MAX))
-            {
-                continue;
-            }
-            let request = ClaimShard {
-                shard,
-                me: self.instance.clone(),
-                expected_epoch: current.map(|r| r.claim.owner.epoch),
-                request_id: RequestId(format!("claim:{}:{}", self.instance.incarnation, shard.0)),
-            };
-            {
-                let mut state = self.state()?;
-                if !self.ready_locked(&state) {
-                    break;
-                }
-                state
-                    .claims
-                    .entry(shard)
-                    .or_insert((request.clone(), false, Instant::now()));
-            }
-            if let Err(error) = self.issue_claim(request).await {
-                failure.get_or_insert(error);
-            }
-        }
+        let ownership_started = Instant::now();
+        self.scan_ownership(&mut failure).await?;
+        tracing::debug!(node=%self.instance.node, elapsed_ms=ownership_started.elapsed().as_millis() as u64,
+            "Worker ownership scan timing");
         if let Err(error) = self.recover_owned(&mut acquire_budget).await {
             failure.get_or_insert(error);
         }
@@ -512,6 +425,7 @@ impl WorkerRuntime {
             failure.get_or_insert(error);
         }
         self.close_unused_feeds()?;
+        if self.state()?.sessions.values().any(|s| s.phase == Phase::Recovering) { self.processor_notify.notify_one(); }
         failure.map_or(Ok(()), Err)
     }
     pub(crate) async fn bounded<T>(
@@ -600,14 +514,17 @@ impl WorkerRuntime {
         failure.map_or(Ok(()), Err)
     }
     pub async fn heartbeat(&self) -> Result<(), RuntimeError> {
-        if self.state()?.stopped {
-            return Err(err("worker_stopped"));
-        }
         let start = Instant::now();
-        if self.state()?.last_heartbeat.elapsed() < self.config.heartbeat_interval {
-            return Ok(());
+        {
+            let mut state = self.state()?;
+            if state.stopped {
+                return Err(err("worker_stopped"));
+            }
+            if state.last_heartbeat.elapsed() < self.config.heartbeat_interval {
+                return Ok(());
+            }
+            state.last_heartbeat = start;
         }
-        self.state()?.last_heartbeat = start;
         match timeout(
             self.config.request_timeout,
             self.membership.renew(&self.lease, self.config.lease_ttl),
@@ -616,8 +533,14 @@ impl WorkerRuntime {
         {
             Ok(Ok(Renewal::Renewed)) => {
                 let mut s = self.state()?;
-                s.confirmed_alive = true;
-                s.valid_until = start + self.config.lease_ttl;
+                let was_ready = self.ready_locked(&s);
+                if s.last_heartbeat == start {
+                    s.valid_until = start + self.config.lease_ttl;
+                    s.confirmed_alive = Instant::now() < s.valid_until;
+                }
+                if !was_ready && self.ready_locked(&s) {
+                    self.processor_notify.notify_one();
+                }
                 Ok(())
             }
             Ok(Ok(Renewal::Lost)) => {
@@ -670,6 +593,11 @@ impl WorkerRuntime {
             .collect())
     }
     pub async fn recovery_completed(&self, owner: &SessionOwnership) -> Result<(), RuntimeError> {
+        self.complete_recovery(owner, None).await.map(|_| ())
+    }
+    pub(crate) async fn complete_recovery(
+        &self, owner: &SessionOwnership, proof: Option<&CommitReceipt>,
+    ) -> Result<bool, RuntimeError> {
         let after = {
             let state = self.state()?;
             let session = state
@@ -681,16 +609,22 @@ impl WorkerRuntime {
             }
             session.acquired.envelope.checkpoint.consumed.clone()
         };
-        let feed = self.feed(owner.shard).await?;
-        self.bounded(async {
-            feed.lock()
-                .await
-                .as_mut()
-                .ok_or_else(reader_rebuilding)?
-                .watch(owner.sid.clone(), after)
-                .await
-        })
-        .await?;
+        let resumed = match proof {
+            Some(proof) => self.try_resume_committed(owner, proof, None).await?,
+            None => false,
+        };
+        if !resumed {
+            let feed = self.feed(owner.shard).await?;
+            self.bounded(async {
+                feed.lock()
+                    .await
+                    .as_mut()
+                    .ok_or_else(reader_rebuilding)?
+                    .watch(owner.sid.clone(), after)
+                    .await
+            })
+            .await?;
+        }
         let mut state = self.state()?;
         let s = state
             .sessions
@@ -701,7 +635,7 @@ impl WorkerRuntime {
         }
         s.pending_effects = 0;
         s.phase = Phase::Idle;
-        Ok(())
+        Ok(resumed)
     }
     pub(crate) async fn feed(&self, shard: ShardId) -> Result<SharedFeed, RuntimeError> {
         let shared = self
@@ -742,11 +676,11 @@ impl WorkerRuntime {
         limits: ReadLimits,
         wait: std::time::Duration,
     ) -> Result<FeedBatch, RuntimeError> {
-        if !self.self_alive().await?
-            || !self.ready_locked(&*self.state()?)
-            || !self.state()?.shards.contains_key(&shard)
         {
-            return Err(err("worker_not_ready"));
+            let state = self.state()?;
+            if !self.ready_locked(&state) || !state.shards.contains_key(&shard) {
+                return Err(err("worker_not_ready"));
+            }
         }
         let feed = self.feed(shard).await?;
         self.bounded(async {
@@ -770,7 +704,10 @@ impl WorkerRuntime {
             && state
                 .sessions
                 .get(&owner.sid)
-                .is_some_and(|s| s.acquired.ownership == *owner))
+                .is_some_and(|s| {
+                    s.acquired.ownership == *owner
+                        && (!state.quiescing || matches!(s.phase, Phase::Running | Phase::Unknown))
+                }))
     }
     pub fn begin_round(&self, sid: &Sid) -> Result<AcquiredSession, RuntimeError> {
         let mut state = self.state()?;
@@ -948,7 +885,8 @@ impl WorkerRuntime {
             state.recovery_priority.push_back(shard);
         }
         if let Some(scan) = state.scans.get_mut(&shard) {
-            scan.next = None;
+            // A shard hint can expedite a new sweep, not rewind a partial page.
+            scan.restart_at = None;
         }
         for (claim, due) in state.retries.values_mut() {
             if claim.shard == shard {

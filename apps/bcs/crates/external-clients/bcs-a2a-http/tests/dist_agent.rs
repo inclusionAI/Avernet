@@ -87,8 +87,8 @@ struct Fixed {
 
 #[async_trait]
 impl DistAgentResolver for Fixed {
-    async fn resolve(&self, target: &AgentBinding) -> Result<ResolvedAgent, String> {
-        assert_eq!(target.credential_ref.0, "cred://agent-analyst/v3");
+    async fn resolve(&self, target: &AgentId) -> Result<ResolvedAgent, String> {
+        assert_eq!(target.0, "agent-analyst");
         let mut failures = self.failures.lock().unwrap();
         if *failures > 0 {
             *failures -= 1;
@@ -108,12 +108,8 @@ impl DistAgentResolver for Fixed {
     }
 }
 
-fn target() -> AgentBinding {
-    AgentBinding {
-        agent: AgentId("agent-analyst".into()),
-        binding_version: BindingVersion("3".into()),
-        credential_ref: CredentialRef("cred://agent-analyst/v3".into()),
-    }
+fn target() -> AgentId {
+    AgentId("agent-analyst".into())
 }
 
 fn client_for(url: String, extensions: Vec<String>, failures: usize) -> A2aDistAgentClient {
@@ -216,7 +212,9 @@ async fn a_start_is_sent_once_with_a_stable_message_id_and_mapped_to_events() {
             status("TASK_STATE_COMPLETED", None),
         ]),
     );
-    let outcome = client.start(&target(), request("s0042.d1:start")).await;
+    let mut initial = request("s0042.d1:start");
+    initial.context_id = Some("s0042.7f3a9c:0".into());
+    let outcome = client.start(&target(), initial).await;
     let SendOutcome::Accepted { remote: accepted, events } = outcome else {
         panic!("{}", name(&outcome));
     };
@@ -225,6 +223,7 @@ async fn a_start_is_sent_once_with_a_stable_message_id_and_mapped_to_events() {
     assert_eq!(sent["method"], "SendStreamingMessage");
     assert_eq!(sent["params"]["message"]["messageId"], "s0042.d1:start");
     assert_eq!(sent["params"]["message"]["role"], "ROLE_USER");
+    assert_eq!(sent["params"]["message"]["contextId"], "s0042.7f3a9c:0");
     assert_eq!(sent["params"]["message"]["parts"][0]["text"], "compare the quarters");
     assert!(sent["params"]["message"].get("taskId").is_none());
     let (_, authorization, extensions) = agent.calls.lock().unwrap()[0].clone();
@@ -247,7 +246,11 @@ async fn a_start_is_sent_once_with_a_stable_message_id_and_mapped_to_events() {
 
 #[tokio::test]
 async fn a_direct_message_answer_completes_the_call() {
-    let (client, agent) = fixture().await;
+    let dedup = bcs_a2a_http::delivery::DEDUP_EXTENSION;
+    let (client, agent) = fixture_with(vec![dedup.into()]).await;
+    let caps = client.capabilities(&target()).await.unwrap();
+    assert!(caps.idempotent_start && caps.subscribe);
+    assert!(!caps.idempotent_input);
     agent.on("SendStreamingMessage", Answer::Sse(vec![json!({"message": agent_message("42")})]));
     let outcome = client.start(&target(), request("r-1")).await;
     let SendOutcome::Completed { result: Payload::Inline(result) } = outcome else {
@@ -255,23 +258,27 @@ async fn a_direct_message_answer_completes_the_call() {
     };
     assert_eq!(result["state"], "completed");
     assert_eq!(result["message"]["parts"][0]["text"], "42");
+    assert_eq!(agent.calls.lock().unwrap()[0].2.as_deref(), Some(dedup));
 }
 
 /// Resolves to an interface of an agent that declares no streaming.
-struct Unary(String);
+struct Unary {
+    url: String,
+    bearer: Mutex<Option<String>>,
+}
 
 #[async_trait]
 impl DistAgentResolver for Unary {
-    async fn resolve(&self, _: &AgentBinding) -> Result<ResolvedAgent, String> {
+    async fn resolve(&self, _: &AgentId) -> Result<ResolvedAgent, String> {
         Ok(ResolvedAgent {
             interface: A2aInterface {
-                url: self.0.clone(),
+                url: self.url.clone(),
                 tenant: None,
                 protocol_version: "1.0".into(),
                 binding: A2aBinding::JsonRpc,
                 update_mode: A2aUpdateMode::Poll,
             },
-            bearer: None,
+            bearer: self.bearer.lock().unwrap().clone(),
             extensions: Vec::new(),
         })
     }
@@ -284,9 +291,15 @@ async fn a_non_streaming_interface_is_sent_to_with_the_unary_operation() {
     let address = listener.local_addr().unwrap();
     let app = Router::new().route("/rpc", post(rpc)).with_state(agent.clone());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let resolver = Unary(format!("http://{address}/rpc"));
-    let client = A2aDistAgentClient::new(Arc::new(resolver), OutboundUrlGuard::new(false, true), None);
+    let resolver = Arc::new(Unary {
+        url: format!("http://{address}/rpc"),
+        bearer: Mutex::new(Some("test-original".into())),
+    });
+    let client = A2aDistAgentClient::new(resolver.clone(), OutboundUrlGuard::new(false, true), None);
 
+    let caps = client.capabilities(&target()).await.unwrap();
+    assert!(caps.query_by_task && caps.cancel);
+    assert!(!caps.idempotent_start && !caps.subscribe && !caps.query_by_request);
     agent.on("SendMessage", Answer::Result(json!({"task": task("TASK_STATE_WORKING")})));
     let outcome = client.start(&target(), request("s0042.d1:start")).await;
     let SendOutcome::Accepted { remote: accepted, events } = outcome else {
@@ -297,12 +310,15 @@ async fn a_non_streaming_interface_is_sent_to_with_the_unary_operation() {
     assert_eq!(sent["method"], "SendMessage");
     assert_eq!(sent["params"]["message"]["messageId"], "s0042.d1:start");
     assert_eq!(sent["params"]["configuration"]["returnImmediately"], true);
+    assert_eq!(agent.calls.lock().unwrap()[0].1.as_deref(), Some("Bearer test-original"));
     // The answer's task is the only event; the caller follows the task.
     assert_eq!(kinds(&collect(events.unwrap()).await), vec!["snapshot"]);
 
+    *resolver.bearer.lock().unwrap() = Some("test-rotated".into());
     agent.on("SendMessage", Answer::Result(json!({"message": agent_message("42")})));
     let outcome = client.send_input(&target(), &remote(), request("s0042.d1:in:1")).await;
     assert_eq!(agent.call(1)["params"]["message"]["taskId"], "rt-1");
+    assert_eq!(agent.calls.lock().unwrap()[1].1.as_deref(), Some("Bearer test-rotated"));
     assert!(matches!(outcome, SendOutcome::Completed { .. }), "{}", name(&outcome));
 
     agent.on("SendMessage", Answer::Rpc(-32601));
@@ -614,4 +630,146 @@ async fn the_credential_is_not_in_debug_output() {
     let debug = format!("{resolved:?}");
     assert!(!debug.contains("test-fixture-token"), "{debug}");
     assert!(debug.contains("<redacted>"));
+}
+
+/// Captures the client's log lines, formatted like the Connector's text logs.
+#[derive(Clone, Default)]
+struct Logs(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Logs {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Logs {
+    fn install(&self) -> tracing::subscriber::DefaultGuard {
+        let logs = self.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_target(false)
+            .without_time()
+            .with_max_level(tracing::Level::INFO)
+            .with_writer(move || logs.clone())
+            .finish();
+        tracing::subscriber::set_default(subscriber)
+    }
+    /// The client's own lines (not the HTTP client's), printed for review.
+    fn lines(&self) -> Vec<String> {
+        let text = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
+        let lines: Vec<String> = text.lines().filter(|line| line.contains("A2A send")).map(str::to_owned).collect();
+        for line in &lines {
+            println!("{line}");
+        }
+        lines
+    }
+}
+
+/// Nothing a log line may carry: body, path, credential, peer text.
+fn assert_safe(lines: &[String]) {
+    for line in lines {
+        for (n, forbidden) in ["compare the quarters", "test-fixture-token", "Bearer", "/rpc", "private diagnostic", "http://"]
+            .iter()
+            .enumerate()
+        {
+            // Name the case by index: the forbidden text itself is never printed.
+            assert!(!line.contains(forbidden), "forbidden text #{n} in a log line");
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_empty_stream_logs_the_route_and_the_eof_before_any_event() {
+    let logs = Logs::default();
+    let _guard = logs.install();
+    let (client, agent) = fixture().await;
+    agent.on("SendStreamingMessage", Answer::Sse(Vec::new()));
+    let mut send = request("s0042.d1:start");
+    send.context_id = Some("ctx-gw-7".into());
+    let outcome = client.start(&target(), send).await;
+    assert_eq!(name(&outcome), "unknown:stream_ended_before_first_event");
+
+    let lines = logs.lines();
+    assert_eq!(lines.len(), 2, "one line at the call, one for the first result");
+    let started = &lines[0];
+    assert!(started.contains("A2A send started"), "{started}");
+    for field in ["agent=agent-analyst", "request_id=s0042.d1:start", "context_id=\"ctx-gw-7\"",
+        "binding=JSONRPC", "method=\"SendStreamingMessage\"", "destination=\"127.0.0.1:"] {
+        assert!(started.contains(field), "{field} missing: {started}");
+    }
+    let first = &lines[1];
+    assert!(first.starts_with(" WARN") && first.contains("A2A send first result"), "{first}");
+    for field in ["agent=agent-analyst", "request_id=s0042.d1:start", "method=\"SendStreamingMessage\"",
+        "first=\"eof_before_first_event\"", "outcome=\"outcome_unknown\"",
+        "code=\"stream_ended_before_first_event\"", "elapsed_ms="] {
+        assert!(first.contains(field), "{field} missing: {first}");
+    }
+    assert!(!first.contains("remote_task_id"), "{first}");
+    assert_safe(&lines);
+}
+
+#[tokio::test]
+async fn a_unary_task_reply_logs_the_method_and_the_remote_task() {
+    let logs = Logs::default();
+    let _guard = logs.install();
+    let agent = Arc::new(Agent::default());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app = Router::new().route("/rpc", post(rpc)).with_state(agent.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let resolver = Arc::new(Unary { url: format!("http://{address}/rpc"), bearer: Mutex::new(None) });
+    let client = A2aDistAgentClient::new(resolver, OutboundUrlGuard::new(false, true), None);
+
+    agent.on("SendMessage", Answer::Result(json!({"task": task("TASK_STATE_WORKING")})));
+    let outcome = client.start(&target(), request("s0042.d1:start")).await;
+    assert_eq!(name(&outcome), "accepted");
+    agent.on("SendMessage", Answer::Result(json!({"message": agent_message("42")})));
+    let outcome = client.send_input(&target(), &remote(), request("s0042.d1:in:1")).await;
+    assert_eq!(name(&outcome), "completed");
+    agent.on("SendMessage", Answer::Http(503));
+    let failed = name(&client.start(&target(), request("s0043.d1:start")).await);
+    assert!(failed.starts_with("unknown:"), "{failed}");
+
+    let lines = logs.lines();
+    assert_eq!(lines.len(), 6);
+    assert!(lines[0].contains("method=\"SendMessage\"") && lines[0].contains("binding=JSONRPC"), "{}", lines[0]);
+    for field in ["first=\"task_reply\"", "remote_task_id=\"rt-1\"", "outcome=\"accepted\"", "elapsed_ms="] {
+        assert!(lines[1].starts_with(" INFO") && lines[1].contains(field), "{field}: {}", lines[1]);
+    }
+    // A reply names the remote task and its context.
+    assert!(lines[2].contains("task_id=\"rt-1\"") && lines[2].contains("context_id=\"ctx-1\""), "{}", lines[2]);
+    assert!(lines[3].contains("first=\"message_reply\"") && lines[3].contains("outcome=\"completed\""), "{}", lines[3]);
+    let code = format!("code=\"{}\"", failed.trim_start_matches("unknown:"));
+    for field in ["first=\"call_error\"", "outcome=\"outcome_unknown\"", code.as_str()] {
+        assert!(lines[5].contains(field), "{field}: {}", lines[5]);
+    }
+    assert_safe(&lines);
+}
+
+#[tokio::test]
+async fn sends_that_fail_early_or_on_the_first_event_keep_agent_and_request_id() {
+    let logs = Logs::default();
+    let _guard = logs.install();
+    let (client, agent) = fixture().await;
+    agent.on("SendStreamingMessage", Answer::SseError(-32602));
+    assert_eq!(name(&client.start(&target(), request("d-err:start")).await), "unknown:a2a_invalid_params");
+    let unresolvable = client_for("http://127.0.0.1:9/rpc".into(), Vec::new(), 1);
+    assert_eq!(name(&unresolvable.start(&target(), request("d-res:start")).await), "not_sent:target_unresolved");
+    let mut by_ref = request("d-ref:start");
+    by_ref.payload = Payload::Ref(BlobRef { key: "k".into(), digest: Digest("d".into()) });
+    let outcome = client.start(&target(), by_ref).await;
+    assert_eq!(name(&outcome), "rejected:request_by_reference");
+
+    let lines = logs.lines();
+    assert!(lines[1].contains("first=\"first_event_error\"") && lines[1].contains("code=\"a2a_invalid_params\""), "{}", lines[1]);
+    for (line, id, code) in [(&lines[2], "d-res:start", "target_unresolved"), (&lines[3], "d-ref:start", "request_by_reference")] {
+        assert!(line.contains("A2A send not attempted") && line.contains("agent=agent-analyst"), "{line}");
+        assert!(line.contains(&format!("request_id={id}")) && line.contains(code), "{line}");
+    }
+    assert!(lines[3].contains("binding=\"JSONRPC\""), "{}", lines[3]);
+    assert_safe(&lines);
 }

@@ -19,52 +19,30 @@ RPC and malformed-list failures propagate through the existing HTTP error path
 (500), never as an empty result or a false 404. Other engine implementations and
 successful response schemas are unchanged.
 
-## Direct chat completion (OpenClaw 2026.5.12)
+## Per-request chat lifetime
 
-Generation still uses `chat.send`. For the validated 2026.5.12 protocol,
-`chat_serialization.py` queues requests per Gateway URL and canonical session
-across pool/token clients in one Adapter process. Different sessions remain
-concurrent. An immediately dispatched request forwards its upstream ACK.
-A queued request receives one Adapter admission ACK (`status=queued`), before
-waiting for its slot, so BaaS's 120-second ACK deadline does not expire. This is
-not a Gateway execution or completion acknowledgement. Later rejection, queue
-timeout, or cached replay is reported through the stream, not a second ACK. `chat.abort`
-cancels matching unsent requests and still forwards to Gateway for active runs.
-`/stop` and `/abort` commands bypass this queue. Native collect/steer merging is replaced
-by individually dispatched turns for these Adapter-managed requests.
+`chat_stream.py` forwards events for one request. The Adapter does not retain
+a session-wide dispatch lock or an unconfirmed-execution block after the
+request ends. A later user request is forwarded to the Gateway; it is not an
+automatic replay of the earlier message. Native Gateway queueing and caller
+idempotency keys remain authoritative. Concurrent requests to the same session
+are not serialized by the Adapter.
 
-`chat_dispatch.py` holds root lifecycle terminals and chat finals until a
-read-only `agent.wait(runId, timeoutMs=0)` confirms the entire direct dispatch.
-A positive wait is unsafe in this version: it can return an intermediate
-lifecycle result before compaction/retry completes. Queries start at the first
-terminal, retry transient query failures within the existing chat timeout, and
-never resend generation. Subsequent same-run assistant text supplies the final
-answer when the retry has no second chat final. Existing child/announce handling
-still runs before the session slot is released.
+The stream waits up to 20 minutes for its next matching event by default, or
+the caller's `timeout_ms`. On silence it returns `AGENT_TIMEOUT` and removes
+that request's listeners; it neither aborts nor retries the upstream task.
+This is not an execution-completion guarantee or an effective-progress timer.
+An upstream task may still be running when a subsequent request is admitted.
+The caller must inspect prior side effects before resubmitting work.
 
-Caller disconnect/ACK delivery failure drops delivery, not the execution
-observer or session slot. Token-client retirement waits for its observers.
-Explicit queued cancellation never sends that request. A queued request whose
-admission was acknowledged survives consumer disconnect; an unacknowledged one
-is removed when the consumer leaves. Admission is bounded to 1024
-active/unconfirmed sessions and 32 requests per session; slow-consumer output
-is capped at 1.5 MiB while the observer continues independently.
-
-Limits:
-
-- Only the validated version with advertised `agent.wait` enables this behavior;
-  other versions retain the previous event handling, pending protocol validation.
-- Another Adapter process, cron/channel/BCS writer, or Adapter restart bypasses
-  the local queue. Native queued empty finals have no reliable next-run identity.
-  They are reported as `DISPATCH_UNCONFIRMED`, never guessed from session/time.
-- An unconfirmed dispatch blocks new sends for that session in this process.
-  Inspect the original execution before operator recovery; restarting an Adapter
-  clears only local state and does not cancel Gateway work. Do not blindly retry.
-- Cached ACKs are not proof the original task ended. For queued requests already
-  acknowledged locally, a cached upstream response becomes `CHAT_REQUEST_CACHED`
-  rather than a second ACK or a fabricated successful answer.
-  Only a recent completion verified in this process allows an ACK-only replay to
-  release the slot (bounded 1024-entry, five-minute positive-result cache).
+This rollback removes the dispatch/completion scheme introduced in #4340 and
+its recovery/late-observer follow-ups (#4540, #4594). Independent ACK, approval
+forwarding, connection recovery and child-result handling remain.
+The older compaction/early-empty-final limitations return: an empty final can
+close a stream after its grace period, and a compaction attempt's terminal can
+be mistaken for the end of the response. It does not claim to solve these
+cases. See [rollback regression tests](tests/test_dispatch_rollback.py),
+[ACK/approval tests](tests/test_chat_ack.py) and the child-run tests below.
 
 ## Child run completion
 

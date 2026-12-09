@@ -1,5 +1,51 @@
 # Context collaboration: authority, telemetry and read projections
 
+## Opt-in collaboration DSL (2026-12-08)
+
+[`collaboration.py`](collaboration.py) owns the internal DSL Host and candidate-
+scope hook Protocols plus `CandidateScope` / `CandidateScopeBinding`. The engine,
+Todo hooks and DI share these collaboration-owned contracts without extending
+`plugin_api/` or placing contracts directly in `core/task/`. Host adapters import
+`agentclaw.community.core.task.context_collab.collaboration`; no old-path
+forwarding module is provided. Scheduling, fail-closed candidate checks and
+persisted payload shapes are unchanged by this module relocation.
+
+The same product facade now accepts optional template/DSL selections. See the
+[config@3 definition boundary](l6_products/collaboration_dsl/README.md),
+[admission/storage/host prerequisites](l6_products/collaboration_runtime/README.md)
+and [independent L5 interpreter](l5_methods/collaboration_runtime/README.md).
+It preserves legacy defaults and uses an explicit persisted engine discriminator,
+multiple root heads and L4 TaskHandoffPayload with configured skills. Public
+defaults reject execution without a capable host; local tests do not establish
+live planning/recruitment/group/skill or target-database readiness.
+
+
+## Product runtime v2 (2026-11-26)
+
+The new [ProductProfileService](l6_products/product_profile_service/README.md)
+provides the seven-method product API, canonical integer-ID objects, YAML-owned
+stages and durable rollouts. That guide owns its authority, DDL, worker/report
+integration, real session routing and finite v1 compatibility boundary. A separate
+[login-only config replacement operation](l6_products/product_profile_service/README.md#exceptional-config-administration)
+can address Profile primary keys across tenant/environment labels in the connected
+database without relaxing ordinary runtime isolation or changing metadata.
+The [MultiRollout@1.0 local extension](l5_methods/MULTI-ROLLOUT.md) adds
+explicit NEST Swarm composition, parallel best-of-N and feedback-driven iteration
+on this same durable authority, not the process-local MethodStore. Its isolation,
+trusted strategy/evidence, tenant admission and explicit worker/deadline capabilities
+are required; new Profile creation defaults to its human-feedback strategy over
+a static Swarm YAML workflow, while uninstalled public host capabilities fail closed.
+The [G2 Collet runtime harness](g2_keep_reliable_live/harness/README.md)
+supervises idle CREATE/RUNNING
+executions with durable, deduplicated interventions, including 30-minute
+missing-work recovery. [G2](g2_keep_reliable_live/README.md) owns supervision
+and policy; L6 supplies the product-fact/transaction adapter. It is installed
+by the Product runtime lifecycle, uses genuine human-input
+activity and never bypasses Product transition or manual-review authority.
+
+The remaining sections describe the retained **legacy v1** collaboration path;
+its Event-backed logical sessions are not v2 runtime sessions.
+
 Owner: Backend `core/task/context_collab`. This is the ACCS collaboration path,
 separate from the older goal-driven TaskGraph framework in the parent directory.
 It implements bounded local contracts, not full ACCS conformance.
@@ -25,7 +71,11 @@ state remains process-local.
   exposes `TelemetryServiceProtocol` for generic Observation, MetricDefinition/
   MetricSample and Outcome, separate from Work. Root API imports remain compatible.
 - **Consumes:** injected `DatabasePlugin`, product catalog, MethodStore,
-  authorization and delivery ports. DI chooses concrete implementations;
+  authorization, candidate-scope hooks and delivery ports. The DSL candidate
+  boundary knows public discovery or Bot-ID allowlists, not business Spaces.
+  Business products supply their named hooks through DI (see
+  [candidate scopes](l6_products/collaboration_runtime/README.md#candidate-scope-hooks)).
+  DI chooses concrete implementations;
   HTTP adapters translate requests but do not own Task transitions.
 - **Dependencies:** L4 primitive models and narrow write operations use L2/L3
   references and domain errors, not L5/L6 composition types.
@@ -50,6 +100,51 @@ commission adapters/authorization and G3 telemetry. The existing
 [`TaskModule`](../../../di/modules/task_module.py) installs these runtime
 fragments; [`TaskPersistenceModule`](../../../di/modules/task_persistence_module.py)
 remains the persistence entrypoint. Core does not import these assembly modules.
+
+## Runtime diagnostics
+
+The [runtime diagnostics guide](l5_methods/README.md#runtime-diagnostics) owns
+normal/error prefixes, payload-free correlation fields, replanning result
+summaries and per-Bot API timing. The [shared logger](runtime_logging.py) is
+layer-neutral; its existing L5 import path remains supported. Errors use the
+exact prefix `CONTEXT_COLLAB_ERROR, ` for cross-path searches. The
+[L1 send retry contract](l1_interoperate_deliver/README.md#send-retries-and-message-identity)
+owns the three send retries, stable per-call message key and per-attempt errors;
+queries and planner polling remain non-retrying.
+
+## Internal Stage object files
+
+[L6 artifact object-file storage](l6_products/artifact_object_file_service.py)
+owns `ContextCollabArtifactObjectFileServiceProtocol` and its implementation;
+the [HTTP contract](../../../adapters/http/task/context_collab/README.md#object-file-upload-and-download)
+owns the upload/download wire shape. Both internal routes deliberately require
+neither login nor Relay/execution credentials; deployment ingress must restrict
+them. No application-level network protection is implied.
+
+This service reuses the Task object-store capability/configuration and artifact
+repository, not the legacy graph engine. It fixes `task_id` to `000000_todo_task`, stores
+the positive `stage_rollout_id` in `node_id`, leaves `attempt` NULL and records
+`creator=system`. There is no graph/attempt lookup and no fabricated user identity.
+Download is restricted to this fixed namespace and the exact Stage key prefix,
+so the credential-free route cannot expose unrelated protected Task files.
+The Stage ID scopes file storage; it does not itself prove Stage existence,
+complete a Stage or append an Event. Changing this service affects internal
+file consumers and shared artifact storage, not G4 acceptance or rollout state.
+There is no DDL change; existing nullable artifact fields are reused.
+
+## Event audit clock
+
+The shared L4 [`ContextCollabEventModel`](l4_context_primitives/persistence/models.py)
+stores `ac_context_collab_event.gmt_create` and `gmt_modified` as **Beijing (UTC+8)
+naive DATETIME wall time**. Its Event-only SQL binding converts aware instants to
+UTC+8 once; naive values already mean Beijing time. Application defaults and
+updates use the explicit UTC+8 clock, not the host or database session timezone.
+This covers L4 Event writes and L6 product audits, receipts and intent children
+through the same model. `occurred_at` retains its occurrence-instant convention;
+other tables' GMT fields are unchanged. There is no historical timestamp rewrite
+or DDL migration. Existing server defaults are retained for schema compatibility.
+Direct SQL writers bypassing the model must supply Beijing GMT values themselves;
+server timezone/defaults are not a substitute for this contract.
 
 ## Published ProductProfiles and managed Swarm DAGs
 
@@ -137,7 +232,7 @@ products/
 ```
 
 - L6 [profile creation](l6_products/README.md#create-a-product-profile) is a pure
-  `create_product_profile` operation returning `ProductProfileDefinition`.
+  `create_product_profile` operation returning `LegacyProductConfiguration`.
   L5-owned Method policies are co-located in each `MethodTemplate(profile, policy)`
   declaration (for example, `OpenMethodPolicy(publication=...)`), not top-level Profile fields; see the
   [L6 authoring contract](l6_products/README.md#create-a-product-profile). Creation
@@ -348,7 +443,7 @@ L4 ContextServiceProtocol.start(existing_collet_id, WorkStartCommand, actor)
 ```
 
 The SQL repository's read decoder port is storage-only: it receives the already
-loaded primitive records and serialized `creation_facts` column in the same read,
+loaded primitive records and creation facts serialized from `context_spec` in the same read,
 not a repository/service callback. A standalone lower-only repository uses
 `PrimitiveRecordDecoder` without a catalog. The deployed
 [`ProductRecordDecoder`](l6_products/persistence/records.py) validates optional
@@ -596,7 +691,7 @@ it delegates primitive SQL operations to L4. Old shared persistence paths are
 compatibility imports, not the implementation locations:
 
 ```text
-Collet.root_task_ref ──→ Task.task_id
+Collet.context_spec.root_task_ref ──→ Task.task_id
       │                      │
       └── Collet revision    └── independent Task revision
                    ↘        ↙
@@ -607,11 +702,12 @@ Collet.root_task_ref ──→ Task.task_id
   Application composition may include pinned ProductInstance metadata; explicit
   later L6 instantiation installs it separately without rewriting creation evidence. New rows leave `current_snapshot`
   NULL. Root IDs differ from Collet IDs, even when both revisions start at 1.
-- `ac_context_collab_collet.collet_metadata` stores L4 schema/description/audit
-  JSON separately from `creation_facts`, Task JSON and shared SQL row timestamps.
-  NULL is reserved for unknown legacy metadata; it is not automatically
-  backfilled. L6 may update composition facts on the same row without changing
-  the Collet representation, so `gmt_modified` is not Collet's audit authority.
+- `ac_context_collab_collet.context_spec.collet_metadata` stores L4
+  schema/description/audit JSON, separate from creation facts, Task JSON and
+  shared SQL row timestamps. A null value is reserved for unknown legacy
+  metadata; it is not automatically backfilled. L6 may update composition facts
+  in the same envelope without changing the Collet representation, so
+  `gmt_modified` is not Collet's audit authority.
 - Collet `artifacts` is a tuple of the same L4 Artifact values, defaulting to
   empty. Non-empty values use Artifact's nested JSON representation and are
   included in the Collet ETag; empty values are omitted to preserve existing
@@ -624,7 +720,7 @@ Collet.root_task_ref ──→ Task.task_id
   Non-empty resources serialize as a list of binding objects and participate in
   the Collet ETag; empty resources are omitted to preserve existing shapes and
   ETags. `ColletCreateCommand.resources` accepts the same typed tuple and stores
-  it in the Collet's dedicated `resources` JSON column; legacy SQL NULL reads as
+  it in the Collet's `context_spec` JSON envelope; missing legacy values read as
   empty. Creation does not grant access or create binding events, and there is
   no automatic propagation from L6 inputs or initial binding events. Existing
   event-based binding facts remain unchanged, and a resource entry does not grant access.
@@ -650,10 +746,20 @@ Collet.root_task_ref ──→ Task.task_id
   decomposition, reassignment or recursive-completion API. Parent links model
   recursion, but do not automatically complete parents or execute child Tasks.
 - The existing EventEnvelope adapter continues to export a **Collet aggregate**
-  envelope. Local Task subject/version columns are not included. That adapter
-  is not a lossless Task-state replication format or a remote Task import API.
+  envelope. Local Task subject/version facts are not user payload and are not
+  exported. That adapter is not a lossless Task-state replication format or a
+  remote Task import API.
 
 ### Database cutover
+
+The L4 Collet has one JSON storage envelope: the physical
+`ac_context_collab_collet.context_spec` column. It carries versioned scope,
+audit metadata, resource bindings, creation facts and the root-Task pointer;
+there are no separate `scope`, `collet_metadata`, `resources`,
+`creation_facts` or `root_task_ref` columns. The
+[codec](l4_context_primitives/persistence/context_spec_codec.py) parses
+versioned rows without synthesizing missing facts and accepts documented
+unversioned `context_spec` history through the explicit legacy mapping.
 
 Before the database-backed Profile reader is used, also apply the
 [ProductProfile DDL](sql/2026_11_23_context_collab_product_profile.sql) and perform
@@ -662,27 +768,22 @@ No request-path table creation or seed fallback is supplied.
 
 
 Apply [the Task migration](sql/2026_11_13_context_collab_task.sql) **after**
-[the baseline schema](sql/2026_11_11_context_collab.sql), before starting the new
-runtime. It adds the root link, Event subject/revision and independent Task
-storage. The script targets OceanBase MySQL mode and is applied once by the
+[the single-context_spec baseline](sql/2026_11_11_context_collab.sql). It adds
+independent Task storage; the root-Task pointer belongs inside `context_spec`,
+not a physical Collet column. Event Work subject/revision is serialized inside
+the existing `payload.__task_subject` JSON envelope by
+[`event_payload_codec.py`](l4_context_primitives/persistence/event_payload_codec.py);
+the Event table does not have physical `task_ref` or `task_version_after`
+columns. The script targets OceanBase MySQL mode and is applied once by the
 normal deployment process; SQLite tests create ORM metadata, not this DDL.
 
-Existing deployments without `collet_metadata` must additionally apply the
-[additive metadata migration](sql/2026_11_17_context_collab_collet_metadata.sql)
-after their Task/creation-facts cutover and **before** deploying the new runtime.
-No legacy audit backfill is performed. Fresh installations using the current
-baseline already have this column and must skip that ALTER. Existing deployments
-without `resources` must also apply the
-[additive resources migration](sql/2026_11_19_context_collab_collet_resources.sql)
-before deploying the new runtime; fresh installations skip this ALTER too.
-No resource backfill or resource authorization change is performed. The historical
-[creation-facts migration](sql/2026_11_16_context_collab_creation_facts.sql) is
-only for deployments still storing `context_spec`, not the current baseline.
-
-Stop old snapshot writers during cutover: mixed old/new writers and old-runtime
-rollback after Task-authoritative writes are not supported. Preserve historical
-profile definitions. This storage cutover is not a product-profile upgrade.
-Production DDL execution must be verified separately.
+Do not apply any historical migration that adds the removed split Collet
+columns. Current fresh-install SQL does not create them, and the new runtime
+must not require them. Stop old snapshot writers during cutover: mixed
+old/new writers and old-runtime rollback after Task-authoritative writes are
+not supported. Preserve historical profile definitions. This storage cutover
+is not a product-profile upgrade. Production DDL execution must be verified
+separately.
 
 [Legacy decoding](persistence/task_storage.py) is explicit:
 
@@ -793,6 +894,7 @@ Worker completion evidence belongs in Task events and Stage output refs; it is
 not a G3 telemetry-only observation. Root acceptance remains separate. The
 [Swarm integration test](../../../../../../tests/community/core/task/context_collab/products/test_task_commission_end_to_end_swarm.py)
 checks child Work SQL reload and five phase artifacts.
+
 
 ### Todo consumer compatibility
 

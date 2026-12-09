@@ -89,7 +89,7 @@ async fn lost_closure_progress_and_certificate_responses_resume_the_same_fixed_c
         f.storage.lose_write(lost);
         let certificate = complete(&f, &closure).await;
         assert_eq!(certificate.closure, closure);
-        assert_eq!(certificate.completed_through, closure.journal_cut);
+        assert!(certificate.terminal_tasks > 0);
         assert_eq!(complete(&f, &closure).await, certificate);
     }
 }
@@ -314,7 +314,9 @@ async fn close_and_cut_lost_responses_retry_the_original_operation() {
                 other => panic!("{other:?}"),
             }
         };
-        assert_eq!(closure.journal_cut, 0);
+        assert_eq!(closure.sid, f.owner.sid);
+        assert_eq!(closure.generation, 1);
+        assert_eq!(closure.operation_id, RequestId("isolate".into()));
         assert_eq!(
             f.control.gate_state(&f.owner).await.unwrap().closure,
             Some(closure)

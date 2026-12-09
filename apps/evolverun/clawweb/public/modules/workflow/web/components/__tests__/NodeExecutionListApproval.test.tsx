@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -8,6 +8,9 @@ import type { ApprovalCardSummary } from '@avernet/clawweb-shared/web/api/client
 import type { NodeExecution } from '@avernet/clawweb-shared/web/types'
 import NodeExecutionList from '../NodeExecutionList'
 import { formatTime } from '../../utils/time'
+import { workflowNotificationsKey } from '../../api/workflow-notifications'
+import { businessNotification } from './notification-fixtures'
+import { notification } from '../dingtalk-notifications/__tests__/test-support'
 
 const FLOW_ID = 'flow-inline-approval'
 const CREATED_AT = 1_795_500_000
@@ -105,6 +108,7 @@ function renderList(nodes: NodeExecution[], initialSelectedNodeId?: string, read
     ),
     onSelectNode,
     onApproval,
+    client,
   }
 }
 
@@ -124,6 +128,7 @@ beforeEach(() => {
   fetchMock = vi.fn<typeof fetch>(async (input) => {
     const url = String(input)
     if (url === `/api/approval/by-flow/${FLOW_ID}`) return json({ items: cards })
+    if (url === `/api/runs/${FLOW_ID}/dingtalk-notifications`) return json({ items: [] })
     const detail = url.match(/^\/api\/approval\/(\d+)$/)
     const approval = detail && cards.find((candidate) => candidate.id === Number(detail[1]))
     if (approval) return json({ ...approval, comment: comments.get(approval.id) })
@@ -192,8 +197,57 @@ describe('NodeExecutionList inline approval details', () => {
     expect(rendered.onApproval).not.toHaveBeenCalled()
     expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([
       `/api/approval/by-flow/${FLOW_ID}`,
+      `/api/runs/${FLOW_ID}/dingtalk-notifications`,
       '/api/approval/401',
     ])
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(init?.method ?? 'GET').toBe('GET')
+      expect(init?.body).toBeUndefined()
+    }
+  })
+
+  it('refreshes inline approval audit with GET only, ignoring cached business records with the same ID', async () => {
+    const audit = notification({ notificationId: 'notice-1', title: '审批发送审计' })
+    const originalFetch = fetchMock.getMockImplementation()!
+    let auditReads = 0
+    let resolveRefresh!: (response: Response) => void
+    fetchMock.mockImplementation((input, init) => {
+      if (String(input) === `/api/runs/${FLOW_ID}/dingtalk-notifications`) {
+        auditReads += 1
+        return auditReads === 1 ? Promise.resolve(json({ items: [audit] })) : new Promise(done => { resolveRefresh = done })
+      }
+      return originalFetch(input, init)
+    })
+    const { client } = renderList([node()], undefined, true)
+    const cachedBusiness = { notifications: [businessNotification({ flowId: FLOW_ID, nodeId: 'review' })] }
+    client.setQueryData(workflowNotificationsKey(FLOW_ID), cachedBusiness, { updatedAt: Date.now() - 10_000 })
+
+    await userEvent.click(nodeRow())
+
+    const panel = screen.getByRole('region', { name: '节点钉钉通知' })
+    expect(await within(panel).findByRole('article', { name: audit.title })).toBeInTheDocument()
+    expect(within(panel).queryByRole('article', { name: /业务通知/ })).not.toBeInTheDocument()
+    expect(within(panel).queryByText('加载业务通知记录…')).not.toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: '查询已读状态' })).toBeDisabled()
+    expect(within(panel).getByRole('button', { name: '重发钉钉' })).toBeDisabled()
+    const refresh = within(panel).getByRole('button', { name: '刷新通知记录' })
+    expect(refresh).toBeEnabled()
+    const previousRequests = fetchMock.mock.calls.length
+
+    await userEvent.click(refresh)
+    await waitFor(() => expect(refresh).toBeDisabled())
+    await userEvent.click(refresh)
+    expect(fetchMock.mock.calls.slice(previousRequests).map(([input]) => String(input))).toEqual([
+      `/api/runs/${FLOW_ID}/dingtalk-notifications`,
+    ])
+    await act(async () => { resolveRefresh(json({ items: [{ ...audit, title: '刷新后的审批发送审计' }] })) })
+
+    expect(await within(panel).findByRole('article', { name: '刷新后的审批发送审计' })).toBeInTheDocument()
+    expect(refresh).toBeEnabled()
+    expect(within(panel).queryByRole('article', { name: /业务通知/ })).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).not.toContain(`/api/runs/${FLOW_ID}/notifications`)
+    expect(client.getQueryData(workflowNotificationsKey(FLOW_ID))).toEqual(cachedBusiness)
+    expect(client.getQueryState(workflowNotificationsKey(FLOW_ID))?.fetchStatus).toBe('idle')
     for (const [, init] of fetchMock.mock.calls) {
       expect(init?.method ?? 'GET').toBe('GET')
       expect(init?.body).toBeUndefined()

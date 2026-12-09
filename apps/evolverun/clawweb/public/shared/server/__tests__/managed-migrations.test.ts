@@ -1,3 +1,4 @@
+import { workflowNotificationMigrations } from '../schema-workflow-notifications.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { runMigrations, allMigrations, type IDatabase } from '../db.js';
 import { dialectFor } from '../db/dialect.js';
@@ -6,6 +7,9 @@ import { workflowSnapshotMigrations } from '../schema-workflow-snapshot.js';
 import { flowRunLinkMysqlUpgradeDdl } from '../schema-flow-run-links.js';
 import { ordinaryRunRequestDdl } from '../schema-ordinary-run-request.js';
 import { distributedLockDdl } from '../schema-distributed-lock.js';
+import { runRecoveryBatchDdl, runRecoveryBatchMigrations, runRecoveryLaunchOriginDdl } from '../schema-run-recovery-batch.js';
+import { approvalInputSnapshotDdl, approvalInputSnapshotMigrations } from '../schema-approval-input-snapshot.js';
+import { approvalConsumptionColumnDdl, approvalConsumptionIndexDdl, approvalConsumptionMigrations } from '../schema-approval-consumption.js';
 
 type Migration = (typeof migrations)[number];
 
@@ -38,6 +42,7 @@ vi.mock('../schema.js', async importOriginal => {
       ordinary,
       actual.migrations.find(m => m.version === 144)!,
       healing,
+      ...actual.migrations.filter(m => m.version >= 162 && m.version <= 164),
     ],
   };
 });
@@ -64,7 +69,10 @@ function createDb(dbType: 'mysql' | 'zdas', options: {
     const allowed = [
       ...migrations.flatMap(m => m.sql.map(ddl => dialectFor(dbType).renderDdl(ddl))),
       ...workflowSnapshotMigrations.flatMap(m => m.sql.map(ddl => dialectFor(dbType).renderDdl(ddl))),
+      ...workflowNotificationMigrations.flatMap(m => m.sql.map(ddl => dialectFor(dbType).renderDdl(ddl))),
       probes.ordinaryCallback, probes.healingCallback, tagAlter, flowRunLinkMysqlUpgradeDdl,
+      approvalConsumptionColumnDdl, approvalConsumptionIndexDdl.mysql, ...approvalInputSnapshotDdl,
+      runRecoveryBatchDdl({ dbType, dialect: dialectFor(dbType) }), runRecoveryLaunchOriginDdl,
       `${dialectFor(dbType).renderDdl(ordinaryRunRequestDdl)} ENGINE=InnoDB`,
       dialectFor(dbType).renderDdl(distributedLockDdl) + (dbType === 'mysql' ? ' ENGINE=InnoDB' : ''),
       'ALTER TABLE flow_runs ADD COLUMN ordinary_run_marker VARCHAR(64) DEFAULT NULL',
@@ -78,7 +86,7 @@ function createDb(dbType: 'mysql' | 'zdas', options: {
     return { affectedRows: 1 };
   });
   const query = vi.fn<(sql: string) => void>();
-  async function queryRows<T>(sql: string): Promise<T[]> {
+  async function queryRows<T>(sql: string, params?: unknown[]): Promise<T[]> {
     query(sql);
     if (sql === 'SELECT MAX(version) as v FROM schema_version') {
       if (!options.canDdl) throw new Error('Unexpected schema_version read');
@@ -175,7 +183,7 @@ describe.each(['mysql', 'zdas'] as const)('runMigrations on %s', dbType => {
     expect(query.mock.calls.some(([sql]) => sql.includes('schema_version'))).toBe(false);
   });
 
-  it.each([0, 1, 2, 145, 146, 147, 148, 149, 150, 154, 155, 156, 200])('preserves version gating at %i when DDL is available', async current => {
+  it.each([0, 1, 2, 145, 146, 147, 148, 149, 150, 154, 155, 156, 158, 159, 160, 161, 162, 163, 164, 165, 166, 169, 170, 200])('preserves version gating at %i when DDL is available', async current => {
     const { db, exec, query } = createDb(dbType, { canDdl: true, current });
 
     await runMigrations(db, dbType);
@@ -183,7 +191,7 @@ describe.each(['mysql', 'zdas'] as const)('runMigrations on %s', dbType => {
     expect(query).toHaveBeenCalledWith('SELECT MAX(version) as v FROM schema_version');
     expect(exec.mock.calls.filter(([sql]) => sql === ledgerInsert).map(([, params]) => params)).toEqual(
       allMigrations
-        .filter(m => (m.selfHealing || m.version > current) && (!('supportedDbTypes' in m) || (m.supportedDbTypes as readonly string[]).includes(dbType)))
+        .filter(m => !m.sqliteOnly && (m.selfHealing || m.version > current) && (!('supportedDbTypes' in m) || (m.supportedDbTypes as readonly string[]).includes(dbType)))
         .map(m => [m.version, m.description]),
     );
     expect([...exec.mock.calls, ...query.mock.calls].some(([sql]) => sql.includes('clawweb_pack_operations'))).toBe(false);
@@ -195,6 +203,52 @@ describe.each(['mysql', 'zdas'] as const)('runMigrations on %s', dbType => {
     expect(exec).toHaveBeenCalledWith(expect.stringContaining(tagAlter));
     expect(healing.migrate).toHaveBeenCalledExactlyOnceWith(db);
     expect(exec).toHaveBeenCalledWith(probes.healingSql);
+    expect(exec.mock.calls.some(([sql]) => sql === approvalConsumptionColumnDdl)).toBe(current < 159);
+    expect(exec.mock.calls.some(([sql]) => sql === approvalConsumptionIndexDdl.mysql)).toBe(current < 159);
+    expect([...exec.mock.calls, ...query.mock.calls].some(([sql]) => sql.includes('workflow_callback_compensation_'))).toBe(false);
+    expect(exec.mock.calls.some(([sql, params]) => sql === ledgerInsert && Number(params?.[0]) === 161)).toBe(current < 161);
+    expect(exec.mock.calls.some(([sql]) => sql === runRecoveryBatchDdl(db))).toBe(current < 165);
+    expect(exec.mock.calls.some(([sql]) => sql === runRecoveryLaunchOriginDdl)).toBe(current < 166);
+    expect(exec.mock.calls.some(([sql, params]) => sql.includes('INSERT INTO schema_version') && [162, 163, 164].includes(Number(params?.[0])))).toBe(false);
+    expect(exec.mock.calls.some(([sql]) => sql.includes('CREATE TABLE IF NOT EXISTS workflow_notifications'))).toBe(current < 170);
+    expect(exec.mock.calls.some(([sql]) => sql.includes('CREATE TABLE IF NOT EXISTS notification_deliveries'))).toBe(current < 170);
+    expect(query.mock.calls.some(([sql]) => sql.includes('run_logs') || sql.includes('flow_retry_requests'))).toBe(false);
+  });
+
+  it.each([
+    { sqlPrefix: approvalConsumptionColumnDdl, message: "Duplicate column name 'processed_at'" },
+    { sqlPrefix: approvalConsumptionIndexDdl.mysql, message: "Duplicate key name 'idx_approval_cards_polling'" },
+  ])('tolerates already-applied approval DDL at $sqlPrefix', async ({ sqlPrefix, message }) => {
+    const { db, exec } = createDb(dbType, {
+      canDdl: true, current: 158, failure: { sqlPrefix, error: new Error(message) },
+    });
+    await expect(runMigrations(db, dbType)).resolves.toBeUndefined();
+    expect(exec).toHaveBeenCalledWith(approvalConsumptionColumnDdl);
+    expect(exec).toHaveBeenCalledWith(approvalConsumptionIndexDdl.mysql);
+    expect(exec.mock.calls.filter(([sql, params]) => sql === ledgerInsert && Number(params?.[0]) >= 159)
+      .map(([, params]) => params)).toEqual([
+      [159, approvalConsumptionMigrations[0].description],
+      [161, approvalInputSnapshotMigrations[0].description],
+      [165, runRecoveryBatchMigrations[0].description],
+      [166, runRecoveryBatchMigrations[1].description],
+      [170, workflowNotificationMigrations[0].description],
+    ]);
+  });
+
+  it.each([
+    { sqlPrefix: approvalConsumptionColumnDdl, message: 'ALTER command denied' },
+    { sqlPrefix: approvalConsumptionColumnDdl, message: 'Duplicate key name unrelated' },
+    { sqlPrefix: approvalConsumptionIndexDdl.mysql, message: 'Duplicate column name unrelated' },
+    { sqlPrefix: approvalConsumptionIndexDdl.mysql, message: 'no such column: status' },
+    { sqlPrefix: approvalConsumptionIndexDdl.mysql, message: 'already exists' },
+    { sqlPrefix: approvalConsumptionIndexDdl.mysql, message: 'disk full' },
+  ])('propagates approval DDL failure: $message at $sqlPrefix', async ({ sqlPrefix, message }) => {
+    const error = new Error(message);
+    const { db, exec } = createDb(dbType, { canDdl: true, current: 158, failure: { sqlPrefix, error } });
+    await expect(runMigrations(db, dbType)).rejects.toBe(error);
+    expect(exec).not.toHaveBeenCalledWith(ledgerInsert, [159, expect.any(String)]);
+    expect(exec.mock.calls.some(([sql, params]) => sql === ledgerInsert && Number(params?.[0]) > 159)).toBe(false);
+    if (sqlPrefix === approvalConsumptionColumnDdl) expect(exec).not.toHaveBeenCalledWith(approvalConsumptionIndexDdl.mysql);
   });
 
   it('does not record v148 when the post-DDL schema remains too narrow', async () => {
@@ -286,7 +340,8 @@ it('defers v151 on an explicit ALTER permission denial without applying or recor
     const second = createDb('mysql', { canDdl: true, current: 150 });
     const originalQuery = second.db.query;
     second.db.query = async <T>(sql: string, params?: unknown[]): Promise<T[]> => {
-      if (sql.includes('COLUMN_NAME AS name') && sql.includes('TABLE_NAME = ?')) return (params?.[0] === 'flow_runs'
+      if (sql.includes('COLUMN_NAME AS name') && sql.includes('TABLE_NAME = ?')
+        && ['flow_runs', 'ordinary_run_requests'].includes(String(params?.[0]))) return (params?.[0] === 'flow_runs'
         ? ['ordinary_run_marker'] : ['parent_run_marker', 'child_run_marker']).map(name =>
           ({ name, data_type: 'varchar', max_length: 64, is_nullable: 'YES', column_default: null })) as T[];
       return originalQuery<T>(sql, params);
@@ -294,7 +349,7 @@ it('defers v151 on an explicit ALTER permission denial without applying or recor
     const originalExec = second.db.exec;
     second.db.exec = async (sql, params) => sql === later.sql[0] ? { affectedRows: 1 } : originalExec(sql, params);
     await runMigrations(second.db, 'mysql');
-    expect(second.exec.mock.calls.filter(([sql]) => sql === ledgerInsert).map(([, params]) => params?.[0]).filter(version => Number(version) >= 151)).toEqual([151, 152, 155, 156, 158]);
+    expect(second.exec.mock.calls.filter(([sql]) => sql === ledgerInsert).map(([, params]) => params?.[0]).filter(version => Number(version) >= 151)).toEqual([151, 152, 155, 156, 158, 159, 161, 165, 166, 170]);
   } finally { mutableMigrations.pop(); }
 });
 
@@ -312,7 +367,7 @@ it('defers v150 on explicit table CREATE denial, blocks higher versions, and res
     second.db.exec = async (sql, params) => sql === later.sql[0] ? { affectedRows: 1 } : exec(sql, params);
     await runMigrations(second.db, 'mysql');
     expect(second.exec.mock.calls.filter(([sql]) => sql === ledgerInsert).map(([, params]) => params?.[0])
-      .filter(version => Number(version) >= 150)).toEqual([150, 151, 152, 155, 156, 158]);
+      .filter(version => Number(version) >= 150)).toEqual([150, 151, 152, 155, 156, 158, 159, 161, 165, 166, 170]);
   } finally { mutableMigrations.pop(); }
 });
 
@@ -417,7 +472,7 @@ it.each(['missing', 'nullable', 'narrow', 'engine', 'prefix'])
       repaired.db.exec = async (sql, params) => sql === later.sql[0] ? { affectedRows: 1 } : execute(sql, params);
       await runMigrations(repaired.db, 'mysql');
       expect(repaired.exec.mock.calls.filter(([sql]) => sql === ledgerInsert).map(([, params]) => params?.[0])
-        .filter(version => Number(version) >= 150)).toEqual([150, 151, 152, 155, 156, 158]);
+        .filter(version => Number(version) >= 150)).toEqual([150, 151, 152, 155, 156, 158, 159, 161, 165, 166, 170]);
     } finally { mutableMigrations.pop(); }
   });
 

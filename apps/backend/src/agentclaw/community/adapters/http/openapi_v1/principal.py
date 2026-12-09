@@ -127,6 +127,16 @@ USER_ID_DESCRIPTION = (
 )
 
 
+def call_user(*, user_id: str, principal: Principal) -> str:
+    """Confirm the named owner is the verified Human and return it."""
+    owner_id = caller_owner_id(principal)
+    if user_id != owner_id:
+        raise UserIdMismatchError(
+            f"named user_id does not match authenticated owner {owner_id}"
+        )
+    return owner_id
+
+
 def caller_owner_id(principal: Principal) -> str:
     """Return the caller's owner id, or raise :class:`MissingPrincipalError`.
 
@@ -151,6 +161,16 @@ def caller_owner_id(principal: Principal) -> str:
     if not user_id:
         raise MissingPrincipalError("principal carries no user_id")
     return str(user_id)
+
+
+def caller_user_display_name(principal: Principal) -> str:
+    """Return a stable display-name snapshot for the verified end user."""
+    user = getattr(principal, "user", None)
+    for field in ("display_name", "full_name", "username"):
+        value = getattr(user, field, None)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return caller_owner_id(principal)
 
 
 def caller_names_a_user(principal: Principal) -> bool:

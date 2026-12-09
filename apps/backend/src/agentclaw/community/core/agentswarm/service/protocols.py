@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Final, Protocol, runtime_checkable
 
 from agentclaw.community.core.agentswarm.domain.models import (
-    AgentDefinition, AgentDefinitionId, AgentDefinitionPage, RunAgentRef,
+    AgentDefinition, AgentDefinitionId, AgentDefinitionPage, RunAgentBotRef, RunAgentRef,
     AgentKind, AgentSpec, AgentStatus, GuardKind, ProviderKind,
     RequestMetadata, Run,
     RunOptions, RunPage, RunStatus,
@@ -34,6 +34,15 @@ class SubmitRunRequest:
     ``None`` keeps the ordinary flow, where each Bot agent applies for its own
     passport and may park at the human authorization gate.
     """
+    bot_ref_provenance: tuple[RunAgentBotRef, ...] = ()
+    """Provenance for a roster the adapter resolved from existing Bots.
+
+    The adapter exports each referenced Bot into an ordinary spec and fills
+    ``agents`` with the result, so the service executes them like inline agents.
+    This field carries only what the catalog entries cannot: which Bot each one
+    came from. Empty for every other roster form.
+    """
+
     agent_refs: tuple[AgentDefinitionRef, ...] = ()
     """The roster as stored-definition references.
 
@@ -65,6 +74,12 @@ class ResolvedRoster:
 
     specs: tuple[AgentSpec, ...]
     refs: tuple[RunAgentRef, ...] = ()
+    bot_refs: tuple[RunAgentBotRef, ...] = ()
+    """Bot-reference provenance, for the roster form that exported Bots.
+
+    Exclusive with ``refs`` in practice: a submit uses one roster form, and each
+    form records only its own provenance.
+    """
 
 
 @dataclass(frozen=True)
@@ -225,6 +240,7 @@ class AgentAuthorizationState:
     bot_id: str | None
     bot_state: str
     authorization: BotAuthorizationDescriptor | None = None
+    objective: str | None = None
 
 
 @dataclass(frozen=True)
@@ -280,6 +296,9 @@ class AgentDetailItem:
     agent_id: str
     name: str
     role: str
+    # task_spec.objective: the instruction this dispatch was given. A row is
+    # created per dispatch, so a re-dispatch of one catalog entry carries its
+    # own and can differ from the first.
     kind: str
     status: str
     parent_agent_id: str | None
@@ -297,6 +316,7 @@ class AgentDetailItem:
     attempt_ledger: tuple[AgentAttemptDetail, ...]
     messages: tuple[AgentMessageDetail, ...]
     authorization: BotAuthorizationDescriptor | None = None
+    objective: str | None = None
 
 
 @dataclass(frozen=True)
@@ -343,6 +363,24 @@ class RunDetail:
     agents: tuple[AgentDetailItem, ...]
     rounds: tuple[RoundDetailItem, ...]
     guards: tuple[GuardEventDetailItem, ...]
+    bot_refs: dict[str, RunAgentBotRef] = field(default_factory=dict)
+    """Bot provenance, keyed by catalog name.
+
+    One entry per catalog that was exported from an existing Bot; empty for
+    every other roster form. Exclusive with ``agent_refs`` in practice: a
+    submit uses one roster form, so a run carries one or the other.
+    """
+
+    expert_refs: dict[str, str] = field(default_factory=dict)
+    """Expert provenance, keyed by catalog name — the catalogue id each entry
+    was exported from.
+
+    Reported beside ``bot_refs`` and ``agent_refs`` so a reader can tell all
+    three sources apart. It is a plain id rather than a record because an expert
+    has no owner to pair with it: the catalogue is scoped by tenant, and the
+    exported document already rides the run's catalog snapshot.
+    """
+
     agent_refs: dict[str, RunAgentRef] = field(default_factory=dict)
     """Definition provenance, keyed by catalog name.
 
@@ -390,10 +428,21 @@ class IdentitySourceInvalid(Exception):
     absent rather than wrong.
     """
 
-    def __init__(self, bot_id: str, reason: str, *, message: str = "") -> None:
+    def __init__(
+        self,
+        bot_id: str,
+        reason: str,
+        *,
+        message: str = "",
+        agent_name: str | None = None,
+    ) -> None:
         self.bot_id = bot_id
         self.reason = reason
         self.message = message
+        # Which roster entry named this source. A run may hold several
+        # sources, so an id alone does not tell the caller which agent to
+        # fix; None means the source was the run-level one.
+        self.agent_name = agent_name
         # The generic text names the id; a per-case caller (the HTTP adapter)
         # supplies the actionable wording from ``reason`` when none came with
         # the refusal.
@@ -550,7 +599,9 @@ class AgentSwarmServiceProtocol(Protocol):
     @abstractmethod
     def list_runs(self, tenant: str, status: RunStatus | None = None,
                   *, page: int = 1, page_size: int = 20,
-                  owner_id: str | None = None) -> RunPage: ...
+                  owner_id: str | None = None,
+                  sort: str | None = None, order: str | None = None,
+                  keyword: str | None = None) -> RunPage: ...
 
     @abstractmethod
     def run_events(self, run_id: str, tenant: str, after_agent_id: int = 0,

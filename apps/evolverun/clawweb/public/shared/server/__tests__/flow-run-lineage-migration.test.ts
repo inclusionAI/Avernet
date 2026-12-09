@@ -1,3 +1,6 @@
+import { seedLegacyApprovalCards } from './legacy-approval-cards-fixture.js';
+import { seedLegacyRetryTables } from './legacy-retry-audit-fixture.js';
+import { preprovisionRetryAuditForMysqlMock } from './retry-audit-mysql-fixture.js';
 import Database from 'better-sqlite3';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,6 +29,8 @@ async function withSqlite(test: (raw: Database.Database, db: SqliteDatabase) => 
 }
 
 function previousSchema(raw: Database.Database) {
+  seedLegacyApprovalCards(raw);
+  seedLegacyRetryTables(raw);
   raw.exec(`CREATE TABLE schema_version (id INTEGER PRIMARY KEY, version INTEGER, description TEXT,
     gmt_create INTEGER DEFAULT (unixepoch()), gmt_modified INTEGER DEFAULT (unixepoch()));
     INSERT INTO schema_version (version, description) VALUES (156, 'previous');
@@ -35,7 +40,8 @@ function previousSchema(raw: Database.Database) {
 it('registers v157 exactly once after snapshots, ordinary migrations and retired v155/v156', () => {
   const assembled = [...migrations, ...workflowSnapshotMigrations, ...ordinaryRunRequestMigrations, ...aistudioTrainMigrations];
   expect(migration.version).toBe(157);
-  expect(Math.max(...assembled.filter(m => m !== migration).map(m => m.version))).toBe(156);
+  // Verify the predecessor, not the latest migration: later registrations must remain valid.
+  expect(Math.max(...assembled.filter(m => m.version < migration.version).map(m => m.version))).toBe(156);
   expect(assembled.filter(m => m.version === 157)).toEqual([migration]);
   expect(collectMigrations().filter(m => m.version === 157)).toEqual([migration]);
   expect(allMigrations.filter(m => m.version === 157)).toEqual([migration]);
@@ -167,19 +173,26 @@ type MysqlColumn = {
 const mysqlColumn = (column_name: string): MysqlColumn => ({ column_name, data_type: 'varchar', max_length: 255,
   is_nullable: 'YES', column_default: null, extra: '', generation_expression: null });
 
-function mysqlDb(dbType: 'mysql' | 'zdas', columns: MysqlColumn[] = []) {
+const mockServerVersions = { mysql: '8.4.0', mariadb: '11.8.9-MariaDB' } as const;
+
+function mysqlDb(
+  dbType: 'mysql' | 'zdas', columns: MysqlColumn[] = [], engine: keyof typeof mockServerVersions = 'mysql',
+) {
   const exec = vi.fn<IDatabase['exec']>(async (sql) => {
     const name = /ADD COLUMN (parent_flow_id|root_flow_id)\b/.exec(sql)?.[1];
     if (name) columns.push(mysqlColumn(name));
     return { affectedRows: 1 };
   });
   const query = vi.fn<IDatabase['query']>(async <T>(sql: string): Promise<T[]> => {
-    if (sql.includes("TABLE_NAME = 'flow_runs'")) return columns.map(c => ({ ...c })) as T[];
+    if (sql.includes("TABLE_NAME = 'flow_runs'")) {
+      return columns.map(c => ({ ...c, server_version: mockServerVersions[engine] })) as T[];
+    }
     if (sql.includes("TABLE_NAME = 'workflow_deploy_history'")) return [];
     if (sql === 'SELECT MAX(version) as v FROM schema_version') return [{ v: 156 }] as T[];
     throw new Error(`Unexpected query: ${sql}`);
   });
   const db: IDatabase = { dbType, dialect: dialectFor(dbType), exec, query, transaction: fn => fn(db), close: async () => {} };
+  preprovisionRetryAuditForMysqlMock(db);
   return { db, exec, query, columns };
 }
 
@@ -258,6 +271,22 @@ describe.each(['mysql', 'zdas'] as const)('%s lineage', dbType => {
       expect(query.mock.calls.every(([sql]) => !/schema_version|ordinary_run_requests/.test(sql))).toBe(true);
       expect(query).toHaveBeenCalledWith(expect.stringContaining("TABLE_NAME = 'flow_runs'"));
     });
+
+  it.each([
+    { engine: 'mariadb', columnDefault: 'NULL', compatible: true },
+    { engine: 'mariadb', columnDefault: "'NULL'", compatible: false },
+    { engine: 'mysql', columnDefault: 'NULL', compatible: false },
+  ] as const)('classifies $engine lineage default $columnDefault without a write', async ({ engine, columnDefault, compatible }) => {
+    const columns = names.map(name => ({ ...mysqlColumn(name), column_default: columnDefault }));
+    const { db, exec } = mysqlDb(dbType, columns, engine);
+    if (compatible) {
+      await expect(assertFlowRunLineageSchema(db)).resolves.toBeUndefined();
+      await expect(upgrade(db)).resolves.toBeUndefined();
+    } else {
+      await expect(assertFlowRunLineageSchema(db)).rejects.toThrow('not compatibly provisioned');
+    }
+    expect(exec).not.toHaveBeenCalled();
+  });
 
   it('propagates metadata read errors unchanged and performs no writes in the guard', async () => {
     const { db, exec, query } = mysqlDb(dbType);

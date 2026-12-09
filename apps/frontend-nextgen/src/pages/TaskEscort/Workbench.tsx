@@ -14,7 +14,7 @@ export function Workbench({ demo }: ViewProps) {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-2xl font-semibold tracking-tight">待办工作台</h2>
-          <p className="mt-2 text-sm text-muted-foreground">聚焦需要你决策的事，其余交给任务护航。</p>
+          <p className="mt-2 text-sm text-muted-foreground">聚焦需要你决策的事，其余交给运行观察。</p>
         </div>
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <CircleCheck className="size-3.5 text-success" />

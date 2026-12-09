@@ -139,7 +139,7 @@ def add_definition_ok():
     input=CaseInput(
         query_params=_QUERY,
         headers=_HEADERS,
-        json_body={"name": "dup_reviewer", "role": "checks things"},
+        json_body={"name": "dup_reviewer", "role": "checks things", "kind": "llm"},
     ),
     seed=lambda world: _seed_with_auth(world, name="dup_reviewer"),
     expect=ExpectError(status=409),
@@ -276,6 +276,7 @@ def update_definition_ok():
             "definition_row_id": 999999,
             "name": "seed_reviewer",
             "role": "should not land",
+            "kind": "llm",
         },
     ),
     seed=_seed_with_auth,

@@ -4954,7 +4954,7 @@ class TestGetDeviceDetails:
             "secbaas.community.core.service.publish_manage._publish_service.get_current_env",
             return_value="test",
         ):
-            details, failed = svc._get_device_details(
+            details, failed, skipped = svc._get_device_details(
                 [], tenant="t", record_repo=MagicMock()
             )
             assert details == []
@@ -4989,7 +4989,7 @@ class TestGetDeviceDetails:
             "secbaas.community.core.service.publish_manage._publish_service.get_current_env",
             return_value="test",
         ):
-            details, failed = svc._get_device_details(
+            details, failed, skipped = svc._get_device_details(
                 [batch], tenant="t", record_repo=mock_repo
             )
             assert len(details) == 1
@@ -5028,7 +5028,7 @@ class TestGetDeviceDetails:
             "secbaas.community.core.service.publish_manage._publish_service.get_current_env",
             return_value="test",
         ):
-            details, _ = svc._get_device_details(
+            details, _, _ = svc._get_device_details(
                 [batch], tenant="t", record_repo=mock_repo
             )
 
@@ -5057,7 +5057,7 @@ class TestGetDeviceDetails:
             "secbaas.community.core.service.publish_manage._publish_service.get_current_env",
             return_value="test",
         ):
-            details, failed = svc._get_device_details(
+            details, failed, skipped = svc._get_device_details(
                 [batch], tenant="t", record_repo=mock_repo
             )
             assert len(details) == 1

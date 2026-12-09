@@ -5,9 +5,11 @@ from __future__ import annotations
 from typing import Any, Protocol, runtime_checkable
 
 from agentclaw.community.core.task.todos.models import TodoRecord
+
+
 @runtime_checkable
 class TodoStageServiceProtocol(Protocol):
-    def complete_human_stage(
+    async def complete_human_stage(
         self,
         *,
         todo_id: str,

@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import '../../../mocks/resizeObserverMock';
 /** ComposerCapabilitiesMenu 双区拆分回归（add-composer-capability-set-viewer）：
  * ＋ 区维持原混排菜单行为、「通用协作能力」文案区按 capabilitySets 装配渲染/隐藏、
  * 多胶囊 chips 并列叠加与逐 chip x 清除。 */
@@ -18,7 +19,15 @@ function execution(overrides: Partial<UseTaskExecutionResult> = {}): UseTaskExec
     lastTaskId: null,
     workflows: [],
     workflowsLoading: false,
+    workflowsError: null,
+    workflowQuery: '',
+    workflowTotal: 0,
+    workflowHasMore: false,
+    workflowCoversAll: false,
     loadWorkflows: jest.fn().mockResolvedValue(undefined),
+    searchWorkflows: jest.fn(),
+    loadMoreWorkflows: jest.fn().mockResolvedValue(undefined),
+    workflowScope: null,
     selections: [],
     selectWorkflow: jest.fn(),
     selectDynamic: jest.fn(),
@@ -44,6 +53,49 @@ function capabilitySets(overrides: Partial<ComposerCapabilitySetsState> = {}): C
 }
 
 describe('ComposerCapabilitiesMenu（胶囊双区拆分）', () => {
+  it('保留 RSI 入口和附件/任务/工作流入口，不恢复已迁走的计算任务入口', async () => {
+    const onEvolution = jest.fn();
+    const user = userEvent.setup();
+    render(
+      <ComposerCapabilitiesMenu
+        execution={execution()}
+        enableWorkflow
+        onUpload={jest.fn()}
+        onEvolution={onEvolution}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '添加附件' }));
+    for (const name of ['上传文件', '任务', '工作流任务', 'RSI任务']) {
+      expect(screen.getByRole('button', { name })).toBeEnabled();
+    }
+    expect(screen.queryByRole('button', { name: '计算任务' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'RSI任务' }));
+    expect(onEvolution).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: '添加附件' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('未装配 RSI 回调时不显示 RSI 入口', async () => {
+    const user = userEvent.setup();
+    render(<ComposerCapabilitiesMenu execution={execution()} />);
+    await user.click(screen.getByRole('button', { name: '添加附件' }));
+    expect(screen.queryByRole('button', { name: 'RSI任务' })).not.toBeInTheDocument();
+  });
+
+  it.each([{ disabled: true }, { showTaskEntries: false }])(
+    '整体禁用或调试会话不允许启动 RSI：%o',
+    async (gate) => {
+      const onEvolution = jest.fn();
+      const user = userEvent.setup();
+      render(<ComposerCapabilitiesMenu execution={execution()} onEvolution={onEvolution} {...gate} />);
+      await user.click(screen.getByRole('button', { name: '添加附件' }));
+      const entry = screen.getByRole('button', { name: 'RSI任务' });
+      expect(entry).toBeDisabled();
+      await user.click(entry);
+      expect(onEvolution).not.toHaveBeenCalled();
+    },
+  );
+
   it('可供调试会话仅复用附件和能力集入口，不显示任务创建项', async () => {
     const user = userEvent.setup();
     render(
@@ -204,5 +256,106 @@ describe('ComposerCapabilitiesMenu（胶囊双区拆分）', () => {
     );
     await user.click(screen.getAllByRole('button', { name: '取消选择' })[0]);
     expect(onRemoveSelection).toHaveBeenCalledWith('wf-1');
+  });
+});
+
+describe('ComposerCapabilitiesMenu executable workflow panel', () => {
+  it('opens the actual submenu by hover and refreshes server data on each new open', async () => {
+    const user = userEvent.setup();
+    const executionState = execution({
+      workflows: [{ workflowId: 'wf-a', title: '工作流A', command: 'command-a', packId: null, updatedAt: 1 }],
+      workflowsLoading: false,
+      searchWorkflows: jest.fn(),
+      workflowHasMore: false,
+    });
+    render(
+      <ComposerCapabilitiesMenu
+        execution={executionState}
+        selections={[]}
+        enableWorkflow
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '添加附件' }));
+    await user.hover(screen.getByRole('button', { name: '工作流任务' }));
+    expect(screen.getByPlaceholderText('搜索工作流')).toBeInTheDocument();
+    expect(screen.getByText('工作流A')).toBeInTheDocument();
+    expect(executionState.loadWorkflows).toHaveBeenCalledTimes(1);
+
+    await user.unhover(screen.getByRole('button', { name: '工作流任务' }));
+    await user.hover(screen.getByRole('button', { name: '工作流任务' }));
+    expect(executionState.loadWorkflows).toHaveBeenCalledTimes(1); // same open does not duplicate
+  });
+
+  it('sends search text to the server callback and can load later pages', async () => {
+    const user = userEvent.setup();
+    const executionState = execution({
+      workflows: [{ workflowId: 'wf-a', title: '工作流A', command: 'command-a', packId: null, updatedAt: 1 }],
+      workflowQuery: '',
+      workflowTotal: 60,
+      workflowHasMore: true,
+    });
+    render(
+      <ComposerCapabilitiesMenu
+        execution={executionState}
+        selections={[]}
+        enableWorkflow
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: '添加附件' }));
+    await user.hover(screen.getByRole('button', { name: '工作流任务' }));
+    await user.type(screen.getByPlaceholderText('搜索工作流'), '知识');
+    expect(executionState.searchWorkflows).toHaveBeenLastCalledWith('识');
+
+    await user.click(screen.getByRole('button', { name: '加载更多（共 60 个）' }));
+    expect(executionState.loadMoreWorkflows).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders an inline error without exposing stale workflow rows', async () => {
+    const user = userEvent.setup();
+    const executionState = execution({
+      workflows: [{ workflowId: 'wf-a', title: '不应出现的旧行', command: 'command-a', packId: null, updatedAt: 1 }],
+      workflowsError: '工作流加载失败',
+      workflowsLoading: false,
+    });
+    render(
+      <ComposerCapabilitiesMenu
+        execution={executionState}
+        selections={[]}
+        enableWorkflow
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: '添加附件' }));
+    await user.hover(screen.getByRole('button', { name: '工作流任务' }));
+
+    expect(screen.getByText('工作流加载失败')).toBeInTheDocument();
+    expect(screen.queryByText('不应出现的旧行')).not.toBeInTheDocument();
+  });
+
+  it('passes the server command and canonical workflowId when selecting a row', async () => {
+    const user = userEvent.setup();
+    const onWorkflowSelected = jest.fn();
+    const executionState = execution({
+      workflows: [{ workflowId: 'wf-a', title: '工作流A', command: 'command-a', packId: null, updatedAt: 1 }],
+    });
+    render(
+      <ComposerCapabilitiesMenu
+        execution={executionState}
+        selections={[]}
+        enableWorkflow
+        onWorkflowSelected={onWorkflowSelected}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: '添加附件' }));
+    await user.hover(screen.getByRole('button', { name: '工作流任务' }));
+    await user.click(screen.getByRole('button', { name: '工作流A' }));
+
+    expect(onWorkflowSelected).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workflowId: 'wf-a',
+        title: '工作流A',
+        command: 'command-a',
+      }),
+    );
   });
 });

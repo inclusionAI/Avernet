@@ -5,11 +5,11 @@ const TaskEscortGuidePanel: React.FC = () => (
   <div className="space-y-4 text-sm">
     <Card className="bg-muted p-0 shadow-none">
       <CardHeader className="p-4 pb-0">
-        <CardTitle className="text-sm">什么是任务护航？</CardTitle>
+        <CardTitle className="text-sm">什么是工作流？</CardTitle>
       </CardHeader>
       <CardContent className="p-4 pt-2">
         <p className="text-[var(--color-muted)]">
-          任务护航把 Bot 的工作流运行记录集中呈现在一个工作台里：按工作流查看每次运行的节点状态、耗时与输出，
+          工作流把 Bot 的工作流运行记录集中呈现在一个工作台里：按工作流查看每次运行的节点状态、耗时与输出，
           定位失败原因，并从运行详情跳转到相关问题继续排查。本期以「只读观察」口径透出；未接通的自动修复、
           重跑、审批等能力会标注「能力建设中」，不会给出可点击但无响应的入口。
         </p>

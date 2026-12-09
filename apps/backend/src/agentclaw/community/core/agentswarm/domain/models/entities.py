@@ -43,6 +43,13 @@ class Run:
     error: str | None = None
     active_idempotency_key: IdempotencyKey | None = None
     ended_at: EpochMillis | None = None
+    row_id: int = 0
+    """The stored row's own auto-increment id.
+
+    ``run_id`` is the identifier the gateway and links use; this is the row
+    key, which also happens to be the submission order. Surfaced so a listing
+    can show both, and so "newest first" has a stable column to sort on.
+    """
 
 
 @dataclass
@@ -211,3 +218,24 @@ class RunAgentRef:
     catalog_name: str
     definition_id: AgentDefinitionId
     definition_row_id: int
+
+
+@dataclass(frozen=True)
+class RunAgentBotRef:
+    """Which Bot one catalog entry of one run was exported from.
+
+    The bot-reference half of provenance. It is a record of its own rather than
+    a variant of :class:`RunAgentRef` because that record's two identity columns
+    are NOT NULL and a bot reference has neither — and relaxing them is a shape
+    rewrite the migration policy refuses.
+
+    Like its sibling it relates to the *catalog entry* (``catalog_name`` joins to
+    ``AgentSpec.name`` inside the run's catalog snapshot), not to a spawned
+    agent instance.
+    """
+
+    run_id: RunId
+    tenant: TenantId
+    catalog_name: str
+    source_bot_id: str
+    source_owner_id: str

@@ -54,4 +54,5 @@ pub fn router(state: ApiState) -> Router {
         .merge(a2a::router())
         .with_state(state)
         .merge(drafts)
+        .route_layer(middleware::from_fn(common::with_response_trace_id))
 }

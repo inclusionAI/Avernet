@@ -761,6 +761,13 @@ _story_complete_and_invoke_sessions() {
 
     api_delete "/groups/${group_id}?bot_id=${BOT_PM_UUID}"
     require_status "release service group is cleaned up" "200" || return
+
+    bot_get "/sessions/${session_id}" PM
+    require_status "completed chat session is removed from service" "404" || return
+    bot_get "/sessions/${service_session_id}" PM
+    require_status "service session is removed from service" "404" || return
+    api_get "/groups/${group_id}"
+    require_status "release service group is removed from service" "404" || return
 }
 
 # User story: One agent starts, observes, and cancels a direct conversation with another.
@@ -802,6 +809,25 @@ story_user_has_direct_agent_conversation() {
     require_status "caller reads the cancelled chat run" "200" || return
     assert_json_eq "cancelled run stays cancelled" "$RESPONSE" "state" "cancelled"
     assert_json_eq "cancelled run is terminal" "$RESPONSE" "is_terminal" "true"
+
+    # Cleanup the direct-conversation Session created by the asynchronous chat.
+    # Cancelling a direct chat run may already have finalized that Session. Both
+    # an explicit 200 delete and a subsequent 404 prove that no live Session is
+    # left behind; any other delete status must fail the story.
+    api_delete "/sessions/${session_id}?bot_id=${BOT_CEO_UUID}"
+    case "$HTTP_STATUS" in
+        200)
+            require_status "direct conversation session is explicitly cleaned up" "200" || return
+            ;;
+        404)
+            require_status "direct conversation cancellation already removed its Session" "404" || return
+            ;;
+        *)
+            require_status "direct conversation cleanup request is valid" "200" || return
+            ;;
+    esac
+    api_get "/sessions/${session_id}"
+    require_status "direct conversation cleanup is finalized" "404" || return
 }
 
 # User story: A user evolves and executes a template-based structured collaboration.
@@ -1753,7 +1779,16 @@ story_user_validates_external_channel_setup() {
         "{\"channel_type\":\"e2e-uninstalled-channel\",\"account_ref\":\"account-$$\",\"target\":{\"bot\":{\"bot_id\":\"${BOT_CEO_UUID}\"}},\"outbound_visibility\":\"full_transcript\",\"env\":\"local\",\"config\":{\"mode\":\"story\"}}"
     require_status "binding an uninstalled channel provider is rejected" "400" || return
     assert_json_eq "disabled channel setup returns bad_request" "$RESPONSE" "code" "bad_request"
-    assert_contains "channel setup error identifies disabled bridge" "$RESPONSE" "channel bridge is disabled"
+    # Accept both the fully-disabled bridge and the enabled-bridge-missing-provider
+    # contract: both are designed rejections compatible with preprod deployment.
+    if [[ "$RESPONSE" == *"channel bridge is disabled"* || "$RESPONSE" == *"channel provider"*"is not available"* ]]; then
+        pass "channel setup error identifies the designed rejection"
+        TESTS_PASSED=$((TESTS_PASSED + 1))
+    else
+        fail "channel setup error does not contain a known rejection message"
+        TESTS_FAILED=$((TESTS_FAILED + 1))
+    fi
+    TESTS_TOTAL=$((TESTS_TOTAL + 1))
 
     api_get "/channels/bindings"
     require_status "user can still inspect configured channel bindings" "200" || return

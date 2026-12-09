@@ -1,0 +1,74 @@
+"""Shared Product-runtime sidecar composition; no private APIs or identity spoofing."""
+
+from injector import Injector, Module, provider, singleton
+
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.contracts import (
+    ColletHarnessRepository,
+    PendingModeRecovery,
+)
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.scheduler import (
+    ColletHarnessScheduler,
+)
+from agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness.service import (
+    ColletHarness,
+)
+from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
+    OpenApiBotDeliveryPort,
+)
+from agentclaw.community.core.task.context_collab.l6_products.persistence.collet_harness import (
+    SqlColletHarnessRepository,
+)
+from agentclaw.community.core.task.context_collab.l6_products.persistence.interaction_activity import (
+    SqlProductInteractionActivity,
+)
+from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_repository import (
+    SqlProductBusinessRepository,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
+    ProductProfileServiceProtocol,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.ports import (
+    ProductInteractionActivity,
+)
+
+
+class ColletHarnessModule(Module):
+    @singleton
+    @provider
+    def activity(
+        self, repository: SqlProductBusinessRepository
+    ) -> ProductInteractionActivity:
+        return SqlProductInteractionActivity(repository)
+
+    @singleton
+    @provider
+    def repository(
+        self, repository: SqlProductBusinessRepository
+    ) -> ColletHarnessRepository:
+        return SqlColletHarnessRepository(repository)
+
+    @singleton
+    @provider
+    def harness(
+        self,
+        repository: ColletHarnessRepository,
+        products: ProductProfileServiceProtocol,
+        injector: Injector,
+    ) -> ColletHarness:
+        # Only absence is optional. A configured provider failure must propagate.
+        delivery = (
+            injector.get(OpenApiBotDeliveryPort)
+            if injector.binder.has_explicit_binding_for(OpenApiBotDeliveryPort)
+            else None
+        )
+        return ColletHarness(
+            repository,
+            products,
+            delivery,
+            mode_recovery=injector.get(PendingModeRecovery),
+        )
+
+    @singleton
+    @provider
+    def scheduler(self, harness: ColletHarness) -> ColletHarnessScheduler:
+        return ColletHarnessScheduler(harness)

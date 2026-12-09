@@ -86,3 +86,150 @@ async fn default_memory_composition_serves_health_and_requires_a_bot_caller() {
         assert_eq!(response.status(), expected, "{uri}");
     }
 }
+
+#[tokio::test]
+async fn create_session_with_retired_driver_returns_404_without_leaving_sessions() {
+    use bcs_service_api::{Group, GroupStrategy, Participant, ParticipantRole};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = BcsConfig {
+        bots_base_dir: dir.path().into(),
+        ..Default::default()
+    };
+    config.api.auth = Some(crate::api_auth_wiring::test_gateway_api_auth());
+    let server = BcsServer::new_allowing_private_outbound_for_tests(config);
+    let services = &server.state.services;
+    services
+        .registry
+        .register("retired".into(), Default::default())
+        .await
+        .unwrap();
+    let mut group = Group::new(
+        "group-4744",
+        "retired",
+        vec![
+            Participant::bot("retired", ParticipantRole::Driver),
+            Participant::human("human_member", ParticipantRole::Observer),
+        ],
+    );
+    group.group_strategy = GroupStrategy::StateMachine;
+    services.group.upsert(group).await.unwrap();
+    assert!(services.registry.soft_delete("retired").await);
+
+    assert_rejected_without_sessions(&server).await;
+}
+
+async fn assert_rejected_without_sessions(server: &BcsServer) {
+    use axum::body::to_bytes;
+    use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
+    let services = &server.state.services;
+    let router = server.build_router().await.unwrap();
+    let mut header = Header::new(Algorithm::HS256);
+    header.kid = Some("bare".into());
+    let now = chrono::Utc::now().timestamp();
+    let token = encode(&header, &serde_json::json!({
+        "iss":"gateway", "aud":"bcs", "iat":now-1, "exp":now+60,
+        "principals":[{"type":"user", "tenant":"local", "subject":{"id":"member", "username":"member", "tenant_id":"local"}}]
+    }), &EncodingKey::from_secret(
+        crate::api_auth_wiring::TEST_GATEWAY_PRINCIPAL_SIGNING_KEY.as_bytes(),
+    )).unwrap();
+    for _ in 0..2 {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::post("/openapi/v1/collaboration/groups/group-4744/sessions")
+                    .header("content-type", "application/json")
+                    .header("x-avernet-principal", &token)
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let envelope: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 8192).await.unwrap()).unwrap();
+        assert_eq!(status, StatusCode::NOT_FOUND, "{envelope}");
+        assert_eq!(envelope["data"]["error_code"], "bot_not_found");
+    }
+    assert!(
+        services
+            .session_management
+            .list_by_group("group-4744", None, 0, 1, None, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn retired_initial_worker_does_not_create_sessions() {
+    use bcs_service_api::{Group, GroupStrategy, Participant, ParticipantRole};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = BcsConfig {
+        bots_base_dir: dir.path().into(),
+        ..Default::default()
+    };
+    config.api.auth = Some(crate::api_auth_wiring::test_gateway_api_auth());
+    let server = BcsServer::new_allowing_private_outbound_for_tests(config);
+    let services = &server.state.services;
+    services
+        .registry
+        .register("retired".into(), Default::default())
+        .await
+        .unwrap();
+    let mut group = Group::new(
+        "group-4744",
+        "live-driver",
+        vec![
+            Participant::bot("retired", ParticipantRole::Consultant),
+            Participant::bot("live-driver", ParticipantRole::Driver),
+            Participant::human("human_member", ParticipantRole::Observer),
+        ],
+    );
+    group.group_strategy = GroupStrategy::StateMachine;
+    services.group.upsert(group).await.unwrap();
+    services
+        .registry
+        .register("live-driver".into(), Default::default())
+        .await
+        .unwrap();
+    services
+        .collaboration_runtime
+        .configure_group_runtime(bcs_service_api::ConfigureGroupRuntimeCommand {
+            group_id: "group-4744".into(),
+            definition_yaml: Some(
+                r#"api_version: bcs.collaboration/v1
+id: retired-initial-worker
+version: 1
+name: Initial worker registration
+participants:
+  worker:
+    bot_id: retired
+runtime:
+  kind: state_machine
+  state_machine:
+    version: 1
+    nodes:
+      step:
+        kind: bot_task
+        display_name: Step
+        assignee:
+          type: bot_binding
+          binding: worker
+        instruction: Do the work.
+        final_output: true
+"#
+                .into(),
+            ),
+            definition: None,
+            definition_ref: None,
+            participant_bindings: Default::default(),
+            auto_start_on_service_invocation: true,
+        })
+        .await
+        .unwrap();
+    assert!(services.registry.soft_delete("retired").await);
+
+    assert_rejected_without_sessions(&server).await;
+}

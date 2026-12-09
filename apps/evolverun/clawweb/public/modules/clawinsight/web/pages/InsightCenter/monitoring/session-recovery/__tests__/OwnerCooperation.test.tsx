@@ -202,3 +202,27 @@ it.each(['completed', 'failed', 'canceled'])('retains the cooperation record wit
   expect(card.queryByRole('button')).toBeNull();
   expect(card.queryByText('已反馈，正在核验')).toBeNull();
 });
+
+
+it('shows a disabled expired permission action and retains its processing instructions', async () => {
+  vi.mocked(sessionRecoveryApi.detail).mockResolvedValue({ ...task, status: 'canceled', completionReason: 'owner_timeout',
+    ownerRequest: { ...request, status: 'expired' }, termination: { status: 'remote_stopped', aisJobId: 'job' } } as never);
+  render(<SessionRecoveryDetail taskId="task" onBack={() => {}} />);
+  const card = within(await screen.findByRole('region', { name: 'Owner 配合' }));
+  expect(card.getByRole('button', { name: '自愈已过期' })).toBeDisabled();
+  expect(card.getByRole('link', { name: '目标文档' })).toBeVisible();
+  expect(card.queryByRole('textbox')).toBeNull();
+  expect(card.queryByRole('button', { name: '已处理，继续核验' })).toBeNull();
+});
+
+it('keeps an older confirmed permission processed when the later repair plan expires', async () => {
+  vi.mocked(sessionRecoveryApi.detail).mockResolvedValue({ ...task, status: 'canceled', phase: 'apply', completionReason: 'owner_timeout',
+    ownerRequest: { ...request, status: 'confirmed' } } as never);
+  render(<SessionRecoveryDetail taskId="task" onBack={() => {}} />);
+  const card = within(await screen.findByRole('region', { name: 'Owner 配合' }));
+  expect(card.getByText('已处理')).toBeVisible();
+  expect(card.queryByRole('button', { name: '自愈已过期' })).toBeNull();
+  await userEvent.click(screen.getByRole('tab', { name: /形成修复方案/ }));
+  expect(screen.getByRole('button', { name: '自愈已过期' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: '确认完整方案' })).toBeNull();
+});

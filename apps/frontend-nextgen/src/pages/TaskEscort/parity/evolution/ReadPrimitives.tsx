@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import { Skeleton } from '@/components/ui/Skeleton';
+import type { RepairCapabilities } from '@/domain/taskEscortParity/repairTypes';
 import { useRef } from 'react';
 export function ReadState({
   loading,
@@ -183,18 +184,18 @@ export function JsonDetails({ label, value, open = false }: { label: string; val
 export function WriteUnavailable({
   canEdit,
   reason,
-  actions = ['生成优化任务'],
+  actions,
 }: {
   canEdit: boolean;
   reason?: string | null;
-  actions?: string[];
+  actions: string[];
 }) {
   return (
     <section aria-label="只读能力说明" className="space-y-2 rounded-lg border border-border bg-muted/40 p-3 text-xs">
       <p>
         {!canEdit ? '当前账号为只读权限。 ' : ''}
         {reason ? `服务端：${reason}。 ` : ''}
-        能力建设中：前端尚未集成经确认的写操作；仅展示真实读取，不会生成、应用、发布或启动试运行。
+        能力建设中：此任务详情仅供查看，前端尚未集成经确认的写操作；不会从这里生成、应用、发布或启动试运行。
       </p>
       <div className="flex flex-wrap gap-2">
         {actions.map((a) => (
@@ -207,22 +208,20 @@ export function WriteUnavailable({
   );
 }
 
-export function ReadCapabilities({
-  capabilities,
-  canEdit,
-}: {
-  capabilities: { generation: boolean; diff: boolean; publication: boolean; reason: string | null };
-  canEdit: boolean;
-}) {
+export function ReadCapabilities({ capabilities, canEdit }: { capabilities: RepairCapabilities; canEdit: boolean }) {
+  const reviewedGeneration = !capabilities.generation
+    ? '不可用'
+    : capabilities.reviewedGeneration === true
+    ? '可用'
+    : '未接入';
   return (
     <section aria-label="服务端修复能力" className="space-y-1 text-xs text-muted-foreground">
       <p>
-        服务端能力：生成 {capabilities.generation ? '已配置' : '不可用'} · 差异{' '}
+        服务端能力：生成服务 {capabilities.generation ? '已配置' : '不可用'} · 审核后生成 {reviewedGeneration} · 差异{' '}
         {capabilities.diff ? '已配置' : '不可用'} · 发布 {capabilities.publication ? '已配置' : '不可用'} · 编辑权限{' '}
         {canEdit ? '有' : '无'}
       </p>
       {capabilities.reason && <p>{capabilities.reason}</p>}
-      <p>服务端能力已配置不代表前端已接入写操作。</p>
     </section>
   );
 }

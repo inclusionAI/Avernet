@@ -30,6 +30,8 @@ from agentclaw.community.core.task.todos.collaboration.protocol import (
     TodoCollaborationPort,
 )
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.source_models import TodoSourceInput
+from agentclaw.community.core.task.todos.stage_models import TodoStageRecord
 from tests.community.core.task.todos.collaboration.fakes import (
     FakeTodoCollaborationPort,
 )
@@ -58,6 +60,14 @@ class FakeTodoRepository:
 
     def get_todo(self, **_kwargs: Any) -> TodoRecord:
         return self.todo
+
+    def get_source_binding(self, *, todo_id: str) -> TodoSourceInput | None:
+        assert todo_id == self.todo.todo_id
+        return None
+
+    def list_stages(self, *, todo_id: str) -> tuple[TodoStageRecord, ...]:
+        assert todo_id == self.todo.todo_id
+        return ()
 
     def list_todos(self, **_kwargs: Any):
         return type("Page", (), {"total": 1, "items": (self.todo,)})()

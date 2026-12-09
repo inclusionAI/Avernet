@@ -4,10 +4,13 @@ pub(crate) use support::{apply_session_participants};
 use support::*;
 #[path = "task_flow/dispatch.rs"]
 mod dispatch;
+#[path = "task_flow/direct_dispatch.rs"]
+mod direct_dispatch;
+pub(crate) use direct_dispatch::dispatch_session_task;
 #[path = "task_flow/output.rs"]
 mod output;
 pub use dispatch::handle_task_dispatch;
-pub(crate) use dispatch::dispatch_native;
+pub(crate) use dispatch::{dispatch_coordination_echo, dispatch_native};
 
 use std::collections::BTreeMap;
 

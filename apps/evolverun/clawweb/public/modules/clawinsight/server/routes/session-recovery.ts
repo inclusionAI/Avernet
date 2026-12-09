@@ -1,3 +1,4 @@
+import { withRequestCancellation } from './request-cancellation.js';
 import { AgentToolCallIdempotencyConflictError, AgentToolCallWorkloadConflictError } from "../repositories/repair/agent-tool-call-record.js";
 import { logRepairEvent, repairLogError } from "../services/repair/common/logging.js";
 import { resolveRepairRequestActor } from "../services/repair/common/request-actor.js";
@@ -30,12 +31,13 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
           const request = parseRequest(req.body);
           if (request.execution_level !== "debug") logRepairEvent("session-recovery", "session_recovery_task", "CREATE_FAILED", {
             eventId: request.event_id, botId: request.target.bot_id, targetEnvironment: request.target.env,
+            ownerId: request.target.entity_id, pool: "unknown",
             phase: "create", outcome: "failed", count: 1, errorCode: "recovery_not_ready" });
         } catch { /* Invalid input is not a failed online creation; preserve the existing unavailable response below. */ }
       }
       const deps = runtime();
       res.set("Cache-Control", "no-store");
-      res.status(202).json(await deps.service.create(req.body, { userId: "session-recovery-service", isAdmin: true }));
+      res.status(202).json(await withRequestCancellation(req, res, signal => deps.service.create(req.body, { userId: "session-recovery-service", isAdmin: true }, signal)));
     } catch (error) { next(error); }
   });
   const actor = async (req: Request): Promise<RecoveryActor> => {
@@ -53,7 +55,8 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
     catch (error) { next(error); }
   });
   router.post("/monitoring/session-recoveries/simulations", json({ limit: "1mb", inflate: false }), async (req, res, next) => {
-    try { res.set("Cache-Control", "no-store").status(202).json(await tasks().createSimulations(req.body, await actor(req))); }
+    try { const user = await actor(req);
+    res.set("Cache-Control", "no-store").status(202).json(await withRequestCancellation(req, res, signal => tasks().createSimulations(req.body, user, signal))); }
     catch (error) { next(error); }
   });
   router.get('/monitoring/session-recoveries/tasks', async (req, res, next) => {
@@ -128,7 +131,7 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
     try { res.set("Cache-Control", "no-store").json(await worker().bootstrap(await verifyWorker(req, true, true))); } catch (error) { next(error); }
   });
   router.post(`${workerPath}/heartbeat`, json({ limit: "8kb", inflate: false }), async (req, res, next) => {
-    try { res.json(await worker().heartbeat(await verifyWorker(req, true), req.body?.ccSessionId)); } catch (error) { next(error); }
+    try { res.json(await worker().heartbeat(String(req.params.taskId), String(req.params.executionId), parseAgentExecutionTicket(req.header("authorization")), req.body?.ccSessionId)); } catch (error) { next(error); }
   });
   const toolRoutes = {
     "/tools/session/read": "sessionRead", "/tools/session/trajectories": "trajectoryRead", "/tools/runtime/inspect": "inspect", "/tools/logs/search": "logs",

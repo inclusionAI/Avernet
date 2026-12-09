@@ -46,7 +46,8 @@ from agentclaw.community.api.agentswarm_service import (
     AgentSwarmServiceProtocol, SubmitRunRequest,
 )
 from agentclaw.community.core.agentswarm.domain.models import (
-    AgentKind, AgentSpec, ProviderKind, RunStatus,
+    AgentKind, AgentSpec, ProviderKind, RunId, RunStatus,
+    TenantId,
 )
 from agentclaw.community.core.agentswarm.domain.models import RunOptions
 from agentclaw.community.core.agentswarm.catalog_rule import find_catalog_entry
@@ -61,13 +62,41 @@ from agentclaw.community.core.agentswarm.service.protocols import (
     IDENTITY_SOURCE_UNVERIFIED,
 )
 from agentclaw.community.core.agentswarm.repository.audit.impl import AgentSwarmAuditWriter, AuditAction
+from agentclaw.community.core.bot_copy.export import (
+    BotExportObservations,
+    BotManifestExporter,
+    BotNotExportable,
+)
+from agentclaw.community.core.bot_management.render_screen_service_protocol import (
+    RenderScreenServiceProtocol,
+)
+from agentclaw.community.core.bot_startup_script.bot_startup_script_service_protocol import (
+    BotStartupScriptServiceProtocol,
+)
+from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.protocols.bot.collaborator import (
+    CollaboratorRepositoryProtocol,
+)
+from agentclaw.community.core.skill_center.direct_activation_service_protocol import (
+    DirectActivationServiceProtocol,
+)
+from agentclaw.community.core.skill_center.skill_set_management_service_protocol import (
+    SkillSetManagementServiceProtocol,
+)
+from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.di import Injected
+from agentclaw.community.adapters.http.agentswarm.bot_refs import resolve_bot_refs
+from agentclaw.community.adapters.http.agentswarm.expert_refs import resolve_expert_refs
+from agentclaw.community.adapters.http.agentswarm.run_projections import (
+    _GOAL_EXCERPT_CHARS, _goal_excerpt, _render_report, _to_detail_dto, _to_summary,
+)
 from agentclaw.community.adapters.http.agentswarm.schemas import (
     AgentCatalogSpecDTO, AgentDetailDTO, AgentMessageDetailDTO,
     AgentResultDetailDTO, AgentAttemptDetailDTO, BotAuthorizationDTO,
     CancelResponseDTO, GuardEventDetailDTO, RoundDetailDTO, RunDetailDTO,
     RunListDTO, RunSummaryDTO, StreamEventDTO, SubmitRunDTO,
     SubmitRunResponseDTO,
+    BotRefDTO,
     CreateDefinitionDTO, DefinitionDTO, DefinitionIdDTO, DefinitionListDTO,
     DefinitionVersionsDTO, DefinitionVersionDTO, QueryDefinitionsDTO,
     UpdateDefinitionDTO,
@@ -88,6 +117,8 @@ AgentSwarmAuditWriterDep = Annotated[
     Injected(AgentSwarmAuditWriter),
 ]
 CurrentUserDep = Annotated[AuthenticatedUser, Depends(get_current_user)]
+
+
 
 router = APIRouter(prefix="/openapi/v1/agentswarm", tags=["agentswarm"])
 
@@ -205,10 +236,42 @@ async def submit_run(
     svc: AgentSwarmServiceDep,
     user: CurrentUserDep,
     audit_writer: AgentSwarmAuditWriterDep,
+    request: Request,
     wait: bool = Query(False, description="block until terminal and return the full run"),
 ) -> SubmitRunResponseDTO | RunSummaryDTO:
     tenant = (dto.tenant or "").strip()
-    req = _to_domain(dto, user.staffId)
+    if dto.bot_refs:
+        # Export each referenced Bot into an ordinary inline spec. This happens
+        # here rather than in the service because export needs platform services
+        # the swarm core may not import (D17/D35). A refusal raises before the
+        # service is called, so a bad reference never creates a run.
+        exported, provenance = await resolve_bot_refs(
+            dto.bot_refs,
+            owner_id=user.staffId,
+            request=request,
+            tenant=tenant,
+        )
+        dto = dto.model_copy(update={"agents": [], "bot_refs": []})
+        req = _to_domain(dto, user.staffId)
+        req = dataclasses.replace(
+            req, agents=tuple(exported), bot_ref_provenance=tuple(provenance)
+        )
+    elif dto.expert_refs:
+        # Export each referenced expert into an ordinary inline spec — the same
+        # shape the bot branch produces, with a self-contained document instead
+        # of a reference one. No provenance is carried: an expert is not
+        # addressed by (bot_id, owner_id), and the exported document already
+        # rides the run's catalog snapshot.
+        exported = resolve_expert_refs(
+            dto.expert_refs,
+            request=request,
+            tenant=tenant,
+        )
+        dto = dto.model_copy(update={"agents": [], "expert_refs": []})
+        req = _to_domain(dto, user.staffId)
+        req = dataclasses.replace(req, agents=tuple(exported))
+    else:
+        req = _to_domain(dto, user.staffId)
     try:
         if wait:
             run = await svc.submit_sync(req)
@@ -312,11 +375,24 @@ async def list_runs(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     status: RunStatus | None = Query(None),
+    sort: str | None = Query(
+        None,
+        description="Sort column: run_id | status | started_at | ended_at. "
+                    "Unknown values fall back to newest-first.",
+    ),
+    order: str | None = Query(
+        None, description="Sort direction: asc | desc (default desc).",
+    ),
+    keyword: str | None = Query(
+        None,
+        description="Keyword search over the run id and the goal text.",
+    ),
 ):
     # Scoped to the caller: a tenant is a group, not a person, so a tenant-wide
     # list would show one member another's prompts.
     rp = svc.list_runs(tenant, status, page=page, page_size=page_size,
-                       owner_id=user.staffId)
+                       owner_id=user.staffId,
+                       sort=sort, order=order, keyword=keyword)
     return RunListDTO(
         items=[_to_summary(r) for r in rp.items],
         total=rp.total,
@@ -476,6 +552,9 @@ def _identity_source_message(exc: IdentitySourceInvalid) -> str:
     }.get(exc.reason, (
         f"identity_bot_id {exc.bot_id!r} is not a usable identity source"
     ))
+    if exc.agent_name:
+        # Several sources may be in play; name the entry to fix.
+        return f"agent {exc.agent_name!r}: {exc.message or fallback}"
     return exc.message or fallback
 
 
@@ -567,203 +646,12 @@ def _to_domain(dto: SubmitRunDTO, owner_id: str = "") -> SubmitRunRequest:
         run_options=opts,
         identity_bot_id=dto.identity_bot_id,
     )
-
-
-_GOAL_EXCERPT_CHARS = 160
 """How much of the goal a list row carries.
 
 Long enough to identify a run at a glance; the full goal is one detail read
 away. Chosen rather than computed from the row width, so the API contract does
 not change with the frontend's layout.
 """
-
-
-def _goal_excerpt(goal: str) -> str:
-    """A goal shortened for listing, cut on a word boundary where one is near.
-
-    Whitespace — newlines in particular — collapses to single spaces: a goal is
-    free text and a list row must stay one line.
-    """
-    collapsed = " ".join((goal or "").split())
-    if len(collapsed) <= _GOAL_EXCERPT_CHARS:
-        return collapsed
-    return collapsed[:_GOAL_EXCERPT_CHARS].rstrip() + "…"
-
-
-def _to_summary(run) -> RunSummaryDTO:
-    return RunSummaryDTO(
-        run_id=run.run_id,
-        status=run.status.value,
-        termination_reason=run.termination_reason.value if run.termination_reason else None,
-        final_answer=run.final_answer,
-        error=run.error,
-        started_at=run.started_at,
-        ended_at=run.ended_at,
-        goal_excerpt=_goal_excerpt(run.goal),
-    )
-
-
-def _to_detail_dto(detail) -> RunDetailDTO:
-    from agentclaw.community.adapters.http.agentswarm.schemas import (
-        AgentAttemptDetailDTO, AgentMessageDetailDTO,
-    )
-    return RunDetailDTO(
-        run_id=detail.run_id,
-        status=detail.status,
-        termination_reason=detail.termination_reason,
-        final_answer=detail.final_answer,
-        error=detail.error,
-        started_at=detail.started_at,
-        ended_at=detail.ended_at,
-        tenant=detail.tenant,
-        goal=detail.goal,
-        # Inherited from RunSummaryDTO; the detail carries the full goal, so the
-        # excerpt here only keeps the field populated for shared consumers.
-        goal_excerpt=_goal_excerpt(detail.goal),
-        provider=detail.provider,
-        agent_catalog=[
-            AgentCatalogSpecDTO(
-                name=spec.name,
-                role=spec.role,
-                kind=spec.kind.value,
-                model=spec.model,
-                engine=spec.engine,
-                definition_id=(
-                    str(prov.definition_id)
-                    if (prov := detail.agent_refs.get(spec.name)) else None
-                ),
-                definition_row_id=(
-                    prov.definition_row_id if prov else None
-                ),
-            )
-            for spec in detail.agent_catalog
-        ],
-        agents=[
-            AgentDetailDTO(
-                agent_id=a.agent_id,
-                name=a.name,
-                catalog_name=(
-                    entry.name
-                    if (entry := find_catalog_entry(
-                        detail.agent_catalog, a.name)) is not None
-                    else None
-                ),
-                role=a.role,
-                kind=a.kind,
-                status=a.status,
-                parent_agent_id=a.parent_agent_id,
-                depth=a.depth,
-                spawn_round=a.spawn_round,
-                idempotency_key=a.idempotency_key,
-                attempts=a.attempts,
-                bot_id=a.bot_id,
-                bot_state=a.bot_state,
-                error=a.error,
-                output=a.output,
-                started_at=a.started_at,
-                ended_at=a.ended_at,
-                authorization=(
-                    BotAuthorizationDTO(
-                        state=a.authorization.state,
-                        iframe_url=a.authorization.iframe_url,
-                        redirect_url=a.authorization.redirect_url,
-                        deadline=a.authorization.deadline,
-                        application_id=a.authorization.application_id,
-                    )
-                    if a.authorization is not None else None
-                ),
-                result=AgentResultDetailDTO(
-                    payload=a.result.payload,
-                    artifact_key=a.result.artifact_key,
-                    routed_at=a.result.routed_at,
-                ) if a.result is not None else None,
-                attempt_ledger=[
-                    AgentAttemptDetailDTO(
-                        claim_epoch=t.claim_epoch,
-                        slice_retry_index=t.slice_retry_index,
-                        executor_kind=t.executor_kind,
-                        executor_id=t.executor_id,
-                        executor_name=t.executor_name,
-                        binding_state=t.binding_state,
-                        result_status=t.result_status,
-                        result_message=t.result_message,
-                        started_at=t.started_at,
-                    )
-                    for t in a.attempt_ledger
-                ],
-                messages=[
-                    AgentMessageDetailDTO(
-                        message_id=m.message_id,
-                        agent_id=m.agent_id,
-                        seq=m.seq,
-                        role=m.role,
-                        content=m.content,
-                        decision=m.decision,
-                        token_usage=m.token_usage,
-                        artifact_key=m.artifact_key,
-                        created_at=m.created_at,
-                    )
-                    for m in a.messages
-                ],
-            )
-            for a in detail.agents
-        ],
-        rounds=[
-            RoundDetailDTO(
-                round_id=r.round_id,
-                stage_index=r.stage_index,
-                orchestrator_steps=r.orchestrator_steps,
-                slowest_attempt_steps=r.slowest_attempt_steps,
-                cohort_agent_ids=list(r.cohort_agent_ids),
-                started_at=r.started_at,
-                ended_at=r.ended_at,
-            )
-            for r in detail.rounds
-        ],
-        guards=[
-            GuardEventDetailDTO(
-                event_id=g.event_id,
-                agent_id=g.agent_id,
-                kind=g.kind,
-                details=g.details,
-                created_at=g.created_at,
-            )
-            for g in detail.guards
-        ],
-    )
-
-
-def _render_report(run) -> str:
-    # P0-5 (stored XSS): interpolate only html-escaped dynamic values —
-    # even server-generated-looking ones (ids, statuses) flow through
-    # persisted rows, so nothing raw reaches the document.
-    run_id = html.escape(str(run.run_id))
-    goal = html.escape(str(run.goal))
-    status = html.escape(run.status.value)
-    termination = html.escape(
-        run.termination_reason.value if run.termination_reason else "—"
-    )
-    status_class = "ok" if run.status is RunStatus.COMPLETED else "err"
-    return f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"/><title>Agent Swarm — Run Report</title>
-<style>body{{font-family:system-ui;background:#10151c;color:#e6edf3;margin:20px;}}
-h1{{font-size:18px;}} .meta{{color:#9aa4b2;}} .ok{{color:#4caf50;font-weight:bold;}} .err{{color:#e53935;font-weight:bold;}}</style>
-</head><body>
-<h1>Agent Swarm — Run Report</h1>
-<div class="meta">Run ID: {run_id}</div>
-<div class="meta">Goal: {goal}</div>
-<div class="meta">Status: <span class="{status_class}">{status}</span></div>
-<div class="meta">Termination: {termination}</div>
-<div class="meta">Agents spawned: {len(run.agent_catalog)}</div>
-</body></html>"""
-
-
-# ── agent definitions ────────────────────────────────────────────────────────
-#
-# Every route derives ``owner`` from the authenticated caller and never from the
-# request. Another user's definition answers 404 — never 403, which would
-# confirm the id exists — so the id space cannot be enumerated.
-
 
 def _definition_dto(d) -> DefinitionDTO:
     return DefinitionDTO(
@@ -810,7 +698,11 @@ async def create_definition(
     except DefinitionNameConflict as exc:
         _audit(audit_writer, tenant=tenant, actor=user.staffId,
                action=AuditAction.DEFINITION_NAME_CONFLICT)
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=409,
+            detail=f"definition_name_conflict: a definition named "
+                   f"{exc.name!r} already exists",
+        ) from exc
     except DefinitionManifestInvalid as exc:
         _audit(audit_writer, tenant=tenant, actor=user.staffId,
                action=AuditAction.DEFINITION_MANIFEST_REJECTED)
@@ -911,11 +803,20 @@ async def update_definition(
     except DefinitionRowConflict as exc:
         _audit(audit_writer, tenant=tenant, actor=user.staffId,
                action=AuditAction.DEFINITION_ROW_CONFLICT)
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        # Two different refusals share 409, so each says which it is: a name the
+        # caller already uses, or a version that moved on under them.
+        raise HTTPException(
+            status_code=409,
+            detail=f"definition_version_conflict: {exc}",
+        ) from exc
     except DefinitionNameConflict as exc:
         _audit(audit_writer, tenant=tenant, actor=user.staffId,
                action=AuditAction.DEFINITION_NAME_CONFLICT)
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=409,
+            detail=f"definition_name_conflict: a definition named "
+                   f"{exc.name!r} already exists",
+        ) from exc
     except DefinitionManifestInvalid as exc:
         _audit(audit_writer, tenant=tenant, actor=user.staffId,
                action=AuditAction.DEFINITION_MANIFEST_REJECTED)

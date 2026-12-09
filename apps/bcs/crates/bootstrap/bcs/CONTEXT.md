@@ -2,6 +2,16 @@
 
 ## Provides
 
+V1 HTTP server spans in the standalone runtime use the global context
+propagator initialized by telemetry. Embedded tracer setup and response IDs
+follow the [V1 response contract](../../../api-contracts/README.md).
+For deployments behind a TLS-terminating proxy, `telemetry.trusted_proxy_ips`
+lists the immediate socket peer IPs that overwrite `X-Forwarded-Proto` with
+the original scheme. The list defaults to empty. An IPv4 address and its
+IPv4-mapped IPv6 form identify the same peer. A single `http` or `https`
+value from a listed peer determines the span's `url.scheme`. All other requests
+use the URI scheme when present or the local HTTP listener scheme.
+
 - Native `/collaboration/user` composition with the existing BCS Human browser
   auth chain and existing V1 Bot/Group services. Its verifier rejects Bot, Actor,
   Gateway and Draft credentials; it never promotes a Bot's owner to the caller.
@@ -261,13 +271,21 @@ wait <= total <= one day. Execution continues to use its existing timeout.
 Test-only server constructors retain the legacy mux unless explicitly configured;
 the production infrastructure path enables the supported Structured Input profile.
 
-## OAuth entry compatibility
+## V1 API auth assembly and the legacy boundary
 
-When `[api.auth]` is absent and the legacy OAuth facade is mounted, bootstrap
-injects `CompatAuthPrincipalVerifier` only for V1 current-user lookup. Protected
-V1 APIs retain Gateway-only trust; explicit auth chains never use this override.
-The compat projection preserves the verified provider and avatar from one legacy
-chain pass, and propagates dependency failures rather than retrying another chain.
+Every server startup requires an explicit `[api.auth]`; an absent section is
+`InvalidConfig("api.auth is required for V1 server startup")`, raised before
+secret resolution, infrastructure/database construction, migrations or
+listening. The raw parser keeps the section optional for offline/admin use, and
+`select_v1_authentication` also enforces the requirement, so a direct Rust call
+cannot bypass it. `select_v1_authentication` returns `Result<BuiltApiAuth>`;
+the old `ApiAuthSelection` enum and its compat branch are removed.
+
+The V1 verifier is the ONE composite built from the explicit `chain`; there is
+no separate current-user compatibility verifier and no implicit gateway
+fallback. `GET /openapi/v1/auth/user` uses that same verifier. The legacy
+`/auth/*` entry and native `/collaboration/user/**` keep their independent
+legacy chain and writers; they are not inherited by `[api.auth]`.
 
 Explicit OAuth selection resolves its signing secret once and rejects a mismatch
 with a configured legacy OAuth session reader/writer's `auth.oauth.jwt_secret`.
@@ -344,3 +362,66 @@ creation and daily rotation use the standard rotating writer semantics shared wi
 other BCS log files, without a permission exception. See the request-operation
 logging diagnostic contract for redaction, correlation, limits and runtime
 verification boundaries.
+
+## Distributed Direct A2A
+
+With the `dist-direct-a2a` feature, [DirectA2aStores](src/dist_direct_a2a.rs)
+assembles the Gateway router, Worker runtime, processor and dispatch supervisor,
+and Connector engine for an embedding host. Mount the router behind a layer
+that supplies the authenticated GatewayCaller. Direct targets use
+`/a2a/agents/{target}`. The feature-gated [DirectSessionDirectory](src/dist_direct_a2a/directory.rs) provides
+tenant/target validation and immutable Direct configuration. The host must inject
+`DistSessionAuthorizerPort`; Gateway invokes the directory's authorization method
+before admitting each send or reply, and the directory forwards the unchanged
+caller scope and target to that port. Denials and failures propagate. Concrete
+authorization policy is deferred; this composition supplies no default policy.
+Caller principals and task ownership retain their existing meaning. Worker
+executes the persisted input without repeating Gateway authorization.
+
+All three roles use the same cluster, namespace and SQL Result/Blob archive.
+Each Worker incarnation has its own `CoordinationStore`. Its Inbox, TaskFeed and
+Dispatch providers reuse checkpoints confirmed by that instance. A cold Worker
+recovers from shared storage. The Worker and its durable scan providers share
+one scan budget. The host drives
+the Worker, processor, supervisor and Connector lifecycles and supplies the
+peer client for the registered Worker instance. Connector resolves the current
+registered agent endpoint and credentials when it calls the agent. Agent IDs are
+unique across the deployment: every Connector, in any pool, must resolve the same
+AgentId to the same endpoint and credentials, so a pool never namespaces agents. The Worker's
+`dispatch_pool` is the only place a Dispatch's pool is chosen and must name a pool
+that has Connectors. Enable this
+composition in the distributed host. The standalone server keeps its existing
+Direct and group deployments.
+
+The Direct directory has no dependency on single-process message-flow services.
+Its conformance tests run with `cargo test -p bcs --features dist-direct-a2a
+--test conformance_direct_session_directory`. See the [implementation amendment](../../../specs/2026-11-26-distributed-runner-spi/implementation.md)
+for the explicitly deferred production authorization scope.
+
+This assembly does not install the monolith's outbound content interception or
+audit chain. Before accepting production traffic, the host must integrate those
+policies at Gateway admission, covering both initial inputs and human replies
+before Inbox writes. The authorization port alone cannot inspect message content.
+Policy implementations remain deferred; admitted inputs are executed without a
+Worker-side authorization recheck.
+
+Use a Direct-only namespace with the same Runner mode/version on every Worker;
+shard ownership does not route by mode. In-flight protocol capability changes or
+switches to an unrelated stateful Agent backend are unsupported. Credential and
+endpoint updates must preserve the same logical service/task store. Returned
+context IDs are stored in RemoteTaskRef for the current dispatch; cross-task
+Direct conversation continuity requires the Agent to honor the supplied context.
+
+Registry resolution cost is implementation-dependent. RegisteredAgentResolver
+calls resolve_delivery_target once per network operation, plus lazy capability
+resolution per Connector holder. DbProviderStore caches binding, provider and
+credential reads for 30 seconds with bounded entries and local invalidation;
+PersistentBotRepo may serve Bot metadata from memory. The A2A card read still
+issues one bounded SQL query. With warm caches, each poll therefore costs one
+card query plus any Bot metadata reload; a completely cold successful resolution
+also loads binding, provider and credential. At the default 1.5-second interval,
+N polling dispatches issue about N/1.5 card reads per second before retries,
+reattachment and cache misses. Streaming events do not each resolve the registry.
+These are source-derived costs, not measured production throughput. This change
+adds no second resolver cache; representative query-count/load measurements are
+required before claiming production capacity or selecting another cache policy.

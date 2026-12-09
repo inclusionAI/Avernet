@@ -113,11 +113,25 @@ class AcliOperationNotFoundError(NotFound):
         super().__init__(f"CLI operation {operation_id!r} not found")
 
 
+class CliDeliveryNotRetryableError(Conflict):
+    def __init__(self) -> None:
+        super().__init__("CLI delivery is not failed or cancelled")
+
+
+class CliDeliverySupersededError(Conflict):
+    def __init__(self) -> None:
+        super().__init__("CLI delivery was superseded by another mutation")
+
+
 class AcliMarketNotConfiguredError(DomainError):
     """This deployment has no acli market search URL configured."""
 
     def __init__(self) -> None:
         super().__init__("the acli market is not configured for this deployment")
+
+
+class CliMarketEntryNotFoundError(NotFound):
+    """The CLI code is absent from the public market."""
 
 
 class AcliMarketUnavailableError(DomainError):
@@ -144,4 +158,5 @@ __all__ = [
     "AcliOperationNotFoundError",
     "AcliRequestRejectedError",
     "AcliStageNotAllowedError",
+    "CliMarketEntryNotFoundError",
 ]

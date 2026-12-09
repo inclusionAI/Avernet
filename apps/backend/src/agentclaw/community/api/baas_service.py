@@ -134,6 +134,17 @@ class BaasServiceProtocol(Protocol):
         """Query publish progress for a workflow id."""
         ...
 
+    def read_arca_probe_status(
+        self, sandbox_id: str, *, timeout: float, info_only: bool = False,
+    ) -> Literal["unreachable", "starting", "ready", "auth", "route_or_tenant", "unknown"]:
+        """Return bounded physical provider evidence for this exact ARCA route.
+
+        A present sandbox is normally probed via a read-only loopback request.
+        With info_only, a running sandbox alone leaves readiness unknown.
+        Generic proxy and platform failures never prove physical loss.
+        """
+        ...
+
     def get_bot(
         self,
         bot_uuid: str,

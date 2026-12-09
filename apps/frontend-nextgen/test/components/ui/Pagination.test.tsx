@@ -124,3 +124,17 @@ describe('Pagination', () => {
     expect(container.textContent).toBe('');
   });
 });
+
+
+it('can hide the total while retaining pagination boundaries', () => {
+  const onChange = jest.fn();
+  const { queryByText, getByLabelText, rerender } = render(
+    <Pagination current={1} pageSize={10} total={12} showTotal={false} onChange={onChange} />,
+  );
+  expect(queryByText(/共 12 条/)).not.toBeInTheDocument();
+  fireEvent.click(getByLabelText('下一页'));
+  expect(onChange).toHaveBeenCalledWith(2);
+  rerender(<Pagination current={2} pageSize={10} total={12} showTotal={false} onChange={onChange} />);
+  expect(getByLabelText('下一页')).toBeDisabled();
+  expect(getByLabelText('上一页')).toBeEnabled();
+});

@@ -3,6 +3,12 @@ use bcs_service_api::types::dist_runtime::RuntimeError;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
+use std::sync::Arc;
+use tokio::sync::Semaphore;
+
+/// Upper bound for one Worker execution topology; shard IDs are zero-based.
+pub const MAX_EXECUTION_SHARDS: u32 = 8192;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HrwIdentity {
@@ -19,7 +25,11 @@ pub struct WorkerConfig {
     /// Reserve for final confirmation/retirement. No new handoff starts within
     /// this margin; drain(0) remains a valid immediate shutdown deadline.
     pub exit_margin: Duration,
-    /// Concurrent session transfers per drain round, within the global budget.
+    /// Number of shards that a runtime can drain concurrently.
+    pub drain_shard_concurrency: usize,
+    /// Optional shared shard limit for a host running several Cell runtimes.
+    pub shared_drain_shard_slots: Option<Arc<Semaphore>>,
+    /// Concurrent session transfers within a shard during drain.
     pub handoff_concurrency: usize,
     pub identity: HrwIdentity,
     pub page_size: u32,
@@ -39,6 +49,8 @@ impl Default for WorkerConfig {
             candidate_backoff: Duration::from_millis(500),
             request_timeout: Duration::from_millis(500),
             exit_margin: Duration::from_secs(1),
+            drain_shard_concurrency: 1,
+            shared_drain_shard_slots: None,
             handoff_concurrency: 8,
             identity: HrwIdentity::Node,
             page_size: 128,
@@ -69,6 +81,8 @@ impl WorkerConfig {
             || self.max_member_pages == 0
             || self.max_active_sessions == 0
             || self.max_inflight_handoffs == 0
+            || self.drain_shard_concurrency == 0
+            || self.drain_shard_concurrency > Semaphore::MAX_PERMITS
             || self.handoff_concurrency == 0
         {
             return Err(RuntimeError {

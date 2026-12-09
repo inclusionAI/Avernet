@@ -258,16 +258,10 @@ class OrmPublishRecordRepository(OrmConnectionMixin, PublishRecordRepository):
             )
             return False
 
-        claimed = PublishRecordExtraConfig(
-            device_uuid=current.device_uuid,
-            provider_device_id=current.provider_device_id,
-            publish_max_retry_times=current.publish_max_retry_times,
+        claimed = dataclasses.replace(
+            current,
             publish_retry_count=current.publish_retry_count + 1,
             attempt_started_at=attempt_started_at,
-            publish_manual_retry_count=current.publish_manual_retry_count,
-            publish_manual_retry_at=current.publish_manual_retry_at,
-            publish_manual_retry_operator=current.publish_manual_retry_operator,
-            cleanup_reason=current.cleanup_reason,
         )
         values = {
             "extra_config": json.dumps(dataclasses.asdict(claimed), ensure_ascii=False),
@@ -341,16 +335,12 @@ class OrmPublishRecordRepository(OrmConnectionMixin, PublishRecordRepository):
             )
             return False
 
-        claimed = PublishRecordExtraConfig(
-            device_uuid=current.device_uuid,
-            provider_device_id=current.provider_device_id,
-            publish_max_retry_times=current.publish_max_retry_times,
-            publish_retry_count=current.publish_retry_count,
+        claimed = dataclasses.replace(
+            current,
             attempt_started_at=attempt_started_at,
             publish_manual_retry_count=current.publish_manual_retry_count + 1,
             publish_manual_retry_at=attempt_started_at,
             publish_manual_retry_operator=modifier,
-            cleanup_reason=current.cleanup_reason,
         )
         values = {
             "extra_config": json.dumps(dataclasses.asdict(claimed), ensure_ascii=False),
@@ -377,6 +367,83 @@ class OrmPublishRecordRepository(OrmConnectionMixin, PublishRecordRepository):
         )
         result = int(updated) > 0
         log.info("[publish-record:try_claim_manual_retry] result: %s", result)
+        return result
+
+    @with_orm_session
+    def try_mark_skipped(
+        self,
+        *,
+        record_id: int,
+        tenant: str,
+        env: str,
+        result_message: str,
+        skip_reason: str,
+        skip_operator: str,
+        skip_at: str,
+        modifier: str | None = None,
+    ) -> bool:
+        """Move a FAILED record to SKIPPED, keeping the failure text.
+
+        Compare-and-set on ``FAILED`` so two concurrent skips cannot double
+        apply, and so an already-SKIPPED record reports False (idempotent
+        callers treat that as success). The device row is never touched: a
+        skipped device stays FAILED, it simply stops blocking its batch.
+        """
+        log.info(
+            "try_mark_skipped: record_id=%s, tenant=%s, env=%s",
+            record_id,
+            tenant,
+            env,
+        )
+        import dataclasses
+        import json
+
+        from sqlalchemy import func
+
+        row = (
+            self._session.query(PublishRecordModel)
+            .filter(
+                PublishRecordModel.id == record_id,
+                PublishRecordModel.tenant == tenant,
+                PublishRecordModel.env == env,
+                PublishRecordModel.is_deleted == 0,
+                PublishRecordModel.result_status == "FAILED",
+            )
+            .first()
+        )
+        if row is None:
+            log.info("[publish-record:try_mark_skipped] no FAILED record")
+            return False
+
+        current = PublishRecordExtraConfig(**self._parse_extra_config(row.extra_config))
+        marked = dataclasses.replace(
+            current,
+            skip_reason=skip_reason,
+            skip_operator=skip_operator,
+            skip_at=skip_at,
+        )
+        values: dict = {
+            "result_status": "SKIPPED",
+            "result_message": result_message,
+            "extra_config": json.dumps(dataclasses.asdict(marked), ensure_ascii=False),
+            "gmt_modified": func.now(),
+        }
+        if modifier is not None:
+            values["modifier"] = modifier
+
+        updated = (
+            self._session.query(PublishRecordModel)
+            .filter(
+                PublishRecordModel.id == record_id,
+                PublishRecordModel.tenant == tenant,
+                PublishRecordModel.env == env,
+                PublishRecordModel.is_deleted == 0,
+                PublishRecordModel.result_status == "FAILED",
+            )
+            .update(values, synchronize_session=False)
+        )
+        result = int(updated) > 0
+        log.info("[publish-record:try_mark_skipped] result: %s", result)
         return result
 
     @with_orm_session

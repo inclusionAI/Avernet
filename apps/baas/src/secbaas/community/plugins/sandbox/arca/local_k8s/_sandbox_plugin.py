@@ -48,7 +48,11 @@ from secbaas.community.api.device_manage import (
 )
 from secbaas.community.logger import get_logger
 from secbaas.community.plugins.sandbox.utils.arca_utils import ArcaUtils
-from secbaas.community.spi.sandbox.arca import ArcaSandbox, ArcaSandboxPlugin
+from secbaas.community.spi.sandbox.arca import (
+    ArcaSandbox,
+    ArcaSandboxNotFoundError,
+    ArcaSandboxPlugin,
+)
 
 from . import _volumes
 from ._a2a_discovery import (
@@ -69,6 +73,7 @@ from ._config import (
     ENV_SHARED_PVC_HOST_MOUNT_PATH,
     _apparmor_profile_name,
     _build_deployment_name,
+    _build_header_rules_configmap_name,
     _build_resources,
     _build_service_name,
     _container_port,
@@ -89,6 +94,11 @@ from ._config import (
 )
 from ._config import (
     _sanitize_name as _sanitize_name,
+)
+from ._resource_lookup import (
+    deployment_storage_id,
+    read_deployment,
+    sandbox_auxiliary_resources_exist,
 )
 from ._sandbox import LocalK8sArcaSandbox, _convert_outbound_rules
 
@@ -212,7 +222,7 @@ class LocalK8sArcaSandboxPlugin(ArcaSandboxPlugin):
         from kubernetes.client import CoreV1Api, V1ConfigMap, V1ObjectMeta
 
         namespace = _namespace()
-        configmap_name = f"envoy-header-rules-{deployment_name}"
+        configmap_name = _build_header_rules_configmap_name(deployment_name)
         configmap = V1ConfigMap(
             api_version="v1",
             kind="ConfigMap",
@@ -324,8 +334,11 @@ class LocalK8sArcaSandboxPlugin(ArcaSandboxPlugin):
             profile = _apparmor_profile_name()
             if profile is None:
                 return {}
-            return {"app_armor_profile": V1AppArmorProfile(
-                type="Localhost", localhost_profile=profile)}
+            return {
+                "app_armor_profile": V1AppArmorProfile(
+                    type="Localhost", localhost_profile=profile
+                )
+            }
 
         container = V1Container(
             name=self.CONTAINER_NAME,
@@ -610,32 +623,21 @@ class LocalK8sArcaSandboxPlugin(ArcaSandboxPlugin):
             discovery_state=self._a2a_discovery,
         )
 
-    def _resolve_storage_id_from_deployment(self, deployment_name: str) -> str | None:
-        """读取 Deployment 注解，恢复 storage id。"""
-        from kubernetes.client import ApiException, AppsV1Api
-
-        namespace = _namespace()
-        apps_api = AppsV1Api(self._client())
-        try:
-            deployment = apps_api.read_namespaced_deployment(
-                name=deployment_name, namespace=namespace
-            )
-        except ApiException as e:
-            if e.status == 404:
-                return None
-            raise
-        annotations = (
-            deployment.metadata.annotations if deployment.metadata else None
-        ) or {}
-        storage_id = annotations.get(_STORAGE_ID_ANNOTATION)
-        return storage_id if isinstance(storage_id, str) else None
-
     def connect_sync_sandbox(self, sandbox_id: str) -> ArcaSandbox:
         """连接到已存在的沙箱。"""
         pod_name = self._find_pod_name(sandbox_id)
+        client = self._client()
+        namespace = _namespace()
+        deployment = read_deployment(client, namespace, sandbox_id)
         if not pod_name:
+            if deployment is None and not sandbox_auxiliary_resources_exist(
+                client, namespace, sandbox_id
+            ):
+                raise ArcaSandboxNotFoundError(
+                    f"local_k8s: sandbox {sandbox_id} not found"
+                )
             raise RuntimeError(f"local_k8s: no pod found for sandbox {sandbox_id}")
-        recovered_storage_id = self._resolve_storage_id_from_deployment(sandbox_id)
+        recovered_storage_id = deployment_storage_id(deployment)
         pvc_name = _shared_pvc_name() if recovered_storage_id else None
         storage = (
             Storage(
@@ -649,9 +651,9 @@ class LocalK8sArcaSandboxPlugin(ArcaSandboxPlugin):
         return LocalK8sArcaSandbox(
             sandbox_id=sandbox_id,
             pod_name=pod_name,
-            namespace=_namespace(),
+            namespace=namespace,
             template_id=sandbox_id,  # 重连时不知道原始 template_id，用 sandbox_id 占位
-            client=self._client(),
+            client=client,
             container_name=self.CONTAINER_NAME,
             credentials=self._credentials,
             sidecar_container_name=_SIDECAR_CONTAINER_NAME,

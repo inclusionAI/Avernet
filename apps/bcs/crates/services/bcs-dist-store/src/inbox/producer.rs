@@ -1,18 +1,20 @@
 //! Admission is stored in one scoped document keyed by `(scope, input_id)`.
 //! Schedule EQ is the unique accept/close linearization point. All durable
-//! records are retained; the active set and wake stream are disposable hints.
+//! records are retained; active membership provides durable discovery while the
+//! wake stream is only an optional accelerator.
 use super::{Clock, state::*, storage::*};
-use crate::{capability, codec::encode_wake_entry, layout::KeyLayout};
+use crate::{capability, codec::encode_wake_entry, coordination::CoordinationStore, layout::KeyLayout};
 use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{common::StoreError, inbox::*};
 use bcs_store_api::{
-    StoreCapability, document::DocumentStorePlugin, kv::KvStorePlugin, stream::*, zset::*,
+    StoreCapability, document::DocumentStorePlugin, stream::*, zset::*,
 };
 use std::{
+    num::NonZeroU64,
     sync::{
         Arc,
-        atomic::{AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -24,32 +26,13 @@ pub struct InboxProducerConfig {
     pub wake_max_len: u64,
     pub max_input_bytes: usize,
     pub max_document_bytes: usize,
-    /// Deprecated compatibility fields. The MVP no longer charges admission
-    /// against namespace-wide history or Session ledgers.
-    #[deprecated(note = "admission no longer maintains shard-wide max history entries budgets")]
-    pub max_history_entries: u64,
-    #[deprecated(note = "admission no longer maintains shard-wide max history bytes budgets")]
-    pub max_history_bytes: u64,
-    #[deprecated(note = "admission no longer maintains shard-wide reserved entries budgets")]
-    pub reserved_entries: u64,
-    #[deprecated(note = "admission no longer maintains shard-wide reserved bytes budgets")]
-    pub reserved_bytes: u64,
-    #[deprecated(note = "admission no longer maintains shard-wide max sessions budgets")]
-    pub max_sessions: u64,
-    pub max_inbox_entries: u64,
-    pub max_inbox_bytes: u64,
     pub max_watches: usize,
     pub max_readers: usize,
-    /// Local monotonic progress window; may be tightened below the 60s profile.
-    pub maintenance_stale_after: Duration,
     pub max_receipts: usize,
     /// Shared store connection-pool capacity; scan IO is at most one quarter.
     pub connection_pool_size: usize,
-    /// New Starts yield after this duration of continuous shared-pool congestion.
-    pub pool_pressure_after: Duration,
 }
 impl InboxProducerConfig {
-    #[allow(deprecated)]
     pub fn new(backend: BackendId) -> Self {
         Self {
             backend,
@@ -57,19 +40,10 @@ impl InboxProducerConfig {
             wake_max_len: 4096,
             max_input_bytes: 64 * 1024,
             max_document_bytes: 960 * 1024,
-            max_history_entries: 4096,
-            max_history_bytes: 64 * 1024 * 1024,
-            reserved_entries: 512,
-            reserved_bytes: 8 * 1024 * 1024,
-            max_sessions: 1024,
-            max_inbox_entries: 4096,
-            max_inbox_bytes: 16 * 1024 * 1024,
             max_watches: 128,
             max_readers: 64,
-            maintenance_stale_after: Duration::from_secs(60),
             max_receipts: 256,
             connection_pool_size: 32,
-            pool_pressure_after: Duration::from_millis(200),
         }
     }
     fn validate(&self) -> Result<(), StoreError> {
@@ -84,14 +58,9 @@ impl InboxProducerConfig {
             || self.max_watches > 128
             || self.max_readers == 0
             || self.max_readers > 128
-            || self.maintenance_stale_after.is_zero()
-            || self.maintenance_stale_after > Duration::from_secs(60)
             || self.max_receipts == 0
             || self.max_receipts > 1024
             || self.connection_pool_size < 4
-            || !(Duration::from_millis(5)..=Duration::from_secs(5)).contains(&self.pool_pressure_after)
-            || self.max_inbox_entries <= 128
-            || self.max_inbox_bytes <= 256 * 1024
         {
             return Err(invalid("admission_configuration"));
         }
@@ -102,6 +71,14 @@ pub const LOG_GENERATION: &str = "1";
 #[derive(Clone)]
 pub struct StoreInboxProducer {
     pub(super) inner: Arc<Inner>,
+    pub(super) sessions: Option<Arc<CoordinationStore>>,
+    pub(super) writer: Option<Arc<WriteGeneration>>,
+}
+pub(super) struct WriteGeneration {
+    pub major: NonZeroU64,
+    pub is_current: Box<dyn Fn() -> bool + Send + Sync>,
+    pub fenced: AtomicBool,
+    pub mutations: tokio::sync::RwLock<()>,
 }
 pub(super) struct Inner {
     pub projection: Arc<dyn bcs_service_api::core::dist_projection::OutputProjectionCoreService>,
@@ -114,8 +91,10 @@ pub(super) struct Inner {
     pub io: tokio::sync::Semaphore,
     pub readers: Arc<tokio::sync::Semaphore>,
     pub watches: Arc<tokio::sync::Semaphore>,
+    pub(super) streaming: super::streaming::Streaming,
     pub wake_appends: AtomicU64,
     pub slot_rotation: AtomicUsize,
+    pub discovery_candidates: std::sync::Mutex<std::collections::VecDeque<super::discovery::Candidate>>,
     pub receipts: std::sync::Mutex<std::collections::BTreeMap<String, super::consumer::Delivery>>,
     pub receipt_sequence: AtomicU64,
     pub scan_budget: Arc<dyn bcs_service_api::port::repo::distributed::budget::ScanBudgetPort>,
@@ -128,7 +107,6 @@ impl StoreInboxProducer {
     pub fn new(
         scan_budget: Arc<dyn bcs_service_api::port::repo::distributed::budget::ScanBudgetPort>,
         projection: Arc<dyn bcs_service_api::core::dist_projection::OutputProjectionCoreService>,
-        kv: Arc<dyn KvStorePlugin>,
         documents: Arc<dyn DocumentStorePlugin>,
         zset: Arc<dyn ZSetStorePlugin>,
         stream: Arc<dyn StreamStorePlugin>,
@@ -137,15 +115,15 @@ impl StoreInboxProducer {
         config: InboxProducerConfig,
     ) -> Result<Self, StoreError> {
         capability::require(&[
-            (kv.as_ref(), StoreCapability::Kv),
             (documents.as_ref(), StoreCapability::DocumentCas),
             (zset.as_ref(), StoreCapability::ZSet),
             (stream.as_ref(), StoreCapability::Stream),
         ])?;
         config.validate()?;
         crate::budget::validate_profile(&scan_budget.profile(), config.connection_pool_size)?;
-        super::pressure::validate_observation(documents.pool_observation(), config.connection_pool_size)?;
         Ok(Self {
+            sessions: None,
+            writer: None,
             inner: Arc::new(Inner {
                 projection,
                 documents,
@@ -157,14 +135,51 @@ impl StoreInboxProducer {
                 readers: Arc::new(tokio::sync::Semaphore::new(config.max_readers)),
                 watches: Arc::new(tokio::sync::Semaphore::new(config.max_watches)),
                 config,
+                streaming: Default::default(),
                 wake_appends: AtomicU64::new(0),
                 slot_rotation: AtomicUsize::new(0),
+                discovery_candidates: std::sync::Mutex::new(Default::default()),
                 receipts: std::sync::Mutex::new(Default::default()),
                 receipt_sequence: AtomicU64::new(0),
                 scan_budget,
             }),
         })
     }
+    /// Reuse committed cursor evidence from the same storage and namespace.
+    pub fn with_session_store(mut self, sessions: Arc<CoordinationStore>) -> Result<Self, StoreError> {
+        if !sessions.shares_document_backend(&self.inner.layout, self.inner.documents.as_ref()) {
+            return Err(invalid("inbox_session_backend"));
+        }
+        self.sessions = Some(sessions);
+        Ok(self)
+    }
+
+    /// Binds this runtime to a fixed Inbox major and its local write grant.
+    /// The predicate may revoke this writer but must never authorize an older
+    /// grant again after a takeover. Read cursors keep their existing format.
+    pub fn with_write_generation(
+        mut self,
+        generation: NonZeroU64,
+        is_current: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.writer = Some(Arc::new(WriteGeneration {
+            major: generation,
+            is_current: Box::new(is_current),
+            fenced: AtomicBool::new(false),
+            mutations: tokio::sync::RwLock::default(),
+        }));
+        self
+    }
+
+    /// Revokes the scoped writer and waits for admitted Inbox write calls to
+    /// leave the provider boundary. Clones and deferred wakes share closure.
+    pub async fn close_writer(&self) {
+        if let Some(writer) = &self.writer {
+            writer.fenced.store(true, Ordering::Release);
+            let _settled = writer.mutations.write().await;
+        }
+    }
+
     pub async fn admission_decision(
         &self,
         scope: &TaskScope,
@@ -208,63 +223,26 @@ impl StoreInboxProducer {
             },
         }
     }
-    pub(super) async fn hint(
-        &self,
-        sid: &Sid,
-        due: Option<TimestampMillis>,
-    ) -> Result<(), StoreError> {
+    pub(super) async fn wake(&self, sid: &Sid) -> Result<(), StoreError> {
         let shard = KeyLayout::shard_of(sid)?;
-        let _permit = self.io_permit().await?;
+        let _permit = self.write_permit().await?;
         let action = async {
-            if let Some(due) = due {
-                self.inner
-                    .zset
-                    .add(
-                        &self.inner.layout.active(shard),
-                        &[ZSetEntry {
-                            member: sid.0.clone(),
-                            score: due.0 as f64,
-                        }],
-                        ZAddMode::Upsert,
-                    )
-                    .await?;
-                self.inner
-                    .stream
-                    .append(
-                        &self.inner.layout.wake(shard),
-                        AppendId::Auto,
-                        &encode_wake_entry(sid),
-                    )
-                    .await?;
-                if self
-                    .inner
-                    .wake_appends
-                    .fetch_add(1, Ordering::Relaxed)
-                    .is_multiple_of(self.inner.config.wake_trim_every)
-                {
-                    self.inner
-                        .stream
-                        .trim(
-                            &self.inner.layout.wake(shard),
-                            TrimPolicy::MaxLen(self.inner.config.wake_max_len),
-                        )
-                        .await?;
-                }
-            } else {
-                self.inner
-                    .zset
-                    .remove(
-                        &self.inner.layout.active(shard),
-                        std::slice::from_ref(&sid.0),
-                    )
-                    .await?;
+            self.inner.stream.append(
+                &self.inner.layout.wake(shard), AppendId::Auto, &encode_wake_entry(sid),
+            ).await?;
+            if self.inner.wake_appends.fetch_add(1, Ordering::Relaxed)
+                .is_multiple_of(self.inner.config.wake_trim_every)
+                && self.check_writer().is_ok()
+            {
+                self.inner.stream.trim(
+                    &self.inner.layout.wake(shard), TrimPolicy::MaxLen(self.inner.config.wake_max_len),
+                ).await?;
             }
             Ok::<_, bcs_store_api::StoreError>(())
         };
-        tokio::time::timeout(Duration::from_millis(100), action)
-            .await
-            .map_err(|_| unknown("scheduling_hint"))?
-            .map_err(|e| crate::error::from_write(&e, "scheduling_hint"))
+        tokio::time::timeout(Duration::from_millis(100), action).await
+            .map_err(|_| unknown("scheduling_wake"))?
+            .map_err(|e| crate::error::from_write(&e, "scheduling_wake"))
     }
 }
 #[async_trait]
@@ -287,15 +265,14 @@ impl InboxProducerPort for StoreInboxProducer {
         request: ConnectorAdmission,
     ) -> Result<AdmitOutcome, StoreError> {
         let spec = self
-            .load::<SessionSpec>(&self.inner.layout.spec(&request.input.sid)?)
+            .frozen_spec(&request.input.sid)
             .await?
             .ok_or_else(|| StoreError::NotApplied {
                 code: "session_not_found".into(),
-            })?
-            .1;
+            })?;
         self.admit_scoped(
             AdmitRequest {
-                scope: spec.scope,
+                scope: spec.scope.clone(),
                 input: request.input,
                 create_session: None,
                 create_task: None,
@@ -305,7 +282,10 @@ impl InboxProducerPort for StoreInboxProducer {
         .await
     }
     async fn append_stream(&self, request: AppendAgentEvent) -> Result<InboxPos, StoreError> {
-        self.append_intermediate(request).await
+        self.append_intermediate(request, false).await
+    }
+    async fn append_followup_delta(&self, request: AppendAgentEvent) -> Result<InboxPos, StoreError> {
+        self.append_intermediate(request, true).await
     }
 }
 
@@ -337,8 +317,8 @@ impl StoreInboxProducer {
             None => {
                 let (_, schedule) = self.schedule(&request.input.sid).await.map_err(|_| unknown(&op))?;
                 let admission = self.new_admission(request, schedule.generation, connector)?;
-                if self.save(&key, None, &admission, &op).await? {
-                    return self.advance(&key, true).await.map_err(|_| unknown(&op));
+                if let Some(written) = self.save_version(&key, None, &admission, &op).await? {
+                    return self.advance_from(&key, true, Some((written, admission))).await.map_err(|_| unknown(&op));
                 }
                 // Another writer won create CAS. Use the same outcome as if
                 // the first read had seen its record, so Worker can reconcile

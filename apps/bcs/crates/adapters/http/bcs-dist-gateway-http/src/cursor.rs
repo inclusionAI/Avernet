@@ -1,61 +1,85 @@
-//! The SSE `id:` / `Last-Event-ID` value: an opaque, compact, versioned
-//! encoding of the full `TaskCursor`.
+//! Opaque, versioned SSE `id:` and `Last-Event-ID` values.
 //!
-//! Format 1 is `1.<base64url("<task id>:<position>")>`. It implies the backend
-//! `tbase` and the log generation `1`; the task id contains the session id. A
-//! cursor of another backend or generation is not encodable in format 1 and
-//! gets no id (the client then falls back to a snapshot on reconnect). Clients
-//! never parse the value; any Gateway instance decodes it.
+//! The wire format is `2.<base64url(JSON)>` with string fields `tid`,
+//! `backend`, `generation` and opaque `value`. The task ID encodes the
+//! session, and the base64url payload is unpadded. Clients can send the ID
+//! back unchanged to resume.
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bcs_dist_model::{BackendId, LogGeneration, ReplayToken, Sid, TaskCursor, Tid};
+use serde::{Deserialize, Serialize};
 
-const FORMAT: &str = "1.";
-const BACKEND: &str = "tbase";
-/// Changes only if a future rebuild procedure recreates a stream.
-const GENERATION: &str = "1";
+const V2: &str = "2.";
 const MAX_ENCODED_BYTES: usize = 1024;
+const MAX_BODY_BYTES: usize = (MAX_ENCODED_BYTES - V2.len()) * 3 / 4;
+const MAX_TASK_ID_BYTES: usize = 200;
 
-/// `None` when the cursor cannot be expressed in format 1.
-pub fn encode(cursor: &TaskCursor) -> Option<String> {
-    let token = &cursor.token;
-    if token.backend.0 != BACKEND || token.generation.0 != GENERATION {
-        return None;
-    }
-    if cursor.tid.0.contains(':') || !is_position(&token.value) {
-        return None;
-    }
-    let raw = format!("{}:{}", cursor.tid.0, token.value);
-    Some(format!("{FORMAT}{}", URL_SAFE_NO_PAD.encode(raw)))
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireCursor<T> {
+    tid: T,
+    backend: T,
+    generation: T,
+    value: T,
 }
 
-/// `None` for anything that is not a format-1 id: the caller then serves a
-/// snapshot first, exactly as without a `Last-Event-ID`.
+/// Encodes the cursor when its task binding and fields fit the wire format.
+pub fn encode(cursor: &TaskCursor) -> Option<String> {
+    let tid = &cursor.tid.0;
+    let token = &cursor.token;
+    if token.value.len() > MAX_BODY_BYTES
+        || !is_token_label(&token.backend.0)
+        || !is_token_label(&token.generation.0)
+        || session_for_task(tid)? != cursor.sid
+    {
+        return None;
+    }
+    let body = serde_json::to_vec(&WireCursor {
+        tid,
+        backend: &token.backend.0,
+        generation: &token.generation.0,
+        value: &token.value,
+    }).ok()?;
+    (body.len() <= MAX_BODY_BYTES).then(|| format!("{V2}{}", URL_SAFE_NO_PAD.encode(body)))
+}
+
+/// Decodes supported IDs within the header budget. Invalid IDs fall back
+/// to snapshot behavior at the HTTP boundary.
 pub fn decode(id: &str) -> Option<TaskCursor> {
     if id.len() > MAX_ENCODED_BYTES {
         return None;
     }
-    let raw = URL_SAFE_NO_PAD.decode(id.strip_prefix(FORMAT)?).ok()?;
-    let raw = String::from_utf8(raw).ok()?;
-    let (tid, position) = raw.rsplit_once(':')?;
-    let (sid, part) = tid.rsplit_once('.')?;
-    if sid.is_empty() || part.is_empty() || !is_position(position) {
+    let body = URL_SAFE_NO_PAD.decode(id.strip_prefix(V2)?).ok()?;
+    let WireCursor { tid, backend, generation, value }: WireCursor<String> =
+        serde_json::from_slice(&body).ok()?;
+    if !is_token_label(&backend) || !is_token_label(&generation) {
         return None;
     }
     Some(TaskCursor {
-        sid: Sid(sid.to_owned()),
-        tid: Tid(tid.to_owned()),
+        sid: session_for_task(&tid)?,
+        tid: Tid(tid),
         token: ReplayToken {
-            backend: BackendId(BACKEND.to_owned()),
-            generation: LogGeneration(GENERATION.to_owned()),
-            value: position.to_owned(),
+            backend: BackendId(backend),
+            generation: LogGeneration(generation),
+            value,
         },
     })
 }
 
-/// `<digits>-<digits>`.
-fn is_position(value: &str) -> bool {
-    let digits = |s: &str| !s.is_empty() && s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit());
-    value.split_once('-').is_some_and(|(a, b)| digits(a) && digits(b))
+fn session_for_task(tid: &str) -> Option<Sid> {
+    if tid.len() > MAX_TASK_ID_BYTES {
+        return None;
+    }
+    let (sid, task_part) = tid.rsplit_once('.')?;
+    let sid = Sid(sid.to_owned());
+    let (_, digits, session_part) = sid.parts().ok()?;
+    let plain = |part: &str| {
+        !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    };
+    (digits.len() <= 9 && plain(session_part) && plain(task_part)).then_some(sid)
+}
+
+fn is_token_label(text: &str) -> bool {
+    !text.is_empty() && text.len() <= MAX_BODY_BYTES && text.bytes().all(|b| b.is_ascii_graphic())
 }

@@ -4,6 +4,7 @@ import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import { FlowRunLinkRepository, type FlowRunLink } from '@avernet/clawweb-shared/server/repositories/flow-run-link-repository';
 import { parseWorkflowSnapshotBinding, WorkflowSnapshotRepository } from '@avernet/clawweb-shared/server/services/workflow-snapshot';
 import type { FlowRunInsert } from '../repositories/flow-run-repository.js';
+import { hasAuditedRetryOwner } from '../repositories/legacy-retry-write-fence.js';
 import { hasTrialFields } from './ordinary-run-request.js';
 
 export type ParentRelationFanout = Readonly<{
@@ -184,6 +185,9 @@ async function validateAuthority(tx: IDatabase, relation: ParentRelation, run: F
   const parentRows = await tx.query<ParentRun>(`SELECT flow_id,workflow_id,status,state_json,origin_bot_id,user_id,origin_session_key,origin_session_id,workflow_version,workflow_deploy_number FROM flow_runs WHERE flow_id = ?${locked(tx)}`, [relation.parent_flow_id]);
   const parent = parentRows[0];
   if (!parent || parent.flow_id !== relation.parent_flow_id || parent.status !== 'running') throw conflict('Parent run is not running');
+  // The parent's lock also serializes v2 ownership. A legacy dispatch claim
+  // cannot authorize registration (or replay) once v2 owns the parent.
+  if (await hasAuditedRetryOwner(tx, parent.flow_id)) throw conflict('Parent run is owned by audited retry');
   const executions = await tx.query<NodeExecution>(`SELECT id,flow_id,workflow_id,node_id,status,attempt FROM node_executions WHERE flow_id = ? AND node_id = ? AND attempt = ? ORDER BY id DESC LIMIT 1${locked(tx)}`, [parent.flow_id, relation.parent_node_id, relation.parent_attempt]);
   const execution = executions[0];
   if (!execution || execution.flow_id !== parent.flow_id || execution.workflow_id !== parent.workflow_id

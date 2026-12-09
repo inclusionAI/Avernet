@@ -1,7 +1,8 @@
+import { getCapabilities } from '@/capabilities';
 import { useBotWorkshopRequestIdentity } from '@/hooks/useBotWorkshopEditorIdentity';
-import { botEditorService } from '@/services/botWorkshop/botEditorService';
-import { createRoutineClient, type RoutineLock } from '@/services/botScheduledTasks/service';
+import { markRequestReady } from '@/tracking/perf';
 import { addReportedTargets } from '@/services/botScheduledTasks/metadata';
+import { createRoutineClient, type RoutineLock } from '@/services/botScheduledTasks/service';
 import type {
   FailedTarget,
   ManagedRoutine,
@@ -10,18 +11,20 @@ import type {
   RoutineForm,
   RoutineTarget,
 } from '@/services/botScheduledTasks/types';
+import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 export function useScheduledTasks(
   botId: string,
-  ownerId: string | undefined,
+  entityId: string | undefined,
   target: RoutineTarget,
   page: number,
   pageSize: number,
+  legacyOwnerId?: string,
 ) {
   const identity = useBotWorkshopRequestIdentity();
   const client = useMemo(
-    () => createRoutineClient(botId, ownerId, identity.userId || '', target.runtime_stage || undefined),
-    [botId, ownerId, identity.userId, target.runtime_stage],
+    () => createRoutineClient(botId, entityId, identity.userId || '', target.runtime_stage || undefined, legacyOwnerId),
+    [botId, entityId, legacyOwnerId, identity.userId, target.runtime_stage],
   );
   const [context, setContext] = useState<RoutineContext>();
   const [tasks, setTasks] = useState<ManagedRoutine[]>([]);
@@ -64,7 +67,10 @@ export function useScheduledTasks(
     } catch (reason) {
       if (id === requestId.current) setError(reason instanceof Error ? reason.message : '刷新失败');
     } finally {
-      if (id === requestId.current) setLoading(false);
+      if (id === requestId.current) {
+        setLoading(false);
+        markRequestReady('scheduled/task-list'); // 成败均回执：page_ready 终态可观测
+      }
     }
   }, [botId, botType, client, identity.ready, stage, device, operator, page, pageSize]);
   const refreshContext = useCallback(async () => {
@@ -179,11 +185,17 @@ export function useScheduledTasks(
       setBusy(false);
     }
   }
-  const loadModels = useCallback(() => botEditorService.listRoutineModels(botId, ownerId), [botId, ownerId]);
+  const loadModels = useCallback(
+    () => botEditorService.listRoutineModels(botId, entityId ?? legacyOwnerId),
+    [botId, entityId, legacyOwnerId],
+  );
+  const extension = context ? getCapabilities().resolveRoutineExtension?.(context) : undefined;
+  const visibleTasks = tasks.filter((task) => extension?.isVisible?.(task) ?? true);
   return {
+    showTotal: !extension?.isVisible,
     identity,
     context,
-    tasks,
+    tasks: visibleTasks,
     total,
     failures,
     lock,

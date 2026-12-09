@@ -1,7 +1,11 @@
 """Endpoint coverage for common-config management APIs."""
 from __future__ import annotations
 
+import pytest
+
 from agentclaw.community.core.common_config import CommonConfigService
+from agentclaw.community.core.repository.protocols.config import CommonConfigRepositoryProtocol
+from agentclaw.community.utils.env_utils import get_current_env
 from tests.community.framework import CaseInput, ExpectError, ExpectSuccess, endpoint_test
 
 
@@ -412,3 +416,51 @@ def disable_common_config_happy():
 )
 def disable_common_config_error():
     """Disabling a missing row returns not-found envelope."""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("business_code", "param_code"),
+    [
+        ("SKILL_INSTALLATION", "Default_Skill_Owner_Allowlist"),
+        (" skill_INSTALLATION ", " default_skill_owner_ALLOWLIST "),
+    ],
+)
+async def test_generic_endpoints_protect_case_and_space_variants(
+    async_client, world, business_code, param_code
+):
+    configs = world.get(CommonConfigRepositoryProtocol)
+    row_id = configs.create_config(
+        business_code=business_code, param_code=param_code,
+        param_name="rollout", param_value='"private"', business_name=None,
+        ext_info=None, enable="1", env=get_current_env(),
+    )
+    key = {"business_code": business_code, "param_code": param_code}
+    root = "/api/v1/common-config"
+    try:
+        for path in ("get", "value"):
+            response = await async_client.post(f"{root}/{path}", json=key, headers=_USER_HEADER)
+            assert response.status_code == 403
+        response = await async_client.get(
+            f"{root}/list", params={"business_code": business_code}, headers=_USER_HEADER,
+        )
+        assert response.status_code == 200
+        assert response.json()["data"] == {
+            "total": 0, "items": [], "page_num": 1, "page_size": 100,
+        }
+        for path, body in (
+            ("create", {**key, "param_name": "rollout"}),
+            ("upsert", {**key, "param_name": "rollout"}),
+            ("delete", key),
+            ("delete", {"id": row_id}),
+            ("update", {"id": row_id, "param_value": "overwrite"}),
+            ("enable", {"id": row_id}),
+            ("disable", {"id": row_id}),
+        ):
+            response = await async_client.post(f"{root}/{path}", json=body, headers=_USER_HEADER)
+            assert response.status_code == 200
+            assert response.json()["error_code"] == 40001
+        row = configs.get_by_id(config_id=row_id)
+        assert (row.param_value, row.enable) == ('"private"', "1")
+    finally:
+        configs.delete_config(config_id=row_id)

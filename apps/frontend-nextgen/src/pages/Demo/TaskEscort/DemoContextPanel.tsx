@@ -51,7 +51,7 @@ export function DemoContextPanel({ kind, onClose }: { kind: DemoContextPanelKind
         {kind === 'sidepane' && (
           <div className="rounded-xl border border-border bg-muted/30 p-4 leading-7">
             <p className="m-0 font-medium">模拟结果副屏</p>
-            <p className="mb-0 text-muted-foreground">打开任务护航会自动收起此副屏，为运行概览与编辑器让出空间。</p>
+            <p className="mb-0 text-muted-foreground">打开工作流会自动收起此副屏，为运行概览与编辑器让出空间。</p>
           </div>
         )}
       </div>

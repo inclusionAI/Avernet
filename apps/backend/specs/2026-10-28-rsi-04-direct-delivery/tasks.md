@@ -38,7 +38,7 @@
 
 ### Task 4a: Rename the Direct-claim calls to apply scope `[x]`
 - **Goal:** The calls the apply engine makes lose "manifest" from their names (they serve every compiler). No behaviour change; its own commit.
-- **Files:** `core/ports/activation_port.py`, `apply_engine/activation_delegates.py`, `skill_center/{direct_activation_service,direct_activation_service_protocol,errors}.py`, `repository/{protocols/capability_desired_state,implementations/skill_center/manifest_direct_claim_commands → apply_claim_commands}.py`, materialisers `skills.py`/`mcp.py`, `skill_center/AGENTS.md`, and the tests that name them (14 files in all)
+- **Files:** `core/ports/activation_port.py`, `apply_engine/activation_delegates.py`, `skill_center/{direct_activation_service,direct_activation_service_protocol,errors}.py`, `repository/{protocols/capability_desired_state,implementations/skill_center/manifest_direct_claim_commands → apply_claim_commands}.py`, materialisers `skills.py`/`mcp.py`, the then-current Skill Center maintenance guide, and the tests that name them (14 files in all)
 - **Done when:**
   - [x] `claim_apply_skill`, `remove_apply_skill`, `claim_apply_mcp`, `remove_apply_mcp`, `apply_direct_mcp_codes`, `ApplyDesiredStateCommittedError`, `apply_claim_commands.py`; no `manifest` left in these names; the audit action string `skill_manifest_direct_claim` unchanged.
   - [x] Every suite that touched them passes with the same counts.
@@ -47,7 +47,7 @@
 
 ### Task 4: Claim a shared asset as an apply Direct skill `[x]`
 - **Goal:** `claim_apply_skill` accepts `center://` and `git://` targets.
-- **Files:** `repository/implementations/skill_center/apply_claim_commands.py`, `skill_center/AGENTS.md`; the claim command tests
+- **Files:** `repository/implementations/skill_center/apply_claim_commands.py`, the then-current Skill Center maintenance guide; the claim command tests
 - **Done when:**
   - [x] A shared target is claimed Direct like a local one; a foreign bot's `local://` target is still refused. (Review: a claim no longer detaches Set/Default supply; it refuses a set-supplied name.)
   - [x] Removal of a shared asset deactivates and never deletes (existing behaviour, pinned by a test).
@@ -136,7 +136,7 @@
 
 ### Task 12: Docs `[x]`
 - **Goal:** Every document says what the code does.
-- **Files:** per plan §8 (`work-items.md`, `01-genome.md`, `08-promotion.md` and zh-CN mirrors, contract README and compatibility doc, module READMEs, `skill_center/AGENTS.md`, `CONTEXT-MAP.md`)
+- **Files:** per plan §8 (`work-items.md`, `01-genome.md`, `08-promotion.md` and zh-CN mirrors, contract README and compatibility doc, module READMEs, the then-current Skill Center maintenance guide, `CONTEXT-MAP.md`)
 - **Done when:**
   - [x] RSI-04 marked shipped with #3212 as the follow-up; P-2 recorded as decided; the promotion order, statuses and partial marker described; `center_version` gone everywhere.
 - **Depends on:** Task 10

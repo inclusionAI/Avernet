@@ -21,10 +21,10 @@ describe('routeMeta 路由归属契约', () => {
       expect(getRouteMeta(path)?.navKey).toBe('evolution-factory');
     }
   });
-  it('任务护航提供独立页面标题及 navKey，保留公共管理分组', () => {
+  it('工作流提供独立页面标题及 navKey，保留公共管理分组', () => {
     expect(getRouteMeta('/evolution-factory/task-escort')).toEqual({
       path: '/evolution-factory/task-escort',
-      title: '任务护航',
+      title: '工作流',
       section: 'bot',
       navKey: 'task-escort',
       openCore: true,

@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional
 import base64
+import json
 import re
 import time
 import uuid
@@ -241,6 +242,30 @@ def _is_no_devices_response(response: httpx.Response) -> bool:
     return isinstance(detail, dict) and detail.get("error") == "NO_DEVICES_FOUND"
 
 
+def _is_bot_not_found_response(response: httpx.Response) -> bool:
+    """Recognize the BaaS structured "bot record is gone" 404 contract.
+
+    The wss router answers with ``detail.error == "BOT_NOT_FOUND"``; the
+    management/destroy endpoints report the same state as
+    ``detail.error_code == "BOT_NOT_FOUND"`` (see ``destroy_bot``). A bot whose
+    only records are non-ACTIVE (released/expired/unpublished) is an expected
+    self-healing business state, not a service fault.
+    """
+    if response.status_code != 404:
+        return False
+    try:
+        payload = response.json()
+    except (ValueError, TypeError):
+        return False
+    detail = payload.get("detail") if isinstance(payload, dict) else None
+    if not isinstance(detail, dict):
+        return False
+    return (
+        detail.get("error") == "BOT_NOT_FOUND"
+        or detail.get("error_code") == "BOT_NOT_FOUND"
+    )
+
+
 @dataclass
 class BotWsConnectionInfoResponse:
     """BAAS WebSocket connection info.
@@ -405,6 +430,7 @@ class BotConfig:
     entity_type: str = "staff"
     auto_approve_publish: bool = False
     deploy_config: Optional[BotDeployConfig] = None
+    publish_stage: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         """转换为字典格式。"""
@@ -413,6 +439,8 @@ class BotConfig:
             "entity_type": self.entity_type,
             "auto_approve_publish": self.auto_approve_publish,
         }
+        if self.publish_stage is not None:
+            result["publish_stage"] = self.publish_stage
         if self.deploy_config:
             result["deploy_config"] = self.deploy_config.to_dict()
         return result
@@ -900,6 +928,7 @@ class BaasService:  # pragma: no cover
             entity_type=entity_type,
             auto_approve_publish=auto_approve_publish,
             deploy_config=deploy_config,
+            publish_stage=stage,
         )
 
         # 构建请求体
@@ -1100,6 +1129,7 @@ class BaasService:  # pragma: no cover
         template_uuid: str,
         device_count: int = 1,
         ttl_in_minutes: Optional[int] = None,
+        stage: str | None = None,
     ) -> Dict[str, Any]:
         """Provision a **teclaw** (pull-based, non-mount) container via BaaS.
 
@@ -1145,6 +1175,7 @@ class BaasService:  # pragma: no cover
             template_uuid=template_uuid,
             device_count=device_count,
             ttl_in_minutes=ttl_in_minutes,
+            stage=stage,
         )
         return self._post_teclaw(
             path="/api/v1/bots",
@@ -1163,6 +1194,7 @@ class BaasService:  # pragma: no cover
         template_uuid: str,
         device_count: int = 1,
         ttl_in_minutes: Optional[int] = None,
+        stage: str | None = None,
     ) -> Dict[str, Any]:
         """Re-deliver a new frozen artifact to an existing **teclaw** container.
 
@@ -1186,6 +1218,7 @@ class BaasService:  # pragma: no cover
             template_uuid=template_uuid,
             device_count=device_count,
             ttl_in_minutes=ttl_in_minutes,
+            stage=stage,
         )
         return self._post_teclaw(
             path=f"/api/v1/bots/{bot_uuid}/update",
@@ -1203,6 +1236,7 @@ class BaasService:  # pragma: no cover
         template_uuid: str,
         device_count: int,
         ttl_in_minutes: Optional[int],
+        stage: str | None = None,
     ) -> Dict[str, Any]:
         """Shape the create/update body for a teclaw (non-mount) container.
 
@@ -1223,6 +1257,7 @@ class BaasService:  # pragma: no cover
             # teclaw create and update paths (both build through here).
             auto_approve_publish=True,
             deploy_config=deploy_config,
+            publish_stage=stage,
         )
         payload: Dict[str, Any] = {
             "name": bot.get("bot_name", bot.get("bot_id", "")),
@@ -1368,6 +1403,114 @@ class BaasService:  # pragma: no cover
                     return True
             raise
         return False
+
+    def read_arca_probe_status(
+        self, sandbox_id: str, *, timeout: float, info_only: bool = False,
+    ) -> Literal["unreachable", "starting", "ready", "auth", "route_or_tenant", "unknown"]:
+        """Resolve an exact physical target through the PaaS device-info contract."""
+        path = f"/api/v1/paas/devices/{quote(sandbox_id, safe='@')}"
+        try:
+            response = self._http.get(f"{path}/info", timeout=timeout)
+            if response.status_code in {401, 403, 407}:
+                return "auth"
+            body = response.json()
+        except (httpx.HTTPError, ValueError):
+            return "unknown"
+        if not isinstance(body, dict):
+            return "unknown"
+        if response.status_code == 200 and body.get("code") == 0:
+            data = body.get("data")
+            if (
+                not isinstance(data, dict)
+                or str(data.get("platform", "")).lower() != "arca"
+                or data.get("sandbox_id") != sandbox_id.split("@", 1)[0]
+            ):
+                return "route_or_tenant"
+            status = str(data.get("status", "")).upper().rsplit(".", 1)[-1]
+            if status in {"CREATING", "INITIALIZING", "PENDING", "STARTING"}:
+                return "starting"
+            if status in {"DESTROYED", "EXPIRED", "FAILED", "STOPPED"}:
+                return "unreachable"
+            if not info_only and status in {"ACTIVE", "RUNNING", "READY"}:
+                return self._probe_arca_loopback(path, sandbox_id, timeout=timeout)
+            return "unknown"
+        return self._classify_arca_probe_error(
+            response.status_code, body, sandbox_id, operation="get_device_info",
+        )
+
+    @staticmethod
+    def _classify_arca_probe_error(
+        status_code: int, body: object, sandbox_id: str, *, operation: str,
+    ) -> Literal["unreachable", "route_or_tenant", "unknown"]:
+        detail = body.get("detail") if isinstance(body, dict) else None
+        if not isinstance(detail, dict):
+            return "unknown"
+        context = detail.get("context")
+        code = detail.get("error_code")
+        if code in {"TEMPLATE_NOT_FOUND", "CONFIG_INVALID"}:
+            return "route_or_tenant"
+        confirmed_loss = (status_code, code) == (502, "DEVICE_CONNECTION_FAILED") or (
+            operation == "get_device_info" and (status_code, code) == (404, "DEVICE_NOT_FOUND")
+        )
+        if (
+            confirmed_loss
+            and isinstance(context, dict)
+            and context.get("operation") == operation
+            and context.get("platform_type") == "ARCA"
+            and context.get("paas_device_id") == sandbox_id
+        ):
+            return "unreachable"
+        return "unknown"
+
+    def _probe_arca_loopback(
+        self, path: str, sandbox_id: str, *, timeout: float,
+    ) -> Literal["unreachable", "starting", "ready", "auth", "route_or_tenant", "unknown"]:
+        # Keep the command fixed and read-only. The HTTP request has its own
+        # timeout, and curl has an independent timeout inside the sandbox.
+        cmd = (
+            "curl --silent --show-error --max-time 2 --max-filesize 8192 "
+            "--write-out '\\n%{http_code}' http://127.0.0.1:20003/readiness"
+        )
+        try:
+            response = self._http.post(f"{path}/commands", json={"cmd": cmd}, timeout=timeout)
+            if response.status_code in {401, 403, 407}:
+                return "auth"
+            body = response.json()
+            if response.status_code != 200:
+                return self._classify_arca_probe_error(
+                    response.status_code, body, sandbox_id, operation="execute_command",
+                )
+            if not isinstance(body, dict) or body.get("code") != 0:
+                return "unknown"
+            result = body.get("data")
+            if not isinstance(result, dict):
+                return "unknown"
+            exit_code = result.get("exit_code")
+            if exit_code in (7, 28):
+                return "unreachable"
+            if exit_code != 0 or not isinstance(result.get("stdout"), str):
+                return "unknown"
+            readiness, _, status = result["stdout"].rstrip().rpartition("\n")
+            if status in {"401", "403", "407"}:
+                return "auth"
+            if status in {"408", "502", "503", "504"}:
+                return "unreachable"
+            if status != "200":
+                return "unknown"
+            try:
+                state = json.loads(readiness)
+            except ValueError:
+                return "unreachable"
+            if isinstance(state, dict):
+                if state.get("state") == "ready":
+                    return "ready"
+                if state.get("state") == "starting":
+                    return "starting"
+                if state.get("state") in ("failed", "engine_unavailable"):
+                    return "unknown"
+            return "unreachable"
+        except (httpx.HTTPError, ValueError):
+            return "unknown"
 
     def get_bot(
         self,
@@ -2072,7 +2215,8 @@ class BaasService:  # pragma: no cover
             BotWsConnectionInfoResponse: WebSocket 连接信息
 
         Raises:
-            BaasServiceError: 获取失败
+            BaasServiceError: 获取失败；结构化 404 BOT_NOT_FOUND（bot 已
+                回收/过期/未发布）抛子类 BaasBotNotFoundError
         """
         effective_tenant = tenant or self._tenant
         logger.info(
@@ -2133,11 +2277,13 @@ class BaasService:  # pragma: no cover
             return result
 
         except httpx.HTTPStatusError as e:
-            # WARNING, not ERROR: every HTTP error here is re-raised as
-            # BaasServiceError and the callers (connection handler, device
+            # WARNING, not ERROR (structured contract hits log at INFO): every
+            # HTTP error here is re-raised inside the BaasServiceError
+            # hierarchy and the callers (connection handler, device
             # plugin, identity) all catch and degrade gracefully. The common
-            # cases — 404 BOT_NOT_FOUND (bot released/expired) and 503
-            # NO_ACTIVE_DEVICES (device still coming up) — are expected,
+            # cases — 404 BOT_NOT_FOUND (bot released/expired, →
+            # BaasBotNotFoundError) and 404/503 NO_ACTIVE_DEVICES (device still
+            # coming up) — are expected,
             # self-healing business states, not faults; logging them as ERROR
             # only floods the alarm/ticket pipeline. Whether a failure is truly
             # alarm-worthy is the caller's call, made where the business context
@@ -2166,6 +2312,20 @@ class BaasService:  # pragma: no cover
 
             if _is_no_devices_response(e.response):
                 raise BaasNoDevicesFoundError("BaaS API error: no devices found") from e
+
+            if _is_bot_not_found_response(e.response):
+                logger.info(
+                    "[BaasService.get_ws_info_by_bot_uuid] bot not found "
+                    "(released/expired/unpublished): status=%s bot_uuid=%s "
+                    "tenant=%s device_affinity=%s",
+                    e.response.status_code,
+                    bot_uuid,
+                    effective_tenant,
+                    device_affinity,
+                )
+                raise BaasBotNotFoundError(
+                    f"BaaS bot not found: {bot_uuid}"
+                ) from e
 
             location = e.response.headers.get("location")
             logger.warning(

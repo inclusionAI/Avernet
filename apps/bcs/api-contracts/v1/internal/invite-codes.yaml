@@ -37,6 +37,7 @@ InitInviteCodesPath:
               properties:
                 code: {const: 20000}
                 message: {type: string}
+                traceId: {$ref: '../shared.yaml#/TraceId'}
                 request_id:
                   $ref: ../shared.yaml#/RequestId
                 data:

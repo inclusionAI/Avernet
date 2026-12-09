@@ -377,8 +377,11 @@ dependencies = [
  "bcs-db-local",
  "bcs-db-migrations",
  "bcs-db-mysql",
+ "bcs-direct-a2a-runner",
  "bcs-dist-a2a-output",
+ "bcs-dist-connector",
  "bcs-dist-connector-store",
+ "bcs-dist-encoding",
  "bcs-dist-gateway",
  "bcs-dist-gateway-http",
  "bcs-dist-model",
@@ -459,6 +462,7 @@ dependencies = [
  "metrics",
  "metrics-exporter-prometheus",
  "opentelemetry",
+ "opentelemetry-http",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "rand 0.8.7",
@@ -593,6 +597,7 @@ dependencies = [
  "bcs-config-api",
  "bcs-db-api",
  "bcs-domain",
+ "bcs-network-tracing",
  "bcs-observability",
  "bcs-service-api",
  "bcs-storage-api",
@@ -1226,6 +1231,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcs-cell-runtime"
+version = "0.1.4-beta.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bcs-service-api",
+ "futures",
+ "http",
+ "serde",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "bcs-channel"
 version = "0.1.4-beta.3"
 dependencies = [
@@ -1511,6 +1530,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcs-direct-a2a-runner"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "bcs-dist-a2a-output",
+ "bcs-dist-encoding",
+ "bcs-dist-model",
+ "bcs-dist-projection",
+ "bcs-service-api",
+ "bcs-test-support",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "bcs-dist-a2a-output"
 version = "0.1.4-beta.3"
 dependencies = [
@@ -1541,6 +1576,19 @@ dependencies = [
  "sha2",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "bcs-dist-connector-http"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "axum",
+ "bcs-dist-model",
+ "bcs-dist-peer-client",
+ "bcs-service-api",
+ "reqwest 0.12.28",
+ "tokio",
 ]
 
 [[package]]
@@ -1587,6 +1635,7 @@ dependencies = [
  "futures",
  "serde_json",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -1594,10 +1643,12 @@ name = "bcs-dist-gateway-http"
 version = "0.1.4-beta.3"
 dependencies = [
  "a2a-lf",
+ "anyhow",
  "async-trait",
  "axum",
  "base64 0.22.1",
  "bcs-app-dist-gateway",
+ "bcs-cell-runtime",
  "bcs-dist-a2a-output",
  "bcs-dist-gateway",
  "bcs-dist-gateway-store",
@@ -1610,11 +1661,15 @@ dependencies = [
  "bcs-store-api",
  "bcs-test-support",
  "futures",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2",
+ "subtle",
  "tokio",
  "tower",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -1637,8 +1692,20 @@ dependencies = [
 
 [[package]]
 name = "bcs-dist-model"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "bcs-dist-peer-client"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "bcs-dist-model",
+ "bcs-service-api",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
 ]
@@ -1696,10 +1763,13 @@ version = "0.1.4-beta.3"
 dependencies = [
  "async-trait",
  "axum",
+ "bcs-a2a-http",
  "bcs-app-dist-gateway",
  "bcs-db-local",
  "bcs-db-migrations",
+ "bcs-direct-a2a-runner",
  "bcs-dist-a2a-output",
+ "bcs-dist-connector",
  "bcs-dist-connector-store",
  "bcs-dist-encoding",
  "bcs-dist-gateway",
@@ -1708,6 +1778,7 @@ dependencies = [
  "bcs-dist-projection",
  "bcs-dist-store",
  "bcs-domain",
+ "bcs-route-security",
  "bcs-service-api",
  "bcs-store-api",
  "bcs-test-support",
@@ -1722,25 +1793,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "bcs-dist-worker-client"
-version = "0.1.4-beta.3"
-dependencies = [
- "async-trait",
- "bcs-dist-model",
- "bcs-service-api",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "bcs-dist-worker-http"
 version = "0.1.4-beta.3"
 dependencies = [
  "async-trait",
  "axum",
  "bcs-dist-model",
- "bcs-dist-worker-client",
+ "bcs-dist-peer-client",
  "bcs-service-api",
  "reqwest 0.12.28",
  "serde",
@@ -2008,6 +2067,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "bcs-api-http",
  "bcs-app-collaboration-draft",
  "bcs-app-session",
  "bcs-auth-api",
@@ -2557,7 +2617,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-service-api"
-version = "8.0.0"
+version = "9.1.0"
 dependencies = [
  "async-trait",
  "bcs-config-api",

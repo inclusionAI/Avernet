@@ -64,11 +64,12 @@ from agentclaw.community.di.config import (
     OpenApiBotConfig,
 )
 from agentclaw.community.di.modules.config_module import _block, _user_config
+from agentclaw.community.di.modules.openapi_bot_config_module import OpenApiBotConfigModule
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.utils.env_utils import get_current_env
 
-from injector import Module, inject, provider, singleton
+from injector import inject, provider, singleton
 from sqlalchemy import text
 
 logger = get_logger()
@@ -209,7 +210,7 @@ def _resolve_bcn_provider_identity(bcn_cfg: BcnConfig) -> tuple[str, str]:
     return "", ""
 
 
-class TaskRunnerIntegrationModule(Module):
+class TaskRunnerIntegrationModule(OpenApiBotConfigModule):
     """Bind OpenApiBotPort / BcsClientPort to community credential-fed adapters.
 
     Installed by all profiles that use the community task transport wiring (see
@@ -220,27 +221,6 @@ class TaskRunnerIntegrationModule(Module):
     """
 
     # ── config providers (read user_config blocks -> typed dataclasses) ────
-
-    @singleton
-    @provider
-    def openapi_bot(self) -> OpenApiBotConfig:
-        """Read the ``openapi_bot`` block -> ``OpenApiBotConfig``.
-
-        Stores the raw env-aware host pair (``base_url``=prod, ``base_url_pre``
-        =pre); per-env selection happens in ``_env_base_url`` below. Hosts are
-        non-secret and stay literal in YAML. ``api_key_secret`` is the LITERAL
-        Bearer api_key (env-injected, no Mist in the community build) — NOT a
-        credential name. Missing block -> all empty -> port None (fail-closed;
-        unconfigured community/local deployments degrade).
-        """
-        block = _block("openapi_bot")
-        return OpenApiBotConfig(
-            base_url=block.get("base_url", ""),
-            base_url_pre=block.get("base_url_pre", ""),
-            api_key_secret=block.get("api_key_secret", ""),
-            api_key_secret_prod=block.get("api_key_secret_prod", ""),
-            api_key_prefix=block.get("api_key_prefix", ""),
-        )
 
     @singleton
     @provider

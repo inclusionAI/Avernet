@@ -45,6 +45,14 @@ pub trait DistWorkerRuntimeService: Send + Sync {
 /// No business submission API; calls arrive through DispatchBoard.
 #[async_trait]
 pub trait DistConnectorRuntimeService: Send + Sync {
+    /// A draining Connector offers one of its command partitions. The host
+    /// binds the source like for the Worker; the application checks it
+    /// against the source claim.
+    async fn accept_handoff(
+        &self,
+        authenticated_source: Instance,
+        request: HandoffRequest,
+    ) -> Result<HandoffOutcome, RuntimeError>;
     async fn snapshot(&self) -> Result<RuntimeSnapshot, RuntimeError>;
     async fn drain(&self, grace: Duration) -> Result<DrainOutcome, RuntimeError>;
 }

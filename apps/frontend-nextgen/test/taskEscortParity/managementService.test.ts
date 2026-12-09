@@ -64,7 +64,9 @@ it.each([
     await (api[method] as (...args: unknown[]) => Promise<unknown>)('w/f', 'actor', ...args, signal);
     expect(request).toHaveBeenCalledWith(`/openapi/v1/harnessflow/api${path}`, {
       method: 'GET',
-      params: { user_id: 'actor', ...(method === 'history' ? { limit: 20 } : {}) },
+      ...(method === 'notification' || method === 'callbacks'
+        ? { params: { projection: 'management' }, headers: { 'X-User-Id': 'actor' }, suppressErrorNotification: true }
+        : { params: { user_id: 'actor', ...(method === 'history' ? { limit: 20 } : {}) } }),
       signal,
       injectUserId: false,
     });
@@ -119,6 +121,7 @@ it('does not cache notification or callback secrets (including masked reusable-l
   request.mockResolvedValue({
     workflowId: 'wf',
     robotCode: 'robot',
+    hasSecret: true,
     appSecret: 'TOP_SECRET',
     onFailureUsers: [{ userId: 'u', name: 'User' }],
     onFailureGroups: [{ openConversationId: 'g' }],
@@ -142,6 +145,7 @@ it('does not cache notification or callback secrets (including masked reusable-l
       workflowId: 'wf',
       name: 'Callback',
       url: 'https://example.test/hook?token=URL_SECRET',
+      hasSecret: true,
       secret: '******',
       enabled: false,
       notifyOn: ['workflow_failed'],

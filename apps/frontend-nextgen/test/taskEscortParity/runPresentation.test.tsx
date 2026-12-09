@@ -1,8 +1,10 @@
 /** @jest-environment jsdom */
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
+import { projectWorkflowRunCard } from '@/domain/workflowRunCard';
 import { RunDetail } from '@/pages/TaskEscort/parity/overview/RunDetail';
 import { mapOverviewDetailedRun, mapOverviewNode } from '@/services/taskEscortParity/overviewMapper';
 import { overviewService } from '@/services/taskEscortParity/overviewService';
+import { mapRunExecutions } from '@/services/taskEscortParity/runExecutions';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
@@ -227,4 +229,34 @@ it('marks absent launch/runtime/lineage unavailable without guessing from nodes 
   expect(document.body).not.toHaveTextContent('never-device');
   expect(within(launch).queryByText('not-launch')).not.toBeInTheDocument();
   await waitFor(() => expect(service.workflow).toHaveBeenCalledTimes(1));
+});
+
+test('the card, formal DAG, node table and default attempt follow the same current execution after a retry reset', async () => {
+  const row = (id: number, attempt: number, status: string) => ({
+    id,
+    flow_id: 'run-actual',
+    node_id: 'a',
+    node_title: '实际节点 a',
+    attempt,
+    status,
+  });
+  const old = row(10, 12, 'failed');
+  const current = row(11, 1, 'running');
+  const nodes = mapRunExecutions('run-actual', [old, current], [current]);
+  const run = mapOverviewDetailedRun({ ...wire, node_count: 1, status: 'running' });
+  expect(projectWorkflowRunCard({ run, nodes }, null)).toMatchObject({
+    progressPercent: 0,
+    nodes: [{ attempt: 1, status: 'running' }],
+  });
+  service.runDetail.mockResolvedValue({ run, nodes });
+  render(<RunDetail context={context} runId="run-actual" onBack={jest.fn()} />);
+  const dag = await screen.findByRole('button', { name: 'DAG 节点 实际节点 a' });
+  expect(dag).toHaveTextContent('运行中');
+  expect(screen.getByRole('progressbar', { name: '实际节点进度' })).toHaveAttribute('aria-valuenow', '0');
+  const table = screen.getByRole('table', { name: '节点执行记录' });
+  expect(within(table).getByText('运行中')).toBeVisible();
+  fireEvent.click(within(table).getByRole('button', { name: '实际节点 a' }));
+  const drawer = await screen.findByRole('dialog');
+  expect(within(drawer).getByRole('combobox', { name: '执行尝试' })).toHaveTextContent('第 1 次尝试');
+  expect(within(drawer).getByText('运行中')).toBeVisible();
 });

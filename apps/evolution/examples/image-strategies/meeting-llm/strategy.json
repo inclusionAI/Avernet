@@ -1,0 +1,26 @@
+{
+  "sdk": 1,
+  "id": "examples/meeting-llm",
+  "version": "1.0.0",
+  "entrypoint": "meeting_strategy:Strategy",
+  "needs": {
+    "models@1": {},
+    "candidates@1": {}
+  },
+  "mutation_capability": [
+    {
+      "gene": "skills",
+      "origin": "local",
+      "include": [
+        "meeting-actions-local"
+      ],
+      "operations": [
+        "update"
+      ]
+    }
+  ],
+  "params_schema": {
+    "type": "object",
+    "additionalProperties": false
+  }
+}

@@ -11,6 +11,9 @@ import jwt
 from injector import singleton
 
 from agentclaw.community.adapters.http.openapi_v1.dependencies import PRINCIPAL_HEADER
+from agentclaw.community.api.task.todo_artifact_query_service import (
+    TodoArtifactQueryServiceProtocol,
+)
 from agentclaw.community.api.task.todo_artifact_service import (
     TodoArtifactServiceProtocol,
 )
@@ -44,11 +47,20 @@ from agentclaw.community.core.task.todos.models import (
     TodoRecord,
     TodoStatus,
 )
+from agentclaw.community.core.task.todos.product_creation_models import (
+    EnsureProductColletResult,
+    TodoProductColletStatus,
+)
+from agentclaw.community.core.task.todos.product_creation_protocol import (
+    TodoProductCreationServiceProtocol,
+)
 from agentclaw.community.core.task.todos.source_models import (
     TodoSourceDraft,
+    TodoSourceInput,
     TodoSourceProject,
     TodoSourceWorkItem,
 )
+from agentclaw.community.core.task.todos.stage_models import TodoStageRecord
 from agentclaw.community.core.task.todos.collaboration.protocol import (
     TodoCollaborationContextRequest,
     TodoCollaborationEventRequest,
@@ -191,6 +203,17 @@ def _artifact_record(
     )
 
 
+class _FixedTodoArtifactQuery:
+    async def list_artifacts(self, **_kwargs: Any) -> tuple[TodoArtifactRecord, ...]:
+        return (_artifact_record(kind=TodoArtifactKind.FILE),)
+
+    async def read_file(self, **_kwargs: Any) -> TodoArtifactDownload:
+        return TodoArtifactDownload(
+            record=_artifact_record(kind=TodoArtifactKind.FILE),
+            payload=b"report",
+        )
+
+
 class _FixedTodoArtifacts:
     def issue_execution(self, **_kwargs: Any) -> TodoExecutionCredential:
         return TodoExecutionCredential(execution_id="todoexec_1", token="todo-token")
@@ -217,6 +240,28 @@ class _FixedTodoArtifacts:
         return TodoArtifactDownload(
             record=_artifact_record(kind=TodoArtifactKind.FILE),
             payload=b"report",
+        )
+
+
+class _FixedProductCreation:
+    """Factory for endpoint-slicing; real runtime Product calls stay isolated."""
+
+    def __init__(self, repository: _InMemoryTodos) -> None:
+        self._repository = repository
+
+    async def start_product_todo(self, **kwargs: Any) -> TodoRecord:
+        todo = self._repository.get_todo(
+            todo_id=kwargs["todo_id"],
+            actor_id=kwargs["actor_id"],
+        )
+        if todo.status is not TodoStatus.NOT_STARTED:
+            raise TodoStateConflictError("Only not-started Todos can run")
+        return _todo(status=TodoStatus.IN_PROGRESS)
+
+    async def ensure_product_collet(self, **_kwargs: Any) -> EnsureProductColletResult:
+        return EnsureProductColletResult(
+            status=TodoProductColletStatus.READY,
+            todo=_todo(status=TodoStatus.IN_PROGRESS),
         )
 
 
@@ -251,6 +296,11 @@ class _FixedTodoSources:
 
 def _bind_artifact_world(world) -> None:
     _enable_public_auth(world)
+    world.injector.binder.bind(
+        TodoArtifactQueryServiceProtocol,
+        to=_FixedTodoArtifactQuery(),
+        scope=singleton,
+    )
     world.injector.binder.bind(
         TodoArtifactServiceProtocol,
         to=_FixedTodoArtifacts(),
@@ -314,6 +364,22 @@ class _InMemoryTodos:
             raise TodoNotFoundError(f"Todo {kwargs['todo_id']} not found")
         return self.todo
 
+    def get_source_binding(self, *, todo_id: str) -> TodoSourceInput | None:
+        return None
+
+    def get_source_bindings(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, TodoSourceInput]:
+        return {}
+
+    def get_completed_at_by_todo_ids(
+        self, *, todo_ids: tuple[str, ...]
+    ) -> dict[str, datetime]:
+        return {}
+
+    def list_stages(self, *, todo_id: str) -> tuple[TodoStageRecord, ...]:
+        return ()
+
     def list_todos(self, **kwargs: Any) -> TodoPage:
         if self.todo.space_id != kwargs["space_id"]:
             return TodoPage(total=0, items=())
@@ -336,7 +402,10 @@ class _InMemoryTodos:
         return (self.todo,)[: kwargs["limit"]]
 
     def bind_context_if_pending(self, **kwargs: Any) -> TodoRecord:
-        if self.todo.status is not TodoStatus.NOT_STARTED or self.todo.collab_context_id:
+        if (
+            self.todo.status is not TodoStatus.NOT_STARTED
+            or self.todo.collab_context_id
+        ):
             raise TodoStateConflictError("Todo is not available for context binding")
         self.todo = replace(
             self.todo,
@@ -378,6 +447,11 @@ def _bind_todo_world(
     binder.bind(SpaceAccessServiceProtocol, to=_FixedSpaceAccess(), scope=singleton)
     binder.bind(BotRepository, to=_FixedBots(), scope=singleton)
     binder.bind(TodoCollaborationPort, to=collaboration, scope=singleton)
+    binder.bind(
+        TodoProductCreationServiceProtocol,
+        to=_FixedProductCreation(repository),
+        scope=singleton,
+    )
     binder.bind(
         TodoArtifactServiceProtocol,
         to=_FixedTodoArtifacts(),
@@ -521,7 +595,13 @@ def create_todo_validation_failed():
         status=200,
         json_contains={
             "code": 200000,
-            "data": [{"id": "dima-project-1", "name": "Todo Project"}],
+            "data": [
+                {
+                    "id": "dima-project-1",
+                    "name": "Todo Project",
+                    "kind": "project",
+                }
+            ],
         },
     ),
 )
@@ -553,7 +633,7 @@ def list_dima_projects_forbidden():
     scenario="list_project_work_items",
     input=CaseInput(
         path_params={"project_id": "dima-project-1"},
-        query_params={**QUERY, "query": "Import"},
+        query_params={**QUERY, "space_id": _SPACE_ID, "query": "Import"},
         headers=_principal_headers(),
     ),
     seed=_bind_source_world,
@@ -584,7 +664,7 @@ def list_dima_work_items_ok():
     scenario="wrong_user",
     input=CaseInput(
         path_params={"project_id": "dima-project-1"},
-        query_params={"user_id": "someone-else"},
+        query_params={"user_id": "someone-else", "space_id": _SPACE_ID},
         headers=_principal_headers(),
     ),
     seed=_bind_source_world,
@@ -700,12 +780,12 @@ def get_todo_not_found():
         status=200,
         json_contains={
             "code": 200000,
-            "data": {"status": "in_progress", "collab_context_id": "context_todo_1"},
+            "data": {"status": "in_progress"},
         },
     ),
 )
 def run_todo_ok():
-    """Starting attaches the B collaboration Context."""
+    """Starting prepares the Product runtime and advances the Todo."""
 
 
 @endpoint_test(

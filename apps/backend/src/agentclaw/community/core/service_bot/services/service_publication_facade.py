@@ -9,6 +9,7 @@ service.  That relation check is the IDOR boundary for publication identifiers.
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -37,6 +38,7 @@ from agentclaw.community.core.devices.models import OperatorContext
 from agentclaw.community.core.devices.services.device_instance_service import (
     BindingNotFoundError,
     BotPublishNotFoundError,
+    BotOnlinePublicationNotFoundError,
     InstanceHealthStatus,
 )
 from agentclaw.community.core.repository.protocols.bot import BotRepository
@@ -57,12 +59,16 @@ from agentclaw.community.core.service_bot.errors import (
     ServicePublicationConflictError,
     ServicePublicationLockedError,
     ServicePublicationNotFoundError,
+    ServicePublicationStaleVersionError,
     ServicePublicationUnsupportedError,
     ServicePublicationGateBlockedError,
     ServicePublicationGatePendingError,
 )
 from agentclaw.community.core.service_bot.services.bot_publish_service import (
     BotPublishService,
+)
+from agentclaw.community.core.service_bot.services.service_publication_facade_rollback_mixin import (
+    ServicePublicationFacadeRollbackMixin,
 )
 from agentclaw.community.core.service_bot.services.publish_exceptions import (
     PublishNotFoundError,
@@ -73,10 +79,15 @@ from agentclaw.community.core.service_bot.services.baas_service import BaasServi
 from agentclaw.community.core.service_bot.services.publish_approval_service import (
     PublishApprovalService,
 )
+from agentclaw.community.core.service_bot.services.publish_flow.stage_status_mixin import (
+    progress_stage_order,
+)
 from agentclaw.community.core.service_bot.services.publish_flow_service import (
     PublishFlowService,
 )
 from agentclaw.community.core.service_bot.types import (
+    PublishStage,
+    can_reset_to_draft_from_records,
     can_upgrade_publication_from_records,
 )
 from agentclaw.community.plugin_api.service_bot_eval import (
@@ -92,6 +103,7 @@ _DEPLOYING = {
     PublishStatus.VALIDATE_PUB.value,
     PublishStatus.ONLINE_PUB.value,
 }
+
 @dataclass(frozen=True)
 class _ServiceEditLockInfo:
     """Public lock projection enriched with service-draft applicability."""
@@ -103,7 +115,7 @@ class _ServiceEditLockInfo:
     need_lock: bool
 
 
-class ServicePublicationFacade:
+class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
     """One authorization and projection boundary for service publications."""
 
     def __init__(
@@ -138,6 +150,7 @@ class ServicePublicationFacade:
         owner_id: str,
         required_level: PermissionLevel = PermissionLevel.MEMBER,
         require_service: bool = True,
+        entity_id: str | None = None,
     ) -> tuple[dict[str, Any], PermissionLevel]:
         """Resolve the bot, adjudicate the caller, and return both.
 
@@ -176,7 +189,7 @@ class ServicePublicationFacade:
         """
         try:
             bot = dict(BotAddressResolver(self._bot_repo).resolve(
-                bot_id=bot_id, legacy_owner_id=owner_id,
+                bot_id=bot_id, entity_id=entity_id, legacy_owner_id=owner_id,
             ).bot)
         except BotAddressNotFoundError as exc:
             raise ServicePublicationNotFoundError("bot not found") from exc
@@ -311,6 +324,13 @@ class ServicePublicationFacade:
             actions.extend(("restart_publish", "offline"))
         elif record.status == PublishStatus.FAILED.value:
             actions.append("retry")
+            # 版本最新性守卫（宽口径）：只有 max(version, id) 的失败记录才下
+            # 发 reset_to_draft；旧失败记录是「新者胜」机制下的历史行，
+            # 翻回草稿只会产生被动作解析静默忽略的僵尸草稿
+            # （OpenSpec add-reset-draft-newer-version-guard，design D1/D2）。
+            allowed, _ = can_reset_to_draft_from_records(record, all_records)
+            if allowed:
+                actions.append("reset_to_draft")
         return actions
 
     def _project(
@@ -389,7 +409,8 @@ class ServicePublicationFacade:
         return {"bot_id": bot_id, "items": cards}
 
     def list_containers(
-        self, bot_id: str, *, actor_id: str, owner_id: str
+        self, bot_id: str, *, actor_id: str, owner_id: str,
+        allow_unpublished: bool = False,
     ) -> dict[str, Any]:
         """Return live service-Bot instances after collaborator authorization."""
         self._resolve_bot(bot_id, actor_id=actor_id, owner_id=owner_id)
@@ -398,6 +419,10 @@ class ServicePublicationFacade:
                 bot_id=bot_id,
                 health_check=True,
             )
+        except BotOnlinePublicationNotFoundError as exc:
+            if allow_unpublished:
+                return {"bot_id": bot_id, "instances": []}
+            raise ServiceContainerConflictError("service runtime is not live") from exc
         except (BotPublishNotFoundError, BindingNotFoundError) as exc:
             raise ServiceContainerConflictError("service runtime is not live") from exc
         except (DeviceServiceError, BaasServiceError) as exc:
@@ -496,7 +521,7 @@ class ServicePublicationFacade:
                 decision.reason or "local bots cannot be serviced"
             )
         result = self._publish_service.upgrade_bot_to_service(
-            bot_id=bot_id, owner_id=bot["owner_id"]
+            bot_id=bot_id, owner_id=bot["owner_id"], audit_operator_id=actor_id
         )
         record = result.get("publish_record")
         if record is None:
@@ -770,6 +795,44 @@ class ServicePublicationFacade:
             acknowledgement["ext"] = result["ext"]
         return acknowledgement
 
+    def get_publish_progress(
+        self,
+        bot_id: str,
+        publication_id: int,
+        *,
+        actor_id: str,
+        owner_id: str,
+    ) -> dict[str, Any]:
+        """Read-only BaaS publish progress for one publication.
+
+        Stage is status-driven (``progress_stage_order``) so a verify-track
+        publication can't read an online workflow and vice-versa. Within a stage
+        ``ext["restart"][stage]`` wins over ``ext["publish"][stage]`` to track a
+        restart in flight. No matching workflow id → 409.
+        """
+        _, publication, _ = self._resolve_publication(
+            bot_id,
+            publication_id,
+            actor_id=actor_id,
+            owner_id=owner_id,
+        )
+        ext = publication.ext or {}
+        restart_info = ext.get("restart", {}) or {}
+        publish_info = ext.get("publish", {}) or {}
+        baas_publish_id = None
+        for stage in progress_stage_order(publication.status):
+            baas_publish_id = restart_info.get(stage.value) or publish_info.get(stage.value)
+            if baas_publish_id:
+                break
+        if not baas_publish_id:
+            raise ServicePublicationConflictError(
+                "no BaaS publish workflow for this publication"
+            )
+        return self._flow_service.get_baas_publish_progress(
+            baas_publish_id=int(baas_publish_id),
+            include_devices=True,
+        )
+
     async def cancel_staging(
         self, bot_id: str, *, actor_id: str, owner_id: str
     ) -> dict[str, Any]:
@@ -779,7 +842,7 @@ class ServicePublicationFacade:
             actor_id=actor_id,
             owner_id=owner_id,
         )
-        result = await self._publish_service.offline_publish(record.id)
+        result = await self._publish_service.offline_publish(record.id, operator_id=actor_id)
         return self._operation(record, action="cancel_staging", result=result)
 
     async def offline(
@@ -796,7 +859,7 @@ class ServicePublicationFacade:
         )
         result: Any = None
         if not approval.should_approval:
-            result = await self._publish_service.offline_publish(record.id)
+            result = await self._publish_service.offline_publish(record.id, operator_id=actor_id)
         return self._operation(
             record, action="offline", result=result, approval=approval
         )
@@ -812,6 +875,43 @@ class ServicePublicationFacade:
         )
         result = await self._flow_service.retry(record.id, actor_id)
         return self._operation(record, action="retry", result=result.model_dump())
+
+    def reset_failed_to_draft(
+        self, bot_id: str, version: int, *, actor_id: str, entity_id: str
+    ) -> dict[str, Any]:
+        """Reset exactly one entity/version through the existing status/ext CAS."""
+        bot, level = self._resolve_bot(
+            bot_id, actor_id=actor_id, owner_id=entity_id, entity_id=entity_id
+        )
+        record = self._publish_repo.get_by_source_bot_and_version(
+            source_bot_pk=int(bot["id"]), version=version, env=get_current_env()
+        )
+        # COSEC: version is scoped to the authorized entity's immutable Bot PK.
+        if (record is None or record.source_bot_pk != bot["id"]
+                or record.source_bot_id != bot_id or record.env != get_current_env()):
+            raise ServicePublicationNotFoundError("publication not found")
+        if record.status != PublishStatus.FAILED.value:
+            raise ServicePublicationConflictError("publication is not failed")
+        self._require_draft_lock(bot_id, bot["entity_id"], actor_id)
+        # 版本最新性守卫兜底：availableActions 只是指引，显式带旧 version 的
+        # 直调仍会到达这里——非最新失败记录翻回草稿会产生被「新者胜」机制
+        # 静默忽略的僵尸草稿，与 _actions 下发口径同源拒 409
+        # （OpenSpec add-reset-draft-newer-version-guard，design D2）。
+        records = self._publish_repo.list_by_source_bot(bot["id"], get_current_env())
+        allowed, reason = can_reset_to_draft_from_records(record, records)
+        if not allowed:
+            raise ServicePublicationStaleVersionError(reason)
+        expected_ext = copy.deepcopy(record.ext)
+        ext = copy.deepcopy(record.ext or {})
+        ext["source_status"] = ""
+        try:
+            updated = self._publish_service.update_publish_status_with_ext(
+                publish_id=record.id, target_status=PublishStatus.DRAFT.value,
+                source_status=PublishStatus.FAILED.value, ext=ext, expected_ext=expected_ext,
+            )
+        except PublishNotFoundError:
+            raise ServicePublicationConflictError("publication changed") from None
+        return self._project(updated, level=level, all_records=records)
 
     def delete_initial_draft(
         self, bot_id: str, *, actor_id: str, owner_id: str

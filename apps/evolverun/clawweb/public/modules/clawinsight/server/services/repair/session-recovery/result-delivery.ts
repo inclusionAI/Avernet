@@ -52,7 +52,11 @@ export class RecoveryResultDelivery {
         return;
       }
       // Shutdown cancels remaining retry work; it does not pretend the retry budget was exhausted.
-      if (this.disposed && delay !== undefined) { this.pending.delete(delivery.key); return; }
+      if (this.disposed && delay !== undefined) {
+        logRepairEvent("session-recovery", "session_recovery_reporting", "callback_canceled", { ...context, reason: "shutdown" });
+        this.pending.delete(delivery.key); return;
+      }
+      logRepairEvent("session-recovery", "session_recovery_reporting", "callback_exhausted", { ...context, outcome: "failed" });
     }
     try {
       await this.deps.tasks.appendResultOutcome(result.task_id, result.result_version, attempt, accepted);
@@ -64,7 +68,12 @@ export class RecoveryResultDelivery {
   }
   async dispose(): Promise<void> {
     this.disposed = true;
-    for (const delivery of this.pending.values()) if (delivery.timer) clearTimeout(delivery.timer);
+    for (const delivery of this.pending.values()) if (delivery.timer) {
+      clearTimeout(delivery.timer);
+      logRepairEvent("session-recovery", "session_recovery_reporting", "callback_canceled", { environment: this.deps.environment,
+        taskId: delivery.result.task_id, eventId: delivery.result.event_id, stateVersion: delivery.result.result_version,
+        attempt: delivery.attempt, reason: "shutdown" });
+    }
     await Promise.all(this.inFlight);
     this.pending.clear();
   }

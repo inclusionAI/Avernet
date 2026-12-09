@@ -6,7 +6,7 @@
 mod common;
 mod control_support;
 use bcs_dist_model::*;
-use bcs_service_api::port::repo::distributed::{admission::*, control::*, inbox::*};
+use bcs_service_api::port::repo::distributed::{admission::*, common::StoreError, control::*, inbox::*};
 use common::*;
 use control_support::*;
 #[tokio::test]
@@ -35,7 +35,8 @@ async fn closure_cannot_complete_before_actual_archive_and_terminal_publication_
         }
     }
     let certificate = certificate.unwrap();
-    assert_eq!(certificate.completed_through, closure.journal_cut);
+    assert_eq!(certificate.closure, closure);
+    assert!(certificate.terminal_tasks > 0);
     f.store
         .record_closure_complete(f.guard().await, certificate.clone())
         .await
@@ -121,7 +122,6 @@ async fn unauthorized_close_and_fabricated_completion_are_rejected() {
     );
     let closure = f.isolate("isolate").await;
     let certificate = ClosureCertificate {
-        completed_through: closure.journal_cut,
         closure,
         terminal_tasks: 0,
         evidence_digest: Digest("forged".into()),
@@ -224,7 +224,7 @@ async fn a_new_isolation_fences_an_old_recovery_and_closes_the_actual_open_gener
     else {
         panic!()
     };
-    assert_eq!(second.journal_cut, closure.journal_cut);
+    assert_eq!(second.operation_id, RequestId("second".into()));
     assert_eq!(second.generation, 2);
     let page = f
         .control
@@ -293,7 +293,7 @@ async fn closure_rechecks_tasks_added_by_independent_finalization_after_scan_sta
 }
 
 #[tokio::test]
-async fn corrupt_progress_cursor_cannot_manufacture_a_completion_certificate() {
+async fn corrupt_checkpoint_cursor_cannot_manufacture_a_completion_certificate() {
     use bcs_store_api::document::DocumentStorePlugin;
     let f = Fixture::new().await;
     let closure = f.isolate("first").await;
@@ -303,12 +303,43 @@ async fn corrupt_progress_cursor_cannot_manufacture_a_completion_certificate() {
         .closure_progress(&f.owner.sid, &closure.operation_id)
         .unwrap();
     let mut raw = f.storage.read_document(&key).await.unwrap().unwrap();
-    raw.value["cursor"] = (closure.journal_cut + 1).into();
+    raw.value["checkpoint_cursor"] = 1.into();
     f.storage
         .replace_document(&key, raw.version, &raw.value)
         .await
         .unwrap();
-    assert!(f.control.advance_closure(&f.owner, &closure).await.is_err());
+    assert!(matches!(
+        f.control.advance_closure(&f.owner, &closure).await,
+        Err(StoreError::Invalid { code }) if code == "closure_progress_invalid"
+    ));
+}
+
+#[tokio::test]
+async fn legacy_journal_progress_is_not_reinterpreted_as_complete() {
+    use bcs_store_api::document::DocumentStorePlugin;
+    let f = Fixture::new().await;
+    let closure = f.isolate("first").await;
+    f.control.advance_closure(&f.owner, &closure).await.unwrap();
+    let key = f
+        .layout
+        .closure_progress(&f.owner.sid, &closure.operation_id)
+        .unwrap();
+    let mut raw = f.storage.read_document(&key).await.unwrap().unwrap();
+    raw.value["cursor"] = 0.into();
+    raw.value["pending"] = serde_json::Value::Null;
+    f.storage
+        .replace_document(&key, raw.version, &raw.value)
+        .await
+        .unwrap();
+    assert!(matches!(
+        f.control.advance_closure(&f.owner, &closure).await,
+        Err(StoreError::Invalid { code }) if code == "json_decode"
+    ));
+    let certificate_key = f
+        .layout
+        .closure_certificate(&f.owner.sid, &closure.operation_id)
+        .unwrap();
+    assert!(f.storage.read_document(&certificate_key).await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -501,7 +532,7 @@ async fn delayed_ordinary_commit_cannot_cross_an_isolation_recovery_cycle_at_the
     let closure = f.isolate("isolate").await;
     resume(&f, &closure, "resume").await;
     assert!(
-        matches!(f.store.commit(request).await,Err(bcs_service_api::port::repo::distributed::common::StoreError::NotApplied { code }) if code=="session_control_paused")
+        matches!(f.store.commit(request).await,Err(StoreError::NotApplied { code }) if code=="session_control_paused")
     );
 }
 

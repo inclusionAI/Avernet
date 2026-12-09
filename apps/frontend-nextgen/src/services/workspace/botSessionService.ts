@@ -40,6 +40,10 @@ export interface ChatBotView {
   realBotId: string; // 拆分 head
   ownerId?: string; // 拆分 tail(staffNo)
   displayName: string;
+  /** The API's `bot_desc`. A 我的 Bot roster entry uses it as the default
+   * role, because the description is what the operator wrote to say what the
+   * Bot is for. */
+  description?: string;
   avatarUrl?: string;
   online: boolean;
   /** bots 接口返回的原始状态(PENDING/ACTIVE/FAILED 等);视图侧对非可用态整行禁用,缺省视为可用。 */
@@ -193,7 +197,7 @@ export function withConversationSubjectParams<T extends { user_id: string; owner
   };
 }
 
-/** 按产品入口选择运行时参数；关闭 subject scope 时仍保留服务 Bot 的阶段寻址。 */
+/** 按产品入口选择运行时参数；编辑调试保留 Bot Owner 和阶段，不改写登录用户或引入好友主体。 */
 export function withBotSessionScope<T extends { user_id: string; owner_id?: string; stage?: BotIamTokenStage }>(
   bot: ChatBotView,
   userId: string,
@@ -202,8 +206,10 @@ export function withBotSessionScope<T extends { user_id: string; owner_id?: stri
 ): Omit<T, 'stage'> & { stage?: BotIamTokenStage; f_user_id?: string } {
   if (subjectScoped) return withConversationSubjectParams(bot, userId, params);
   const { stage: requestedStage, ...baseParams } = params;
+  const ownerId = params.owner_id ?? bot.ownerId;
   return {
     ...baseParams,
+    ...(ownerId ? { owner_id: ownerId } : {}),
     ...(bot.botType === 'service'
       ? { stage: requestedStage ?? resolveChatRuntimeStage(bot) }
       : {}),
@@ -408,6 +414,7 @@ function toOwnedBotView(dto: OwnedBotDto): ChatBotView {
     ownerId,
     engineOwnerId: dto.owner_entity_id,
     displayName: dto.bot_name || dto.bot_id,
+    description: (dto as { bot_desc?: string }).bot_desc || undefined,
     avatarUrl: resolveBotAvatarUrl(dto.avatar_url, dto.bot_id),
     online: dto.status === 'ACTIVE' || dto.status === 'online',
     status: dto.status,
@@ -481,7 +488,7 @@ export const botSessionService = {
       };
       const params = subjectScoped
         ? withConversationSubjectParams(bot, userId, baseParams)
-        : baseParams;
+        : withBotSessionScope(bot, userId, baseParams, false);
       const resp = await listBotSessions(bot.realBotId, params);
       const items = (resp.data?.items ?? []).map((s) => toSessionView(s, bot.botId));
       const total = resp.data?.total ?? items.length;
@@ -696,6 +703,8 @@ export const botSessionService = {
       owner_id: bot.ownerId,
       page,
       page_size: pageSize,
+      // 工坊关闭 subject scope 时也必须保留运行阶段，不能落回后端默认的 draft。
+      ...(bot.botType === 'service' ? { stage: range?.stage ?? resolveChatRuntimeStage(bot) } : {}),
       ...(range ? {
         device_uuid: range.deviceUuid,
         ...(range.stage ? { stage: range.stage } : {}),

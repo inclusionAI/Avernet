@@ -92,6 +92,9 @@ def _segments(path: str) -> list[str]:
 #: remove the ability to query across bots.
 _BOT_FREE = frozenset(
     {
+        # The Agent Coding work-items snapshot aggregates the named fleet and
+        # addresses no single Bot.
+        "aicoding",
         "all",
         "authorized",
         # The user-level delegation: the same resource name as the bot-scoped
@@ -218,6 +221,8 @@ def test_channels_uses_only_bot_first_addresses():
     channel_paths = {p for p in _paths() if "channels" in p}
     assert channel_paths == {
         "/openapi/v1/bots/{bot_id}/channels",
+        "/openapi/v1/bots/{bot_id}/channels/bcn-bindings",
+        "/openapi/v1/bots/{bot_id}/channels/bcn-bindings/{binding_id}",
         "/openapi/v1/bots/{bot_id}/channels/{channel_id}",
         "/openapi/v1/bots/{bot_id}/channels/{channel_id}/status",
     }

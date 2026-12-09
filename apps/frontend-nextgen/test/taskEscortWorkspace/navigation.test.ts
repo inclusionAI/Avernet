@@ -1,7 +1,7 @@
 import { workspacePages } from '@/domain/taskEscortWorkspace';
 import { readTaskEscortRoute, taskEscortSearch } from '@/services/taskEscortWorkspace/navigation';
 
-describe('任务护航 URL 契约', () => {
+describe('工作流 URL 契约', () => {
   it('默认真实模式及七天运行概览，未知页签与时间范围安全回退', () => {
     expect(readTaskEscortRoute('')).toEqual({ page: 'runs', period: '7d', mode: 'live' });
     expect(readTaskEscortRoute('?view=versions&period=forever&demo=true')).toEqual({

@@ -177,6 +177,7 @@ class BotRepository(
         *,
         execution_options: Optional[dict] = None,
         env: Optional[str] = None,
+        include_tenant: bool = False,
     ) -> Optional[Dict[str, Any]]:
         mark("bot.by_owner")
         with self._db.orm_session() as db:
@@ -188,9 +189,15 @@ class BotRepository(
             )
             if execution_options:
                 q = q.execution_options(**execution_options)
-            bot = q.first()
+            bots = q.limit(2).all() if include_tenant else [q.first()]
             mark("bot.by_owner.fetched")
-            return bot.to_dict() if bot else None
+            if not bots or bots[0] is None:
+                return None
+            bot = bots[0]
+            result = bot.to_dict()
+            if include_tenant and len(bots) == 1:
+                result["avernet_tenant"] = bot.avernet_tenant
+            return result
 
     def get_by_id(self, bot_id: str) -> Optional[Dict[str, Any]]:
         """Query bot by bot_id only (no owner check).

@@ -43,7 +43,10 @@ Manage every core entity lifecycle through a documented state machine:
   machine `PENDING → ACTIVE → APPROVING → …` with terminals
   `REJECTED / FAILED / SUCCESS / REVOKED` (see ADR-0005); plus per-batch
   `BatchStatus` (`PENDING → RUNNING → COMPLETED | FAILED | ROLLED_BACK`) and
-  per-record `PublishRecordResult`.
+  per-record `PublishRecordResult` (`PENDING → PROCESSING → SUCCESS | FAILED`,
+  with an operator-only `FAILED → SKIPPED` described in ADR-0019: a skipped
+  record no longer blocks its batch, while the underlying device stays
+  `FAILED`).
 - The enum docstrings — including the ASCII transition tables — are the
   authority for legal transitions; services implement exactly those tables
   (`PublishService.TRANSITIONS` maps `(status, action) → new_status`).

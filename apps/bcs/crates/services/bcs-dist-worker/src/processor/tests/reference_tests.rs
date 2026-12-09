@@ -73,7 +73,8 @@ fn candidate_with_text(length: usize) -> Checkpoint {
     let display = DisplaySnapshot {
         format_version: 1,
         units: vec![DisplayUnit {
-            node: NodeId("node".into()),
+            content_format: DisplayContentFormat::Json,
+            source: CorrelationKey("source".into()),
             artifact_id: ArtifactId("answer".into()),
             class: OutputClass::Output,
             content: serde_json::json!("x".repeat(length)),
@@ -86,6 +87,7 @@ fn candidate_with_text(length: usize) -> Checkpoint {
         result_ref: None,
     };
     let snapshot = TaskSnapshot {
+        deadline: None,
         schema_version: 1,
         scope: spec().scope,
         sid: spec().sid,
@@ -110,7 +112,7 @@ fn candidate_with_text(length: usize) -> Checkpoint {
                 id: snapshot.snapshot_event_id.unwrap(),
                 tid: task().tid,
                 body: OutputBody::Artifact {
-                    node: display.units[0].node.clone(),
+                    source: display.units[0].source.clone(),
                     artifact_id: display.units[0].artifact_id.clone(),
                     class: OutputClass::Output,
                     update: ArtifactUpdate::Upsert {
@@ -126,6 +128,8 @@ fn candidate_with_text(length: usize) -> Checkpoint {
         commit_seq: CommitSeq(1),
         consumed: None,
         tasks: VecDeque::from([task()]),
+        downstream_generation: 0,
+        pending_cancel_did: None,
         runner_state: None,
         dispatch_seq: BTreeMap::new(),
         deadlines: vec![],
@@ -156,7 +160,10 @@ fn candidate_with_text(length: usize) -> Checkpoint {
 
 #[tokio::test]
 async fn large_event_and_snapshot_are_durable_refs_before_checkpoint_submission() {
-    let refs = references(true, false).await;
+    let mut refs = references(true, false).await;
+    // This checks exact recovery from an injected lost write reply, not SQLite
+    // throughput. A 9 MiB debug-mode write and readback can exceed one second.
+    refs.timeout = Duration::from_secs(30);
     let mut candidate = candidate_with_text(9 * 1024 * 1024);
     complete_externalization(&refs, &mut candidate).await;
     let snapshot = &candidate.view_drafts[&task().tid].snapshot;
