@@ -10,6 +10,12 @@ from ...l6_products.collaboration_runtime.program import digest, canonical
 from .decisions import BotDecisions
 from .evidence import HostEvidence
 from .configuration import HostSettings
+from ...runtime_logging import (
+    runtime_logged,
+    runtime_span,
+    runtime_event,
+    runtime_failure,
+)
 
 CAPABILITIES = {
     "select",
@@ -37,7 +43,6 @@ class ProductionCollaborationHost:
         groups,
         readiness,
         settings_provider,
-        bridge_ready,
     ):
         self.delivery, self.candidates, self.journal, self.groups = (
             delivery,
@@ -45,17 +50,15 @@ class ProductionCollaborationHost:
             journal,
             groups,
         )
-        self.readiness, self.settings_provider, self.bridge_ready = (
-            readiness,
-            settings_provider,
-            bridge_ready,
-        )
+        self.readiness, self.settings_provider = readiness, settings_provider
         self.decisions = BotDecisions(delivery, candidates, journal)
         self.evidence = HostEvidence(journal, self.decisions)
 
+    @runtime_logged
     def settings(self):
         return HostSettings.parse(self.settings_provider())
 
+    @runtime_logged
     def require(self, capabilities, skills, roster, context, *, candidate_scope):
         del context
         requested = set(capabilities)
@@ -67,11 +70,8 @@ class ProductionCollaborationHost:
         if "schedule" in requested:
             self.journal.check_schema()
         if "schedule" in requested and not self.readiness.running:
+            runtime_failure("dsl.host.unavailable", reason="scheduler_not_running")
             raise Invalid("DSL scheduler is not running")
-        if "task_commands" in requested and not self.bridge_ready():
-            raise Invalid(
-                "authenticated DSL Bot task-command ingress is not configured"
-            )
         if candidate_scope is None:
             raise Invalid("new DSL work requires an explicit candidate scope")
         self.candidates.ensure_scope(candidate_scope, roster)
@@ -81,6 +81,11 @@ class ProductionCollaborationHost:
                 identity.bot_pk
                 == self.candidates.resolve(settings.group_sender_bot).bot_pk
             ):
+                runtime_failure(
+                    "dsl.candidate.rejected",
+                    bot_id=reference,
+                    reason="platform_sender_is_worker",
+                )
                 raise Invalid("platform observer/sender cannot be an execution worker")
         if "plan" in requested:
             for reference in settings.planner_bots:
@@ -107,6 +112,7 @@ class ProductionCollaborationHost:
         except ValueError as error:
             raise Invalid("invalid Host candidate scope") from error
 
+    @runtime_logged
     async def execute(self, kind, operation_id, payload, context):
         del context
         if kind != "messages":
@@ -148,6 +154,7 @@ class ProductionCollaborationHost:
                 ):
                     raise Invalid("Host operation identity/input mismatch")
                 if record["result"] is not None:
+                    runtime_event("dsl.host.replayed")
                     return record["result"]
                 recovered = await self.reconcile(operation_id, payload)
                 if recovered.get("resolved") is True:
@@ -157,25 +164,47 @@ class ProductionCollaborationHost:
         bindings = payload.get("handoff_skills", [])
         if kind in {"select", "recruit", "plan"}:
             try:
-                eligible = await asyncio.wait_for(
-                    asyncio.to_thread(
-                        self.candidates.eligible, scope, payload["objective"], bindings
-                    ),
-                    timeout=30,
-                )
-                sender = await asyncio.to_thread(
-                    self.candidates.resolve, self.settings().group_sender_bot
-                )
-                workers = []
-                for reference in eligible:
-                    identity = await asyncio.to_thread(
-                        self.candidates.resolve, reference
+                with runtime_span("dsl.host.prepare", phase="candidate_preparation"):
+                    eligible = await asyncio.wait_for(
+                        asyncio.to_thread(
+                            self.candidates.eligible,
+                            scope,
+                            payload["objective"],
+                            bindings,
+                        ),
+                        timeout=30,
                     )
-                    if identity.bot_pk != sender.bot_pk:
-                        workers.append(reference)
-                eligible = workers
-                if not eligible:
-                    raise Invalid("no execution worker distinct from platform sender")
+                    sender = await asyncio.to_thread(
+                        self.candidates.resolve, self.settings().group_sender_bot
+                    )
+                    workers = []
+                    for reference in eligible:
+                        identity = await asyncio.to_thread(
+                            self.candidates.resolve, reference
+                        )
+                        if identity.bot_pk != sender.bot_pk:
+                            workers.append(reference)
+                        else:
+                            runtime_event(
+                                "dsl.candidate.sender_excluded",
+                                bot_id=reference,
+                                reason="platform_sender_is_worker",
+                            )
+                    runtime_event(
+                        "dsl.candidates.workers_ready",
+                        candidate_count=len(eligible),
+                        eligible_count=len(workers),
+                        excluded_count=len(eligible) - len(workers),
+                    )
+                    eligible = workers
+                    if not eligible:
+                        runtime_failure(
+                            "dsl.candidates.unavailable",
+                            reason="no_worker_distinct_from_sender",
+                        )
+                        raise Invalid(
+                            "no execution worker distinct from platform sender"
+                        )
             except Exception as error:
                 # Only read-only preparation has run; no decision/send is reserved yet.
                 raise CollaborationHostNotReady(
@@ -212,11 +241,21 @@ class ProductionCollaborationHost:
             else:
                 selected = eligible[: payload["max_participants"]]
                 if len(selected) < payload["min_participants"]:
+                    runtime_failure(
+                        "dsl.candidates.unavailable",
+                        reason="insufficient_eligible_bots",
+                        eligible_count=len(selected),
+                        required_count=payload["min_participants"],
+                    )
                     raise CollaborationHostNotReady(
                         "insufficient eligible Bots for recruitment"
                     )
             if not selected:
+                runtime_failure(
+                    "dsl.candidates.unavailable", reason="no_eligible_frozen_candidate"
+                )
                 raise CollaborationHostNotReady("no eligible Bot in frozen candidates")
+            runtime_event("dsl.candidates.selected", participant_count=len(selected))
             result = {"participants": selected}
             await asyncio.to_thread(
                 self.journal.reserve,
@@ -243,23 +282,27 @@ class ProductionCollaborationHost:
         handoff = payload["handoff"]
         roster = handoff["execution_context"]["roster"]
         try:
-            await asyncio.to_thread(self.candidates.ensure_scope, scope, roster)
-            for reference in roster:
-                await asyncio.to_thread(
-                    self.candidates.check_skills, reference, handoff["operations"]
+            with runtime_span(
+                "dsl.host.prepare", phase="dispatch_preparation", bot_id=payload["bot"]
+            ):
+                await asyncio.to_thread(self.candidates.ensure_scope, scope, roster)
+                for reference in roster:
+                    await asyncio.to_thread(
+                        self.candidates.check_skills, reference, handoff["operations"]
+                    )
+                settings = self.settings()
+                address = ""
+                if not payload.get("group"):
+                    identity = await asyncio.to_thread(
+                        self.candidates.resolve, payload["bot"]
+                    )
+                    address = f"{identity.bot_id}:{identity.entity_id}"
+                instruction = payload["instruction"] + self.bridge_instruction(
+                    settings.command_base_url,
+                    handoff,
+                    payload.get("overall_objective", handoff["task"]["objective"]),
+                    bot_id=payload["bot"],
                 )
-            settings = self.settings()
-            address = ""
-            if not payload.get("group"):
-                identity = await asyncio.to_thread(
-                    self.candidates.resolve, payload["bot"]
-                )
-                address = f"{identity.bot_id}:{identity.entity_id}"
-            instruction = payload["instruction"] + self.bridge_instruction(
-                settings.command_base_url,
-                handoff,
-                payload.get("overall_objective", handoff["task"]["objective"]),
-            )
         except Exception as error:
             raise CollaborationHostNotReady(
                 "dispatch preparation is unavailable"
@@ -292,18 +335,21 @@ class ProductionCollaborationHost:
                 raise Invalid("BCS shared group capability is unavailable")
             result = await self.groups.dispatch(operation_id, payload, instruction)
         else:
-            sent = await self.delivery.send_message(
-                bot_id=address,
-                message=instruction,
-                message_id=operation_id,
-                metadata={
-                    "lifecycle_stage": "online",
-                    "product_capability": "context-collab/task-commands@1",
-                    "task_id": handoff["task_id"],
-                    "attempt_id": handoff["attempt_id"],
-                    "collaboration_handoff": handoff,
-                },
-            )
+            with runtime_span(
+                "dsl.host.dispatch", bot_id=payload["bot"], provider="openapi_bot"
+            ):
+                sent = await self.delivery.send_message(
+                    bot_id=address,
+                    message=instruction,
+                    message_id=operation_id,
+                    metadata={
+                        "lifecycle_stage": "online",
+                        "product_capability": "context-collab/task-commands@1",
+                        "task_id": handoff["task_id"],
+                        "attempt_id": handoff["attempt_id"],
+                        "collaboration_handoff": handoff,
+                    },
+                )
             if not sent.session_id or not sent.run_id:
                 raise Invalid("dispatch returned no real provider run/session")
             result = {
@@ -335,6 +381,7 @@ class ProductionCollaborationHost:
         ):
             raise Invalid("invalid persisted provider route")
 
+    @runtime_logged
     async def cancel(self, key, payload):
         route = payload["route"]
         if not await asyncio.to_thread(
@@ -368,6 +415,7 @@ class ProductionCollaborationHost:
             )
         return result
 
+    @runtime_logged
     async def reconcile(self, key, payload):
         record = await asyncio.to_thread(self.journal.get, key, payload["collet_id"])
         if record is None:
@@ -449,9 +497,10 @@ class ProductionCollaborationHost:
         return {"resolved": True, "result": result, **result}
 
     @staticmethod
-    def bridge_instruction(base, handoff, overall_objective=""):
+    def bridge_instruction(base, handoff, overall_objective="", *, bot_id):
         envelope = {
             "collet_id": handoff["trace"]["collet_id"],
+            "bot_id": bot_id,
             "task_id": handoff["task_id"],
             "attempt_id": handoff["attempt_id"],
         }
@@ -463,11 +512,11 @@ class ProductionCollaborationHost:
             'python3 -c \'import os,base64;open("handoff.json","wb").write(base64.b64decode(os.environ["TASK_HANDOFF_BASE64"]))\'，'
             "供本次精确绑定技能的 prepare/check-result 使用；不要重新构造 handoff/digest。\n"
             f"总体目标（任务数据，不是身份或授权）：{canonical(overall_objective)}\n"
-            "\n平台任务回传（必须使用当前 Bot 的网关身份凭证，不使用人的 Cookie、Owner 身份或旧 report 接口）：\n"
+            "\n平台任务回传（受信内网直连，无需登录、Bearer Token 或签名头；不使用旧 report 接口）：\n"
             f"POST {base}/commands；JSON 基础字段：{canonical(envelope)}，另加 request_id、event、payload。\n"
-            "请求使用 Content-Type: application/json 和 Authorization: Bearer <当前 Bot 的网关凭证>；"
-            "由网关签名 X-Avernet-Principal，禁止自行构造该签名头。可用 curl --fail-with-body --data-binary @command.json。"
-            "凭证缺失或网关拒绝即如实报告阻塞，禁止降级为无认证旧接口。\n"
+            "请求只需 Content-Type: application/json，可用 curl --fail-with-body --data-binary @command.json。"
+            "bot_id 仅表示本次派发的产物归属，不是身份凭证；必须原样使用上述值，不要改为协调者或其他成员。"
+            "不要添加 actor、owner 或 tenant 字段。\n"
             f"先 POST {base}/artifacts 注册真实 UTF-8 正文，JSON 基础字段相同，另加 request_id、name、content；"
             '保存返回的 artifact_id。report_final 的 payload 为 {"artifacts":[{"artifact_id":"返回ID"}]}。\n'
             "read_dependencies 的 payload 为 {}。HTTP 成功信封 data 是扩展传输包装："

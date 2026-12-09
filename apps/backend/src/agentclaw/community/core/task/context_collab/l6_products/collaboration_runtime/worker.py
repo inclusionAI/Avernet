@@ -14,6 +14,7 @@ from ...errors import (
     ContextCollabVersionConflict as Conflict,
 )
 from .interpreter import tick, _roster, append_plan, FINAL
+from ...runtime_logging import runtime_logged, runtime_span, runtime_event
 from ...g1_secure_govern.actor_context import ActorContext
 from ...g1_secure_govern.candidate_scope import CandidateScopePolicy, snapshot_binding
 from ...l2_agent_network.network_refs import PrincipalRef
@@ -31,6 +32,7 @@ class CollaborationWorker:
         self.candidate_scopes = candidate_scopes or CandidateScopePolicy({})
         self.worker_id = uuid4().hex
 
+    @runtime_logged
     async def run_once(self, limit=20):
         """Explicit scheduler entry point; no hidden threads or owner impersonation."""
         identities = await asyncio.to_thread(self.store.pending, limit)
@@ -42,6 +44,7 @@ class CollaborationWorker:
             processed += await self.drive(identity, actor, limit=limit)
         return processed
 
+    @runtime_logged
     async def drive(self, collet_id, actor, limit=20):
         if type(limit) is not int or not 1 <= limit <= 100:
             raise Invalid("invalid collaboration worker batch limit")
@@ -53,89 +56,111 @@ class CollaborationWorker:
             )
             if work is None:
                 break
-            host = self.candidate_scopes.host(
-                self.host, work["scope_snapshot"], work["scope_owner"]
-            )
-            try:
-                await asyncio.to_thread(
-                    host.require,
-                    tuple(work["capabilities"]),
-                    work["skills"],
-                    work["roster"],
-                    actor,
+            with runtime_span(
+                "dsl.worker.operation",
+                kind=work["kind"],
+                operation_id=work["operation_id"],
+                attempt_id=work.get("attempt_id"),
+                bot_id=work.get("bot"),
+                task_id=work["payload"].get("handoff", {}).get("task_id"),
+            ):
+                host = self.candidate_scopes.host(
+                    self.host, work["scope_snapshot"], work["scope_owner"]
                 )
-                if work["kind"] in {"plan", "select", "recruit", "group", "dispatch"}:
+                try:
+                    with runtime_span("dsl.worker.preflight", phase="preflight"):
+                        await asyncio.to_thread(
+                            host.require,
+                            tuple(work["capabilities"]),
+                            work["skills"],
+                            work["roster"],
+                            actor,
+                        )
+                        if work["kind"] in {
+                            "plan",
+                            "select",
+                            "recruit",
+                            "group",
+                            "dispatch",
+                        }:
+                            await asyncio.to_thread(
+                                host.check_selection, work["payload"], refresh=False
+                            )
+                except Exception:
+                    # Preflight is side-effect free: no provider call has occurred.
                     await asyncio.to_thread(
-                        host.check_selection, work["payload"], refresh=False
+                        self.store.mutate,
+                        collet_id,
+                        actor,
+                        "dispatch",
+                        lambda s: self._release(s, work),
                     )
-            except Exception:
-                # Preflight is side-effect free: no provider call has occurred.
-                await asyncio.to_thread(
-                    self.store.mutate,
-                    collet_id,
-                    actor,
-                    "dispatch",
-                    lambda s: self._release(s, work),
-                )
-                raise
-            try:
-                result = await asyncio.wait_for(
-                    host.execute(
-                        work["kind"], work["operation_id"], work["payload"], actor
-                    ),
-                    timeout=60,
-                )
-            except CollaborationHostNotReady:
-                await asyncio.to_thread(
-                    self.store.mutate,
-                    collet_id,
-                    actor,
-                    "dispatch",
-                    lambda s: self._release(s, work),
-                )
-                raise
-            except asyncio.CancelledError:
-                await asyncio.to_thread(
-                    self.store.mutate,
-                    collet_id,
-                    actor,
-                    "dispatch",
-                    lambda s: self._unknown(s, work),
-                )
-                raise
-            except Exception:
-                # An exception after a claim cannot establish that a provider did
-                # not receive the request. Preserve UNKNOWN, not an automatic retry.
-                await asyncio.to_thread(
-                    self.store.mutate,
-                    collet_id,
-                    actor,
-                    "dispatch",
-                    lambda s: self._unknown(s, work),
-                )
-                raise
-            try:
-                await asyncio.to_thread(
-                    self.store.mutate,
-                    collet_id,
-                    actor,
-                    "dispatch",
-                    lambda s: self._finish(s, work, result),
-                )
-            except Invalid:
-                # Invalid provider data rolls back the business transition. Persist
-                # uncertainty in a separate UoW, then propagate the validation error.
-                await asyncio.to_thread(
-                    self.store.mutate,
-                    collet_id,
-                    actor,
-                    "dispatch",
-                    lambda s: self._unknown(s, work, result),
-                )
-                raise
-            processed += 1
+                    raise
+                try:
+                    with runtime_span("dsl.worker.execute", phase="execute"):
+                        result = await asyncio.wait_for(
+                            host.execute(
+                                work["kind"],
+                                work["operation_id"],
+                                work["payload"],
+                                actor,
+                            ),
+                            timeout=60,
+                        )
+                except CollaborationHostNotReady:
+                    await asyncio.to_thread(
+                        self.store.mutate,
+                        collet_id,
+                        actor,
+                        "dispatch",
+                        lambda s: self._release(s, work),
+                    )
+                    raise
+                except asyncio.CancelledError:
+                    await asyncio.to_thread(
+                        self.store.mutate,
+                        collet_id,
+                        actor,
+                        "dispatch",
+                        lambda s: self._unknown(s, work),
+                    )
+                    raise
+                except Exception:
+                    # An exception after a claim cannot establish that a provider did
+                    # not receive the request. Preserve UNKNOWN, not an automatic retry.
+                    await asyncio.to_thread(
+                        self.store.mutate,
+                        collet_id,
+                        actor,
+                        "dispatch",
+                        lambda s: self._unknown(s, work),
+                    )
+                    raise
+                try:
+                    with runtime_span("dsl.worker.commit", phase="commit"):
+                        await asyncio.to_thread(
+                            self.store.mutate,
+                            collet_id,
+                            actor,
+                            "dispatch",
+                            lambda s: self._finish(s, work, result),
+                        )
+                except Invalid:
+                    # Invalid provider data rolls back the business transition. Persist
+                    # uncertainty in a separate UoW, then propagate the validation error.
+                    await asyncio.to_thread(
+                        self.store.mutate,
+                        collet_id,
+                        actor,
+                        "dispatch",
+                        lambda s: self._unknown(s, work, result),
+                    )
+                    raise
+                runtime_event("dsl.worker.operation_committed")
+                processed += 1
         return processed
 
+    @runtime_logged
     async def recover_unknown(self, collet_id, actor, limit):
         """Read original provider facts after restart; never resend an UNKNOWN.
 
@@ -496,6 +521,7 @@ class CollaborationWorker:
             record["op"] = None
         tick(state)
 
+    @runtime_logged
     async def reconcile_delivery(self, collet_id, attempt_id, bot, actor):
         state = await asyncio.to_thread(self.store.read, collet_id, actor)
         dispatch = state.dispatches.get(attempt_id)
@@ -534,6 +560,7 @@ class CollaborationWorker:
         )
         return {"resolved": True}
 
+    @runtime_logged
     async def reconcile_operation(self, collet_id, invocation_key, actor):
         """Recover a planner/recruit/group result by its original operation key."""
         state = await asyncio.to_thread(self.store.read, collet_id, actor)
@@ -574,6 +601,7 @@ class CollaborationWorker:
         )
         return {"resolved": True}
 
+    @runtime_logged
     async def reconcile_cancel(self, collet_id, attempt_id, bot, actor):
         state = await asyncio.to_thread(self.store.read, collet_id, actor)
         dispatch = state.dispatches.get(attempt_id)

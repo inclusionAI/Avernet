@@ -4,10 +4,15 @@ import asyncio
 from datetime import datetime, timezone
 
 from agentclaw.community.kernel.lifecycle import LifecycleBase
-from agentclaw.community.log import get_logger
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
 from ...errors import ContextCollabValidationError as Invalid
+from ...runtime_logging import (
+    runtime_logged,
+    runtime_span,
+    runtime_event,
+    runtime_failure,
+)
 from ...g1_secure_govern.actor_context import (
     ActorContext,
     current_actor_context,
@@ -25,7 +30,6 @@ from ..collaboration_dsl.options import CollaborationOptions
 from .mode_prediction import VERSIONS, fallback_prediction, parse_prediction
 from .pending_modes import PendingModeRepository, PENDING_ENGINE
 
-logger = get_logger()
 _PREDICTION_TIMEOUT = 180
 
 
@@ -41,6 +45,7 @@ class PlatformAutoService(LifecycleBase):
         self._pump_after_ids = {}
         self._recover_lock = asyncio.Lock()
 
+    @runtime_logged
     async def create(
         self,
         profile_id,
@@ -66,6 +71,7 @@ class PlatformAutoService(LifecycleBase):
             options.request_id if options else None,
             candidate_scope_binding,
         )
+        runtime_event("mode_decision.pending_created", collet_id=identity)
         self._launch(identity)
         return CollaborationCollet(
             identity,
@@ -94,6 +100,7 @@ class PlatformAutoService(LifecycleBase):
 
         task.add_done_callback(done)
 
+    @runtime_logged
     async def _pump(self, scope, limit):
         try:
             page_size = min(limit, 100)
@@ -113,15 +120,16 @@ class PlatformAutoService(LifecycleBase):
                 try:
                     await self.runtime.worker.drive(identity, actor, limit=page_size)
                 except Exception as exc:
-                    logger.warning(
-                        "CONTEXT_COLLAB_ERROR, dsl.pump_failed collet_id=%d error_type=%s",
-                        identity,
-                        type(exc).__name__,
+                    runtime_failure(
+                        "dsl.pump_failed",
+                        exc,
+                        recoverable=True,
+                        collet_id=identity,
+                        phase="drive",
                     )
         except Exception as exc:
-            logger.warning(
-                "CONTEXT_COLLAB_ERROR, dsl.pump_failed error_type=%s",
-                type(exc).__name__,
+            runtime_failure(
+                "dsl.pump_failed", exc, recoverable=True, phase="pending_scan"
             )
         finally:
             self._pump_scopes.discard(scope)
@@ -137,72 +145,84 @@ class PlatformAutoService(LifecycleBase):
             async with self._slots:
                 await self.resolve(identity, recovery=recovery, now=now)
         except Exception as exc:
-            logger.warning(
-                "CONTEXT_COLLAB_ERROR, mode_decision.failed collet_id=%d error_type=%s",
-                identity,
-                type(exc).__name__,
+            runtime_failure(
+                "mode_decision.failed", exc, recoverable=True, collet_id=identity
             )
 
     async def resolve(self, identity, *, recovery=False, now=None):
-        work = await asyncio.to_thread(
-            self.repository.claim,
-            identity,
-            now or datetime.now(timezone.utc),
-            recovery=recovery,
-        )
-        if work is None:
-            return
-        profile_id, content, pending, actor = work
-        fence = pending["fence"]
-        try:
-            with actor_context_scope(actor):
-                await asyncio.to_thread(
-                    self.runtime.candidate_scopes.resolve,
-                    snapshot_binding({**pending, "platform_auto": True}),
-                    actor,
-                )
-                selected = pending["selection"]
-                if selected is None:
-                    failure = ""
-                    try:
-                        value = await asyncio.wait_for(
-                            self.predictor.predict(content, actor),
-                            timeout=_PREDICTION_TIMEOUT,
-                        )
-                        selected = parse_prediction(value)
-                    except Exception as exc:
-                        selected, failure = fallback_prediction(), type(exc).__name__
-                    if not await asyncio.to_thread(
-                        self.repository.decide,
-                        identity,
-                        fence,
-                        selected,
-                        actor,
-                        failure,
-                    ):
-                        return
-                options = CollaborationOptions(
-                    {
-                        "kind": "template",
-                        "origin": "system",
-                        "template_id": selected["template_id"],
-                        "template_version": VERSIONS[selected["template_id"]],
-                        "parameters": selected["parameters"],
-                    },
-                    "todo",
-                    {},
-                )
-                await self.runtime.create_collet(
-                    profile_id, content, options, _pending=(identity, fence)
-                )
-                # Committed intents are durable before the first external effect.
-                await self.runtime.worker.drive(identity, actor)
-        except Exception as exc:
-            await asyncio.to_thread(
-                self.repository.failed, identity, fence, actor, type(exc).__name__
+        with runtime_span("mode_decision.resolve", collet_id=identity):
+            work = await asyncio.to_thread(
+                self.repository.claim,
+                identity,
+                now or datetime.now(timezone.utc),
+                recovery=recovery,
             )
-            raise
+            if work is None:
+                return
+            profile_id, content, pending, actor = work
+            fence = pending["fence"]
+            try:
+                with actor_context_scope(actor):
+                    await asyncio.to_thread(
+                        self.runtime.candidate_scopes.resolve,
+                        snapshot_binding({**pending, "platform_auto": True}),
+                        actor,
+                    )
+                    selected = pending["selection"]
+                    if selected is None:
+                        failure = ""
+                        try:
+                            value = await asyncio.wait_for(
+                                self.predictor.predict(content, actor),
+                                timeout=_PREDICTION_TIMEOUT,
+                            )
+                            selected = parse_prediction(value)
+                        except Exception as exc:
+                            runtime_failure(
+                                "mode_decision.fallback",
+                                exc,
+                                recoverable=True,
+                                reason="mode_prediction_failed",
+                            )
+                            selected, failure = (
+                                fallback_prediction(),
+                                type(exc).__name__,
+                            )
+                        if not await asyncio.to_thread(
+                            self.repository.decide,
+                            identity,
+                            fence,
+                            selected,
+                            actor,
+                            failure,
+                        ):
+                            return
+                    runtime_event(
+                        "mode_decision.selected", template_id=selected["template_id"]
+                    )
+                    options = CollaborationOptions(
+                        {
+                            "kind": "template",
+                            "origin": "system",
+                            "template_id": selected["template_id"],
+                            "template_version": VERSIONS[selected["template_id"]],
+                            "parameters": selected["parameters"],
+                        },
+                        "todo",
+                        {},
+                    )
+                    await self.runtime.create_collet(
+                        profile_id, content, options, _pending=(identity, fence)
+                    )
+                    # Committed intents are durable before the first external effect.
+                    await self.runtime.worker.drive(identity, actor)
+            except Exception as exc:
+                await asyncio.to_thread(
+                    self.repository.failed, identity, fence, actor, type(exc).__name__
+                )
+                raise
 
+    @runtime_logged
     async def recover_due(self, now, limit):
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise Invalid("invalid pending-mode recovery batch limit")

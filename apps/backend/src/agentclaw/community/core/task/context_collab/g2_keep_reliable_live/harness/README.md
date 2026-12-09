@@ -267,7 +267,8 @@ The lifecycle scheduler shares running readiness with the
 [production DSL Host](../../l6_products/collaboration_host/README.md). Startup
 sets readiness only after creating the actual loop; shutdown clears it before
 cancellation. Admission requires that evidence plus schema/configuration,
-provider ports, exact observed skills and the signed Bot bridge. A DI binding
+provider ports, exact observed skills and the trusted-network task bridge.
+A Gateway signing key is not a prerequisite for this direct Backend ingress. A DI binding
 alone is not scheduler readiness. The existing mode-recovery tick also pumps
 DSL intents and reconciles original UNKNOWN operations before claiming new work.
 Per-Collet failures remain isolated by the pump; failed persistence writes are

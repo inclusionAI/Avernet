@@ -86,7 +86,7 @@ async def test_three_system_modes_complete_with_native_host_sql_and_http(
 
 
 @pytest.mark.asyncio
-async def test_actual_shared_group_and_authenticated_member_evidence(production):
+async def test_actual_shared_group_and_attributed_member_evidence(production):
     h = production
     collet = await create(
         h,
@@ -179,9 +179,8 @@ def test_readiness_and_exact_skill_version_fail_closed(production):
     with pytest.raises(Invalid, match="scheduler"):
         h.host.require(*args, candidate_scope=CandidateScope("allowlist", ("bot-a",)))
     h.host.readiness.running = True
-    h.host.bridge_ready = lambda: False
-    with pytest.raises(Invalid, match="ingress"):
-        h.host.require(*args, candidate_scope=CandidateScope("allowlist", ("bot-a",)))
+    # Internal task ingress does not depend on a Gateway signing key.
+    h.host.require(*args, candidate_scope=CandidateScope("allowlist", ("bot-a",)))
     with pytest.raises(Invalid, match="exact"):
         h.candidates.check_skills(
             "bot-a",
@@ -535,6 +534,10 @@ async def test_group_handoff_remains_exact_despite_mentions(production):
     assert instruction.count("@") == 1
     assert "data.dependencies" in instruction
     assert "总体目标" in instruction
+    bot_id = next(iter(dispatch["members"]))
+    assert '"bot_id":"' + bot_id + '"' in instruction
+    assert "无需登录" in instruction
+    assert "Authorization:" not in instruction
 
 
 @pytest.mark.asyncio
