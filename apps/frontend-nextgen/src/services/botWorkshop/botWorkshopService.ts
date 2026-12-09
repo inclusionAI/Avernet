@@ -1,6 +1,5 @@
 import { getCapabilities } from '@/capabilities';
 import type { LocalBotAuthorizationRequest } from '@/domain/botWorkshop';
-import { restartPublishStageOf } from '@/domain/botWorkshop';
 import {
   copyBot,
   createBot,
@@ -27,7 +26,6 @@ import { runAfterCreateActions } from './agentCodingAfterCreateService';
 import { agentCodingTemplateService, type AgentCodingTemplate } from './agentCodingTemplateService';
 import { botAvatarService } from './botAvatarService';
 import { personalCreateSpace, toBotCreateRequest, validateBotCreate } from './botCreatePolicy';
-import { botEditorService } from './botEditorService';
 import { mapBotDto, mapBotList } from './botMapper';
 import type { BotRestartResponse } from './botRestartTracking';
 import { localBotService } from './localBotService';
@@ -375,16 +373,6 @@ export const botWorkshopService = {
   },
   async refetchEngine(id: string) {
     await refetchBotEngine(id);
-  },
-  /**
-   * 重启发布的服务 runtime（`POST /bots/{id}/lifecycle/restart`，复用 botEditorService 既有封装）。
-   * 动作名即路由键：`restart_publish` 只在服务预发/上线卡由后端授权，stage 推导收敛在
-   * `restartPublishStageOf`（domain 单一事实源，确认弹窗文案同源消费）。
-   */
-  async restartPublish(bot: BotDomain) {
-    const stage = restartPublishStageOf(bot.lifecycle);
-    if (!stage) throw new Error('当前发布状态不支持重启发布');
-    await botEditorService.restartLifecycle(bot.id, stage, bot.ownerId);
   },
   async enableService(id: string) {
     await upgradeBotToService(id);

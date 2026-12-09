@@ -36,7 +36,6 @@ jest.mock('@/services/botWorkshop', () => ({
     list: jest.fn(),
     remove: jest.fn(),
     getCreateSpaces: jest.fn(() => []),
-    restartPublish: jest.fn(),
   },
   getBotActionAvailability: jest.fn(() => []),
 }));
@@ -44,15 +43,13 @@ jest.mock('@/services/botWorkshop/botManagementActionService', () => ({
   botManagementActionService: {
     run: jest.fn((action: string, bot: BotDomain) => {
       const { botWorkshopService: service } = jest.requireMock('@/services/botWorkshop') as {
-        botWorkshopService: { remove: jest.Mock; restartPublish: jest.Mock };
+        botWorkshopService: { remove: jest.Mock };
       };
       if (action === 'delete') return service.remove(bot);
-      if (action === 'restart_publish') return service.restartPublish(bot);
       return Promise.resolve();
     }),
     successMessage: jest.fn((action: string) => {
       if (action === 'delete') return 'Bot 已删除';
-      if (action === 'restart_publish') return '重启发布已提交';
       return '操作已提交';
     }),
   },

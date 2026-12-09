@@ -100,6 +100,24 @@ test('发布单状态格「重新发布」按记录阶段调用重启并刷新�
   expect(botEditorService.restartLifecycle).toHaveBeenCalledWith(bot.id, 'online', bot.ownerId);
 });
 
+test('TeClaw 服务 Bot 不展示必然失败的「重新发布」入口', async () => {
+  const teclawBot = mapBotDto({
+    bot_id: 'bot-1',
+    card_id: 'bot-1:17',
+    publication_version: 2,
+    bot_name: '服务 Bot',
+    bot_type: 'service',
+    kind: 'service',
+    engine: 'teclaw',
+    display_state: 'service_online',
+  }).item;
+  setup(teclawBot);
+  await openMenu();
+  // 后端按发布状态下发 restart_publish 不区分引擎；渲染层对 TeClaw 收起。
+  expect(screen.queryByRole('button', { name: '重新发布' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '下线' })).toBeInTheDocument();
+});
+
 test('加载失败允许重试，空操作显示原因', async () => {
   load.mockRejectedValueOnce(new Error('network'));
   setup();

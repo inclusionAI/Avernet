@@ -131,10 +131,18 @@ async def test_explicit_new_published_attempt_does_not_reuse_failed_receipt(publ
     baas.post_bots_api.side_effect = lambda **kw: execute(kw['payload']['cmd'])
     build.upgrade_async = AsyncMock(return_value={'success': True, 'publish_id': 902})
     assert (await svc.execute_restart(1, 'online', 'operator', operation_id=second))['success']
-    assert record.status == 'success'
+    # A submitted restart parks the record in the deploying status (AC1/AC3);
+    # the restart sync then returns it to the stable success status.
+    assert record.status == 'online_pub'
     assert record.ext['unrelated'] == {'keep': True}
     assert record.ext['restart']['custom'] == {'keep': [1, 2]}
     assert resolve_published_status_ext(record, progress={'status': 'SUCCESS'})['aicoding']['restart']['status'] == 'SUCCEEDED'
+    svc.get_baas_publish_progress = Mock(return_value={'status': 'SUCCESS'})
+    svc._activate_binding = Mock()
+    svc._refresh_provider_mcp_after_success = Mock()
+    svc.refresh_publish_handle = Mock()
+    assert svc.sync_restart_progress(1).ext['aicoding']['restart']['status'] == 'SUCCEEDED'
+    assert record.status == 'success'
 
 
 @pytest.mark.parametrize('engine', ['openclaw', 'hermes', 'moltis', 'teclaw', None])

@@ -2,7 +2,6 @@ import { defaultCapabilities, extendCapabilities } from '@/capabilities';
 import { createBot, getBot, listBotInventory, pollBotAuthStatus, restartBot } from '@/services/backendApi/bots/botController';
 import { BackendRequestError } from '@/services/backendApi/httpClient';
 import { botAvatarService } from '@/services/botWorkshop/botAvatarService';
-import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { mapBotDto } from '@/services/botWorkshop/botMapper';
 import { botWorkshopService } from '@/services/botWorkshop/botWorkshopService';
 import { afterEach, describe, expect, test } from '@jest/globals';
@@ -14,9 +13,6 @@ jest.mock('@/services/backendApi/bots/botController', () => ({
   pollBotAuthStatus: jest.fn(),
   restartBot: jest.fn(),
 }));
-jest.mock('@/services/botWorkshop/botEditorService', () => ({
-  botEditorService: { restartLifecycle: jest.fn() },
-}));
 jest.mock('@/services/botWorkshop/botAvatarService', () => ({
   botAvatarService: { get: jest.fn(), save: jest.fn() },
 }));
@@ -26,9 +22,6 @@ const mockedGetBot = getBot as jest.MockedFunction<typeof getBot>;
 const mockedListBotInventory = listBotInventory as jest.MockedFunction<typeof listBotInventory>;
 const mockedPollBotAuthStatus = pollBotAuthStatus as jest.MockedFunction<typeof pollBotAuthStatus>;
 const mockedRestartBot = restartBot as jest.MockedFunction<typeof restartBot>;
-const mockedRestartLifecycle = botEditorService.restartLifecycle as jest.MockedFunction<
-  typeof botEditorService.restartLifecycle
->;
 const mockedSaveAvatar = botAvatarService.save as jest.MockedFunction<typeof botAvatarService.save>;
 const mockedGetAvatar = botAvatarService.get as jest.MockedFunction<typeof botAvatarService.get>;
 
@@ -577,47 +570,6 @@ describe('botWorkshopService.restart', () => {
     await botWorkshopService.restart(item, 'caller-1');
 
     expect(mockedRestartBot).toHaveBeenCalledWith('openclaw-bot', undefined);
-  });
-});
-
-describe('botWorkshopService.restartPublish（服务卡 restarting 词表分裂）', () => {
-  test.each([
-    ['service prestable 映射为 prestable 阶段重启', 'service_prestable', 'prestable'],
-    ['service online 映射为 online 阶段重启', 'service_online', 'online'],
-  ] as const)('%s', async (_name, displayState, stage) => {
-    const bot = mapBotDto({
-      bot_id: 'service-publish-bot',
-      bot_name: '知识检索服务',
-      owner_entity_id: 'owner-1',
-      engine: 'openclaw',
-      kind: 'service',
-      bot_type: 'service',
-      display_state: displayState,
-      actions: ['view', 'restart_publish'],
-    }).item;
-
-    await botWorkshopService.restartPublish(bot);
-
-    expect(mockedRestartLifecycle).toHaveBeenCalledTimes(1);
-    expect(mockedRestartLifecycle).toHaveBeenCalledWith('service-publish-bot', stage, bot.ownerId);
-  });
-
-  test.each([
-    ['服务草稿卡（draft）没有发布阶段，拒绝重启发布', 'service_draft'],
-    ['部署中的服务卡拒绝重启发布', 'service_deploying'],
-  ] as const)('%s', async (_name, displayState) => {
-    const bot = mapBotDto({
-      bot_id: 'service-no-stage-bot',
-      bot_name: '无阶段服务',
-      engine: 'openclaw',
-      kind: 'service',
-      bot_type: 'service',
-      display_state: displayState,
-      actions: ['view', 'restart'],
-    }).item;
-
-    await expect(botWorkshopService.restartPublish(bot)).rejects.toThrow('当前发布状态不支持重启发布');
-    expect(mockedRestartLifecycle).not.toHaveBeenCalled();
   });
 });
 

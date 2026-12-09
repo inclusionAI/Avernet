@@ -29,9 +29,6 @@ from agentclaw.community.core.service_bot.services.publish_flow.operation_runner
     TargetBotGoneError,
     acquire_deploy_workflow,
 )
-from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
-    enqueue_progress_poll,
-)
 from agentclaw.community.core.service_bot.types import (
     OnlineDeployDecision,
     PublishStage,
@@ -375,7 +372,6 @@ class RestartMixin:
                 self._park_restart_deploying(
                     publish_id, stage_enum, PublishStatus(publish_record.status)
                 )
-                enqueue_progress_poll(self._task_queue_service, publish_id=publish_id)
                 logger.info(
                     "[PublishFlowService.execute_restart] resumed crashed recreate "
                     "(idempotent redelivery): publish_id=%s stage=%s restart_publish_id=%s",
@@ -571,7 +567,6 @@ class RestartMixin:
             self._park_restart_deploying(
                 publish_id, stage_enum, PublishStatus(publish_record.status)
             )
-            enqueue_progress_poll(self._task_queue_service, publish_id=publish_id)
             self._operation_runner.complete_operation(op)
             logger.info(
                 "[PublishFlowService.execute_restart] restart submitted: bot_uuid=%s "
@@ -809,7 +804,6 @@ class RestartMixin:
         self._park_restart_deploying(
             publish_id, stage_enum, PublishStatus(publish_record.status)
         )
-        enqueue_progress_poll(self._task_queue_service, publish_id=publish_id)
 
         self.refresh_publish_handle(binding_id, recreate_publish_id)
         self._operation_runner.complete_operation(op)

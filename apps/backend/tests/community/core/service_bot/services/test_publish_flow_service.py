@@ -1530,7 +1530,9 @@ async def test_restart_sets_restarting_flag_in_ext():
 @pytest.mark.asyncio
 async def test_restart_parks_online_success_to_online_pub_while_deploying():
     """AC1/AC3: after the BaaS restart is submitted, execute_restart parks
-    SUCCESS -> ONLINE_PUB (frontend 部署中) and enqueues a progress poll."""
+    SUCCESS -> ONLINE_PUB (frontend 部署中). Polling is owned by the durable
+    restart handler's RESTART_POLL_TASK; execute_restart must not add a second
+    progress poll for the same sync."""
     publish_service = Mock()
     build_service = Mock()
     build_service.upgrade_async = AsyncMock(return_value={"publish_id": 100})
@@ -1567,7 +1569,7 @@ async def test_restart_parks_online_success_to_online_pub_while_deploying():
     park_call = svc._update_publish_status.call_args.kwargs
     assert park_call["target_status"] == PublishStatus.ONLINE_PUB
     assert park_call["source_status"] == PublishStatus.SUCCESS
-    svc._task_queue_service.enqueue.assert_called()
+    svc._task_queue_service.enqueue.assert_not_called()
 
 
 def test_park_restart_deploying_cas_miss_already_parked_is_noop():
