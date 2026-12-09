@@ -7,9 +7,11 @@
 -- 'ac_todo_source_import_rule.name' in 'field list'`).
 --
 -- This file is safe to re-run: each column is added only when absent.  It
--- mirrors the in-process guard in
--- `core/repository/implementations/task/todos/schema_guard.py`, so an operator
--- without app-side ALTER privilege can apply the same repair out of band.
+-- is the authoritative repair path for production, where DDL runs through ODC.
+-- The in-process guard in
+-- `core/repository/implementations/task/todos/schema_guard.py` adds the same
+-- columns as a bounded safety net and can be disabled with
+-- `TODO_AUTO_IMPORT_SCHEMA_GUARD=disabled` in strict ODC-only environments.
 
 DROP PROCEDURE IF EXISTS `_todo_auto_import_rule_schema_guard`;
 DELIMITER //

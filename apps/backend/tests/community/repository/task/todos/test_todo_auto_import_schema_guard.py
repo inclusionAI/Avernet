@@ -110,3 +110,13 @@ def test_guard_is_a_noop_without_the_table(engine, db) -> None:
     # Must not raise and must not invent the table.
     ensure_todo_auto_import_rule_schema(db)
     assert not inspect(engine).has_table("ac_todo_source_import_rule")
+
+
+def test_guard_can_be_disabled_for_odc_only_environments(engine, db, monkeypatch) -> None:
+    _replace_with_legacy_table(engine)
+    monkeypatch.setenv("TODO_AUTO_IMPORT_SCHEMA_GUARD", "disabled")
+
+    ensure_todo_auto_import_rule_schema(db)
+
+    columns = {column["name"] for column in inspect(engine).get_columns("ac_todo_source_import_rule")}
+    assert "name" not in columns

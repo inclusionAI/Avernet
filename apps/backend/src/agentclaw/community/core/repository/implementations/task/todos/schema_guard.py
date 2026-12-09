@@ -21,6 +21,7 @@ unchanged instead of hiding the failure.
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import weakref
 from dataclasses import dataclass
@@ -89,6 +90,15 @@ _SUPPORTED_DIALECTS = frozenset({"mysql", "mariadb", "sqlite"})
 _GUARDED_DATABASES: "weakref.WeakSet[object]" = weakref.WeakSet()
 _GUARD_LOCK = threading.Lock()
 
+# Production DDL normally runs through ODC.  The in-process guard is only an
+# additive safety net; an environment that requires strict ODC-only changes can
+# disable it without touching code.  Unset/empty keeps the safety net on.
+_DISABLED_VALUES = frozenset({"0", "false", "off", "disabled", "no"})
+
+
+def _guard_disabled() -> bool:
+    return os.getenv("TODO_AUTO_IMPORT_SCHEMA_GUARD", "").strip().lower() in _DISABLED_VALUES
+
 
 def _add_column_sql(column: _AdditiveColumn, dialect: str) -> str:
     """Render one ``ALTER TABLE ... ADD COLUMN`` for the target dialect."""
@@ -136,6 +146,8 @@ def ensure_todo_auto_import_rule_schema(db) -> None:
     so the operator can repair an account without ALTER privilege.
     """
 
+    if _guard_disabled():
+        return
     if db in _GUARDED_DATABASES:
         return
     with _GUARD_LOCK:
