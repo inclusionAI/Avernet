@@ -1,4 +1,5 @@
 import type { WorkflowNode, WorkflowSpec } from '@avernet/clawweb-shared/web/types'
+import { notificationConfigError } from './notificationValidation'
 import { getResultBranchIds, getResultBranches, hasResultBranches, isRecord } from './contracts'
 
 export interface Position { x: number; y: number }
@@ -223,6 +224,10 @@ export function validateSpec(spec: WorkflowSpec): ValidationError[] {
     if (typeof node.phase !== 'string' || !node.phase.trim()) errors.push({ type: 'missing-field', nodeId: node.id, message: `Node "${node.id}" missing phase` })
     if (!isRecord(node.executor) || typeof node.executor.type !== 'string' || !node.executor.type.trim()) {
       errors.push({ type: 'missing-config', nodeId: node.id, message: `Node "${node.id}" missing executor type` })
+    }
+    if (isRecord(node.executor) && node.executor.type === 'notification') {
+      const message = notificationConfigError(node.executor)
+      if (message) errors.push({ type: 'missing-config', nodeId: node.id, message })
     }
     if (node.dependsOn !== undefined && (!Array.isArray(node.dependsOn) || node.dependsOn.some((dep) => typeof dep !== 'string'))) {
       errors.push({ type: 'invalid-structure', nodeId: node.id, message: `Node "${node.id}" dependsOn 必须是字符串数组` })

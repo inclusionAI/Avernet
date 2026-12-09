@@ -12,6 +12,7 @@ import { approvalInputSnapshotDdl } from '../schema-approval-input-snapshot.js';
 import { runRecoveryBatchMigrations, runRecoveryLaunchOriginDdl } from '../schema-run-recovery-batch.js';
 import { aistudioTrainMigrations } from '../schema-aistudio-train.js';
 import { workflowSnapshotMigrations } from '../schema-workflow-snapshot.js';
+import { workflowNotificationDdl } from '../schema-workflow-notifications.js';
 import { readFileSync } from 'node:fs';
 import { SqliteDatabase } from '../db/sqlite-database.js';
 import { runMigrations, allMigrations } from '../db.js';
@@ -53,6 +54,8 @@ describe('AIStudio schema migration', () => {
       await runRecoveryBatchMigrations[0].migrate!(db);
       await db.exec(db.dialect.renderDdl(runRecoveryLaunchOriginDdl));
       for (const migration of recoveryScheduleMigrations) await migration.migrate!(db);
+      // Pre-provision additive v170 before the snapshot to isolate retired v155/v156 no-DDL behavior.
+      for (const ddl of workflowNotificationDdl) await db.exec(db.dialect.renderDdl(ddl));
       const schema=raw.prepare('SELECT * FROM sqlite_master ORDER BY name').all();
       await runMigrations(db,'sqlite');
       expect(raw.prepare('SELECT MAX(version) AS v FROM schema_version').get()).toEqual({v:Math.max(...allMigrations.map(m => m.version))});
@@ -93,6 +96,8 @@ describe('AIStudio schema migration', () => {
       await runRecoveryBatchMigrations[0].migrate!(db);
       await db.exec(db.dialect.renderDdl(runRecoveryLaunchOriginDdl));
       for (const migration of recoveryScheduleMigrations) await migration.migrate!(db);
+      // Pre-provision additive v170 before the snapshot to isolate retired v155/v156 no-DDL behavior.
+      for (const ddl of workflowNotificationDdl) await db.exec(db.dialect.renderDdl(ddl));
       const schema=raw.prepare('SELECT * FROM sqlite_master ORDER BY name').all();
       const ledger=raw.prepare('SELECT * FROM schema_version ORDER BY id').all();
       await runMigrations(db,'sqlite');

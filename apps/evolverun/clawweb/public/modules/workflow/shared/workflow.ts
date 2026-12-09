@@ -1,3 +1,5 @@
+import { validateWorkflowNotificationExecutors } from "./notification-executor.js";
+
 /**
  * Standalone workflow spec normalization and validation.
  * No dependency on ClawFlow — re-implements the minimal subset needed for ClawWeb.
@@ -58,7 +60,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-export function normalizeWorkflowSpec(raw: unknown): WorkflowSpec {
+export function normalizeWorkflowSpec(raw: unknown, reportNotificationIssue = (path: string, message: string): void => {
+  throw new Error(`Validation error: ${path}: ${message}`);
+}): WorkflowSpec {
   if (!isRecord(raw)) {
     throw new Error("Validation error: workflow spec must be an object");
   }
@@ -82,6 +86,8 @@ export function normalizeWorkflowSpec(raw: unknown): WorkflowSpec {
   if (!Array.isArray(raw.nodes)) {
     throw new Error("Validation error: workflow spec must have a 'nodes' array");
   }
+
+  validateWorkflowNotificationExecutors(raw, reportNotificationIssue);
 
   const nodes: WorkflowNode[] = raw.nodes.map((node: unknown, index: number) => {
     if (!isRecord(node)) {
