@@ -54,10 +54,13 @@ it('草稿态未取得实例清单时提示由服务端解析，保存可用', (
   expect(screen.getByRole('button', { name: '保存' })).toBeEnabled();
 });
 
-it('Caller 配置未确认时弹窗立即说明原因，而不是沉默禁用', () => {
+it('Caller 配置缺失时按 Owner 回落，不阻断创建', () => {
   renderDialog(buildContext({ caller_mode: undefined }));
-  expect(screen.getByText('尚未确认 Bot 的 Caller 配置，请刷新后重试')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '保存' })).toBeDisabled();
+  expect(screen.queryByText('尚未确认 Bot 的 Caller 配置，请刷新后重试')).not.toBeInTheDocument();
+  fillForm();
+  fireEvent.click(screen.getByRole('combobox', { name: '生效环境' }));
+  fireEvent.click(screen.getByRole('option', { name: '正式运行' }));
+  expect(screen.getByRole('button', { name: '保存' })).toBeEnabled();
 });
 
 it('teclaw Caller 任务默认在线环境，填完字段即可保存', () => {

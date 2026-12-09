@@ -73,6 +73,14 @@ it('目录 call_type=owner 时保持 Owner 模式', async () => {
   expect(context.caller_mode).toBe(false);
 });
 
+it('目录 call_type 缺失时按 Owner 回落放行并给出明确提示', async () => {
+  mockTransport(botDetail({ call_type: undefined }));
+  const context = await load('online');
+  expect(callerContextCalled()).toBe(false);
+  expect(context.caller_mode).toBe(false);
+  expect(context.warning).toContain('已按 Owner 模式继续');
+});
+
 it('仅草稿态时允许空线上清单，仍保留草稿管理能力', async () => {
   mockTransport(botDetail({}));
   sendMock.mockImplementation(async (url: string) => {

@@ -238,16 +238,18 @@ export function validateCreateTarget(
   actorId: string,
 ): RoutineTarget {
   if (context.bot_type !== 'service') return {};
-  if (context.caller_mode === undefined) throw new Error('尚未确认 Bot 的 Caller 配置，请刷新后重试');
+  // call_type 缺失时 metadata 提示「已按 Owner 模式继续」，这里必须同口径回落
+  // Owner 放行，不能在提交阶段再次阻断（CR 反馈 #3：提示与阻断一致）。
+  const callerMode = context.caller_mode === true;
   if (!form.runtime_stage) throw new Error('请选择生效环境');
-  if (context.caller_mode && form.runtime_stage !== 'online') throw new Error('Caller 模式仅支持正式运行环境');
+  if (callerMode && form.runtime_stage !== 'online') throw new Error('Caller 模式仅支持正式运行环境');
   const mode = routineInstanceMode(context, form.runtime_stage);
   if (mode === 'multiple' && selectedCreateInstances(context, form).length === 0)
     throw new Error('请选择当前环境中已确认的运行实例');
   return targetParams({
     runtime_stage: form.runtime_stage,
     device_uuid: mode === 'multiple' ? form.device_uuid : undefined,
-    operator_id: context.caller_mode ? actorId : undefined,
+    operator_id: callerMode ? actorId : undefined,
   });
 }
 /** 创建请求目标展开：多实例环境按勾选实例逐个展开（每目标一个 device_uuid），

@@ -24,6 +24,12 @@ export interface ConversationSessionPlaceholderModel {
   callerMode: boolean;
   /** 当前 Bot 正在等待 Caller 专属实例部署（409113 等待链）。 */
   callerPreparing: boolean;
+  /** 当前占位 Bot 的目录视图：Caller 部署前引导条读取 call_type 并轮询实例状态。 */
+  bot: ConversationBotView['bot'];
+  /** 当前登录用户 ID，只读轮询专属实例状态时使用。 */
+  userId: string | null;
+  /** 部署等待失败后的重试入口，复用同一创建链路。 */
+  retryCreate(): void;
   create(): Promise<void>;
   retry(): void;
   showAll(): void;
@@ -85,6 +91,11 @@ export function useConversationSessionPlaceholder(options: {
       creating: false,
       callerMode: view.bot.callType?.trim().toLowerCase() === 'caller',
       callerPreparing: false,
+      bot: view.bot,
+      userId: options.userId,
+      retryCreate: () => {
+        void options.sessions.createSession(view.bot.botId);
+      },
       create: async () => undefined,
       retry: () => {
         void options.sessions.archives.retry(view);
@@ -130,6 +141,11 @@ export function useConversationSessionPlaceholder(options: {
     creating: view.section === 'friend' ? friendCreating : options.sessions.isCreatingSession(view.bot.botId),
     callerMode: view.bot.callType?.trim().toLowerCase() === 'caller',
     callerPreparing: callerEntry?.state === 'preparing',
+    bot: view.bot,
+    userId: options.userId,
+    retryCreate: () => {
+      void options.sessions.createSession(view.bot.botId);
+    },
     create: async () => {
       if (inFlight.current || !options.userId || status !== 'empty') return;
       const isFriendBot = view.section === 'friend';

@@ -5,8 +5,8 @@ import { CallerModeBanner } from '@/pages/Workspace/Chat/components/CallerModeBa
 import type { ChatBotView } from '@/services/workspace/botSessionService';
 import { useCallerRuntimePreparingStore } from '@/stores/callerRuntimePreparingStore';
 
-jest.mock('@/services/backendApi/bots/botController', () => ({
-  getCallerInstanceStatus: jest.fn(async () => ({ data: { exists: true, alive: false } })),
+jest.mock('@/services/workspace/callerRuntimeService', () => ({
+  fetchCallerInstanceStatus: jest.fn(async () => ({ exists: true, alive: false })),
 }));
 
 const callerBot: ChatBotView = {

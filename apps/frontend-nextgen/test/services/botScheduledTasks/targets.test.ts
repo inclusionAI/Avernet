@@ -101,6 +101,11 @@ test('create uses nested trigger, identity query, and body-only target', async (
 });
 test('personal create does not add targets; Teclaw online omits UUID; Caller is online only', () => {
   expect(validateCreateTarget({ ...context, bot_type: 'personal' }, form, 'actor')).toEqual({});
+  // call_type 缺失时必须与 metadata「已按 Owner 模式继续」同口径：回落 Owner 放行。
+  expect(validateCreateTarget({ ...context, caller_mode: undefined }, form, 'actor')).toEqual({
+    runtime_stage: 'verify',
+    device_uuid: 'uuid',
+  });
   expect(validateCreateTarget({ ...context, engine: 'teclaw' }, { ...form, runtime_stage: 'online' }, 'actor')).toEqual(
     { runtime_stage: 'online' },
   );

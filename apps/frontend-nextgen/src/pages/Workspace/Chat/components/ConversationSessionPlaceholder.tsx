@@ -3,6 +3,7 @@ import { PrimaryNavToggle } from '@/components/Workspace/PrimaryNav';
 import { Button, Empty, IconButton } from '@/components/ui';
 import { List, Loader2, MessageSquare, Plus } from 'lucide-react';
 import type { ConversationSessionPlaceholderModel } from '../hooks/useConversationSessionPlaceholder';
+import { CallerModeBanner } from './CallerModeBanner';
 
 export function ConversationSessionPlaceholder({
   model,
@@ -13,6 +14,10 @@ export function ConversationSessionPlaceholder({
 }) {
   return (
     <section aria-label={`${model.botName} 的会话`} className="flex min-w-0 flex-1 flex-col bg-background">
+      {/* 首次会话 409113 的部署等待期，占位场景同样挂载 Caller 引导条：
+          等待原因、已等待时长、实例阶段进度与失败重试入口都与正式会话舞台一致，
+          不再只在 StandardConversationStageContainer 可见（CR 反馈 #2）。 */}
+      <CallerModeBanner bot={model.bot} userId={model.userId} onRetry={model.retryCreate} />
       {/* 占位顶行（加载/失败/空态也保留 <lg 顶行双入口）：壳内一级导航入口与页头同构，
           置于「打开会话列表」左侧——无页头阶段不回退到壳的独立条带，避免阶段切换条带闪跳；
           壳外/精简路由下导航入口自动为 null，仅剩会话列表入口。 */}
