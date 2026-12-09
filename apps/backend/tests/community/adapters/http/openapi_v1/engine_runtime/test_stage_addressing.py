@@ -71,6 +71,8 @@ def _is_engine_runtime(path: str) -> bool:
 #: frozen, so they must not have grown the parameter — which the exclusivity
 #: assertion below is what proves.
 _STAGE_ADDRESSED_ELSEWHERE = {
+    # File count reads the explicitly selected live runtime.
+    ("get", "/openapi/v1/bots/{bot_id}/file-count"),
     ("get", "/openapi/v1/bots"),
     ("get", "/openapi/v1/bots/collaborations"),
     # Release inspection explicitly rejects published stages, never falls back
@@ -113,6 +115,8 @@ _REQUIRED_OWNER_OPERATIONS = {
 }
 
 _OWNER_ADDRESSED_ELSEWHERE = {
+    # File count uses the same addressed-Bot locator as the access seam.
+    ("get", "/openapi/v1/bots/{bot_id}/file-count"),
     # BCN bindings belong to (owner, bot_id), independently of runtime stage.
     ("get", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"),
     ("post", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"),
