@@ -523,7 +523,7 @@ function NodeDetailPanel({
       {(node.executor_type === 'approval' || workflowSpec?.nodes.some((specNode) => specNode.id === node.node_id && specNode.executor.type === 'approval')) && (
         <>
           <ApprovalNodeDetails flowId={flowId} nodeId={node.node_id} readOnly={readOnly} />
-          <DingTalkNotificationPanel flowId={flowId} nodeId={node.node_id} readOnly={readOnly} />
+          <DingTalkNotificationPanel flowId={flowId} nodeId={node.node_id} readOnly={readOnly} includeBusiness={false} />
         </>
       )}
       {(node.executor_type === 'notification' || workflowSpec?.nodes.some((specNode) => specNode.id === node.node_id && specNode.executor.type === 'notification')) && (
