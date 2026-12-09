@@ -1,0 +1,14 @@
+apps/frontend-nextgen/docs/task-escort-chat-demo.md
+  h_5f06d4d8b4bdd5 14-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ac3b8eb52c58f03718da4a9ee6033bb68034d9b7",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

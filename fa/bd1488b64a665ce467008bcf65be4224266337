@@ -1,0 +1,18 @@
+.github/workflows/e2e-gates.yml
+  h_9d7cfd405752f5 115
+tests/e2e/avernet_e2e/recorder.py
+  h_9d7cfd405752f5 40-41
+tests/e2e/test_framework_self.py
+  h_9d7cfd405752f5 91-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fabd1488b64a665ce467008bcf65be4224266337",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

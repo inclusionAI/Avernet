@@ -1,0 +1,25 @@
+singlebox/ci/tests/test_split_singlebox_coverage.py
+  s_7ef6c139b0c611::t_ee44d84529a7c6 24-26
+.github/workflows/backend-singlebox.yml
+  s_7ef6c139b0c611::t_ee44d84529a7c6 106
+docs/agents/validation.md
+  s_7ef6c139b0c611::t_ee44d84529a7c6 138-142
+.github/workflows/bcs-singlebox.yml
+  s_7ef6c139b0c611::t_ee44d84529a7c6 110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d61bcef02ada76d1f0f980222d5a8d74811460ed",
+  "prompts": {},
+  "sessions": {
+    "s_7ef6c139b0c611": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c6d-0d0f-7c52-9ee3-a5b63cdb3040",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

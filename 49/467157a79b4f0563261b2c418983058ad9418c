@@ -1,0 +1,18 @@
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProgressPanel.tsx
+  h_7d0b9a8bece088 2
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProgressStageItem.tsx
+  h_7d0b9a8bece088 2,7,175-182,184-185
+apps/frontend-nextgen/test/pages/Lab/Todos/components/TodoProgressStageItem.test.tsx
+  h_7d0b9a8bece088 132-152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "49467157a79b4f0563261b2c418983058ad9418c",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

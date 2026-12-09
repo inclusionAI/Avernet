@@ -1,0 +1,37 @@
+apps/agentclawscs/docs/arch/README.md
+  s_405f6041118eb1::t_e88fc0f4ff2a0c 65-69
+apps/bcs-internal/.aci/bcs-pre-deploy.aci.yml
+  s_405f6041118eb1::t_19e1ff7c1b8f4e 9-10,49-59,79,94-97,99,128,130-135
+apps/bcs-internal/crates/plugins/bcs-app-identity-oneid/CONTEXT.md
+  s_405f6041118eb1::t_242fb221f2834d 38
+  s_405f6041118eb1::t_e88fc0f4ff2a0c 44-49
+apps/bcs-internal/tests/test_sofa_rpc_packaging.py
+  s_405f6041118eb1::t_0a1bdf574a0168 1,9,16-26,49,69-119,132-133,209-213
+apps/agentclawscs/docker/bcs/validate-bcs-artifact.sh
+  s_405f6041118eb1::t_19e1ff7c1b8f4e 5,8,58-70
+  s_405f6041118eb1::t_5e73478e2ed4ae 71-72
+apps/agentclawscs/docker/bcs/Dockerfile
+  s_405f6041118eb1::t_e88fc0f4ff2a0c 26,34-35
+apps/agentclawscs/docker/bcn/Dockerfile
+  s_405f6041118eb1::t_e88fc0f4ff2a0c 15,23-24
+apps/agentclawscs/docker/utils/install-oneid-sdk.py
+  s_405f6041118eb1::t_19e1ff7c1b8f4e 1-29
+apps/agentclawscs/conf/docker/Dockerfile
+  s_405f6041118eb1::t_e88fc0f4ff2a0c 29,37-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "21f01f0402b1b836439c59cba8e7abfc9ca8efc4",
+  "prompts": {},
+  "sessions": {
+    "s_405f6041118eb1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e4a4-3df3-7910-8f9f-0ef7f4920a3e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卓人 <hx410025@antgroup.com>"
+    }
+  }
+}

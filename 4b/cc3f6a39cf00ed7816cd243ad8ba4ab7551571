@@ -1,0 +1,31 @@
+apps/frontend-nextgen/README.md
+  h_b601d8706f5d44 602,680-686
+  s_a6cf0b4901b3a8::t_73a76799014e23 679
+apps/frontend-nextgen/src/domain/recovery/presentation.ts
+  h_b601d8706f5d44 35-44
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryList.tsx
+  h_b601d8706f5d44 7,34,36-37
+apps/frontend-nextgen/test/evolution/recovery.test.tsx
+  h_b601d8706f5d44 134,172-206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "4bcc3f6a39cf00ed7816cd243ad8ba4ab7551571",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_a6cf0b4901b3a8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a211d3-b312-7363-b8f8-a812788340a7",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

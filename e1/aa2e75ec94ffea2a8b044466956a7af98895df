@@ -1,0 +1,34 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/auto-heal-unified-host.test.ts
+  h_5f06d4d8b4bdd5 22-25,39,49,82-88
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/git-fixture.ts
+  h_5f06d4d8b4bdd5 1-117
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-scripts-git-config.test.ts
+  h_5f06d4d8b4bdd5 13-15,57,88-92
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/repair-git-result-contract.test.ts
+  h_5f06d4d8b4bdd5 5,11-13,15-21
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/repair-git-store.test.ts
+  h_5f06d4d8b4bdd5 1,5,14-16,18-164,190,289
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/repair-publication.test.ts
+  h_5f06d4d8b4bdd5 6,14-16,18-24
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/repair-trial.test.ts
+  h_5f06d4d8b4bdd5 5,26-28,30-36,44
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-view-list-guard.test.ts
+  h_5f06d4d8b4bdd5 2,5,25,64-65,68-70,75,92,105,116,127,140,163,174,188,201,208,219,228,230-239,246,258,268,282,294,306,314,324,336,345,358,381,394,413,419,434,445,463,488
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/unified-save-host.test.ts
+  h_5f06d4d8b4bdd5 17-20,34,52,90-94
+apps/evolverun/clawweb/internal/bootstrap/clawweb/vitest.config.ts
+  h_5f06d4d8b4bdd5 7-8
+apps/evolverun/clawweb/internal/modules/archive/vitest.config.ts
+  h_5f06d4d8b4bdd5 7-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e1aa2e75ec94ffea2a8b044466956a7af98895df",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
