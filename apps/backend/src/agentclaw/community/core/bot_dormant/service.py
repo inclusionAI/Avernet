@@ -236,6 +236,42 @@ class DormantBotService:
             source, dry_run,
         )
 
+    def _write_auto_reactivate_completion(
+        self,
+        *,
+        run_id: str,
+        bot_id: str,
+        owner_id: str,
+        action_taken: str,
+        error_msg: str | None = None,
+    ) -> None:
+        """Persist the terminal auto-reactivate audit from a fresh session.
+
+        ``ActivateBotService`` runs the real reactivation on a background
+        thread, so the scan session is no longer safe to use when the outcome
+        arrives. Open a new ORM session and never let an audit failure escape
+        into the recycle path.
+        """
+        try:
+            with self._db.orm_session() as session:
+                self._write_audit(
+                    session,
+                    run_id=run_id,
+                    bot_id=bot_id,
+                    owner_id=owner_id,
+                    check_result="auto_reactivate",
+                    action_taken=action_taken,
+                    dry_run=False,
+                    error_msg=error_msg,
+                    source="auto_reactivate",
+                )
+        except Exception:
+            logger.exception(
+                "[dormant.run=%s] event=auto_reactivate_audit_failed "
+                "bot_id=%s owner_id=%s",
+                run_id, bot_id, owner_id,
+            )
+
     def _enqueue_warn(
         self,
         session,
@@ -932,4 +968,7 @@ class DormantBotService:
             whitelist=self._auto_reactivate_whitelist,
             activate_service=self._activate_service,
             write_audit=self._write_audit,
+            write_audit_async=lambda **kwargs: (
+                self._write_auto_reactivate_completion(run_id=run_id, **kwargs)
+            ),
         )

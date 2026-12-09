@@ -1,7 +1,7 @@
 """Public service protocols for personal Bot dormant lifecycle operations."""
 from __future__ import annotations
 
-from typing import Literal, Protocol, runtime_checkable
+from typing import Callable, Literal, Protocol, runtime_checkable
 
 from agentclaw.community.core.bot_dormant.types import BotLifecycleResult
 
@@ -20,6 +20,7 @@ class BotDormantActivateServiceProtocol(Protocol):
         bot_id: str,
         owner_id: str,
         owner_name: str | None = None,
+        on_complete: Callable[[BotLifecycleResult, str | None], None] | None = None,
     ) -> BotLifecycleResult: ...
 
 

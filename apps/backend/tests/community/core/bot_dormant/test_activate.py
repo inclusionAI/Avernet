@@ -185,6 +185,69 @@ def test_activate_recycled_kicks_async(monkeypatch):
     )
 
 
+def test_activate_notifies_completion_with_success(monkeypatch):
+    """Background success reports a terminal ACTIVE result to the callback."""
+    bot_service = MagicMock()
+    bot_service.get_bot.return_value = {
+        "bot_id": "b1",
+        "owner_id": "u1",
+        "bot_type": "personal",
+        "active_engine": "openclaw",
+        "status": "RECYCLED",
+    }
+    bot_service.is_teclaw_bot.return_value = False
+    passport_mock = MagicMock()
+    passport_mock.unfreeze_agent_passport.return_value = None
+    passport_mock.query_token.return_value = "token-b1"
+
+    svc = ActivateBotService(bot_service, passport_plugin=passport_mock)
+    monkeypatch.setattr(
+        "agentclaw.community.core.bot_dormant.activate_service.threading.Thread",
+        _SyncThread,
+    )
+
+    on_complete = MagicMock()
+    svc.activate(bot_id="b1", owner_id="u1", on_complete=on_complete)
+
+    on_complete.assert_called_once()
+    terminal, error = on_complete.call_args.args
+    assert terminal == BotLifecycleResult(
+        bot_id="b1",
+        owner_id="u1",
+        status="ACTIVE",
+        changed=True,
+    )
+    assert error is None
+
+
+def test_activate_notifies_completion_with_async_failure(monkeypatch):
+    """A real background start_bot failure reports RECYCLED plus the error."""
+    passport_mock = MagicMock()
+    passport_mock.unfreeze_agent_passport.return_value = None
+    passport_mock.query_token.return_value = "token-b1"
+    passport_mock.freeze_agent_passport.return_value = None
+
+    svc, bot_service = _make_svc_with_passport("RECYCLED", passport_mock)
+    bot_service.start_bot.side_effect = RuntimeError("engine down")
+    monkeypatch.setattr(
+        "agentclaw.community.core.bot_dormant.activate_service.threading.Thread",
+        _SyncThread,
+    )
+
+    on_complete = MagicMock()
+    svc.activate(bot_id="b1", owner_id="u1", on_complete=on_complete)
+
+    on_complete.assert_called_once()
+    terminal, error = on_complete.call_args.args
+    assert terminal == BotLifecycleResult(
+        bot_id="b1",
+        owner_id="u1",
+        status="RECYCLED",
+        changed=True,
+    )
+    assert "engine down" in error
+
+
 # ---------------------------------------------------------------------------
 # Rollback path helpers
 # ---------------------------------------------------------------------------

@@ -24,7 +24,7 @@ import asyncio
 from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy import create_engine
@@ -50,6 +50,7 @@ from agentclaw.community.core.bot_dormant.service import (
     DormantBotService,
     RunSummary,
 )
+from agentclaw.community.core.bot_dormant.types import BotLifecycleResult
 from agentclaw.community.core.bot_dormant.sqlite_models import (
     DormantCheckAudit,
     DormantNotifyLog,
@@ -1925,7 +1926,24 @@ def test_auto_reactivate_after_recycle_triggers_activate():
     bot_svc.update_status = MagicMock()
 
     activate_svc = MagicMock(spec=ActivateBotService)
-    activate_svc.activate = MagicMock()
+
+    def _activate_success(*, bot_id, owner_id, on_complete=None):
+        terminal = BotLifecycleResult(
+            bot_id=bot_id,
+            owner_id=owner_id,
+            status="ACTIVE",
+            changed=True,
+        )
+        if on_complete is not None:
+            on_complete(terminal, None)
+        return BotLifecycleResult(
+            bot_id=bot_id,
+            owner_id=owner_id,
+            status="REACTIVATING",
+            changed=True,
+        )
+
+    activate_svc.activate = MagicMock(side_effect=_activate_success)
 
     policy_svc = _make_auto_reactivate_policy_service(enabled=True)
     whitelist = _make_auto_reactivate_whitelist(
@@ -1966,10 +1984,11 @@ def test_auto_reactivate_after_recycle_triggers_activate():
     summary: RunSummary = _run(svc.process_run(dry_run=False))
 
     assert summary.recycled == 1
-    # Activate must have been called
+    # Activate must have been called with a terminal-outcome callback
     activate_svc.activate.assert_called_once_with(
         bot_id="bot_auto",
         owner_id="owner_auto",
+        on_complete=ANY,
     )
     # Audit row for auto_reactivate_triggered must exist
     audits = (
@@ -1980,6 +1999,132 @@ def test_auto_reactivate_after_recycle_triggers_activate():
     assert len(audits) == 1
     assert audits[0].action_taken == "auto_reactivate_triggered"
     assert audits[0].check_result == "auto_reactivate"
+
+
+def _run_auto_reactivate_case(activate_impl):
+    """Run one recycle+auto-reactivate cycle with a custom activate double."""
+    session = _make_session()
+    days_inactive = N + M
+    candidate = Candidate(
+        bot_id="bot_case",
+        entity_id="789",
+        owner_id="owner_case",
+        bot_name="Case Bot",
+        gmt_create=_now() - timedelta(days=days_inactive),
+    )
+
+    baas = AsyncMock(spec=BaasDormantClient)
+    baas.check_alive = AsyncMock(
+        return_value=AliveResult(result="false", last_session_time=None)
+    )
+
+    bot_svc = MagicMock()
+    bot_svc.stop_bot = MagicMock(return_value=True)
+    bot_svc.update_status = MagicMock()
+
+    activate_svc = MagicMock(spec=ActivateBotService)
+    activate_svc.activate = MagicMock(side_effect=activate_impl)
+
+    policy_svc = _make_auto_reactivate_policy_service(enabled=True)
+    whitelist = _make_auto_reactivate_whitelist(
+        enabled_bots=frozenset({("bot_case", "owner_case")}),
+    )
+
+    bot = BotModel(
+        bot_id=candidate.bot_id,
+        entity_id=candidate.entity_id,
+        entity_type="user",
+        creator_id="u1",
+        owner_id=candidate.owner_id,
+        bot_name=candidate.bot_name,
+        status="ACTIVE",
+        is_delete=0,
+        bot_type="personal",
+        gmt_create=candidate.gmt_create,
+        gmt_modified=_now(),
+    )
+    session.add(bot)
+    session.commit()
+
+    svc = _make_service(session, baas_client=baas, bot_service=bot_svc)
+    svc._activate_service = activate_svc
+    svc._auto_reactivate_policy = policy_svc
+    svc._auto_reactivate_whitelist = whitelist
+
+    _insert_audit(
+        session,
+        bot_id=candidate.bot_id,
+        owner_id=candidate.owner_id,
+        action_taken="warn_enqueued",
+        gmt_create=_now() - timedelta(days=svc._M + 1),
+        dry_run=0,
+    )
+
+    summary: RunSummary = _run(svc.process_run(dry_run=False))
+    return session, summary, activate_svc
+
+
+@pytest.mark.unit
+def test_auto_reactivate_changed_false_records_skipped_not_triggered():
+    """P1: an idempotent no-op must be audited as skipped, never triggered."""
+
+    def _activate_noop(*, bot_id, owner_id, on_complete=None):
+        return BotLifecycleResult(
+            bot_id=bot_id,
+            owner_id=owner_id,
+            status="REACTIVATING",
+            changed=False,
+        )
+
+    session, summary, activate_svc = _run_auto_reactivate_case(_activate_noop)
+
+    assert summary.recycled == 1
+    activate_svc.activate.assert_called_once()
+    audits = (
+        session.query(DormantCheckAudit)
+        .filter(DormantCheckAudit.source == "auto_reactivate")
+        .all()
+    )
+    assert len(audits) == 1
+    assert audits[0].action_taken == "auto_reactivate_skipped"
+    assert audits[0].check_result == "auto_reactivate"
+
+
+@pytest.mark.unit
+def test_auto_reactivate_async_failure_writes_failed_audit_with_error():
+    """P1: the background terminal failure must land as auto_reactivate_failed."""
+
+    def _activate_fails_in_background(*, bot_id, owner_id, on_complete=None):
+        terminal = BotLifecycleResult(
+            bot_id=bot_id,
+            owner_id=owner_id,
+            status="RECYCLED",
+            changed=True,
+        )
+        if on_complete is not None:
+            on_complete(terminal, "engine down during start_bot")
+        return BotLifecycleResult(
+            bot_id=bot_id,
+            owner_id=owner_id,
+            status="REACTIVATING",
+            changed=True,
+        )
+
+    session, summary, activate_svc = _run_auto_reactivate_case(
+        _activate_fails_in_background,
+    )
+
+    assert summary.recycled == 1
+    activate_svc.activate.assert_called_once()
+    audits = (
+        session.query(DormantCheckAudit)
+        .filter(DormantCheckAudit.source == "auto_reactivate")
+        .all()
+    )
+    assert len(audits) == 1
+    assert audits[0].action_taken == "auto_reactivate_failed"
+    assert audits[0].check_result == "auto_reactivate"
+    assert "engine down during start_bot" in (audits[0].error_msg or "")
 
 
 @pytest.mark.unit
