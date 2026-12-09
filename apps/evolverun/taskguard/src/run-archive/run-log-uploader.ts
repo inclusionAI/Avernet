@@ -11,16 +11,54 @@
  *   - 上报结果写本地日志（console.log / console.warn）
  *   - 上报过程完全不影响工作流执行（异步、非阻塞）
  *   - 如果 apiClient 初始化失败，不创建 RunLogUploader，不积累内存队列
+ *   - 每个 flow 的缓冲有上限；溢出时优先淘汰低价值（info）条目，
+ *     warn/error 条目尽量保留
+ *   - 连续上报失败达到阈值后进入有界降级窗口，避免持续打爆故障数据库
  */
 
 import type { IRunLogRepository, RunLogInsert } from "../db/repositories/types.js";
 
 const UPLOAD_INTERVAL_MS = 30_000;
 const FLUSH_ALL_TIMEOUT_MS = 10_000;
+const DEFAULT_MAX_ENTRIES_PER_FLOW = 10_000;
+const DEFAULT_MAX_TOTAL_ENTRIES = 50_000;
+const DIAG_LOG_INTERVAL_MS = 60_000;
+const MAX_CONSECUTIVE_FAILURES = 5;
+const DEGRADED_COOLDOWN_MS = 60_000;
+
+/** Higher number = more important when the buffer is full. */
+function levelPriority(level: string | null | undefined): number {
+  switch ((level ?? "").trim().toLowerCase()) {
+    case "error":
+    case "fatal":
+      return 3;
+    case "warn":
+      return 2;
+    case "info":
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+function isCriticalPriority(priority: number): boolean {
+  return priority >= 2;
+}
 
 export interface RunLogUploaderOptions {
-  /** Maximum entries per flow (currently unused, reserved for future). */
+  /** Maximum entries retained per flow before low-value entries are dropped. */
   maxEntriesPerFlow?: number;
+  /** Hard cap for the whole in-memory queue across all flows. */
+  maxTotalEntries?: number;
+}
+
+export interface RunLogUploaderStats {
+  queued: number;
+  droppedEntries: number;
+  droppedCriticalEntries: number;
+  consecutiveFailures: number;
+  degraded: boolean;
+  uploadCount: number;
 }
 
 export class RunLogUploader {
@@ -30,9 +68,25 @@ export class RunLogUploader {
   private seqCounter = 0;
   private uploadCount = 0;
   private lastDiagTime = 0;
+  private readonly maxEntriesPerFlow: number;
+  private readonly maxTotalEntries: number;
+  private readonly flowEntryCounts = new Map<string, number>();
+  private consecutiveFailures = 0;
+  private degradedUntil = 0;
+  private droppedEntries = 0;
+  private droppedCriticalEntries = 0;
+  private lastDropWarningAt = 0;
 
-  constructor(repo: IRunLogRepository, _options?: RunLogUploaderOptions) {
+  constructor(repo: IRunLogRepository, options?: RunLogUploaderOptions) {
     this.repo = repo;
+    this.maxEntriesPerFlow = Math.max(
+      1,
+      Math.floor(options?.maxEntriesPerFlow ?? DEFAULT_MAX_ENTRIES_PER_FLOW),
+    );
+    this.maxTotalEntries = Math.max(
+      this.maxEntriesPerFlow,
+      Math.floor(options?.maxTotalEntries ?? DEFAULT_MAX_TOTAL_ENTRIES),
+    );
   }
 
   /**
@@ -43,7 +97,121 @@ export class RunLogUploader {
     if (entry.seq == null) {
       entry.seq = ++this.seqCounter;
     }
+
+    const flowCount = this.flowEntryCounts.get(entry.flow_id) ?? 0;
+    if (flowCount >= this.maxEntriesPerFlow) {
+      if (!this.evictFromFlow(entry)) {
+        this.recordDrop(entry);
+        return;
+      }
+    } else if (this.queue.length >= this.maxTotalEntries) {
+      if (!this.evictAny(entry)) {
+        this.recordDrop(entry);
+        return;
+      }
+    }
+
     this.queue.push(entry);
+    this.flowEntryCounts.set(entry.flow_id, (this.flowEntryCounts.get(entry.flow_id) ?? 0) + 1);
+  }
+
+  /** Drop a lower-value entry from the same flow to make room for `incoming`. */
+  private evictFromFlow(incoming: RunLogInsert): boolean {
+    const incomingPriority = levelPriority(incoming.level);
+    let victimIndex = -1;
+    let victimPriority = incomingPriority;
+    for (let index = 0; index < this.queue.length; index += 1) {
+      const candidate = this.queue[index];
+      if (candidate.flow_id !== incoming.flow_id) continue;
+      const priority = levelPriority(candidate.level);
+      if (priority < victimPriority) {
+        victimPriority = priority;
+        victimIndex = index;
+      }
+    }
+    if (victimIndex >= 0) {
+      this.removeAt(victimIndex);
+      return true;
+    }
+    // No strictly lower value entry: keep a serious incoming entry by evicting
+    // an older entry of equal-or-lower priority from the same flow.
+    if (isCriticalPriority(incomingPriority)) {
+      for (let index = 0; index < this.queue.length; index += 1) {
+        const candidate = this.queue[index];
+        if (candidate.flow_id !== incoming.flow_id) continue;
+        if (levelPriority(candidate.level) <= incomingPriority) {
+          this.removeAt(index);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** Drop a lower-value entry across all flows when the global cap is hit. */
+  private evictAny(incoming: RunLogInsert): boolean {
+    const incomingPriority = levelPriority(incoming.level);
+    let victimIndex = -1;
+    let victimPriority = incomingPriority;
+    for (let index = 0; index < this.queue.length; index += 1) {
+      const priority = levelPriority(this.queue[index].level);
+      if (priority < victimPriority) {
+        victimPriority = priority;
+        victimIndex = index;
+      }
+    }
+    if (victimIndex >= 0) {
+      this.removeAt(victimIndex);
+      return true;
+    }
+    if (isCriticalPriority(incomingPriority)) {
+      for (let index = 0; index < this.queue.length; index += 1) {
+        if (levelPriority(this.queue[index].level) <= incomingPriority) {
+          this.removeAt(index);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private removeAt(index: number): void {
+    const [victim] = this.queue.splice(index, 1);
+    if (!victim) return;
+    const nextCount = (this.flowEntryCounts.get(victim.flow_id) ?? 1) - 1;
+    if (nextCount <= 0) {
+      this.flowEntryCounts.delete(victim.flow_id);
+    } else {
+      this.flowEntryCounts.set(victim.flow_id, nextCount);
+    }
+    this.recordDrop(victim);
+  }
+
+  private recordDrop(entry: RunLogInsert): void {
+    this.droppedEntries += 1;
+    if (isCriticalPriority(levelPriority(entry.level))) {
+      this.droppedCriticalEntries += 1;
+    }
+    const now = Date.now();
+    if (now - this.lastDropWarningAt >= DIAG_LOG_INTERVAL_MS) {
+      this.lastDropWarningAt = now;
+      console.warn(
+        `[RunLogUploader] buffer overflow: dropped=${this.droppedEntries}, ` +
+        `droppedCritical=${this.droppedCriticalEntries}, queued=${this.queue.length}`,
+      );
+    }
+  }
+
+  /** Snapshot of buffer health, used by tests and diagnostics. */
+  stats(): RunLogUploaderStats {
+    return {
+      queued: this.queue.length,
+      droppedEntries: this.droppedEntries,
+      droppedCriticalEntries: this.droppedCriticalEntries,
+      consecutiveFailures: this.consecutiveFailures,
+      degraded: Date.now() < this.degradedUntil,
+      uploadCount: this.uploadCount,
+    };
   }
 
   /**
@@ -84,30 +252,39 @@ export class RunLogUploader {
 
     console.log(`[RunLogUploader] flushAll: flushing ${this.queue.length} pending entries...`);
 
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
         this.uploadLoop(),
-        new Promise<void>((_resolve) => {
-          setTimeout(() => {
+        new Promise<void>((resolve) => {
+          timeout = setTimeout(() => {
             console.warn(`[RunLogUploader] flushAll timed out after ${FLUSH_ALL_TIMEOUT_MS}ms, ${this.queue.length} entries dropped`);
             this.queue = [];
-            _resolve();
+            this.flowEntryCounts.clear();
+            resolve();
           }, FLUSH_ALL_TIMEOUT_MS);
         }),
       ]);
     } catch {
       console.warn(`[RunLogUploader] flushAll error, ${this.queue.length} entries dropped`);
       this.queue = [];
+      this.flowEntryCounts.clear();
+    } finally {
+      if (timeout) clearTimeout(timeout);
     }
   }
 
   /**
    * 核心上报循环：取队列全部条目，调用 repo.insertBatch()，
    * 不管成功失败都清除队列，防止内存无限增长。
+   * 连续失败达到阈值后进入降级窗口，窗口内不再尝试数据库。
    */
   private async uploadLoop(): Promise<void> {
     if (this.queue.length === 0) {
       return; // 无数据，跳过
+    }
+    if (Date.now() < this.degradedUntil) {
+      return; // 降级窗口：保留缓冲，等待数据库恢复
     }
 
     // ── Diagnostic heartbeat: log queue state every 5 minutes ──
@@ -123,31 +300,48 @@ export class RunLogUploader {
     // 取出当前队列全部条目，清空队列
     const batch = this.queue;
     this.queue = [];
+    this.flowEntryCounts.clear();
     const sent = batch.length;
 
     try {
       const count = await this.repo.insertBatch(batch);
       if (count >= sent) {
+        this.consecutiveFailures = 0;
         this.uploadCount += sent;
         console.log(`[RunLogUploader] upload: sent=${sent}, ok=true`);
       } else if (count > 0) {
+        this.consecutiveFailures = 0;
         this.uploadCount += count;
         console.warn(
           `[RunLogUploader] upload: sent=${sent}, ok=partial, ` +
           `confirmed=${count}, dropped=${sent - count}`,
         );
       } else {
-        console.warn(
-          `[RunLogUploader] upload: sent=${sent}, ok=false, ` +
-          `error=insertBatch returned ${count}, all ${sent} entries dropped`,
-        );
+        this.noteUploadFailure(sent, `insertBatch returned ${count}`);
       }
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
-      console.warn(
-        `[RunLogUploader] upload: sent=${sent}, ok=false, error=${errMsg}, ` +
-        `all ${sent} entries dropped`,
-      );
+      this.noteUploadFailure(sent, errMsg);
     }
+  }
+
+  private noteUploadFailure(sent: number, reason: string): void {
+    this.consecutiveFailures += 1;
+    if (this.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+      this.degradedUntil = Date.now() + DEGRADED_COOLDOWN_MS;
+      this.consecutiveFailures = 0;
+      this.droppedEntries += sent;
+      console.warn(
+        `[RunLogUploader] upload failed (${reason}); entering degraded mode for ` +
+        `${DEGRADED_COOLDOWN_MS}ms after ${MAX_CONSECUTIVE_FAILURES} consecutive failures, ` +
+        `dropped=${sent}`,
+      );
+      return;
+    }
+    this.droppedEntries += sent;
+    console.warn(
+      `[RunLogUploader] upload: sent=${sent}, ok=false, error=${reason}, ` +
+      `all ${sent} entries dropped; consecutiveFailures=${this.consecutiveFailures}`,
+    );
   }
 }
