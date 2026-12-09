@@ -1820,9 +1820,7 @@ class TestSendMessageNotSentRetry:
         mock_failed.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_other_errors_are_not_retried(
-        self, service, wss_resolver, mock_pool
-    ):
+    async def test_other_errors_are_not_retried(self, service, wss_resolver, mock_pool):
         """非 RequestNotSentError（如等待响应期间断链）不重试、不 discard。"""
         binding = _make_binding_info(baas_session_id="SESSION-xyz")
         mock_client = AsyncMock()
