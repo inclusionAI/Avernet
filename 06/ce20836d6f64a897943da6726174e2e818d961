@@ -1,0 +1,77 @@
+apps/backend/tests/community/core/service_bot/repository/test_publish_operation_repository.py
+  s_1450e706ca4721::t_aaed6478cbba7a 267-287
+apps/backend/src/agentclaw/community/adapters/http/service_bot/router_publish.py
+  s_1450e706ca4721::t_3de5003a8d8c26 14-16,81-83,2248-2290,2292-2310
+  s_1450e706ca4721::t_b2667a612e9a68 2291
+apps/backend/tests/community/core/service_bot/services/publish_flow/test_device_retry.py
+  s_1450e706ca4721::t_26f34705beffd6 107-152
+  s_1450e706ca4721::t_453676fc178974 1-14,16-106
+  s_1450e706ca4721::t_6f4f934db03969 15
+apps/backend/src/agentclaw/community/adapters/http/service_bot/schemas_publish.py
+  s_1450e706ca4721::t_3de5003a8d8c26 6-12
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_service.py
+  s_1450e706ca4721::t_5f8d6dae359317 2069-2085
+  s_1450e706ca4721::t_57af0acf8fa228 37,2052-2068,2086-2120
+apps/backend/tests/community/core/service_bot/services/test_baas_service_retry_failed_devices.py
+  s_1450e706ca4721::t_5f8d6dae359317 44-46
+  s_1450e706ca4721::t_91dc2c57c3ed0f 1-43,47-58
+apps/backend/tests/community/endpoints/test_service_bot_publish_flow.py
+  s_1450e706ca4721::t_5f8d6dae359317 821
+  s_1450e706ca4721::t_11df06606ea4da 786-797,799-812,814-820,822-826,829,832,835
+  s_1450e706ca4721::t_54c50c595fabf9 798
+  s_1450e706ca4721::t_490b7fbb714bda 813
+  s_1450e706ca4721::t_d5ac0dd7ef4112 827-828
+  s_1450e706ca4721::t_689ee1807a9147 830-831
+  s_1450e706ca4721::t_d9816411d57838 833-834
+  s_1450e706ca4721::t_1d54b9d26ac36a 836-838
+apps/backend/tests/community/adapters/http/service_bot/test_router_device_retry.py
+  s_1450e706ca4721::t_892ed8cf9620ab 1-23,25-51
+  s_1450e706ca4721::t_e2c4b647cc55a4 24
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  s_1450e706ca4721::t_ed95191d6a6fc3 58-92
+apps/backend/src/agentclaw/community/core/repository/implementations/publishing/publish_operation.py
+  s_1450e706ca4721::t_892ed8cf9620ab 270-286
+apps/backend/src/agentclaw/community/core/repository/protocols/publishing.py
+  s_1450e706ca4721::t_892ed8cf9620ab 647-653
+apps/backend/src/agentclaw/community/api/baas_service.py
+  s_1450e706ca4721::t_4a67566cd70783 129-134
+apps/backend/src/agentclaw/community/api/publish_flow_service.py
+  s_1450e706ca4721::t_9f3c98651798b8 24-29
+apps/backend/src/agentclaw/community/core/service_bot/baas_service_errors.py
+  s_1450e706ca4721::t_e4bbe7ddd8cf53 47-54
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/device_retry_mixin.py
+  s_1450e706ca4721::t_83ddf458ae7741 1-125
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/progress_sync_mixin.py
+  s_1450e706ca4721::t_2fec4fab381601 111,383,539,727,799-801
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow_service.py
+  s_1450e706ca4721::t_e9084be1da10c3 92,157-158,160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "06ce20836d6f64a897943da6726174e2e818d961",
+  "prompts": {},
+  "sessions": {
+    "s_1450e706ca4721": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253d9-552c-75e2-ace0-c679c39d359f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_11df06606ea4da": 4,
+    "t_26f34705beffd6": 4,
+    "t_3de5003a8d8c26": 4,
+    "t_453676fc178974": 4,
+    "t_5f8d6dae359317": 4,
+    "t_892ed8cf9620ab": 4,
+    "t_91dc2c57c3ed0f": 4,
+    "t_aaed6478cbba7a": 4,
+    "t_d17133a4f56d60": 4,
+    "t_e2c4b647cc55a4": 4,
+    "t_ed95191d6a6fc3": 4
+  }
+}
