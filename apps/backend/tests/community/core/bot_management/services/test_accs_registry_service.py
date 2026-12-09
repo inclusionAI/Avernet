@@ -437,7 +437,7 @@ def test_create_mount_ensures_architect_team_with_owner_member():
         "bot_id": "arch-1",
         "owner_id": "u1",
         "gmt_modified": "2026-12-01T00:00:00Z",
-    })
+    }, caller_cookie="")
 
 
 def test_mount_noops_without_touching_accs_when_unconfigured():
@@ -475,6 +475,7 @@ def test_create_mount_joins_application_bot_without_role():
             AccsBotRegistryService.revision_from_timestamp("2026-12-01T00:00:00Z"),
         ),
         revision=AccsBotRegistryService.revision_from_timestamp("2026-12-01T00:00:00Z"),
+        caller_cookie="",
     )
 
 
@@ -678,3 +679,63 @@ def test_reserve_revision_is_order_stable_and_latched_per_principal():
     assert group == base + 2
     assert svc.reserve_revision(["agent:qc1"], base) == base + 3
     assert svc.reserve_revision([], base) == base
+
+
+# ── caller_cookie 透传（ACE 准入门票，S2S 应用层仍只认 Bearer）────────────
+COOKIE = "IAM_TOKEN=abc; ALIPAYBUMNGJSESSIONID=xyz"
+
+
+def test_ensure_team_propagates_caller_cookie_and_keeps_bearer():
+    svc, client = _service()
+    svc.ensure_team(
+        coordinator_ref="agent:arch-1", member_refs=["human:u1"],
+        idempotency_key="k", revision=1, caller_cookie=COOKIE,
+    )
+    headers = client.post.call_args.kwargs["headers"]
+    assert headers["Cookie"] == COOKIE
+    assert headers["Authorization"] == "Bearer test-token"
+
+
+def test_join_and_move_propagate_caller_cookie():
+    svc, client = _service()
+    svc.join(
+        to_ref="agent:arch-1", members=[{"principalRef": "agent:app-1"}],
+        idempotency_key="k", revision=1, caller_cookie=COOKIE,
+    )
+    assert client.post.call_args.kwargs["headers"]["Cookie"] == COOKIE
+    svc.move(
+        from_ref="agent:arch-1", to_ref="agent:arch-2",
+        members=[{"principalRef": "agent:app-1"}],
+        idempotency_key="k2", revision=2, caller_cookie=COOKIE,
+    )
+    assert client.post.call_args.kwargs["headers"]["Cookie"] == COOKIE
+
+
+def test_ensure_team_for_architect_propagates_caller_cookie():
+    svc, client = _service()
+    svc.ensure_team_for_architect(
+        {"bot_id": "arch-9", "owner_id": "u1", "gmt_modified": "2026-12-01T00:00:00Z"},
+        caller_cookie=COOKIE,
+    )
+    assert client.post.call_args.kwargs["headers"]["Cookie"] == COOKIE
+
+
+def test_retire_principal_propagates_caller_cookie():
+    svc, client = _service()
+    svc.retire_principal(
+        principal_ref="agent:b", idempotency_key="k", revision=1,
+        caller_cookie=COOKIE,
+    )
+    headers = client.delete.call_args.kwargs["headers"]
+    assert headers["Cookie"] == COOKIE
+    assert headers["Authorization"] == "Bearer sample"  # cleanup_token 不变
+
+
+def test_empty_caller_cookie_omits_cookie_header():
+    svc, client = _service()
+    svc.ensure_team(
+        coordinator_ref="agent:arch-1", idempotency_key="k", revision=1,
+    )
+    assert "Cookie" not in client.post.call_args.kwargs["headers"]
+    svc.retire_principal(principal_ref="agent:b", idempotency_key="k", revision=1)
+    assert "Cookie" not in client.delete.call_args.kwargs["headers"]

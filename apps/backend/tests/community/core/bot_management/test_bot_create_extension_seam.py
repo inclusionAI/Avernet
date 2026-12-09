@@ -54,10 +54,10 @@ class RecordingExtension:
         self.calls.append(("resolve", bot_id, user_id, dict(request)))
         return self.override
 
-    def after_bot_registered(self, *, bot_id, user_id):
+    def after_bot_registered(self, *, bot_id, user_id, caller_cookie=""):
         self.calls.append(("after", bot_id, user_id))
 
-    def before_delete(self, *, bot_id, owner_id):
+    def before_delete(self, *, bot_id, owner_id, caller_cookie=""):
         self.calls.append(("before_delete", bot_id, owner_id))
 
     def on_delete_completed(self, *, bot_id, owner_id):

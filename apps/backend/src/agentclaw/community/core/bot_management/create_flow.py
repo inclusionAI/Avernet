@@ -857,6 +857,8 @@ def complete_bot_authorization(
     )
 
     if override is not None:
-        create_extension.after_bot_registered(bot_id=bot_id, user_id=user_id)
+        create_extension.after_bot_registered(
+            bot_id=bot_id, user_id=user_id, caller_cookie=cookie or "",
+        )
 
     return AuthStatusResult(status=AuthStatus.ISSUED, bot=result)

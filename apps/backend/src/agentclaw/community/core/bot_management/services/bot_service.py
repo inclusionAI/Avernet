@@ -1577,6 +1577,7 @@ class BotService(BotServiceProtocol):
                         template_config=None,
                         log_context="create_bot.reentry",
                         fact_modified=existing_bot.get("gmt_modified"),
+                        caller_cookie=cookie or "",
                     )
                     return existing_bot
                 self._initialize_capability_installations(
@@ -2251,6 +2252,7 @@ class BotService(BotServiceProtocol):
                 template_config=template_config,
                 log_context="create_bot",
                 fact_modified=bot_record.get("gmt_modified"),
+                caller_cookie=cookie or "",
             )
             return bot_record
         except BotServiceError:
@@ -4218,7 +4220,7 @@ class BotService(BotServiceProtocol):
         return bot
 
     @serialize_resource_release
-    def delete_bot(self, bot_id: str, user_id: str, nick_name: Optional[str] = None) -> bool:
+    def delete_bot(self, bot_id: str, user_id: str, nick_name: Optional[str] = None, caller_cookie: str = "") -> bool:
         """
         Soft delete a bot.
 
@@ -4384,7 +4386,7 @@ class BotService(BotServiceProtocol):
 
             # soft_delete 已成立后向 accs 发权威注销（出受管队、登记注销屏
             # 障；架构 Bot 同时归档其专属队）；与 BCN 同档 best-effort。
-            self._sync_bot_delete_to_accs(bot_id, resource_owner_id)
+            self._sync_bot_delete_to_accs(bot_id, resource_owner_id, caller_cookie=caller_cookie)
 
             # 清理关联的脏数据（仅限非 default bot）
             # default bot 是用户的默认 Bot，删除它通常是"重启"逻辑，应保留技能和配置
@@ -4521,6 +4523,7 @@ class BotService(BotServiceProtocol):
         template_config: Optional[Dict[str, Any]],
         log_context: str,
         fact_modified: Any = None,
+        caller_cookie: str = "",
     ) -> None:
         """注册类 Bot（架构/应用）创建后向 accs 受管 Team 建队/入队（v2）。
 
@@ -4556,7 +4559,8 @@ class BotService(BotServiceProtocol):
                 # ensure_team_for_architect（owner 回退 modifier_id，缺则
                 # 不带 memberRefs）。
                 accs_registry.ensure_team_for_architect(
-                    {"bot_id": bot_id, "owner_id": owner_id, "gmt_modified": fact_modified}
+                    {"bot_id": bot_id, "owner_id": owner_id, "gmt_modified": fact_modified},
+                    caller_cookie=caller_cookie,
                 )
                 logger.info(
                     "[bot_service._sync_bot_to_accs_registry] %s bot %s ensured "
@@ -4581,6 +4585,7 @@ class BotService(BotServiceProtocol):
                     "join", bot_id, revision
                 ),
                 revision=revision,
+                caller_cookie=caller_cookie,
             )
             try:
                 accs_registry.join(**join_kwargs)
@@ -4592,6 +4597,7 @@ class BotService(BotServiceProtocol):
                 # 撞这里）：按架构师行兜底建队后**原 key/revision** 重试一次。
                 self._ensure_architect_team_by_id_to_accs(
                     accs_registry, architect_bot_id=architect_bot_id,
+                    caller_cookie=caller_cookie,
                 )
                 accs_registry.join(**join_kwargs)
             logger.info(
@@ -4613,6 +4619,7 @@ class BotService(BotServiceProtocol):
         accs_registry: "AccsBotRegistryService",
         *,
         architect_bot_id: str,
+        caller_cookie: str = "",
     ) -> None:
         """按架构师 Bot 行兜底建队（幂等；与主建队路径同形）。
 
@@ -4627,9 +4634,9 @@ class BotService(BotServiceProtocol):
                 "ensure_architect_team", None,
                 f"architect bot row not found: {architect_bot_id}",
             )
-        accs_registry.ensure_team_for_architect(architect)
+        accs_registry.ensure_team_for_architect(architect, caller_cookie=caller_cookie)
 
-    def _sync_bot_delete_to_accs(self, bot_id: str, user_id: str) -> None:
+    def _sync_bot_delete_to_accs(self, bot_id: str, user_id: str, caller_cookie: str = "") -> None:
         """软删成立后向 accs 发权威注销（v2 ``retire_principal``）：清除该
         主体在受管队的有效关系并登记注销屏障；架构 Bot 的主体注销同时把
         其专属队置 archived（即"删除 team"，accs 契约语义）。accs 对未入队
@@ -4664,6 +4671,7 @@ class BotService(BotServiceProtocol):
                     "retire", bot_id, revision
                 ),
                 revision=revision,
+                caller_cookie=caller_cookie,
             )
             logger.info(
                 "[bot_service._sync_bot_delete_to_accs] bot %s retired from accs "
@@ -6927,7 +6935,7 @@ class BotService(BotServiceProtocol):
         )
         return {"binding_id": binding_id, "devices": devices}
 
-    def update_bot_ext(self, bot_id: str, user_id: str, ext_update: Dict[str, Any]) -> None:
+    def update_bot_ext(self, bot_id: str, user_id: str, ext_update: Dict[str, Any], caller_cookie: str = "") -> None:
         """局部更新 bot.ext 字段。
 
         Args:
@@ -6947,9 +6955,9 @@ class BotService(BotServiceProtocol):
         self._repository.update_by_owner(bot_id, user_id, {"ext": ext})
         logger.info(f"[bot_service.update_bot_ext] Updated ext for bot {bot_id}: {ext_update}")
         if isinstance(ext, dict) and ext.get("is_domain_bot") is True:
-            self.ensure_accs_team_on_architect_identity(bot_id, user_id)
+            self.ensure_accs_team_on_architect_identity(bot_id, user_id, caller_cookie=caller_cookie)
 
-    def ensure_accs_team_on_architect_identity(self, bot_id: str, user_id: str) -> None:
+    def ensure_accs_team_on_architect_identity(self, bot_id: str, user_id: str, caller_cookie: str = "") -> None:
         """可信「架构身份确认」入口：身份标记落库后幂等建队（best-effort）。
 
         工作台把架构身份延迟到创建后的 updateBotExt 写入（service 层本方法，
@@ -6975,6 +6983,7 @@ class BotService(BotServiceProtocol):
                 template_config=None,
                 log_context="architect_identity_confirmed",
                 fact_modified=row.get("gmt_modified"),
+                caller_cookie=caller_cookie,
             )
         except Exception as e:
             # 与挂载点同档 best-effort：确认入口只欠账日志，绝不外抛——

@@ -78,6 +78,7 @@ class ArchitectRebindService:
         operator_id: str,
         *,
         target_architect: Dict[str, Any],
+        caller_cookie: str = "",
     ) -> Dict[str, Any]:
         """把单个 applicationCoding bot 的 architect_bot_id 改写为目标架构师。"""
         coding_bot = self._repository.get_by_id(coding_bot_id)
@@ -125,6 +126,7 @@ class ArchitectRebindService:
             target_architect=target_architect,
             updated_template=updated_template,
             coding_bot_row=coding_bot,
+            caller_cookie=caller_cookie,
         )
         return {
             "bot_id": coding_bot_id,
@@ -145,6 +147,7 @@ class ArchitectRebindService:
         target_architect: Dict[str, Any],
         updated_template: Optional[Dict[str, Any]] = None,
         coding_bot_row: Optional[Dict[str, Any]] = None,
+        caller_cookie: str = "",
     ) -> bool:
         """本地换绑成立后向 accs 受管 Team 整组原子移动（best-effort，v2）。
 
@@ -224,6 +227,7 @@ class ArchitectRebindService:
                 members=members,
                 idempotency_key=idempotency_key,
                 revision=revision,
+                caller_cookie=caller_cookie,
             )
             try:
                 accs_registry.move(**move_kwargs)
@@ -238,7 +242,7 @@ class ArchitectRebindService:
                 )
                 # 兜底建队口径统一在 ensure_team_for_architect（owner 回退
                 # modifier_id，缺则不带 memberRefs），与 create 主路径同源。
-                accs_registry.ensure_team_for_architect(target_architect)
+                accs_registry.ensure_team_for_architect(target_architect, caller_cookie=caller_cookie)
                 accs_registry.move(**move_kwargs)
             logger.info(
                 "[architect_rebind_service._sync_rebind_to_accs] bot %s (+%d "
@@ -261,6 +265,7 @@ class ArchitectRebindService:
         source_architect_bot_id: str,
         target_architect_bot_id: str,
         operator_id: str,
+        caller_cookie: str = "",
     ) -> Dict[str, Any]:
         """换绑单个应用 coding bot：源架构师 owner 校验 -> 绑定到目标架构师。"""
         if not coding_bot_id or not source_architect_bot_id or not target_architect_bot_id:
@@ -274,6 +279,7 @@ class ArchitectRebindService:
         return self._rebind_coding_bot_to_architect(
             coding_bot_id, target_architect_bot_id, operator_id,
             target_architect=target_architect,
+            caller_cookie=caller_cookie,
         )
 
     def rebind_architect_bot_batch(
@@ -282,6 +288,7 @@ class ArchitectRebindService:
         source_architect_bot_id: str,
         target_architect_bot_id: str,
         operator_id: str,
+        caller_cookie: str = "",
     ) -> Dict[str, Any]:
         """批量换绑：去重保序，单条失败不影响其余。"""
         if not source_architect_bot_id or not target_architect_bot_id:
@@ -313,6 +320,7 @@ class ArchitectRebindService:
                 one = self._rebind_coding_bot_to_architect(
                     coding_bot_id, target_architect_bot_id, operator_id,
                     target_architect=target_architect,
+                    caller_cookie=caller_cookie,
                 )
                 results.append({
                     "bot_id": coding_bot_id,

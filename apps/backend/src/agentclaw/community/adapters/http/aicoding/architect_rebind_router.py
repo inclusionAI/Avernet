@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 from typing import List
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, field_validator
 
 from agentclaw.community.adapters.http.dependencies import RequestContext, get_request_context
@@ -61,6 +61,7 @@ class RebindArchitectRequest(BaseModel):
 async def rebind_architect_bot(
     architect_bot_id: str,
     payload: RebindArchitectRequest,
+    request: Request = None,
     ctx: RequestContext = Depends(get_request_context),
     _architect_rebind_service: ArchitectRebindServiceProtocol = Injected(ArchitectRebindServiceProtocol),
 ) -> ApiResponse:
@@ -85,6 +86,7 @@ async def rebind_architect_bot(
             target_architect_bot_id=payload.target_architect_bot_id,
             coding_bot_ids=payload.coding_bot_ids,
             operator_id=operator_id,
+            caller_cookie=request.headers.get("cookie", "") if request else "",
         )
         return ApiResponse(success=True, data=result)
     except BotNotFoundError:

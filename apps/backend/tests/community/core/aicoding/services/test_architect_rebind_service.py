@@ -615,17 +615,17 @@ class _OrderAwareAccs:
                 raise AccsRegistryError("move", 409, '{"code":"STALE_CHANGE"}')
             self.seen[ref] = revision
 
-    def ensure_team_for_architect(self, architect):
+    def ensure_team_for_architect(self, architect, caller_cookie=""):
         return True
 
-    def move(self, *, from_ref, to_ref, members, idempotency_key="", revision=0):
+    def move(self, *, from_ref, to_ref, members, idempotency_key="", revision=0, caller_cookie=""):
         refs = [m["principalRef"] for m in members]
         self._admit(refs, revision)
         for ref in refs:
             self.membership[ref] = to_ref
         return True
 
-    def retire_principal(self, *, principal_ref, idempotency_key="", revision=0):
+    def retire_principal(self, *, principal_ref, idempotency_key="", revision=0, caller_cookie=""):
         self._admit([principal_ref], revision)
         self.membership[principal_ref] = None
         return True

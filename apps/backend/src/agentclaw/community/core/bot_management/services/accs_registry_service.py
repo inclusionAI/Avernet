@@ -242,10 +242,15 @@ class AccsBotRegistryService:
         write: bool,
         idempotency_key: str = "",
         revision: int = 0,
+        caller_cookie: str = "",
     ) -> Dict[str, str]:
         headers = {"Content-Type": "application/json"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
+        # 用户浏览器 cookie 仅作 ACE 网关准入门票（S2S 应用层仍只认 Bearer）；
+        # 内网免登配置到位后可移除本透传。**严禁**在日志中输出该值。
+        if caller_cookie:
+            headers["Cookie"] = caller_cookie
         if write:
             headers["Idempotency-Key"] = idempotency_key
             headers["Source-Revision"] = str(revision)
@@ -268,7 +273,7 @@ class AccsBotRegistryService:
         return False
 
     def _post(self, operation: str, path: str, payload: Mapping[str, Any],
-              *, idempotency_key: str, revision: int) -> None:
+              *, idempotency_key: str, revision: int, caller_cookie: str = "") -> None:
         try:
             response = self._http.post(
                 path,
@@ -276,6 +281,7 @@ class AccsBotRegistryService:
                 headers=self._headers(
                     self._config.token, write=True,
                     idempotency_key=idempotency_key, revision=revision,
+                    caller_cookie=caller_cookie,
                 ),
                 timeout=self._timeout,
             )
@@ -292,6 +298,7 @@ class AccsBotRegistryService:
         member_refs: Sequence[str] = (),
         idempotency_key: str,
         revision: int,
+        caller_cookie: str = "",
     ) -> bool:
         """建/取架构 Bot 的专属队（``teams:ensure``，200 → 契约由 accs 幂等保证）。
 
@@ -307,10 +314,11 @@ class AccsBotRegistryService:
         if member_refs:
             payload["memberRefs"] = list(member_refs)
         self._post("ensure_team", "/internal/v1/teams:ensure", payload,
-                   idempotency_key=idempotency_key, revision=revision)
+                   idempotency_key=idempotency_key, revision=revision,
+                   caller_cookie=caller_cookie)
         return True
 
-    def ensure_team_for_architect(self, architect: Mapping[str, Any]) -> bool:
+    def ensure_team_for_architect(self, architect: Mapping[str, Any], caller_cookie: str = "") -> bool:
         """按架构师 Bot 行装配 ``teams:ensure`` —— 全部建队路径的共享出口。
 
         建队口径（create 主路径、join/move 的 TARGET_TEAM_MISSING 兜底）只有
@@ -332,6 +340,7 @@ class AccsBotRegistryService:
             member_refs=[f"human:{owner}"] if owner else (),
             idempotency_key=self.build_idempotency_key("ensure", bot_id, revision),
             revision=revision,
+            caller_cookie=caller_cookie,
         )
 
     def change_memberships(
@@ -343,6 +352,7 @@ class AccsBotRegistryService:
         idempotency_key: str,
         revision: int,
         operation: str = "change_memberships",
+        caller_cookie: str = "",
     ) -> bool:
         """入队(to)/退队(from)/整组移动(both)——``memberships:change``，204。
 
@@ -365,25 +375,27 @@ class AccsBotRegistryService:
         if to_ref:
             payload["to"] = to_ref
         self._post(operation, "/internal/v1/memberships:change", payload,
-                   idempotency_key=idempotency_key, revision=revision)
+                   idempotency_key=idempotency_key, revision=revision,
+                   caller_cookie=caller_cookie)
         return True
 
     # 挂载点语义薄壳（spec §14.1 命名），全部汇入 change_memberships 单路由。
 
     def join(
         self, *, to_ref: str, members: Sequence[Mapping[str, Any]],
-        idempotency_key: str, revision: int,
+        idempotency_key: str, revision: int, caller_cookie: str = "",
     ) -> bool:
         """应用/质检 Bot 首次入目标架构师队。"""
         return self.change_memberships(
             from_ref=None, to_ref=to_ref, members=members,
             idempotency_key=idempotency_key, revision=revision, operation="join",
+            caller_cookie=caller_cookie,
         )
 
     def move(
         self, *, from_ref: Optional[str], to_ref: str,
         members: Sequence[Mapping[str, Any]],
-        idempotency_key: str, revision: int,
+        idempotency_key: str, revision: int, caller_cookie: str = "",
     ) -> bool:
         """换绑：应用 Bot + 其质检子（随行 role:"quality"）整组原子移动。
 
@@ -392,6 +404,7 @@ class AccsBotRegistryService:
         return self.change_memberships(
             from_ref=from_ref, to_ref=to_ref, members=members,
             idempotency_key=idempotency_key, revision=revision, operation="move",
+            caller_cookie=caller_cookie,
         )
 
     def retire_principal(
@@ -400,6 +413,7 @@ class AccsBotRegistryService:
         principal_ref: str,
         idempotency_key: str,
         revision: int,
+        caller_cookie: str = "",
     ) -> bool:
         """权威注销（``DELETE /principals/{ref}/memberships``，204）。
 
@@ -423,6 +437,7 @@ class AccsBotRegistryService:
                 headers=self._headers(
                     self._config.cleanup_token, write=True,
                     idempotency_key=idempotency_key, revision=revision,
+                    caller_cookie=caller_cookie,
                 ),
                 timeout=self._timeout,
             )

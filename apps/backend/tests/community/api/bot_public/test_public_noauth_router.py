@@ -612,7 +612,7 @@ class TestUpdateBotExtPublic:
         assert resp.status_code == 200
         assert resp.json()["success"] is True
         mock_bot_service.ensure_accs_team_on_architect_identity.assert_called_once_with(
-            "default", "test_owner"
+            "default", "test_owner", caller_cookie=""
         )
         mock_bot_repo.update_by_owner.assert_called_once()
 

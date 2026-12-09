@@ -47,7 +47,7 @@ class ThrowingExtension:
     def after_bot_registered(self, *, bot_id, user_id):
         pass
 
-    def before_delete(self, *, bot_id, owner_id):
+    def before_delete(self, *, bot_id, owner_id, caller_cookie=""):
         raise self._exc
 
     def on_delete_completed(self, *, bot_id, owner_id):
@@ -129,7 +129,7 @@ class NotFoundThrowingExtension:
     def after_bot_registered(self, *, bot_id, user_id):
         pass
 
-    def before_delete(self, *, bot_id, owner_id):
+    def before_delete(self, *, bot_id, owner_id, caller_cookie=""):
         pass
 
     def on_delete_completed(self, *, bot_id, owner_id):
@@ -222,7 +222,7 @@ class AuthRouteThrowingExtension:
     def after_bot_registered(self, *, bot_id, user_id):
         pass
 
-    def before_delete(self, *, bot_id, owner_id):
+    def before_delete(self, *, bot_id, owner_id, caller_cookie=""):
         pass
 
     def on_delete_completed(self, *, bot_id, owner_id):

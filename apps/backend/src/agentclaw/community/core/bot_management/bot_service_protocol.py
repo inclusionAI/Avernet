@@ -92,7 +92,7 @@ class BotServiceProtocol(Protocol):
     # accs managed team once the architect flag is committed. best-effort —
     # never converts a persisted ext write into a reported failure.
     def ensure_accs_team_on_architect_identity(
-        self, bot_id: str, user_id: str
+        self, bot_id: str, user_id: str, caller_cookie: str = ""
     ) -> Any: ...
 
     def delete_bot(self, *args: Any, **kwargs: Any) -> Any: ...

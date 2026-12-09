@@ -88,7 +88,7 @@ class BotCreateExtension(Protocol):
         ...
 
     def after_bot_registered(
-        self, *, bot_id: str, user_id: str
+        self, *, bot_id: str, user_id: str, caller_cookie: str = ""
     ) -> None:
         """Runs right after the bot row (plus owner relationship) became
         durable on a creation this extension resolved — before any
@@ -97,7 +97,7 @@ class BotCreateExtension(Protocol):
         ...
 
     def before_delete(
-        self, *, bot_id: str, owner_id: str
+        self, *, bot_id: str, owner_id: str, caller_cookie: str = ""
     ) -> None:
         """Runs before the shared delete starts, so an extension that owns
         dependents can settle them first (failures abort the delete)."""

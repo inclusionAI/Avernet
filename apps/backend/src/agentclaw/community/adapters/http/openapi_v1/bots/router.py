@@ -627,7 +627,7 @@ async def delete_bot(
     their publish lifecycle.
     """
     _reject_unowned_lifecycle(bot_service.get_bot(bot_id, owner_id), deleting=True)
-    bot_service.delete_bot(bot_id, owner_id)
+    bot_service.delete_bot(bot_id, owner_id, caller_cookie=request.headers.get("cookie", ""))
     return deleted_envelope(request)
 
 

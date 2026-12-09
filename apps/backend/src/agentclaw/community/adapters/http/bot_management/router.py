@@ -2839,6 +2839,7 @@ async def update_bot(
 ))
 async def delete_bot(
     bot_id: str,
+    request: Request = None,
     owner_id: Optional[str] = Query(None, description="Bot owner ID"),
     ctx: RequestContext = Depends(get_request_context),
     bot_service: BotServiceProtocol = Injected(BotServiceProtocol),
@@ -2867,8 +2868,14 @@ async def delete_bot(
         # aborts the delete before anything destructive runs.
         ext = _extension_of(create_extension)
         if ext is not None:
-            ext.before_delete(bot_id=bot_id, owner_id=resolved_owner_id)
-        bot_service.delete_bot(bot_id=bot_id, user_id=resolved_owner_id)
+            ext.before_delete(
+                bot_id=bot_id, owner_id=resolved_owner_id,
+                caller_cookie=request.headers.get("cookie", "") if request else "",
+            )
+        bot_service.delete_bot(
+            bot_id=bot_id, user_id=resolved_owner_id,
+            caller_cookie=request.headers.get("cookie", "") if request else "",
+        )
         ext = _extension_of(create_extension)
         if ext is not None:
             ext.on_delete_completed(bot_id=bot_id, owner_id=resolved_owner_id)

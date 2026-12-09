@@ -390,7 +390,10 @@ async def update_bot_ext_public(
         # 即触发幂等建队——工作台的真实开通时点在此，而非创建回调（后者看
         # 不到延迟写入的 is_domain_bot）。非架构标记更新不触发，节省行读。
         if "is_domain_bot" in filtered_update:
-            bot_service.ensure_accs_team_on_architect_identity(bot_id, owner_id)
+            bot_service.ensure_accs_team_on_architect_identity(
+                bot_id, owner_id,
+                caller_cookie=request.headers.get("cookie", "") if request else "",
+            )
 
         logger.info(
             f"[public_noauth.update_bot_ext] Updated bot_id={bot_id} "

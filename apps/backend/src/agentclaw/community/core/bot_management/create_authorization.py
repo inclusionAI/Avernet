@@ -221,7 +221,9 @@ def create_bot_with_authorization(
     if override is not None:
         # Only a request the extension resolved enters its post-registration
         # bookkeeping; unrecognized requests run the unextended path.
-        create_extension.after_bot_registered(bot_id=bot_id, user_id=user_id)
+        create_extension.after_bot_registered(
+            bot_id=bot_id, user_id=user_id, caller_cookie=cookie or "",
+        )
 
     return Created(
         bot=result,
