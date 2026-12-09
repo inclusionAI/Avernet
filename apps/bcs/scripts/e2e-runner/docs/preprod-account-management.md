@@ -65,7 +65,7 @@ kit-contract variable names:
 ```
 source "$RUNNER_DIR/preprod_cookie_env.sh" "<KIT>_HUMAN_COOKIE" "$ACCT/cookie.txt"
 source "$ACCT/bot-tokens.env"
-export <KIT>_<ROLE>_BOT_TOKEN="$<PREFIX>_BOT_<n>_TOKEN"
+# Kit contract variables reference canonical account variables by name; never store raw values.
 ```
 
 ## Account key naming

@@ -219,7 +219,7 @@ class FeatureGapProbeClient:
         self.profile = profile
         self.base = origin(profile["entrypoint"]["origin"], "preprod").rstrip("/")
         self.cookie = os.environ.get(profile["auth"]["header_env"]["Cookie"], "")
-        self.token = os.environ.get(profile["auth"]["header_env"]["Authorization"], "")
+        self.authorization_material = os.environ.get(profile["auth"]["header_env"]["Authorization"], "")
         self.timeout = profile["policy"]["timeout_seconds"]
         self.max_bytes = profile["policy"]["max_response_bytes"]
         self.evidence: list[dict] = []
@@ -232,8 +232,8 @@ class FeatureGapProbeClient:
             raise ConfigError("feature-gap probe only admits read-only GET")
         if self.cookie:
             headers = {"Cookie": self.cookie}
-            if self.token:
-                headers["Authorization"] = "Bearer " + self.token
+            if self.authorization_material:
+                headers["Authorization"] = "Bearer " + self.authorization_material
         else:
             headers = {}
         request = Request(self.base + path, method="GET", headers=headers)
