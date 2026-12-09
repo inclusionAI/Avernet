@@ -5,7 +5,7 @@ from copy import deepcopy
 import re
 
 from ...errors import ContextCollabValidationError as Invalid
-from ...l5_methods.collaboration_runtime.program import Program, digest
+from ...l6_products.collaboration_runtime.program import Program, digest
 from .compiler import compile_program, integer
 
 

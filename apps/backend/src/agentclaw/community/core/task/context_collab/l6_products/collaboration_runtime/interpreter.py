@@ -327,7 +327,7 @@ def reserve_dispatch(state, stage, task):
         return
     attempt = uuid4().hex
     skills = [
-        SkillBinding(**v)
+        SkillBinding.from_dict(v)
         for v in state.snapshot["skills"]
         if spec["relay"] or v["operation"] != "plan_next"
     ]

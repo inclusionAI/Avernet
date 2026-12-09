@@ -49,7 +49,11 @@ from agentclaw.community.core.task.context_collab.service_api import ActorContex
 from agentclaw.community.di import Injected
 from fastapi import APIRouter, Depends, Request
 
+from .task_commands import router as task_commands_router
+
 router = APIRouter(prefix="/api/v1/collaboration/task", tags=["task-context-collab"])
+
+router.include_router(task_commands_router)
 router.include_router(products_router)
 router.include_router(profile_config_router)
 router.include_router(events_router)

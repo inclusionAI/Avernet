@@ -1,9 +1,8 @@
 # L5 Method contracts and operations
 
-## Independent opt-in DSL runtime
+## DSL composition belongs to L6
 
-The [collaboration interpreter](collaboration_runtime/README.md) consumes L5 IR
-compiled by L6. Its SQL-backed task/attempt/operation protocol is separate from
+The [collaboration interpreter](../l6_products/collaboration_runtime/EXECUTION.md) belongs to L6 together with its compiler and IR. Its SQL-backed task/attempt/operation protocol is separate from
 legacy RolloutEngine, MethodStore and MultiRollout@1.0. Public deployment requires
 an explicit host capability adapter, scheduling and authenticated skill bridge;
 no legacy execution fallback is used.
