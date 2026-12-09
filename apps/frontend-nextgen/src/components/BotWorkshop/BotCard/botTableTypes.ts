@@ -24,7 +24,6 @@ export interface BotTableProps {
   /** 当前用户 OpenApi ID,copy 态重试/删除 owner 门控用(useBotWorkshop.currentUserId)。 */
   currentUserId?: string;
   onEngineVersionUpdated?: (bot: BotDomain) => Promise<void> | void;
-  onHealthCheck?: (bot: BotDomain) => void;
   onChangeSpace?: (bot: BotDomain) => void;
   onAuthorize?: (bot: BotDomain) => void;
   onPublicationChanged?: () => Promise<void>;
@@ -35,7 +34,6 @@ export interface BotTableProps {
   onClaimLock?: (bot: BotDomain) => Promise<void>;
   onReleaseLock?: (bot: BotDomain) => Promise<void>;
   getInventoryActions?: (bot: BotDomain) => BotInventoryActions | undefined;
-  getHealthCheckAvailability?: (bot: BotDomain) => BotActionAvailability | undefined;
   getLogAction?: (bot: BotDomain) => BotActionAvailability | undefined;
   getCollaborationMode?: (bot: BotDomain) => 'authorize' | 'request' | undefined;
   getGeneralConfigAvailability?: (bot: BotDomain) => { enabled: boolean; disabledReason?: string } | undefined;
@@ -63,7 +61,6 @@ export type BotTableColumnOptions = Pick<
   | 'canViewContainers'
   | 'containerUserId'
   | 'currentUserId'
-  | 'onHealthCheck'
   | 'onChangeSpace'
   | 'onAuthorize'
   | 'onPublicationChanged'
@@ -73,7 +70,6 @@ export type BotTableColumnOptions = Pick<
   | 'onClaimLock'
   | 'onReleaseLock'
   | 'getInventoryActions'
-  | 'getHealthCheckAvailability'
   | 'getLogAction'
   | 'getCollaborationMode'
   | 'getGeneralConfigAvailability'

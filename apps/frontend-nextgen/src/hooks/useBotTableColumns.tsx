@@ -33,13 +33,11 @@ export function useBotTableColumns(options: BotTableColumnOptions): DataTableCol
     onOpenTaskInstances,
     canOpenTaskInstances,
     onOpenContainers, canViewContainers,
-    onHealthCheck,
     onChangeSpace,
     onAuthorize,
     onPublicationChanged, onPublicationGateBlocked, onViewPublishProgress, onOpenEvaluation, onOpenEvalHistory,
     onAction, onClaimLock, onReleaseLock,
     getInventoryActions,
-    getHealthCheckAvailability,
     getLogAction,
     getCollaborationMode,
     getGeneralConfigAvailability,
@@ -183,8 +181,6 @@ export function useBotTableColumns(options: BotTableColumnOptions): DataTableCol
                 collaborationMode={getCollaborationMode?.(bot)}
                 lockedByOther={bot.lock?.status === 'other'}
                 onAction={onAction}
-                onHealthCheck={onHealthCheck}
-                healthCheckAvailability={getHealthCheckAvailability?.(bot)}
                 onOpenTaskInstances={onOpenTaskInstances}
                 canOpenTaskInstances={canOpenTaskInstances?.(bot)}
                 onChangeSpace={onChangeSpace}
@@ -218,7 +214,6 @@ export function useBotTableColumns(options: BotTableColumnOptions): DataTableCol
       canViewContainers,
       containerUserId,
       currentUserId,
-      onHealthCheck,
       onChangeSpace,
       onAuthorize,
       onPublicationChanged,
@@ -230,7 +225,6 @@ export function useBotTableColumns(options: BotTableColumnOptions): DataTableCol
       onClaimLock,
       onReleaseLock,
       getInventoryActions,
-      getHealthCheckAvailability,
       getLogAction,
       getCollaborationMode,
       openMenuKey,

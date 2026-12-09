@@ -168,8 +168,6 @@ const BotWorkshopPage: React.FC = () => {
                       canEnterDetail={workshop.canEnterDetail}
                       onConversation={workshop.openConversation}
                       canOpenConversation={workshop.canOpenConversation}
-                      onHealthCheck={workshop.openHealthCheck}
-                      getHealthCheckAvailability={workshop.getHealthCheckAvailability}
                       onOpenLogs={showBotLogs ? workshop.openLogs : undefined}
                       getLogAction={showBotLogs ? workshop.logActionFor : undefined}
                       onOpenTaskInstances={workshop.openTaskInstances}
