@@ -26,7 +26,7 @@ from sqlalchemy import and_, exists, or_
 CALLER_INSTANCE_APPLY_REASON_PREFIX = "caller_instance:"
 
 
-def not_caller_instance_binding():
+def binding_allowed():
     """SQL predicate: the binding row is not a Caller container binding."""
     from .device_binding._orm_model import DeviceBindingModel
 
@@ -38,7 +38,7 @@ def not_caller_instance_binding():
     )
 
 
-def caller_instance_device_exists():
+def device_exists():
     """SQL predicate: the outer ``baas_device`` row backs a Caller container.
 
     Correlates on ``DeviceModel.device_uuid`` and resolves the real device
@@ -72,3 +72,10 @@ def caller_instance_device_exists():
             BotDeviceRelModel.device_uuid == DeviceModel.device_uuid,
         )
     )
+
+
+def exclusion_for(source_table: str):
+    """Return the Caller exclusion predicate for a renewal source table."""
+    if source_table == "baas_device":
+        return ~device_exists()
+    return binding_allowed()

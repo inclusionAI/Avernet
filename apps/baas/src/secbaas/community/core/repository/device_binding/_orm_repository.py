@@ -9,11 +9,8 @@ import json
 from datetime import datetime, timedelta
 from typing import Any
 
+import secbaas.community.core.repository.caller_instance as caller_instance
 from secbaas.community.core.repository import OrmConnectionMixin, with_orm_session
-from secbaas.community.core.repository.caller_instance import (
-    caller_instance_device_exists,
-    not_caller_instance_binding,
-)
 from secbaas.community.core.repository.device import DeviceModel
 from secbaas.community.logger import get_logger
 
@@ -400,15 +397,8 @@ class OrmDeviceBindingRepository(OrmConnectionMixin, DeviceBindingRepository):
         last_id: int = 0,
         limit: int = 100,
     ) -> list[DeviceBindingRecord]:
-        """查询 ac_entity_device_binding 中 ACTIVE 且有 sandbox_id 的记录，
-        按 id ASC 排序，取前 limit 条。
-
-        用于 DeviceTtlTimer 定时任务：仅处理 TTL 在 24 小时内（已到期或即将
-        到期）的个人 bot 设备；超过 24 小时的设备会被 Arca 续期逻辑跳过，
-        无需入选。
-
-        支持 keyset 游标分页：仅以 id 排序，``id > last_id`` 保证游标逐页推进，
-        不会因 TTL 续期失败/相同而困在队列头部。
+        """查询 AC 绑定中 ACTIVE 且有 sandbox_id 的记录，按 id 升序取前 limit
+        条；仅处理 24 小时内到期的个人 bot；keyset 以 ``id > last_id`` 推进。
         """
         from sqlalchemy import func
 
@@ -424,10 +414,7 @@ class OrmDeviceBindingRepository(OrmConnectionMixin, DeviceBindingRepository):
                     "",
                 ).op("<=")(due_ttl),
                 DeviceBindingModel.id > last_id,
-                # Per-Caller container bindings (apply_reason=caller_instance:*)
-                # are deliberately outside the TTL renewal universe so idle
-                # caller containers can expire; shared with the deadline engine.
-                not_caller_instance_binding(),
+                caller_instance.binding_allowed(),
             )
             .order_by(DeviceBindingModel.id.asc())
             .limit(limit)
@@ -1483,7 +1470,6 @@ class OrmDeviceBindingRepository(OrmConnectionMixin, DeviceBindingRepository):
         限 provider_type='ARCA'（对齐 list_baas_devices_active_paginated）——
         teclaw 的 update_device_ttl 是 NotImplementedError，k8s/docker 等沙箱
         生命周期不由本任务续期，混入会触发无效续期 + 探活噪声。
-
         支持 keyset 游标分页：仅以 id 排序，``id > last_id`` 保证游标逐页推进。
         """
         from sqlalchemy import func
@@ -1503,12 +1489,7 @@ class OrmDeviceBindingRepository(OrmConnectionMixin, DeviceBindingRepository):
                     "",
                 ).op("<=")(due_ttl),
                 DeviceModel.id > last_id,
-                # Exclude the baas_device row of any per-Caller container so
-                # both legacy TTL groups agree on caller exclusion. The
-                # binding's device_id is a BOT-* bot uuid, not a device_uuid,
-                # so the real device is resolved through baas_bot and
-                # baas_bot_device_rel (shared with the deadline engine).
-                ~caller_instance_device_exists(),
+                ~caller_instance.device_exists(),
             )
             .order_by(DeviceModel.id.asc())
             .limit(limit)
