@@ -1,0 +1,30 @@
+apps/baas/docs/adr/README.md
+  h_5f06d4d8b4bdd5 52
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/dependencies.py
+  h_5f06d4d8b4bdd5 210
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/message_router.py
+  h_5f06d4d8b4bdd5 10,104-116
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/model.py
+  h_5f06d4d8b4bdd5 4,6
+apps/baas/src/secbaas/community/bootstrap/_core_services.py
+  h_5f06d4d8b4bdd5 98
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client.py
+  h_5f06d4d8b4bdd5 336
+apps/baas/src/secbaas/community/core/service/bot_run/_async_session_client.py
+  h_5f06d4d8b4bdd5 11,153,286
+apps/baas/src/secbaas/community/core/service/bot_run/_bot_websocket_client.py
+  h_5f06d4d8b4bdd5 23,141,164
+apps/baas/src/secbaas/community/core/service/bot_runtime/dispatcher/_wss_dispatcher.py
+  h_5f06d4d8b4bdd5 132,140-150,167,169-190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9639b34eaabbe07c963ad4eeb5c3046da0bc50dd",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

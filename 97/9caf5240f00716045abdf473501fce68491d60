@@ -1,0 +1,43 @@
+apps/backend/src/agentclaw/community/core/task/task_dispatch/task_settings.py
+  s_470cc74f0bcc7d::t_5e346f8f06f32e 1,23-25,34,36,59,74-84,87,93,98,105,118,121-143,153,172,182-183,196-245
+apps/backend/src/agentclaw/community/adapters/http/task/schemas_settings.py
+  s_470cc74f0bcc7d::t_8ce3b02e1bb226 20,23,33,38-45,60-61,76-77
+  s_470cc74f0bcc7d::t_29234951830da4 1-19,21-22,24-32,34-37,46-59,62-75,78
+apps/backend/tests/community/adapters/http/task/test_schemas.py
+  s_470cc74f0bcc7d::t_b0200e02c08a54 523-524,528,533-547,549-554
+apps/backend/src/agentclaw/community/adapters/http/task/router.py
+  s_470cc74f0bcc7d::t_8d0eb6a8486f61 79,264-267,270-275,304-319
+apps/backend/src/agentclaw/community/adapters/http/task/schemas.py
+  s_470cc74f0bcc7d::t_7610a4012f91e7 34
+  s_470cc74f0bcc7d::t_8ce3b02e1bb226 31-33,35
+apps/backend/tests/community/core/task/task_dispatch/test_task_settings.py
+  s_470cc74f0bcc7d::t_b0200e02c08a54 8-9,100-152
+apps/backend/tests/community/adapters/http/task/test_settings_router.py
+  s_470cc74f0bcc7d::t_b0200e02c08a54 17,23,25,27,29,38-41,50-63,98-110,112-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "979caf5240f00716045abdf473501fce68491d60",
+  "prompts": {},
+  "sessions": {
+    "s_470cc74f0bcc7d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ec7-7aa0-72b3-a4b0-47124bf0ff33",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_29234951830da4": 30,
+    "t_37e79f2473fa93": 30,
+    "t_504206e1f8bdd1": 30,
+    "t_5e346f8f06f32e": 30,
+    "t_7610a4012f91e7": 30,
+    "t_8ce3b02e1bb226": 30,
+    "t_8d0eb6a8486f61": 30,
+    "t_b0200e02c08a54": 30
+  }
+}

@@ -1,0 +1,70 @@
+src/ecb/docs/task_benchmark/TASK_MONITOR.md
+  s_70b9afd8f52b20::t_bfec6c745c6d00 9-10,71
+src/ecb/tests/infrastructure/task_benchmark/task_monitor/test_task_monitor_fact_store.py
+  s_70b9afd8f52b20::t_41fc6aaf85f2c5 36-43
+  s_70b9afd8f52b20::t_f1b592f64f2b01 185-186,196-201,238-239
+  s_70b9afd8f52b20::t_0341766eab4db4 157-160,165
+  s_70b9afd8f52b20::t_287c6f99cf9380 91
+  s_70b9afd8f52b20::t_6aee0bf751eb8d 93
+  s_70b9afd8f52b20::t_bc1226e23657cd 72
+  s_70b9afd8f52b20::t_48d6d86565f61d 161-164,166
+  s_70b9afd8f52b20::t_38eefd4e5831a2 170,223
+  s_70b9afd8f52b20::t_a613ac5d7ae15b 1-35,44-65,67-71,73-88,95-99,103-109,113-156,167-169,171-176,178-184,187-189,191-195,202-222,224-229,231-237,240-242,244-247,250-257
+  s_70b9afd8f52b20::t_b7c2d4a4f7db26 100-102,110-112,177,230
+  s_70b9afd8f52b20::t_5f4019f5fff481 248-249
+  s_70b9afd8f52b20::t_79be081813d686 66,89-90,94,190,243
+  s_70b9afd8f52b20::t_d7cb9d080c26aa 92
+src/ecb/ecb/infrastructure/database/migrations/V035__task_monitor_incremental_facts.sql
+  s_70b9afd8f52b20::t_d2d7ac1c5713a3 1-2,7-10,19-25,33-35
+  s_70b9afd8f52b20::t_ffbe6ada8deaff 3-5,11-17,26-31
+  s_70b9afd8f52b20::t_d3dfd47028ab64 6,18,32
+src/ecb/tests/infrastructure/task_benchmark/task_monitor/test_task_monitor_source.py
+  s_70b9afd8f52b20::t_385e4416f8fa00 182-184
+  s_70b9afd8f52b20::t_142a62e471a86e 179
+  s_70b9afd8f52b20::t_364936fedbe8e8 163,165,176,188-196
+  s_70b9afd8f52b20::t_b7c2d4a4f7db26 314
+  s_70b9afd8f52b20::t_b5a7d16b4e4868 160-162,164,166-175,177-178,180-181,185-187,197-199,201,207-208
+src/ecb/ecb/infrastructure/task_benchmark/task_monitor/fact_store.py
+  s_70b9afd8f52b20::t_d2d7ac1c5713a3 1-13,17,19-23,25-46,48-83,85-121,123-137,140,143-146,148-150,157-164,167-186,190,197-198,200,205-210,212-213,218,221-226,228-252,254-260
+  s_70b9afd8f52b20::t_1958fc95619dae 211,253
+  s_70b9afd8f52b20::t_7f25b743d21a34 16,18,138
+  s_70b9afd8f52b20::t_3e6b3d2031fd6e 24,214-217,219-220,227
+  s_70b9afd8f52b20::t_142a62e471a86e 122,139
+  s_70b9afd8f52b20::t_45812f1dafb1a6 141-142,165-166
+  s_70b9afd8f52b20::t_a21e9f0438b7c0 156
+  s_70b9afd8f52b20::t_9dcec87e59b391 191-195
+  s_70b9afd8f52b20::t_a5a5ae2c2fc111 84,147,151-155
+  s_70b9afd8f52b20::t_397ae962c0c582 187-189
+  s_70b9afd8f52b20::t_2880b965f63525 14-15,47
+  s_70b9afd8f52b20::t_6df1a2fa214349 196,199,201-204
+src/ecb/ecb/infrastructure/task_benchmark/task_monitor/source.py
+  s_70b9afd8f52b20::t_bc3b6647cd867b 22-24,38,193,195,197,235
+  s_70b9afd8f52b20::t_385e4416f8fa00 88
+  s_70b9afd8f52b20::t_b3098669a3c6a5 81-83
+  s_70b9afd8f52b20::t_86ad65824f90b6 8,21
+  s_70b9afd8f52b20::t_86e9196f24da61 1,14-15,17,28,37,48-49,64,84-87,93,201-205,207,210-217,219-222,225-234,236-240,244,248,253,255,259,261-280,283,299-301
+  s_70b9afd8f52b20::t_bf73bef0164984 89-91
+  s_70b9afd8f52b20::t_6f0a9ddaf7ca4c 111-115
+  s_70b9afd8f52b20::t_317b8cbb87bac2 97,101,110,117-144,162,171,175,179,194,200,206,208-209,218,223-224,294-295
+  s_70b9afd8f52b20::t_896ac6dcc29a70 27
+src/ecb/ecb/domain/task_benchmark/task_monitor/models.py
+  s_70b9afd8f52b20::t_d2d7ac1c5713a3 48-64
+src/ecb/ecb/servers/web/task_monitor/wiring.py
+  s_70b9afd8f52b20::t_ed9399545a0666 1,11-14,26-38,44-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "97129b7ac3380f8f34642bacbdbb627005188d25",
+  "prompts": {},
+  "sessions": {
+    "s_70b9afd8f52b20": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2379d-e46c-7132-8991-6aefbde5d475",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+docs/runbooks/simulator-feature-verification.md
+  h_a129abc57ede46 214
+simulator/.simulator.conf.example
+  h_a129abc57ede46 74-75
+simulator/AGENTS.md
+  h_a129abc57ede46 352,557,593,601,606,767,1189,1194,1299
+simulator/modules/frontend/docker/Dockerfile
+  h_a129abc57ede46 2
+simulator/modules/frontend/docker/open-claw/README.md
+  h_a129abc57ede46 5,18
+simulator/modules/frontend/manifest/pod.yaml
+  h_a129abc57ede46 1
+simulator/profiles/README.md
+  h_a129abc57ede46 13
+simulator/profiles/openclaw-fe/profile.yaml
+  h_a129abc57ede46 1
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 17,77
+simulator/scripts/help.sh
+  h_a129abc57ede46 168-170,187,219
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 615,617,902,1019-1021,2335,2338-2340,2342,2425,2427,2431,2612,2617,2626,2628,2694,2696,2827,2830,2861,2885,2909,2964,2966,3708
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a5e042673c628c841a9b8a0b01d54be4765f4e7f",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

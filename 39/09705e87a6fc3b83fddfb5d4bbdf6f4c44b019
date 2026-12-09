@@ -1,0 +1,21 @@
+src/mobile/lib/pages/chat/chat_reply_body.dart
+  s_28c002b4af44c9::t_a96d4251870b6b 124
+src/mobile/test/pages/chat_report_reading_test.dart
+  s_28c002b4af44c9::t_dcb46b641b2b18 86-93,95-96,99,101-138,141-144,146,149-152,154,156-157,159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3909705e87a6fc3b83fddfb5d4bbdf6f4c44b019",
+  "prompts": {},
+  "sessions": {
+    "s_28c002b4af44c9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e89c-25bc-7b52-8643-9229642faecc",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

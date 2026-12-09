@@ -1,0 +1,19 @@
+apps/bcs/specs/2026-12-03-directed-default-edge/spec.md
+  s_3b361afc842b5d::t_db3985c74e1c60 5,22,183,239,265,336,379
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7a03c47f2b1ff0afa9918abb350a6f792d33dae1",
+  "prompts": {},
+  "sessions": {
+    "s_3b361afc842b5d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23058-049e-7b82-bcb2-dafb55d30e89",
+        "model": "GLM-5.3"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

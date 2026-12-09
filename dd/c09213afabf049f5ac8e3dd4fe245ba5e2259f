@@ -1,0 +1,39 @@
+simulator/modules/bcs-distributed/acceptance_perf.py
+  s_5acef21790c935::t_bdaebcf5014207 383
+simulator/modules/bcs-distributed/acceptance.py
+  s_5acef21790c935::t_bdaebcf5014207 620
+simulator/modules/bcs-distributed/README.md
+  s_5acef21790c935::t_bdaebcf5014207 24,196
+  s_5acef21790c935::t_ab85c596e2c51b 7-9
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/README.md
+  s_5acef21790c935::t_bdaebcf5014207 51-52
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  s_5acef21790c935::t_bdaebcf5014207 169
+simulator/modules/bcs-distributed/test_profile.py
+  s_5acef21790c935::t_bdaebcf5014207 18,35
+simulator/scripts/bcs-distributed.sh
+  s_5acef21790c935::t_bdaebcf5014207 12,14,103
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/dev_execution.rs
+  s_5acef21790c935::t_bdaebcf5014207 90,102,184,186-187,209
+  s_5acef21790c935::t_ab85c596e2c51b 183
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lib.rs
+  s_5acef21790c935::t_bdaebcf5014207 64
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/mod.rs
+  s_5acef21790c935::t_42e45e73e0b1d5 166-170,176-177,203,264-265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ddc09213afabf049f5ac8e3dd4fe245ba5e2259f",
+  "prompts": {},
+  "sessions": {
+    "s_5acef21790c935": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d41-7dc0-7da2-9188-cd5935391447",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

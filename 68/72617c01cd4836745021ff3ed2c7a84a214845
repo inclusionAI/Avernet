@@ -1,0 +1,20 @@
+apps/backend/specs/2026-12-07-context-collab-multi-mode-dsl/plan.md
+  h_059e888e5e4e82 7-8,14,20,32-33,43,60,62-63,80
+apps/backend/specs/2026-12-07-context-collab-multi-mode-dsl/research.md
+  h_059e888e5e4e82 18,87,90-100
+apps/backend/specs/2026-12-07-context-collab-multi-mode-dsl/spec.md
+  h_059e888e5e4e82 24,39,50-55,78-79,89,112,114,151,208-242,244-273,578-579,583,633,715,764-765,767,771-773,776-777,780-790,794,816,820,822-828,834-835,837-839,841-842,858,865,867,872,876,888-889
+apps/backend/specs/README.md
+  h_059e888e5e4e82 15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6872617c01cd4836745021ff3ed2c7a84a214845",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

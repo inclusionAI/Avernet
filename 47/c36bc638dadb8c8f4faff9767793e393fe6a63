@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/community/core/acli_clis/bundle_commands.py
+  s_008c6877f21d86::t_72af23e2429e56 169-184
+engine/adapter/src/engine/community/core/acli/runner.py
+  s_008c6877f21d86::t_2752ea2f43d89c 32,71-81,342-344
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "47c36bc638dadb8c8f4faff9767793e393fe6a63",
+  "prompts": {},
+  "sessions": {
+    "s_008c6877f21d86": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f82-a604-7952-97a1-26d4b46102a7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
