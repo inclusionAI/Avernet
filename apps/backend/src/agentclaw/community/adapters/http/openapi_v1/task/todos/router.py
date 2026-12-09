@@ -4,10 +4,8 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 from urllib.parse import quote
-
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
-
 from agentclaw.community.adapters.http.openapi_v1.authorization import PublicAPIRoute
 from agentclaw.community.adapters.http.openapi_v1.contracts import (
     Envelope,
@@ -88,7 +86,6 @@ from .dima_import_schemas import (
     ImportDimaTodosRequest,
     ImportDimaTodosResponse,
 )
-
 from .schemas import (
     CancelTodoRequest,
     CompleteTodoStageRequest,
@@ -112,7 +109,6 @@ from .schemas import (
 
 OwnersDep = Annotated[str, Query(min_length=1, description=USER_ID_DESCRIPTION)]
 
-
 def _auth_request(request: Request, principal: Principal) -> AuthRequestContext:
     return AuthRequestContext(
         cookies=dict(request.cookies),
@@ -122,14 +118,12 @@ def _auth_request(request: Request, principal: Principal) -> AuthRequestContext:
         verified_actor_user_id=caller_owner_id(principal),
     )
 
-
 router = APIRouter(
     prefix="/openapi/v1/collaboration/tasks/todos",
     tags=["todos"],
     route_class=PublicAPIRoute,
     dependencies=[Depends(refuse_app_only_caller)],
 )
-
 PrincipalDep = Annotated[Principal, Depends(require_principal)]
 
 
