@@ -651,3 +651,131 @@ class TestReviewRegressions:
         assert exc_info.value.retryable is False
         assert exc_info.value.retry_after_seconds is not None
         assert 1 <= exc_info.value.retry_after_seconds <= 6
+
+
+class TestCoverageEdgeCases:
+    def test_build_rate_limit_http_exception_for_too_many_requests(self) -> None:
+        from secbaas.community.adapters.web.rate_limit import (
+            build_rate_limit_http_exception,
+        )
+        from secbaas.community.api.bot_runtime import TooManyRequestsError
+
+        exc = build_rate_limit_http_exception(
+            TooManyRequestsError(bot_id="b1", active=2, limit=2)
+        )
+        assert exc.status_code == 429
+        assert exc.detail["code"] == 42901
+
+    def test_chat_errors_helpers_and_send_error_translation(self) -> None:
+        from secbaas.community.api.bot_runtime import BotServiceError
+        from secbaas.community.core.service.bot_run._chat_errors import (
+            _parse_retryable,
+            chat_request_error_chunk,
+            to_bot_rate_limit_error,
+            translate_send_error,
+        )
+
+        # _parse_retryable branches
+        assert _parse_retryable(None, default=True) is True
+        assert _parse_retryable(False) is False
+        assert _parse_retryable("false") is False
+        assert _parse_retryable("true") is True
+        assert _parse_retryable("custom") is True
+
+        # wrapped BotRateLimitError unwrapping
+        wrapped = BotServiceError("wrap")
+        wrapped.__cause__ = BotRateLimitError(
+            "rl", error_code="ACTIVE_SESSION_LIMIT_EXCEEDED"
+        )
+        assert exception_ws_error_code(wrapped) == "ACTIVE_SESSION_LIMIT_EXCEEDED"
+        assert is_rate_limit_error(wrapped) is True
+
+        # to_bot_rate_limit_error: rate-limit vs non-rate-limit
+        rl_req_err = ChatRequestError(
+            "fail",
+            error_code="ACTIVE_SESSION_LIMIT_EXCEEDED",
+            error_message="满",
+            retryable="false",
+            retry_after_ms=1000,
+        )
+        converted = to_bot_rate_limit_error(rl_req_err)
+        assert isinstance(converted, BotRateLimitError)
+        assert converted.retryable is False
+
+        plain_req_err = ChatRequestError(
+            "fail", error_code="OTHER", error_message="err"
+        )
+        assert to_bot_rate_limit_error(plain_req_err) is None
+
+        # translate_send_error branches
+        mark_failed = MagicMock()
+        res_session_rl = translate_send_error(
+            BotSessionRateLimitError("llm rl"),
+            "s1",
+            "bs1",
+            mark_failed,
+            str,
+            RuntimeError,
+        )
+        assert isinstance(res_session_rl, BotRateLimitError)
+
+        res_chat_rl = translate_send_error(
+            rl_req_err, "s1", "bs1", mark_failed, str, RuntimeError
+        )
+        assert isinstance(res_chat_rl, BotRateLimitError)
+
+        # chat_request_error_chunk without error code
+        no_code_chunk = chat_request_error_chunk(ChatRequestError("fail"))
+        assert no_code_chunk.type == "error"
+        assert not isinstance(no_code_chunk, WsErrorChunk)
+
+    def test_run_outcome_tracker_and_duplicate_terminal_guard(self) -> None:
+        from secbaas.community.core.service.bot_run._run_outcome import (
+            StreamRunOutcomeTracker,
+            apply_terminal_event,
+        )
+        from secbaas.community.core.service.bot_run._session_state import SessionState
+
+        # apply_terminal_event no-op when chat_complete already set
+        state = SessionState()
+        state.chat_complete.set()
+        emit = MagicMock()
+        apply_terminal_event(state, "sk", "msg", "chat", emit, tracer=MagicMock())
+        emit.assert_not_called()
+
+        # StreamRunOutcomeTracker: WsErrorChunk with rate-limit code -> update_rate_limit
+        repo = MagicMock()
+        tracker = StreamRunOutcomeTracker()
+        tracker.observe(
+            WsErrorChunk(
+                type="error",
+                content="rl",
+                error_code="ACTIVE_SESSION_LIMIT_EXCEEDED",
+            )
+        )
+        tracker.finalize(repo, "r1", extra=None)
+        repo.update_rate_limit.assert_called_once_with(
+            run_id="r1", error="rl", error_code="ACTIVE_SESSION_LIMIT_EXCEEDED"
+        )
+
+        # StreamRunOutcomeTracker: plain error without update_error_fn -> repo.update_error
+        repo2 = MagicMock()
+        tracker2 = StreamRunOutcomeTracker()
+        tracker2.observe(StreamChunk(type="error", content="boom"))
+        tracker2.finalize(repo2, "r2", extra=None)
+        repo2.update_error.assert_called_once_with(
+            run_id="r2", error="boom", error_code=None
+        )
+
+    def test_teclaw_retry_after_and_retryable_helpers(self) -> None:
+        from secbaas.community.plugins.bot.engine_adapter.teclaw.real._real_teclaw import (
+            _parse_retry_after_seconds,
+            _parse_retryable,
+        )
+
+        assert _parse_retryable(None) is True
+        assert _parse_retryable("true") is True
+        assert _parse_retryable(1) is True
+        assert _parse_retry_after_seconds({"Retry-After": "not-a-date"}, 1500) == 2
+        assert _parse_retry_after_seconds({"Retry-After": "not-a-date"}, None) is None
+        assert _parse_retry_after_seconds(None, None) is None
