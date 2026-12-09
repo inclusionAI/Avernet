@@ -46,7 +46,7 @@ from ._internal_protocols import (
 )
 from ._noop_message_dispatcher import NoopMessageDispatcher
 from ._queue_task_message_dispatcher import QueueTaskMessageDispatcher
-from ._rate_limit import record_deliver_failure
+from ._run_outcome import record_deliver_failure
 from ._runner import BotBindingNotFoundError, BotRunner
 from ._session_key_matcher import SessionKeyMatcher
 from ._task_concurrency_pool import TaskConcurrencyPool, TaskConcurrencySlot

@@ -21,7 +21,6 @@ from ._interaction_protocol import (
     EngineInteractionRequestedEvent,
     EngineInteractionResolvedEvent,
 )
-from ._rate_limit import build_final_stream_chunk, handle_chat_rate_limit
 from ._session_key_matcher import SessionKeyMatcher
 from ._session_state import SessionState
 from ._ws_failure import (
@@ -304,15 +303,13 @@ class AsyncChatEvents:
                 state.content = text
                 state.state = chat_state
                 state.chat_complete.set()
-                self._emit_stream_chunk(state, build_final_stream_chunk(state, text))
+                self._emit_stream_chunk(state, state.build_final_chunk(text))
                 if self.verbose:
                     logger.info(
                         f"[chat] final: sessionKey={session_key}, state={chat_state}"
                     )
         elif chat_state == "rate_limit":
-            handle_chat_rate_limit(
-                state, payload, session_key, event_run_id, self._emit_stream_chunk
-            )
+            self._emit_stream_chunk(state, state.record_rate_limit(payload))
         elif chat_state == "error":
             self._handle_terminal_error(
                 state,

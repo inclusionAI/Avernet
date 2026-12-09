@@ -52,8 +52,8 @@ from ._internal_protocols import (
     RequestExecutor,
     SessionLockService,
 )
-from ._rate_limit import (
-    StreamRateLimitTracker,
+from ._run_outcome import (
+    StreamRunOutcomeTracker,
     record_run_failure,
     record_run_result,
 )
@@ -602,7 +602,7 @@ class BotRunRequestExecutor:
                 cache_key, f"{seq}:{stream_chunk.type}", ttl_seconds=120
             )
 
-        tracker = StreamRateLimitTracker()
+        tracker = StreamRunOutcomeTracker()
         last_flush_ts = time.monotonic()
 
         def _handle_chunk(chunk: StreamChunk) -> None:

@@ -49,6 +49,7 @@ from secbaas.community.core.service.bot_session import DefaultSessionService
 from secbaas.community.core.utils.env_utils import get_current_env
 from secbaas.community.logger import get_logger
 
+from . import _chat_errors as chat_errors
 from ._async_chat_client import ConcurrentSessionError
 from ._async_chat_client_pool import AsyncChatClientPool
 from ._async_session_client import AsyncSessionClient
@@ -59,9 +60,7 @@ from ._bot_run_utils import (
     safe_client_msg,
     strip_agent_main_prefix,
 )
-from ._chat_errors import BotSessionRateLimitError, RequestNotSentError
 from ._internal_protocols import BotService
-from ._rate_limit import to_rate_limit_bot_response, translate_send_error
 
 if TYPE_CHECKING:
     from secbaas.community.spi.bot.engine_adapter import BotEngineAdapter
@@ -440,7 +439,7 @@ class BaasBotService(BotService):
                         attachments=attachments,
                     )
                     break
-                except RequestNotSentError:
+                except chat_errors.RequestNotSentError:
                     if attempts >= 1:
                         raise
                     attempts += 1
@@ -460,13 +459,13 @@ class BaasBotService(BotService):
                     )
             self._mark_session_completed(baas_session_id, result={"content": content})
             return BotResponse(content=content)
-        except BotSessionRateLimitError as e:
+        except chat_errors.BotSessionRateLimitError as e:
             self._mark_session_completed(baas_session_id, result={"content": e.content})
-            return to_rate_limit_bot_response(e)
+            return chat_errors.to_rate_limit_bot_response(e)
         except (BotServiceError, TimeoutError):
             raise
         except Exception as e:
-            raise translate_send_error(
+            raise chat_errors.translate_send_error(
                 e,
                 session_id,
                 baas_session_id,

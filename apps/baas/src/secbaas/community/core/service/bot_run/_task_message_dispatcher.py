@@ -24,8 +24,8 @@ from secbaas.community.core.repository.bot_run import (
 )
 from secbaas.community.logger import get_logger
 
-from ._rate_limit import (
-    StreamRateLimitTracker,
+from ._run_outcome import (
+    StreamRunOutcomeTracker,
     record_run_failure,
     record_run_result,
 )
@@ -129,7 +129,7 @@ class TaskMessageDispatcher:
 
         async def _stream_with_status() -> AsyncIterator[StreamChunk]:
             self._run_repository.update_status(run_id, "RUNNING")
-            tracker = StreamRateLimitTracker()
+            tracker = StreamRunOutcomeTracker()
             try:
                 async for chunk in bot_service.send_message_stream(
                     session_id=session_id,

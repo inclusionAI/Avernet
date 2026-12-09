@@ -60,7 +60,7 @@ from ._bot_run_utils import (
 from ._bot_service_selector import BotServiceSelector
 from ._engine_adapter_registry import BotEngineAdapterRegistry
 from ._internal_protocols import BotService, MessageDispatcher
-from ._rate_limit import record_deliver_failure
+from ._run_outcome import record_deliver_failure
 
 if TYPE_CHECKING:
     from secbaas.community.api.config_manage import SystemConfigManageService

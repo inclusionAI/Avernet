@@ -32,9 +32,12 @@ from ._async_chat_client_transport import (
 )
 from ._async_chat_events import AsyncChatEvents, _capture_trace_context
 from ._chat_errors import BotSessionError as BotSessionError
-from ._chat_errors import BotSessionRateLimitError, ChatRequestError
+from ._chat_errors import (
+    BotSessionRateLimitError,
+    ChatRequestError,
+    build_chat_request_error,
+)
 from ._chat_errors import NotConnectedError as NotConnectedError
-from ._rate_limit import build_chat_request_error
 from ._session_key_matcher import SessionKeyMatcher
 from ._session_state import SessionState
 from ._ws_failure import WsErrorChunk, ack_error_code
