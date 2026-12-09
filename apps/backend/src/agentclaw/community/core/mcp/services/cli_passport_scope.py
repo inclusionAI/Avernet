@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import time
 from typing import Any
 
+from agentclaw.community.core.bot_management.addressing import stable_resource_owner_id
 from agentclaw.community.core.errors import InheritedPassportScopeError
 from agentclaw.community.core.mcp.services.cli_capabilities import (
     CliCapabilityManifestResolver,
@@ -17,6 +18,7 @@ from agentclaw.community.core.mcp.services.cli_defaults import (
     default_cli_items,
     excluded_default_cli_codes,
 )
+from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.identity import (
     CallerIdentityRepositoryProtocol,
 )
@@ -60,18 +62,20 @@ class CliPassportScopeReconciler:
         self,
         *,
         passport_plugin: PassportPlugin,
+        bot_repository: BotRepository,
         identity_repository: CallerIdentityRepositoryProtocol,
         manifest_resolver: CliCapabilityManifestResolver | None = None,
         grant_cache: CachePlugin | None = None,
     ) -> None:
         self._passport_plugin = passport_plugin
+        self._bot_repository = bot_repository
         self._identity_repository = identity_repository
         self._manifest_resolver = manifest_resolver or CliCapabilityManifestResolver()
         self._grant_cache = grant_cache
 
     def current_passport_cli_items(self, *, bot: Mapping[str, Any]) -> list[CliItem]:
         """Read and validate the current CLI scope."""
-        return _read_cli_items(self._passport_plugin, bot, require_snapshot=False)
+        return _read_cli_items(self._passport_plugin, self._bot_repository, bot, require_snapshot=False)
 
     def supports_profile(self, *, bot: Mapping[str, Any]) -> bool:
         """Return whether the phase-one Default profile matches this Bot."""
@@ -91,13 +95,13 @@ class CliPassportScopeReconciler:
             excluded = excluded_default_cli_codes(self._identity_repository, bot) if defaults else set()
             items = [item for code, item in defaults.items() if code not in excluded]
             if inherited_identity_source(bot) is not None:
-                merged = _read_cli_items(self._passport_plugin, bot, require_snapshot=True)
+                merged = _read_cli_items(self._passport_plugin, self._bot_repository, bot, require_snapshot=True)
                 source_codes = {item["cli_code"] for item in merged}
                 items = [item for item in items if item["cli_code"] in source_codes]
                 updated = False
             else:
                 with self._grant_lock(bot, wait_seconds=_GRANT_LOCK_WAIT_SECONDS):
-                    existing = _read_cli_items(self._passport_plugin, bot, require_snapshot=True)
+                    existing = _read_cli_items(self._passport_plugin, self._bot_repository, bot, require_snapshot=True)
                     merged = merge_cli_scope(existing, items, self._overrides(bot))
                     updated = self._write_if_changed(bot, existing, merged)
         except Exception as exc:
@@ -130,12 +134,13 @@ class CliPassportScopeReconciler:
             return
         if inherited_identity_source(bot) is not None:
             require_inherited_cli_grants(
-                self._passport_plugin, bot=bot, items=items, require_draft_identity=require_draft_identity,
+                self._passport_plugin, self._bot_repository, bot=bot, items=items,
+                require_draft_identity=require_draft_identity,
             )
             return
         wait_seconds = _GRANT_LOCK_WAIT_SECONDS if require_draft_identity else 0.0
         with self._grant_lock(bot, wait_seconds=wait_seconds):
-            existing = _read_cli_items(self._passport_plugin, bot, require_snapshot=True)
+            existing = _read_cli_items(self._passport_plugin, self._bot_repository, bot, require_snapshot=True)
             additions = extract_cli_items({"clis": items})
             overrides = self._overrides(bot)
             modes: dict[str, object]
@@ -202,7 +207,7 @@ class CliPassportScopeReconciler:
         try:
             observed_modes = {
                 item["cli_code"]: item["identity_mode"]
-                for item in _read_cli_items(self._passport_plugin, bot, require_snapshot=True)
+                for item in _read_cli_items(self._passport_plugin, self._bot_repository, bot, require_snapshot=True)
             }
             if any(observed_modes.get(code) != mode for code, mode in expected_modes.items()):
                 if write_error is not None:
@@ -227,18 +232,25 @@ def inherited_identity_source(bot: Mapping[str, Any]) -> str | None:
 
 
 def _read_cli_items(
-    passport_plugin: PassportPlugin, bot: Mapping[str, Any], *, require_snapshot: bool,
+    passport_plugin: PassportPlugin, bot_repository: BotRepository, bot: Mapping[str, Any],
+    *, require_snapshot: bool,
 ) -> list[CliItem]:
     _required_text(bot, "active_engine")
     if bot.get("template_type") is not None and not isinstance(bot["template_type"], str):
         raise ValueError("Bot template_type is invalid")
     source_id = inherited_identity_source(bot)
-    owner_id = _required_text(bot, "owner_id")
-    # Creation addresses the identity source by its stable entity locator.
-    passport = passport_plugin.query_agent_passport(
-        source_id or _required_text(bot, "bot_id"),
-        str(bot.get("entity_id") or owner_id) if source_id else owner_id,
-    )
+    if source_id is None:
+        passport = passport_plugin.query_agent_passport(
+            _required_text(bot, "bot_id"), _required_text(bot, "owner_id"),
+        )
+    else:
+        entity_id = stable_resource_owner_id(bot)
+        source = bot_repository.get_by_id_and_entity(source_id, entity_id)
+        if source is None:
+            raise InheritedPassportScopeError(f"Identity source Bot {source_id!r} is unavailable.")
+        passport = passport_plugin.query_agent_passport(
+            source_id, _required_text(source, "owner_id"), entity_id=entity_id,
+        )
     if require_snapshot and not isinstance(passport, Mapping):
         raise ValueError("Passport scope is unavailable")
     return extract_cli_items(passport)
@@ -246,6 +258,7 @@ def _read_cli_items(
 
 def require_inherited_cli_grants(
     passport_plugin: PassportPlugin,
+    bot_repository: BotRepository,
     *,
     bot: Mapping[str, Any],
     items: list[CliItem],
@@ -255,7 +268,7 @@ def require_inherited_cli_grants(
     source_id = inherited_identity_source(bot)
     if source_id is None or not items:
         return
-    existing = _read_cli_items(passport_plugin, bot, require_snapshot=True)
+    existing = _read_cli_items(passport_plugin, bot_repository, bot, require_snapshot=True)
     source_modes = {item["cli_code"]: item["identity_mode"] for item in existing}
     additions = extract_cli_items({"clis": items})
     missing = {item["cli_code"] for item in additions if item["cli_code"] not in source_modes}

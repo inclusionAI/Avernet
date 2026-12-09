@@ -179,11 +179,13 @@ class AcliClisModule(Module):
     def cli_scope_reconciler(
         self,
         passport_plugin: PassportPlugin,
+        bot_repository: BotRepository,
         identity_repository: CallerIdentityRepositoryProtocol,
         cache: CachePlugin,
     ) -> CliPassportScopeReconciler:
         return CliPassportScopeReconciler(
             passport_plugin=passport_plugin,
+            bot_repository=bot_repository,
             identity_repository=identity_repository,
             manifest_resolver=CliCapabilityManifestResolver(),
             grant_cache=cache,

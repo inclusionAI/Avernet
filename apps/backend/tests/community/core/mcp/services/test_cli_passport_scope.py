@@ -53,6 +53,7 @@ def test_bootstrap_merges_history_default_and_sparse_override_into_one_scope() -
     """Bootstrap merges CLI defaults through the independent scope writer."""
     passport = _Passport()
     reconciler = CliPassportScopeReconciler(
+        bot_repository=Mock(),
         passport_plugin=passport,  # type: ignore[arg-type]
         identity_repository=_IdentityRepository(),  # type: ignore[arg-type]
     )
@@ -109,6 +110,7 @@ def test_generalcc_bootstrap_retains_legacy_creation_clis_and_adds_yaml_clis() -
         "clis": passport.updated["cli_items"] if passport.updated is not None else legacy_items,
     }
     reconciler = CliPassportScopeReconciler(
+        bot_repository=Mock(),
         passport_plugin=passport,  # type: ignore[arg-type]
         identity_repository=_GeneralCCIdentityRepository(),  # type: ignore[arg-type]
     )
@@ -149,6 +151,7 @@ def test_bootstrap_leaves_mcp_identity_to_the_mcp_writer() -> None:
         "mcps": [{"mcp_code": "mcp.a", "identity_mode": "owner"}],
     }
     reconciler = CliPassportScopeReconciler(
+        bot_repository=Mock(),
         passport_plugin=passport,  # type: ignore[arg-type]
         identity_repository=_McpOverrideRepository(),  # type: ignore[arg-type]
     )
@@ -174,6 +177,7 @@ def test_reconcile_query_failure_logs_error_type_without_passport_details() -> N
             raise RuntimeError("passport-token-secret")
 
     reconciler = CliPassportScopeReconciler(
+        bot_repository=Mock(),
         passport_plugin=_FailingPassport(),  # type: ignore[arg-type]
         identity_repository=_IdentityRepository(),  # type: ignore[arg-type]
     )
@@ -204,6 +208,7 @@ def test_reconcile_update_failure_logs_scope_event_without_passport_details() ->
             raise RuntimeError("passport-token-secret")
 
     reconciler = CliPassportScopeReconciler(
+        bot_repository=Mock(),
         passport_plugin=_UpdateFailingPassport(),  # type: ignore[arg-type]
         identity_repository=_IdentityRepository(),  # type: ignore[arg-type]
     )
@@ -232,6 +237,7 @@ def test_reconcile_update_failure_logs_scope_event_without_passport_details() ->
 def test_reconcile_update_success_logs_status_and_duration_without_scope_contents() -> None:
     """The external AgentPass success event remains low-sensitive and auditable."""
     reconciler = CliPassportScopeReconciler(
+        bot_repository=Mock(),
         passport_plugin=_Passport(),  # type: ignore[arg-type]
         identity_repository=_IdentityRepository(),  # type: ignore[arg-type]
     )
@@ -299,6 +305,7 @@ def test_shared_scope_builder_rejects_invalid_desired_identity(
 def test_current_scope_read_validates_template_and_bot_fields() -> None:
     """Read-only Bootstrap scope access uses the same fail-closed inputs."""
     reconciler = CliPassportScopeReconciler(
+        bot_repository=Mock(),
         passport_plugin=_Passport(),  # type: ignore[arg-type]
         identity_repository=_IdentityRepository(),  # type: ignore[arg-type]
     )
@@ -333,6 +340,7 @@ def test_reconciler_exposes_phase_one_cli_profile_gate(
     engine_type: str, template_type: str | None, expected: bool
 ) -> None:
     reconciler = CliPassportScopeReconciler(
+        bot_repository=Mock(),
         passport_plugin=_Passport(),  # type: ignore[arg-type]
         identity_repository=_IdentityRepository(),  # type: ignore[arg-type]
     )
@@ -353,6 +361,7 @@ _BOT = {
 
 def _reconciler(passport: _Passport) -> CliPassportScopeReconciler:
     return CliPassportScopeReconciler(
+        bot_repository=Mock(),
         passport_plugin=passport,  # type: ignore[arg-type]
         identity_repository=_IdentityRepository(),  # type: ignore[arg-type]
     )
@@ -408,6 +417,7 @@ def test_caller_grant_waits_for_an_in_progress_grant_write() -> None:
     cache = Mock()
     cache.acquire_lock_strict.side_effect = [None, "lock-token"]
     reconciler = CliPassportScopeReconciler(
+        bot_repository=Mock(),
         passport_plugin=passport, identity_repository=_IdentityRepository(), grant_cache=cache,
     )
 
@@ -425,6 +435,7 @@ def test_reconcile_waits_for_an_in_progress_grant_write() -> None:
     cache = Mock()
     cache.acquire_lock_strict.side_effect = [None, "lock-token"]
     reconciler = CliPassportScopeReconciler(
+        bot_repository=Mock(),
         passport_plugin=passport,  # type: ignore[arg-type]
         identity_repository=_IdentityRepository(),  # type: ignore[arg-type]
         grant_cache=cache,
@@ -481,7 +492,11 @@ def inherited_cli_scope():
     identities = Mock()
     identities.list_draft_cli_call_types.return_value = {"dataphin": "caller"}
     identities.list_default_cli_exclusions.return_value = []
-    reconciler = CliPassportScopeReconciler(passport_plugin=passport, identity_repository=identities)
+    bots = Mock()
+    bots.get_by_id_and_entity.return_value = {"owner_id": "source-owner"}
+    reconciler = CliPassportScopeReconciler(
+        passport_plugin=passport, bot_repository=bots, identity_repository=identities,
+    )
     bot = {
         "id": 7, "bot_id": "child", "owner_id": "owner-1", "entity_id": "entity-1",
         "active_engine": "openclaw", "identity_bot_id": "source",
@@ -510,7 +525,7 @@ def test_inherited_cli_grants_are_read_only(inherited_cli_scope, code, mode, req
         with pytest.raises(InheritedPassportScopeError, match=rf"{error}.*Bot 'source'"):
             reconciler.ensure_cli_grants(**kwargs)
 
-    passport.query_agent_passport.assert_called_once_with("source", "entity-1")
+    passport.query_agent_passport.assert_called_once_with("source", "source-owner", entity_id="entity-1")
     passport.update_cli_identity_to_agent_principal.assert_not_called()
     identities.list_draft_cli_call_types.assert_not_called()
 
@@ -523,6 +538,31 @@ def test_inherited_bootstrap_projects_only_granted_defaults(inherited_cli_scope)
     assert result.cli_codes == ("dataphin", "other-cli")
     assert result.default_cli_codes == ("dataphin",)
     assert result.updated is False
-    passport.query_agent_passport.assert_called_once_with("source", "entity-1")
+    passport.query_agent_passport.assert_called_once_with("source", "source-owner", entity_id="entity-1")
     passport.update_cli_identity_to_agent_principal.assert_not_called()
     identities.list_draft_cli_call_types.assert_not_called()
+
+
+def test_inherited_cli_scope_uses_source_passport_owner():
+    passport = SelfIssuedPassportPlugin()
+    passport.update_cli_identity_to_agent_principal(
+        bot_id="source",
+        user_id="source-owner",
+        cli_items=[{"cli_code": "dataphin", "identity_mode": "owner"}],
+    )
+    child = {
+        **_BOT, "bot_id": "child", "owner_id": "child-owner",
+        "entity_id": "team-entity", "identity_bot_id": "source",
+    }
+
+    bots = Mock()
+    bots.get_by_id_and_entity.return_value = {"owner_id": "source-owner"}
+    reconciler = CliPassportScopeReconciler(
+        passport_plugin=passport, bot_repository=bots, identity_repository=_IdentityRepository(),
+    )
+
+    reconciler.ensure_cli_grants(bot=child, items=[{"cli_code": "dataphin"}])
+    assert reconciler.reconcile(bot=child).default_cli_codes == ("dataphin",)
+
+    assert bots.get_by_id_and_entity.call_count == 2
+    bots.get_by_id_and_entity.assert_called_with("source", "team-entity")

@@ -104,6 +104,7 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
         self._cli_scope_reconciler = cli_scope_reconciler or (
             CliPassportScopeReconciler(
                 passport_plugin=passport_plugin,
+                bot_repository=bot_repository,
                 identity_repository=repository,
             )
             if passport_plugin is not None

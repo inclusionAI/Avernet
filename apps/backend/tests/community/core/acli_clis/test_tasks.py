@@ -53,9 +53,12 @@ def agentpass():
 @pytest.fixture
 def world(agentpass):
     store, engine, queue = Store(), Engine(), Queue()
-    reconciler = CliPassportScopeReconciler(passport_plugin=agentpass, identity_repository=Identities())
+    bots = Bots(bot())
+    reconciler = CliPassportScopeReconciler(
+        passport_plugin=agentpass, bot_repository=bots, identity_repository=Identities(),
+    )
     operation, cancel = handlers(
-        store=store, engine=engine, bots=Bots(bot()), reconciler=reconciler, queue=queue,
+        store=store, engine=engine, bots=bots, reconciler=reconciler, queue=queue,
     )
     return store, engine, queue, operation, cancel
 

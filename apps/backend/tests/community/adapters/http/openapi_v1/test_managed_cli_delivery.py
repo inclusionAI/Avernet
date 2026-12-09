@@ -76,7 +76,9 @@ class _Passport:
         self.writes = []
         self.drop = False
 
-    def query_agent_passport(self, bot_id, user_id):
+    def query_agent_passport(self, bot_id, user_id, *, entity_id=None):
+        if bot_id == "source":
+            assert (user_id, entity_id) == ("source-owner", "owner")
         return {"clis": self.items, "mcps": [{"mcp_code": "other-mcp", "identity_mode": "caller"}]}
 
     def update_cli_identity_to_agent_principal(self, *, bot_id, user_id, cli_items):
@@ -126,6 +128,11 @@ class _World:
             bot.template_type = template
             bot.bot_type = bot_type
             bot.identity_bot_id = identity_bot_id
+            if identity_bot_id is not None:
+                session.add(BotModel(
+                    bot_id=identity_bot_id, entity_id=bot.entity_id, entity_type=bot.entity_type,
+                    owner_id="source-owner", creator_id="source-owner", env="dev",
+                ))
             bot.status = "ACTIVE"
             bot.ext = '{"start_status": "SUCCEEDED"}'
             default = SkillSet(name="Default", env="dev", engine_type=engine, is_default=True, bolt_id="", user_id="")
@@ -140,7 +147,8 @@ class _World:
         identities = CallerIdentityRepository(db)
         manifest = CliCapabilityManifestResolver()
         reconciler = CliPassportScopeReconciler(
-            passport_plugin=self.passport, identity_repository=identities, manifest_resolver=manifest,
+            passport_plugin=self.passport, bot_repository=bots,
+            identity_repository=identities, manifest_resolver=manifest,
         )
         self.db = db
         self.bots = bots

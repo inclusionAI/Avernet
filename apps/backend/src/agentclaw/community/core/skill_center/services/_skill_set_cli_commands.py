@@ -64,7 +64,8 @@ class SkillSetCliCommands:
         scope = cli_set_scope(bot)
         if present and inherited_identity_source(bot) is not None:
             await asyncio.to_thread(
-                require_inherited_cli_grants, self._passport, bot=bot, items=[{"cli_code": cli_code}],
+                require_inherited_cli_grants, self._passport, self._bot_repo,
+                bot=bot, items=[{"cli_code": cli_code}],
             )
         cli_options = {}
         if self._cli_delivery is not None and scope.engine_type in ACLI_ENGINES:
