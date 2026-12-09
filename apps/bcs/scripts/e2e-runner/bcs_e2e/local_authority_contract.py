@@ -39,7 +39,7 @@ STAFF_MINE = '137'
 SHELL_SOURCE = ROOT.parent / 'e2e-test' / 'authority.sh'
 REPO_ROOT = ROOT.parents[3]
 SHELL_RELATIVE = 'apps/bcs/scripts/e2e-test/authority.sh'
-SOURCE_REVISION = 'c6f00120949078f14cb0d3602fb8301f2ccb1803'
+SOURCE_REVISION = '8630ec157b6458e9b4e1fdbf8cf2ebb7ef7afbac'
 EXPECTED_HTTP_CALLS = 24
 
 REQUIREMENTS = tuple('AUTHORITY.' + name for name in (

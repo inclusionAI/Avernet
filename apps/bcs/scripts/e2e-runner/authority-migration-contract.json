@@ -495,9 +495,9 @@
   ],
   "schema_version": 1,
   "source_file_revisions": {
-    "authority.sh": "c6f00120949078f14cb0d3602fb8301f2ccb1803"
+    "authority.sh": "8630ec157b6458e9b4e1fdbf8cf2ebb7ef7afbac"
   },
-  "source_revision": "c6f00120949078f14cb0d3602fb8301f2ccb1803",
+  "source_revision": "8630ec157b6458e9b4e1fdbf8cf2ebb7ef7afbac",
   "sources": {
     "authority.sh": "62c1f09fd74fc881edb191a827c9e2d91e11afd38980fd83c5333828371dd69a"
   },

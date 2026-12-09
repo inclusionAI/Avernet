@@ -13,9 +13,9 @@
   "sources": {
     "authority.sh": "/Users/shenlifang/work/codes/datamarket/teamclaw/Avernet/.worktree/e2e-dev-fresh/apps/bcs/scripts/e2e-test/authority.sh"
   },
-  "source_revision": "c6f00120949078f14cb0d3602fb8301f2ccb1803",
+  "source_revision": "8630ec157b6458e9b4e1fdbf8cf2ebb7ef7afbac",
   "source_file_revisions": {
-    "authority.sh": "c6f00120949078f14cb0d3602fb8301f2ccb1803"
+    "authority.sh": "8630ec157b6458e9b4e1fdbf8cf2ebb7ef7afbac"
   },
   "story_checks": 42,
   "story_markers": [

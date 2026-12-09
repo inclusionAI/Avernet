@@ -1,7 +1,7 @@
 """Frozen source and obligation contract for the Bot-authority dual slice.
 
 The upstream entry is the shell story ``apps/bcs/scripts/e2e-test/authority.sh``
-(git tip ``c6f00120949078f14cb0d3602fb8301f2ccb1803``, content sha256 frozen
+(git tip ``8630ec157b6458e9b4e1fdbf8cf2ebb7ef7afbac``, content sha256 frozen
 below). It drives the trusted registration plane and the unified Bot-authority
 surface end to end: two disposable fixture Bots are registered, the owner reads
 ownership, exercises the manager single-item surface with the
@@ -41,7 +41,7 @@ OBLIGATION_PREFIX = 'AUTHORITY-JOURNEY.'
 CONTRACT_NAME = 'authority-dual-migration-contract.json'
 STORY_SOURCE = ROOT.parent / 'e2e-test' / 'authority.sh'
 REPO_ROOT = ROOT.parents[3]
-SOURCE_REVISION = 'c6f00120949078f14cb0d3602fb8301f2ccb1803'
+SOURCE_REVISION = '8630ec157b6458e9b4e1fdbf8cf2ebb7ef7afbac'
 SOURCE_SHA256 = '62c1f09fd74fc881edb191a827c9e2d91e11afd38980fd83c5333828371dd69a'
 BCS_BINARY_SHA256 = '899092e39ca461f04a59dce989d1a13bc85e61791099c532b98d7b3882cb745c'
 CLI_BINARY_SHA256 = '5abecdc652a9656b92ed22b104a1706a04f934c1a8063951676ddbcd4e8266c3'

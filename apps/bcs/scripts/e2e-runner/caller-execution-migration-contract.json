@@ -10,7 +10,7 @@
   },
   "sources": {
     "caller_execution_story.py": "7d7f565b0b9c6e2d72c1ba4df452027e8af47e0400decb981703d9d10d893945",
-    "caller_e2e_coverage.sh": "4e4ee24551eca8f0b29a879802f57f8378f0e23f52530694c0dd9e151c6b4cf3"
+    "caller_e2e_coverage.sh": "6aba9a19086d37a0500a03d38d0574acd0bda7480d12e52e357a68081fae3a64"
   },
   "test_utils_binary": {
     "cargo_package": "bcs",

@@ -388,7 +388,7 @@
   "source_revision": "8559a7a5258a2cb6750befec187e50aa85060cc6",
   "source_suite": "owned-local-slow-judge-v1",
   "sources": {
-    "common.sh": "44f5445031e82cfb06b75fc35721eb4ed4338539f04ec7364b35386a3fe923b0",
+    "common.sh": "e220c6f2d4bd0ee3a8d660d617896e76febc992d613ede33c06271d03989012c",
     "http_provider_judge_mock.py": "fe56c8c2d79ce141fe1d2784cc21c184c90000bb8e6908c976168f3bdfad70c4",
     "mock_services.sh": "712273ff91e486d42cd47419d0cd809149b02809add0ade4af6afb7358d4b9c5",
     "stories.sh": "cbf6060ba0b5a24075493b4a5ff5ed7b8cefb49e8fe4bbd28629c951b62104c7"
