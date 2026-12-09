@@ -1,11 +1,17 @@
 """SkillSet CLI member operations through the canonical capability flow."""
 
+import asyncio
+
 from agentclaw.community.core.acli_clis.errors import (
     AcliEngineUnsupportedError,
     AcliMarketUnavailableError,
     CliMarketEntryNotFoundError,
 )
 from agentclaw.community.core.mcp.services.cli_defaults import ACLI_ENGINES, cli_set_scope, default_cli_items
+from agentclaw.community.core.mcp.services.cli_passport_scope import (
+    inherited_identity_source,
+    require_inherited_cli_grants,
+)
 from agentclaw.community.core.skill_center.errors import SkillSetControlPlaneConflictError
 from agentclaw.community.core.skill_center.runtime_projection_contract import ProjectionScope
 
@@ -56,6 +62,10 @@ class SkillSetCliCommands:
 
     async def _change_cli(self, bot: dict, actor_id: str, set_id: str, cli_code: str, *, present: bool) -> dict:
         scope = cli_set_scope(bot)
+        if present and inherited_identity_source(bot) is not None:
+            await asyncio.to_thread(
+                require_inherited_cli_grants, self._passport, bot=bot, items=[{"cli_code": cli_code}],
+            )
         cli_options = {}
         if self._cli_delivery is not None and scope.engine_type in ACLI_ENGINES:
             await self._cli_delivery.probe_draft(bot)

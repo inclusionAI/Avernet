@@ -8,6 +8,7 @@ import time
 from typing import Any
 
 from agentclaw.community.core.access import admin_scopes
+from agentclaw.community.core.errors import InheritedPassportScopeError
 from agentclaw.community.core.bot_management.addressing import stable_resource_owner_id
 from agentclaw.community.core.repository.protocols.bot import CollaboratorRepositoryProtocol
 from agentclaw.community.core.repository.protocols.bot import BotCollabLockRepositoryProtocol
@@ -59,6 +60,7 @@ from agentclaw.community.core.caller_identity.contracts import CallerIdentityEng
 from agentclaw.community.core.mcp.services.repositories import BotMCPProvider
 from agentclaw.community.core.mcp.services.cli_passport_scope import (
     CliPassportScopeReconciler,
+    inherited_identity_source,
 )
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.env_utils import get_current_env
@@ -142,6 +144,12 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
                 *context,
             )
             raise CallerIdentityReadOnlyError
+        source_id = inherited_identity_source(bot)
+        if source_id is not None:
+            raise InheritedPassportScopeError(
+                f"Manage Caller identity for {resource_type.upper()} {resource_code!r} "
+                f"on identity source Bot {source_id!r}."
+            )
         logger.info(
             "caller_call_type_edit_authorized " + fields + " reason=%s",
             *context, "owner" if actor_id == owner_id else "super_admin",
@@ -496,6 +504,7 @@ class CallerIdentityService(CallerIdentityServiceProtocol):
             editable=(
                 is_owner
                 and normalized_stage is CallerIdentityStage.DRAFT
+                and inherited_identity_source(bot) is None
                 and self._can_edit_draft(bot, actor_id)
             ),
         )

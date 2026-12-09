@@ -46,6 +46,7 @@ from agentclaw.community.core.repository.implementations.skill_center.capability
 )
 from agentclaw.community.core.repository.implementations.skill_center.cli_delivery_model import BotCliDelivery
 from agentclaw.community.core.skill_center.authorization_hook import CollaboratorBotCapabilityAuthorizationHook
+from agentclaw.community.core.skill_center.cli_models import SkillSetCli
 from agentclaw.community.core.skill_center.runtime_projection_contract import RuntimeProjectionResult
 from agentclaw.community.core.skill_center.services.skill_set_management_service import SkillSetManagementService
 from agentclaw.community.core.task_queue.services.registry import HandlerRegistry
@@ -114,7 +115,7 @@ class _GrantCheckingEngine(Engine):
 
 
 class _World:
-    def __init__(self, path, *, engine="openclaw", template=None, bot_type="personal"):
+    def __init__(self, path, *, engine="openclaw", template=None, bot_type="personal", identity_bot_id=None):
         db = _Database(f"sqlite:///{path}")
         self.passport = _Passport()
         self.engine = _GrantCheckingEngine(self.passport)
@@ -124,6 +125,7 @@ class _World:
             bot.active_engine = engine
             bot.template_type = template
             bot.bot_type = bot_type
+            bot.identity_bot_id = identity_bot_id
             bot.status = "ACTIVE"
             bot.ext = '{"start_status": "SUCCEEDED"}'
             default = SkillSet(name="Default", env="dev", engine_type=engine, is_default=True, bolt_id="", user_id="")
@@ -887,3 +889,53 @@ def test_direct_post_requeues_failed_delivery_and_pending_delivery_can_be_cancel
     assert app.listed()["second-cli"]["delivery_status"] == "succeeded"
     assert app.listed()["first-cli"]["installed"] is True
     assert first["operation_id"] != requeued["operation_id"]
+
+
+@pytest.mark.parametrize("entry", ["skill_set", "direct"])
+def test_inherited_cli_add_checks_source_before_persisting_intent(world, entry):
+    app = world(identity_bot_id="source")
+    code = "example-cli"
+    if entry == "skill_set":
+        set_path = f"{SETS}/{app.create_set('Project')}"
+        _data(app.client.post(f"{set_path}/activate"))
+        submit = partial(app.client.put, f"{set_path}/clis/{code}")
+        success_status = 200
+    else:
+        submit = partial(app.client.post, f"{CLIS}?async=true", json={"cli_code": code})
+        success_status = 202
+
+    denied = submit()
+
+    assert denied.status_code == 403, denied.text
+    assert code in denied.json()["message"]
+    assert "source" in denied.json()["message"]
+    with app.db.orm_session() as session:
+        assert not session.query(SkillSetCli).filter_by(cli_code=code).count()
+        assert not session.query(BotCliDelivery).filter_by(cli_code=code).count()
+    assert not app.submitted()
+
+    app.passport.items = [{"cli_code": code, "identity_mode": "owner"}]
+    _data(submit(), success_status)
+    app.drain()
+
+    assert app.listed()[code]["delivery_status"] == "succeeded"
+    assert ("install", code) in app.submitted()
+    assert not app.passport.writes
+
+
+def test_inherited_caller_mode_is_read_only(world):
+    app = world(bot_type="service", identity_bot_id="source")
+    code = "example-cli"
+    app.passport.items = [{"cli_code": code, "identity_mode": "owner"}]
+    _data(app.client.post(f"{CLIS}?async=true", json={"cli_code": code}), 202)
+    app.drain()
+    before = app.aggregate()
+
+    for response in (app.patch_cli(code, "caller"), app.patch_mcp("caller")):
+        assert response.status_code == 403, response.text
+        assert "source" in response.json()["message"]
+
+    assert app.aggregate() == before
+    assert app.identities.list_draft_cli_call_types(app.bot["id"], app.bot["active_engine"]) == {}
+    assert not app.passport.writes
+    app.mcp_sync.sync_mcp_identity_to_agent_principal.assert_not_awaited()

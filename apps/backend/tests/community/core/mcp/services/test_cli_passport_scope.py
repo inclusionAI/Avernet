@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from agentclaw.community.core.errors import InheritedPassportScopeError
 from agentclaw.community.core.mcp.services.cli_passport_scope import (
     CliPassportScopeReconciler,
     build_passport_resource_scope,
@@ -466,3 +467,62 @@ def test_grant_comparison_checks_execution_identity_and_ignores_order(target_ide
     )
 
     assert passport_grants_match(current, scope) is (target_identity == "caller")
+
+
+@pytest.fixture
+def inherited_cli_scope():
+    passport = Mock()
+    passport.query_agent_passport.return_value = {
+        "clis": [
+            {"cli_code": "dataphin", "identity_mode": "owner"},
+            {"cli_code": "other-cli", "identity_mode": "caller"},
+        ],
+    }
+    identities = Mock()
+    identities.list_draft_cli_call_types.return_value = {"dataphin": "caller"}
+    identities.list_default_cli_exclusions.return_value = []
+    reconciler = CliPassportScopeReconciler(passport_plugin=passport, identity_repository=identities)
+    bot = {
+        "id": 7, "bot_id": "child", "owner_id": "owner-1", "entity_id": "entity-1",
+        "active_engine": "openclaw", "identity_bot_id": "source",
+    }
+    return reconciler, bot, passport, identities
+
+
+@pytest.mark.parametrize(
+    ("code", "mode", "require_draft_identity", "error"),
+    [
+        ("other-cli", "owner", False, None),
+        ("other-cli", "caller", True, None),
+        ("other-cli", "owner", True, "CLI identity mode differs for: other-cli"),
+        ("missing-cli", "owner", False, "Missing CLI grants: missing-cli"),
+    ],
+)
+def test_inherited_cli_grants_are_read_only(inherited_cli_scope, code, mode, require_draft_identity, error):
+    reconciler, bot, passport, identities = inherited_cli_scope
+    kwargs = {
+        "bot": bot, "items": [{"cli_code": code, "identity_mode": mode}],
+        "require_draft_identity": require_draft_identity,
+    }
+    if error is None:
+        reconciler.ensure_cli_grants(**kwargs)
+    else:
+        with pytest.raises(InheritedPassportScopeError, match=rf"{error}.*Bot 'source'"):
+            reconciler.ensure_cli_grants(**kwargs)
+
+    passport.query_agent_passport.assert_called_once_with("source", "entity-1")
+    passport.update_cli_identity_to_agent_principal.assert_not_called()
+    identities.list_draft_cli_call_types.assert_not_called()
+
+
+def test_inherited_bootstrap_projects_only_granted_defaults(inherited_cli_scope):
+    reconciler, bot, passport, identities = inherited_cli_scope
+
+    result = reconciler.reconcile(bot=bot)
+
+    assert result.cli_codes == ("dataphin", "other-cli")
+    assert result.default_cli_codes == ("dataphin",)
+    assert result.updated is False
+    passport.query_agent_passport.assert_called_once_with("source", "entity-1")
+    passport.update_cli_identity_to_agent_principal.assert_not_called()
+    identities.list_draft_cli_call_types.assert_not_called()

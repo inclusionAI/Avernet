@@ -28,6 +28,10 @@ Spec: `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md` (builds on
   the independent CLI scope. The worker verifies the grant before submitting
   an install. Capability removal and runtime uninstall retain the grant.
   Cancelling changes the operation and delivery status.
+- **Identity-inheriting Bots use the source Passport.** Direct and SkillSet CLI
+  additions require an existing source grant. Missing grants return 403 before
+  membership or delivery is recorded. Bootstrap reads that scope and installs
+  only applicable Default CLIs already granted on the source.
 - Database schema for managed delivery and SkillSet membership is in
   [the incremental DDL](../skill_center/sql/2026_12_06_managed_cli.sql).
 - **The Engine persists CLI snapshots.** Managed install and uninstall update
