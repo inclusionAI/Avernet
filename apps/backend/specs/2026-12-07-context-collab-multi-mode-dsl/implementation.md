@@ -11,6 +11,9 @@
 仍是上线前置条件，不能将 recording-host/SQLite 结果写成已完成线上切换。
 完整设计的所有外部验收项并未因此全部关闭。
 
+**后续变更（2026-12-09）**：产品 ACL / 安装者白名单已移除，新 Skill 绑定只配置名称；
+历史交付表保留原貌，当前行为及验证见文末“配置简化”章节及其契约链接。
+
 ## 实现入口
 
 | 层/边界 | 交付内容 |
@@ -643,3 +646,58 @@ harness policy、Host DI 与 BCS HTTP adapter 组合：**723 passed、94 warning
 6.28 秒。首次 push 被现有密钥扫描 hook 拒绝，原因是 native Host 测试中 API key
 占位值未使用规范的 `dummy`，并非真实凭据。已改为 `dummy`，未修改扫描规则或跳过
 hook；随后原生 Host、认证桥与共享存储组合 **29 passed、19 warnings**，13.90 秒。
+
+## 配置简化：移除产品 ACL、安装者白名单，按 Skill 名称绑定（2026-12-09）
+
+本节接续用户明确要求，替代前述历史实现中的 `products` / `system_installers`
+配置及“所有新任务必须固定 Skill 来源/版本”的要求，不改写原有交付历史。
+当前契约以 [运行配置](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#configuration-and-deployment-boundary)、
+[TaskHandoff](../../src/agentclaw/community/core/task/context_collab/l4_context_primitives/TASK-HANDOFF.md)
+和 [生产 Host](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/README.md)
+为准。
+
+### 已实现与兼容边界
+
+- 删除 `CollaborationGrantPolicy` 和 DI 配置中的产品成员/管理员、系统安装者解析与校验；
+  Profile/Collet 创建、模板内部操作和异步恢复不再依赖这两份名单。
+  `product_key` 仅保留定义/模板命名空间及实例覆盖一致性语义，不作为授权证明。
+- 原有 `ProductRuntimeAuthorization`、可信 actor、tenant/env 隔离、Todo Space
+  候选 Hook、签名 Bot 与当前 task/attempt、人工审核和真实产物验收继续生效。
+  模板仍显式安装、精确版本不可变，未新增模板管理 HTTP API 或自动 seed。
+- `handoff_skills` 每个槽位只接受 `{"skill_name":"..."}`。新 Collet 冻结名称和
+  固定命令协议，派发指令不再拼接版本；Host 按该 Bot 的实际 active capability
+  名称唯一匹配，并继续验证真实 runtime mapping 为 CONVERGED。不从配置猜测
+  Skill 版本，不自动安装、不因缺失/歧义/运行时不可用而放宽候选范围。
+- 历史冻结 Skill 来源/版本继续按原身份读取、校验和渲染，不改已有快照/digest；
+  新任务不输出这两个字段。未新增 SQL 列/迁移，没有修改 `plugin_api` 或通用 Bot 仓储。
+- 同步更新用户指定的独立 `aiworkbench` 工作区中三个任务 Skill 的协议脚本、测试和
+  协议说明，使它们接受新 name-only 和历史 exact 两种 handoff；报告 Skill 文案
+  同步改为两操作绑定同一名称。这是本地源码修改，不代表已发布、安装或激活。
+
+### 实际验证
+
+| 范围 | 结果 |
+| --- | --- |
+| 最终 Context Collab、Todo core/HTTP、DI、Host consumer 契约、全应用认证 DSL endpoint、CapabilityStateReader | **3306 passed、95 warnings**，165.03 秒 |
+| 完整 Backend architecture | **529 passed、80 warnings**，165.28 秒 |
+| 三个 Skill 自包含 unittest | **55 passed**（17 + 18 + 20），各包 quick_validate 通过 |
+| Backend 实际生成 handoff → 三个 Skill CLI prepare/check-result | **10 checks passed**，覆盖新/历史两种形态下依赖、最终/异常报告、next/finish |
+| 代码质量 | Backend 19 个新增/修改 Python 文件 Ruff check/format 通过；所有新增/修改源码低于 1000 行，Backend 最大 814 行、Skill Python 最大 515 行；两仓 `git diff --check` 通过 |
+
+测试组合有交叠，不累加为独立用例总数。开发中的第一轮 DSL 专项为 **221 passed、2 failed**：
+两项历史测试仍断言新增的产品 ACL；已改为验证不需要该名单、保留普通 runtime hook，
+随后专项组合 **244 passed**，最终新增边界用例包含在上表 3306 项中。
+跨仓 CLI 联调初稿漏写报告回执的 `accepted=true`，被现有校验拒绝；更正测试输入后
+10 项通过，没有放宽报告回执校验。
+
+### 部署与未验证项
+
+新配置严格拒绝旧的 `products`、`system_installers`、槽位中的 `skill_version` /
+`skill_ref`。切换时需协调 Backend 版本与配置，先部署兼容的新 Skill 包，再启用
+name-only 新任务；旧 Backend 不应消费新任务快照。不要把这次 reader 兼容理解为
+旧执行器可反向读取新 shape。现有任务不做自动迁移，也未修改 legacy 引擎运行路径。
+
+本轮没有重跑完整 Backend CI/coverage，没有发布 Skill、操作线上 TaskConfig、生产
+数据库或真实 Bot/Gateway/BCS，也未运行 simulator/私有宿主集成。测试环境缺少 Gateway
+签名密钥的既有提示不代表真实入口可用；认证 endpoint 用例使用隔离测试签名。
+两仓改动均留在工作区，未 commit/push、未部署。

@@ -106,11 +106,13 @@ class CollaborationHost(Protocol):
         *,
         candidate_scope: CandidateScope | None,
     ) -> None:
-        """Validate scheduling, Bot identity, product scope and exact active skills.
+        """Validate scheduling, Bot identity, candidate scope and active named skills.
 
         `schedule` means a running pump; `task_commands` means an authenticated
         skill bridge to assigned-task commands, never owner-derived report ingress.
-        Missing support rejects admission. Skill names are not activation evidence.
+        Missing support rejects admission. A binding name must resolve to one active
+        installation with verified runtime mappings; names alone are not evidence.
+        Exact source/version is checked only for historical frozen bindings.
 
         For new work, candidate_scope is explicit: search/plan/recruit/group and
         dispatch MUST stay in its public pool or allowlist, even for explicit

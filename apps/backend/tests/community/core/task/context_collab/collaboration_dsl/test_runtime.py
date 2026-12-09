@@ -200,11 +200,17 @@ async def test_distributed_first_worker_and_next_permission(runtime):
 
 
 @pytest.mark.asyncio
-async def test_product_namespace_and_missing_host_fail_closed(runtime):
+async def test_authenticated_caller_needs_no_product_grant_but_host_is_required(
+    runtime,
+):
     h = runtime
-    with actor_context_scope(ActorContext(PrincipalRef("human", "intruder"), "test")):
-        with pytest.raises(Forbidden):
-            await h.facade.create_product_profile("bad", "", collaboration=options())
+    with actor_context_scope(
+        ActorContext(PrincipalRef("human", "another-user"), "test")
+    ):
+        profile = await h.facade.create_product_profile(
+            "no-grant-required", "", collaboration=options()
+        )
+        assert profile.id > 0
     p = await h.facade.create_product_profile("good", "", collaboration=options())
     h.host.fail = "require"
     with pytest.raises(RuntimeError):

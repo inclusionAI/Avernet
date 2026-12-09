@@ -191,7 +191,9 @@ class CollaborationStorage:
             raise Invalid("DSL execution snapshot integrity failure")
         limits = snapshot["limits"]
         CollaborationSettings(
-            HandoffSkillBindings(tuple(SkillBinding(**s) for s in snapshot["skills"])),
+            HandoffSkillBindings(
+                tuple(SkillBinding.from_dict(s) for s in snapshot["skills"])
+            ),
             limits,
         )
         Program.from_dict(snapshot["definition"]["resolved_definition"]["program"])

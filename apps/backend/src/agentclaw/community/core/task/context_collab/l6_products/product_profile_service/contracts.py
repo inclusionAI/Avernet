@@ -132,7 +132,8 @@ class ProductProfileServiceProtocol(Protocol):
         Neither task text nor assistant/DSL parameters can select this hook.
         Only Todo config@3 Profiles support this mode. Collaboration may carry a
         stable request_id, but not caller-selected execution/bindings. Recovery
-        continues the persisted delegation and rechecks product grants at admission.
+        continues the persisted delegation and rechecks runtime authorization and
+        the business candidate scope at admission; no product ACL is configured.
         """
         ...
 

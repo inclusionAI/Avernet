@@ -49,7 +49,7 @@ from business rows and append-only `collaboration_dsl.*` control events.
 Task commands are an internal capability consumed by a trusted host skill bridge,
 not a new public product API. `DslProductRuntime.task_command` binds the existing
 G1 actor context and checks the actual assigned Bot/attempt. A deployment must
-provide authenticated Bot ingress and exact skill activation (the
+provide authenticated Bot ingress and verified active named skills (the
 [production Host](../collaboration_host/README.md) supplies the
 bridge and real provider adapter); the legacy trusted
 owner-derived progress ingress is **not** such a bridge and is unchanged.

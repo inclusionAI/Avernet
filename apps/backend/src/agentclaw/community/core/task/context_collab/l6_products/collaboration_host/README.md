@@ -13,9 +13,12 @@ skills, seed templates, grant Bot access or convert legacy executions.
   widen. Bot aliases are resolved through the existing address contract, not a
   new Bot repository behavior. The Todo hook remains business-owned: no
   `space_id` enters the Host, interpreter or handoff.
-- Every recipient must have the **exact** frozen skill name/source/version in
-  active capabilities. Engine mapping verification must be valid and CONVERGED;
-  desired state, a `center://` prefix or an instruction to install is insufficient.
+- New tasks bind skills by name only. Every recipient must have exactly one
+  active installation with each frozen name; the Host uses that Bot's actual
+  installation metadata rather than platform-configured versions/sources. Engine
+  mapping verification must be valid and CONVERGED. Desired state, a name or a
+  source prefix alone is insufficient. Historical frozen handoffs with exact
+  name/source/version retain their original checks and are never rewritten.
 - Central relay planning calls the configured planning Bot via the existing L1
   OpenAPI delivery. Replies must conform to the bounded stage/finish contract;
   participants must belong to the admitted pool, finish must reference accepted
@@ -70,8 +73,9 @@ skills, seed templates, grant Bot access or convert legacy executions.
 
 Extend the existing `context_collab_dsl_runtime` TaskConfig JSON document with
 `host` below. This TaskConfig remains `single_string`: its stored value is a
-JSON-encoded string containing the complete runtime JSON. Preserve existing
-product grants, exact `handoff_skills`, limits and installer configuration.
+JSON-encoded string containing the complete runtime JSON. Preserve the name-only
+`handoff_skills`, limits and timeout configuration. There are no product ACL or
+system-installer whitelist settings; normal runtime authorization still applies.
 URLs and IDs here are **examples**, not deployable credentials or installed assets.
 
 ```json
@@ -88,8 +92,9 @@ URLs and IDs here are **examples**, not deployable credentials or installed asse
 Planner/reviewer service pools are separate from the existing `context_collab_assistants`
 set, which continues to select only the mode-prediction Bot using
 `context_collab_mode_predict`. Workers still use the frozen three base handoff
-operations and relay's `plan_next` operation. Configure their actual published
-identities, not these example names. Reviewers must not alias a worker.
+operations and relay's `plan_next` operation. Configure their actual active
+names, not uninstalled example names. The three task skill CLIs must accept
+name-only handoffs; historical exact handoffs remain compatible. Reviewers must not alias a worker.
 
 Production enablement order:
 
@@ -102,9 +107,9 @@ Production enablement order:
    tables were withdrawn before commit; do not create or drop them automatically.
    If a deployment applied that earlier draft independently, preserve its data
    and resolve migration explicitly before switching readers.
-2. Explicitly install authorized ONLINE system templates; preserve existing
-   frozen snapshots. Set product/installer grants and exact published handoff
-   skill bindings; activate and verify them on all eligible workers.
+2. Explicitly install ONLINE system templates; preserve existing
+   frozen snapshots. Set name-only handoff skill bindings and deploy compatible
+   task skill CLIs; activate and verify those skills on all eligible workers.
 3. Configure real L1 OpenAPI delivery/API grants, BCS client/participant sender
    credential, planning/review Bots and the reachable Gateway bridge URL. Install
    normal Bot Gateway credentials on workers and the signed-principal verifier
@@ -126,7 +131,7 @@ legacy workers to consume DSL state.
 
 ## Diagnostics and verification
 
-Missing Host config/schema/scheduler/bridge or exact runtime mappings rejects
+Missing Host config/schema/scheduler/bridge or verified runtime mappings rejects
 new work. Side-effect-free pre-send unavailability releases its claim; after a
 provider mutation is attempted, uncertainty is retained and cannot be retried as
 new work. Inspect scoped Host journal progress and original provider facts; logs
@@ -174,6 +179,7 @@ internal_dependencies:
 ### Change impact
 
 DSL admission, harness recovery, signed Bot reporting and existing delivery/BCS
-providers must agree on exact frozen identities and original-operation semantics.
+providers must agree on frozen task identities, name-only/legacy-exact skill shapes and
+original-operation semantics.
 Changes affect platform-auto Todo execution but do not change legacy product
 reports, generic Bot APIs or the platform-wide Plugin API.

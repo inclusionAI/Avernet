@@ -8,7 +8,7 @@ are added. Omitting it on a legacy Profile preserves the legacy execution path.
 A selection is either an exact `template` (`origin`, `template_id`,
 `template_version`, `parameters`, optionally record ID/digest) or inline `dsl`
 (`language=context-collab-dsl`, `language_version=1`, `source`). A new Profile also
-requires an authorized `product_key`. `bindings` is a complete input document,
+requires a `product_key` as its definition/template namespace, not an access grant. `bindings` is a complete input document,
 not a partial merge. Workflow YAML and `bindings.workflow` cannot both define a
 DAG. `stages` remains a required string; an empty string is valid for DSL-only
 creation. A Collet inherits a config@3 Profile's frozen definition unless it
@@ -32,7 +32,8 @@ Four system definitions are available to the **explicit** atomic installer:
 workflow@2, relay_central@2, relay_distributed@2 and open_discuss@1. Definitions
 are not an in-memory runtime catalog. Execution selects an ONLINE database row
 with exact scope/origin/product/key/version/digest. Product custom templates use
-the same compiler and table, with separate management grants. Existing Profiles
+the same compiler and table, scoped by product namespace; operations use the existing
+runtime authorization hook, not a configured product ACL or installer whitelist. Existing Profiles
 freeze complete template definitions; template OFFLINE does not reinterpret them.
 The config@3 digest and compiled IR are checked on reading.
 

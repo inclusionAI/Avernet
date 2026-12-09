@@ -148,7 +148,7 @@ def production(runtime):
     h.reader.active_capabilities.return_value = NS(
         skills=tuple(
             RegisteredSkillAsset(
-                i, b.skill_name, b.skill_ref, "skill-" + str(i), b.skill_version
+                i, b.skill_name, "center://test/" + b.operation, "skill-" + str(i), "1"
             )
             for i, b in enumerate(h.settings.skills.bindings, 1)
         )

@@ -9,13 +9,20 @@ The renderer uses the payload's bindings, never hard-coded skill names. Both the
 structured payload and its deterministic Chinese instruction text are persisted
 in the dispatch. Their identities/digest/rendering are checked on reads.
 
-A skill binding has `operation`, `skill_name`, exact `skill_version`, `skill_ref`
-and `protocol_ref=context-collab/task-commands@1`. Same-name bindings may share a
-single exact skill source/version; conflicting versions are rejected. A
-`center://` reference alone is not publication/activation evidence. The host
-must perform governed installation/activation checks before admission and again
-for dynamically chosen Bots. No Skill Center publication or mounting behavior
-is changed by the handoff implementation.
+New skill bindings contain `operation`, `skill_name` and the fixed
+`protocol_ref=context-collab/task-commands@1`. Platform configuration supplies
+only the name. The Host resolves that name against the recipient Bot's active
+capabilities and verifies actual runtime mappings; a name in configuration alone
+is not activation evidence. The same skill may serve several operations.
+
+Historical frozen bindings may additionally carry an exact `skill_version` and
+`skill_ref`. Both must be present and valid; their same-name identity, serialized
+shape, digest and rendered instruction remain unchanged. Historical recipients
+still have to match that exact identity. New tasks omit both fields and follow
+the Bot's current active installation of the frozen name. Existing snapshots are
+not rewritten. Skill CLI consumers must accept the name-only shape as well as
+the historical exact shape. No Skill Center publication or mounting behavior is
+changed by this contract.
 
 ## Trusted bridge (host responsibility)
 
@@ -46,6 +53,6 @@ policy, not just the coordinator's text. Human manual-review approval remains a
 separate existing product operation.
 
 These are local command/host contracts, not evidence that a named skill is
-published or a deployed Bot has the correct activated version. Recording-host
+available or a deployed Bot has the corresponding active runtime skill. Recording-host
 contract tests call the real consumer and inspect actual host calls, while live
 provider and authenticated transport verification remains a deployment gate.

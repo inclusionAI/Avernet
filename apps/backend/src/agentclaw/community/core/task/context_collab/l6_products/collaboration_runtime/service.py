@@ -79,21 +79,15 @@ class DslProductRuntime:
     def __init__(
         self,
         storage,
-        access,
         host: CollaborationHost,
         settings: CollaborationSettings | None,
         *,
         settings_provider=None,
         candidate_scopes: CandidateScopePolicy | None = None,
     ):
-        self.storage, self.access, self.host, self.settings = (
-            storage,
-            access,
-            host,
-            settings,
-        )
+        self.storage, self.host, self.settings = storage, host, settings
         self.settings_provider = settings_provider
-        self.templates = TemplateRepository(storage, access)
+        self.templates = TemplateRepository(storage)
         self.candidate_scopes = candidate_scopes or CandidateScopePolicy({})
         self.worker = CollaborationWorker(
             storage, host, candidate_scopes=self.candidate_scopes
@@ -154,7 +148,6 @@ class DslProductRuntime:
             raise Invalid(
                 "Profile collaboration requires explicit selection and product_key"
             )
-        self.access.check_product(options.product_key, actor)
         bindings = self._bindings(stages, options.bindings)
         chosen = options.selection
         template_snapshot = None
@@ -189,6 +182,7 @@ class DslProductRuntime:
             options = CollaborationOptions.from_dict(asdict(options))
         if options is not None and options.request_id is not None:
             raise Invalid("Profile creation does not accept request_id")
+        self.storage.authorization.check("create", actor, actor.actor)
 
         def write():
             with self.storage.transaction(write=True) as session:
@@ -204,9 +198,6 @@ class DslProductRuntime:
                             "DSL selection conflicts with existing legacy Profile name"
                         )
                     profile = self._profile(existing)
-                    self.access.check_product(
-                        decode_definition(profile.definition)["product_key"], actor
-                    )
                     base = decode_definition(existing.config)
                     frozen = (
                         base["resolved_definition"]["template"]
@@ -224,7 +215,6 @@ class DslProductRuntime:
                 if options is None:
                     raise Missing("DSL Profile name not found")
                 definition = self._definition(session, options, stages, actor)
-                self.storage.authorization.check("create", actor, actor.actor)
                 row = ProductProfileRow(
                     **self.storage.axes(),
                     name=name,
@@ -275,9 +265,6 @@ class DslProductRuntime:
                 )
                 if row is None:
                     raise Missing("DSL Profile not found")
-                self.access.check_product(
-                    decode_definition(row.config)["product_key"], actor
-                )
                 self.storage.authorization.check("update", actor, actor.actor)
                 for key in ("name", "description", "status"):
                     value = changes.get(key)
@@ -332,12 +319,6 @@ class DslProductRuntime:
                 if row is None:
                     raise Missing("Profile not found in scope")
                 self.storage.authorization.check("create", actor, actor.actor)
-                if row.execution_engine == ENGINE:
-                    self.access.check_product(
-                        decode_definition(row.config)["product_key"], actor
-                    )
-                elif options and options.product_key:
-                    self.access.check_product(options.product_key, actor)
                 if request_key:
                     from ..persistence.product_relational_models import EventRow
 
@@ -356,7 +337,6 @@ class DslProductRuntime:
                 if row.execution_engine == ENGINE:
                     base = decode_definition(row.config)
                     key = base["product_key"]
-                    self.access.check_product(key, actor)
                     if (
                         options
                         and options.product_key is not None

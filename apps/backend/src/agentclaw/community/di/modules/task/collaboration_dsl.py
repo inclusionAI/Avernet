@@ -14,12 +14,6 @@ from agentclaw.community.core.task.task_config.repository_protocol import (
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
 )
-from agentclaw.community.core.task.context_collab.g1_secure_govern.collaboration_access import (
-    CollaborationGrantPolicy,
-)
-from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
-    PrincipalRef,
-)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.task_handoff import (
     SkillBinding,
     HandoffSkillBindings,
@@ -68,8 +62,6 @@ class DslPlatformConfiguration:
         except (ValueError, TypeError):
             raise Invalid("invalid DSL platform configuration JSON") from None
         if type(value) is not dict or set(value) - {
-            "products",
-            "system_installers",
             "handoff_skills",
             "limits",
             "timeout_seconds",
@@ -77,41 +69,6 @@ class DslPlatformConfiguration:
         }:
             raise Invalid("unknown DSL platform configuration field")
         return value
-
-    def policy(self):
-        data = self.read()
-        products = data.get("products", [])
-        if type(products) is not list:
-            raise Invalid("DSL products must be a list")
-        members, managers = [], []
-        seen = set()
-        for product in products:
-            if (
-                type(product) is not dict
-                or set(product) != {"key", "members", "managers"}
-                or type(product["key"]) is not str
-                or not product["key"].strip()
-                or product["key"] in seen
-            ):
-                raise Invalid("invalid/duplicate product namespace grant")
-            seen.add(product["key"])
-            members.append(
-                (
-                    product["key"],
-                    tuple(PrincipalRef.from_dict(v) for v in product["members"]),
-                )
-            )
-            managers.append(
-                (
-                    product["key"],
-                    tuple(PrincipalRef.from_dict(v) for v in product["managers"]),
-                )
-            )
-        return CollaborationGrantPolicy(
-            tuple(members),
-            tuple(managers),
-            tuple(PrincipalRef.from_dict(v) for v in data.get("system_installers", [])),
-        )
 
     def settings(self):
         data = self.read()
@@ -127,21 +84,11 @@ class DslPlatformConfiguration:
             raise Invalid("invalid DSL handoff skill slots")
         values = []
         for operation, binding in skills.items():
-            if type(binding) is not dict or set(binding) != {
-                "skill_name",
-                "skill_version",
-                "skill_ref",
-            }:
-                raise Invalid("DSL skill binding requires exact name/version/source")
+            if type(binding) is not dict or set(binding) != {"skill_name"}:
+                raise Invalid("DSL skill binding requires only skill_name")
             values.append(SkillBinding(operation=operation, **binding))
         kwargs = {k: data[k] for k in ("limits", "timeout_seconds") if k in data}
         return CollaborationSettings(HandoffSkillBindings(tuple(values)), **kwargs)
-
-    def check_product(self, product_key, actor, *, manage=False):
-        self.policy().check_product(product_key, actor, manage=manage)
-
-    def check_template(self, origin, owner, actor):
-        self.policy().check_template(origin, owner, actor)
 
 
 class CollaborationDslModule(Module):
@@ -176,7 +123,6 @@ class CollaborationDslModule(Module):
         )
         return DslProductRuntime(
             CollaborationStorage(db, authorization),
-            configuration,
             host,
             None,
             settings_provider=configuration.settings,

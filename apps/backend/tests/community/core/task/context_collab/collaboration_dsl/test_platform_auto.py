@@ -4,7 +4,7 @@ import asyncio
 import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -341,17 +341,16 @@ async def test_invalid_bot_advice_uses_central_fallback(runtime, bad):
 
 
 @pytest.mark.asyncio
-async def test_revoked_product_grant_prevents_assistant_io(runtime):
-    from agentclaw.community.core.task.context_collab.g1_secure_govern.collaboration_access import (
-        CollaborationGrantPolicy,
-    )
+async def test_runtime_authorization_denial_prevents_assistant_io(runtime):
+    from agentclaw.community.core.errors import Forbidden
 
     predictor = SimpleNamespace(predict=AsyncMock(return_value=prediction()))
     auto, profile = await setup_auto(runtime, predictor)
     identity, _ = auto.repository.create(
         profile.id, "objective", runtime.actor, "revoked", TEST_BINDING
     )
-    runtime.dsl.access = CollaborationGrantPolicy()
+    runtime.storage.authorization = Mock()
+    runtime.storage.authorization.check.side_effect = Forbidden("runtime access denied")
     try:
         await auto.recover_due(datetime.now(timezone.utc) + timedelta(minutes=6), 10)
         await auto.drain()

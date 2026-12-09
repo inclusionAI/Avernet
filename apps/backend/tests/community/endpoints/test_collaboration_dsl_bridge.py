@@ -19,9 +19,6 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
 from agentclaw.community.core.task.context_collab.g1_secure_govern.product_runtime import (
     OwnerProductRuntimeAuthorization,
 )
-from agentclaw.community.core.task.context_collab.g1_secure_govern.collaboration_access import (
-    CollaborationGrantPolicy,
-)
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
 )
@@ -122,18 +119,15 @@ def _seed(world, body):
     init_principal_verifier_config(_Resolver(), "test-key", strict=False)
     make_bot(world, bot_id=_BOT, owner_id=_OWNER, bot_type="personal")
     actor = ActorContext(PrincipalRef("human", _OWNER), "endpoint-seed")
-    access = CollaborationGrantPolicy((("endpoint", (actor.actor,)),))
     skills = HandoffSkillBindings(
         tuple(
-            SkillBinding(
-                operation, "test-" + operation, "1", "center://test/" + operation
-            )
+            SkillBinding(operation, "test-" + operation)
             for operation in ("read_dependencies", "report_final", "report_error")
         )
     )
     storage = CollaborationStorage(world.database, OwnerProductRuntimeAuthorization())
     runtime = DslProductRuntime(
-        storage, access, _IsolatedProvider(), CollaborationSettings(skills)
+        storage, _IsolatedProvider(), CollaborationSettings(skills)
     )
 
     async def create():

@@ -12,8 +12,8 @@ from ..persistence.collaboration_models import CollaborationTemplateRow as Row
 
 
 class TemplateRepository:
-    def __init__(self, storage, access):
-        self.storage, self.access = storage, access
+    def __init__(self, storage):
+        self.storage = storage
 
     def _read(self, row):
         value = CollaborationTemplate(
@@ -35,7 +35,7 @@ class TemplateRepository:
         return value
 
     def select(self, session, selected, product_key, actor):
-        self.access.check_product(product_key, actor)
+        self.storage.authorization.check("read", actor, actor.actor)
         origin = selected["origin"]
         owner = "" if origin == "system" else product_key
         row = (
@@ -56,7 +56,7 @@ class TemplateRepository:
             or selected.get("template_digest", row.definition_digest)
             != row.definition_digest
         ):
-            raise Conflict("template reference does not match authorized namespace")
+            raise Conflict("template reference does not match selected namespace")
         return value, {
             "template_record_id": row.id,
             "template_digest": row.definition_digest,
@@ -72,12 +72,12 @@ class TemplateRepository:
 
     def register(self, value: CollaborationTemplate, actor):
         if value.origin != "product_custom":
-            raise Invalid("system templates require explicit system installer")
+            raise Invalid("system templates require explicit install_system")
         with self.storage.transaction(write=True) as session:
             return self._register(session, value, actor, "DRAFT")
 
     def _register(self, session, value, actor, status):
-        self.access.check_template(value.origin, value.owner_product_key, actor)
+        self.storage.authorization.check("create", actor, actor.actor)
         existing = (
             self.storage.query(session, Row)
             .filter_by(
@@ -140,7 +140,7 @@ class TemplateRepository:
             )
             if row is None:
                 raise Missing("collaboration template not found")
-            self.access.check_template(row.origin, row.owner_product_key, actor)
+            self.storage.authorization.check("update", actor, actor.actor)
             value = self._read(row)
             if row.revision != expected_revision:
                 raise Conflict("stale template revision")
@@ -164,7 +164,7 @@ class TemplateRepository:
             )
             if row is None:
                 raise Missing("collaboration template not found")
-            self.access.check_template(row.origin, row.owner_product_key, actor)
+            self.storage.authorization.check("update", actor, actor.actor)
             if (
                 value.origin,
                 value.owner_product_key,
@@ -187,7 +187,7 @@ class TemplateRepository:
             row.modifier = canonical(actor.actor.to_dict())
 
     def list_for_product(self, product_key, actor):
-        self.access.check_product(product_key, actor)
+        self.storage.authorization.check("read", actor, actor.actor)
         from sqlalchemy import or_, and_
 
         with self.storage.transaction() as session:

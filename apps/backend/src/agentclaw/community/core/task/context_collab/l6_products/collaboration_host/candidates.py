@@ -1,4 +1,4 @@
-"""Scope-confined discovery and observed exact Skill Center mapping checks."""
+"""Scope-confined discovery and observed active skill/runtime mapping checks."""
 
 import asyncio
 import time
@@ -69,15 +69,24 @@ class HostCandidates:
         # A source prefix or desired installation alone is not runtime evidence.
         assets = list(snapshot.skills)
         for binding in bindings:
-            matches = [
-                asset
-                for asset in assets
-                if asset.name == binding["skill_name"]
-                and asset.git_path == binding["skill_ref"]
-                and asset.sc_version_number == binding["skill_version"]
-            ]
-            if len(matches) != 1:
-                raise Invalid("Bot is missing exact published handoff skill identity")
+            matches = [asset for asset in assets if asset.name == binding["skill_name"]]
+            # Existing frozen tasks keep their original exact identity. New
+            # tasks contain only the name and use that Bot's active installation.
+            if "skill_ref" in binding or "skill_version" in binding:
+                matches = [
+                    asset
+                    for asset in matches
+                    if asset.git_path == binding.get("skill_ref")
+                    and asset.sc_version_number == binding.get("skill_version")
+                ]
+                if len(matches) != 1:
+                    raise Invalid(
+                        "Bot is missing exact historical handoff skill identity"
+                    )
+            elif len(matches) != 1:
+                raise Invalid(
+                    "Bot requires one unambiguous active handoff skill by name"
+                )
         if not bindings:
             return identity
         mappings = build_logical_skill_mappings(assets)
