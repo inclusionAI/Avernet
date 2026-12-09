@@ -1,0 +1,38 @@
+src/mobile/lib/pages/chat/chat_shared_widgets.dart
+  h_f0e9a87bc3eaea 19,208,228,517-519,521,1482
+src/mobile/lib/pages/message_tab.dart
+  h_f0e9a87bc3eaea 24,1794-1796
+src/mobile/lib/pages/my_bot_chat_page.dart
+  h_f0e9a87bc3eaea 1838
+src/mobile/lib/services/bot_service.dart
+  h_f0e9a87bc3eaea 15,199-200,409-410,493,497
+src/mobile/lib/services/chat_inbox_service.dart
+  h_f0e9a87bc3eaea 29,118-119,127,141,156,187-188,193,201
+src/mobile/lib/services/local_unread_service.dart
+  h_f0e9a87bc3eaea 16,120-121,133,163
+src/mobile/lib/utils/chat_message_preview.dart
+  h_f0e9a87bc3eaea 1-2,5-8,26-36,56-71,122-124
+src/mobile/lib/utils/message_list_preview.dart
+  h_f0e9a87bc3eaea 1-118
+src/mobile/test/pages/message_startup_test.dart
+  h_f0e9a87bc3eaea 12,56-76
+src/mobile/test/pages/session_drawer_body_test.dart
+  h_f0e9a87bc3eaea 93-111
+src/mobile/test/services/bot_missing_preview_test.dart
+  h_f0e9a87bc3eaea 22-27
+src/mobile/test/services/expert_active_sessions_test.dart
+  h_f0e9a87bc3eaea 33
+src/mobile/test/utils/message_list_preview_test.dart
+  h_f0e9a87bc3eaea 1-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "0351d8b5b2bd0c998d6e3d4654d2218868e39199",
+  "prompts": {},
+  "humans": {
+    "h_f0e9a87bc3eaea": {
+      "author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

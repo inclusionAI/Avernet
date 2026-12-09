@@ -1,0 +1,28 @@
+docs/create-bot-flow.md
+  s_a463d5cc776cd9::t_a279867cebe972 3-4
+  s_a463d5cc776cd9::t_d7a2bd9dbca04c 6
+  s_a463d5cc776cd9::t_894891d6b2941c 196
+  s_a463d5cc776cd9::t_beb76e2212dc08 132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "864d1b33ee5f5247778c93f15a48ff7cb16ce33f",
+  "prompts": {},
+  "sessions": {
+    "s_a463d5cc776cd9": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "6d7a62c4-844a-4269-8a02-0e239b1ec83d",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_894891d6b2941c": 1,
+    "t_a279867cebe972": 1,
+    "t_beb76e2212dc08": 1,
+    "t_d7a2bd9dbca04c": 1
+  }
+}

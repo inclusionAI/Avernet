@@ -1,0 +1,21 @@
+apps/frontend-nextgen/src/internal/agentCoding/CodingBotEmbeddedStage.tsx
+  s_5e34621039f136::t_5acabb6f6f907f 1,19-21,76
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/CodingBotEmbeddedStage.test.tsx
+  s_5e34621039f136::t_74e1e5d63008da 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d214d144a9d18fc7af4b8f6d336dde7ac3743a42",
+  "prompts": {},
+  "sessions": {
+    "s_5e34621039f136": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c69-875d-77f1-8f91-201506dc02c1",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}
