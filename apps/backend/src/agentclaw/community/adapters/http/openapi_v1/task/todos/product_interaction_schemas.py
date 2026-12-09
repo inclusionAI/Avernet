@@ -177,25 +177,39 @@ class TodoProductInteractionTimelineEventSchema(BaseModel):
         description="Human interaction that triggered this rollout event.",
     )
     clarification_ref: str | None = Field(
-        default=None, exclude_if=lambda value: value is None
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Stable Product clarification event reference.",
     )
     clarification_question: str | None = Field(
-        default=None, exclude_if=lambda value: value is None
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Question raised by the Product runtime clarification.",
     )
     clarification_context: str | None = Field(
-        default=None, exclude_if=lambda value: value is None
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Stored context explaining the clarification request.",
     )
     clarification_result: str | None = Field(
-        default=None, exclude_if=lambda value: value is None
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Outcome returned by the Product runtime.",
     )
     clarification_conclusion: str | None = Field(
-        default=None, exclude_if=lambda value: value is None
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Human-readable conclusion derived from the clarification.",
     )
     clarification_participants: list[str] = Field(
-        default_factory=list, exclude_if=lambda value: not value
+        default_factory=list,
+        exclude_if=lambda value: not value,
+        description="Actor identities that supplied clarification information.",
     )
     confirmed_at: str | None = Field(
-        default=None, exclude_if=lambda value: value is None
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Timestamp recorded when the clarification was confirmed.",
     )
 
     @classmethod
