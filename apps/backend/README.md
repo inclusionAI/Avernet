@@ -11,7 +11,7 @@
 
 The public `agentclaw.community` backend provides bot lifecycle, sessions, chat,
 and workspace management. It builds and tests without `agentclaw.corp`.
-This guide applies to the `apps/backend/` layout, checked on 2026-10-26.
+This guide applies to the `apps/backend/` layout, checked on 2026-12-09.
 Use the files in the target checkout; old `src/backend/` migration paths are historical.
 
 ## Responsibilities and interfaces
@@ -128,7 +128,7 @@ exact refs and any missing enterprise evidence in the private work ledger.
 | Trace a request to its runtime target | [Backend runtime targeting](../../docs/flows/backend-runtime-targeting.md) |
 | Missing runtime/resource, wrong-instance result or timeout | [Runtime target diagnostics](docs/diagnostics/runtime-targeting.md) |
 | Backend manager/Owner projection into BCS | [Manager sync](docs/flows/bot-manager-sync.md), [Owner sync](docs/bot-ownership-sync-operations.md) |
-| Bot RSI configuration / task control | [Offline run domain](src/agentclaw/community/core/evolution_runs/README.md), [RSI control ingress](docs/flows/bot-evolution-control.md), [sandbox execution SDK](../evolution/README.md) |
+| Bot RSI configuration / task control | [Offline run domain](src/agentclaw/community/core/evolution_runs/README.md), [RSI control ingress](docs/flows/bot-evolution-control.md), [test-Bot acceptance](docs/flows/bot-rsi-acceptance.zh-CN.md), [sandbox execution SDK](../evolution/README.md) |
 | Product execution stalls or has no work messages | [G2 Collet harness](src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md): supervision policy, L6 storage adaptation and delivery uncertainty. |
 | Bot capability configuration and apply | [Manifest guide](docs/bot-config-manifest/README.zh-CN.md), [apply-engine boundary](src/agentclaw/community/core/apply_engine/README.md) |
 

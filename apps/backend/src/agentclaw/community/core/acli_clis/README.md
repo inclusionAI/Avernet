@@ -44,6 +44,12 @@ Spec: `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md` (builds on
   to a JSON array of catalog entries, or use the existing
   `user_config.acli_market.search_url` search when no file is configured.
   `AcliMarketSearch` also serves the internal ACLI list and install metadata.
+- **Deployment visibility.** `user_config.managed_cli.enabled` (default true)
+  gates the OpenAPI Bot CLI, market CLI and SkillSet CLI routes: when false
+  they return `403` through `managed_cli_visibility`. The market
+  `.../clis/availability` endpoint reports the flag as `visible` without
+  raising. The flag does not change delivery, Passport scopes or the internal
+  authenticated `/api/bots/...` routes.
 
 ## Context Boundary
 
