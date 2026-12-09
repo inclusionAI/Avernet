@@ -665,9 +665,9 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                     self._collet_id(todo),
                     True,
                 )
-            runtime = parse_product_rollouts(raw_rollouts)
-            events = [events[0]]
-            events.extend(await self._runtime_events(todo, todo_stages, runtime))
+                runtime = parse_product_rollouts(raw_rollouts)
+                events = [events[0]]
+                events.extend(await self._runtime_events(todo, todo_stages, runtime))
             adjustments = automatic_adjustments(history, tuple(runtime.rollouts))
             events.extend(
                 automatic_adjustment_events(
@@ -763,7 +763,9 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                     for row in visible_projection_steps(rows)
                     if row.stage_code == runtime_stage.name
                 )
-                stage_time = runtime_stage.created_at or _stage_occurred_at(visible_stage)
+                stage_time = runtime_stage.created_at or _stage_occurred_at(
+                    visible_stage
+                )
                 if runtime_stage.status is not StatusEnum.CREATE:
                     events.append(
                         _stage_event(
