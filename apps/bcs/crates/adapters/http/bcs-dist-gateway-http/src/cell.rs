@@ -22,14 +22,31 @@ use crate::{
     rpc,
 };
 
-/// The ingress adapter authenticates and removes its inbound routing metadata.
-/// Authenticated metadata can be relayed only on a Gateway's trusted hop.
+/// The home Cell a trusted ingress chose for a new session.
+///
+/// Some deployments put an ingress (a load balancer or API gateway that knows
+/// the tenant) in front of the Gateways and let it pick which Cell a new
+/// session lives in, through headers the deployment defines. Only the
+/// deployment can authenticate those headers, so it does so in a
+/// [`HomeCellResolver`] and hands the result over as this value. It becomes
+/// [`CellHint::Home`]'s `trusted` suggestion.
 pub struct TrustedHomeCell {
+    /// The suggested Cell, e.g. `cell-b`. Used only while this zone can write
+    /// it; otherwise the dispatcher's home Cell is used instead.
     pub cell: String,
+    /// A header to send along if the new session is forwarded to another
+    /// zone, so that zone's Gateway can make the same choice. It is sent only
+    /// over the authenticated peer hop, and only for a new session.
     pub relay: Option<(HeaderName, HeaderValue)>,
 }
 
-/// A deployment-specific resolver for new sessions with no pinned identity.
+/// A deployment hook that reads the ingress's home-Cell headers of a request.
+///
+/// Called once per data-plane request, before routing. It must remove the
+/// headers it understands from `headers` in every case, trusted or not, so a
+/// client cannot pass forged ones further. `trusted_peer` is `true` when the
+/// request came over an authenticated peer hop from another zone's Gateway,
+/// whose relayed header may then be accepted.
 pub trait HomeCellResolver: Send + Sync {
     /// Remove the origin and authentication material from the request, then
     /// return an origin only if it came from a trusted ingress or Gateway.
@@ -47,6 +64,8 @@ pub struct CellGatewayConfig {
     /// Direct-agent adapter settings. Its `max_message_bytes` also bounds the
     /// body buffered for Cell routing and forwarding.
     pub http: GatewayHttpConfig,
+    /// Optional; without it, new sessions always go to the dispatcher's home
+    /// Cell.
     pub home_resolver: Option<Arc<dyn HomeCellResolver>>,
 }
 
@@ -56,15 +75,22 @@ impl CellGatewayConfig {
     }
 }
 
-/// The service of the Cell a request was admitted to.
+/// The service of the Cell a request was admitted to, passed from
+/// [`route_to_cell`] to the inner handler as a request extension.
 #[derive(Clone)]
 struct AdmittedCell(CellService);
 
+/// State of the outer router.
 struct CellGateway {
+    /// Largest request body buffered for routing; larger is 413.
     max_message_bytes: usize,
+    /// Shared with the process's other inbound adapters.
     dispatcher: Arc<CellDispatcher>,
+    /// Shared with the process's other inbound adapters.
     forwarder: CellForwarder,
     home_resolver: Option<Arc<dyn HomeCellResolver>>,
+    /// The inner router that runs the A2A handlers once a request has been
+    /// admitted to a local Cell.
     direct: Router,
 }
 
@@ -113,6 +139,9 @@ pub fn cell_router(
         .with_state(app)
 }
 
+/// The inner A2A JSON-RPC handler, run with the admitted Cell's service. A
+/// request that reaches it without one (not routed through
+/// [`route_to_cell`]) is refused.
 async fn admitted_rpc(
     admitted: Option<Extension<AdmittedCell>>,
     State(config): State<Arc<GatewayHttpConfig>>,
@@ -128,6 +157,7 @@ async fn admitted_rpc(
     rpc::handle(State(state), path, caller, headers, body).await
 }
 
+/// The agent card is static, so any Gateway serves it without Cell routing.
 async fn agent_card(
     State(config): State<Arc<GatewayHttpConfig>>,
     Path(target): Path<String>,
@@ -135,11 +165,16 @@ async fn agent_card(
     Json(card::card(&config, true, target)).into_response()
 }
 
+/// The two kinds of data-plane request.
 enum DataPlane {
+    /// `POST /a2a/agents/{agent}`: A2A JSON-RPC, routed by Cell.
     Rpc,
+    /// `GET /a2a/agents/{agent}/.well-known/agent-card.json`.
     Card,
 }
 
+/// Which data-plane request this is, if any. `{agent}` must be one non-empty
+/// path segment.
 fn data_plane(method: &Method, path: &str) -> Option<DataPlane> {
     let target = path.strip_prefix("/a2a/agents/")?;
     let (agent, kind) = match *method {
@@ -150,6 +185,17 @@ fn data_plane(method: &Method, path: &str) -> Option<DataPlane> {
     (!agent.is_empty() && !agent.contains('/')).then_some(kind)
 }
 
+/// The entry point of every request except `/healthz` and `/readyz`:
+///
+/// 1. Anything but a data-plane path is 404; the agent card is served here.
+/// 2. Remove the peer hop headers: with the right peer token the request is
+///    [`Hop::Peer`] and must name a known remote zone (otherwise 503); without
+///    it, it is [`Hop::Client`]. Then let the deployment take its home-Cell
+///    headers.
+/// 3. Buffer the body (over the limit: 413) and read its ids into a
+///    [`CellHint`] (an id with no Cell: 400).
+/// 4. Ask the dispatcher where it is served (refused: 503), then forward it
+///    (transport failure: 502) or run it here under the lease (revoked: 503).
 async fn route_to_cell(State(app): State<Arc<CellGateway>>, request: Request) -> Response {
     match data_plane(request.method(), request.uri().path()) {
         None => return StatusCode::NOT_FOUND.into_response(),

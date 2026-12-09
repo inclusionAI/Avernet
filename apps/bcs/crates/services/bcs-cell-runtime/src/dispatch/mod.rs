@@ -1,21 +1,49 @@
 //! Protocol-neutral Cell dispatch for the inbound adapters of a Gateway.
 //!
-//! One [`CellDispatcher`] per Gateway process observes the routing snapshot,
-//! keeps one [`DistGatewayService`] per `(Cell, grant)` and a drain lock per
-//! Cell. Every inbound adapter (HTTP, RPC, ...) resolves a request through it,
-//! so all of them share the same services and the same drain:
+//! # Terms
+//!
+//! - A **Cell** is one storage keyspace (`bcn:v1:<cell>:<namespace>:...`)
+//!   holding the Inboxes, dispatches and task data of a set of sessions. Every
+//!   session and task id names its Cell: `s0042.cell-a_7f3a9c1234567890`
+//!   belongs to Cell `cell-a`.
+//! - A **zone** is one deployment location with its own Gateways, Workers and
+//!   Connectors. Zone names and Cell names come from the same list
+//!   ([`RoutingPolicy`](crate::RoutingPolicy)): zone `cell-a` is the home of
+//!   Cell `cell-a`, but a Cell can be moved to another zone.
+//! - The **routing snapshot** ([`RoutingSnapshot`]) is this process's
+//!   short-lived copy of the routing state: which zone a Cell's requests go
+//!   to, and which zone may write it.
+//! - A **grant** ([`CellGrant`]) identifies one ownership period of one Cell:
+//!   the zone that may write it and the routing revision that handed it over.
+//!   It changes only when the Cell is activated in a zone, so two periods of
+//!   the same owner (before and after a round trip) have different grants.
+//!
+//! # What the dispatcher does
+//!
+//! One [`CellDispatcher`] per Gateway process. Every inbound adapter (HTTP,
+//! gRPC, ...) turns a request into a [`CellHint`] and calls
+//! [`CellDispatcher::resolve`], so all adapters share:
+//!
+//! - **one Cell service per `(Cell, grant)`**, built by the deployment's
+//!   factory only once this zone may write the Cell, and replaced when the
+//!   grant changes, so a Cell that comes back never reuses the service of a
+//!   previous ownership period;
+//! - **one drain lock per Cell**, a read/write lock: every local request holds
+//!   it shared, and when the Cell starts draining away from this zone a
+//!   watcher takes it exclusively, then logs "Gateway Cell stopped writes".
+//!   That log line tells the operator every write admitted here has finished.
+//!
+//! [`CellDispatcher::resolve`] answers with one of:
 //!
 //! - [`CellDispatch::Local`]: a [`CellLease`] holding the Cell's service and a
-//!   read guard on its drain lock. Hold the lease while the call can write and
+//!   shared hold on its drain lock. Hold the lease while the call can write and
 //!   run the call through [`CellLease::run`], which ends it when the grant is
 //!   revoked. For a streaming call, drop the lease once the write and the
 //!   subscription have been made: delivering events only reads.
 //! - [`CellDispatch::Remote`]: the zone that owns the Cell and its Gateway
 //!   origin. The adapter forwards there over one authenticated peer hop.
-//!
-//! While a Cell drains away from this zone, its drain watcher waits for every
-//! lease of that Cell to be dropped before logging that the Cell stopped writes.
-//! The factory is called only once this Gateway may write the Cell.
+//! - [`CellUnavailable`]: the request cannot be served now; adapters answer
+//!   "retry later" (HTTP 503).
 
 mod identity;
 #[cfg(test)]
@@ -42,27 +70,55 @@ use crate::{CellGrant, RoutingSnapshot};
 
 pub use identity::{InvalidIdentity, cell_of_identity};
 
-/// The application service that serves one Cell under one grant.
+/// The application service that serves one Cell under one grant. The
+/// deployment's factory builds it with stores that write the Cell's keyspace
+/// under that grant's write generation.
 pub type CellService = Arc<dyn DistGatewayService>;
 
+/// The deployment's factory: builds the service of a Cell (first argument) for
+/// one exact grant.
 type BuildCell = dyn Fn(String, CellGrant) -> BoxFuture<'static, Result<CellService>> + Send + Sync;
 
 const DEFAULT_READINESS_WAIT: Duration = Duration::from_secs(8);
 
-/// Deployment inputs of a Cell dispatcher. The default home cell and the
-/// local hosting zone are separate identities.
+/// Deployment inputs of a Cell dispatcher.
+///
+/// Example, a Gateway in zone `cell-a` of a two-zone deployment:
+///
+/// ```text
+/// local_zone:     "cell-a"
+/// home_cell:      "cell-a"
+/// remote_origins: { "cell-b": https://gw-b.example }
+/// readiness_wait: 8 s
+/// ```
 #[derive(Debug, Clone)]
 pub struct CellDispatcherConfig {
+    /// The zone this Gateway process runs in, e.g. `cell-a`. Every routing
+    /// decision compares the zone the snapshot names for a Cell with this
+    /// value: equal means "serve here", different means "forward". It must be
+    /// one of the routing policy's zones.
     pub local_zone: String,
-    /// The Cell of a new session that names none.
+    /// The Cell given to a new session, i.e. a request that names no session
+    /// or task. Usually the same name as `local_zone`, but configured
+    /// separately: the zone says where this process runs, the home Cell says
+    /// where its new sessions live. If the home Cell is currently owned by
+    /// another zone, new sessions are forwarded there.
     pub home_cell: String,
-    /// Gateway origin of each remote zone requests may be forwarded to.
+    /// Gateway origin of each remote zone, keyed by zone name. A request for a
+    /// Cell owned by a zone missing here fails with
+    /// [`CellUnavailable::ForwardingDisabled`]. Each value must be a bare
+    /// `http`/`https` origin (no user, password, path, query or fragment): the
+    /// path and query come from the forwarded request.
     pub remote_origins: BTreeMap<String, Url>,
     /// Longest a local request waits for write permission and the drain lock.
+    /// While a Cell moves to this zone, requests are held here until the
+    /// operator activates it; after this long they fail with
+    /// [`CellUnavailable::Draining`]. Default 8 s.
     pub readiness_wait: Duration,
 }
 
 impl CellDispatcherConfig {
+    /// A config with the default readiness wait.
     pub fn new(
         local_zone: impl Into<String>,
         home_cell: impl Into<String>,
@@ -77,8 +133,9 @@ impl CellDispatcherConfig {
     }
 }
 
-/// Each remote endpoint must identify a configured HTTP(S) origin. All paths
-/// and query strings come from the forwarded request, not the map.
+/// Checks that every value of `remote_origins` is a bare HTTP(S) origin such as
+/// `https://gw-b.example`. All paths and query strings come from the forwarded
+/// request, not the map.
 pub fn validate_forward_origins(origins: &BTreeMap<String, Url>) -> Result<()> {
     for origin in origins.values() {
         ensure!(
@@ -95,19 +152,40 @@ pub fn validate_forward_origins(origins: &BTreeMap<String, Url>) -> Result<()> {
     Ok(())
 }
 
-/// What a request says about its Cell.
+/// What a request says about its Cell. Built by the inbound adapter, usually
+/// with [`CellHint::from_ids`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CellHint {
-    /// No identity: a new session. A trusted ingress may name the home Cell;
-    /// it is used only while this zone can write it.
+    /// The request names no session or task: it starts a new session, which
+    /// needs a Cell to live in.
+    ///
+    /// `trusted` is a Cell suggested by a trusted ingress, for deployments
+    /// where one Gateway zone writes several Cells and the ingress (for
+    /// example a load balancer that knows the tenant) picks among them.
+    ///
+    /// - `None`: the usual case. Adapters build it from [`CellHint::from_ids`]
+    ///   and leave it `None`; the new session goes to the configured
+    ///   [`home_cell`](CellDispatcherConfig::home_cell).
+    /// - `Some(cell)`: set by an adapter only after it has authenticated the
+    ///   ingress (the HTTP adapter asks the deployment's `HomeCellResolver`,
+    ///   which also strips the headers so a client cannot forge them). The
+    ///   suggestion is used only while this zone can write `cell`; otherwise
+    ///   it is ignored and `home_cell` is used. So a trusted ingress can pick
+    ///   among this zone's writable Cells, but can never cause a write in a
+    ///   Cell owned by another zone.
     Home { trusted: Option<String> },
-    /// The Cell named by the request's session or task id.
+    /// The Cell named by the request's session or task id, e.g. `cell-a` for
+    /// task `s0042.cell-a_7f3a9c1234567890.n1`.
     Cell(String),
 }
 
 impl CellHint {
-    /// The hint of an A2A request from its context and task ids. A task id
-    /// takes precedence; neither means a new session.
+    /// The hint of an A2A request from its context (session) and task ids.
+    ///
+    /// - A task id takes precedence over a context id.
+    /// - Neither means a new session: `Home { trusted: None }`.
+    /// - An id that does not name a valid Cell (a legacy id without a Cell
+    ///   prefix, for example) is [`InvalidIdentity`], answered as HTTP 400.
     pub fn from_ids(context_id: Option<&str>, task_id: Option<&str>) -> Result<Self, InvalidIdentity> {
         let (identity, task) = match (task_id, context_id) {
             (Some(task), _) => (task, true),
@@ -130,37 +208,55 @@ pub enum Hop {
 
 /// Where a request is served.
 pub enum CellDispatch {
+    /// This zone owns the Cell: call the lease's service here.
     Local(CellLease),
+    /// Another zone owns the Cell: forward the request there once.
     Remote(RemoteCell),
 }
 
 /// A Cell owned by another zone, and that zone's Gateway origin.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteCell {
+    /// The Cell the request is for, e.g. `cell-a`.
     pub cell: String,
+    /// The zone the routing snapshot sends the Cell's requests to, e.g.
+    /// `cell-b`.
     pub zone: String,
+    /// That zone's Gateway origin, from
+    /// [`remote_origins`](CellDispatcherConfig::remote_origins).
     pub origin: Url,
 }
 
-/// Admission to write one locally owned Cell under one grant. The Cell's drain
-/// waits until every lease is dropped.
+/// Admission to write one locally owned Cell under one grant.
+///
+/// While a lease lives it holds the Cell's drain lock shared, so the drain
+/// watcher (and its "stopped writes" log) waits until every lease is dropped.
+/// Drop it as soon as the call can no longer write.
 pub struct CellLease {
+    /// The Cell's service, built for exactly `grant`.
     service: CellService,
+    /// The Cell the request was admitted to.
     cell: String,
+    /// The grant the request was admitted under.
     grant: CellGrant,
+    /// The routing snapshot channel, used to notice revocation.
     routes: watch::Receiver<RoutingSnapshot>,
+    /// Shared hold on the Cell's drain lock, released on drop.
     _admitted: OwnedRwLockReadGuard<()>,
 }
 
 impl CellLease {
+    /// The service to call. It writes under [`CellLease::grant`].
     pub fn service(&self) -> &CellService {
         &self.service
     }
 
+    /// The Cell the request was admitted to.
     pub fn cell(&self) -> &str {
         &self.cell
     }
 
+    /// The grant the request was admitted under.
     pub fn grant(&self) -> &CellGrant {
         &self.grant
     }
@@ -181,7 +277,9 @@ impl CellLease {
     }
 }
 
-/// Why a request cannot be served now. Every case is retryable.
+/// Why a request cannot be served now. Every case is retryable: adapters
+/// answer "retry later" (HTTP 503), and a client that retries reaches the
+/// Cell once routing has settled.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum CellUnavailable {
@@ -224,26 +322,59 @@ impl fmt::Display for CellUnavailable {
 
 impl std::error::Error for CellUnavailable {}
 
+/// The cached service of one Cell for one grant.
 struct Bundle {
+    /// The grant the service was (or is being) built for.
     grant: CellGrant,
+    /// Built at most once, by the first request that needs it. Concurrent
+    /// requests wait for that one build; a failed build is retried by the next
+    /// request.
     service: OnceCell<CellService>,
 }
 
 /// Cell routing shared by every inbound adapter of a Gateway process.
 pub struct CellDispatcher {
+    /// [`CellDispatcherConfig::local_zone`].
     zone: String,
+    /// [`CellDispatcherConfig::home_cell`].
     home_cell: String,
+    /// [`CellDispatcherConfig::remote_origins`], keyed by zone name.
     remotes: BTreeMap<String, Url>,
+    /// [`CellDispatcherConfig::readiness_wait`].
     readiness_wait: Duration,
+    /// The process's routing snapshots.
     routes: watch::Receiver<RoutingSnapshot>,
+    /// The deployment's factory for Cell services.
     build: Box<BuildCell>,
+    /// Service cache, keyed by Cell name (`"cell-a"`): the service built for
+    /// the Cell's current grant in this zone. An entry is replaced when a
+    /// request arrives under a different grant, and removed by the observer
+    /// once this zone may no longer start writes under that grant (the Cell
+    /// started draining away, or was activated elsewhere), so a Cell that comes back
+    /// after a move gets a freshly built service. Leases already handed out
+    /// keep their own `Arc` and are not affected.
     bundles: Mutex<BTreeMap<String, Arc<Bundle>>>,
+    /// Drain locks, keyed by Cell name (`"cell-a"`). Each local request holds
+    /// its Cell's lock shared for the life of its [`CellLease`]; the drain
+    /// watcher takes it exclusively to learn that every admitted request has
+    /// finished. Created on first use and kept: one per Cell, never per grant,
+    /// so a watcher also waits for requests admitted under an older grant.
     in_flight: Mutex<BTreeMap<String, Arc<RwLock<()>>>>,
 }
 
 impl CellDispatcher {
-    /// Starts observing `routes`. The factory receives the exact write grant,
-    /// so a reopened Cell never reuses a previous writer.
+    /// Creates the dispatcher and starts its observer task on the current
+    /// Tokio runtime.
+    ///
+    /// - `routes`: the process's routing snapshots, from
+    ///   [`subscribe`](crate::subscribe).
+    /// - `build(cell, grant)`: the deployment's factory. It is called only once
+    ///   this zone may write `cell`, at most once per `(cell, grant)` that
+    ///   succeeds, and receives the exact grant, so a reopened Cell never
+    ///   reuses a previous writer.
+    ///
+    /// Fails if a remote origin is not a bare HTTP(S) origin. The observer
+    /// stops once the dispatcher is dropped or `routes` closes.
     pub fn spawn<F, Fut>(
         config: CellDispatcherConfig,
         routes: watch::Receiver<RoutingSnapshot>,
@@ -268,14 +399,17 @@ impl CellDispatcher {
         Ok(dispatcher)
     }
 
+    /// [`CellDispatcherConfig::local_zone`].
     pub fn local_zone(&self) -> &str {
         &self.zone
     }
 
+    /// [`CellDispatcherConfig::home_cell`].
     pub fn home_cell(&self) -> &str {
         &self.home_cell
     }
 
+    /// [`CellDispatcherConfig::remote_origins`], keyed by zone name.
     pub fn remote_origins(&self) -> &BTreeMap<String, Url> {
         &self.remotes
     }
@@ -286,8 +420,22 @@ impl CellDispatcher {
         self.routes.has_changed().is_ok() && self.routes.borrow().fresh()
     }
 
-    /// Decides where a request is served. A local request waits up to the
-    /// readiness wait for write permission and the Cell's drain lock.
+    /// Decides where a request is served.
+    ///
+    /// 1. Pick the Cell: the hint's Cell, or the home Cell for a new session.
+    /// 2. Ask the snapshot which zone the Cell's requests go to. None: the
+    ///    snapshot is stale ([`CellUnavailable::NotReady`]) or the Cell is
+    ///    unknown ([`CellUnavailable::Unroutable`]).
+    /// 3. Another zone: [`CellDispatch::Remote`], unless the request already
+    ///    came over a peer hop ([`CellUnavailable::PeerLoop`], so two zones
+    ///    with disagreeing snapshots cannot bounce it) or that zone has no
+    ///    origin ([`CellUnavailable::ForwardingDisabled`]).
+    /// 4. This zone: wait, up to the readiness wait, until this zone may write
+    ///    the Cell. That wait is what holds requests while a Cell is moving
+    ///    here and still draining from its previous zone.
+    /// 5. Take the drain lock shared, read this zone's grant, and get or build
+    ///    the service for exactly that grant.
+    /// 6. Return a [`CellLease`] if the grant is still current.
     pub async fn resolve(&self, hint: &CellHint, hop: Hop) -> Result<CellDispatch, CellUnavailable> {
         let local = self.zone.as_str();
         let view = self.routes.borrow().clone();
@@ -373,6 +521,7 @@ impl CellDispatcher {
         }))
     }
 
+    /// The drain lock of `cell`, created on first use.
     async fn gate(&self, cell: &str) -> Arc<RwLock<()>> {
         self.in_flight
             .lock()
@@ -382,6 +531,8 @@ impl CellDispatcher {
             .clone()
     }
 
+    /// The service of `cell` for exactly `grant`: cached, or built now. A
+    /// cached service of another grant is replaced, never reused.
     async fn bundle(&self, cell: &str, grant: &CellGrant) -> Result<CellService> {
         let bundle = {
             let mut cache = self.bundles.lock().await;
@@ -406,6 +557,8 @@ impl CellDispatcher {
             .cloned()
     }
 
+    /// The Cell of a new session: the trusted suggestion if this zone can
+    /// write it, else the configured home Cell.
     fn home_of<'a>(&'a self, view: &RoutingSnapshot, trusted: Option<&'a str>) -> &'a str {
         // A trusted origin may select one of several locally writable Cells.
         // It cannot cause a write in a Cell owned by another zone.
@@ -414,8 +567,16 @@ impl CellDispatcher {
             .unwrap_or(self.home_cell.as_str())
     }
 
-    // Existing leases may finish without the cache entry. During drain, wait
-    // until admitted calls have released their leases before reporting.
+    /// The background task started by [`CellDispatcher::spawn`]. On every
+    /// snapshot change it:
+    ///
+    /// - drops cached services whose grant this zone no longer holds (leases
+    ///   already handed out keep theirs and may finish);
+    /// - on each new revision, logs the Cells this zone may write and, for
+    ///   every Cell draining away from this zone, spawns a watcher that takes
+    ///   the drain lock exclusively, i.e. waits for every admitted request to
+    ///   drop its lease, then logs "Gateway Cell stopped writes" if that
+    ///   revision is still current.
     async fn observe(dispatcher: Weak<Self>, mut changes: watch::Receiver<RoutingSnapshot>) {
         let mut seen = None;
         loop {
@@ -453,6 +614,10 @@ impl CellDispatcher {
     }
 }
 
+/// Completes once the snapshot no longer lets work admitted under `grant`
+/// finish in `cell`: another zone was activated, the snapshot expired, or the
+/// routing channel closed. Wakes on every snapshot change and at each
+/// snapshot's expiry time.
 async fn revoked(mut changes: watch::Receiver<RoutingSnapshot>, cell: String, grant: CellGrant) {
     loop {
         let deadline = {

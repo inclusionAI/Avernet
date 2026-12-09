@@ -18,16 +18,32 @@ use url::Url;
 use crate::sse::{SseEvent, sse_events};
 
 /// Configuration for the authenticated single hop between Gateway instances.
+///
+/// Every zone's Gateways share one secret. A forwarding Gateway sends its own
+/// zone name in the `from` header and the secret in the `auth` header; the
+/// receiving Gateway accepts the request as [`Hop::Peer`] only if the secret
+/// matches and `from` names one of its remote zones. Both headers are removed
+/// from every inbound request, so a client can neither pass them on nor read
+/// them.
 pub struct ForwardingConfig {
+    /// Header carrying the sending zone's name, e.g. `x-cell-from: cell-a`.
     from: HeaderName,
+    /// Header carrying the shared secret.
     auth: HeaderName,
+    /// The shared secret, marked sensitive so it is never logged.
     token: HeaderValue,
+    /// SHA-256 of the secret, compared in constant time with the digest of a
+    /// supplied one.
     digest: [u8; 32],
+    /// Extra request headers copied onto forwarded requests, by exact name.
     trace_names: Vec<HeaderName>,
+    /// Extra request headers copied onto forwarded requests, by name prefix.
     trace_prefixes: Vec<String>,
 }
 
 impl ForwardingConfig {
+    /// `from` and `auth` are the header names (they must differ); `token` is
+    /// the shared secret, 16 to 512 bytes of valid header text.
     pub fn new(from: HeaderName, auth: HeaderName, token: &str) -> Result<Self> {
         ensure!(
             from != auth,
@@ -50,11 +66,14 @@ impl ForwardingConfig {
         })
     }
 
+    /// Also copies the request header `name` onto forwarded requests.
     pub fn with_trace_header(mut self, name: HeaderName) -> Self {
         self.trace_names.push(name);
         self
     }
 
+    /// Also copies every request header whose name starts with `prefix`
+    /// onto forwarded requests. An empty prefix is ignored.
     pub fn with_trace_prefix(mut self, prefix: impl Into<String>) -> Self {
         let prefix = prefix.into();
         if !prefix.is_empty() {
@@ -65,7 +84,9 @@ impl ForwardingConfig {
 }
 
 struct Forwarder {
+    /// For unary calls: 75 s per request.
     client: reqwest::Client,
+    /// For streaming calls: no total limit, 45 s at most between chunks.
     streaming_client: reqwest::Client,
     config: ForwardingConfig,
 }
@@ -106,12 +127,16 @@ pub enum ForwardedA2a {
 #[derive(Clone)]
 pub struct CellForwarder {
     inner: Arc<Forwarder>,
+    /// This Gateway's zone, sent in the `from` header.
     zone: String,
+    /// The zones a peer request may come from: the dispatcher's remote zones.
     remotes: Arc<BTreeSet<String>>,
 }
 
 impl CellForwarder {
     /// The hop of this dispatcher's zone to its configured remote zones.
+    /// Requests use no proxy, follow no redirect and are never decompressed;
+    /// connecting times out after 3 s.
     pub fn new(config: ForwardingConfig, dispatcher: &CellDispatcher) -> Result<Self> {
         let client = || {
             reqwest::Client::builder()
