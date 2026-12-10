@@ -2,7 +2,7 @@
 
 - 状态：提案，待评审；未实施。启用配置依赖后续单独实现的"BCS 作为客户端时跳过自身地址"（§7.4）。
 - 日期：2026-12-10。
-- 归属：`apps/bcs`。涉及 `bcs-domain`、`bcs-service-api`、`bcs-bot`、`bcs-bot-store`、`bcs-app-a2a-bot`、`bcs-fusion`、`bcs-http` 和 `bootstrap/bcs`；
+- 归属：`apps/bcs`。涉及 `bcs-domain`、`bcs-service-api`、`bcs-bot`、`bcs-bot-store`、`bcs-app-a2a-bot`、`bcs-http` 和 `bootstrap/bcs`；
   需要独立组装 A2A Core 的宿主同步注入（见 §9）。
 - 源码基线：Avernet `16646529`（下文行号均指该基线）。
 - 相关记录：[AgentCard → Fuse 同步](../2026-11-13-agentcard-fuse-sync/spec.md)、
@@ -36,6 +36,7 @@ BCS 会部署在不同的应用里，每个应用、每个环境对外的 BCS A2
 - 不改 Gateway 自身的 `/.well-known/agent-card.json`，也不改 Gateway 路由。
 - 不处理 Group Card（`local://groups/...` 模板）。
 - 不按 Provider 或按 Bot 配置不同地址。
+- 不改同步到 BCSFuse 的投影和字段集合，包括 `securitySchemes`（§8.1）。
 
 ## 3. 已确定的决策
 
@@ -45,7 +46,7 @@ BCS 会部署在不同的应用里，每个应用、每个环境对外的 BCS A2
 | D2 | 判断"哪些接口是 BCS 加的"只比较 `url` 值是否等于配置里的值，不解析 URL 路径 | 不绑定 `/a2a/agents/` 路径；gRPC 等共享地址也适用。 |
 | D3 | 按环境使用不同的配置文件（`bcs-config-{env}.toml`），不在一份配置里按环境分节 | 复用现有配置加载器，见 [`config_loader.rs`](../../crates/bootstrap/bcs/src/config_loader.rs)。 |
 | D4 | BCS 接口固定放在 `supportedInterfaces` 最前面，不提供 `mode` 配置 | A2A 1.0 的接口列表是有序的，第一项为首选，调用方默认经由 BCS。以后需要时再加配置项，只加不改。 |
-| D5 | BCSFuse 原样同步库里的 `supportedInterfaces` | 不在同步时再加工，保证 BCS 与 BCSFuse 一致。 |
+| D5 | 不改 BCSFuse 同步，库里的 `supportedInterfaces` 由现有同步原样带过去 | 现有同步已包含该字段（评审确认，§8.1）。BCS 地址写进库后自然同步过去，两边一致。 |
 | D6 | BCS 作为客户端时跳过自身地址不在本提案范围；它上线之前，任何环境都不配置 `interfaces` | BCS 接口排在第一位，现有路由会选中它，请求会回到 BCS 自己（§7.4）。本提案提供 `is_bcs_url` 供后续逻辑使用。 |
 | D7 | 保留旧地址列表 `previous_urls` | 用 URL 注册的 Card 刷新时会从业务 URL 重新拉取，自行更新；直接提交的 Card 在库里只有合并后的结果，要靠它认出旧地址并剥离。否则改地址后旧地址会被当成业务地址保留，关闭功能对这些 Card 也不生效（§8.3）。未采用的做法：按位置识别（条数会变，未规范化的 Card 第一项是业务地址）；旧地址作为对账参数传入（对账后业务把旧 Card 原样提交会带回旧地址）；在库里记录 BCS 已添加的地址（要多存一份数据）。 |
 
@@ -216,18 +217,17 @@ BCS 读接口一律不做加工，直接返回库里的 `agent_card`：V1 / 旧�
 
 ## 8. BCSFuse 同步
 
-### 8.1 投影字段
+### 8.1 同步内容
 
-[`card_sync.rs`](../../crates/services/bcs-fusion/src/core/card_sync.rs) `:81` 的 `agent_card()` 目前只发送 `name / description / skills / domains / scopes`。
+评审确认：现有部署中同步到 BCSFuse 的 Agent Card 已包含 `supportedInterfaces`。BCS 地址写进 `agent_card` 后，由 Core 现有的提交通知和同步带到 BCSFuse，本提案不改同步投影。
 
-改为：bot 有 A2A 注册记录时，**原样带上库里的 `supportedInterfaces`**；其余 A2A 字段见 Q2。没有 A2A 记录的 bot 不变。
-
-- 每次都发送完整数组。BCSFuse 对对象递归合并、对数组整体替换
-  （[`card_management.py`](../../../bcsfuse/packages/search-core/src/search_core/core/card_management.py) 中的 `merge_fields`），所以不会残留旧地址。
+- 公开代码中 [`card_sync.rs`](../../crates/services/bcs-fusion/src/core/card_sync.rs) `:81` 的 `agent_card()` 只发送 `name / description / skills / domains / scopes`，
+  所以同步 `supportedInterfaces` 的是宿主自己的投影。BCSFuse 侧的验证放在宿主上做（T8）。
+- BCSFuse 对对象递归合并、对数组整体替换
+  （[`card_management.py`](../../../bcsfuse/packages/search-core/src/search_core/core/card_management.py) 中的 `merge_fields`）。
+  宿主投影每次发送完整数组，就不会残留旧地址。
 - BCSFuse 的默认转换器不把接口 URL 写进检索文本
   （[`test_default_conversion.py`](../../../bcsfuse/packages/search-core/tests/test_default_conversion.py)），搜索效果不变。
-- 落地时同步更新 [`bcsfuse-catalog.md`](../../docs/bcsfuse-catalog.md) 的 "Published data" 一节。
-  那里原本写着"不把发现投影扩展为完整 A2A Card"，本提案是对它的有意变更。
 
 ### 8.2 存量处理与对账接口
 
@@ -245,7 +245,7 @@ POST /admin/a2a/published-interfaces:reconcile
   - Repo `A2aBotRepoPort::cards_page(after, limit)`：与 `refreshable` 相同，只是不要求 `agent_card_url` 非空。
 - **单条处理**：
   - 规范化结果与库里不同：调用 `commit_card(record, revision)`。revision 加一，由 Core 现有的提交通知推送 BCSFuse。
-  - 相同：只通知 BCSFuse 重新同步，以便带上 §8.1 新增的字段。
+  - 相同：不写库，不推送。
   - CAS 冲突：计入 `conflicts`，不覆盖。
   - `normalize` 报错（例如历史数据里只有 BCS 地址）：计入 `failed`，不写库。
 - **执行方式**：每次请求处理一页（`limit` 不超过 100），同步返回结果；运维按 `next_after` 循环，直到它为 `null`。可重复执行，可断点续跑，不需要后台任务状态。
@@ -305,7 +305,7 @@ POST /admin/a2a/published-interfaces:reconcile
 | 配置灰度期间各实例配置不同 | Card 可能来回变化；全量发布后对账收敛，旧地址保留到第二轮对账（§8.3）。 |
 | 某个宿主实例没有注入策略 | 由 §9 的宿主组装验收覆盖。 |
 | 历史数据里只有 BCS 地址 | 对账将其列入 `failed`，不写库，需要人工处理。 |
-| A2A `securitySchemes` 是整张 Card 共用的 | Card 上声明的是业务的鉴权方式，经 BCS 调用时的鉴权可能不同，见 Q2。 |
+| A2A `securitySchemes` 是整张 Card 共用的 | Card 上声明的是业务的鉴权方式，经 BCS 调用时的鉴权可能不同。不在本提案范围（§2）。 |
 
 ## 12. 与后续版本化的关系
 
@@ -313,11 +313,8 @@ POST /admin/a2a/published-interfaces:reconcile
 
 ## 13. 待评审问题
 
-1. **Q1 — BCSFuse 投影在哪里改？** 按公开代码，同步到 BCSFuse 的 Agent Card 不含 `supportedInterfaces`。
-   如果业务现在从 BCSFuse 拿到的 Card 里有地址，说明宿主有自己的同步投影，§8.1 的改动应该落在宿主那边。
-2. **Q2 — BCSFuse 的 Card 里还要带哪些 A2A 字段？** 建议至少带
-   `version / capabilities / defaultInputModes / defaultOutputModes`，让调用方可以直接用它发起 A2A 调用。
-   `securitySchemes / securityRequirements` 要不要同步，以及经由 BCS 调用时的鉴权方式如何声明，需要决定。
+1. **Q1 — 已决定**：现有同步已包含 `supportedInterfaces`，本提案不改同步投影（§8.1）。
+2. **Q2 — 已决定**：同步到 BCSFuse 的字段集合不在本提案范围。
 3. **Q3 — 对账入口放在哪里？** 建议用 §8.2 的管理员 HTTP 接口。备选：leader 在启动时自动执行，或者 `bcs-admin` 命令；
    但 `bcs-admin` 进程里没有 BCSFuse 同步队列，无法推送。管理员鉴权边界是否沿用 `delivery_policy.rs`，也需要确认。
 4. **Q4 — 命名**：`a2a_publication`、`interfaces`、`previous_urls` 是否接受。
@@ -330,10 +327,9 @@ POST /admin/a2a/published-interfaces:reconcile
 | T2 | 配置结构、启动校验、示例配置 | 配置测试：一节缺失、未知字段、错误占位符、query / fragment / 用户信息、非标准 binding、版本号、URL 重复、上限；基础文件加环境文件合并时数组被替换 |
 | T3 | Core 的四个提交点注入策略；`normalize_card`；service-api 升版本 | bcs-bot 测试：四个提交点入库的都是规范化后的 Card，且各通知一次；注册使用新生成的 `bot_uuid` |
 | T4 | 应用层刷新判断与错误白名单 | URL 上的 Card 没变时不写库、不推送；读出后原样提交，结果不变 |
-| T5 | `card_sync.rs` 投影与文档 | 带上完整的 `supportedInterfaces`；没有 A2A 记录的 bot 不变 |
-| T6 | 对账：repo 分页、Core 单条处理、应用层、管理员路由 | 只改写有变化的行；冲突时不覆盖；未变化的也重新推送；失败项列出；改地址后 `[A, B, 业务]` 收敛为 `[B, 业务]`；第二轮 `rewritten == 0` |
-| T7 | 组装、`a2a_catalog_stack`、端到端 | V1 注册后，`GET /bots/{id}/agent-card` 与 stub BCSFuse 收到的 PUT 中 `supportedInterfaces` 一致，BCS 接口在第一位；未配置时与改动前完全一致 |
-| T8 | 文档 | `bcs-app-a2a-bot/CONTEXT.md`、`bcsfuse-catalog.md`、`configs/bcs-config-example.toml`（注明启用前提）、service-api CONTEXT 的版本说明、`bot_agent_card.rs` 注释 |
-| T9 | 宿主验证 | 在宿主记录的公开版本上执行其组装入口，确认两处注入一致 |
+| T5 | 对账：repo 分页、Core 单条处理、应用层、管理员路由 | 只改写有变化的行；冲突时不覆盖；未变化的不写库、不推送；失败项列出；改地址后 `[A, B, 业务]` 收敛为 `[B, 业务]`；第二轮 `rewritten == 0` |
+| T6 | 组装、`a2a_catalog_stack`、端到端 | V1 注册后，`GET /bots/{id}/agent-card` 的 `supportedInterfaces` 中 BCS 接口在第一位，并发出一次目录变更通知；未配置时与改动前完全一致 |
+| T7 | 文档 | `bcs-app-a2a-bot/CONTEXT.md`、`configs/bcs-config-example.toml`（注明启用前提）、service-api CONTEXT 的版本说明、`bot_agent_card.rs` 注释 |
+| T8 | 宿主验证 | 在宿主记录的公开版本上执行其组装入口，确认两处注入一致；BCSFuse 返回的 `supportedInterfaces` 与 BCS 读接口一致 |
 
 推送前检查：对涉及的 crate 运行 `cargo test -p <crate>`，执行 `scripts/ci/arch-check.sh`，以及仓库根目录的 `python3 scripts/check_agent_docs.py`。按 BCS 规则不运行 `cargo fmt`，单文件不超过 1,000 行。
