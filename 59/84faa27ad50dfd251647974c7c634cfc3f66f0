@@ -1,0 +1,26 @@
+apps/backend/tests/corp/di/test_local_k8s_column.py
+  s_afb062771a2c48::t_5e954acdcb5564 88-91,94-101
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/README.md
+  s_afb062771a2c48::t_2952f1713587f1 6-7,12,22,26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5984faa27ad50dfd251647974c7c634cfc3f66f0",
+  "prompts": {},
+  "sessions": {
+    "s_afb062771a2c48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b99ece82-2363-4df9-b37c-d96aef8a45df",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_28ad923cd6ade7": 18,
+    "t_2952f1713587f1": 18,
+    "t_5e954acdcb5564": 18
+  }
+}

@@ -1,0 +1,19 @@
+simulator/build-inputs.json
+  s_27ca6c4ca01485::t_c1ddad1b8baaf8 5,15-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c7b9db5cda8edc3705b25ed2be21154758b23bf2",
+  "prompts": {},
+  "sessions": {
+    "s_27ca6c4ca01485": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2562f-98b9-7970-bd7a-a31c15bb9f4d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

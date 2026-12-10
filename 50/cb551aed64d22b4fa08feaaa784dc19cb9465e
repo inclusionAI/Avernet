@@ -1,0 +1,14 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/router.py
+  h_059e888e5e4e82 1000
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "50cb551aed64d22b4fa08feaaa784dc19cb9465e",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
