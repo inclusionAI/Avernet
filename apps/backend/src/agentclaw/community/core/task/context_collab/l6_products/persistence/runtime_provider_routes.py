@@ -36,15 +36,20 @@ def read_provider_routes(session, axes, root, stages) -> dict[int, SessionRoute]
         .filter(
             ContextCollabEventModel.avernet_tenant == axes["avernet_tenant"],
             ContextCollabEventModel.env == axes["env"],
-            ContextCollabEventModel.event_kind == "product_runtime.stage.dispatched",
+            ContextCollabEventModel.event_kind.in_(
+                ("product_runtime.stage.dispatched", "product_runtime.stage.resumed")
+            ),
             ContextCollabEventModel.collet_stage_rollout_id.in_(bound),
         )
+        .order_by(ContextCollabEventModel.id.asc())
         .all()
     )
-    result = {}
+    result: dict[int, SessionRoute] = {}
+    revisions: dict[int, int] = {}
     for event in events:
         stage = bound[event.collet_stage_rollout_id]
         payload = load(event.payload)
+        kind = event.event_kind.rsplit(".", 1)[-1]
         if (
             any(
                 getattr(event, axis) != axes[axis] for axis in ("avernet_tenant", "env")
@@ -57,8 +62,11 @@ def read_provider_routes(session, axes, root, stages) -> dict[int, SessionRoute]
             or type(payload.get("stage_rollout_id")) is not int
             or payload.get("stage_rollout_id") != stage.id
             or payload.get("session_id") != stage.session_id
+            or type(payload.get("revision")) is not int
         ):
             raise Invalid("dispatch audit disagrees with the persisted stage")
+        if kind == "resumed" and payload["schema"] != "product-runtime-stage-audit@2":
+            raise Invalid("resume audit lacks the actual provider route")
         if (
             payload["schema"] == "product-runtime-stage-audit@2"
             and not {"route", "run_id"} <= payload.keys()
@@ -94,9 +102,32 @@ def read_provider_routes(session, axes, root, stages) -> dict[int, SessionRoute]
             raise Invalid("dispatch route disagrees with the persisted stage")
         for value in asdict(route).values():
             text(value)
-        if stage.id in result and result[stage.id] != route:
-            raise Conflict("stage has conflicting provider route identities")
+        previous = result.get(stage.id)
+        if previous is None:
+            if kind != "dispatched":
+                raise Invalid("bound stage has no initial dispatch audit")
+        else:
+            if (
+                kind != "resumed"
+                or payload["revision"] <= revisions[stage.id]
+                or (
+                    route.provider,
+                    route.session_id,
+                    route.bot_id,
+                    route.owner_id,
+                    route.lifecycle_stage,
+                )
+                != (
+                    previous.provider,
+                    previous.session_id,
+                    previous.bot_id,
+                    previous.owner_id,
+                    previous.lifecycle_stage,
+                )
+            ):
+                raise Conflict("stage has conflicting provider route identities")
         result[stage.id] = route
+        revisions[stage.id] = payload["revision"]
     if result.keys() != bound.keys():
         raise Invalid("bound stage has no dispatch audit")
     return result

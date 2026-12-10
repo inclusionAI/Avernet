@@ -85,6 +85,20 @@ The [product candidate-selection contract](../l6_products/product_profile_servic
 owns the hosted rules and SQL route-recovery behavior. Trusted Bot library report
 checks remain separate from operation access.
 
+### Runtime requirement clarification
+
+`CLARIFICATION_REQUIRED` freezes the delivered Stage route and moves only that
+Stage from `RUNNING` to `REVIEWING`; it does not enter acceptance or
+`apply_progress()`. `CLARIFICATION_RESULT` persists the paired result first, then
+uses the existing `RolloutExecutionPort.resume()` operation to send a stable
+message into the frozen original Session. A successful resume must return the
+same Session identity with a new provider run. Repository close atomically stores
+that route audit, closes the clarification and restores the Stage to `RUNNING`, so
+subsequent observation follows the resumed run rather than the pre-confirmation
+run. Failed delivery leaves the Stage reviewing and the clarification open for
+idempotent retry. The ordinary `start(..., continuation=...)` interaction/replanning
+path and all legacy progress events are unchanged.
+
 ### Human-feedback replanning
 
 The [replanning contract](REPLANNING.md) owns dedicated planning-Bot configuration

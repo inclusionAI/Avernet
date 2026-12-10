@@ -24,11 +24,12 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
     ClarificationRecord,
     SessionRoute,
 )
-from ..product_profile_service.snapshot_codec import canonical, load
+from ..product_profile_service.snapshot_codec import load
 from .product_relational_models import ColletRolloutRow, ColletRow, StageRolloutRow
 from .runtime_event_writer import (
     append_clarification_event,
     append_receipt_event,
+    append_stage_event,
     clarification_event_id,
 )
 
@@ -158,8 +159,7 @@ class ProductClarificationRepositoryMixin:
         if not stage_rollout_ids:
             return ()
         if any(
-            type(stage_id) is not int or stage_id <= 0
-            for stage_id in stage_rollout_ids
+            type(stage_id) is not int or stage_id <= 0 for stage_id in stage_rollout_ids
         ):
             raise Invalid("stage_rollout_ids must contain positive integers")
         axes = self._axes()
@@ -386,6 +386,7 @@ class ProductClarificationRepositoryMixin:
         *,
         clarification_ref,
         message_id,
+        route,
         request_id,
         payload,
         context,
@@ -435,6 +436,32 @@ class ProductClarificationRepositoryMixin:
             )
             if stage is None or stage.status != S.REVIEWING.value:
                 raise Conflict("stage is not waiting for clarification")
+            original_route = record.route
+            if (
+                type(route) is not SessionRoute
+                or any(
+                    type(value) is not str or not value.strip()
+                    for value in asdict(route).values()
+                )
+                or route.run_id == original_route.run_id
+                or (
+                    route.provider,
+                    route.session_id,
+                    route.bot_id,
+                    route.owner_id,
+                    route.lifecycle_stage,
+                )
+                != (
+                    original_route.provider,
+                    original_route.session_id,
+                    original_route.bot_id,
+                    original_route.owner_id,
+                    original_route.lifecycle_stage,
+                )
+            ):
+                raise Conflict(
+                    "clarification resume returned a different Session route"
+                )
             new_revision = revision + 1
             stage.status = S.RUNNING.value
             states = {S(row.status) for row in stage_rows}
@@ -443,6 +470,24 @@ class ProductClarificationRepositoryMixin:
                 rollout.status = aggregate.value
                 root.status = aggregate.value
             root.context_version = new_revision
+            append_stage_event(
+                session,
+                axes,
+                root,
+                rollout,
+                stage,
+                "resumed",
+                {
+                    "revision": new_revision,
+                    "status": stage.status,
+                    "assignee_type": stage.assignee_type,
+                    "assignee_uuid": stage.assignee_uuid,
+                    "session_id": route.session_id,
+                    "run_id": route.run_id,
+                    "route": asdict(route),
+                    "schema": "product-runtime-stage-audit@2",
+                },
+            )
             append_clarification_event(
                 session,
                 axes,

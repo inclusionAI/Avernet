@@ -197,6 +197,16 @@ class RolloutExecutionPort(Protocol):
         """
         ...
 
+    async def resume(
+        self,
+        route: SessionRoute,
+        content: str,
+        message_id: str,
+        context: ActorContext,
+    ) -> SessionRoute:
+        """Continue the exact persisted Stage session and return its new provider run."""
+        ...
+
     async def observe(self, route: SessionRoute) -> str:
         """Return RUNNING / RUN_FINISHED / RUN_FAILED from real runtime facts."""
         ...
@@ -233,13 +243,6 @@ class RolloutInteractionPort(Protocol):
 @runtime_checkable
 class StageSessionMessagesPort(Protocol):
     async def read(self, route: SessionRoute, limit: int) -> list[Any]: ...
-
-
-@runtime_checkable
-class ClarificationSessionDeliveryPort(Protocol):
-    async def send(
-        self, route: SessionRoute, message: str, message_id: str
-    ) -> None: ...
 
 
 @runtime_checkable
@@ -298,6 +301,7 @@ class RolloutRepository(Protocol):
         *,
         clarification_ref: str,
         message_id: str,
+        route: SessionRoute,
         request_id: str,
         payload: dict,
         context: ActorContext,

@@ -43,11 +43,9 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
     RolloutRepository,
     RolloutExecutionPort,
     ProductRuntimeAuthorization,
-    ClarificationSessionDeliveryPort,
     ReportContext,
     SessionRoute,
 )
-from .clarification_delivery import UnavailableClarificationSessionDelivery
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_lifecycle import (
     replace_stage,
     apply_progress,
@@ -84,7 +82,6 @@ class RolloutEngine:
         execution: RolloutExecutionPort,
         authorization: ProductRuntimeAuthorization,
         isolation=UnavailableMultiRolloutIsolation(),
-        clarification_delivery: ClarificationSessionDeliveryPort | None = None,
     ) -> None:
         self.repository, self.execution, self.authorization = (
             repository,
@@ -93,9 +90,6 @@ class RolloutEngine:
         )
 
         self.isolation = isolation
-        self.clarification_delivery = (
-            clarification_delivery or UnavailableClarificationSessionDelivery()
-        )
 
     async def report_internal(self, event: RolloutEvent, request_id: str) -> dict:
         event = parse_rollout_event(event.to_dict())
@@ -126,9 +120,7 @@ class RolloutEngine:
         )
         self.authorization.check("report", context.actor, snapshot.owner)
         record = next(
-            item
-            for item in snapshot.records
-            if item.stage_id == event.stage_rollout_id
+            item for item in snapshot.records if item.stage_id == event.stage_rollout_id
         )
         payload = {"event": event.to_dict(), "attempt": record.attempt}
         replay = await asyncio.to_thread(
@@ -202,10 +194,11 @@ class RolloutEngine:
             context=context.actor,
         )
         message_id = f"clarification:{event.clarification_ref}:result"
-        await self.clarification_delivery.send(
+        resumed_route = await self.execution.resume(
             clarification.route,
             self._clarification_result_message(clarification),
             message_id,
+            context.actor,
         )
         snapshot = await asyncio.to_thread(
             self.repository.locate, event.stage_rollout_id, "stage"
@@ -223,6 +216,7 @@ class RolloutEngine:
                 snapshot.revision,
                 clarification_ref=event.clarification_ref,
                 message_id=message_id,
+                route=resumed_route,
                 request_id=context.request_id,
                 payload=payload,
                 context=context.actor,
@@ -730,12 +724,12 @@ class RolloutEngine:
             raise Invalid("stage does not require Product review")
         if stage.status is not S.REVIEWING:
             raise Conflict("stage is not waiting for Product review")
-        clarification_reader = getattr(
-            self.repository, "get_open_clarification", None
-        )
-        if clarification_reader is not None and await asyncio.to_thread(
-            clarification_reader, stage_rollout_id
-        ) is not None:
+        clarification_reader = getattr(self.repository, "get_open_clarification", None)
+        if (
+            clarification_reader is not None
+            and await asyncio.to_thread(clarification_reader, stage_rollout_id)
+            is not None
+        ):
             raise Conflict("stage is waiting for requirement clarification")
         revision = snapshot.revision
         replace_stage(snapshot, replace(stage, status=S.ACCEPTANCE_SUCCEED))

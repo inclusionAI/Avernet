@@ -43,15 +43,10 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.profile_use i
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
     ProductRuntimeAuthorization,
-    ClarificationSessionDeliveryPort,
     RolloutExecutionPort,
     RolloutInteractionPort,
     StageSessionMessagesPort,
     RolloutRepository,
-)
-from agentclaw.community.core.task.context_collab.l5_methods.clarification_delivery import (
-    OpenApiClarificationSessionDelivery,
-    UnavailableClarificationSessionDelivery,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_progress_protocol import (
     RolloutProgressServiceProtocol,
@@ -268,17 +263,6 @@ class ProductProfileRuntimeModule(Module):
 
     @singleton
     @provider
-    @inject
-    def clarification_delivery(
-        self, injector: Injector
-    ) -> ClarificationSessionDeliveryPort:
-        bot = self._optional(injector, OpenApiBotDeliveryPort)
-        if bot is None:
-            return UnavailableClarificationSessionDelivery()
-        return OpenApiClarificationSessionDelivery(bot)
-
-    @singleton
-    @provider
     def business_repository(self, db: DatabasePlugin) -> SqlProductBusinessRepository:
         return SqlProductBusinessRepository(
             db,
@@ -381,14 +365,12 @@ class ProductProfileRuntimeModule(Module):
         execution: RolloutExecutionPort,
         authorization: ProductRuntimeAuthorization,
         isolation: MultiRolloutIsolationPort,
-        clarification_delivery: ClarificationSessionDeliveryPort,
     ) -> RolloutEngine:
         return RolloutEngine(
             repository,
             execution,
             authorization,
             isolation,
-            clarification_delivery,
         )
 
     @singleton

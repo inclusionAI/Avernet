@@ -21,7 +21,7 @@
 ### REQ-4: 接收并回传确认结果
 - AC-005: 问题和结果按 `clarification_ref` 配对并进入详情/时间线。
 - AC-006: RESULT 拒绝不存在、跨 Stage 或已关闭引用，且忽略 callback Session，使用 REQUIRED 冻结 route。
-- AC-007: RESULT 先幂等持久化结果，再以稳定 `message_id=clarification:<ref>:result` 投递；投递成功后关闭 clarification 并将 Stage 从 `REVIEWING` 恢复为 `RUNNING`，投递失败则保持 open/`REVIEWING` 以便重试。
+- AC-007: RESULT 先幂等持久化结果，再通过既有 `RolloutExecutionPort` 以稳定 `message_id=clarification:<ref>:result` 恢复冻结的原 Session；必须取得并持久化同 Session 的新 provider run route，之后才关闭 clarification 并将 Stage 从 `REVIEWING` 恢复为 `RUNNING`。投递失败则保持 open/`REVIEWING` 以便重试。
 - 场景: 首次投递失败后重试时结果事实不重复，成功后 Todo 由同步任务恢复为 `in_progress`。
 
 ### REQ-5: 向后兼容

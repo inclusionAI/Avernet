@@ -114,6 +114,7 @@ def ingress(business, replanning_configs, request):
 
     bot = SimpleNamespace(
         planning_requests=planning_requests,
+        runs=runs,
         send_message=AsyncMock(side_effect=send),
         get_session_runtime_status=AsyncMock(side_effect=observe),
         get_session_messages=AsyncMock(
@@ -212,9 +213,7 @@ def _require_clarification(ingress, *, request_id="clarification-required-1"):
             "context": "实现前需要明确是否包含历史数据。",
         },
     }
-    return body, ingress.client.post(
-        ingress.path, json=body, headers=ingress.headers()
-    )
+    return body, ingress.client.post(ingress.path, json=body, headers=ingress.headers())
 
 
 def test_clarification_required_is_atomic_replayable_and_skips_progress(ingress):
@@ -247,12 +246,9 @@ def test_clarification_required_is_atomic_replayable_and_skips_progress(ingress)
     assert replay.json()["data"] == result
     with h.business.db.orm_session() as session:
         assert session.query(EventRow).count() == count
-    second, rejected = _require_clarification(
-        h, request_id="clarification-required-2"
-    )
+    second, rejected = _require_clarification(h, request_id="clarification-required-2")
     assert second["event"] == body["event"]
     assert rejected.status_code == 409, rejected.text
-
 
 
 @pytest.mark.parametrize("ingress", ["review_required"], indirect=True)
@@ -282,6 +278,7 @@ def test_clarification_result_persists_then_returns_to_original_session(ingress)
         original_session = session.get(
             StageRolloutRow, required_body["event"]["stage_rollout_id"]
         ).session_id
+        original_run = h.bot.runs[original_session]
     body = {
         "request_id": "clarification-result-1",
         "event": {
@@ -307,6 +304,18 @@ def test_clarification_result_persists_then_returns_to_original_session(ingress)
         root = session.get(ColletRow, h.snapshot.collet.id)
         assert stage.status == "RUNNING"
         assert root.status == "RUNNING"
+        resumed = (
+            session.query(EventRow)
+            .filter_by(
+                event_kind="product_runtime.stage.resumed",
+                collet_stage_rollout_id=stage.id,
+            )
+            .one()
+        )
+        resumed_payload = json.loads(resumed.payload)
+        assert resumed_payload["session_id"] == original_session
+        assert resumed_payload["run_id"] == h.bot.runs[original_session]
+        assert resumed_payload["run_id"] != original_run
         kinds = [
             kind
             for (kind,) in session.query(EventRow.event_kind)
@@ -319,6 +328,18 @@ def test_clarification_result_persists_then_returns_to_original_session(ingress)
             "product_runtime.clarification.closed",
         ]
         count = session.query(EventRow).count()
+    with actor_context_scope(h.business.owner):
+        snapshot = h.engine.repository.locate(
+            body["event"]["stage_rollout_id"], "stage"
+        )
+    record = next(
+        item
+        for item in snapshot.records
+        if item.stage_id == body["event"]["stage_rollout_id"]
+    )
+    assert record.route is not None
+    assert record.route.session_id == original_session
+    assert record.route.run_id == h.bot.runs[original_session]
     replay = h.client.post(h.path, json=body, headers=h.headers())
     assert replay.status_code == 200, replay.text
     assert h.bot.send_message.await_count == send_count + 1
@@ -419,12 +440,19 @@ def test_clarification_delivery_failure_keeps_reviewing_and_retry_closes(ingress
         return BotSendResult("result-run", kwargs["metadata"]["session_id"])
 
     h.bot.send_message.side_effect = delivered
-    result = asyncio.run(
-        h.engine.report_internal(event, "clarification-result-failed")
-    )
+    result = asyncio.run(h.engine.report_internal(event, "clarification-result-failed"))
     assert result["accepted"] is True
     with h.business.db.orm_session() as session:
         assert session.get(StageRolloutRow, event.stage_rollout_id).status == "RUNNING"
+        resumed = (
+            session.query(EventRow)
+            .filter_by(
+                event_kind="product_runtime.stage.resumed",
+                collet_stage_rollout_id=event.stage_rollout_id,
+            )
+            .one()
+        )
+        assert json.loads(resumed.payload)["run_id"] == "result-run"
         assert (
             session.query(EventRow)
             .filter_by(event_kind="product_runtime.clarification.result")
