@@ -1,0 +1,20 @@
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process/explicit_inbox.rs
+  h_17d626b26a0ddc 201-208
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/tbase_config.rs
+  h_17d626b26a0ddc 48
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/proxy-routing.json
+  h_17d626b26a0ddc 3,5-28,30
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/proxy_routing.rs
+  h_17d626b26a0ddc 2-6,50-53,64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9cdbdaaa5bdd460111016bb28281e3f0c03093b8",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+autocoding/skills/teamclaw-clarify/references/stage-events.md
+  h_56e8fcc64455cc 26-27,33
+autocoding/skills/teamclaw-clarify/scripts/stage_events.py
+  h_56e8fcc64455cc 122-123,125,350,361
+autocoding/skills/teamclaw-implement/references/stage-events.md
+  h_56e8fcc64455cc 26-27,33
+autocoding/skills/teamclaw-implement/scripts/stage_events.py
+  h_56e8fcc64455cc 122-123,125,350,361
+autocoding/skills/teamclaw-implement/tests/test_stage_events.py
+  h_56e8fcc64455cc 133-175
+autocoding/skills/teamclaw-plan/references/stage-events.md
+  h_56e8fcc64455cc 26-27,33
+autocoding/skills/teamclaw-plan/scripts/stage_events.py
+  h_56e8fcc64455cc 122-123,125,350,361
+autocoding/skills/teamclaw-pr-debate/references/delivery.md
+  h_56e8fcc64455cc 4
+autocoding/skills/teamclaw-pr-debate/scripts/stage_events.py
+  h_56e8fcc64455cc 122-123,125,350,361
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3891e008a99e2231a55eea7ba126a2126901d90f",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}

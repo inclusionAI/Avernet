@@ -1,0 +1,41 @@
+apps/backend/docker/Dockerfile.backend
+  s_1e4080583dacd6::t_4cb289dc10640d 36-39
+apps/backend/pyproject.toml
+  s_1e4080583dacd6::t_4cb289dc10640d 31-32,164-166
+  s_1e4080583dacd6::t_17f260346c713f 167
+apps/backend/scripts/ci_test.sh
+  s_1e4080583dacd6::t_4cb289dc10640d 95-104
+simulator/build-inputs.json
+  s_1e4080583dacd6::t_f02204c392780c 5
+  s_1e4080583dacd6::t_4cb289dc10640d 44,58-60
+  s_1e4080583dacd6::t_4920bc8bda6b95 15-16
+simulator/modules/backend/docker/Dockerfile
+  s_1e4080583dacd6::t_4cb289dc10640d 62-65
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/README.md
+  s_1e4080583dacd6::t_f02204c392780c 6,10,15,18,23
+apps/backend/conf/docker/Dockerfile
+  s_1e4080583dacd6::t_4cb289dc10640d 36-39
+apps/backend/uv.lock
+  s_1e4080583dacd6::t_d2b1da676e5ce4 26-27,77-78,450-492,1628,1910
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5ed7f5cbfe353af5c8b01eb635f44bfdb7a5259e",
+  "prompts": {},
+  "sessions": {
+    "s_1e4080583dacd6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a255c7-ef3f-7c23-897f-4d23b26c81c0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4920bc8bda6b95": 1,
+    "t_4cb289dc10640d": 1,
+    "t_f02204c392780c": 1
+  }
+}

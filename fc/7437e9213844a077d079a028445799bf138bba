@@ -1,0 +1,125 @@
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/peer.rs
+  s_15b4c797cc970c::t_a12585292a0fc6 339-360
+  s_15b4c797cc970c::t_8784ce2742cd89 361-438
+  s_15b4c797cc970c::t_bf27bf996cc220 1,10,22-23,25,29,33,37-40,43-49,51-58,61-62,66-70,74-78,80-96,104,109-110,112-114,141,155-194
+  s_15b4c797cc970c::t_dc891ff00c6614 79,105-108,111,115-120,123-133
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/main.rs
+  s_15b4c797cc970c::t_4a1ae969d810d8 1-2,11-12,24-27,32,45-46,75-76,78-82,102-108
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/ops.rs
+  s_15b4c797cc970c::t_3ea354bfb83b97 1-101
+apps/bcs-internal/specs/2026-12-04-cell-failover/plan.md
+  s_15b4c797cc970c::t_9b632eab72666e 1-24
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/cell_proxy.rs
+  s_15b4c797cc970c::t_6cff5fd054a121 1-30,32-39,41,44-49,51-80,87-156
+  s_15b4c797cc970c::t_28ed0edf206777 31,40,42-43,50,81-86
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/lib.rs
+  s_15b4c797cc970c::t_3ea354bfb83b97 1-10
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lib.rs
+  s_15b4c797cc970c::t_d6166fbb2cc4d8 38,56-57,65-70
+  s_15b4c797cc970c::t_7df2885f2058e7 33-37,39-40
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/policy.rs
+  s_15b4c797cc970c::t_3ea354bfb83b97 57-62,75-77,81-84,87-90,98-101,109-113,118-123,128-131,135-138,147-150,154-161,175-178,180-183,192-193,209-212,224-225,231-232,238-241,247-250
+  s_15b4c797cc970c::t_a12585292a0fc6 1-56,63-74,78-80,85-86,91-97,102-108,114-117,124-127,132-134,139-146,151-153,162-174,179,184-191,194-208,213-223,226-230,233-237,242-246,251-253
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/Cargo.toml
+  s_15b4c797cc970c::t_6cff5fd054a121 12-18
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/cell.rs
+  s_15b4c797cc970c::t_18858e06aac5d4 10,208-210,237-256,260-262
+  s_15b4c797cc970c::t_6cff5fd054a121 1-9,11-207,211-236,257-259,263-361
+apps/bcs-internal/specs/2026-12-04-cell-failover/simulator-plan.md
+  s_15b4c797cc970c::t_ac7765b8f71da7 107-109,111-125,131-138,140-182
+  s_15b4c797cc970c::t_aba1d8f4570b0e 16-19,25,110,126-130,139
+  s_15b4c797cc970c::t_15286d1275c876 1-15,20-21,23,27-83,86-87,89-91,93-94,103-106
+  s_15b4c797cc970c::t_5d81352eb3d977 22,24,26,84-85,92,95-102
+  s_15b4c797cc970c::t_74489f6e18de70 88
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/main.rs
+  s_15b4c797cc970c::t_e10b443af90057 4-6,19,92-93,95-96,101,105-121,126,129,157,159,174-179
+apps/bcs-internal/crates/bootstrap/cell_supervisor/mod.rs
+  s_15b4c797cc970c::t_2479fd87db4a45 12,55-57,60-96
+  s_15b4c797cc970c::t_4e80f5591c4b6d 1-11,13-40,43-44,46-47,49-52,59,97-108,110-118,120-154,156-197,201-205,207-251
+  s_15b4c797cc970c::t_8784ce2742cd89 42
+  s_15b4c797cc970c::t_4bd801f066274d 41,45,48,53-54,58,109,119,155,198-200,206
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/cell_tests.rs
+  s_15b4c797cc970c::t_6cff5fd054a121 4-61
+  s_15b4c797cc970c::t_18858e06aac5d4 66-109
+  s_15b4c797cc970c::t_af6785812d6222 1-3,62-65
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/cell.rs
+  s_15b4c797cc970c::t_e10b443af90057 1-55,58-61,63-104,107-132,134-147,149-160,162-190,192-261,263-281
+  s_15b4c797cc970c::t_4feaac5a0c18d7 56-57,62,105-106,133,148,161,191,262
+apps/bcs-internal/crates/bootstrap/cell_supervisor/tests.rs
+  s_15b4c797cc970c::t_a12585292a0fc6 1-5,7-73,75-85,87-88,90-177
+  s_15b4c797cc970c::t_97ffab829ca056 6,74,86,89
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/source.rs
+  s_15b4c797cc970c::t_3ea354bfb83b97 1-293
+  s_15b4c797cc970c::t_89fed464774723 294-335
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/tests/transitions.rs
+  s_15b4c797cc970c::t_3ea354bfb83b97 1-169
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/Cargo.toml
+  s_15b4c797cc970c::t_e10b443af90057 18-19,22,25,32,34
+simulator/modules/bcs-distributed/test_cells.py
+  s_15b4c797cc970c::t_63f6b96718192a 10,18,103-140
+  s_15b4c797cc970c::t_6d0fb14ebe1651 1-9,11-17,19-102,141-144
+simulator/modules/bcs-distributed/acceptance_cells.py
+  s_15b4c797cc970c::t_172868d63d53a3 1-59,62-77,82-169,181-209,211-237,240,245-262,265-272,275-280,282-301
+  s_15b4c797cc970c::t_856e481f3414ca 60-61,78-81,170-180,210,238-239,241-244,263-264,273-274,281
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/migrations/bcn_cell_routing.mysql.sql
+  s_15b4c797cc970c::t_a12585292a0fc6 1-8
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lifecycle.rs
+  s_15b4c797cc970c::t_2479fd87db4a45 2,8,39,46,94,109-114,122,127-128,142,159,276,290,340-387
+  s_15b4c797cc970c::t_2d44aa6fe6fd52 123-126,388-389
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/Cargo.toml
+  s_15b4c797cc970c::t_4a1ae969d810d8 34,51
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/store.rs
+  s_15b4c797cc970c::t_3ea354bfb83b97 1-5,7,44-48,58-62,66-77,80-82,87-89,94-97,104-113,117-133,138-140
+  s_15b4c797cc970c::t_a12585292a0fc6 6,8-43,49-57,63-65,78-79,83-86,90-93,98-103,114-116,134-137,141-143
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config.rs
+  s_15b4c797cc970c::t_4a1ae969d810d8 187-191,194-199
+  s_15b4c797cc970c::t_47cef207917b67 192-193
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/dev_execution.rs
+  s_15b4c797cc970c::t_2479fd87db4a45 125-133,175-181
+  s_15b4c797cc970c::t_48fca4106ca177 124
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/stores.rs
+  s_15b4c797cc970c::t_e10b443af90057 28-29
+simulator/modules/bcs-distributed/cells.py
+  s_15b4c797cc970c::t_25186caa94548b 1-224,226-311,317-378
+  s_15b4c797cc970c::t_511c750c60d093 225,312-316
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/config.rs
+  s_15b4c797cc970c::t_e10b443af90057 1,3,34-36,88,136-149,184
+apps/bcs-internal/Cargo.lock
+  s_15b4c797cc970c::t_50f2a8c2256d16 1384-1404,1643-1644,1649,1652,1661,1665,1795-1803,2080-2081,2098-2099,2102,3111,3129
+apps/bcs-internal/Cargo.toml
+  s_15b4c797cc970c::t_c326d134790611 4,55,75,108
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/Cargo.toml
+  s_15b4c797cc970c::t_a1b33c879dc74b 1-28
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/tests/ops.rs
+  s_15b4c797cc970c::t_1911256eac69ed 1-63
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/README.md
+  s_15b4c797cc970c::t_bbe0579692c0da 78,83-97
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  s_15b4c797cc970c::t_3ceef7409743d5 2-3,5-6,9,12-14,32,34,42,118-125,148,177-186,200-273
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_15b4c797cc970c::t_429684e051579b 74-87
+apps/bcs-internal/docs/flows/README.md
+  s_15b4c797cc970c::t_c11e6605d9cf95 3-4
+apps/bcs-internal/docs/flows/bcn-cell-failover.md
+  s_15b4c797cc970c::t_548f75d9ba5acd 1-37
+apps/bcs-internal/specs/README.md
+  s_15b4c797cc970c::t_f4c604d25f9d2b 3-4
+submodules/avernet
+  s_15b4c797cc970c::t_92359a31d216de 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fc7437e9213844a077d079a028445799bf138bba",
+  "prompts": {},
+  "sessions": {
+    "s_15b4c797cc970c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23cf3-1c8a-7493-8190-a030c87dee85",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

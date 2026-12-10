@@ -1,0 +1,54 @@
+apps/frontend-nextgen/test/hooks/useBotWorkshopDetail.perf.test.tsx
+  s_1bf5ea697e8663::t_2a02a9dd5e2102 30-35
+  s_1bf5ea697e8663::t_3402b5889ef6c9 27-29
+  s_1bf5ea697e8663::t_24f2a6511de21a 36-38
+  s_6c6c0b4c25257c::t_51e1f6ceee449d 1-26,39-101
+apps/frontend-nextgen/docs/perf-patrol.md
+  s_6c6c0b4c25257c::t_2ded5e25f1a608 1-60
+apps/frontend-nextgen/scripts/perf-patrol.mjs
+  s_6c6c0b4c25257c::t_74f2d983012d5c 1,5,8-16,19-22,24-27,34,42-45,47-53,59,77,81,85,101,104,113,140-142,145,147-149,152,154-156,158-163,165-232,235-592,594-598,600-617,619-620,622,633
+apps/frontend-nextgen/src/internal/perf/budgets.ts
+  s_6c6c0b4c25257c::t_8dde50e22f1104 15-17,48
+apps/frontend-nextgen/src/internal/perf/capability.ts
+  s_6c6c0b4c25257c::t_318852ae9678eb 25,94-101,115
+apps/frontend-nextgen/src/internal/perf/page-ready.ts
+  s_6c6c0b4c25257c::t_d9fe4ee34fca3d 105-108
+apps/frontend-nextgen/src/internal/perf/types.ts
+  s_6c6c0b4c25257c::t_594e506c0d017a 81-82
+apps/frontend-nextgen/test/hooks/useSkillCenterPicker.test.tsx
+  s_6c6c0b4c25257c::t_d14828fd398849 8-18,21-25,85-143
+apps/frontend-nextgen/test/internal/perf/budgets.test.ts
+  s_6c6c0b4c25257c::t_7b327a73440ae7 19
+apps/frontend-nextgen/test/internal/perf/capability.test.ts
+  s_6c6c0b4c25257c::t_34d5ee5ee80484 141-180
+apps/frontend-nextgen/test/internal/perf/timing.test.ts
+  s_6c6c0b4c25257c::t_15e86f2b4d5852 95-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fa66d59002099a520fae6f039b52eabb13e78da1",
+  "prompts": {},
+  "sessions": {
+    "s_1bf5ea697e8663": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "38dc2336-272c-41a5-af4c-08a80574dbf6",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_6c6c0b4c25257c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_6c6c0b4c25257c",
+        "model": "unknown"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2a02a9dd5e2102": 2,
+    "t_653a26ae4be256": 2
+  }
+}

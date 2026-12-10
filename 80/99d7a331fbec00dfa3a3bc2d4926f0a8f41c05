@@ -1,0 +1,14 @@
+apps/agentclawscs/docker/bcngateway/scripts/admin/bin/start.sh
+  h_17d626b26a0ddc 11-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8099d7a331fbec00dfa3a3bc2d4926f0a8f41c05",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}
