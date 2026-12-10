@@ -77,6 +77,10 @@ def _probed_entries(real_scandir, directory, probe):
         def __init__(self, entry):
             self.entry, self.name = entry, entry.name
 
+        def is_file(self, *, follow_symlinks):
+            probe(self.entry, directory)
+            return self.entry.is_file(follow_symlinks=follow_symlinks)
+
         def stat(self, *, follow_symlinks):
             probe(self.entry, directory)
             return self.entry.stat(follow_symlinks=follow_symlinks)
@@ -200,3 +204,88 @@ def test_effective_exclusions_are_filtered_before_metadata_submission(tmp_path, 
 
     monkeypatch.setattr(worker.os, "scandir", lambda fd: _probed_entries(real_scandir, fd, probe))
     assert worker.count(str(tmp_path), ".", paths=("skip",)) == 1
+
+
+@pytest.mark.parametrize("effective", [False, True])
+@pytest.mark.parametrize("unknown_type", [False, True])
+def test_regular_files_avoid_redundant_stat_only_in_effective_mode(tmp_path, monkeypatch, effective, unknown_type):
+    # Restoring unconditional stat makes the known-type effective case fail.
+    (tmp_path / "file").write_text("one")
+    real_scandir = worker.os.scandir
+    calls = []
+
+    class Entry:
+        name = "file"
+
+        def __init__(self, entry):
+            self.entry = entry
+
+        def is_file(self, *, follow_symlinks):
+            assert follow_symlinks is False
+            if unknown_type:
+                # Model DirEntry's DT_UNKNOWN lstat fallback before returning the type.
+                calls.append("type_fallback")
+                self.entry.stat(follow_symlinks=False)
+            return self.entry.is_file(follow_symlinks=False)
+
+        def stat(self, *, follow_symlinks):
+            assert follow_symlinks is False
+            calls.append("explicit_stat")
+            return self.entry.stat(follow_symlinks=False)
+
+    @contextmanager
+    def scan(fd):
+        with real_scandir(fd) as entries:
+            yield iter(Entry(entry) for entry in entries)
+
+    monkeypatch.setattr(worker.os, "scandir", scan)
+    progress = worker.Progress()
+    assert worker.count(str(tmp_path), ".", paths=() if effective else None,
+                        local_roots=(tmp_path,), progress=progress) == 1
+    assert progress.total == progress.skills_local_total == 1
+    expected = (["type_fallback"] if unknown_type else []) if effective else ["explicit_stat"]
+    assert calls == expected
+
+
+def test_effective_fast_type_check_does_not_follow_links_or_skip_special_entries(tmp_path, monkeypatch):
+    import stat
+
+    ordinary = tmp_path / "store"
+    ordinary.mkdir()
+    (ordinary / "SKILL.md").write_text("one")
+    (tmp_path / "file-alias").symlink_to(ordinary / "SKILL.md")
+    (tmp_path / "dir-alias").symlink_to(ordinary, target_is_directory=True)
+    (tmp_path / "ignored").write_text("skip")
+    (tmp_path / "dangling").symlink_to(tmp_path / "absent")
+    os.mkfifo(tmp_path / "pipe")
+    real_scandir = worker.os.scandir
+    checked, metadata = [], []
+
+    class Entry:
+        def __init__(self, entry):
+            self.entry, self.name = entry, entry.name
+
+        def is_file(self, *, follow_symlinks):
+            assert follow_symlinks is False
+            checked.append(self.name)
+            return self.entry.is_file(follow_symlinks=False)
+
+        def stat(self, *, follow_symlinks):
+            assert follow_symlinks is False
+            result = self.entry.stat(follow_symlinks=False)
+            metadata.append((self.name, result.st_mode))
+            return result
+
+    @contextmanager
+    def scan(fd):
+        with real_scandir(fd) as entries:
+            yield iter(Entry(entry) for entry in entries)
+
+    monkeypatch.setattr(worker.os, "scandir", scan)
+    progress = worker.Progress()
+    assert worker.count(str(tmp_path), ".", paths=("ignored",),
+                        local_roots=(ordinary,), progress=progress) == 3
+    assert progress.total == progress.skills_local_total == 3
+    assert "ignored" not in checked
+    assert {name for name, _ in metadata} == {"store", "file-alias", "dir-alias", "dangling", "pipe"}
+    assert sum(stat.S_ISLNK(mode) for _, mode in metadata) == 3
