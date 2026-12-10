@@ -1,0 +1,25 @@
+apps/backend/tests/community/core/repository/implementations/test_work_order_sqlite_journeys.py
+  s_37d6ad4db88361::t_c7e08d613c3b25 57,332-423
+apps/bcs/crates/services/bcs-edge-permission/src/tests/connect_lifecycle.rs
+  s_37d6ad4db88361::t_5aee9576d17f7d 813-1180
+apps/bcs/scripts/e2e-test/edge_permission.sh
+  s_37d6ad4db88361::t_ea883f92521eb7 26,806-1006
+apps/bcs/scripts/e2e_coverage.sh
+  s_37d6ad4db88361::t_936df5eca5477a 446-449
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9c91822e177c82825b8707572f26175ccb6d061b",
+  "prompts": {},
+  "sessions": {
+    "s_37d6ad4db88361": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e63-6971-7f01-8343-f7d967e660d1",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "菜籽 <caizi.xz@antgroup.com>"
+    }
+  }
+}

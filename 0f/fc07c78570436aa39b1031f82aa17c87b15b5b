@@ -1,0 +1,97 @@
+apps/frontend-nextgen/src/pages/BotWorkshop/ScheduledTasks/index.tsx
+  s_49cc4f6f1369e1::t_3f803328c5ea0e 16
+  s_49cc4f6f1369e1::t_c6552871d53621 31-34
+apps/frontend-nextgen/src/pages/Workspace/GroupWorkspaceArea.tsx
+  s_49cc4f6f1369e1::t_810c0837fccdc7 39-42
+  s_49cc4f6f1369e1::t_d6ab644ee4af17 2
+apps/frontend-nextgen/src/hooks/useBotWorkshopDetail.ts
+  s_49cc4f6f1369e1::t_d61a0785815e5e 28
+  s_49cc4f6f1369e1::t_4e533631df1907 3
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/index.tsx
+  s_49cc4f6f1369e1::t_d61d2bdec581eb 26
+  s_49cc4f6f1369e1::t_7809c51d464d93 86-89
+apps/frontend-nextgen/src/pages/BotWorkshop/ScheduledTasks/useScheduledTasks.ts
+  s_49cc4f6f1369e1::t_2aa3115aeb9d59 3
+  s_49cc4f6f1369e1::t_478ae7f21fc2fb 70-73
+apps/frontend-nextgen/src/capabilities/types.ts
+  s_49cc4f6f1369e1::t_072603e8220c40 62-74,82-83,85-89,96-97
+  s_49cc4f6f1369e1::t_09798efce24ea9 75-81
+  s_49cc4f6f1369e1::t_a57956cd9083f0 84
+  s_49cc4f6f1369e1::t_e2e179c752120e 1004-1009
+  s_49cc4f6f1369e1::t_a39e9102e92fb9 90-95
+apps/frontend-nextgen/src/pages/BotWorkshop/index.tsx
+  s_49cc4f6f1369e1::t_922f8da82612c5 23
+  s_49cc4f6f1369e1::t_ff9e6fd6a572d2 31-34
+apps/frontend-nextgen/src/pages/Workspace/hooks/useHumanBotConversation.ts
+  s_49cc4f6f1369e1::t_b4972a38be21b7 46-48
+apps/frontend-nextgen/test/pages/Workspace/Chat/ConversationPage.test.tsx
+  s_49cc4f6f1369e1::t_4d8366ad7eebdb 998
+  s_49cc4f6f1369e1::t_c603c948b37425 995-997
+  s_49cc4f6f1369e1::t_77f6f4d73294b0 999-1000
+apps/frontend-nextgen/src/components/CollaborationSquare/SquarePageShell/index.tsx
+  s_49cc4f6f1369e1::t_650f21116d4285 14,16
+  s_49cc4f6f1369e1::t_ecf5f26d85d78e 30-33
+apps/frontend-nextgen/src/capabilities/defaultCapabilities.ts
+  s_49cc4f6f1369e1::t_88bbf55a0b9927 406
+  s_49cc4f6f1369e1::t_0a2247d6a315c6 396-404,407
+  s_49cc4f6f1369e1::t_42b91b740f4a3f 405
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotChat.ts
+  s_49cc4f6f1369e1::t_be5da8001d43b8 237-241
+  s_49cc4f6f1369e1::t_adabe7d2b8a753 267,279
+  s_49cc4f6f1369e1::t_4460f376f54eaa 208
+  s_49cc4f6f1369e1::t_34a8580c72343d 226
+  s_49cc4f6f1369e1::t_d383f75170f854 25-32
+  s_49cc4f6f1369e1::t_239744c75988be 125-128,133
+  s_49cc4f6f1369e1::t_5ea2e0fc02cd2c 42
+  s_49cc4f6f1369e1::t_59c36196d63fcf 278
+  s_49cc4f6f1369e1::t_72626f68a17694 181,187
+  s_49cc4f6f1369e1::t_fb1f0a153d0356 87-90,93-97
+  s_49cc4f6f1369e1::t_fc304c5d9d4c51 207,209-214
+  s_49cc4f6f1369e1::t_5e941faf26a50f 24,33
+  s_49cc4f6f1369e1::t_2e460c3e1a9a67 255-265
+  s_49cc4f6f1369e1::t_cfe98f98250e60 98-101
+  s_49cc4f6f1369e1::t_55024200aff2b9 229,231-233
+  s_49cc4f6f1369e1::t_3fd833e30442c9 7
+  s_49cc4f6f1369e1::t_ca3007db6bc502 91-92
+  s_49cc4f6f1369e1::t_2165c0cb6468fa 8
+  s_49cc4f6f1369e1::t_98d53f6592b4f6 244-254,266,268-277,280
+  s_49cc4f6f1369e1::t_72d45afb0592e8 227-228,230
+apps/frontend-nextgen/src/components/Workspace/ChatPanel/ChatMessageList.tsx
+  s_49cc4f6f1369e1::t_8f4d82f326f71a 16
+  s_49cc4f6f1369e1::t_24051bbc0785b5 78-79
+apps/frontend-nextgen/src/hooks/useBotWorkshop.ts
+  s_49cc4f6f1369e1::t_16463955531f9d 92,98
+  s_49cc4f6f1369e1::t_6572dc1977400f 25
+apps/frontend-nextgen/src/pages/Workspace/Chat/StandardConversationStageContainer.tsx
+  s_49cc4f6f1369e1::t_06010b7aa275c5 57
+apps/frontend-nextgen/src/pages/Workspace/hooks/useOwnedBots.ts
+  s_49cc4f6f1369e1::t_1d6ab669b6cef9 44-45
+  s_49cc4f6f1369e1::t_dec8347d69c2ec 3
+apps/frontend-nextgen/src/capabilities/index.ts
+  s_49cc4f6f1369e1::t_d8ffed56819eb1 61,148
+apps/frontend-nextgen/src/components/Workspace/ChatPanel/index.tsx
+  s_49cc4f6f1369e1::t_43d0263cb9ffd4 2
+  s_49cc4f6f1369e1::t_3cce49a919b5a4 133-136
+apps/frontend-nextgen/src/hooks/useCollaborationSquareList.ts
+  s_49cc4f6f1369e1::t_df7655ae11e0dc 13
+  s_49cc4f6f1369e1::t_ac5a0eed84493e 82,89
+  s_49cc4f6f1369e1::t_8dae7e3c33e448 146-149
+apps/frontend-nextgen/src/tracking/perf.ts
+  s_49cc4f6f1369e1::t_a2ec2ea286f8fb 1-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "0ffc07c78570436aa39b1031f82aa17c87b15b5b",
+  "prompts": {},
+  "sessions": {
+    "s_49cc4f6f1369e1": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "ca6fe755-62f4-443c-892c-4f066ed25e9f",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": null
+    }
+  }
+}

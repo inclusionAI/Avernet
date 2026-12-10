@@ -1,0 +1,20 @@
+apps/baas/src/secbaas/community/adapters/web/routers/gateway/message_router.py
+  h_a129abc57ede46 16-18
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/message_router.py
+  h_a129abc57ede46 13
+apps/baas/src/secbaas/community/core/service/bcn/_bcn_service.py
+  h_a129abc57ede46 42
+apps/baas/src/secbaas/community/core/service/bot_run/__init__.py
+  h_a129abc57ede46 49,82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c8162a9d37f608028b8983910677b40f7949d34c",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
