@@ -1,0 +1,29 @@
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/skillset_member_queries.py
+  s_aca0d5a9f7dfe0::t_343a91eafad9cf 1-83
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/bot_skillset_installations.py
+  s_aca0d5a9f7dfe0::t_7ec9ff62f80c66 704,707,723
+  s_aca0d5a9f7dfe0::t_343a91eafad9cf 23-26,133-134,136-138,694-700,702,705-706,711,713-720
+apps/backend/src/agentclaw/community/core/skill_center/README.md
+  s_aca0d5a9f7dfe0::t_4869e0185e2cc1 446-450
+apps/backend/tests/community/repository/skill_center/test_default_sync_member_batches.py
+  s_aca0d5a9f7dfe0::t_0390123a9cbcd7 1-178
+apps/backend/tests/community/repository/skill_center/benchmark_default_sync_members.py
+  s_aca0d5a9f7dfe0::t_57f3ef0f84da4a 1-62,64-90,92-96
+  s_aca0d5a9f7dfe0::t_82ba648006618a 63,91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c7c970eeab8d8750d38bf68929658cba5ceb4a30",
+  "prompts": {},
+  "sessions": {
+    "s_aca0d5a9f7dfe0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b98-bf57-7be1-9114-ada5284f66f0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
