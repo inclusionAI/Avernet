@@ -2,6 +2,7 @@ import BotAvatar from '@/components/BotWorkshop/BotAvatar';
 import { getCapabilities } from '@/capabilities';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
 import { DebugChatInput } from '@/components/BotWorkshop/Editor/DebugChatInput';
+import { DebugChatTaskEscort } from '@/components/BotWorkshop/Editor/DebugChatTaskEscort';
 import { DebugUserMessage } from '@/components/BotWorkshop/Editor/DebugUserMessage';
 import { DebugAssistantMessage, DebugThinkingReply } from '@/components/BotWorkshop/Editor/DebugChatMessage';
 import { BotModelSelector } from '@/components/Workspace/ChatPanel/BotModelSelector';
@@ -213,6 +214,13 @@ export function DebugChatPanel({
             ))}
           </SelectContent>
         </Select>
+        <DebugChatTaskEscort
+          scopeKey={JSON.stringify([
+            chatBot.realBotId, chatBot.ownerId, chatBot.engineOwnerId,
+            identityId, chatBot.runtimeStage, session?.sessionId,
+          ])}
+          botName={bot.name}
+        />
         {onClose ? (
           <>
             {/* 关闭前的短分割线:与常规 icon 区隔,呼应左侧 header 的行末收口。 */}
