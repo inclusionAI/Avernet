@@ -5,6 +5,7 @@ import { evolutionService } from '@/services/taskEscortParity/evolutionService';
 import { repairService } from '@/services/taskEscortParity/repairService';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useCallback, useState } from 'react';
 jest.mock('@/services/taskEscortParity/evolutionService', () => ({
   evolutionService: {
     access: jest.fn(),
@@ -29,6 +30,28 @@ const context = {
   navigate: jest.fn(),
   refreshWorkflows: jest.fn(),
 };
+let lastNavigate: { page: string; params: Record<string, string | undefined> } | null = null;
+
+/** 用真实 URL 语义承载筛选/抽屉状态：navigate 合并参数后重渲染，等价于刷新/深链恢复。 */
+function renderIssuePage(initialQuery: Record<string, string | undefined> = {}) {
+  lastNavigate = null;
+  function Harness() {
+    const [query, setQuery] = useState<Record<string, string | undefined>>(initialQuery);
+    const navigate = useCallback((page: string, params: Record<string, string | undefined> = {}) => {
+      lastNavigate = { page, params };
+      setQuery((prev) => {
+        const next = { ...prev };
+        for (const [key, value] of Object.entries(params)) {
+          if (value === undefined) delete next[key];
+          else next[key] = value;
+        }
+        return next;
+      });
+    }, []);
+    return <IssuePage context={{ ...context, query, navigate }} />;
+  }
+  return render(<Harness />);
+}
 const group = {
   workflowId: 'wf',
   signature: 'sig',
@@ -83,7 +106,7 @@ beforeEach(() => {
   });
 });
 it('renders exact three tabs and actual original causes, closes Escape and restores trigger focus', async () => {
-  render(<IssuePage context={context} />);
+  renderIssuePage();
   const trigger = await screen.findByRole('button', { name: '查看问题 sig' });
   trigger.focus();
   fireEvent.click(trigger);
@@ -96,7 +119,7 @@ it('renders exact three tabs and actual original causes, closes Escape and resto
   expect(trigger).toHaveFocus();
 });
 it('requests server paging and include older without mutating', async () => {
-  render(<IssuePage context={context} />);
+  renderIssuePage();
   await screen.findByRole('button', { name: '查看问题 sig' });
   fireEvent.click(screen.getByRole('button', { name: '下一页问题' }));
   await waitFor(() =>
@@ -120,7 +143,7 @@ it('requests server paging and include older without mutating', async () => {
 });
 it('deep links resolve outside current page, default evidence and retain explicit analysis missing state', async () => {
   (evolutionService.analysis as jest.Mock).mockRejectedValue(new Error('404：所选分析不存在'));
-  render(<IssuePage context={{ ...context, query: { issueSignature: 'sig', analysisId: 'a', runId: 'r' } }} />);
+  renderIssuePage({ issueSignature: 'sig', analysisId: 'a', runId: 'r' });
   expect(await screen.findByRole('tab', { name: '证据与历史' })).toHaveAttribute('aria-selected', 'true');
   expect(await screen.findByText(/404：所选分析不存在/)).toBeInTheDocument();
   expect(evolutionService.analysis).toHaveBeenCalledWith('wf', 'r', 'a', 'u', expect.any(AbortSignal));
@@ -165,7 +188,7 @@ it('keeps same-signature historical snapshots isolated in causes, evidence and r
     page: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
   });
   (evolutionService.group as jest.Mock).mockResolvedValue(mixed);
-  render(<IssuePage context={context} />);
+  renderIssuePage();
   const archive = (await screen.findByText('历史版本问题')).closest('details')!;
   archive.open = true;
   fireEvent(archive, new Event('toggle'));
@@ -224,4 +247,61 @@ it('does not read a query-selected analysis outside the archived snapshot source
   );
   expect(await screen.findByText(/所选运行或分析不在该问题来源中/)).toBeInTheDocument();
   await waitFor(() => expect(evolutionService.analysis).not.toHaveBeenCalled());
+});
+
+it('serializes issue filters and drawer state into the URL and restores filters after reload', async () => {
+  renderIssuePage({ issueSort: 'frequency', issuePage: '2', issueNodeId: 'n' });
+  await screen.findByRole('button', { name: '查看问题 sig' });
+  await waitFor(() =>
+    expect(evolutionService.groups).toHaveBeenLastCalledWith(
+      'wf',
+      'u',
+      expect.objectContaining({ sort: 'frequency', page: 2, nodeId: 'n' }),
+      expect.any(AbortSignal),
+    ),
+  );
+  fireEvent.click(screen.getByRole('button', { name: '查看问题 sig' }));
+  expect(await screen.findByRole('dialog', { name: '问题详情' })).toBeInTheDocument();
+  expect(lastNavigate).toEqual({
+    page: 'issues',
+    params: expect.objectContaining({
+      issueSignature: 'sig',
+      issueTab: 'causes',
+      issueScope: 'current',
+      issueSort: 'frequency',
+      issuePage: '2',
+      issueNodeId: 'n',
+    }),
+  });
+});
+
+it('run-scoped deep link locates this run issue rather than the workflow-level list', async () => {
+  (evolutionService.diagnoses as jest.Mock).mockResolvedValue({
+    diagnoses: [
+      {
+        id: 'd-run',
+        workflowId: 'wf',
+        flowId: 'run-1',
+        analysisId: null,
+        signature: 'sig',
+        reasoning: null,
+        nodeId: 'n',
+        mode: 'timeout',
+        createdAt: 1,
+      },
+    ],
+    total: 1,
+    limit: 10,
+    offset: 0,
+  });
+  renderIssuePage({ runId: 'run-1' });
+  expect(await screen.findByRole('dialog', { name: '问题详情' })).toBeInTheDocument();
+  expect(evolutionService.diagnoses).toHaveBeenCalledWith(
+    'wf',
+    'u',
+    expect.objectContaining({ flowId: 'run-1' }),
+    expect.any(AbortSignal),
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '问题原因' }));
+  expect(await screen.findByText('真实单次原因')).toBeInTheDocument();
 });

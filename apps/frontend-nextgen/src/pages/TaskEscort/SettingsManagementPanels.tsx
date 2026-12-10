@@ -72,7 +72,7 @@ export function SettingsVersions({
         {
           version: 'v2.2',
           date: '2026-11-12 10:00',
-          description: '初始化任务护航节点与运行观察配置',
+          description: '初始化工作流节点与运行观察配置',
         },
       ].map((item) => (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-4" key={item.version}>

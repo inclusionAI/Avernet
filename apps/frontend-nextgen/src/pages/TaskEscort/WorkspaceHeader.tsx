@@ -35,13 +35,13 @@ export function WorkspaceHeader({
     <>
       <header className="workspace-page-header">
         <div className="workspace-page-title">
-          <Title>任务护航</Title>
+          <Title>工作流</Title>
           <p className="workspace-page-description">围绕工作流的每一次执行，完成「观测 → 诊断 → 优化 → 验证」</p>
         </div>
         <div className="workspace-context-actions">
           {setProductNavigation && (
             <Segmented
-              aria-label="任务护航视图"
+              aria-label="工作流视图"
               value={showIntroduction ? 'productNavigation' : 'workspace'}
               options={[
                 { value: 'productNavigation', label: '产品导航' },

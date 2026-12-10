@@ -133,7 +133,15 @@ function expectTaskNavigation(context: TaskEscortParityContext) {
   expect(context.navigate).toHaveBeenCalledTimes(1);
   expect(jest.mocked(context.navigate).mock.calls[0]).toStrictEqual([
     'issues',
-    { repairTaskId: taskId, issueSignature: undefined, analysisId: undefined, runId: undefined },
+    {
+      repairTaskId: taskId,
+      issueSignature: undefined,
+      analysisId: undefined,
+      runId: undefined,
+      issueTab: undefined,
+      issueScope: undefined,
+      issueSnapshot: undefined,
+    },
   ]);
 }
 

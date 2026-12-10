@@ -256,10 +256,10 @@ it('keeps resources → escort → monitor order and exposes the formal panel st
     '会话管理',
     '历史消息',
     '资源管理',
-    '任务护航',
+    '工作流',
     '副屏',
   ]);
-  const trigger = screen.getByRole('button', { name: '任务护航' });
+  const trigger = screen.getByRole('button', { name: '工作流' });
   expect(trigger).toHaveAttribute('aria-controls', 'task-escort-panel');
   expect(trigger).toHaveAttribute('aria-expanded', 'false');
   fireEvent.click(trigger);
@@ -274,8 +274,8 @@ it('wires the live stage to the lazy formal page, never the demo or chat URL', a
   const chatUrl = window.location.href;
   const { rerender } = render(<StandardConversationStageContainer {...stageProps} />);
   expect(mockFormalMount).not.toHaveBeenCalled();
-  expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: '任务护航' }));
+  expect(screen.queryByRole('dialog', { name: '工作流' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: '工作流' }));
   expect(await screen.findByRole('region', { name: '正式工作流工作区' })).toBeInTheDocument();
   expect(screen.getByLabelText('会话详情面板')).toHaveStyle({ width: '0px' });
   expect(screen.getByLabelText('护航地址')).toHaveTextContent(/^\/evolution-factory\/task-escort$/);
@@ -285,28 +285,28 @@ it('wires the live stage to the lazy formal page, never the demo or chat URL', a
   expect(screen.getByLabelText('护航地址')).toHaveTextContent('?view=editor&workflow=workflow-real');
   await user.type(screen.getByRole('textbox', { name: '聊天输入' }), '仍可聊天');
   expect(screen.getByRole('textbox', { name: '聊天输入' })).toHaveValue('仍可聊天');
-  expect(screen.getByRole('dialog', { name: '任务护航' })).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: '工作流' })).toBeInTheDocument();
   expect(window.location.href).toBe(chatUrl);
   expect(mockBrowserNavigate).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: '资源管理' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '工作流' })).not.toBeInTheDocument());
   expect(screen.getByRole('complementary', { name: '会话资源' })).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: '任务护航' }));
+  await user.click(screen.getByRole('button', { name: '工作流' }));
   expect(await screen.findByRole('region', { name: '正式工作流工作区' })).toBeInTheDocument();
   expect(screen.queryByRole('complementary', { name: '会话资源' })).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: '会话管理' }));
   expect(screen.getByLabelText('会话详情面板')).not.toHaveStyle({ width: '0px' });
-  expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: '工作流' })).not.toBeInTheDocument();
 });
 
 it('closes and resets the live drawer when Bot/session changes', async () => {
   const { rerender } = render(<StandardConversationStageContainer {...stageProps} />);
-  fireEvent.click(screen.getByRole('button', { name: '任务护航' }));
+  fireEvent.click(screen.getByRole('button', { name: '工作流' }));
   await screen.findByRole('region', { name: '正式工作流工作区' });
   fireEvent.click(screen.getByRole('button', { name: '打开正式编辑器' }));
   rerender(<StandardConversationStageContainer {...stageProps} session={makeSession({ sessionId: 'session-b' })} />);
-  expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '任务护航' }));
+  expect(screen.queryByRole('dialog', { name: '工作流' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '工作流' }));
   await screen.findByRole('region', { name: '正式工作流工作区' });
   expect(screen.getByLabelText('护航地址')).toHaveTextContent(/^\/evolution-factory\/task-escort$/);
   rerender(
@@ -316,7 +316,7 @@ it('closes and resets the live drawer when Bot/session changes', async () => {
       session={makeSession({ botId: 'bot-b', sessionId: 'session-b' })}
     />,
   );
-  expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: '工作流' })).not.toBeInTheDocument();
 });
 
 it('uses the current mutex for all header panels: yield with tabs retained and restore only after all close', () => {
@@ -397,14 +397,14 @@ it('保留 dev 展示 flags，隐藏历史、资源和副屏时不恢复被禁�
   expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
     '收藏当前会话',
     '会话管理',
-    '任务护航',
+    '工作流',
   ]);
   expect(screen.queryByRole('button', { name: '历史消息' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '资源管理' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '副屏' })).not.toBeInTheDocument();
 });
 
-it('独立公开 demo 路由位于 AppLayout 外，不覆盖真实任务护航入口', () => {
+it('独立公开 demo 路由位于 AppLayout 外，不覆盖真实工作流入口', () => {
   expect(routes).toContainEqual({ path: '/demo/task-escort', component: '@/pages/Demo/TaskEscort' });
   const appRoutes = routes.flatMap((route) => ('routes' in route ? route.routes ?? [] : []));
   expect(appRoutes).not.toContainEqual(expect.objectContaining({ path: '/demo/task-escort' }));
@@ -478,7 +478,7 @@ it('护航不展开内联侧栏，详情/历史收起时保留最近内容以完
   expect(sidebar).toHaveStyle({ width: '0px' });
   expect(screen.queryByLabelText('会话详情面板')).not.toBeInTheDocument();
   expect(screen.queryByRole('region', { name: '护航演示面板' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: '工作流' })).not.toBeInTheDocument();
   rerender(<ConversationHeaderPanels headerPanels={{ ...base, openPanel: 'detail' }} session={session} />);
   expect(screen.getByLabelText('会话详情面板')).not.toHaveStyle({ width: '0px' });
   expect(screen.queryByRole('region', { name: '护航演示面板' })).not.toBeInTheDocument();
@@ -491,7 +491,7 @@ it('独立宿主支持品牌注入，复用同一入口并保留本地草稿与�
   expect(screen.getByRole('button', { name: '发送已禁用（仅演示）' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: '收藏当前会话' }));
   expect(screen.getByRole('button', { name: '取消收藏当前会话' })).toHaveAttribute('aria-pressed', 'true');
-  const trigger = screen.getByRole('button', { name: '任务护航' });
+  const trigger = screen.getByRole('button', { name: '工作流' });
   fireEvent.click(trigger);
   expect(screen.getByRole('region', { name: '护航演示面板' })).toBeInTheDocument();
   expect(document.querySelector('[data-demo="task-escort"]')).toHaveAttribute('data-escort-open', 'true');
@@ -519,14 +519,14 @@ it('opens explicit card destinations idempotently, switches workflow/run, and re
   expect(address().searchParams.get('runId')).toBe('run-a');
   expect(screen.queryByRole('complementary', { name: '会话资源' })).not.toBeInTheDocument();
   await user.click(first);
-  expect(screen.getByRole('dialog', { name: '任务护航' })).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: '工作流' })).toBeInTheDocument();
   expect(mockFormalMount).toHaveBeenCalledTimes(1);
   const second = screen.getByRole('button', { name: '卡片 B 详情' });
   await user.click(second);
   expect(address().searchParams.get('workflowId')).toBe('workflow-b');
   expect(address().searchParams.get('runId')).toBe('run-b');
   await user.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '工作流' })).not.toBeInTheDocument());
   expect(second).toHaveFocus();
   expect(window.location.href).toBe(chatUrl);
   expect(mockBrowserNavigate).not.toHaveBeenCalled();
@@ -535,7 +535,7 @@ it('opens explicit card destinations idempotently, switches workflow/run, and re
 async function attemptCardNavigationFromDirtyEditor() {
   const user = userEvent.setup();
   render(<StandardConversationStageContainer {...stageProps} />);
-  const header = screen.getByRole('button', { name: '任务护航' });
+  const header = screen.getByRole('button', { name: '工作流' });
   const card = screen.getByRole('button', { name: '卡片 B 详情' });
   const layout = card.closest('[data-workflow-run-layout]');
   await user.click(header);
@@ -559,9 +559,9 @@ it('keeps the draft, header layout and return focus when card navigation is canc
   expect(layout).toHaveAttribute('data-workflow-run-layout', 'false');
 
   // Close the still-dirty editor separately to observe the original return-focus target.
-  await user.click(screen.getByRole('button', { name: '关闭任务护航' }));
+  await user.click(screen.getByRole('button', { name: '关闭工作流' }));
   await user.click(await screen.findByRole('button', { name: '放弃并导航' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '工作流' })).not.toBeInTheDocument());
   await waitFor(() => expect(header).toHaveFocus());
 });
 
@@ -572,8 +572,8 @@ it('switches to the requested run, card layout and return focus only after confi
   expect(address).toHaveTextContent('runId=run-b');
   expect(layout).toHaveAttribute('data-workflow-run-layout', 'true');
 
-  await user.click(screen.getByRole('button', { name: '关闭任务护航' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument());
+  await user.click(screen.getByRole('button', { name: '关闭工作流' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '工作流' })).not.toBeInTheDocument());
   await waitFor(() => expect(card).toHaveFocus());
 });
 
@@ -592,10 +592,10 @@ it.each(['human', 'bot', 'session'] as const)(
       ...(boundary === 'session' ? { session: makeSession({ sessionId: 'session-b' }) } : {}),
     };
     rerender(<StandardConversationStageContainer {...next} />);
-    expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '工作流' })).not.toBeInTheDocument();
     act(() => staleOpen({ workflowId: 'old-workflow', runId: 'old-run' }));
-    expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '任务护航' }));
+    expect(screen.queryByRole('dialog', { name: '工作流' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '工作流' }));
     await screen.findByRole('region', { name: '正式工作流工作区' });
     expect(screen.getByLabelText('护航地址')).toHaveTextContent(/^\/evolution-factory\/task-escort$/);
   },

@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/Button';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
 import { editorSnapshotText, editorTextDiff } from '@/domain/taskEscortParity/editor';
 import type { EditorDiff } from '@/domain/taskEscortParity/editorTypes';
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
@@ -83,9 +84,18 @@ export function EditorHistory({ context }: { context: TaskEscortParityContext })
           >
             对比所选发布
           </Button>
-          <Button variant="outline" size="sm" disabled>
-            激活版本
-          </Button>
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span tabIndex={0} aria-label="激活版本不可用：能力建设中" className="inline-flex">
+                  <Button variant="outline" size="sm" disabled>
+                    激活版本
+                  </Button>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>能力建设中：激活版本尚未接入</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
         </div>
       </header>
       {data.active && !data.history.some((item) => item.deployNumber === data.active?.deployNumber) && (

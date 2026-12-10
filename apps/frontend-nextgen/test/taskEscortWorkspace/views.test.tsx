@@ -225,7 +225,7 @@ test('isolated prototype workbench retains its history without adding workspace 
   const user = userEvent.setup();
   render(<Harness view="workbench" />);
   expect(screen.getAllByTestId('triage-row')).toHaveLength(1);
-  expect(screen.queryByRole('tablist', { name: '任务护航导航' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('tablist', { name: '工作流导航' })).not.toBeInTheDocument();
   await user.click(screen.getByRole('tab', { name: /已完成/ }));
   expect(screen.getByTestId('triage-row')).toHaveTextContent('完成记录');
   await user.click(screen.getByRole('button', { name: '查看采集工作流的运行' }));
@@ -269,8 +269,8 @@ test.each<[PrototypePageId, string]>([
 test('prototype settings switches remain local; webhook remains text-only', async () => {
   const user = userEvent.setup();
   render(<Harness view="settings" />);
-  await user.click(screen.getByRole('switch', { name: '开启任务护航' }));
-  expect(screen.getByRole('switch', { name: '开启任务护航' })).not.toBeChecked();
+  await user.click(screen.getByRole('switch', { name: '开启运行观察' }));
+  expect(screen.getByRole('switch', { name: '开启运行观察' })).not.toBeChecked();
   expect(screen.queryByText('模拟护航已暂停')).not.toBeInTheDocument();
   await user.click(screen.getByRole('tab', { name: /通知与回调/ }));
   await user.type(screen.getByRole('textbox', { name: '回调地址' }), 'https://example.invalid/hook');
@@ -354,6 +354,6 @@ test('detail close focuses the view fallback when its filtered opener disappears
 
 test('live leaf cannot add synthetic workspace navigation or pending totals', () => {
   render(<Harness mode="live" />);
-  expect(screen.queryByRole('tablist', { name: '任务护航导航' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('tablist', { name: '工作流导航' })).not.toBeInTheDocument();
   expect(screen.queryByText(/样本工作流|只读观察|模拟护航/)).not.toBeInTheDocument();
 });

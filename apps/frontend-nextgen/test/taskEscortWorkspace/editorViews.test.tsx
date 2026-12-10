@@ -311,7 +311,7 @@ it('confirms local workflow switching and restores its own saved draft after can
 it('shared header remains a real title and refresh without prototype mode, reset or period actions', async () => {
   const user = userEvent.setup();
   render(<Harness />);
-  expect(screen.getByRole('heading', { name: '任务护航', level: 1 })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '工作流', level: 1 })).toBeInTheDocument();
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   expect(screen.getByText('围绕工作流的每一次执行，完成「观测 → 诊断 → 优化 → 验证」')).toBeInTheDocument();
   expect(screen.queryByRole('group', { name: '时间范围' })).not.toBeInTheDocument();

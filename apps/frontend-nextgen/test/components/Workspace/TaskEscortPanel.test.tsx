@@ -104,7 +104,7 @@ function Host({
   return (
     <>
       <button type="button" data-task-escort-trigger onClick={() => (open ? requestClose() : setOpen(true))}>
-        任务护航入口
+        工作流入口
       </button>
       <TooltipProvider delayDuration={0}>
         <Tooltip>
@@ -146,7 +146,7 @@ beforeEach(() => {
 
 async function openPanel() {
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: '任务护航入口' }));
+  await user.click(screen.getByRole('button', { name: '工作流入口' }));
   await screen.findByRole('region', { name: '正式编辑器' });
   return user;
 }
@@ -155,10 +155,10 @@ it('mounts only after opening; expansion/restoration never remounts the formal e
   render(<Host />);
   expect(mockMount).not.toHaveBeenCalled();
   const user = await openPanel();
-  const drawer = screen.getByRole('dialog', { name: '任务护航' });
+  const drawer = screen.getByRole('dialog', { name: '工作流' });
   expect(drawer).toHaveAttribute('id', 'task-escort-panel');
   expect(drawer).not.toHaveAttribute('aria-modal', 'true');
-  expect(screen.getByRole('button', { name: '关闭任务护航' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: '关闭工作流' })).toHaveFocus();
   fireEvent.change(screen.getByRole('textbox', { name: '工作流草稿' }), {
     target: { value: 'draft kept during resize' },
   });
@@ -178,23 +178,23 @@ it('does not silently discard a dirty draft: cancel preserves it; only committed
   render(<Host />);
   const user = await openPanel();
   fireEvent.change(screen.getByRole('textbox', { name: '工作流草稿' }), { target: { value: 'unsaved draft' } });
-  await user.click(screen.getByRole('button', { name: '关闭任务护航' }));
+  await user.click(screen.getByRole('button', { name: '关闭工作流' }));
   expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
   expect(mockUnmount).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: '继续编辑' }));
   expect(screen.getByRole('textbox', { name: '工作流草稿' })).toHaveValue('unsaved draft');
   // Escape on the drawer, including its passive tooltip, must use the same route guard.
-  act(() => screen.getByRole('button', { name: '关闭任务护航' }).focus());
+  act(() => screen.getByRole('button', { name: '关闭工作流' }).focus());
   await user.keyboard('{Escape}');
   expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: '继续编辑' }));
-  await user.click(screen.getByRole('button', { name: '任务护航入口' }));
+  await user.click(screen.getByRole('button', { name: '工作流入口' }));
   expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: '放弃并关闭' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '工作流' })).not.toBeInTheDocument());
   expect(mockUnmount).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole('button', { name: '任务护航入口' })).toHaveFocus();
-  await user.click(screen.getByRole('button', { name: '任务护航入口' }));
+  expect(screen.getByRole('button', { name: '工作流入口' })).toHaveFocus();
+  await user.click(screen.getByRole('button', { name: '工作流入口' }));
   expect(await screen.findByRole('textbox', { name: '工作流草稿' })).toHaveValue('saved workflow');
 });
 
@@ -205,12 +205,12 @@ it('lets nested modal Escape dismiss itself, then closes from a focused close bu
   expect(await screen.findByRole('dialog', { name: '新建工作流对话框' })).toBeInTheDocument();
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '新建工作流对话框' })).not.toBeInTheDocument());
-  expect(screen.getByRole('dialog', { name: '任务护航' })).toBeInTheDocument();
-  act(() => screen.getByRole('button', { name: '关闭任务护航' }).focus());
-  expect(await screen.findByRole('tooltip', { name: '关闭任务护航' })).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: '工作流' })).toBeInTheDocument();
+  act(() => screen.getByRole('button', { name: '关闭工作流' }).focus());
+  expect(await screen.findByRole('tooltip', { name: '关闭工作流' })).toBeInTheDocument();
   await user.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument());
-  expect(screen.getByRole('button', { name: '任务护航入口' })).toHaveFocus();
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '工作流' })).not.toBeInTheDocument());
+  expect(screen.getByRole('button', { name: '工作流入口' })).toHaveFocus();
   // No hidden DismissableLayer survives to steal Escape after closing.
   await user.type(screen.getByRole('textbox', { name: '聊天输入' }), 'after close');
   await user.keyboard('{Escape}');
@@ -226,10 +226,10 @@ it('lets portaled Select consume Escape before the drawer', async () => {
   expect(await screen.findByRole('listbox')).toBeInTheDocument();
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
-  expect(screen.getByRole('dialog', { name: '任务护航' })).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: '工作流' })).toBeInTheDocument();
   expect(mockUnmount).not.toHaveBeenCalled();
   await user.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '工作流' })).not.toBeInTheDocument());
 });
 
 it('closes on Escape from a repeated outside card click even with its tooltip topmost; restores card, not header', async () => {
@@ -244,7 +244,7 @@ it('closes on Escape from a repeated outside card click even with its tooltip to
   await user.hover(card);
   expect(await screen.findByRole('tooltip', { name: '查看此运行' })).toBeInTheDocument();
   await user.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '任务护航' })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '工作流' })).not.toBeInTheDocument());
   expect(card).toHaveFocus();
 });
 
@@ -263,7 +263,7 @@ it('reserves measured stage width only for card-open desktop layout; maximize re
   try {
     const { rerender } = render(<Host reserveChatSpace />);
     const user = await openPanel();
-    const drawer = screen.getByRole('dialog', { name: '任务护航' });
+    const drawer = screen.getByRole('dialog', { name: '工作流' });
     expect(drawer).toHaveAttribute('data-card-layout', 'true');
     expect(parseFloat(drawer.style.getPropertyValue('--task-escort-card-width'))).toBeCloseTo(501.76);
     expect(document.querySelector('[data-task-escort-reservation]')).toBeInTheDocument();

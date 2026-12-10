@@ -79,12 +79,12 @@ export const navigationItems: NavigationItem[] = [
   },
   {
     id: 'task-escort',
-    label: '任务护航',
+    label: '工作流',
     // 由页面根据可访问的工作流列表决定默认标签页。
     path: '/evolution-factory/task-escort',
     icon: ShieldCheck,
     section: 'bot',
-    description: '观察任务运行并处置护航问题',
+    description: '查看工作流运行记录与异常诊断证据',
   },
   {
     id: 'evolution-factory',
@@ -92,7 +92,7 @@ export const navigationItems: NavigationItem[] = [
     path: '/evolution-factory',
     icon: Zap,
     section: 'bot',
-    description: '诊断、评估和优化 Bot',
+    description: '诊断 Bot 能力并生成优化建议',
   },
 ];
 

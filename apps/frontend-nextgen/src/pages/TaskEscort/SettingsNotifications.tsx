@@ -39,7 +39,7 @@ export function SettingsNotifications({
         <Mail size={20} className="text-muted-foreground" />
         <div className="flex-1">
           <p className="text-xs font-medium">通知预览</p>
-          <p className="mt-1 text-[11px] text-muted-foreground">查看「任务护航发现异常」通知的内容示例</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">查看「工作流发现异常」通知的内容示例</p>
         </div>
         <Button
           variant="outline"

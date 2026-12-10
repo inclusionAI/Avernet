@@ -2,9 +2,12 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import type { PageId } from '@/domain/taskEscortWorkspace/types';
 
 export const pages: {
-  id: Exclude<PageId, 'dashboard'>;
+  id: PageId;
   label: string;
+  /** 管理员专属视图，普通身份不在导航中曝光。 */
+  adminOnly?: boolean;
 }[] = [
+  { id: 'dashboard', label: '数据大盘', adminOnly: true },
   { id: 'runs', label: '运行概览' },
   { id: 'issues', label: '问题与优化' },
   { id: 'experiences', label: '可复用经验' },
@@ -13,18 +16,28 @@ export const pages: {
   { id: 'settings', label: '管理设置' },
 ];
 
-export function WorkspaceNavigation({ page, navigate }: { page: PageId; navigate: (page: PageId) => void }) {
+export function WorkspaceNavigation({
+  page,
+  navigate,
+  showDashboard = false,
+}: {
+  page: PageId;
+  navigate: (page: PageId) => void;
+  /** 仅当已确认管理员权限时才展示「数据大盘」，避免普通身份撞无权提示。 */
+  showDashboard?: boolean;
+}) {
+  const visiblePages = pages.filter((item) => !item.adminOnly || showDashboard);
   return (
     <Tabs
       value={page}
       onValueChange={(value) => {
-        const target = pages.find((item) => item.id === value);
+        const target = visiblePages.find((item) => item.id === value);
         if (target) navigate(target.id);
       }}
       className="workspace-navigation"
     >
       <TabsList
-        aria-label="任务护航导航"
+        aria-label="工作流导航"
         aria-orientation="horizontal"
         className="workspace-tabs"
         onKeyDown={(event) => {
@@ -45,7 +58,7 @@ export function WorkspaceNavigation({ page, navigate }: { page: PageId; navigate
           tabs[next]?.click();
         }}
       >
-        {pages.map((item) => (
+        {visiblePages.map((item) => (
           <TabsTrigger
             key={item.id}
             value={item.id}

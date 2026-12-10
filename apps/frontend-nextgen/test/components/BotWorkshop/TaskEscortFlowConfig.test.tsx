@@ -28,6 +28,7 @@ test('opens the YAML creation dialog and submits the form', async () => {
     isCreatingWorkflow: false,
     isSaving: false,
     error: null,
+    dirty: false,
     selectWorkflow: jest.fn(),
     refreshList: jest.fn().mockResolvedValue(undefined),
     createWorkflowFromYaml,
@@ -37,10 +38,12 @@ test('opens the YAML creation dialog and submits the form', async () => {
 
   render(<TaskEscortFlowConfig botOwnerId="space-1" botId="bot-1" enabled />);
 
-  fireEvent.click(screen.getByRole('button', { name: '从 YAML 创建工作流' }));
-  expect(screen.getByRole('dialog', { name: '从 YAML 创建工作流' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '从工作流配置文本创建工作流' }));
+  expect(screen.getByRole('dialog', { name: '从工作流配置文本创建工作流' })).toBeInTheDocument();
 
-  fireEvent.change(screen.getByLabelText('粘贴 YAML'), { target: { value: 'id: risk-processor' } });
+  fireEvent.change(screen.getByLabelText('粘贴工作流配置文本（YAML）'), {
+    target: { value: 'id: risk-processor' },
+  });
   fireEvent.change(screen.getByLabelText('命令（可选）'), { target: { value: 'risk_processor' } });
   fireEvent.change(screen.getByLabelText('备注（可选）'), { target: { value: '稳定版' } });
   fireEvent.click(screen.getByRole('button', { name: '创建' }));
@@ -53,4 +56,33 @@ test('opens the YAML creation dialog and submits the form', async () => {
     }),
   );
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+});
+
+test('dirty editor requires confirmation before opening YAML creation', () => {
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+  mockedUseTaskEscortFlowConfig.mockReturnValue({
+    workflows: [],
+    selectedWorkflowId: 'wf-a',
+    spec: { id: 'wf-a' } as never,
+    isLoadingList: false,
+    isLoadingSpec: false,
+    isCreatingWorkflow: false,
+    isSaving: false,
+    error: null,
+    dirty: true,
+    selectWorkflow: jest.fn(),
+    refreshList: jest.fn().mockResolvedValue(undefined),
+    createWorkflowFromYaml: jest.fn().mockResolvedValue({ ok: true }),
+    updateSpec: jest.fn(),
+    saveSpec: jest.fn().mockResolvedValue({ ok: true }),
+  });
+  render(<TaskEscortFlowConfig botOwnerId="space-1" botId="bot-1" enabled />);
+  const trigger = screen.getByRole('button', { name: '从工作流配置文本创建工作流' });
+  fireEvent.click(trigger);
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('dialog', { name: '从工作流配置文本创建工作流' })).not.toBeInTheDocument();
+  confirm.mockReturnValue(true);
+  fireEvent.click(trigger);
+  expect(screen.getByRole('dialog', { name: '从工作流配置文本创建工作流' })).toBeInTheDocument();
+  confirm.mockRestore();
 });

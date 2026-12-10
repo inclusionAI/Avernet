@@ -112,7 +112,7 @@ export function StandardConversationStageContainer({
   const workflowRunTriggerRef = useMemo(() => ({ current: null as HTMLElement | null }), [escortNavigation.history]);
   const [cardSessionKey, setCardSessionKey] = useState<string | null>(null);
 
-  // 头部六图标域编排：收藏会话/会话管理/历史消息/资源管理/任务护航/副屏。
+  // 头部六图标域编排：收藏会话/会话管理/历史消息/资源管理/工作流/副屏。
   const headerPanels = useChatHeaderPanels({
     bot,
     beforeEscortClose: escortNavigation.requestClose,

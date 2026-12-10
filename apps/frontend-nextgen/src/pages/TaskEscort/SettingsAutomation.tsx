@@ -26,7 +26,7 @@ export function SettingsAutomation({ settings, update }: SettingsEditorProps) {
         {[
           {
             key: 'enabled',
-            label: '开启任务护航',
+            label: '开启运行观察',
             description: '持续收集运行信号，维护全局运行健康视图。',
           },
           {

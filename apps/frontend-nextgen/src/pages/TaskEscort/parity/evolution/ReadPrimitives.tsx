@@ -195,7 +195,7 @@ export function WriteUnavailable({
       <p>
         {!canEdit ? '当前账号为只读权限。 ' : ''}
         {reason ? `服务端：${reason}。 ` : ''}
-        此任务详情仅供查看，不能从这里重新生成、应用、发布或启动试运行。
+        能力建设中：此任务详情仅供查看，前端尚未集成经确认的写操作；不会从这里生成、应用、发布或启动试运行。
       </p>
       <div className="flex flex-wrap gap-2">
         {actions.map((a) => (

@@ -2,7 +2,7 @@
  * ChatHeaderActions —— 对话页头部六图标列（chat-header-panels，dmore 实测语义）。
  *
  * 收藏会话(star 动作开关) / 会话管理(→会话详情面板) / 历史消息(→历史+搜索面板) /
- * 资源管理(→会话文件副屏) / 任务护航(→工作流抽屉) / 副屏(taskPanel 开合)。28×28 ghost、4px 间距；
+ * 资源管理(→会话文件副屏) / 工作流(→工作流抽屉) / 副屏(taskPanel 开合)。28×28 ghost、4px 间距；
  * 面板互斥由 useChatHeaderPanels 编排，本组件只呈现状态与转发回调。
  */
 import { IconButton } from '@/components/ui';
@@ -103,7 +103,7 @@ export function ChatHeaderActions({
         />
       ) : null}
       <IconButton
-        label="任务护航"
+        label="工作流"
         icon={<ShieldCheck className="size-4" />}
         size="sm"
         onClick={() => onTogglePanel('escort')}

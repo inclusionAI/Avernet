@@ -121,7 +121,7 @@ export function TaskEscortPanel({
             <div className="flex min-w-0 items-center gap-3">
               <ShieldCheck className="size-5 shrink-0 text-primary" aria-hidden />
               <div className="min-w-0">
-                <DrawerTitle className="text-base font-semibold">任务护航</DrawerTitle>
+                <DrawerTitle className="text-base font-semibold">工作流</DrawerTitle>
                 <DrawerDescription className="text-xs text-muted-foreground">
                   工作流工作区 · 聊天区仍可交互
                 </DrawerDescription>
@@ -135,7 +135,7 @@ export function TaskEscortPanel({
                 onClick={() => setExpanded((current) => !current)}
                 icon={expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
               />
-              <IconButton ref={closeRef} label="关闭任务护航" onClick={onClose} icon={<X className="size-4" />} />
+              <IconButton ref={closeRef} label="关闭工作流" onClick={onClose} icon={<X className="size-4" />} />
             </div>
           </header>
           <div className="min-h-0 min-w-0 flex-1">

@@ -5,7 +5,7 @@ import { DEMO_BOT_NAME, DEMO_SESSION_TITLE } from './demoContent';
 const NAV_ITEMS = [
   { label: '对话', icon: MessageSquare, selected: true },
   { label: 'Bot 管理', icon: Bot },
-  { label: '任务护航', icon: ShieldCheck },
+  { label: '工作流', icon: ShieldCheck },
   { label: '知识库', icon: BookOpen },
   { label: '协作', icon: Users },
 ];

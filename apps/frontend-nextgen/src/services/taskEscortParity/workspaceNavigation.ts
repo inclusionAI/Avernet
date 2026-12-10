@@ -40,11 +40,48 @@ const aliases: Record<string, PageId> = {
 export function readWorkspacePage(search: string): PageId {
   const query = new URLSearchParams(search);
   const view = query.get('view');
-  if (view) return Object.prototype.hasOwnProperty.call(aliases, view) ? aliases[view] : 'dashboard';
+  // 无参数或非法深链统一落「运行概览」：数据大盘仅管理员可见，不能成为普通用户首屏。
+  if (view) return Object.prototype.hasOwnProperty.call(aliases, view) ? aliases[view] : 'runs';
   const tab = query.get('tab');
   if (tab === 'evolution') return query.get('evoTab') === 'remedies' ? 'experiences' : 'issues';
   if (!tab) return query.has('approvalId') ? 'workbench' : 'runs';
-  return Object.prototype.hasOwnProperty.call(aliases, tab) ? aliases[tab] : 'dashboard';
+  return Object.prototype.hasOwnProperty.call(aliases, tab) ? aliases[tab] : 'runs';
+}
+
+/**
+ * 问题页筛选/抽屉写入 URL 的状态键。换空间后这些键同样属于残留深链，
+ * 否则上一个空间的筛选与抽屉状态会被带到新空间（AC-6：换空间清除残留深链）。
+ */
+const issueStateKeys = [
+  'issueSort',
+  'issueSeverity',
+  'issueNodeId',
+  'issueFailureMode',
+  'issuePage',
+  'issuePageSize',
+  'issueVersionScope',
+  'issueHistorical',
+  'issueTab',
+  'issueScope',
+  'issueSnapshot',
+];
+
+/** 深链键（工作流/运行/问题/节点等）在切换空间后必须全部失效，避免串用上一个空间的数据。 */
+export const workspaceDeepLinkKeys = ['workflowId', ...detailKeys, ...issueStateKeys];
+
+/** 清除跨空间的残留深链，并保留当前视图/周期/host 等非数据选择参数。 */
+export function clearWorkspaceDeepLinks(search: string): string {
+  const query = new URLSearchParams(search);
+  let changed = false;
+  for (const key of workspaceDeepLinkKeys) {
+    if (query.has(key)) {
+      query.delete(key);
+      changed = true;
+    }
+  }
+  if (!changed) return search;
+  const next = query.toString();
+  return next ? `?${next}` : '';
 }
 
 /** Product guidance is an overlay on the current real selection, not another workspace page. */

@@ -1,4 +1,5 @@
 import {
+  clearWorkspaceDeepLinks,
   readWorkspacePage,
   workspaceNavigationSearch,
   workspaceProductNavigationSearch,
@@ -12,9 +13,9 @@ it.each([
   ['?runId=run-a', 'runs'],
   ['?view=workbench', 'workbench'],
   ['?view=runs&tab=editor', 'runs'],
-  ['?view=missing', 'dashboard'],
-  ['?view=constructor', 'dashboard'],
-  ['?tab=toString', 'dashboard'],
+  ['?view=missing', 'runs'],
+  ['?view=constructor', 'runs'],
+  ['?tab=toString', 'runs'],
   ['?tab=overview', 'runs'],
   ['?tab=dashboard', 'dashboard'],
   ['?tab=editor', 'editor'],
@@ -26,6 +27,19 @@ it.each([
   ['?tab=remedies', 'experiences'],
 ])('maps formal and reference deep links %s → %s', (search, page) => {
   expect(readWorkspacePage(search)).toBe(page);
+});
+
+it('clears every residual workspace deep link without leaving a trailing question mark', () => {
+  expect(clearWorkspaceDeepLinks('?workflowId=wf-a&runId=r&issueSignature=s&host=yes&period=30d')).toBe(
+    '?host=yes&period=30d',
+  );
+  expect(
+    clearWorkspaceDeepLinks(
+      '?workflowId=wf-a&runId=r&issueSignature=s&issueSort=frequency&issueSeverity=high&issueNodeId=n&issueFailureMode=m&issuePage=2&issuePageSize=20&issueVersionScope=all&issueHistorical=1&issueTab=causes&issueScope=historical&issueSnapshot=snap&host=yes&period=30d',
+    ),
+  ).toBe('?host=yes&period=30d');
+  expect(clearWorkspaceDeepLinks('?workflowId=wf-a&runId=r')).toBe('');
+  expect(clearWorkspaceDeepLinks('?host=yes')).toBe('?host=yes');
 });
 
 it('writes canonical plus reference aliases, strips demo and preserves arbitrary host/deep-link query', () => {

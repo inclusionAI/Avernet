@@ -40,6 +40,9 @@ jest.mock('@umijs/max', () => {
 jest.mock('@/hooks/taskEscortWorkspace/useTaskEscortWorkspaceScope', () => ({
   useTaskEscortWorkspaceScope: () => ({ key: 'real-user:97', spaceId: '97', userId: 'real-user', ready: true }),
 }));
+jest.mock('@/hooks/taskEscortWorkspace/useTaskEscortDashboardAccess', () => ({
+  useTaskEscortDashboardAccess: () => 'allowed',
+}));
 jest.mock('@/services/backendApi/httpClient', () => ({ backendRequest: jest.fn() }));
 jest.mock('@/services/taskEscort/taskEscortService', () => ({
   taskEscortService: { listWorkflows: jest.fn(), listFlowRuns: jest.fn(), getFlowRun: jest.fn() },
@@ -109,10 +112,9 @@ it('writes the shared period, preserves it away/back, and restores global reques
   expect(new URLSearchParams(history.location.search).get('period')).toBe('7d');
   expect(new URLSearchParams(history.location.search).get('keep')).toBe('yes');
   expect(history.location.hash).toBe('#detail');
-  expect(screen.queryByRole('tab', { name: '数据大盘' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: '数据大盘' })).not.toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: '数据大盘' })).toBeInTheDocument();
   const runsSearch = history.location.search;
-  // Dashboard is intentionally deep-link-only, not one of the six workflow tabs.
+  // Dashboard is admin-only: visible in the tab list for allowed users and still addressable by deep link.
   const dashboardQuery = new URLSearchParams(runsSearch);
   dashboardQuery.set('view', 'dashboard');
   dashboardQuery.delete('tab');

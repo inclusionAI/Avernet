@@ -23,7 +23,7 @@ function Harness({ initialPage = 'runs' }: { initialPage?: PageId }) {
     />
   );
 }
-const tab = (name: string) => within(screen.getByRole('tablist', { name: '任务护航导航' })).getByRole('tab', { name });
+const tab = (name: string) => within(screen.getByRole('tablist', { name: '工作流导航' })).getByRole('tab', { name });
 
 beforeEach(() => {
   localStorage.clear();
@@ -36,7 +36,7 @@ afterEach(() => {
 
 it('renders the six workspace destinations as horizontal tabs, not a branded secondary sidebar', () => {
   const { container } = render(<Harness />);
-  const list = screen.getByRole('tablist', { name: '任务护航导航' });
+  const list = screen.getByRole('tablist', { name: '工作流导航' });
   expect(list).toHaveAttribute('aria-orientation', 'horizontal');
   const tabs = within(list).getAllByRole('tab');
   expect(tabs).toHaveLength(6);

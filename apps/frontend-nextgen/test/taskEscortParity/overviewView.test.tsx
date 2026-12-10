@@ -268,3 +268,13 @@ it('verified deletion from the real detail exits to the filtered list and refres
   await waitFor(() => expect(context.navigate).toHaveBeenCalledWith('runs', expect.objectContaining({ workflowId: 'wf', runId: undefined, runQuery: 'filtered', runPage: '2' })));
   expect(actions.deleteRun).toHaveBeenCalledWith({ userId: 'alice', workflowId: 'wf', runId: row.id }, undefined, expect.any(Function));
 });
+
+it('run detail 查看相关问题 deep-links to issues scoped by this run id', async () => {
+  render(<OverviewPage context={{ ...context, query: { runId: row.id } }} />);
+  await screen.findByRole('button', { name: '查看相关问题' });
+  fireEvent.click(screen.getByRole('button', { name: '查看相关问题' }));
+  expect(context.navigate).toHaveBeenCalledWith(
+    'issues',
+    expect.objectContaining({ runId: row.id, workflowId: 'wf' }),
+  );
+});

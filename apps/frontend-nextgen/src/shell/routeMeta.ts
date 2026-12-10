@@ -143,7 +143,7 @@ export const routeMetaList: RouteMeta[] = [
   },
   {
     path: '/evolution-factory/task-escort',
-    title: '任务护航',
+    title: '工作流',
     section: 'bot',
     navKey: 'task-escort',
     openCore: true,

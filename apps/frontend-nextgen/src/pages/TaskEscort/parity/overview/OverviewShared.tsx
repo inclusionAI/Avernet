@@ -9,7 +9,7 @@ import { overviewStatusLabels } from '@/domain/taskEscortParity/overview';
 import type { OverviewReadState } from '@/domain/taskEscortParity/overviewTypes';
 
 // Node-level actions remain outside the run action contract.
-export const writeUnavailable = '节点级写入协议与权限确认尚未接入；此处仅支持真实只读查看。';
+export const writeUnavailable = '能力建设中：节点级写入协议与权限确认尚未接入；此处仅支持真实只读查看。';
 export function ReadFeedback({
   state,
   label,

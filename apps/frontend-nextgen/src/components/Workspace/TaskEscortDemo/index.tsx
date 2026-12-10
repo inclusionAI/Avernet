@@ -88,7 +88,7 @@ export function TaskEscortDemoPanel({ open, onOpenChange, botName, workflows }: 
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <DrawerTitle className="text-base font-semibold">任务护航</DrawerTitle>
+                <DrawerTitle className="text-base font-semibold">工作流</DrawerTitle>
               </div>
             </div>
           </div>
@@ -101,7 +101,7 @@ export function TaskEscortDemoPanel({ open, onOpenChange, botName, workflows }: 
             />
             <IconButton
               ref={closeRef}
-              label="关闭任务护航"
+              label="关闭工作流"
               onClick={() => onOpenChange(false)}
               icon={<X className="size-4" />}
             />
@@ -114,7 +114,7 @@ export function TaskEscortDemoPanel({ open, onOpenChange, botName, workflows }: 
         {workflow && (
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3">
             <Segmented
-              aria-label="任务护航视图"
+              aria-label="工作流视图"
               value={demo.tab}
               onChange={demo.setTab}
               options={[
@@ -130,7 +130,7 @@ export function TaskEscortDemoPanel({ open, onOpenChange, botName, workflows }: 
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-muted/25 p-5"
         >
           {!workflow ? (
-            <Empty title="无可访问的工作流" description="模拟权限下暂无可查看项。可关闭任务护航继续聊天。" />
+            <Empty title="无可访问的工作流" description="模拟权限下暂无可查看项。可关闭工作流继续聊天。" />
           ) : demo.tab === 'overview' ? (
             <Overview workflow={workflow} onLocate={locateNode} />
           ) : (

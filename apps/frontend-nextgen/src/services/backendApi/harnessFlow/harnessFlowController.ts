@@ -1,5 +1,5 @@
 /**
- * HarnessFlow Controller - 任务护航 API
+ * HarnessFlow Controller - 工作流 API
  *
  * 所有接口统一走 TeamClaw Gateway /openapi/v1/harnessflow/api/**，
  * 网关根据 application.yaml 中 harnessflow upstream 配置转发到 clawweb 后端

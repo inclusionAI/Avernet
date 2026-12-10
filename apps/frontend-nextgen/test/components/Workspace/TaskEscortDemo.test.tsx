@@ -19,7 +19,7 @@ function Host() {
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        任务护航演示
+        工作流演示
       </Button>
       <Button onClick={() => setMessages((count) => count + 1)}>聊天背景 {messages}</Button>
       <TaskEscortDemoPanel open={open} onOpenChange={setOpen} botName="演示 Bot" />
@@ -29,7 +29,7 @@ function Host() {
 async function openDemo() {
   const user = userEvent.setup();
   render(<Host />);
-  await user.click(screen.getByRole('button', { name: '任务护航演示' }));
+  await user.click(screen.getByRole('button', { name: '工作流演示' }));
   return user;
 }
 
@@ -43,13 +43,13 @@ beforeAll(() => {
 
 it('uses the stable drawer API, simulated metrics and keyboard-navigable primary tabs', async () => {
   const user = await openDemo();
-  const dialog = screen.getByRole('dialog', { name: /任务护航/ });
+  const dialog = screen.getByRole('dialog', { name: /工作流/ });
   expect(dialog).toHaveAttribute('id', 'task-escort-demo-panel');
   expect(dialog).not.toHaveAttribute('aria-modal', 'true');
   expect(dialog).toHaveAccessibleDescription('演示沙盒 · 所有运行记录、指标与节点状态均为虚构');
-  expect(screen.getByRole('button', { name: '关闭任务护航' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: '关闭工作流' })).toHaveFocus();
   expect(screen.getByRole('region', { name: '模拟运行指标' })).toHaveTextContent('80.0%');
-  const tabs = within(screen.getByRole('group', { name: '任务护航视图' }));
+  const tabs = within(screen.getByRole('group', { name: '工作流视图' }));
   await user.click(tabs.getByRole('button', { name: '运行概览' }));
   await user.keyboard('{ArrowRight}');
   expect(tabs.getByRole('button', { name: '编辑器' })).toHaveAttribute('aria-pressed', 'true');
@@ -64,10 +64,10 @@ it('removes only the requested header and selector labels in overview and editor
   const warn = jest.spyOn(console, 'warn');
   try {
     const user = await openDemo();
-    const dialog = screen.getByRole('dialog', { name: '任务护航' });
+    const dialog = screen.getByRole('dialog', { name: '工作流' });
     const assertChrome = () => {
       const header = within(dialog.querySelector('header')!);
-      expect(header.getByRole('heading', { name: '任务护航' })).toBeInTheDocument();
+      expect(header.getByRole('heading', { name: '工作流' })).toBeInTheDocument();
       expect(header.queryByText('DEMO')).not.toBeInTheDocument();
       expect(screen.queryByText('全部为模拟数据 · 不调用后台，不触发真实运行或部署')).not.toBeInTheDocument();
       expect(screen.queryByText('本地交互演示 · 与真实工作流隔离')).not.toBeInTheDocument();
@@ -291,17 +291,17 @@ it('preserves outside interaction and in-memory draft, expands/restores, closes 
   expect(screen.getByRole('dialog')).toHaveAttribute('data-expanded', 'false');
   await user.click(screen.getByRole('button', { name: '编辑器' }));
   fireEvent.change(screen.getByRole('textbox', { name: '节点名称' }), { target: { value: '保留的草稿' } });
-  await user.click(screen.getByRole('button', { name: '关闭任务护航' }));
+  await user.click(screen.getByRole('button', { name: '关闭工作流' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  await waitFor(() => expect(screen.getByRole('button', { name: '任务护航演示' })).toHaveFocus());
-  await user.click(screen.getByRole('button', { name: '任务护航演示' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: '工作流演示' })).toHaveFocus());
+  await user.click(screen.getByRole('button', { name: '工作流演示' }));
   expect(screen.getByRole('textbox', { name: '节点名称' })).toHaveValue('保留的草稿');
   // The autofocus target is an IconButton: its passive Tooltip must not eat Escape.
-  expect(screen.getByRole('button', { name: '关闭任务护航' })).toHaveFocus();
-  await screen.findByRole('tooltip', { name: '关闭任务护航' });
+  expect(screen.getByRole('button', { name: '关闭工作流' })).toHaveFocus();
+  await screen.findByRole('tooltip', { name: '关闭工作流' });
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  await waitFor(() => expect(screen.getByRole('button', { name: '任务护航演示' })).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole('button', { name: '工作流演示' })).toHaveFocus());
 });
 
 it('closes a portaled Select with Escape before dismissing the drawer, while outside/chat Escape closes the drawer', async () => {
@@ -314,7 +314,7 @@ it('closes a portaled Select with Escape before dismissing the drawer, while out
   await user.click(screen.getByRole('button', { name: '聊天背景 0' }));
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  await waitFor(() => expect(screen.getByRole('button', { name: '任务护航演示' })).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole('button', { name: '工作流演示' })).toHaveFocus());
 });
 
 it('resets the main scroll on risk navigation and direct primary-view changes without losing the editor draft', async () => {
@@ -328,7 +328,7 @@ it('resets the main scroll on risk navigation and direct primary-view changes wi
   fireEvent.change(screen.getByRole('textbox', { name: '节点名称' }), { target: { value: '滚动切换保留草稿' } });
   editorMain.scrollTop = 360;
   await user.click(
-    within(screen.getByRole('group', { name: '任务护航视图' })).getByRole('button', { name: '运行概览' }),
+    within(screen.getByRole('group', { name: '工作流视图' })).getByRole('button', { name: '运行概览' }),
   );
   expect(screen.getByRole('main')).not.toBe(editorMain);
   expect(screen.getByRole('main').scrollTop).toBe(0);

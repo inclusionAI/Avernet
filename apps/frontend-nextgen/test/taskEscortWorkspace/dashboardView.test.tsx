@@ -91,7 +91,7 @@ it('renders genuine admin dashboard sections and actual aggregate values, not sa
   expect(screen.getByRole('img', { name: /运行质量趋势/ })).toBeTruthy();
   expect(screen.getByRole('table', { name: '工作流列表' })).toBeTruthy();
   expect(screen.queryByText(/研发效能|模拟快照|演示模式|样本不应渲染|99999/)).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '进入任务护航' }));
+  fireEvent.click(screen.getByRole('button', { name: '进入工作流' }));
   expect(demo.navigate).toHaveBeenCalledWith('workbench');
   fireEvent.click(screen.getByRole('button', { name: '今天' }));
   expect(demo.setPeriod).toHaveBeenCalledWith('today');
@@ -101,7 +101,7 @@ it('explicit forbidden replaces all dashboard data and never suggests demo fallb
   data.forbidden = true;
   hook.mockReturnValue(data as any);
   render(<Dashboard demo={demo} scope={{ key: 'u:s', ready: true }} />);
-  expect(screen.getByText('只有管理员可以查看全局数据大盘')).toBeTruthy();
+  expect(screen.getByText('数据大盘仅管理员可见')).toBeTruthy();
   expect(screen.queryByText('1,234')).toBeNull();
   expect(screen.queryByText(/演示/)).toBeNull();
 });

@@ -169,7 +169,7 @@ export function DashboardSummary({
             }}
           </DashboardReadState>
           <Button className="mt-4 w-full" onClick={onWorkbench}>
-            进入任务护航
+            进入工作流
           </Button>
         </aside>
       </div>

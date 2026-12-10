@@ -5,6 +5,7 @@ import { TASK_ESCORT_PATH } from '@/domain/taskEscortWorkspace/routes';
 import type { ApprovalScope } from '@/hooks/approvalWorkbench';
 import { useEditorAuthoringNavigation } from '@/hooks/taskEscortParity/useEditorAuthoringNavigation';
 import TaskEscortPage from '@/pages/TaskEscort';
+import { useTaskEscortDashboardAccess } from '@/hooks/taskEscortWorkspace/useTaskEscortDashboardAccess';
 import { ApprovalWorkbench } from '@/pages/TaskEscort/ApprovalWorkbench';
 import { Dashboard } from '@/pages/TaskEscort/Dashboard';
 import { taskEscortService } from '@/services/taskEscort/taskEscortService';
@@ -93,6 +94,9 @@ jest.mock('@umijs/max', () => {
 jest.mock('@/hooks/taskEscortWorkspace/useTaskEscortWorkspaceScope', () => ({
   useTaskEscortWorkspaceScope: () => mockScope,
 }));
+jest.mock('@/hooks/taskEscortWorkspace/useTaskEscortDashboardAccess', () => ({
+  useTaskEscortDashboardAccess: jest.fn(() => 'allowed'),
+}));
 jest.mock('sonner', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }) }));
 jest.mock('@/services/taskEscort/taskEscortService', () => ({
   taskEscortService: {
@@ -117,8 +121,9 @@ jest.mock('@/services/taskEscortParity/workflowAuthoringService', () => ({
   workflowAuthoringService: { createBlank: jest.fn() },
 }));
 const read = jest.mocked(readTaskEscortWorkflows);
+const dashboardAccess = jest.mocked(useTaskEscortDashboardAccess);
 const rows = [{ id: 'real-a', title: '真实工作流 A', runCount: 0, lastStatus: 'succeeded', ownerId: 'owner-a' }];
-const workspaceLabels = ['运行概览', '问题与优化', '可复用经验', '工作台', '编辑器', '管理设置'];
+const workspaceLabels = ['数据大盘', '运行概览', '问题与优化', '可复用经验', '工作台', '编辑器', '管理设置'];
 const items = [
   ['dashboard', '数据大盘'],
   ['runs', '运行概览'],
@@ -131,6 +136,7 @@ const items = [
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(workflowCreationPermissionService.grant).mockResolvedValue(undefined);
+  dashboardAccess.mockReturnValue('allowed');
   mockEditorDirty = false;
   Object.assign(mockScope, { key: 'user-a:97', spaceId: '97', userId: 'user-a', ready: true, loading: false, error: undefined });
   read.mockResolvedValue(rows);
@@ -140,14 +146,14 @@ beforeEach(() => {
 
 function expectNoSecondarySidebar(container: HTMLElement) {
   expect(container.querySelector('.guard-sidebar, .guard-brand, .guard-sidebar-resize')).toBeNull();
-  expect(screen.queryByRole('navigation', { name: '任务护航导航' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('navigation', { name: '工作流导航' })).not.toBeInTheDocument();
   expect(screen.queryByRole('separator')).not.toBeInTheDocument();
   expect(container.querySelector('[style*="--guard-sidebar-width"]')).toBeNull();
 }
 
 function expectIntroductionShell(container: HTMLElement) {
   expectNoSecondarySidebar(container);
-  expect(screen.getByRole('heading', { name: '任务护航', level: 1 })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '工作流', level: 1 })).toBeInTheDocument();
   expect(screen.getByText(/围绕工作流的每一次执行，完成「观测 → 诊断 → 优化 → 验证」/)).toBeInTheDocument();
   expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   expect(screen.queryByRole('combobox', { name: /切换工作流/ })).not.toBeInTheDocument();
@@ -157,9 +163,9 @@ function expectIntroductionShell(container: HTMLElement) {
 }
 
 const navigationCases = [
-  { id: 'workbench', heading: '任务护航', selectedLabels: ['工作台'] },
-  { id: 'dashboard', heading: '数据大盘', selectedLabels: [] as string[] },
-  ...items.slice(1).map(([id, label]) => ({ id, heading: '任务护航', selectedLabels: [label] })),
+  { id: 'workbench', heading: '工作流', selectedLabels: ['工作台'] },
+  { id: 'dashboard', heading: '数据大盘', selectedLabels: ['数据大盘'] },
+  ...items.slice(1).map(([id, label]) => ({ id, heading: '工作流', selectedLabels: [label] })),
 ];
 it.each(navigationCases.flatMap((entry) => [false, true].map((legacy) => ({ ...entry, legacy }))))(
   '$id legacy=$legacy has the shared header and horizontal workflow tabs, never a secondary sidebar',
@@ -171,11 +177,11 @@ it.each(navigationCases.flatMap((entry) => [false, true].map((legacy) => ({ ...e
     expectNoSecondarySidebar(container);
     expect(screen.getByRole('heading', { name: heading, level: 1 })).toBeInTheDocument();
     expect(screen.getByText(/围绕工作流的每一次执行，完成「观测 → 诊断 → 优化 → 验证」/)).toBeInTheDocument();
-    const nav = screen.getByRole('tablist', { name: '任务护航导航' });
+    const nav = screen.getByRole('tablist', { name: '工作流导航' });
     const tabs = within(nav).getAllByRole('tab');
-    expect(tabs).toHaveLength(6);
+    expect(tabs).toHaveLength(7);
     workspaceLabels.forEach((label, index) => expect(tabs[index]).toHaveAccessibleName(label));
-    expect(within(nav).queryByRole('tab', { name: '数据大盘' })).not.toBeInTheDocument();
+    expect(within(nav).getByRole('tab', { name: '数据大盘' })).toBeInTheDocument();
     expect(
       within(nav)
         .queryAllByRole('tab', { selected: true })
@@ -313,7 +319,7 @@ it.each(items)(
     expect(history.location).toBe(before);
     expect(screen.getByRole('button', { name: '产品导航' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: '工作区' })).toBeDisabled();
-    expect(screen.getByRole('region', { name: '任务护航内容' }).textContent).not.toMatch(/DEMO|无工作流/i);
+    expect(screen.getByRole('region', { name: '工作流内容' }).textContent).not.toMatch(/DEMO|无工作流/i);
     expect(screen.queryByRole('button', { name: /示例|演示/ })).not.toBeInTheDocument();
   },
 );
@@ -445,7 +451,7 @@ it.each(items)(
     expect(container.textContent).not.toMatch(/DEMO|无工作流/i);
     expect(container.querySelector('.task-escort-workspace-root')).not.toHaveClass('task-escort-editor');
     expectIntroductionShell(container);
-    expect(screen.getByRole('region', { name: '任务护航内容' })).toHaveClass(
+    expect(screen.getByRole('region', { name: '工作流内容' })).toHaveClass(
       'page-scroll',
       'task-escort-introduction-page',
     );
@@ -539,7 +545,7 @@ it.each(items.slice(1))('%s tab is reached only after explicitly leaving product
   expect(screen.queryByRole('tab', { name: label })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '工作区' }));
   await screen.findByTestId('parity-leaf');
-  fireEvent.click(within(screen.getByRole('tablist', { name: '任务护航导航' })).getByRole('tab', { name: label }));
+  fireEvent.click(within(screen.getByRole('tablist', { name: '工作流导航' })).getByRole('tab', { name: label }));
   expect(new URLSearchParams(history.location.search).has('productNavigation')).toBe(false);
   expect(new URLSearchParams(history.location.search).get('view')).toBe(id);
   expect(new URLSearchParams(history.location.search).get('workflowId')).toBe('real-a');
@@ -688,7 +694,7 @@ it.each(items.slice(1))(
     expect(panel).toHaveAttribute('aria-labelledby', selected.id);
     expect(document.getElementById(selected.getAttribute('aria-controls')!)).toBe(panel);
     expect(within(panel).getByTestId('parity-leaf')).toHaveTextContent(`${id}:real-a:`);
-    expect(panel).not.toContainElement(screen.getByRole('tablist', { name: '任务护航导航' }));
+    expect(panel).not.toContainElement(screen.getByRole('tablist', { name: '工作流导航' }));
     expect(panel).not.toContainElement(screen.getByRole('combobox', { name: /切换工作流/ }));
   },
 );
@@ -843,7 +849,7 @@ it('embeds the formal tab shell with real workflow selection without changing ch
   expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('runs:real-a:');
   expect(screen.queryByRole('heading', { name: /让任务执行有迹可循/ })).not.toBeInTheDocument();
   expectNoSecondarySidebar(container);
-  expect(screen.getByRole('tablist', { name: '任务护航导航' })).toBeInTheDocument();
+  expect(screen.getByRole('tablist', { name: '工作流导航' })).toBeInTheDocument();
   const workbench = screen.getByRole('tab', { name: '工作台' });
   expect(workbench).toBeEnabled();
   fireEvent.click(workbench);
@@ -950,4 +956,24 @@ it('guards embedded product navigation before replacing the dirty editor shell',
   expect(new URLSearchParams(memory.location.search).get('runId')).toBe('actual-run');
   expect(memory.location.hash).toBe('#detail');
   expect(history.location).toBe(chatLocation);
+});
+
+it('hides the admin-only 数据大盘 and replaces a non-admin deep link with 运行概览 without a back loop', async () => {
+  dashboardAccess.mockReturnValue('denied');
+  history.replace('/evolution-factory/task-escort?view=dashboard&host=yes');
+  render(<TaskEscortPage />);
+  await waitFor(() => expect(new URLSearchParams(history.location.search).get('view')).toBe('runs'));
+  expect(new URLSearchParams(history.location.search).get('host')).toBe('yes');
+  expect(screen.queryByRole('tab', { name: '数据大盘' })).not.toBeInTheDocument();
+  expect(Dashboard).not.toHaveBeenCalled();
+  expect(await screen.findByTestId('parity-leaf')).toHaveTextContent('runs:real-a:');
+});
+
+it('does not mount the dashboard while the admin probe is still unknown', async () => {
+  dashboardAccess.mockReturnValue('unknown');
+  history.replace('/evolution-factory/task-escort?view=dashboard');
+  render(<TaskEscortPage />);
+  expect(await screen.findByRole('status', { name: '数据大盘权限校验中' })).toBeInTheDocument();
+  expect(Dashboard).not.toHaveBeenCalled();
+  expect(screen.queryByRole('tab', { name: '数据大盘' })).not.toBeInTheDocument();
 });

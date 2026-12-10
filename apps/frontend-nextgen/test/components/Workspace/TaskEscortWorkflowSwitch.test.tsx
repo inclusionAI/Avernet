@@ -95,7 +95,7 @@ it('retains independent unsaved and saved editor drafts when switching or reopen
   await selectWorkflow(user, '每日指标巡检');
   expect(screen.getByRole('textbox', { name: '节点名称' })).toHaveValue('巡检独立草稿');
   expect(screen.getByText('草稿已同步')).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: '关闭任务护航' }));
+  await user.click(screen.getByRole('button', { name: '关闭工作流' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   await user.click(screen.getByRole('button', { name: '工作流切换演示' }));
   expect(screen.getByRole('combobox', { name: '切换工作流' })).toHaveTextContent('每日指标巡检');
@@ -150,7 +150,7 @@ it('falls back immediately after access is revoked and renders an empty permissi
   expect(screen.getByRole('combobox', { name: '切换工作流' })).toBeDisabled();
   expect(screen.queryByRole('region', { name: '模拟运行指标' })).not.toBeInTheDocument();
   expect(screen.queryByRole('region', { name: '演示工作流编辑器' })).not.toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: '关闭任务护航' }));
+  await user.click(screen.getByRole('button', { name: '关闭工作流' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 });
 
