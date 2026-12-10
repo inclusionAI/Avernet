@@ -1,8 +1,8 @@
 /**
  * trialPublishPreflight 纯函数测试（spec: servicebot-trial-publish-file-check-nextgen）
  * 四结局：direct-publish / remind / failed / not-deployed（双降级支线）。
- * 阈值口径：取最大单实例计数 > 3000（workspace 副本不相加）；partial 下界 ≤ 3000
- * 并入数量合理确认弹窗，> 3000 才提醒（拍板 2026-12-12）。
+ * 阈值口径：取最大单实例计数 > 6000（workspace 副本不相加）；partial 下界 ≤ 6000
+ * 并入数量合理确认弹窗，> 6000 才提醒（拍板 2026-12-12；阈值 3000→6000 需求变更 2026-12-10）。
  */
 import type {
   BotFileCountData,
@@ -61,8 +61,8 @@ const request500 = Object.assign(new Error('server error'), { status: 500 });
 const request403 = Object.assign(new Error('Forbidden'), { status: 403, message: '无权限执行该操作' });
 
 describe('trialPublishPreflight — 阈值边界', () => {
-  it('阈值常量 = 3000（用户确认门槛）', () => {
-    expect(TRIAL_FILE_WARNING_THRESHOLD).toBe(3000);
+  it('阈值常量 = 6000（用户确认门槛，需求变更 2026-12-10）', () => {
+    expect(TRIAL_FILE_WARNING_THRESHOLD).toBe(6000);
   });
 
   it('全部实例完整且数量 ≤ 阈值 → direct-publish', () => {
