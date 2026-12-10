@@ -254,8 +254,10 @@ database with `mysql_reciprocal_candidate_read_budget`):
 `DbDirectedEdgeStore` implements `DirectedEdgeRepoPort` for one injected environment.
 A read-only snapshot validates both Bot Provider identities (including retained
 retired identities), the active target default and the complete managed edge
-shape. GET never seeds profiles. PUT serializes on the two Bot rows in stable
-order, rechecks identity/lifecycle, then creates a missing target default and the
+shape. GET never seeds profiles. PUT/revoke lock both binding rows first, then
+both Bot rows, sorting Bot IDs within each table to match Provider
+webhook/retirement writers. They recheck
+identity/lifecycle; PUT then creates a missing target default and the
 single directed edge in ONE transaction. Existing defaults are never overwritten.
 Query-result guards fail inside the transaction; ordinary INSERT/checked updates
 never silently repair malformed historical rows. Revoke is allowed on retired
@@ -267,8 +269,12 @@ current plan. At most three attempts retry duplicate-key/condition failures and 
 query-result guard InvalidInput rollbacks only (as in authority management);
 unknown backend/commit outcomes are not retried. Preflight cardinality reads cap
 Bot/default/managed-edge results at 3/2/2 respectively, enough to reject duplicate
-or malformed state without unbounded scans. MySQL locking/contention still needs
-its own integration verification; SQLite counts are not an EXPLAIN result.
+or malformed state without unbounded scans. The unit workflow separately runs
+`directed_mysql` and the Bot store
+`directed_writer_mysql` contract against isolated MySQL databases with the full
+migration chain. The latter races grant/revoke with real webhook/retirement
+writers; a unit-plan assertion pins the binding-before-Bot lock order. SQLite
+results alone are not MySQL locking evidence or an EXPLAIN result.
 
 `bcs_edge_grants` emits committed details only after the corresponding transaction
 returns successfully. New directed operations carry ingress trace/request/Provider

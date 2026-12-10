@@ -91,9 +91,10 @@ They authenticate the Provider directly rather than requiring a Gateway Principa
 accept no body or client env, and return the standard V1 envelope. GET returns
 only relationship effectiveness (not final admission), while PUT/revoke describe
 the current-direction mutation. Retired Bots may be queried/revoked but not
-granted/reactivated. These routes generate an ingress traceId when the network
-tracer supplied none, and propagate that single ID to service and DAL logs.
-See [directed REST details](../specs/2026-12-03-directed-default-edge/directed-rest-api.md).
+granted/reactivated. These routes inherit the real ingress traceId and propagate it to
+service and DAL logs; without a tracing identity, the response omits traceId
+and request_id remains available for correlation.
+See [directed SDK model and REST mapping](edges/directed/v1/README.md).
 
 The current public OpenAPI contract contains 75 operations: 70
 collaboration operations below `/openapi/v1/collaboration/**` and 5 auth

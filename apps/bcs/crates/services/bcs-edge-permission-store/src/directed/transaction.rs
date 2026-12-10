@@ -3,17 +3,18 @@ use super::*;
 impl DbDirectedEdgeStore {
     pub(super) fn mutation(&self, c: &DirectedEdgeCommand, action: DirectedEdgeAction, before: &Snapshot) -> Vec<Step> {
         let mut steps = Vec::new();
-        // Stable Bot lock order across A->B and B->A, shared with lifecycle writers.
+        // Match webhook/retirement writers: ALL bindings before ANY Bot row.
+        // Sort within each table so A->B and B->A also share one lock order.
         let mut bots = before.bots.clone();
         bots.sort_by(|a, b| a.0.cmp(&b.0));
         for (id, _) in &bots {
             steps.push(Step::Query(DbStatement::with_params(
-                format!("SELECT bot_uuid FROM bcs_bots WHERE bot_uuid = ? AND env = ?{}", self.lock_suffix()),
+                format!("SELECT bot_uuid FROM bcs_provider_bot_bindings WHERE bot_uuid = ? AND env = ?{}", self.lock_suffix()),
                 vec![id.clone().into(), self.env.clone().into()])));
         }
         for (id, _) in &bots {
             steps.push(Step::Query(DbStatement::with_params(
-                format!("SELECT bot_uuid FROM bcs_provider_bot_bindings WHERE bot_uuid = ? AND env = ?{}", self.lock_suffix()),
+                format!("SELECT bot_uuid FROM bcs_bots WHERE bot_uuid = ? AND env = ?{}", self.lock_suffix()),
                 vec![id.clone().into(), self.env.clone().into()])));
         }
         for (id, retired) in &bots {
@@ -90,4 +91,39 @@ fn guard(steps: &mut Vec<Step>, statement: DbStatement) {
 fn require_result(steps: &mut Vec<Step>, index: usize, column: &str) {
     steps.push(Step::Query(DbStatement::with_transaction_params(
         "SELECT ? AS checked", vec![Param::query_result(index, 0, column)])));
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mutations_lock_all_bindings_before_bots_in_stable_order() {
+        // Inspect the MySQL plan without executing its SQL on SQLite.
+        let db = Arc::new(bcs_db_local::LocalSqliteDbPlugin::new().expect("fixture"));
+        let store = DbDirectedEdgeStore::new(db, DbSqlFlavor::Mysql, "test".into());
+        for (from, to) in [("A", "B"), ("B", "A")] {
+            for action in [DirectedEdgeAction::Grant, DirectedEdgeAction::Revoke] {
+                let command = DirectedEdgeCommand {
+                    from_bot_id: from.into(), to_bot_id: to.into(), provider_id: "P".into(),
+                };
+                let before = Snapshot {
+                    bots: vec![("B".into(), false), ("A".into(), false)],
+                    profile: None, edge: None, state: DirectedEdgeState::Absent,
+                };
+                let steps = store.mutation(&command, action, &before);
+                assert!(steps.len() >= 4);
+                for (step, (table, id)) in steps.iter().take(4).zip([
+                    ("bcs_provider_bot_bindings", "A"), ("bcs_provider_bot_bindings", "B"),
+                    ("bcs_bots", "A"), ("bcs_bots", "B"),
+                ]) {
+                    let Step::Query(statement) = step else { panic!("lock must be a query"); };
+                    assert_eq!(statement.sql(), format!(
+                        "SELECT bot_uuid FROM {table} WHERE bot_uuid = ? AND env = ? FOR UPDATE"));
+                    assert_eq!(statement.params(), &[id.into(), "test".into()]);
+                }
+            }
+        }
+    }
 }

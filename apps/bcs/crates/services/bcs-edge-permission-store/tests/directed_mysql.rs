@@ -122,4 +122,5 @@ async fn mysql_directed_atomic_lifecycle_and_concurrency() {
     }
     drop(concurrent); drop(store); drop(db);
     fixture.close().await;
+    println!("directed-mysql-gate=lifecycle completed");
 }
