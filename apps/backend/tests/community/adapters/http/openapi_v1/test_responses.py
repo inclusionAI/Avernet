@@ -29,6 +29,9 @@ from agentclaw.community.core.devices.services.device_context import (
     DeviceConnectionUnavailableError,
     DeviceOfflineError,
 )
+from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasNoActiveDevicesError,
+)
 from agentclaw.community.core.bot_management.services.bot_service import (
     BotNotFoundError,
     BotPermissionError,
@@ -132,6 +135,24 @@ async def test_device_offline_error_returns_502_with_distinct_message():
     body = json.loads(bytes(resp.body))
     assert body["code"] == 502000
     assert body["message"] == "Bot device is offline"
+    assert body["data"] is None
+
+
+@pytest.mark.asyncio
+async def test_baas_no_active_devices_error_returns_502_with_distinct_message():
+    """A raw BaaS NO_ACTIVE_DEVICES answer is a 502, never an unhandled 500."""
+    import json
+
+    @envelope_errors
+    async def handler(request: Request):
+        raise BaasNoActiveDevicesError(status_code=503)
+
+    resp = await handler(request=_request())
+    assert isinstance(resp, JSONResponse)
+    assert resp.status_code == 502
+    body = json.loads(bytes(resp.body))
+    assert body["code"] == 502000
+    assert body["message"] == "Bot has no active device on BaaS"
     assert body["data"] is None
 
 
