@@ -80,14 +80,22 @@ test('正式运行(success)：重新发布按钮在回滚前面、蓝色、可�
   expect(restart.className).toContain('text-blue-600');
 });
 
-test('点击重新发布：调 restartLifecycle(online)、成功后关闭弹窗并刷新', async () => {
+test('点击重新发布：弹确认框，确认后调 restartLifecycle(online)、成功后关闭弹窗并刷新', async () => {
   svc.restartLifecycle.mockResolvedValue(undefined);
   const onClose = jest.fn();
   const onRestartPublish = jest.fn();
   render(<PublishProgressModal {...baseProps({ onClose, onRestartPublish })} />);
   await waitFor(() => expect(svc.canRollbackPublication).toHaveBeenCalled());
+  // Clicking 重新发布 opens a confirm dialog (does NOT submit yet).
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: '重新发布' }));
+  });
+  expect(svc.restartLifecycle).not.toHaveBeenCalled();
+  // The confirm dialog's confirm button shares the label; clicking the last
+  // 重新发布 button (in the alertdialog) submits.
+  await act(async () => {
+    const dialogs = screen.getAllByRole('button', { name: '重新发布' });
+    fireEvent.click(dialogs[dialogs.length - 1]);
   });
   await waitFor(() => expect(svc.restartLifecycle).toHaveBeenCalledWith('bot-1', 'online', 'owner-1'));
   expect(toast.success).toHaveBeenCalledWith('重新发布请求已提交');

@@ -84,6 +84,7 @@ export function PublishProgressModal({
   const [rollbackPending, setRollbackPending] = useState(false);
   const [restartPending, setRestartPending] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [restartConfirmOpen, setRestartConfirmOpen] = useState(false);
   const [rollbackError, setRollbackError] = useState<string | undefined>();
   const handleProgress = useCallback(
     (p: { timeline?: { gmt_create?: string; gmt_modified?: string }; status?: string } | undefined) => {
@@ -208,15 +209,18 @@ export function PublishProgressModal({
     ? '当前用户无重新发布权限'
     : undefined;
   const submitRestartPublish = async () => {
-    if (!bot || !restartStage || !restartPublishEnabled) return;
+    if (!bot || !restartStage || !restartPublishEnabled) return false;
     setRestartPending(true);
     try {
       await botEditorService.restartLifecycle(bot.id, restartStage, bot.ownerId);
       toast.success('重新发布请求已提交');
+      setRestartConfirmOpen(false);
       onClose();
       onRestartPublish?.();
+      return true;
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : '重新发布失败，请稍后重试');
+      return false;
     } finally {
       setRestartPending(false);
     }
@@ -270,7 +274,7 @@ export function PublishProgressModal({
                                   restartPublishEnabled ? 'font-bold' : ''
                                 }`}
                                 disabled={!restartPublishEnabled}
-                                onClick={() => void submitRestartPublish()}
+                                onClick={() => setRestartConfirmOpen(true)}
                               >
                                 重新发布
                               </Button>
@@ -366,6 +370,27 @@ export function PublishProgressModal({
           } finally {
             setRollbackPending(false);
           }
+        }}
+      />
+      <ConfirmDialog
+        open={restartConfirmOpen}
+        loading={restartPending}
+        title="重新发布"
+        description={
+          restartStage
+            ? `确认对「${bot?.name ?? bot?.id}」当前版本（${
+                restartStage === 'online' ? '正式运行' : '试运行'
+              }）执行重新发布？将重新部署该版本运行时，进行中的服务会话可能短暂中断；草稿机器与草稿数据不受影响。`
+            : '当前发布状态不支持重新发布，请刷新后重试。'
+        }
+        confirmText="重新发布"
+        confirmVariant="primary"
+        onCancel={() => setRestartConfirmOpen(false)}
+        onConfirm={async () => {
+          const ok = await submitRestartPublish();
+          // On success submitRestartPublish already closed the confirm; on error
+          // leave it open for retry (toast shows the server message).
+          if (!ok) return;
         }}
       />
     </Modal>
