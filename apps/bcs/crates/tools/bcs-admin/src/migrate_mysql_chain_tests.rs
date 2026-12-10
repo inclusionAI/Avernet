@@ -15,6 +15,13 @@ use bcs_db_migrations as migration_chain_migrations;
 #[path = "../../../services/bcs-bot-store/tests/support/a2a_mysql_cases.rs"]
 mod a2a_store_contract;
 
+// Like A2A, the directed store and cross-writer cases share this gate's schema
+// lifecycle rather than requiring separate CI services or migration runners.
+#[path = "../../../services/bcs-edge-permission-store/tests/support/directed_mysql_cases.rs"]
+mod directed_edge_contract;
+#[path = "../../../services/bcs-bot-store/tests/support/directed_writer_mysql_cases.rs"]
+mod directed_writer_contract;
+
 // The shared existing-only bot profile/avatar store contract
 // (bot-avatar plan Task 3): the ignored full-chain MySQL gate and the
 // bot-store SQLite conformance run the same verification body.
@@ -274,6 +281,9 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         )
         .await;
         println!("Bot candidates: viewer visibility and JSON friend-set MySQL contract passed");
+
+        directed_edge_contract::verify(migrated_db.clone()).await;
+        directed_writer_contract::verify(migrated_db.clone()).await;
 
         // A completed historical prefix upgrades normally without rewriting its
         // records. The old IF NOT EXISTS spelling has the same DDL result here;

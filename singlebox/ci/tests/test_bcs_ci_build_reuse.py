@@ -186,15 +186,8 @@ mod second { #[test] #[ignore] fn ambiguous() { panic!("must not execute"); } }
                 packages[tomllib.loads(manifest.read_text())['package']['name']] = manifest.parent
         workflow = (ROOT / '.github/workflows/unit-tests.yml').read_text().split('\n  engine:', 1)[0]
         selections = re.findall(r'ci_contract_test.py --package (\S+) --binary (\S+) --test (\w+)', workflow)
-        self.assertEqual(len(selections), 16)
-        self.assertEqual(len(set(selections)), 16)
-        for directed in [
-            ('bcs-edge-permission-store', 'directed_mysql',
-             'mysql_directed_atomic_lifecycle_and_concurrency'),
-            ('bcs-bot-store', 'directed_writer_mysql',
-             'mysql_directed_webhook_and_retirement_lock_order'),
-        ]:
-            self.assertIn(directed, selections)
+        self.assertEqual(len(selections), 14)
+        self.assertEqual(len(set(selections)), 14)
         for package, binary, test in selections:
             with self.subTest(package=package, binary=binary, test=test):
                 source_root = packages[package]
@@ -205,6 +198,37 @@ mod second { #[test] #[ignore] fn ambiguous() { panic!("must not execute"); } }
                     matches.extend(re.findall(r'#\[ignore[^\]]*\]\s*(?:async\s+)?fn\s+(' + re.escape(test) + r')\s*\(', source.read_text()))
                 self.assertEqual(matches, [test])
 
+    def test_directed_mysql_cases_run_in_existing_full_chain_gate(self) -> None:
+        workflow = (ROOT / '.github/workflows/unit-tests.yml').read_text()
+        selector = ('ci_contract_test.py --package bcs-admin --binary bcs-admin '
+                    '--test full_mysql_migration_chain_applies_and_preserves_history')
+        self.assertEqual(workflow.count(selector), 1)
+        self.assertNotIn('mysql_directed_edge:', workflow)
+        self.assertNotIn('mysql_directed_writers:', workflow)
+        chain_path = BCS / 'crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs'
+        chain = chain_path.read_text()
+        contracts = chain.split('[phase 2/4]', 1)[1].split('[phase 3/4]', 1)[0]
+        for package, filename, module, inventory in [
+            ('bcs-edge-permission-store', 'directed_mysql', 'directed_edge_contract',
+             'directed-mysql-gate=lifecycle completed'),
+            ('bcs-bot-store', 'directed_writer_mysql', 'directed_writer_contract',
+             'directed-mysql-gate=cross-writer scenarios={count}'),
+        ]:
+            with self.subTest(package=package):
+                shared = f'../../../services/{package}/tests/support/{filename}_cases.rs'
+                self.assertIn(f'#[path = "{shared}"]\nmod {module};', chain)
+                self.assertIn(f'        {module}::verify(migrated_db.clone()).await;', contracts)
+                cases = (chain_path.parent / shared).read_text()
+                self.assertIn('pub async fn verify(db: Arc<dyn DbPlugin>)', cases)
+                self.assertNotIn('#[ignore', cases)
+                self.assertNotIn('open_empty()', cases)
+                self.assertIn(inventory, cases)
+                if module == 'directed_writer_contract':
+                    self.assertIn('assert_eq!(count, 32);', cases)
+                wrapper = (BCS / f'crates/services/{package}/tests/{filename}.rs').read_text()
+                self.assertIn(f'#[path = "support/{filename}_cases.rs"]', wrapper)
+                self.assertIn('cases::verify(fixture.plugin.clone()).await;', wrapper)
+
     def test_workflow_runs_ci_tooling_regressions(self) -> None:
         workflow = (ROOT / '.github/workflows/unit-tests.yml').read_text()
         self.assertIn("python3 -m unittest discover -s singlebox/ci/tests -p 'test_bcs_*.py'", workflow)
@@ -213,12 +237,10 @@ mod second { #[test] #[ignore] fn ambiguous() { panic!("must not execute"); } }
         workflow = (ROOT / '.github/workflows/unit-tests.yml').read_text()
         bcs_job = workflow.split('\n  engine:', 1)[0]
         self.assertIn('bash scripts/ci_test.sh --coverage --reuse-build', bcs_job)
-        self.assertEqual(bcs_job.count('python3 scripts/ci_contract_test.py'), 16)
+        self.assertEqual(bcs_job.count('python3 scripts/ci_contract_test.py'), 14)
         self.assertNotIn('run: cargo test ', bcs_job)
         for inventory in ['edge-authority scenarios=64', 'provider-lifecycle scenarios=30',
-                          'group-authorization scenarios=9', 'session-authorization scenarios=6',
-                          'directed-mysql-gate=lifecycle completed',
-                          'directed-mysql-gate=cross-writer scenarios=32']:
+                          'group-authorization scenarios=9', 'session-authorization scenarios=6']:
             self.assertEqual(bcs_job.count(inventory), 1)
         for gate in ['--pass-rate-min 100', '--overall-line-min 87', '--changed-line-min 85',
                      '--changed-line-min-lines 51']:
