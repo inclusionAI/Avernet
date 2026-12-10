@@ -1,6 +1,6 @@
 import { Badge } from '@/components/ui';
 import type { TodoRecord } from '@/domain/todos/models';
-import { TODO_STATUS_CLASS, TODO_STATUS_LABEL } from '@/domain/todos/status';
+import { TODO_STATUS_CLASS, todoStatusLabel } from '@/domain/todos/status';
 import { cn } from '@/utils/cn';
 import { TodoDetailItem } from './TodoDetailPrimitives';
 
@@ -56,7 +56,7 @@ export function TodoDetailSidebar({ todo, currentSpaceName }: TodoDetailSidebarP
             label="状态"
             value={
               <Badge className={cn('border-0 px-1.5 py-0.5 text-[10px]', TODO_STATUS_CLASS[todo.status])}>
-                {TODO_STATUS_LABEL[todo.status]}
+                {todoStatusLabel(todo)}
               </Badge>
             }
           />
