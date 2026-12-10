@@ -272,3 +272,9 @@ and `apps/gateway/configs/schemas/bcn.internal.openapi.json` must be regenerated
 from these contracts when Gateway consumers need updated BCN API JSON. The
 candidate YAML is reviewed before implementation;
 compatibility checks compare later revisions against an approved baseline.
+
+## Directed edge Java SDK model
+
+[`edges/directed/v1/README.md`](edges/directed/v1/README.md) defines the additive
+SDK proto and its mapping to the existing bodyless directed REST operations.
+The bcnlib facade/client consume that model; no Triple server is published.
