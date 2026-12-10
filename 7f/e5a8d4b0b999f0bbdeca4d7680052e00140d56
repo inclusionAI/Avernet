@@ -1,0 +1,55 @@
+src/ecb/tests/infrastructure/task_benchmark/task_monitor/test_task_monitor_source.py
+  s_a5b1c64091353d::t_830794bb996fe8 232-244
+src/ecb/tests/infrastructure/task_benchmark/task_monitor/test_task_monitor_fact_store.py
+  s_a5b1c64091353d::t_b8fc7dd89bc6da 165-166
+  s_a5b1c64091353d::t_5f5563a02877b4 85-86
+  s_a5b1c64091353d::t_2642d51bd449ee 83-84,87-88,164,222-224
+  s_a5b1c64091353d::t_2973d3f9e87bb4 97,167
+  s_a5b1c64091353d::t_54df6457bd6ce7 98-99
+  s_a5b1c64091353d::t_89462ce5edd276 225
+src/ecb/ecb/infrastructure/task_benchmark/task_monitor/fact_store.py
+  s_a5b1c64091353d::t_386aa020111f52 122,133,139,142-144,181,183,189,202
+src/ecb/tests/application/task_benchmark/task_monitor/test_task_monitor_service.py
+  s_a5b1c64091353d::t_b8fc7dd89bc6da 104
+  s_a5b1c64091353d::t_386aa020111f52 27,293-297
+  s_a5b1c64091353d::t_5f5563a02877b4 276-282
+src/ecb/ecb/application/task_benchmark/task_monitor/service.py
+  s_a5b1c64091353d::t_386aa020111f52 186
+src/ecb/ecb/infrastructure/database/migrations/V036__task_monitor_session_task_created_at.sql
+  s_a5b1c64091353d::t_386aa020111f52 1,3,5-12
+  s_a5b1c64091353d::t_0e160180dd1267 2
+  s_a5b1c64091353d::t_dee05d38430f84 4,13-15
+src/ecb/ecb/infrastructure/task_benchmark/task_monitor/source.py
+  s_a5b1c64091353d::t_386aa020111f52 212,224
+src/ecb/ecb/domain/task_benchmark/task_monitor/models.py
+  s_a5b1c64091353d::t_386aa020111f52 46,56
+src/ecb/docs/task_benchmark/TASK_MONITOR.md
+  s_a5b1c64091353d::t_386aa020111f52 10-11,73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7fe5a8d4b0b999f0bbdeca4d7680052e00140d56",
+  "prompts": {},
+  "sessions": {
+    "s_a5b1c64091353d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e88-ab6d-72d2-b012-1475d61b6e6b",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0e160180dd1267": 9,
+    "t_2642d51bd449ee": 9,
+    "t_2973d3f9e87bb4": 9,
+    "t_386aa020111f52": 9,
+    "t_54df6457bd6ce7": 9,
+    "t_5f5563a02877b4": 9,
+    "t_830794bb996fe8": 9,
+    "t_b8fc7dd89bc6da": 9,
+    "t_dee05d38430f84": 9
+  }
+}

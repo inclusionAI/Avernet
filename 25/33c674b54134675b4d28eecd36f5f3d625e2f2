@@ -1,0 +1,21 @@
+engine/docker/arca-openclaw/opt/bin/prepare_skills_pool.py
+  s_6a65e1215daa61::t_bb3210fa67b0da 399-407
+engine/docker/arca-openclaw/tests/test_prepare_skills_pool.py
+  s_6a65e1215daa61::t_01c0ab05a5ba49 968-998
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2533c674b54134675b4d28eecd36f5f3d625e2f2",
+  "prompts": {},
+  "sessions": {
+    "s_6a65e1215daa61": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "432eb123-20cf-43d5-ba1d-2bb5a3a95c38",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
