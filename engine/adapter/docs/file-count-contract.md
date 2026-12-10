@@ -93,6 +93,17 @@ Contract tests: `api/tests/test_shared_file_count.py` exercises real HTTP compos
 `POST /api/file/count` accepts one saved build-ignore snapshot as JSON. It uses
 exactly the same authentication, FILE_LIST capability, concurrency limit,
 timeout and confined scanner as raw GET counting. Raw traversal semantics are unchanged; both modes now include explicit budget/completion fields.
+Effective scans reuse one four-thread metadata reader pool within the existing
+isolated worker; raw scans remain serial. Exclusions are filtered before stat,
+and batches contain at most four tasks. Each batch drains before directory
+recursion or descriptor cleanup, including on failure. The coordinator alone
+updates total/local checkpoints; an observed metadata error is committed before
+waiting for any blocked reader, so deadline cleanup cannot hide that error.
+A partial result contains only confirmed coordinator progress, not prefetched
+metadata, and is not guaranteed to match a serial scan's partial count.
+Scan-completed diagnostics include `scan_workers` (the metadata concurrency
+limit, four for effective and one for raw); the HTTP response is unchanged.
+
 
 ```bash
 curl -X POST "$ENGINE_URL/api/file/count" \
