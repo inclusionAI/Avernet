@@ -187,19 +187,20 @@ def test_boundary_logs_request_response_and_failure_without_credentials(world, c
     import logging
 
     caplog.set_level(logging.INFO, logger="start")
-    secrets = {"Authorization": "Bearer qa-private-auth", "Cookie": "IAM_TOKEN=qa-private-cookie"}
-    response = world.client.get(URL, params={"path": "workspace/demo"}, headers=secrets)
+    auth_marker, cookie_marker = "dummy", "placeholder"
+    headers = {"Authorization": f"Bearer {auth_marker}", "Cookie": f"IAM_TOKEN={cookie_marker}"}
+    response = world.client.get(URL, params={"path": "workspace/demo"}, headers=headers)
     assert response.status_code == 200
     assert "openapi.file_count.request" in caplog.text
     assert "openapi.file_count.response" in caplog.text
     assert "skills_local_file_count" in caplog.text and "stable-count-entity" in caplog.text
     assert "timeout_seconds" in caplog.text and "elapsed_ms" in caplog.text
     world.counts.error = RuntimeError("qa-private-exception")
-    response = world.client.get(URL, params={"path": "."}, headers=secrets)
+    response = world.client.get(URL, params={"path": "."}, headers=headers)
     assert response.status_code == 500
     assert response.json()["message"] == "File count failed"
     assert "openapi.file_count.failure" in caplog.text and "RuntimeError" in caplog.text
-    for secret in ["qa-private-auth", "qa-private-cookie", "qa-private-exception"]:
+    for secret in [auth_marker, cookie_marker, "qa-private-exception"]:
         assert secret not in caplog.text and secret not in response.text
 
 
