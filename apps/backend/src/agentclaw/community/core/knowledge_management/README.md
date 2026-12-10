@@ -219,7 +219,7 @@ clients switch to this additive endpoint.
 
 ### Browser identity composition
 
-Knowledge management, content and Bot-knowledge HTTP routes use
+Space knowledge-base lifecycle, knowledge management, content and Bot-knowledge HTTP routes use
 `get_knowledge_user` with the qualified `KnowledgeAuthPlugin` binding.
 `KnowledgeManagementModule` defaults that binding to the existing `AuthPlugin`;
 ordinary deployments retain their current authentication behavior. A deployment
