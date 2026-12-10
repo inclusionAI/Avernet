@@ -129,6 +129,90 @@ async def test_get_session_messages_quotes_engine_session_ids():
     assert messages == [{"role": "assistant"}]
 
 
+class HttpxCallingException(Exception):
+    """Model ant_baselib's tracer wrapper without importing it."""
+
+
+def _tracer_buildup(request: httpx.Request) -> None:
+    """Model a patched client re-raising transport failures as a plain wrapper."""
+    failure = httpx.ReadTimeout("private transport detail", request=request)
+    raise HttpxCallingException("Error in httpx send hook") from failure
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "wrapper_shape",
+    ["direct_cause", "nested_cause", "without_http_cause", "unrelated_failure"],
+)
+async def test_request_classifies_tracer_wrapped_transport_failures(wrapper_shape):
+    if wrapper_shape == "direct_cause":
+
+        def handler(request: httpx.Request):
+            _tracer_buildup(request)
+
+    elif wrapper_shape == "nested_cause":
+
+        def handler(request: httpx.Request):
+            failure = httpx.ReadTimeout("private transport detail", request=request)
+            inner = HttpxCallingException("inner hook wrapper")
+            inner.__cause__ = failure
+            raise HttpxCallingException("Error in httpx send hook") from inner
+
+    elif wrapper_shape == "without_http_cause":
+
+        def handler(request: httpx.Request):
+            raise HttpxCallingException("Error in httpx send hook")
+
+    else:
+
+        def handler(request: httpx.Request):
+            raise ValueError("private non-transport failure")
+
+    client = delivery(handler)
+    if wrapper_shape in ("without_http_cause", "unrelated_failure"):
+        with pytest.raises((HttpxCallingException, ValueError)):
+            await client.get_session_messages("session-1", limit=1)
+        return
+    with pytest.raises(OpenApiBotError) as caught:
+        await client.get_session_messages("session-1", limit=1)
+    assert str(caught.value) == "BaaS Open-API transport failed"
+    assert isinstance(caught.value.__cause__, httpx.ReadTimeout)
+
+
+@pytest.mark.asyncio
+async def test_send_message_recovers_when_tracer_wraps_a_transient_transport_failure(
+    monkeypatch,
+):
+    from unittest.mock import AsyncMock
+
+    from agentclaw.community.core.task.context_collab.l1_interoperate_deliver import (
+        openapi_bot_delivery,
+    )
+
+    monkeypatch.setattr(openapi_bot_delivery.asyncio, "sleep", AsyncMock())
+    attempts = []
+
+    def handler(request: httpx.Request):
+        if request.url.path.endswith("/messages") and request.method == "POST":
+            attempts.append(request)
+            if len(attempts) == 1:
+                _tracer_buildup(request)
+            return httpx.Response(
+                200,
+                json={
+                    "code": 0,
+                    "data": {"message_id": "run-2", "session_id": "session-2"},
+                },
+            )
+        raise AssertionError("unexpected path")
+
+    result = await delivery(handler).send_message(
+        bot_id="worker:owner", message="retry me", metadata={}
+    )
+    assert result.run_id == "run-2"
+    assert len(attempts) == 2
+
+
 @pytest.mark.asyncio
 async def test_cancel_run_requires_baas_acceptance():
     def handler(request: httpx.Request) -> httpx.Response:
