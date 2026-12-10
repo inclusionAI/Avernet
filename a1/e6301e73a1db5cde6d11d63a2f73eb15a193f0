@@ -1,0 +1,16 @@
+apps/backend/src/agentclaw/corp/core/default_env_bot/eval_env_isolated_sandbox.py
+  h_8cf115709f234f 184
+apps/backend/tests/corp/core/default_env_bot/test_eval_draft_build.py
+  h_8cf115709f234f 2129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a1e6301e73a1db5cde6d11d63a2f73eb15a193f0",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}
