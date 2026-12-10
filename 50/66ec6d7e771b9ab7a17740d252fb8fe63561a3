@@ -1,0 +1,69 @@
+apps/backend/src/agentclaw/community/core/acli_clis/managed_delivery.py
+  s_5f44c377ba3542::t_e58221ce3fa1dd 76
+apps/backend/tests/community/core/acli_clis/test_arca_port.py
+  s_5f44c377ba3542::t_357dd0ea5b3711 171,177-179
+engine/adapter/src/engine/community/api/cli/acli.py
+  s_5f44c377ba3542::t_14212dae021de0 31-32,34-37,180,191
+  s_5f44c377ba3542::t_16e2a9395924f5 33,63
+engine/adapter/src/engine/community/core/acli/tests/test_runner.py
+  s_5f44c377ba3542::t_b06b60020f0e9b 216-220,222-251,440,444-446,449,452-454
+  s_5f44c377ba3542::t_16e2a9395924f5 17,221
+apps/backend/tests/community/endpoints/test_acli_clis_router.py
+  s_5f44c377ba3542::t_357dd0ea5b3711 29,271-293
+  s_5f44c377ba3542::t_bfba21cfed680e 294-295
+engine/adapter/src/engine/community/core/acli/runner.py
+  s_5f44c377ba3542::t_14212dae021de0 38,100,106,163-166,168-171,206-207,214-219,222,271,273-276,287-300,304-308
+  s_5f44c377ba3542::t_16e2a9395924f5 202,220-221,303
+  s_5f44c377ba3542::t_e58221ce3fa1dd 309
+apps/backend/src/agentclaw/community/core/acli_clis/port.py
+  s_5f44c377ba3542::t_e58221ce3fa1dd 25,51,74,111
+engine/adapter/README.md
+  s_5f44c377ba3542::t_e58221ce3fa1dd 97-105
+engine/adapter/src/engine/community/api/tests/test_cli_acli_router.py
+  s_5f44c377ba3542::t_cff61217cb826c 257,259,265-266,271-273,279-280
+  s_5f44c377ba3542::t_b06b60020f0e9b 264,267
+apps/backend/src/agentclaw/community/core/acli_clis/tasks.py
+  s_5f44c377ba3542::t_e58221ce3fa1dd 150
+apps/backend/src/agentclaw/community/core/acli_clis/service.py
+  s_5f44c377ba3542::t_e58221ce3fa1dd 161-162,188,213
+apps/backend/src/agentclaw/community/core/acli_clis/arca_port.py
+  s_5f44c377ba3542::t_e58221ce3fa1dd 125
+apps/backend/src/agentclaw/community/core/acli_clis/README.md
+  s_5f44c377ba3542::t_e58221ce3fa1dd 23-26,45-48
+engine/adapter/src/engine/community/core/acli/tests/test_snapshot.py
+  s_5f44c377ba3542::t_16e2a9395924f5 140
+  s_5f44c377ba3542::t_b06b60020f0e9b 37,123-139,141-149
+  s_5f44c377ba3542::t_6f4c5d040db662 150-151
+engine/adapter/src/engine/community/config.py
+  s_5f44c377ba3542::t_16e2a9395924f5 49
+  s_5f44c377ba3542::t_14212dae021de0 47-48
+apps/backend/tests/community/core/acli_clis/test_tasks.py
+  s_5f44c377ba3542::t_357dd0ea5b3711 18,141-145,147-158
+  s_5f44c377ba3542::t_bea0885ea498e1 146,159
+  s_5f44c377ba3542::t_4d1633be3d6e8c 160-161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5066ec6d7e771b9ab7a17740d252fb8fe63561a3",
+  "prompts": {},
+  "sessions": {
+    "s_5f44c377ba3542": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fc0-5861-72d2-89a2-83450769a7cd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_14212dae021de0": 1,
+    "t_16e2a9395924f5": 1,
+    "t_357dd0ea5b3711": 1,
+    "t_b06b60020f0e9b": 1,
+    "t_bea0885ea498e1": 1,
+    "t_cff61217cb826c": 1,
+    "t_e58221ce3fa1dd": 1
+  }
+}
