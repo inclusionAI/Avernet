@@ -2,8 +2,8 @@
 
 契约(2026-12-10 与前端对齐):
 - 仅登录态门槛,不按 owner/collaborator 过滤——补名对象常为非本人 Bot;
-- 白名单展示字段 + ``ext`` 整包(并平铺 is_domain_bot);entity_id、
-  engine_types、device/binding 仍永不透出;
+- 白名单展示字段;ext **不整包返回**,仅平铺 ``is_domain_bot``/``arch_domain``
+  两个展示键;entity_id、engine_types、device/binding 仍永不透出;
 - 解析不到的 id(不存在/软删/跨环境租户)缺席 items,调用方回落裸 botId;
 - bot_ids 去重后 ≤100,空列表/超限 400。
 """
@@ -45,7 +45,7 @@ def _seed_bots_for_meta(world):
         "template_type": "architect",
         "active_engine": "claude_code",
         "owner_name": "子贱",
-        "ext": {"is_domain_bot": True},
+        "ext": {"is_domain_bot": True, "arch_domain": "智能研发"},
     })
     bot_repo.insert({
         **base,
@@ -78,12 +78,16 @@ def _assert_meta_projection(response, world):
     assert arch["bot_desc"] is None, "bot_desc must be projected (nullable)"
     assert arch["gmt_create"], "gmt_create must be projected"
     assert items["bot_app"]["is_domain_bot"] is False
-    assert arch["ext"] == {"is_domain_bot": True}, "ext must round-trip as-is"
+    assert items["bot_app"].get("arch_domain") is None, (
+        "non-domain bot has no arch_domain"
+    )
+    assert arch["arch_domain"] == "智能研发", "ext.arch_domain must be lifted"
     forbidden = {
         "entity_id": None,
         "engine_types": None,
         "device_id": None,
         "binding_id": None,
+        "ext": None,
     }
     for bot in items.values():
         for field in forbidden:

@@ -1840,9 +1840,10 @@ async def get_bots_meta_by_ids(
     GET /api/bots/by-ids?bot_ids=id1,id2,…
 
     直读 ac_bots,仅登录态门槛(补名对象常为非本人 Bot);只回白名单展示
-    字段,不含 entity_id、engine_types、engine_paths、device/binding。
-    ``ext`` 整包返回并平铺 ``is_domain_bot``(使用方裁决 2026-12-10)。
-    解析不到的 id 缺席 items,由调用方回落裸 botId。
+    字段,不含 entity_id、engine_types、engine_paths、device/binding 和
+    ext 整包——ext 仅平铺 ``is_domain_bot`` 与 ``arch_domain`` 两个展示键
+    (使用方裁决 2026-12-10)。解析不到的 id 缺席 items,由调用方回落裸
+    botId。
 
     Response:
     {
@@ -1852,9 +1853,9 @@ async def get_bots_meta_by_ids(
             "items": [{"bot_id": "…", "bot_name": "…", "bot_desc": "…",
                        "bot_type": "personal", "template_type": "architect",
                        "owner_id": "…", "space_id": 123, "is_domain_bot": true,
-                       "status": "ACTIVE", "owner_name": "花名",
-                       "active_engine": "claude_code", "gmt_create": "…",
-                       "ext": {"is_domain_bot": true}}]
+                       "arch_domain": "智能研发", "status": "ACTIVE",
+                       "owner_name": "花名", "active_engine": "claude_code",
+                       "gmt_create": "…"}]
         }
     }
     """
