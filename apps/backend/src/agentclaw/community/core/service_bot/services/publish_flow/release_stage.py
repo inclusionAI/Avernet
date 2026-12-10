@@ -168,6 +168,8 @@ class ReleaseStageRunner:
         operator: str,
         migration_path: str,
         bot: dict,
+        *,
+        device_count: int = 1,
     ) -> PublishFlowResult:
         """First release (create a new Bot). teclaw uses non-mounted delivery of the
         frozen artifact, routed by release_async according to the container provider.
@@ -195,7 +197,7 @@ class ReleaseStageRunner:
                 bot=bot,
                 user_id=owner_id,
                 migration_path=migration_path,
-                device_count=1,
+                device_count=device_count,
                 publish_stage=spec.stage,
                 # TODO(totalfrank): this still isn't fully provider-agnostic — the
                 # downstream (release_async / build service) branches on the container

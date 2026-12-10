@@ -68,6 +68,9 @@ from agentclaw.community.core.service_bot.services.publish_flow.restart_mixin im
 from agentclaw.community.core.service_bot.services.publish_flow.scale_mixin import (
     ScaleMixin,
 )
+from agentclaw.community.core.service_bot.services.publish_flow.lossless_release_mixin import (
+    LosslessReleaseMixin,
+)
 from agentclaw.community.core.service_bot.services.publish_flow.stage_status_mixin import (
     StageStatusMixin,
 )
@@ -158,6 +161,7 @@ class PublishFlowService(
     ProgressSyncMixin,
     RestartMixin,
     ScaleMixin,
+    LosslessReleaseMixin,
     StageStatusMixin,
     RollbackOpsMixin,
     BaasPublishOpsMixin,

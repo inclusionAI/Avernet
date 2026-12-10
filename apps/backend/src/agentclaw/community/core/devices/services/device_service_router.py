@@ -836,7 +836,11 @@ class DeviceServiceRouter(DeviceProviderRouterMixin, DeviceService):
                 bot_id=bot_id, default_tag=default_tag,
             )
         else:
-            binding_id = self._instance_service()._resolve_binding_id_by_bot_id(bot_id)
+            # Pass the caller identity so a lossless release can keep each caller
+            # on one version during a staged percentage rollout.
+            binding_id = self._instance_service()._resolve_binding_id_by_bot_id(
+                bot_id, traffic_key=getattr(operator, "staff_id", None)
+            )
         return self.get_device_connection(
             binding_id=binding_id,
             operator=operator,

@@ -923,6 +923,9 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         self,
         publish_id: int,
         owner_id: str,
+        *,
+        lossless: bool = False,
+        lossless_stages: list[int] | None = None,
     ) -> BotPublishRecord:
         """升级发布单，基于成功发布的版本创建新草稿。
 
@@ -999,7 +1002,27 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
         # 必须由新草稿自己的发布流程重新生成。ARCA 的 ext 没有 config_artifact，
         # 故天然为空（行为不变），无需按 provider 分支。
         prior_artifact = (original.ext or {}).get("config_artifact")
-        new_ext = {"config_artifact": prior_artifact} if prior_artifact else None
+        new_ext: dict = {}
+        if prior_artifact:
+            new_ext["config_artifact"] = prior_artifact
+        if lossless:
+            from agentclaw.community.core.service_bot.services.lossless_release_routing import (
+                LOSSLESS_RELEASE_KEY,
+                STATE_PENDING,
+                normalize_stages,
+            )
+
+            try:
+                stages = normalize_stages(lossless_stages)
+            except ValueError as exc:
+                raise BotPublishServiceError(str(exc)) from exc
+            new_ext[LOSSLESS_RELEASE_KEY] = {
+                "enabled": True,
+                "state": STATE_PENDING,
+                "stages": stages,
+                "traffic_percent": 0,
+            }
+        new_ext = new_ext or None
         new_record = self.create_publish(
             source_bot_pk=original.source_bot_pk,
             source_bot_id=original.source_bot_id,

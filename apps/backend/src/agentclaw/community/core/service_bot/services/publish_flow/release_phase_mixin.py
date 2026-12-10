@@ -84,6 +84,30 @@ class ReleasePhaseMixin:
                 raise PublishFlowServiceError(f"Bot does not exist: {bot_id}")
 
             # ===== Core logic: provider-aware reuse-vs-recreate decision =====
+            # A lossless release is an explicit opt-in on the upgrade draft: the
+            # new version is created as a *new* bot while the previous bot keeps
+            # serving, and traffic is shifted by the canary control API.  It must
+            # never fall through to the in-place upgrade decision below.
+            if self._should_use_lossless_release(publish_record):
+                old_bot_uuid, old_binding_id = self._resolve_online_reuse_target(
+                    publish_record
+                )
+                if old_bot_uuid and old_binding_id:
+                    return await self._execute_lossless_release(
+                        publish_record=publish_record,
+                        operator=operator,
+                        migration_path=migration_path,
+                        bot=bot,
+                        old_bot_uuid=old_bot_uuid,
+                        old_binding_id=old_binding_id,
+                    )
+                logger.warning(
+                    "[PublishFlowService] lossless requested but no previous "
+                    "online bot was resolved; falling back to first release: "
+                    "publish_id=%s",
+                    publish_id,
+                )
+
             # One shared decision (see UpgradeResolutionMixin._decide_online_deploy):
             # reuse the existing bot in place when it is live/rebuildable, else
             # create a fresh one — retiring the superseded bot first when it would

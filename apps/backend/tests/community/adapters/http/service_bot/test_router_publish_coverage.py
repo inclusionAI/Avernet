@@ -230,7 +230,9 @@ async def test_upgrade_publish_success_and_errors(caplog):
     assert "service_bot.upgrade.response" in caplog.text
     assert "draft_id=2 draft_status=draft version=2 last_pub_id=1" in caplog.text
     assert sentinel not in caplog.text
-    service.upgrade_publish.assert_called_once_with(publish_id=1, owner_id="u1")
+    service.upgrade_publish.assert_called_once_with(
+        publish_id=1, owner_id="u1", lossless=False, lossless_stages=None
+    )
 
     resp = await router_publish.upgrade_publish(request=req, user=_ANON, publish_service=service)
     assert_error(resp, 400, "无法获取用户信息")

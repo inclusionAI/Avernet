@@ -31,6 +31,25 @@ class CreateFirstPublishRequest(BaseModel):
 class UpgradePublishRequest(BaseModel):
     """升级发布单请求."""
     publish_id: int = Field(..., description="原发布单 ID")
+    lossless: bool = Field(
+        default=False,
+        description="无损发布:新版本实例与旧版本并存,按比例分阶段切流后再回收旧版本",
+    )
+    lossless_stages: Optional[list[int]] = Field(
+        default=None,
+        description="无损发布切流档位(严格递增、最后一档必须为 100),缺省 10/50/100",
+    )
+
+
+class LosslessAdvanceRequest(BaseModel):
+    """无损发布推进切流请求."""
+
+    target_percent: Optional[int] = Field(
+        default=None,
+        ge=1,
+        le=100,
+        description="目标流量百分比;不传则使用下一预设档位",
+    )
 
 
 class UpdatePublishStatusRequest(BaseModel):
