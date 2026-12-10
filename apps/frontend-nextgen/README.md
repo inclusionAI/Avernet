@@ -831,11 +831,12 @@ and [editor save/publish boundaries](docs/task-escort-authoring.md).
 
 ## Todo platform-auto creation
 
-The Lab Todo creation dialog offers an unchecked-by-default “平台代理” checkbox.
-Selecting it disables the executor selector and submits `mode=platform_auto`
+The Lab Todo creation dialog offers an unchecked-by-default “平台代理” checkbox
+only in the PRE runtime environment. Selecting it disables the executor selector
+and submits `mode=platform_auto`
 without an executor or Bot ID, retaining the selected responsible Human. It can
 be used even when no BotTeam is available; reopening the dialog resets it.
-Ordinary creation keeps its existing executor payload. Lists and details label
+Other runtime environments keep ordinary executor creation. Lists and details label
 these tasks “平台代理”. The backend persists and asynchronously decides the
 collaboration mode; the UI does not call the assistant or infer a mode itself.
 See the [backend delegation contract](../backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#todo-platform-auto-delegation)
