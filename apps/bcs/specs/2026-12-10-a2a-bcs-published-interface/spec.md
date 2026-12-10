@@ -110,7 +110,7 @@ protocol_version = "1.0"
 # protocol_binding = "JSONRPC"
 # protocol_version = "1.0"
 
-# Gateway 将来支持 gRPC 时，在 active 中增加一条：
+# Gateway 将来支持 gRPC 时，在 active 中增加一条（tenant 的用法以届时 Gateway 的设计为准）：
 # [[a2a_card_bcs_interfaces.active]]
 # url = "https://bcs-grpc.example.com:443"
 # protocol_binding = "GRPC"
@@ -119,6 +119,15 @@ protocol_version = "1.0"
 ```
 
 `previous` 的条目格式与 `active` 完全相同：改地址时把整条从 `active` 挪到 `previous`，只改表头。识别旧地址只看 `url`，其余字段只做格式校验。
+
+**`tenant` 的取值**：可选。当前 JSONRPC Gateway 的条目不填。
+
+- A2A 1.0 中接口的 `tenant` 表示调用方发请求时要带上的租户标识，用于多个 Agent 共用同一个 URL 的场景。
+- 当前 Gateway 按 URL 路径 `/a2a/agents/{target}` 识别目标 bot，不读请求里的 `tenant`。
+  Gateway 内部的 `GatewayCaller.tenant` 由宿主鉴权层根据调用方身份设置，表示调用方的租户，和接口上的 `tenant` 不是一回事。
+- Gateway 自己的 AgentCard 也不带 `tenant`
+  （[`card.rs`](../../crates/adapters/http/bcs-dist-gateway-http/src/card.rs) 中的 `AgentInterface::new(url, "JSONRPC")`）。
+- 只有多个 bot 共用同一个 URL 时（例如将来的 gRPC），才需要用 `tenant = "{bot_id}"` 区分目标 bot。
 
 `bcs-config-pre.toml` 结构相同，填写预发环境自己的地址。
 
