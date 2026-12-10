@@ -1,6 +1,7 @@
 """Bot restart (re-deploy) operations, mixed into PublishFlowService."""
 from __future__ import annotations
 
+import copy
 from functools import partial
 
 from agentclaw.community.core.bot_management.engines.registry import (
@@ -17,6 +18,9 @@ from agentclaw.community.core.service_bot.repository.models import (
 from agentclaw.community.core.service_bot.services.deploy.service_publish_env import (
     service_publish_extra_envs,
     service_publish_template_config,
+)
+from agentclaw.community.core.service_bot.services.bot_publish_service import (
+    PublishNotFoundError,
 )
 from agentclaw.community.core.service_bot.services.publish_flow.errors import (
     PublishFlowServiceError,
@@ -98,6 +102,73 @@ class RestartMixin:
             if op is not None and op.state not in terminal:
                 return False
         return True
+
+    def _park_to_deploying(self, publish_id: int, *, source_status: PublishStatus) -> None:
+        """Park a publish record at its 部署中 (deploying) wait state so a
+        restart in flight surfaces 部署中 on the UI while BaaS re-deploys.
+
+        Maps the restart's stable terminal to the *_PUB wait state that precedes
+        it (ONLINE stage: SUCCESS -> ONLINE_PUB; VERIFY stage:
+        VALIDATING -> VALIDATE_PUB); ``sync_restart_progress``'s stable branch
+        writes the terminal back (ONLINE_PUB -> SUCCESS / VALIDATE_PUB ->
+        VALIDATING) on BaaS SUCCESS, or marks FAILED on BaaS failure.
+
+        Called from ``execute_restart`` (the upgrade/_issue path) and
+        ``_recreate_restart_target`` (and the dangling-recreate short-circuit)
+        so every restart leg surfaces 部署中 regardless of whether the target
+        was upgraded in place or recreated.
+
+        CAS-miss safe (idempotent): ``_update_publish_status`` raises
+        ``PublishNotFoundError`` on a zero-row conditional update (not a silent
+        no-op), so a redelivered RESTART_TASK or a concurrent /restart_status
+        observer that already parked/advanced the record would otherwise surface
+        as a 500. Catch, re-read: if the status already left the stable terminal
+        (parked or terminal) treat it as already-reconciled and return — the
+        restart poll ``sync_restart_progress`` drives the rest. Only a genuinely
+        missing record re-raises.
+
+        ``ext`` is the WRITTEN blob (CAS-guarded against the ``expected_ext``
+        snapshot), so this passes the record's current ext through unchanged — a
+        status-only transition that preserves binding/restart markers (do NOT
+        pass ``ext={}``; that would clobber them).
+        """
+        if source_status == PublishStatus.SUCCESS:
+            target_status = PublishStatus.ONLINE_PUB
+        elif source_status == PublishStatus.VALIDATING:
+            target_status = PublishStatus.VALIDATE_PUB
+        else:
+            # Not a restartable-stable source (e.g. already parked). Nothing to
+            # park; the poll's stable branch owns ongoing terminal handling.
+            logger.info(
+                "[PublishFlowService._park_to_deploying] skip park: "
+                "publish_id=%s source_status=%s", publish_id, source_status,
+            )
+            return
+        record = self._publish_service.get_publish_by_id(publish_id)
+        if record is None:
+            return
+        current_ext = record.ext or {}
+        try:
+            self._update_publish_status(
+                publish_id=publish_id,
+                target_status=target_status,
+                source_status=source_status,
+                ext=current_ext,
+                expected_ext=copy.deepcopy(current_ext),
+            )
+            logger.info(
+                "[PublishFlowService._park_to_deploying] parked %s -> %s: "
+                "publish_id=%s", source_status.value, target_status.value, publish_id,
+            )
+        except PublishNotFoundError:
+            reconciled = self._publish_service.get_publish_by_id(publish_id)
+            if reconciled is None:
+                raise
+            logger.info(
+                "[PublishFlowService._park_to_deploying] CAS miss, already "
+                "reconciled: publish_id=%s current_status=%s",
+                publish_id, reconciled.status,
+            )
 
     def restart_bot(
         self,
@@ -552,6 +623,16 @@ class RestartMixin:
                     "publish_id=%s error=%s", publish_id, save_error,
                 )
 
+            # Park at 部署中 (ONLINE_PUB for online / VALIDATE_PUB for verify) so
+            # the UI shows 部署中 while BaaS re-deploys. sync_restart_progress's
+            # stable branch writes the terminal back on BaaS SUCCESS/FAILED (it
+            # never reaches _handle_sync_success, whose supersede/destroy belong
+            # to a new-version publish, because advance_publish_progress's
+            # restarting-marker redirect sends stale progress polls to it too).
+            self._park_to_deploying(
+                publish_id, source_status=PublishStatus(publish_record.status),
+            )
+
             self._operation_runner.complete_operation(op)
             logger.info(
                 "[PublishFlowService.execute_restart] restart submitted: bot_uuid=%s "
@@ -612,6 +693,19 @@ class RestartMixin:
             publish_id, stage_enum.value, op.id, op.baas_publish_id,
         )
         self._operation_runner.complete_operation(op)
+        # Park at 部署中 for the dangling-resume edge case: the original recreate's
+        # ext write (binding/publish/restart.<stage>) ran before the crash, but the
+        # parking CAS (added in _recreate_restart_target after that write) did not.
+        # Without this, a crash-resumed recreate would never surface 部署中 (the
+        # record stays SUCCESS/VALIDATING while BaaS re-deploys). Source status is
+        # read fresh here (this short-circuit does not enter _recreate_restart_target,
+        # so no publish_record is in scope); _park_to_deploying no-ops if the record
+        # was already parked/advanced by a concurrent reconciler.
+        dangling_record = self._publish_service.get_publish_by_id(publish_id)
+        if dangling_record is not None:
+            self._park_to_deploying(
+                publish_id, source_status=PublishStatus(dangling_record.status),
+            )
         return op.baas_publish_id
 
     async def _recreate_restart_target(
@@ -648,9 +742,16 @@ class RestartMixin:
         one write: binding/publish are the release read handles, and
         ``restart.<stage>`` keeps ``sync_restart_progress`` working — after the
         RESTART op's abandonment the ledger holds no restart workflow id, so
-        the sync falls back to that ext marker. The record's status is not
-        touched (a restart runs at SUCCESS / *_PUB; there is no transition
-        here)."""
+        the sync falls back to that ext marker. The record is parked at its
+        部署中 wait state (ONLINE_PUB for online / VALIDATE_PUB for verify) to
+        surface 部署中 while BaaS runs the FIRST_RELEASE;
+        ``sync_restart_progress``'s stable branch writes the terminal back
+        (ONLINE_PUB -> SUCCESS / VALIDATE_PUB -> VALIDATING) and activates the
+        freshly-minted PENDING binding on BaaS SUCCESS, or marks FAILED on
+        failure — it never reaches ``_handle_sync_success`` (supersede/destroy
+        belong to a new-version publish), because ``advance_publish_progress``'s
+        restarting-marker redirect keeps stale progress polls on the restart
+        path."""
         async def _issue():
             return await self._build_service.release_async(
                 bot=bot,
@@ -696,6 +797,18 @@ class RestartMixin:
             latest_ext.setdefault("restart", {})[stage_enum.value] = recreate_publish_id
 
         self._mutate_and_update_ext(publish_id=publish_id, mutator=_mutate)
+
+        # Park at 部署中 so this recreate leg also surfaces 部署中 (same as the
+        # upgrade/_issue path): the recreate re-deploys this record's version as a
+        # fresh bot, and the UI must read 部署中 while BaaS runs the FIRST_RELEASE.
+        # sync_restart_progress's stable branch (driven off ext.restart.restarting
+        # + ext.restart.<stage>=recreate_publish_id written above) writes the
+        # terminal back and activates the freshly-minted PENDING binding; the
+        # advance_publish_progress restarting-redirect keeps stale progress polls
+        # out of _handle_sync_success.
+        self._park_to_deploying(
+            publish_id, source_status=PublishStatus(publish_record.status),
+        )
 
         self.refresh_publish_handle(binding_id, recreate_publish_id)
         self._operation_runner.complete_operation(op)
