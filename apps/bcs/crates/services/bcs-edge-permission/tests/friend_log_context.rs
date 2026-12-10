@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bcs_edge_permission::DbConnectService;
 use bcs_service_api::application::connect::{ConnectService, ConnectStatus};
 use bcs_service_api::port::{NoopFriendAuthSyncPort, NoopFriendConnectNotificationPort};
-use bcs_service_api::types::edge_log::*;
+use bcs_edge_log_context::*;
 use bcs_service_api::RequestAuthHeaders;
 #[path = "support/friend_auth.rs"]
 mod support;
@@ -41,10 +41,10 @@ async fn connect_approval_auto_grant_and_both_revoke_paths_retain_current_reques
     let logs: Vec<_> = events.iter().filter(|e| e["target"] == "bcs_edge_grants").collect();
     assert_eq!(logs.len(), 8);
     for (request, operation, subject_type, actor) in [
-        ("http-accept", "insert_grant", "user", "human_approver"),
-        ("http-revoke", "revoke_grant", "bot", "A"),
-        ("http-auto", "insert_grant", "bot", "A"),
-        ("http-owner", "revoke_relation_if_active", "user", "human_owner"),
+        ("http-accept", "decide_connect", "user", "human_approver"),
+        ("http-revoke", "revoke_friend_relation", "bot", "A"),
+        ("http-auto", "create_connect_requests", "bot", "A"),
+        ("http-owner", "revoke_friend_relation", "user", "human_owner"),
     ] {
         let matching: Vec<_> = logs.iter().filter(|e| e["fields"]["request_id"] == request).collect();
         assert_eq!(matching.len(), 2, "{request}: {logs:?}");
@@ -55,9 +55,33 @@ async fn connect_approval_auto_grant_and_both_revoke_paths_retain_current_reques
             assert_eq!(f["actor_id"], actor);
             assert_eq!(f["providerId"], "missing");
             assert_eq!(f["traceId"], format!("trace-{request}"));
-            assert_eq!(f["change"], if operation == "revoke_relation_if_active" { "revoked" } else { "unknown" });
+            assert_eq!(f["change"], if operation == "revoke_friend_relation" { "revoked" } else { "unknown" });
             assert!(!event.to_string().contains("do-not-log"));
         }
     }
     assert_eq!(current_edge_log_context(), EdgeLogContext::default());
+}
+
+#[tokio::test]
+async fn failed_and_replayed_connect_transactions_do_not_fabricate_grant_logs() {
+    use bcs_db_api::{DbPlugin, DbStatement};
+    let (edges, profiles, requests, bots, db) = support::assemble().await;
+    support::seed_bot(&db, "A", "OPEN").await;
+    support::seed_bot(&db, "C", "OPEN").await;
+    let service = DbConnectService::new(edges, profiles, requests, bots, None,
+        Arc::new(NoopFriendConnectNotificationPort), Arc::new(NoopFriendAuthSyncPort), "dev".into());
+    db.execute(DbStatement::new("CREATE TRIGGER fail_connect_edge BEFORE INSERT ON edge_grants BEGIN SELECT RAISE(ABORT, 'injected-failure'); END")).await.unwrap();
+    let (_, failed) = bcs_test_support::capture_request_logs("failed", async {
+        assert!(service.create_connect("A", "C", None, None).await.is_err());
+    }).await;
+    assert!(!failed.iter().any(|event| event["target"] == "bcs_edge_grants"));
+    db.execute(DbStatement::new("DROP TRIGGER fail_connect_edge")).await.unwrap();
+    let (_, granted) = bcs_test_support::capture_request_logs("grant", async {
+        assert_eq!(service.create_connect("A", "C", None, None).await.unwrap().status, ConnectStatus::Approved);
+    }).await;
+    assert_eq!(granted.iter().filter(|event| event["target"] == "bcs_edge_grants").count(), 2);
+    let (_, replay) = bcs_test_support::capture_request_logs("replay", async {
+        assert_eq!(service.create_connect("A", "C", None, None).await.unwrap().status, ConnectStatus::Approved);
+    }).await;
+    assert!(!replay.iter().any(|event| event["target"] == "bcs_edge_grants"));
 }

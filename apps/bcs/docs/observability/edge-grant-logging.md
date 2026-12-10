@@ -52,7 +52,8 @@ already names its authenticated user-ID slot `staff_no`; logging reuses that
 resolved ID without another lookup or employee mapping. Bot credentials are
 recorded as Bot identity, not as the Bot's owner.
 
-Both V1 friendship route families scope attribution after principal verification.
+The V1 friend-connections route scopes attribution after principal verification.
+The older V1 friendship route family was retired on `dev` and is not restored.
 Legacy create/accept/reject scope it after the existing token/ownership resolver;
 User management of a Bot retains the authenticated User as the caller. Directed
 management records the Provider only after successful active-Provider auth.
@@ -80,8 +81,11 @@ therefore still reports `missing`; this is not an exporter or sampling change.
   GET has no mutation outcome or DAL mutation event.
 - Shared `insert_grant` / `revoke_grant`: `unknown`. Affected rows alone cannot
   distinguish an UPSERT create, update, reactivation or replay across dialects.
-- `revoke_grant_if_active`: `revoked` on actual transition, otherwise `none`.
-- `revoke_relation_if_active`: one `revoked` record per actually revoked row.
+- Atomic Connect `create_connect_requests` / `decide_connect`: one `unknown`
+  UPSERT record per committed approval edge. Pending creation, decision losers,
+  negative decisions and duplicate replays do not produce edge-write events.
+- `revoke_friend_relation`: one `revoked` record per actually changed row;
+  a no-op produces no mutation event.
 - `absent`, `unchanged`, `none` are not new data mutations. `unknown` must not be
   counted as either a definite transition or definite no-op.
 
@@ -93,8 +97,24 @@ File output and DB commit are not jointly atomic; log failure cannot roll back
 an already committed authorization. These are operational observations, not a
 durable audit/CDC stream or evidence of atomicity for the entire friend workflow.
 
-Coverage is limited to the directed repository and shared `DbEdgeGrantStore`
-writers. Authority/lifecycle SQL elsewhere and external SQL do not automatically
+Coverage is limited to the directed repository, shared `DbEdgeGrantStore`
+writers and the atomic Connect approval writes in `DbPermissionRequestStore`. Authority/lifecycle SQL elsewhere and external SQL do not automatically
 emit these events. No deployment, remote dashboard or collector is changed by
 this field update. In-repository consumers/examples must use the fields above;
 no edge-specific parser or remote observation definition is assumed to exist.
+
+## Architecture ownership
+
+The log-only future scope lives in
+[`bcs-edge-log-context`](../../crates/auxiliary/bcs-edge-log-context/CONTEXT.md),
+a small Tokio-only auxiliary crate. It is not exported by `bcs-service-api`,
+not an authorization context, and not a replacement for network tracing.
+`DirectedEdgeRequest` and `DirectedEdgeCommand` contain no log-only identifiers.
+The HTTP response still carries its existing request/trace identity.
+
+Provider authentication and application-result logging live in
+[`bcs-app-directed-edge`](../../crates/application/v1/bcs-app-directed-edge/CONTEXT.md).
+Core validation and SQL stores remain behind their respective contracts;
+bootstrap alone selects the implementations. Missing/forged diagnostic context
+cannot change Provider authentication, environment or relation state. This
+refactor adds no SQL or identity lookups and does not change transaction plans.

@@ -773,7 +773,7 @@ impl BcsServer {
             db_plugin.clone(), db_flavor, bot_authority_env.clone(),
         ));
         let directed_core = Arc::new(bcs_edge_permission::DirectedEdgeCore::new(directed_repo));
-        openapi_v1.directed_edge_service = Some(Arc::new(bcs_edge_permission::DirectedEdgeManagement::new(
+        openapi_v1.directed_edge_service = Some(Arc::new(bcs_app_directed_edge::DirectedEdgeManagement::new(
             provider_core.clone(), directed_core, bot_authority_env.clone(),
         )));
 

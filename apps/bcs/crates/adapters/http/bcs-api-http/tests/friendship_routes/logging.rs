@@ -1,6 +1,6 @@
 use super::fixtures::*;
 use std::sync::Arc;
-use bcs_service_api::types::edge_log::{EdgeLogContext, EdgeLogSubject, current_edge_log_context};
+use bcs_edge_log_context::{EdgeLogContext, EdgeLogSubject, current_edge_log_context};
 use serde_json::json;
 use bcs_network_tracing::HttpServerTraceId;
 use tower::ServiceExt;
@@ -40,22 +40,7 @@ async fn all_v1_friend_mutations_use_authenticated_user_not_managed_bot_or_heade
     }
     assert_eq!(connections.log_contexts.lock().expect("contexts").len(), 5);
 
-    let friendships = Arc::new(FakeFriendshipService::default());
-    let app = test_router(friendships.clone());
-    for (method, path, body) in [
-        ("POST", "/bots/managed-bot/friend-requests", json!({"to_bot_uuid":"target"})),
-        ("POST", "/friend-requests/persisted-request/accept", json!({})),
-        ("POST", "/friend-requests/persisted-request/reject", json!({})),
-        ("DELETE", "/bots/managed-bot/friendships/target", json!({})),
-    ] {
-        let mut request = authenticated_request(method, &format!("{prefix}{path}"), body);
-        request.extensions_mut().insert(HttpServerTraceId("trace-friendship".into()));
-        let response = app.clone().oneshot(request).await.expect("response");
-        assert!(response.status().is_success(), "{path}");
-        assert_context(friendships.log_contexts.lock().expect("contexts").last().expect("context"), "request-123");
-        assert_eq!(friendships.log_contexts.lock().unwrap().last().unwrap().trace_id.as_deref(), Some("trace-friendship"));
-    }
-    assert_eq!(friendships.log_contexts.lock().expect("contexts").len(), 4);
+
 }
 
 #[tokio::test]

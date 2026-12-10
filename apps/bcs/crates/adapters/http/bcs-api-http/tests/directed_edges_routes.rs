@@ -11,7 +11,7 @@ use serde_json::Value;
 use tower::ServiceExt;
 #[allow(dead_code)]
 mod register_support;
-use register_support::{NoopGroupService, NoopSessionService, NoopSessionMessageService, NoopInvitationService, NoopFriendshipService};
+use register_support::{NoopGroupService, NoopSessionService, NoopSessionMessageService, NoopInvitationService};
 
 struct RejectPrincipal;
 #[async_trait]
@@ -35,8 +35,10 @@ impl DirectedEdgeService for FixtureService {
         if request.to_bot_id == "foreign" { return Err(ApplicationError::Forbidden("Provider mismatch".into())); }
         if request.to_bot_id == "broken" { return Err(ApplicationError::internal("Invalid relationship record")); }
         assert_eq!(request.from_bot_id, "A");
-        assert!(!request.request_id.is_empty());
-        self.0.lock().unwrap().push((action, request.request_id, request.trace_id));
+        let context = bcs_edge_log_context::current_edge_log_context();
+        assert_ne!(context.request_id(), "missing");
+        assert_eq!(context.subject, None); // Only application authentication sets the Provider.
+        self.0.lock().unwrap().push((action, context.request_id().into(), context.trace_id.unwrap()));
         let (state, outcome) = match action {
             DirectedEdgeAction::Get => (DirectedEdgeState::Revoked, None),
             DirectedEdgeAction::Grant => (DirectedEdgeState::Approved, Some(DirectedEdgeOutcome::Created)),
@@ -47,7 +49,7 @@ impl DirectedEdgeService for FixtureService {
 }
 fn app(service: Option<Arc<dyn DirectedEdgeService>>) -> axum::Router {
     let mut state = ApiState::new(Arc::new(NoopGroupService), Arc::new(NoopSessionService), Arc::new(NoopSessionMessageService),
-        Arc::new(NoopInvitationService), Arc::new(NoRegister), Arc::new(NoopFriendshipService), Arc::new(RejectPrincipal));
+        Arc::new(NoopInvitationService), Arc::new(NoRegister), Arc::new(RejectPrincipal));
     state.directed_edge_service = service;
     router(state)
 }

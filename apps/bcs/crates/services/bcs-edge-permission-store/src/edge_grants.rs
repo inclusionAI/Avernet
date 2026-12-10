@@ -1,5 +1,6 @@
 //! Edge grant SQL persistence.
-use bcs_service_api::types::edge_log::current_edge_log_context;
+use bcs_edge_log_context::current_edge_log_context;
+use super::logging::{edge_trace_id, log_friend_revoke};
 use super::*;
 
 /// DB-backed `EdgeGrantRepoPort` implementation.
@@ -354,6 +355,11 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
                 .collect::<ServiceResult<_>>()?,
             _ => return Err(ServiceError::InternalError("friend revoke candidate query returned no result".into())),
         };
+        for (index, edge_id) in ids.iter().enumerate() {
+            if matches!(results.get(index + 1), Some(bcs_db_api::DbTransactionStepResult::Executed(result)) if result.affected_rows > 0) {
+                log_friend_revoke(env, *edge_id);
+            }
+        }
         Ok(ids)
     }
 
@@ -379,10 +385,4 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
             }
         }
     }
-}
-
-fn edge_trace_id(context: &bcs_service_api::types::edge_log::EdgeLogContext) -> String {
-    context.trace_id.clone().filter(|id| !id.is_empty())
-        .or_else(|| bcs_tracing_api::current_log_correlation().map(|c| c.trace_id().to_owned()))
-        .unwrap_or_else(|| "missing".into())
 }

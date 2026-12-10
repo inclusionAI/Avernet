@@ -1,4 +1,4 @@
-use bcs_service_api::types::edge_log::*;
+use bcs_edge_log_context::*;
 
 fn context(id: &str, subject: EdgeLogSubject) -> EdgeLogContext {
     EdgeLogContext { request_id: Some(id.into()), trace_id: Some(format!("trace-{id}")), subject: Some(subject) }

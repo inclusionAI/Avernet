@@ -17,7 +17,7 @@ pub async fn fixture() -> (Arc<LocalSqliteDbPlugin>, DbDirectedEdgeStore) {
     (db.clone(), DbDirectedEdgeStore::new(db, DbSqlFlavor::Sqlite, "test".into()))
 }
 pub fn command(from: &str, to: &str) -> DirectedEdgeCommand {
-    DirectedEdgeCommand { from_bot_id: from.into(), to_bot_id: to.into(), provider_id: "P".into(), request_id: "test-request".into(), trace_id: "test-trace".into() }
+    DirectedEdgeCommand { from_bot_id: from.into(), to_bot_id: to.into(), provider_id: "P".into() }
 }
 pub async fn count(db: &dyn DbPlugin, table: &str) -> i64 {
     db.query(DbStatement::new(format!("SELECT COUNT(*) AS n FROM {table}"))).await.unwrap()[0].get_i64("n").unwrap().unwrap()

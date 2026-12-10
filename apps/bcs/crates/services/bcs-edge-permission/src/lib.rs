@@ -40,4 +40,4 @@ pub(crate) use connect::{
 };
 
 mod directed;
-pub use directed::{DirectedEdgeCore, DirectedEdgeManagement};
+pub use directed::DirectedEdgeCore;

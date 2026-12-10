@@ -13,9 +13,6 @@ pub struct DirectedEdgeCommand {
     pub to_bot_id: String,
     /// Authenticated Provider, never a caller-supplied assertion.
     pub provider_id: String,
-    pub request_id: String,
-    /// Ingress trace; non-HTTP callers use "missing", never a new DAL trace.
-    pub trace_id: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

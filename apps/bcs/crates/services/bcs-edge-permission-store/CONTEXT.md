@@ -272,17 +272,23 @@ its own integration verification; SQLite counts are not an EXPLAIN result.
 
 `bcs_edge_grants` emits committed details only after the corresponding transaction
 returns successfully. New directed operations carry ingress trace/request/Provider
-context. Existing `DbEdgeGrantStore` upsert, unconditional/conditional revoke and
-relation revoke also emit this target; unobservable old before-state is `unknown`,
+context. Existing `DbEdgeGrantStore` upsert, unconditional revoke and
+friend relation revoke, plus atomic Connect creation/decision commits, emit this target; unobservable old before-state is `unknown`,
 not a fabricated created/reactivated outcome. Authority composites and Bot-store
 lifecycle SQL do not all pass this boundary; this is not a claim of CDC/full-table
 coverage. Application-external SQL cannot be captured here.
 
 
-Shared writer attribution comes from `types::edge_log`: HTTP `request_id`, verified
+Shared writer attribution comes from the independent `bcs-edge-log-context` auxiliary crate: HTTP `request_id`, verified
 `actor_id`/`caller_type`, and `providerId` only for a Provider caller. No additional
 SQL or identity lookup is performed. `traceId` prefers the ingress-selected ID
 propagated in that async scope, then falls back to existing ambient correlation;
 without either it remains `missing`. No raw header parsing or span creation occurs
 in the store. See
 [edge log fields and output routing](../../../docs/observability/edge-grant-logging.md).
+
+Log-only scope values never participate in SQL, authorization, retry or outcome
+selection. The new directed command carries only business operands. Connect logs
+are emitted after the existing transaction and winner checks; replays, rejected/
+cancelled requests and rollbacks produce no fabricated edge-write events. Logging
+adds zero SQL statements, identity reads, locks or retries.

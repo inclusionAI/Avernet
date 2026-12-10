@@ -11,8 +11,7 @@ use bcs_service_api::{ServiceError, port::repo::directed_edge::DirectedEdgeRepoP
 mod mysql_chain;
 
 fn command(from: &str, to: &str) -> DirectedEdgeCommand {
-    DirectedEdgeCommand { from_bot_id: from.into(), to_bot_id: to.into(), provider_id: "P".into(),
-        request_id: "mysql-request".into(), trace_id: "mysql-trace".into() }
+    DirectedEdgeCommand { from_bot_id: from.into(), to_bot_id: to.into(), provider_id: "P".into() }
 }
 async fn exec(db: &dyn DbPlugin, sql: &str, params: Vec<DbValue>) {
     db.execute(DbStatement::with_params(sql, params)).await.unwrap();

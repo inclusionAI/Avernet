@@ -11,7 +11,7 @@ use bcs_network_tracing::HttpServerTraceId;
 use bcs_service_api::{BotCapabilities, BotRegistryCoreService, application::ConnectService};
 use bcs_service_api::application::v1::AuthenticatedBotIdentity;
 use bcs_service_api::port::{NoopFriendAuthSyncPort, NoopFriendConnectNotificationPort};
-use bcs_service_api::types::edge_log::{current_edge_log_context, EdgeLogContext};
+use bcs_edge_log_context::{current_edge_log_context, EdgeLogContext};
 use bcs_services_container::Services;
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -84,15 +84,14 @@ impl Fixture {
             system_message: services.system_message.clone(), token_secret: Vec::new(), default_ttl_seconds: 60,
             base_url: None, group_link_url: None, session_link_url: None, bot_authority: None,
         });
-        let facade = Arc::new(InvitationFriendshipServiceImpl::new(services.friend.clone(), services.friend_use_cases.clone(),
-            services.group.clone(), services.session_management.clone(), self.registry.clone(), invite, Vec::new(),
+        let facade = Arc::new(InvitationFriendshipServiceImpl::new(services.group.clone(), services.session_management.clone(), self.registry.clone(), invite, Vec::new(),
             InvitationFriendshipServiceConfig { default_ttl_seconds: 60 }).with_friend_connection_service(self.connect.clone()));
         let mut caller = http_fixture::caller();
         caller.user = None;
         caller.bot = Some(AuthenticatedBotIdentity { bot_uuid: actor.into(), owner_id: "not-the-caller".into(), app_id: 1, agent_code: "test".into() });
         ingress.wrap(bcs_api_http::router(ApiState::new(Arc::new(http_fixture::NoopGroupService), Arc::new(http_fixture::NoopSessionService),
             Arc::new(http_fixture::NoopSessionMessageService), Arc::new(http_fixture::NoopInvitationService), Arc::new(http_fixture::NoopRegisterService),
-            facade.clone(), Arc::new(http_fixture::HeaderVerifier { caller })).with_friend_connection_service(facade)))
+            Arc::new(http_fixture::HeaderVerifier { caller })).with_friend_connection_service(facade)))
     }
 }
 async fn call(app: &Router, method: &str, path: &str, id: &str, body: Value, ingress: Ingress) -> Value {

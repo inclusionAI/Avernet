@@ -21,7 +21,10 @@ async fn dal_logs_only_committed_changes_and_retains_ingress_trace() {
     let log = CapturedLog::default();
     let writer = log.clone();
     let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
-    async {
+    bcs_edge_log_context::with_edge_log_context(bcs_edge_log_context::EdgeLogContext {
+        request_id: Some("test-request".into()), trace_id: Some("test-trace".into()),
+        subject: Some(bcs_edge_log_context::EdgeLogSubject::Provider("P".into())),
+    }, async {
         db.execute(DbStatement::new("CREATE TRIGGER fail_edge BEFORE INSERT ON edge_grants BEGIN SELECT RAISE(ABORT, 'private-driver-detail'); END")).await.unwrap();
         assert!(store.execute(&command("A","B"), DirectedEdgeAction::Grant).await.is_err());
         let failed = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
@@ -39,7 +42,7 @@ async fn dal_logs_only_committed_changes_and_retains_ingress_trace() {
         assert!(committed.iter().all(|l| l.contains("providerId=P") && l.contains("actor_id=P") && l.contains("caller_type=\"provider\"")));
         assert!(!output.contains("provider_id="));
         assert!(!output.contains("Authorization"));
-    }.with_subscriber(subscriber).await;
+    }).with_subscriber(subscriber).await;
 }
 
 #[derive(Clone)]

@@ -30,7 +30,7 @@ use bcs_service_api::application::v1::{
     UpdateSessionParticipant,
 };
 use serde_json::Value;
-use bcs_service_api::types::edge_log::{EdgeLogContext, current_edge_log_context};
+use bcs_edge_log_context::{EdgeLogContext, current_edge_log_context};
 
 // ---------------------------------------------------------------------------
 // Shared test helpers (duplicated from group/session test files to keep each

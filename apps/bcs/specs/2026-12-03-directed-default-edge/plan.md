@@ -113,3 +113,37 @@ SQL bootstrap 已装配；legacy memory-only bootstrap 暂无这个原子 store�
 - 最新验证：同一次命令重跑十组定向测试 **76/76** 通过（含上述 HTTP→DAL 集成 3/3、shared writer 3/3）；另行日志路由 **25/25**、真实 server tracing 回归 **5/5** 通过。验证入口 trace 优先、ambient 回退、无上下文 missing、并发隔离、嵌套/错误/取消恢复，原始 trace header 不冒充入口 ID。
 - 架构四项再次通过；LINT-1 的 86 个命中逐条复核仍全部原样存在于起始 HEAD，无新增命中。tracked + untracked 新增行凭据扫描 0 发现；diff check 通过；本次累计 20 个新增/修改 Rust 文件均不超过 1,000 行（最大 629）。
 - 未重跑全量 Singlebox、真实 MySQL 或线上验证；本节仅记录本地验证，不代表远端 CI 或部署完成。
+
+## 2026-12-10 架构复核与日志上下文隔离
+
+详见 [architecture-review.md](architecture-review.md)。旧章节的结果保留为历史证据，
+不能冒充 rebase 后的新版本 Singlebox/部署结果。
+
+- 日志 scope 和隔离测试移入 Tokio-only `bcs-edge-log-context`，Service API 不再导出
+  `types::edge_log`，也不依赖此 crate。
+- 移除新 Directed application/Core/repo command 中纯日志用途的 request/trace ID；
+  Provider 身份仍通过显式业务参数完成授权校验，绝不从日志上下文取授权依据。
+- `DirectedEdgeManagement` 移入 `bcs-app-directed-edge`，Core 仅校验并调用 repo。
+- 新增三层集中 conformance harness/实现测试；新业务契约对应 Service API 10.1.0
+  的 minor 升级与 propagation 文档，日志本身不扩大业务契约。
+- 保留新 dev 的严格好友查询、原子 Connect 和旧路由/镜像移除。日志适配到当前
+  request-store 事务提交点，不恢复已删接口，不增加 SQL/身份反查或业务重试。
+- 新增日志依赖/分层门禁和 6 个负向控制测试；不新增 waiver，不扩 baseline。
+
+### 本轮本地验证
+
+- 四个服务/存储/日志 crate 全套：269 passed，0 failed，4 ignored；doctest 通过。
+  4 个 ignored 为需独立空数据库的真实 MySQL 用例，本轮没有运行。
+- `bcs-api-http` + `bcs-http` 两 crate 全套：1176 passed，0 failed；doctest 通过。
+- HTTP → 真实应用 → Connect → SQLite 日志贯通：3/3。
+- bootstrap 日志路由回归：25/25；server tracing 回归：5/5。
+- OpenAPI / dump / endpoint inventory：17/17；新增架构门禁负向测试：6/6。
+- 新增边界检查、port purity、forbidden symbols、store boundaries、observability 和
+  caller identity 依赖检查通过；agent docs 检查通过。
+- 全局 import gate 仍有 86 个既有源码命中；逐条对照 fetched dev，新增为零。
+  dependency gate 的三条违例也存在于 dev：protocol→domain、service-api→config-api/
+  storage-api。本轮不修改这些无关依赖，不声称全局架构全绿。
+- 完整 arch-check 尝试运行；其 R25 discovery 会触发 workspace-wide 构建，且扫描已
+  报告大量既有 conformance 缺口。为避免继续扩大构建磁盘占用，终止该全量尝试，保留
+  原始结果；本 PR 新增三层契约的集中 harness 已补齐且执行通过。
+- 全量 Singlebox、新 head 远端 CI、真实 MySQL和部署未在上述本地结果中冒充通过。

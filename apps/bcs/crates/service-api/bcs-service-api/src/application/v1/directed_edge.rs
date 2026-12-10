@@ -7,8 +7,6 @@ pub struct DirectedEdgeRequest {
     pub provider_admin_token: String,
     pub from_bot_id: String,
     pub to_bot_id: String,
-    pub request_id: String,
-    pub trace_id: String,
 }
 
 #[async_trait]

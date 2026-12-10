@@ -213,3 +213,8 @@ ID (retaining an existing HTTP trace, otherwise generating one); response,
 application and store share it. A missing service fails closed (500); the SQL
 bootstrap mounts the real service, while legacy memory-only assembly does not
 pretend to support an atomic SQL relationship store.
+
+Relationship request/trace snapshots are scoped using the independent
+`bcs-edge-log-context` crate, not fields in directed application/Core commands.
+The existing friend-connections route scopes verified caller attribution after
+principal verification. Removed friendship routes are not restored.

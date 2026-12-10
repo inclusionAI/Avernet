@@ -1,6 +1,7 @@
 //! Atomic directed default-profile relationship management. No migrations or mirrors.
 use std::sync::Arc;
 use async_trait::async_trait;
+use bcs_edge_log_context::current_edge_log_context;
 use bcs_db_api::{DbError, DbPlugin, DbRow, DbSqlFlavor, DbStatement, DbTransactionParam as Param,
     DbTransactionStep as Step, DbTransactionStepResult as StepResult};
 use bcs_service_api::{ServiceError, ServiceResult};
@@ -36,9 +37,10 @@ impl DbDirectedEdgeStore {
 
     fn db_error(&self, c: &DirectedEdgeCommand, operation: &str, error: &DbError) -> ServiceError {
         // Never publish raw SQL/driver errors or bound values to callers/logs.
+        let context = current_edge_log_context();
         tracing::warn!(target: "bcs_edge_grants", operation, env = %self.env, from_id = %c.from_bot_id, to_id = %c.to_bot_id,
-            traceId = %c.trace_id, request_id = %c.request_id,
-            actor_id = %c.provider_id, caller_type = "provider", providerId = %c.provider_id,
+            traceId = %super::logging::edge_trace_id(&context), request_id = context.request_id(),
+            actor_id = %context.actor_id(), caller_type = context.caller_type(), providerId = %context.provider_id(),
             error_kind = %db_error_kind(error), result = "failed", "directed edge storage failed");
         ServiceError::InternalError("directed relationship storage operation failed".into())
     }
@@ -131,9 +133,11 @@ impl DirectedEdgeRepoPort for DbDirectedEdgeStore {
             match self.db.transaction(steps).await {
                 Ok(_) => {
                     let (state, outcome) = outcome(action, snapshot.state);
+                    let context = current_edge_log_context();
                     tracing::info!(target: "bcs_edge_grants", operation = action.as_str(),
                         from_id = %c.from_bot_id, to_id = %c.to_bot_id, env = %self.env,
-                        providerId = %c.provider_id, actor_id = %c.provider_id, caller_type = "provider", request_id = %c.request_id, traceId = %c.trace_id,
+                        providerId = %context.provider_id(), actor_id = %context.actor_id(), caller_type = context.caller_type(),
+                        request_id = context.request_id(), traceId = %super::logging::edge_trace_id(&context),
                         previous_status = snapshot.state.as_str(), status = state.as_str(), change = outcome.as_str(),
                         default_created = (action == DirectedEdgeAction::Grant && snapshot.profile.is_none()),
                         result = "committed", "directed edge transaction committed");

@@ -11,7 +11,7 @@ use bcs_service_api::{
     ListFriendRequestsCommand, ListFriendsCommand, RequestAuthHeaders, ServiceError,
 };
 use serde_json::Value;
-use bcs_service_api::types::edge_log::{EdgeLogContext, EdgeLogSubject, with_edge_log_context};
+use bcs_edge_log_context::{EdgeLogContext, EdgeLogSubject, with_edge_log_context};
 use bcs_api_http::v1::common::RequestId;
 use bcs_network_tracing::HttpServerTraceId;
 

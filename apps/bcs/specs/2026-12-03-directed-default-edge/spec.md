@@ -1,5 +1,11 @@
 # 用 default profile 边承载 Bot 单向授权：实施 Spec
 
+> Rebase note (2026-12-10): this document includes the original inventory and
+> phased design, not a live inventory of `dev`. Base `394411b15b` already includes
+> reciprocal friendship reads, atomic Connect writes and legacy friendship
+> retirement. Preserve those implementations; see [architecture review](architecture-review.md)
+> for this PR's log-context and application-boundary corrections.
+
 > 状态：修订 7（2026-12-08）。当前实施包已收敛为单向 REST → service → DAL、default 补建与边写入的原子事务、业务/DAL 两层日志（§0.1–§0.4、§7.1、§9）。数据治理和旧门禁改造由另一会话推进；第二期见 §10，不在本次实现。本期代码与验证进度见 [plan.md](plan.md)；本任务不代表存量数据已修复或联合发布已就绪。
 > 原调研基线：`dev=04de135aa`。2026-12-06 在 `dev=bfe4c494292d1d19bfd8c89a01e2174606eb4728` 复核了主要关系 store、Connect、好友、A2A、群和 Session 模块，相关路径未变；不是全仓或生产验收。
 > 当前实施采用目标 Bot 的 default profile 承载单向边，不新增独立授权 kind/profile。已确认的鉴权、环境、revoke 和不暴露 edge_id 等契约继续保留（§9）。§1–§6 的整体迁移背景不等于本任务全部工作清单。

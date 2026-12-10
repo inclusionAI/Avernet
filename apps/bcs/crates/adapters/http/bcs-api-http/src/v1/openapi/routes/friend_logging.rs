@@ -2,7 +2,7 @@
 //! the requested/managed Bot as the authenticated caller.
 use axum::{extract::Request, middleware::Next, response::Response};
 use bcs_service_api::application::v1::AuthenticatedCaller;
-use bcs_service_api::types::edge_log::{EdgeLogContext, EdgeLogSubject, with_edge_log_context};
+use bcs_edge_log_context::{EdgeLogContext, EdgeLogSubject, with_edge_log_context};
 use crate::v1::common::RequestId;
 use bcs_network_tracing::HttpServerTraceId;
 

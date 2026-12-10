@@ -27,7 +27,7 @@ use bcs_service_api::{
 };
 use bcs_services_container::Services;
 use serde_json::Value;
-use bcs_service_api::types::edge_log::{EdgeLogContext, EdgeLogSubject, current_edge_log_context};
+use bcs_edge_log_context::{EdgeLogContext, EdgeLogSubject, current_edge_log_context};
 use support::bot_use_cases::RecordingBotQueryService;
 use tokio::sync::Mutex;
 use tower::ServiceExt;

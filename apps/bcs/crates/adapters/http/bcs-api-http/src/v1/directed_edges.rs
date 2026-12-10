@@ -5,6 +5,7 @@ use bcs_network_tracing::HttpServerTraceId;
 use bcs_service_api::application::v1::{ApplicationError, directed_edge::DirectedEdgeRequest};
 use bcs_service_api::application::v1::directed_edge::{DirectedEdgeAction, DirectedEdgeState};
 use serde::Serialize;
+use bcs_edge_log_context::{EdgeLogContext, with_edge_log_context};
 use super::common::{ApiState, Envelope, RequestId, ErrorResponse, application_error_response};
 
 pub(crate) fn router() -> Router<ApiState> {
@@ -46,10 +47,14 @@ async fn execute(state: ApiState, ids: (String, String), headers: HeaderMap,
         .ok_or_else(|| ErrorResponse::unauthenticated(request_id.0.clone()))?;
     let service = state.directed_edge_service.as_ref().ok_or_else(|| application_error_response(
         &request_id, ApplicationError::internal("Directed relationship service is not configured")))?;
-    let result = service.execute(DirectedEdgeRequest {
+    let context = EdgeLogContext {
+        request_id: Some(request_id.0.clone()),
+        trace_id: trace.map(|Extension(id)| id.0).filter(|id| !id.is_empty()),
+        subject: None,
+    };
+    let result = with_edge_log_context(context, service.execute(DirectedEdgeRequest {
         provider_admin_token: token.to_owned(), from_bot_id: ids.0.clone(), to_bot_id: ids.1.clone(),
-        request_id: request_id.0.clone(), trace_id: trace.map(|Extension(id)| id.0).unwrap_or_else(|| "missing".into()),
-    }, action).await.map_err(|e| application_error_response(&request_id, e))?;
+    }, action)).await.map_err(|e| application_error_response(&request_id, e))?;
     let querying = action == DirectedEdgeAction::Get;
     Ok(Json(Envelope::success(20_000, "OK", EdgeResponse {
         from_bot_id: ids.0, to_bot_id: ids.1, env: result.env,
