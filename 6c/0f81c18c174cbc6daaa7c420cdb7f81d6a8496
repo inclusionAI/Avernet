@@ -36,6 +36,10 @@ simulator/scripts/prepare-ecb-oss.py
   s_aab7ba168b66ee::t_56c41958eb70f4 12,38-45
 simulator/tests/test_ecb_integration.py
   s_aab7ba168b66ee::t_1205354233a20f 492-494
+simulator/tests/test_ecb_model_credentials.py
+  s_aab7ba168b66ee::t_28b99f9c14c3e0 18,235
+simulator/profiles/knowledge/profile.yaml
+  s_aab7ba168b66ee::t_28b99f9c14c3e0 1-17
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -54,6 +58,7 @@ simulator/tests/test_ecb_integration.py
   },
   "trace_turns": {
     "t_1951fd4c6f0564": 9,
+    "t_28b99f9c14c3e0": 19,
     "t_3f288a8c83ca1f": 9,
     "t_90d8c91fe52472": 11,
     "t_e879bbe4009f3d": 9
