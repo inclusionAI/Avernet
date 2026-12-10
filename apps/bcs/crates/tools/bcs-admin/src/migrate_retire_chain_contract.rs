@@ -395,20 +395,20 @@ pub async fn verify_friend_identity(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) 
     // row under the legacy unique key. Exact calls must not select or revoke it.
     let case_profile = profiles.ensure_default_profile("case-bot", env).await
         .map_err(|error| anyhow::anyhow!("case profile: {error}"))?;
-    let case_edge = insert_case(&grants, env, "case-actor", "case-bot", case_profile).await?;
-    anyhow::ensure!(grants.revoke_friend_relation("CASE-ACTOR", "case-bot", env).await
+    let case_edge = insert_case(&grants, env, "human_case-actor", "case-bot", case_profile).await?;
+    anyhow::ensure!(grants.revoke_friend_relation("human_CASE-ACTOR", "case-bot", env).await
         .map_err(|error| anyhow::anyhow!("case revoke: {error}"))?.is_empty());
     preserve(&db, case_edge).await?;
-    anyhow::ensure!(grants.find_human_friend_bots("CASE-ACTOR", env, &["case-bot".into()]).await
+    anyhow::ensure!(grants.find_human_friend_bots("human_CASE-ACTOR", env, &["case-bot".into()]).await
         .map_err(|error| anyhow::anyhow!("case Human lookup: {error}"))?.is_empty());
 
     let space_profile = profiles.ensure_default_profile("space-bot", env).await
         .map_err(|error| anyhow::anyhow!("space profile: {error}"))?;
-    let space_edge = insert_case(&grants, env, "space-actor ", "space-bot", space_profile).await?;
-    anyhow::ensure!(grants.revoke_friend_relation("space-actor", "space-bot", env).await
+    let space_edge = insert_case(&grants, env, "human_space-actor ", "space-bot", space_profile).await?;
+    anyhow::ensure!(grants.revoke_friend_relation("human_space-actor", "space-bot", env).await
         .map_err(|error| anyhow::anyhow!("space revoke: {error}"))?.is_empty());
     preserve(&db, space_edge).await?;
-    anyhow::ensure!(grants.find_human_friend_bots("space-actor", env, &["space-bot".into()]).await
+    anyhow::ensure!(grants.find_human_friend_bots("human_space-actor", env, &["space-bot".into()]).await
         .map_err(|error| anyhow::anyhow!("space Human lookup: {error}"))?.is_empty());
 
     let env_profile = profiles.ensure_default_profile("env-bot", "grant-env-ci").await

@@ -103,10 +103,10 @@ whole operation rather than returning partial results.
 MySQL retains plain actor/peer/environment predicates for index use, then adds
 binary actor, candidate, environment and profile-owner residuals so legacy
 non-exact collations cannot change case or trailing-space semantics. Memory and
-SQLite share the D12 either-direction default-profile predicate; Human→Bot's
-dedicated directed lookup remains separate. No cache, write, lock, transaction,
-or schema change is added. Query-count evidence is SQLite store-level evidence,
-not a MySQL execution-plan or concurrency measurement.
+SQLite use the same reciprocal Bot friendship predicate. The Human-only
+lookup uses its Human→Bot branch after checking the actor ID. No cache, write, lock, transaction,
+or schema change is added. The SQLite and MySQL query counts measure calls at
+the store boundary, not query-plan cost, latency or production concurrency.
 
 ### Human friend Bot lookup
 
@@ -173,9 +173,10 @@ Friendship is decided exclusively by this crate's edge reads; there is no
 friendship table, mirror or fallback anywhere in the runtime. The friend
 predicate per environment is: an `approved` `edge_grants` row whose
 `grant_kind` is `permission_profile`, referencing the peer Bot's *current,
-still-valid* default profile. Bot↔Bot keeps the D12 either-direction rule
-(both orientations queried, peers deduplicated); Human→Bot uses the dedicated
-directed lookup and never fabricates Human default profiles. Revoked,
+still-valid* default profile. Bot↔Bot requires such a grant in **both**
+directions. A remaining single grant is not a friendship and does not suppress
+a fresh Connect request. Human→Bot needs only the Human's outbound grant;
+it is visible to both parties without fabricating a Human default profile. Revoked,
 non-default, rules-typed, other-environment and stale-inventory edges all
 fail the predicate, and a failed store read fails the call rather than
 reading as "no friends".
@@ -189,8 +190,8 @@ the fallible Bot-filtered edge-page query in batches of 100, not the older
 unpaged N+1 profile reader. See
 [rollout and retirement](../../../migrations/README.md#retiring-the-legacy-friendship-tables-sqlite-048--mysql-050).
 
-Access costs (query counts measured on SQLite; the `BCS_TEST_MYSQL_URL` gate
-checks MySQL behavior):
+Access costs (SQLite; candidate batch counts also checked on a disposable MySQL
+database with `mysql_reciprocal_candidate_read_budget`):
 
 - **Candidate friend reads** (`find_friend_peers`, `tests/friend_read_cost.rs`):
   dedup + sort first, then one `friend_ids(peer_id)` CTE read per 100 distinct

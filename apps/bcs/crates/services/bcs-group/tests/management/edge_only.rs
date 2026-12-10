@@ -124,6 +124,12 @@ async fn group_creation_batches_friend_reads_and_propagates_later_batch_failure(
         "no partial Group"
     );
 
+    db.execute(DbStatement::new("UPDATE edge_grants SET status='revoked' WHERE from_id='member-100' AND to_id='driver'"))
+        .await.unwrap();
+    assert!(matches!(service.create_group(create()).await, Err(GroupUseCaseError::Forbidden(_))));
+    assert!(fixture.group.get("group-under-test").await.is_none());
+    db.execute(DbStatement::new("UPDATE edge_grants SET status='approved' WHERE from_id='member-100' AND to_id='driver'"))
+        .await.unwrap();
     db.reset();
     let detail = service
         .create_group(create())

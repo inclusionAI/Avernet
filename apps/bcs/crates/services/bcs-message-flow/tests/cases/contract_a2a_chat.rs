@@ -591,39 +591,15 @@ impl OrganizationCoreService for StaticOrganizationCoreService {
     }
 }
 
-/// Friendship is ONE approved PermissionProfile edge onto `b`'s ACTIVE
-/// default profile (`dev` env) — the exact live-edge shape Connect writes,
-/// seeded straight into fresh in-memory stores (no legacy mirror).
 async fn friend_edge_store(
     friendships: Vec<(&str, &str)>,
 ) -> Arc<bcs_edge_permission_store::memory::MemoryEdgeGrantStore> {
-    use bcs_domain::edge_permission::{EdgeGrant, EdgeStatus, GrantKind};
-    use bcs_service_api::port::repo::{EdgeGrantRepoPort, PermissionProfileRepoPort};
-
     let profiles = Arc::new(bcs_edge_permission_store::memory::MemoryPermissionProfileStore::new());
     let grants = Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(
         profiles.clone(),
     ));
     for (a, b) in friendships {
-        let profile = profiles
-            .ensure_default_profile(b, "dev")
-            .await
-            .expect("fixture default profile");
-        grants
-            .insert_grant(EdgeGrant {
-                edge_id: 0,
-                env: "dev".into(),
-                from_id: a.into(),
-                to_id: b.into(),
-                grant_kind: GrantKind::PermissionProfile,
-                grant_ref_id: profile,
-                rules: None,
-                status: EdgeStatus::Approved,
-                originator_policy_type: Default::default(),
-                originator_policy_data: None,
-            })
-            .await
-            .expect("fixture friend edge");
+        bcs_test_support::friend_edges::seed_friendship(profiles.as_ref(), grants.as_ref(), a, b, "dev").await;
     }
     grants
 }

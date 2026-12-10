@@ -353,7 +353,8 @@ async fn persistent_control_plane_candidates_apply_purpose_and_stable_ordering()
         )
         .await;
     }
-    seed_active_friend(db.as_ref(), "acting", "private-friend", 1).await;
+    seed_friend_direction(db.as_ref(), "acting", "private-friend", 1).await;
+    seed_friend_direction(db.as_ref(), "private-friend", "acting", 2).await;
 
     let (discovery, total) = repo
         .list_control_plane_candidates(BotCandidateReadQuery {

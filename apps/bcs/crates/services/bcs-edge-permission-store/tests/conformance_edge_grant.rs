@@ -4,33 +4,22 @@
 //! Mirrors the inline unit tests in `src/lib.rs::tests` for the SQLite setup
 //! (`LocalSqliteDbPlugin` + `edge_grants` / `permission_profiles` table DDL)
 //! but delegates the assertions to the reusable contract function in
-//! `bcs_test_support::contract::repo::edge_grant`. Per the contract's contract,
-//! the driver seeds `target_bot`'s default profile via
-//! [`DbPermissionProfileStore::ensure_default_profile`] before invoking the
-//! harness — `EdgeGrantRepoPort` itself can only *read* the default id.
+//! `bcs_test_support::contract::repo::edge_grant`.
 
 use std::sync::Arc;
 
 use bcs_db_api::{DbPlugin, DbStatement};
 use bcs_db_local::LocalSqliteDbPlugin;
 use bcs_edge_permission_store::{DbEdgeGrantStore, DbPermissionProfileStore};
-use bcs_service_api::port::repo::PermissionProfileRepoPort;
 use bcs_test_support::contract::repo::run_edge_grant_repo_contract;
 
 #[tokio::test]
 async fn edge_grant_repo_contract_sqlite() {
     let db = sqlite_with_schema().await;
 
-    // Seed target bot's default profile so get_default_profile_id resolves.
-    let profile_store = DbPermissionProfileStore::sqlite(db.clone());
-    profile_store
-        .ensure_default_profile("bot_target:001", "test")
-        .await
-        .expect("seed default profile");
-
-    // Run the conformance suite against the grant store.
-    let grant_store = DbEdgeGrantStore::sqlite(db);
-    run_edge_grant_repo_contract(&grant_store, "test", "bot_target:001", "human_1").await;
+    let profiles = DbPermissionProfileStore::sqlite(db.clone());
+    let grants = DbEdgeGrantStore::sqlite(db);
+    run_edge_grant_repo_contract(&grants, &profiles, "test", "bot_target:001", "human_1").await;
 }
 
 /// Fresh LocalSqliteDbPlugin with `edge_grants` + `permission_profiles`

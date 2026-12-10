@@ -531,33 +531,10 @@ impl Fixture {
         }
     }
 
-    /// Establish a bot↔bot friendship as ONE approved PermissionProfile
-    /// edge on `bot_b`'s ACTIVE default profile (`dev` env): the exact
-    /// live-edge shape Connect writes, seeded straight into the stores.
-    async fn befriend(&self, bot_a: &str, bot_b: &str) {
-        use bcs_domain::edge_permission::{EdgeGrant, EdgeStatus, GrantKind};
-        use bcs_service_api::port::repo::{EdgeGrantRepoPort, PermissionProfileRepoPort};
-
-        let profile = self
-            .profiles
-            .ensure_default_profile(bot_b, "dev")
-            .await
-            .expect("befriend default profile");
-        self.edge_grants
-            .insert_grant(EdgeGrant {
-                edge_id: 0,
-                env: "dev".into(),
-                from_id: bot_a.into(),
-                to_id: bot_b.into(),
-                grant_kind: GrantKind::PermissionProfile,
-                grant_ref_id: profile,
-                rules: None,
-                status: EdgeStatus::Approved,
-                originator_policy_type: Default::default(),
-                originator_policy_data: None,
-            })
-            .await
-            .expect("befriend friend edge");
+    async fn befriend(&self, a: &str, b: &str) {
+        bcs_test_support::friend_edges::seed_friendship(
+            self.profiles.as_ref(), self.edge_grants.as_ref(), a, b, "dev",
+        ).await;
     }
 
     async fn store_group(&self, group_id: &str, driver: &str, context: Option<&str>) {

@@ -228,7 +228,6 @@ async fn memory_edge_grant_store_friend_edges() {
 
     let target_default = profiles.ensure_default_profile("target", ENV).await.unwrap();
     let caller_default = profiles.ensure_default_profile("caller", ENV).await.unwrap();
-    let human_default = profiles.ensure_default_profile("human_1", ENV).await.unwrap();
 
     // D12: a friend edge is a PermissionProfile edge whose ref is the
     // peer's active default profile id.
@@ -284,13 +283,12 @@ async fn memory_edge_grant_store_friend_edges() {
 
     // Paginated friend list: dedupe, actor-kind filter, byte-order sort,
     // and total across the whole filtered set.
-    profiles.ensure_default_profile("human_1", ENV).await.unwrap();
     store
         .insert_grant(grant(
-            "caller",
             "human_1",
+            "caller",
             GrantKind::PermissionProfile,
-            human_default,
+            caller_default,
         ))
         .await
         .unwrap();
@@ -348,18 +346,11 @@ async fn memory_edge_grant_store_friend_edges() {
         .await
         .is_err());
 
-    // Revoking is per edge: one direction is enough to keep a friendship
-    // alive (D12 is symmetric); the wrong-ref edge cannot substitute for it.
+    // The remaining reverse grant still authorizes in its own direction, but is not a friendship.
     store.revoke_grant(forward_id, ENV).await.unwrap();
-    assert!(
-        store.has_friend_edge("caller", "target", ENV).await.unwrap(),
-        "the reverse friend edge still holds the friendship"
-    );
-    assert_eq!(
-        store.list_friends("caller", ENV).await.unwrap(),
-        vec!["human_1".to_string(), "target".to_string()],
-        "the reverse edge still lists target as a friend"
-    );
+    assert!(!store.has_friend_edge("caller", "target", ENV).await.unwrap());
+    assert!(store.is_authorized("target", "caller", ENV).await);
+    assert_eq!(store.list_friends("caller", ENV).await.unwrap(), vec!["human_1".to_string()]);
     store.revoke_grant(reverse_id, ENV).await.unwrap();
     assert!(!store.has_friend_edge("caller", "target", ENV).await.unwrap());
     assert_eq!(
@@ -382,6 +373,8 @@ async fn memory_edge_grant_reinsert_after_revoke_reactivates_the_same_edge() {
     let store = MemoryEdgeGrantStore::new(profiles.clone());
 
     let target_default = profiles.ensure_default_profile("target", ENV).await.unwrap();
+    let caller_default = profiles.ensure_default_profile("caller", ENV).await.unwrap();
+    store.insert_grant(grant("target", "caller", GrantKind::PermissionProfile, caller_default)).await.unwrap();
     let edge_id = store
         .insert_grant(grant("caller", "target", GrantKind::PermissionProfile, target_default))
         .await

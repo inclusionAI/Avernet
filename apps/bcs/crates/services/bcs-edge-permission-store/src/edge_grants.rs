@@ -188,23 +188,6 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
         Ok(FriendIdsPage { items, total })
     }
 
-    async fn find_human_friend_bots(
-        &self,
-        human_id: &str,
-        env: &str,
-        bot_ids: &[String],
-    ) -> ServiceResult<HashSet<String>> {
-        let ids = bot_ids.iter().cloned().collect::<HashSet<_>>().into_iter().collect::<Vec<_>>();
-        let mut friends = HashSet::new();
-        for batch in ids.chunks(friend_queries::FRIEND_QUERY_CHUNK) {
-            let statement = friend_queries::human_friend_bots_statement(self.flavor, human_id, env, batch);
-            for row in self.query("find_human_friend_bots", statement).await? {
-                friends.insert(required_string(&row, "peer_id")?);
-            }
-        }
-        Ok(friends)
-    }
-
     async fn insert_grant(&self, grant: EdgeGrant) -> ServiceResult<u64> {
         let EdgeGrant {
             edge_id: _,

@@ -357,7 +357,7 @@ FriendConnectionsPath:
     tags: ["Collaboration / Friendships"]
     summary: List accepted friend connections for an actor.
     description: >-
-      Lists approved default-profile connections in either direction. A Human-to-Bot
+      Bot peers require approved grants in both directions to each target Bot’s active default profile. A Human-to-Bot
       grant is visible from both actors without creating a reverse authorization
       grant. Filter by target_type before pagination. Results are ordered by internal
       actor ID ascending; total counts all matching peers, not just this page.

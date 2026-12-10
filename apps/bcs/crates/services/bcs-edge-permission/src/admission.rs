@@ -144,7 +144,7 @@ impl AdmissionService for DbAdmissionService {
                 return Ok(AdmissionResult { allowed: true, grants: vec![grant], reason_code: AdmissionReason::Ok, public_default: false });
             }
         }
-        // §4.3 step 2: friend edge (any direction, D12 default-profile edge).
+        // This is directed execution authorization, not the reciprocal Bot friendship predicate.
         // `originator` is accepted but friend edges carry
         // `originator_policy_type=any` (D7) so they are always active for any
         // originator — no policy matching needed at T14. Left as a hook for

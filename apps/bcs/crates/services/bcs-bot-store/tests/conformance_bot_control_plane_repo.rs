@@ -23,9 +23,8 @@ use bcs_db_api::{
     DbTransactionStep, DbTransactionStepResult, DbValue as Value, db_get_column, db_get_column_opt,
 };
 use bcs_db_local::LocalSqliteDbPlugin;
-use bcs_domain::edge_permission::{EdgeGrant, EdgeStatus, GrantKind, OriginatorPolicyType};
 use bcs_edge_permission_store::memory::{MemoryEdgeGrantStore, MemoryPermissionProfileStore};
-use bcs_service_api::port::repo::{EdgeGrantRepoPort, PermissionProfileRepoPort};
+use bcs_service_api::port::repo::EdgeGrantRepoPort;
 use bcs_service_api::{
     ActorKind, ActorStatus, BotCandidateReadQuery, BotCandidateVisibility, BotCapabilities, BotSearchCandidateQuery, BotSearchFriendshipFilter,
     BotControlPlaneDescriptorPatch, BotControlPlaneOwnedQuery, BotControlPlanePatch,
@@ -182,7 +181,7 @@ async fn create_control_plane_schema(db: &dyn DbPlugin) {
     .expect("create permission profiles table");
 }
 
-async fn seed_active_friend(db: &dyn DbPlugin, actor: &str, peer: &str, id: i64) {
+async fn seed_friend_direction(db: &dyn DbPlugin, actor: &str, peer: &str, id: i64) {
     db.execute(DbStatement::with_params(
         "INSERT INTO permission_profiles (id, bot_id, env, is_default, status) VALUES (?, ?, 'dev', 1, 'active')",
         vec![id.into(), peer.into()],
@@ -339,7 +338,10 @@ async fn sqlite_discovery_pages_the_live_friend_set_before_counting() {
         seed_bot(db.as_ref(), id, id, kind, visibility, status, None, "2026-12-07 00:00:00").await;
     }
     db.execute(DbStatement::new("UPDATE bcs_bots SET is_deleted = 1 WHERE bot_uuid='deleted'")).await.unwrap();
-    seed_active_friend(db.as_ref(), "actor", "friend", 1).await;
+    seed_friend_direction(db.as_ref(), "actor", "friend", 1).await;
+    let (_, total) = repo.list_bots_by_name_and_cooperatable_with("friend", "actor", true, 0, 1).await.unwrap();
+    assert_eq!(total, 0, "a lone edge cannot admit a private Bot");
+    seed_friend_direction(db.as_ref(), "friend", "actor", 2).await;
     let mut peers = Vec::new();
     for offset in 0..=3 {
         db.clear();
@@ -351,7 +353,7 @@ async fn sqlite_discovery_pages_the_live_friend_set_before_counting() {
     }
     peers.sort();
     assert_eq!(peers, [("friend".to_owned(), true), ("hidden".to_owned(), false), ("public".to_owned(), false)]);
-    db.execute(DbStatement::new("UPDATE edge_grants SET status='revoked'")).await.unwrap();
+    db.execute(DbStatement::new("UPDATE edge_grants SET status='revoked' WHERE from_id='friend'")).await.unwrap();
     let (page, total) = repo.list_bots_by_name_and_cooperatable_with("friend", "actor", true, 0, 1).await.unwrap();
     assert_eq!(total, 0);
     assert!(page.is_empty());
@@ -361,25 +363,12 @@ async fn sqlite_discovery_pages_the_live_friend_set_before_counting() {
 async fn edge_only_memory_discovery_uses_live_edges_and_revoke() {
     let profiles = Arc::new(MemoryPermissionProfileStore::new());
     let edge_grants = Arc::new(MemoryEdgeGrantStore::new(profiles.clone()));
-    let profile = profiles
-        .ensure_default_profile("protected-peer", "dev")
-        .await
-        .expect("protected default profile");
-    let edge_id = edge_grants
-        .insert_grant(EdgeGrant {
-            edge_id: 0,
-            env: "dev".to_string(),
-            from_id: "acting".to_string(),
-            to_id: "protected-peer".to_string(),
-            grant_kind: GrantKind::PermissionProfile,
-            grant_ref_id: profile,
-            rules: None,
-            status: EdgeStatus::Approved,
-            originator_policy_type: OriginatorPolicyType::Any,
-            originator_policy_data: None,
-        })
-        .await
-        .expect("seed protected edge");
+    let edge_id = bcs_test_support::friend_edges::seed_friend_grant(
+        profiles.as_ref(), edge_grants.as_ref(), "acting", "protected-peer", "dev",
+    ).await;
+    bcs_test_support::friend_edges::seed_friend_grant(
+        profiles.as_ref(), edge_grants.as_ref(), "protected-peer", "acting", "dev",
+    ).await;
     let dir = tempfile::tempdir().unwrap();
     let repo = MemoryBotRepo::with_base_dir_and_edge_grants(
         dir.path().to_path_buf(),

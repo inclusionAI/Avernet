@@ -25,10 +25,9 @@ impl RecordingTransactionDb {
 impl DbPlugin for RecordingTransactionDb {
     async fn query(&self, statement: DbStatement) -> bcs_db_api::DbResult<Vec<DbRow>> {
         let statement = self.record(statement);
-        // CAST(... AS BINARY) changes SQLite's projected value type. Keep the
-        // MySQL SQL in `record`, but use SQLite's exact text projection here.
-        let execution_sql = statement.sql()
-            .replace("SELECT DISTINCT CAST(g.to_id AS BINARY) AS peer_id", "SELECT DISTINCT g.to_id AS peer_id");
+        // Record production MySQL SQL, but use SQLite TEXT (default BINARY
+        // collation) for exact string comparisons and a decodable peer ID.
+        let execution_sql = statement.sql().replace(" AS BINARY)", " AS TEXT)");
         if execution_sql != statement.sql() {
             self.inner.query(DbStatement::with_params(execution_sql, statement.params().to_vec())).await
         } else {
@@ -157,9 +156,10 @@ async fn check_revoke_matrix(repo: &dyn EdgeGrantRepoPort, profiles: &dyn Permis
     let mut expected = vec![forward, reverse];
     expected.sort_unstable();
     assert_eq!(revoked, expected);
-    for (peer, env, expected_friend) in [("A", "dev", false), ("b", "dev", true), ("B ", "dev", true), ("B", "DEV", true)] {
+    assert!(!repo.has_friend_edge("A", "B", "dev").await.unwrap());
+    for (peer, env) in [("b", "dev"), ("B ", "dev"), ("B", "DEV")] {
         let actor = if peer == "b" { "a" } else { "A" };
-        assert_eq!(repo.has_friend_edge(actor, peer, env).await.unwrap(), expected_friend, "{actor} -> {peer} in {env}");
+        assert!(repo.is_authorized(actor, peer, env).await, "must preserve {actor} -> {peer} in {env}");
     }
 }
 

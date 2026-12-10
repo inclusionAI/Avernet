@@ -597,9 +597,10 @@ When creating a group, BCS checks each participant (excluding the driver):
 - **Strategy B** (Target ID in URL): Used for accept/reject/visibility endpoints. Optional token validation — if token present, verifies caller matches target; if absent, allows through (security risk documented)
 
 ### Storage
-Friendships and friend requests are edge-owned: an approved default-profile
-grant in `edge_grants` (or the in-memory edge store) is the friendship, and
-`permission_requests` holds request/decision state. The legacy
+Two distinct Bots are friends only when `edge_grants` contains both approved
+directions in the same environment, each referencing the target Bot's active
+default profile. A Human→Bot friendship needs only the Human's outgoing grant.
+The in-memory store uses the same rules. `permission_requests` holds request/decision state. The legacy
 `bcs_friendships` / `bcs_friend_requests` tables and the
 `friendships.json` / `friend_requests.json` files are retired (SQLite 048 /
 MySQL 050; see `migrations/README.md`) and must not be reintroduced as a read

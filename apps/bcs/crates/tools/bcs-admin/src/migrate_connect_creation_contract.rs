@@ -148,10 +148,15 @@ pub(super) async fn verify_discovery_join(db: Arc<dyn DbPlugin>, flavor: DbSqlFl
     for bot in [exact, case, padded] {
         seed_bot(db.as_ref(), &env, bot, "discovery-owner").await?;
     }
-    let profile = DbPermissionProfileStore::new(db.clone(), flavor).ensure_default_profile(exact, &env).await?;
+    let profiles = DbPermissionProfileStore::new(db.clone(), flavor);
+    let profile = profiles.ensure_default_profile(exact, &env).await?;
     let grants = DbEdgeGrantStore::new(db.clone(), flavor);
     grants.insert_grant(grant(&env, actor, exact, profile)).await?;
     let repo = bcs_bot_store::PersistentBotRepo::with_sql_flavor(db, flavor);
+    let (_, total) = repo.list_bots_by_name_and_cooperatable_with(marker, actor, true, 0, 10).await?;
+    assert_eq!(total, 0, "a one-way Bot edge must not admit a discovery candidate");
+    let actor_profile = profiles.ensure_default_profile(actor, &env).await?;
+    grants.insert_grant(grant(&env, exact, actor, actor_profile)).await?;
     let (all, total) = repo.list_bots_by_name_and_cooperatable_with(marker, actor, false, 0, 10).await?;
     assert_eq!((all.len(), total), (3, 3));
     for (bot, is_friend) in all {

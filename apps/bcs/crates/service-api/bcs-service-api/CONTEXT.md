@@ -1,5 +1,15 @@
 # bcs-service-api Context
 
+## Reciprocal Bot friendships
+
+Two Bots are friends only while each holds an approved grant referencing the other
+Bot's active default profile in the same environment. A Human's single outgoing
+grant to a Bot's active default profile is visible from either end. Pair, batch,
+list and Connect duplicate checks share this rule; directional execution grants do not.
+Existing single Bot grants require a fresh Connect request to establish friendship;
+there is no automatic repair, schema or Rust signature change. Custom implementations
+of the edge port must enforce the same rule.
+
 ## Version 10.0.0 — strict edge-owned friendship reads
 
 `EdgeGrantRepoPort::find_friend_peers(actor, env, peer_ids)` is the single
@@ -9,8 +19,8 @@ candidates, with no read for empty input. `has_friend_edge` now returns
 `ServiceResult<bool>` and delegates to that batch predicate for one peer.
 `list_friends` now returns `ServiceResult<Vec<String>>`; the previous
 infallible bool/Vec signatures are removed rather than retained alongside
-strict duplicates. `find_human_friend_bots` remains the directed Human→Bot
-contract and does not become an either-direction authorization check.
+strict duplicates. `find_human_friend_bots` rejects non-Human IDs and delegates to
+`find_friend_peers`; it does not implement a separate one-way check.
 
 SQL and memory repositories, Connect's create/historical-approval/list checks,
 Bot query edge-injected reads, test Noops and repo contract mocks migrate
