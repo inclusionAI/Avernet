@@ -48,8 +48,26 @@ export function readWorkspacePage(search: string): PageId {
   return Object.prototype.hasOwnProperty.call(aliases, tab) ? aliases[tab] : 'runs';
 }
 
+/**
+ * 问题页筛选/抽屉写入 URL 的状态键。换空间后这些键同样属于残留深链，
+ * 否则上一个空间的筛选与抽屉状态会被带到新空间（AC-6：换空间清除残留深链）。
+ */
+const issueStateKeys = [
+  'issueSort',
+  'issueSeverity',
+  'issueNodeId',
+  'issueFailureMode',
+  'issuePage',
+  'issuePageSize',
+  'issueVersionScope',
+  'issueHistorical',
+  'issueTab',
+  'issueScope',
+  'issueSnapshot',
+];
+
 /** 深链键（工作流/运行/问题/节点等）在切换空间后必须全部失效，避免串用上一个空间的数据。 */
-export const workspaceDeepLinkKeys = ['workflowId', ...detailKeys];
+export const workspaceDeepLinkKeys = ['workflowId', ...detailKeys, ...issueStateKeys];
 
 /** 清除跨空间的残留深链，并保留当前视图/周期/host 等非数据选择参数。 */
 export function clearWorkspaceDeepLinks(search: string): string {

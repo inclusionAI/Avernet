@@ -33,6 +33,11 @@ it('clears every residual workspace deep link without leaving a trailing questio
   expect(clearWorkspaceDeepLinks('?workflowId=wf-a&runId=r&issueSignature=s&host=yes&period=30d')).toBe(
     '?host=yes&period=30d',
   );
+  expect(
+    clearWorkspaceDeepLinks(
+      '?workflowId=wf-a&runId=r&issueSignature=s&issueSort=frequency&issueSeverity=high&issueNodeId=n&issueFailureMode=m&issuePage=2&issuePageSize=20&issueVersionScope=all&issueHistorical=1&issueTab=causes&issueScope=historical&issueSnapshot=snap&host=yes&period=30d',
+    ),
+  ).toBe('?host=yes&period=30d');
   expect(clearWorkspaceDeepLinks('?workflowId=wf-a&runId=r')).toBe('');
   expect(clearWorkspaceDeepLinks('?host=yes')).toBe('?host=yes');
 });
