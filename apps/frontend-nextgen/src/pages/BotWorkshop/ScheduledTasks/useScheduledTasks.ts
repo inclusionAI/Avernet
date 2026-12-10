@@ -1,4 +1,3 @@
-import type { BotModelTarget } from '@/domain/botEditor';
 import { getCapabilities } from '@/capabilities';
 import { useBotWorkshopRequestIdentity } from '@/hooks/useBotWorkshopEditorIdentity';
 import { markRequestReady } from '@/tracking/perf';
@@ -187,7 +186,7 @@ export function useScheduledTasks(
     }
   }
   const loadModels = useCallback(
-    (modelTarget?: BotModelTarget) => botEditorService.listRoutineModels(botId, entityId ?? legacyOwnerId, modelTarget),
+    () => botEditorService.listRoutineModels(botId, entityId ?? legacyOwnerId),
     [botId, entityId, legacyOwnerId],
   );
   const extension = context ? getCapabilities().resolveRoutineExtension?.(context) : undefined;

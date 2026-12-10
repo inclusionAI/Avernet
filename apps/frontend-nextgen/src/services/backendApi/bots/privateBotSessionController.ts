@@ -40,12 +40,6 @@ export interface BotMessagePageDto {
 }
 
 export interface BotModelDto {
-  model_provider?: string;
-  runtime?: string;
-  display_name?: string;
-  upstream_provider_id?: string;
-  upstream_provider_name?: string;
-  engine?: string[];
   model_id: string;
   name: string;
   provider: string;
@@ -167,15 +161,10 @@ export function updateBotSession(
   });
 }
 
-export function getBotConnection(
-  botId: string,
-  params: BotRequestParams,
-  options?: { suppressErrorNotification?: boolean },
-) {
+export function getBotConnection(botId: string, params: BotRequestParams) {
   return backendRequest<BackendApiEnvelope<BotConnectionDto>>(`/openapi/v1/bots/${botId}/connection`, {
     method: 'GET',
     params: params as unknown as Record<string, unknown>,
-    ...(options?.suppressErrorNotification ? { suppressErrorNotification: true } : {}),
   });
 }
 

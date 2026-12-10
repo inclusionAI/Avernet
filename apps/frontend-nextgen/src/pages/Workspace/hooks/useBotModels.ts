@@ -1,4 +1,3 @@
-import { isSameSessionProvider } from '@/utils/templateModelProviders';
 import { getCapabilities } from '@/capabilities';
 import type { BotChatSessionView, BotModelView, ChatBotView } from '@/services/workspace/botSessionService';
 import { botSessionService } from '@/services/workspace/botSessionService';
@@ -43,13 +42,7 @@ export function useBotModels(
   const [state, setState] = useState<{ key: string; models: BotModelView[]; loading: boolean }>({
     key: '', models: [], loading: false,
   });
-  const boundModel = session?.model;
-  const started = (session?.messageCount ?? 0) > 0;
-  const models = useMemo(() => {
-    if (state.key !== key) return [];
-    if (!started) return state.models;
-    return state.models.filter((item) => isSameSessionProvider({ id: boundModel }, { id: item.modelId }));
-  }, [state, key, started, boundModel]);
+  const models = state.key === key ? state.models : [];
   const isLoadingModels = state.key === key && state.loading;
   const loadModels = useCallback(() => setRequest((current) => ({ key, revision: current.revision + 1 })), [key]);
 

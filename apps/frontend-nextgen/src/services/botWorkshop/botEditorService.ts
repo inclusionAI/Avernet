@@ -1,5 +1,3 @@
-import type { BotModelTarget } from '@/domain/botEditor';
-import { readModelPages } from './providerCatalogPages';
 import type {
   BotCapabilitySet,
   BotEditorMcp,
@@ -13,9 +11,7 @@ import type {
 } from '@/domain/botEditor';
 import type { ResourceRuntimeScope } from '@/domain/botWorkshop';
 import { botEditorController, type SkillDto, type SpaceSkillDto } from '@/services/backendApi/bots/botEditorController';
-import { readRelayBotModels } from '@/services/backendApi/bots/relayCodingController';
 import { BackendRequestError } from '@/services/backendApi/httpClient';
-import { useIdentityStore } from '@/stores/identityStore';
 import { isEnvelopeFailure } from '@/services/backendApi/types';
 import { clearBotCdnConfig, splitScopedBotId, storeBotCdnConfigs } from '@/services/bcs/libraryCdnInjector';
 import { dataOr, mapPublication, mapResource, mapScreen, mapSkill, toRoutineWrite } from './botEditorMappers';
@@ -498,27 +494,13 @@ export const botEditorService = {
       finishedAt: run.finished_at,
     }));
   },
-  async listRoutineModels(botId: string, ownerId?: string, target?: BotModelTarget) {
-    // Coding-bot adapters are relay-native. Read the same proxypass catalog the
-    // engine owns; fall back to the management projection when no relay route
-    // is derivable (friend/subject scope or desktop-direct sockets).
-    const relayItems = await readRelayBotModels(botId, {
-      user_id: useIdentityStore.getState().currentIdentityId ?? '',
-      owner_id: ownerId,
-      ...target,
-    });
-    const items = relayItems ?? await readModelPages(async (page) => {
-      const response = await botEditorController.listModels(botId, ownerId, { ...target, page });
-      return response.data;
-    });
-    return items.map((item) => ({
+  async listRoutineModels(botId: string, ownerId?: string) {
+    const response = await botEditorController.listModels(botId, ownerId);
+    return (response.data?.items ?? []).map((item) => ({
       ...(item.runtime ? { runtime: item.runtime } : {}),
       ...(item.engine ? { engine: item.engine } : {}),
       id: item.model_id,
-      name: item.display_name || item.name || item.model_id,
-      ...(item.upstream_provider_id ? { upstream_provider_id: item.upstream_provider_id } : {}),
-      ...(item.upstream_provider_name ? { upstream_provider_name: item.upstream_provider_name } : {}),
-      ...(item.model_provider ? { model_provider: item.model_provider } : {}),
+      name: item.name || item.model_id,
       provider: item.provider,
     }));
   },

@@ -1,11 +1,10 @@
-import { ProviderCatalogHint } from '@/components/BotWorkshop/ProviderCatalogHint';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/utils/cn';
-import { getProviderModelDisplayName } from '@/utils/templateModelProviders';
 import { Check, ChevronDown, ChevronRight, X } from 'lucide-react';
 import React from 'react';
 import type { ModelOption } from './CodingModelConfigField';
 import { isCodefuseAuthPlaceholder } from './compat/codefuse';
+import { ProviderCatalogHint } from './ProviderCatalogHint';
 import {
   getCodingRuntimeGroupDisplayName,
   getCodingRuntimeGroupIcon,
@@ -13,8 +12,8 @@ import {
   getModelRuntime,
   getRuntimeIcon,
 } from './compat/runtime';
-import { ProviderModelGroups } from './ProviderModelGroups';
 interface CodingModelSelectorProps {
+  showTemplateProviders?: boolean;
   disabled: boolean;
   selectedModel: ModelOption | null;
   selectedRuntime: string;
@@ -31,6 +30,7 @@ interface CodingModelSelectorProps {
   onAuthorize: () => void;
 }
 export function CodingModelSelector({
+  showTemplateProviders = false,
   disabled,
   selectedModel,
   selectedRuntime,
@@ -46,40 +46,50 @@ export function CodingModelSelector({
   onClear,
   onAuthorize,
 }: CodingModelSelectorProps) {
+  const displayName = (model: ModelOption) => {
+    const name = model.displayName || model.display_name || model.name || model.id;
+    return showTemplateProviders && model.upstream_provider_id
+      ? `${model.upstream_provider_name || model.upstream_provider_id} / ${name}`
+      : name;
+  };
   const renderModelOption = (model: ModelOption) => {
     const selected = selectedModel?.id === model.id && getModelRuntime(selectedModel) === getModelRuntime(model);
     const runtime = getModelRuntime(model);
     const RuntimeIcon = getRuntimeIcon(runtime);
-    return (
-      <ProviderCatalogHint key={`${runtime}:${model.id}`} label={`${getProviderModelDisplayName(model)} · ${model.id}`}>
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => onSelect(model)}
-          disabled={disabled}
-          className={cn(
-            'h-auto min-h-0 w-full cursor-pointer justify-start rounded-none border-0 border-t border-divider bg-transparent px-3 py-2.5 text-left text-[13px] font-medium shadow-none transition-colors',
-            selected ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50',
-          )}
-        >
-          <RuntimeIcon size={14} className={selected ? 'text-blue-500' : 'text-slate-400'} />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <span className="truncate text-[13px] !font-medium">
-                {model.displayName || model.display_name || model.name || model.id}
+    const option = (
+      <Button
+        key={`${runtime}:${model.id}`}
+        type="button"
+        variant="ghost"
+        onClick={() => onSelect(model)}
+        disabled={disabled}
+        className={cn(
+          'h-auto min-h-0 w-full cursor-pointer justify-start rounded-none border-0 border-t border-divider bg-transparent px-3 py-2.5 text-left text-[13px] font-medium shadow-none transition-colors',
+          selected ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50',
+        )}
+      >
+        <RuntimeIcon size={14} className={selected ? 'text-blue-500' : 'text-slate-400'} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-[13px] !font-medium">
+              {model.displayName || model.display_name || model.name || model.id}
+            </span>
+            {getCodingRuntimeSourceLabel(runtime) ? (
+              <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                {getCodingRuntimeSourceLabel(runtime)}
               </span>
-              {getCodingRuntimeSourceLabel(runtime) ? (
-                <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
-                  {getCodingRuntimeSourceLabel(runtime)}
-                </span>
-              ) : null}
-            </div>
-            {model.description ? <p className="mt-0.5 truncate text-xs text-slate-400">{model.description}</p> : null}
+            ) : null}
           </div>
-          {selected ? <Check size={14} className="shrink-0 text-blue-500" /> : null}
-        </Button>
-      </ProviderCatalogHint>
+          {model.description ? <p className="mt-0.5 truncate text-xs text-slate-400">{model.description}</p> : null}
+        </div>
+        {selected ? <Check size={14} className="shrink-0 text-blue-500" /> : null}
+      </Button>
     );
+    return showTemplateProviders && model.upstream_provider_id ? (
+      <ProviderCatalogHint key={`${runtime}:${model.id}`} label={`${displayName(model)} · ${model.id}`}>
+        {option}
+      </ProviderCatalogHint>
+    ) : option;
   };
   const authPanel = (
     <div className="px-3 py-2">
@@ -97,10 +107,28 @@ export function CodingModelSelector({
   );
   const providerOptions = (models: ModelOption[]) => (
     <>
-      <ProviderModelGroups
-        models={models.filter((model) => !isCodefuseAuthPlaceholder(model))}
-        renderModel={renderModelOption}
-      />
+      {Object.entries(
+        models
+          .filter((model) => !isCodefuseAuthPlaceholder(model))
+          .reduce<Record<string, ModelOption[]>>((groups, model) => {
+            const provider = showTemplateProviders && model.upstream_provider_id
+              ? `template:${model.upstream_provider_id}`
+              : model.provider || 'Other';
+            (groups[provider] ||= []).push(model);
+            return groups;
+          }, {}),
+      ).map(([provider, providerModels]) => (
+        <div key={provider}>
+          {showTemplateProviders && providerModels[0].upstream_provider_id ? (
+            <ProviderCatalogHint label={providerModels[0].upstream_provider_name || providerModels[0].upstream_provider_id}>
+              <div className="truncate bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground">
+                {providerModels[0].upstream_provider_name || providerModels[0].upstream_provider_id}
+              </div>
+            </ProviderCatalogHint>
+          ) : null}
+          {providerModels.map(renderModelOption)}
+        </div>
+      ))}
       {models.some(isCodefuseAuthPlaceholder) ? authPanel : null}
     </>
   );
@@ -124,9 +152,11 @@ export function CodingModelSelector({
             className: selectedModel ? 'text-blue-500' : 'text-slate-400',
           })}
           {selectedModel ? (
-            <ProviderCatalogHint label={getProviderModelDisplayName(selectedModel)}>
-              <span className="truncate">{getProviderModelDisplayName(selectedModel)}</span>
-            </ProviderCatalogHint>
+            showTemplateProviders && selectedModel.upstream_provider_id ? (
+              <ProviderCatalogHint label={displayName(selectedModel)}>
+                <span className="truncate">{displayName(selectedModel)}</span>
+              </ProviderCatalogHint>
+            ) : <span className="truncate">{displayName(selectedModel)}</span>
           ) : isResolvingInitialModel ? (
             <span className="text-slate-400">模型列表加载中...</span>
           ) : (
@@ -160,7 +190,7 @@ export function CodingModelSelector({
         <div className="absolute z-50 mt-1 max-h-80 w-full overflow-hidden rounded-lg border border-input bg-background shadow-lg">
           {groupedEntries.length > 0 ? (
             <div className="flex max-h-80 min-h-[120px] overflow-hidden">
-              <div className="min-h-0 w-1/3 max-w-44 shrink-0 max-h-80 overflow-y-auto overscroll-contain border-r border-divider bg-slate-50/70">
+              <div className="min-h-0 w-44 shrink-0 max-h-80 overflow-y-auto overscroll-contain border-r border-divider bg-slate-50/70">
                 {groupedEntries.map(([runtime, runtimeModels]) => {
                   const active = activeRuntimeGroup === runtime;
                   const count = runtimeModels.filter((model) => !!model.id).length;

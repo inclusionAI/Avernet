@@ -2,7 +2,6 @@
 import type { IdentityView } from '@/domain/collaboration';
 import * as botCtrl from '@/services/backendApi/bots/botController';
 import * as ctrl from '@/services/backendApi/bots/privateBotSessionController';
-import * as relayCtrl from '@/services/backendApi/bots/relayCodingController';
 import {
   botSessionService,
   extractSessionUuidFromSessionId,
@@ -12,14 +11,12 @@ import {
 } from '@/services/workspace/botSessionService';
 import { BackendRequestError } from '@/services/backendApi/httpClient';
 import { useErrorNotifyStore } from '@/stores/errorNotifyStore';
-import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@/services/backendApi/bots/privateBotSessionController');
-jest.mock('@/services/backendApi/bots/relayCodingController');
 jest.mock('@/services/backendApi/bots/botController');
 const ownedMocked = botCtrl as unknown as Record<string, jest.Mock<any>>;
 const mocked = ctrl as unknown as Record<string, jest.Mock<any>>;
-const relayMocked = relayCtrl as unknown as Record<string, jest.Mock<any>>;
 
 describe('splitBotId', () => {
   it('复合 id 拆分', () => {
@@ -71,14 +68,6 @@ describe('botSessionService', () => {
     online: true,
     chatable: true,
   };
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-    relayMocked.getRelayConnection.mockResolvedValue(null);
-  });
-  afterEach(() => {
-    jest.restoreAllMocks();
-  });
 
   it('listOwnedBots 保留 AgentCoding Bot，并保留普通 CC', async () => {
     ownedMocked.listBots.mockResolvedValue({
@@ -538,68 +527,6 @@ describe('botSessionService', () => {
       page_size: 50,
     });
     expect(res.ok && res.data[0]).toMatchObject({ modelId: 'openai/gpt-5.3', name: 'GPT-5.3', provider: 'openai' });
-  });
-
-  it('keeps the native Codex supplier metadata for display', async () => {
-    mocked.listBotModels.mockResolvedValue({
-      data: {
-        items: [
-          { model_id: 'codex/GLM-5.2', name: 'GLM-5.2', provider: 'codex', runtime: 'codex', model_provider: 'theta' },
-        ],
-        total: 1,
-      },
-    });
-    const result = await botSessionService.listModels(bot, 'human_900003');
-    expect(result.ok && result.data[0]).toMatchObject({
-      modelId: 'codex/GLM-5.2',
-      provider: 'codex',
-      model_provider: 'theta',
-      runtime: 'codex',
-    });
-  });
-
-  it('reads the second page under the same subject; switches the opaque id with its runtime', async () => {
-    const model = 'codex/provider/b/shared/model';
-    const response = {code:200000,message:'OK',request_id:'r'};
-    mocked.listBotModels.mockResolvedValueOnce({...response,data:{items:Array.from({length:50}, (_, i)=>({model_id:`plain-${i}`,name:'Plain',provider:'local'})),total:51}})
-      .mockResolvedValueOnce({...response,data:{items:[{model_id:model,name:'shared/model',display_name:'Shared',provider:'codex',upstream_provider_name:'B'}],total:51}});
-    const result=await botSessionService.listModels(bot,'human_900003');
-    expect(mocked.listBotModels).toHaveBeenLastCalledWith(bot.realBotId,expect.objectContaining({page:2,page_size:50,owner_id:'2088',f_user_id:'900003'}));
-    expect(result.ok && result.data[50]).toMatchObject({modelId:model,name:'Shared',upstream_provider_name:'B'});
-    mocked.updateBotSession.mockResolvedValue({...response,data:{session_id:'s',title:'Session',agent_id:'main',model,message_count:1,gmt_modified:'',gmt_create:''}});
-    const saved=await botSessionService.updateSessionModel(bot,'human_900003','s',model);
-    expect(saved.ok).toBe(true);
-    expect(mocked.updateBotSession).toHaveBeenLastCalledWith(bot.realBotId,'s',expect.objectContaining({f_user_id:'900003'}),{model});
-  });
-
-  it('listModels/updateSessionModel 直连 relay 数据面，不在 management PATCH 里带 runtime', async () => {
-    const model = 'codex/provider/b/shared/model';
-    relayMocked.getRelayConnection.mockResolvedValue({ target: 'ARCA_X@0:20003', token: 'tk' });
-    relayMocked.listRelayModels.mockResolvedValue({
-      items: [{
-        model_id: model, name: 'shared/model', display_name: 'Shared', provider: 'codex',
-        runtime: 'codex', upstream_provider_name: 'B',
-      }],
-      total: 1,
-    });
-    relayMocked.updateRelaySessionModel.mockResolvedValue({
-      session_id: 's1', title: 'Session', agent_id: 'main', model,
-      message_count: 1, gmt_created: '', gmt_modified: '',
-    });
-
-    const listed = await botSessionService.listModels(bot, 'human_900003', false);
-    expect(mocked.listBotModels).not.toHaveBeenCalled();
-    expect(relayMocked.listRelayModels).toHaveBeenCalledWith({ target: 'ARCA_X@0:20003', token: 'tk' });
-    expect(listed.ok && listed.data[0]).toMatchObject({
-      modelId: model, name: 'Shared', provider: 'codex', runtime: 'codex', upstream_provider_name: 'B',
-    });
-
-    const saved = await botSessionService.updateSessionModel(bot, 'human_900003', 's1', model, false);
-    expect(saved.ok && saved.data.model).toBe(model);
-    expect(relayMocked.updateRelaySessionModel).toHaveBeenCalledWith(
-      { target: 'ARCA_X@0:20003', token: 'tk' }, 's1', model, 'codex',
-    );
-    expect(mocked.updateBotSession).not.toHaveBeenCalled();
   });
 
   it('updateSessionModel 调用 PATCH 并返回更新后的会话', async () => {

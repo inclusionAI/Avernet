@@ -45,14 +45,13 @@ Deploy the compatible Backend before this frontend. Regression coverage is in
 `ChannelConfigPanel.test.tsx`, `useBotAdvancedConfig.test.ts` and
 `useBotBcnChannels.test.ts`.
 
-## Template and live model catalogs
+## Creation template model catalog
 
-Creation reads the selected template version's public `ext_config.model_providers[].models`.
-Existing sessions and routines read the addressed Bot's relay model catalog through the connection handoff's `/proxypass` route, not the template snapshot; the management `/models` projection remains the fallback when no relay route is derivable.
-A provider-qualified Codex model keeps its full `codex/provider/<provider>/<native-id>` (the native ID may contain slashes) plus `runtime: "codex"` when selected.
-Search and truncation only change the display. A model appearing in the list does not certify vision, reasoning or tool support.
-Native Codex supplier labels use the non-empty `model_provider` (for example `theta`), while provider-qualified models keep their public supplier name and ID fallback. CodeFuse labels are not replaced by native Codex configuration names. Display grouping never changes the model ID or selected runtime.
-
+The AgentCoding creation dialog appends public `ext_config.model_providers[].models`
+from the selected template to its existing default-model choices. Supplier grouping
+and full-label tooltips apply only to this creation catalog. Model IDs and runtimes
+use the existing creation submission flow. Existing Bot editors, conversations,
+scheduled tasks and backend/relay APIs are unchanged.
 
 ## Scheduled-task runtime targets
 

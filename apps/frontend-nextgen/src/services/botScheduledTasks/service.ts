@@ -1,4 +1,3 @@
-import { templateProviderRuntime } from '@/utils/templateModelProviders';
 import { getCapabilities } from '@/capabilities';
 import type { EditLockDto } from '@/services/backendApi/bots/botEditorController';
 import { sendRoutineRequest } from './http';
@@ -126,12 +125,11 @@ export function createRoutineClient(
     async save(context: RoutineContext, form: RoutineForm, original?: ManagedRoutine): Promise<OperationResult> {
       const extension = getCapabilities().resolveRoutineExtension?.(context);
       const extra = extension?.serialize(form);
-      const runtime = extra?.runtime ?? templateProviderRuntime(form.model);
       const content = {
         name: form.name.trim(),
         trigger: { type: 'schedule' as const, cron: form.cron.trim() },
         command: (extra?.command ?? form.command).trim(),
-        ...(runtime ? {runtime} : {}),
+        ...(extra?.runtime ? { runtime: extra.runtime } : {}),
         ...(extra?.engine_properties ? { engine_properties: extra.engine_properties } : {}),
         enabled: form.enabled,
         timezone: form.timezone,

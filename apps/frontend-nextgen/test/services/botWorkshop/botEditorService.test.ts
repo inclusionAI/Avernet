@@ -1,11 +1,6 @@
 import { botEditorController } from '@/services/backendApi/bots/botEditorController';
 import { clearCdnConfig, getLibraryCdn } from '@/services/bcs/libraryCdnInjector';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
-import { readRelayBotModels } from '@/services/backendApi/bots/relayCodingController';
-
-jest.mock('@/services/backendApi/bots/relayCodingController', () => ({
-  readRelayBotModels: jest.fn(),
-}));
 
 jest.mock('@/services/backendApi/bots/botEditorController', () => ({
   botEditorController: {
@@ -43,11 +38,9 @@ jest.mock('@/services/backendApi/bots/botEditorController', () => ({
 }));
 
 const controller = botEditorController as jest.Mocked<typeof botEditorController>;
-const relayModels = readRelayBotModels as jest.MockedFunction<typeof readRelayBotModels>;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  relayModels.mockResolvedValue(null);
   clearCdnConfig();
   controller.listSkills.mockResolvedValue({ data: { total: 0, items: [] } });
   controller.listSkillSetResources.mockResolvedValue({
@@ -435,7 +428,7 @@ it('定时任务模型通过 Bot 模型 OpenAPI 按需加载', async () => {
   await expect(botEditorService.listRoutineModels('bot-1', 'owner-1')).resolves.toEqual([
     { id: 'qwen-max', name: 'Qwen Max', provider: 'qwen' },
   ]);
-  expect(controller.listModels).toHaveBeenCalledWith('bot-1', 'owner-1', { page: 1 });
+  expect(controller.listModels).toHaveBeenCalledWith('bot-1', 'owner-1');
 });
 
 it('超过 20 项时明确拒绝，不静默截断提交', async () => {
@@ -600,32 +593,4 @@ it('资源四接口透传会话运行环境寻址（stage/device_uuid，openspec
 it('资源四接口缺省不传寻址（workshop 编辑面现状形态保持）', async () => {
   await botEditorService.listResources('bot-1', 'docs');
   expect(controller.listResources).toHaveBeenLastCalledWith('bot-1', 'docs', undefined, false, undefined);
-});
-
-
-it('reads routine models from relay when the proxypass route is available', async () => {
-  relayModels.mockResolvedValue([
-    { model_id: 'codex/provider/b/shared/model', name: 'shared/model', display_name: 'Shared',
-      provider: 'codex', runtime: 'codex', upstream_provider_name: 'B' },
-  ]);
-  await expect(botEditorService.listRoutineModels('bot-1', 'owner-1', { stage: 'draft' })).resolves.toEqual([
-    { id: 'codex/provider/b/shared/model', name: 'Shared', provider: 'codex', runtime: 'codex',
-      upstream_provider_name: 'B' },
-  ]);
-  expect(relayModels).toHaveBeenCalledWith('bot-1', { user_id: '', owner_id: 'owner-1', stage: 'draft' });
-  expect(controller.listModels).not.toHaveBeenCalled();
-});
-
-it('keeps the configured supplier through the routine-model projection', async () => {
-  controller.listModels.mockResolvedValue({
-    data: {
-      total: 1,
-      items: [
-        { model_id: 'codex/GLM-5.2', name: 'GLM-5.2', provider: 'codex', runtime: 'codex', model_provider: 'theta' },
-      ],
-    },
-  });
-  await expect(botEditorService.listRoutineModels('bot-1')).resolves.toEqual([
-    { id: 'codex/GLM-5.2', name: 'GLM-5.2', provider: 'codex', runtime: 'codex', model_provider: 'theta' },
-  ]);
 });
