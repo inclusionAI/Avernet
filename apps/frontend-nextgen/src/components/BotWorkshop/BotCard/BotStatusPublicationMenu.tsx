@@ -12,7 +12,8 @@ import {
 import type { BotDomain } from '@/services/botWorkshop';
 import { ChevronDown, ExternalLink } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { isPublishDeploying, publicationManagementAvailability } from './botManagementPolicy';
+import { isPublishDeploying, publicationManagementAvailability, shouldSkipTrialPublishFileCheck } from './botManagementPolicy';
+import { TrialPublishFileCheckModal } from './TrialPublishFileCheckModal';
 
 interface Props {
   bot: BotDomain;
@@ -32,6 +33,8 @@ export function BotStatusPublicationMenu({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState<{ item: ServicePublication; action: PublicationMenuAction }>();
+  /** publish_staging 确认后进入的发布文件数预检目标（OpenSpec add-servicebot-trial-publish-file-check-nextgen） */
+  const [trialCheck, setTrialCheck] = useState<ServicePublication | undefined>();
   const closeTimer = useRef<ReturnType<typeof setTimeout>>();
   const openedByHover = useRef(false);
   const cancelClose = () => clearTimeout(closeTimer.current);
@@ -164,6 +167,21 @@ export function BotStatusPublicationMenu({
                     }`}
                     onClick={() => {
                       cancelClose();
+                      // 提交试运行不经确认框：发布文件数预检弹窗自身承担「是否提交」
+                      // 的决策位（提醒/失败态都没有静默提交出口），点菜单即进预检。
+                      if (action === 'publish_staging') {
+                        setOpen(false);
+                        // teclaw 引擎 / AgentCoding 类 Bot 跳过文件数预检（需求拍板）：
+                        // 直走既有提交通道（评测门/最新性守卫照常生效）
+                        if (shouldSkipTrialPublishFileCheck(bot)) {
+                          void menu.run('publish_staging', item).then((result) => {
+                            if (result === 'blocked') onPublicationGateBlocked?.(bot);
+                          });
+                          return;
+                        }
+                        setTrialCheck(item);
+                        return;
+                      }
                       setSelection({ item, action });
                       setOpen(false);
                     }}
@@ -219,11 +237,28 @@ export function BotStatusPublicationMenu({
         }
         onCancel={() => setSelection(undefined)}
         onConfirm={async () => {
-          const result = selection ? await menu.run(selection.action, selection.item) : 'failed';
+          if (!selection) return;
+          const result = await menu.run(selection.action, selection.item);
           if (result === 'success' || result === 'blocked') setSelection(undefined);
           if (result === 'blocked') onPublicationGateBlocked?.(bot);
         }}
       />
+      {trialCheck ? (
+        <TrialPublishFileCheckModal
+          open
+          bot={bot}
+          submitting={menu.pending}
+          onProceed={async () => {
+            // 单点复用 menu.run：评测门 precheck、发布状态最新性守卫、成功后的
+            // 埋点（publishPre）与列表刷新全部自动继承；受理后关闭预检弹窗。
+            const result = await menu.run('publish_staging', trialCheck);
+            if (result === 'success' || result === 'blocked') setTrialCheck(undefined);
+            if (result === 'blocked') onPublicationGateBlocked?.(bot);
+            return result;
+          }}
+          onClose={() => setTrialCheck(undefined)}
+        />
+      ) : null}
     </div>
   );
 }
