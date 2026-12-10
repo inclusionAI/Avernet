@@ -173,13 +173,24 @@ def _entries_with_metadata(entries, logical, ignored, pool, progress):
             yield rows[future]
 
 
+def _keep_skill_content(logical, physical, skill_roots, local_roots):
+    """Retain skill containers, local stores and their aliases, never store neighbours."""
+    if not any(path.is_relative_to(root) for path in (logical, physical) for root in skill_roots):
+        return True
+    return any(path.is_relative_to(local) or local.is_relative_to(path)
+               for path in (logical, physical) for local in local_roots)
+
+
 def _scan(
     directory: int, physical: Path, roots: tuple[Path, ...], active: set, skipped: dict,
     *, logical: Path | None = None, ignored: frozenset[Path] = frozenset(), local_roots: tuple[Path, ...] = (),
-    progress: Progress | None = None, is_local: bool = False, pool=None,
+    progress: Progress | None = None, is_local: bool = False, pool=None, skill_roots: tuple[Path, ...] = (),
 ) -> int:
     logical = physical if logical is None else logical
     is_local = is_local or any(physical.is_relative_to(root) or logical.is_relative_to(root) for root in local_roots)
+    if not is_local and not _keep_skill_content(logical, physical, skill_roots, local_roots):
+        skipped["non_local_skills"] = skipped.get("non_local_skills", 0) + 1
+        return 0
     before = os.fstat(directory)
     active = active | {_identity(before)}
     total = 0
@@ -187,6 +198,10 @@ def _scan(
         for entry, metadata in _entries_with_metadata(entries, logical, ignored, pool, progress):
             logical_child = logical / entry.name
             physical_child = physical / entry.name
+            if (not is_local and not stat.S_ISLNK(metadata.st_mode)
+                    and not _keep_skill_content(logical_child, physical_child, skill_roots, local_roots)):
+                skipped["non_local_skills"] = skipped.get("non_local_skills", 0) + 1
+                continue
             if stat.S_ISREG(metadata.st_mode):
                 total += 1
                 if progress is not None:
@@ -201,7 +216,8 @@ def _scan(
                         skipped["cycle"] = skipped.get("cycle", 0) + 1
                     else:
                         total += _scan(child, physical_child, roots, active, skipped,
-                                       logical=logical_child, ignored=ignored, local_roots=local_roots, progress=progress, is_local=is_local, pool=pool)
+                                       logical=logical_child, ignored=ignored, local_roots=local_roots, progress=progress, is_local=is_local, pool=pool,
+                                       skill_roots=skill_roots)
                     _same_entry(directory, entry.name, opened)
                 finally:
                     os.close(child)
@@ -209,6 +225,9 @@ def _scan(
                 target_regular = False
                 try:
                     with _resolve(physical_child, roots) as (child, target, resolved):
+                        if not is_local and not _keep_skill_content(logical_child, resolved, skill_roots, local_roots):
+                            _same_entry(directory, entry.name, metadata)
+                            raise SkipLink("non_local_skills")
                         if stat.S_ISREG(target.st_mode):
                             total += 1
                             target_regular = True
@@ -216,7 +235,8 @@ def _scan(
                             if _identity(target) in active:
                                 raise SkipLink("cycle")
                             total += _scan(child, resolved, roots, active, skipped,
-                                           logical=logical_child, ignored=ignored, local_roots=local_roots, progress=progress, is_local=is_local, pool=pool)
+                                           logical=logical_child, ignored=ignored, local_roots=local_roots, progress=progress, is_local=is_local, pool=pool,
+                                           skill_roots=skill_roots)
                     _same_entry(directory, entry.name, metadata)
                     if target_regular and progress is not None:
                         progress.advance(is_local or any(physical_child.is_relative_to(root) or resolved.is_relative_to(root)
@@ -278,6 +298,8 @@ def count(
         ignored = frozenset(trusted / item for item in paths)
         if any(part in ignored for part in (requested, *requested.parents)):
             return 0
+    # COSEC: only layout-owned local roots identify skill containers; physical stores never grant their parent.
+    skill_roots = _local_targets(tuple(local.parent for local in local_roots if local.name == "skills-local"), roots) if paths is not None else ()
     local_roots = _local_targets(local_roots, roots)
     if skipped is None:
         skipped = {}
@@ -290,7 +312,8 @@ def count(
             executor = ThreadPoolExecutor(max_workers=EFFECTIVE_SCAN_WORKERS) if paths is not None else nullcontext(None)
             with executor as pool:
                 return _scan(directory, physical, roots, set(), skipped,
-                             logical=requested, ignored=ignored, local_roots=local_roots, progress=progress, pool=pool)
+                             logical=requested, ignored=ignored, local_roots=local_roots, progress=progress, pool=pool,
+                             skill_roots=skill_roots)
     except SkipLink as error:
         reason = str(error)
         skipped[reason] = skipped.get(reason, 0) + 1
@@ -330,6 +353,8 @@ def main() -> None:
         result = {"file_count": count(sys.argv[1], sys.argv[2], skipped, allowed_roots=roots,
                                       progress=progress, **options),
                   "skills_local_file_count": progress.skills_local_total}
+        if non_local_skills := skipped.pop("non_local_skills", 0):
+            result["skipped_non_local_skills"] = non_local_skills
         if skipped:
             result["skipped_links"] = skipped
     except ScanError as error:

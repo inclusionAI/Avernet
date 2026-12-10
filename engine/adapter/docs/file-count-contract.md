@@ -93,6 +93,19 @@ Contract tests: `api/tests/test_shared_file_count.py` exercises real HTTP compos
 `POST /api/file/count` accepts one saved build-ignore snapshot as JSON. It uses
 exactly the same authentication, FILE_LIST capability, concurrency limit,
 timeout and confined scanner as raw GET counting. Raw traversal semantics are unchanged; both modes now include explicit budget/completion fields.
+Effective scans default to local-only Skill content: within the layout-owned
+active and Pool Skill directories, nonlocal Skill subtrees are skipped before
+their contents are enumerated. Exact legacy/Pool `skills-local` stores and
+activation links resolving into those stores remain included and separately
+counted. Ordinary workspace files remain included. This default also applies to
+direct requests for a nonlocal Skill subtree, which return a completed zero
+count; malformed or unauthorized requests retain their existing errors.
+The filter is derived from the original layout roots, not the parents of
+resolved local stores, so ordinary neighbours of a relocated store are retained.
+It neither changes nor saves the supplied build-ignore snapshot. Explicit user
+rules still take precedence, including rules excluding a local store or its
+logical parent. Raw GET continues to count all Skill content.
+
 Effective scans reuse one four-thread metadata reader pool within the existing
 isolated worker; raw scans remain serial. Exclusions are filtered before stat,
 and batches contain at most four tasks. Each batch drains before directory
@@ -102,7 +115,10 @@ waiting for any blocked reader, so deadline cleanup cannot hide that error.
 A partial result contains only confirmed coordinator progress, not prefetched
 metadata, and is not guaranteed to match a serial scan's partial count.
 Scan-completed diagnostics include `scan_workers` (the metadata concurrency
-limit, four for effective and one for raw); the HTTP response is unchanged.
+limit, four for effective and one for raw), `default_skill_filter` (`local_only`
+or `none`), and aggregate `skipped_non_local_skills` entry counts, separate from
+abnormal `skipped_links`. The HTTP response is unchanged. Timeout checkpoints
+retain total/local counts but may not retain aggregate skip counts.
 
 
 ```bash
@@ -149,7 +165,11 @@ raw GET retains its existing ability to count them. Confined links reached from
 the main root retain raw alias semantics. Local content targets remain included
 and identified in the local subset. User rules match the logical alias path.
 
-This is a live source-tree count after the selected user rules, not a count of
+`rule_source` identifies the source of the user rules; it does not mean that
+user rules are the only filtering applied by the scanner.
+
+This is a live source-tree count after the selected user rules and the default
+local-only Skill filter, not a count of
 a completed release artifact: default build exclusions, extra sync roots,
 materialization, generated configuration and later filesystem changes can make
 the artifact differ. Runtime installation `.service_bot_publish_ignore` rules

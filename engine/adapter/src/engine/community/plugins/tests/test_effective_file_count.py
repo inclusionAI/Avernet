@@ -24,7 +24,7 @@ def tree(root):
 def test_effective_count_prunes_with_main_root_anchoring(tmp_path, path):
     local_roots = tree(tmp_path)
     assert worker.count(str(tmp_path), ".") == 9
-    expected = {".": 7, "workspace": 7, "workspace/runs": 0, "workspace/runs2": 1}[path]
+    expected = {".": 6, "workspace": 6, "workspace/runs": 0, "workspace/runs2": 1}[path]
     assert worker.count(str(tmp_path), path, paths=("workspace/runs", "workspace/runs/a"),
                         local_roots=local_roots) == expected
 
@@ -69,6 +69,111 @@ def test_local_store_symlink_target_is_included_through_other_aliases(tmp_path):
     (tmp_path / "active").symlink_to(store, target_is_directory=True)
     (tmp_path / "keep").write_text("ordinary")
     assert worker.count(str(tmp_path), ".", paths=(), local_roots=(local,)) == 4
+
+
+@pytest.mark.parametrize("path,ignored,expected", [
+    ("workspace", (), (4, 3)),
+    ("workspace/skills/skills-repo", (), (0, 0)),
+    ("workspace/skills/skills-repo/shared", (), (0, 0)),
+    ("workspace/skills-pool/skill-center", (), (0, 0)),
+    ("workspace/skills/activated-shared", (), (0, 0)),
+    ("workspace/skills/activated-local", (), (1, 1)),
+    ("workspace/skills-pool/skills-local", (), (1, 1)),
+    ("workspace", ("workspace/skills-pool/skills-local",), (3, 2)),
+    ("workspace", ("workspace/skills/activated-local",), (3, 2)),
+    ("workspace", ("workspace/skills",), (2, 1)),
+    ("workspace", ("workspace",), (0, 0)),
+])
+def test_effective_default_skill_scope_and_explicit_rules(tmp_path, path, ignored, expected):
+    legacy = tmp_path / "workspace/skills/skills-local"
+    pool = tmp_path / "workspace/skills-pool/skills-local"
+    repo = tmp_path / "workspace/skills/skills-repo/shared"
+    center = tmp_path / "workspace/skills-pool/skill-center"
+    for directory in (legacy, pool, repo, center):
+        directory.mkdir(parents=True)
+        (directory / "SKILL.md").write_text("one")
+    (tmp_path / "workspace/ordinary.md").write_text("ordinary")
+    (legacy.parent / "activated-local").symlink_to(pool, target_is_directory=True)
+    (legacy.parent / "activated-shared").symlink_to(repo, target_is_directory=True)
+    assert worker.count(str(tmp_path), "workspace", local_roots=(legacy, pool)) == 7
+    progress = worker.Progress()
+    assert worker.count(str(tmp_path), path, paths=ignored, local_roots=(legacy, pool), progress=progress) == expected[0]
+    assert (progress.total, progress.skills_local_total) == expected
+
+
+def test_default_nonlocal_skills_never_enumerate_their_subtrees(tmp_path, monkeypatch):
+    local_roots = tree(tmp_path)
+    shared = tmp_path / "workspace/skills-pool/skills-repo"
+    (tmp_path / "workspace/skills/activated-shared").symlink_to(shared, target_is_directory=True)
+    forbidden = {(shared.stat().st_dev, shared.stat().st_ino)}
+    real_scandir = worker.os.scandir
+
+    def scandir(directory):
+        metadata = os.fstat(directory)
+        assert (metadata.st_dev, metadata.st_ino) not in forbidden, "nonlocal skill content was enumerated"
+        return real_scandir(directory)
+
+    monkeypatch.setattr(worker.os, "scandir", scandir)
+    skipped = {}
+    assert worker.count(str(tmp_path), "workspace", paths=(), local_roots=local_roots, skipped=skipped) == 8
+    assert skipped["non_local_skills"] == 2
+
+
+def test_default_scope_does_not_filter_physical_local_store_neighbours(tmp_path):
+    store = tmp_path / "ordinary-content"
+    store.mkdir()
+    (store / "SKILL.md").write_text("local")
+    (tmp_path / "ordinary.md").write_text("ordinary")
+    local = tmp_path / "workspace/skills-pool/skills-local"
+    local.parent.mkdir(parents=True)
+    local.symlink_to(store, target_is_directory=True)
+    active = tmp_path / "workspace/skills/active"
+    active.parent.mkdir()
+    active.symlink_to(store, target_is_directory=True)
+    progress = worker.Progress()
+    assert worker.count(str(tmp_path), ".", paths=(), local_roots=(local,), progress=progress) == 4
+    assert progress.skills_local_total == 3
+
+
+def test_empty_local_store_still_filters_nonlocal_skills(tmp_path):
+    local = tmp_path / "workspace/skills/skills-local"
+    repo = local.parent / "skills-repo"
+    repo.mkdir(parents=True)
+    (repo / "shared.md").write_text("shared")
+    (tmp_path / "workspace/ordinary.md").write_text("ordinary")
+    ordinary = tmp_path / "workspace/reports/skills-local"
+    ordinary.parent.mkdir()
+    ordinary.write_text("ordinary filename")
+    progress = worker.Progress()
+    assert worker.count(str(tmp_path), "workspace", paths=(), local_roots=(local,), progress=progress) == 2
+    assert progress.skills_local_total == 0
+
+
+def test_skill_filter_retains_local_origin_outward_links_and_multihop_activation(tmp_path):
+    local = tmp_path / "workspace/skills-pool/skills-local"
+    shared = tmp_path / "workspace/skills/skills-repo"
+    local.mkdir(parents=True)
+    shared.mkdir(parents=True)
+    (shared / "SHARED.md").write_text("shared")
+    (local / "outward").symlink_to(shared, target_is_directory=True)
+    active = shared.parent / "active-local"
+    active.symlink_to(local, target_is_directory=True)
+    (shared.parent / "second-local").symlink_to(active, target_is_directory=True)
+    progress = worker.Progress()
+    assert worker.count(str(tmp_path), "workspace", paths=(), local_roots=(local, shared.parent / "skills-local"), progress=progress) == 3
+    assert progress.skills_local_total == 3
+
+
+def test_abnormal_activation_links_preserve_confined_skip_reasons(tmp_path):
+    local = tmp_path / "workspace/skills/skills-local"
+    local.parent.mkdir(parents=True)
+    (local.parent / "dangling").symlink_to(local.parent / "missing")
+    (local.parent / "loop").symlink_to(local.parent / "loop")
+    (local.parent / "outside").symlink_to(tmp_path.parent)
+    (tmp_path / "workspace/ordinary.md").write_text("ordinary")
+    skipped = {}
+    assert worker.count(str(tmp_path), "workspace", paths=(), local_roots=(local,), skipped=skipped) == 1
+    assert skipped == {"dangling": 1, "cycle": 1, "outside": 1}
 
 
 @contextmanager
