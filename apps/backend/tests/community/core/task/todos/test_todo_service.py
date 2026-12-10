@@ -610,6 +610,7 @@ def test_list_todos_batches_display_fact_reads_for_the_page():
         source_type="dima",
         container_id="P1",
         item_id="work_1",
+        url="https://dima.example.invalid/work-items/work_1",
         import_mode="automatic",
     )
     repository.stage_records["todo_1"] = (
@@ -629,6 +630,10 @@ def test_list_todos_batches_display_fact_reads_for_the_page():
     assert [item.source_type for item in page.items] == ["dima", "manual"]
     assert [item.source_import_mode for item in page.items] == [
         "automatic",
+        None,
+    ]
+    assert [item.source_url for item in page.items] == [
+        "https://dima.example.invalid/work-items/work_1",
         None,
     ]
     assert [item.completed_at for item in page.items] == [NOW, None]
@@ -681,6 +686,7 @@ def test_list_and_get_project_dima_source_and_completion_time():
 
     assert result.source_type == "dima"
     assert result.source_import_mode == "manual"
+    assert result.source_url is None
     assert result.source_metadata == {
         "participants_json": '[{"user_id":"149845","user_name":"李四"}]'
     }

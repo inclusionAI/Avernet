@@ -932,6 +932,13 @@ class TodoResponse(BaseModel):
             "participants_json, while manually created Todos return an empty object."
         ),
     )
+    source_url: str | None = Field(
+        default=None,
+        description=(
+            "Original external work-item URL for imported Todos, when the "
+            "provider returned one."
+        ),
+    )
     completed_at: str | None = Field(
         default=None,
         description="ISO-8601 completion timestamp of the final completed stage.",
@@ -981,6 +988,7 @@ class TodoResponse(BaseModel):
             source_type=record.source_type,
             source_import_mode=record.source_import_mode,
             source_metadata=record.source_metadata,
+            source_url=record.source_url,
             completed_at=record.completed_at.isoformat()
             if record.completed_at
             else None,
