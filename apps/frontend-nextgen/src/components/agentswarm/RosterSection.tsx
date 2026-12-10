@@ -153,7 +153,7 @@ export function RosterSection({
           </div>
 
           <p className="text-xs leading-5 text-muted-foreground">
-            Agent 定义构成可用池，实际启动数由编排决定。空白新建的 Agent 会在提交时先保存到「我的 Agent 库」，再以定义引用提交。
+            Agent 定义构成可用池，实际启动数由编排决定。空白创建的 Agent 会在提交时先保存到「我的 Agent 库」，再以定义引用提交。
           </p>
 
           <AgentEditor
