@@ -79,9 +79,12 @@ class HttpxForwarder(Forwarder):
                 auth=None,
                 follow_redirects=False,
             )
-        except Exception:
+        except Exception as exc:
             logger.exception(
-                "upstream send failed for %s %s", request.method, request.url
+                "upstream send failed for %s %s (%s)",
+                request.method,
+                request.url,
+                type(exc).__name__,
             )
             raise
         finally:
