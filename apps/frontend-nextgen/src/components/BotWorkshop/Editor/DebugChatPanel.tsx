@@ -2,6 +2,7 @@ import BotAvatar from '@/components/BotWorkshop/BotAvatar';
 import { getCapabilities } from '@/capabilities';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
 import { DebugChatInput } from '@/components/BotWorkshop/Editor/DebugChatInput';
+import { useDebugChatBridge, useDebugChatSidePanelHost } from '@/components/BotWorkshop/Editor/DebugChatSidePanel';
 import { DebugUserMessage } from '@/components/BotWorkshop/Editor/DebugUserMessage';
 import {
   DebugAssistantMessage,
@@ -30,6 +31,7 @@ import { botSessionService, type BotChatSessionView, type ChatBotView } from '@/
 import { Loader2, Maximize2, Minimize2, Plus, RefreshCw, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { PanelContext } from '@tc-chat/ui/es/ChatLayout/context';
 
 interface DebugMessageLike {
   role: string;
@@ -90,10 +92,16 @@ export function DebugChatPanel({
     (botId: string) => botEditorService.registerRenderScreenLibraries(botId, ownerId ?? bot.ownerId),
     [bot.ownerId, ownerId],
   );
+  // 副屏宿主（openspec wire-debug-chat-side-panel）：present 持久宿主的 debug owner，
+  // panelRef 一并喂给 useBotChat（会话切换 closePanelForce 即生效）与下方桥接。
+  const resolvedOwnerId = ownerId ?? bot.ownerId;
+  const { panelHandle, panelRef } = useDebugChatSidePanelHost(bot.id, resolvedOwnerId);
   const debug = useBotChat(
-    chatBot, session, undefined, registerRenderScreenLibraries, identityId,
+    chatBot, session, panelRef, registerRenderScreenLibraries, identityId,
     { subjectScoped: false },
   );
+  // aixBridge.submit/abort 等定向当前调试会话；panelRef 供 flushContext 注入副屏交互。
+  useDebugChatBridge(debug.chat, panelRef, session?.sessionId ?? '');
   const spaceId = useSpaceContext((state) => state.currentSpaceId);
   // During space initialization an open request would be lost when the drawer scope changes.
   // Once initialization fails, let Task Escort show its existing error and retry UI.
@@ -342,17 +350,21 @@ export function DebugChatPanel({
   );
 
   return (
-    <div className="relative flex h-full min-w-0 flex-1">
-      {debugPane}
-      <TaskEscortPanel
-        key={drawerKey}
-        open={openEscortHistory === escortHistory}
-        history={escortHistory}
-        onClose={closeWorkflowRun}
-        botName={bot.name}
-        returnFocusRef={workflowRunTriggerRef}
-        reserveChatSpace
-      />
-    </div>
+    // PanelContext：调试消息树在 ChatLayout 树外的替代注入（design D1 路线 B）——
+    // <AixUI type="panel"> 的 PanelComponentTrigger 从此取到持久副屏 handle。
+    <PanelContext.Provider value={panelHandle}>
+      <div className="relative flex h-full min-w-0 flex-1">
+        {debugPane}
+        <TaskEscortPanel
+          key={drawerKey}
+          open={openEscortHistory === escortHistory}
+          history={escortHistory}
+          onClose={closeWorkflowRun}
+          botName={bot.name}
+          returnFocusRef={workflowRunTriggerRef}
+          reserveChatSpace
+        />
+      </div>
+    </PanelContext.Provider>
   );
 }

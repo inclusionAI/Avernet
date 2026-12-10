@@ -75,7 +75,7 @@ it.each(['bot_03e6abae', 'tc-bot:888888', 'human_888888'])(
     ));
     expect(models).toHaveBeenCalledWith(expect.any(Object), '197262', false);
     expect(chat).toHaveBeenLastCalledWith(
-      expect.any(Object), null, undefined, expect.any(Function), '197262', { subjectScoped: false },
+      expect.any(Object), null, expect.any(Object), expect.any(Function), '197262', { subjectScoped: false },
     );
     expect(screen.queryByTestId('composer')).not.toBeInTheDocument();
     expect(useBotSessionFileUpload).not.toHaveBeenCalled();
@@ -98,7 +98,7 @@ it('登录身份未就绪时不回退到协作 Bot 身份，身份就绪后再�
   expect(sessions).not.toHaveBeenCalled();
   expect(models).not.toHaveBeenCalled();
   expect(chat).toHaveBeenLastCalledWith(
-    expect.any(Object), null, undefined, expect.any(Function), null, { subjectScoped: false },
+    expect.any(Object), null, expect.any(Object), expect.any(Function), null, { subjectScoped: false },
   );
   rerender(<DebugChatPanel bot={bot} authenticatedUserId="197262" />);
   await waitFor(() => expect(sessions).toHaveBeenCalledWith(expect.any(Object), '197262', false));

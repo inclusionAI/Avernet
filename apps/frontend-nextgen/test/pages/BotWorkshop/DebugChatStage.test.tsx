@@ -74,7 +74,9 @@ it.each<[string, BotLifecycle, BotRuntimeStage | undefined, BotRuntimeStage]>([
   ));
   expect(await screen.findByTestId('composer')).toBeInTheDocument();
   expect(useBotChat).toHaveBeenLastCalledWith(expect.objectContaining({ runtimeStage: expected }),
-    expect.objectContaining({ sessionId: 'debug-session' }), undefined, expect.any(Function), 'viewer',
+    expect.objectContaining({ sessionId: 'debug-session' }),
+    // panelRef 现为副屏宿主 ref（wire-debug-chat-side-panel），替代早前 undefined 接线。
+    expect.any(Object), expect.any(Function), 'viewer',
     { subjectScoped: false });
   expect(useBotSessionFilesFeature).toHaveBeenLastCalledWith(
     expect.objectContaining({ runtimeStage: expected, ownerId: 'owner' }),
