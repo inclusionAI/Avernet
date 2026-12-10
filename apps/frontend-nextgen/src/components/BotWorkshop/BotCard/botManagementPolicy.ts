@@ -34,6 +34,15 @@ export function failedServiceDeleteReason(bot: BotDomain) {
     : undefined;
 }
 
+/**
+ * 不做试运行发布文件数预检的 Bot（需求拍板）：teclaw 引擎与 AgentCoding 类
+ * Bot 直接走既有提交通道。AICoding 发布自带默认构建排除（计数口径不同），
+ * teclaw 引擎不做文件数检查。
+ */
+export function shouldSkipTrialPublishFileCheck(bot: BotDomain): boolean {
+  return bot.runtime.engine === 'teclaw' || bot.runtime.isAgentCodingBot === true;
+}
+
 export function botDeleteDisabledReason(bot: BotDomain, lockedByOther: boolean) {
   if (lockedByOther) return '该 Bot 正被他人编辑，暂时无法删除。';
   if (bot.actions.includes('delete')) return undefined;
