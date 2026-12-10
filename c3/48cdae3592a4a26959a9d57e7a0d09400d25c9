@@ -1,0 +1,52 @@
+apps/agentclawscs/docker/bcnruntime/README.md
+  h_45bbed694cc8b0 8
+apps/agentclawscs/docker/bcnruntime/tests/test_lifecycle.py
+  h_45bbed694cc8b0 264
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/lib.rs
+  h_45bbed694cc8b0 14,23
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/main.rs
+  h_45bbed694cc8b0 1-11,13-65
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/resolve.rs
+  h_45bbed694cc8b0 232-242,244-247
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/lib.rs
+  h_45bbed694cc8b0 16
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  h_45bbed694cc8b0 1-22,24-97
+apps/bcs-internal/crates/bootstrap/bcs-runtime-internal/src/lib.rs
+  h_45bbed694cc8b0 541-696
+apps/bcs-internal/crates/bootstrap/bcs-runtime-internal/src/shutdown.rs
+  h_45bbed694cc8b0 184-218
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lib.rs
+  h_45bbed694cc8b0 30-35
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lifecycle.rs
+  h_45bbed694cc8b0 228
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/main.rs
+  h_45bbed694cc8b0 1-20,22-159
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/peer.rs
+  h_45bbed694cc8b0 35,42,60,70,150
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/shutdown.rs
+  h_45bbed694cc8b0 11-12,17,24,38,45
+apps/bcs-internal/dist-configs/bcnruntime-dev.toml
+  h_45bbed694cc8b0 2
+apps/bcs-internal/dist-configs/bcnruntime-gray.toml
+  h_45bbed694cc8b0 2
+apps/bcs-internal/dist-configs/bcnruntime-local.toml
+  h_45bbed694cc8b0 4-6
+apps/bcs-internal/dist-configs/bcnruntime-pre.toml
+  h_45bbed694cc8b0 2
+apps/bcs-internal/dist-configs/bcnruntime-prod.toml
+  h_45bbed694cc8b0 2
+apps/bcs-internal/dist-configs/bcnruntime.toml
+  h_45bbed694cc8b0 1-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c348cdae3592a4a26959a9d57e7a0d09400d25c9",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}
