@@ -365,6 +365,18 @@ pub async fn verify_retained_collation_friend_exactness(db: Arc<dyn DbPlugin>) -
         "ALTER TABLE permission_profiles MODIFY COLUMN bot_id varchar(256) \
          CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL"
     )).await?;
+    // An ignored insert for a near identity must never borrow the existing default.
+    let profiles = DbPermissionProfileStore::mysql(db.clone());
+    let original = profiles.ensure_default_profile("profile-owner", "profile-env").await?;
+    for bot in ["PROFILE-OWNER", "profile-owner "] {
+        anyhow::ensure!(profiles.ensure_default_profile(bot, "profile-env").await.is_err(),
+            "accepted a non-exact default for {bot:?}");
+    }
+    // The environment column keeps its deployed collation. If the variant can
+    // be inserted as a distinct key, it must get its own ID, never the original.
+    if let Ok(id) = profiles.ensure_default_profile("profile-owner", "PROFILE-ENV").await {
+        anyhow::ensure!(id != original, "accepted a default from a different environment");
+    }
     verify_friend_identity(db, DbSqlFlavor::Mysql).await
 }
 
