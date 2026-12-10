@@ -186,7 +186,15 @@ mod second { #[test] #[ignore] fn ambiguous() { panic!("must not execute"); } }
                 packages[tomllib.loads(manifest.read_text())['package']['name']] = manifest.parent
         workflow = (ROOT / '.github/workflows/unit-tests.yml').read_text().split('\n  engine:', 1)[0]
         selections = re.findall(r'ci_contract_test.py --package (\S+) --binary (\S+) --test (\w+)', workflow)
-        self.assertEqual(len(selections), 14)
+        self.assertEqual(len(selections), 16)
+        self.assertEqual(len(set(selections)), 16)
+        for directed in [
+            ('bcs-edge-permission-store', 'directed_mysql',
+             'mysql_directed_atomic_lifecycle_and_concurrency'),
+            ('bcs-bot-store', 'directed_writer_mysql',
+             'mysql_directed_webhook_and_retirement_lock_order'),
+        ]:
+            self.assertIn(directed, selections)
         for package, binary, test in selections:
             with self.subTest(package=package, binary=binary, test=test):
                 source_root = packages[package]
@@ -205,10 +213,12 @@ mod second { #[test] #[ignore] fn ambiguous() { panic!("must not execute"); } }
         workflow = (ROOT / '.github/workflows/unit-tests.yml').read_text()
         bcs_job = workflow.split('\n  engine:', 1)[0]
         self.assertIn('bash scripts/ci_test.sh --coverage --reuse-build', bcs_job)
-        self.assertEqual(bcs_job.count('python3 scripts/ci_contract_test.py'), 14)
+        self.assertEqual(bcs_job.count('python3 scripts/ci_contract_test.py'), 16)
         self.assertNotIn('run: cargo test ', bcs_job)
         for inventory in ['edge-authority scenarios=64', 'provider-lifecycle scenarios=30',
-                          'group-authorization scenarios=9', 'session-authorization scenarios=6']:
+                          'group-authorization scenarios=9', 'session-authorization scenarios=6',
+                          'directed-mysql-gate=lifecycle completed',
+                          'directed-mysql-gate=cross-writer scenarios=32']:
             self.assertEqual(bcs_job.count(inventory), 1)
         for gate in ['--pass-rate-min 100', '--overall-line-min 87', '--changed-line-min 85',
                      '--changed-line-min-lines 51']:
