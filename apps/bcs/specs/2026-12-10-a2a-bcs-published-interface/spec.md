@@ -47,8 +47,8 @@ BCS 会部署在不同的应用里，每个应用、每个环境对外的 BCS A2
 | D3 | 按环境使用不同的配置文件（`bcs-config-{env}.toml`），不在一份配置里按环境分节 | 复用现有配置加载器，见 [`config_loader.rs`](../../crates/bootstrap/bcs/src/config_loader.rs)。 |
 | D4 | BCS 接口固定放在 `supportedInterfaces` 最前面，不提供 `mode` 配置 | A2A 1.0 的接口列表是有序的，第一项为首选，调用方默认经由 BCS。以后需要时再加配置项，只加不改。 |
 | D5 | 不改 BCSFuse 同步，库里的 `supportedInterfaces` 由现有同步原样带过去 | 现有同步已包含该字段（评审确认，§8.1）。BCS 地址写进库后自然同步过去，两边一致。 |
-| D6 | BCS 作为客户端时跳过自身地址不在本提案范围；它上线之前，任何环境都不配置 `interfaces` | BCS 接口排在第一位，现有路由会选中它，请求会回到 BCS 自己（§7.4）。本提案提供 `is_bcs_url` 供后续逻辑使用。 |
-| D7 | 保留旧地址列表 `previous_urls` | 用 URL 注册的 Card 刷新时会从业务 URL 重新拉取，自行更新；直接提交的 Card 在库里只有合并后的结果，要靠它认出旧地址并剥离。否则改地址后旧地址会被当成业务地址保留，关闭功能对这些 Card 也不生效（§8.3）。未采用的做法：按位置识别（条数会变，未规范化的 Card 第一项是业务地址）；旧地址作为对账参数传入（对账后业务把旧 Card 原样提交会带回旧地址）；在库里记录 BCS 已添加的地址（要多存一份数据）。 |
+| D6 | BCS 作为客户端时跳过自身地址不在本提案范围；它上线之前，任何环境都不配置 `active` | BCS 接口排在第一位，现有路由会选中它，请求会回到 BCS 自己（§7.4）。本提案提供 `is_bcs_url` 供后续逻辑使用。 |
+| D7 | 保留旧地址列表 `previous` | 用 URL 注册的 Card 刷新时会从业务 URL 重新拉取，自行更新；直接提交的 Card 在库里只有合并后的结果，要靠它认出旧地址并剥离。否则改地址后旧地址会被当成业务地址保留，关闭功能对这些 Card 也不生效（§8.3）。未采用的做法：按位置识别（条数会变，未规范化的 Card 第一项是业务地址）；旧地址作为对账参数传入（对账后业务把旧 Card 原样提交会带回旧地址）；在库里记录 BCS 已添加的地址（要多存一份数据）。 |
 | D8 | 存量对账由运维手动触发，不做定时 | 只在启用、改地址、关闭这三种少见的配置变更后才需要。定时执行会让每个实例每轮读一遍全部直接提交的 Card，灰度期间还会把同一批 Card 反复改写并推送 BCSFuse；何时删除旧地址仍要运维判断（§8.2、§8.3）。 |
 
 ## 4. 对外效果
@@ -76,68 +76,73 @@ Card 的其他字段保持业务提交的原样。
 
 ### 5.1 形态
 
-新增根配置字段 `a2a_publication`（`#[serde(default, deny_unknown_fields)]`），只写在各环境的配置文件里。
+新增根配置字段 `a2a_card_bcs_interfaces`（`#[serde(default, deny_unknown_fields)]`），只写在各环境的配置文件里。
 
 `bcs-config-prod.toml`：
 
 ```toml
-[a2a_publication]
-# 已不再发布、但仍要识别并剥离的旧地址（§8.3）
-previous_urls = []
-
-[[a2a_publication.interfaces]]
+# 当前的 BCS 地址：按顺序加到每张 AgentCard 的 supportedInterfaces 最前面
+[[a2a_card_bcs_interfaces.active]]
 url = "https://bcs.example.com/bcs/a2a/agents/{bot_id}"
 protocol_binding = "JSONRPC"
 protocol_version = "1.0"
 
-# Gateway 将来支持 gRPC 时，只需增加一条：
-# [[a2a_publication.interfaces]]
+# 已下线的 BCS 地址：不再添加，并从已有 Card 中删除。格式与 active 相同。
+# [[a2a_card_bcs_interfaces.previous]]
+# url = "https://bcs-old.example.com/bcs/a2a/agents/{bot_id}"
+# protocol_binding = "JSONRPC"
+# protocol_version = "1.0"
+
+# Gateway 将来支持 gRPC 时，在 active 中增加一条：
+# [[a2a_card_bcs_interfaces.active]]
 # url = "https://bcs-grpc.example.com:443"
 # protocol_binding = "GRPC"
 # protocol_version = "1.0"
 # tenant = "{bot_id}"
 ```
 
+`previous` 的条目格式与 `active` 完全相同：改地址时把整条从 `active` 挪到 `previous`，只改表头。识别旧地址只看 `url`，其余字段只做格式校验。
+
 `bcs-config-pre.toml` 结构相同，填写预发环境自己的地址。
 
 | 配置状态 | 行为 |
 | --- | --- |
-| 没有 `[a2a_publication]` 一节，或两项都为空 | 功能关闭：不添加，不剥离。 |
-| 只有 `previous_urls` | 只剥离，不添加。用于关闭功能。 |
-| 有 `interfaces` | 剥离已识别的地址（`interfaces` 和 `previous_urls` 中的），再按配置顺序把 `interfaces` 加到最前面。 |
+| 没有这一节，或 `active` 和 `previous` 都为空 | 功能关闭：不添加，不剥离。 |
+| 只有 `previous` | 只剥离，不添加。用于关闭功能。 |
+| 有 `active` | 剥离已识别的地址（`active` 和 `previous` 中的），再按配置顺序把 `active` 加到最前面。 |
 
 ### 5.2 与多文件合并的关系
 
 加载器先读 `bcs-config.toml`，再叠加 `bcs-config-{env}.toml`。合并时对象按字段逐层合并，数组整体替换（`config_loader.rs` 中的 `deep_merge`）。
 
-**规定：`a2a_publication` 只写在环境文件里，不写进基础配置。** 否则环境文件只写了 `interfaces` 时，会把基础配置里的 `previous_urls` 继承下来，等于拿别的环境的地址去剥离。现有的 `${VAR}` 展开仍然可用。
+**规定：`a2a_card_bcs_interfaces` 只写在环境文件里，不写进基础配置。** 否则环境文件只写了 `active` 时，会把基础配置里的 `previous` 继承下来，等于拿别的环境的地址去剥离。现有的 `${VAR}` 展开仍然可用。
 
 ### 5.3 启动时校验（不通过就拒绝启动）
 
 - 占位符只支持 `{bot_id}`：在 `url` 中最多出现一次，且只能出现在路径部分；在 `tenant` 中最多出现一次。
-  出现其他 `{...}` 写法即报错。`previous_urls` 遵守同样的规则。
+  出现其他 `{...}` 写法即报错。`previous` 遵守同样的规则。
 - `protocol_binding` 只允许 `JSONRPC`、`HTTP+JSON`、`GRPC`；`protocol_version` 只允许 `1.0`。
   路由只会选用 1.0 版本的接口（[`a2a.rs`](../../crates/contracts/bcs-domain/src/a2a.rs) 中的 `select_a2a_interface`）。
 - 每条接口用示例 bot_id 展开后，必须通过注册时同一套接口校验
   （[`a2a_management.rs`](../../crates/contracts/bcs-domain/src/a2a_management.rs) 中的 `validate_management_card` 对接口的检查）。
   此外不允许带查询参数（query）。
-- 同一份配置里，规范化后的 URL 不能重复，`interfaces` 中的 URL 不能同时出现在 `previous_urls` 里。
-- 上限：`interfaces` 最多 8 条，`previous_urls` 最多 16 条，单个 URL 最长 1024 字节。
+- 同一份配置里，规范化后的 URL 不能重复，同一个 URL 不能同时出现在 `active` 和 `previous` 里。
+- 上限：`active` 最多 8 条，`previous` 最多 16 条，单个 URL 最长 1024 字节。
 
 ## 6. 规则（纯函数）
 
-新增 `bcs-domain::a2a_publication`，经 `bcs_service_api::types::a2a_bot` 导出。函数内部不读环境变量，不做网络访问。
+新增 `bcs-domain::a2a_card_bcs_interfaces`，经 `bcs_service_api::types::a2a_bot` 导出。函数内部不读环境变量，不做网络访问。
 
 ```rust
-pub struct A2aPublicationPolicy { /* 校验后的 interfaces 与 previous_urls */ }
+pub struct BcsInterfacePolicy { /* 校验后的 active 与 previous */ }
 
-impl A2aPublicationPolicy {
+impl BcsInterfacePolicy {
     pub fn disabled() -> Self;
-    pub fn new(interfaces: Vec<PublishedInterface>, previous_urls: Vec<String>) -> Result<Self, String>;
-    /// 展开后的 url 是否等于本配置中的某个值（interfaces 或 previous_urls）；
+    pub fn new(active: Vec<BcsInterface>, previous: Vec<BcsInterface>) -> Result<Self, String>;
+    /// 展开后的 url 是否等于本配置中某一条的 url（active 或 previous）；
     /// 也供后续"客户端跳过自身地址"的逻辑使用（§7.4）
     pub fn is_bcs_url(&self, bot_id: &str, url: &str) -> bool;
-    /// 剥离已识别的接口，再把 interfaces 按配置顺序加到最前面；不修改其他字段
+    /// 剥离已识别的接口，再把 active 按配置顺序加到最前面；不修改其他字段
     pub fn normalize(&self, bot_id: &str, card: &Value) -> Result<Value, ManagementError>;
 }
 ```
@@ -159,8 +164,8 @@ impl A2aPublicationPolicy {
 
 1. 读取 `supportedInterfaces`。它缺失或不是数组时返回 `InvalidCard`；注册校验已经保证它是非空数组。
 2. 删除 `is_bcs_url` 为真的项。
-3. 如果配置了 `interfaces` 而剩下的项为空，返回 `InvalidCard`，字段 `agent_card.supportedInterfaces`，原因 `BUSINESS_INTERFACE_REQUIRED`。
-4. 按配置顺序，把展开后的 `interfaces` 插到最前面。
+3. 如果配置了 `active` 而剩下的项为空，返回 `InvalidCard`，字段 `agent_card.supportedInterfaces`，原因 `BUSINESS_INTERFACE_REQUIRED`。
+4. 按配置顺序，把展开后的 `active` 插到最前面。
 5. 功能关闭时（两项都为空）原样返回。
 
 **性质**：`normalize(normalize(x)) == normalize(x)`，即重复执行结果不变；业务把读到的 Card 原样提交回来，入库结果也不变。
@@ -169,7 +174,7 @@ impl A2aPublicationPolicy {
 
 ### 7.1 写入：在 Core 的提交点统一调用 `normalize`
 
-同一个 `Arc<A2aPublicationPolicy>` 通过 `with_a2a_publication(...)` 注入，注入方式和 `with_catalog_changes` 一致：
+同一个 `Arc<BcsInterfacePolicy>` 通过 `with_bcs_interfaces(...)` 注入，注入方式和 `with_catalog_changes` 一致：
 
 | 提交点 | 位置 | 改动 |
 | --- | --- | --- |
@@ -208,13 +213,13 @@ BCS 读接口一律不做加工，直接返回库里的 `agent_card`：V1 / 旧�
 它是启用本功能的前提：
 
 - 现有 `select_a2a_route`（`:349`）选第一个通过部署策略的接口，而 BCS 接口排在第一位。
-- 如果在跳过逻辑上线前配置了 `interfaces`，投递目标（`:96`）和可用性判断（`:365`）都会选中 BCS 自己的地址，请求经 Gateway 又回到 BCS。
+- 如果在跳过逻辑上线前配置了 `active`，投递目标（`:96`）和可用性判断（`:365`）都会选中 BCS 自己的地址，请求经 Gateway 又回到 BCS。
 
 因此：
 
 - 本提案的代码可以先合入。没有配置时 `normalize` 原样返回，行为不变。
-- 任何环境配置 `interfaces`，都要等跳过逻辑上线之后。这一条写进发布检查。
-- 后续逻辑建议直接使用 `A2aPublicationPolicy::is_bcs_url`，并同样跳过 `previous_urls` 中的旧地址，保证"写入时加的"和"投递时跳过的"是同一组地址。
+- 任何环境配置 `active`，都要等跳过逻辑上线之后。这一条写进发布检查。
+- 后续逻辑建议直接使用 `BcsInterfacePolicy::is_bcs_url`，并同样跳过 `previous` 中的旧地址，保证"写入时加的"和"投递时跳过的"是同一组地址。
 
 ## 8. BCSFuse 同步
 
@@ -236,14 +241,14 @@ BCS 读接口一律不做加工，直接返回库里的 `agent_card`：V1 / 旧�
 对账由运维在配置全量发布后手动触发，不做定时（D8）。
 
 ```text
-POST /admin/a2a/published-interfaces:reconcile
+POST /admin/a2a/card-bcs-interfaces:reconcile
 {"after": null, "limit": 100}
 → {"processed": 100, "rewritten": 37, "unchanged": 60, "conflicts": 1, "failed": ["bot-x", ...], "next_after": "bot-..."}
 ```
 
 - **契约**：
-  - 应用层 `A2aBotManagementService::reconcile_published_interfaces(after, limit)`。
-  - Core `A2aBotCoreService::reconcile_published_card(bot_uuid)`，返回 Rewritten / Unchanged / Conflict / Failed 之一。
+  - 应用层 `A2aBotManagementService::reconcile_card_bcs_interfaces(after, limit)`。
+  - Core `A2aBotCoreService::reconcile_bcs_interfaces(bot_uuid)`，返回 Rewritten / Unchanged / Conflict / Failed 之一。
   - Repo `A2aBotRepoPort::cards_page(after, limit)`：与 `refreshable` 相同，只是不要求 `agent_card_url` 非空。
 - **单条处理**：
   - 规范化结果与库里不同：调用 `commit_card(record, revision)`。revision 加一，由 Core 现有的提交通知推送 BCSFuse。
@@ -260,20 +265,20 @@ POST /admin/a2a/published-interfaces:reconcile
 
 | 场景 | 步骤 |
 | --- | --- |
-| 首次启用 | 前提：客户端跳过逻辑已上线（§7.4），所有实例已升级到包含本功能的代码。① 配置 `interfaces = [A]`，全量发布后执行对账。 |
-| 改地址 | ① 配置 `interfaces = [B]`、`previous_urls = [A]`，全量发布后执行对账；② 第二轮对账 `rewritten == 0` 后，在下次发布中删掉 A。 |
-| 关闭 | ① 清空 `interfaces`，配置 `previous_urls = [A]`，全量发布后执行对账；② 第二轮对账 `rewritten == 0` 后删除这一节。 |
+| 首次启用 | 前提：客户端跳过逻辑已上线（§7.4），所有实例已升级到包含本功能的代码。① `active` 写入 A，全量发布后执行对账。 |
+| 改地址 | ① 把 A 的条目从 `active` 挪到 `previous`，`active` 写入 B，全量发布后执行对账；② 第二轮对账 `rewritten == 0` 后，在下次发布中删掉 `previous` 里的 A。 |
+| 关闭 | ① 把 `active` 的条目全部挪到 `previous`，全量发布后执行对账；② 第二轮对账 `rewritten == 0` 后删除这一节。 |
 
 **发布期间的中间状态**：灰度发布时各实例的配置不同，每个实例按自己的配置写入。
 
 - 同一张 Card 可能在新旧状态之间来回变化，包括 URL 注册的 Card 的后台刷新。每次变化都会让 revision 加一，并推送一次 BCSFuse。
 - 以改地址为例：用旧配置的实例不认识 B，会把业务读到后提交回来的 B 当成业务地址保留，得到 `[A, B, 业务]`。
 - 全量发布后，新配置同时识别 A 和 B，对账会把这些 Card 收敛到 `[B, 业务]`。
-- A 必须留在 `previous_urls` 里，直到第二轮对账确认没有残留；提前删掉的话，库里剩下的 A 会被永久当成业务地址。
+- A 必须留在 `previous` 里，直到第二轮对账确认没有残留；提前删掉的话，库里剩下的 A 会被永久当成业务地址。
 
 ## 9. 组装
 
-- bootstrap 从校验后的配置构造一个 `Arc<A2aPublicationPolicy>`，在
+- bootstrap 从校验后的配置构造一个 `Arc<BcsInterfacePolicy>`，在
   [`a2a_wiring.rs`](../../crates/bootstrap/bcs/src/server/a2a_wiring.rs) 的 `build_card_management` 中注入两处：注册 Core 和 `A2aBotCore`（`:25-27`）。
 - 测试支持 [`a2a_catalog_stack.rs`](../../crates/test-support/bcs-test-support/src/contract/a2a_catalog_stack.rs) 增加相同的注入。
 - 自行组装 A2A Core 的宿主，必须和注入 catalog 端口一样，在这两处注入同一个策略。
@@ -286,8 +291,8 @@ POST /admin/a2a/published-interfaces:reconcile
 - **数据库**：不改表结构，不加迁移。`agent_card` 的内容多出 BCS 接口；`bot_info` 投影只从 name / description / skills 等字段派生，不受影响。
 - **service-api**：`bcs-service-api` 从 `10.0.0` 升到 `10.1.0`，全部为新增，新增的 trait 方法都带默认实现：
   - `A2aBotRepoPort::cards_page`；
-  - `A2aBotCoreService::{normalize_card, reconcile_published_card}`；
-  - `A2aBotManagementService::reconcile_published_interfaces`；
+  - `A2aBotCoreService::{normalize_card, reconcile_bcs_interfaces}`；
+  - `A2aBotManagementService::reconcile_card_bcs_interfaces`；
   - 以及对应的结果类型。
 - **对外可见的变化**：
   - 在已启用的环境里，`agent_card.supportedInterfaces` 第一项是 BCS 接口。涉及管理接口、Bot 读接口和 BCSFuse。
@@ -303,7 +308,7 @@ POST /admin/a2a/published-interfaces:reconcile
 | 场景 | 处理 |
 | --- | --- |
 | 业务提交的 Card 中包含本环境的 BCS 地址 | 入库前剥离；如果剥离后没有业务接口，拒绝提交。 |
-| 客户端跳过逻辑上线前就配置了 `interfaces` | 投递会选中 BCS 自己的地址，请求回到 BCS。作为启用前提写进发布检查（§7.4）。 |
+| 客户端跳过逻辑上线前就配置了 `active` | 投递会选中 BCS 自己的地址，请求回到 BCS。作为启用前提写进发布检查（§7.4）。 |
 | 配置灰度期间各实例配置不同 | Card 可能来回变化；全量发布后对账收敛，旧地址保留到第二轮对账（§8.3）。 |
 | 某个宿主实例没有注入策略 | 由 §9 的宿主组装验收覆盖。 |
 | 历史数据里只有 BCS 地址 | 对账将其列入 `failed`，不写库，需要人工处理。 |
@@ -311,21 +316,21 @@ POST /admin/a2a/published-interfaces:reconcile
 
 ## 12. 与后续版本化的关系
 
-添加和剥离 BCS 接口只发生在 `normalize` 这一处。以后做 AgentCard 版本化以及草稿 / 预发 / 正式管理时，把这一步挪到"发布"环节即可。已经存进库的 BCS 接口可以用当时的配置（`interfaces` 加 `previous_urls`）精确识别并剥离。
+添加和剥离 BCS 接口只发生在 `normalize` 这一处。以后做 AgentCard 版本化以及草稿 / 预发 / 正式管理时，把这一步挪到"发布"环节即可。已经存进库的 BCS 接口可以用当时的配置（`active` 加 `previous`）精确识别并剥离。
 
 ## 13. 待评审问题
 
 1. **Q1 — 已决定**：现有同步已包含 `supportedInterfaces`，本提案不改同步投影（§8.1）。
 2. **Q2 — 已决定**：同步到 BCSFuse 的字段集合不在本提案范围。
 3. **Q3 — 已决定**：手动触发，使用 §8.2 的管理员 HTTP 接口，鉴权沿用 `delivery_policy.rs` 的人类管理员边界。
-4. **Q4 — 命名**：`a2a_publication`、`interfaces`、`previous_urls` 是否接受。
+4. **Q4 — 已决定**：配置节 `a2a_card_bcs_interfaces`，当前地址 `active`，已下线地址 `previous`，两者条目格式相同。
 
 ## 14. 实施顺序
 
 | 编号 | 内容 | 验证 |
 | --- | --- | --- |
-| T1 | `bcs-domain::a2a_publication`：展开、规范化、识别、`normalize` | 单元测试：编码（`bot/opaque` 编码为 `bot%2Fopaque`）、`tenant` 占位符、规范化比较、重复执行结果不变、`BUSINESS_INTERFACE_REQUIRED`、关闭时原样返回、只识别不添加、共享 gRPC 地址 |
-| T2 | 配置结构、启动校验、示例配置 | 配置测试：一节缺失、未知字段、错误占位符、query / fragment / 用户信息、非标准 binding、版本号、URL 重复、上限；基础文件加环境文件合并时数组被替换 |
+| T1 | `bcs-domain::a2a_card_bcs_interfaces`：展开、规范化、识别、`normalize` | 单元测试：编码（`bot/opaque` 编码为 `bot%2Fopaque`）、`tenant` 占位符、规范化比较、重复执行结果不变、`BUSINESS_INTERFACE_REQUIRED`、关闭时原样返回、只识别不添加、共享 gRPC 地址 |
+| T2 | 配置结构、启动校验、示例配置 | 配置测试：一节缺失、`previous` 条目与 `active` 同格式且同样校验、未知字段、错误占位符、query / fragment / 用户信息、非标准 binding、版本号、URL 重复、上限；基础文件加环境文件合并时数组被替换 |
 | T3 | Core 的四个提交点注入策略；`normalize_card`；service-api 升版本 | bcs-bot 测试：四个提交点入库的都是规范化后的 Card，且各通知一次；注册使用新生成的 `bot_uuid` |
 | T4 | 应用层刷新判断与错误白名单 | URL 上的 Card 没变时不写库、不推送；读出后原样提交，结果不变 |
 | T5 | 对账：repo 分页、Core 单条处理、应用层、管理员路由 | 只改写有变化的行；冲突时不覆盖；未变化的不写库、不推送；失败项列出；改地址后 `[A, B, 业务]` 收敛为 `[B, 业务]`；第二轮 `rewritten == 0` |
