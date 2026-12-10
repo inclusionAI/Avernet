@@ -1,4 +1,9 @@
 """Effective counts prune user exclusions and retain local content before traversal."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import os
+import threading
+
 import pytest
 
 from engine.community.plugins import file_count_worker as worker
@@ -64,3 +69,134 @@ def test_local_store_symlink_target_is_included_through_other_aliases(tmp_path):
     (tmp_path / "active").symlink_to(store, target_is_directory=True)
     (tmp_path / "keep").write_text("ordinary")
     assert worker.count(str(tmp_path), ".", paths=(), local_roots=(local,)) == 4
+
+
+@contextmanager
+def _probed_entries(real_scandir, directory, probe):
+    class Entry:
+        def __init__(self, entry):
+            self.entry, self.name = entry, entry.name
+
+        def stat(self, *, follow_symlinks):
+            probe(self.entry, directory)
+            return self.entry.stat(follow_symlinks=follow_symlinks)
+
+    with real_scandir(directory) as entries:
+        yield iter(Entry(entry) for entry in sorted(entries, key=lambda entry: entry.name))
+
+
+@pytest.mark.parametrize("effective", [False, True])
+@pytest.mark.parametrize("nested", [False, True])
+def test_metadata_parallelism_is_bounded_and_progress_has_one_writer(tmp_path, monkeypatch, effective, nested):
+    for index in range(16):
+        target = tmp_path / str(index // 4) / str(index) if nested else tmp_path / str(index)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("file")
+    coordinator = threading.current_thread()
+    barrier = threading.Barrier(4)
+    lock = threading.Lock()
+    active = peak = 0
+    readers, writers = set(), set()
+
+    def probe(entry, directory):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+            readers.add(threading.current_thread())
+        try:
+            if effective:
+                try:
+                    barrier.wait(timeout=1)
+                except threading.BrokenBarrierError:
+                    pass
+        finally:
+            with lock:
+                active -= 1
+
+    class Progress(worker.Progress):
+        def publish(self, state=0):
+            writers.add(threading.current_thread())
+            super().publish(state)
+
+    real_scandir = worker.os.scandir
+    monkeypatch.setattr(worker.os, "scandir", lambda fd: _probed_entries(real_scandir, fd, probe))
+    progress = Progress()
+    assert worker.count(str(tmp_path), ".", paths=() if effective else None,
+                        local_roots=(tmp_path,), progress=progress) == 16
+    assert progress.total == progress.skills_local_total == 16
+    assert peak == (4 if effective else 1)
+    assert writers == {coordinator}
+    assert len(readers) == (4 if effective else 1)
+    assert (coordinator not in readers) is effective
+
+
+@pytest.mark.parametrize("error_name", ["a", "b"])
+@pytest.mark.parametrize("error,code", [(PermissionError, "permission_denied"),
+                                        (FileNotFoundError, "directory_changed"),
+                                        (OSError, "scan_failed")])
+def test_effective_metadata_error_drains_before_directory_close(tmp_path, monkeypatch, error_name, error, code):
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    for name in ("a", "b"):
+        (nested / name).write_text("file")
+    entered, release, reading = threading.Event(), threading.Event(), threading.Event()
+    observed_error, child_closed = threading.Event(), threading.Event()
+    real_scandir, real_close = worker.os.scandir, worker.os.close
+    blocked_fd, prematurely_closed = [], []
+
+    def close(directory):
+        if directory in blocked_fd:
+            child_closed.set()
+            if reading.is_set():
+                prematurely_closed.append(directory)
+        real_close(directory)
+
+    class Progress(worker.Progress):
+        def publish(self, state=0):
+            super().publish(state)
+            if state >= 2:
+                observed_error.set()
+
+    def probe(entry, directory):
+        if entry.name == "nested":
+            return
+        if entry.name == error_name:
+            entered.wait(timeout=2)
+            raise error("private error detail")
+        blocked_fd.append(directory)
+        reading.set()
+        entered.set()
+        try:
+            assert release.wait(timeout=5)
+            os.fstat(directory)
+        finally:
+            reading.clear()
+
+    monkeypatch.setattr(worker.os, "close", close)
+    monkeypatch.setattr(worker.os, "scandir", lambda fd: _probed_entries(real_scandir, fd, probe))
+    with ThreadPoolExecutor(max_workers=1) as caller:
+        result = caller.submit(worker.count, str(tmp_path), ".", paths=(), progress=Progress())
+        try:
+            assert entered.wait(timeout=3)
+            assert observed_error.wait(timeout=3)
+            assert not child_closed.wait(timeout=.1)
+            assert not result.done()
+            os.fstat(blocked_fd[0])
+        finally:
+            release.set()
+        with pytest.raises(worker.ScanError, match=code):
+            result.result(timeout=3)
+    assert not prematurely_closed
+
+
+def test_effective_exclusions_are_filtered_before_metadata_submission(tmp_path, monkeypatch):
+    (tmp_path / "skip").mkdir()
+    (tmp_path / "keep").write_text("file")
+    real_scandir = worker.os.scandir
+
+    def probe(entry, directory):
+        assert entry.name != "skip", "excluded metadata must not be read"
+
+    monkeypatch.setattr(worker.os, "scandir", lambda fd: _probed_entries(real_scandir, fd, probe))
+    assert worker.count(str(tmp_path), ".", paths=("skip",)) == 1

@@ -329,3 +329,107 @@ async def test_scan_deadline_uses_event_loop_clock_with_positive_offset(tmp_path
         finally:
             if scanner._REAPERS:
                 await asyncio.gather(*scanner._REAPERS)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error_first", [False, True])
+async def test_effective_metadata_error_precedes_deadline_while_other_stat_blocks(tmp_path, monkeypatch, error_first):
+    from engine.community.kernel.file_count import FileCountError, FileCountPolicy
+
+    for name in ("a", "b", "c", "d"):
+        (tmp_path / name).write_text("file")
+    original = asyncio.create_subprocess_exec
+    children = []
+
+    async def spawn(*args, **kwargs):
+        script = f"""
+import runpy,sys,time,threading
+from contextlib import contextmanager
+worker=runpy.run_path({scanner._WORKER!r})
+real=worker['os'].scandir
+started=threading.Event()
+class Entry:
+    def __init__(self, entry): self.entry,self.name=entry,entry.name
+    def stat(self, *, follow_symlinks):
+        if self.name=={'a' if error_first else 'b'!r}:
+            started.wait(2)
+            raise PermissionError('private metadata error')
+        started.set()
+        time.sleep(60)
+        return self.entry.stat(follow_symlinks=follow_symlinks)
+@contextmanager
+def scan(fd):
+    with real(fd) as entries:
+        yield iter(Entry(entry) for entry in sorted(entries,key=lambda item:item.name))
+worker['os'].scandir=scan
+sys.argv[0]={scanner._WORKER!r}
+worker['main']()
+"""
+        child = await original(sys.executable, "-c", script, *args[2:], **kwargs)
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(scanner.asyncio, "create_subprocess_exec", spawn)
+    with pytest.raises(FileCountError, match="permission_denied"):
+        await scanner.count_files(tmp_path, ".", policy=FileCountPolicy((), 1), timeout_seconds=.5)
+    assert children[0].returncode is not None
+    with pytest.raises(ProcessLookupError):
+        os.kill(children[0].pid, 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("effective,workers", [(False, 1), (True, 4)])
+async def test_completed_scan_diagnostics_report_metadata_concurrency(tmp_path, caplog, effective, workers):
+    from engine.community.kernel.file_count import FileCountPolicy
+
+    caplog.set_level("INFO", logger="engine.file_count")
+    (tmp_path / "file").write_text("file")
+    result = await scanner.count_files(tmp_path, ".", policy=FileCountPolicy((), 1) if effective else None)
+    assert result["file_count"] == 1 and result["complete"] is True
+    record = next(r for r in caplog.records if r.msg == "engine.file_count.scan_completed")
+    assert record.scan_workers == workers
+    assert record.file_count == 1 and record.timeout_seconds == 2.0
+
+
+@pytest.mark.asyncio
+async def test_effective_blocked_metadata_returns_only_committed_batch_and_releases_slot(tmp_path, monkeypatch):
+    from engine.community.kernel.file_count import FileCountPolicy
+
+    for name in [f"{prefix}{index}" for prefix in ("a", "z") for index in range(4)]:
+        (tmp_path / name).write_text("file")
+    original = asyncio.create_subprocess_exec
+    children = []
+
+    async def spawn(*args, **kwargs):
+        script = f"""
+import runpy,sys,time
+from contextlib import contextmanager
+worker=runpy.run_path({scanner._WORKER!r})
+real=worker['os'].scandir
+class Entry:
+    def __init__(self, entry): self.entry,self.name=entry,entry.name
+    def stat(self, *, follow_symlinks):
+        if self.name.startswith('z'): time.sleep(60)
+        return self.entry.stat(follow_symlinks=follow_symlinks)
+@contextmanager
+def scan(fd):
+    with real(fd) as entries:
+        yield iter(Entry(entry) for entry in sorted(entries,key=lambda item:item.name))
+worker['os'].scandir=scan
+sys.argv[0]={scanner._WORKER!r}
+worker['main']()
+"""
+        child = await original(sys.executable, "-c", script, *args[2:], **kwargs)
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(scanner.asyncio, "create_subprocess_exec", spawn)
+    result = await scanner.count_files(tmp_path, ".", policy=FileCountPolicy((), 1),
+                                       local_roots=(tmp_path,), timeout_seconds=.5)
+    assert result["file_count"] == result["skills_local_file_count"] == 4
+    assert result["complete"] is False and result["timed_out"] is True
+    assert children[0].returncode is not None
+    with pytest.raises(ProcessLookupError):
+        os.kill(children[0].pid, 0)
+    monkeypatch.setattr(scanner.asyncio, "create_subprocess_exec", original)
+    assert (await scanner.count_files(tmp_path, "."))["file_count"] == 8

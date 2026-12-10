@@ -5,7 +5,9 @@ This module is also directly executable; only stdlib imports are needed.
 from __future__ import annotations
 
 import errno
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
+from contextlib import contextmanager, nullcontext
+from itertools import islice
 import json
 import mmap
 import os
@@ -15,6 +17,7 @@ import struct
 import sys
 
 
+EFFECTIVE_SCAN_WORKERS = 4
 PROGRESS_SIZE = 49
 START_SCAN = b"\x01"
 PROGRESS_ERRORS = (
@@ -139,10 +142,41 @@ def _same_entry(parent: int, name: str, original: os.stat_result) -> None:
         raise ScanError("directory_changed")
 
 
+def _read_metadata(entry):
+    return entry, entry.stat(follow_symlinks=False)
+
+
+def _entries_with_metadata(entries, logical, ignored, pool, progress):
+    eligible = (entry for entry in entries if logical / entry.name not in ignored)
+    if pool is None:
+        for entry in eligible:
+            yield _read_metadata(entry)
+        return
+    while batch := tuple(islice(eligible, EFFECTIVE_SCAN_WORKERS)):
+        futures = [pool.submit(_read_metadata, entry) for entry in batch]
+        rows = {}
+        try:
+            for future in as_completed(futures):
+                rows[future] = future.result()
+        except Exception as error:
+            code = ("permission_denied" if isinstance(error, PermissionError) else
+                    "directory_changed" if isinstance(error, (FileNotFoundError, NotADirectoryError)) else
+                    "scan_failed")
+            # COSEC: preserve observed failure even if another stat blocks until the hard deadline.
+            if progress is not None:
+                progress.publish(2 + PROGRESS_ERRORS.index(code))
+            raise
+        finally:
+            # COSEC: retain directory fds until all readers finish, including on error.
+            wait(futures)
+        for future in futures:
+            yield rows[future]
+
+
 def _scan(
     directory: int, physical: Path, roots: tuple[Path, ...], active: set, skipped: dict,
     *, logical: Path | None = None, ignored: frozenset[Path] = frozenset(), local_roots: tuple[Path, ...] = (),
-    progress: Progress | None = None, is_local: bool = False,
+    progress: Progress | None = None, is_local: bool = False, pool=None,
 ) -> int:
     logical = physical if logical is None else logical
     is_local = is_local or any(physical.is_relative_to(root) or logical.is_relative_to(root) for root in local_roots)
@@ -150,12 +184,9 @@ def _scan(
     active = active | {_identity(before)}
     total = 0
     with os.scandir(directory) as entries:
-        for entry in entries:
+        for entry, metadata in _entries_with_metadata(entries, logical, ignored, pool, progress):
             logical_child = logical / entry.name
             physical_child = physical / entry.name
-            if logical_child in ignored:
-                continue
-            metadata = entry.stat(follow_symlinks=False)
             if stat.S_ISREG(metadata.st_mode):
                 total += 1
                 if progress is not None:
@@ -170,7 +201,7 @@ def _scan(
                         skipped["cycle"] = skipped.get("cycle", 0) + 1
                     else:
                         total += _scan(child, physical_child, roots, active, skipped,
-                                       logical=logical_child, ignored=ignored, local_roots=local_roots, progress=progress, is_local=is_local)
+                                       logical=logical_child, ignored=ignored, local_roots=local_roots, progress=progress, is_local=is_local, pool=pool)
                     _same_entry(directory, entry.name, opened)
                 finally:
                     os.close(child)
@@ -185,7 +216,7 @@ def _scan(
                             if _identity(target) in active:
                                 raise SkipLink("cycle")
                             total += _scan(child, resolved, roots, active, skipped,
-                                           logical=logical_child, ignored=ignored, local_roots=local_roots, progress=progress, is_local=is_local)
+                                           logical=logical_child, ignored=ignored, local_roots=local_roots, progress=progress, is_local=is_local, pool=pool)
                     _same_entry(directory, entry.name, metadata)
                     if target_regular and progress is not None:
                         progress.advance(is_local or any(physical_child.is_relative_to(root) or resolved.is_relative_to(root)
@@ -251,8 +282,10 @@ def count(
             if directory is None:
                 raise ScanError("not_directory")
             scanning = True
-            return _scan(directory, physical, roots, set(), skipped,
-                         logical=requested, ignored=ignored, local_roots=local_roots, progress=progress)
+            executor = ThreadPoolExecutor(max_workers=EFFECTIVE_SCAN_WORKERS) if paths is not None else nullcontext(None)
+            with executor as pool:
+                return _scan(directory, physical, roots, set(), skipped,
+                             logical=requested, ignored=ignored, local_roots=local_roots, progress=progress, pool=pool)
     except SkipLink as error:
         reason = str(error)
         skipped[reason] = skipped.get(reason, 0) + 1
