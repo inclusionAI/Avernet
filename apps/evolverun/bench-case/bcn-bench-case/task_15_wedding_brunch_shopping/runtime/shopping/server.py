@@ -16,8 +16,7 @@ def strict_json(data):
 
 def serve(config, load_world, backend_type):
     world, row, contract, score_contract = load_world(config['upstream'])
-    backend = backend_type(world, row, contract, score_contract, config['output'],
-                           execution_timeout_seconds=config['execution_timeout_seconds'])
+    backend = backend_type(world, row, contract, score_contract, config['output'])
     backend.configure_authority(config.get('authority_model', ORIGINAL_AUTHORITY))
     tokens = config['actor_tokens']
     admin = config['admin_token']

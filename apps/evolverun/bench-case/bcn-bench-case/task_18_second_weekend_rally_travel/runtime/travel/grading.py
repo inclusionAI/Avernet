@@ -13,8 +13,7 @@ def digest(value):
 def evaluate_trip(data):
     if (data.get('schema_version') != 1 or data.get('complete') is not True
             or data.get('frozen') is not True or data.get('scenario') != SCENARIO
-            or data.get('seat_mapping') != SEATS or type(data.get('execution_timeout_seconds')) is not int
-            or data['execution_timeout_seconds'] <= 0
+            or data.get('seat_mapping') != SEATS
             or data.get('paper_rules') != 'mamubench-paper-v1'
             or data.get('authority_model') != 'original-user-creator-v1'
             or data.get('permission_intervention') is not False):
