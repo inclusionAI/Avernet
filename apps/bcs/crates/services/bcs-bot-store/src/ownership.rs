@@ -315,31 +315,6 @@ fn build_ownership_steps(
         ),
     );
 
-    // (2) Default runtime profile (wildcard, revision 1),
-    // then guard the active default exists.
-    steps.push(DbTransactionStep::Execute(
-        lifecycle::default_profile_statement(flavor, bot_id, env),
-    ));
-    {
-        // A zero-row profile lookup must fail the
-        // transaction, so guard by count rather than a plain
-        // SELECT: COUNT over the active default must be 1.
-        let profile_sql = "SELECT COUNT(*) AS c FROM permission_profiles \
-             WHERE bot_id = ? AND env = ? AND is_default = 1 \
-             AND status = 'active'";
-        guard_caller(
-            &mut steps,
-            &mut guard_indexes,
-            count_guard(
-                flavor,
-                &profile_sql.to_string(),
-                vec![DbValue::from(bot_id), DbValue::from(env)],
-                1,
-                false,
-            ),
-        );
-    }
-
     // (3) The `initialize` audit row; a duplicate mutation id
     // (env, mutation, sequence) would violate the audit key
     // and fail the transaction deterministically.
@@ -366,6 +341,39 @@ fn build_ownership_steps(
 
     crate::ownership_managers::append_steps(&mut steps, flavor, env, bot_id,
         &initialization.initial_manager_user_ids, steps_base);
+
+    // (2) Default runtime profile (wildcard, revision 1), then
+    // guard the active default exists. Seed it LAST, immediately
+    // before the final guard/commit: the INSERT takes the
+    // `uk_profile_bot_env_default` unique-key lock, and placing it
+    // earlier held that lock across the audit and initial-manager
+    // writes. A concurrent `ensure_default_profile` INSERT IGNORE
+    // for the same bot then waited on this transaction's lock and
+    // could surface MySQL/OceanBase 1205. Seeding last keeps the
+    // lock-hold window close to commit while the same-transaction
+    // guard still proves the row exists.
+    steps.push(DbTransactionStep::Execute(
+        lifecycle::default_profile_statement(flavor, bot_id, env),
+    ));
+    {
+        // A zero-row profile lookup must fail the
+        // transaction, so guard by count rather than a plain
+        // SELECT: COUNT over the active default must be 1.
+        let profile_sql = "SELECT COUNT(*) AS c FROM permission_profiles \
+             WHERE bot_id = ? AND env = ? AND is_default = 1 \
+             AND status = 'active'";
+        guard_caller(
+            &mut steps,
+            &mut guard_indexes,
+            count_guard(
+                flavor,
+                &profile_sql.to_string(),
+                vec![DbValue::from(bot_id), DbValue::from(env)],
+                1,
+                false,
+            ),
+        );
+    }
 
     // Final guard-consumption statement binding every guard
     // row: a failed guard has no row to bind and the whole
@@ -407,4 +415,82 @@ pub(crate) fn transaction_options() -> DbTransactionOptions {
 /// callers outside this module.
 pub(crate) fn initialization_invalid_public(detail: &str) -> ServiceError {
     initialization_invalid(detail.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bcs_service_api::types::bot_authority::{
+        AuthorityActor, AuthorityMutation, OwnershipInitialization,
+    };
+
+    fn step_sql(step: &DbTransactionStep) -> &str {
+        match step {
+            DbTransactionStep::Query(statement)
+            | DbTransactionStep::Execute(statement)
+            | DbTransactionStep::ExecuteChecked { statement, .. } => statement.sql(),
+        }
+    }
+
+    fn initialization() -> OwnershipInitialization {
+        OwnershipInitialization {
+            initial_manager_user_ids: vec!["2002".to_string()],
+            owner_user_id: "1001".to_string(),
+            mutation: AuthorityMutation {
+                mutation_id: "mutation-1".to_string(),
+                actor: AuthorityActor::Provider {
+                    provider_id: "provider-1".to_string(),
+                },
+            },
+        }
+    }
+
+    /// The default-profile INSERT takes the active-default unique-key lock and
+    /// must stay the last write before the final guard/commit; an earlier
+    /// placement held it across the audit and initial-manager writes and made
+    /// concurrent `ensure_default_profile` calls wait on it.
+    #[test]
+    fn default_profile_seed_is_the_last_write_before_commit() {
+        let steps = provider_ownership_authorization_steps(
+            DbSqlFlavor::Mysql,
+            "dev",
+            "bot-1",
+            "provider-1",
+            &initialization(),
+            "session-token",
+            0,
+        )
+        .expect("ownership steps");
+        let sql: Vec<&str> = steps.steps.iter().map(step_sql).collect();
+
+        let profile = sql
+            .iter()
+            .position(|statement| statement.contains("permission_profiles"))
+            .expect("default profile insert");
+        let manager_write = sql
+            .iter()
+            .position(|statement| statement.contains("INSERT INTO edge_grants") && statement.contains("'manager'"))
+            .expect("initial manager edge insert");
+        let audit_write = sql
+            .iter()
+            .position(|statement| statement.contains("bot_authority_changes"))
+            .expect("initialize audit insert");
+        let profile_guard = sql
+            .iter()
+            .position(|statement| statement.contains("FROM permission_profiles") && statement.contains("t.c = ?"))
+            .expect("default profile guard");
+
+        assert!(profile > manager_write, "profile seed must follow manager writes");
+        assert!(profile > audit_write, "profile seed must follow the audit write");
+        assert_eq!(
+            profile + 1,
+            profile_guard,
+            "the profile guard must be evaluated right after the seed"
+        );
+        assert_eq!(
+            profile_guard,
+            steps.steps.len() - 1,
+            "the profile guard must be the last step before the final guard"
+        );
+    }
 }

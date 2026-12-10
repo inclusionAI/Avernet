@@ -5,6 +5,7 @@ mod friend_peers;
 mod friend_mutation_exactness;
 mod human_friend_bots;
 mod mapping_branches;
+mod profile_lock_retry;
 
 #[test]
 fn parse_timestamp_epoch_ms_converts_db_timestamp() {

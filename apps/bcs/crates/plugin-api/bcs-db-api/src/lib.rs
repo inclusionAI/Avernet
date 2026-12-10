@@ -87,6 +87,18 @@ impl DbError {
             _ => false,
         }
     }
+
+    /// Returns true if this error is a transient row-lock wait timeout
+    /// (MySQL/OceanBase error 1205). Only idempotent statements may be retried
+    /// after a bounded backoff; non-idempotent work must surface the failure.
+    pub fn is_lock_wait_timeout(&self) -> bool {
+        match self {
+            Self::Backend(msg) => {
+                msg.contains("1205") || msg.contains("Lock wait timeout exceeded")
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Database scalar value used for SQL parameters and row columns.
@@ -821,5 +833,21 @@ mod tests {
     fn db_error_is_duplicate_key_false() {
         let err = DbError::Backend("connection refused".to_string());
         assert!(!err.is_duplicate_key());
+    }
+
+    #[test]
+    fn db_error_is_lock_wait_timeout_mysql() {
+        let err = DbError::Backend(
+            "ZDAS error: Execute failed: Server error: `ERROR HY000 (1205): \
+             Lock wait timeout exceeded; try restarting transaction`"
+                .to_string(),
+        );
+        assert!(err.is_lock_wait_timeout());
+    }
+
+    #[test]
+    fn db_error_is_lock_wait_timeout_false() {
+        let err = DbError::Backend("Error 1062: Duplicate entry".to_string());
+        assert!(!err.is_lock_wait_timeout());
     }
 }
