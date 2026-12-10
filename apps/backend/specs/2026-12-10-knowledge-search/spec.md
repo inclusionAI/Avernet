@@ -55,3 +55,13 @@ in the knowledge management README's Search content delivery section.
   image/configuration was restored after validation.
 - Result schema evolution is additionally covered with controlled upstream JSON
   fixtures; no production/pre-release deployment or frontend view was tested.
+
+## CI follow-up
+
+The first full Backend CI run found a missing endpoint-framework declaration,
+not a provider response failure: the new route lacked registered happy/error
+cases. The same coverage gate reproduced locally. Added framework-owned HTTP
+cases using real DI/scope/service wiring and only a scripted external transport:
+byte-preserving success, provider ACL denial, space-member denial before search,
+and invalid query rejection. No baseline exemption or production change was made.
+The focused framework/search regression selection passed 55 tests.
