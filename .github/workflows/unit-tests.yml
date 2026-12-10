@@ -124,12 +124,12 @@ jobs:
         env:
           MYSQL_DATABASE: bcs_directed_edge
           MYSQL_USER: bcs
-          MYSQL_PASSWORD: bcs_test_only
-          MYSQL_ROOT_PASSWORD: root_test_only
+          MYSQL_PASSWORD: test
+          MYSQL_ROOT_PASSWORD: test
         ports:
           - 3312:3306
         options: >-
-          --health-cmd "mysqladmin ping -h localhost -uroot -proot_test_only"
+          --health-cmd "mysqladmin ping -h localhost -uroot -ptest"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
@@ -139,12 +139,12 @@ jobs:
         env:
           MYSQL_DATABASE: bcs_directed_writers
           MYSQL_USER: bcs
-          MYSQL_PASSWORD: bcs_test_only
-          MYSQL_ROOT_PASSWORD: root_test_only
+          MYSQL_PASSWORD: test
+          MYSQL_ROOT_PASSWORD: test
         ports:
           - 3313:3306
         options: >-
-          --health-cmd "mysqladmin ping -h localhost -uroot -proot_test_only"
+          --health-cmd "mysqladmin ping -h localhost -uroot -ptest"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
@@ -292,7 +292,7 @@ jobs:
       - name: Run directed edge lifecycle and concurrency MySQL conformance
         if: steps.changes.outputs.skip-bcs != 'true'
         env:
-          BCS_TEST_MYSQL_URL: mysql://bcs:bcs_test_only@127.0.0.1:3312/bcs_directed_edge
+          BCS_TEST_MYSQL_URL: mysql://bcs:test@127.0.0.1:3312/bcs_directed_edge
         run: |
           output=$(python3 scripts/ci_contract_test.py --package bcs-edge-permission-store --binary directed_mysql --test mysql_directed_atomic_lifecycle_and_concurrency 2>&1) \
             || { echo "$output"; exit 1; }
@@ -305,7 +305,7 @@ jobs:
       - name: Run directed versus Provider writer concurrency MySQL conformance
         if: steps.changes.outputs.skip-bcs != 'true'
         env:
-          BCS_TEST_MYSQL_URL: mysql://bcs:bcs_test_only@127.0.0.1:3313/bcs_directed_writers
+          BCS_TEST_MYSQL_URL: mysql://bcs:test@127.0.0.1:3313/bcs_directed_writers
         run: |
           output=$(python3 scripts/ci_contract_test.py --package bcs-bot-store --binary directed_writer_mysql --test mysql_directed_webhook_and_retirement_lock_order 2>&1) \
             || { echo "$output"; exit 1; }
