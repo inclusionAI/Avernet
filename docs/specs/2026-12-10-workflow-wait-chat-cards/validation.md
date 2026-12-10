@@ -120,9 +120,13 @@ TypeScript limitations above **do not apply to this publication tree**:
   conditional assertions, without rule suppressions.
 - Focused feature and surrounding integration selection: **22 suites / 335
   tests passed**, including all **23 Bot Workshop real-SDK regression cases**.
-- `npm run ci` was also started; a completed full test-and-production-build gate
-  is not established by the focused results recorded here. Its actual outcome
-  must be read from the publication run/PR checks rather than inferred.
+- The complete `npm run ci` finished successfully: guardrails, full-project
+  TypeScript, full-project lint, **1064/1064 test suites and 10573/10573 tests**,
+  and the Umi/Webpack production build all passed. The separate Open Core
+  boundary check also passed. Generated Umi configuration and build outputs
+  remain ignored and are not part of the commit.
+- These are local results using the available installed SDK and dependencies;
+  they do not certify a clean public dependency installation or deployed host.
 
 Bot Workshop coverage renders the production `DebugAssistantMessage`, SDK
 Bubble/AixUI parser, global production registration and the same `WorkflowWaitCard`
