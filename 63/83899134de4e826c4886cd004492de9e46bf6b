@@ -1,0 +1,20 @@
+apps/agentclawscs/docker/bcngateway/README.md
+  h_17d626b26a0ddc 10-13
+apps/bcs-internal/.aci/bcngateway-dev-deploy.aci.yml
+  h_17d626b26a0ddc 32-33,49,51-52
+apps/bcs-internal/.aci/bcngateway-pre-deploy.aci.yml
+  h_17d626b26a0ddc 32-33,49,51-52
+apps/bcs-internal/.aci/bcngateway-prod-deploy.aci.yml
+  h_17d626b26a0ddc 35-36,52,54-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6383899134de4e826c4886cd004492de9e46bf6b",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

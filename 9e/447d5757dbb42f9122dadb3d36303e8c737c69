@@ -1,0 +1,22 @@
+devops/pipeline/PRChecker.aci.yml
+  s_afb062771a2c48::t_37d52c03a423f2 604-612
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9e447d5757dbb42f9122dadb3d36303e8c737c69",
+  "prompts": {},
+  "sessions": {
+    "s_afb062771a2c48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b99ece82-2363-4df9-b37c-d96aef8a45df",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_37d52c03a423f2": 24
+  }
+}

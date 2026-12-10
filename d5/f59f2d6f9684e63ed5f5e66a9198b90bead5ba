@@ -1,0 +1,496 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/session-recovery-contract.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 38-52
+apps/baas/tests/architecture/test_adapter_thinness.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 20,147-148,192-193
+apps/frontend-nextgen/src/pages/TaskEscort/parity/evolution/RepairTaskWorkspace.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 6,10,39-53,60-66,157-173
+apps/frontend-nextgen/src/pages/Workspace/components/BotSessionFiles/BotSessionFilesPanel.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 2-3,6,40-41,59,82,90-92,148-162,199-204,207-227,246-252,254-263,277-280
+apps/frontend-nextgen/src/pages/TaskEscort/parity/management/ManagementNotificationFields.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-126
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/references/local.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 38,40,50,55,60-63
+apps/evolverun/clawweb/public/modules/workflow/server/contracts/repair-baseline-identity.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1,5
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-schedule-repository.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 7,9,15,49,58,60-61,65,68-69,73,76-77
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/schedule.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 178,322,342
+apps/evolverun/clawweb/public/modules/workflow/docs/http-callback-notifications.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 32,38,40,45-63,77-78
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/http-callback-configs.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 6,14-15,64,66,76,78-79,100,155-280
+  s_7c11b9ec0de99d::t_25c43f9eaadc6d 281
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/workflow-notification-config-repository.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 5,24,36-37,46-52,74,80-83,85,89,91-94,97-98,106,108-109,127
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/README.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 3,5-7,9,11,14-15,19,25,31,33,35-40,42,45,47,49,52,55,58,60,62,64-69,71,73,75,77-81,83,85,87-88,91
+apps/frontend-nextgen/src/pages/TaskEscort/parity/management/ManagementNotifications.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1,3-4,6,9-18,20-24,26-27,29-31,33-57,62-80,82-185,192-194
+apps/evolverun/clawweb/public/modules/workflow/server/validators/http-callback-config-validator.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-80
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/closed-loop.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 237
+apps/backend/tests/community/api/skill_center/test_legacy_skill_upload_validation.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 38-41,45-50,55-90,93-101,103-105,116-118,122-124,131-133,139-144,146-148,165-170,172-174,181-183,198-203,205-207,214-216,274,306,338,734,757,761-763,768-770,786,789-791
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/direct-tool/openclaw.plugin.json
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-7
+apps/evolverun/clawweb/public/modules/workflow/server/services/repair-batch-service.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 11,14,25,108,260-267,487,490-497,500,506,520-522,524,529-531,542-543,550-555,558-559,602,606-607,614,617-622,627-632,947
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-service.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 18-19,26,40,60-61,300-306,407,413-416,422-423,430-436,692,695-717,767-772,774,780-781,786,796,807,905,919,923-924,926,929-933
+docs/agents/development.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 70-71
+apps/baas/tests/unit/core/service/scheduler/test_publish_retry_sweep_task.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 170-186
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/SessionFilesPreviewPane.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 2,190-191,193-195,198-199,202-204,207-208,210-212,215-216,222-227
+apps/baas/tests/architecture/test_bootstrap_wiring.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1,4,7,9-57
+apps/evolverun/clawweb/public/modules/workflow/server/routes/workflows.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 69-76,80,681-684,688-695,699-702,705-710,712-713,730,732,742,746,751,754-756,764-768,772,779,783-792,801-805,813,820-821,824,829-830,833-835,838,840,845-846,851
+  s_7c11b9ec0de99d::t_eca20a18183a2c 852
+apps/frontend-nextgen/src/components/Workspace/MessageInteractionToolbar.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 88-90
+apps/evolverun/clawweb/public/modules/workflow/package.json
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 50
+docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md
+  s_7c11b9ec0de99d::t_cda7cdd7a4ac6c 57
+apps/frontend-nextgen/test/taskEscortParity/evolutionIsolation.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 3,32-33,40-51,54,85,92-105,115-118
+apps/frontend-nextgen/src/domain/taskEscortParity/repairTypes.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 4,22,26,64-80
+apps/baas/README.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 32-33,170-171
+apps/evolverun/bench-case/bcn-bench-case/task_05_a2a_connectivity/profiles/expert/AGENTS.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/task-state.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 37
+apps/backend/src/agentclaw/community/core/skill_center/README.md
+  s_7c11b9ec0de99d::t_cda7cdd7a4ac6c 3-4,16-29,36
+  s_7c11b9ec0de99d::t_facdfe98944aea 31
+apps/backend/tests/community/core/skill_center/test_direct_activation_service.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 69,73,318-320,343-345,358-360,378-380,391-394,397-401,415-417,423,431-433,461-463,487-489,505-507,515-528,531-533,537-538,542-545,557-564,570-572,597-604,610-612,620-622,651-653,675-678,694-697,745-748,751,768-771,788-791,827-834,839-843,849-853,869-878,908-917,938-945,950-953,958-961,975-982,987-989,993-995,997-1001,1005-1008,1013-1016,1019-1021,1028-1033,1035-1037,1044-1046,1050-1057
+apps/evolverun/bench-case/bcn-bench-case/task_05_a2a_connectivity/case.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-48
+apps/evolverun/clawweb/scripts/sql/session-recovery-owner-wait-v169.mysql.sql
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-8
+apps/frontend-nextgen/src/services/taskEscortParity/repairMapper.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 24,30,32-38,40,51-92
+apps/frontend-nextgen/src/pages/TaskEscort/parity/management/ManagementNotificationEventOptions.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-97
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-state.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 7,75
+apps/backend/specs/2026-10-12-task-loop-runtime-readiness/spec.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 8,210
+docs/specs/2026-09-08-desktop-skill-capabilities/decisions.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 193
+apps/evolverun/bench-case/bcn-bench-case/task_06_workspace_connectivity/profiles/expert/files/batch.json
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1
+apps/baas/tests/architecture/test_structure_rules.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 48,94
+apps/evolverun/bench-case/bcn-bench-case/task_06_workspace_connectivity/profiles/lead/KNOWLEDGE.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1
+apps/baas/tests/architecture/test_no_infra_leakage.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1,4,7-8,24-44
+apps/backend/tests/community/repository/skill_center/test_skill_installation_sources.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 11-16,30-39,50-55,61-68,71-73,75-79,85-90,93-96,102-116,118-120,122-129,159-161,166-168,182-184,187-189,199-202,206,209,219-221,223-228,236-240,247-250
+apps/frontend-nextgen/test/taskEscortParity/evolutionGeneration.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-610
+apps/frontend-nextgen/src/pages/Workspace/components/BotSessionFiles/BotResourceDirectoryPane.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 4,12-13,15-17,20-31,77,82-84
+apps/bcs/scripts/e2e-test/session_files.sh
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 182-198,200-205
+apps/frontend-nextgen/src/pages/TaskEscort/parity/evolution/IssueDrawer.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 11,20-21,30-31,37,75-78,88-90,97-98,100-109
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/recovery-result-validation.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 34
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/DiagnosisRecord.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 2,47-48,52-53,55-56
+apps/evolverun/bench-case/bcn-bench-case/README.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1,3,7,9-17,19,21,26,29,31,34-38,41,45-48,50
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/session-recovery/OwnerCooperation.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 26,59
+docs/specs/2026-09-08-desktop-skill-capabilities/spec.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 299
+apps/evolverun/clawweb/public/modules/workflow/server/routes/workflow-callback-configs.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-152
+apps/evolverun/clawweb/public/modules/workflow/server/services/repair-selection-review.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-2,22-37
+  s_7c11b9ec0de99d::t_fd55a569fa9bbc 38
+apps/frontend-nextgen/test/taskEscortParity/repairWorkspace.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 3,6-22,56-58,60-61,67,70,74,94,126-310
+apps/frontend-nextgen/src/pages/TaskEscort/parity/management/ManagementNotificationEditor.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-143
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/repair-task-repository.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 63,65-66,81-83,89-95
+apps/frontend-nextgen/src/services/backendApi/harnessFlow/managementController.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 16-25,38,40
+apps/frontend-nextgen/src/pages/TaskEscort/parity/management/ManagementCallbackPanel.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-211
+apps/frontend-nextgen/test/taskEscortParity/repairGenerationService.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-254
+apps/backend/specs/2026-10-28-rsi-04-direct-delivery/spec.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 201
+apps/evolverun/clawweb/public/shared/server/__tests__/schema-aistudio-train.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 55,95
+apps/frontend-nextgen/src/pages/TaskEscort/parity/management/ManagementPermissions.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-2,4-5,7,10-12,14-63,65-66,68-120,125-136,142-212,219-220,226-228,235-243,245-246,248-301,306-313,316-362,376-386,394-397
+apps/baas/tests/unit/adapters/web/test_publish_retry_device_manual_budget.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-219
+apps/frontend-nextgen/test/pages/Workspace/components/GroupChatPane/GroupChatBubble.identity.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 86-103
+AGENTS.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 21
+apps/frontend-nextgen/src/pages/Workspace/components/BotSessionFiles/BotSessionFileOverlays.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 31-32,87
+apps/frontend-nextgen/test/taskEscortParity/managementAutomationWrites.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-459
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/repair-batch-routes.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 5-6,12,15,32-33,49-244
+apps/baas/scripts/lib/test-stages.sh
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 39-41,54,60
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-schedule-policy.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 13
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/session-recovery/SessionRecoveryDetail.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 34,451,660,717
+apps/backend/specs/2026-10-28-rsi-04-direct-delivery/tasks.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 41,50,139
+apps/frontend-nextgen/src/pages/TaskEscort/parity/evolution/RepairGeneration.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-107
+apps/frontend-nextgen/src/pages/TaskEscort/parity/management/ManagementCallbackEditor.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-207
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/RecoveryProgress.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-10
+apps/frontend-nextgen/test/taskEscortParity/managementPermissionsWrites.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-338
+apps/frontend-nextgen/src/pages/TaskEscort/parity/management/ManagementAutomation.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 2-4,6,9-10,12-18,20-23,35-130,149-153,160-169,208,222,260-267
+  s_7c11b9ec0de99d::t_8b2cd882ac7fc4 268-269
+apps/baas/tests/architecture/test_no_private_imports.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1,4,7,9,12-15,18-33,36-37
+apps/backend/specs/2026-10-28-rsi-04-direct-delivery/plan.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 254,280
+apps/frontend-nextgen/test/taskEscortParity/managementWrites.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-89
+apps/baas/src/secbaas/community/bootstrap/_configs.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 217
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/session-recovery/RecoveryTaskLinks.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 5,34
+apps/baas/pytest.ini
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 34-35
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-maintenance-repository.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 10-11,16-17,22-26,29-36,51,63,66,75,80-106,108-113,115-133,141-148,160,166
+apps/frontend-nextgen/test/pages/Workspace/components/BotSessionFiles/BotResourceDirectoryPane.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 10-11,19-20,23-29,44,63,67-69,72,79-104
+  s_7c11b9ec0de99d::t_a9296b680ade7a 105
+apps/evolverun/clawweb/public/modules/workflow/server/contracts/repair-batch.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 4,98-126
+  s_7c11b9ec0de99d::t_0a6b938f7694be 127
+apps/baas/src/secbaas/community/core/utils/provision_retry.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1,5-7
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotResourceDirectoryPreview.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-87
+apps/baas/tests/architecture/test_function_boundaries.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1,6,8,12-58,62,66
+apps/evolverun/clawweb/public/shared/server/schema-session-recovery-schedule.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 26-31,41-49
+  s_7c11b9ec0de99d::t_79f9e2b2f2f1ec 50
+apps/bcs/specs/2026-12-04-reverse-write-cleanup-cases/spec.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-97
+apps/frontend-nextgen/src/services/backendApi/harnessFlow/managementWriteController.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-35
+scripts/test_check_agent_docs.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-103
+apps/baas/tests/README.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 166,352
+apps/evolverun/clawweb/public/modules/clawinsight/docs/diagnosis-page-recovery-summary.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 20-21
+apps/frontend-nextgen/src/pages/TaskEscort/parity/management/ManagementJobRecord.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1,10-24,29-30,34-35,38,51-54
+apps/frontend-nextgen/test/taskEscortParity/managementDomain.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 108
+apps/frontend-nextgen/src/domain/taskEscortParity/managementWriteTypes.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-44
+apps/frontend-nextgen/src/pages/TaskEscort/parity/evolution/IssuePage.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 7,11,15-16,68,76,121-134,151-158,238-268,290-291,293,300-327
+apps/evolverun/clawweb/public/modules/workflow/server/services/workflow-definition-restore.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-82
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/session-recovery/__tests__/OwnerCooperation.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 205-228
+apps/frontend-nextgen/src/hooks/taskEscortParity/useManagementMutation.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-58
+apps/frontend-nextgen/src/pages/TaskEscort/parity/management/ManagementPage.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 3,5-6,8,13,34-54
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/facade-binding-repository.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 75-162
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/owner-wait-schedule.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-49
+apps/backend/README.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 212
+scripts/check_agent_docs.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-208
+apps/evolverun/bench-case/bcn-bench-case/task_06_workspace_connectivity/profiles/lead/AGENTS.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1
+apps/frontend-nextgen/src/pages/TaskEscort/parity/evolution/ReadPrimitives.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 5,187,191,198,211-216,220
+apps/evolverun/bench-case/bcn-bench-case/task_06_workspace_connectivity/profiles/lead/IDENTITY.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/owner-expiry.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-260
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/direct-tool/index.js
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-31
+apps/frontend-nextgen/src/pages/TaskEscort/parity/management/ManagementPrimitives.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-11,46-58,60-78,81-108
+  s_7c11b9ec0de99d::t_591dfd593e0b81 109
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/direct-tool/package.json
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1
+apps/bcs/scripts/e2e-test/owner_friend_roster_story.sh
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 126-129
+apps/evolverun/bench-case/bcn-bench-case/task_06_workspace_connectivity/profiles/bots.json
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-17
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_service.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 2635
+apps/frontend-nextgen/src/pages/TaskEscort/parity/management/ManagementHistory.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-11,19,22,25,67,92-139,143,147,201-222
+apps/frontend-nextgen/test/pages/Workspace/components/BotSessionFiles/BotSessionFilesPanel.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 54,78,153,188-193,195-198,291-352
+  s_7c11b9ec0de99d::t_d5c718c0577e8a 353
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/facade-binding-repository.mysql.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-67
+apps/backend/tests/community/core/skill_center/test_skill_set_management_service_part3.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 95,107-109,114-116,128-130,135-136,145-146,151-153,158-159,456-481,494,497,500,520-523,542-549,601-607
+apps/evolverun/clawweb/public/modules/workflow/server/contracts/repair-workbench.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 9,65-70,106,124
+apps/evolverun/bench-case/bcn-bench-case/task_05_a2a_connectivity/profiles/lead/IDENTITY.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/owner-cards.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-135
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/facades.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-274
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/agents.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 49,54-55,115-128,141-143
+apps/frontend-nextgen/test/taskEscortParity/evolutionPage.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 79
+apps/frontend-nextgen/test/taskEscortParity/managementService.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 67-69,124,148
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/monitoring-diagnosis-summary.css
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 5,11-24,32-35
+apps/baas/tests/unit/core/service/publish_manage/test_publish_retry_orchestrator.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 153,160-170,179-181,798,802-804,806-809
+apps/frontend-nextgen/src/services/backendApi/harnessFlow/repairController.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-2,6,24,28,110-121,123-158,164-177
+apps/baas/tests/unit/core/service/publish_manage/test_manual_device_retry.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 176-262
+apps/frontend-nextgen/src/services/taskEscortParity/managementWrites.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-172
+apps/frontend-nextgen/test/taskEscortParity/managementNotificationWrites.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-263
+apps/frontend-nextgen/src/pages/TaskEscort/parity/evolution/RepairSuggestions.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 3-4,6,11-25,31-33,39-41,43,52-61,63,67,110-112,121-123,126-130,141-229,238,255-268,275-281,289-295,299-370
+  s_7c11b9ec0de99d::t_3166c9073d2926 371
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-list.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 61
+.github/workflows/e2e-gates.yml
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 40-44
+apps/evolverun/clawweb/public/modules/workflow/server/routes/facades.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 6,13-26,31-32,35-67,106,108-111,119,122-123,132-133,139,146-160,167-173,182-183,190-204,220-224,233-234,241-252,259,264
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/direct_runtime.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-166
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotSessionFilesFeature.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 127-136,224
+apps/evolverun/clawweb/public/modules/workflow/docs/dingtalk-notifications.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 14-32
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/direct_chat.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-92
+apps/backend/specs/2026-08-24-installation-single-source-of-truth/tasks.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 213
+apps/baas/tests/unit/adapters/web/test_publish_retry_device_router.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 139-174
+apps/baas/tests/architecture/test_protocol_exports.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 23-26,40,49-51,92-176
+  s_7c11b9ec0de99d::t_7b5c37d03f2d84 177-178
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bench.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 20,47-49
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/workflow-notification-config.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-216
+apps/evolverun/bench-case/bcn-bench-case/task_05_a2a_connectivity/profiles/lead/AGENTS.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1
+apps/evolverun/bench-case/bcn-bench-case/task_06_workspace_connectivity/profiles/expert/AGENTS.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/core/profile_loader.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 24
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/owner-wait.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-11
+apps/evolverun/clawweb/public/modules/workflow/server/routes/workflow-restore.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-51
+apps/frontend-nextgen/src/pages/Workspace/components/BotSessionFiles/BotSessionFilesRow.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 84-87,96,102,108,112,116,120,131,134
+apps/evolverun/clawweb/public/shared/server/repositories/bot-workflow-permission-repository.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 88-89,519-528
+  s_7c11b9ec0de99d::t_7373d50a2ecfbf 529-530
+apps/frontend-nextgen/test/taskEscortParity/managementCallbackWrites.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-347
+apps/bcs/scripts/e2e-test/edge_permission.sh
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 271-277
+CLAUDE.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1,3,5,7,9,11,13
+apps/evolverun/bench-case/bcn-bench-case/task_06_workspace_connectivity/profiles/expert/skills/receipt-check/SKILL.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-6
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-ports.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 16-17
+apps/baas/tests/unit/core/utils/test_provision_retry.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1
+apps/bcs/scripts/e2e-test/register.sh
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 123-132
+apps/baas/tests/architecture/_baseline.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-31
+apps/frontend-nextgen/src/hooks/taskEscortParity/useRepairGeneration.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-130
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/http-callback-config-repository.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 40,53,55-56,77,86-89,92,106,110,112-113,117,120,122-123,143
+apps/evolverun/bench-case/bcn-bench-case/task_05_a2a_connectivity/profiles/bots.json
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-17
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/owner-cooperation.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 5,54
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/session-recovery/recoveryProgress.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-29
+apps/evolverun/bench-case/bcn-bench-case/task_06_workspace_connectivity/profiles/expert/KNOWLEDGE.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1
+apps/frontend-nextgen/test/taskEscortParity/managementErrorNotify.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 88,94-95,97-98,105,109,116,136
+apps/evolverun/clawweb/public/modules/workflow/docs/workflow-access.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 57-75
+apps/frontend-nextgen/docs/task-escort-authoring.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 55-81
+apps/frontend-nextgen/test/taskEscortParity/managementPresentation.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 99,156-157
+apps/bcs/scripts/e2e-test/cli-stories.sh
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 264-265,288-289,373-374,383-384,506-512,579-583,858-859
+apps/baas/tests/architecture/test_core_rules.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 14,27,111-112
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/MonitoringPanel.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 145
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-contracts.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 12,27,86-90,121,185,190-192,210-214
+apps/frontend-nextgen/src/pages/TaskEscort/parity/management/ManagementAutomationHistory.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 36-40,44-48,67-71,120,149-150
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/owner-expiry.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-35
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_retry_orchestrator.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 203,208-211,264
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/notification.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 62,74-77
+  s_7c11b9ec0de99d::t_3628e90c4dea0b 78-80
+apps/evolverun/bench-case/bcn-bench-case/task_06_workspace_connectivity/profiles/expert/IDENTITY.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1
+apps/baas/AGENTS.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 6,58-60
+docs/arch/waivers/2026-08-30-hermes-service-build-layout.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 14-15
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/ResourcePanelRow.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 2,6,44-49,70-71,77-79,144,146,148-151,169-173,176-180,183,185-189,192,196-225,227,229-233,236,246-251
+apps/baas/docs/flows/publish-lifecycle.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 19-20
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/schedule.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 7-8,11-12,21-34,37,39,42,47,51,55-57
+apps/baas/tests/unit/bootstrap/test_configs.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 110-115
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/__tests__/RecoveryProgress.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-28
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/SKILL.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 13-14
+apps/baas/tests/architecture/architecture-baseline.json
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-500
+apps/evolverun/clawweb/public/shared/server/__tests__/recovery-maintenance-migration.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-32
+apps/evolverun/bench-case/bcn-bench-case/task_05_a2a_connectivity/profiles/expert/KNOWLEDGE.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_direct.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-93
+apps/evolverun/clawweb/public/modules/workflow/server/routes/workflow-management-delete.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-53
+apps/baas/tests/e2e/asgi/mock_paas_failure/test_sweep_driven_retry.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 6,31-35,37-98
+apps/evolverun/bench-case/bcn-bench-case/task_03_quote_selection/case.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 3,13,25
+apps/evolverun/clawweb/public/modules/workflow/docs/repair-batch-v2.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 155-157,170-172
+  s_7c11b9ec0de99d::t_f73d63b8e7359a 173
+apps/bcs/scripts/e2e-test/stories.sh
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 764-770,812-830
+apps/evolverun/clawweb/public/modules/workflow/server/contracts/workflow-notification-events.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-12
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotSessionFilesFeature.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 5,12,19,26,48-62,186-224
+  s_7c11b9ec0de99d::t_6740ebffd5b4d1 225-226
+apps/frontend-nextgen/test/pages/Workspace/GroupChatPane.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 668-669,702-709,714
+apps/evolverun/clawweb/public/modules/workflow/server/routes/repair-batches.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 163-169,195
+apps/baas/docs/e2e/README.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 25
+apps/frontend-nextgen/src/services/taskEscortParity/managementConfigMapper.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 64,87
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/task-service.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 27,434
+apps/evolverun/bench-case/bcn-bench-case/task_06_workspace_connectivity/case.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-54
+docs/agents/validation.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 6-12
+apps/frontend-nextgen/docs/task-escort-management-writes.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-18
+apps/evolverun/bench-case/bcn-bench-case/task_05_a2a_connectivity/profiles/lead/KNOWLEDGE.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1
+apps/frontend-nextgen/src/pages/TaskEscort/parity/evolution/RetryRepairDispatch.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-88
+apps/bcs/scripts/e2e-test/common.sh
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 109-120
+apps/frontend-nextgen/src/pages/TaskEscort/parity/management/ManagementAutomationPolicy.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-292
+apps/frontend-nextgen/src/pages/TaskEscort/parity/management/ManagementNotificationRecipients.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-56
+docs/research/2026-09-23-desktop-web-migration/evidence.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 29
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/__tests__/MonitoringPanel.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 89,99,128,131,134-135,138,161,163-171
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/workflow-management-lifecycle.test.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-126
+apps/frontend-nextgen/test/taskEscortParity/managementPage.test.tsx
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 5,27-31,198,202,208,226-230,340,351,354,363,368-409
+apps/evolverun/clawweb/public/modules/clawinsight/web/types/session-recovery.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 5,23
+apps/baas/src/secbaas/community/plugins/file_transfer/_http_proxy.py
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 58
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-task-repository.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 12,268-269,278,298-300,325-327,360-361,368-387
+apps/frontend-nextgen/src/services/taskEscortParity/repairService.ts
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1-6,10-69,71-101,131-138
+apps/evolverun/bench-case/bcn-bench-case/task_05_a2a_connectivity/profiles/expert/IDENTITY.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 1
+apps/baas/docs/diagnostics/publish-failures.md
+  s_7c11b9ec0de99d::t_8a122ff03c89c6 22
+apps/evolverun/clawweb/package-lock.json
+  s_7c11b9ec0de99d::t_b3d592df527877 11340
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d5f59f2d6f9684e63ed5f5e66a9198b90bead5ba",
+  "prompts": {},
+  "sessions": {
+    "s_7c11b9ec0de99d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2547b-0a65-7c01-8dfe-09d5630717aa",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8a122ff03c89c6": 1,
+    "t_cda7cdd7a4ac6c": 1,
+    "t_facdfe98944aea": 1
+  }
+}

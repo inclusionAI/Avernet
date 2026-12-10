@@ -1,0 +1,53 @@
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/main.rs
+  s_7cb74316caa338::t_0eac1544a21470 1,4-10,12-17,19-73,77-85,90-96,99-112,114-117,120-122,146,148-157,159-168,176-178,180-187,192-195
+  s_7cb74316caa338::t_376d7efd3d9595 11
+  s_7cb74316caa338::t_b44f532a7cecbf 74-76,188-191
+  s_7cb74316caa338::t_886d5bf5067d11 2-3,18,86-89,97-98,113,118-119,123-145,147,158,169-175,179
+  s_7cb74316caa338::t_56d47d2c355e32 196-212
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/dev_execution.rs
+  s_7cb74316caa338::t_7933b0994718e1 161-164,177-185,187-189
+  s_7cb74316caa338::t_217f52f48de561 2-6,27,37-40,77,87-91,93-101,201-207,221-224,227-228,241-243
+  s_7cb74316caa338::t_886d5bf5067d11 1,7-26,29,31-36,41-76,78-86,92,102-159,167-175,186,208-220,225-226,229-240,244-252
+  s_7cb74316caa338::t_138a9c953871f4 28,30,160,165-166,176,190-200
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/Cargo.toml
+  s_7cb74316caa338::t_28a37f9338dc86 11-13,19-20,24,29,33
+  s_7cb74316caa338::t_0eac1544a21470 10,14-18,21-23,25-28,30-32
+  s_7cb74316caa338::t_f8861797f3166c 1-9
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/cli.rs
+  s_7cb74316caa338::t_f8861797f3166c 1-5,17-47
+  s_7cb74316caa338::t_b44f532a7cecbf 6-16
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config.rs
+  s_7cb74316caa338::t_28a37f9338dc86 1-2,14,33-40,51-54,101-110,119-122
+  s_7cb74316caa338::t_0eac1544a21470 3-13,15-32,41-50,55-100,111-118,123-126
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_7cb74316caa338::t_db45ca7157dab8 1-6,10-21,26-59,86,101
+  s_7cb74316caa338::t_914d7cc6e672c5 22-23
+  s_7cb74316caa338::t_8440325cf32330 24-25
+  s_7cb74316caa338::t_47c0ccd6c30382 87-95
+  s_7cb74316caa338::t_1fd6e98e3666bc 7-9,60-85
+  s_7cb74316caa338::t_8433a69ad45a37 96-100
+apps/bcs-internal/Cargo.toml
+  s_7cb74316caa338::t_f8861797f3166c 3
+  s_7cb74316caa338::t_0eac1544a21470 55-59
+  s_7cb74316caa338::t_28a37f9338dc86 60-62
+apps/bcs-internal/README.md
+  s_7cb74316caa338::t_db45ca7157dab8 22
+apps/bcs-internal/Cargo.lock
+  s_7cb74316caa338::t_5c2bcf21a16b40 1690-1700,2857-2881
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6b2d8e771c2e55c5cbe8fec2285e8b167fe799c3",
+  "prompts": {},
+  "sessions": {
+    "s_7cb74316caa338": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f30a-e108-7703-a2d8-42182b554ac6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_routing.py
+  s_63c669a8fbe13d::t_7102e2362887ae 173,181-185
+  s_63c669a8fbe13d::t_1e3a0b852233e3 160,163-164,169-172,174-175,186-188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a8a5883f2fef527ffd97a707826df12f26a2d82b",
+  "prompts": {},
+  "sessions": {
+    "s_63c669a8fbe13d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c60-b0bb-7783-a89a-416e9a6e6fd3",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1e3a0b852233e3": 3,
+    "t_7102e2362887ae": 3
+  }
+}
