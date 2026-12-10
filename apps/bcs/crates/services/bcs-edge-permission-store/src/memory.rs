@@ -380,26 +380,6 @@ impl EdgeGrantRepoPort for MemoryEdgeGrantStore {
         Ok(FriendIdsPage { items, total })
     }
 
-    async fn find_human_friend_bots(
-        &self,
-        human_id: &str,
-        env: &str,
-        bot_ids: &[String],
-    ) -> ServiceResult<HashSet<String>> {
-        if bot_ids.is_empty() {
-            return Ok(HashSet::new());
-        }
-        let requested: HashSet<String> = bot_ids.iter().cloned().collect();
-        let (outbound, _) = self.friend_edge_candidates(human_id, env, Some(&requested)).await;
-        let mut friends = HashSet::new();
-        for (peer, grant_ref_id) in outbound {
-            if self.default_profile_id(&peer, env).await == Some(grant_ref_id) {
-                friends.insert(peer);
-            }
-        }
-        Ok(friends)
-    }
-
     async fn insert_grant(&self, grant: EdgeGrant) -> ServiceResult<u64> {
         let mut grants = self.grants.write().await;
         Ok(self.upsert_grant_locked(&mut grants, grant))

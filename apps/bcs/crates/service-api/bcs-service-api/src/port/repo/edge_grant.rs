@@ -70,16 +70,21 @@ pub trait EdgeGrantRepoPort: Send + Sync {
         query: FriendListQuery,
     ) -> ServiceResult<FriendIdsPage>;
 
-    /// Candidate-bound Human → Bot friendship read: approved edges on each
-    /// requested Bot's active default permission profile in `env`.
-    /// Storage errors must fail the read, not become missing or allowed edges.
+    /// Human-only view of `find_friend_peers`. Reject a non-Human actor before
+    /// reading; for a Human, use the same bounded, fallible friendship query.
     async fn find_human_friend_bots(
         &self,
-        _human_id: &str,
-        _env: &str,
-        _bot_ids: &[String],
+        human_id: &str,
+        env: &str,
+        bot_ids: &[String],
     ) -> ServiceResult<HashSet<String>> {
-        Err(ServiceError::InternalError("Human friend lookup is unavailable".into()))
+        if !human_id.starts_with("human_") {
+            return Err(ServiceError::InvalidOperation {
+                message: "Human friend lookup requires a human_ actor ID".into(),
+                request_id: None,
+            });
+        }
+        self.find_friend_peers(human_id, env, bot_ids).await
     }
 
     async fn insert_grant(&self, grant: EdgeGrant) -> ServiceResult<u64>;

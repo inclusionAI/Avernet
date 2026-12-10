@@ -19,8 +19,8 @@ candidates, with no read for empty input. `has_friend_edge` now returns
 `ServiceResult<bool>` and delegates to that batch predicate for one peer.
 `list_friends` now returns `ServiceResult<Vec<String>>`; the previous
 infallible bool/Vec signatures are removed rather than retained alongside
-strict duplicates. `find_human_friend_bots` remains the directed Human→Bot
-contract and does not become an either-direction authorization check.
+strict duplicates. `find_human_friend_bots` rejects non-Human IDs and delegates to
+`find_friend_peers`; it does not implement a separate one-way check.
 
 SQL and memory repositories, Connect's create/historical-approval/list checks,
 Bot query edge-injected reads, test Noops and repo contract mocks migrate

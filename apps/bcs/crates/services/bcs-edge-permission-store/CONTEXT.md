@@ -103,8 +103,8 @@ whole operation rather than returning partial results.
 MySQL retains plain actor/peer/environment predicates for index use, then adds
 binary actor, candidate, environment and profile-owner residuals so legacy
 non-exact collations cannot change case or trailing-space semantics. Memory and
-SQLite use the same reciprocal Bot friendship predicate; Human→Bot's
-dedicated directed lookup remains separate. No cache, write, lock, transaction,
+SQLite use the same reciprocal Bot friendship predicate. The Human-only
+lookup uses its Human→Bot branch after checking the actor ID. No cache, write, lock, transaction,
 or schema change is added. The SQLite and MySQL query counts measure calls at
 the store boundary, not query-plan cost, latency or production concurrency.
 

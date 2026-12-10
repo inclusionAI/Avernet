@@ -1,6 +1,6 @@
 //! Shared SQL for edge-owned friendship reads.
 
-use bcs_db_api::{DbSqlFlavor, DbStatement, DbValue};
+use bcs_db_api::{DbSqlFlavor, DbValue};
 
 pub(crate) const FRIEND_QUERY_CHUNK: usize = 100;
 
@@ -95,41 +95,4 @@ pub(super) fn human_peer_predicate(flavor: DbSqlFlavor) -> &'static str {
         DbSqlFlavor::Mysql => "SUBSTR(peer_id, 1, 6) = CAST('human_' AS BINARY)",
         DbSqlFlavor::Sqlite => "SUBSTR(peer_id, 1, 6) COLLATE BINARY = 'human_'",
     }
-}
-
-/// Build the directed Human→Bot lookup against each target's active default profile.
-pub fn human_friend_bots_statement(
-    flavor: DbSqlFlavor,
-    human_id: &str,
-    env: &str,
-    bot_ids: &[String],
-) -> DbStatement {
-    assert!(!bot_ids.is_empty() && bot_ids.len() <= FRIEND_QUERY_CHUNK);
-    let placeholders = vec!["?"; bot_ids.len()].join(", ");
-    let mut params = vec![DbValue::from(human_id), DbValue::from(env)];
-    params.extend(bot_ids.iter().map(|id| DbValue::from(id.as_str())));
-    let (peer, exact) = match flavor {
-        DbSqlFlavor::Sqlite => ("g.to_id COLLATE BINARY", String::new()),
-        DbSqlFlavor::Mysql => {
-            let binary_ids = vec!["CAST(? AS BINARY)"; bot_ids.len()].join(", ");
-            params.push(DbValue::from(human_id));
-            params.push(DbValue::from(env));
-            params.extend(bot_ids.iter().map(|id| DbValue::from(id.as_str())));
-            ("CAST(g.to_id AS BINARY)", format!(
-                " AND CAST(g.from_id AS BINARY) = CAST(? AS BINARY) \
-                   AND CAST(g.env AS BINARY) = CAST(? AS BINARY) \
-                   AND CAST(g.to_id AS BINARY) IN ({binary_ids}) \
-                   AND CAST(p.env AS BINARY) = CAST(g.env AS BINARY) \
-                   AND CAST(p.bot_id AS BINARY) = CAST(g.to_id AS BINARY)"
-            ))
-        }
-    };
-    DbStatement::with_params(format!(
-        "SELECT DISTINCT {peer} AS peer_id FROM edge_grants g \
-         JOIN permission_profiles p ON p.id = g.grant_ref_id \
-           AND p.bot_id = g.to_id AND p.env = g.env \
-           AND p.is_default = 1 AND p.status = 'active' \
-         WHERE g.from_id = ? AND g.env = ? AND g.to_id IN ({placeholders}) \
-           AND g.status = 'approved' AND g.grant_kind = 'permission_profile'{exact}"
-    ), params)
 }
