@@ -1,0 +1,39 @@
+apps/frontend-nextgen/src/internal/market/components/AddToCapabilitySetModal.tsx
+  s_97a4eeac70a14c::t_ef0202b8737bc3 20,214-217,227-228,233,293,445,451,460
+apps/frontend-nextgen/src/internal/market/components/CliDetailPage.tsx
+  s_97a4eeac70a14c::t_298f420a383292 7-9,24-64,90-109,114,125-174,176-196,199-201,204-205,207,214-249,293-296,305-308
+apps/frontend-nextgen/src/internal/market/components/CliMarketPanel.tsx
+  s_97a4eeac70a14c::t_784d2cca51c3db 1-2,14,17-18,20,24-25,29-78,81,84,87,91-92,95-103,106-110,112-135,137,142,152-158,160-165,167,169,171,173,180-198
+apps/frontend-nextgen/src/internal/market/components/MarketHero.tsx
+  s_97a4eeac70a14c::t_5879925ed6c87f 13,23-24,35,98-100
+apps/frontend-nextgen/src/internal/market/components/MarketPage.tsx
+  s_97a4eeac70a14c::t_1d4896deec9c77 3,210-211,221-224,278,284-302,331
+apps/frontend-nextgen/src/internal/market/components/MarketTargetPicker.tsx
+  s_97a4eeac70a14c::t_36b8d41f53d61a 1-7,11,32-33,53-139,157,162-183,186,188-213,216-217,223,247,262-299
+apps/frontend-nextgen/src/internal/market/components/McpMarketPanel.tsx
+  s_97a4eeac70a14c::t_f64afad57940d9 3,107-108
+apps/frontend-nextgen/src/internal/market/hooks/useMarketClis.ts
+  s_97a4eeac70a14c::t_5e4d2eb6fdc0f1 1-4,6,8-10,12,15-21,23-26,28,30-33,36,38-55,57-130,133-136,138-140,142,145
+apps/frontend-nextgen/test/internal/market/components/CliMarket.test.tsx
+  s_97a4eeac70a14c::t_c3d8a8705d0a23 110,153,176,187-189,197
+apps/frontend-nextgen/test/internal/market/components/MarketPage.gate.test.tsx
+  s_97a4eeac70a14c::t_c0721bc5f9e4d1 38-39,67-68,101-104,284,290-291,293-305
+apps/frontend-nextgen/test/internal/market/components/McpMarketPanel.test.tsx
+  s_97a4eeac70a14c::t_084f9fe23d86fe 63-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "80d1c05f7f4032af3a191a17dc5c2a182b2a5c31",
+  "prompts": {},
+  "sessions": {
+    "s_97a4eeac70a14c": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "c099fac2-2fae-4474-8a1c-f1c85977f50c",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

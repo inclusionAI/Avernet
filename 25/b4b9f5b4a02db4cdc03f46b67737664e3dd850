@@ -1,0 +1,546 @@
+.aci/bcsfuse/bcsfuse-pre-deploy.aci.yml
+  h_56e8fcc64455cc 94
+.githooks/pre-push
+  h_56e8fcc64455cc 32-39,41-45,63
+.gitmodules
+  h_56e8fcc64455cc 4
+AGENTS.md
+  h_56e8fcc64455cc 377-440
+apps/agentclawscs/conf/docker/Dockerfile
+  h_56e8fcc64455cc 1
+apps/agentclawscs/docker/bcn/Dockerfile
+  h_56e8fcc64455cc 1
+apps/agentclawscs/docker/bcs/Dockerfile
+  h_56e8fcc64455cc 1
+apps/agentclawscs/docker/ocbcn/Dockerfile
+  h_56e8fcc64455cc 1
+apps/baas/.aci/baas-dev-deploy.aci.yml
+  h_56e8fcc64455cc 19
+apps/baas/.aci/baas-pre-deploy.aci.yml
+  h_56e8fcc64455cc 20
+apps/baas/.aci/baas-prod-deploy.aci.yml
+  h_56e8fcc64455cc 20
+apps/baas/conf/docker/Dockerfile
+  h_56e8fcc64455cc 1
+apps/baas/docs/DEPLOYMENT.md
+  h_56e8fcc64455cc 59
+apps/backend/.aci/agentclawengine-pre-deploy.aci.yml
+  h_56e8fcc64455cc 20
+apps/backend/.aci/backend-dev-deploy.aci.yml
+  h_56e8fcc64455cc 19
+apps/backend/.aci/backend-pre-deploy.aci.yml
+  h_56e8fcc64455cc 20
+apps/backend/conf/docker/Dockerfile
+  h_56e8fcc64455cc 1
+apps/backend/docker/Dockerfile.backend
+  h_56e8fcc64455cc 1
+apps/backend/src/agentclaw/corp/core/caller_identity/README.md
+  h_56e8fcc64455cc 1-39
+apps/backend/src/agentclaw/corp/core/caller_identity/scheduled_refresh.py
+  h_56e8fcc64455cc 1-95
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/admin_bot_service_module.py
+  h_56e8fcc64455cc 21
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/identity.py
+  h_56e8fcc64455cc 5,16-17,26,31-34,75-77,83-84,88-105
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  h_56e8fcc64455cc 10,20
+apps/backend/src/agentclaw/corp/plugins/prod/database.py
+  h_56e8fcc64455cc 25,495,497,506,509,512,518
+apps/backend/src/agentclaw/corp/plugins/prod/device_adapter_transport.py
+  h_56e8fcc64455cc 32,503-504,519,521,621-622,632,634
+apps/backend/src/agentclaw/corp/plugins/prod/passport_handoff.py
+  h_56e8fcc64455cc 3-4,7,51-87
+apps/backend/src/agentclaw/corp/plugins/prod/runtime_list_timing.py
+  h_56e8fcc64455cc 1-18
+apps/backend/src/agentclaw/corp/plugins/prod/scheduled_caller.py
+  h_56e8fcc64455cc 1-188
+apps/backend/tests/corp/core/test_quality_bot_admin_correction_scope.py
+  h_56e8fcc64455cc 42,46,362-364,366,368-379,381-391
+apps/backend/tests/corp/plugins/prod/test_device_adapter_transport.py
+  h_56e8fcc64455cc 60-73
+apps/backend/tests/corp/plugins/prod/test_passport_handoff_snapshot.py
+  h_56e8fcc64455cc 1-106
+apps/backend/tests/corp/plugins/prod/test_runtime_list_timing.py
+  h_56e8fcc64455cc 1-37
+apps/backend/tests/corp/plugins/prod/test_scheduled_caller.py
+  h_56e8fcc64455cc 1-438
+apps/backend/tests/corp/plugins/prod/test_zdas_db.py
+  h_56e8fcc64455cc 29-43
+apps/bcs-internal/.aci.yml
+  h_56e8fcc64455cc 9
+apps/bcs-internal/.aci/bcs-merge-verify.aci.yml
+  h_56e8fcc64455cc 52,74-75,78
+apps/bcs-internal/.aci/bcs-pre-deploy.aci.yml
+  h_56e8fcc64455cc 28,90
+apps/bcs-internal/Cargo.lock
+  h_56e8fcc64455cc 740,917,973,1076,1132,1231,1283,1356,1448,1469,1607,1904,1989,2024,2302,2319,2549,2638
+apps/bcs-internal/Cargo.toml
+  h_56e8fcc64455cc 37
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/README.md
+  h_56e8fcc64455cc 8,25
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/src/lib.rs
+  h_56e8fcc64455cc 93-95
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/tests/conformance.rs
+  h_56e8fcc64455cc 44-47,98-105,109-113
+apps/bcs-internal/crates/tools/bcs-bridge/.aci/bridge-onboarding-release.aci.yml
+  h_56e8fcc64455cc 6
+apps/bcs-internal/crates/tools/bcs-bridge/README.md
+  h_56e8fcc64455cc 6
+apps/bcsfuse/conf/docker/Dockerfile.unified
+  h_56e8fcc64455cc 1
+apps/ecb/.aci/ecb-dev-deploy.aci.yml
+  h_56e8fcc64455cc 19
+apps/ecb/.aci/ecb-pre-deploy.aci.yml
+  h_56e8fcc64455cc 20
+apps/ecb/.aci/ecb-prod-deploy.aci.yml
+  h_56e8fcc64455cc 20
+apps/ecb/conf/docker/Dockerfile
+  h_56e8fcc64455cc 1
+apps/ecb/docker/Dockerfile.ecb
+  h_56e8fcc64455cc 1
+apps/evolverun/clawweb-ais-base/Dockerfile.aistudio
+  h_56e8fcc64455cc 3
+apps/evolverun/clawweb/.aci/clawweb-pre-deploy.aci.yml
+  h_56e8fcc64455cc 44
+apps/evolverun/clawweb/docs/recovery-owner-feedback/README.md
+  h_56e8fcc64455cc 26,36,38,41-42,46,48,50-56,60-61,66-70,84
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/auto-heal-unified-host.test.ts
+  h_56e8fcc64455cc 1-265
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/editor-cors-preflight.test.ts
+  h_56e8fcc64455cc 1-72
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/editor-deploy-logging.test.ts
+  h_56e8fcc64455cc 1-30
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/editor-deploy-router-host.test.ts
+  h_56e8fcc64455cc 1-45
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/editor-deploy-transport.test.ts
+  h_56e8fcc64455cc 1-117
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/editor-draft-host.test.ts
+  h_56e8fcc64455cc 1-119
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/editor-first-draft-unified-host.test.ts
+  h_56e8fcc64455cc 1-164
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/editor-save-first-draft-host.test.ts
+  h_56e8fcc64455cc 1-102
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/editor-save-first-draft-logging.test.ts
+  h_56e8fcc64455cc 1-30
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/editor-save-first-draft-router-host.test.ts
+  h_56e8fcc64455cc 1-51
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-origin-bootstrap.test.ts
+  h_56e8fcc64455cc 52-54
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-pre-cors-mount.test.ts
+  h_56e8fcc64455cc 1-70
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-scripts-full-path.test.ts
+  h_56e8fcc64455cc 44-49,54-56,61,65-71,94,103
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-scripts-git-config.test.ts
+  h_56e8fcc64455cc 62-65,71,93
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-scripts-origin.test.ts
+  h_56e8fcc64455cc 50-52
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-version-browser-login.test.ts
+  h_56e8fcc64455cc 55
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-version-host.test.ts
+  h_56e8fcc64455cc 17-18
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-version-logging.test.ts
+  h_56e8fcc64455cc 74-78,113-132
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-version-persistence.test.ts
+  h_56e8fcc64455cc 30,51,109,114,118,121-123,125-126,129,135-138,149,152,177-179,182-183,185
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-version-security.test.ts
+  h_56e8fcc64455cc 32-33,37
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/recovery-owner-callback.test.ts
+  h_56e8fcc64455cc 6-7,16-22,40-41,43,46,49,53,55,57,60,62,65,72-73,76,78,81,83,91-98,101,103,106,108,114-172
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/repair-git-store.test.ts
+  h_56e8fcc64455cc 6-8,15-16,98,102-104,107-110,115,117-305
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/unified-save-host.test.ts
+  h_56e8fcc64455cc 1-211
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/unified-save-timeout.test.ts
+  h_56e8fcc64455cc 1-39
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/body-parsers.ts
+  h_56e8fcc64455cc 2,7-8
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_56e8fcc64455cc 91,471,807
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/pack-scripts.ts
+  h_56e8fcc64455cc 1-2,4-5,12-23,60-102,138-144,146-251,258
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/pack-security.ts
+  h_56e8fcc64455cc 71-72,98,117,121-131,158,195,211-254
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/private/__tests__/config-mist-runtime.test.ts
+  h_56e8fcc64455cc 15,124-125,135,149,164,176
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/private/config-mist-runtime.ts
+  h_56e8fcc64455cc 18,47
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/recovery-owner-callback.ts
+  h_56e8fcc64455cc 2,5-8,12,14-15,19-21,25-35,44-49,62-63
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/repair-git-store.ts
+  h_56e8fcc64455cc 199-221,225-226,335,344,346-350,353-354
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/session-recovery-runtime.ts
+  h_56e8fcc64455cc 16
+apps/evolverun/clawweb/internal/configs/application-default.yaml
+  h_56e8fcc64455cc 20-21
+apps/evolverun/clawweb/internal/docker/Dockerfile
+  h_56e8fcc64455cc 1,44
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/auto-heal-capability.test.ts
+  h_56e8fcc64455cc 1-58
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/auto-heal-editor-first-draft.test.ts
+  h_56e8fcc64455cc 1-173
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/auto-heal-git-config.test.ts
+  h_56e8fcc64455cc 5,127,162-164,167,169
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/auto-heal-snapshot-v2.test.ts
+  h_56e8fcc64455cc 1-168
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/auto-heal-write-security.test.ts
+  h_56e8fcc64455cc 169-170,177-178,182,187-188,239,244-245,247-262
+apps/evolverun/clawweb/internal/modules/archive/server/routes/auto-heal.ts
+  h_56e8fcc64455cc 64-66,129,152-168,249-290,333-334,337,367-418
+apps/evolverun/clawweb/scripts/ci/README.md
+  h_56e8fcc64455cc 58-102
+apps/evolverun/clawweb/scripts/ci/test_clawweb_ci.sh
+  h_56e8fcc64455cc 26-27
+apps/evolverun/clawweb/scripts/ci/tests/editor-draft-contract.test.mjs
+  h_56e8fcc64455cc 1-90
+apps/evolverun/clawweb/scripts/ci/tests/fixtures/ocb-77e1151b-pack-scripts.ts.txt
+  h_56e8fcc64455cc 1-133
+apps/evolverun/clawweb/scripts/ci/verify_clawweb_workspace.mjs
+  h_56e8fcc64455cc 5,7-9,100-171
+apps/frontend-nextgen/config/config.local.ts
+  h_56e8fcc64455cc 167-168
+apps/frontend-nextgen/config/internal/legacyAgentclawApiPrefixes.ts
+  h_56e8fcc64455cc 12-16
+apps/frontend-nextgen/config/internal/runtime/config.ts
+  h_56e8fcc64455cc 110-111,286-288
+apps/frontend-nextgen/docs/design-migration/2026-11-04-coding-bot-cross-bot-session-create.md
+  h_56e8fcc64455cc 1-941
+apps/frontend-nextgen/docs/local-integration/2026-11-02-teamclaw-aixcoding-local-qiankun.md
+  h_56e8fcc64455cc 247-250
+apps/frontend-nextgen/mock/collaborationIdentity.ts
+  h_56e8fcc64455cc 33,35-36
+apps/frontend-nextgen/mock/market.ts
+  h_56e8fcc64455cc 321-323,325-337,340-342,346-368,881,885-898
+apps/frontend-nextgen/mock/openapiRoutines.ts
+  h_56e8fcc64455cc 119-120
+apps/frontend-nextgen/mock/zz-mock-catchall.ts
+  h_56e8fcc64455cc 1-40
+apps/frontend-nextgen/package.json
+  h_56e8fcc64455cc 53
+apps/frontend-nextgen/scripts/assemble-internal.sh
+  h_56e8fcc64455cc 60-61,126-150,281
+apps/frontend-nextgen/scripts/public-tests.list
+  h_56e8fcc64455cc 20-23,92-110
+apps/frontend-nextgen/src/extensions/internal.ts
+  h_56e8fcc64455cc 11,45,47,410-415,464-466
+apps/frontend-nextgen/src/internal/agentCoding/CodingBotEmbeddedStage.tsx
+  h_56e8fcc64455cc 8,10,27-32,147-167
+apps/frontend-nextgen/src/internal/agentCoding/codingBotBuildMode.ts
+  h_56e8fcc64455cc 1-2
+apps/frontend-nextgen/src/internal/bot-workshop/AvatarEditor.tsx
+  h_56e8fcc64455cc 3-6,8-10,30-50,53-70,72-82
+apps/frontend-nextgen/src/internal/help/contentReleaseService.ts
+  h_56e8fcc64455cc 1-47
+apps/frontend-nextgen/src/internal/knowledge/components/KnowledgeConversationComposer.tsx
+  h_56e8fcc64455cc 3,17,21-23,25-26,127-144
+apps/frontend-nextgen/src/internal/modelBadge/modelBadgeConfig.ts
+  h_56e8fcc64455cc 1-19
+apps/frontend-nextgen/src/internal/productGuide/components/GuideAssistantPanel.tsx
+  h_56e8fcc64455cc 1-327
+apps/frontend-nextgen/src/internal/productGuide/components/GuideEntryButton.tsx
+  h_56e8fcc64455cc 1-24
+apps/frontend-nextgen/src/internal/productGuide/components/GuidedTour.tsx
+  h_56e8fcc64455cc 1-213
+apps/frontend-nextgen/src/internal/productGuide/components/ProductGuideOverlay.tsx
+  h_56e8fcc64455cc 1-16
+apps/frontend-nextgen/src/internal/productGuide/components/WelcomeGuideModal.tsx
+  h_56e8fcc64455cc 1-181
+apps/frontend-nextgen/src/internal/productGuide/components/guideEntryToast.ts
+  h_56e8fcc64455cc 1-13
+apps/frontend-nextgen/src/internal/productGuide/config/defaultGuideConfig.json
+  h_56e8fcc64455cc 1-575
+apps/frontend-nextgen/src/internal/productGuide/config/defaultGuideConfig.ts
+  h_56e8fcc64455cc 1-12
+apps/frontend-nextgen/src/internal/productGuide/config/guideConfigTypes.ts
+  h_56e8fcc64455cc 1-130
+apps/frontend-nextgen/src/internal/productGuide/config/resolveGuideConfig.ts
+  h_56e8fcc64455cc 1-177
+apps/frontend-nextgen/src/internal/productGuide/config/targetMap.ts
+  h_56e8fcc64455cc 1-31
+apps/frontend-nextgen/src/internal/productGuide/index.ts
+  h_56e8fcc64455cc 1-28
+apps/frontend-nextgen/src/internal/productGuide/productGuideService.ts
+  h_56e8fcc64455cc 1-46
+apps/frontend-nextgen/src/internal/productGuide/productGuideStore.ts
+  h_56e8fcc64455cc 1-78
+apps/frontend-nextgen/test/collaborationPrivacyComponents.test.tsx
+  h_56e8fcc64455cc 149-152
+apps/frontend-nextgen/test/collaborationSquarePage.test.tsx
+  h_56e8fcc64455cc 167,169-170,177,193
+apps/frontend-nextgen/test/collaborationSquareService.test.ts
+  h_56e8fcc64455cc 31,273-313
+apps/frontend-nextgen/test/components/Admin/NotificationBell.test.tsx
+  h_56e8fcc64455cc 15-33,45-46,74-94
+apps/frontend-nextgen/test/components/Admin/NotificationItem.test.tsx
+  h_56e8fcc64455cc 15-16
+apps/frontend-nextgen/test/components/BotWorkshop/BotAccessModal.test.tsx
+  h_56e8fcc64455cc 9
+apps/frontend-nextgen/test/components/BotWorkshop/BotBasicInfoDialog.test.tsx
+  h_56e8fcc64455cc 3-4,9-21,23-30,33,35-50,53-54,56,58,60-85,100,103-104
+apps/frontend-nextgen/test/components/BotWorkshop/BotDormantLifecycle.test.tsx
+  h_56e8fcc64455cc 1-193
+apps/frontend-nextgen/test/components/BotWorkshop/BotTable.test.tsx
+  h_56e8fcc64455cc 98,101,113,256,265,525,536,544,549,552,556,873
+apps/frontend-nextgen/test/components/CollaborationPrivacy/PermissionCard.test.tsx
+  h_56e8fcc64455cc 71-73,75,116
+apps/frontend-nextgen/test/components/CollaborationSquare/FriendRequestConfirmation.test.tsx
+  h_56e8fcc64455cc 19,69
+apps/frontend-nextgen/test/components/CollaborationSquare/FriendRequestDialog.test.tsx
+  h_56e8fcc64455cc 24,29,47-50,78,84-105,107-127,129,132-134,165,175,183-220
+apps/frontend-nextgen/test/components/CollaborationSquare/PublicBotCatalogPanel.test.tsx
+  h_56e8fcc64455cc 55
+apps/frontend-nextgen/test/components/CollaborationSquare/SquareNavigation.test.tsx
+  h_56e8fcc64455cc 11,13-14,30,32,35
+apps/frontend-nextgen/test/components/CollaborationSquare/SquarePageShellDispatch.test.tsx
+  h_56e8fcc64455cc 150,175,177,188
+apps/frontend-nextgen/test/components/Workspace/ChatPanel/BotModelSelector.test.tsx
+  h_56e8fcc64455cc 1-77
+apps/frontend-nextgen/test/components/Workspace/IdentitySelector.layout.test.tsx
+  h_56e8fcc64455cc 10,136,427,447,463,541,545-576
+apps/frontend-nextgen/test/components/Workspace/TaskComposerMenu/ComposerCapabilitiesMenu.test.tsx
+  h_56e8fcc64455cc 25-26,35,82-83,88-125,132,145-146,160-164,184,186
+apps/frontend-nextgen/test/components/ui/DataTable.test.tsx
+  h_56e8fcc64455cc 7-17,231-305
+apps/frontend-nextgen/test/components/ui/sonner.test.tsx
+  h_56e8fcc64455cc 1-3,5-7,21,32-47
+apps/frontend-nextgen/test/domain/chatEngineVersionTarget.test.ts
+  h_56e8fcc64455cc 24
+apps/frontend-nextgen/test/hooks/useBotWorkshop.test.tsx
+  h_56e8fcc64455cc 9,31-32,80-97,204-232,235-238,240-241,243-255,315,338,344,347-348,350-351,354-358,361,382-455,511-546
+apps/frontend-nextgen/test/hooks/useCollaborationSquare.test.tsx
+  h_56e8fcc64455cc 1255,1257-1258,1277,1296
+apps/frontend-nextgen/test/hooks/useSessionTaskPanelBootstrap.test.tsx
+  h_56e8fcc64455cc 14,17,50
+apps/frontend-nextgen/test/hooks/useTaskExecution.test.tsx
+  h_56e8fcc64455cc 17,19-20,26,68,72-85,87,97-102,107-185,201-216,268
+apps/frontend-nextgen/test/internal/botScheduledTasks/lockProxy.test.ts
+  h_56e8fcc64455cc 1-14
+apps/frontend-nextgen/test/internal/help/contentReleaseService.test.ts
+  h_56e8fcc64455cc 1-137
+apps/frontend-nextgen/test/internal/knowledge/conversationComposer.test.tsx
+  h_56e8fcc64455cc 96-110
+apps/frontend-nextgen/test/internal/notify/proxyConfig.test.ts
+  h_56e8fcc64455cc 61-78
+apps/frontend-nextgen/test/internal/productGuide/GuideAssistantPanel.test.tsx
+  h_56e8fcc64455cc 1-149
+apps/frontend-nextgen/test/internal/productGuide/GuidedTour.test.tsx
+  h_56e8fcc64455cc 1-194
+apps/frontend-nextgen/test/internal/productGuide/WelcomeGuideModal.test.tsx
+  h_56e8fcc64455cc 1-143
+apps/frontend-nextgen/test/internal/productGuide/capabilityWiring.test.ts
+  h_56e8fcc64455cc 1-18
+apps/frontend-nextgen/test/internal/productGuide/productGuideService.test.ts
+  h_56e8fcc64455cc 1-61
+apps/frontend-nextgen/test/internal/productGuide/productGuideStore.test.ts
+  h_56e8fcc64455cc 1-131
+apps/frontend-nextgen/test/internal/productGuide/resolveGuideConfig.test.ts
+  h_56e8fcc64455cc 1-169
+apps/frontend-nextgen/test/pages/Workspace/Chat/ConversationInteractiveStage.test.tsx
+  h_56e8fcc64455cc 8,47-48,235,333-358
+apps/frontend-nextgen/test/pages/Workspace/Chat/ConversationPage.test.tsx
+  h_56e8fcc64455cc 7,11,17-20,43-52,106-109,140-146,240-243,264-265,268-278,282-284,287,308-328,383-525,570,578-632,833-929
+apps/frontend-nextgen/test/pages/Workspace/Chat/ConversationSessionPlaceholder.test.tsx
+  h_56e8fcc64455cc 2,4,30-41,48,58-70,77-78,87-105,111-125,143-144,215-218,221,229-301,309,314-317,320,326,330-332,339,351,360,371,504,509-510,515,517,541
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ChatHeaderActions.test.tsx
+  h_56e8fcc64455cc 1-30
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ChatHeaderPanels.test.tsx
+  h_56e8fcc64455cc 20-21,36,39-40,53,61-62
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/CodingBotEmbeddedStage.localDevelopment.test.tsx
+  h_56e8fcc64455cc 1-36
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationBotItem.test.tsx
+  h_56e8fcc64455cc 2-3,27,49,88-90,116-120,144,149-163,172-173,204-205,207-210,214,216-217,221,242,244-253,360,365-370,444-445,447,450,452,455,458,461,466,468,471,477-479,488-489,493-501,504,526-527,533,567,569,572,574-576,583,588-593,609,632,634-656
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationCollapsedRail.test.tsx
+  h_56e8fcc64455cc 31,64,77,80,88,92
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationSessionRow.test.tsx
+  h_56e8fcc64455cc 38,42,53,69,73-74,192-205,357-390
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationSidebar.test.tsx
+  h_56e8fcc64455cc 10-26,68,74-75,77-87,90,100-106,109-110,113,115,117-118,132-134,152,250-358,431,639-685,723,728,731,736,743,753,764,784,790-794,833,837,847,853-855,858-859,862,865,987-988,1003-1004,1006-1007,1014,1026-1027,1029-1030,1034,1036,1052,1071-1072,1074,1098,1107-1232,1235-1242
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationSidebar.testUtils.ts
+  h_56e8fcc64455cc 1-112
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationSidebarSessionFilters.test.tsx
+  h_56e8fcc64455cc 94,120
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useConversationSelection.test.tsx
+  h_56e8fcc64455cc 580
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useConversationSessions.expand.test.tsx
+  h_56e8fcc64455cc 2-4,80-82,85,88-90,92-101,105-109,111-112,115-121,123-124,128-129,131,135,137-140,142,144,152,154-155,157,162-163,165-181,199-220,244,253
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useConversationSessions.test.tsx
+  h_56e8fcc64455cc 2,124,142-267,622,674-720
+apps/frontend-nextgen/test/pages/Workspace/GroupChatPane.test.tsx
+  h_56e8fcc64455cc 885
+apps/frontend-nextgen/test/pages/Workspace/WorkspaceIdentityWiring.test.tsx
+  h_56e8fcc64455cc 137,151
+apps/frontend-nextgen/test/pages/Workspace/components/BotSessionFiles/BotSessionFilesPanel.test.tsx
+  h_56e8fcc64455cc 183-214
+apps/frontend-nextgen/test/pages/Workspace/components/GroupHeader.test.tsx
+  h_56e8fcc64455cc 10-13,82-106,138-177,237,239,310-322
+apps/frontend-nextgen/test/pages/Workspace/components/GroupSidebar/GroupSidebar.groupListAndView.test.tsx
+  h_56e8fcc64455cc 125-126,128
+apps/frontend-nextgen/test/pages/Workspace/components/ManagePanel/MemberList.test.tsx
+  h_56e8fcc64455cc 4,72-75,371-442
+apps/frontend-nextgen/test/pages/Workspace/components/Modals/CreateGroupModal.test.tsx
+  h_56e8fcc64455cc 178,181,190-191,327,391-394,396-397,399-402,405-413,415-420,625-628,635,666-670
+apps/frontend-nextgen/test/pages/Workspace/components/Modals/GroupParticipantPicker.test.tsx
+  h_56e8fcc64455cc 161
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotModels.test.tsx
+  h_56e8fcc64455cc 2,5,10,37-41,48-77,109-135
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotSessionFileCommand.test.tsx
+  h_56e8fcc64455cc 1-67
+apps/frontend-nextgen/test/pages/Workspace/hooks/useGroupSessions.test.ts
+  h_56e8fcc64455cc 440-442,448-449
+apps/frontend-nextgen/test/pages/Workspace/hooks/useSessionMemberSync.test.ts
+  h_56e8fcc64455cc 5,8,23-42,45-46,53,58-63,66,71-72,75,78,80-81,85,87-120,123-233,239,241-242,245,261,266-271,273,297,308-309,312
+apps/frontend-nextgen/test/services/botWorkshop/botAdvancedConfigService.test.ts
+  h_56e8fcc64455cc 10-11,24,28-46
+apps/frontend-nextgen/test/services/botWorkshop/botManagementService.test.ts
+  h_56e8fcc64455cc 115,120
+apps/frontend-nextgen/test/services/botWorkshop/botPolicy.test.ts
+  h_56e8fcc64455cc 1,4-6,12,16-29,108-216,238-252,254,257-258,260,265,271-297
+apps/frontend-nextgen/test/services/collaborationSquare/collaborationSquareApiAdapter.test.ts
+  h_56e8fcc64455cc 11,85,94-95,188,198-199,1218-1221,1235,1259-1260,1273-1298
+apps/frontend-nextgen/test/services/lab/botConfigApiGateway.test.ts
+  h_56e8fcc64455cc 63,68
+apps/frontend-nextgen/test/services/lab/botConfigController.test.ts
+  h_56e8fcc64455cc 61-67
+apps/frontend-nextgen/test/services/lab/botConfigService.test.ts
+  h_56e8fcc64455cc 4,59,62-63,67,70-71
+apps/frontend-nextgen/test/services/workspace/collaborationCandidateService.test.ts
+  h_56e8fcc64455cc 110,119-121,130-131
+apps/frontend-nextgen/test/services/workspace/mappers.test.ts
+  h_56e8fcc64455cc 1,28,75,96,100,117-118,123-266,314-316,321-391
+apps/frontend-nextgen/test/services/workspace/teamBotConversationService.test.ts
+  h_56e8fcc64455cc 231,247,313-323
+apps/frontend-nextgen/test/shell/AppSidebar.test.tsx
+  h_56e8fcc64455cc 99,110,117,121,137,188,206
+apps/frontend-nextgen/test/shell/navigation.test.tsx
+  h_56e8fcc64455cc 35,38
+apps/frontend-nextgen/test/shell/routeMeta.test.ts
+  h_56e8fcc64455cc 78,81
+apps/gateway/.aci/gateway-dev-deploy.aci.yml
+  h_56e8fcc64455cc 19
+apps/gateway/.aci/gateway-pre-deploy.aci.yml
+  h_56e8fcc64455cc 19
+apps/gateway/.aci/gateway-prod-deploy.aci.yml
+  h_56e8fcc64455cc 19
+apps/gateway/conf/docker/Dockerfile
+  h_56e8fcc64455cc 1
+apps/gateway/configs/application-prod.yaml
+  h_56e8fcc64455cc 9-13
+apps/gateway/src/gateway/enterprise/plugins/authn/user_cookie/_buservice_client.py
+  h_56e8fcc64455cc 1,7-10,13-15,17,22-33,37,41,50,56-80,85-134,136,138-144,147-178,180-200,202-203,209,214-215,218
+apps/gateway/tests/test_gateway_config.py
+  h_56e8fcc64455cc 9,11,23-48
+apps/gateway/tests/unit/plugins/authn/user_cookie/test_buservice_client.py
+  h_56e8fcc64455cc 1,5-6,8,10,12-14,20-56,59-60,62-64,66-86,89-101,104-108,110-113,116-119,121-225,227-232,234,237-239,241-243,245-246,248-251,254-255,257-259,261-262,265-271,273-276,279-282,284-286,288-545
+apps/proxy/.aci/proxy-dev-deploy.aci.yml
+  h_56e8fcc64455cc 18
+apps/proxy/.aci/proxy-pre-deploy.aci.yml
+  h_56e8fcc64455cc 18
+apps/proxy/.aci/proxy-prod-deploy.aci.yml
+  h_56e8fcc64455cc 18
+apps/proxy/conf/docker/Dockerfile
+  h_56e8fcc64455cc 1
+autocoding/README.md
+  h_56e8fcc64455cc 98
+autocoding/evals/clarify-investigation-disposition.md
+  h_56e8fcc64455cc 1-52
+autocoding/skills/teamclaw-clarify/SKILL.md
+  h_56e8fcc64455cc 48
+autocoding/skills/teamclaw-clarify/references/applications/backend/agentclaw-diagnostics.md
+  h_56e8fcc64455cc 137
+autocoding/skills/teamclaw-clarify/references/applications/backend/cdo-investigation.md
+  h_56e8fcc64455cc 15-16
+autocoding/skills/teamclaw-clarify/references/gate-a-delivery.md
+  h_56e8fcc64455cc 65-66
+autocoding/skills/teamclaw-clarify/references/no-fix.md
+  h_56e8fcc64455cc 9,15-20,40,48-49
+autocoding/skills/teamclaw-clarify/references/runtime-evidence.md
+  h_56e8fcc64455cc 4,35,78-79,81
+autocoding/skills/teamclaw-clarify/references/show-me.md
+  h_56e8fcc64455cc 1-71
+autocoding/skills/teamclaw-defect-handoff/SKILL.md
+  h_56e8fcc64455cc 39,41,63
+autocoding/skills/teamclaw-defect-handoff/references/code-ownership.md
+  h_56e8fcc64455cc 1-10
+autocoding/skills/teamclaw-defect-handoff/references/owners.md
+  h_56e8fcc64455cc 3,8-16,18
+autocoding/skills/teamclaw-implement/references/delivery.md
+  h_56e8fcc64455cc 100-101
+autocoding/skills/teamclaw-implement/references/show-me.md
+  h_56e8fcc64455cc 1-71
+autocoding/skills/teamclaw-plan/SKILL.md
+  h_56e8fcc64455cc 29
+autocoding/skills/teamclaw-plan/references/delivery.md
+  h_56e8fcc64455cc 44-45
+autocoding/skills/teamclaw-plan/references/no-fix.md
+  h_56e8fcc64455cc 9,15-20,40,48-49
+autocoding/skills/teamclaw-plan/references/project-context.md
+  h_56e8fcc64455cc 74,88
+autocoding/skills/teamclaw-plan/references/show-me.md
+  h_56e8fcc64455cc 1-71
+autocoding/skills/teamclaw-pr-debate/references/delivery.md
+  h_56e8fcc64455cc 13-14
+autocoding/skills/teamclaw-pr-debate/references/show-me.md
+  h_56e8fcc64455cc 1-67
+autocoding/skills/teamclaw-workflow/references/access-preflight.md
+  h_56e8fcc64455cc 20
+autocoding/tests/test_stage_skills_standalone.py
+  h_56e8fcc64455cc 16-20
+devops/pipeline/PRChecker.aci.yml
+  h_56e8fcc64455cc 7,437,467,656,746,807
+docs/bot-scheduled-tasks-integration-spec.md
+  h_56e8fcc64455cc 1-188
+docs/bot-scheduled-tasks-manual-checklist.md
+  h_56e8fcc64455cc 1-120
+docs/dockerfile-acr-to-hcr-migration.md
+  h_56e8fcc64455cc 1-189
+docs/singlebox-eval/tier-diff-S4.md
+  h_56e8fcc64455cc 13,56
+docs/服务Bot协作者操作手册.md
+  h_56e8fcc64455cc 1-167
+engine/.aci/arca-image-build.aci.yml
+  h_56e8fcc64455cc 30,51
+engine/adapter/scripts/ci_test.sh
+  h_56e8fcc64455cc 124-132,150,153-161,168,174-177
+engine/bootloader/bootstrapping/start_service.sh
+  h_56e8fcc64455cc 1935,1947,1969-1972,1974-1975,1981,1984-1996,1998-2001,2003,2008-2010
+engine/bootloader/tests/test_adaptor_readiness.py
+  h_56e8fcc64455cc 1-176
+engine/docker/arca-base/Dockerfile
+  h_56e8fcc64455cc 5,7
+engine/docker/ci-singlebox/Dockerfile
+  h_56e8fcc64455cc 2
+engine/netbox/.aci/netbox-build.aci.yml
+  h_56e8fcc64455cc 15
+simulator/modules/storage/sql/agentclawdb-structure.sql
+  h_56e8fcc64455cc 11435,11497-11540
+simulator/scripts/base-images.txt
+  h_56e8fcc64455cc 17
+skills/release-note-auto/SKILL.md
+  h_56e8fcc64455cc 1-172
+skills/release-note-auto/scripts/collect_changes.sh
+  h_56e8fcc64455cc 1-65
+skills/release-note-auto/scripts/open_pr.sh
+  h_56e8fcc64455cc 1-96
+skills/release-note-auto/scripts/state.sh
+  h_56e8fcc64455cc 1-50
+src/frontend/src/components/InstanceFilter/__tests__/filterInstances.test.ts
+  h_56e8fcc64455cc 1-55
+src/frontend/src/components/InstanceFilter/filterInstances.ts
+  h_56e8fcc64455cc 1-29
+src/frontend/src/components/InstanceFilter/index.tsx
+  h_56e8fcc64455cc 1-51
+src/frontend/src/components/InstanceFilter/types.ts
+  h_56e8fcc64455cc 1-12
+submodules/avernet
+  h_56e8fcc64455cc 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "25b4b9f5b4a02db4cdc03f46b67737664e3dd850",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}
