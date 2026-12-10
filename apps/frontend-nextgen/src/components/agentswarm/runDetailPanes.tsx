@@ -169,29 +169,59 @@ export function ProgressColumn({ detail }: { detail: RunDetailDTO | null }) {
         {detail?.agent_catalog?.length ? (
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {detail.agent_catalog.map((spec) => {
-              // A catalog entry that came from the library can be opened where it
-              // is maintained; one created inline has no stored definition to go
-              // to, so it stays a plain card rather than a dead link.
-              const stored = spec.definition_id
+              // Where each source can be opened, if anywhere:
+              //   definition -> the Agent library, filtered to its own name
+              //   Bot        -> its workshop detail page, view mode
+              //   expert     -> the collaboration-square catalogue entry
+              // An inline entry has no stored origin, so it stays plain text
+              // rather than rendering a link that leads nowhere.
+              //
+              // For a definition, `name` is the definition's own name, not
+              // `spec.name`: the latter is the run-local alias, and the library
+              // would filter on a name it does not contain. The read-time
+              // resolution supplies the real one; when it is absent (deleted
+              // definition) the id alone still lands on the highlighted card, so
+              // `name` is omitted rather than wrong.
+              const storedName = spec.definition_name;
+              const href = spec.definition_id
                 ? `${BASE}/definitions?definition=${encodeURIComponent(spec.definition_id)}` +
-                  `&name=${encodeURIComponent(spec.name)}`
-                : null;
+                  (storedName ? `&name=${encodeURIComponent(storedName)}` : '')
+                : spec.source_bot_id
+                  ? `/bot-workshop/detail?type=view&id=${encodeURIComponent(spec.source_bot_id)}`
+                  : spec.source_expert_id
+                    ? `/collaboration-square/experts?expert_id=${encodeURIComponent(spec.source_expert_id)}`
+                    : null;
+              const stored = href;
               // Set when this entry came from somewhere other than the form, so
               // the badge can say which. The id is the honest label: a Bot's or
               // an expert's display name is not captured on the snapshot.
               const source = spec.definition_id
                 ? spec.definition_id
                 : spec.source_bot_id || spec.source_expert_id || null;
-              // The label names what the operator recognises; the id stays in
-              // the tooltip as the address. An expert carries its name on the
-              // snapshot because a slug is not what was picked.
+              // The label names what the operator recognises; the id stays in the tooltip
+              // as the address. A Bot and a definition are named by a read-time
+              // lookup, so the name can be absent (deleted source) — then the id
+              // is the only honest label and the badge falls back to the source
+              // word alone rather than printing a UUID.
               const sourceTitle = spec.source_bot_id
-                ? `来源 Bot ${spec.source_bot_id}`
+                ? `来源 Bot ${spec.source_bot_name ?? spec.source_bot_id}（${spec.source_bot_id}）`
                 : spec.source_expert_id
                   ? `来源专家 ${spec.source_expert_name ?? spec.source_expert_id}`
                   : spec.definition_id
-                    ? `来源 Agent 库 ${spec.definition_id}`
+                    ? `来源 Agent 库 ${spec.definition_name ?? spec.definition_id}（${spec.definition_id}）`
                     : null;
+              // What the badge itself shows. The source word stays: it answers "where did
+              // this come from", which a bare name does not. The name follows it so
+              // two entries from the same source stay distinguishable; when the
+              // read resolved none (deleted source) the word stands alone rather
+              // than printing a UUID into a narrow card.
+              const sourceLabel = spec.source_bot_id
+                ? (spec.source_bot_name ? `来源 Bot · ${spec.source_bot_name}` : '来源 Bot')
+                : spec.source_expert_id
+                  ? (spec.source_expert_name ? `来源专家 · ${spec.source_expert_name}` : '来源专家')
+                  : stored
+                    ? (spec.definition_name ? `来源 Agent 库 · ${spec.definition_name}` : '来源 Agent 库')
+                    : '空白创建';
               // Every spawn of this entry, so the card can say how many ran and
               // how many of those came back empty — the two facts that explain a
               // re-dispatch.
@@ -217,7 +247,7 @@ export function ProgressColumn({ detail }: { detail: RunDetailDTO | null }) {
                         }
                       : undefined
                   }
-                  aria-label={stored ? `打开定义 ${spec.name}` : undefined}
+                  aria-label={stored ? `打开来源 ${spec.name}` : undefined}
                   className={[
                     'flex flex-col gap-1 rounded-lg border border-divider bg-card px-3 py-2',
                     stored ? 'cursor-pointer hover:border-primary hover:bg-accent' : '',
@@ -243,13 +273,7 @@ export function ProgressColumn({ detail }: { detail: RunDetailDTO | null }) {
                     tone={source ? 'primary' : 'outline'}
                     title={sourceTitle ?? undefined}
                   >
-                    {stored
-                      ? '来源 Agent 库'
-                      : spec.source_bot_id
-                        ? '来源 Bot'
-                        : spec.source_expert_id
-                          ? '来源专家'
-                          : '空白创建'}
+                    {sourceLabel}
                   </Badge>
                   {stored ? <ChevronRight className="size-3 text-muted-foreground" aria-hidden /> : null}
                 </span>
