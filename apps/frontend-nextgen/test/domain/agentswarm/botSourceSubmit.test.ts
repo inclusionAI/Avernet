@@ -92,13 +92,17 @@ test('a bot source without a chosen Bot is refused before the request', () => {
   expect(() => toSubmitDTO(draft({ refs: [ref] }), 'acme')).toThrow(/选择来源 Bot/);
 });
 
-test('a mixed roster is refused with a message about the roster', () => {
-  // The gateway admits exactly one form; refusing here turns a 422 into an
-  // explanation the operator can act on.
+test('a mixed roster submits every source in one payload', () => {
+  // The roster forms are independent sources. A Bot entry and a stored
+  // definition share one submit; the gateway merges them into one catalog.
   const mixed = draft({
     refs: [botSourceRef('1'), createNewAgentRef({ key: 'l', name: 'planner', role: 'plans', kind: 'llm' })],
   });
-  expect(() => toSubmitDTO(mixed, 'acme', { l: 'd1' })).toThrow(/不能混用/);
+  const dto = toSubmitDTO(mixed, 'acme', { l: 'd1' });
+
+  expect(dto.bot_refs).toHaveLength(1);
+  // No alias given, so the definition's own name applies.
+  expect(dto.agent_refs).toEqual([{ definition_id: 'd1' }]);
 });
 
 test('a bot roster needs no run-level identity source', () => {
@@ -121,11 +125,19 @@ test('an unresolved bot source blocks submit with a reason naming the agent', ()
   expect(canSubmit(draft({ refs: [ref] }))).toBe(false);
 });
 
-test('a mixed roster blocks submit before any request is made', () => {
+test('a mixed roster is submittable', () => {
   const mixed = draft({
     refs: [botSourceRef('1'), createNewAgentRef({ key: 'l', name: 'planner', role: 'plans', kind: 'llm' })],
   });
-  expect(validateDraft(mixed).map((issue) => issue.message).join(' ')).toMatch(/不能混用/);
+  expect(validateDraft(mixed)).toEqual([]);
+  expect(canSubmit(mixed)).toBe(true);
+});
+
+test('a mixed roster still blocks on a Bot entry with no source', () => {
+  const mixed = draft({
+    refs: [botSourceRef('1', { sourceBotId: undefined }), createNewAgentRef({ key: 'l', name: 'planner', role: 'plans', kind: 'llm' })],
+  });
+  expect(validateDraft(mixed).map((issue) => issue.message).join(' ')).toMatch(/选择来源 Bot/);
   expect(canSubmit(mixed)).toBe(false);
 });
 

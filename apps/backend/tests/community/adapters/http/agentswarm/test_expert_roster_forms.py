@@ -70,15 +70,38 @@ def test_identity_bot_id_is_not_accepted_on_an_expert():
 @pytest.mark.parametrize(
     "other",
     [
-        {"agents": [{"name": "a", "role": "r", "kind": "bot"}]},
         {"agent_refs": [{"definition_id": "d1"}]},
         {"bot_refs": [{"bot_id": "b1", "owner_id": "o1"}]},
     ],
-    ids=["inline", "definition", "bot"],
+    ids=["definition", "bot"],
 )
-def test_expert_refs_mixed_with_another_form_is_refused(other):
+def test_expert_refs_composes_with_another_reference_form(other):
+    """The reference forms are independent roster sources and compose freely."""
+    dto = SubmitRunDTO(**_base(expert_refs=[{"expert_id": "reviewer"}], **other))
+
+    assert len(dto.expert_refs) == 1
+
+
+def test_all_three_reference_forms_are_accepted_together():
+    dto = SubmitRunDTO(**_base(
+        expert_refs=[{"expert_id": "reviewer"}],
+        bot_refs=[{"bot_id": "b1", "owner_id": "o1"}],
+        agent_refs=[{"definition_id": "d1"}],
+    ))
+
+    assert len(dto.expert_refs) == 1
+    assert len(dto.bot_refs) == 1
+    assert len(dto.agent_refs) == 1
+
+
+def test_expert_refs_mixed_with_inline_agents_is_refused():
+    """Inline agents stay exclusive with stored-definition references."""
     with pytest.raises(ValidationError):
-        SubmitRunDTO(**_base(expert_refs=[{"expert_id": "reviewer"}], **other))
+        SubmitRunDTO(**_base(
+            expert_refs=[{"expert_id": "reviewer"}],
+            agents=[{"name": "a", "role": "r", "kind": "bot"}],
+            agent_refs=[{"definition_id": "d1"}],
+        ))
 
 
 def test_no_roster_is_still_refused():
@@ -86,16 +109,24 @@ def test_no_roster_is_still_refused():
         SubmitRunDTO(**_base())
 
 
-def test_refusal_names_all_four_forms():
+def test_empty_roster_refusal_names_every_form():
     with pytest.raises(ValidationError) as caught:
-        SubmitRunDTO(**_base(
-            expert_refs=[{"expert_id": "reviewer"}],
-            bot_refs=[{"bot_id": "b1", "owner_id": "o1"}],
-        ))
+        SubmitRunDTO(**_base())
     message = str(caught.value)
 
     for form in ("agents", "agent_refs", "bot_refs", "expert_refs"):
         assert form in message
+
+
+def test_inline_with_definition_refusal_names_both_forms():
+    with pytest.raises(ValidationError) as caught:
+        SubmitRunDTO(**_base(
+            agents=[{"name": "a", "role": "r", "kind": "bot"}],
+            agent_refs=[{"definition_id": "d1"}],
+        ))
+    message = str(caught.value)
+
+    assert "agents" in message and "agent_refs" in message
 
 
 def test_the_three_existing_forms_are_unchanged():
@@ -113,3 +144,37 @@ def test_empty_expert_refs_is_not_a_roster_form():
     dto = SubmitRunDTO(**_base(agents=[{"name": "a", "role": "r", "kind": "bot"}],
                                expert_refs=[]))
     assert len(dto.agents) == 1
+
+
+# The payload shapes published in the user guide (§5, §5.2a). Kept verbatim so
+# the documented examples cannot drift from what the schema accepts.
+
+def test_the_documented_single_reference_example_parses():
+    dto = SubmitRunDTO(
+        tenant="teamclaw", goal="write a greeting",
+        agent_refs=[{"definition_id": "7c1e4b9a", "alias": "greeter"}],
+    )
+
+    assert dto.agent_refs[0].alias == "greeter"
+
+
+def test_the_documented_mixed_example_parses():
+    dto = SubmitRunDTO(
+        tenant="teamclaw", goal="ship the release notes",
+        bot_refs=[{"bot_id": "b1", "owner_id": "o1", "alias": "executor"}],
+        expert_refs=[{"expert_id": "code-reviewer", "alias": "reviewer"}],
+        agent_refs=[{"definition_id": "7c1e4b9a", "alias": "writer"}],
+    )
+
+    assert [dto.bot_refs[0].alias, dto.expert_refs[0].alias, dto.agent_refs[0].alias] == [
+        "executor", "reviewer", "writer",
+    ]
+
+
+def test_the_documented_expert_only_example_parses():
+    dto = SubmitRunDTO(
+        tenant="teamclaw", goal="review this PR",
+        expert_refs=[{"expert_id": "code-reviewer", "alias": "reviewer"}],
+    )
+
+    assert dto.bot_refs == [] and dto.agent_refs == [] and dto.agents == []

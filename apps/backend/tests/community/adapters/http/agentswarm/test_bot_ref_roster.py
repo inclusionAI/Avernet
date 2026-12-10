@@ -45,11 +45,38 @@ from agentclaw.community.core.skill_center.skill_set_management_service_protocol
     SkillSetManagementServiceProtocol,
 )
 from agentclaw.community.plugin_api.auth import AuthPlugin, AuthenticatedIdentity
+from agentclaw.community.api.expert_catalog_service import (
+    ExpertCatalogServiceProtocol,
+)
 
 TENANT = "teamclaw"
 CALLER = "u_owner"
 BOT_ID = "bot_template"
 DOCUMENT = "schema_version: 1\nscript:\n  body: 'echo template'\n"
+
+#: A catalogue row an expert reference resolves to. Same shape
+#: test_expert_refs_resolver.py uses.
+EXPERT_ROW = {
+    "name": "reviewer",
+    "identity": [{"type": "SOUL.md", "content": "be exacting"}],
+    "manifest_template": {
+        "schema_version": 1,
+        "sources": {"aiworkbench": {"protocol": "git", "url": "https://x", "ref": "a" * 40}},
+        "manifest": {"identity": []},
+    },
+}
+
+
+class _Catalog:
+    """Expert catalogue double: one row per id, recording the tenant scope."""
+
+    def __init__(self, rows=None):
+        self.rows = rows or {"reviewer": EXPERT_ROW}
+        self.reads: list[tuple[str, str]] = []
+
+    def get(self, *, tenant, expert_id):
+        self.reads.append((tenant, expert_id))
+        return self.rows[expert_id]
 
 
 class _Auth:
@@ -144,7 +171,7 @@ def service() -> _StubService:
     return _StubService()
 
 
-def _client(*, readers=None, service=None) -> TestClient:
+def _client(*, readers=None, service=None, catalog=None) -> TestClient:
     bot_repo, collaborators, script, render, skills, mcp = readers or _readers()
     app = FastAPI()
     app.include_router(router)
@@ -159,6 +186,11 @@ def _client(*, readers=None, service=None) -> TestClient:
     inj.binder.bind(RenderScreenServiceProtocol, to=render)
     inj.binder.bind(SkillSetManagementServiceProtocol, to=skills)
     inj.binder.bind(DirectActivationServiceProtocol, to=mcp)
+    # Bound only when a case names an expert: the resolver refuses the form
+    # rather than serving it half-resolved when the catalogue is missing, and
+    # that refusal is pinned in test_expert_refs_resolver.py.
+    if catalog is not None:
+        inj.binder.bind(ExpertCatalogServiceProtocol, to=catalog)
     app.state.injector = inj
     return TestClient(app)
 
@@ -367,14 +399,36 @@ def test_one_bad_reference_refuses_the_whole_submit():
     assert service.seen is None
 
 
+def test_an_unexportable_bot_in_a_mixed_roster_refuses_the_whole_submit():
+    """A sibling source never rescues a roster whose Bot cannot be exported.
+
+    The expert and the definition ref are both resolvable; the submit is still
+    refused, no run is created, and the refusal names the Bot that failed.
+    """
+    service = _StubService()
+    readers = _readers()
+    readers[0].get_by_id_and_owner.return_value = None  # no such Bot for this caller
+    client = _client(readers=readers, service=service, catalog=_Catalog())
+    resp = _submit(
+        client,
+        bot_refs=[_bot_ref()],
+        expert_refs=[{"expert_id": "reviewer"}],
+        agent_refs=[{"definition_id": "d1"}],
+    )
+
+    assert resp.status_code == 404, resp.text
+    assert service.seen is None
+
+
 # ── 1.2 the roster rule ────────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize(
     "body",
     [
-        {"agents": [{"name": "a", "role": "r", "kind": "llm"}], "bot_refs": [_bot_ref()]},
-        {"agent_refs": [{"definition_id": "d"}], "bot_refs": [_bot_ref()]},
+        # Inline agents stay exclusive with stored-definition references.
+        {"agents": [{"name": "a", "role": "r", "kind": "llm"}], "agent_refs": [{"definition_id": "d"}]},
+        # No roster form at all.
         {},
     ],
 )
@@ -384,6 +438,50 @@ def test_an_ambiguous_or_empty_roster_is_refused(body):
     resp = _submit(client, **body)
     assert resp.status_code == 422
     assert service.seen is None
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"agents": [{"name": "a", "role": "r", "kind": "llm"}]},
+        {"agent_refs": [{"definition_id": "d"}]},
+        {"expert_refs": [{"expert_id": "reviewer"}]},
+    ],
+    ids=["inline", "definition", "expert"],
+)
+def test_a_bot_reference_composes_with_every_other_roster_form(other):
+    """A Bot is one roster source among several, not an exclusive roster form."""
+    service = _StubService()
+    client = _client(service=service, catalog=_Catalog())
+    resp = _submit(client, bot_refs=[_bot_ref()], **other)
+
+    assert resp.status_code == 200, resp.text
+
+
+def test_a_bot_and_expert_roster_reaches_the_service_as_one_agent_list():
+    """Both exports ride `agents`; only the Bot's provenance is carried.
+
+    The route resolves every reference form it can and hands the service one
+    combined roster. `agent_refs` is the exception: the service owns the
+    definition repository, so it stays on the request for the service to merge.
+    """
+    service = _StubService()
+    client = _client(service=service, catalog=_Catalog())
+    resp = _submit(
+        client,
+        bot_refs=[_bot_ref()],
+        expert_refs=[{"expert_id": "reviewer"}],
+        agent_refs=[{"definition_id": "d1"}],
+    )
+
+    assert resp.status_code == 200, resp.text
+    names = [spec.name for spec in service.seen.agents]
+    assert names == ["template", "reviewer"]
+    # Both exported specs reached the service, each carrying its own document.
+    assert all(spec.config_manifest for spec in service.seen.agents)
+    # Bot provenance rides beside them; the definition ref is still unresolved.
+    assert [p.catalog_name for p in service.seen.bot_ref_provenance] == ["template"]
+    assert [str(r.definition_id) for r in service.seen.agent_refs] == ["d1"]
 
 # ── 4.2 the snapshot is taken once ─────────────────────────────────────────
 

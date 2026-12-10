@@ -173,10 +173,11 @@ test('submit is available once the draft is complete', () => {
   expect(screen.getByText('提交计算任务')).toBeEnabled();
 });
 
-test('空白新建 appends a new roster entry', () => {
+test('空白创建 appends a new roster entry', () => {
   const onChange = jest.fn();
   renderForm({ ...botDraft(), identityBotId: 'b1' }, { onChange });
-  fireEvent.click(screen.getByText('空白新建'));
+  // The roster nav offers one 空白创建 shortcut beside the selected agent.
+  fireEvent.click(screen.getAllByText('空白创建')[0]);
   // The appended entry is a `new` ref, which is what makes it save on submit.
   const next = onChange.mock.calls[0][0];
   expect(next.refs).toHaveLength(2);
@@ -209,16 +210,42 @@ test('填入示例任务 reuses definitions a previous submit already saved', ()
   expect(onChange).not.toHaveBeenCalled();
 });
 
-test('a mixed-roster error is shown once, not on the manifest or the footer too', () => {
-  // One problem, one place: it used to be filed under 'agents' (which the YAML
-  // panel also read) and the footer echoed issues[0] on top of the field alert.
+test('a mixed roster is accepted and submits every source together', () => {
+  const onSubmit = jest.fn();
+  // A Bot entry and an inline entry in one roster is the case this change
+  // enables: it used to be refused with 不能混用 before any request was made.
   const bot = createBotSourceRef(
     { realBotId: 'bot_1', botId: 'bot_1', displayName: '助手', ownerId: 'u1' },
     { document: "schema_version: 1\nscript:\n  body: ''\n", warnings: [] },
   );
+  renderForm(
+    {
+      ...botDraft({
+        refs: [newRef({ key: 'n', name: 'inline', role: 'r' }), { ...bot, key: 'b' }],
+      }),
+      // The inline entry is bot-kind with no source of its own, so it needs the
+      // run-level identity; the Bot entry is exempt.
+      identityBotId: 'b1',
+    },
+    { onSubmit },
+  );
+  fireEvent.click(screen.getByRole('button', { name: /^提交|请先添加 Agent/ }));
+
+  expect(screen.queryByText(/不能混用/)).toBeNull();
+  // The form signals; the page composes the payload (pinned in the domain
+  // tests). What this case owns is that a mixed roster is no longer blocked.
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+});
+
+test('a mixed-roster issue is shown once, not on the manifest or the footer too', () => {
+  // One problem, one place: the per-source checks must not double-report.
+  const bot = createBotSourceRef(
+    { realBotId: 'bot_1', botId: 'bot_1', displayName: '助手', ownerId: undefined },
+    { document: "schema_version: 1\nscript:\n  body: ''\n", warnings: [] },
+  );
   renderForm({ ...botDraft({ refs: [newRef({ key: 'n', name: 'inline', role: 'r' }), { ...bot, key: 'b' }] }) });
-  fireEvent.click(screen.getByRole('button', { name: /提交|创建/ }));
-  expect(screen.getAllByText(/不能混用/)).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: /^提交|请先添加 Agent/ }));
+  expect(screen.getAllByText(/选择来源 Bot/)).toHaveLength(1);
 });
 
 test('a submit-level refusal still shows in the footer', () => {

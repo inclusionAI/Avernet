@@ -258,7 +258,9 @@ class SubmitRunDTO(BaseModel):
         max_length=64,
         description=(
             "The roster as references to stored agent definitions. Supply "
-            "either this or `agents`, never both: mixing them is refused."
+            "either this or `agents`, never both: mixing them is refused. "
+            "This may be combined with `bot_refs` and `expert_refs`, which are "
+            "independent roster sources."
         ),
     )
     bot_refs: list[BotRefDTO] = Field(
@@ -267,8 +269,10 @@ class SubmitRunDTO(BaseModel):
         description=(
             "The roster as references to existing Bots. Each Bot's "
             "configuration is exported at submit and snapshotted onto the run. "
-            "Supply exactly one of `agents`, `agent_refs`, `bot_refs` or "
-            "`expert_refs`: mixing them is refused."
+            "Supply at least one of `agents`, `agent_refs`, `bot_refs` or "
+            "`expert_refs`. `bot_refs` and `expert_refs` compose freely with "
+            "each other and with `agent_refs`; inline `agents` is the one form "
+            "that cannot be combined with `agent_refs`."
         ),
     )
     expert_refs: list[ExpertRefDTO] = Field(
@@ -277,9 +281,9 @@ class SubmitRunDTO(BaseModel):
         description=(
             "The roster as references to experts from the collaboration-square "
             "catalog. Each expert is exported at submit as a self-contained "
-            "document and snapshotted onto the run. Supply exactly one of "
-            "`agents`, `agent_refs`, `bot_refs` or `expert_refs`: mixing them "
-            "is refused."
+            "document and snapshotted onto the run. Supply at least one of "
+            "`agents`, `agent_refs`, `bot_refs` or `expert_refs`; the reference "
+            "forms compose freely with one another."
         ),
     )
     provider: ProviderKind | None = None
@@ -299,25 +303,21 @@ class SubmitRunDTO(BaseModel):
     options: RunOptionsDTO | None = None
 
     @model_validator(mode="after")
-    def _exactly_one_roster_form(self) -> "SubmitRunDTO":
-        # Neither form is a malformed request; two together is ambiguous rather
-        # than a merge, so it is refused instead of guessing which one wins.
-        forms = [
-            name
-            for name, value in (
-                ("agents", self.agents),
-                ("agent_refs", self.agent_refs),
-                ("bot_refs", self.bot_refs),
-                ("expert_refs", self.expert_refs),
-            )
-            if value
-        ]
-        if len(forms) > 1:
+    def _at_least_one_roster_form(self) -> "SubmitRunDTO":
+        # The three reference forms are roster *sources* and compose freely: a
+        # run whose executor is an existing Bot and whose reviewer is an expert
+        # is the ordinary case, and by the time the service sees them they are
+        # one catalog either way. Inline ``agents`` stays exclusive with
+        # ``agent_refs``: both are documents the caller authors directly, and
+        # merging them would have to decide what an inline name colliding with
+        # a definition alias means, which is a separate question.
+        if self.agents and self.agent_refs:
             raise ValueError(
-                "supply exactly one of 'agents', 'agent_refs', 'bot_refs' or "
-                f"'expert_refs'; got {', '.join(repr(f) for f in forms)}"
+                "supply either 'agents' or 'agent_refs', not both; reference "
+                "forms 'bot_refs' and 'expert_refs' may be combined with "
+                "'agent_refs'"
             )
-        if not forms:
+        if not (self.agents or self.agent_refs or self.bot_refs or self.expert_refs):
             raise ValueError(
                 "a submit needs 'agents', 'agent_refs', 'bot_refs' or "
                 "'expert_refs'"
