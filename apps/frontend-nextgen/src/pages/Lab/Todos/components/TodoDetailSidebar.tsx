@@ -20,6 +20,13 @@ function sourceName(todo: TodoRecord): string {
   return todo.sourceImportMode === 'automatic' ? 'Dima 自动导入' : 'Dima 手动导入';
 }
 
+function dimaWorkItemUrl(todo: TodoRecord): string | undefined {
+  if (todo.sourceType !== 'dima') return undefined;
+  const url = todo.sourceUrl?.trim();
+  if (!url || !/^https?:\/\//i.test(url)) return undefined;
+  return url;
+}
+
 function sourceParticipantNames(todo: TodoRecord): string[] {
   if (todo.sourceType !== 'dima') return [];
   const raw = todo.sourceMetadata?.participants_json;
@@ -46,6 +53,7 @@ export function TodoDetailSidebar({ todo, currentSpaceName }: TodoDetailSidebarP
     ? todo.templateName || todo.templateId
     : todo.botName || todo.botId;
   const participantNames = sourceParticipantNames(todo);
+  const dimaUrl = dimaWorkItemUrl(todo);
 
   return (
     <aside className="w-full shrink-0 lg:w-64" aria-label="待办详情">
@@ -67,6 +75,21 @@ export function TodoDetailSidebar({ todo, currentSpaceName }: TodoDetailSidebarP
           ) : null}
           <TodoDetailItem label="当前空间" value={currentSpaceName || `空间 ${todo.spaceId}`} />
           <TodoDetailItem label="创建方式" value={sourceName(todo)} />
+          {dimaUrl ? (
+            <TodoDetailItem
+              label="Dima 工作项"
+              value={
+                <a
+                  href={dimaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary hover:underline"
+                >
+                  查看 Dima 工作项
+                </a>
+              }
+            />
+          ) : null}
           <TodoDetailItem label="创建时间" value={formatDateTime(todo.createdAt)} />
           <TodoDetailItem label="完成时间" value={formatDateTime(todo.completedAt)} />
           <TodoDetailItem label="更新时间" value={formatDateTime(todo.updatedAt)} />
