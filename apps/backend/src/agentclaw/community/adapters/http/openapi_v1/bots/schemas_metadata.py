@@ -4,6 +4,10 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from agentclaw.community.adapters.http.openapi_v1.caller_identity.schemas import (
+    CallerCallType,
+)
+
 BotMetadataId = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=255),
@@ -65,6 +69,11 @@ class BotMetadata(BaseModel):
     bot_desc: str = Field(description="Display description; may be empty.")
     engine: str = Field(description="Engine that powers the Bot.")
     bot_type: str = Field(description="Bot kind, such as personal or service.")
+    call_type: CallerCallType = Field(
+        description="Execution identity configured for this Bot: 'caller' when "
+        "any active MCP or CLI uses the caller identity, 'owner' otherwise. "
+        "Values are lowercase and match the editor caller-context aggregate."
+    )
     status: str = Field(description="Current lifecycle status.")
     online_available: bool | None = Field(
         default=None,

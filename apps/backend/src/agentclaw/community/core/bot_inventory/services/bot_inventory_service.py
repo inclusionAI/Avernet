@@ -493,6 +493,11 @@ class BotInventoryService(BotInventoryServiceProtocol):
                 or ""
             ),
             bot_type=str(row.get("bot_type") or "personal"),
+            call_type=(
+                "caller"
+                if str(row.get("call_type") or "").strip().lower() == "caller"
+                else "owner"
+            ),
             kind=kind,
             deploy_mode=deploy_mode,
             display_state=display_state,

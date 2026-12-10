@@ -371,6 +371,8 @@ export interface ConversationInstanceScopeBot {
   engine?: string;
   /** 好友 Bot 不支持实例选择(后端既有约束,f_user_id 场景不限定实例)。 */
   isFriendBot?: boolean;
+  /** 目录下发的执行身份；caller 模式按会话主体寻址,不提供容器实例选择。 */
+  callType?: string;
 }
 
 /**

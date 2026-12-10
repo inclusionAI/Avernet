@@ -17,25 +17,28 @@ export async function loadRoutineContext(scope: RoutineScope): Promise<RoutineCo
   const owner = string(bot.owner_id) || string(bot.owner_entity_id) || scope.entityId || '';
   const service = String(bot.bot_type).toLowerCase() === 'service';
   let canManage = Boolean(owner && owner === scope.userId);
-  let caller: boolean | undefined = service ? undefined : false;
+  // 执行身份始终有确定口径：目录字段缺失/不可读时按 Owner 回落，与下方提示
+  // 以及 validateCreateTarget 的放行行为保持一致（不再出现「提示继续但创建被阻断」）。
+  let caller = false;
   const warnings: string[] = [];
-  const [roles, callerContext] = await Promise.allSettled([
+  const [roles] = await Promise.allSettled([
     canManage
       ? Promise.resolve({ items: [] })
       : sendRoutineRequest<{ items: Array<{ user_id: string; role: string }> }>(`${path}/editors`, { params }),
-    service
-      ? sendRoutineRequest<{ bot_call_type: 'caller' | 'owner' }>(`${path}/caller-context`, {
-          // Caller 配置由后端按 Bot 当前发布状态判定，请求不传 stage。
-          params,
-        })
-      : Promise.resolve({ bot_call_type: 'owner' }),
   ]);
   if (roles.status === 'fulfilled')
     canManage ||= roles.value.items.some((item) => item.user_id === scope.userId && item.role === 'admin');
   else warnings.push('无法确认管理员权限，当前仅可查看');
-  if (callerContext.status === 'fulfilled' && ['caller', 'owner'].includes(callerContext.value.bot_call_type))
-    caller = callerContext.value.bot_call_type === 'caller';
-  else if (service) warnings.push('Caller 配置读取失败，暂不能创建任务，请刷新重试');
+  // Execution identity comes from the Bot directory field, the same aggregate the
+  // editor caller-context surface reads. Do not probe /caller-context at page
+  // entry: a failed probe used to block task creation outright.
+  if (service) {
+    const callType = string(bot.call_type).trim().toLowerCase();
+    if (callType === 'caller' || callType === 'owner') caller = callType === 'caller';
+    else caller = false; // 缺失回落 Owner，放行创建而不是静默阻断。
+    if (callType !== 'caller' && callType !== 'owner')
+      warnings.push('Bot 执行身份暂不可读取，已按 Owner 模式继续；如创建受限请刷新后重试');
+  }
   const engine = string(bot.engine).toLowerCase();
   const environments: RoutineEnvironment[] = (['draft', 'verify', 'online'] as const).map((stage) => ({
     runtime_stage: stage,

@@ -74,7 +74,7 @@ export interface OwnedBotDto {
   disabled_actions?: Record<string, string>;
   space_id?: string | number;
   space_name?: string;
-  /** Caller 模式标记('caller'),遗留目录字段:新版目录接口不再下发,前端不再消费;保留仅为类型兼容。 */
+  /** Caller 执行身份('caller' | 'owner')，目录接口统一下发；消费点以此判定 caller 模式。 */
   call_type?: string;
   /** 归属空间(2026-10-21 对齐线上实际返回的嵌套形态;bots 接口实测 space_id/name/kind)。 */
   space?: { space_id: string; name: string; kind: string } | null;
@@ -107,7 +107,7 @@ export interface BotMetadataDto {
   owner_name?: string;
   /** 服务 Bot 是否有可用的 online 发布；非服务 Bot 为 null。 */
   online_available?: boolean | null;
-  /** Caller 模式标记('caller'),遗留目录字段:新版目录接口不再下发,前端不再消费;保留仅为类型兼容。 */
+  /** Caller 执行身份('caller' | 'owner')，metadata 批量接口下发；消费点以此判定 caller 模式。 */
   call_type?: string;
   status?: string;
 }
@@ -121,6 +121,14 @@ export interface BotAuthStatusDto extends BackendUnknownRecord {
   status: string;
   message?: string;
   bot?: BotDto | null;
+}
+
+/** GET /openapi/v1/bots/{bot_id}/caller-instance/status */
+export interface CallerInstanceStatusDto {
+  /** A Caller UUID is registered, including after release. */
+  exists: boolean;
+  /** The registered Caller currently has an ACTIVE healthy device. */
+  alive: boolean;
 }
 
 export function userScopedParams(params: BackendUnknownRecord = {}) {
@@ -161,7 +169,16 @@ export const BOT_ENDPOINTS = {
   authStatus: (bot_id: string) => `/openapi/v1/bots/${bot_id}/auth-status`,
   copy: '/openapi/v1/bots/copy',
   copyRetry: (bot_id: string) => `/openapi/v1/bots/copy/${bot_id}/retry`,
+  callerInstanceStatus: (bot_id: string) => `/openapi/v1/bots/${encodeURIComponent(bot_id)}/caller-instance/status`,
 };
+
+/** Observe this user's independent Caller allocation; never creates or restarts it. */
+export function getCallerInstanceStatus(botId: string, params?: BackendUnknownRecord) {
+  return backendRequest<BackendApiEnvelope<CallerInstanceStatusDto>>(
+    BOT_ENDPOINTS.callerInstanceStatus(botId),
+    { method: 'GET', params: userScopedParams(params) },
+  );
+}
 
 export function changeBotSpace(bot_id: string, space_id: number, user_id?: string) {
   return backendRequest<BackendApiEnvelope<BackendUnknownRecord>>(BOT_ENDPOINTS.space(bot_id), {

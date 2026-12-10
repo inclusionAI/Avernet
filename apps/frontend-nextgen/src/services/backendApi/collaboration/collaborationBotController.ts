@@ -40,7 +40,7 @@ export interface CollaborationBotDto {
   task_claim_mode?: boolean;
   /** 任务发现(Dream)开关：任务发现模块专用，与任务执行阶段无关。 */
   task_dream_mode?: boolean;
-  /** Caller 模式标记('caller'),遗留目录字段:新版目录接口不再下发,前端不再消费;保留仅为类型兼容。 */
+  /** Caller 执行身份('caller' | 'owner')，目录/候选链路透传；消费点以此判定 caller 模式。 */
   call_type?: string;
 }
 

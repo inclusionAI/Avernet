@@ -67,6 +67,7 @@ export function ChatPanel({
   historyPagination,
   onManageFiles,
   headerActions,
+  banner,
   highlightMessageId,
   sidePaneEnabled = true,
   sidePaneOpen,
@@ -201,6 +202,7 @@ export function ChatPanel({
           onManageFiles={onManageFiles}
           actions={headerActions}
         />
+        {banner}
         {/* 单聊 HTTP 历史就绪即展示；未提供独立就绪信号的场景保留原骨架策略。 */}
         {resolvedMode !== 'demo' && messageAreaSkeleton ? (
           <ChatMessageSkeleton />

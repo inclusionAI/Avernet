@@ -101,6 +101,11 @@ test('create uses nested trigger, identity query, and body-only target', async (
 });
 test('personal create does not add targets; Teclaw online omits UUID; Caller is online only', () => {
   expect(validateCreateTarget({ ...context, bot_type: 'personal' }, form, 'actor')).toEqual({});
+  // call_type 缺失时必须与 metadata「已按 Owner 模式继续」同口径：回落 Owner 放行。
+  expect(validateCreateTarget({ ...context, caller_mode: undefined }, form, 'actor')).toEqual({
+    runtime_stage: 'verify',
+    device_uuid: 'uuid',
+  });
   expect(validateCreateTarget({ ...context, engine: 'teclaw' }, { ...form, runtime_stage: 'online' }, 'actor')).toEqual(
     { runtime_stage: 'online' },
   );
@@ -212,17 +217,23 @@ test('metadata uses published Bot APIs rather than custom targets endpoint', asy
   request.mockImplementation((url) =>
     Promise.resolve(
       ok(
-        url.endsWith('/caller-context')
-          ? { bot_call_type: 'caller' }
-          : url.endsWith('/editors')
+        url.endsWith('/editors')
           ? { items: [{ user_id: 'admin', role: 'admin' }] }
-          : { bot_id: 'bot/a', bot_name: 'Bot', owner_entity_id: 'owner', bot_type: 'service', engine: 'openclaw' },
+          : {
+              bot_id: 'bot/a',
+              bot_name: 'Bot',
+              owner_entity_id: 'owner',
+              bot_type: 'service',
+              engine: 'openclaw',
+              call_type: 'caller',
+            },
       ),
     ),
   );
   const result = await client().context();
   expect(result).toMatchObject({ caller_mode: true, can_manage: true });
   expect(request.mock.calls.every(([url]) => !url.includes('/api/cron'))).toBe(true);
+  expect(request.mock.calls.every(([url]) => !url.endsWith('/caller-context'))).toBe(true);
 });
 
 test('an explicit list target survives missing DTO target fields, without inventing aggregate targets', async () => {
@@ -419,9 +430,15 @@ describe('multi-instance create expands one request per selected instance', () =
 test('legacy Owner links keep owner_id for list and Caller metadata after handoff', async () => {
   request.mockImplementation(async (url: string) => ok(
     url.endsWith('/routines') ? { total: 0, items: [] }
-      : url.endsWith('/caller-context') ? { bot_call_type: 'owner' }
       : url.endsWith('/editors') ? { items: [] }
-      : { bot_id: 'bot', owner_id: 'new-owner', entity_id: 'original', bot_type: 'service', engine: 'teclaw' },
+      : {
+          bot_id: 'bot',
+          owner_id: 'new-owner',
+          entity_id: 'original',
+          bot_type: 'service',
+          engine: 'teclaw',
+          call_type: 'owner',
+        },
   ));
   const legacy = createRoutineClient('bot', undefined, 'collaborator', undefined, 'new-owner');
   await legacy.list({ runtime_stage: 'online' });

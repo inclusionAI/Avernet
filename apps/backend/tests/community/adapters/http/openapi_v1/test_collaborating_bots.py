@@ -124,6 +124,7 @@ def test_lists_only_collaborations_and_keeps_entity_and_owner_separate():
             "engine": "teclaw",
             "cluster_name": "ANDC",
             "bot_type": "personal",
+            "call_type": "owner",
             "status": "ACTIVE",
             "template_type": "applicationCoding",
             "template_config": {"token": "test-token"},

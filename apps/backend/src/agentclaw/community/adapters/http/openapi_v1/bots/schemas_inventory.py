@@ -7,6 +7,9 @@ from pydantic import BaseModel, Field
 from agentclaw.community.adapters.http.openapi_v1.service_publications.schemas import (
     EditLock,
 )
+from agentclaw.community.adapters.http.openapi_v1.caller_identity.schemas import (
+    CallerCallType,
+)
 from agentclaw.community.core.bot_copy.types import BotCopyStateSummary
 
 
@@ -90,6 +93,11 @@ class BotInventoryItem(BaseModel):
     engine: str = Field(description="Engine currently assigned to the bot.")
     bot_type: str = Field(
         description="Underlying bot type reported by the bot service."
+    )
+    call_type: CallerCallType = Field(
+        description="Execution identity configured for this Bot: 'caller' when "
+        "any active MCP or CLI uses the caller identity, 'owner' otherwise. "
+        "Values are lowercase and match the editor caller-context aggregate."
     )
     kind: BotInventoryKind = Field(
         description="Inventory category used to render the bot card."

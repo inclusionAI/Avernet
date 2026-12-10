@@ -11,6 +11,7 @@ import { useConversationSessionPlaceholder } from '@/pages/Workspace/Chat/hooks/
 import { useConversationSessions } from '@/pages/Workspace/Chat/hooks/useConversationSessions';
 import { botSessionService } from '@/services/workspace/botSessionService';
 import { conversationService } from '@/services/workspace/conversationService';
+import { useCallerRuntimePreparingStore } from '@/stores/callerRuntimePreparingStore';
 import { useConversationStore as store } from '@/stores/conversationStore';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -23,6 +24,9 @@ jest.mock('@/services/workspace/botSessionService', () => ({
   botSessionService: { createSession: jest.fn(), deleteSession: jest.fn() },
 }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+jest.mock('@/services/workspace/callerRuntimeService', () => ({
+  fetchCallerInstanceStatus: jest.fn(async () => ({ exists: true, alive: false })),
+}));
 const a: ConversationBotView = {
   section: 'managed',
   bot: { botId: 'a', realBotId: 'a', displayName: 'Bot A', chatable: true, online: true },
@@ -44,6 +48,20 @@ const friendBotView: ConversationBotView = {
   section: 'friend',
   bot: { botId: 'f', realBotId: 'f', displayName: 'Bot F', chatable: true, online: true },
 };
+const callerBotView: ConversationBotView = {
+  section: 'managed',
+  bot: {
+    botId: 'caller',
+    realBotId: 'caller',
+    ownerId: 'owner',
+    displayName: 'Caller Bot',
+    chatable: true,
+    online: true,
+    botType: 'service',
+    callType: 'caller',
+  },
+};
+const callerOptions = { userId: 'user', managedBots: [callerBotView], friendBots: [] };
 const options = { userId: 'user', managedBots: [a, b], friendBots: [] };
 const friendOptions = { userId: 'user', managedBots: [a, b], friendBots: [friendBotView] };
 const codingOptions = { userId: 'user', managedBots: [codingBotView], friendBots: [] };
@@ -192,6 +210,21 @@ function FriendSearchFixture() {
     </>
   );
 }
+function CallerFixture() {
+  const sessions = useConversationSessions(callerOptions);
+  const placeholder = useConversationSessionPlaceholder({ ...callerOptions, sessions });
+  return (
+    <>
+      <Button onClick={() => openManagedBotViaRoute('caller', sessions)}>深链进入 Caller</Button>
+      {placeholder ? (
+        <ConversationSessionPlaceholder model={placeholder} onOpenSessionList={onOpenList} />
+      ) : (
+        <div data-testid="caller-chat">已进入 Caller 会话</div>
+      )}
+    </>
+  );
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((res) => {
@@ -223,6 +256,7 @@ function RouteSearchFixture() {
 }
 beforeEach(() => {
   jest.clearAllMocks();
+  useCallerRuntimePreparingStore.setState({ byBotId: {} });
   store.getState().reset();
   store.getState().setManagedBotCache('a', managedViewOf('a', 'all', undefined, firstPageOf([s('旧会话', 'a')], 1)));
   store.getState().setExpandedBot('a', true);
@@ -708,6 +742,11 @@ describe('ConversationSessionPlaceholder 一级导航内联入口', () => {
       status: 'empty' as const,
       error: undefined,
       creating: false,
+      callerMode: false,
+      callerPreparing: false,
+      bot: b.bot,
+      userId: 'user',
+      retryCreate: jest.fn(),
       create: jest.fn(async () => undefined),
       retry: jest.fn(),
       showAll: jest.fn(),
@@ -726,4 +765,23 @@ describe('ConversationSessionPlaceholder 一级导航内联入口', () => {
     fireEvent.click(navEntry);
     expect(primaryNavApi.openNav).toHaveBeenCalledTimes(1);
   });
+});
+
+it('caller Bot 首次会话在 placeholder 场景同样展示部署前引导、等待时长、阶段进度与失败重试', async () => {
+  render(<CallerFixture />);
+  fireEvent.click(screen.getByRole('button', { name: '深链进入 Caller' }));
+  expect(await screen.findByText('Caller Bot 暂无会话')).toBeInTheDocument();
+  // 入口可达：空态占位场景即挂载 Caller 引导条。
+  expect(screen.getByTestId('caller-mode-banner')).toHaveAttribute('data-state', 'idle');
+
+  act(() => useCallerRuntimePreparingStore.getState().start(callerBotView.bot.botId));
+  expect(await screen.findByRole('progressbar')).toBeInTheDocument();
+  expect(screen.getByText(/已等待 \d+s/)).toBeInTheDocument();
+  // 只读实例状态轮询推进阶段文案。
+  await waitFor(() => expect(screen.getByText(/专属实例已分配/)).toBeInTheDocument());
+
+  act(() => useCallerRuntimePreparingStore.getState().fail(callerBotView.bot.botId, '实例部署失败，请稍后重试'));
+  expect(await screen.findByText('专属实例准备失败')).toBeInTheDocument();
+  expect(screen.getByText('实例部署失败，请稍后重试')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
 });

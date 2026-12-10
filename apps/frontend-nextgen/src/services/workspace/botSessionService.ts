@@ -27,6 +27,7 @@ import {
   type BotModelDto,
 } from '@/services/backendApi/bots/privateBotSessionController';
 import { useErrorNotifyStore } from '@/stores/errorNotifyStore';
+import { useCallerRuntimePreparingStore } from '@/stores/callerRuntimePreparingStore';
 import type { ChatMessage } from '@tc-chat/core';
 import type { BotIamTokenStage } from '../backendApi/privateChat/iamTokenController';
 import { mapBotActionPermissions } from './botActionPermissionMapper';
@@ -71,8 +72,8 @@ export interface ChatBotView {
   isFriendBot?: boolean;
   /** 团队空间 Bot 写接口必须显式携带实体 owner，不能由登录用户推断。 */
   isTeamBot?: boolean;
-  /** 目录 DTO 的 call_type 透传(历史兼容):新版 openapi_v1 目录接口族不下发该字段,
-   *  恒 undefined;前端不再以此字段作任何判据,保留仅为类型兼容。 */
+  /** 目录 DTO 的 call_type：Bot/BotInventoryItem 目录接口统一以 caller/owner 下发，
+   *  作为 caller 模式的唯一判定源（实例范围、会话主体等消费点读取）。 */
   callType?: string;
 }
 
@@ -522,6 +523,9 @@ export const botSessionService = {
     title: string = '新会话',
     options?: BotSessionCreateOptions,
   ): Promise<DomainResult<BotChatSessionView>> {
+    // Only a 409113 response proves the caller runtime is being provisioned;
+    // ordinary create failures must not surface the deployment guide.
+    let callerPreparing = false;
     try {
       const params = withBotSessionScope(bot, userId, {
         user_id: resolveUserId(userId),
@@ -547,19 +551,28 @@ export const botSessionService = {
             && Date.now() - startedAt + CALLER_RUNTIME_POLL_INTERVAL_MS <= CALLER_RUNTIME_POLL_TIMEOUT_MS;
           if (!canPoll) throw error;
           if (error.toastKey) useErrorNotifyStore.getState().cancel(error.toastKey);
+          if (!callerPreparing) {
+            callerPreparing = true;
+            useCallerRuntimePreparingStore.getState().start(bot.botId);
+          }
           await waitForCallerRuntime(options.signal);
         }
       }
       const s = resp.data;
       if (!s) throw new Error('创建会话失败');
+      if (callerPreparing) useCallerRuntimePreparingStore.getState().finish(bot.botId);
       return { ok: true, data: toSessionView(s, bot.botId) };
     } catch (e) {
+      const friendlyMessage = e instanceof BackendRequestError ? e.message : extractFriendlyErrorMessage(e);
+      if (callerPreparing) {
+        useCallerRuntimePreparingStore.getState().fail(bot.botId, friendlyMessage);
+      }
       if (!options?.friendlyErrors) return { ok: false, error: toDomainError(e) };
       return {
         ok: false,
         error: {
           code: 'BOT_SESSION_FAILED',
-          friendlyMessage: e instanceof BackendRequestError ? e.message : extractFriendlyErrorMessage(e),
+          friendlyMessage,
           canRetry: true,
           alreadyHandled: e instanceof AceLoginRedirectError ||
             (e instanceof BackendRequestError && Boolean(e.alreadyHandled || e.silent)),

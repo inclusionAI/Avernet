@@ -20,7 +20,7 @@ export interface CollaboratingBotDto {
   bot_template_config?: Record<string, unknown> | null;
   engine_properties?: Record<string, unknown> | null;
   space?: { space_id: string; name: string; kind: string } | null;
-  /** Caller 模式标记('caller'),遗留目录字段:新版目录接口不再下发,前端不再消费;保留仅为类型兼容。 */
+  /** Caller 执行身份('caller' | 'owner')，团队空间目录接口下发；消费点以此判定 caller 模式。 */
   call_type?: string;
   collaboration: { id: number; role: 'admin' | 'member'; joined_at: string };
 }

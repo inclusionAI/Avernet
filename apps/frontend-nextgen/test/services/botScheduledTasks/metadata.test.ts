@@ -14,23 +14,20 @@ const botDetail = (overrides: Record<string, unknown>) => ({
   bot_name: 'Bot',
   owner_id: 'u1',
   bot_type: 'service',
+  call_type: 'owner',
   engine: 'openclaw',
   status: 'ACTIVE',
   ...overrides,
 });
 const mockTransport = (bot: Record<string, unknown>) =>
   sendMock.mockImplementation(async (url: string) => {
-    if (url.endsWith('/caller-context')) return { bot_call_type: 'owner' };
     if (url.endsWith('/containers')) return { instances: [{ id: 'c1' }, { id: 'c2' }, {}] };
     return bot;
   });
 const containerCalled = () =>
   sendMock.mock.calls.some(([url]) => typeof url === 'string' && url.includes('/containers'));
-const callerContextParams = () =>
-  sendMock.mock.calls
-    .filter(([url]) => typeof url === 'string' && url.endsWith('/caller-context'))
-    .map(([, options]) => (options as { params?: Record<string, unknown> }).params)
-    .pop();
+const callerContextCalled = () =>
+  sendMock.mock.calls.some(([url]) => typeof url === 'string' && url.endsWith('/caller-context'));
 const load = (stage?: RoutineStage) => loadRoutineContext({ botId: 'b1', userId: 'u1', entityId: 'u1', stage });
 
 beforeEach(() => {
@@ -62,16 +59,31 @@ it('teclaw 引擎即使线上阶段也不复用该接口', async () => {
   expect(containerCalled()).toBe(false);
 });
 
-it('Caller 配置请求不传 stage 参数，由后端按 Bot 当前发布状态判定', async () => {
-  mockTransport(botDetail({}));
-  await load('online');
-  expect(callerContextParams()).not.toHaveProperty('stage');
+it('进页不再请求 caller-context，Caller 判定直接读目录 call_type', async () => {
+  mockTransport(botDetail({ call_type: 'caller' }));
+  const context = await load('online');
+  expect(callerContextCalled()).toBe(false);
+  expect(context.caller_mode).toBe(true);
+});
+
+it('目录 call_type=owner 时保持 Owner 模式', async () => {
+  mockTransport(botDetail({ call_type: 'owner' }));
+  const context = await load('online');
+  expect(callerContextCalled()).toBe(false);
+  expect(context.caller_mode).toBe(false);
+});
+
+it('目录 call_type 缺失时按 Owner 回落放行并给出明确提示', async () => {
+  mockTransport(botDetail({ call_type: undefined }));
+  const context = await load('online');
+  expect(callerContextCalled()).toBe(false);
+  expect(context.caller_mode).toBe(false);
+  expect(context.warning).toContain('已按 Owner 模式继续');
 });
 
 it('仅草稿态时允许空线上清单，仍保留草稿管理能力', async () => {
   mockTransport(botDetail({}));
   sendMock.mockImplementation(async (url: string) => {
-    if (url.endsWith('/caller-context')) return { bot_call_type: 'owner' };
     if (url.endsWith('/containers')) return { instances: [] };
     return botDetail({});
   });
@@ -87,7 +99,6 @@ it('仅草稿态时允许空线上清单，仍保留草稿管理能力', async (
 
 it('线上清单的真实读取故障仍显示提示，不中断草稿上下文', async () => {
   sendMock.mockImplementation(async (url: string) => {
-    if (url.endsWith('/caller-context')) return { bot_call_type: 'owner' };
     if (url.endsWith('/containers')) throw new Error('provider unavailable');
     return botDetail({});
   });

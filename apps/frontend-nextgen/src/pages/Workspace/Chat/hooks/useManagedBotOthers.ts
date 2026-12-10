@@ -84,6 +84,8 @@ export function useManagedBotOthers(options: {
     for (const botId of Object.keys(expandedBotIds)) {
       const view = botByBotId.get(botId);
       if (!view || (originByManagedBotId[botId] ?? 'mine') !== 'others') continue;
+      // Caller 模式只返回当前用户发起的会话，他人会话入口无意义且不得触发读取。
+      if (view.bot.callType?.trim().toLowerCase() === 'caller') continue;
       // Coding Bot 的 others 直接复用共享实例会话列表并按 sessionId 分流。
       if (view.bot.isAgentCodingBot) continue;
       loadDirectory(view, false);
@@ -108,7 +110,8 @@ export function useManagedBotOthers(options: {
       if (!enabled || !requestCtx.userId.current) return null;
       if ((useConversationStore.getState().originByManagedBotId[botId] ?? 'mine') !== 'others') return null;
       const view = botByBotId.get(botId) ?? null;
-      return view?.bot.isAgentCodingBot ? null : view;
+      if (!view || view.bot.callType?.trim().toLowerCase() === 'caller') return null;
+      return view.bot.isAgentCodingBot ? null : view;
     },
     [botByBotId, enabled, requestCtx],
   );

@@ -59,6 +59,11 @@ def _to_item(
         engine=engine,
         cluster_name=cluster_for_engine(engine),
         bot_type=bot.get("bot_type") or "",
+        call_type=(
+            "caller"
+            if str(bot.get("call_type") or "").strip().lower() == "caller"
+            else "owner"
+        ),
         status=bot.get("status") or "",
         template_type=bot.get("template_type") or None,
         template_config=template_config,

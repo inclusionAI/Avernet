@@ -14,6 +14,7 @@ import { BOT_SESSION_PAGE_SIZE } from '@/services/workspace/botSessionService';
 import { conversationService } from '@/services/workspace/conversationService';
 import { useConversationStore } from '@/stores/conversationStore';
 import { hydrateConversationFavorites } from './conversationFavoriteHydration';
+import { supportsConversationInstanceScopeBot } from './useConversationInstanceScope';
 import {
   filterRevisionOf,
   firstPageOf,
@@ -78,8 +79,9 @@ export function loadSessionPage(
   // (服务 Bot 专用,其余 no-op);多实例解析后自动选中写入 Store(过滤代次+1)经既有
   // scopeSignature 触发重拉,此间在途的未带范围响应由 revision 写回校验自动丢弃。
   const instanceScope = getCapabilities().getConversationInstanceScope().value;
-  if (!more) instanceScope?.ensureInstancesLoaded(view.bot);
-  const requestRange = instanceScope?.getSessionRange(view.bot) ?? undefined;
+  const instanceScopeSupported = supportsConversationInstanceScopeBot(view.bot);
+  if (!more && instanceScopeSupported) instanceScope?.ensureInstancesLoaded(view.bot);
+  const requestRange = instanceScopeSupported ? instanceScope?.getSessionRange(view.bot) ?? undefined : undefined;
   // 无范围时不追加调用参数:保持既有调用形状,全部既有用例零改动通过(开源版零行为变化)。
   const requestRangeArgs: [] | [ConversationSessionRequestRange] = requestRange ? [requestRange] : [];
   // 请求快照:从最新 Store 读取生效过滤(mine 范围/好友范围/sessionKey/代次)。

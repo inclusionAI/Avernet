@@ -31,6 +31,8 @@ export function ConversationInteractiveStage(props: {
   onOpenWorkflowRun?: (reference: WorkflowRunReference) => void;
   /** 头部五图标列（chat-header-panels）：页面装配，取代原「会话文件」单图标位。 */
   headerActions?: ReactNode;
+  /** 会话顶部引导条（Caller 模式说明与首次部署进度）。 */
+  banner?: ReactNode;
   /** 头部右缘面板（会话详情/历史消息）：由页面按开合态装配（chat-header-panels）。 */
   headerRightPanels?: ReactNode;
   /** 历史面板结果点击的定位高亮消息 id（透传消息列表滚动定位）。 */
@@ -45,6 +47,7 @@ export function ConversationInteractiveStage(props: {
     onOpenSessionList,
     onOpenWorkflowRun,
     headerActions,
+    banner,
     headerRightPanels,
     highlightMessageId,
     sidePaneOpen,
@@ -108,6 +111,7 @@ export function ConversationInteractiveStage(props: {
             userAvatarUrl={model.userAvatarUrl}
             messages={botChat.chat.messages}
             headerActions={headerActions}
+            banner={banner}
             highlightMessageId={highlightMessageId}
             sidePaneOpen={presentation.sidePane ? sidePaneOpen : false}
             onToggleSidePane={presentation.sidePane ? onToggleSidePane : undefined}
