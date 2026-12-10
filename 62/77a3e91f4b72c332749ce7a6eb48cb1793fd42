@@ -1,0 +1,42 @@
+apps/baas/tests/unit/adapters/web/test_paas_facade_router.py
+  s_a8b730eef88fb8::t_66c017e428562c 1246-1248
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_service.py
+  s_a8b730eef88fb8::t_66c017e428562c 346-348
+apps/baas/tests/unit/core/service/bot_manage/test_bot_management_service.py
+  s_a8b730eef88fb8::t_66c017e428562c 4851-4853
+apps/baas/tests/unit/core/service/publish_manage/test_changeflow_hooks.py
+  s_a8b730eef88fb8::t_66c017e428562c 179,188,207,448,806-808,833-835,868-870,893-895,919-921
+apps/baas/tests/unit/plugins/sandbox/arca/local_k8s/test_apparmor_policy.py
+  s_a8b730eef88fb8::t_66c017e428562c 2,8-13,49-56,60-62,66-69
+apps/baas/tests/unit/core/service/bot_run/test_baas_service.py
+  s_a8b730eef88fb8::t_66c017e428562c 1823
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6277a3e91f4b72c332749ce7a6eb48cb1793fd42",
+  "prompts": {},
+  "sessions": {
+    "s_a8b730eef88fb8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258e5-63b5-7b01-b83a-8acf54ca8e5e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0c8e368fc392e9": 6,
+    "t_146ac9b8aaeca9": 6,
+    "t_30c312101b8229": 6,
+    "t_3daf12e84b396c": 6,
+    "t_51a60cdc111c40": 6,
+    "t_66c017e428562c": 6,
+    "t_840a22dd280dbb": 6,
+    "t_899e2435faabb6": 6,
+    "t_9de3eb72426961": 6,
+    "t_da0145246963d9": 6,
+    "t_f2b2dba4bbf98e": 6
+  }
+}

@@ -1,0 +1,19 @@
+apps/bcsfuse/internal/zbcsfuse_internal/providers/bcn_metadata.py
+  s_ee7faec72ec072::t_9c054102781047 144-145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "aaa3245b45112153316ba0fd7c347bd7843d34f4",
+  "prompts": {},
+  "sessions": {
+    "s_ee7faec72ec072": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20bb4-0877-7ef3-abef-b714be896d7a",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

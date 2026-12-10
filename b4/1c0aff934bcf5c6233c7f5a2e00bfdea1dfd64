@@ -1,0 +1,27 @@
+apps/backend/tests/corp/scripts/test_publish_pre_openapi.py
+  s_7c97e57846d67d::t_266b25eb6cb1a6 52-62,80-81
+  s_7c97e57846d67d::t_a8d7cc2576dbcf 6,8,63-79
+apps/gateway/tests/test_oss_schema_catalog.py
+  s_7c97e57846d67d::t_bc062dce5b5577 46,50-55,64,69,74-75
+  s_7c97e57846d67d::t_3b2b7e3287e5a3 47-49,56-63,65-68,70-73
+apps/gateway/configs/application-prod.yaml
+  s_7c97e57846d67d::t_bc062dce5b5577 9-11,31-43
+apps/backend/scripts/publish_pre_openapi.py
+  s_7c97e57846d67d::t_266b25eb6cb1a6 1,5,19,23-29,32,46,48,61,63,67-69,78,93,95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "b41c0aff934bcf5c6233c7f5a2e00bfdea1dfd64",
+  "prompts": {},
+  "sessions": {
+    "s_7c97e57846d67d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1ee18-34ed-7dc1-9e5d-7bce40c3556e",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
