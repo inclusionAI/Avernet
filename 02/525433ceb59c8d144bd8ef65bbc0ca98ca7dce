@@ -1,0 +1,23 @@
+apps/backend/tests/community/core/task/task_runner/test_relay_prompt.py
+  s_03e7ef62150935::t_347adaa49fa0bd 85-87
+  s_03e7ef62150935::t_b06641f4f8fd68 84
+apps/backend/src/agentclaw/community/core/task/task_runner/client/relay_prompt.py
+  s_03e7ef62150935::t_b06641f4f8fd68 132-133
+  s_03e7ef62150935::t_347adaa49fa0bd 134-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "02525433ceb59c8d144bd8ef65bbc0ca98ca7dce",
+  "prompts": {},
+  "sessions": {
+    "s_03e7ef62150935": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2117d-458d-7882-91e6-559116264dd4",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

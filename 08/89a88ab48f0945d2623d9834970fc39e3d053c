@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  s_75f6c098b60728::t_31946b414b1464 366-367
+apps/backend/tests/community/core/service_bot/services/test_publish_owner_handoff_lifecycle.py
+  s_75f6c098b60728::t_c08e0b3f1d6a4c 13,48,93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0889a88ab48f0945d2623d9834970fc39e3d053c",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProgressStageItem.tsx
+  s_18c2e020562f34::t_9fbf62c6d99307 89
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryPlan.tsx
+  s_18c2e020562f34::t_0e93bf4e4f15a1 240,243
+  s_18c2e020562f34::t_f3cb1d709eafad 3
+  s_18c2e020562f34::t_31fe17588b4f24 173-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "647c4292f04794d2ca3c6bcfbfbbac67df1a6656",
+  "prompts": {},
+  "sessions": {
+    "s_18c2e020562f34": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "19dfb888-e21a-45ca-99c5-748878c48d93",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}
