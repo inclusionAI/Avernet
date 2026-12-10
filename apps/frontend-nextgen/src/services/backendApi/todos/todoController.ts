@@ -59,8 +59,6 @@ export interface BotTeamRecordDto extends BackendUnknownRecord {
   name?: string;
   description?: string;
   status?: string;
-  pending_action_kind?: string | null;
-  state_reason?: string | null;
   published_revision_id?: string | null;
   created_by?: string;
   updated_by?: string;
@@ -117,6 +115,8 @@ export interface TodoDto extends BackendUnknownRecord {
   template_version_id?: string;
   template_name_snapshot?: string;
   status?: string;
+  pending_action_kind?: string | null;
+  state_reason?: string | null;
   collab_context_id?: string;
   source_type?: 'manual' | 'dima';
   source_import_mode?: 'manual' | 'automatic' | null;

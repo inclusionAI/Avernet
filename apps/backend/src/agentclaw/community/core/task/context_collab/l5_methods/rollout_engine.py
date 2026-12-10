@@ -730,13 +730,6 @@ class RolloutEngine:
             raise Invalid("stage does not require Product review")
         if stage.status is not S.REVIEWING:
             raise Conflict("stage is not waiting for Product review")
-        clarification_reader = getattr(
-            self.repository, "get_open_clarification", None
-        )
-        if clarification_reader is not None and await asyncio.to_thread(
-            clarification_reader, stage_rollout_id
-        ) is not None:
-            raise Conflict("stage is waiting for requirement clarification")
         revision = snapshot.revision
         replace_stage(snapshot, replace(stage, status=S.ACCEPTANCE_SUCCEED))
         intents: list[dict] = []
@@ -805,6 +798,22 @@ class RolloutEngine:
                 event.stage_rollout_id,
             )
             return replay
+        clarification_reader = getattr(
+            self.repository, "get_open_clarification", None
+        )
+        if (
+            clarification_reader is not None
+            and event.type is not E.RUN_FAILED
+            and await asyncio.to_thread(
+                clarification_reader, event.stage_rollout_id
+            )
+            is not None
+        ):
+            # An open requirement clarification keeps the Stage RUNNING and
+            # owns its lifecycle until the result is delivered. Progress and
+            # acceptance facts would otherwise settle the Stage and make the
+            # pending result permanently unreplayable.
+            raise Conflict("stage is waiting for requirement clarification")
         # Preserve historical labels/files and exact receipt replays, but reject
         # noncanonical new facts before evidence verification or any writes.
         for artifact in event.artifacts:

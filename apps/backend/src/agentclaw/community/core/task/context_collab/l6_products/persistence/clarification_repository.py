@@ -2,6 +2,9 @@
 
 from dataclasses import asdict
 
+from agentclaw.community.core.repository.implementations.task.todos.models import (
+    TodoModel,
+)
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabNotFoundError as Missing,
     ContextCollabValidationError as Invalid,
@@ -242,6 +245,17 @@ class ProductClarificationRepositoryMixin:
                 or stage.assignee_uuid != route.bot_id
             ):
                 raise Conflict("stage has no matching bound Session route")
+            todo_id = payload["event"]["todo_id"]
+            todo = (
+                self._query(session, TodoModel, axes)
+                .filter_by(todo_id=todo_id)
+                .with_for_update()
+                .one_or_none()
+            )
+            if todo is None:
+                raise Invalid("clarification todo does not exist")
+            if todo.product_collet_id != root.id:
+                raise Conflict("clarification todo does not belong to this Collet")
             existing = (
                 self._query(session, ContextCollabEventModel, axes)
                 .filter_by(

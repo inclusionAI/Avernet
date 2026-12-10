@@ -77,6 +77,30 @@ describe('mapTodoDto Dima import mode contract', () => {
   });
 });
 
+describe('mapTodoDto requirement confirmation contract', () => {
+  const base = { todo_id: 'todo-1', status: 'pending_action' } as const;
+
+  it('maps pending action kind and state reason for requirement confirmation', () => {
+    expect(
+      mapTodoDto({
+        ...base,
+        pending_action_kind: 'requirement_confirmation',
+        state_reason: '需求确认中',
+      }),
+    ).toMatchObject({
+      status: 'pending_action',
+      pendingActionKind: 'requirement_confirmation',
+      stateReason: '需求确认中',
+    });
+  });
+
+  it('omits clarification metadata for ordinary pending actions', () => {
+    const todo = mapTodoDto({ ...base, pending_action_kind: null, state_reason: null });
+    expect(todo.pendingActionKind).toBeUndefined();
+    expect(todo.stateReason).toBeUndefined();
+  });
+});
+
 const stage = {
   stage_instance_id: 'stage-1',
   stage: 'stage-1',

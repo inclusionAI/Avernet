@@ -22,12 +22,12 @@ HTTP ingress 当前固定解析 `ProgressEvent`，`RolloutEngine.report_internal
 | Todo confirmation state | Todo projection metadata | state sync + Todo columns | medium | extend | 保持 Runtime 为真相源 |
 
 ## 推荐方案
-1. 新建严格 `ClarificationRequiredEvent` / `ClarificationResultEvent` 和 `parse_rollout_event()`；不改 `EventTypeEnum`。
+1. 新建严格 `ClarificationRequiredEvent` / `ClarificationResultEvent` 和 `parse_rollout_event()`；`EventTypeEnum` 仅新增 `CLARIFICATION_REQUIRED` 成员，既有成员、`ProgressEvent` 精确字段和旧事件链路不变。
 2. `report_internal()` 按 DTO 分发：legacy 原路返回；clarification 进入独立 handler，绝不调用普通 `report()`、acceptance verify 或 `apply_progress()`。
 3. 复用 Runtime repository/event writer，在同一事务中写 receipt/required/result/closed facts并查询 active clarification；事件表 JSON payload 独立版本化。
-4. REQUIRED 校验 Stage 为 `RUNNING` 且存在 route，生成 `event_ref`，冻结 route，原子写 required fact；Stage 保持 `RUNNING`。同一 request 重放返回同一 ref，同一 Stage 拒绝第二个 open clarification。
+4. REQUIRED 校验 Stage 为 `RUNNING`、存在 route，并校验 `todo_id` 存在且绑定到当前 Product Collet；通过后生成 `event_ref`，冻结 route，原子写 required fact；Stage 保持 `RUNNING`。同一 request 重放返回同一 ref，同一 Stage 拒绝第二个 open clarification。不存在的 Todo 或跨 Collet 的 Todo 在写入任何事实前被拒绝。
 5. RESULT 校验引用与 Stage，先幂等写 result fact，再通过 provider-routed Session delivery 向冻结 route 发送稳定 message ID；成功后原子追加 closed fact，Stage 保持 `RUNNING`，失败保持 open。
-6. clarification fact 不进入 Stage 状态机；普通 `approve_stage_review()` 行为不受 open clarification 影响，普通审核流程不变。
+6. clarification fact 不进入 Stage 状态机；open clarification 期间新的 `RUN_FINISHED` / `ACCEPTANCE_*` 进度事件返回 409，Stage 保持 `RUNNING`，`RUN_FAILED` 仍可作为执行事实落地。普通 `approve_stage_review()` 行为不受 open clarification 影响，普通审核流程不变。
 7. Product 查询增加独立 clarification projection，不污染 legacy rollout DTO；Todo sync 在 `RUNNING`/`REVIEWING` Stage 上查询 open clarification，并将其投影为 `pending_action` + `requirement_confirmation` 元数据。
 8. 时间线仅在存在 facts 时追加 request/result 项；前端只对 `requirement_confirmation` 使用“需求确认中”。
 
@@ -37,7 +37,7 @@ HTTP ingress 当前固定解析 `ProgressEvent`，`RolloutEngine.report_internal
 HTTP ingress
   → parse_rollout_event
   → RolloutEngine clarification-required handler
-  → validate RUNNING Stage + bound route
+  → validate RUNNING Stage + bound route + Todo bound to this Collet
   → persist required fact + receipt
   → Stage stays RUNNING
   → TodoProductStateSyncService (existing async path)
@@ -83,13 +83,13 @@ parser 精确契约；repository 幂等/配对；engine REQUIRED/RESULT 状态�
 ## 验收点设计覆盖矩阵
 | AC ID | Blocking | Design answer | Design ref | Code/data/API impact | Verification plan | Status |
 |---|---|---|---|---|---|---|
-| AC-001 | yes | 独立 DTO + parser，不改 legacy enum/model | 推荐方案 1 | protocol/http | unit contract | implemented |
+| AC-001 | yes | 独立 DTO + parser，`EventTypeEnum` 仅新增 `CLARIFICATION_REQUIRED`，legacy 字段不变 | 推荐方案 1 | protocol/http | unit contract | implemented |
 | AC-002 | yes | event_ref + route snapshot + receipt + one-open invariant | 推荐方案 3-4 | event repository | repository/engine tests | designed |
 | AC-003 | yes | 独立 handler，REQUIRED 保持 Stage `RUNNING` | 推荐方案 2,4 | engine/repository | state + spy tests | designed |
 | AC-004 | yes | open clarification 事实投影 + active metadata | 推荐方案 7 | sync/repository | service tests | designed |
 | AC-005 | yes | 独立 clarification projection/timeline | 推荐方案 7-8 | query/timeline/UI | API/UI tests | designed |
 | AC-006 | yes | repository pairing + stored route | 推荐方案 5 | engine/repository | invalid-ref tests | designed |
 | AC-007 | yes | result→delivery→closed，Stage 保持 `RUNNING`，失败保持 open | 推荐方案 5 | repository/delivery | retry tests | designed |
-| AC-008 | yes | open clarification 隔离普通 review approval | 推荐方案 6 | review engine | isolation regression tests | designed |
+| AC-008 | yes | 普通 review approval 行为不受 open clarification 影响；进度/验收事件由 clarification open 状态隔离 | 推荐方案 6 | review/progress engine | isolation regression tests | designed |
 | AC-009 | yes | legacy 路径原样保留 | 兼容性 | all | regression tests | designed |
 | AC-010 | yes | 空 facts 不改变输出 | 兼容性 | sync/timeline/UI | regression tests | designed |

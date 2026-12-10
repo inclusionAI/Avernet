@@ -15,7 +15,7 @@
 - Goal: REQUIRED/RESULT 走独立处理，可靠持久化、配对、状态切换和原 Session 回传。
 - Covers AC IDs: AC-002, AC-003, AC-006, AC-007, AC-008，以及 AC-009 的处理兼容部分。
 - Files: HTTP ingress、progress protocol/engine、rollout contracts、event writer/repository adapter、Session delivery port、DI、stage review。
-- Tests first: handler routing、Stage 保持 `RUNNING`、不调用 verify/apply_progress、request replay、one-open、cross-stage/closed、persist-before-send、failed retry、stable IDs、关闭后恢复普通投影、普通审核隔离。
+- Tests first: handler routing、Todo 存在/归属校验、Stage 保持 `RUNNING`、不调用 verify/apply_progress、open clarification 下 RUN_FINISHED/ACCEPTANCE_* 409、request replay、one-open、cross-stage/closed、persist-before-send、failed retry、stable IDs、关闭后恢复普通投影、普通审核行为不变。
 - Implementation: union ingress、clarification handlers、事件事实查询/保存、routed delivery。
 - Validation: repository + engine integration tests + legacy regressions。
 - Dependencies: Slice 1。
@@ -51,6 +51,6 @@
 | AC-005 | 3,4 | timeline/frontend | pytest + npm test | none | planned |
 | AC-006 | 2 | repository/engine | focused pytest | none | planned |
 | AC-007 | 2 | delivery/repository | focused pytest | none | planned |
-| AC-008 | 2 | stage review guard | focused regression | none | planned |
+| AC-008 | 2 | progress/review regression（approve 行为不受 open clarification 影响） | focused regression | none | planned |
 | AC-009 | 1,2,4 | legacy surfaces | regression suites | none | in progress |
 | AC-010 | 3,4 | sync/timeline/UI | regression suites | none | planned |

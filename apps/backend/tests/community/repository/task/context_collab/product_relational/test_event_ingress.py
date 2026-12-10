@@ -22,6 +22,9 @@ from agentclaw.community.api.task.product_profile_service import (
     ProductProfileServiceProtocol,
 )
 from agentclaw.community.core.errors import DomainError
+from agentclaw.community.core.repository.implementations.task.todos.models import (
+    TodoModel,
+)
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabVersionConflict as Conflict,
 )
@@ -63,6 +66,7 @@ from agentclaw.community.plugin_api.auth import AuthPlugin
 from agentclaw.community.plugins.local.auth import LocalAuth
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
+from agentclaw.community.utils.env_utils import get_current_env
 
 PATH = "/api/v1/collaboration/task/context_collab/events"
 
@@ -168,6 +172,51 @@ def ingress(business, replanning_configs, request):
 
     snapshot = asyncio.run(create())
     stage = snapshot.current().stages[0]
+    TodoModel.__table__.create(h.engine, checkfirst=True)
+    clarification_todo_id = "todo-clarification-1"
+    with h.db.orm_session() as session:
+        session.add(
+            TodoModel(
+                mode="manual",
+                todo_id=clarification_todo_id,
+                space_id=1,
+                title="clarification target",
+                description="",
+                template_id="",
+                template_version_id="",
+                template_name_snapshot="",
+                participant_bindings_json="[]",
+                bot_id="worker",
+                bot_name="worker",
+                status="in_progress",
+                collab_context_id=None,
+                product_collet_id=snapshot.collet.id,
+                created_by="creator",
+                env=get_current_env(),
+                avernet_tenant="teamclaw",
+            )
+        )
+        session.add(
+            TodoModel(
+                mode="manual",
+                todo_id="todo-other-collet",
+                space_id=1,
+                title="other collet target",
+                description="",
+                template_id="",
+                template_version_id="",
+                template_name_snapshot="",
+                participant_bindings_json="[]",
+                bot_id="worker",
+                bot_name="worker",
+                status="in_progress",
+                collab_context_id=None,
+                product_collet_id=snapshot.collet.id + 1,
+                created_by="creator",
+                env=get_current_env(),
+                avernet_tenant="teamclaw",
+            )
+        )
     app = FastAPI()
     app.add_exception_handler(DomainError, _domain_error_handler)
     app.add_middleware(AvernetTenantMiddleware)
@@ -196,18 +245,21 @@ def ingress(business, replanning_configs, request):
             headers=headers,
             body=body,
             snapshot=snapshot,
+            todo_id=clarification_todo_id,
             engine=engine,
             bot=bot,
         )
 
 
-def _require_clarification(ingress, *, request_id="clarification-required-1"):
+def _require_clarification(
+    ingress, *, request_id="clarification-required-1", todo_id=None
+):
     body = {
         "request_id": request_id,
         "event": {
             "type": "CLARIFICATION_REQUIRED",
             "stage_rollout_id": ingress.body["event"]["stage_rollout_id"],
-            "todo_id": "todo-clarification-1",
+            "todo_id": todo_id or ingress.todo_id,
             "question": "请确认需求范围",
             "context": "实现前需要明确是否包含历史数据。",
         },
@@ -255,6 +307,126 @@ def test_clarification_required_is_atomic_replayable_and_skips_progress(ingress)
     assert second["event"] == body["event"]
     assert rejected.status_code == 409, rejected.text
 
+
+def test_clarification_required_rejects_unknown_todo_without_persisting(ingress):
+    h = ingress
+    _, response = _require_clarification(
+        h,
+        request_id="clarification-unknown-todo",
+        todo_id="todo-does-not-exist",
+    )
+    # The public envelope maps ContextCollabValidationError to 422; the
+    # important contract is rejection before any clarification fact is written.
+    assert response.status_code == 422, response.text
+    with h.business.db.orm_session() as session:
+        assert (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.clarification.required")
+            .count()
+            == 0
+        )
+
+
+def test_clarification_required_rejects_todo_from_another_collet(ingress):
+    h = ingress
+    _, response = _require_clarification(
+        h,
+        request_id="clarification-other-collet-todo",
+        todo_id="todo-other-collet",
+    )
+    assert response.status_code == 409, response.text
+    with h.business.db.orm_session() as session:
+        assert (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.clarification.required")
+            .count()
+            == 0
+        )
+
+
+def test_open_clarification_blocks_run_finished_and_keeps_stage_running(ingress):
+    h = ingress
+    required_body, required = _require_clarification(
+        h, request_id="clarification-blocks-run-finished"
+    )
+    assert required.status_code == 200, required.text
+    response = h.client.post(
+        h.path,
+        json={
+            "request_id": "run-finished-while-clarifying",
+            "event": {
+                "type": "RUN_FINISHED",
+                "stage_rollout_id": required_body["event"]["stage_rollout_id"],
+                "artifacts": [],
+                "acceptances": [],
+                "error_msg": "",
+            },
+        },
+        headers=h.headers(),
+    )
+    assert response.status_code == 409, response.text
+    with h.business.db.orm_session() as session:
+        assert (
+            session.get(
+                StageRolloutRow, required_body["event"]["stage_rollout_id"]
+            ).status
+            == "RUNNING"
+        )
+        assert (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.stage.progress")
+            .count()
+            == 0
+        )
+
+
+@pytest.mark.parametrize("ingress", [False, "review_required"], indirect=True)
+def test_open_clarification_blocks_acceptance_for_every_review_mode(ingress):
+    h = ingress
+    required_body, required = _require_clarification(
+        h, request_id="clarification-blocks-acceptance"
+    )
+    assert required.status_code == 200, required.text
+    response = h.client.post(
+        h.path,
+        json={
+            "request_id": "acceptance-while-clarifying",
+            "event": {
+                "type": "ACCEPTANCE_SUCCEED",
+                "stage_rollout_id": required_body["event"]["stage_rollout_id"],
+                "artifacts": [
+                    {
+                        "type": "text",
+                        "name": "design",
+                        "content": {"text": "design"},
+                    }
+                ],
+                "acceptances": [
+                    {
+                        "condition": "design accepted",
+                        "passed": True,
+                        "reason": "verified",
+                    }
+                ],
+                "error_msg": "",
+            },
+        },
+        headers=h.headers(),
+    )
+    assert response.status_code == 409, response.text
+    with h.business.db.orm_session() as session:
+        assert (
+            session.get(
+                StageRolloutRow, required_body["event"]["stage_rollout_id"]
+            ).status
+            == "RUNNING"
+        )
+        assert (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.stage.progress")
+            .count()
+            == 0
+        )
 
 
 @pytest.mark.parametrize("ingress", ["review_required"], indirect=True)
