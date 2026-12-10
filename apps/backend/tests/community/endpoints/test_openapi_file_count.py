@@ -1,6 +1,7 @@
 """Registered public cases use real identity verification, DB and count service."""
-from types import SimpleNamespace
 import time
+from secrets import token_hex
+from types import SimpleNamespace
 
 import jwt
 
@@ -8,7 +9,7 @@ from agentclaw.community.utils.gateway_principal_config import init_principal_ve
 from tests.community.factories.file_count import seed_file_count, seed_effective_file_count
 from tests.community.framework import CaseInput, ExpectError, ExpectSuccess, endpoint_test
 
-_KEY = "public-file-count-fixture-signing-key-at-least-32-bytes"
+_KEY = token_hex(32)
 _NOW = int(time.time())
 _HEADERS = {"X-Avernet-Principal": jwt.encode({
     "iss": "gateway", "aud": "backend", "iat": _NOW, "exp": _NOW + 3600,
@@ -19,8 +20,11 @@ _QUERY = {"user_id": "ignore_owner", "path": "/workspace"}
 
 
 def _seed(world, *, mode="raw", failed=False):
-    resolver = SimpleNamespace(get_secret=lambda _: SimpleNamespace(secret_user="test", secret_value=_KEY))
-    init_principal_verifier_config(resolver, "test-key", strict=False)
+    class PrincipalKeyResolver:
+        def get_secret(self, _):
+            return SimpleNamespace(secret_user="dummy", secret_value=_KEY)
+
+    init_principal_verifier_config(PrincipalKeyResolver(), "test-key", strict=False)
     if mode == "effective":
         seed_effective_file_count(world)
     else:

@@ -169,9 +169,12 @@ def test_transferred_personal_bot_resolves_envelope_by_entity():
             assert (bot_id, entity_id) == ("bot-1", "original-entity")
             return {**_bot(), "entity_id": entity_id, "owner_id": "new-owner"}
 
+    key_reference = _THETA_SECRET
+    master = "dummy"
     result = resolve_outbound_rule_envelope(
         bot_id="bot-1", owner_id="original-entity", bot_query=TransferredBot(),
-        template_service=_TemplateServiceStub(_template("enc:v1:" + symmetric_encrypt("custom-key", "master"))),
-        secret_resolver=_Resolver({_THETA_SECRET: _Secret("master")}), theta_master_key_secret=_THETA_SECRET,
+        template_service=_TemplateServiceStub(_template("enc:v1:" + symmetric_encrypt("custom-key", master))),
+        secret_resolver=_Resolver({key_reference: _Secret(master)}),
+        theta_master_key_secret=key_reference,
     )
     assert result == {"outbound_api_key": "custom-key"}
