@@ -376,8 +376,17 @@ export type BotInventoryAction =
   | 'restart_publish'
   | 'open_folder';
 
-/** 卡片管理菜单可分发的动词（菜单路由键），是 BotInventoryAction 中管理类动词的子集。 */
-export type BotManagementVerb = 'delete' | 'restart' | 'engine_restart' | 'upgrade' | 'restart_publish' | 'open_folder' | 'activate';
+/** 卡片管理菜单可分发的动词（菜单路由键），是 BotInventoryAction 中管理类动词的子集。
+ * restart_publish 已迁出 BotCard 管理菜单（改由发布单 per-record 菜单承载「重新发布」），
+ * 故不再列入本路由键集合；它在 BotInventoryAction 与 ServicePublicationAction 中保留，
+ * 供权限面（bot.actions.includes('restart_publish')）与发布单动作派发使用。 */
+export type BotManagementVerb =
+  | 'delete'
+  | 'restart'
+  | 'engine_restart'
+  | 'upgrade'
+  | 'open_folder'
+  | 'activate';
 
 /** 重启发布的发布阶段：仅 prestable/online 存在已发布 runtime（Avernet #1911 词表口径）。 */
 export type BotPublishRestartStage = 'prestable' | 'online';

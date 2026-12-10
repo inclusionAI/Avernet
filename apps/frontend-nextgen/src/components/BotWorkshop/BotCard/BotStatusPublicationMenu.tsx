@@ -151,26 +151,35 @@ export function BotStatusPublicationMenu({
                     审批状态：{item.approval.status || '等待提交'}
                   </p>
                 ) : null}
-                {item.availableActions.filter(isPublicationMenuAction).map((action) => (
-                  <Button
-                    key={action}
-                    variant="ghost"
-                    size="sm"
-                    disabled={menu.pending}
-                    className={`w-full justify-start ${
-                      action === 'offline' || action === 'cancel_staging'
-                        ? 'text-destructive hover:text-destructive'
-                        : ''
-                    }`}
-                    onClick={() => {
-                      cancelClose();
-                      setSelection({ item, action });
-                      setOpen(false);
-                    }}
-                  >
-                    {publicationActionLabel[action]}
-                  </Button>
-                ))}
+                {item.availableActions.filter(isPublicationMenuAction).map((action) => {
+                  // teclaw 服务 bot 不支持重启：后端 _actions 仍会对
+                  // VALIDATING/SUCCESS 发布单下发 restart_publish，故在此按 runtime
+                  // 禁用「重新发布」并提示，而非运行时抛错。
+                  const teclawRestartUnsupported =
+                    action === 'restart_publish' && bot.runtime?.engine === 'teclaw';
+                  return (
+                    <Button
+                      key={action}
+                      variant="ghost"
+                      size="sm"
+                      disabled={menu.pending || teclawRestartUnsupported}
+                      title={teclawRestartUnsupported ? 'TeClaw 暂不支持重启操作' : undefined}
+                      className={`w-full justify-start ${
+                        action === 'offline' || action === 'cancel_staging'
+                          ? 'text-destructive hover:text-destructive'
+                          : ''
+                      }`}
+                      onClick={() => {
+                        if (teclawRestartUnsupported) return;
+                        cancelClose();
+                        setSelection({ item, action });
+                        setOpen(false);
+                      }}
+                    >
+                      {publicationActionLabel[action]}
+                    </Button>
+                  );
+                })}
                 {/*「退回草稿」不再自渲染：后端对最新失败记录下发 reset_to_draft
                     动作（OpenSpec add-reset-draft-newer-version-guard），旧失败
                     版本卡因守卫不下发该动作，入口按 availableActions 统一渲染。 */}

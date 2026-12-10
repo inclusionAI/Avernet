@@ -1,5 +1,5 @@
 import type { ServicePublication, ServicePublicationAction } from '@/domain/botEditor';
-import { serviceBotStageLabel, type BotDomain } from '@/domain/botWorkshop';
+import { restartPublishStageOf, serviceBotStageLabel, type BotDomain } from '@/domain/botWorkshop';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { serviceBotEvalService } from '@/services/botWorkshop/serviceBotEvalService';
 import { Points } from '@/tracking/points';
@@ -7,7 +7,7 @@ import { Tracert } from '@/utils/tracert';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-export type PublicationMenuAction = Exclude<ServicePublicationAction, 'restart_publish' | 'delete'>;
+export type PublicationMenuAction = Exclude<ServicePublicationAction, 'delete'>;
 export const publicationActionLabel: Record<PublicationMenuAction, string> = {
   publish_staging: '提交试运行',
   publish_online: '提交正式运行',
@@ -16,6 +16,7 @@ export const publicationActionLabel: Record<PublicationMenuAction, string> = {
   retry: '重试',
   upgrade: '创建升级草稿',
   reset_to_draft: '退回草稿',
+  restart_publish: '重新发布',
 };
 export type PublicationMenuRunResult = 'success' | 'blocked' | 'failed';
 
@@ -28,7 +29,7 @@ export const publicationStatusLabel: Record<ServicePublication['status'], string
   offline: '已下线',
 };
 export function isPublicationMenuAction(action: ServicePublicationAction): action is PublicationMenuAction {
-  return action !== 'restart_publish' && action !== 'delete';
+  return action !== 'delete';
 }
 
 /** 库存行对应唯一发布记录；缺少标识时不借用其他版本的操作。 */
@@ -108,6 +109,12 @@ export function useBotPublicationMenu(
         Tracert.click(Points.botWorkshop.publishPre, { bot_id: bot.id });
       }
       if (action === 'publish_online') Tracert.click(Points.botWorkshop.publishOnline, { bot_id: bot.id });
+      if (action === 'restart_publish' && bot.runtime?.engine === 'teclaw') {
+        // 与 BotCard 原 restart_publish 路径（useBotWorkshopActions）一致：teclaw
+        // 服务 bot 不支持重启操作。后端 _actions 仍可能对 VALIDATING/SUCCESS
+        // 发布单下发 restart_publish，故此处 action-scoped 守卫必须保留。
+        throw new Error('TeClaw 暂不支持重启操作');
+      }
       switch (action) {
         case 'publish_staging':
           await botEditorService.advanceLifecycle(bot.id, 'prestable', bot.ownerId);
@@ -131,6 +138,16 @@ export function useBotPublicationMenu(
         case 'upgrade':
           await botEditorService.upgradeLifecycle(bot.id, item.publicationId, bot.ownerId);
           break;
+        case 'restart_publish': {
+          // stage 由 bot lifecycle 推导（与原 BotCard restartPublish 同源）；
+          // 后端 _actions 已仅对 VALIDATING/SUCCESS 下发 restart_publish，
+          // 故可推得 prestable/online。后端在重启期间把记录停泊到部署中态，
+          // onChanged 刷新后状态格即显示「部署中」。
+          const stage = restartPublishStageOf(bot.lifecycle);
+          if (!stage) throw new Error('当前发布状态不支持重新发布');
+          await botEditorService.restartLifecycle(bot.id, stage, bot.ownerId);
+          break;
+        }
       }
       toast.success(
         action === 'upgrade'
@@ -143,6 +160,8 @@ export function useBotPublicationMenu(
           ? '试运行请求已提交'
           : action === 'publish_online'
           ? '正式运行请求已提交'
+          : action === 'restart_publish'
+          ? '重新发布请求已提交'
           : `${publicationActionLabel[action]}请求已提交`,
       );
       // 操作已成功，列表刷新失败不能提示用户重复提交（reset 场景为终态成功，与提交类不同）。

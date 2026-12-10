@@ -1,6 +1,5 @@
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import type { BotDomain } from '@/domain/botWorkshop';
-import { restartPublishStageLabel, restartPublishStageOf } from '@/domain/botWorkshop';
 import { useState } from 'react';
 import { actionLabel, type BotCardManagementAction } from './config';
 
@@ -13,7 +12,6 @@ interface BotManagementConfirmDialogProps {
 
 export function BotManagementConfirmDialog({ bot, action, onAction, onCancel }: BotManagementConfirmDialogProps) {
   const [loading, setLoading] = useState(false);
-  const restartPublishStage = action === 'restart_publish' ? restartPublishStageOf(bot.lifecycle) : undefined;
   return (
     <ConfirmDialog
       open={Boolean(action)}
@@ -28,10 +26,6 @@ export function BotManagementConfirmDialog({ bot, action, onAction, onCancel }: 
           ? '开启后不可逆，确认将此 Bot 转换为服务 Bot？'
           : action === 'engine_restart'
           ? '仅重启引擎进程，不重建容器。'
-          : action === 'restart_publish'
-          ? restartPublishStage
-            ? `将重启该服务在${restartPublishStageLabel[restartPublishStage]}环境发布的运行时，进行中的服务会话可能短暂中断；草稿机器与草稿数据不受影响。`
-            : '当前发布状态不支持重启发布，请刷新 Bot 列表后重试。'
           : '将重新拉起整个 Bot 容器，现有会话可能中断。'
       }
       confirmText={action === 'delete' ? '删除' : '确认'}

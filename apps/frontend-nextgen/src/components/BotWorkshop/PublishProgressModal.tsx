@@ -176,6 +176,10 @@ export function PublishProgressModal({
   const isFormalRunning = statusLower === 'success';
   const isFailedRollback = statusLower === 'failed';
   const rollbackEligible = Boolean(canRollback?.canRollback);
+  // 回滚按钮的权限沿用原 can-rollback 门控（ADMIN-gated + 前驱可恢复），失败回滚
+  // （FAILED-terminal）与成功回滚（SUCCESS-terminal）均可点击——失败回滚把所有
+  // 实例重打回上一版本，是合法的恢复动作，后端对 FAILED 不下发 restart_publish，
+  // 故不能以 restart_publish 授权作为回滚的前置门禁。
   const showRollbackButton =
     (isFormalRunning && progressStatus === 'SUCCESS') ||
     (isFailedRollback && progressStatus === 'FAILED' && rollbackEligible);
