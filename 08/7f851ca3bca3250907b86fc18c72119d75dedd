@@ -1,0 +1,19 @@
+singlebox/ci/tests/test_bcs_rust_toolchain.py
+  s_7ef6c139b0c611::t_520cfbfa927315 21-26,28-38,42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "087f851ca3bca3250907b86fc18c72119d75dedd",
+  "prompts": {},
+  "sessions": {
+    "s_7ef6c139b0c611": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c6d-0d0f-7c52-9ee3-a5b63cdb3040",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,40 @@
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/extension.py
+  s_e23b1aff6b7ee5::t_0722bd24b55564 439
+  s_e23b1aff6b7ee5::t_9cc931f38d202f 370
+  s_e23b1aff6b7ee5::t_31c7a5e6ccbd61 469
+  s_e23b1aff6b7ee5::t_19b7cf141aef2a 447
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/accs_registry_sync.py
+  s_e23b1aff6b7ee5::t_56c19de984be11 146,154-155
+  s_e23b1aff6b7ee5::t_133c680627487f 83,96,105
+  s_e23b1aff6b7ee5::t_fb0f8854a0e53b 37
+apps/backend/tests/corp/core/test_quality_accs_registry_sync.py
+  s_e23b1aff6b7ee5::t_0baca661669a6c 64
+submodules/avernet
+  s_e23b1aff6b7ee5::t_6f0c15b9760384 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "db758ce71b9a656e18de39ae898b6a63cba1672c",
+  "prompts": {},
+  "sessions": {
+    "s_e23b1aff6b7ee5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4fa07d13-6143-4f98-aaab-310acd482634",
+        "model": "glink/Kimi-K3.1-Pro:glink_domestic"
+      },
+      "human_author": "chunk.cj <chunk.cj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0722bd24b55564": 197,
+    "t_0baca661669a6c": 197,
+    "t_133c680627487f": 197,
+    "t_19b7cf141aef2a": 197,
+    "t_31c7a5e6ccbd61": 197,
+    "t_56c19de984be11": 197,
+    "t_9cc931f38d202f": 197,
+    "t_fb0f8854a0e53b": 197
+  }
+}
