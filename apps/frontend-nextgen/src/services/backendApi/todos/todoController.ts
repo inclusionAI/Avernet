@@ -119,6 +119,7 @@ export interface TodoDto extends BackendUnknownRecord {
   source_type?: 'manual' | 'dima';
   source_import_mode?: 'manual' | 'automatic' | null;
   source_metadata?: Record<string, string> | null;
+  source_url?: string | null;
   completed_at?: string | null;
   created_at?: string;
   updated_at?: string;

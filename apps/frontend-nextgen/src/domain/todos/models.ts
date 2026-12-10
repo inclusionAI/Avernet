@@ -248,6 +248,7 @@ export interface TodoRecord {
   sourceType?: TodoSourceType;
   sourceImportMode?: TodoSourceImportMode;
   sourceMetadata?: TodoSourceMetadata;
+  sourceUrl?: string;
   completedAt?: string;
   createdAt: string;
   updatedAt: string;
