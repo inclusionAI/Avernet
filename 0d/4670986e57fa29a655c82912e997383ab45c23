@@ -1,0 +1,42 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/session-recovery-api.md
+  s_e967dfcdbf4acc::t_f176cd67566f8c 466-471
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/logging.ts
+  s_e967dfcdbf4acc::t_ee5ab3e074a1ac 17-19,26-27
+  s_e967dfcdbf4acc::t_ab6e6ab6d46453 28,64
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/session-recovery-trigger.ts
+  s_e967dfcdbf4acc::t_ee5ab3e074a1ac 49
+  s_e967dfcdbf4acc::t_6fde30820be317 50,53,58,80,95
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/result-delivery.test.ts
+  s_e967dfcdbf4acc::t_ee5ab3e074a1ac 80-81,120-121
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/agent-service.ts
+  s_e967dfcdbf4acc::t_f176cd67566f8c 667
+  s_e967dfcdbf4acc::t_cdc3b8bd7ff81d 659-662,665-666,668-671,693,695-698
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/notification.test.ts
+  s_e967dfcdbf4acc::t_ee5ab3e074a1ac 513-545
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/__tests__/logging.test.ts
+  s_e967dfcdbf4acc::t_ee5ab3e074a1ac 147-169
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/__tests__/session-recovery-trigger.test.ts
+  s_e967dfcdbf4acc::t_ee5ab3e074a1ac 141,209
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-service.ts
+  s_e967dfcdbf4acc::t_ee5ab3e074a1ac 775-776
+  s_e967dfcdbf4acc::t_f176cd67566f8c 859-862,864,884-886
+  s_e967dfcdbf4acc::t_076c891fa086dc 292-293,331,410-413,415,422-423,585-586,774,802-805,838-840,893-896,947-952,966-972
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/notification.ts
+  s_e967dfcdbf4acc::t_0a272bfe40c981 38-46,64-65,69-70,76-87,90-91,112-120,122,131,134,136-137,146-147,150-151,154-155,287-292,294,296,299-300,302,310-312,318-319,322
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "0d4670986e57fa29a655c82912e997383ab45c23",
+  "prompts": {},
+  "sessions": {
+    "s_e967dfcdbf4acc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23592-2976-7c72-b3e0-ce677c5e4a0f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

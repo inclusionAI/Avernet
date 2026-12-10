@@ -1,0 +1,24 @@
+autocoding/skills/teamclaw-implement/scripts/impl/runner.py
+  h_56e8fcc64455cc 153-159
+autocoding/skills/teamclaw-pr-debate/SKILL.md
+  h_56e8fcc64455cc 10-15,20,22,28
+autocoding/skills/teamclaw-pr-debate/references/polling.md
+  h_56e8fcc64455cc 3,5,7-19,28-49,51,53,55,57
+autocoding/skills/teamclaw-pr-debate/tests/test_debate.py
+  h_56e8fcc64455cc 583-637
+autocoding/skills/teamclaw-workflow/SKILL.md
+  h_56e8fcc64455cc 34,41-43,64,69
+autocoding/skills/teamclaw-workflow/references/wait-and-resume.md
+  h_56e8fcc64455cc 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "34f48d0b90f13c45824635539adfb30f957e1789",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}

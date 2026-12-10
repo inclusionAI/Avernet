@@ -1,0 +1,30 @@
+simulator/.simulator.conf.example
+  h_a129abc57ede46 6-7,9-10
+simulator/AGENTS.md
+  h_a129abc57ede46 1224-1226,1836-1837
+simulator/docs/database-providers.md
+  h_a129abc57ede46 56-57
+simulator/docs/import-bot.md
+  h_a129abc57ede46 46,48
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 459-461,485-486,565-571,581,584,1099,1122,1149-1152,1162,1185,1192
+simulator/scripts/colima-start.sh
+  h_a129abc57ede46 11-12
+simulator/scripts/import-bot.py
+  h_a129abc57ede46 451-453
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 6,4106,4108-4111,4322
+simulator/tests/test_import_bot.py
+  h_a129abc57ede46 818,831,839
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c14410623e3493f99ad5a491ac420d5fc7c49150",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

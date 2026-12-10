@@ -1,0 +1,50 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/product_interaction_schemas.py
+  h_7d0b9a8bece088 158-161,178
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 64-78
+apps/backend/src/agentclaw/community/core/task/todos/product_interaction_models.py
+  h_7d0b9a8bece088 92
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_interaction_service.py
+  h_7d0b9a8bece088 6,83-85,320-326,697-701,703-708,724-763
+apps/backend/tests/community/adapters/http/openapi_v1/task/todos/test_todo_product_interaction_endpoints.py
+  h_7d0b9a8bece088 91,137
+apps/backend/tests/community/core/task/todos/test_todo_product_interaction_service.py
+  h_7d0b9a8bece088 442,578-697
+apps/frontend-nextgen/src/domain/todos/models.ts
+  h_7d0b9a8bece088 449
+apps/frontend-nextgen/src/hooks/useTodoDetail.ts
+  h_7d0b9a8bece088 1,5,13-17,30,36-38,50,83-136,142-143,152-156,158,163-196,202,205,210-211
+apps/frontend-nextgen/src/hooks/useTodoDetailResources.ts
+  h_7d0b9a8bece088 64-69,95
+apps/frontend-nextgen/src/hooks/useTodoProductRuntime.ts
+  h_7d0b9a8bece088 1-4,19-22,30,130-131,139-145,149-151
+apps/frontend-nextgen/src/hooks/useTodoProductRuntimeActions.ts
+  h_7d0b9a8bece088 5,28-32,42-43,122,128-140,160,164
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProductInteractionPanel.tsx
+  h_7d0b9a8bece088 59-61
+apps/frontend-nextgen/src/pages/Lab/Todos/components/product-interaction/TodoProductInteractionTimeline.tsx
+  h_7d0b9a8bece088 84-90,92-101,103-132
+apps/frontend-nextgen/src/services/backendApi/todos/todoController.ts
+  h_7d0b9a8bece088 180
+apps/frontend-nextgen/src/services/backendApi/todos/todoMapper.ts
+  h_7d0b9a8bece088 535
+apps/frontend-nextgen/test/hooks/useTodoDetail.test.tsx
+  h_7d0b9a8bece088 516-519,551-617
+apps/frontend-nextgen/test/pages/Lab/TodoProductInteraction.test.tsx
+  h_7d0b9a8bece088 429
+apps/frontend-nextgen/test/pages/Lab/Todos/components/TodoProductInteractionTimeline.test.tsx
+  h_7d0b9a8bece088 43,136-243
+apps/frontend-nextgen/test/services/backendApi/todos/todoMapper.test.ts
+  h_7d0b9a8bece088 179,213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9c6955a27d9f35773c4e8a4412a702070b60b7d5",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+apps/bcsfuse/internal/zbcsfuse_internal/providers/bcn_relations.py
+  s_6eae490813494e::t_6a2b7d5811fd23 27,29-39,50
+apps/bcsfuse/tests/alipay/test_bcn_relations.py
+  s_6eae490813494e::t_faa68f6ea03b88 5,108-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "981fa0e9f3a8d5fea6cd4bcd6015bc9c267477f1",
+  "prompts": {},
+  "sessions": {
+    "s_6eae490813494e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20c99-20e3-7d50-9a76-d160a636004d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

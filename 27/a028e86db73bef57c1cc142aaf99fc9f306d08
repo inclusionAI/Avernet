@@ -1,0 +1,23 @@
+apps/bcs-internal/specs/2026-11-30-wake-inbox-mvp/spec.md
+  s_05e170128f2170::t_ee25dafb28414d 20,31-32
+  s_05e170128f2170::t_1369a2a48cd6bf 1-13,15-17,19,21-30,33-65
+  s_05e170128f2170::t_17683149e840fe 14,18
+apps/bcs-internal/specs/README.md
+  s_05e170128f2170::t_1369a2a48cd6bf 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "27a028e86db73bef57c1cc142aaf99fc9f306d08",
+  "prompts": {},
+  "sessions": {
+    "s_05e170128f2170": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22778-4727-7621-97af-0569bab82951",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}
