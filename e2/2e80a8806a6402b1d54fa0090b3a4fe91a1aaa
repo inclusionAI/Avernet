@@ -1,29 +1,29 @@
 offline/teamclaw-support-eval/README.md
-  s_c3ece772cfb1b0::t_00ab937b656768 4
+  s_c3ece772cfb1b0::t_c82fc8b86ed32a 4
 offline/teamclaw-support-eval/SKILL.md
-  s_c3ece772cfb1b0::t_6a9373d24200a2 3,17-19,26,34,37
+  s_c3ece772cfb1b0::t_3f814223cf6973 3,17-19,26,34,37
 offline/teamclaw-support-eval/references/authoring.md
-  s_c3ece772cfb1b0::t_fee195924687a6 18,55,79,82,84,94,108,110
+  s_c3ece772cfb1b0::t_8f5e086f9d6f39 18,55,79,82,84,94,108,110
 offline/teamclaw-support-eval/references/batch-audit.md
-  s_c3ece772cfb1b0::t_fecf18280eca0a 18
+  s_c3ece772cfb1b0::t_8ff0b28848508a 18
 offline/teamclaw-support-eval/references/batch-report.md
-  s_c3ece772cfb1b0::t_1ba2abf1fabfdd 1-14
+  s_c3ece772cfb1b0::t_4b1433eb02263e 1-14
 offline/teamclaw-support-eval/references/contract.md
-  s_c3ece772cfb1b0::t_a11f4d2832103f 11-12,65
+  s_c3ece772cfb1b0::t_723e9aa269fa01 11-12,65
 offline/teamclaw-support-eval/references/difficulty.md
-  s_c3ece772cfb1b0::t_2d48872e69765c 1-12
+  s_c3ece772cfb1b0::t_2a1498af623ff9 1-12
 offline/teamclaw-support-eval/references/examples.jsonl
-  s_c3ece772cfb1b0::t_bec7916efe81b5 1-3
+  s_c3ece772cfb1b0::t_da04949013480c 1-3
 offline/teamclaw-support-eval/references/mock-preparation.md
-  s_c3ece772cfb1b0::t_1ef85f862f053f 5,7
+  s_c3ece772cfb1b0::t_9900b7f7de4e37 5,7
 offline/teamclaw-support-eval/references/question-meta.v3.schema.json
-  s_c3ece772cfb1b0::t_f13bfe65991467 1-204
+  s_c3ece772cfb1b0::t_da477d5d2f3fa5 1-204
 offline/teamclaw-support-eval/scripts/build_batch_report.py
-  s_c3ece772cfb1b0::t_7df320bfdec675 1-160
+  s_c3ece772cfb1b0::t_283909ab6b0d7f 1-160
 offline/teamclaw-support-eval/scripts/validate_questions.py
-  s_c3ece772cfb1b0::t_ebd7a0b91bdc67 48-49,63-67,71-73,135-137,146-152,242-245,252
+  s_c3ece772cfb1b0::t_9498dd02e1c4f2 48-49,63-67,71-73,135-137,146-152,242-245,252
 offline/teamclaw-support-eval/tests/test_batch_report.py
-  s_c3ece772cfb1b0::t_c92b2705d0bd2d 1-85
+  s_c3ece772cfb1b0::t_858b17ea2172aa 1-85
 ---
 {
   "schema_version": "authorship/3.0.0",
