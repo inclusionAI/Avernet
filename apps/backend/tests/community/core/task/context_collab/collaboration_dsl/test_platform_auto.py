@@ -631,15 +631,19 @@ async def test_dsl_pump_pages_past_long_running_collets_and_isolates_errors(runt
     try:
         collets = []
         for i in range(5):
-            collet = await runtime.facade.create_product_collet(
-                profile.id,
-                f"objective {i}",
-                mode="platform_auto",
-                candidate_scope_binding=TEST_BINDING,
+            collets.append(
+                await runtime.facade.create_product_collet(
+                    profile.id,
+                    f"objective {i}",
+                    mode="platform_auto",
+                    candidate_scope_binding=TEST_BINDING,
+                )
             )
-            collets.append(collet)
-            # Finish each activation before seeding the next SQLite row.
+            # Each background activation must reach the DSL engine before the next
+            # Collet is created. This keeps the fixture's ID pages independent of
+            # scheduling or server timing instead of racing five activation tasks.
             await auto.drain()
+            assert not await auto.is_pending(collets[-1].id)
         identities = sorted(c.id for c in collets)
         driven = []
 

@@ -8,7 +8,7 @@ from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
 from ...errors import ContextCollabValidationError as Invalid
 from ...runtime_logging import (
-    runtime_logged,
+    runtime_logged_new,
     runtime_span,
     runtime_event,
     runtime_failure,
@@ -45,7 +45,7 @@ class PlatformAutoService(LifecycleBase):
         self._pump_after_ids = {}
         self._recover_lock = asyncio.Lock()
 
-    @runtime_logged
+    @runtime_logged_new
     async def create(
         self,
         profile_id,
@@ -100,7 +100,7 @@ class PlatformAutoService(LifecycleBase):
 
         task.add_done_callback(done)
 
-    @runtime_logged
+    @runtime_logged_new
     async def _pump(self, scope, limit):
         try:
             page_size = min(limit, 100)
@@ -222,7 +222,7 @@ class PlatformAutoService(LifecycleBase):
                 )
                 raise
 
-    @runtime_logged
+    @runtime_logged_new
     async def recover_due(self, now, limit):
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise Invalid("invalid pending-mode recovery batch limit")
