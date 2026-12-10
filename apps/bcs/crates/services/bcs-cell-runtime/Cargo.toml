@@ -13,12 +13,14 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 async-trait.workspace = true
+bcs-dist-model.workspace = true
 bcs-service-api.workspace = true
 futures.workspace = true
 http = "1"
 serde.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
