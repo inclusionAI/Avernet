@@ -1,0 +1,61 @@
+apps/backend/tests/corp/di/test_local_k8s_column.py
+  s_aab7ba168b66ee::t_1951fd4c6f0564 103
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  s_aab7ba168b66ee::t_1951fd4c6f0564 290-293,314
+docs/runbooks/simulator-daily-usage.md
+  s_aab7ba168b66ee::t_3f288a8c83ca1f 3-6,8,10,12-15,18,22,25,28,30-34
+docs/runbooks/simulator-feature-verification.md
+  s_aab7ba168b66ee::t_1951fd4c6f0564 634-635,639-659
+  s_aab7ba168b66ee::t_90d8c91fe52472 636-638
+apps/backend/tests/corp/di/test_simulator_browser_auth.py
+  s_aab7ba168b66ee::t_1951fd4c6f0564 1-182
+docs/runbooks/simulator-knowledge-agent-startup.md
+  s_aab7ba168b66ee::t_90d8c91fe52472 1-255
+simulator/modules/ecb/README.md
+  s_aab7ba168b66ee::t_90d8c91fe52472 7-9
+  s_aab7ba168b66ee::t_3f288a8c83ca1f 35-56,84-85,115,153-166
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/README.md
+  s_aab7ba168b66ee::t_1951fd4c6f0564 11,25-28,61-68
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/browser_identity.py
+  s_aab7ba168b66ee::t_1951fd4c6f0564 1-46
+simulator/tests/test_prepare_ecb_oss.py
+  s_aab7ba168b66ee::t_3f288a8c83ca1f 37,52
+simulator/scripts/help.sh
+  s_aab7ba168b66ee::t_3f288a8c83ca1f 360-363
+simulator/.simulator.conf.example
+  s_aab7ba168b66ee::t_5a740d4f3c37ef 183-189
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_aab7ba168b66ee::t_f1cf6411d80541 28,383
+simulator/modules/ecb/manifest/pod.yaml
+  s_aab7ba168b66ee::t_1954214b96c068 96
+simulator/profiles/README.md
+  s_aab7ba168b66ee::t_5d4d8910be5d19 29
+simulator/scripts/cluster-common.sh
+  s_aab7ba168b66ee::t_ed6a46eec4a801 1592-1595,1895-1901
+simulator/scripts/prepare-ecb-oss.py
+  s_aab7ba168b66ee::t_56c41958eb70f4 12,38-45
+simulator/tests/test_ecb_integration.py
+  s_aab7ba168b66ee::t_1205354233a20f 492-494
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6c0f81c18c174cbc6daaa7c420cdb7f81d6a8496",
+  "prompts": {},
+  "sessions": {
+    "s_aab7ba168b66ee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ecd-4c88-7b40-9647-697aa8b6d717",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1951fd4c6f0564": 9,
+    "t_3f288a8c83ca1f": 9,
+    "t_90d8c91fe52472": 11,
+    "t_e879bbe4009f3d": 9
+  }
+}
