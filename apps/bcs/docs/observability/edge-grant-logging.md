@@ -65,7 +65,7 @@ The log-only task scope does not authorize operations, alter network tracing,
 change business return values or add DB/network calls. It restores context on
 return/error/cancellation, isolates concurrent futures, and is not implicitly
 inherited by detached tasks. Background calls without context report `missing`.
-Both V1 route families and legacy create/accept/reject copy the existing
+The retained V1 friend-connections routes and legacy create/accept/reject copy the existing
 `HttpServerTraceId` into the awaited log-only scope and the DAL reads that scope.
 Thus extension-only ingress (without an ambient tracing provider) reaches actual
 writes, including approvals and revocations. The ingress ID takes precedence
@@ -74,6 +74,12 @@ ambient correlation. Raw `x-trace-id`/`traceparent` headers are never interprete
 here, and neither adapter nor DAL generates a replacement trace or span. A
 request with tracing disabled/no ingress identity and no ambient correlation
 therefore still reports `missing`; this is not an exporter or sampling change.
+
+Directed routes likewise only consume `HttpServerTraceId` selected by the shared
+HTTP tracing ingress; they do not generate a local ULID when it is absent.
+The shared V1 response middleware omits `traceId` without that extension, while
+`request_id` remains available for request correlation. No tracing provider,
+exporter, sampling or propagation policy is changed by this logging feature.
 
 ## Outcomes and limits
 

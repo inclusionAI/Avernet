@@ -129,3 +129,12 @@ Authorization: Bearer <provider_admin_token>
 | 500 | 内部处理失败 |
 
 错误的 code、message 和封装复用现有公共约定。查询失败不能返回 effective=false；非法历史记录应报错，不由管理接口自动修复。日志失败不改变已成功的业务结果。
+
+## 与好友接口的组合语义（2026-12-10）
+
+- 两次分别成功的 PUT A→B、PUT B→A 会自然形成派生好友，无需再调用好友申请/审批。两次 HTTP 请求不是一个原子操作；中间单向状态正常可见，未来 `/edges/bidirectional` 才提供单次双边事务入口。
+- 仅单向授权时，双方好友列表均不把对方列为 Bot 好友；补齐第二方向后双方列表显示，重复 PUT 不重复列出。
+- directed POST revoke 只撤销指定方向：Both 变成单向，好友列表不再显示，但反方向仍有效。
+- 好友 DELETE 是双方 default-profile 关系清除：只有一条也撤销，两条则一起撤销，没有则幂等无变化；仍沿用好友接口自身鉴权。不得添加“必须先是好友”的 Both 守卫。
+- 上述派生/删除不补造 Connect 审批历史；若只有一方向再发好友申请，仍按既有策略审批。历史已批准请求重放不恢复已撤销边。
+- 不撤销其它对端或非 default/rules 授权；Provider 管理和好友管理的不同入口权限保持原状。组合验证与最终验收见 [plan.md](plan.md) 和 [acceptance.md](acceptance.md)。

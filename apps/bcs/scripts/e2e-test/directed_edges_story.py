@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import urllib.error
 import urllib.parse
@@ -11,6 +12,7 @@ import urllib.request
 import uuid
 
 from provider_scope_story import Story
+from group_session_ws_probe import _gateway_principal_token
 
 
 class DirectedStory(Story):
@@ -59,6 +61,75 @@ class DirectedStory(Story):
         assert (result["outcome"], result["status"]) == (outcome, state), "incorrect mutation outcome"
         self.checks += 1
 
+    def friends(self, method, query, *, requests=False):
+        # The real V1 verifier authenticates the fixture owner. Unlike the
+        # Provider-only directed calls, this exercises managed-Bot ownership.
+        principal = _gateway_principal_token(
+            user_id=self.owner, username=self.owner, tenant="bcs-e2e",
+            signing_key=os.environ["AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE"],
+            issuer="gateway",
+        )
+        path = "/openapi/v1/collaboration/friend-connections"
+        if requests:
+            path += "/requests"
+        request = urllib.request.Request(self.base + path + "?" + urllib.parse.urlencode(query),
+            method=method, headers={"X-Avernet-Principal": principal})
+        try:
+            response = self.http.open(request, timeout=15)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            code, raw = response.code, response.read()
+        assert code == 200, f"friend {method}: expected 200, received {code}"
+        value = json.loads(raw)
+        assert value["code"] == 20000 and value.get("request_id"), "invalid friend envelope"
+        self.checks += 1
+        return value["data"]
+
+    def friend_rosters(self, a, b, expected):
+        for actor, peer in ((a, b), (b, a)):
+            page = self.friends("GET", {"actor_type": "bot", "actor_id": actor, "target_type": "bot"})
+            assert page["total"] == int(expected), "incorrect friend total after directed mutation"
+            actors = [item["actor"] for item in page["items"]]
+            assert actors == ([{"type": "bot", "id": peer}] if expected else []), "incorrect friend peer after directed mutation"
+            self.checks += 1
+
+    def delete_friend(self, actor, peer, expected):
+        result = self.friends("DELETE", {"actor_type": "bot", "actor_id": actor,
+            "target_actor_type": "bot", "target_actor_id": peer})
+        assert result["deleted"] is expected, "incorrect friend delete transition"
+        self.checks += 1
+
+    def friend_interop(self, p, a, b):
+        # Both directions were established using Provider PUT, never Connect.
+        for actor in (a, b):
+            page = self.friends("GET", {"actor_type": "bot", "actor_id": actor,
+                "direction": "all"}, requests=True)
+            assert page["total"] == 0 and page["items"] == [], "directed grants fabricated approval history"
+            self.checks += 1
+        self.delete_friend(a, b, True)
+        self.effective(p, a, b, False)
+        self.effective(p, b, a, False)
+        self.friend_rosters(a, b, False)
+        self.delete_friend(a, b, False)
+        # Outgoing-only and incoming-only grants must both be cancellable by
+        # either endpoint's owner, despite neither roster showing a friend.
+        for source, target in ((a, b), (b, a)):
+            for actor, peer in ((a, b), (b, a)):
+                self.change("PUT", p, source, target, "reactivated", "approved")
+                self.effective(p, source, target, True)
+                self.effective(p, target, source, False)
+                self.friend_rosters(a, b, False)
+                self.delete_friend(actor, peer, True)
+                self.effective(p, a, b, False)
+                self.effective(p, b, a, False)
+                self.friend_rosters(a, b, False)
+                self.delete_friend(actor, peer, False)
+        # Restore the prior state so the existing retirement scenario is kept.
+        self.change("PUT", p, a, b, "reactivated", "approved")
+        self.change("PUT", p, b, a, "reactivated", "approved")
+        self.friend_rosters(a, b, True)
+
     def run(self):
         self.request("POST", "/me/ensure-human", {})
         for _ in range(2):
@@ -91,14 +162,19 @@ class DirectedStory(Story):
         assert overridden == normal, "request env overrode the server environment"
         self.checks += 1
         self.effective(p, b, a, False)
+        self.friend_rosters(a, b, False)
         self.change("PUT", p, a, b, "unchanged", "approved")
         self.change("PUT", p, b, a, "created", "approved")
+        self.friend_rosters(a, b, True)
         self.change("POST", p, a, b, "revoked", "revoked")
         self.effective(p, a, b, False)
         self.effective(p, b, a, True)
+        self.friend_rosters(a, b, False)
         self.change("POST", p, a, b, "unchanged", "revoked")
         self.change("PUT", p, a, b, "reactivated", "approved")
         self.effective(p, a, b, True)
+        self.friend_rosters(a, b, True)
+        self.friend_interop(p, a, b)
         # Provider retirement preserves runtime edges; revoke must still be usable.
         for provider, bot in self.bots:
             if bot["bot_uuid"] == b:

@@ -12,16 +12,6 @@ pub(crate) fn router() -> Router<ApiState> {
     Router::new()
         .route("/api/v1/collaboration/edges/directed/{from_bot_id}/{to_bot_id}", get(query).put(grant))
         .route("/api/v1/collaboration/edges/directed/{from_bot_id}/{to_bot_id}/revoke", post(revoke))
-        .route_layer(axum::middleware::from_fn(with_directed_trace))
-}
-
-/// Local deployments may have no tracing exporter. Select one ingress ID here,
-/// before extraction and envelope scoping; service and DAL only propagate it.
-async fn with_directed_trace(mut request: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
-    if request.extensions().get::<HttpServerTraceId>().is_none() {
-        request.extensions_mut().insert(HttpServerTraceId(ulid::Ulid::new().to_string()));
-    }
-    super::common::with_response_trace_id(request, next).await
 }
 
 #[derive(Serialize)]

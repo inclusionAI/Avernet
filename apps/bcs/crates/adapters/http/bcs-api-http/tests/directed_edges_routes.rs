@@ -27,7 +27,7 @@ impl RegisterService for NoRegister {
     async fn register_bot(&self, _: RegisterBot) -> Result<BotRegistration, ApplicationError> { Err(ApplicationError::internal("unused")) }
 }
 #[derive(Default)]
-struct FixtureService(Mutex<Vec<(DirectedEdgeAction, String, String)>>);
+struct FixtureService(Mutex<Vec<(DirectedEdgeAction, String, Option<String>)>>);
 #[async_trait]
 impl DirectedEdgeService for FixtureService {
     async fn execute(&self, request: DirectedEdgeRequest, action: DirectedEdgeAction) -> Result<DirectedEdgeResult, ApplicationError> {
@@ -38,7 +38,7 @@ impl DirectedEdgeService for FixtureService {
         let context = bcs_edge_log_context::current_edge_log_context();
         assert_ne!(context.request_id(), "missing");
         assert_eq!(context.subject, None); // Only application authentication sets the Provider.
-        self.0.lock().unwrap().push((action, context.request_id().into(), context.trace_id.unwrap()));
+        self.0.lock().unwrap().push((action, context.request_id().into(), context.trace_id));
         let (state, outcome) = match action {
             DirectedEdgeAction::Get => (DirectedEdgeState::Revoked, None),
             DirectedEdgeAction::Grant => (DirectedEdgeState::Approved, Some(DirectedEdgeOutcome::Created)),
@@ -61,7 +61,9 @@ async fn call(app: &axum::Router, method: &str, target: &str, token: Option<&str
     request.extensions_mut().insert(HttpServerTraceId("trace-from-ingress".into()));
     let response = app.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status().as_u16(), status);
-    serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap()
+    let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(body["traceId"], "trace-from-ingress");
+    body
 }
 #[tokio::test]
 async fn provider_routes_are_bodyless_and_do_not_require_gateway_principal() {
@@ -81,7 +83,7 @@ async fn provider_routes_are_bodyless_and_do_not_require_gateway_principal() {
     assert_eq!(get["traceId"], "trace-from-ingress");
     let calls = service.0.lock().unwrap();
     assert_eq!(calls.len(), 3);
-    assert!(calls.iter().all(|(_, _, trace)| trace == "trace-from-ingress"));
+    assert!(calls.iter().all(|(_, _, trace)| trace.as_deref() == Some("trace-from-ingress")));
 }
 #[tokio::test]
 async fn authentication_and_storage_failures_cannot_be_misreported_as_false() {
@@ -99,14 +101,30 @@ async fn authentication_and_storage_failures_cannot_be_misreported_as_false() {
 }
 
 #[tokio::test]
-async fn generates_one_trace_at_ingress_when_no_exporter_is_configured() {
+async fn absent_ingress_trace_is_not_fabricated_and_request_id_is_preserved() {
     let service = Arc::new(FixtureService::default());
     let app = app(Some(service.clone()));
-    let response = app.oneshot(Request::builder().uri("/api/v1/collaboration/edges/directed/A/B")
-        .header("Authorization", "Bearer fixture-admin").body(Body::empty()).unwrap()).await.unwrap();
-    assert_eq!(response.status().as_u16(), 200);
-    let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    for method in ["GET", "PUT", "POST"] {
+        let target = if method == "POST" { "B/revoke" } else { "B" };
+        for (token, status) in [(Some("fixture-admin"), 200), (None, 401),
+            (Some("invalid"), 401)] {
+            let mut request = Request::builder().method(method)
+                .uri(format!("/api/v1/collaboration/edges/directed/A/{target}"))
+                .header("x-request-id", "request-without-trace")
+                // Raw caller headers must not become trusted ingress identity.
+                .header("x-trace-id", "caller-supplied-id")
+                .header("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
+            if let Some(token) = token {
+                request = request.header("Authorization", format!("Bearer {token}"));
+            }
+            let response = app.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(response.status().as_u16(), status);
+            let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+            assert!(body.get("traceId").is_none());
+            assert_eq!(body["request_id"], "request-without-trace");
+        }
+    }
     let calls = service.0.lock().unwrap();
-    assert_eq!(body["traceId"].as_str().unwrap(), calls[0].2);
-    assert_ne!(calls[0].2, "missing");
+    assert_eq!(calls.len(), 3);
+    assert!(calls.iter().all(|(_, request_id, trace)| request_id == "request-without-trace" && trace.is_none()));
 }
