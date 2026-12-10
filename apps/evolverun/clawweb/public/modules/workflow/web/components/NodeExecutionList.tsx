@@ -527,7 +527,7 @@ function NodeDetailPanel({
         </>
       )}
       {(node.executor_type === 'notification' || workflowSpec?.nodes.some((specNode) => specNode.id === node.node_id && specNode.executor.type === 'notification')) && (
-        <NotificationNodeDetails flowId={flowId} nodeId={node.node_id} />
+        <NotificationNodeDetails node={node} />
       )}
       {node.executor_type === 'aistudio-train' ? (
         <AIStudioTrainWatchCard

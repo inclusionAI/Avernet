@@ -1,5 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
-import { readOnlyJson } from './read-only-json'
+import type { NodeExecution } from '@avernet/clawweb-shared/web/types'
 
 export type NotificationDeliveryStatus = 'pending' | 'sending' | 'accepted' | 'partial' | 'rejected' | 'unknown'
 export interface NotificationRecipient { targetType: 'user' | 'group'; targetId: string; name: string }
@@ -30,16 +29,10 @@ export interface WorkflowNotification {
   createdAt: number
   deliveries: NotificationDelivery[]
 }
-export interface WorkflowNotificationsResponse { notifications: WorkflowNotification[] }
-export interface WorkflowNotificationResponse { notification: WorkflowNotification }
-
-export const workflowNotificationsKey = (flowId: string) => ['workflow-notifications', flowId] as const
-export const workflowNotificationKey = (id: string) => ['workflow-notification', id] as const
-
 const targetIdentity = (target: { targetType: string; targetId: string }) => JSON.stringify([target.targetType, target.targetId])
 const hasDuplicates = (values: string[]) => new Set(values).size !== values.length
 
-// A malformed successful HTTP response is an error, never an empty notification list.
+// Reject malformed or contradictory saved output rather than displaying partial evidence.
 function assertNotification(value: WorkflowNotification): void {
   if (!value || typeof value.notificationId !== 'string' || typeof value.flowId !== 'string'
     || typeof value.nodeId !== 'string' || typeof value.workflowId !== 'string'
@@ -67,30 +60,26 @@ function assertNotification(value: WorkflowNotification): void {
   }
 }
 
-/** Both the run tab and node expansion read the same persisted business records. No browser writes. */
-export function useWorkflowNotifications(flowId: string) {
-  return useQuery({
-    queryKey: workflowNotificationsKey(flowId),
-    queryFn: async ({ signal }) => {
-      const result = await readOnlyJson<WorkflowNotificationsResponse>(`/api/runs/${encodeURIComponent(flowId)}/notifications`, signal)
-      if (!Array.isArray(result?.notifications)) throw new Error('通知列表响应格式无效')
-      result.notifications.forEach(assertNotification)
-      if (result.notifications.some(item => item.flowId !== flowId)) throw new Error('通知运行关联无效')
-      return result
-    },
-    enabled: !!flowId, retry: false, staleTime: 5000,
-  })
-}
+export type NodeNotificationOutput =
+  | { status: 'recorded'; notification: WorkflowNotification }
+  | { status: 'missing' | 'invalid' }
 
-export function useWorkflowNotification(id: string) {
-  return useQuery({
-    queryKey: workflowNotificationKey(id),
-    queryFn: async ({ signal }) => {
-      const result = await readOnlyJson<WorkflowNotificationResponse>(`/api/notifications/${encodeURIComponent(id)}`, signal)
-      assertNotification(result?.notification)
-      if (result.notification.notificationId !== id) throw new Error('通知关联无效')
-      return result
-    },
-    enabled: !!id, retry: false, staleTime: 5000,
-  })
+/** The tracker saves executor result.result directly in node_executions.output_json. No extra reads. */
+export function readNodeNotification(node: Pick<NodeExecution, 'flow_id' | 'node_id' | 'output_json'>): NodeNotificationOutput {
+  if (!node.output_json) return { status: 'missing' }
+  try {
+    const output: unknown = JSON.parse(node.output_json)
+    if (output && typeof output === 'object' && '_truncated' in output && output._truncated === true) {
+      return { status: 'invalid' }
+    }
+    if (!output || typeof output !== 'object' || !('notification' in output) || output.notification == null) {
+      return { status: 'missing' }
+    }
+    const notification = output.notification as WorkflowNotification
+    assertNotification(notification)
+    if (notification.flowId !== node.flow_id || notification.nodeId !== node.node_id) return { status: 'invalid' }
+    return { status: 'recorded', notification }
+  } catch {
+    return { status: 'invalid' }
+  }
 }
