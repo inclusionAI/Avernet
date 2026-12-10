@@ -1,0 +1,22 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md
+  h_059e888e5e4e82 111,130,132
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/contracts.py
+  h_059e888e5e4e82 64
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/policy.py
+  h_059e888e5e4e82 13
+apps/backend/tests/community/core/task/context_collab/test_harness_policy.py
+  h_059e888e5e4e82 54,62
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_harness_work_messages.py
+  h_059e888e5e4e82 57-58,62,98,115,130,172,187,228,252,266,278,295,311,342,357,366-368,370,376-379,390,415-416
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b8e61732c124e6b691589d07572ddf6cdf333318",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
