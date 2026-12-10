@@ -572,13 +572,47 @@ impl ConnectService for DbConnectService {
         query: FriendListQuery,
     ) -> ServiceResult<FriendEntriesPage> {
         let page = self.edge_grants.list_friends_paginated(actor, &self.env, query).await?;
-        let items = page.items.into_iter().map(|id| FriendListEntry {
-            kind: actor_kind_of(&id),
-            actor_id: id,
-            name: None,
-            summary: None,
-            is_online: false,
-        }).collect();
+        let ids = page.items;
+        // Display enrichment is best-effort: a registry or user-directory
+        // failure must not turn a readable friend page into an error. One
+        // batched registry read covers the whole page; only ids absent from
+        // that read fall back to the per-actor resolver.
+        let mut names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        if let Some(registry) = self.collaboration_registry.as_ref() {
+            match registry.try_get_many(&ids).await {
+                Ok(rows) => {
+                    for row in rows {
+                        if let Some(name) = row.capabilities.name.as_deref() {
+                            let name = name.trim();
+                            if !name.is_empty() {
+                                names.insert(row.bot_uuid, name.to_string());
+                            }
+                        }
+                    }
+                }
+                Err(error) => {
+                    warn!(
+                        error = %error,
+                        env = %self.env,
+                        "friend list registry enrichment failed; falling back to per-actor lookup"
+                    );
+                }
+            }
+        }
+        let mut items = Vec::with_capacity(ids.len());
+        for id in ids {
+            let name = match names.remove(&id) {
+                Some(name) => Some(name),
+                None => self.resolve_actor_display_name(&id).await,
+            };
+            items.push(FriendListEntry {
+                kind: actor_kind_of(&id),
+                actor_id: id,
+                name,
+                summary: None,
+                is_online: false,
+            });
+        }
         Ok(FriendEntriesPage { items, total: page.total })
     }
 

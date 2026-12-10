@@ -147,6 +147,43 @@ use super::*;
         assert!(svc.list_friends("human_1").await.expect("human friends").is_empty());
     }
     #[tokio::test]
+    async fn friend_page_enriches_names_without_a_registry() {
+        let (eg, pp, rq, bc, db) = assemble().await;
+        seed_bot(&db, "x:name", "protected", "protected", "OPEN", "online", Some("85020")).await;
+        let svc = service_with_departments(
+            &eg,
+            &pp,
+            &rq,
+            &bc,
+            Arc::new(FixedNickUserDirectoryPlugin { nick: "Alice".to_string() }),
+        );
+        svc.create_connect("human_1", "x:name", None, None).await.unwrap();
+
+        // Human peers resolve through the user directory when the registry
+        // cannot provide a row (the fallback path in production).
+        let humans = svc
+            .list_friends_paginated("x:name", FriendListQuery {
+                target_type: Some(ActorKind::Human), offset: 0, limit: 10,
+            })
+            .await
+            .unwrap();
+        assert_eq!(humans.items.len(), 1);
+        assert_eq!(humans.items[0].actor_id, "human_1");
+        assert_eq!(humans.items[0].name.as_deref(), Some("Alice"));
+
+        // Bot peers resolve through the bot config fallback.
+        let bots = svc
+            .list_friends_paginated("human_1", FriendListQuery {
+                target_type: Some(ActorKind::Bot), offset: 0, limit: 10,
+            })
+            .await
+            .unwrap();
+        assert_eq!(bots.items.len(), 1);
+        assert_eq!(bots.items[0].actor_id, "x:name");
+        assert_eq!(bots.items[0].name.as_deref(), Some("x:name"));
+    }
+
+    #[tokio::test]
     async fn friend_page_service_preserves_single_edge_and_propagates_store_errors() {
         let (eg, pp, rq, bc, db) = assemble().await;
         seed_bot(&db, "x:paged", "protected", "protected", "OPEN", "online", Some("85020")).await;
