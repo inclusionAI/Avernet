@@ -1,0 +1,25 @@
+CONTEXT-MAP.md
+  s_2217956342ecbd::t_2371b7396069f1 20
+apps/backend/README.md
+  s_2217956342ecbd::t_2371b7396069f1 9,63-64
+apps/backend/docs/agents/existing-knowledge.md
+  s_2217956342ecbd::t_2371b7396069f1 128
+apps/backend/tests/README.md
+  s_2217956342ecbd::t_2371b7396069f1 1-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "632ba105c99d58d20f3719400242fbf16e313e99",
+  "prompts": {},
+  "sessions": {
+    "s_2217956342ecbd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24a45-e632-7711-859a-3e2f414a8346",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
