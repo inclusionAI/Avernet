@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # Reviewed flat focused-module allowance; the history of increments is
 # documented below disk_digest.
-FLAT_FILE_BUDGET = 351
+FLAT_FILE_BUDGET = 352
 
 
 def _artifact_paths() -> list[Path]:
@@ -166,6 +166,8 @@ def disk_digest() -> str | None:
     # The C-wave preprod feature-gap runner adds one focused module for the
     # read-only route/observability executor, growing the reviewed allowance
     # from 350 to exactly 351.
+    # The preprod log observer adds one focused adapter module, growing the
+    # reviewed allowance from 351 to exactly 352.
     # R1 tolerant aperture (2026-10-31): a budget breach must not poison
     # package import (pytest collection, --help, read-only probes). The
     # budget gate closes fail-closed at Run time in process_digest().

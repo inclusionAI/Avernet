@@ -79,6 +79,7 @@ from .pool import (
 from .prepare import prepare_run
 from .probe import http_probe, ws_probe
 from .profile import ConfigError, fingerprint, load, require_resolved
+from .preprod_log_observer import execute_preprod_log_observation
 from .provider_owner_dual_case_run import dual_provider_owner_case_run
 from .provider_publishes.dual_case_run import dual_provider_publishes_case_run
 from .provider_subbots_case_run import dual_provider_subbots_case_run
@@ -167,7 +168,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         profile = None
         metadata_probe = args.command == "probe" and args.probe_action == "db-metadata"
-        commands_without_profile = {"release", "context", "local-run",
+        commands_without_profile = {"preprod-log-observe",
+                                     "release", "context", "local-run",
                                      "local-trust-run", "local-file-setup",
                                      *CASE_COMMANDS,
                                      "docker-binding-review", *LOCAL_STORY_COMMANDS}
@@ -192,6 +194,32 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "docker-binding-review":
             report = review_docker_binding_file(args.binding)
             rc = 0 if report["ready_to_execute"] else 2
+        elif args.command == 'preprod-log-observe':
+            if args.allow_log_read is not True:
+                raise ConfigError('preprod-log-observe requires --allow-log-read')
+            if not ((args.trace_id or args.request_id) and not (args.trace_id and args.request_id)):
+                raise ConfigError('preprod-log-observe requires exactly one of --trace-id and --request-id')
+            from .preprod_log_observer import PreProdLogRequest
+            request = PreProdLogRequest(
+                environment=args.environment, app_name=args.app_name, source=args.source,
+                trace_id=args.trace_id, request_id=args.request_id,
+                start_time=args.start_time, end_time=args.end_time,
+                limit=args.limit, page_size=args.page_size,
+                must_contain=tuple(args.must_contain),
+                must_not_contain=tuple(args.must_not_contain),
+                min_matches=args.min_matches, timeout_seconds=args.timeout_seconds,
+                region=args.region, logstore=args.logstore,
+                machine_ip=args.machine_ip, log_path=args.log_path,
+            )
+            report = execute_preprod_log_observation(
+                request, state_dir=args.state_dir, run_id=args.run_id,
+                confirm_run_id=args.confirm_run_id,
+            )
+            args.state_dir.mkdir(parents=True, exist_ok=True)
+            output_path = args.output or args.state_dir / 'preprod-log-observation.json'
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n')
+            rc = 0 if report.get('status') == 'PASS' else 2
         elif args.command == 'retained-observ-ws':
             report = observe_retained(profile, state_dir=args.state_dir, run_id=args.run_id,
                 case_id=args.case, observation_id=args.observation_id,
