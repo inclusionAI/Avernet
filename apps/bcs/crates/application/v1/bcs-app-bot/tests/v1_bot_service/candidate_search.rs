@@ -52,7 +52,6 @@ async fn ownership_denial_precedes_provider_hydration() {
     let service = BotServiceImpl::new(
         control_plane,
         Arc::new(NoopBotRegistryCoreService),
-        Arc::new(NoopFriendCoreService),
         Arc::new(NoopConnectService),
         Arc::new(RecordingCandidateSearch::empty()),
         BotServiceConfig { env },
@@ -120,7 +119,6 @@ async fn search_candidates_reads_approved_edges_for_human_and_managed_bot_perspe
     let service = BotServiceImpl::new(
         control_plane,
         registry,
-        Arc::new(FriendCore::memory()),
         connect.clone(),
         candidate_search.clone(),
         BotServiceConfig { env: env.clone() },
@@ -281,7 +279,7 @@ async fn search_candidates_falls_back_to_names_with_an_empty_worker_profile() {
     let candidate_search: Arc<dyn BotCandidateSearchCoreService> = Arc::new(
         BotCandidateSearchCore::new(
             registry.clone(),
-            Arc::new(NoopFriendCoreService),
+            Arc::new(bcs_test_support::NoopEdgeGrantRepo),
             Arc::new(EmptyWorkerProfileCoreService),
             0.0,
         )
@@ -291,7 +289,6 @@ async fn search_candidates_falls_back_to_names_with_an_empty_worker_profile() {
     let service = BotServiceImpl::new(
         control_plane,
         registry,
-        Arc::new(NoopFriendCoreService),
         connect.clone(),
         candidate_search,
         BotServiceConfig { env: env.clone() },
@@ -360,7 +357,6 @@ async fn search_candidates_empty_queries_skip_friend_reads_and_the_core() {
     let service = BotServiceImpl::new(
         control_plane,
         registry,
-        Arc::new(FriendCore::memory()),
         connect.clone(),
         candidate_search.clone(),
         BotServiceConfig {
@@ -440,7 +436,6 @@ async fn search_candidates_preserves_name_fallback_order_and_omits_semantic_enri
     let service = BotServiceImpl::new(
         control_plane,
         registry,
-        Arc::new(FriendCore::memory()),
         connect.clone(),
         candidate_search.clone(),
         BotServiceConfig {
@@ -531,7 +526,6 @@ async fn search_candidates_maps_core_empty_query_mode_without_enrichment() {
     let service = BotServiceImpl::new(
         control_plane,
         registry,
-        Arc::new(FriendCore::memory()),
         Arc::new(NoopConnectService),
         candidate_search,
         BotServiceConfig {
@@ -588,7 +582,6 @@ async fn search_candidates_never_projects_human_hits_as_physical_bots() {
     let service = BotServiceImpl::new(
         control_plane,
         registry,
-        Arc::new(FriendCore::memory()),
         Arc::new(NoopConnectService),
         candidate_search,
         BotServiceConfig {
@@ -631,7 +624,6 @@ async fn search_candidates_denies_other_perspectives_before_any_friend_read() {
     let service = BotServiceImpl::new(
         control_plane,
         registry,
-        Arc::new(FriendCore::memory()),
         connect.clone(),
         candidate_search.clone(),
         BotServiceConfig {
@@ -706,7 +698,6 @@ async fn list_and_search_agree_on_friend_markers() {
     let service = BotServiceImpl::new(
         control_plane,
         registry,
-        Arc::new(FriendCore::memory()),
         connect.clone(),
         candidate_search.clone(),
         BotServiceConfig {

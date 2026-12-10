@@ -1,7 +1,6 @@
 import { PageHeader } from '@/components/Common/PageHeader';
 import { ComputeConfigForm } from '@/components/agentswarm/ComputeConfigForm';
 import {
-  createNewAgentRef,
   findDefinitionCollisionsLive,
   referenceExistingDefinition,
   resolveRosterRefs,
@@ -31,8 +30,11 @@ const BASE = '/agent-compute';
 
 const emptyDraft = (): ComputeDraft => ({
   goal: '',
-  // One blank entry to start from; it is saved as a definition at submit.
-  refs: [createNewAgentRef({ kind: 'bot' })],
+  // Start with no roster entry. Seeding a blank one meant every new run opened
+  // with an agent nobody asked for, and the operator's first action was always
+  // to remove it. The form renders its own empty state with an "add agent"
+  // action, and a submit with no agents is refused by `validateDraft`.
+  refs: [],
   identityBotId: undefined,
 });
 

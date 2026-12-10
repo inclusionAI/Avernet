@@ -168,8 +168,6 @@ const BotWorkshopPage: React.FC = () => {
                       canEnterDetail={workshop.canEnterDetail}
                       onConversation={workshop.openConversation}
                       canOpenConversation={workshop.canOpenConversation}
-                      onHealthCheck={workshop.openHealthCheck}
-                      getHealthCheckAvailability={workshop.getHealthCheckAvailability}
                       onOpenLogs={showBotLogs ? workshop.openLogs : undefined}
                       getLogAction={showBotLogs ? workshop.logActionFor : undefined}
                       onOpenTaskInstances={workshop.openTaskInstances}
@@ -278,6 +276,7 @@ const BotWorkshopPage: React.FC = () => {
           internalStatus={publishProgress?.internalStatus}
           userId={workshop.currentUserId}
           onRollbackSuccess={() => void workshop.retry()}
+          onRestartPublish={() => { setPublishProgress(undefined); void workshop.retry(); }}
           onClose={() => setPublishProgress(undefined)}
         />
         <ContainerInstancesModal

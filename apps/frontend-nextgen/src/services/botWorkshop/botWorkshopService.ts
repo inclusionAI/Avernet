@@ -374,6 +374,8 @@ export const botWorkshopService = {
   async refetchEngine(id: string) {
     await refetchBotEngine(id);
   },
+  // restart_publish 已从 BotCard 管理动作迁出；发布单 per-record 菜单（useBotPublicationMenu）
+  // 直接调 botEditorService.restartLifecycle，本服务不再封装 restartPublish。
   async enableService(id: string) {
     await upgradeBotToService(id);
   },

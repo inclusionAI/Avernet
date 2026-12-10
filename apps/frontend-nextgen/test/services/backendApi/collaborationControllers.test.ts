@@ -1,6 +1,7 @@
 import * as chatController from '@/services/backendApi/chat/chatMessageController';
 import * as channelBindingController from '@/services/backendApi/collaboration/channelBindingController';
 import * as botController from '@/services/backendApi/collaboration/collaborationBotController';
+import * as friendConnectionController from '@/services/backendApi/collaboration/collaborationFriendConnectionController';
 import * as groupController from '@/services/backendApi/collaboration/collaborationGroupController';
 import * as invitationController from '@/services/backendApi/collaboration/collaborationInvitationController';
 import * as publicationController from '@/services/backendApi/collaboration/collaborationPublicationController';
@@ -432,29 +433,18 @@ describe('managed collaboration bot controller', () => {
     });
   });
 
-  it('lists Human actor friendships without injecting a second user_id', async () => {
-    backendRequest.mockResolvedValue({ code: 20000, data: { items: [], total: 0 }, request_id: 'r' });
+  it('creates a friendship connection request against the retained friend-connections endpoint', async () => {
+    backendRequest.mockResolvedValue({ code: 20100, data: { request_ids: ['r1'], edge_ids: [], status: 'pending', auto_accepted: false }, request_id: 'r' });
     const signal = new AbortController().signal;
 
-    await botController.listBotFriendships('human_900003', { offset: 0, limit: 100 }, signal);
-
-    expect(backendRequest).toHaveBeenCalledWith('/openapi/v1/collaboration/bots/human_900003/friendships', {
-      method: 'GET',
-      params: { offset: 0, limit: 100 },
-      injectUserId: false,
+    await friendConnectionController.createFriendConnectionRequest(
+      { from_actor: { type: 'human', id: '900003' }, to_actor: { type: 'bot', id: 'bot-1' } },
       signal,
-    });
-  });
+    );
 
-  it('creates a Human to Bot friend request with the target Bot in the body', async () => {
-    backendRequest.mockResolvedValue({ code: 20100, data: { request_id: 'r1', state: 'pending' }, request_id: 'r' });
-    const signal = new AbortController().signal;
-
-    await botController.createBotFriendRequest('human_900003', { to_bot_uuid: 'bot-1' }, signal);
-
-    expect(backendRequest).toHaveBeenCalledWith('/openapi/v1/collaboration/bots/human_900003/friend-requests', {
+    expect(backendRequest).toHaveBeenCalledWith('/openapi/v1/collaboration/friend-connections/requests', {
       method: 'POST',
-      data: { to_bot_uuid: 'bot-1' },
+      data: { from_actor: { type: 'human', id: '900003' }, to_actor: { type: 'bot', id: 'bot-1' } },
       injectUserId: false,
       signal,
     });

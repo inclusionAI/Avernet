@@ -54,16 +54,6 @@ jest.mock('@/services/botWorkshop/botManagementActionService', () => ({
     }),
   },
 }));
-jest.mock('@/services/botHealthCheck', () => ({
-  botHealthCheckService: {
-    toTarget: jest.fn((bot: { id: string }) => ({
-      botId: bot.id,
-      userId: 'u1',
-      context: { entityId: 'e1' },
-    })),
-    resolveAvailability: jest.fn(() => ({ visible: true, enabled: true })),
-  },
-}));
 
 const mockedIdentity = useBotWorkshopRequestIdentity as jest.MockedFunction<typeof useBotWorkshopRequestIdentity>;
 const mockedSpaceContext = useSpaceContext as jest.MockedFunction<typeof useSpaceContext>;
@@ -290,23 +280,6 @@ it('从列表进入编辑页时携带列表 display_state 映射出的运行阶�
   );
 });
 
-it('点击健康检查时导航到独立健康检查页面', async () => {
-  mockedIdentity.mockReturnValue({ ready: true, loading: false, error: undefined });
-  mockedList.mockResolvedValue({ items: [], page: 1, pageSize: 20, warnings: [] });
-
-  const { result } = renderHook(() => useBotWorkshop());
-  const bot = {
-    id: 'bot-1',
-    name: '测试 Bot',
-    runtime: { engine: 'openclaw', visibleInOpenCore: true },
-    harnessContext: { entityId: 'e1' },
-  } as unknown as BotDomain;
-
-  result.current.openHealthCheck(bot);
-
-  await waitFor(() => expect(history.push).toHaveBeenCalledWith('/bot-workshop/health-check?id=bot-1'));
-});
-
 it('后端授予 chat 时无需 edit 也可进入 Bot 会话', () => {
   mockedIdentity.mockReturnValue({ ready: true, loading: false, error: undefined, userId: 'u2' });
   mockedList.mockResolvedValue({ items: [], page: 1, pageSize: 20, warnings: [] });
@@ -502,6 +475,10 @@ it('点击对话时跳转到用户单聊并展开对应 Bot', () => {
   expect(state.expandedBotSectionKey['bot-1:2088']).toBe('mine');
   expect(state.selectedBotSessionId).toBeNull();
 });
+
+// restart_publish 已迁出 BotCard 管理动作（改由发布单 per-record 菜单承载「重新发布」，
+// 见 useBotPublicationMenu.restartPublish.test.tsx）；runAction('restart_publish') 不再
+// 从 BotCard 触发，原 Service 提交测试随之移除。
 
 it('删除失败优先展示后端返回的明确错误信息', async () => {
   mockedIdentity.mockReturnValue({ ready: true, loading: false, error: undefined });

@@ -317,48 +317,13 @@ pub trait BotRepoPort: Send + Sync {
         name: &str,
         bot_uuid: &str,
         cooperatable_only: bool,
-        friend_uuids: &std::collections::HashSet<String>,
         offset: usize,
         limit: usize,
-    ) -> (Vec<(RegisteredBot, bool)>, usize) {
-        let bots = self.list_all_bots().await;
-        let name_lower = name.to_lowercase();
-
-        let filtered: Vec<(RegisteredBot, bool)> = bots
-            .into_iter()
-            .filter(|b| b.bot_uuid != bot_uuid)
-            .filter(|b| {
-                if !name.is_empty() {
-                    b.capabilities
-                        .name
-                        .as_ref()
-                        .map(|n| n.to_lowercase().contains(&name_lower))
-                        .unwrap_or(false)
-                } else {
-                    true
-                }
-            })
-            .filter_map(|b| {
-                let is_friend = friend_uuids.contains(&b.bot_uuid);
-                let vis = b.capabilities.visibility.as_str();
-                if cooperatable_only {
-                    if vis == "public" || is_friend {
-                        Some((b, is_friend))
-                    } else {
-                        None
-                    }
-                } else if vis == "public" || vis == "protected" {
-                    Some((b, is_friend))
-                } else {
-                    None
-                }
-            })
-            .collect();
-
-        let total = filtered.len();
-        let page = filtered.into_iter().skip(offset).take(limit).collect();
-
-        (page, total)
+    ) -> ServiceResult<(Vec<(RegisteredBot, bool)>, usize)> {
+        let _ = (name, bot_uuid, cooperatable_only, offset, limit);
+        Err(crate::types::ServiceError::InternalError(
+            "edge-owned Bot discovery is not configured".into(),
+        ))
     }
 
     async fn unregister(&self, bot_id: &str) -> bool;

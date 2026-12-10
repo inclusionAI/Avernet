@@ -7,6 +7,7 @@ import type { BotRuntime, ResolvedBotTarget } from "@avernet/clawweb-shared/serv
 import { SessionRecoveryTaskRepository, type RecoveryArtifactStore } from "../../../../repositories/repair/session-recovery-task-repository.js";
 import { AgentToolCallRepository } from "../../../../repositories/repair/agent-tool-call-repository.js";
 import { SessionRecoveryTaskService } from "../task-service.js";
+import { RECOVERY_NO_RECOVERY_REASONS } from "../task-contracts.js";
 import { SessionRecoveryAgentService, recoveryTargetSnapshot } from "../agent-service.js";
 import { logRepairEvent } from "../../common/logging.js";
 vi.mock("../../common/logging.js", async importOriginal => ({
@@ -112,7 +113,7 @@ it("compacts only bootstrap index excerpts, preserving audit, evidence reference
   const read = vi.fn().mockResolvedValue(result);
   (agent as any).deps.trajectory = { read };
   const receipts = [];
-  for (let i = 0; i < 3; i++) receipts.push(await agent.trajectoryRead((await tasks.find(ack.task_id))!, {
+  for (let i = 0; i < 65; i++) receipts.push(await agent.trajectoryRead((await tasks.find(ack.task_id))!, {
     clientRequestId: `index-${i}`, purpose: "observe", offset: 0,
   }));
   const task = (await tasks.find(ack.task_id))!;
@@ -122,13 +123,16 @@ it("compacts only bootstrap index excerpts, preserving audit, evidence reference
   expect(await agent.verify(task.taskId, task.execution!.executionId, ticket, true)).not.toHaveProperty("trajectoryIndexReads");
   const normalReadQueries = queries.mock.calls.length; queries.mockClear();
   const saved = await agent.verify(task.taskId, task.execution!.executionId, ticket, true, true), before = structuredClone(saved);
-  expect(saved.trajectoryIndexReads).toHaveLength(3);
+  expect(saved.trajectoryIndexReads).toHaveLength(65);
   expect(queries).toHaveBeenCalledTimes(normalReadQueries); queries.mockClear();
   const bootstrap = await agent.bootstrap(saved);
   expect(queries).not.toHaveBeenCalled();
   expect(bootstrap.task).not.toHaveProperty("trajectoryIndexReads");
   expect(bootstrap.task.evidence.map(item => item.evidence_id)).toEqual(saved.evidence.map(item => item.evidence_id));
   const first = bootstrap.task.evidence.find(item => item.tool_call_id === receipts[0].toolCallId)!;
+  expect(bootstrap.task.timeline.some(event => event.event_id === receipts[0].toolCallId)).toBe(false);
+  expect(first.recorded_at_ms).toBe((receipts[0].result as any).recorded_at_ms);
+
   for (const receipt of receipts.slice(1)) {
     const item = bootstrap.task.evidence.find(item => item.tool_call_id === receipt.toolCallId)!;
     expect(item.excerpt).toContain(`same_content_as=${first.evidence_id};`);
@@ -153,7 +157,7 @@ it("compacts only bootstrap index excerpts, preserving audit, evidence reference
   });
   expect((await tasks.listForMaintenance(200)).every(value => !Object.hasOwn(value, "trajectoryIndexReads"))).toBe(true);
   expect(await tasks.find(saved.taskId)).not.toHaveProperty("trajectoryIndexReads");
-  expect(read).toHaveBeenCalledTimes(3); expect(runtime.sendMessage).not.toHaveBeenCalled();
+  expect(read).toHaveBeenCalledTimes(65); expect(runtime.sendMessage).not.toHaveBeenCalled();
 });
 
 it.each([null, "TC.MCP.PERMISSION"])("sends only the task output-token override on initial and resumed dispatches (%s)", async tc_fault_label => {
@@ -423,4 +427,96 @@ it('keeps gray-rollout Owner continuations waiting for actual exit and launches 
   const latest = (await tasks.find(task.taskId))!;
   expect(latest.execution?.jobId).toBe('job-2');
   expect(await tasks.schedule.row(task.taskId)).toMatchObject({ capacity_state: 'held', execution_id: latest.execution!.executionId });
+});
+
+async function noInterventionScene(reason?: keyof typeof RECOVERY_NO_RECOVERY_REASONS) {
+  let { task } = await liveWorker();
+  const diagnosedAt = Date.now() - 1000;
+  if (reason?.startsWith("self_recovered_")) task = (await tasks.update(task.taskId, task.version, value => ({ ...value,
+    version: value.version + 1, request: { ...value.request, diagnosed_at_ms: diagnosedAt } })))!;
+  const output = (at: number, failed = false) => ({ status: "success" as const, exitCode: 0, stderr: "", durationMs: 1,
+    stdout: JSON.stringify({ session_id: "original", messages: [{ line_no: 1, record: { type: "message",
+      timestamp: new Date(at).toISOString(), message: { role: "toolResult", content: [{ type: "text", text: JSON.stringify({ exit_code: failed ? 1 : 0 }) }] } } }], next_line: 2 }) });
+  vi.mocked(runtime.executeShell).mockResolvedValue(output(reason === "self_recovered_before_diagnosis" ? diagnosedAt - 100 : diagnosedAt + 100,
+    reason === "self_recovered_during_check"));
+  let receipt = await agent.sessionRead(task, { clientRequestId: "reason-scene", purpose: "核实原故障和后续进展", from_line: 1 });
+  if (reason === "self_recovered_during_check") {
+    const recoveredAt = Date.now();
+    await new Promise(resolve => setTimeout(resolve, 10));
+    vi.mocked(runtime.executeShell).mockResolvedValue(output(recoveredAt));
+    receipt = await agent.sessionRead((await tasks.find(task.taskId))!, { clientRequestId: "reason-recovered", purpose: "验证原失败步骤已成功", from_line: 1 });
+  }
+  return { task: (await tasks.find(task.taskId))!, evidenceIds: [receipt.evidenceId] };
+}
+
+it.each(Object.keys(RECOVERY_NO_RECOVERY_REASONS) as Array<keyof typeof RECOVERY_NO_RECOVERY_REASONS>)(
+  "round-trips reason %s through the existing report and Task JSON without changing effect semantics", async reason => {
+    let { task, evidenceIds } = await noInterventionScene(reason);
+    expect((await agent.bootstrap(task)).noRecoveryReasons).toEqual(RECOVERY_NO_RECOVERY_REASONS);
+    const recovered = reason.startsWith("self_recovered_");
+    if (recovered) {
+      await agent.report(task, { kind: "assessment", phase: "assess", decision: "observe", summary: "先按原流程核实恢复", evidence_ids: evidenceIds });
+      task = (await tasks.find(task.taskId))!;
+      expect(task).not.toHaveProperty("noRecoveryReason");
+      await agent.report(task, { kind: "observation", phase: "observe", judgment: {
+        delivery: "unconfirmed", response: "none", effect: "recovered", summary: "同一故障已自行解除", evidence_ids: evidenceIds,
+        no_recovery_reason: reason,
+      } });
+    } else {
+      await agent.report(task, { kind: "assessment", phase: "assess", decision: "no_recovery_needed", summary: "已核实不干预条件", evidence_ids: evidenceIds,
+        no_recovery_reason: reason });
+    }
+    const saved = (await tasks.find(task.taskId))!;
+    expect(saved).toMatchObject({ status: "completed", noRecoveryReason: reason, judgment: { effect: recovered ? "recovered" : "unknown" } });
+    expect(saved.completionReason).toBe(recovered ? undefined : "no_recovery_needed");
+    const [row] = await db.query<{ config_json: string }>("SELECT config_json FROM ce_tasks WHERE task_id = ?", [task.taskId]);
+    expect(JSON.parse(row.config_json).noRecoveryReason).toBe(reason);
+    expect(JSON.parse(row.config_json)).not.toHaveProperty("noRecoveryReadFacts");
+    expect((await agent.bootstrap(saved)).task).not.toHaveProperty("noRecoveryReadFacts");
+    expect(await service.detail(task.taskId, actor)).not.toHaveProperty("noRecoveryReadFacts");
+    expect(await service.detail(task.taskId, actor)).toMatchObject({ noRecoveryReason: reason });
+    expect(runtime.sendMessage).not.toHaveBeenCalled();
+  });
+
+it.each([null, "", "recovered_by_other", 1, {}])("rejects invalid reason %j without committing a classification", async reason => {
+  const { task, evidenceIds } = await noInterventionScene();
+  await expect(agent.report(task, { kind: "assessment", phase: "assess", decision: "no_recovery_needed", summary: "现场核查", evidence_ids: evidenceIds,
+    no_recovery_reason: reason })).rejects.toMatchObject({ status: 422 });
+  expect(await tasks.find(task.taskId)).toMatchObject({ status: "running", phase: "assess", version: task.version });
+  expect(await tasks.find(task.taskId)).not.toHaveProperty("noRecoveryReason");
+});
+
+it("rejects classification on an ongoing assessment or unknown observation", async () => {
+  let { task, evidenceIds } = await noInterventionScene();
+  await expect(agent.report(task, { kind: "assessment", phase: "assess", decision: "observe", summary: "继续核查", evidence_ids: evidenceIds,
+    no_recovery_reason: "diagnosis_unfounded" })).rejects.toMatchObject({ status: 422 });
+  await agent.report(task, { kind: "assessment", phase: "assess", decision: "observe", summary: "继续核查", evidence_ids: evidenceIds });
+  task = (await tasks.find(task.taskId))!;
+  await expect(agent.report(task, { kind: "observation", phase: "observe", judgment: {
+    delivery: "unconfirmed", response: "none", effect: "unknown", summary: "尚未核实恢复", evidence_ids: evidenceIds,
+    no_recovery_reason: "self_recovered_time_unknown",
+  } })).rejects.toMatchObject({ status: 422 });
+  expect(await tasks.find(task.taskId)).toMatchObject({ status: "running", phase: "observe", version: task.version });
+});
+
+it("withdraws reason capability and rejects classification after an accepted message", async () => {
+  const { task, evidenceIds } = await noInterventionScene();
+  vi.mocked(runtime.sendMessage).mockResolvedValue({ status: "accepted", platformMessageId: "reason-message" });
+  await agent.retryMessage(task, { clientRequestId: "reason-message", purpose: "恢复原任务", message: "请从失败步骤继续" });
+  const sent = (await tasks.find(task.taskId))!;
+  expect(await agent.bootstrap(sent)).not.toHaveProperty("noRecoveryReasons");
+  await expect(agent.report(sent, { kind: "assessment", phase: "assess", decision: "no_recovery_needed", summary: "不能抹掉投递", evidence_ids: evidenceIds,
+    no_recovery_reason: "diagnosis_unfounded" })).rejects.toMatchObject({ status: 422 });
+  expect(await tasks.find(task.taskId)).not.toHaveProperty("noRecoveryReason");
+});
+
+
+it("rejects a provably wrong recovery-time label without committing a business transition", async () => {
+  const { task, evidenceIds } = await noInterventionScene("self_recovered_before_diagnosis");
+  await expect(agent.report(task, { kind: "assessment", phase: "assess", decision: "no_recovery_needed",
+    summary: "恢复事件实际早于诊断，不应选诊断后恢复", evidence_ids: evidenceIds,
+    no_recovery_reason: "self_recovered_after_diagnosis_before_check" })).rejects.toMatchObject({ status: 422 });
+  expect(await tasks.find(task.taskId)).toMatchObject({ status: "running", phase: "assess", version: task.version });
+  expect(await tasks.find(task.taskId)).not.toHaveProperty("noRecoveryReason");
+  expect(runtime.sendMessage).not.toHaveBeenCalled();
 });

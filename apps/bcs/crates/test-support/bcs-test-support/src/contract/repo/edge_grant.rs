@@ -2,44 +2,39 @@
 //!
 //! Concrete implementations (SQLite, MySQL, in-memory …) call
 //! [`run_edge_grant_repo_contract`] from a `tests/conformance_edge_grant.rs`
-//! driver, passing their constructed repo. The harness is generic over any
-//! `T: EdgeGrantRepoPort + ?Sized`, so the same suite covers every impl.
-//!
-//! Driver responsibility: before invoking the harness, the driver MUST seed
-//! `target_bot`'s default profile (via `PermissionProfileRepoPort`) so the
-//! contract's `get_default_profile_id(target_bot, env)` call resolves. The
-//! harness itself only depends on the `EdgeGrantRepoPort` trait.
+//! driver, passing grant and profile ports backed by the same store.
 
 use bcs_domain::edge_permission::{
     EdgeGrant, EdgeStatus, GrantKind, OriginatorPolicyType,
 };
-use bcs_service_api::port::repo::EdgeGrantRepoPort;
+use bcs_service_api::port::repo::{EdgeGrantRepoPort, PermissionProfileRepoPort};
+use bcs_service_api::ServiceError;
+
+use crate::friend_edges::seed_friend_grant;
 
 /// Rule 25 conformance suite for `EdgeGrantRepoPort`.
 ///
-/// Covers the friend-edge lifecycle (D12 symmetric + wrong-ref discrimination),
+/// Covers reciprocal Bot and directed Human friendship, wrong-ref discrimination,
 /// idempotent insert on the `(from, to, env, grant_ref_id)` unique key,
 /// `list_active_grants`, `list_friends`, `revoke_grant`, and the default
 /// profile id read. `env` / `target_bot` / `human` are driver-supplied so the
 /// same suite can target either seeded or fresh state.
-pub async fn run_edge_grant_repo_contract<T: EdgeGrantRepoPort + ?Sized>(
-    repo: &T,
+pub async fn run_edge_grant_repo_contract(
+    repo: &dyn EdgeGrantRepoPort,
+    profiles: &dyn PermissionProfileRepoPort,
     env: &str,
     target_bot: &str,
     human: &str,
 ) {
     // 1. No friend edge initially (no grants seeded for this human→target pair).
     assert!(
-        !repo.has_friend_edge(human, target_bot, env).await,
+        !repo.has_friend_edge(human, target_bot, env).await.unwrap(),
         "no friend edge before any grant"
     );
 
-    // 2. Driver MUST have seeded a default profile for target_bot (via
-    //    PermissionProfileRepoPort). The EdgeGrantRepoPort can read it back.
-    let default_id = repo
-        .get_default_profile_id(target_bot, env)
-        .await
-        .expect("driver must seed target's default profile before running contract");
+    // 2. The grant port must see the default profile created through the profile port.
+    let default_id = profiles.ensure_default_profile(target_bot, env).await.unwrap();
+    assert_eq!(repo.get_default_profile_id(target_bot, env).await, Some(default_id));
 
     // 3. Insert a friend edge (human → target, grant_ref = target's default).
     let edge = EdgeGrant {
@@ -58,13 +53,33 @@ pub async fn run_edge_grant_repo_contract<T: EdgeGrantRepoPort + ?Sized>(
 
     // 4. has_friend_edge both directions (D12 symmetric).
     assert!(
-        repo.has_friend_edge(human, target_bot, env).await,
+        repo.has_friend_edge(human, target_bot, env).await.unwrap(),
         "friend edge after insert (forward)"
     );
     assert!(
-        repo.has_friend_edge(target_bot, human, env).await,
+        repo.has_friend_edge(target_bot, human, env).await.unwrap(),
         "friend edge after insert (reverse)"
     );
+
+    let candidates = [target_bot.to_owned()];
+    let human_friends = repo.find_human_friend_bots(human, env, &candidates).await.unwrap();
+    assert!(human_friends.contains(target_bot));
+
+    // The same outbound grant from a Bot authorizes only that direction, not friendship.
+    let peer = format!("{target_bot}:peer");
+    profiles.ensure_default_profile(&peer, env).await.unwrap();
+    seed_friend_grant(profiles, repo, &peer, target_bot, env).await;
+    assert!(repo.is_authorized(&peer, target_bot, env).await);
+    assert!(!repo.has_friend_edge(&peer, target_bot, env).await.unwrap());
+    assert!(!repo.has_friend_edge(target_bot, &peer, env).await.unwrap());
+    assert!(
+        matches!(repo.find_human_friend_bots(&peer, env, &candidates).await,
+            Err(ServiceError::InvalidOperation { .. })),
+        "a Bot must not use the Human-only lookup"
+    );
+    seed_friend_grant(profiles, repo, target_bot, &peer, env).await;
+    assert!(repo.has_friend_edge(&peer, target_bot, env).await.unwrap());
+    assert!(repo.has_friend_edge(target_bot, &peer, env).await.unwrap());
 
     // 5. list_active_grants has exactly the friend edge.
     let grants = repo.list_active_grants(human, target_bot, env).await;
@@ -75,6 +90,7 @@ pub async fn run_edge_grant_repo_contract<T: EdgeGrantRepoPort + ?Sized>(
     assert!(
         repo.list_friends(human, env)
             .await
+            .unwrap()
             .iter()
             .any(|f| f == target_bot),
         "target appears in human's friend list"
@@ -96,6 +112,7 @@ pub async fn run_edge_grant_repo_contract<T: EdgeGrantRepoPort + ?Sized>(
     let friends2: Vec<_> = repo
         .list_friends(human, env)
         .await
+        .unwrap()
         .into_iter()
         .filter(|f| f == target_bot)
         .collect();
@@ -128,7 +145,7 @@ pub async fn run_edge_grant_repo_contract<T: EdgeGrantRepoPort + ?Sized>(
     //    wrong-ref edge cannot substitute for a friend edge).
     repo.revoke_grant(edge_id, env).await.unwrap();
     assert!(
-        !repo.has_friend_edge(human, target_bot, env).await,
+        !repo.has_friend_edge(human, target_bot, env).await.unwrap(),
         "revoked friend edge → not friends (wrong-ref does not count)"
     );
     assert_eq!(

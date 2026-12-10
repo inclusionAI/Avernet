@@ -44,7 +44,9 @@ export function validateSpec(raw: unknown): ValidationResult {
   // L1: Structural validation (try normalize, which throws on first structural error)
   try {
     validateSubworkflowFanouts(raw);
-    normalizedSpec = normalizeWorkflowSpec(raw);
+    normalizedSpec = normalizeWorkflowSpec(raw, (path, message) => {
+      issues.push({ path, message, severity: "error" });
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     issues.push({ path: "", message, severity: "error" });

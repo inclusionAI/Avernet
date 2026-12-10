@@ -11,11 +11,14 @@ from typing import TYPE_CHECKING
 
 from secbaas.community.api.device_manage import MountPermission, MountPoint
 
+from ._config import ENV_TRUSTED_CA_CONFIGMAP, _env
+
 if TYPE_CHECKING:
     from kubernetes.client import V1Container, V1Volume, V1VolumeMount
 
 SIDECAR_PROXY_PORT = 38080
 SIDECAR_ADMIN_PORT = 38081
+_TRUSTED_CA_MOUNT_PATH = PurePosixPath("/etc/local-k8s/trusted-ca")
 _FUSE_DEVICE_MOUNT_PATH = PurePosixPath("/opt/dev/fuse")
 
 
@@ -42,6 +45,13 @@ def parse_default_mounts(value: object) -> list[MountPoint]:
             raise ValueError("local_k8s: invalid default mount declaration")
         mounts.append(MountPoint(id="", **item))
     return mounts
+
+
+def _reserved_mount_paths() -> set[PurePosixPath]:
+    paths = {_FUSE_DEVICE_MOUNT_PATH}
+    if _env(ENV_TRUSTED_CA_CONFIGMAP):
+        paths.add(_TRUSTED_CA_MOUNT_PATH)
+    return paths
 
 
 def resolve_mounts(
@@ -85,7 +95,7 @@ def resolve_mounts(
     platform_sources = []
     request_sources = []
     defaults = default_mounts or []
-    destinations: set[PurePosixPath] = {_FUSE_DEVICE_MOUNT_PATH}
+    destinations = _reserved_mount_paths()
     for index, mount in enumerate([*defaults, *(mount_points or [])]):
         remote, local = (
             _absolute_path(mount.remote_dir),
@@ -146,6 +156,11 @@ def validate_storage_mounts(
         _FUSE_DEVICE_MOUNT_PATH
     ) or _FUSE_DEVICE_MOUNT_PATH.is_relative_to(storage_path):
         raise ValueError("local_k8s: bot storage conflicts with the FUSE device mount")
+    if _env(ENV_TRUSTED_CA_CONFIGMAP) and (
+        storage_path.is_relative_to(_TRUSTED_CA_MOUNT_PATH)
+        or _TRUSTED_CA_MOUNT_PATH.is_relative_to(storage_path)
+    ):
+        raise ValueError("local_k8s: bot storage conflicts with the trusted CA mount")
     if any(
         storage_path.is_relative_to(PurePosixPath(destination))
         for destination, _, _ in extra_mounts
@@ -153,7 +168,7 @@ def validate_storage_mounts(
         raise ValueError("local_k8s: mount conflicts with bot storage")
 
 
-def build_volumes(
+def _build_storage_volumes(
     configmap_name: str,
     pvc_name: str | None,
     storage_id: str | None,
@@ -210,6 +225,39 @@ def build_volumes(
         )
     )
     return volumes, mounts
+
+
+def build_runtime_mounts(
+    configmap_name: str,
+    pvc_name: str | None,
+    storage_id: str | None,
+    mount_path: str,
+    extra_mounts: list[tuple[str, str, bool]],
+    envs: dict[str, str] | None,
+) -> tuple[list[V1Volume], list[V1VolumeMount], dict[str, str] | None]:
+    volumes, mounts = _build_storage_volumes(
+        configmap_name, pvc_name, storage_id, mount_path, extra_mounts
+    )
+    ca_configmap = _env(ENV_TRUSTED_CA_CONFIGMAP)
+    if not ca_configmap:
+        return volumes, mounts, envs
+
+    from kubernetes.client import V1ConfigMapVolumeSource, V1Volume, V1VolumeMount
+
+    volumes.append(
+        V1Volume(
+            name="trusted-ca",
+            config_map=V1ConfigMapVolumeSource(name=ca_configmap, optional=True),
+        )
+    )
+    mounts.append(
+        V1VolumeMount(
+            name="trusted-ca", mount_path=str(_TRUSTED_CA_MOUNT_PATH), read_only=True
+        )
+    )
+    runtime_envs = dict(envs or {})
+    runtime_envs.setdefault("SSL_CERT_DIR", f"/etc/ssl/certs:{_TRUSTED_CA_MOUNT_PATH}")
+    return volumes, mounts, runtime_envs
 
 
 def build_sidecar(

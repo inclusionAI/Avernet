@@ -4,10 +4,8 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 from urllib.parse import quote
-
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
-
 from agentclaw.community.adapters.http.openapi_v1.authorization import PublicAPIRoute
 from agentclaw.community.adapters.http.openapi_v1.contracts import (
     Envelope,
@@ -88,7 +86,6 @@ from .dima_import_schemas import (
     ImportDimaTodosRequest,
     ImportDimaTodosResponse,
 )
-
 from .schemas import (
     CancelTodoRequest,
     CompleteTodoStageRequest,
@@ -112,7 +109,6 @@ from .schemas import (
 
 OwnersDep = Annotated[str, Query(min_length=1, description=USER_ID_DESCRIPTION)]
 
-
 def _auth_request(request: Request, principal: Principal) -> AuthRequestContext:
     return AuthRequestContext(
         cookies=dict(request.cookies),
@@ -122,14 +118,12 @@ def _auth_request(request: Request, principal: Principal) -> AuthRequestContext:
         verified_actor_user_id=caller_owner_id(principal),
     )
 
-
 router = APIRouter(
     prefix="/openapi/v1/collaboration/tasks/todos",
     tags=["todos"],
     route_class=PublicAPIRoute,
     dependencies=[Depends(refuse_app_only_caller)],
 )
-
 PrincipalDep = Annotated[Principal, Depends(require_principal)]
 
 
@@ -236,18 +230,24 @@ async def create_todo(
         response_object = TodoResponse.from_record(result)
     else:
         request_executor = body.executor
-        executor = TodoExecutorSelection(
-            type=(
-                TodoExecutorKind(request_executor.type)
+        executor = (
+            None
+            if body.mode == "platform_auto"
+            else TodoExecutorSelection(
+                type=(
+                    TodoExecutorKind(request_executor.type)
+                    if request_executor is not None
+                    else TodoExecutorKind.BOT
+                ),
+                id=request_executor.id
                 if request_executor is not None
-                else TodoExecutorKind.BOT
-            ),
-            id=request_executor.id
-            if request_executor is not None
-            else body.bot_id or "",
-            revision_id=(
-                request_executor.revision_id if request_executor is not None else None
-            ),
+                else body.bot_id or "",
+                revision_id=(
+                    request_executor.revision_id
+                    if request_executor is not None
+                    else None
+                ),
+            )
         )
         if body.owner is None:
             raise ValueError("owner is required for product Todo creation")
@@ -262,6 +262,8 @@ async def create_todo(
                 user_name=body.owner.user_name,
             ),
         }
+        if body.mode == "platform_auto":
+            product_args["mode"] = body.mode
         if source is not None:
             product_args["source"] = source
         result = await run_in_threadpool(  # allow-run-in-threadpool

@@ -26,12 +26,13 @@ use bcs_service_api::application::v1::{
 use bcs_service_api::core::{GroupMutationCommand, GroupMutationKind};
 use bcs_service_api::core::bot_authority::BotAuthorityCoreService;
 use bcs_service_api::port::bot_authority::BotAuthorityPort;
+use bcs_service_api::port::repo::EdgeGrantRepoPort;
 use bcs_service_api::port::{NoopParticipantViewBindingPort, ParticipantViewBindingPort};
 use bcs_service_api::types::{EventActor, EventActorType, OpeningMessageScope};
 use bcs_service_api::{
     ActorKind, ActorStatus, AuthenticatedHumanCaller, BotRegistryCoreService,
     CollaborationDefinitionRef, CollaborationRuntimeError, CollaborationRuntimeService,
-    ConfigureGroupRuntimeCommand, DefaultDelivery, DmCreateCommand, FriendCoreService,
+    ConfigureGroupRuntimeCommand, DefaultDelivery, DmCreateCommand,
     Group as DomainGroup, GroupAddMemberCommand, GroupCoreService, GroupCreateCommand,
     GroupCreateParticipantCommand, GroupDeleteCommand, GroupKind, GroupManagementService,
     GroupMutableFieldsPatch, GroupParticipantView, GroupRemoveMemberCommand, GroupStrategy,
@@ -65,7 +66,12 @@ pub struct GroupServiceImpl {
     catalog_label_policy: Arc<bcs_service_api::types::catalog_labels::CatalogLabelPolicy>,
     groups: Arc<dyn GroupCoreService>,
     registry: Arc<dyn BotRegistryCoreService>,
-    friends: Arc<dyn FriendCoreService>,
+    /// The ONLY friendship predicate for collaboration eligibility: a live
+    /// active-default-profile edge in `env`, read fallibly.
+    edge_grants: Arc<dyn EdgeGrantRepoPort>,
+    /// The environment the grants above are scoped to, fixed at
+    /// construction by the composition root.
+    env: String,
     sessions: Arc<dyn SessionManagementService>,
     management: Arc<dyn GroupManagementService>,
     participant_view_bindings: Arc<dyn ParticipantViewBindingPort>,
@@ -419,7 +425,8 @@ impl GroupServiceImpl {
     pub fn new(
         groups: Arc<dyn GroupCoreService>,
         registry: Arc<dyn BotRegistryCoreService>,
-        friends: Arc<dyn FriendCoreService>,
+        edge_grants: Arc<dyn EdgeGrantRepoPort>,
+        env: String,
         sessions: Arc<dyn SessionManagementService>,
         management: Arc<dyn GroupManagementService>,
     ) -> Self {
@@ -427,7 +434,8 @@ impl GroupServiceImpl {
             catalog_label_policy:Arc::default(),
             groups,
             registry,
-            friends,
+            edge_grants,
+            env,
             sessions,
             management,
             participant_view_bindings: Arc::new(NoopParticipantViewBindingPort),

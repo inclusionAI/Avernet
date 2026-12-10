@@ -47,17 +47,9 @@ export function BotStatusPublicationMenu({
 
   const disabledReason =
     bot.lock?.status === 'other' ? '该 Bot 正被他人编辑，暂时无法执行发布操作。' : publication.disabledReason;
-  // TeClaw 运行时暂不支持「重新发布」。后端 _actions 只按发布状态下发该动作，
-  // 不区分引擎，所以必须在渲染层收起，避免入口可见可点却必然失败；run() 内仍
-  // 保留 action-scoped 守卫作为兜底。
-  const restartPublishVisible = bot.runtime?.engine !== 'teclaw';
-  const visibleActions = (item: ServicePublication) =>
-    item.availableActions
-      .filter(isPublicationMenuAction)
-      .filter((action) => action !== 'restart_publish' || restartPublishVisible);
   const actionable = menu.items.filter(
     (item) =>
-      visibleActions(item).length > 0 ||
+      item.availableActions.some(isPublicationMenuAction) ||
       item.approval?.approvalUrl ||
       // 失败版本即使后端未下发任何动作（守卫拦截的旧失败行只有失败原因展示价值），
       // 也要露出失败原因；「退回草稿」一律按 availableActions 渲染。
@@ -159,7 +151,7 @@ export function BotStatusPublicationMenu({
                     审批状态：{item.approval.status || '等待提交'}
                   </p>
                 ) : null}
-                {visibleActions(item).map((action) => (
+                {item.availableActions.filter(isPublicationMenuAction).map((action) => (
                   <Button
                     key={action}
                     variant="ghost"

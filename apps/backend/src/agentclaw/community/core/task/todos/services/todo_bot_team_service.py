@@ -39,6 +39,9 @@ from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.task.todo_auto_imports import (
     TodoAutoImportRepositoryProtocol,
 )
+from agentclaw.community.core.repository.protocols.task.todo_templates import (
+    TodoTemplateRepositoryProtocol,
+)
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.todos.auto_import_models import TodoAutoImportRuleStatus
 from agentclaw.community.core.task.todos.bot_scope import (
@@ -65,6 +68,7 @@ from agentclaw.community.core.task.todos.errors import (
     TodoBotTeamArchiveForbiddenError,
     TodoBotTeamAutoImportUseError,
     TodoBotTeamEditForbiddenError,
+    TodoTemplateNotFoundError,
     TodoTemplateStateConflictError,
     TodoTemplateValidationError,
 )
@@ -187,6 +191,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
     def __init__(
         self,
         templates: TodoBotTeamTemplateLifecycleProtocol,
+        template_repository: TodoTemplateRepositoryProtocol,
         space_access: SpaceAccessServiceProtocol,
         bot_repository: BotRepository,
         auto_imports: TodoAutoImportRepositoryProtocol,
@@ -194,6 +199,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         composition_factory: TodoBotTeamProductCompositionFactory,
     ) -> None:
         self._templates = templates
+        self._template_repository = template_repository
         self._space_access = space_access
         self._bot_repository = bot_repository
         self._auto_imports = auto_imports
@@ -287,6 +293,20 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
                 env=env,
             )
         )
+
+    def get_pinned_bot_team_revision(
+        self,
+        *,
+        bot_team_id: str,
+        bot_team_revision_id: str,
+    ) -> BotTeamRevisionRecord:
+        version = self._template_repository.get_version(
+            template_id=bot_team_id,
+            template_version_id=bot_team_revision_id,
+        )
+        if version.status is not TodoTemplateVersionStatus.PUBLISHED:
+            raise TodoTemplateNotFoundError("Bot team revision is not published")
+        return self._to_revision(version)
 
     async def update_bot_team(
         self,

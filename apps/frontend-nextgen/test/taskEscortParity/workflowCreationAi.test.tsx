@@ -8,9 +8,28 @@ import {
 import { useWorkflowCreation } from '@/hooks/taskEscortParity/useWorkflowCreation';
 import { WorkflowCreationDialog } from '@/pages/TaskEscort/parity/WorkflowCreationDialog';
 import { workflowAuthoringService } from '@/services/taskEscortParity/workflowAuthoringService';
+import { workflowCreationPermissionService } from '@/services/taskEscortParity/workflowCreationPermissionService';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 
+jest.mock('@/hooks/taskEscortParity/useWorkflowCreationBots', () => ({
+  useWorkflowCreationBots: jest.fn(() => ({
+    options: [{ id: 'bot-a', name: '发布助手' }],
+    loading: false,
+    error: undefined,
+    ready: true,
+    retry: jest.fn(),
+  })),
+}));
+jest.mock('@/services/taskEscortParity/workflowCreationPermissionService', () => ({
+  workflowCreationPermissionService: { grant: jest.fn() },
+}));
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.scrollIntoView ??= () => undefined;
+async function selectBot() {
+  fireEvent.keyDown(screen.getByRole('combobox', { name: '当前空间 Bot' }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('option', { name: /发布助手.*bot-a/ }));
+}
 jest.mock('@/services/taskEscortParity/workflowAuthoringService', () => ({
   workflowAuthoringService: {
     createBlank: jest.fn(),
@@ -29,6 +48,7 @@ jest.mock('@/services/taskEscortParity/workflowAuthoringService', () => ({
 const service = jest.mocked(workflowAuthoringService);
 const context = (): TaskEscortParityContext => ({
   scopeKey: 'user:space',
+  spaceId: 'space',
   ready: false,
   creationReady: true,
   userId: 'user',
@@ -81,12 +101,13 @@ function deferred<T>() {
 }
 function fill(result: { current: ReturnType<typeof useWorkflowCreation> }) {
   act(() =>
-    result.current.update({ source: 'ai', workflowId: 'new-flow', title: '新工作流', aiSourceWorkflowId: 'source' }),
+    result.current.update({ source: 'ai', workflowId: 'new-flow', title: '新工作流', aiSourceWorkflowId: 'source', botId: 'bot-a' }),
   );
   act(() => result.current.ai.changePrompt('收到请求后生成报告，并发送告警'));
 }
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(workflowCreationPermissionService.grant).mockResolvedValue(undefined);
   service.readBaseline.mockResolvedValue({
     workflowId: 'source',
     userId: 'user',
@@ -157,6 +178,9 @@ it('polls then validates and previews a candidate, and requires explicit apply b
     { user_id: 'user' },
     expect.any(AbortSignal),
   );
+  expect(workflowCreationPermissionService.grant).toHaveBeenCalledWith(
+    'new-flow', { botOwnerId: 'user', botId: 'bot-a' }, 'user', expect.any(AbortSignal),
+  );
   expect(scope.navigate).toHaveBeenCalledWith('editor', { workflowId: 'new-flow' });
 });
 
@@ -186,6 +210,7 @@ it('renders asynchronous generation progress, YAML preview and a separate applic
   expect(screen.getByRole('region', { name: 'AI 草稿预览' })).toBeInTheDocument();
   expect(screen.getByLabelText('生成的 YAML')).toHaveTextContent('retained: true');
   expect(screen.getByRole('button', { name: '创建' })).toBeDisabled();
+  await selectBot();
   fireEvent.click(screen.getByRole('button', { name: '应用草稿到创建表单' }));
   expect(screen.getByRole('button', { name: '创建' })).toBeEnabled();
   expect(service.createFromSpec).not.toHaveBeenCalled();
@@ -256,7 +281,7 @@ it('cancels waiting, ignores late completion and accurately discloses local-only
   expect(service.applyGeneration).not.toHaveBeenCalled();
 });
 
-it.each(['space', 'identity'])(
+it.each(['space', 'explicit-space', 'identity'])(
   'discards old generation responses on %s change even before a generation ID arrives',
   async (change) => {
     const start = deferred<WorkflowAiGenerationJob>();
@@ -276,6 +301,7 @@ it.each(['space', 'identity'])(
       scope: {
         ...first,
         scopeKey: change === 'space' ? 'user:other-space' : first.scopeKey,
+        spaceId: change === 'explicit-space' ? 'other-space' : first.spaceId,
         userId: change === 'identity' ? 'other-user' : first.userId,
       },
     });
@@ -445,4 +471,34 @@ it('retries validation of a completed generation after 503 without dispatching o
   expect(service.applyGeneration.mock.calls[1][0]).toBe(completed);
   expect(result.current.ai.candidate).toEqual(spec);
   expect(service.createFromSpec).not.toHaveBeenCalled();
+});
+
+it('freezes the real AI draft and prompt after a confirmed create until grant-only recovery succeeds', async () => {
+  const grant = jest.mocked(workflowCreationPermissionService.grant);
+  grant.mockRejectedValueOnce(new Error('readback failed'));
+  const scope = context();
+  const { result } = renderHook(() => useWorkflowCreation(scope));
+  fill(result);
+  await waitFor(() => expect(result.current.ai.source.data).not.toBeNull());
+  await act(async () => result.current.ai.generate());
+  act(() => result.current.ai.apply());
+  const oldAi = result.current.ai;
+  await act(async () => result.current.submit());
+  expect(result.current.formLocked).toBe(true);
+  act(() => {
+    oldAi.changePrompt('must not replace original');
+    oldAi.apply();
+    oldAi.cancel();
+    oldAi.source.refresh();
+  });
+  await act(async () => oldAi.generate());
+  expect(result.current.ai.prompt).toBe('收到请求后生成报告，并发送告警');
+  expect(result.current.ai.appliedSpec).toEqual(spec);
+  expect(service.startGeneration).toHaveBeenCalledTimes(1);
+  expect(service.applyGeneration).toHaveBeenCalledTimes(1);
+  expect(service.readBaseline).toHaveBeenCalledTimes(1);
+  await act(async () => result.current.submit());
+  expect(service.createFromSpec).toHaveBeenCalledTimes(1);
+  expect(grant).toHaveBeenCalledTimes(2);
+  expect(scope.navigate).toHaveBeenCalledTimes(1);
 });

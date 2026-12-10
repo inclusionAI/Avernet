@@ -1,18 +1,23 @@
 //! The agent card of a target served by this Gateway.
 
-use crate::AppState;
+use crate::{AppState, GatewayHttpConfig};
 use a2a::{AgentCapabilities, AgentCard, AgentInterface};
 use axum::Json;
 use axum::extract::{Path, State};
 
 pub(crate) async fn handle(State(state): State<AppState>, Path(target): Path<String>) -> Json<AgentCard> {
-    let base = state.config.public_url.trim_end_matches('/');
-    let (url, description) = if state.direct {
+    Json(card(&state.config, state.direct, target))
+}
+
+/// The card is static: it needs neither the Gateway service nor a Cell.
+pub(crate) fn card(config: &GatewayHttpConfig, direct: bool, target: String) -> AgentCard {
+    let base = config.public_url.trim_end_matches('/');
+    let (url, description) = if direct {
         (format!("{base}/a2a/agents/{target}"), format!("Direct agent {target}"))
     } else {
         (format!("{base}/a2a/{target}"), format!("Agent group {target}"))
     };
-    Json(AgentCard {
+    AgentCard {
         name: target,
         description,
         version: "1".to_owned(),
@@ -33,5 +38,5 @@ pub(crate) async fn handle(State(state): State<AppState>, Path(target): Path<Str
         security_schemes: None,
         security_requirements: None,
         signatures: None,
-    })
+    }
 }

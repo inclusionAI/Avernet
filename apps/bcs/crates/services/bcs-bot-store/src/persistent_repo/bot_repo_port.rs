@@ -623,10 +623,9 @@ impl BotRepoPort for PersistentBotRepo {
         name: &str,
         bot_uuid: &str,
         cooperatable_only: bool,
-        _friend_uuids: &std::collections::HashSet<String>,
         offset: usize,
         limit: usize,
-    ) -> (Vec<(RegisteredBot, bool)>, usize) {
+    ) -> ServiceResult<(Vec<(RegisteredBot, bool)>, usize)> {
         self.list_bots_by_name_and_cooperatable_with_impl(
             name,
             bot_uuid,

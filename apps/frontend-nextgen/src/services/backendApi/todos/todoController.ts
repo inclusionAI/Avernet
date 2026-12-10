@@ -101,6 +101,7 @@ export interface DimaImportResponseDto extends BackendUnknownRecord {
 }
 
 export interface TodoDto extends BackendUnknownRecord {
+  mode?: string;
   todo_id?: string | number;
   id?: string | number;
   space_id?: number | string;
@@ -398,7 +399,7 @@ export function getTodoProgress(todoId: string, options?: { expandedStageCode?: 
   });
 }
 
-function executorData(input: CreateTodoInput['executor']): BackendUnknownRecord {
+function executorData(input: NonNullable<CreateTodoInput['executor']>): BackendUnknownRecord {
   return {
     type: input.type,
     id: input.id,
@@ -407,12 +408,16 @@ function executorData(input: CreateTodoInput['executor']): BackendUnknownRecord 
 }
 
 export function createTodo(input: CreateTodoInput) {
+  const platformAuto = input.mode === 'platform_auto';
+  if (!platformAuto && !input.executor) throw new Error('Todo executor is required');
   const data: BackendUnknownRecord = {
     space_id: input.spaceId,
     title: input.title,
     description: input.description,
-    ...(input.executor.type === 'bot' ? { bot_id: input.executor.id } : {}),
-    executor: executorData(input.executor),
+    ...(platformAuto ? { mode: 'platform_auto' } : {
+      ...(input.executor?.type === 'bot' ? { bot_id: input.executor.id } : {}),
+      executor: executorData(input.executor!),
+    }),
     owner: { user_id: input.owner.userId, user_name: input.owner.userName },
   };
   if (input.source) {

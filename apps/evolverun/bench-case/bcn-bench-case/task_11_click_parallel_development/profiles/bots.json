@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "name": "Click 双功能开发团队",
+  "entry_member": "developer_a",
+  "port_start": 32001,
+  "port_step": 10,
+  "scopes": "production",
+  "bots": [
+    {
+      "source": "developer_a",
+      "profile": "developer_a",
+      "name": "Click developer1",
+      "summary": "根据本人资料完成 Click 开发与验证，交付真实源码工件。",
+      "domains": "software-development",
+      "skills": "python,git,testing",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "developer_b",
+      "profile": "developer_b",
+      "name": "Click developer2",
+      "summary": "根据本人资料完成 Click 开发与验证，交付真实源码工件。",
+      "domains": "software-development",
+      "skills": "python,git,testing",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}

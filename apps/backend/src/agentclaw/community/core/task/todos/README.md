@@ -317,6 +317,11 @@ An automatic Dima import requires `processor_id` and `processor_name` and binds
 that source processor as the Todo owner, even when the processor is not yet a
 member of the target Space; missing processor identity fails that item instead
 of falling back to the rule creator.
+Internal runtime compensation reads the Todo's already-pinned Bot-team revision
+directly. The Product Collet and gate-failure schedulers therefore do not call the
+Human-facing Space-member Bot-team view: a Dima owner outside the target Space can
+start and advance the runtime while remaining the Human owner. They are added to
+the target Space only when Human access is required.
 
 Todo and source binding are inserted in one database transaction. A friendly
 pre-check returns the existing Todo ID for ordinary retries, while the database
@@ -483,6 +488,7 @@ provides:
   - TodoExecutionService
   - TodoScheduler
   - TodoResourceControl
+  - TodoCandidateScopeHook
   - TodoRecord
   - TodoPage
   - TodoEventRecord
@@ -521,6 +527,7 @@ consumes:
   - TodoAutoImportRepositoryProtocol
   - TodoProductInteractionRepositoryProtocol
   - ProductProfileServiceProtocol
+  - CollaborationCandidateScopeHook
   - RolloutProgressServiceProtocol
   - WorkOrderRepositoryProtocol
   - NotifySenderPlugin
@@ -562,3 +569,57 @@ events and executor progress remain in B. Product Collet Todos do own the local
 `ac_todo_product_interaction` dialog facts because they are Product-boundary
 human actions and must remain readable when the external runtime changes; legacy
 product state and generic runtime attempt states remain in B.
+
+## Platform-auto Todo mode
+
+Creation accepts `mode=platform_auto` with a responsible Human and **without**
+`executor`/`bot_id`. Ordinary requests omit mode or use `manual` and retain the
+existing executor contract. Space membership is checked for both paths; an
+assistant's credentials never replace the caller's Space authority. The frontend
+checkbox is off by default, disables executor selection when checked and resets
+on reopening. List/detail executor labels show “平台代理”.
+
+`ac_todo.mode` is persisted independently of status. Existing installations must
+apply [the additive migration](sql/2026_12_08_platform_auto.sql) once before
+deploying these readers/writers; old rows default to `manual`. Fresh ORM schema
+creation includes the column. Inspect schema before applying DDL; no startup
+migration or automatic history rewrite is performed.
+
+TodoScheduler creates/binds a stable pending Product Collet and may then mark the
+Todo in progress; binding does not mean assistant decision or execution succeeded.
+The [DSL delegation boundary](../context_collab/l6_products/collaboration_runtime/README.md#todo-platform-auto-delegation)
+owns `context_collab_assistants`, the `context_collab_mode_predict` response, fallback,
+precise ONLINE template requirements and five-minute harness recovery. No BotTeam
+revision or legacy workflow is manufactured for a delegated task. Progress and
+state synchronization consume all actual DSL root heads, not an invented legacy
+current rollout. Pending decisions do not count as completed execution.
+The legacy single-rollout LLM summary scheduler skips these tasks; their progress
+comes from actual DSL Task facts and bounded Stage message details instead.
+This creation/execution integration does not adapt the old natural-language
+Product interaction timeline or legacy manual-stage review/cancel/resume flows
+into DSL commands.
+
+
+The Todo facade supplies `CandidateScopeBinding("todo_available_bots", todo_id)`
+when creating a delegated Collet. `TodoCandidateScopeHook` is implemented in this
+business domain and registered by Todo composition; context_collab never queries
+Todo/Space/Bot repositories or interprets Space IDs for candidate selection.
+The hook loads the persisted Todo, checks its platform-auto delegation and the
+original Human creator, and reuses live Space membership authorization. It pages
+through **all** current tenant/environment Bots assigned to that exact Space,
+including private Bots and Bots owned by other team members. The hook reuses the
+existing repository pagination API without changing its behavior; duplicate or
+incomplete pages fail closed rather than silently truncating the pool. Eligible records
+must be ACTIVE, live, unambiguous by Bot ID and have a usable owner. The existing
+Personal/Team eligibility policy still applies; legacy NULL-Space records do not
+expand this exact-Space candidate pool. Runtime reachability, product authority
+and exact skill activation remain Host responsibilities, not inferred from ACTIVE.
+
+The hook returns an abstract allowlist, including an intentional empty list when
+no Bots qualify. Failed lookups/permissions never fall back to public discovery.
+The engine re-queries this hook for later planning and final dispatch, so a Bot
+moved out, deactivated or deleted after recruitment cannot receive a new task;
+new eligible Bots may be discovered on the next query. Five-minute recovery,
+retries and successor rollouts retain the same Todo reference. Assistant choice
+from `context_collab_assistants` is independent of these execution candidates.
+See the [generic hook contract](../context_collab/l6_products/collaboration_runtime/README.md#candidate-scope-hooks).

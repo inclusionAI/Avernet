@@ -48,6 +48,7 @@ class ProductProfileRow(Base):
     name = Column(String(256), nullable=False)
     description = Column(String(2048), nullable=False, default="", server_default="")
     config = Column(Text, nullable=False)
+    execution_engine = Column(exact(32), nullable=True)
     status = Column(exact(32), nullable=False, default="DRAFT", server_default="DRAFT")
     creator = Column(exact(1024), nullable=True)
     modifer = Column(exact(1024), nullable=True)
@@ -68,10 +69,20 @@ class ColletRolloutRow(Base):
     collet_id = Column(COLLET_ID, nullable=False)
     ordinal = Column(Integer, nullable=False)
     predecessor_id = Column(ID, nullable=True)
+    root_rollout_id = Column(ID, nullable=True)
+    generation = Column(Integer, nullable=True)
     content = Column(_medium_text(), nullable=False)
     status = Column(exact(32), nullable=False)
     env, avernet_tenant, gmt_create, gmt_modified = axes()
     __table_args__ = (
+        Index(
+            "idx_cc_rollout_root",
+            "avernet_tenant",
+            "env",
+            "collet_id",
+            "root_rollout_id",
+            "generation",
+        ),
         Index("uk_cc_rollout_order", "collet_id", "ordinal", unique=True),
         Index("uk_cc_rollout_collet_id", "collet_id", "id", unique=True),
         Index("idx_cc_rollout_predecessor", "collet_id", "predecessor_id"),
@@ -90,6 +101,8 @@ class StageRolloutRow(Base):
     __tablename__ = "ac_context_collab_stage_rollout"
     id = Column(ID, primary_key=True, autoincrement=True)
     collet_rollout_id = Column(ID, nullable=False)
+    node_key = Column(exact(512), nullable=True)
+    active_task_id = Column(exact(128), nullable=True)
     name = Column(String(256), nullable=False)
     status = Column(exact(32), nullable=False)
     assignee_type = Column(exact(64), nullable=False, default="", server_default="")
@@ -101,6 +114,13 @@ class StageRolloutRow(Base):
     artifacts = Column(_medium_text(), nullable=False)
     env, avernet_tenant, gmt_create, gmt_modified = axes()
     __table_args__ = (
+        Index(
+            "idx_cc_stage_node",
+            "avernet_tenant",
+            "env",
+            "collet_rollout_id",
+            "node_key",
+        ),
         Index(
             "idx_cc_stage_scope_rollout",
             "avernet_tenant",

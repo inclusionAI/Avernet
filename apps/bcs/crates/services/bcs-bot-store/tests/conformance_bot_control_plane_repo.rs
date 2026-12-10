@@ -23,6 +23,8 @@ use bcs_db_api::{
     DbTransactionStep, DbTransactionStepResult, DbValue as Value, db_get_column, db_get_column_opt,
 };
 use bcs_db_local::LocalSqliteDbPlugin;
+use bcs_edge_permission_store::memory::{MemoryEdgeGrantStore, MemoryPermissionProfileStore};
+use bcs_service_api::port::repo::EdgeGrantRepoPort;
 use bcs_service_api::{
     ActorKind, ActorStatus, BotCandidateReadQuery, BotCandidateVisibility, BotCapabilities, BotSearchCandidateQuery, BotSearchFriendshipFilter,
     BotControlPlaneDescriptorPatch, BotControlPlaneOwnedQuery, BotControlPlanePatch,
@@ -73,6 +75,7 @@ struct UnchangedUpdateDb;
 impl DbPlugin for UnchangedUpdateDb {
     async fn query(&self, _statement: DbStatement) -> DbResult<Vec<DbRow>> {
         Ok(vec![DbRow::new(BTreeMap::from([
+            ("total".to_string(), Value::from(1_i64)),
             ("bot_uuid".to_string(), Value::from("unchanged")),
             ("name".to_string(), Value::from("Unchanged")),
             ("bot_info".to_string(), Value::from("{}")),
@@ -153,20 +156,42 @@ async fn create_control_plane_schema(db: &dyn DbPlugin) {
     .await
     .expect("create bots table");
     db.execute(DbStatement::new(
-        "CREATE TABLE bcs_friendships (
-            left_bot TEXT NOT NULL,
-            right_bot TEXT NOT NULL,
+        "CREATE TABLE edge_grants (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            from_id TEXT NOT NULL,
+            to_id TEXT NOT NULL,
             env TEXT NOT NULL,
-            gmt_create TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            gmt_modified TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (left_bot, right_bot, env)
+            status TEXT NOT NULL,
+            grant_kind TEXT NOT NULL,
+            grant_ref_id INTEGER NOT NULL
         )",
     ))
     .await
-    .expect("create friendships table");
+    .expect("create edge grants table");
+    db.execute(DbStatement::new(
+        "CREATE TABLE permission_profiles (
+            id INTEGER PRIMARY KEY,
+            bot_id TEXT NOT NULL,
+            env TEXT NOT NULL,
+            is_default INTEGER NOT NULL,
+            status TEXT NOT NULL
+        )",
+    ))
+    .await
+    .expect("create permission profiles table");
 }
 
-#[allow(clippy::too_many_arguments)]
+async fn seed_friend_direction(db: &dyn DbPlugin, actor: &str, peer: &str, id: i64) {
+    db.execute(DbStatement::with_params(
+        "INSERT INTO permission_profiles (id, bot_id, env, is_default, status) VALUES (?, ?, 'dev', 1, 'active')",
+        vec![id.into(), peer.into()],
+    )).await.expect("seed default profile");
+    db.execute(DbStatement::with_params(
+        "INSERT INTO edge_grants (from_id, to_id, env, status, grant_kind, grant_ref_id) VALUES (?, ?, 'dev', 'approved', 'permission_profile', ?)",
+        vec![actor.into(), peer.into(), id.into()],
+    )).await.expect("seed friend edge");
+}
+
 async fn seed_bot(
     db: &dyn DbPlugin,
     bot_id: &str,
@@ -212,7 +237,7 @@ async fn seed_bot(
 }
 
 
-/// Sort a Vec<String> in place so roster filter assertions stay order-independent
+/// Sort a Vec<String> in place so roster assertions stay order-independent
 /// (the repo orders by gmt_create DESC, bot_uuid ASC, which the caller should not re-derive).
 fn sorted_ids(mut ids: Vec<String>) -> Vec<String> {
     ids.sort();
@@ -256,7 +281,10 @@ async fn memory_candidate_friend_set_contract() {
         "memory-candidate-set",
         // The Memory store uses the Bot id as a directory name, so the
         // filesystem's 255-byte component limit is its maximum identity.
-        255,
+        candidate_friend_set_contract::CandidateKeys {
+            max_id_len: 255,
+            case_variants_can_coexist: false,
+        },
     )
     .await;
 }
@@ -269,8 +297,7 @@ async fn sqlite_candidate_friend_set_contract() {
         &repo,
         &bcs_config::resolve_env_str(),
         "sqlite-candidate-set",
-        // `bcs_bots.bot_uuid` is VARCHAR(256).
-        256,
+        candidate_friend_set_contract::SQL_KEYS,
     )
     .await;
 }
@@ -292,8 +319,97 @@ async fn candidate_friend_set_contract_ignores_other_contract_rows() {
         "unrelated-public-bot-token",
     ).await.expect("seed unrelated public bot");
     candidate_friend_set_contract::verify(
-        &repo, &repo, &bcs_config::resolve_env_str(), "isolated-candidates", 256,
+        &repo, &repo, &bcs_config::resolve_env_str(), "isolated-candidates", candidate_friend_set_contract::SQL_KEYS,
     ).await;
+}
+
+#[tokio::test]
+async fn sqlite_discovery_pages_the_live_friend_set_before_counting() {
+    let inner = Arc::new(LocalSqliteDbPlugin::new().unwrap());
+    create_control_plane_schema(inner.as_ref()).await;
+    let db = Arc::new(RecordingDb::new(inner));
+    let repo = PersistentBotRepo::with_sql_flavor(db.clone(), DbSqlFlavor::Sqlite);
+    for (id, kind, visibility, status) in [
+        ("actor", "bot", "public", "online"), ("public", "bot", "public", "online"),
+        ("friend", "bot", "private", "online"), ("stranger", "bot", "protected", "online"),
+        ("hidden", "bot", "public", "hidden"), ("deleted", "bot", "public", "online"),
+        ("human", "human", "public", "online"),
+    ] {
+        seed_bot(db.as_ref(), id, id, kind, visibility, status, None, "2026-12-07 00:00:00").await;
+    }
+    db.execute(DbStatement::new("UPDATE bcs_bots SET is_deleted = 1 WHERE bot_uuid='deleted'")).await.unwrap();
+    seed_friend_direction(db.as_ref(), "actor", "friend", 1).await;
+    let (_, total) = repo.list_bots_by_name_and_cooperatable_with("friend", "actor", true, 0, 1).await.unwrap();
+    assert_eq!(total, 0, "a lone edge cannot admit a private Bot");
+    seed_friend_direction(db.as_ref(), "friend", "actor", 2).await;
+    let mut peers = Vec::new();
+    for offset in 0..=3 {
+        db.clear();
+        let (page, total) = repo.list_bots_by_name_and_cooperatable_with("", "actor", true, offset, 1).await.unwrap();
+        assert_eq!(total, 3, "page and count agree, including on an empty page");
+        assert_eq!(page.len(), usize::from(offset < 3));
+        peers.extend(page.into_iter().map(|(bot, friend)| (bot.bot_uuid, friend)));
+        assert_eq!(db.take().len(), 2, "page and count, no per-peer reads");
+    }
+    peers.sort();
+    assert_eq!(peers, [("friend".to_owned(), true), ("hidden".to_owned(), false), ("public".to_owned(), false)]);
+    db.execute(DbStatement::new("UPDATE edge_grants SET status='revoked' WHERE from_id='friend'")).await.unwrap();
+    let (page, total) = repo.list_bots_by_name_and_cooperatable_with("friend", "actor", true, 0, 1).await.unwrap();
+    assert_eq!(total, 0);
+    assert!(page.is_empty());
+}
+
+#[tokio::test]
+async fn edge_only_memory_discovery_uses_live_edges_and_revoke() {
+    let profiles = Arc::new(MemoryPermissionProfileStore::new());
+    let edge_grants = Arc::new(MemoryEdgeGrantStore::new(profiles.clone()));
+    let edge_id = bcs_test_support::friend_edges::seed_friend_grant(
+        profiles.as_ref(), edge_grants.as_ref(), "acting", "protected-peer", "dev",
+    ).await;
+    bcs_test_support::friend_edges::seed_friend_grant(
+        profiles.as_ref(), edge_grants.as_ref(), "protected-peer", "acting", "dev",
+    ).await;
+    let dir = tempfile::tempdir().unwrap();
+    let repo = MemoryBotRepo::with_base_dir_and_edge_grants(
+        dir.path().to_path_buf(),
+        edge_grants.clone(),
+    );
+    for (bot_id, visibility) in [
+        ("acting", "public"),
+        ("public-peer", "public"),
+        ("protected-peer", "protected"),
+        ("private-peer", "private"),
+    ] {
+        repo.register(
+            bot_id.to_string(),
+            BotCapabilities {
+                name: Some(bot_id.to_string()),
+                visibility: visibility.to_string(),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("register memory candidate");
+    }
+
+    let (page, total) = repo
+        .list_bots_by_name_and_cooperatable_with("peer", "acting", true, 0, 10).await.unwrap();
+    assert_eq!(total, 2);
+    assert!(page.iter().any(|(bot, is_friend)| {
+        bot.bot_uuid == "protected-peer" && *is_friend
+    }));
+    assert!(page.iter().any(|(bot, is_friend)| {
+        bot.bot_uuid == "public-peer" && !*is_friend
+    }));
+
+    edge_grants
+        .revoke_grant(edge_id, "dev")
+        .await
+        .expect("revoke protected edge");
+    let (after_revoke, total) = repo
+        .list_bots_by_name_and_cooperatable_with("protected-peer", "acting", true, 0, 10).await.unwrap();
+    assert_eq!(total, 0);
+    assert!(after_revoke.is_empty());
 }
 
 /// The candidate stores must bind the whole friend set as ONE JSON array that
@@ -500,6 +616,25 @@ impl DbPlugin for RecordingDb {
     async fn health_check(&self) -> DbResult<DbHealth> {
         self.inner.health_check().await
     }
+}
+
+#[tokio::test]
+async fn edge_only_mysql_page_and_count_use_exact_ids_in_two_queries() {
+    let db = Arc::new(RecordingDb::new(Arc::new(UnchangedUpdateDb)));
+    let repo = PersistentBotRepo::with_sql_flavor(db.clone(), DbSqlFlavor::Mysql);
+    let _ = repo
+        .list_bots_by_name_and_cooperatable_with("", "ExactActor", true, 3, 7).await.unwrap();
+    let statements = db.take();
+    assert_eq!(statements.len(), 2);
+    for (sql, _) in &statements {
+        assert!(sql.starts_with("WITH friend_ids(peer_id) AS ("), "{sql}");
+        assert!(!sql.contains("bcs_friendships"), "{sql}");
+        assert!(sql.contains("LEFT JOIN friend_ids f ON CAST(f.peer_id AS BINARY) = CAST(b.bot_uuid AS BINARY)"), "{sql}");
+        assert!(sql.contains("CAST(b.bot_uuid AS BINARY) != CAST(? AS BINARY)"), "{sql}");
+    }
+    let (page, count) = (&statements[0], &statements[1]);
+    assert_eq!(page.1[..count.1.len()], count.1[..]);
+    assert_eq!(page.1.len(), count.1.len() + 2);
 }
 
 #[tokio::test]

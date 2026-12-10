@@ -214,35 +214,6 @@ describe('BotTable 表格结构', () => {
   });
 });
 
-describe('BotTable health check action', () => {
-  test('健康检查入口随「三个点」气泡菜单展示并触发回调', () => {
-    const bot = mapBotDto({ bot_id: 'b1', bot_name: 'Openclaw Bot', engine: 'openclaw', status: 'ACTIVE' }).item;
-    const onHealthCheck = jest.fn();
-    renderTable(bot, {
-      onHealthCheck,
-      getHealthCheckAvailability: () => ({ action: 'health-check', visible: true, enabled: true }),
-      onAction: jest.fn().mockResolvedValue(undefined),
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 Openclaw Bot' }));
-    screen.getByRole('button', { name: 'Openclaw Bot 健康检查' });
-    fireEvent.click(screen.getByRole('button', { name: 'Openclaw Bot 健康检查' }));
-    expect(onHealthCheck).toHaveBeenCalledWith(bot);
-  });
-
-  test('hides health check when availability is invisible', () => {
-    const bot = mapBotDto({ bot_id: 'b2', bot_name: 'TEClaw Bot', engine: 'teclaw', status: 'ACTIVE' }).item;
-    renderTable(bot, {
-      onHealthCheck: noop,
-      getHealthCheckAvailability: () => ({ action: 'health-check', visible: false, enabled: false }),
-      onAction: jest.fn().mockResolvedValue(undefined),
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 TEClaw Bot' }));
-    expect(screen.queryByRole('button', { name: 'TEClaw Bot 健康检查' })).not.toBeInTheDocument();
-  });
-});
-
 describe('BotTable task instances action', () => {
   test('opens the scoped list from the「三个点」menu for an explicit collaborator', () => {
     const bot = mapBotDto({ bot_id: 'task-bot', bot_name: 'Task Bot', engine: 'openclaw', status: 'ACTIVE' }).item;
@@ -944,8 +915,6 @@ describe('Agent Coding Bot row actions', () => {
     renderTable(bot, {
       onConversation: noop,
       onEdit: noop,
-      onHealthCheck: noop,
-      getHealthCheckAvailability: () => ({ action: 'health-check', visible: false, enabled: false }),
       getLogAction: () => ({ action: 'logs', visible: true, enabled: true }),
       onOpenLogs: noop,
       onOpenTaskInstances,
@@ -963,11 +932,10 @@ describe('Agent Coding Bot row actions', () => {
 
     expect(screen.getByRole('button', { name: '去使用 Agent Coding 模版 Bot' })).toBeInTheDocument();
     const primaryActions = within(screen.getByRole('group', { name: 'Agent Coding 模版 Bot 操作' }));
-    // 行内只剩「去使用」一个入口；任务实例/健康检查/管理操作在三个点气泡内。
+    // 行内只剩「去使用」一个入口；任务实例/管理操作在三个点气泡内。
     expect(primaryActions.getAllByRole('button')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: '查看 Agent Coding 模版 Bot 详情' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '编辑 Agent Coding 模版 Bot' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Agent Coding 模版 Bot 健康检查' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '查看 Agent Coding 模版 Bot 日志' })).not.toBeInTheDocument();
 
     expect(screen.getByRole('button', { name: '管理 Agent Coding 模版 Bot' })).toBeInTheDocument();
@@ -1037,43 +1005,9 @@ describe('Agent Coding Bot row actions', () => {
 });
 
 describe('BotTable 管理菜单重启词表（服务卡三动词分裂）', () => {
-  const servicePrestableBot = () =>
-    mapBotDto({
-      bot_id: 'service-prestable-card',
-      bot_name: '预发服务 Bot',
-      engine: 'openclaw',
-      kind: 'service',
-      bot_type: 'service',
-      display_state: 'service_prestable',
-      actions: ['view', 'publish_online', 'restart_publish', 'cancel_staging'],
-    }).item;
-
-  test('服务预发行不再提供 BotCard 级重启发布/容器/引擎重启入口', () => {
-    const bot = servicePrestableBot();
-    renderTable(bot, { onAction: jest.fn().mockResolvedValue(undefined) });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 预发服务 Bot' }));
-
-    expect(screen.queryByRole('button', { name: /重启发布/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /重启 Bot/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /重启引擎/ })).not.toBeInTheDocument();
-  });
-
-  test('服务上线行不再提供 BotCard 级重启发布入口', () => {
-    const bot = mapBotDto({
-      bot_id: 'service-online-card',
-      bot_name: '上线服务 Bot',
-      engine: 'openclaw',
-      kind: 'service',
-      bot_type: 'service',
-      display_state: 'service_online',
-      actions: ['view', 'chat', 'restart_publish', 'upgrade', 'offline'],
-    }).item;
-    renderTable(bot, { onAction: jest.fn().mockResolvedValue(undefined) });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 上线服务 Bot' }));
-    expect(screen.queryByRole('button', { name: /重启发布/ })).not.toBeInTheDocument();
-  });
+  // restart_publish 已迁出 BotCard 管理菜单（改由发布单 per-record 菜单承载「重新发布」，
+  // 见 useBotPublicationMenu.restartPublish.test.tsx）；本 describe 仅保留不依赖
+  // restart_publish 的入口/词表分裂断言。
 
   test('服务草稿行保留重启 Bot，不提供重启发布与重启引擎', () => {
     const bot = mapBotDto({
@@ -1157,36 +1091,6 @@ describe('BotTable 管理菜单重启词表（服务卡三动词分裂）', () =
     fireEvent.click(screen.getByRole('button', { name: '管理 禁用原因服务 Bot' }));
 
     expect(screen.getByRole('button', { name: /重启 Bot/ })).toBeDisabled();
-  });
-
-  test('仅 disabled_actions 声明重启发布时不再渲染 BotCard 级入口', () => {
-    const bot = mapBotDto({
-      bot_id: 'service-restart-publish-blocked',
-      bot_name: '审批中服务 Bot',
-      engine: 'openclaw',
-      kind: 'service',
-      bot_type: 'service',
-      display_state: 'service_online',
-      actions: ['view'],
-      disabled_actions: { restart_publish: '等待发布人授权' },
-    }).item;
-    renderTable(bot, { onAction: jest.fn().mockResolvedValue(undefined) });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 审批中服务 Bot' }));
-
-    expect(screen.queryByRole('button', { name: /重启发布/ })).not.toBeInTheDocument();
-  });
-
-  test('编辑锁被他人持有时 BotCard 菜单不再提供重启发布', () => {
-    const bot = {
-      ...servicePrestableBot(),
-      lock: { status: 'other' as const, holderName: '王五', lockedAt: '2026-09-07 09:30' },
-    };
-    renderTable(bot, { onAction: jest.fn().mockResolvedValue(undefined) });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 预发服务 Bot' }));
-
-    expect(screen.queryByRole('button', { name: /重启发布/ })).not.toBeInTheDocument();
   });
 
   test('个人云行的重启 Bot 与重启引擎不受词表分裂影响', () => {

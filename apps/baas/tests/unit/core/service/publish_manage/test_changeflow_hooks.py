@@ -176,9 +176,7 @@ class TestCollectPublishBatches:
         svc = _make_service()
         svc._publish_batch_repo.list_by_publish_id.return_value = []
         assert (
-            svc._collect_publish_batches(
-                tenant=TENANT, env=ENV, publish_id=PUBLISH_ID
-            )
+            svc._collect_publish_batches(tenant=TENANT, env=ENV, publish_id=PUBLISH_ID)
             == []
         )
 
@@ -187,9 +185,7 @@ class TestCollectPublishBatches:
         svc = _make_service()
         svc._publish_batch_repo.list_by_publish_id.side_effect = RuntimeError("db down")
         assert (
-            svc._collect_publish_batches(
-                tenant=TENANT, env=ENV, publish_id=PUBLISH_ID
-            )
+            svc._collect_publish_batches(tenant=TENANT, env=ENV, publish_id=PUBLISH_ID)
             == []
         )
 
@@ -208,9 +204,7 @@ class TestCfOnRegisterPersist:
         original_extra = {"publish_stage": "online"}
         pub_rec = _publish_record(extra_config=original_extra)
 
-        batches = [
-            {"batch_index": 0, "stage": "PROD_FIRST_BATCH", "targets": ["d1"]}
-        ]
+        batches = [{"batch_index": 0, "stage": "PROD_FIRST_BATCH", "targets": ["d1"]}]
         await svc._fire_on_register(
             tenant=TENANT,
             env=ENV,
@@ -451,9 +445,7 @@ class TestCfSkipWhenNoChangeId:
         observer.on_pre_check = AsyncMock()
         svc = _make_service(cf_observer=observer)
         pub_rec = _publish_record(extra_config={})
-        batch = SimpleNamespace(
-            id=5, batch_index=1, stage="PROD_FIRST_BATCH"
-        )
+        batch = SimpleNamespace(id=5, batch_index=1, stage="PROD_FIRST_BATCH")
 
         svc._fire_on_pre_check(
             tenant=TENANT,
@@ -811,7 +803,9 @@ class TestRegisterTriggerCondition:
         # Patch the helper so we only assert the trigger condition, not the
         # full register flow (which is covered by TestCfOnRegisterPersist).
         with (
-            patch.object(svc, "_fire_on_register", on_register_mock) as patched_register,
+            patch.object(
+                svc, "_fire_on_register", on_register_mock
+            ) as patched_register,
             patch.object(
                 svc, "_collect_publish_batches", MagicMock(return_value=[])
             ) as _stages,
@@ -836,7 +830,9 @@ class TestRegisterTriggerCondition:
         svc = _make_service()
         on_register_mock = AsyncMock()
         with (
-            patch.object(svc, "_fire_on_register", on_register_mock) as patched_register,
+            patch.object(
+                svc, "_fire_on_register", on_register_mock
+            ) as patched_register,
             patch.object(svc, "_collect_publish_batches", MagicMock(return_value=[])),
         ):
             bot = _bot_stub(replica_desired=1)
@@ -869,7 +865,9 @@ class TestRegisterTriggerCondition:
         svc = _make_service()
         on_register_mock = AsyncMock()
         with (
-            patch.object(svc, "_fire_on_register", on_register_mock) as patched_register,
+            patch.object(
+                svc, "_fire_on_register", on_register_mock
+            ) as patched_register,
             patch.object(svc, "_collect_publish_batches", MagicMock(return_value=[])),
         ):
             pub = _publish_stub(extra_config={"publish_stage": "online"})
@@ -892,7 +890,9 @@ class TestRegisterTriggerCondition:
         svc = _make_service()
         on_register_mock = AsyncMock()
         with (
-            patch.object(svc, "_fire_on_register", on_register_mock) as patched_register,
+            patch.object(
+                svc, "_fire_on_register", on_register_mock
+            ) as patched_register,
             patch.object(svc, "_collect_publish_batches", MagicMock(return_value=[])),
         ):
             pub = _publish_stub(extra_config={"publish_stage": "verify"})
@@ -916,7 +916,9 @@ class TestRegisterTriggerCondition:
         svc = _make_service()
         on_register_mock = AsyncMock()
         with (
-            patch.object(svc, "_fire_on_register", on_register_mock) as patched_register,
+            patch.object(
+                svc, "_fire_on_register", on_register_mock
+            ) as patched_register,
             patch.object(svc, "_collect_publish_batches", MagicMock(return_value=[])),
         ):
             # extra_config missing publish_stage key entirely

@@ -56,5 +56,15 @@ and MySQL implement and run the shared `db_plugin_contract_tests` semantics.
 Existing enum variants, method signatures and unflagged semantics are unchanged.
 Consumers and third-party implementations must coordinate support for the option.
 
+`DbStatement::bind_optional_query_result` appends a positional binding whose
+fallback applies only when the referenced row is absent. A missing step or
+column is still an error. The public `DbTransactionParam` enum keeps its two
+variants (`Value` and `QueryResult`), so existing exhaustive matches compile.
+Drivers resolve bindings with `resolve_transaction_params`. For a Query with
+`with_transaction_u64_columns`, call `validate_transaction_u64_columns` before
+exposing the results or committing: unsigned IDs through `u64::MAX` and
+nonnegative signed integers are valid; negative, missing, NULL and other
+noninteger values fail the transaction.
+
 Statement and transaction types live in `src/transaction.rs` and retain root
 re-exports. See [idle polling spec](../../../specs/2026-09-15-eventing-idle-polling/spec.md).

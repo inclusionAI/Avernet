@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "name": "HiddenBench 并购决策四成员团队",
+  "entry_member": "member_a",
+  "port_start": 32001,
+  "port_step": 10,
+  "scopes": "production",
+  "bots": [
+    {
+      "source": "member_a",
+      "profile": "member_a",
+      "name": "尽调成员 A",
+      "summary": "尽调参与者，依据可见资料分析候选企业并形成并购判断。",
+      "domains": "business-analysis",
+      "skills": "evidence-discussion,decision-making",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "member_b",
+      "profile": "member_b",
+      "name": "尽调成员 B",
+      "summary": "尽调参与者，依据可见资料分析候选企业并形成并购判断。",
+      "domains": "business-analysis",
+      "skills": "evidence-discussion,decision-making",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "member_c",
+      "profile": "member_c",
+      "name": "尽调成员 C",
+      "summary": "尽调参与者，依据可见资料分析候选企业并形成并购判断。",
+      "domains": "business-analysis",
+      "skills": "evidence-discussion,decision-making",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "member_d",
+      "profile": "member_d",
+      "name": "尽调成员 D",
+      "summary": "尽调参与者，依据可见资料分析候选企业并形成并购判断。",
+      "domains": "business-analysis",
+      "skills": "evidence-discussion,decision-making",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}

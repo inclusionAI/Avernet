@@ -40,6 +40,7 @@ it('selects the query workflow or first real row and passes only the shared type
     workflow: rows[1],
     scopeKey: scope.key,
     userId: 'user',
+    spaceId: '97',
     query: { runId: 'real' },
   });
   expect(read).toHaveBeenCalledWith('97', expect.any(AbortSignal));
@@ -333,4 +334,30 @@ it.each([
   expect(history.location.search).toBe(original);
   expect(history.location.hash).toBe('#keep');
   expect(read).toHaveBeenCalledTimes(1);
+});
+
+it('forwards explicit spaceId without inferring it from scopeKey', async () => {
+  const { result, rerender } = renderHook(({ current }) => useTaskEscortWorkspaceContext(current), {
+    initialProps: { current: { ...scope, spaceId: 'explicit-space' as string | undefined } },
+  });
+  await waitFor(() => expect(result.current.context.ready).toBe(true));
+  expect(result.current.context.spaceId).toBe('explicit-space');
+  rerender({ current: { ...scope, spaceId: undefined } });
+  expect(result.current.context.spaceId).toBeUndefined();
+  expect(result.current.context.creationReady).toBe(false);
+});
+
+it('discards a blocked post-create refresh when only explicit spaceId changes', async () => {
+  history.replace('/evolution-factory/task-escort?view=editor&workflowId=a');
+  const { result, rerender } = renderHook(({ current }) => useTaskEscortWorkspaceContext(current), {
+    initialProps: { current: scope },
+  });
+  await waitFor(() => expect(result.current.context.ready).toBe(true));
+  let proceed!: () => void;
+  const unblock = history.block((transition) => { proceed = transition.retry; });
+  act(() => result.current.context.openCreatedWorkflow?.('new-flow'));
+  rerender({ current: { ...scope, spaceId: '98' } });
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  await act(async () => { unblock(); proceed(); });
+  expect(read).toHaveBeenCalledTimes(2);
 });

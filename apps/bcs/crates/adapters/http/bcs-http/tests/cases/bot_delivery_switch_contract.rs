@@ -99,7 +99,7 @@ impl Fixture {
         let kick = RecordingKickPort::new();
         let delivery: Arc<dyn BotDeliveryPort> = Arc::new(RecordingDeliveryPort);
 
-        let bot = Bot::new(bot_core.clone() as Arc<dyn BotRegistryCoreService>)
+        let bot = Bot::new(bot_core.clone() as Arc<dyn BotRegistryCoreService>, Arc::new(bcs_test_support::NoopEdgeGrantRepo))
             .with_bot_core(bot_core.clone())
             .with_relation(relation.clone())
             .with_connection_control(kick.clone());

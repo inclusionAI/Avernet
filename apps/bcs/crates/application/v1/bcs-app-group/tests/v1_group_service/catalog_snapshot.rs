@@ -232,7 +232,7 @@ async fn legacy_detail_race(update: bool) {
     spec.name=Some("original".into());spec.collaboration=CollaborationConfiguration::ManagerWorker(Default::default());
     spec.catalog_labels=catalog_labels::input(serde_json::json!({"stage":["trial"]}));
     let created=fixture.service.create(command).await.unwrap();let id=detail_group_id(&created).to_string();
-    let legacy=GroupManagement::new(fixture.groups.clone(),fixture.bots.clone(),fixture.friends.clone(),fixture.relation.clone(),
+    let legacy=GroupManagement::new(fixture.groups.clone(),fixture.bots.clone(),fixture.edge_grants.clone(),fixture.relation.clone(),
         GroupConfig::default(),fixture.sessions.clone(),Arc::new(NoopSystemMessageService))
         .with_bot_authority(bcs_test_support::authority_hook_for(fixture.authority_repo.clone())).for_v1_openapi();
     let other=catalog_labels::configure(Fixture::build_with_group_repo(None,None,Some(fixture.bots.clone()),

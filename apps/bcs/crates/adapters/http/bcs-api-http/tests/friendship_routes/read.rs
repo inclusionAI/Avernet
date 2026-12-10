@@ -1,5 +1,6 @@
-//! Friendship route behavioral tests: reads (GET) and the auth-forwarding
-//! `/auth/user` boundary. Split from the former top-level target (Task 7).
+//! Friend-connection route behavioral tests: reads (GET) and the
+//! auth-forwarding `/auth/user` boundary. Split from the former top-level
+//! target (Task 7).
 
 use std::sync::{Arc, Mutex};
 
@@ -10,7 +11,7 @@ use bcs_api_http::{ApiState, router};
 use bcs_service_api::application::v1::{
     ApplicationError, AuthFlowReply, AuthProviderUrlList, AuthRedirectLocation,
     AuthenticatedUserQuery, AuthService as ApplicationAuthService, AuthUserInfo, BuildLoginUrls,
-    CompleteOAuthLogin, FriendConnectionActorType, FriendRequestDirection, FriendRequestStatus,
+    CompleteOAuthLogin, FriendConnectionActorType,
     LogoutData, PresentedSession, SessionRenewalData,
 };
 use serde_json::Value;
@@ -80,123 +81,6 @@ impl ApplicationAuthService for CapturingAuthService {
 }
 
 #[tokio::test]
-async fn list_friendships_returns_page_and_forwards_principal() {
-    let service = Arc::new(FakeFriendshipService::default());
-    let app = test_router(service.clone());
-
-    let response = app
-        .oneshot(authenticated_request(
-            "GET",
-            "/openapi/v1/collaboration/bots/bot-1/friendships?offset=5&limit=10",
-            Value::Null,
-        ))
-        .await
-        .expect("list friendships response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let body = response_json(response).await;
-    assert_eq!(body["code"], 20_000);
-    assert_eq!(body["message"], "OK");
-    assert_eq!(body["request_id"], "request-123");
-    assert_eq!(body["data"]["items"][0]["bot_uuid"], "bot-1");
-    assert_eq!(body["data"]["items"][0]["friend_bot_uuid"], "bot-2");
-    assert_eq!(body["data"]["total"], 1);
-    assert_eq!(body["data"]["offset"], 5);
-    assert_eq!(body["data"]["limit"], 10);
-    {
-        let listed = service.listed_friendships.lock().expect("list friendships lock");
-        let listed = listed.as_ref().expect("list friendships command");
-        assert_eq!(caller_user_id(&listed.caller), "staff-1");
-        assert_eq!(listed.bot_uuid, "bot-1");
-        assert_eq!(listed.offset, 5);
-        assert_eq!(listed.limit, 10);
-    }
-}
-
-#[tokio::test]
-async fn list_friendships_uses_default_pagination_when_omitted() {
-    let service = Arc::new(FakeFriendshipService::default());
-    let app = test_router(service.clone());
-
-    let response = app
-        .oneshot(authenticated_request(
-            "GET",
-            "/openapi/v1/collaboration/bots/bot-1/friendships",
-            Value::Null,
-        ))
-        .await
-        .expect("default pagination response");
-    assert_eq!(response.status(), StatusCode::OK);
-    {
-        let listed = service.listed_friendships.lock().expect("list friendships lock");
-        let listed = listed.as_ref().expect("list friendships command");
-        assert_eq!(listed.offset, 0);
-        assert_eq!(listed.limit, 20);
-    }
-}
-
-#[tokio::test]
-async fn list_friend_requests_returns_page_and_forwards_filters() {
-    let service = Arc::new(FakeFriendshipService::default());
-    let app = test_router(service.clone());
-
-    let response = app
-        .oneshot(authenticated_request(
-            "GET",
-            "/openapi/v1/collaboration/bots/bot-1/friend-requests?offset=3&limit=5&direction=sent&status=pending",
-            Value::Null,
-        ))
-        .await
-        .expect("list friend requests response");
-    assert_eq!(response.status(), StatusCode::OK);
-    let body = response_json(response).await;
-    assert_eq!(body["code"], 20_000);
-    assert_eq!(body["data"]["items"][0]["request_id"], "req-1");
-    assert_eq!(body["data"]["total"], 1);
-    assert_eq!(body["data"]["offset"], 3);
-    assert_eq!(body["data"]["limit"], 5);
-    {
-        let listed = service
-            .listed_friend_requests
-            .lock()
-            .expect("list friend requests lock");
-        let listed = listed.as_ref().expect("list friend requests command");
-        assert_eq!(caller_user_id(&listed.caller), "staff-1");
-        assert_eq!(listed.bot_uuid, "bot-1");
-        assert_eq!(listed.direction, FriendRequestDirection::Sent);
-        assert_eq!(listed.status, Some(FriendRequestStatus::Pending));
-        assert_eq!(listed.offset, 3);
-        assert_eq!(listed.limit, 5);
-    }
-}
-
-#[tokio::test]
-async fn list_friend_requests_defaults_direction_to_received() {
-    let service = Arc::new(FakeFriendshipService::default());
-    let app = test_router(service.clone());
-
-    let response = app
-        .oneshot(authenticated_request(
-            "GET",
-            "/openapi/v1/collaboration/bots/bot-1/friend-requests",
-            Value::Null,
-        ))
-        .await
-        .expect("default direction response");
-    assert_eq!(response.status(), StatusCode::OK);
-    {
-        let listed = service
-            .listed_friend_requests
-            .lock()
-            .expect("list friend requests lock");
-        let listed = listed.as_ref().expect("list friend requests command");
-        assert_eq!(listed.direction, FriendRequestDirection::Received);
-        assert_eq!(listed.status, None);
-        assert_eq!(listed.offset, 0);
-        assert_eq!(listed.limit, 20);
-    }
-}
-
-#[tokio::test]
 async fn openapi_auth_user_projects_the_verified_caller_through_auth_service() {
     let auth_service = Arc::new(CapturingAuthService::default());
     let app = router(
@@ -206,7 +90,6 @@ async fn openapi_auth_user_projects_the_verified_caller_through_auth_service() {
             Arc::new(NoopSessionMessageService),
             Arc::new(NoopInvitationService),
             Arc::new(NoopRegisterService),
-            Arc::new(FakeFriendshipService::default()),
             Arc::new(HeaderVerifier { caller: caller() }),
         )
         .with_auth_service(auth_service.clone(), "http://127.0.0.1/openapi/v1/auth".to_string()),
@@ -241,13 +124,13 @@ async fn openapi_auth_user_projects_the_verified_caller_through_auth_service() {
 
 #[tokio::test]
 async fn missing_principal_returns_unauthenticated() {
-    let service = Arc::new(FakeFriendshipService::default());
-    let app = test_router(service);
+    let service = Arc::new(FakeFriendConnectionService::default());
+    let app = openapi_test_router(service);
 
     let response = app
         .oneshot(
             Request::builder()
-                .uri("/openapi/v1/collaboration/bots/bot-1/friendships")
+                .uri("/openapi/v1/collaboration/friend-connections?actor_type=bot&actor_id=bot-1")
                 .body(Body::empty())
                 .expect("request"),
         )

@@ -16,17 +16,6 @@ describe('Open Core default capabilities', () => {
     });
   });
 
-  test('健康检查默认只开放配置健康度，不展示内部多维视图', () => {
-    const r = defaultCapabilities.getBotHealthCapability();
-    expect(r.status).toBe('available');
-    expect(r.value).toEqual({
-      dimensions: ['configuration'],
-      showRadar: false,
-      showLogDetails: false,
-      showRawSnapshot: false,
-    });
-  });
-
   test('getHelpLinks 默认空数组（Open Core 无内网 URL）', () => {
     const r = defaultCapabilities.getHelpLinks();
     expect(r.status).toBe('available');

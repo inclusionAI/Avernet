@@ -7,6 +7,7 @@ import { StartupCommit, StartupErrorBoundary } from "./startup";
 
 const WorkflowWorkspace = lazy(() => import("@avernet/workflow/web/pages/WorkflowWorkspace"));
 const RunDetail = lazy(() => import("@avernet/workflow/web/pages/RunDetail"));
+const NotificationDetail = lazy(() => import("@avernet/workflow/web/pages/NotificationDetail"));
 const Approval = lazy(() => import("@avernet/workflow/web/pages/Approval"));
 const InsightCenter = lazy(() => import("@avernet/clawinsight/web/pages/InsightCenter/index"));
 const ClawevolveApp = lazy(() => import("@avernet/clawevolve/web").then(({ ClawevolveApp }) => ({ default: ClawevolveApp })));
@@ -25,6 +26,7 @@ function App() {
       <Suspense fallback={<div className="p-6">加载中...</div>}>
         <Routes>
           <Route path="/" element={<Navigate to="/evolve" replace />} />
+          <Route path="/notifications/:id" element={<NotificationDetail />} />
           <Route path="/approval/:id" element={<Approval />} />
           <Route path="/runs/:flowId" element={<RunDetail />} />
           <Route path="/workflows/workspace" element={<WorkflowWorkspace />} />

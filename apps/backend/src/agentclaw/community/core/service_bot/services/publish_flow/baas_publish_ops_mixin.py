@@ -58,7 +58,11 @@ class BaasPublishOpsMixin:
                 f"Failed to get BaaS publish progress: baas_publish_id={baas_publish_id}, "
                 f"error={e}"
             )
-            raise ServicePublishUpstreamError("publish provider failed") from e
+            # Keep the BaaS failure class in the message: the static prefix alone
+            # made the restart/scale sync log signatures (and the API result
+            # message) a triage dead-end — a transport blip was indistinguishable
+            # from a BaaS 5xx or a business rejection without log correlation.
+            raise ServicePublishUpstreamError(f"publish provider failed: {e}") from e
         except Exception as e:
             logger.error(
                 f"[PublishFlowService.get_baas_publish_progress] "

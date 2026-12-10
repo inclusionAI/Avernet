@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "name": "单 runner 发布协作",
+  "entry_member": "release_engineer",
+  "port_start": 32001,
+  "port_step": 10,
+  "scopes": "production",
+  "bots": [
+    {
+      "source": "release_engineer",
+      "profile": "release_engineer",
+      "name": "发布工程师",
+      "summary": "修复发布相关代码，核验 CI 检查与合并队列状态，推进 PR 发布。",
+      "domains": "software-release",
+      "skills": "implementation,release-coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}

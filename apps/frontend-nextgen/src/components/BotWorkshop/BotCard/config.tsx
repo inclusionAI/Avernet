@@ -1,9 +1,15 @@
-import { serviceBotStageLabel, type BotManagementVerb } from '@/domain/botWorkshop';
+import { serviceBotStageLabel } from '@/domain/botWorkshop';
 import type { BotDomain } from '@/services/botWorkshop';
 import { FolderOpen, Power, RefreshCw, Server, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-export type BotCardManagementAction = BotManagementVerb;
+export type BotCardManagementAction =
+  | 'activate'
+  | 'open_folder'
+  | 'delete'
+  | 'restart'
+  | 'engine_restart'
+  | 'upgrade';
 
 export const lifecycleLabel: Record<BotDomain['lifecycle'], string> = {
   draft: '草稿',

@@ -8,7 +8,7 @@ import pytest
 from secbaas.community.api.device_manage import ArcaCredentials, MountPoint, Storage
 from secbaas.community.plugins.sandbox.arca.local_k8s import LocalK8sArcaSandboxPlugin
 from secbaas.community.plugins.sandbox.arca.local_k8s._volumes import (
-    build_volumes,
+    build_runtime_mounts,
     resolve_mounts,
 )
 
@@ -110,12 +110,13 @@ def test_rejects_invalid_mapping_and_conflicts():
     with pytest.raises(ValueError, match="duplicate"):
         resolve_mounts([point(), point()], MAPPINGS, [])
     with pytest.raises(ValueError, match="conflict"):
-        build_volumes(
+        build_runtime_mounts(
             "headers",
             "pvc",
             "bot",
             "/home/admin",
             [("/home/admin", "published/bot", False)],
+            envs=None,
         )
 
 

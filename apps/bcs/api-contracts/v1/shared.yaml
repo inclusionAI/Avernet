@@ -89,14 +89,6 @@ ActingBotIdQuery:
     type: string
     minLength: 1
 
-BotUuidPath:
-  name: bot_uuid
-  in: path
-  required: true
-  schema:
-    type: string
-    minLength: 1
-
 BotIdPath:
   name: bot_id
   in: path
@@ -123,14 +115,6 @@ SessionIdPath:
 
 ActorIdPath:
   name: actor_id
-  in: path
-  required: true
-  schema:
-    type: string
-    minLength: 1
-
-FriendBotUuidPath:
-  name: friend_bot_uuid
   in: path
   required: true
   schema:

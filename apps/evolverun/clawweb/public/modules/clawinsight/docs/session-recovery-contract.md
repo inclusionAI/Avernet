@@ -300,6 +300,70 @@ completes the assessment with `status=completed` and
 reports `intervention_status=none` and preserves the available business effect.
 An accepted or unknown delivery continues through observation.
 
+### No-intervention reason classification
+
+Eligible live, non-Debug bootstrap responses advertise `noRecoveryReasons`, a
+code-to-label map of eight supported reasons. Workers add optional
+`no_recovery_reason` to an `assessment/decision=no_recovery_needed` report or
+inside a recovered `observation.judgment` when there has been no intervention.
+The reason is explanatory metadata: it does not select a business transition,
+change `completionReason` or synthesize an effect. Old reports may omit it.
+
+The Task service validates the enum, a successful controlled scene-read reference,
+complete no-intervention audit and absence of pending delivery under the existing
+version/execution checks. From the tool ledger already loaded by hydration, it
+also checks factual contradictions without another database or remote read:
+
+- Cron self-recovery must cite actual output from the frozen original trace or
+  physical transcript; indexes and later-run health cannot substitute for it.
+- Known recovery-time categories require diagnosis completion and original output
+  event timestamps. A read timestamp is not a recovery timestamp. All cited
+  outputs preceding diagnosis cannot support an after-diagnosis category.
+- Task-wide nonempty original reads provide a lower bound, not proof of effective
+  fault coverage. Outputs predating every such read cannot support during-check
+  recovery; retries do not reset the bound. This does not infer business success.
+- A cited structured failure at the exact frozen fault event contradicts an
+  unfounded-fault claim. Unrelated errors and free-text summaries are not used to
+  infer that a fault occurred or that a policy applies.
+
+Missing or conflicting time evidence requires `self_recovered_time_unknown` only
+when self-recovery itself is verified. Unknown recovery still follows the normal
+stage protocol. Policy applicability and same-fault recovery remain Agent judgments
+supported by the existing summary and evidence references. The transient bounds
+are neither persisted nor exposed in Task detail/bootstrap. Rejected reports do
+not commit a classification or change the workflow phase.
+
+The service stores `noRecoveryReason` in existing Task JSON in
+the same atomic transition. Stage reports retain the original reason in their
+existing artifacts. Callback contracts and database columns are unchanged.
+
+| Reason | Meaning |
+| --- | --- |
+| `policy_excluded` | The task remains blocked, but an explicit applicable policy excludes intervention. |
+| `policy_allowed_degradation` | Full delivery is unmet, but the delivered result satisfies an explicitly accepted degraded standard. |
+| `policy_allowed_nonblocking` | The original business proceeds or is complete without lowering its requirements; a real peripheral or execution-quality issue is explicitly allowed to remain. |
+| `diagnosis_unfounded` | Evidence disproves the alleged fault, including normal completion/wait incorrectly diagnosed as failure. |
+| `self_recovered_before_diagnosis` | Verified self-recovery before diagnosis completion. |
+| `self_recovered_after_diagnosis_before_check` | Verified self-recovery after diagnosis completion and before this Task's first effective scene check. |
+| `self_recovered_during_check` | The first check still found the blocker; verified self-recovery occurred during subsequent checks. |
+| `self_recovered_time_unknown` | Self-recovery is verified, but its timing cannot be established. |
+
+Policy reasons require an explicit applicable policy and supporting evidence in
+the existing summary. A real failure followed by recovery is not an unfounded
+diagnosis. A successful later Cron run does not prove that the original run
+recovered. Missing evidence of recovery is not an unknown recovery timestamp.
+Automatic recovery preserves `request.diagnosed_at_ms` from the diagnosis event's
+`diagnosedAt`; `fault_at_ms` remains the original fault timestamp. Missing legacy
+completion times are not inferred from fault, admission or read times. Replays
+may omit the optional hint, but conflicting supplied values remain a conflict.
+Bootstrap evidence exposes each successful scene read's `recorded_at_ms` from the
+complete existing Task audit, before the displayed timeline is bounded. These
+are check times, not recovery-event times. The worker identifies the first read
+that actually covers the diagnosed fault; empty or unrelated reads are not an
+effective check. AIS retries and stage resumes do not reset that boundary.
+Offline analysis reads `config_json.noRecoveryReason`; historical omissions stay
+unclassified. Deploy the compatible backend before the worker package.
+
 ### Cron delivery identity
 
 A direct OpenClaw Cron execution key can differ from its persisted conversation key.

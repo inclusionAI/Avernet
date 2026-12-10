@@ -87,12 +87,13 @@ async fn rig_with_authority(
         session_repo.clone(),
         groups_repo,
     ));
-    let friends = Arc::new(bcs_friend::FriendCore::memory());
+    let profiles = Arc::new(bcs_edge_permission_store::memory::MemoryPermissionProfileStore::new());
+    let edge_grants = Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(profiles.clone()));
     let management = Arc::new(
         bcs_group::GroupManagement::new(
             groups.clone(),
             registry.clone(),
-            friends.clone(),
+            edge_grants.clone(),
             Arc::new(bcs_relation::RelationCore::memory()),
             bcs_group::GroupConfig::default(),
             sessions.clone(),
@@ -146,7 +147,8 @@ async fn rig_with_authority(
     let facade = bcs_app_group::GroupServiceImpl::new(
         groups.clone(),
         registry.clone(),
-        friends,
+        edge_grants,
+        "dev".to_string(),
         sessions.clone(),
         management,
     )

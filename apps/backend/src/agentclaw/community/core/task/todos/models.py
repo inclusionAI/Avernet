@@ -28,6 +28,11 @@ MAX_ACTOR_NAME_LENGTH = 256
 MAX_INTERACTION_MENTIONS = 20
 
 
+class TodoMode(StrEnum):
+    MANUAL = "manual"
+    PLATFORM_AUTO = "platform_auto"
+
+
 class TodoStatus(StrEnum):
     """Product states that can be persisted on a Todo resource."""
 
@@ -107,6 +112,7 @@ class TodoRecord:
     source_import_mode: TodoSourceImportMode | None = None
     source_metadata: dict[str, str] = field(default_factory=dict)
     completed_at: datetime | None = None
+    mode: TodoMode = TodoMode.MANUAL
 
 
 @dataclass(frozen=True)

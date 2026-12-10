@@ -2,9 +2,28 @@
 import type { TaskEscortParityContext, TaskEscortWorkflowSummary } from '@/domain/taskEscortParity/types';
 import { WorkspaceIntroduction } from '@/pages/TaskEscort/WorkspaceIntroduction';
 import { workflowAuthoringService } from '@/services/taskEscortParity/workflowAuthoringService';
+import { workflowCreationPermissionService } from '@/services/taskEscortParity/workflowCreationPermissionService';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
+jest.mock('@/hooks/taskEscortParity/useWorkflowCreationBots', () => ({
+  useWorkflowCreationBots: jest.fn(() => ({
+    options: [{ id: 'bot-a', name: '发布助手' }],
+    loading: false,
+    error: undefined,
+    ready: true,
+    retry: jest.fn(),
+  })),
+}));
+jest.mock('@/services/taskEscortParity/workflowCreationPermissionService', () => ({
+  workflowCreationPermissionService: { grant: jest.fn() },
+}));
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.scrollIntoView ??= () => undefined;
+async function selectBot() {
+  fireEvent.keyDown(screen.getByRole('combobox', { name: '当前空间 Bot' }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('option', { name: /发布助手.*bot-a/ }));
+}
 jest.mock('@/services/taskEscortParity/workflowAuthoringService', () => ({
   workflowAuthoringService: { createBlank: jest.fn() },
 }));
@@ -13,6 +32,7 @@ const spec = { id: 'first-flow', title: '首个工作流', version: '1.0.0', nod
 const workflows: TaskEscortWorkflowSummary[] = [];
 const makeContext = (overrides: Partial<TaskEscortParityContext> = {}): TaskEscortParityContext => ({
   scopeKey: 'user:space',
+  spaceId: 'space',
   userId: 'user',
   ready: false,
   creationReady: true,
@@ -31,6 +51,7 @@ const fill = () => {
 };
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(workflowCreationPermissionService.grant).mockResolvedValue(undefined);
   create.mockResolvedValue(spec);
 });
 
@@ -64,12 +85,16 @@ it('opens the real dialog, does not write on open/cancel, and submits explicit i
   expect(create).not.toHaveBeenCalled();
   open();
   fill();
+  await selectBot();
   fireEvent.click(screen.getByRole('button', { name: '创建' }));
   await waitFor(() => expect(context.openCreatedWorkflow).toHaveBeenCalledWith('first-flow'));
   expect(create).toHaveBeenCalledWith(
     { workflowId: 'first-flow', title: '首个工作流' },
     { user_id: 'user' },
     expect.any(AbortSignal),
+  );
+  expect(workflowCreationPermissionService.grant).toHaveBeenCalledWith(
+    'first-flow', { botOwnerId: 'user', botId: 'bot-a' }, 'user', expect.any(AbortSignal),
   );
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(context.navigate).not.toHaveBeenCalled();
@@ -96,6 +121,7 @@ it('keeps permission failures visible without pretending to create or navigating
   render(<WorkspaceIntroduction context={context} workflows={workflows} />);
   open();
   fill();
+  await selectBot();
   fireEvent.click(screen.getByRole('button', { name: '创建' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('403');
   expect(screen.getByRole('textbox', { name: '工作流名称' })).toHaveValue('首个工作流');
@@ -114,6 +140,7 @@ it('closes and aborts on identity/scope changes, ignores late replies, and does 
   const { rerender } = render(<WorkspaceIntroduction context={context} workflows={workflows} />);
   open();
   fill();
+  await selectBot();
   fireEvent.click(screen.getByRole('button', { name: '创建' }));
   const signal = create.mock.calls[0][2]!;
   const next = makeContext({ scopeKey: 'other:space', userId: 'other' });

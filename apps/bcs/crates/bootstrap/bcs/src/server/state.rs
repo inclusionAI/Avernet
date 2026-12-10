@@ -130,6 +130,13 @@ pub struct BcsServerState {
     /// `/friends/*` connect endpoints.
     pub connect_service: Arc<dyn bcs_service_api::application::ConnectService>,
 
+    /// Registration-side active default profiles. Exposed at the composition
+    /// root so integration checks can compare them with Connect's edge refs.
+    pub permission_profiles: Arc<dyn bcs_service_api::port::repo::PermissionProfileRepoPort>,
+
+    /// Edge grants written by Connect, exposed for store-level integration checks.
+    pub edge_grants: Arc<dyn bcs_service_api::port::repo::EdgeGrantRepoPort>,
+
     /// Edge-permission AdmissionService (real DB-backed impl in the production
     /// path; Noop in the in-memory/dev path). Injected into the HTTP adapter
     /// `HttpAppState` for collaboration authorization decisions.

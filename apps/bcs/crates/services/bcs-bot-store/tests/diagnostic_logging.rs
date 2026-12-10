@@ -1,4 +1,4 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use bcs_bot_store::{MemoryBotRepo, PersistentBotRepo};
@@ -190,7 +190,7 @@ async fn identity_lookup_failures_and_invalid_rows_fail_closed_with_request_cont
 }
 
 #[tokio::test]
-async fn failed_discovery_count_keeps_the_page_and_distinguishes_page_failure() {
+async fn edge_only_discovery_page_and_count_failures_propagate() {
     let page_row = DbRow::new([
         ("bot_uuid".into(), DbValue::from("visible-bot")),
         ("name".into(), DbValue::from("Visible Bot")),
@@ -203,19 +203,20 @@ async fn failed_discovery_count_keeps_the_page_and_distinguishes_page_failure() 
     ]);
     let repo = repository(db.clone());
     let (_, events) = capture_request_logs(REQUEST_ID, async {
-        let (page, total) = repo.list_bots_by_name_and_cooperatable_with(
-            "Visible", "requesting-bot", true, &HashSet::new(), 0, 10,
+        let page_failure = repo.list_bots_by_name_and_cooperatable_with(
+            "Visible", "requesting-bot", true, 0, 10,
         ).await;
-        assert!(page.is_empty());
-        assert_eq!(total, 0);
-        let (page, total) = repo.list_bots_by_name_and_cooperatable_with(
-            "Visible", "requesting-bot", true, &HashSet::new(), 0, 10,
+        assert!(matches!(
+            page_failure,
+            Err(ServiceError::InternalError(message)) if message.contains(DB_FAILURE)
+        ));
+        let count_failure = repo.list_bots_by_name_and_cooperatable_with(
+            "Visible", "requesting-bot", true, 0, 10,
         ).await;
-        assert_eq!(total, 0);
-        assert_eq!(page.len(), 1);
-        assert_eq!(page[0].0.bot_uuid, "visible-bot");
-        assert_eq!(page[0].0.capabilities.name.as_deref(), Some("Visible Bot"));
-        assert!(page[0].1);
+        assert!(matches!(
+            count_failure,
+            Err(ServiceError::InternalError(message)) if message.contains(DB_FAILURE)
+        ));
     }).await;
     for message in ["list_bots_by_name_and_cooperatable_with_impl (page): failed", "list_bots_by_name_and_cooperatable_with_impl (count): failed"] {
         assert!(warning(&events, message)["fields"]["error"].as_str().expect("database error").contains(DB_FAILURE));

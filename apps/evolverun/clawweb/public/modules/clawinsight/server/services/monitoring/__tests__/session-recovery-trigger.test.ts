@@ -38,6 +38,7 @@ describe("monitoring automatic recovery", () => {
         stage: "online", deviceUuid: runtimeIdentity.CLIENT_ID, version: "V16",
       } } : {}) },
       session_key: event.sessionKey, session_id: event.sessionId, delivery_key: expect.any(String),
+      diagnosed_at_ms: Date.parse(event.diagnosedAt),
       diagnosis: `业务诊断：${event.businessDiagnosis}\n系统诊断：${event.systemDiagnosis}`,
     });
     expect(actor).toEqual({ userId: "001234", isAdmin: false });
@@ -51,7 +52,7 @@ describe("monitoring automatic recovery", () => {
     await trigger.trigger({ ...event, engine: "TE", traceId: "failing-turn", occurredAt });
     expect(service.create).toHaveBeenCalledWith(expect.objectContaining({
       trace_id: "failing-turn", session_key: event.sessionKey, session_id: event.sessionId,
-      fault_at_ms: Date.parse(occurredAt),
+      fault_at_ms: Date.parse(occurredAt), diagnosed_at_ms: Date.parse(event.diagnosedAt),
     }), expect.any(Object));
   });
 

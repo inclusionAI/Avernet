@@ -396,8 +396,7 @@ impl SessionServiceImpl {
     /// Eligibility from an anchor actor (a Human `human_{id}` or a Bot uuid) is:
     /// - the target must be a Bot Actor that is not Hidden; AND
     /// - the anchor IS the target bot; OR the target is `public`; OR (for a
-    ///   Human anchor) the anchor owns the target via `created_by` or a creator
-    ///   relation edge; OR the anchor and target are friends.
+    ///   Human anchor) current authority permits management; OR they are friends.
     ///
     /// This widens the sibling `bcs-app-group::ensure_collaboration_eligible`
     /// (caller-only) check for the session-add case: a group's existing
@@ -454,8 +453,8 @@ impl SessionServiceImpl {
 
     /// Whether `bot` is collaboration-reachable from the anchor actor
     /// `anchor_id`. An anchor is a `human_{id}` actor id or a Bot uuid; only a
-    /// Human anchor may sponsor via `created_by` or a creator relation edge
-    /// (ownership semantics), while any anchor may sponsor via self-identity or
+    /// Human anchor may sponsor via current management authority, while any
+    /// anchor may sponsor via self-identity or
     /// direct friendship. The public/hidden gates are evaluated by the caller.
     async fn anchor_reaches_bot(
         &self,
@@ -475,9 +474,12 @@ impl SessionServiceImpl {
         {
             return Ok(true);
         }
+        // Friendship is the live default-profile edge pair read ONLY —
+        // fallible; a storage failure is a `map_service_error` internal,
+        // never a swallow-as-false deny.
         if self
-            .friends
-            .try_are_friends(anchor_id, &bot.bot_uuid)
+            .edge_grants
+            .has_friend_edge(anchor_id, &bot.bot_uuid, &self.env)
             .await
             .map_err(map_service_error)?
         {

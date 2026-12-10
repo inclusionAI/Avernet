@@ -36,6 +36,7 @@ from agentclaw.community.core.task.todos.errors import (
     TodoProductRuntimeUnavailableError,
     TodoSourceAlreadyImportedError,
     TodoStateConflictError,
+    TodoTemplateNotFoundError,
     TodoTemplateStateConflictError,
     TodoTemplateValidationError,
 )
@@ -46,6 +47,7 @@ from agentclaw.community.core.task.todos.models import (
     MAX_DESCRIPTION_LENGTH,
     MAX_TITLE_LENGTH,
     TodoRecord,
+    TodoMode,
     TodoStatus,
 )
 from agentclaw.community.core.task.todos.product_creation_models import (
@@ -105,7 +107,8 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         actor_id: str,
         title: str,
         description: str,
-        executor: TodoExecutorSelection,
+        executor: TodoExecutorSelection | None = None,
+        mode: TodoMode = TodoMode.MANUAL,
         owner: TodoOwnerInput,
         source: TodoSourceInput | None = None,
         env: str | None = None,
@@ -117,6 +120,24 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
             MAX_DESCRIPTION_LENGTH,
         )
         normalized_owner = self._owner(owner)
+        try:
+            mode = TodoMode(mode)
+        except (ValueError, TypeError):
+            raise ValidationError("unsupported Todo mode") from None
+        if mode is TodoMode.PLATFORM_AUTO:
+            if executor is not None:
+                raise ValidationError("platform_auto cannot select an executor")
+            return self._todos.create_todo(
+                space_id=space_id,
+                actor_id=actor_id,
+                title=normalized_title,
+                description=normalized_description,
+                bot_id=None,
+                mode=mode,
+                owner=normalized_owner,
+                source=source,
+                env=env,
+            )
         executor_kind = self._executor_kind(executor)
 
         if executor_kind is TodoExecutorKind.BOT:
@@ -303,27 +324,31 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 status=TodoProductColletStatus.READY,
                 todo=todo,
             )
+        if todo.mode is TodoMode.PLATFORM_AUTO:
+            from .todo_platform_auto import ensure_platform_auto_collet
+
+            todo = await asyncio.to_thread(
+                self._todos.get_todo,
+                todo_id=normalized_todo_id,
+                actor_id=normalized_actor_id,
+                env=env,
+            )
+            return await ensure_platform_auto_collet(
+                self._product_profiles, self._repository, todo
+            )
         if not todo.template_id or not todo.template_version_id:
             return await self._ensure_single_bot_product_runtime(
                 todo=todo,
                 actor_id=normalized_actor_id,
             )
 
-        detail = await asyncio.to_thread(
-            self._bot_teams.get_bot_team,
-            bot_team_id=todo.template_id,
-            actor_id=normalized_actor_id,
-            env=env,
-        )
-        revision = next(
-            (
-                revision
-                for revision in detail.revisions
-                if revision.bot_team_revision_id == todo.template_version_id
-            ),
-            None,
-        )
-        if revision is None:
+        try:
+            revision = await asyncio.to_thread(
+                self._bot_teams.get_pinned_bot_team_revision,
+                bot_team_id=todo.template_id,
+                bot_team_revision_id=todo.template_version_id,
+            )
+        except TodoTemplateNotFoundError:
             return EnsureProductColletResult(
                 status=TodoProductColletStatus.INVALID_BINDING,
                 todo=todo,

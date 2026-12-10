@@ -90,12 +90,15 @@ describe('expert-source roster entries', () => {
     expect(dto.identity_bot_id).toBe('identity-bot');
   });
 
-  test('a mixed roster is refused before it reaches the gateway', () => {
+  test('a mixed roster keeps the expert and sends both sources', () => {
     const mixed = draft({
       refs: [expertSourceRef('a'), createNewAgentRef({ key: 'b', name: 'plain', role: 'r' })],
     });
+    const dto = toSubmitDTO(mixed, 't', { b: 'def-b' });
 
-    expect(() => toSubmitDTO(mixed, 't')).toThrow(/不能混用/);
+    expect(dto.expert_refs).toHaveLength(1);
+    // No alias given, so the definition's own name applies.
+    expect(dto.agent_refs).toEqual([{ definition_id: 'def-b' }]);
   });
 
   test('an entry with no expert selected is refused with its name', () => {

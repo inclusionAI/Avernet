@@ -645,7 +645,6 @@ impl Fixture {
         let service = BotServiceImpl::new(
             control_plane,
             registry,
-            Arc::new(bcs_test_support::NoopFriendCoreService),
             Arc::new(NoopConnectService),
             Arc::new(NoopCandidateSearch),
             BotServiceConfig { env: env.clone() },
@@ -801,17 +800,17 @@ impl bcs_service_api::BotCandidateSearchCoreService for NoopCandidateSearch {
     async fn search_candidates(
         &self,
         _query: bcs_service_api::BotCandidateSearchQuery,
-    ) -> bcs_service_api::BotCandidateSearchCoreResult {
-        bcs_service_api::BotCandidateSearchCoreResult {
+    ) -> ServiceResult<bcs_service_api::BotCandidateSearchCoreResult> {
+        Ok(bcs_service_api::BotCandidateSearchCoreResult {
             mode: bcs_service_api::BotCandidateSearchMode::EmptyQuery,
             hits: Vec::new(),
-        }
+        })
     }
 
     async fn search_candidates_for_legacy(
         &self,
         _query: bcs_service_api::BotCandidateSearchQuery,
-    ) -> bcs_service_api::LegacyBotCandidateSearchCoreResult {
+    ) -> ServiceResult<bcs_service_api::LegacyBotCandidateSearchCoreResult> {
         panic!("the V1 mine suite never searches legacy actor directories")
     }
 }

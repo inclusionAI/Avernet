@@ -74,27 +74,8 @@ impl RelationCoreService for RelationCore {
             .await
     }
 
-    async fn add_friend_edges(&self, a: &str, b: &str, env: &str) -> ServiceResult<()> {
-        self.repo.add_friend_edges(a, b, env).await
-    }
-
-    async fn remove_friend_edges(&self, a: &str, b: &str, env: &str) -> ServiceResult<()> {
-        self.repo.remove_friend_edges(a, b, env).await
-    }
-
-    async fn remove_all_friend_edges(&self, actor_id: &str, env: &str) -> ServiceResult<()> {
-        self.repo.remove_all_friend_edges(actor_id, env).await
-    }
-
     async fn add_relation_edge(&self, caller: &str, target: &str, env: &str) -> ServiceResult<()> {
         self.repo.add_relation_edge(caller, target, env).await
     }
 
-    async fn list_friends_via_relation(
-        &self,
-        actor_id: &str,
-        env: &str,
-    ) -> ServiceResult<Vec<String>> {
-        self.repo.list_friends_via_relation(actor_id, env).await
-    }
 }

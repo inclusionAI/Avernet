@@ -284,11 +284,9 @@ impl DbPlugin for LocalSqliteDbPlugin {
             match step {
                 DbTransactionStep::Query(statement) => {
                     let params = statement.resolve_transaction_params(&results, step_index)?;
-                    results.push(DbTransactionStepResult::Rows(query_with_connection_params(
-                        &tx,
-                        statement.sql(),
-                        &params,
-                    )?));
+                    let rows = query_with_connection_params(&tx, statement.sql(), &params)?;
+                    statement.validate_transaction_u64_columns(&rows)?;
+                    results.push(DbTransactionStepResult::Rows(rows));
                 }
                 DbTransactionStep::Execute(statement) => {
                     let params = statement.resolve_transaction_params(&results, step_index)?;

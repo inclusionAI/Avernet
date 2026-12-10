@@ -72,7 +72,7 @@ impl Harness {
         let admission_events = Arc::new(empty_input::AdmissionEvents::default());
         let contexts = Arc::new(MemoryBotRunContextStore::new());
         let direct = Arc::new(A2aChat::new_with_run_ports(support.bot_delivery.clone(), Arc::new(ChatRunStore::with_repo(runs)), 60_000,
-            support.registry.clone(), Arc::new(bcs_test_support::NoopFriendCoreService),
+            support.registry.clone(), Arc::new(bcs_test_support::NoopEdgeGrantRepo), "dev".to_string(),
             admission_events.clone(), admission_events.clone())
             .with_bot_run_context(contexts.clone()).with_session_management(session_service.clone()));
         let mut flow = BcsMessageFlow::new(support.group.clone(), support.routing.clone(), support.registry.clone(), support.bot_delivery.clone(), support.frontend_delivery.clone())

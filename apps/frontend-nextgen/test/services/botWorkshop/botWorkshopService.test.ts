@@ -573,6 +573,9 @@ describe('botWorkshopService.restart', () => {
   });
 });
 
+// restart_publish 已迁出 botWorkshopService（发布单 per-record 菜单直接调
+// botEditorService.restartLifecycle）；原 restartPublish 词表分裂测试随之移除。
+
 test('desktop creation stays in personal space when launched from a team', () => {
   const spaces = botWorkshopService.getCreateSpaces('local', 'team', 'owner', {
     id: 'team',

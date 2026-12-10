@@ -1,5 +1,6 @@
 """BCS Direct receipts, shared by the local runner and its consultation tool."""
 import fcntl
+import hashlib
 import json
 import os
 import sys
@@ -7,6 +8,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
+from subprocess import TimeoutExpired
 
 if __package__:
     from .bcn import BcnAdapter
@@ -39,21 +41,24 @@ def submit(directory, client, sender, target, message, call_id=None):
         save(path, receipt)  # Missing run_id means uncertain admission; never retry.
         args = ['chat', '--bot-uuid', target, '--message', message, '--detach']
         if call_id:
-            for saved in previous:
-                if saved.get('call_id') and saved['target'] == target and saved.get('session_id'):
-                    args.extend(['--session-id', saved['session_id']])
-                    break
+            # BCS can generate a session ID from a display name that its explicit-ID
+            # validator rejects on reuse. Choose a short ASCII ID before the first call.
+            scope = json.dumps([str(directory.resolve()), sender, target], ensure_ascii=True)
+            session_id = 'bench-direct:' + hashlib.sha256(scope.encode()).hexdigest()
+            args.extend(['--session-id', session_id])
         ack = client.call(*args)
-        if not (ack.get('submitted') is True and ack.get('bot_uuid') == target
-                and all(isinstance(ack.get(k), str) and ack[k] for k in ('session_id', 'run_id'))):
+        if not (isinstance(ack, dict) and ack.get('submitted') is True and ack.get('bot_uuid') == target
+                and all(isinstance(ack.get(k), str) and ack[k] for k in ('session_id', 'run_id'))
+                and (not call_id or ack['session_id'] == session_id)):
             raise ValueError('Unconfirmed BCS chat admission')
         receipt.update(run_id=ack['run_id'], session_id=ack['session_id'])
         save(path, receipt)
         return receipt
 
 
-def status(client, receipt, timeout=5):
-    data = client.call('chat-run', 'status', '--run-id', receipt['run_id'], timeout=timeout)
+def validate_status(receipt, data):
+    if not isinstance(data, dict):
+        raise ValueError('Invalid BCS chat status')
     for key, expected in [('run_id', receipt['run_id']), ('session_id', receipt['session_id']),
                           ('bot_uuid', receipt['target']), ('from_bot_id', receipt['sender'])]:
         if data.get(key) != expected:
@@ -61,8 +66,47 @@ def status(client, receipt, timeout=5):
     return data
 
 
+def is_settled(data):
+    delivery = (data.get('delivery') or {}).get('status')
+    return (data.get('is_terminal') is True and data.get('state') in ('completed', 'failed', 'cancelled')
+            and delivery in (None, 'completed', 'failed', 'cancelled', 'expired',
+                             'rejected_capacity', 'consumed', 'discarded_context'))
+
+
+def status(directory, client, receipt, timeout=5):
+    # Keep verified terminal status out of the submission journal. A missing
+    # admission receipt must still block resubmission and clean shutdown.
+    run_id = receipt['run_id']
+    path = directory / 'terminal-status' / (hashlib.sha256(run_id.encode()).hexdigest() + '.json')
+
+    def snapshot():
+        data = validate_status(receipt, json.loads(path.read_text()))
+        if not is_settled(data):
+            raise ValueError('Saved BCS chat status is not settled')
+        return data
+
+    if path.exists():
+        return snapshot()
+    try:
+        data = validate_status(receipt, client.call('chat-run', 'status', '--run-id', run_id, timeout=timeout))
+    except (RuntimeError, TimeoutExpired):
+        # Another status reader may have saved the terminal response while
+        # the server was answering this request or evicting that run.
+        if path.exists():
+            return snapshot()
+        raise
+    if is_settled(data):
+        with locked(directory):
+            if path.exists():
+                return snapshot()
+            path.parent.mkdir(exist_ok=True)
+            save(path, data)
+    return data
+
+
 def answer(data):
-    text = (data.get('response') or {}).get('content')
+    response = data.get('response')
+    text = response.get('content') if isinstance(response, dict) else None
     if (data.get('state') == 'completed' and data.get('is_terminal') is True
             and not data.get('error_message') and data.get('content_truncated') is False
             and isinstance(text, str) and text.strip()):
@@ -72,13 +116,15 @@ def answer(data):
 
 def consult(directory, call_id, alias, question):
     settings = json.loads((directory / 'settings').read_text())
-    target = settings['peers'][alias]
-    if not question.strip() or target == settings['entry']:
+    target = settings['peers'].get(alias)
+    if not target or not question.strip() or target == settings['entry']:
         raise ValueError('Expected question and a teammate')
+    if time.time() >= settings['deadline']:
+        raise TimeoutError('Bench deadline exceeded')
     client = BcnAdapter(settings['binary'], settings['url'], os.environ)
     receipt = submit(directory, client, settings['entry'], target, question, call_id)
     while time.time() < settings['deadline']:
-        data = status(client, receipt)
+        data = status(directory, client, receipt)
         if data.get('is_terminal'):
             text = answer(data)
             if not text:
@@ -89,4 +135,8 @@ def consult(directory, call_id, alias, question):
 
 
 if __name__ == '__main__':
-    print(json.dumps(consult(Path(os.environ['BENCH_DIRECT_DIR']), *sys.argv[1:]), ensure_ascii=False))
+    directory_path, operation, *args = sys.argv[1:]
+    directory = Path(directory_path)
+    if operation != 'consult' or len(args) != 3:
+        raise ValueError('Expected consult with a call ID, teammate and question')
+    print(json.dumps(consult(directory, *args), ensure_ascii=False))

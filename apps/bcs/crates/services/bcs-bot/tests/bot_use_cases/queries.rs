@@ -410,7 +410,7 @@ async fn legacy_my_bots_expose_the_sampled_access_relation() {
             providers,
         ));
     let service =
-        Bot::new(core.clone() as Arc<dyn bcs_service_api::BotRegistryCoreService>)
+        Bot::new(core.clone() as Arc<dyn bcs_service_api::BotRegistryCoreService>, Arc::new(bcs_test_support::NoopEdgeGrantRepo))
             .with_control_plane(
                 control_plane
                     as Arc<dyn bcs_service_api::BotControlPlaneCoreService>,

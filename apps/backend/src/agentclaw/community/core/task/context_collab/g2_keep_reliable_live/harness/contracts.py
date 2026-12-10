@@ -84,3 +84,13 @@ class ColletHarnessRepository(Protocol):
 
     def is_current(self, action: HarnessAction, now: datetime) -> bool: ...
     def finish(self, action: HarnessAction, outcome: str, detail: str) -> None: ...
+
+
+class PendingModeRecovery(Protocol):
+    """Schedule >5-minute delegated decisions and pump durable DSL intents.
+
+    Implementations use scoped, fenced SQL claims; this entrypoint must not wait
+    for Bot replies or delay the independent legacy supervision rules.
+    """
+
+    async def recover_due(self, now: datetime, limit: int) -> int: ...

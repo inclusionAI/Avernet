@@ -125,8 +125,7 @@ impl BcsServer {
 
         let (fusion, fuse_client) = create_fusion_service(&config);
 
-        // F.1/F.2 dual-write wiring: relation_svc MUST be constructed BEFORE
-        // friend_svc so it can be injected via `with_relation(...)`.
+        // Relation storage retains owner and subscription projections only.
         info!(db_plugin = %db_kind, "Initializing DB-backed relation storage");
         let relation_repo = match db_kind {
             DbPluginKind::LocalSqlite => Arc::new(DbRelationStore::sqlite(db_plugin.clone())),
@@ -175,16 +174,6 @@ impl BcsServer {
             provider_core.clone(),
             bot_registry.clone(),
         );
-
-        // Retain only the friendship mirror required by collaboration consumers.
-        // Friend requests are exclusively owned by permission_requests.
-        let friend_repo: Arc<dyn bcs_service_api::FriendRepoPort> = match db_kind {
-            DbPluginKind::LocalSqlite => Arc::new(DbFriendStore::sqlite(db_plugin.clone())),
-            DbPluginKind::Mysql => Arc::new(DbFriendStore::mysql(db_plugin.clone())),
-            DbPluginKind::External(provider) => {
-                panic!("external database plugin '{}' has no friend store wiring", provider)
-            }
-        };
 
         // Edge-permission stores + services (T16): real DB-backed impls back
         // the `connect`/`admission` `HttpAppState` fields. Stores follow the
@@ -284,15 +273,6 @@ impl BcsServer {
                 }
                 None => Arc::new(bcs_service_api::port::NoopFriendAuthSyncPort),
             };
-        // Edge→legacy friendship reverse sync (coexistence): bots friended via
-        // the edge-permission Connect flow get a mirrored bcs_friendships row
-        // so the collaboration group gate (still reading the legacy store)
-        // sees the relationship. Spec: 2026-10-15-edge-connect-friendship-writeback.
-        let friendship_writeback: Arc<dyn bcs_service_api::port::FriendshipWritebackPort> =
-            Arc::new(bcs_friend::FriendshipWritebackService::new(
-                friend_repo.clone(),
-                relation_svc.clone(),
-            ));
         // The SAME authority repo instance feeds the authority Core build
         // below and the connect service's current-owner notification reads.
         let bot_authority_repo = crate::bot_authority_wiring::db_authority_repo(
@@ -301,7 +281,7 @@ impl BcsServer {
             &bot_authority_env,
             config.bot_authority.legacy_created_by_fallback,
         );
-        let connect_service_impl = Arc::new(
+        let connect_service: Arc<dyn bcs_service_api::application::ConnectService> = Arc::new(
             bcs_edge_permission::DbConnectService::new(
                 edge_grant_store.clone(),
                 profile_store.clone(),
@@ -312,24 +292,10 @@ impl BcsServer {
                 friend_auth_sync.clone(),
                 edge_permission_env,
             )
-            .with_friendship_writeback(Some(friendship_writeback))
             // Friend-request notifications follow the CURRENT authority
             // owner, not the historical `created_by` fact.
             .with_bot_authority_port(Some(bot_authority_repo.clone()))
             .with_collaboration_registry(bot_registry.clone()),
-        );
-        let connect_service: Arc<dyn bcs_service_api::application::ConnectService> =
-            connect_service_impl.clone();
-        let edge_permission_friend_sync: Arc<dyn bcs_service_api::EdgePermissionFriendSyncService> =
-            connect_service_impl.clone();
-        // friend_svc = legacy FriendCore (reads bcs_friendships/old tables) plus
-        // coexistence dual-write into edge_grants while the old and new friend
-        // APIs run in parallel.
-        // See docs/superpowers/plans/2026-08-19-v2-friends-parallel-interface.md.
-        let friend_svc: Arc<dyn bcs_service_api::FriendCoreService> = Arc::new(
-            FriendCore::with_repo(friend_repo)
-                .with_relation(relation_svc.clone())
-                .with_edge_permission_sync(edge_permission_friend_sync),
         );
         let admission_service: Arc<dyn bcs_service_api::application::AdmissionService> =
             Arc::new(bcs_edge_permission::DbAdmissionService::new(
@@ -339,7 +305,7 @@ impl BcsServer {
             ).with_collaboration_registry(bot_registry.clone()));
         let bot_connections = Arc::new(BotConnectionRegistry::new());
         let mut bot_runtime_for_session =
-            Bot::new_with_friend(bot_registry.clone(), friend_svc.clone())
+            Bot::new(bot_registry.clone(), edge_grant_store.clone())
                 .with_uplink_config(config.uplink.clone())
                 .with_legacy_created_by_fallback(
                     config.bot_authority.legacy_created_by_fallback,
@@ -570,7 +536,8 @@ impl BcsServer {
                 a2a_run_store,
                 config.async_chat_run_timeout_ms,
                 bot_registry.clone(),
-                friend_svc.clone(),
+                edge_grant_store.clone(),
+                crate::env::resolve_env(),
                 a2a_run_port.clone(),
                 a2a_run_port.clone(),
             )
@@ -594,10 +561,9 @@ impl BcsServer {
             organization_core.clone(),
             bot_connections.clone() as Arc<dyn bcs_service_api::BotConnectionControlPort>,
             sessions.clone(),
-            friend_svc.clone(),
             relation_svc.clone(),
             provider_control_plane.clone(),
-            Some(edge_grant_store.clone()),
+            edge_grant_store.clone(),
             fuse_client.clone(),
             fusion.clone(),
             bot_delivery.clone(),
@@ -777,9 +743,7 @@ impl BcsServer {
             &provider_repos,
             bot_registry.clone(),
             sessions.clone(),
-            friend_svc.clone(),
             use_cases.candidate_search.clone(),
-            use_cases.friend_use_cases.clone(),
             relation_svc.clone(),
             session_management.clone(),
             session_launch.clone(),
@@ -802,6 +766,7 @@ impl BcsServer {
             bot_authority.service.clone(),
             bot_authority.hook.clone(),
             bot_authority.core.clone(),
+            edge_grant_store.clone(),
         );
 
         // Build services bundle
@@ -875,7 +840,6 @@ impl BcsServer {
             .group(sessions)
             .routing(router)
             .fusion(fusion)
-            .friend(friend_svc)
             .relation(relation_svc)
             .bot_delivery(bot_delivery)
             .bot_run_context(bot_run_context)
@@ -955,6 +919,8 @@ impl BcsServer {
             outbound_url_guard,
             admin_invocation_runs,
             connect_service,
+            permission_profiles: profile_store,
+            edge_grants: edge_grant_store,
             admission_service,
         });
 

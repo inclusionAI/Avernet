@@ -272,16 +272,41 @@ def test_duplicate_idempotency_key_does_not_re_resolve(db):
     assert run.agent_catalog[0].role == "checks"  # original snapshot preserved
 
 
-def test_resolver_refuses_a_request_carrying_both_roster_forms(db):
-    """Belt-and-braces: the DTO refuses this, but the service must too."""
+def test_resolver_merges_an_adapter_roster_with_definition_refs(db):
+    """The service merges exported specs with resolved definitions.
+
+    The router exports `bot_refs` and `expert_refs` into `agents` and leaves
+    `agent_refs` for the service, which owns the definition repository. A mixed
+    submit therefore arrives in exactly this shape, and both halves must land in
+    one catalog. Inline `agents` + `agent_refs` is refused by the wire contract
+    (`SubmitRunDTO`), not here: by this point the router has already replaced
+    any inline roster with its exports, so the two cannot be told apart.
+    """
     svc = _service(db)
     d = _mk_definition(svc)
     req = SubmitRunRequest(
         tenant=TENANT, goal="g", owner_id=ALICE, identity_bot_id=IDENTITY,
-        agents=(dm.AgentSpec(name="inline_one", role="r"),),
+        agents=(dm.AgentSpec(name="exported_one", role="r", kind=dm.AgentKind.BOT),),
         agent_refs=(AgentDefinitionRef(d.definition_id),),
     )
-    with pytest.raises(ValueError):
+
+    roster = svc._resolve_roster(req)
+
+    assert [spec.name for spec in roster.specs] == ["exported_one", d.name]
+    assert [ref.catalog_name for ref in roster.refs] == [d.name]
+
+
+def test_resolver_refuses_a_name_repeated_across_sources(db):
+    """Uniqueness spans the merged roster, not each source."""
+    svc = _service(db)
+    d = _mk_definition(svc)
+    req = SubmitRunRequest(
+        tenant=TENANT, goal="g", owner_id=ALICE, identity_bot_id=IDENTITY,
+        agents=(dm.AgentSpec(name=d.name, role="r", kind=dm.AgentKind.BOT),),
+        agent_refs=(AgentDefinitionRef(d.definition_id),),
+    )
+
+    with pytest.raises(ValueError, match="duplicate agent name"):
         svc._resolve_roster(req)
 
 

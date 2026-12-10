@@ -379,8 +379,7 @@ async fn bot_originator_rejects_non_friend_protected_participant() {
 }
 #[tokio::test]
 async fn create_propagates_protected_participant_friendship_lookup_failure() {
-    let friends = Arc::new(FriendCore::with_repo(Arc::new(FailingFriendRepo)));
-    let fixture = Fixture::new_with_friends(friends).await;
+    let fixture = Fixture::new_with_failing_edge_grants().await;
     fixture.add_public_bot("driver").await;
     fixture.add_protected_bot("helper").await;
 
@@ -414,6 +413,6 @@ async fn create_propagates_protected_participant_friendship_lookup_failure() {
     assert!(matches!(
         result,
         Err(ApplicationError::Internal(message))
-            if message.contains("friend store unavailable")
+            if message.contains("edge store unavailable")
     ));
 }

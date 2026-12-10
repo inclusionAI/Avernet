@@ -50,7 +50,7 @@ class DirectRuntime(LocalRuntime):
 
     def poll(self, timeout):
         try:
-            data = direct_chat.status(self.runner_client, self.root_call, timeout)
+            data = direct_chat.status(self.directory, self.runner_client, self.root_call, timeout)
         except subprocess.TimeoutExpired:
             raise TimeoutError('BCS direct status timed out') from None
         self.session = dict(data, completed_at=data.get('completed_at_ms'))
@@ -75,24 +75,21 @@ class DirectRuntime(LocalRuntime):
             self.calls.append(call)
             client = self.client if call.get('call_id') else self.runner_client
             try:
-                state = direct_chat.status(client, call)
+                state = direct_chat.status(self.directory, client, call)
                 if not state.get('is_terminal'):
                     client.call('chat-run', 'cancel', '--run-id', call['run_id'], timeout=5)
                 deadline = time.monotonic() + 5
                 while True:
-                    state = direct_chat.status(client, call)
                     call['status'] = state
                     if self.root_call and call.get('run_id') == self.root_call['run_id']:
                         self.session = dict(state, completed_at=state.get('completed_at_ms'))
-                    delivery = (state.get('delivery') or {}).get('status')
-                    if (state.get('is_terminal') and state['state'] in ('completed', 'failed', 'cancelled')
-                            and delivery in (None, 'completed', 'failed', 'cancelled', 'expired',
-                                             'rejected_capacity', 'consumed', 'discarded_context')):
+                    if direct_chat.is_settled(state):
                         break
                     if time.monotonic() >= deadline:
                         complete = False
                         break
                     time.sleep(.2)
+                    state = direct_chat.status(self.directory, client, call)
             except (KeyError, ValueError, RuntimeError, OSError, subprocess.SubprocessError):
                 complete = False
         self.drained = complete and self.metadata.get('submission_status') != 'uncertain'

@@ -12,6 +12,8 @@ export interface TaskEscortWorkflowSummary {
 /** Shared workspace port for formal TaskEscort pages. */
 export interface TaskEscortParityContext {
   scopeKey: string;
+  /** Explicit current space; never inferred from scopeKey. */
+  spaceId?: string;
   ready: boolean;
   /** Identity is resolved; creating must not require an existing workflow. */
   creationReady?: boolean;

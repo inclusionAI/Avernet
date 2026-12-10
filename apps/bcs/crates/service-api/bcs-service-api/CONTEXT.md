@@ -1,5 +1,42 @@
 # bcs-service-api Context
 
+## Reciprocal Bot friendships
+
+Two Bots are friends only while each holds an approved grant referencing the other
+Bot's active default profile in the same environment. A Human's single outgoing
+grant to a Bot's active default profile is visible from either end. Pair, batch,
+list and Connect duplicate checks share this rule; directional execution grants do not.
+Existing single Bot grants require a fresh Connect request to establish friendship;
+there is no automatic repair, schema or Rust signature change. Custom implementations
+of the edge port must enforce the same rule.
+
+## Version 10.0.0 — strict edge-owned friendship reads
+
+`EdgeGrantRepoPort::find_friend_peers(actor, env, peer_ids)` is the single
+candidate-bounded friendship predicate. It returns `ServiceResult<HashSet<String>>`;
+implementations deduplicate IDs and issue at most one read per 100 distinct
+candidates, with no read for empty input. `has_friend_edge` now returns
+`ServiceResult<bool>` and delegates to that batch predicate for one peer.
+`list_friends` now returns `ServiceResult<Vec<String>>`; the previous
+infallible bool/Vec signatures are removed rather than retained alongside
+strict duplicates. `find_human_friend_bots` rejects non-Human IDs and delegates to
+`find_friend_peers`; it does not implement a separate one-way check.
+
+SQL and memory repositories, Connect's create/historical-approval/list checks,
+Bot query edge-injected reads, test Noops and repo contract mocks migrate
+together and propagate read errors. A failed storage read is not a missing
+friend or partial list; `is_authorized` retains its separate any-approved-edge
+admission semantics. This same 10.0.0 breaking release also removes the legacy
+friendship ports/services, the mirror writeback and both legacy tables, and
+makes request decisions and revocations atomic on the edge store; the staged
+retirement commits carry no additional major versions. Workspace/path consumers
+rebuild together; no Plugin API, HTTP wire or schema change is added.
+
+`PermissionRequestRepoPort::create_connect_requests` returns `ConnectCreationOutcome`:
+`Created(edge_ids)` owns the notification/sync; `ExistingPending(forward_id)` and
+`AlreadyFriends` are replays, not new writes. A Bot↔Bot approval requires both
+Connect request rows; a lone forward row cannot grant two directed edges.
+
 ## Version 9.1.0 — V1 message delivery operations
 
 [V1 delivery operations](src/application/v1/message_delivery.rs) call the existing

@@ -1,9 +1,9 @@
+use bcs_edge_permission_store::memory::{MemoryEdgeGrantStore, MemoryPermissionProfileStore};
 use std::sync::Arc;
 
 use bcs_app_group::GroupServiceImpl;
 use bcs_bot::BotCore;
 use bcs_bot_store::MemoryBotRepo;
-use bcs_friend::FriendCore;
 use bcs_group::{GroupConfig, GroupCore, GroupManagement, MemoryGroupRepo};
 use bcs_relation::RelationCore;
 use bcs_service_api::application::v1::{
@@ -31,7 +31,8 @@ impl Fixture {
         let groups = Arc::new(GroupCore::with_repo(repo.clone()));
         let bots = Arc::new(BotCore::memory());
         let relation = Arc::new(RelationCore::memory());
-        let friends = Arc::new(FriendCore::memory().with_relation(relation.clone()));
+        let profiles = Arc::new(MemoryPermissionProfileStore::new());
+        let edge_grants = Arc::new(MemoryEdgeGrantStore::new(profiles.clone()));
         let sessions = Arc::new(SessionManagementServiceImpl::new(
             Arc::new(MemorySessionRepo::new()),
             repo,
@@ -41,7 +42,7 @@ impl Fixture {
             GroupManagement::new(
                 groups.clone(),
                 bots.clone(),
-                friends.clone(),
+                edge_grants.clone(),
                 relation.clone(),
                 GroupConfig::default(),
                 sessions.clone(),
@@ -55,7 +56,8 @@ impl Fixture {
         let service = GroupServiceImpl::new(
             groups.clone(),
             bots.clone(),
-            friends,
+            edge_grants,
+            "dev".to_string(),
             sessions,
             management,
         )

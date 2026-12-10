@@ -1,7 +1,7 @@
 """Opt-in MultiRollout query schema. Legacy responses omit the extension."""
 
 from typing import Literal
-from pydantic import BaseModel, Field, model_serializer
+from pydantic import BaseModel, Field, model_serializer, model_validator
 
 
 class MultiRolloutControl(BaseModel):
@@ -52,7 +52,7 @@ class RolloutQueryResponse(BaseModel):
     revision: int = Field(
         description="Aggregate CAS revision; retain original request/revision on unknown report outcomes."
     )
-    current_rollout_id: int = Field(
+    current_rollout_id: int | None = Field(
         description="Legacy current rollout; MultiRollout presentation/interaction focus, not its report allowlist."
     )
     stopped: bool
@@ -60,6 +60,20 @@ class RolloutQueryResponse(BaseModel):
         default=None,
         description="Present only for explicitly selected MultiRollout@1.0 profiles.",
     )
+
+    @model_validator(mode="after")
+    def validate_engine_pointer(self):
+        engines = {r.get("execution_engine") for r in self.rollouts}
+        dsl = engines == {"collaboration_dsl_v1"}
+        if "collaboration_dsl_v1" in engines and not dsl:
+            raise ValueError("mixed rollout engine response")
+        if dsl != (self.current_rollout_id is None):
+            raise ValueError(
+                "null current_rollout_id is exclusive to DSL multi-root results"
+            )
+        if dsl and self.multi_rollout_control is not None:
+            raise ValueError("legacy MultiRollout control cannot describe DSL results")
+        return self
 
     @model_serializer(mode="wrap")
     def omit_legacy_extension(self, handler):

@@ -170,11 +170,7 @@
         let fixture = Fixture::new().await;
         fixture.add_bot_owned_by("bot-o", "staff-1", "public").await;
         fixture.add_bot_owned_by("driver", "someone-else", "protected").await;
-        fixture
-            .friends
-            .add_friendship("bot-o", "driver")
-            .await
-            .expect("originator/driver friendship");
+        fixture.befriend("bot-o", "driver").await;
         let detail = fixture
             .service
             .create(chat_group_with_driver("driver", Some("bot-o".into()), vec![]))

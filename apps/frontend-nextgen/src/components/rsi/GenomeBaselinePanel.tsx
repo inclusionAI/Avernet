@@ -2,6 +2,7 @@
 import { GenomeDiffView } from '@/components/rsi/GenomeDiff';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
+import { Textarea } from '@/components/ui/Textarea';
 import { genomeErrorMessage } from '@/services/rsi/errors';
 import {
   captureGenomeRevision, getGenomeDiff, getGenomeDrift, getGenomePromotion, getGenomeRefs,
@@ -179,7 +180,7 @@ function BaselineBody({ scope }: { scope: RsiScope }) {
           <p className="text-muted-foreground">这是整个 Genome 快照的 Apply，不只是当前 Skill。可能重载配置或重启 Bot。
             请暂停聊天和其他编辑；提交前会复查，但它不是对运行时文件修改的原子锁。</p>
           <label className="block">调和理由（必填）
-            <textarea className="mt-1 w-full rounded border border-input bg-background p-2" maxLength={900}
+            <Textarea className="mt-1" maxLength={900}
               value={reason} disabled={busy} onChange={(event) => { setReason(event.target.value); setConfirmed(false); }} />
           </label>
           <label className="flex items-start gap-2">

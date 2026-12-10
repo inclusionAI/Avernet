@@ -343,7 +343,9 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
     # read it back and skip themselves when registration did not happen.
     # ====================================================================
 
-    def _read_observer_change_id(self, extra_config: dict[str, Any] | None) -> str | None:
+    def _read_observer_change_id(
+        self, extra_config: dict[str, Any] | None
+    ) -> str | None:
         """Return the ChangeFlow change_id persisted for this publish, or None."""
         if not extra_config:
             return None
