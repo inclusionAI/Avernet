@@ -65,6 +65,9 @@ Public settings reuses one friend roster for managed and external Bots. The
 managed Bot entry uses its directory Owner ID; the external Bot entry uses the
 [BCS mine projection](../bcs/api-contracts/v1/domain-models.yaml) and shows the
 roster only when `access_relation` is `owner`, not when it is missing or `manager`.
+Desktop Bots do not support friend relationships or friend chat, so public
+settings hides their user visibility, friend-approval and friend-roster controls
+while retaining Bot-to-Bot visibility and collaboration capability controls.
 BCS still checks current ownership for removal. Friend Bot avatars use the
 query result when available and the same ID-seeded fallback as Bot management;
 friend user avatars are unchanged. See the
