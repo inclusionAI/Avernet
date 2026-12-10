@@ -660,7 +660,7 @@ def test_list_and_get_project_dima_source_and_completion_time():
         source_type="dima",
         container_id="P1",
         item_id="work_1",
-        url=None,
+        url="https://dima.example.invalid/work-items/work_2",
         updated_at=None,
         metadata={
             "participants_json": (
@@ -686,7 +686,7 @@ def test_list_and_get_project_dima_source_and_completion_time():
 
     assert result.source_type == "dima"
     assert result.source_import_mode == "manual"
-    assert result.source_url is None
+    assert result.source_url == "https://dima.example.invalid/work-items/work_2"
     assert result.source_metadata == {
         "participants_json": '[{"user_id":"149845","user_name":"李四"}]'
     }

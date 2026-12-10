@@ -83,7 +83,11 @@ describe('mapTodoDto Dima import mode contract', () => {
       source_url: 'https://project.alipay.com/workItem?workItemId=2026121000121444665',
     }).sourceUrl).toBe('https://project.alipay.com/workItem?workItemId=2026121000121444665');
     expect(mapTodoDto({ ...base, source_type: 'dima' }).sourceUrl).toBeUndefined();
-    expect(mapTodoDto({ ...base, source_type: 'manual', source_url: null }).sourceUrl).toBeUndefined();
+    expect(mapTodoDto({
+      ...base,
+      source_type: 'manual',
+      source_url: 'https://project.alipay.com/workItem?workItemId=2026121000121444665',
+    }).sourceUrl).toBeUndefined();
   });
 });
 

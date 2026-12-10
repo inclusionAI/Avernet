@@ -341,6 +341,35 @@ describe('TodoDetailPage', () => {
     expect(within(sidebar).queryByRole('link', { name: '查看 Dima 工作项' })).not.toBeInTheDocument();
   });
 
+  it('非 Dima 待办即使带来源 URL 也不展示入口', async () => {
+    mockedService.loadTodo.mockResolvedValue({
+      ...todo,
+      sourceType: 'manual',
+      sourceUrl: 'https://project.alipay.com/workItem?workItemId=2026121000121444665',
+    });
+
+    render(<TodoDetailPage />);
+    const sidebar = await screen.findByRole('complementary', { name: '待办详情' });
+
+    expect(within(sidebar).getByText('手动创建')).toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: '查看 Dima 工作项' })).not.toBeInTheDocument();
+  });
+
+  it('Dima 非 http(s) 来源 URL 不渲染链接', async () => {
+    mockedService.loadTodo.mockResolvedValue({
+      ...todo,
+      sourceType: 'dima',
+      sourceImportMode: 'manual',
+      sourceUrl: 'javascript:alert(1)',
+    });
+
+    render(<TodoDetailPage />);
+    const sidebar = await screen.findByRole('complementary', { name: '待办详情' });
+
+    expect(within(sidebar).getByText('Dima 手动导入')).toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: '查看 Dima 工作项' })).not.toBeInTheDocument();
+  });
+
   it('切换互动视图并提交互动', async () => {
     render(<TodoDetailPage />);
     await screen.findByRole('heading', { name: 'Q3 竞品分析' });
