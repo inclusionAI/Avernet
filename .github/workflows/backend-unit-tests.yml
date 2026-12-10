@@ -25,7 +25,10 @@ jobs:
   backend:
     name: Backend unit tests
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    # The full backend suite plus the legacy-compat gate now runs close to the
+    # old 35-minute budget (a prior head was cancelled by it), so allow the job
+    # to finish instead of timing out mid-run. No test/coverage gate is relaxed.
+    timeout-minutes: 50
     env:
       # PR: compare against the checked-out merge commit's exact base tree.
       # push/dispatch: compare against dev (repo default branch) instead.

@@ -195,6 +195,74 @@ def test_lossless_old_target_without_previous_release_is_empty():
     assert facade._resolve_lossless_old_target(record) == (None, None)
 
 
+def _previous_lossless_record(*, state: str, traffic_percent: int = 0):
+    lossless = build_lossless_state(
+        stages=DEFAULT_TRAFFIC_STAGES,
+        old_binding_id=11,
+        old_bot_uuid="old-uuid",
+        device_count=2,
+        canary_id="previous-canary",
+    )
+    lossless.update(
+        {
+            "state": state,
+            "traffic_percent": traffic_percent,
+            "new_binding_id": 22,
+            "new_bot_uuid": "new-uuid",
+        }
+    )
+    # The raw online binding points at the predecessor's *new* version, which
+    # is wrong after a rollback: a fix must ignore it and use routed state.
+    return SimpleNamespace(
+        ext={"binding": {"online": 22}, LOSSLESS_RELEASE_KEY: lossless}
+    )
+
+
+def test_lossless_old_target_uses_old_version_after_previous_rollback():
+    """A rolled-back predecessor destroyed its new bot but kept binding 22 on
+    the record; the next release must target the live old version (P1)."""
+    facade = UpgradeResolutionMixin()
+    facade._publish_service = _FakeResolutionPublishService(
+        _previous_lossless_record(state=STATE_ROLLED_BACK),
+        {
+            11: SimpleNamespace(device_id="old-uuid"),
+            22: SimpleNamespace(device_id="new-uuid"),
+        },
+    )
+    record = SimpleNamespace(ext={}, last_pub_id=5)
+    assert facade._resolve_lossless_old_target(record) == ("old-uuid", 11)
+
+
+def test_lossless_old_target_uses_new_version_of_unfinalized_predecessor():
+    """A predecessor that reached 100% but was not finalized serves from its
+    new version; the next release must shift traffic from there."""
+    facade = UpgradeResolutionMixin()
+    facade._publish_service = _FakeResolutionPublishService(
+        _previous_lossless_record(state=STATE_SWITCHED, traffic_percent=100),
+        {
+            11: SimpleNamespace(device_id="old-uuid"),
+            22: SimpleNamespace(device_id="new-uuid"),
+        },
+    )
+    record = SimpleNamespace(ext={}, last_pub_id=5)
+    assert facade._resolve_lossless_old_target(record) == ("new-uuid", 22)
+
+
+def test_lossless_old_target_rejects_destroyed_routed_binding():
+    """Even the state-selected binding is refused when BaaS reports the bot as
+    gone, so we fail closed instead of routing to a destroyed instance."""
+    facade = UpgradeResolutionMixin()
+    facade._publish_service = _FakeResolutionPublishService(
+        _previous_lossless_record(state=STATE_ROLLED_BACK),
+        {11: SimpleNamespace(device_id="old-uuid")},
+    )
+    facade._baas_service = SimpleNamespace(
+        get_bot=lambda **kwargs: {"status": "RELEASED"}
+    )
+    record = SimpleNamespace(ext={}, last_pub_id=5)
+    assert facade._resolve_lossless_old_target(record) == (None, None)
+
+
 def test_lossless_opt_in_is_required():
     facade = _FakeFacade(state={})
     assert facade._should_use_lossless_release(facade.record) is False
@@ -445,6 +513,27 @@ def test_advance_accepts_explicit_target_and_rejects_backwards():
     assert result["traffic_percent"] == 80
     with pytest.raises(PublishFlowServiceError):
         facade.advance_lossless_release(1, operator="op", target_percent=50)
+
+
+def test_advance_does_not_resurrect_canary_after_concurrent_rollback():
+    """If a rollback wins between the read and the ext write, the stale advance
+    must abort instead of flipping the record back to switching."""
+    facade = _FakeFacade(state=_active_state(traffic_percent=10))
+    original = facade._mutate_and_update_ext
+
+    def _rollback_then_mutate(publish_id, mutator):
+        # Simulate the rollback landing after advance() loaded its snapshot but
+        # before its write reaches mutate_publish_ext.
+        facade.record.ext[LOSSLESS_RELEASE_KEY]["state"] = STATE_ROLLED_BACK
+        facade.record.ext[LOSSLESS_RELEASE_KEY]["traffic_percent"] = 0
+        return original(publish_id, mutator)
+
+    facade._mutate_and_update_ext = _rollback_then_mutate
+    with pytest.raises(PublishFlowServiceError):
+        facade.advance_lossless_release(1, operator="op")
+    state = facade.record.ext[LOSSLESS_RELEASE_KEY]
+    assert state["state"] == STATE_ROLLED_BACK
+    assert state["traffic_percent"] == 0
 
 
 def test_finalize_is_idempotent_after_retirement():

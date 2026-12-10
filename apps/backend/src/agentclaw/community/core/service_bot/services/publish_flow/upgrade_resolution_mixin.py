@@ -178,13 +178,19 @@ class UpgradeResolutionMixin:
 
         1. the lossless state's recorded ``old_bot_uuid`` / ``old_binding_id``
            (seeded by the first attempt; makes a retry idempotent);
-        2. the previous publish record's (``last_pub_id``) online binding —
-           ``last_pub_id`` is only advanced on success, so this is the live
-           version traffic is still being served by;
-        3. ``(None, None)`` — nothing live to fall back to.
+        2. if the previous publish was itself a lossless release, the binding
+           that release is *effectively routing traffic to*: the old version
+           after a rollback / before cut-over, the new version after cut-over.
+           Its raw ``ext.binding.online`` is never used because a rolled-back
+           release keeps that id pointing at a now-destroyed new bot;
+        3. otherwise the previous publish record's (``last_pub_id``) online
+           binding — ``last_pub_id`` is only advanced on success, so this is
+           the live version traffic is still being served by;
+        4. ``(None, None)`` — nothing live to fall back to.
         """
         from agentclaw.community.core.service_bot.services.lossless_release_routing import (
             LOSSLESS_RELEASE_KEY,
+            select_routed_binding,
         )
 
         ext = publish_record.ext or {}
@@ -203,9 +209,44 @@ class UpgradeResolutionMixin:
         if not last_publish:
             return None, None
 
-        last_binding_id = (last_publish.ext or {}).get("binding", {}).get(
-            PublishStage.ONLINE.value
-        )
+        last_ext = last_publish.ext or {}
+        last_state = last_ext.get(LOSSLESS_RELEASE_KEY)
+        if isinstance(last_state, dict) and last_state.get("enabled"):
+            # The predecessor was a lossless release. Reuse the same routing
+            # rule the connection resolver applies so we shift from whichever
+            # version is *actually serving*: rolled_back/ready/releasing ->
+            # old, switched/retired -> new. Falling back to the raw
+            # ``ext.binding.online`` would target the predecessor's new version
+            # even after a rollback destroyed it (P1).
+            routed_binding_id = select_routed_binding(last_ext)
+            if not routed_binding_id:
+                logger.warning(
+                    "[PublishFlowService._resolve_lossless_old_target] "
+                    "previous lossless publish has no routed binding: "
+                    "publish_id=%s, last_pub_id=%s, state=%s",
+                    getattr(publish_record, "id", None),
+                    last_pub_id,
+                    (last_state or {}).get("state"),
+                )
+                return None, None
+            binding = self._publish_service.get_device_binding_by_id(
+                int(routed_binding_id)
+            )
+            if not binding or not binding.device_id:
+                return None, None
+            if self._lossless_bot_is_gone(binding.device_id):
+                logger.warning(
+                    "[PublishFlowService._resolve_lossless_old_target] "
+                    "previous lossless routed bot is gone: "
+                    "publish_id=%s, last_pub_id=%s, bot_uuid=%s",
+                    getattr(publish_record, "id", None),
+                    last_pub_id,
+                    binding.device_id,
+                )
+                return None, None
+            return binding.device_id, int(routed_binding_id)
+
+        last_binding_id = last_ext.get("binding", {}).get(PublishStage.ONLINE.value)
         if not last_binding_id:
             return None, None
 
@@ -213,6 +254,25 @@ class UpgradeResolutionMixin:
         if not binding or not binding.device_id:
             return None, None
         return binding.device_id, int(last_binding_id)
+
+    def _lossless_bot_is_gone(self, bot_uuid: str) -> bool:
+        """Best-effort liveness guard for a resolved lossless predecessor.
+
+        A rolled-back release keeps its *new* binding id on the record after the
+        new bot is destroyed, so a binding lookup alone is not proof of
+        liveness. Read the BaaS bot status and treat an explicit terminal
+        status as gone. A missing client or a transient read failure is *not*
+        treated as gone — the state-based routing above already selected the
+        live side, and a read blip must not fail an otherwise valid release.
+        """
+        baas_service = getattr(self, "_baas_service", None)
+        if baas_service is None or not bot_uuid:
+            return False
+        try:
+            bot = baas_service.get_bot(bot_uuid=bot_uuid)
+        except Exception:  # transient read failure must not fail resolution
+            return False
+        return (bot or {}).get("status") in {"RELEASED", "DESTROYING", "DESTROYED"}
 
     def _decide_online_deploy(
         self, publish_record: BotPublishRecord, bot: dict

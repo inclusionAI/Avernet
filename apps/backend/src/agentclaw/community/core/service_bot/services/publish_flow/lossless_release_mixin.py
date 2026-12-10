@@ -253,6 +253,17 @@ class LosslessReleaseMixin:
 
         def _advance(latest_ext: dict) -> None:
             latest = latest_ext.setdefault(LOSSLESS_RELEASE_KEY, {})
+            # Re-check against the *latest* ext: a rollback/finalize can land
+            # between our read above and this write. Without this guard the
+            # stale advance would overwrite ``rolled_back`` with ``switching``
+            # and resurrect a canary the operator already switched away from,
+            # so rollback/finalize must win any such race.
+            if latest.get("state") not in _CANARY_CONTROL_STATES:
+                raise PublishFlowServiceError(
+                    "lossless release changed state concurrently; refusing to "
+                    f"advance: publish_id={publish_id}, "
+                    f"state={latest.get('state')!r}"
+                )
             latest["traffic_percent"] = target
             latest["stage_index"] = _stage_index(stages, target)
             latest["state"] = STATE_SWITCHED if target >= 100 else STATE_SWITCHING
