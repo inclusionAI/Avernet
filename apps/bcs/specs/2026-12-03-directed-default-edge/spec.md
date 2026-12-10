@@ -61,6 +61,8 @@
 - traceId 在请求入口取得/生成一次，贯通业务与 DAL；底层不得各自生成。非请求路径缺失时明确标记 missing，不编造同一链路。
 - 日志尽力写入，失败不影响已提交业务成功；不与 DB 形成强事务，不发送 MQ，不建设持久化审计表。日志失败的兜底须有界，不能递归写同一个失败日志源。
 - 日志不记录 Authorization、Provider token、密钥；测试须验证敏感信息不落日志。
+- 日志字段使用 `request_id`、`actor_id`、`caller_type`（user/bot/provider）和 `providerId`；只记录可信调用者，不用目标 Bot 归属冒充调用者。User 不做员工号映射，Bot 不冒充 User/Provider；缺失记 missing，不为日志新增身份查询。既有好友路径将入口选定的 traceId 与 request_id/主体一并通过异步日志上下文传至 DAL，优先入口 ID、其次已有 ambient correlation；两者都缺失时记 missing。不读取原始 header 冒充 trace，不新建 span。
+- shared writer 的 `insert_grant` / `revoke_grant` 保留 unknown，不凭 affected_rows 推断前态；条件撤销为 revoked/none，关系撤销只记录实际 revoked。专用输出继续排除 console/普通文件，路径遵循 logging output 配置，详见 [日志说明](../../docs/observability/edge-grant-logging.md)。
 
 ### 0.4 当前实施顺序
 

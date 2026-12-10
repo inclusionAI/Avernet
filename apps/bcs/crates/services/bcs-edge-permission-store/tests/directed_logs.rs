@@ -36,6 +36,8 @@ async fn dal_logs_only_committed_changes_and_retains_ingress_trace() {
         assert_eq!(committed.len(), 2);
         assert!(committed.iter().all(|l| l.contains("test-trace") && l.contains("test-request")));
         assert!(committed[0].contains("created")); assert!(committed[1].contains("revoked"));
+        assert!(committed.iter().all(|l| l.contains("providerId=P") && l.contains("actor_id=P") && l.contains("caller_type=\"provider\"")));
+        assert!(!output.contains("provider_id="));
         assert!(!output.contains("Authorization"));
     }.with_subscriber(subscriber).await;
 }

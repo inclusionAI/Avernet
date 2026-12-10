@@ -38,6 +38,7 @@ impl DbDirectedEdgeStore {
         // Never publish raw SQL/driver errors or bound values to callers/logs.
         tracing::warn!(target: "bcs_edge_grants", operation, env = %self.env, from_id = %c.from_bot_id, to_id = %c.to_bot_id,
             traceId = %c.trace_id, request_id = %c.request_id,
+            actor_id = %c.provider_id, caller_type = "provider", providerId = %c.provider_id,
             error_kind = %db_error_kind(error), result = "failed", "directed edge storage failed");
         ServiceError::InternalError("directed relationship storage operation failed".into())
     }
@@ -132,7 +133,7 @@ impl DirectedEdgeRepoPort for DbDirectedEdgeStore {
                     let (state, outcome) = outcome(action, snapshot.state);
                     tracing::info!(target: "bcs_edge_grants", operation = action.as_str(),
                         from_id = %c.from_bot_id, to_id = %c.to_bot_id, env = %self.env,
-                        provider_id = %c.provider_id, request_id = %c.request_id, traceId = %c.trace_id,
+                        providerId = %c.provider_id, actor_id = %c.provider_id, caller_type = "provider", request_id = %c.request_id, traceId = %c.trace_id,
                         previous_status = snapshot.state.as_str(), status = state.as_str(), change = outcome.as_str(),
                         default_created = (action == DirectedEdgeAction::Grant && snapshot.profile.is_none()),
                         result = "committed", "directed edge transaction committed");

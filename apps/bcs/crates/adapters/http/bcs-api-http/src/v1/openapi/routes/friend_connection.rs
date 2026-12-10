@@ -91,6 +91,7 @@ pub fn router() -> Router<ApiState> {
             "/friend-connections",
             get(list_friend_connections).delete(delete_friend_connection),
         )
+        .route_layer(axum::middleware::from_fn(super::friend_logging::with_friend_logging))
 }
 
 fn service(

@@ -34,24 +34,47 @@ async fn authenticates_real_provider_credentials_before_the_repo_and_preserves_c
     let provider_core = Arc::new(ProviderCore::new(providers.clone(), providers.clone(), providers, registry));
     let registered = provider_core.register_provider("fixture".into(), Some("https://provider.example.com/test".into()),
         ProviderAuthMode::StaticBearer, "test-owner".into(), None, None).await.unwrap();
-    let repo = Arc::new(RecordingRepo::default());
-    let service = DirectedEdgeManagement::new(provider_core.clone(), Arc::new(DirectedEdgeCore::new(repo.clone())), "server-env".into());
-    assert!(matches!(service.execute(request("invalid", "A", "B"), DirectedEdgeAction::Grant).await, Err(ApplicationError::Unauthenticated)));
-    assert!(repo.0.lock().unwrap().is_empty());
-    let admin = &registered.provider_admin_token;
-    for (from, to) in [("A", "A"), ("human_42", "B"), ("A", " B"), ("", "B"), ("A\nforged-log", "B")] {
-        assert!(matches!(service.execute(request(admin, from, to), DirectedEdgeAction::Grant).await, Err(ApplicationError::InvalidInput {..})));
+    let (_, logs) = bcs_test_support::capture_request_logs("test-request", async {
+        let repo = Arc::new(RecordingRepo::default());
+        let service = DirectedEdgeManagement::new(provider_core.clone(), Arc::new(DirectedEdgeCore::new(repo.clone())), "server-env".into());
+        assert!(matches!(service.execute(request("invalid", "A", "B"), DirectedEdgeAction::Grant).await, Err(ApplicationError::Unauthenticated)));
+        assert!(repo.0.lock().unwrap().is_empty());
+        let admin = &registered.provider_admin_token;
+        for (from, to) in [("A", "A"), ("human_42", "B"), ("A", " B"), ("", "B"), ("A\nforged-log", "B")] {
+            assert!(matches!(service.execute(request(admin, from, to), DirectedEdgeAction::Grant).await, Err(ApplicationError::InvalidInput {..})));
+        }
+        assert!(repo.0.lock().unwrap().is_empty());
+        let result = service.execute(request(admin, "A", "B"), DirectedEdgeAction::Get).await.unwrap();
+        assert_eq!(result.env, "server-env");
+        let command = repo.0.lock().unwrap()[0].clone();
+        assert_eq!(command.provider_id, registered.provider.provider_id);
+        assert_eq!(command.trace_id, "test-trace"); assert_eq!(command.request_id, "test-request");
+        let error = service.execute(request(admin, "A", "broken"), DirectedEdgeAction::Grant).await.unwrap_err();
+        assert!(!error.to_string().contains("private-storage-detail"));
+        let count = repo.0.lock().unwrap().len();
+        provider_core.set_provider_disabled(&registered.provider.provider_id, admin, "test-owner", true).await.unwrap();
+        assert!(matches!(service.execute(request(admin, "A", "B"), DirectedEdgeAction::Revoke).await, Err(ApplicationError::Unauthenticated)));
+        assert_eq!(repo.0.lock().unwrap().len(), count);
+    }).await;
+    let events: Vec<_> = logs.iter().filter(|e| e["target"] == "bcs_directed_edges").collect();
+    assert_eq!(events.len(), 9);
+    for event in events {
+        let fields = &event["fields"];
+        assert_eq!(fields["request_id"], "test-request");
+        assert_eq!(fields["traceId"], "test-trace");
+        assert!(fields.get("provider_id").is_none());
+        if fields["error_kind"] == "unauthenticated" {
+            assert_eq!(fields["caller_type"], "missing");
+            assert_eq!(fields["actor_id"], "missing");
+            assert_eq!(fields["providerId"], "missing");
+        } else {
+            assert_eq!(fields["caller_type"], "provider");
+            assert_eq!(fields["actor_id"], registered.provider.provider_id);
+            assert_eq!(fields["providerId"], registered.provider.provider_id);
+        }
+        let text = event.to_string();
+        assert!(!text.contains(&registered.provider_admin_token));
+        assert!(!text.contains("Authorization"));
+        assert!(!text.contains("private-storage-detail"));
     }
-    assert!(repo.0.lock().unwrap().is_empty());
-    let result = service.execute(request(admin, "A", "B"), DirectedEdgeAction::Get).await.unwrap();
-    assert_eq!(result.env, "server-env");
-    let command = repo.0.lock().unwrap()[0].clone();
-    assert_eq!(command.provider_id, registered.provider.provider_id);
-    assert_eq!(command.trace_id, "test-trace"); assert_eq!(command.request_id, "test-request");
-    let error = service.execute(request(admin, "A", "broken"), DirectedEdgeAction::Grant).await.unwrap_err();
-    assert!(!error.to_string().contains("private-storage-detail"));
-    let count = repo.0.lock().unwrap().len();
-    provider_core.set_provider_disabled(&registered.provider.provider_id, admin, "test-owner", true).await.unwrap();
-    assert!(matches!(service.execute(request(admin, "A", "B"), DirectedEdgeAction::Revoke).await, Err(ApplicationError::Unauthenticated)));
-    assert_eq!(repo.0.lock().unwrap().len(), count);
 }

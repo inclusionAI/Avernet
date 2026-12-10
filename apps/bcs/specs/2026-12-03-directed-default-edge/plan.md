@@ -9,7 +9,7 @@
 - [x] GET / PUT / POST revoke 路由及 SQL bootstrap 装配；服务端环境、不暴露 edge_id。
 - [x] default 缺失补建与边写入同事务，稳定 Bot 锁顺序、事务内状态守卫和有界冲突重试。
 - [x] GET/revoke 不补 default；退役可查可撤、不可新增/恢复；不改变其它授权或反向边。
-- [x] 独立 text 输出 edge-grants.log：业务结果与 DAL 提交事实；入口生成/继承一次 traceId。
+- [x] 独立 text 输出 edge-grants.log：业务结果与 DAL 提交事实；新 directed 入口生成/继承一次 traceId；旧好友路径的入口 trace 传播补充见本文件末尾。
 - [x] singlebox 定向故事进入 runner 和 HTTP 覆盖清单；正反操作独立断言、失败也清理自建资源。
 
 ## 当前证据（2026-12-08，工作树结果，不代表远端 CI）
@@ -62,7 +62,7 @@
 ## 尚未完成的验收
 
 - [x] 受影响模块及日志配置回归；补充测试后的最新三 crate 复跑通过。
-- [ ] 统一 singlebox 完整 gate 及 artifact verifier 通过：已完整执行，但最新五项失败及方法/HTTP 覆盖缺口仍需解决。
+- [ ] 本轮日志修复后的统一 Singlebox 完整 gate 及 artifact verifier：尚未重跑。更新 PR 时复核到历史 `directed-final-3/reports/summary.json` 为 passed（行 62.23%、方法 56.04%、HTTP/CLI 100%），且修改前 head `3959ecadbb` 的远端 Singlebox 检查通过；这不等于本轮新 head 的验收。以上 final-2 失败记录保留为历史证据。
 - [x] 目标数据库方言的事务/并发验证：真实 MySQL 8.0.46 完整迁移链 + 集成测试 1/1 通过。
 - [x] 最终工作树 diff/凭据/源码行数复核：`git diff --check` 通过，新增行扫描 0 凭据发现，36 个修改源码文件均不超过 1,000 行；Shell 故事拆分回归再次通过 14/14。
 - [ ] 运行时最终收尾：Singlebox 服务已由 runner 停止、MySQL 容器和匿名卷已删除；本任务 Qdrant/Colima 保留供后续失败复核，尚未宣称全部释放。
@@ -88,3 +88,28 @@ SQL bootstrap 已装配；legacy memory-only bootstrap 暂无这个原子 store�
 
 修正既存状态机故事的终态断言时，将超长 `stories.sh` 的 Provider/协作工作流部分原样抽入
 `stories_provider_collaboration.sh`，两文件均低于 1,000 行；只改变 cancel 的错误预期，未修改生产运行时。
+
+
+## PR #4987 日志反馈处置（2026-12-10）
+
+按 2026-12-09 sidechat 的确认范围实施，不改关系/审批语义，不修改部署：
+
+- [x] 两组 V1 好友入口与 legacy create/accept/reject 传递 HTTP request_id 和可信 User/Bot 主体到 shared DAL；User 代 Bot 操作仍记录 User，不用目标 Provider 归属补调用者。
+- [x] directed 业务/DAL 日志使用 providerId、actor_id、caller_type；同步日志测试、字段定义及查询示例，不保留 provider_id 日志别名（数据库/API 同名字段不变）。
+- [x] 保持 shared writer unknown / revoked / none 语义，不靠 affected_rows 猜 UPSERT outcome。
+- [x] 保持专用日志路由，补充实际 logging output 路径说明；不增加 console 开关。
+- [x] 原延期 P2：2026-12-10 用户追加要求后，已补齐旧好友路径的入口 traceId → 异步日志上下文 → DAL；未更改网络 tracing/采样，也不生成或伪造 trace。
+- 追加 trace 修复前的验证：经用户授权清理本 worktree 的 Rust target 后，以 stable Rust、关闭 debug info/incremental 重新构建，九组定向测试 **72/72** 通过，另行 `cargo test --locked -j 4 -p bcs --lib logging::` 日志路由回归 **25/25** 通过。覆盖 HTTP request ID、可信 User/Bot/Provider、真实 ConnectService + SQLite 写链路、并发/取消/无上下文、失败路径和敏感字段不泄露。
+- 架构检查：port purity、forbidden symbols、store boundaries、observability dependencies 四项通过；import rules（LINT-1）仍失败，86 个不同命中源码行均原样存在于本轮起始 HEAD `3959ecadbbdbf32dec03ef6f46b3a04ddd46cbd3`，没有新增命中。不将此描述为完整架构 gate 通过，也不扩大修改既有违规。
+- 本轮未重跑统一 singlebox 全量 gate、真实 MySQL 集成或线上验证；历史全量 gate 的未完成项仍保留，不以本轮定向 PASS 代替。以上是本地验证记录，不代表远端 CI 或部署完成；未修改部署或远端观测配置。
+
+说明：[日志字段、查询与观测口径](../../docs/observability/edge-grant-logging.md)。
+
+### 追加：旧好友 traceId 贯通（2026-12-10）
+
+- V1 两组好友路由与 legacy create/accept/reject 传递可信 `HttpServerTraceId`，DAL 优先入口 ID、其次原有 ambient correlation、最后 missing。上下文仅携带字符串快照，不保存 SDK span/provider，不影响其它业务 tracing。
+- 不增加 SQL/网络/身份查询：每次操作新增数据库往返与读写行数均为 0；只在既有上下文中增加一个可选 trace ID。
+- 新增 HTTP → 真实应用 facade → DbConnectService → SQLite DAL 集成测试：覆盖 extension-only、NetworkTracer 入口、无 trace 三种装配，好友申请/审批/自动批准/撤销，以及拒绝/取消不伪造边变更日志。
+- 最新验证：同一次命令重跑十组定向测试 **76/76** 通过（含上述 HTTP→DAL 集成 3/3、shared writer 3/3）；另行日志路由 **25/25**、真实 server tracing 回归 **5/5** 通过。验证入口 trace 优先、ambient 回退、无上下文 missing、并发隔离、嵌套/错误/取消恢复，原始 trace header 不冒充入口 ID。
+- 架构四项再次通过；LINT-1 的 86 个命中逐条复核仍全部原样存在于起始 HEAD，无新增命中。tracked + untracked 新增行凭据扫描 0 发现；diff check 通过；本次累计 20 个新增/修改 Rust 文件均不超过 1,000 行（最大 629）。
+- 未重跑全量 Singlebox、真实 MySQL 或线上验证；本节仅记录本地验证，不代表远端 CI 或部署完成。

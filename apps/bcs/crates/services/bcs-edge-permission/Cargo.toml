@@ -26,7 +26,7 @@ tempfile = { workspace = true }
 bcs-db-api = { workspace = true }
 bcs-db-local = { workspace = true }
 bcs-edge-permission-store = { workspace = true }
-bcs-test-support = { workspace = true }
+bcs-test-support = { workspace = true, features = ["diagnostic-logs"] }
 tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]

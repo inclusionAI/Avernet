@@ -58,7 +58,9 @@ impl DirectedEdgeService for DirectedEdgeManagement {
         };
         tracing::info!(target: "bcs_directed_edges", operation = action.as_str(),
             from_id = ?request.from_bot_id, to_id = ?request.to_bot_id, env = %self.env,
-            provider_id = provider_id.as_deref().unwrap_or("missing"), request_id = %request.request_id,
+            providerId = provider_id.as_deref().unwrap_or("missing"),
+            actor_id = provider_id.as_deref().unwrap_or("missing"),
+            caller_type = if provider_id.is_some() { "provider" } else { "missing" }, request_id = %request.request_id,
             traceId = %request.trace_id, result = status, change, error_kind,
             elapsed_ms = start.elapsed().as_millis() as u64, "directed relationship request completed");
         result

@@ -277,3 +277,12 @@ relation revoke also emit this target; unobservable old before-state is `unknown
 not a fabricated created/reactivated outcome. Authority composites and Bot-store
 lifecycle SQL do not all pass this boundary; this is not a claim of CDC/full-table
 coverage. Application-external SQL cannot be captured here.
+
+
+Shared writer attribution comes from `types::edge_log`: HTTP `request_id`, verified
+`actor_id`/`caller_type`, and `providerId` only for a Provider caller. No additional
+SQL or identity lookup is performed. `traceId` prefers the ingress-selected ID
+propagated in that async scope, then falls back to existing ambient correlation;
+without either it remains `missing`. No raw header parsing or span creation occurs
+in the store. See
+[edge log fields and output routing](../../../docs/observability/edge-grant-logging.md).

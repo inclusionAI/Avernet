@@ -7,7 +7,8 @@ an active Provider, carry its verified ID and ingress trace/request IDs into
 `DirectedEdgeCore`, and map storage failures into public application errors.
 `DirectedEdgeCore` validates distinct Bot-only identifiers and delegates to the
 atomic `DirectedEdgeRepoPort`; it never ensures a default in a separate call.
-Business results use `bcs_directed_edges` without credential payloads. A relation's
+Business results use `bcs_directed_edges` with `providerId`, `actor_id` and
+`caller_type` from the authenticated Provider, without credential payloads. A relation's
 GET effectiveness is not an admission decision or a friendship assertion.
 
 ## Existing capabilities
