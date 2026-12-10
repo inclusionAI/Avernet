@@ -59,12 +59,18 @@ class _Todos:
     def get_todo(self, **_: Any) -> TodoRecord:
         return _todo()
 
+    def get_todo_for_runtime(self, **_: Any) -> TodoRecord:
+        return _todo()
+
     def list_stages(self, **_: Any) -> tuple[object, ...]:
         return ()
 
 
 class _BotTeams:
     def get_bot_team(self, **_: Any) -> None:
+        raise AssertionError("product template must not need a bot team")
+
+    def get_pinned_bot_team_revision(self, **_: Any) -> None:
         raise AssertionError("product template must not need a bot team")
 
 

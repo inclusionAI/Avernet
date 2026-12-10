@@ -386,11 +386,31 @@ class _Todos:
     def get_todo(self, **kwargs: Any) -> TodoRecord:
         return self.todo
 
+    def get_todo_for_runtime(self, **kwargs: Any) -> TodoRecord:
+        return self.todo
+
     def list_stages(self, **kwargs: Any) -> tuple[TodoStageRecord, ...]:
         return self.stages
 
 
 class _BotTeams:
+    def _revision(self) -> BotTeamRevisionRecord:
+        return BotTeamRevisionRecord(
+            bot_team_revision_id="todo_tplv_1",
+            bot_team_id="todo_tpl_1",
+            revision_no=1,
+            name="Coding team",
+            description="",
+            nodes=(),
+            definition_hash="a" * 64,
+            created_by="human_1",
+            published_by="human_1",
+            published_at=NOW,
+            created_at=NOW,
+            updated_at=NOW,
+            product_profile_id=55,
+        )
+
     def get_bot_team(self, **kwargs: Any) -> BotTeamDetail:
         team = BotTeamRecord(
             bot_team_id="todo_tpl_1",
@@ -404,22 +424,10 @@ class _BotTeams:
             created_at=NOW,
             updated_at=NOW,
         )
-        revision = BotTeamRevisionRecord(
-            bot_team_revision_id="todo_tplv_1",
-            bot_team_id=team.bot_team_id,
-            revision_no=1,
-            name=team.name,
-            description="",
-            nodes=(),
-            definition_hash="a" * 64,
-            created_by="human_1",
-            published_by="human_1",
-            published_at=NOW,
-            created_at=NOW,
-            updated_at=NOW,
-            product_profile_id=55,
-        )
-        return BotTeamDetail(bot_team=team, revisions=(revision,))
+        return BotTeamDetail(bot_team=team, revisions=(self._revision(),))
+
+    def get_pinned_bot_team_revision(self, **kwargs: Any) -> BotTeamRevisionRecord:
+        return self._revision()
 
 
 class _ProductProfiles:
@@ -1666,6 +1674,51 @@ def test_gate_failure_requires_replan_and_new_rollout() -> None:
     assert repository.rows["gate_failure:todo_1:1001"].response == (
         TodoProductInteractionResponse(type="DO_NOTHING", message="保持原方案")
     )
+
+
+def test_gate_failure_submit_skips_human_space_membership() -> None:
+    """Automatic gate submission is runtime compensation, not a Human view.
+
+    Regression: a Dima-imported Todo pins its owner to the source processor,
+    who may be outside the target Space. The scheduler-driven submission must
+    not enforce User-Space membership on that owner, otherwise every sync tick
+    retries ``space membership required`` forever and the automated replan
+    never reaches the runtime.
+    """
+
+    class _MembershipDeniedTodos(_Todos):
+        def get_todo(self, **kwargs: Any) -> TodoRecord:
+            raise AssertionError("submit_gate_failure must not use get_todo")
+
+    class _MembershipDeniedBotTeams(_BotTeams):
+        def get_bot_team(self, **kwargs: Any) -> BotTeamDetail:
+            raise AssertionError(
+                "submit_gate_failure must not read the Human-facing bot team"
+            )
+
+    recorder = _Recorder(_ProductProfiles())
+    service = TodoProductInteractionService(
+        todos=_MembershipDeniedTodos(),
+        bot_teams=_MembershipDeniedBotTeams(),
+        product_profiles=recorder.product,
+        repository=recorder.repository,
+        stages=_Stages(),
+        projection=_Projection(),
+        artifact_queries=_ArtifactQueries(),
+    )
+
+    async def scenario() -> TodoProductInteractionDeliveryState:
+        return await service.submit_gate_failure(
+            todo_id="todo_1",
+            actor_id="owner_1",
+            stage_rollout_id=1001,
+            feedback="stage_1门禁未通过：测试失败",
+        )
+
+    assert asyncio.run(scenario()) is TodoProductInteractionDeliveryState.SENDING
+    interaction = recorder.repository.rows["gate_failure:todo_1:1001"]
+    assert interaction.actor_id == "owner_1"
+    assert interaction.actor_name == "待办助手"
 
 
 def test_clarification_facts_project_to_paired_timeline_events():
