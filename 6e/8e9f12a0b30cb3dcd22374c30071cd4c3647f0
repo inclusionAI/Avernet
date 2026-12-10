@@ -1,0 +1,38 @@
+apps/baas/tests/unit/plugins/sandbox/arca/local_k8s/test_exec_and_ca.py
+  s_a8b730eef88fb8::t_899e2435faabb6 6,51-87
+  s_a8b730eef88fb8::t_51a60cdc111c40 7-12,111-118,121-123,136-139,141-143
+  s_a8b730eef88fb8::t_840a22dd280dbb 1-5,13-50,88-110,119-120,124-135,140,144-147
+apps/baas/src/secbaas/community/plugins/sandbox/arca/local_k8s/_sandbox.py
+  s_a8b730eef88fb8::t_da0145246963d9 309-313
+  s_a8b730eef88fb8::t_f2b2dba4bbf98e 305-308,316
+apps/baas/src/secbaas/community/plugins/sandbox/arca/local_k8s/_volumes.py
+  s_a8b730eef88fb8::t_3daf12e84b396c 14-15,21,159-163,240-243,246-260
+  s_a8b730eef88fb8::t_30c312101b8229 50-56,98
+  s_a8b730eef88fb8::t_146ac9b8aaeca9 171,230-239,244-245
+  s_a8b730eef88fb8::t_e2506811bb0910 261-262
+apps/baas/src/secbaas/community/plugins/sandbox/arca/local_k8s/_sandbox_plugin.py
+  s_a8b730eef88fb8::t_3daf12e84b396c 329-330
+apps/baas/tests/unit/plugins/sandbox/arca/local_k8s/test_mount_points.py
+  s_a8b730eef88fb8::t_30c312101b8229 11,113,119
+apps/baas/src/secbaas/community/plugins/sandbox/arca/local_k8s/README.md
+  s_a8b730eef88fb8::t_9de3eb72426961 66-67
+  s_a8b730eef88fb8::t_f2b2dba4bbf98e 55-65,68
+apps/baas/src/secbaas/community/plugins/sandbox/arca/local_k8s/_config.py
+  s_a8b730eef88fb8::t_f2b2dba4bbf98e 61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6e8e9f12a0b30cb3dcd22374c30071cd4c3647f0",
+  "prompts": {},
+  "sessions": {
+    "s_a8b730eef88fb8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258e5-63b5-7b01-b83a-8acf54ca8e5e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
