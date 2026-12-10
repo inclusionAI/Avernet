@@ -1,0 +1,14 @@
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/node-result-save-failed.test.ts
+  h_bb3ca6fb13c5df 28,86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b6cb94c6d778ac23eacf27dc386d1711785e882e",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

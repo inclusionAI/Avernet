@@ -1,0 +1,34 @@
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/model.py
+  h_a129abc57ede46 51-52,221-222
+apps/baas/src/secbaas/community/core/repository/bot_run/_orm_repository.py
+  h_a129abc57ede46 234-243
+apps/baas/src/secbaas/community/core/service/bcn/uplink/_bcn_uplink_callback.py
+  h_a129abc57ede46 41
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client.py
+  h_a129abc57ede46 375-379
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_events.py
+  h_a129abc57ede46 225-229,238-239,269-270
+apps/baas/src/secbaas/community/core/service/bot_run/_chat_errors.py
+  h_a129abc57ede46 144-157,166
+apps/baas/src/secbaas/community/core/service/bot_run/_queue_task_message_dispatcher.py
+  h_a129abc57ede46 51-65,359
+apps/baas/src/secbaas/community/core/service/bot_run/_run_outcome.py
+  h_a129abc57ede46 47-48,64
+apps/baas/src/secbaas/community/core/service/bot_run/_session_state.py
+  h_a129abc57ede46 37,49
+apps/baas/src/secbaas/community/plugins/bot/engine_adapter/teclaw/real/_real_teclaw.py
+  h_a129abc57ede46 13-14,34-47,52,54,58-65,101
+apps/baas/tests/unit/core/service/bot_run/test_teclaw_rate_limit.py
+  h_a129abc57ede46 542-653
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "691d022aad183ace8a448e0de458413c6c36423b",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
