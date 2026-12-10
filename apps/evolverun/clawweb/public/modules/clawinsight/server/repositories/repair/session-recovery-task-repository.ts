@@ -13,6 +13,7 @@ import type { RecoveryEffect, RecoveryEffectConfigCheck, RecoveryEffectResumeCon
 import { containsSecret } from "@avernet/clawweb-shared/server/services/redaction";
 import { AgentToolCallRepository, type AgentToolCall } from "./agent-tool-call-repository.js";
 import { recoveryInterventionStatus } from "../../services/repair/session-recovery/result.js";
+import { noRecoveryReadFacts } from "../../services/repair/session-recovery/no-recovery-evidence.js";
 import { sessionReadCoverage } from "../../services/repair/session-recovery/session-read-coverage.js";
 import { createAgentExecutionStep } from "../../services/repair/common/agent-execution.js";
 import { parseEffectResumeConfig } from "../../services/repair/session-recovery/effect-resume.js";
@@ -418,7 +419,7 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
       ...(value.delivery ? { delivery: value.delivery } : {}), ...(value.interventionAuditComplete ? { interventionAuditComplete: true } : {}) };
   }
   private config(value: RecoveryStoredTask, detailsRef: ArtifactRef): string {
-    const { timeline: _timeline, evidence: _evidence, interventionStatus: _intervention, interventionAuditComplete: _auditCoverage, sessionReadCoverage: _readCoverage, trajectoryIndexReads: _indexReads, plan, delivery: _delivery, judgment: _judgment, ownerRequest, ...state } = value;
+    const { timeline: _timeline, evidence: _evidence, interventionStatus: _intervention, interventionAuditComplete: _auditCoverage, sessionReadCoverage: _readCoverage, noRecoveryReadFacts: _reasonFacts, trajectoryIndexReads: _indexReads, plan, delivery: _delivery, judgment: _judgment, ownerRequest, ...state } = value;
     const json = JSON.stringify({ ...state, artifactStorage: 2, detailsRef, displayProjection: { schema: 1, effect: value.judgment?.effect ?? "unknown" },
       ...(ownerRequest ? { ownerRequest: { requestId: ownerRequest.requestId, revision: ownerRequest.revision, status: ownerRequest.status, reason: ownerRequest.reason, resumePhase: ownerRequest.resumePhase, createdAtMs: ownerRequest.createdAtMs } } : {}),
       plan: plan ? { digest: plan.digest, approvedAt: plan.approvedAt, actions: plan.actions.map(action => ({ actionId: action.actionId })) } : null });
@@ -476,6 +477,7 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
     }
     const intervention = recoveryInterventionStatus(interventionCalls, task.delivery?.delivery, task.timeline);
     task.sessionReadCoverage = sessionReadCoverage(interventionCalls);
+    task.noRecoveryReadFacts = noRecoveryReadFacts(interventionCalls);
     if (forBootstrap) task.trajectoryIndexReads = trajectoryIndexReads(interventionCalls);
     task.interventionStatus = intervention === "none" && !task.interventionAuditComplete ? "unknown" : intervention;
     for (const result of (stoppedResultDelivery ?? []) as LegacyStoppedResult[]) {

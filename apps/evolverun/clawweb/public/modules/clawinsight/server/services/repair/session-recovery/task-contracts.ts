@@ -179,6 +179,8 @@ export type RecoveryStoredTask = RecoveryTaskState & {
   trajectoryIndexReads?: import("./bootstrap-evidence.js").TrajectoryIndexRead[];
   /** Transient facts from the existing read audit; never a claim of full session coverage. */
   sessionReadCoverage?: import("./session-read-coverage.js").SessionReadCoverage[];
+  /** Transient bounds from controlled reads; excluded from config, artifacts and public projections. */
+  noRecoveryReadFacts?: import("./no-recovery-evidence.js").NoRecoveryReadFact[];
   /** Transient projection of the complete tool ledger; never persisted or supplied by the Agent. */
   interventionStatus?: RecoveryInterventionStatus;
   /** Written only at task creation; absence means historical audit coverage cannot be proven. */
