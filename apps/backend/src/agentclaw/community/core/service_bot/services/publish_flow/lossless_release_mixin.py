@@ -11,8 +11,8 @@ resolver (see :mod:`...lossless_release_routing`).
 This mixin is intentionally conservative about existing behaviour:
 
 * it is only entered when the upgrade draft explicitly asked for ``lossless``;
-* it refuses providers that cannot scale (for example teclaw), falling back to
-  the existing in-place flow rather than pretending a canary exists;
+* it refuses providers that cannot scale (for example teclaw) with an explicit
+  error rather than pretending a canary exists;
 * the percentage stages are data, not hard-coded control flow, and the terminal
   stage is always 100%.
 """
@@ -149,13 +149,28 @@ class LosslessReleaseMixin:
             return
         # A rollback/finalize that raced the deploy tail must win: never resurrect
         # a canary after an operator has already switched back or retired a side.
-        if state.get("state") in (
-            STATE_ROLLED_BACK,
-            STATE_RETIRED,
-            STATE_NOT_APPLICABLE,
-        ):
+        if state.get("state") in (STATE_RETIRED, STATE_NOT_APPLICABLE):
             return
         binding_id = (ext.get("binding") or {}).get(PublishStage.ONLINE.value)
+        if state.get("state") == STATE_ROLLED_BACK:
+            # The operator rolled back while this version was still deploying.
+            # The deploy can still land after the rollback, so record the new
+            # side and retire it here instead of leaving an orphan (this hook is
+            # the only place that sees the new binding once the deploy succeeds).
+            cleanup_error = self._record_and_retire_new_version(
+                state=state,
+                binding_id=binding_id,
+                operator=str(state.get("rolled_back_by") or "system"),
+                publish_id=publish_id,
+            )
+            if cleanup_error:
+                logger.warning(
+                    "[LosslessReleaseMixin] rolled-back new version cleanup "
+                    "failed after deploy: publish_id=%s error=%s",
+                    publish_id,
+                    cleanup_error,
+                )
+            return
         if not state.get("old_binding_id") or not binding_id:
             state["state"] = STATE_NOT_APPLICABLE
             state["updated_at"] = utc_now_iso()
@@ -276,10 +291,32 @@ class LosslessReleaseMixin:
                 f"{state.get('state')!r}: publish_id={publish_id}"
             )
 
+        # Discover the new side before writing. During ``releasing`` the
+        # ``new_*`` fields are not populated yet, but the release runner has
+        # already written ``ext.binding.online`` for the partially-created bot;
+        # without this lookup a rollback in that state orphans it.
+        new_bot_uuid = state.get("new_bot_uuid")
+        new_binding_id = state.get("new_binding_id")
+        if not new_bot_uuid or not new_binding_id:
+            candidate_binding_id = (record.ext or {}).get("binding", {}).get(
+                PublishStage.ONLINE.value
+            )
+            if candidate_binding_id:
+                candidate = self._publish_service.get_device_binding_by_id(
+                    int(candidate_binding_id)
+                )
+                if candidate and getattr(candidate, "device_id", None):
+                    new_bot_uuid = candidate.device_id
+                    new_binding_id = int(candidate_binding_id)
+
         # Traffic first: the previous version is still alive by construction, so
         # this is the second-level safety switch the AC asks for.
         def _rollback(latest_ext: dict) -> None:
             latest = latest_ext.setdefault(LOSSLESS_RELEASE_KEY, {})
+            if new_binding_id:
+                latest["new_binding_id"] = new_binding_id
+            if new_bot_uuid:
+                latest["new_bot_uuid"] = new_bot_uuid
             latest["traffic_percent"] = 0
             latest["state"] = STATE_ROLLED_BACK
             latest["rolled_back_at"] = utc_now_iso()
@@ -287,11 +324,8 @@ class LosslessReleaseMixin:
             latest["rolled_back_by"] = operator
 
         updated = self._mutate_and_update_ext(publish_id, _rollback)
-        latest = (updated or {}).get(LOSSLESS_RELEASE_KEY, {})
 
         cleanup_error = None
-        new_bot_uuid = latest.get("new_bot_uuid")
-        new_binding_id = latest.get("new_binding_id")
         if new_bot_uuid:
             try:
                 destroy_publish_id = self._build_service.retire_superseded_bot(
@@ -314,6 +348,44 @@ class LosslessReleaseMixin:
         payload["publish_id"] = publish_id
         payload["cleanup_error"] = cleanup_error
         return payload
+
+    def _record_and_retire_new_version(
+        self,
+        *,
+        state: dict,
+        binding_id: int | None,
+        operator: str,
+        publish_id: int,
+    ) -> str | None:
+        """Record the new version's binding/bot and best-effort retire it.
+
+        Used when a rollback raced the deploy tail: traffic already points back
+        at the old bot, so the newly-landed version must be cleaned up rather
+        than left as an orphan. Returns a cleanup error message or ``None``.
+        """
+        if not binding_id:
+            return None
+        binding = self._publish_service.get_device_binding_by_id(int(binding_id))
+        new_bot_uuid = getattr(binding, "device_id", None) if binding else None
+        state["new_binding_id"] = int(binding_id)
+        state["updated_at"] = utc_now_iso()
+        if not new_bot_uuid:
+            return None
+        state["new_bot_uuid"] = new_bot_uuid
+        try:
+            destroy_publish_id = self._build_service.retire_superseded_bot(
+                new_bot_uuid, operator=operator
+            )
+            self._release_binding(int(binding_id), destroy_publish_id=destroy_publish_id)
+        except Exception as exc:  # cleanup must not fail the rollback
+            logger.warning(
+                "[LosslessReleaseMixin] rollback traffic switched but new "
+                "version cleanup failed: publish_id=%s error=%s",
+                publish_id,
+                exc,
+            )
+            return str(exc)
+        return None
 
     def finalize_lossless_release(self, publish_id: int, *, operator: str) -> dict:
         record, state = self._load_lossless_state(publish_id)

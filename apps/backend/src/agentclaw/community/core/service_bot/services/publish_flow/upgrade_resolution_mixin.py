@@ -9,6 +9,9 @@ read-only concern kept here rather than inline in the release orchestration:
   upgrade (current record's ``ext.binding.verify``, else the previous record's).
 * :meth:`_resolve_online_reuse_target` — online stage: the candidate bot to reuse
   (this record's own ``ext.binding.online`` first, else the previous record's).
+* :meth:`_resolve_lossless_old_target` — lossless online stage: the *live previous*
+  version traffic can shift from/fall back to. It never trusts this record's own
+  online binding on a retry after a failed deploy.
 * :meth:`_decide_online_deploy` — online stage: the provider-aware upgrade /
   retire-then-first-release / first-release decision from the candidate's live
   BaaS status.
@@ -161,6 +164,55 @@ class UpgradeResolutionMixin:
         if not binding or not binding.device_id:
             return None, None
         return binding.device_id, last_binding_id
+
+    def _resolve_lossless_old_target(
+        self, publish_record: BotPublishRecord
+    ) -> tuple[str | None, int | None]:
+        """Resolve the live *previous* version for a lossless release.
+
+        Unlike :meth:`_resolve_online_reuse_target`, this deliberately never
+        trusts this record's own ``ext.binding.online``. On a retry after a
+        failed online deploy that binding already points at the *failed new*
+        bot, so treating it as the old version would route traffic and
+        rollback/finalize actions at the wrong bot. The sources, in order:
+
+        1. the lossless state's recorded ``old_bot_uuid`` / ``old_binding_id``
+           (seeded by the first attempt; makes a retry idempotent);
+        2. the previous publish record's (``last_pub_id``) online binding —
+           ``last_pub_id`` is only advanced on success, so this is the live
+           version traffic is still being served by;
+        3. ``(None, None)`` — nothing live to fall back to.
+        """
+        from agentclaw.community.core.service_bot.services.lossless_release_routing import (
+            LOSSLESS_RELEASE_KEY,
+        )
+
+        ext = publish_record.ext or {}
+        state = ext.get(LOSSLESS_RELEASE_KEY)
+        if isinstance(state, dict):
+            old_bot_uuid = state.get("old_bot_uuid")
+            old_binding_id = state.get("old_binding_id")
+            if old_bot_uuid and old_binding_id:
+                return old_bot_uuid, int(old_binding_id)
+
+        last_pub_id = publish_record.last_pub_id
+        if not last_pub_id or last_pub_id <= 0:
+            return None, None
+
+        last_publish = self._publish_service.get_publish_by_id(last_pub_id)
+        if not last_publish:
+            return None, None
+
+        last_binding_id = (last_publish.ext or {}).get("binding", {}).get(
+            PublishStage.ONLINE.value
+        )
+        if not last_binding_id:
+            return None, None
+
+        binding = self._publish_service.get_device_binding_by_id(last_binding_id)
+        if not binding or not binding.device_id:
+            return None, None
+        return binding.device_id, int(last_binding_id)
 
     def _decide_online_deploy(
         self, publish_record: BotPublishRecord, bot: dict

@@ -37,7 +37,10 @@ class UpgradePublishRequest(BaseModel):
     )
     lossless_stages: Optional[list[int]] = Field(
         default=None,
-        description="无损发布切流档位(严格递增、最后一档必须为 100),缺省 10/50/100",
+        description=(
+            "无损发布切流档位(严格递增、最后一档必须为 100、至少一个 <100 的"
+            "中间档),缺省 10/50/100"
+        ),
     )
 
 

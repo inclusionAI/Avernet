@@ -54,9 +54,11 @@ def normalize_stages(stages: Iterable[Any] | None) -> list[int]:
     """Validate and normalise a staged-rollout list.
 
     ``None``/empty uses :data:`DEFAULT_TRAFFIC_STAGES`.  Values must be strictly
-    increasing percentages in ``1..100`` and the last must be ``100``; anything
-    else is rejected rather than silently coerced so a malformed request cannot
-    produce a partial rollout that never reaches a full cut-over.
+    increasing percentages in ``1..100``, the last must be ``100``, and there
+    must be at least one intermediate stage (``< 100``) before it.  Anything else
+    is rejected rather than silently coerced so a malformed request cannot
+    produce a partial rollout that never reaches a full cut-over, and ``[100]``
+    cannot skip the "at least one canary stage" requirement (AC3).
     """
     if stages is None:
         return list(DEFAULT_TRAFFIC_STAGES)
@@ -75,6 +77,11 @@ def normalize_stages(stages: Iterable[Any] | None) -> list[int]:
         return list(DEFAULT_TRAFFIC_STAGES)
     if normalized[-1] != 100:
         raise ValueError("the final lossless traffic stage must be 100")
+    if len(normalized) < 2:
+        raise ValueError(
+            "lossless traffic stages must include at least one intermediate "
+            "stage before the final 100"
+        )
     return normalized
 
 

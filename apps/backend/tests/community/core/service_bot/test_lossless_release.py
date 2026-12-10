@@ -28,6 +28,10 @@ from agentclaw.community.core.service_bot.services.publish_flow.lossless_release
 from agentclaw.community.core.service_bot.services.publish_flow.release_phase_mixin import (
     ReleasePhaseMixin,
 )
+from agentclaw.community.core.service_bot.services.publish_flow.upgrade_resolution_mixin import (
+    UpgradeResolutionMixin,
+)
+from agentclaw.community.core.service_bot.repository.models import PublishStatus
 from agentclaw.community.core.devices.services.device_instance_service import (
     DeviceInstanceService,
 )
@@ -129,6 +133,66 @@ def test_normalize_stages_defaults_and_validation():
         normalize_stages([10, 50])
     with pytest.raises(ValueError):
         normalize_stages([0, 100])
+    # AC3 requires at least one intermediate (<100) stage before the full cut.
+    with pytest.raises(ValueError):
+        normalize_stages([100])
+    # Empty still falls back to the default (which has an intermediate stage).
+    assert normalize_stages([]) == list(DEFAULT_TRAFFIC_STAGES)
+
+
+class _FakeResolutionPublishService:
+    def __init__(self, previous_record, bindings) -> None:
+        self.previous_record = previous_record
+        self.bindings = bindings
+
+    def get_publish_by_id(self, publish_id):
+        return self.previous_record
+
+    def get_device_binding_by_id(self, binding_id):
+        return self.bindings.get(int(binding_id))
+
+
+def test_lossless_old_target_ignores_own_failed_binding():
+    """A retry after a failed online deploy must resolve the *live previous*
+    version from last_pub_id, never this record's own failed new binding (P1)."""
+    previous = SimpleNamespace(ext={"binding": {"online": 11}})
+    facade = UpgradeResolutionMixin()
+    facade._publish_service = _FakeResolutionPublishService(
+        previous,
+        {
+            11: SimpleNamespace(device_id="old-uuid"),
+            900: SimpleNamespace(device_id="failed-new-uuid"),
+        },
+    )
+    record = SimpleNamespace(ext={"binding": {"online": 900}}, last_pub_id=5)
+    assert facade._resolve_lossless_old_target(record) == ("old-uuid", 11)
+
+
+def test_lossless_old_target_reuses_recorded_initial_state():
+    facade = UpgradeResolutionMixin()
+    facade._publish_service = _FakeResolutionPublishService(
+        SimpleNamespace(ext={"binding": {"online": 11}}),
+        {11: SimpleNamespace(device_id="old-uuid")},
+    )
+    record = SimpleNamespace(
+        ext={
+            LOSSLESS_RELEASE_KEY: {
+                "enabled": True,
+                "old_bot_uuid": "recorded-old",
+                "old_binding_id": 3,
+            },
+            "binding": {"online": 900},
+        },
+        last_pub_id=5,
+    )
+    assert facade._resolve_lossless_old_target(record) == ("recorded-old", 3)
+
+
+def test_lossless_old_target_without_previous_release_is_empty():
+    facade = UpgradeResolutionMixin()
+    facade._publish_service = _FakeResolutionPublishService(None, {})
+    record = SimpleNamespace(ext={"binding": {"online": 900}}, last_pub_id=0)
+    assert facade._resolve_lossless_old_target(record) == (None, None)
 
 
 def test_lossless_opt_in_is_required():
@@ -201,6 +265,28 @@ def test_rollback_switches_traffic_first_and_cleans_new_version():
     assert result["cleanup_error"] is None
 
 
+def test_rollback_during_releasing_cleans_partially_created_bot():
+    """A rollback while the new version is still deploying must discover the
+    partially-created bot from ext.binding.online and retire it (P2)."""
+    facade = _FakeFacade(
+        state=_active_state(
+            state="releasing",
+            traffic_percent=0,
+            new_binding_id=None,
+            new_bot_uuid=None,
+        )
+    )
+    facade.record.ext["binding"] = {"online": 77}
+    result = facade.rollback_lossless_release(1, operator="op")
+    state = facade.record.ext[LOSSLESS_RELEASE_KEY]
+    assert state["state"] == STATE_ROLLED_BACK
+    assert state["new_binding_id"] == 77
+    assert state["new_bot_uuid"] == "new-uuid"
+    assert facade._build_service.retired == ["new-uuid"]
+    assert facade.released == [(77, 901)]
+    assert result["cleanup_error"] is None
+
+
 def test_finalize_requires_full_traffic_then_retires_old_version():
     facade = _FakeFacade(state=_active_state(traffic_percent=50))
     with pytest.raises(PublishFlowServiceError):
@@ -239,6 +325,27 @@ def test_mark_lossless_ready_without_previous_binding_is_not_applicable():
     }
     facade.mark_lossless_ready(ext, 1)
     assert ext[LOSSLESS_RELEASE_KEY]["state"] == "not_applicable"
+
+
+def test_mark_lossless_ready_after_rollback_cleans_new_version():
+    """The deploy tail can land after a rollback; record + retire the new side
+    instead of leaving it orphaned and never resurrecting the canary (P2)."""
+    rolled_back = _active_state(
+        state=STATE_ROLLED_BACK,
+        traffic_percent=0,
+        new_binding_id=None,
+        new_bot_uuid=None,
+        rolled_back_by="op",
+    )
+    facade = _FakeFacade(state=rolled_back)
+    ext = {LOSSLESS_RELEASE_KEY: rolled_back, "binding": {"online": 77}}
+    facade.mark_lossless_ready(ext, 1)
+    assert rolled_back["state"] == STATE_ROLLED_BACK
+    assert rolled_back["traffic_percent"] == 0
+    assert rolled_back["new_binding_id"] == 77
+    assert rolled_back["new_bot_uuid"] == "new-uuid"
+    assert facade._build_service.retired == ["new-uuid"]
+    assert facade.released == [(77, 901)]
 
 
 def test_execute_lossless_release_creates_new_version_with_device_count():
@@ -406,6 +513,8 @@ class _PhaseFacade(ReleasePhaseMixin):
 
     def __init__(self) -> None:
         self.called: dict | None = None
+        self.updated: dict | None = None
+        self.old_target = ("old-uuid", 11)
 
     def _get_owner_id(self, publish_record):
         return "owner"
@@ -413,12 +522,21 @@ class _PhaseFacade(ReleasePhaseMixin):
     def _should_use_lossless_release(self, publish_record):
         return True
 
-    def _resolve_online_reuse_target(self, publish_record):
-        return ("old-uuid", 11)
+    def _resolve_lossless_old_target(self, publish_record):
+        return self.old_target
 
     async def _execute_lossless_release(self, **kwargs):
         self.called = kwargs
         return "ok"
+
+    def _get_latest_ext(self, publish_id):
+        return {}
+
+    def _clear_retry_flag(self, ext):
+        return None
+
+    def _update_publish_status(self, **kwargs):
+        self.updated = kwargs
 
 
 def test_release_phase_dispatches_lossless_before_inplace_upgrade():
@@ -434,3 +552,20 @@ def test_release_phase_dispatches_lossless_before_inplace_upgrade():
     assert facade.called is not None
     assert facade.called["old_bot_uuid"] == "old-uuid"
     assert facade.called["old_binding_id"] == 11
+
+
+def test_release_phase_refuses_lossless_without_live_previous_version():
+    facade = _PhaseFacade()
+    facade.old_target = (None, None)
+    record = SimpleNamespace(
+        id=1,
+        source_bot_id="bot",
+        source_bot_pk=1,
+        ext={"migration_path": "/tmp/artifact"},
+    )
+    result = asyncio.run(facade.execute_release_phase(record, "op"))
+    assert result.status == PublishStatus.FAILED
+    assert "lossless release requires a resolvable previous live version" in (
+        result.message
+    )
+    assert facade.called is None
