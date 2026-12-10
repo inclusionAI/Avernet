@@ -14,6 +14,9 @@ class UnavailableRolloutExecution:
     ):
         raise Invalid("product execution is not configured")
 
+    async def resume(self, route, content, message_id, context):
+        raise Invalid("product execution resume is not configured")
+
     async def observe(self, route):
         raise Invalid("product execution observation is not configured")
 

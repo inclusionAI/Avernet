@@ -96,9 +96,10 @@ from .runtime_intent_ledger import (
     intent_claimable,
     pending_event_intents,
 )
+from .clarification_repository import ProductClarificationRepositoryMixin
 
 
-class SqlProductBusinessRepository:
+class SqlProductBusinessRepository(ProductClarificationRepositoryMixin):
     def __init__(
         self,
         db: DatabasePlugin,

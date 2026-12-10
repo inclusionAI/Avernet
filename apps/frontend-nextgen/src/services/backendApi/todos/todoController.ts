@@ -59,6 +59,8 @@ export interface BotTeamRecordDto extends BackendUnknownRecord {
   name?: string;
   description?: string;
   status?: string;
+  pending_action_kind?: string | null;
+  state_reason?: string | null;
   published_revision_id?: string | null;
   created_by?: string;
   updated_by?: string;
@@ -193,6 +195,13 @@ export interface TodoProductInteractionTimelineEventDto extends BackendUnknownRe
   artifact_id?: string | null;
   rollout_id?: number | string | null;
   trigger_interaction_id?: string | null;
+  clarification_ref?: string | null;
+  clarification_question?: string | null;
+  clarification_context?: string | null;
+  clarification_result?: string | null;
+  clarification_conclusion?: string | null;
+  clarification_participants?: string[];
+  confirmed_at?: string | null;
 }
 
 export interface TodoProductInteractionSessionDto extends BackendUnknownRecord {
