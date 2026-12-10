@@ -228,3 +228,76 @@ def test_failures_remain_visible_when_info_logs_are_disabled(caplog):
     logs = messages(caplog)
     assert len(logs) == 1 and logs[0].startswith(ERROR_PREFIX)
     assert "state=failed" in logs[0] and "elapsed_ms=" in logs[0]
+
+
+class Lookup:
+    collet_id = 13
+
+    @runtime_logged(expected=(LookupError,))
+    def miss(self, stage_id, *, key):
+        raise LookupError("private missing id")
+
+    @runtime_logged(expected=(LookupError,))
+    def fault(self, stage_id, *, key):
+        raise ValueError("private provider fault")
+
+    @runtime_logged(expected=(LookupError,))
+    def hit(self, stage_id, *, key):
+        return key
+
+
+def test_expected_domain_outcome_logs_normal_prefix_and_rethrows(caplog):
+    with caplog.at_level(logging.INFO, logger="start"):
+        with pytest.raises(LookupError, match="private missing id") as raised:
+            Lookup().miss(7, key="private artifact id")
+    assert raised.value.args[0] == "private missing id"
+    record = [entry for entry in caplog.records if entry.name == "start"][-1]
+    assert record.levelno == logging.INFO
+    logs = messages(caplog)
+    assert len(logs) == 2
+    assert logs[-1].startswith(PREFIX)
+    assert "state=expected" in logs[-1]
+    assert "error_type=LookupError" in logs[-1]
+    assert "error_site=test_runtime_logging.py:" in logs[-1]
+    assert "state=failed" not in "\n".join(logs)
+    assert "state=returned" not in "\n".join(logs)
+    assert "private" not in "\n".join(logs)
+
+
+def test_expected_outcome_stays_visible_when_info_logs_are_disabled(caplog):
+    with caplog.at_level(logging.INFO, logger="start"):
+        assert Lookup().hit(7, key="private artifact id") == "private artifact id"
+    assert signature(Lookup.miss) == signature(Lookup.miss.__wrapped__)
+
+
+def test_expected_declaration_does_not_silence_unexpected_failures(caplog):
+    with caplog.at_level(logging.INFO, logger="start"):
+        with pytest.raises(ValueError, match="private provider fault"):
+            Lookup().fault(7, key="private artifact id")
+    record = [entry for entry in caplog.records if entry.name == "start"][-1]
+    assert record.levelno == logging.ERROR
+    logs = messages(caplog)
+    assert logs[-1].startswith(ERROR_PREFIX)
+    assert "state=failed" in logs[-1] and "error_type=ValueError" in logs[-1]
+    assert "private" not in "\n".join(logs)
+
+
+def test_span_expected_declaration_classifies_only_listed_outcomes(caplog):
+    from agentclaw.community.core.task.context_collab import runtime_logging
+
+    with caplog.at_level(logging.INFO, logger="start"):
+        with pytest.raises(LookupError):
+            with runtime_logging.runtime_span(
+                "query.lookup", expected=(LookupError,), stage_id=3
+            ):
+                raise LookupError("private missing id")
+        with pytest.raises(RuntimeError):
+            with runtime_logging.runtime_span(
+                "query.lookup", expected=(LookupError,), stage_id=3
+            ):
+                raise RuntimeError("private provider fault")
+    logs = messages(caplog)
+    assert len(logs) == 4
+    assert logs[1].startswith(PREFIX) and "state=expected" in logs[1]
+    assert logs[3].startswith(ERROR_PREFIX) and "state=failed" in logs[3]
+    assert "private" not in "\n".join(logs)
