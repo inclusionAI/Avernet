@@ -5,6 +5,7 @@ import {
   TODO_STATUS_OPTIONS,
   canInteractWithProductTodo,
   canInteractWithTodo,
+  isTerminalTodoStatus,
 } from '@/domain/todos/status';
 
 const statuses: TodoStatus[] = [
@@ -50,5 +51,9 @@ describe('Todo status presentation contract', () => {
       'interrupted',
       'pending_action',
     ]);
+  });
+
+  it('treats completed and cancelled as terminal statuses only', () => {
+    expect(statuses.filter(isTerminalTodoStatus)).toEqual(['completed', 'cancelled']);
   });
 });

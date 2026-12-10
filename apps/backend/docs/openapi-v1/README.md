@@ -1860,7 +1860,7 @@ this table is the HTTP surface only.
 | GET | `/todos/{todo_id}/stages` | Immutable expanded stage timeline | `Envelope[list[TodoStage]]` |
 | POST | `/todos/{todo_id}/stages/{stage_instance_id}/complete` | Complete the current Human stage as its owner or a Space admin; requires `summary` and `idempotency_key` | `Envelope[Todo]` |
 | POST | `/todos/{todo_id}/resume` | Resume an interrupted or blocked Todo | `Envelope[Todo]` |
-| POST | `/todos/{todo_id}/cancel` | Cancel explicitly as creator, current stage owner or Space admin | `Envelope[Todo]` |
+| POST | `/todos/{todo_id}/cancel` | Cancel explicitly as the Todo owner or a Space admin | `Envelope[Todo]` |
 
 Template creation creates the identity and its first draft; creating a later
 draft copies the latest version. Published versions are immutable,

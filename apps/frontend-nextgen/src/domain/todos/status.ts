@@ -38,6 +38,13 @@ const PRODUCT_TODO_INTERACTION_STATUSES = new Set<TodoStatus>([
   'interrupted',
 ]);
 
+const TERMINAL_TODO_STATUSES = new Set<TodoStatus>(['completed', 'cancelled']);
+
+/** 终态待办不再接受取消等状态变更。 */
+export function isTerminalTodoStatus(status: TodoStatus): boolean {
+  return TERMINAL_TODO_STATUSES.has(status);
+}
+
 /** 历史 Context 互动仅在 Bot 明确等待人工介入时开启。 */
 export function canInteractWithTodo(status: TodoStatus): boolean {
   return status === 'pending_action';
