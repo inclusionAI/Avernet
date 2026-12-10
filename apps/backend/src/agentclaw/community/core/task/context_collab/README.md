@@ -107,7 +107,9 @@ The [runtime diagnostics guide](l5_methods/README.md#runtime-diagnostics) owns
 normal/error prefixes, payload-free correlation fields, replanning result
 summaries and per-Bot API timing. The [shared logger](runtime_logging.py) is
 layer-neutral; its existing L5 import path remains supported. Errors use the
-exact prefix `CONTEXT_COLLAB_ERROR, ` for cross-path searches. The
+exact prefix `CONTEXT_COLLAB_ERROR, ` for cross-path searches, while entrypoints
+that declare rethrown domain outcomes as `expected` log them at normal prefix
+INFO as `state=expected` (see the stage artifact download's 404). The
 [L1 send retry contract](l1_interoperate_deliver/README.md#send-retries-and-message-identity)
 owns the three send retries, stable per-call message key and per-attempt errors;
 queries and planner polling remain non-retrying.
