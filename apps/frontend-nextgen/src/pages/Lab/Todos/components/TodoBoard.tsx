@@ -1,7 +1,7 @@
 import { Badge, Button, Empty, Spin } from '@/components/ui';
 import { DataTable, type DataTableColumn } from '@/components/ui/DataTable';
 import type { TodoRecord } from '@/domain/todos/models';
-import { TODO_STATUS_CLASS, TODO_STATUS_LABEL } from '@/domain/todos/status';
+import { TODO_STATUS_CLASS, todoStatusLabel } from '@/domain/todos/status';
 import { cn } from '@/utils/cn';
 import { Bot, ChevronLeft, ChevronRight, Workflow } from 'lucide-react';
 import { useMemo } from 'react';
@@ -76,7 +76,7 @@ export function TodoBoard({
               )}
             />
             <Badge className={cn('border-0 px-2 py-0.5 text-xs', TODO_STATUS_CLASS[todo.status])}>
-              {TODO_STATUS_LABEL[todo.status]}
+              {todoStatusLabel(todo)}
             </Badge>
           </div>
         ),

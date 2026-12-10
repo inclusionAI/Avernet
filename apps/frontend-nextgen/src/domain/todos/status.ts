@@ -1,4 +1,4 @@
-import type { TodoStatus } from './models';
+import type { TodoRecord, TodoStatus } from './models';
 
 export const TODO_STATUS_VALUES: TodoStatus[] = [
   'not_started',
@@ -31,6 +31,16 @@ export const TODO_STATUS_CLASS: Record<TodoStatus, string> = {
   completed: 'border-success/30 bg-success/10 text-success',
   cancelled: 'border-border bg-muted text-muted-foreground',
 };
+
+export function todoStatusLabel(todo: Pick<TodoRecord, 'status' | 'pendingActionKind'>): string {
+  if (
+    todo.status === 'pending_action' &&
+    todo.pendingActionKind === 'requirement_confirmation'
+  ) {
+    return '需求确认中';
+  }
+  return TODO_STATUS_LABEL[todo.status];
+}
 
 const PRODUCT_TODO_INTERACTION_STATUSES = new Set<TodoStatus>([
   'in_progress',

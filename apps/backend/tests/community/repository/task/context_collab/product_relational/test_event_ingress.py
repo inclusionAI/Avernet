@@ -22,6 +22,9 @@ from agentclaw.community.api.task.product_profile_service import (
     ProductProfileServiceProtocol,
 )
 from agentclaw.community.core.errors import DomainError
+from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabVersionConflict as Conflict,
+)
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.task.task_config.repository_protocol import (
     TaskConfigRepositoryProtocol,
@@ -38,6 +41,9 @@ from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openap
 )
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
+    parse_rollout_event,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_engine import (
     RolloutEngine,
@@ -70,9 +76,14 @@ class LiveBots:
 @pytest.fixture
 def ingress(business, replanning_configs, request):
     h = business
-    if getattr(request, "param", False):
+    fixture_mode = getattr(request, "param", False)
+    if fixture_mode is True:
         h.stages = h.stages.replace(
             "depends_on: []", "need_manual_review: true\n    depends_on: []"
+        )
+    elif fixture_mode == "review_required":
+        h.stages = h.stages.replace(
+            "depends_on: []", "review_required: true\n    depends_on: []"
         )
 
     runs = {}
@@ -81,6 +92,9 @@ def ingress(business, replanning_configs, request):
     async def send(**kwargs):
         if kwargs["metadata"].get("product_capability") == "stage-improvement-agent@1":
             planning_requests.append(kwargs)
+        elif kwargs.get("message_id") is not None:
+            assert kwargs["message_id"].startswith("clarification:evt_")
+            assert kwargs["metadata"].get("session_id")
         else:
             assert "message_id" not in kwargs
         run_id = str(uuid4())
@@ -100,6 +114,7 @@ def ingress(business, replanning_configs, request):
 
     bot = SimpleNamespace(
         planning_requests=planning_requests,
+        runs=runs,
         send_message=AsyncMock(side_effect=send),
         get_session_runtime_status=AsyncMock(side_effect=observe),
         get_session_messages=AsyncMock(
@@ -184,6 +199,265 @@ def ingress(business, replanning_configs, request):
             snapshot=snapshot,
             engine=engine,
             bot=bot,
+        )
+
+
+def _require_clarification(ingress, *, request_id="clarification-required-1"):
+    body = {
+        "request_id": request_id,
+        "event": {
+            "type": "CLARIFICATION_REQUIRED",
+            "stage_rollout_id": ingress.body["event"]["stage_rollout_id"],
+            "todo_id": "todo-clarification-1",
+            "question": "请确认需求范围",
+            "context": "实现前需要明确是否包含历史数据。",
+        },
+    }
+    return body, ingress.client.post(ingress.path, json=body, headers=ingress.headers())
+
+
+def test_clarification_required_is_atomic_replayable_and_skips_progress(ingress):
+    h = ingress
+    send_count = h.bot.send_message.await_count
+    body, response = _require_clarification(h)
+    assert response.status_code == 200, response.text
+    result = response.json()["data"]
+    assert result["type"] == "CLARIFICATION_REQUIRED"
+    assert result["event_ref"].startswith("evt_")
+    h.bot.get_session_runtime_status.assert_not_awaited()
+    assert h.bot.send_message.await_count == send_count
+    with h.business.db.orm_session() as session:
+        stage = session.get(StageRolloutRow, body["event"]["stage_rollout_id"])
+        root = session.get(ColletRow, h.snapshot.collet.id)
+        assert stage.status == "REVIEWING"
+        assert root.status == "REVIEWING"
+        fact = (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.clarification.required")
+            .one()
+        )
+        payload = json.loads(fact.payload)
+        assert payload["event_ref"] == result["event_ref"]
+        assert payload["todo_id"] == "todo-clarification-1"
+        assert payload["route"]["session_id"] == stage.session_id
+        count = session.query(EventRow).count()
+    replay = h.client.post(h.path, json=body, headers=h.headers())
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["data"] == result
+    with h.business.db.orm_session() as session:
+        assert session.query(EventRow).count() == count
+    second, rejected = _require_clarification(h, request_id="clarification-required-2")
+    assert second["event"] == body["event"]
+    assert rejected.status_code == 409, rejected.text
+
+
+@pytest.mark.parametrize("ingress", ["review_required"], indirect=True)
+def test_clarification_reviewing_stage_rejects_product_review_approval(ingress):
+    h = ingress
+    body, response = _require_clarification(h)
+    assert response.status_code == 200, response.text
+    with actor_context_scope(h.business.owner):
+        with pytest.raises(
+            Conflict, match="stage is waiting for requirement clarification"
+        ):
+            asyncio.run(
+                h.service.approve_stage_review(
+                    body["event"]["stage_rollout_id"],
+                    "clarification-is-not-product-review",
+                )
+            )
+
+
+def test_clarification_result_persists_then_returns_to_original_session(ingress):
+    h = ingress
+    send_count = h.bot.send_message.await_count
+    required_body, required = _require_clarification(h)
+    assert required.status_code == 200, required.text
+    clarification_ref = required.json()["data"]["event_ref"]
+    with h.business.db.orm_session() as session:
+        original_session = session.get(
+            StageRolloutRow, required_body["event"]["stage_rollout_id"]
+        ).session_id
+        original_run = h.bot.runs[original_session]
+    body = {
+        "request_id": "clarification-result-1",
+        "event": {
+            "type": "CLARIFICATION_RESULT",
+            "stage_rollout_id": required_body["event"]["stage_rollout_id"],
+            "clarification_ref": clarification_ref,
+            "result": "confirmed",
+            "conclusion": "需要包含最近三个月历史数据。",
+            "participants": ["creator", "reviewer"],
+            "confirmed_at": "2026-12-09T10:00:00+08:00",
+        },
+    }
+    response = h.client.post(h.path, json=body, headers=h.headers("callback-user"))
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["type"] == "CLARIFICATION_RESULT"
+    sent = h.bot.send_message.await_args.kwargs
+    assert sent["message_id"] == f"clarification:{clarification_ref}:result"
+    assert sent["metadata"]["session_id"] == original_session
+    assert sent["metadata"]["sender_options"] == {"from": "creator"}
+    assert "最近三个月历史数据" in sent["message"]
+    with h.business.db.orm_session() as session:
+        stage = session.get(StageRolloutRow, body["event"]["stage_rollout_id"])
+        root = session.get(ColletRow, h.snapshot.collet.id)
+        assert stage.status == "RUNNING"
+        assert root.status == "RUNNING"
+        resumed = (
+            session.query(EventRow)
+            .filter_by(
+                event_kind="product_runtime.stage.resumed",
+                collet_stage_rollout_id=stage.id,
+            )
+            .one()
+        )
+        resumed_payload = json.loads(resumed.payload)
+        assert resumed_payload["session_id"] == original_session
+        assert resumed_payload["run_id"] == h.bot.runs[original_session]
+        assert resumed_payload["run_id"] != original_run
+        kinds = [
+            kind
+            for (kind,) in session.query(EventRow.event_kind)
+            .filter(EventRow.event_kind.like("product_runtime.clarification.%"))
+            .order_by(EventRow.id)
+        ]
+        assert kinds == [
+            "product_runtime.clarification.required",
+            "product_runtime.clarification.result",
+            "product_runtime.clarification.closed",
+        ]
+        count = session.query(EventRow).count()
+    with actor_context_scope(h.business.owner):
+        snapshot = h.engine.repository.locate(
+            body["event"]["stage_rollout_id"], "stage"
+        )
+    record = next(
+        item
+        for item in snapshot.records
+        if item.stage_id == body["event"]["stage_rollout_id"]
+    )
+    assert record.route is not None
+    assert record.route.session_id == original_session
+    assert record.route.run_id == h.bot.runs[original_session]
+    replay = h.client.post(h.path, json=body, headers=h.headers())
+    assert replay.status_code == 200, replay.text
+    assert h.bot.send_message.await_count == send_count + 1
+    with h.business.db.orm_session() as session:
+        assert session.query(EventRow).count() == count
+
+    closed_retry = {**body, "request_id": "clarification-result-after-close"}
+    rejected = h.client.post(h.path, json=closed_retry, headers=h.headers())
+    assert rejected.status_code == 409, rejected.text
+
+
+def test_clarification_result_rejects_a_ref_from_another_stage(ingress):
+    h = ingress
+    required_body, required = _require_clarification(h)
+    clarification_ref = required.json()["data"]["event_ref"]
+    with actor_context_scope(h.business.owner):
+        snapshot = h.engine.repository.get_collet(h.snapshot.collet.id)
+    other_stage = next(
+        stage
+        for stage in snapshot.current().stages
+        if stage.stage_rollout_id != required_body["event"]["stage_rollout_id"]
+    )
+    response = h.client.post(
+        h.path,
+        json={
+            "request_id": "clarification-result-wrong-stage",
+            "event": {
+                "type": "CLARIFICATION_RESULT",
+                "stage_rollout_id": other_stage.stage_rollout_id,
+                "clarification_ref": clarification_ref,
+                "result": "confirmed",
+                "conclusion": "不应写入另一个阶段。",
+                "participants": ["creator"],
+                "confirmed_at": "2026-12-09T10:30:00+08:00",
+            },
+        },
+        headers=h.headers(),
+    )
+    assert response.status_code == 409, response.text
+    with h.business.db.orm_session() as session:
+        assert (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.clarification.result")
+            .count()
+            == 0
+        )
+
+
+def test_clarification_delivery_failure_keeps_reviewing_and_retry_closes(ingress):
+    h = ingress
+    required_body, required = _require_clarification(h)
+    clarification_ref = required.json()["data"]["event_ref"]
+    event = parse_rollout_event(
+        {
+            "type": "CLARIFICATION_RESULT",
+            "stage_rollout_id": required_body["event"]["stage_rollout_id"],
+            "clarification_ref": clarification_ref,
+            "result": "unclear",
+            "conclusion": "需要继续线下确认。",
+            "participants": ["creator"],
+            "confirmed_at": "2026-12-09T11:00:00+08:00",
+        }
+    )
+    h.bot.send_message.side_effect = RuntimeError("delivery unavailable")
+    with pytest.raises(RuntimeError, match="delivery unavailable"):
+        asyncio.run(h.engine.report_internal(event, "clarification-result-failed"))
+    with h.business.db.orm_session() as session:
+        stage = session.get(StageRolloutRow, event.stage_rollout_id)
+        assert stage.status == "REVIEWING"
+        assert (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.clarification.result")
+            .count()
+            == 1
+        )
+        assert (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.clarification.closed")
+            .count()
+            == 0
+        )
+
+    conflicting = parse_rollout_event(
+        {
+            **event.to_dict(),
+            "result": "rejected",
+            "conclusion": "与已持久化结果冲突。",
+        }
+    )
+    with pytest.raises(Conflict, match="already has a different result"):
+        asyncio.run(
+            h.engine.report_internal(
+                conflicting, "clarification-result-conflicting-payload"
+            )
+        )
+
+    async def delivered(**kwargs):
+        return BotSendResult("result-run", kwargs["metadata"]["session_id"])
+
+    h.bot.send_message.side_effect = delivered
+    result = asyncio.run(h.engine.report_internal(event, "clarification-result-failed"))
+    assert result["accepted"] is True
+    with h.business.db.orm_session() as session:
+        assert session.get(StageRolloutRow, event.stage_rollout_id).status == "RUNNING"
+        resumed = (
+            session.query(EventRow)
+            .filter_by(
+                event_kind="product_runtime.stage.resumed",
+                collet_stage_rollout_id=event.stage_rollout_id,
+            )
+            .one()
+        )
+        assert json.loads(resumed.payload)["run_id"] == "result-run"
+        assert (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.clarification.result")
+            .count()
+            == 1
         )
 
 

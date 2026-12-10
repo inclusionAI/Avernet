@@ -244,6 +244,8 @@ export interface TodoRecord {
   templateVersionId?: string;
   templateName?: string;
   status: TodoStatus;
+  pendingActionKind?: string;
+  stateReason?: string;
   collabContextId?: string;
   sourceType?: TodoSourceType;
   sourceImportMode?: TodoSourceImportMode;
@@ -469,7 +471,9 @@ export type TodoProductInteractionTimelineEventType =
   | 'automatic_adjustment'
   | 'stage_started'
   | 'progress'
-  | 'artifact';
+  | 'artifact'
+  | 'clarification_required'
+  | 'clarification_result';
 
 export interface TodoProductInteractionTimelineEvent {
   eventId: string;
@@ -483,6 +487,13 @@ export interface TodoProductInteractionTimelineEvent {
   artifactId?: string;
   rolloutId?: number;
   triggerInteractionId?: string;
+  clarificationRef?: string;
+  clarificationQuestion?: string;
+  clarificationContext?: string;
+  clarificationResult?: string;
+  clarificationConclusion?: string;
+  clarificationParticipants?: string[];
+  confirmedAt?: string;
 }
 
 export type TodoProductInteractionSessionSpeaker = 'todo_assistant' | 'human';

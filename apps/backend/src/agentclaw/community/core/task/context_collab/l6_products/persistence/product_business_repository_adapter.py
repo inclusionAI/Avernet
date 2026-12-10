@@ -287,6 +287,21 @@ class ProductBusinessRepositoryAdapter:
     def finish_intent(self, identity: int, state: str, fence: str = ""):
         self.business.finish_intent(identity, state, fence)
 
+    def get_open_clarification(self, stage_rollout_id: int):
+        return self.business.get_open_clarification(stage_rollout_id)
+
+    def list_clarifications(self, stage_rollout_ids: tuple[int, ...]):
+        return self.business.list_clarifications(stage_rollout_ids)
+
+    def open_clarification(self, snapshot, revision, **kwargs):
+        return self.business.open_clarification(snapshot, revision, **kwargs)
+
+    def record_clarification_result(self, **kwargs):
+        return self.business.record_clarification_result(**kwargs)
+
+    def close_clarification(self, snapshot, revision, **kwargs):
+        return self.business.close_clarification(snapshot, revision, **kwargs)
+
     def record_cancellation(
         self, stage_id: int, state: str, revision: int | None = None
     ) -> None:
