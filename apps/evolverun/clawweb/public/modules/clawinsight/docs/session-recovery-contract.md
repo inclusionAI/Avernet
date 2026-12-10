@@ -311,7 +311,29 @@ change `completionReason` or synthesize an effect. Old reports may omit it.
 
 The Task service validates the enum, a successful controlled scene-read reference,
 complete no-intervention audit and absence of pending delivery under the existing
-version/execution checks. It stores `noRecoveryReason` in existing Task JSON in
+version/execution checks. From the tool ledger already loaded by hydration, it
+also checks factual contradictions without another database or remote read:
+
+- Cron self-recovery must cite actual output from the frozen original trace or
+  physical transcript; indexes and later-run health cannot substitute for it.
+- Known recovery-time categories require diagnosis completion and original output
+  event timestamps. A read timestamp is not a recovery timestamp. All cited
+  outputs preceding diagnosis cannot support an after-diagnosis category.
+- Task-wide nonempty original reads provide a lower bound, not proof of effective
+  fault coverage. Outputs predating every such read cannot support during-check
+  recovery; retries do not reset the bound. This does not infer business success.
+- A cited structured failure at the exact frozen fault event contradicts an
+  unfounded-fault claim. Unrelated errors and free-text summaries are not used to
+  infer that a fault occurred or that a policy applies.
+
+Missing or conflicting time evidence requires `self_recovered_time_unknown` only
+when self-recovery itself is verified. Unknown recovery still follows the normal
+stage protocol. Policy applicability and same-fault recovery remain Agent judgments
+supported by the existing summary and evidence references. The transient bounds
+are neither persisted nor exposed in Task detail/bootstrap. Rejected reports do
+not commit a classification or change the workflow phase.
+
+The service stores `noRecoveryReason` in existing Task JSON in
 the same atomic transition. Stage reports retain the original reason in their
 existing artifacts. Callback contracts and database columns are unchanged.
 
