@@ -493,6 +493,10 @@ class BotInventoryService(BotInventoryServiceProtocol):
                 or ""
             ),
             bot_type=str(row.get("bot_type") or "personal"),
+            # Validation-env prototype (Dima 2026120700121286865): ac_bots
+            # .call_type is NOT NULL (default 'owner'); 'or' guard keeps the
+            # legacy rows without the column safe.
+            call_type=str(row.get("call_type") or "owner"),
             kind=kind,
             deploy_mode=deploy_mode,
             display_state=display_state,

@@ -123,6 +123,9 @@ class BotInventoryItem:
     machine_id: str | None = None
     mount_path: str | None = None
     passport_id: str | None = None
+    # Validation-env prototype (Dima 2026120700121286865): aggregated Caller
+    # identity mode; ac_bots.call_type is NOT NULL with default 'owner'.
+    call_type: str | None = None
     actions: tuple[BotAction, ...] = ()
     disabled_actions: Mapping[str, str] | None = None
     card_id: str = ""

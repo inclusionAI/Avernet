@@ -87,6 +87,9 @@ def _to_bot(
         engine=engine,
         cluster_name=cluster_for_engine(engine),
         bot_type=d.get("bot_type") or "",
+        # Validation-env prototype (Dima 2026120700121286865): pass the stored
+        # aggregated call_type through to the public Bot schema.
+        call_type=d.get("call_type"),
         status=d.get("status") or "",
         owner_entity_id=d.get("owner_id") or "",
         expert_name=expert_name_from_ext(d.get("ext")),

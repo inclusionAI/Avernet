@@ -91,6 +91,13 @@ class BotInventoryItem(BaseModel):
     bot_type: str = Field(
         description="Underlying bot type reported by the bot service."
     )
+    # Validation-env prototype (Dima 2026120700121286865): aggregated Caller
+    # identity mode from ac_bots.call_type — lowercase 'caller'/'owner'.
+    call_type: str | None = Field(
+        default=None,
+        description="Aggregated Caller identity mode of the bot: 'caller' or "
+        "'owner' (lowercase); null when the backend cannot supply it.",
+    )
     kind: BotInventoryKind = Field(
         description="Inventory category used to render the bot card."
     )
