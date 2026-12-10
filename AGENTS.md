@@ -23,7 +23,7 @@ private endpoints, credentials and runtime state outside this repository.
 | Frontend work | The app's local rules and the frontend design-token section of the development rules. |
 | Commit or PR preparation | [PR conventions](docs/agents/pull-requests.md), [issue tracking](docs/agents/issue-tracker.md). |
 | Pushing or changing CI/coverage | [Push validation](docs/agents/validation.md); keep repository hooks and mandatory gates enabled. |
-| Review | Applicable standards above; also read `/tmp/CODE_REVIEW.md` if it exists. |
+| Review | [Repository review rules](REVIEW.md), the affected app's `REVIEW.md`, and applicable standards above; also read `/tmp/CODE_REVIEW.md` if it exists. |
 | Knowledge or specification updates | [Knowledge layout and promotion](docs/agents/knowledge-standard.md), [domain/ADR lifecycle](docs/agents/domain.md), and affected source/contract evidence. |
 
 A Markdown link is a navigation instruction, not proof that the target was loaded.
