@@ -1,0 +1,16 @@
+simulator/AGENTS.md
+  h_61281d7158529e 1652-1676
+simulator/scripts/bcs_e2e_isolated.py
+  h_61281d7158529e 95-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "91d53fe2b30b7348564148050d0568eec86bef4b",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}
