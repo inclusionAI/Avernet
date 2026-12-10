@@ -1,0 +1,92 @@
+apps/backend/tests/e2e/test_collaboration_tasks.py
+  s_36c61bf705e970::t_c27dc3575e6308 43,77,105,149,188,244,261
+apps/backend/tests/e2e/test_expert_catalog.py
+  s_36c61bf705e970::t_c27dc3575e6308 12
+apps/backend/tests/e2e/test_manifest.py
+  s_36c61bf705e970::t_c27dc3575e6308 8,48
+apps/backend/tests/e2e/test_genome.py
+  s_36c61bf705e970::t_c27dc3575e6308 40,62,88,155,188
+apps/backend/tests/e2e/test_todo_templates.py
+  s_36c61bf705e970::t_c27dc3575e6308 8
+apps/backend/tests/e2e/test_evaluation.py
+  s_36c61bf705e970::t_c27dc3575e6308 67,146,183
+apps/backend/tests/e2e/test_cli_tools.py
+  s_36c61bf705e970::t_c27dc3575e6308 24
+apps/backend/tests/e2e/test_diagnostic_probes.py
+  s_36c61bf705e970::t_c27dc3575e6308 8
+apps/backend/tests/e2e/test_todo_sources.py
+  s_36c61bf705e970::t_c27dc3575e6308 55
+apps/backend/tests/e2e/test_authorized_apps.py
+  s_36c61bf705e970::t_c27dc3575e6308 123
+apps/backend/tests/e2e/test_collaboration_teams.py
+  s_36c61bf705e970::t_c27dc3575e6308 8
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_36c61bf705e970::t_5ffd7f08f68064 8,10,12-28,30-33,35-40,43,45-47,50-57,59-62,64-67,69,71-76,78-79,81-91,93,95-96,101,103,105,108-112,117-119,122
+apps/backend/tests/e2e/test_forum_runtime.py
+  s_36c61bf705e970::t_c27dc3575e6308 8
+.github/workflows/e2e-gates.yml
+  s_36c61bf705e970::t_5ffd7f08f68064 53-54
+  s_36c61bf705e970::t_5dc3a4d52b219f 55
+apps/backend/tests/e2e/test_engine_runtime.py
+  s_36c61bf705e970::t_c27dc3575e6308 8,61,88,118,158,191
+apps/backend/tests/e2e/test_skill_catalog.py
+  s_36c61bf705e970::t_c27dc3575e6308 8,59
+apps/backend/tests/e2e/test_swarm_definitions.py
+  s_36c61bf705e970::t_c27dc3575e6308 74
+apps/backend/tests/e2e/test_routines.py
+  s_36c61bf705e970::t_c27dc3575e6308 8,106,158,201
+apps/backend/tests/e2e/test_directory.py
+  s_36c61bf705e970::t_c27dc3575e6308 8
+apps/backend/tests/e2e/test_dormant.py
+  s_36c61bf705e970::t_c27dc3575e6308 8
+apps/backend/tests/e2e/test_skill_sets.py
+  s_36c61bf705e970::t_c27dc3575e6308 25,47,67,106,246,282
+apps/backend/tests/e2e/test_caller_identity.py
+  s_36c61bf705e970::t_c27dc3575e6308 8,41
+apps/backend/tests/e2e/test_harness.py
+  s_36c61bf705e970::t_c27dc3575e6308 8,43
+apps/backend/tests/e2e/test_digital_employee.py
+  s_36c61bf705e970::t_c27dc3575e6308 8
+apps/backend/tests/e2e/test_work_orders.py
+  s_36c61bf705e970::t_c27dc3575e6308 8,66,108
+apps/backend/tests/e2e/test_sessions.py
+  s_36c61bf705e970::t_c27dc3575e6308 19,41,68,178
+apps/backend/tests/e2e/test_spaces.py
+  s_36c61bf705e970::t_c27dc3575e6308 146
+apps/backend/tests/e2e/test_editors.py
+  s_36c61bf705e970::t_c27dc3575e6308 10
+FEATURE-MAP.md
+  s_36c61bf705e970::t_5ffd7f08f68064 9
+apps/backend/tests/e2e/test_mcp.py
+  s_36c61bf705e970::t_c27dc3575e6308 8,52,97
+apps/backend/tests/e2e/test_skill_authoring.py
+  s_36c61bf705e970::t_c27dc3575e6308 49,102,168,207,270
+apps/backend/tests/e2e/test_bot_metadata.py
+  s_36c61bf705e970::t_c27dc3575e6308 8,50,71,108,145,235
+apps/backend/tests/e2e/test_publication.py
+  s_36c61bf705e970::t_c27dc3575e6308 8,42,78,162,199
+apps/backend/tests/e2e/test_files.py
+  s_36c61bf705e970::t_c27dc3575e6308 13,128
+apps/backend/tests/e2e/test_bot_lifecycle.py
+  s_36c61bf705e970::t_c27dc3575e6308 22,54,79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c9b1df4a5951d2087408fc40b6aaf4e6d81d22ac",
+  "prompts": {},
+  "sessions": {
+    "s_36c61bf705e970": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a244d5-1a19-7f72-a23e-b49d4439e247",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5ffd7f08f68064": 3,
+    "t_c27dc3575e6308": 3
+  }
+}

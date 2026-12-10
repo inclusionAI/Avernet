@@ -1,0 +1,298 @@
+apps/backend/tests/community/unit/test_backfill_managed_cli_snapshots.py
+  s_0133f7f2c68e8e::t_daad7d915565d7 185-186,188,192
+  s_0133f7f2c68e8e::t_4e7553492b6889 1-184,187,189-191,193-221
+  s_0133f7f2c68e8e::t_832c674b1dcb6b 222-233
+apps/backend/tests/community/core/skill_center/test_skill_set_management_service_part3.py
+  s_bf9053e9837d6b::t_1eb03eae49427f 191-192,208
+apps/backend/src/agentclaw/community/core/service_bot/services/deploy/arca_snapshot_producer.py
+  s_0133f7f2c68e8e::t_c810a7a16718fb 47-49,314
+  s_0133f7f2c68e8e::t_b16fe979769d89 306-313,315-342
+  s_0133f7f2c68e8e::t_7fd32a07244b44 16,18-20,27-28,96-97,294-305,343-352
+apps/backend/src/agentclaw/community/di/modules/caller_identity_module.py
+  s_bf9053e9837d6b::t_1320dc7a4a2e57 198
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/rollback_ops_mixin.py
+  s_bf9053e9837d6b::t_bbc9fada145c47 120
+engine/adapter/src/engine/community/api/cli/acli.py
+  s_0133f7f2c68e8e::t_b16fe979769d89 114-116,118,157-161
+  s_98f585e92cc733::t_b4fd2b5b186f68 31,62
+  s_0133f7f2c68e8e::t_ef7919c0a0e456 162-163
+apps/backend/tests/community/core/service_bot/services/deploy/test_arca_cli_snapshot.py
+  s_0133f7f2c68e8e::t_4e7553492b6889 17-67
+  s_0dcb9abec156d2::t_c4a84a8deee93a 1-3,8-9,11-13,68-71,73-75,77-80
+engine/adapter/src/engine/community/core/acli/tests/test_operations.py
+  s_98f585e92cc733::t_ef8f5ba9492203 9,11,231,238-242,244-247,249-263
+  s_98f585e92cc733::t_8d90108e756bbe 7
+engine/adapter/src/engine/community/core/acli/legacy.py
+  s_0133f7f2c68e8e::t_57b2346e54f2ee 134,136-139,155
+  s_98f585e92cc733::t_a97fe8b46488ce 33-34,120,190,192,196-227
+  s_98f585e92cc733::t_90f6d1373c7ded 1-11,13-32,35-37,40-47,51-55,57-94,96-98,101-102,125-126,146,148-149,151-152,156-158,164,170-171,173-177,179-180,187-188,195
+  s_b7ea658b00279b::t_2948f6dc26217b 56
+  s_98f585e92cc733::t_6ac5b220f0ffab 12,153-154
+  s_b7ea658b00279b::t_0cbf0a57a66724 48-50,95,119,127-133,135,140,142-144,150,159-163,172,178,193-194
+  s_98f585e92cc733::t_7043cd64e485db 38-39,99-100,103-118,121-124,141,145,147,181-186,189,191,228-234
+  s_b7ea658b00279b::t_96331853284636 165-169
+apps/backend/src/agentclaw/community/core/acli_clis/arca_port.py
+  s_0133f7f2c68e8e::t_b16fe979769d89 79,81-83,85
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/capability_desired_state.py
+  s_bf9053e9837d6b::t_1eb03eae49427f 298,321-324
+  s_bf9053e9837d6b::t_1320dc7a4a2e57 23-25,621,717
+  s_bf9053e9837d6b::t_d71fd5d21f8715 92-93,620,713-716,718-719,730
+apps/backend/src/agentclaw/community/core/acli_clis/tasks.py
+  s_0133f7f2c68e8e::t_b16fe979769d89 160
+  s_0133f7f2c68e8e::t_c4244b6475c6cb 141-147,161
+apps/backend/src/agentclaw/community/plugins/local/device_adapter_transport.py
+  s_0133f7f2c68e8e::t_c4244b6475c6cb 140,144-145
+apps/backend/src/agentclaw/community/core/skill_center/skill_set_management_service_protocol.py
+  s_bf9053e9837d6b::t_1eb03eae49427f 75
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_apply_service.py
+  s_bf9053e9837d6b::t_1320dc7a4a2e57 114-134,152
+apps/backend/src/agentclaw/community/di/modules/acli_clis_module.py
+  s_bf9053e9837d6b::t_bbc9fada145c47 56
+  s_bf9053e9837d6b::t_1320dc7a4a2e57 114,117
+apps/backend/scripts/backfill_managed_cli_snapshots.py
+  s_b7ea658b00279b::t_2948f6dc26217b 1-6,8-12,14-22,24-28,32-45,108-128,131-132,135-139,141-146,152-155,157-165,172-173,180-183,190-191,201-202,210-215
+  s_b7ea658b00279b::t_96331853284636 23
+  s_0133f7f2c68e8e::t_daad7d915565d7 31,81-82,86-87,89-91,94,98-105,148,156,184,188
+  s_b7ea658b00279b::t_12ea9d77e64f22 129-130,133-134,140
+  s_0133f7f2c68e8e::t_f3c66862516de6 13,54,77
+  s_0133f7f2c68e8e::t_9e1c66bc4f7283 7,29-30,46-53,55-76,78-80,83-85,88,92-93,95-97,106-107,147,149-151,166-171,174-179,185-187,189,192-200,203-209
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_clis.py
+  s_bf9053e9837d6b::t_1320dc7a4a2e57 3,18,26,28,32,35,37
+engine/adapter/README.md
+  s_b7ea658b00279b::t_96331853284636 97-102,104-105,119-121
+  s_0133f7f2c68e8e::t_27349c8786e6eb 80-82,88-93,106-108,111-118
+  s_98f585e92cc733::t_0a8751a507fbb1 76-79,83-87,94-96
+  s_0133f7f2c68e8e::t_daad7d915565d7 103,109-110
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/apply_skill_set_commands.py
+  s_bf9053e9837d6b::t_1320dc7a4a2e57 6,10-13,16,27-28,140,144,214-217,268-269,323,588-592
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/release_stage.py
+  s_bf9053e9837d6b::t_bbc9fada145c47 179,285
+apps/backend/src/agentclaw/community/core/acli_clis/service.py
+  s_bf9053e9837d6b::t_1320dc7a4a2e57 182,332,335-336,338-339,350
+  s_bf9053e9837d6b::t_62578fb5e1a32b 283-284,315-316,331
+apps/backend/src/agentclaw/community/core/devices/services/device_service_router.py
+  s_bf9053e9837d6b::t_bbc9fada145c47 17
+apps/backend/src/agentclaw/community/core/skill_center/services/_skill_set_cli_commands.py
+  s_bf9053e9837d6b::t_1320dc7a4a2e57 49-56,59,61-62,82
+  s_bf9053e9837d6b::t_58a423ff7938b2 60
+apps/backend/src/agentclaw/community/core/expert_chat/services/expert_chat_instance_service.py
+  s_bf9053e9837d6b::t_1eb03eae49427f 673,765
+apps/backend/src/agentclaw/community/core/acli_clis/repository/delivery.py
+  s_bf9053e9837d6b::t_d71fd5d21f8715 12,22-23,61,68-74,87,89,101
+  s_bf9053e9837d6b::t_a01ecb3d2d1648 67
+apps/backend/tests/community/adapters/http/openapi_v1/test_managed_cli_delivery.py
+  s_0133f7f2c68e8e::t_a64abe4589dca2 391-393
+  s_0133f7f2c68e8e::t_c4244b6475c6cb 110,113,587-604
+  s_0133f7f2c68e8e::t_28f3055cc49bc2 47,117,170,351,360,388,390,417,420,426-442,850-852
+engine/adapter/src/engine/community/config.py
+  s_98f585e92cc733::t_ca205d94db2ebd 11,13
+  s_98f585e92cc733::t_795abb36cf1697 69-73
+  s_98f585e92cc733::t_5d9a3e54344a8f 47-56,61-68
+  s_0133f7f2c68e8e::t_57b2346e54f2ee 57-60
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  s_0133f7f2c68e8e::t_f3c66862516de6 74-76
+  s_bf9053e9837d6b::t_2dcb05e2e0391a 72-73,77-80
+apps/backend/tests/community/adapters/http/skill_center/test_legacy_skill_control_plane.py
+  s_bf9053e9837d6b::t_1eb03eae49427f 551
+engine/adapter/src/engine/community/core/acli/tests/test_snapshot.py
+  s_98f585e92cc733::t_22dfdd94a7930c 106-110,117
+  s_98f585e92cc733::t_9a48f9a4f37b4c 1-43,46-83,86-105,111-116,118-155,169-191,193,236,238,250-276,279,283-285,288,290,312,314-343,345,348-349,351-354
+  s_98f585e92cc733::t_1761af8cff39f2 84-85,156-168,289,291-295,297-311,313,344,346-347,350
+  s_0133f7f2c68e8e::t_4e7553492b6889 44-45,192,194-235,237,239-249,277-278,280-282,286-287,296
+apps/backend/tests/community/adapters/http/openapi_v1/test_skill_sets_endpoints.py
+  s_bf9053e9837d6b::t_1eb03eae49427f 64
+engine/adapter/src/engine/community/api/tests/test_cli_acli_router.py
+  s_0133f7f2c68e8e::t_c4244b6475c6cb 58,61,63
+  s_0133f7f2c68e8e::t_a64abe4589dca2 177-186
+apps/backend/src/agentclaw/community/core/acli_clis/port.py
+  s_0133f7f2c68e8e::t_b16fe979769d89 89
+apps/backend/src/agentclaw/community/core/acli_clis/README.md
+  s_0133f7f2c68e8e::t_27349c8786e6eb 37-41
+  s_bf9053e9837d6b::t_2dcb05e2e0391a 9-16,22-23,31,33-36,73
+apps/backend/src/agentclaw/community/core/devices/README.md
+  s_bf9053e9837d6b::t_2dcb05e2e0391a 43-45
+apps/backend/tests/community/core/acli_clis/fakes.py
+  s_0133f7f2c68e8e::t_c4244b6475c6cb 148
+  s_0133f7f2c68e8e::t_b16fe979769d89 161-163,166-167
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/skill_sets/router.py
+  s_bf9053e9837d6b::t_1eb03eae49427f 223
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_management_service.py
+  s_bf9053e9837d6b::t_74828cdcdb9dc6 10
+  s_bf9053e9837d6b::t_1eb03eae49427f 280,284-289,296
+  s_bf9053e9837d6b::t_1320dc7a4a2e57 445,459,467,483,492,506,555,566,569
+apps/backend/src/agentclaw/community/core/devices/services/cli_bootstrap.py
+  s_bf9053e9837d6b::t_bbc9fada145c47 1,5
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/cli_control_plane.py
+  s_bf9053e9837d6b::t_d71fd5d21f8715 5-6,15,39-43,79-84,131,133-144,148,157,159-161,164,166-171,173,184,199,206,225-226,251,259-262,264
+  s_bf9053e9837d6b::t_d6c58685dfb9b5 245,250,252-254
+apps/backend/src/agentclaw/community/core/service_bot/services/deploy/service_publish_env.py
+  s_bf9053e9837d6b::t_bbc9fada145c47 77
+apps/backend/src/agentclaw/community/core/repository/protocols/capability_desired_state.py
+  s_bf9053e9837d6b::t_1320dc7a4a2e57 9-10,59-60,183,191,197-198,452-453
+  s_bf9053e9837d6b::t_1eb03eae49427f 203
+engine/adapter/src/engine/community/core/acli/runner.py
+  s_98f585e92cc733::t_b0c7ee9d84e3e7 16-17,34-35,223-233,242,281-287
+  s_98f585e92cc733::t_cb35588c30452a 368
+  s_0133f7f2c68e8e::t_57b2346e54f2ee 150,157-159,290-291,297
+  s_98f585e92cc733::t_834c52bab3a6f0 305,364,367,369
+  s_98f585e92cc733::t_52b4c8734d3123 299-301,313,362,365-366,370-379,382-386,397-399
+  s_98f585e92cc733::t_61e59a6ce2dada 288
+engine/adapter/src/engine/community/core/acli/operations.py
+  s_98f585e92cc733::t_abe99c987d8a3d 33,40,180-183,186,304-312,320-323,326-331,334-337,347-352,354,356-357,371,378,390-398,411
+  s_0133f7f2c68e8e::t_c810a7a16718fb 313-318,332-333
+  s_0133f7f2c68e8e::t_57b2346e54f2ee 42,79,196,214-215,319,324-325,360,413
+  s_98f585e92cc733::t_df7f16cfab1b1a 338-346,355,399,412,416-418
+  s_98f585e92cc733::t_c08da305151b17 37,41,353,408-410
+  s_0133f7f2c68e8e::t_6b359cc6535877 414-415,419
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/cli_delivery_model.py
+  s_bf9053e9837d6b::t_d71fd5d21f8715 3-5,7,10-11,13-14,43-83
+apps/backend/tests/community/core/acli_clis/test_arca_port.py
+  s_0133f7f2c68e8e::t_c4244b6475c6cb 89,94
+apps/backend/src/agentclaw/community/adapters/http/skill_center/skillsets_collection_routes.py
+  s_bf9053e9837d6b::t_1eb03eae49427f 451
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/restart_mixin.py
+  s_bf9053e9837d6b::t_bbc9fada145c47 353
+apps/backend/tests/community/core/skill_center/test_skill_set_management_service.py
+  s_bf9053e9837d6b::t_1eb03eae49427f 509-510,535
+engine/adapter/src/engine/community/core/acli/tests/fake_acli.py
+  s_98f585e92cc733::t_2ad696e35c579a 13,19,58-69,83-85,95-101
+  s_98f585e92cc733::t_599f49f94f508e 20
+apps/backend/src/agentclaw/community/core/skill_center/cli_models.py
+  s_bf9053e9837d6b::t_bbc9fada145c47 51
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/build_stage.py
+  s_bf9053e9837d6b::t_bbc9fada145c47 317
+  s_bf9053e9837d6b::t_e708f045c724fc 106,109,148-149,217,219,269-277
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/apply_cli_commands.py
+  s_bf9053e9837d6b::t_d71fd5d21f8715 17,22,30,44,46,48
+  s_bf9053e9837d6b::t_1320dc7a4a2e57 42
+  s_bf9053e9837d6b::t_e82842c04b86b0 43
+engine/adapter/src/engine/community/core/acli/snapshot.py
+  s_b7ea658b00279b::t_2948f6dc26217b 141,152,158,169
+  s_98f585e92cc733::t_e8a0ee5bd601b2 4,11,14,96-105,114-120,127-134
+  s_98f585e92cc733::t_2e074a0872dd2d 1-3,5-10,12-13,15-23,57-95,106-113,121-126,135-140,142-151,153-157,159-168
+  s_0133f7f2c68e8e::t_57b2346e54f2ee 24-56
+apps/backend/src/agentclaw/community/core/acli_clis/managed_delivery.py
+  s_bf9053e9837d6b::t_bbc9fada145c47 158
+  s_bf9053e9837d6b::t_1320dc7a4a2e57 10-14,16,22,54,61,68,70-71,75-88,90,103-104,109,114
+  s_bf9053e9837d6b::t_dc1ce8ce7b8b67 69,72-74
+apps/backend/docs/arch/generated/dependents.md
+  s_0133f7f2c68e8e::t_d26a270c6ecee8 30
+apps/backend/src/agentclaw/community/core/repository/README.md
+  s_bf9053e9837d6b::t_b3d31ac10df02f 416-418
+apps/backend/src/agentclaw/community/core/service_bot/services/deploy/artifact_build_request.py
+  s_bf9053e9837d6b::t_674430f53e9d9b 34
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow_service.py
+  s_bf9053e9837d6b::t_28fa76576fb8c2 196,289
+apps/backend/src/agentclaw/community/core/skill_center/AGENTS.md
+  s_bf9053e9837d6b::t_00862a37e870f2 130
+apps/backend/src/agentclaw/community/core/skill_center/README.md
+  s_bf9053e9837d6b::t_2c9dcf27d182d1 8-11,13-14,16-19
+apps/backend/src/agentclaw/community/di/modules/service_bot_module.py
+  s_bf9053e9837d6b::t_7e7aa319bd6210 100,716,728
+apps/backend/tests/community/core/apply_engine/test_capability_full_replace_contract.py
+  s_bf9053e9837d6b::t_87bd58532f7587 593,595,621-623,634-642,646,648
+apps/backend/tests/community/core/caller_identity/test_admin_owner_transition.py
+  s_bf9053e9837d6b::t_bfc8c0bd7dc943 61
+apps/backend/tests/community/core/caller_identity/test_cross_owner_call_type.py
+  s_bf9053e9837d6b::t_1b0fc16f6ea8c7 242
+apps/backend/tests/community/core/service_bot/services/publish_flow/test_build_stage_layout_probe.py
+  s_bf9053e9837d6b::t_674bedca35e166 215-226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "593d4f68aed623a28bb68fad676c1118047e03a9",
+  "prompts": {},
+  "sessions": {
+    "s_0133f7f2c68e8e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a250eb-8c76-7122-8c39-b8f561d13d7a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_0dcb9abec156d2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a250eb-8ca4-7623-9b0d-222b9782f755",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_98f585e92cc733": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a250c6-e79b-7402-9ee0-9c83d87a5ec6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_b7ea658b00279b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a250d0-c76a-7873-8e0a-55ffc22a85cf",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_bf9053e9837d6b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a250b7-d1d1-7df3-b39a-3a3f3162f69b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0a8751a507fbb1": 1,
+    "t_0cbf0a57a66724": 1,
+    "t_12ea9d77e64f22": 1,
+    "t_1320dc7a4a2e57": 1,
+    "t_1761af8cff39f2": 1,
+    "t_1eb03eae49427f": 1,
+    "t_22dfdd94a7930c": 1,
+    "t_27349c8786e6eb": 1,
+    "t_2948f6dc26217b": 1,
+    "t_2ad696e35c579a": 1,
+    "t_2dcb05e2e0391a": 1,
+    "t_2e074a0872dd2d": 1,
+    "t_3d8c608891297a": 1,
+    "t_4e7553492b6889": 1,
+    "t_52b4c8734d3123": 1,
+    "t_57b2346e54f2ee": 1,
+    "t_599f49f94f508e": 1,
+    "t_5d9a3e54344a8f": 1,
+    "t_6ac5b220f0ffab": 1,
+    "t_7043cd64e485db": 1,
+    "t_74828cdcdb9dc6": 1,
+    "t_795abb36cf1697": 1,
+    "t_832c674b1dcb6b": 1,
+    "t_834c52bab3a6f0": 1,
+    "t_8d90108e756bbe": 1,
+    "t_90f6d1373c7ded": 1,
+    "t_96331853284636": 1,
+    "t_9a48f9a4f37b4c": 1,
+    "t_9e1c66bc4f7283": 1,
+    "t_a1fb1f2252c7b2": 1,
+    "t_a64abe4589dca2": 1,
+    "t_a97fe8b46488ce": 1,
+    "t_abe99c987d8a3d": 1,
+    "t_b0c7ee9d84e3e7": 1,
+    "t_b16fe979769d89": 1,
+    "t_b4fd2b5b186f68": 1,
+    "t_bbc9fada145c47": 1,
+    "t_c08da305151b17": 1,
+    "t_c4244b6475c6cb": 1,
+    "t_c810a7a16718fb": 1,
+    "t_ca205d94db2ebd": 1,
+    "t_cb35588c30452a": 1,
+    "t_d71fd5d21f8715": 1,
+    "t_daad7d915565d7": 1,
+    "t_df7f16cfab1b1a": 1,
+    "t_e8a0ee5bd601b2": 1,
+    "t_ef8f5ba9492203": 1,
+    "t_f3c66862516de6": 1
+  }
+}

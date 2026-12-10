@@ -1,0 +1,33 @@
+src/ecb/ecb/infrastructure/task_benchmark/online_dashboard/refresh_config.py
+  s_a5b1c64091353d::t_3fb5cf38a60107 23
+src/ecb/tests/online_dashboard/test_aivision_pacing.py
+  s_a5b1c64091353d::t_d02d5385ecc968 116-118
+src/ecb/tests/online_dashboard/test_refresh_source.py
+  s_a5b1c64091353d::t_e62914e9cc9427 50,53,59-62
+  s_a5b1c64091353d::t_d02d5385ecc968 63
+src/ecb/ecb/infrastructure/task_benchmark/online_dashboard/source.py
+  s_a5b1c64091353d::t_3fb5cf38a60107 45
+src/ecb/docs/specs/task_benchmark/2026-11-30-online-dashboard/daily-refresh.md
+  s_a5b1c64091353d::t_2615423027e911 26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "de211f7cf10f0fd30b53966a5eb5f487f25f2c68",
+  "prompts": {},
+  "sessions": {
+    "s_a5b1c64091353d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e88-ab6d-72d2-b012-1475d61b6e6b",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3fb5cf38a60107": 37,
+    "t_d02d5385ecc968": 37,
+    "t_e62914e9cc9427": 37
+  }
+}

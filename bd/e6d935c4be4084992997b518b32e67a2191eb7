@@ -1,0 +1,25 @@
+apps/bcsfuse/docs/diagnostics/README.md
+  s_62f69b14f9262f::t_58e8215cece15f 12
+apps/bcsfuse/docs/agents/existing-knowledge.md
+  s_62f69b14f9262f::t_6e7d80d8569f23 25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bde6d935c4be4084992997b518b32e67a2191eb7",
+  "prompts": {},
+  "sessions": {
+    "s_62f69b14f9262f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6b9923f-558c-411b-aae5-a19fadb6cfba",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_58e8215cece15f": 1,
+    "t_6e7d80d8569f23": 1
+  }
+}
