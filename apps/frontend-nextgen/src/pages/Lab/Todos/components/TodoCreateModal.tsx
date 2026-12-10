@@ -31,7 +31,8 @@ export function TodoCreateModal({
   const [description, setDescription] = useState('');
   const [executor, setExecutor] = useState<TodoExecutor | undefined>();
   const [ownerId, setOwnerId] = useState('');
-  const showPlatformAuto = getCapabilities().getRuntimeEnvironment().value === 'PRE';
+  const runtimeEnvironment = getCapabilities().getRuntimeEnvironment().value;
+  const showPlatformAuto = runtimeEnvironment === 'PRE' || runtimeEnvironment === 'DEV';
 
   useEffect(() => {
     if (!open) return;
