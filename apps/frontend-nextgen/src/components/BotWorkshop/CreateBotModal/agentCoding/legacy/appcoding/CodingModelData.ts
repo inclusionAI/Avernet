@@ -113,6 +113,8 @@ export const CODEX_MODELS: ModelOption[] = [
 ];
 
 export interface ModelOption {
+  upstream_provider_id?: string;
+  upstream_provider_name?: string;
   id: string;
   provider: string;
   name: string;
