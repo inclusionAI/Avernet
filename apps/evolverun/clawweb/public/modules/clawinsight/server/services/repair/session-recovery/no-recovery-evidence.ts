@@ -85,7 +85,8 @@ export function noRecoveryReadFacts(calls: readonly ReadCall[]): NoRecoveryReadF
     const observation = text(request.observation_id);
     if (request.field !== undefined) {
       if (result.found === false || typeof result.content !== "string" || !result.content.trim() || result.content.trim() === "null") return [];
-      const event = traceId && observation ? events.get(`${traceId}:${observation}`) : undefined;
+      const event = observation ? (traceId ? events.get(`${traceId}:${observation}`) : undefined)
+        : { start: timestamp(trace.startTimeMs), end: timestamp(trace.endTimeMs), tool: false };
       return [{ callId: call.callId, source: "trajectory_read" as const, readAtMs, traceId,
         sessionId: text(trace.sessionId), eventStartAtMs: event?.start, eventEndAtMs: event?.end,
         hasOutput: request.field === "output",
@@ -107,9 +108,10 @@ export function validateNoRecoveryEvidence(task: RecoveryStoredTask, reason: Rec
   const cited = facts.filter(fact => callIds.has(fact.callId));
   const request = task.request;
   const cron = cronJobId(request.target.engine === "TE" ? request.session_key.replace(/:user:[^:]+$/, "") : request.session_key);
-  const original = (fact: NoRecoveryReadFact) => fact.sessionKey === request.session_key || (request.target.engine === "TE"
+  const sessionId = request.session_id ?? cronRunSessionId(request.session_key);
+  const original = (fact: NoRecoveryReadFact) => request.target.engine === "TE"
     ? !!request.trace_id && fact.traceId === request.trace_id
-    : !!(request.session_id ?? cronRunSessionId(request.session_key)) && fact.sessionId === (request.session_id ?? cronRunSessionId(request.session_key)));
+    : !!sessionId && (fact.sessionId ? fact.sessionId === sessionId : !!fact.sessionKey && cronRunSessionId(fact.sessionKey) === sessionId);
   if (reason === "diagnosis_unfounded" && positive(request.fault_at_ms)
     && cited.some(fact => fact.failureTimesMs?.includes(request.fault_at_ms!) && (request.trace_id ? fact.traceId === request.trace_id : original(fact)))) {
     invalid("被指故障的原始回执明确失败，不能归为故障不成立；核实是否已自行恢复，或问题仍在且有明确策略允许不干预");

@@ -29,6 +29,26 @@ describe("classification checks use the original event instead of current health
     }
     expect(() => validate(task(facts), "self_recovered_after_diagnosis_before_check", "success")).toThrow("原Cron故障轮次");
   });
+  it("does not let a reused Cron conversation key override a conflicting run identity", () => {
+    const value = task([]);
+    const run = { traceId: "next-run", sessionKey: value.request.session_key, finishedAtMs: 250, output: "later result" };
+    const call: Call = { callId: "runs", toolName: "runtime_inspect", status: "succeeded", isWrite: false, request: {},
+      result: { recorded_at_ms: 300, body: { data: { runs: [run] } } } };
+    value.noRecoveryReadFacts = noRecoveryReadFacts([call]);
+    expect(() => validate(value, "self_recovered_after_diagnosis_before_check", "runs")).toThrow("原Cron故障轮次");
+    value.request.target.engine = "OC"; value.request.session_key = "agent:bot:cron:job:run:original-session";
+    call.result = { recorded_at_ms: 300, body: { entries: [{ sessionId: "later-session", sessionKey: value.request.session_key,
+      finishedAtMs: 250, output: "later result" }] } };
+    value.noRecoveryReadFacts = noRecoveryReadFacts([call]);
+    expect(() => validate(value, "self_recovered_time_unknown", "runs")).toThrow("原Cron故障轮次");
+  });
+  it("retains event bounds from the supported whole-trace output receipt", () => {
+    const value = task(noRecoveryReadFacts([read("trace-output", { trace_id: "original", field: "output" }, {
+      recorded_at_ms: 300, trace: { traceId: "original", startTimeMs: 110, endTimeMs: 180 }, found: true, content: "business result",
+    })]));
+    expect(() => validate(value, "self_recovered_before_diagnosis", "trace-output")).not.toThrow();
+    expect(() => validate(value, "self_recovered_after_diagnosis_before_check", "trace-output")).toThrow("诊断完成时间");
+  });
   it("distinguishes the actual diagnosis completion from the earlier fault checkpoint", () => {
     const facts = noRecoveryReadFacts(trajectory("success", 180));
     const value = task(facts); value.request.fault_at_ms = 100;
