@@ -21,12 +21,12 @@ import type { BotFileCountData, BotFileCountInstance } from '@/services/backendA
 import { extractFriendlyErrorMessage } from '@/utils/requestErrorHandler';
 
 /**
- * 提醒阈值（需求变更 2026-12-10，双端对齐）：单实例文件数超过该值才需要用户
- * 确认「发布目录文件数量较多」，≤ 阈值静默直发。多实例口径 = 取最大单实例计数
+ * 提醒阈值（需求变更 2026-12-10：3000 → 6000，双端对齐）：单实例文件数超过
+ * 该值才需要用户确认「发布目录文件数量较多」。多实例口径 = 取最大单实例计数
  *（各实例 workspace 互为副本，相加会重复计数；发布打包按单实例工作区）；
  * partial 下界 ≤ 阈值并入确认弹窗（风险由用户点击确认兜住）；invalid/failed 行仍不受豁免。
  */
-export const TRIAL_FILE_WARNING_THRESHOLD = 3000;
+export const TRIAL_FILE_WARNING_THRESHOLD = 6000;
 /** 发布资源根目录（构建打包的 workspace 根，与构建排除规则同名根） */
 export const PUBLISH_RESOURCE_ROOT_DIR = 'workspace';
 

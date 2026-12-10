@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 /**
  * TrialPublishFileCheckModal 关键路径测试（spec: servicebot-trial-publish-file-check-nextgen）
- *  - 提醒态：partial 行按「已统计 N 个」口径展示；无排除配置入口；
+ *  - 提醒态：partial 行按「已统计 N+ 个文件」口径展示（+ 号承载下界）；无排除配置入口；
  *    「忽略，提交试运行」走 onProceed 且带埋点
  *  - 失败态：不存在任何提交出口；第 2 次失败起出现「重启 Bot」并走 restart 通道
  *  - direct-publish 数量合理确认弹窗：不静默直发，点「确认提交试运行」才提交
@@ -92,9 +92,9 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('TrialPublishFileCheckModal — 提醒态', () => {
-  it('partial 行按「已统计 N 个」展示，不向用户暴露部分结果语义', () => {
+  it('partial 行按「已统计 N+ 个文件」展示，不向用户暴露部分结果语义', () => {
     setup({ status: 'resolved', outcome: remindOutcome });
-    expect(screen.getByText(/已统计 300 个/)).toBeInTheDocument();
+    expect(screen.getByText(/已统计 300\+ 个文件/)).toBeInTheDocument();
     expect(screen.queryByText(/部分结果/)).not.toBeInTheDocument();
     expect(screen.queryByText(/^300 个文件$/)).not.toBeInTheDocument();
   });
