@@ -1,0 +1,67 @@
+apps/evolverun/clawweb/public/shared/server/schema-session-recovery-schedule.ts
+  s_810cb4c705f267::t_1dd74a27617cc4 20-23,33
+  s_810cb4c705f267::t_5078385795ac1a 1-19,24-26,28-32,34-35
+  s_810cb4c705f267::t_671287fe23bb5e 27
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-contracts.ts
+  s_810cb4c705f267::t_730742b1838232 186-188
+  s_810cb4c705f267::t_97ef46b709fcf6 83,172-178,180-181
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-schedule-policy.ts
+  s_810cb4c705f267::t_6f93171f49cef8 1-30
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-task-repository.ts
+  s_810cb4c705f267::t_9ab24f3e32fdfc 3,31,34,51,58-63,70,72,92-93,166
+  s_810cb4c705f267::t_730742b1838232 269-298,300
+  s_810cb4c705f267::t_9a886a5433e85a 1-2,355-356
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-admission-repository.ts
+  s_810cb4c705f267::t_1144efeaa53e4f 10,49-52
+  s_810cb4c705f267::t_730742b1838232 34-44,47,53-64,66-73,99-100,104,113
+  s_810cb4c705f267::t_0f658bb2670b85 1-2,45-46,48,65
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-schedule-repository.ts
+  s_810cb4c705f267::t_9ab24f3e32fdfc 1-9,11-27,31-49,51-70,72,75-85,87-89,92-94,103-104,126-127,139-141,145,151-152,154-166
+  s_810cb4c705f267::t_e6e54722df9113 10,132-137
+  s_810cb4c705f267::t_31b15ddde4b28f 28-30,50,71,73-74,86,90-91,95-102,105-125,128-131,138,142-144,146-150,153
+apps/evolverun/clawweb/public/shared/server/schema.ts
+  s_810cb4c705f267::t_1dd74a27617cc4 36,125
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-quota-usage.ts
+  s_810cb4c705f267::t_9c6d0a79060901 1,14,21-37,44-45
+  s_810cb4c705f267::t_1144efeaa53e4f 65-72
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/schedule.ts
+  s_810cb4c705f267::t_5078385795ac1a 1-63
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/agent-service.ts
+  s_810cb4c705f267::t_730742b1838232 138-140,163-166,170
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-maintenance-repository.ts
+  s_810cb4c705f267::t_014fb273721bd5 1-80
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/agent-service.test.ts
+  s_810cb4c705f267::t_7f81bd87beb3df 406-426
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/schedule.test.ts
+  s_810cb4c705f267::t_5c2e42580c42b8 1-183
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-ports.ts
+  s_810cb4c705f267::t_2e8cdb0f42768d 1-21
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-service.ts
+  s_810cb4c705f267::t_c0cedbc148b435 30-31,159,653-654,660,673-674,720,722,726-727,733-734
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f72c0e04d7f42da29d58c6e71333045fd71be23e",
+  "prompts": {},
+  "sessions": {
+    "s_810cb4c705f267": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24ece-c602-7422-9f48-278153eb272f",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1144efeaa53e4f": 42,
+    "t_1dd74a27617cc4": 42,
+    "t_5078385795ac1a": 42,
+    "t_6f93171f49cef8": 42,
+    "t_730742b1838232": 42,
+    "t_9ab24f3e32fdfc": 42,
+    "t_9c6d0a79060901": 42,
+    "t_e6e54722df9113": 42
+  }
+}

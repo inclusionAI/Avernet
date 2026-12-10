@@ -1,0 +1,32 @@
+apps/baas/src/secbaas/community/core/service/bot_run/__init__.py
+  h_a129abc57ede46 49
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client.py
+  h_a129abc57ede46 35-39
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_events.py
+  h_a129abc57ede46 306,312
+apps/baas/src/secbaas/community/core/service/bot_run/_baas_service.py
+  h_a129abc57ede46 52,442,462,464,468
+apps/baas/src/secbaas/community/core/service/bot_run/_chat_errors.py
+  h_a129abc57ede46 3,6-15,128-195
+apps/baas/src/secbaas/community/core/service/bot_run/_executor.py
+  h_a129abc57ede46 55-56,605
+apps/baas/src/secbaas/community/core/service/bot_run/_run_outcome.py
+  h_a129abc57ede46 1,15,46,75-76
+apps/baas/src/secbaas/community/core/service/bot_run/_runner.py
+  h_a129abc57ede46 63
+apps/baas/src/secbaas/community/core/service/bot_run/_session_state.py
+  h_a129abc57ede46 55-75
+apps/baas/src/secbaas/community/core/service/bot_run/_task_message_dispatcher.py
+  h_a129abc57ede46 27-28,132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "310e215723e884c0f8dbe23297546748981b4753",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,66 @@
+apps/backend/tests/community/core/task/task_dispatch/test_task_settings.py
+  s_470cc74f0bcc7d::t_4d52a9d32b31b0 6,9-10,101-159
+apps/backend/src/agentclaw/community/core/task/task_runner/modal_executor/task_executor_owner.py
+  s_470cc74f0bcc7d::t_0020e88361070a 8-11,52-66,70-71,88,91-103
+  s_470cc74f0bcc7d::t_96cba8182768b3 67-69
+apps/backend/tests/community/adapters/http/task/test_schemas.py
+  s_470cc74f0bcc7d::t_4d52a9d32b31b0 523-524,528,533-541,543-561
+apps/backend/tests/community/core/task/task_runner/integration/test_dispatch_coop_group_session.py
+  s_470cc74f0bcc7d::t_96cba8182768b3 66-68
+  s_470cc74f0bcc7d::t_61b1d212988760 74-81,267-282,287
+  s_470cc74f0bcc7d::t_d2dfa8e360e429 62-65,69-73,228-266,283-286,288-298
+  s_470cc74f0bcc7d::t_d782523a07058d 299-300
+apps/backend/tests/community/core/task/task_runner/integration/test_dispatch_single_bot.py
+  s_470cc74f0bcc7d::t_538cb0f0964f59 727-729
+apps/backend/src/agentclaw/community/adapters/http/task/schemas_settings.py
+  s_470cc74f0bcc7d::t_61a353460d61e6 1-70
+apps/backend/src/agentclaw/community/adapters/http/task/schemas.py
+  s_470cc74f0bcc7d::t_61a353460d61e6 31-35
+apps/backend/src/agentclaw/community/core/task/task_dispatch/task_settings.py
+  s_470cc74f0bcc7d::t_9010d6eaf41572 1,5-6,36,38,61,76-86,89,95,100,107,120,123-148,158,177,201-245
+  s_470cc74f0bcc7d::t_27f6b4c4733a18 25-27
+  s_470cc74f0bcc7d::t_96cba8182768b3 187-188
+apps/backend/src/agentclaw/community/adapters/http/task/router.py
+  s_470cc74f0bcc7d::t_f613838b0cae6b 255,297
+  s_470cc74f0bcc7d::t_119e52bd83ae46 78-79,249,263,265-268,270-281,289,306,308-329,333-334,338
+apps/backend/src/agentclaw/community/core/task/task_runner/modal_executor/task_executor.py
+  s_470cc74f0bcc7d::t_6f33880401f8c8 917,919-920,922,927-928
+apps/backend/tests/community/adapters/http/task/test_settings_router.py
+  s_470cc74f0bcc7d::t_c195b1b4585ef2 141
+  s_470cc74f0bcc7d::t_96cba8182768b3 127
+  s_470cc74f0bcc7d::t_9a7354d0b9ed7c 50-51,105,129-140,142-146
+  s_470cc74f0bcc7d::t_4d52a9d32b31b0 15,25,27,29,38-41,52-63,98-102,106-126,128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7bccabc178df1de868b4e80966defc19618a495c",
+  "prompts": {},
+  "sessions": {
+    "s_470cc74f0bcc7d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ec7-7aa0-72b3-a4b0-47124bf0ff33",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0020e88361070a": 5,
+    "t_0471b95b9d9cd2": 5,
+    "t_119e52bd83ae46": 5,
+    "t_27f6b4c4733a18": 5,
+    "t_4d52a9d32b31b0": 5,
+    "t_538cb0f0964f59": 6,
+    "t_61a353460d61e6": 5,
+    "t_61b1d212988760": 5,
+    "t_6f33880401f8c8": 5,
+    "t_9010d6eaf41572": 5,
+    "t_96cba8182768b3": 5,
+    "t_9a7354d0b9ed7c": 5,
+    "t_c195b1b4585ef2": 5,
+    "t_d2dfa8e360e429": 5,
+    "t_f613838b0cae6b": 5
+  }
+}

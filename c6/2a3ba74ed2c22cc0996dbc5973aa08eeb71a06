@@ -1,0 +1,22 @@
+apps/backend/tests/community/core/agentswarm/test_coverage_gaps.py
+  s_37d6ad4db88361::t_f470e4998079bb 1114-1120,1130-1132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c62a3ba74ed2c22cc0996dbc5973aa08eeb71a06",
+  "prompts": {},
+  "sessions": {
+    "s_37d6ad4db88361": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e63-6971-7f01-8343-f7d967e660d1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "菜籽 <caizi.xz@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_f470e4998079bb": 8
+  }
+}

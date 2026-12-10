@@ -1,0 +1,53 @@
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_bf7a8a69f6aca1::t_fc4d148281e4ca 68
+apps/backend/tests/community/core/service_bot/services/test_service_publication_facade.py
+  s_bf7a8a69f6aca1::t_fc4d148281e4ca 431-560
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  s_bf7a8a69f6aca1::t_0b8ed9c340703a 468-469,696-697
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  s_bf7a8a69f6aca1::t_fc4d148281e4ca 271-273,302-304
+apps/backend/src/agentclaw/community/core/service_bot/services/service_publication_facade_rollback_mixin.py
+  s_bf7a8a69f6aca1::t_fc4d148281e4ca 1-151
+docs/verify/e2e-openapi-exempt.json
+  s_bf7a8a69f6aca1::t_fc4d148281e4ca 2-8
+apps/backend/tests/community/adapters/http/openapi_v1/test_authorization_inventory.py
+  s_bf7a8a69f6aca1::t_fc4d148281e4ca 619
+apps/backend/tests/community/endpoints/test_openapi_service_publications.py
+  s_bf7a8a69f6aca1::t_fc4d148281e4ca 64-65,202-228,270-271,367-399
+apps/backend/src/agentclaw/community/api/service_publication_facade.py
+  s_bf7a8a69f6aca1::t_fc4d148281e4ca 45-80
+apps/backend/tests/community/adapters/http/openapi_v1/test_service_publication_rollback_routes.py
+  s_bf7a8a69f6aca1::t_fc4d148281e4ca 1-105
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_stage_addressing.py
+  s_bf7a8a69f6aca1::t_fc4d148281e4ca 344-346
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_bf7a8a69f6aca1::t_c100ec52dc9313 13,627,636
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/service_publications/router.py
+  s_bf7a8a69f6aca1::t_fc4d148281e4ca 150-215
+apps/backend/src/agentclaw/community/core/service_bot/services/service_publication_facade.py
+  s_bf7a8a69f6aca1::t_fc4d148281e4ca 70-72,114
+apps/backend/tests/e2e/test_publication.py
+  s_bf7a8a69f6aca1::t_fc4d148281e4ca 167,192-199
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "299b482fee7976e67010b7d37e09d6912c3459eb",
+  "prompts": {},
+  "sessions": {
+    "s_bf7a8a69f6aca1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25491-a73a-7d70-a4bc-3c5bad76fe50",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0b8ed9c340703a": 1,
+    "t_c100ec52dc9313": 1,
+    "t_d1a5572b725f4c": 1,
+    "t_fc4d148281e4ca": 1
+  }
+}

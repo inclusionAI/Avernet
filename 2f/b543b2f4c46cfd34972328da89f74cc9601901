@@ -1,0 +1,109 @@
+apps/frontend-nextgen/src/hooks/useBotAdvancedConfig.ts
+  s_36f1137b402725::t_340f181a52cc79 4,18-19,22,24,29,32-34,39-41,72-73
+apps/frontend-nextgen/test/components/BotWorkshop/BcnChannelPanel.test.tsx
+  s_36f1137b402725::t_340f181a52cc79 1-66
+apps/backend/src/agentclaw/community/di/modules/channel_module.py
+  s_36f1137b402725::t_340f181a52cc79 19,23-26,57-64
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/channels/bcn_schemas.py
+  s_36f1137b402725::t_340f181a52cc79 1-99
+apps/backend/src/agentclaw/community/core/channel/bcn_channel_service_protocol.py
+  s_36f1137b402725::t_340f181a52cc79 1-48
+apps/backend/tests/community/endpoints/test_bot_workshop_channels_space.py
+  s_36f1137b402725::t_340f181a52cc79 7,9,16,20-23,80-244
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  s_36f1137b402725::t_340f181a52cc79 131-133
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_stage_addressing.py
+  s_36f1137b402725::t_340f181a52cc79 116-119
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/BcnChannelPanel.tsx
+  s_36f1137b402725::t_340f181a52cc79 1-218
+apps/backend/tests/community/architecture/test_service_api_conformance.py
+  s_36f1137b402725::t_340f181a52cc79 486-487,490
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/ChannelConfigPanel.tsx
+  s_36f1137b402725::t_340f181a52cc79 7,10,21-25,34-38,51-53,55-59,92-102,104-120,122-125,127-182,184-187
+apps/frontend-nextgen/src/domain/botAdvancedConfig.ts
+  s_36f1137b402725::t_340f181a52cc79 53
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/index.tsx
+  s_36f1137b402725::t_340f181a52cc79 72-78
+apps/frontend-nextgen/test/components/BotWorkshop/ChannelConfigPanel.test.tsx
+  s_36f1137b402725::t_340f181a52cc79 7-38,82,86-87,117-122,155-156,170
+apps/backend/tests/community/adapters/http/openapi_v1/test_path_convention.py
+  s_36f1137b402725::t_340f181a52cc79 224-225
+apps/backend/src/agentclaw/community/core/channel/README.md
+  s_36f1137b402725::t_340f181a52cc79 16,25,42-51
+apps/gateway/configs/application.yaml
+  s_36f1137b402725::t_340f181a52cc79 284-287
+devops/hook/test_check_secrets.py
+  s_36f1137b402725::t_340f181a52cc79 23-44
+apps/frontend-nextgen/test/pages/BotWorkshop/DwsHostingEntry.test.tsx
+  s_36f1137b402725::t_340f181a52cc79 84-85
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/DetailPanelContent.tsx
+  s_36f1137b402725::t_340f181a52cc79 76-77,79-81
+apps/backend/tests/community/adapters/http/openapi_v1/test_authorization_inventory.py
+  s_36f1137b402725::t_340f181a52cc79 598-599
+apps/frontend-nextgen/test/hooks/useBotBcnChannels.test.ts
+  s_36f1137b402725::t_340f181a52cc79 1-75
+apps/backend/docs/openapi-v1/README.md
+  s_36f1137b402725::t_340f181a52cc79 1801-1828
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/ChannelFormModal.tsx
+  s_36f1137b402725::t_340f181a52cc79 35,83,88,93-94,155,179
+devops/hook/check_secrets.py
+  s_36f1137b402725::t_340f181a52cc79 500-510
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/channels/__init__.py
+  s_36f1137b402725::t_340f181a52cc79 3-10
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/ChannelModeFields.tsx
+  s_36f1137b402725::t_340f181a52cc79 30-31,35-36,40-68
+apps/frontend-nextgen/src/services/botWorkshop/botBcnChannelService.ts
+  s_36f1137b402725::t_340f181a52cc79 1-23
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  s_36f1137b402725::t_1ce164699058a2 474-475
+apps/frontend-nextgen/src/hooks/useBotBcnChannels.ts
+  s_36f1137b402725::t_340f181a52cc79 1-55
+apps/frontend-nextgen/src/services/backendApi/bots/botBcnChannelController.ts
+  s_36f1137b402725::t_340f181a52cc79 1-54
+apps/frontend-nextgen/README.md
+  s_36f1137b402725::t_340f181a52cc79 30-45
+apps/frontend-nextgen/test/hooks/useBotAdvancedConfig.test.ts
+  s_36f1137b402725::t_340f181a52cc79 3,19,28-47,71-72,76-78,82-84
+docs/agents/validation.md
+  s_36f1137b402725::t_340f181a52cc79 31-36
+apps/backend/tests/community/core/agentswarm/test_coverage_gaps.py
+  s_36f1137b402725::t_340f181a52cc79 1114-1119,1129,1131
+apps/backend/src/agentclaw/community/api/README.md
+  s_36f1137b402725::t_340f181a52cc79 303
+apps/backend/tests/community/core/channel/test_bcn_channel_service.py
+  s_36f1137b402725::t_340f181a52cc79 1-238
+apps/backend/src/agentclaw/community/core/channel/services/bcn_channel_service.py
+  s_36f1137b402725::t_340f181a52cc79 1-263
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_36f1137b402725::t_340f181a52cc79 30-33
+apps/backend/src/agentclaw/community/api/bcn_channel_service.py
+  s_36f1137b402725::t_340f181a52cc79 1-7
+apps/backend/tests/community/adapters/http/openapi_v1/channels/test_bcn_contract.py
+  s_36f1137b402725::t_340f181a52cc79 1-47
+apps/backend/tests/community/adapters/http/openapi_v1/test_admission_inventory.py
+  s_36f1137b402725::t_340f181a52cc79 233-242
+apps/backend/tests/community/adapters/http/openapi_v1/channels/test_bcn_handlers.py
+  s_36f1137b402725::t_340f181a52cc79 1-103
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/channels/bcn_router.py
+  s_36f1137b402725::t_340f181a52cc79 1-118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2fb543b2f4c46cfd34972328da89f74cc9601901",
+  "prompts": {},
+  "sessions": {
+    "s_36f1137b402725": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a255d1-4825-7aa2-ac0b-bc66ec188f4c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1ce164699058a2": 1,
+    "t_340f181a52cc79": 1
+  }
+}
