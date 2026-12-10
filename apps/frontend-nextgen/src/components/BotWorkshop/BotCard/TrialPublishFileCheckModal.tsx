@@ -6,10 +6,12 @@
  *    出口「取消 / 确认提交试运行」，用户点击确认才提交（不再静默直发）；
  *  - not-deployed：环境未升级（双支线）静默自动 onProceed + console.warn，
  *    不向用户展示失败视图；
- *  - remind：超阈值逐实例分行（partial 行「已统计 N 个（部分结果）」），出口仅
+ *  - remind：超阈值逐实例分行（partial 行「已统计 N 个」，不暴露部分结果语义），出口仅
  *    「忽略，提交试运行」与「取消」——nextgen 本期没有排除配置通道；
  *  - failed：阻断提交，取消/重试；同弹窗会话连续第 2 次失败起提供「重启」出口
- *    （可见性沿 bot.actions/canRestartFailedServiceBot 门控）。
+ *    （可见性沿 bot.actions/canRestartFailedServiceBot 门控）；重启受理后立即用
+ *    响应修正列表内该 Bot 的状态展示（applyRestartOutcome——与操作菜单重启
+ *    同一收敛机制，coding 引擎建 pendingRestart 钉、同步引擎采信响应状态）。
  *
  * 提交出口统一走 onProceed（= 菜单既有 run('publish_staging')，评测门/最新性守卫
  * 自动继承）；提交由 submitting 属性防重入。
@@ -18,6 +20,7 @@ import { canRestartFailedServiceBot } from './botManagementPolicy';
 import { useTrialPublishFileCheck } from '@/hooks/useTrialPublishFileCheck';
 import type { BotDomain } from '@/services/botWorkshop';
 import { formatInstanceName } from '@/services/botWorkshop/botContainerService';
+import { applyRestartOutcome } from '@/services/botWorkshop/botRestartTracking';
 import { botWorkshopService } from '@/services/botWorkshop/botWorkshopService';
 import {
   TRIAL_FILE_WARNING_THRESHOLD,
@@ -51,14 +54,14 @@ const NOT_DEPLOYED_REASON: Record<string, string> = {
 
 function rowLabel(row: TrialPreflightRow): string {
   if (row.kind === 'complete') return `${row.count} 个文件`;
-  if (row.kind === 'partial') return `已统计 ${row.count} 个（部分结果）`;
+  // 文案拍板 2026-12-10：partial 只说「已统计 N 个」，不提超时 / 部分结果
+  if (row.kind === 'partial') return `已统计 ${row.count} 个`;
   if (row.kind === 'invalid') return '统计数据不可用';
   return '统计失败';
 }
 
 function rowTitle(row: TrialPreflightRow): string {
   const lines = [row.instanceId, rowLabel(row)];
-  if (row.kind === 'partial') lines.push('扫描超时，为部分结果，实际数量可能更多');
   if (row.count !== null && row.skillsLocalFileCount !== null) {
     lines.push(`其中本地 Skills ${row.skillsLocalFileCount} 个（已计入总数，不重复相加）`);
   }
@@ -134,17 +137,16 @@ export function TrialPublishFileCheckModal({
   };
 
   /** 数量合理态文案：均一数量展示单值，多实例不一致合行展示（不铺实例明细行）；
-   *  partial（扫描超时部分结果）行按「已统计」口径注记，不显示为确定总数 */
+   *  partial 行按「已统计 N 个」展示，不向用户暴露超时 / 部分结果语义 */
   const passText = (() => {
     const rows = outcome?.kind === 'direct-publish' ? outcome.rows : [];
     const counts = rows.map((row) => row.count ?? 0);
     if (counts.length === 0) return '发布目录文件数量在正常范围内';
     const anyPartial = rows.some((row) => row.kind === 'partial');
-    const note = anyPartial ? '（扫描超时，实际可能更多）' : '';
     if (counts.every((c) => c === counts[0])) {
-      return `${anyPartial ? '已统计' : '本次将发布'} ${counts[0].toLocaleString()} 个文件${note}`;
+      return `${anyPartial ? '已统计' : '本次将发布'} ${counts[0].toLocaleString()} 个文件`;
     }
-    return `各实例文件数：${counts.map((c) => c.toLocaleString()).join(' / ')}${note}`;
+    return `各实例文件数：${counts.map((c) => c.toLocaleString()).join(' / ')}`;
   })();
 
   const canRestart = bot.actions.includes('restart') || canRestartFailedServiceBot(bot);
@@ -152,7 +154,11 @@ export function TrialPublishFileCheckModal({
     if (restartPending || submitting) return;
     setRestartPending(true);
     try {
-      await botWorkshopService.restart(bot);
+      const result = await botWorkshopService.restart(bot);
+      // 重启响应已落库：立即修正列表内该 Bot 的状态展示（需求 2026-12-10：
+      // 弹窗重启后列表状态需及时更新；与操作菜单 restart 同一收敛机制，
+      // 后续库存轮询经 reconcileRestartPins 自动收敛）
+      applyRestartOutcome(bot, result);
       toast.success('重启请求已提交');
       onClose();
     } catch (error) {
@@ -193,7 +199,7 @@ export function TrialPublishFileCheckModal({
         {outcome?.kind === 'remind' ? (
           <div className="space-y-3">
             <div className="rounded-md border border-input bg-background p-2.5 text-xs text-amber-600 dark:text-amber-400">
-              发布目录文件数量较多（超过 {TRIAL_FILE_WARNING_THRESHOLD} 个或存在无法完整统计的实例），提交后发布耗时可能较长。建议先减少发布目录文件后再重试。
+              发布目录文件数量较多（超过 {TRIAL_FILE_WARNING_THRESHOLD} 个或存在统计失败的实例），提交后发布耗时可能较长。建议先减少发布目录文件后再重试。
             </div>
             <ul className="max-h-40 space-y-1 overflow-auto text-sm">
               {remindRows.map((row) => (
@@ -218,7 +224,7 @@ export function TrialPublishFileCheckModal({
             </div>
             {failureCount >= 2 ? (
               <p className="text-xs text-muted-foreground">
-                已连续多次无法统计，可尝试重启 Bot 后重试。
+                多次重试仍失败时，可重启BOT后再试。
               </p>
             ) : null}
           </div>

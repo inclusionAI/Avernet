@@ -12,6 +12,7 @@ import {
   storeBotCdnConfigs,
   storeCdnConfigs,
   storeManifestBundles,
+  subscribeLibraryCdn,
 } from '@/services/bcs/libraryCdnInjector';
 
 function botScreen(botId: string, name: string, url: string): BotRenderScreen {
@@ -119,6 +120,22 @@ describe('libraryCdnInjector', () => {
     storeBotCdnConfigs('default', '100001', []);
     expect(hasBotCdnBucket('default', '100001')).toBe(true);
     expect(getLibraryNames()).toEqual([]);
+  });
+
+  test('subscribeLibraryCdn：store/clear 全路径各广播一次，退订后不再回调', () => {
+    const listener = jest.fn();
+    const unsubscribe = subscribeLibraryCdn(listener);
+    storeBotCdnConfigs('bot-1', '100001', [{ name: 'libA', cdn_url: 'https://cdn/a.js' }]);
+    expect(listener).toHaveBeenCalledTimes(1);
+    clearBotCdnConfig('bot-1');
+    expect(listener).toHaveBeenCalledTimes(2);
+    storeManifestBundles([manifestBundle('libB', 'https://cdn/b.js')]);
+    expect(listener).toHaveBeenCalledTimes(3);
+    clearCdnConfig();
+    expect(listener).toHaveBeenCalledTimes(4);
+    unsubscribe();
+    storeBotCdnConfigs('bot-2', '100001', [{ name: 'libC', cdn_url: 'https://cdn/c.js' }]);
+    expect(listener).toHaveBeenCalledTimes(4);
   });
 });
 

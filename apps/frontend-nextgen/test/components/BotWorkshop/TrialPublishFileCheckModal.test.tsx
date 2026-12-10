@@ -1,13 +1,14 @@
 /** @jest-environment jsdom */
 /**
  * TrialPublishFileCheckModal 关键路径测试（spec: servicebot-trial-publish-file-check-nextgen）
- *  - 提醒态：partial 行按「已统计 N 个（部分结果）」口径展示；无排除配置入口；
+ *  - 提醒态：partial 行按「已统计 N 个」口径展示；无排除配置入口；
  *    「忽略，提交试运行」走 onProceed 且带埋点
  *  - 失败态：不存在任何提交出口；第 2 次失败起出现「重启 Bot」并走 restart 通道
  *  - direct-publish 数量合理确认弹窗：不静默直发，点「确认提交试运行」才提交
  */
 import { TrialPublishFileCheckModal } from '@/components/BotWorkshop/BotCard/TrialPublishFileCheckModal';
 import type { TrialPreflightOutcome } from '@/services/botWorkshop/trialPublishPreflight';
+import { applyRestartOutcome } from '@/services/botWorkshop/botRestartTracking';
 import { botWorkshopService } from '@/services/botWorkshop/botWorkshopService';
 import { Points } from '@/tracking/points';
 import { Tracert } from '@/utils/tracert';
@@ -26,6 +27,11 @@ jest.mock('@/components/ui/Modal', () => {
 
 jest.mock('@/services/botWorkshop/botWorkshopService', () => ({
   botWorkshopService: { restart: jest.fn() },
+}));
+
+// 重启受理后列表状态即时修正的收敛机制（需求 2026-12-10），此处 mock 断言接线
+jest.mock('@/services/botWorkshop/botRestartTracking', () => ({
+  applyRestartOutcome: jest.fn(),
 }));
 
 jest.mock('@/utils/tracert', () => ({ Tracert: { click: jest.fn() } }));
@@ -86,9 +92,10 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('TrialPublishFileCheckModal — 提醒态', () => {
-  it('partial 行按「已统计 N 个（部分结果）」展示，不显示为确定总数', () => {
+  it('partial 行按「已统计 N 个」展示，不向用户暴露部分结果语义', () => {
     setup({ status: 'resolved', outcome: remindOutcome });
-    expect(screen.getByText(/已统计 300 个（部分结果）/)).toBeInTheDocument();
+    expect(screen.getByText(/已统计 300 个/)).toBeInTheDocument();
+    expect(screen.queryByText(/部分结果/)).not.toBeInTheDocument();
     expect(screen.queryByText(/^300 个文件$/)).not.toBeInTheDocument();
   });
 
@@ -145,10 +152,13 @@ describe('TrialPublishFileCheckModal — 失败态', () => {
     await act(async () => {}); // 等 failureCount effect 累加
     expect(screen.getByText('重启 Bot')).toBeInTheDocument();
 
-    (botWorkshopService.restart as jest.Mock).mockResolvedValue(undefined);
+    const restartResponse = { status: 'PENDING' };
+    (botWorkshopService.restart as jest.Mock).mockResolvedValue(restartResponse);
     fireEvent.click(screen.getByText('重启 Bot'));
     await act(async () => {});
     expect(botWorkshopService.restart).toHaveBeenCalledWith(BOT);
+    // 重启受理后立即用响应修正列表内该 Bot 的状态（需求 2026-12-10）
+    expect(applyRestartOutcome).toHaveBeenCalledWith(BOT, restartResponse);
     expect(onClose).toHaveBeenCalled();
   });
 
