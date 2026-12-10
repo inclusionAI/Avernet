@@ -1,0 +1,23 @@
+apps/bcs-internal/crates/plugins/bcs-db-zdas/CONTEXT.md
+  s_d0f149fcb5c36e::t_9b4bdc25172cd4 44-47
+apps/bcs-internal/crates/plugins/bcs-db-zdas/src/lib.rs
+  s_d0f149fcb5c36e::t_225ea31c9e8be3 229,599,615-635
+apps/bcs-internal/crates/plugins/bcs-db-zdas/tests/transaction_stop.rs
+  s_d0f149fcb5c36e::t_4ce87f05f0b34f 146-169
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "44691cc2e52ac674ce038f523eacea9077b8e861",
+  "prompts": {},
+  "sessions": {
+    "s_d0f149fcb5c36e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fd0-1716-7a00-b2f2-6200d6c70636",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

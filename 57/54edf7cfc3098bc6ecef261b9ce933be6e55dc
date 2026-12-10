@@ -1,0 +1,25 @@
+apps/baas/tests/unit/bootstrap/test_configs.py
+  s_3ccccd82de1328::t_8fdf8247bdcc69 110-115
+apps/baas/src/secbaas/community/bootstrap/_configs.py
+  s_3ccccd82de1328::t_d51d2faf415020 217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5754edf7cfc3098bc6ecef261b9ce933be6e55dc",
+  "prompts": {},
+  "sessions": {
+    "s_3ccccd82de1328": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a241ba-03d9-7db0-b9bd-e6883b77073d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8fdf8247bdcc69": 37,
+    "t_d51d2faf415020": 37
+  }
+}
