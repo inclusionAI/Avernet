@@ -105,10 +105,14 @@ def _client(
     *,
     center: _Center | None = None,
     gateway_referer: str = "https://console.example/",
+    endpoint_env: str = "PROD",
 ) -> tuple[DimaSourceClient, _Center, _Http]:
     center = center or _Center()
     http = _Http(outcomes)
-    config = TodoDimaSourceConfig(gateway_referer=gateway_referer)
+    config = TodoDimaSourceConfig(
+        gateway_referer=gateway_referer,
+        endpoint_env=endpoint_env,
+    )
     return DimaSourceClient(center, http, config), center, http
 
 
@@ -351,3 +355,111 @@ def test_initialized_notification_is_fire_and_forget() -> None:
 
     assert result == expected
     assert len(http.calls) == 3
+
+
+# Registry endpoints may list a PRE gateway before the PROD one; a PROD
+# deployment riding the PRE gateway lost the Dima source whenever the PRE
+# cluster briefly had no available server instance (online 2026-12-10).
+_PRE_ENDPOINT = "https://mcpnexus-pre.example/streamable/mcp"
+_PROD_ENDPOINT = "https://mcpnexus.example/streamable/mcp"
+
+
+def _mixed_env_center() -> _Center:
+    return _Center(
+        detail={
+            "serverCode": "mcp.ant.arkai.dimamcpserver",
+            "endpoints": [
+                {
+                    "networkType": "OFFICE",
+                    "transportProtocol": "STREAMABLE_HTTP",
+                    "url": _PRE_ENDPOINT,
+                    "env": "PRE",
+                },
+                {
+                    "networkType": "OFFICE",
+                    "transportProtocol": "STREAMABLE_HTTP",
+                    "url": _PROD_ENDPOINT,
+                    "env": "PROD",
+                },
+            ],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "endpoint_env, expected_path",
+    [("PROD", _PROD_ENDPOINT), ("PRE", _PRE_ENDPOINT)],
+)
+def test_prefers_endpoint_matching_configured_env(
+    endpoint_env: str,
+    expected_path: str,
+) -> None:
+    client, _, http = _client(
+        [_init_response(), _notification_response(), _tool_response({})],
+        center=_mixed_env_center(),
+        endpoint_env=endpoint_env,
+    )
+
+    client.call(
+        actor_id="149844",
+        auth_request=_request(),
+        tool_name="queryUserSpaceAndProject",
+        arguments={},
+    )
+
+    assert [call["path"] for call in http.calls] == [expected_path] * 3
+
+
+def test_falls_back_to_first_endpoint_without_env_metadata() -> None:
+    client, _, http = _client(
+        [_init_response(), _notification_response(), _tool_response({})],
+        center=_mixed_env_center(),
+    )
+    client._center.detail = {  # type: ignore[attr-defined]
+        "serverCode": "mcp.ant.arkai.dimamcpserver",
+        "endpoints": [
+            {
+                "networkType": "OFFICE",
+                "transportProtocol": "STREAMABLE_HTTP",
+                "url": _PRE_ENDPOINT,
+            }
+        ],
+    }
+
+    client.call(
+        actor_id="149844",
+        auth_request=_request(),
+        tool_name="queryUserSpaceAndProject",
+        arguments={},
+    )
+
+    assert [call["path"] for call in http.calls] == [_PRE_ENDPOINT] * 3
+
+
+def test_falls_back_to_first_endpoint_when_no_env_matches_config() -> None:
+    client, _, http = _client(
+        [_init_response(), _notification_response(), _tool_response({})],
+        center=_mixed_env_center(),
+        endpoint_env="PRE",
+    )
+    # Drop the PRE registration again; only the PROD endpoint remains.
+    client._center.detail = {  # type: ignore[attr-defined]
+        "serverCode": "mcp.ant.arkai.dimamcpserver",
+        "endpoints": [
+            {
+                "networkType": "OFFICE",
+                "transportProtocol": "STREAMABLE_HTTP",
+                "url": _PROD_ENDPOINT,
+                "env": "PROD",
+            }
+        ],
+    }
+
+    client.call(
+        actor_id="149844",
+        auth_request=_request(),
+        tool_name="queryUserSpaceAndProject",
+        arguments={},
+    )
+
+    assert [call["path"] for call in http.calls] == [_PROD_ENDPOINT] * 3
