@@ -185,6 +185,7 @@ async def count_files(
             "request_id": file_count_request_id.get(), **data,
             "skipped_links": result.get("skipped_links", {}),
             "scan_workers": EFFECTIVE_SCAN_WORKERS if policy is not None else 1,
+            "root_symlink_policy": "follow_configured_targets",
             **(policy.metadata() if policy is not None else {}),
         })
         return data
