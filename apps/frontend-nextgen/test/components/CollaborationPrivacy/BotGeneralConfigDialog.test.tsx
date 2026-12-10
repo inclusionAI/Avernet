@@ -219,6 +219,22 @@ describe('BotGeneralConfigDialog 公开设置弹窗（collab-permission-entry-mi
     expect(dialog.getAllByRole('switch')).toHaveLength(2);
     dialog.getAllByRole('switch').forEach((control) => expect(control).toBeDisabled());
   });
+
+  it('桌面 Bot 隐藏面向用户的可见性、好友审批和好友名单，保留 Bot 协作配置', async () => {
+    jest.spyOn(collaborationPrivacyService, 'loadOverview').mockResolvedValue(overviewWithBot(makeBot('bot-1:900004')));
+
+    render(<BotGeneralConfigDialog bot={rowBot('personal', { bot_type: 'desktop' })} onClose={jest.fn()} />);
+
+    await waitFor(() => expect(screen.getByText('参与协作群聊')).toBeInTheDocument());
+
+    expect(screen.getByText('管理该 Bot 在 BCN 网络中的协作状态。')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 4, name: 'Bot 可见性' })).toBeInTheDocument();
+    expect(screen.queryByText('对用户可见性')).not.toBeInTheDocument();
+    expect(screen.getByText('对 Bot 可见性')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 4, name: 'Bot 好友审批' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 4, name: '好友名单' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 4, name: '协作能力' })).toBeInTheDocument();
+  });
 });
 
 describe('BotGeneralConfigDialog Coding Bot 协作能力裁剪', () => {
