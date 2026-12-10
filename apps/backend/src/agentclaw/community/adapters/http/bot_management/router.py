@@ -134,6 +134,11 @@ logger = get_logger()
 # the boundary instead of letting the batch classification degrade silently.
 _BATCH_SPACE_CHANGE_MAX_ITEMS = 100
 
+# Deduped-id cap for GET /api/bots/by-ids. Same shape as the Space-change cap:
+# an uncapped IN-query endpoint is a trivial fan-out knob, so the boundary
+# rejects early instead of paging.
+_BOTS_BY_IDS_MAX = 100
+
 
 def _is_baas_publish_failure_message(message: object) -> bool:
     return _utils_is_baas_publish_failure_message(message)
@@ -1818,6 +1823,72 @@ async def list_bots_by_owner_or_collaborator(
         return ApiResponse(
             success=False,
             message=f"获取 Bot 列表失败: {str(e)}",
+            error_code=500,
+            data=None,
+        )
+
+
+@router.get("/by-ids", response_model=ApiResponse)
+async def get_bots_meta_by_ids(
+    bot_ids: str = Query(..., description="逗号分隔的 Bot ID 列表,去重后最多 100 个"),
+    _ctx: RequestContext = Depends(get_request_context),
+    bot_service: BotServiceProtocol = Injected(BotServiceProtocol),
+) -> ApiResponse:
+    """
+    按 botId 列表批量返回 Bot 展示元数据(botName 补全等)。
+
+    GET /api/bots/by-ids?bot_ids=id1,id2,…
+
+    直读 ac_bots,仅登录态门槛(补名对象常为非本人 Bot);只回白名单展示
+    字段,不含 entity_id、engine_types、engine_paths、device/binding。
+    ``ext`` 整包返回并平铺 ``is_domain_bot``(使用方裁决 2026-12-10)。
+    解析不到的 id 缺席 items,由调用方回落裸 botId。
+
+    Response:
+    {
+        "success": true,
+        "data": {
+            "total": 1,
+            "items": [{"bot_id": "…", "bot_name": "…", "bot_desc": "…",
+                       "bot_type": "personal", "template_type": "architect",
+                       "owner_id": "…", "space_id": 123, "is_domain_bot": true,
+                       "status": "ACTIVE", "owner_name": "花名",
+                       "active_engine": "claude_code", "gmt_create": "…",
+                       "ext": {"is_domain_bot": true}}]
+        }
+    }
+    """
+    unique_ids = list(
+        dict.fromkeys(item.strip() for item in bot_ids.split(",") if item.strip())
+    )
+    if not unique_ids:
+        return ApiResponse(
+            success=False,
+            message="bot_ids 不能为空",
+            error_code=400,
+            data=None,
+        )
+    if len(unique_ids) > _BOTS_BY_IDS_MAX:
+        return ApiResponse(
+            success=False,
+            message=f"bot_ids 去重后最多 {_BOTS_BY_IDS_MAX} 个",
+            error_code=400,
+            data=None,
+        )
+    try:
+        data = await asyncio.to_thread(
+            bot_service.get_bots_meta_by_ids, unique_ids
+        )
+        return ApiResponse(
+            success=True,
+            data=data,
+            message="获取 Bot 信息成功",
+        )
+    except Exception as e:
+        logger.error(f"[bot_router.get_bots_meta_by_ids] Unexpected error: {e}")
+        return ApiResponse(
+            success=False,
+            message=f"获取 Bot 信息失败: {str(e)}",
             error_code=500,
             data=None,
         )
