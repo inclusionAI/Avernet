@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/corp/core/bot_self_heal/README.md
+  h_8cf115709f234f 48
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/bot_self_heal.py
+  h_8cf115709f234f 8,54,64-71,77-78,80
+apps/backend/src/agentclaw/corp/plugins/prod/bot_self_heal_restart.py
+  h_8cf115709f234f 1,5,21,24-25,72-112,142-162
+apps/backend/tests/corp/core/bot_self_heal/test_online_restart.py
+  h_8cf115709f234f 4-5,34,37,72,74,87-155
+apps/backend/tests/corp/core/bot_self_heal/test_restart_ledger.py
+  h_8cf115709f234f 316,324,343
+apps/backend/tests/corp/core/bot_self_heal/test_scheduler.py
+  h_8cf115709f234f 7,113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "df94e0a0a243bfbeb38f27ba6df95cabe4086c41",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

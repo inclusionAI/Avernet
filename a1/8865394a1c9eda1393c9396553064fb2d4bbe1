@@ -1,0 +1,22 @@
+apps/frontend-nextgen/test/services/backendApi/collaborationControllers.test.ts
+  s_597be1dbc52eb3::t_0fcbc26045edbd 4,436-437,440-441,443,445,447
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a18865394a1c9eda1393c9396553064fb2d4bbe1",
+  "prompts": {},
+  "sessions": {
+    "s_597be1dbc52eb3": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "794e0fcb-c671-4653-8f01-75d7e5db85de",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0fcbc26045edbd": 2
+  }
+}
