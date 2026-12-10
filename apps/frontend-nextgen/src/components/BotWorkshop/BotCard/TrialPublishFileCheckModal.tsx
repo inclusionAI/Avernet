@@ -53,9 +53,10 @@ const NOT_DEPLOYED_REASON: Record<string, string> = {
 };
 
 function rowLabel(row: TrialPreflightRow): string {
-  if (row.kind === 'complete') return `${row.count} 个文件`;
-  // 文案拍板 2026-12-10：partial 只说「已统计 N 个」，不提超时 / 部分结果
-  if (row.kind === 'partial') return `已统计 ${row.count} 个`;
+  // 文案拍板 2026-12-10：统一「已统计」口径，partial 以 + 号承载下界语义，
+  // 不提超时 / 部分结果
+  if (row.kind === 'complete') return `已统计 ${row.count} 个文件`;
+  if (row.kind === 'partial') return `已统计 ${row.count}+ 个文件`;
   if (row.kind === 'invalid') return '统计数据不可用';
   return '统计失败';
 }
@@ -136,17 +137,19 @@ export function TrialPublishFileCheckModal({
     await onProceed();
   };
 
-  /** 数量合理态文案：均一数量展示单值，多实例不一致合行展示（不铺实例明细行）；
-   *  partial 行按「已统计 N 个」展示，不向用户暴露超时 / 部分结果语义 */
+  /** 数量合理态文案（文案拍板 2026-12-10）：统一「已统计」口径——均一数量展示
+   *  单值、partial 以 + 号承载下界语义（不提超时 / 部分结果），多实例不一致
+   *  合行展示（不铺实例明细行） */
   const passText = (() => {
     const rows = outcome?.kind === 'direct-publish' ? outcome.rows : [];
+    if (rows.length === 0) return '发布目录文件数量在正常范围内';
+    const formatRow = (row: TrialPreflightRow) =>
+      `${(row.count ?? 0).toLocaleString()}${row.kind === 'partial' ? '+' : ''}`;
     const counts = rows.map((row) => row.count ?? 0);
-    if (counts.length === 0) return '发布目录文件数量在正常范围内';
-    const anyPartial = rows.some((row) => row.kind === 'partial');
     if (counts.every((c) => c === counts[0])) {
-      return `${anyPartial ? '已统计' : '本次将发布'} ${counts[0].toLocaleString()} 个文件`;
+      return `已统计 ${formatRow(rows[0])} 个文件`;
     }
-    return `各实例文件数：${counts.map((c) => c.toLocaleString()).join(' / ')}`;
+    return `各实例文件数：${rows.map(formatRow).join(' / ')}`;
   })();
 
   const canRestart = bot.actions.includes('restart') || canRestartFailedServiceBot(bot);
