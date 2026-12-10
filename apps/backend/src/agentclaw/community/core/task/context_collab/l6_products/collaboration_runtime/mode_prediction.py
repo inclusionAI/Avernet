@@ -11,7 +11,7 @@ from ...l1_interoperate_deliver.openapi_bot_delivery import OpenApiBotDeliveryPo
 from ...l2_agent_network.network_refs import AgentRef
 from ...l5_methods.rollout_contracts import RolloutIdentityPort
 from ..collaboration_dsl.templates import system_templates
-from ...runtime_logging import runtime_logged, runtime_span
+from ...runtime_logging import runtime_event, runtime_logged, runtime_span
 
 SCHEMA = "context-collab/mode-prediction@1"
 VERSIONS = {"relay_central": "2", "relay_distributed": "2", "open_discuss": "1"}
@@ -126,4 +126,14 @@ class TodoModePredictor:
         result = run.get("result")
         if type(result) is dict and "content" in result:
             result = result["content"]
+        assistant_result = (
+            result
+            if type(result) is str
+            else json.dumps(result, ensure_ascii=False, sort_keys=True)
+        )
+        runtime_event(
+            "mode_decision.assistant_result",
+            bot_id=identity.bot_id,
+            assistant_result=assistant_result,
+        )
         return parse_prediction(result)

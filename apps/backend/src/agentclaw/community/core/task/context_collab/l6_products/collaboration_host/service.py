@@ -11,6 +11,7 @@ from .decisions import BotDecisions
 from .evidence import HostEvidence
 from .configuration import HostSettings
 from ...runtime_logging import (
+    new_runtime_active,
     runtime_logged,
     runtime_span,
     runtime_event,
@@ -76,7 +77,11 @@ class ProductionCollaborationHost:
             raise Invalid("new DSL work requires an explicit candidate scope")
         self.candidates.ensure_scope(candidate_scope, roster)
         for reference in roster:
-            identity = self.candidates.check_skills(reference, skills)
+            identity = (
+                self.candidates.resolve(reference)
+                if new_runtime_active()
+                else self.candidates.check_skills(reference, skills)
+            )
             if (
                 identity.bot_pk
                 == self.candidates.resolve(settings.group_sender_bot).bot_pk
@@ -286,10 +291,13 @@ class ProductionCollaborationHost:
                 "dsl.host.prepare", phase="dispatch_preparation", bot_id=payload["bot"]
             ):
                 await asyncio.to_thread(self.candidates.ensure_scope, scope, roster)
-                for reference in roster:
-                    await asyncio.to_thread(
-                        self.candidates.check_skills, reference, handoff["operations"]
-                    )
+                if not new_runtime_active():
+                    for reference in roster:
+                        await asyncio.to_thread(
+                            self.candidates.check_skills,
+                            reference,
+                            handoff["operations"],
+                        )
                 settings = self.settings()
                 address = ""
                 if not payload.get("group"):
