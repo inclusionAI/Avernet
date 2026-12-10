@@ -45,6 +45,14 @@ Deploy the compatible Backend before this frontend. Regression coverage is in
 `ChannelConfigPanel.test.tsx`, `useBotAdvancedConfig.test.ts` and
 `useBotBcnChannels.test.ts`.
 
+## Creation template model catalog
+
+The AgentCoding creation dialog appends public `ext_config.model_providers[].models`
+from the selected template to its existing default-model choices. Supplier grouping
+and full-label tooltips apply only to this creation catalog. Model IDs and runtimes
+use the existing creation submission flow. Existing Bot editors, conversations,
+scheduled tasks and backend/relay APIs are unchanged.
+
 ## Scheduled-task runtime targets
 
 Refreshing execution history sends `GET /routines/{id}/runs` with the task's
