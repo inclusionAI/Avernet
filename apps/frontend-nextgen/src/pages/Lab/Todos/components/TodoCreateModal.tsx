@@ -12,6 +12,8 @@ interface TodoCreateModalProps {
   open: boolean;
   executorOptions: TodoExecutorOption[];
   owners: TodoOwner[];
+  /** 当前登录操作人；每次打开弹窗都作为默认负责人，不在候选列表时回退首位。 */
+  currentOwner?: TodoOwner;
   loading: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (input: Omit<CreateTodoInput, 'spaceId'>) => Promise<boolean>;
@@ -21,6 +23,7 @@ export function TodoCreateModal({
   open,
   executorOptions,
   owners,
+  currentOwner,
   loading,
   onOpenChange,
   onSubmit,
@@ -30,6 +33,26 @@ export function TodoCreateModal({
   const [description, setDescription] = useState('');
   const [executor, setExecutor] = useState<TodoExecutor | undefined>();
   const [ownerId, setOwnerId] = useState('');
+
+  // 默认负责人优先当前登录者；若登录者不在空间成员候选中，回退首位可选负责人，避免卡死创建。
+  const defaultOwnerId =
+    currentOwner && owners.some((owner) => owner.userId === currentOwner.userId)
+      ? currentOwner.userId
+      : owners[0]?.userId ?? '';
+  // 未手动选择时实时跟随默认值；手选值失效（如成员列表刷新）时也回到默认。
+  const selectedOwnerId =
+    ownerId && owners.some((owner) => owner.userId === ownerId) ? ownerId : defaultOwnerId;
+
+  const closeModal = () => {
+    // 关闭即清空手选，下次打开重新默认当前登录者，不跨弹窗持久保存。
+    setOwnerId('');
+    onOpenChange(false);
+  };
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) setOwnerId('');
+    onOpenChange(nextOpen);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -46,7 +69,7 @@ export function TodoCreateModal({
           }
         : undefined,
     );
-    setOwnerId(owners[0]?.userId ?? '');
+    setOwnerId('');
   }, [open]);
 
   useEffect(() => {
@@ -55,13 +78,8 @@ export function TodoCreateModal({
     setExecutor({ type: first.type, id: first.id, ...(first.revisionId ? { revisionId: first.revisionId } : {}) });
   }, [executor, executorOptions, open]);
 
-  useEffect(() => {
-    if (!open || ownerId || !owners[0]) return;
-    setOwnerId(owners[0].userId);
-  }, [open, ownerId, owners]);
-
   const submit = async () => {
-    const owner = owners.find((item) => item.userId === ownerId);
+    const owner = owners.find((item) => item.userId === selectedOwnerId);
     if (!title.trim() || (!platformAuto && !executor) || !owner) return;
     const success = await onSubmit({
       title: title.trim(),
@@ -69,11 +87,11 @@ export function TodoCreateModal({
       ...(platformAuto ? { mode: 'platform_auto' as const } : { executor }),
       owner,
     });
-    if (success) onOpenChange(false);
+    if (success) closeModal();
   };
 
   return (
-    <Modal open={open} onOpenChange={onOpenChange}>
+    <Modal open={open} onOpenChange={handleOpenChange}>
       <ModalContent size="lg" aria-describedby={undefined}>
         <ModalHeader>
           <ModalTitle>发起待办</ModalTitle>
@@ -111,7 +129,7 @@ export function TodoCreateModal({
           </div>
           <label className="block space-y-1.5 text-sm font-medium text-foreground">
             <span>负责人</span>
-            <Select value={ownerId || undefined} onValueChange={setOwnerId} disabled={owners.length === 0}>
+            <Select value={selectedOwnerId || undefined} onValueChange={setOwnerId} disabled={owners.length === 0}>
               <SelectTrigger aria-label="选择负责人">
                 <SelectValue placeholder={owners.length ? '请选择负责人' : '当前空间暂无可选成员'} />
               </SelectTrigger>
@@ -126,12 +144,12 @@ export function TodoCreateModal({
           </label>
         </div>
         <ModalFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={closeModal}>
             取消
           </Button>
           <Button
             loading={loading}
-            disabled={!title.trim() || (!platformAuto && !executor) || !ownerId}
+            disabled={!title.trim() || (!platformAuto && !executor) || !selectedOwnerId}
             onClick={() => void submit()}
           >
             创建待办
