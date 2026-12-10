@@ -41,6 +41,12 @@ class KnowledgeContentServiceProtocol(Protocol):
     async def cancel_knowledge_base_deletion(
         self, *, kb_id: str, access: ContentAccess
     ) -> ContentReply: ...
+    async def search(
+        self, *, kb_id: str, access: ContentAccess, body: dict
+    ) -> ContentReply:
+        """Return provider-owned JSON unchanged; no fixed result-field schema."""
+        ...
+
     async def data_sources(
         self, *, kb_id: str, access: ContentAccess, offset: int, limit: int
     ) -> ContentReply: ...
