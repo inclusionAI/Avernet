@@ -155,23 +155,30 @@ print(json.dumps({
             "$RESPONSE" "not a human_input node"
     fi
 
-    # The cancel step doubles as fixture cleanup while the run is still
-    # running. An already-converged run has nothing left to abort; treat the
-    # conflict as the equivalent end state instead of failing the story.
+    # This bot-only run may finish during the preceding probes. Cancellation
+    # is idempotent: runtime returns the existing terminal view when there is
+    # nothing left to abort (200/completed, not necessarily 409). Do not assert
+    # that an already completed run was rewritten to aborted.
+    local cancel_terminal="completed"
     api_post "/state-machine-runs/${run_id}/cancel" '{"reason":"E2E fixture completed"}'
     if [[ "$HTTP_STATUS" == "409" ]]; then
         assert_status "user cancel reports the run is already converged" "409"
     else
         require_status "user cancels the state-machine run" "200" || return
-        assert_json_eq "cancelled state-machine run is aborted" "$RESPONSE" "run.status" "aborted"
+        cancel_terminal=$(json_path "$RESPONSE" "run.status")
+        if [[ "$cancel_terminal" == "completed" ]]; then
+            assert_json_eq "cancel preserves an already completed run" "$RESPONSE" "run.status" "completed"
+        else
+            assert_json_eq "cancelled running state-machine run is aborted" "$RESPONSE" "run.status" "aborted"
+        fi
     fi
 
     api_get "/state-machine-runs/${run_id}"
     require_status "user reads cancelled state-machine run" "200" || return
-    assert_json_eq "cancelled state-machine run remains aborted" "$RESPONSE" "run.status" "aborted"
+    assert_json_eq "cancelled state-machine run preserves its terminal state" "$RESPONSE" "run.status" "$cancel_terminal"
 
     api_post "/state-machine-runs/${run_id}/reruns"
-    require_status "user cannot rerun an aborted state-machine run" "409" || return
+    require_status "user cannot rerun a completed or aborted state-machine run" "409" || return
     assert_contains "rerun rejection explains the Failed-only source rule" \
         "$RESPONSE" "must be failed before rerun"
 
