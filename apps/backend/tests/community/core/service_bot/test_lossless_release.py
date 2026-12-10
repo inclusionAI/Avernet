@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 from types import SimpleNamespace
 
@@ -73,6 +74,28 @@ class _FakeFacade(LosslessReleaseMixin):
 
     def _release_binding(self, binding_id, *, destroy_publish_id):
         self.released.append((binding_id, destroy_publish_id))
+
+
+class _FakeProviderBehavior:
+    def __init__(self, supports_scale: bool = True) -> None:
+        self.supports_scale = supports_scale
+
+
+class _FakeProviderBehaviors:
+    def __init__(self, supports_scale: bool = True) -> None:
+        self._behavior = _FakeProviderBehavior(supports_scale)
+
+    def resolve(self, provider: str):
+        return self._behavior
+
+
+class _FakeReleaseRunner:
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def first_release(self, *args, **kwargs):
+        self.calls.append({"args": args, "kwargs": kwargs})
+        return "released"
 
 
 def _active_state(**overrides) -> dict:
@@ -201,6 +224,75 @@ def test_mark_lossless_ready_records_new_binding_at_zero_traffic():
     assert state["new_binding_id"] == 77
     assert state["new_bot_uuid"] == "new-uuid"
     assert state["traffic_percent"] == 0
+
+
+def test_mark_lossless_ready_without_previous_binding_is_not_applicable():
+    facade = _FakeFacade(state=_active_state())
+    ext = {
+        LOSSLESS_RELEASE_KEY: _active_state(
+            state="releasing", old_binding_id=None, new_binding_id=None
+        ),
+        "binding": {"online": 77},
+    }
+    facade.mark_lossless_ready(ext, 1)
+    assert ext[LOSSLESS_RELEASE_KEY]["state"] == "not_applicable"
+
+
+def test_execute_lossless_release_creates_new_version_with_device_count():
+    facade = _FakeFacade(state=_active_state())
+    facade._provider_behaviors = _FakeProviderBehaviors()
+    facade._resolve_lossless_device_count = lambda record: 3
+    facade._release_runner = _FakeReleaseRunner()
+    facade.device_provider = lambda bot: "baas"
+    record = SimpleNamespace(
+        id=1,
+        ext={
+            LOSSLESS_RELEASE_KEY: {
+                "enabled": True,
+                "stages": [10, 50, 100],
+            }
+        },
+        source_bot_id="bot",
+        source_bot_pk=1,
+        version=2,
+        last_pub_id=1,
+    )
+    facade.record = record
+
+    result = asyncio.run(
+        facade._execute_lossless_release(
+            publish_record=record,
+            operator="op",
+            migration_path="/tmp/artifact",
+            bot={"bot_id": "bot"},
+            old_bot_uuid="old-uuid",
+            old_binding_id=11,
+        )
+    )
+    assert result == "released"
+    state = record.ext[LOSSLESS_RELEASE_KEY]
+    assert state["state"] == "releasing"
+    assert state["old_binding_id"] == 11
+    assert state["device_count"] == 3
+    assert facade._release_runner.calls[0]["kwargs"]["device_count"] == 3
+
+
+def test_execute_lossless_release_rejects_non_scaling_provider():
+    facade = _FakeFacade(state=_active_state())
+    facade._provider_behaviors = _FakeProviderBehaviors(supports_scale=False)
+    facade.device_provider = lambda bot: "teclaw"
+    record = SimpleNamespace(id=1, ext={}, source_bot_id="bot", source_bot_pk=1)
+    with pytest.raises(PublishFlowServiceError):
+        asyncio.run(
+            facade._execute_lossless_release(
+                publish_record=record,
+                operator="op",
+                migration_path="/tmp/artifact",
+                bot={"bot_id": "bot"},
+                old_bot_uuid="old-uuid",
+                old_binding_id=11,
+            )
+        )
 
 
 class _FakePublishRepo:
