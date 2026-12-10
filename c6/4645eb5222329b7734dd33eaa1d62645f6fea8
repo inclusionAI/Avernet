@@ -1,0 +1,37 @@
+engine/adapter/src/engine/community/plugins/file_count.py
+  s_7562e9ab6f728d::t_34d7b10d37c4c4 17-19,187
+engine/adapter/src/engine/community/plugins/tests/test_effective_file_count.py
+  s_7562e9ab6f728d::t_75f3ce04760bc4 135-138,166,188
+  s_7562e9ab6f728d::t_bb5034b35051a7 2-6,72-134,141,147,155-157,161,164-165,167,169,175,177-178,180-187,189,191-202
+  s_7562e9ab6f728d::t_d91a56fa14a8c3 139-140,142-146,148,152-154,162-163,168,170-174,176,190
+  s_7562e9ab6f728d::t_56b2d175efe1bc 149-151,158-160,179
+engine/adapter/src/engine/community/plugins/file_count_worker.py
+  s_7562e9ab6f728d::t_34d7b10d37c4c4 8-10,20,145-175,179,187,204,219,285-288
+engine/adapter/docs/file-count-contract.md
+  s_7562e9ab6f728d::t_75f3ce04760bc4 96-106
+engine/adapter/src/engine/community/plugins/tests/test_file_count_deadline.py
+  s_7562e9ab6f728d::t_bb5034b35051a7 332-391
+  s_7562e9ab6f728d::t_75f3ce04760bc4 392-435
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c64645eb5222329b7734dd33eaa1d62645f6fea8",
+  "prompts": {},
+  "sessions": {
+    "s_7562e9ab6f728d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25099-9350-75f2-bf96-d0bafda3feff",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_34d7b10d37c4c4": 7,
+    "t_75f3ce04760bc4": 7,
+    "t_bb5034b35051a7": 7,
+    "t_d91a56fa14a8c3": 7
+  }
+}

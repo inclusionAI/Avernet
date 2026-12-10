@@ -1,0 +1,60 @@
+apps/backend/specs/2026-12-07-context-collab-multi-mode-dsl/implementation.md
+  h_059e888e5e4e82 14-16,649-703
+apps/backend/src/agentclaw/community/core/task/context_collab/collaboration.py
+  h_059e888e5e4e82 109,113-115
+apps/backend/src/agentclaw/community/core/task/context_collab/l4_context_primitives/TASK-HANDOFF.md
+  h_059e888e5e4e82 12-25,56
+apps/backend/src/agentclaw/community/core/task/context_collab/l4_context_primitives/task_handoff.py
+  h_059e888e5e4e82 27-30,47-67,69-76,99,150,186-188,205-207,209
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_dsl/README.md
+  h_059e888e5e4e82 11,35-36
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/README.md
+  h_059e888e5e4e82 16-21,76-78,95-97,110-112,134,182-183
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/candidates.py
+  h_059e888e5e4e82 1,72-89
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/EXECUTION.md
+  h_059e888e5e4e82 52
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md
+  h_059e888e5e4e82 4,20,38-39,87-90,102-123,131,168,217-218,220-221
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/interpreter.py
+  h_059e888e5e4e82 330
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/service.py
+  h_059e888e5e4e82 88,90,185
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/storage.py
+  h_059e888e5e4e82 194-196
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/templates.py
+  h_059e888e5e4e82 15-16,38,59,75,80,143,167,190
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/contracts.py
+  h_059e888e5e4e82 135-136
+apps/backend/src/agentclaw/community/di/modules/task/collaboration_dsl.py
+  h_059e888e5e4e82 87-88
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/fixtures.py
+  h_059e888e5e4e82 157
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/host_fixtures.py
+  h_059e888e5e4e82 151
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_http_and_configuration.py
+  h_059e888e5e4e82 129,144-148,155
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_named_configuration.py
+  h_059e888e5e4e82 1,3-8,11-212
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_named_skills.py
+  h_059e888e5e4e82 1-98
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_platform_auto.py
+  h_059e888e5e4e82 7,344-345,352-353
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_runtime.py
+  h_059e888e5e4e82 203-205,207-213
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_safety.py
+  h_059e888e5e4e82 459-461,670-672
+apps/backend/tests/community/endpoints/test_collaboration_dsl_bridge.py
+  h_059e888e5e4e82 124,130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cd01eca67605f582dac803e8a4fab06c0ba218b9",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

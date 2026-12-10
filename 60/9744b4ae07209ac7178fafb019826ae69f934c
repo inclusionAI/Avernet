@@ -1,0 +1,27 @@
+apps/bcsfuse/packages/search-core/docs/search-api.md
+  s_ee7faec72ec072::t_fe2efe79875940 336-342
+apps/bcsfuse/packages/search-core/src/search_core/application/cache.py
+  s_ee7faec72ec072::t_64fa580769c25e 9,35-43,58,87,108-111,159-165,213-214,216,219-220,222-224,230,243-266
+apps/bcsfuse/packages/search-core/src/search_core/application/emergency.py
+  s_ee7faec72ec072::t_b5d07d7cabf25f 74
+apps/bcsfuse/packages/search-core/src/search_core/bootstrap/catalog.py
+  s_ee7faec72ec072::t_1e33cfa39698ab 87,115-116
+apps/bcsfuse/packages/search-core/tests/test_discovery_relations_cache.py
+  s_ee7faec72ec072::t_df3dd479b40e59 1-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "609744b4ae07209ac7178fafb019826ae69f934c",
+  "prompts": {},
+  "sessions": {
+    "s_ee7faec72ec072": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20bb4-0877-7ef3-abef-b714be896d7a",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

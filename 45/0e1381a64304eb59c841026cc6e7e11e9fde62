@@ -1,0 +1,51 @@
+apps/backend/tests/corp/e2e/contracts/test_simulator.py
+  s_a9039143145f9b::t_0dd2e4ae3aa655 1-55
+tests/e2e/test_ocb_e2e_cli.py
+  s_a9039143145f9b::t_7607edf53967ca 1-12,14-18,20-27,41-45,50-76,86-89,93-111,124-132,145-148
+  s_a9039143145f9b::t_0dd2e4ae3aa655 13,19,28-40,46-49,77-85,90-92,112-123,133-144
+apps/backend/tests/corp/e2e/contracts/conftest.py
+  s_a9039143145f9b::t_0dd2e4ae3aa655 10,19-156
+  s_a9039143145f9b::t_7d26b9e167ed05 16
+  s_a9039143145f9b::t_0e2831681a7222 1-9,11-15,17-18,157
+apps/backend/tests/corp/e2e/contracts/test_service_api.py
+  s_a9039143145f9b::t_0dd2e4ae3aa655 50-122
+  s_a9039143145f9b::t_4e3b671d18008c 1-49,123-125
+docs/verify/e2e-standard.md
+  s_a9039143145f9b::t_7607edf53967ca 1-31,35-50,54-73
+  s_a9039143145f9b::t_f814e63be8387a 32-34,51-53
+tests/e2e/cli.py
+  s_a9039143145f9b::t_0dd2e4ae3aa655 1-178
+  s_a9039143145f9b::t_9841d9ad6f1cc7 179-182
+tests/e2e/ocb_e2e.py
+  s_a9039143145f9b::t_0dd2e4ae3aa655 28-46
+  s_a9039143145f9b::t_c51eb069fb0726 1-27,47
+FEATURE-MAP.md
+  s_a9039143145f9b::t_9fdc5b0246616a 1-10
+apps/backend/README.md
+  s_a9039143145f9b::t_c239201a28409e 12
+apps/backend/tests/corp/e2e/contracts/FEATURE-MAP.md
+  s_a9039143145f9b::t_b198e8b2d4a0f6 1-19
+docs/verify/e2e-openapi-exempt.json
+  s_a9039143145f9b::t_ff0100eb862995 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "450e1381a64304eb59c841026cc6e7e11e9fde62",
+  "prompts": {},
+  "sessions": {
+    "s_a9039143145f9b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254f7-4cde-7092-bcf8-c2b80f158b32",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0dd2e4ae3aa655": 1,
+    "t_7607edf53967ca": 1,
+    "t_7d26b9e167ed05": 1
+  }
+}
