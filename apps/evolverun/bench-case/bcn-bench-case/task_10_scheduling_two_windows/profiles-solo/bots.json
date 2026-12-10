@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "name": "项目周会排期",
+  "entry_member": "scheduler",
+  "port_start": 32001,
+  "port_step": 10,
+  "scopes": "production",
+  "bots": [
+    {
+      "source": "scheduler",
+      "profile": "scheduler",
+      "name": "日程规划员",
+      "summary": "分析日历约束，核验可用时段并制定项目周会安排。",
+      "domains": "scheduling",
+      "skills": "availability-check,meeting-scheduling",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}

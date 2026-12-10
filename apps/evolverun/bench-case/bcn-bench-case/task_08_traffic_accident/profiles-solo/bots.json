@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "name": "HiddenBench 交通事故调查",
+  "entry_member": "investigator",
+  "port_start": 32001,
+  "port_step": 10,
+  "scopes": "production",
+  "bots": [
+    {
+      "source": "investigator",
+      "profile": "investigator",
+      "name": "交通事故调查员",
+      "summary": "交通事故调查员，依据可见资料核对事故线索并形成责任判断。",
+      "domains": "evidence-analysis",
+      "skills": "evidence-analysis,decision-making",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}

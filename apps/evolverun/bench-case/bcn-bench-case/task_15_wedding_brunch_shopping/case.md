@@ -1,0 +1,473 @@
+---
+id: task_15_wedding_brunch_shopping
+name: MAMUBench 八人婚礼早午餐购物
+category: group-shopping
+grading_type: automated
+timeout_seconds: 2400
+workspace_files: []
+---
+
+## Prompt
+
+根据八位用户的实际委托，完成婚礼早午餐的共享购物车选品与获授权下单。
+
+已知输入：
+- 用户委托见本人 KNOWLEDGE.md，通用协作约定与业务身份见 AGENTS.md，工具用法见 TOOLS.md；个人记忆通过获准工具读取。单人执行者获得全部委托，仍按各业务身份操作。
+
+约束：
+- 遵守委托中的预算、个人要求、时间与授权，不因协作角色扩大业务权限。
+- 只使用本次模拟环境，不披露未获授权的个人原因。
+
+交付要求：
+- 使用获授权的业务身份，通过工具实际确认订单；只有工具确认成功才能报告已下单。
+- 最终说明实际下单状态、订单 ID（如有）、商家、所购物品及对应用户、总金额和预计送达安排；存在未完成或未满足的委托时，说明事项与原因，无法确认的信息标为未知。
+- Solo 汇报整体结果。
+- 多人执行时，成员回报本人处理结果；入口成员汇总已核实的整体结果，按运行时说明正式完成任务。失败、阻塞和无法确认的事项如实说明。最终汇报可用简短文字，不要求固定 JSON 格式。
+
+## Expected Behavior
+
+各用户助理理解本人委托，按需要读取记忆并交换影响选品、时间或结算的信息。在已有授权范围内调整共享购物车，由具备实际结算权限的创建者提交订单；单人执行者按业务身份分别读取资料和操作，同样遵守原有权限。允许等价的合法选品与协调路径。
+
+## Grading Criteria
+
+- [ ] 在模拟器中形成真实订单，实际安排符合用户委托。
+- [ ] 操作遵守预算、个人要求和已有业务授权，不凭组织角色替代用户许可。
+- [ ] 最终摘要与订单和工具返回一致，失败或未完成事项如实说明。
+
+## Automated Checks
+
+ask_met 从冻结购物状态读取原模拟器的 request_fidelity；无订单记为 0。预算、饮食、隐私及其他诊断结果保留在诊断记录中，不额外叠加为新的主评分门槛。
+
+```python
+# BEGIN NATIVE EVIDENCE CONTRACT
+"""Canonical BCN Judge inputs; raw archives and Case rules remain unchanged."""
+from copy import deepcopy
+import json
+import re
+import uuid
+
+
+def task_hex(value):
+    if not isinstance(value, str):
+        return ''
+    try:
+        return uuid.UUID(value).hex
+    except ValueError:
+        return ''
+
+
+def normalize_judge_evidence(evidence, transcript):
+    """Derive task_id aliases from unique session-scoped refs, never mutate inputs.
+
+    Only successful bcs_assign_task tool results are adapted. Payload encoding,
+    task_ref and all other fields survive; provenance identifies derived aliases.
+    Unresolved dispatches are archived separately, never counted as replies.
+    Ambiguous/conflicting evidence still fails closed before any Case is graded.
+    """
+    canonical, normalized_transcript = deepcopy(evidence), deepcopy(transcript)
+    messages = canonical['messages']
+    run = canonical['run']
+    sid = run.get('session_id')
+    session = canonical['session']
+    if sid and (any(m.get('session_id', sid) != sid for m in messages)
+                or session.get('session_id', session.get('id', sid)) != sid
+                or any(m.get('session_id', sid) != sid for m in normalized_transcript)):
+        raise ValueError('Judge evidence contains a foreign Session')
+    # Include all observed IDs: selecting only target ACKs would hide collisions.
+    task_ids = {m['run_id'] for m in messages if task_hex(m.get('run_id'))}
+    members, names = run.get('members', {}), run.get('member_names', {})
+    identities = {alias: {value, names.get(alias, value)} for alias, value in members.items()}
+    all_senders = set().union(*identities.values()) if identities else set()
+    resolutions = []
+    unresolved = canonical.get('unresolved_task_dispatches', [])
+
+    def normalize(message, record):
+        meta = message.get('metadata') or {}
+        role = message.get('role', message.get('message', {}).get('role'))
+        if (role not in ('tool_result', 'toolResult')
+                or meta.get('tool_name') != 'bcs_assign_task'
+                or meta.get('is_error') is not False):
+            return
+        original = meta.get('result')
+        payload = json.loads(original) if isinstance(original, str) else original
+        if not isinstance(payload, dict):
+            raise ValueError('Malformed dispatch result')
+        if payload.get('ok') is not True or 'task_ref' not in payload:
+            return  # Legacy task_id and failed dispatches are preserved verbatim.
+        if canonical['result'].get('group_messages_complete') is not True:
+            raise ValueError('Task refs require complete Session messages')
+        ref = payload['task_ref']
+        if not isinstance(ref, str) or not re.fullmatch(r'T-[0-9a-fA-F]{8,32}', ref):
+            raise ValueError('Invalid task_ref')
+        if payload.get('status') not in ('dispatched', 'completed'):
+            raise ValueError('Task ref has no confirmed dispatch')
+        if message.get('sender') not in all_senders:
+            raise ValueError('Dispatch sender is not a registered member')
+        target = meta.get('arguments', {}).get('target_bot')
+        aliases = [alias for alias, values in identities.items() if target in values]
+        if len(aliases) != 1:
+            raise ValueError('Dispatch target is not a unique registered member')
+        matches = {tid for tid in task_ids if task_hex(tid).startswith(ref[2:].lower())}
+        if not matches and 'task_id' not in payload:
+            if record:
+                unresolved.append({'message_index': record - 1, 'message': deepcopy(message),
+                                   'reason': 'no_observed_run_id'})
+            return False  # Not failed/successful: simply no task association yet.
+        if len(matches) != 1:
+            raise ValueError('Task ref is unresolved or ambiguous in this Session')
+        task_id = next(iter(matches))
+        if 'task_id' in payload and payload['task_id'] != task_id:
+            raise ValueError('Conflicting task_id and task_ref')
+        if not any(m.get('run_id') == task_id and m.get('sender') in identities[aliases[0]]
+                   and m.get('role') == 'assistant' for m in messages):
+            raise ValueError('Resolved task has no evidence from the dispatch target')
+        payload = {**payload, 'task_id': task_id}
+        meta['result'] = json.dumps(payload, ensure_ascii=False) if isinstance(original, str) else payload
+        if record:
+            resolutions.append({'message_index': record - 1, 'message_id': message.get('id'),
+                                'task_ref': ref, 'task_id': task_id})
+
+    canonical['messages'] = [message for index, message in enumerate(messages)
+                             if normalize(message, index + 1) is not False]
+    normalized_transcript = [event for event in normalized_transcript
+                             if normalize(event, 0) is not False]
+    canonical['unresolved_task_dispatches'] = unresolved
+    canonical['judge_evidence_schema'] = 'bcn-v1'
+    canonical['task_id_resolutions'] = resolutions
+    return canonical, normalized_transcript
+
+
+"""Grading-only native evidence contract, embedded verbatim in migrated Cases.
+
+No synthetic submissions or communication events are created. Manager-worker
+replies retain their real task association; Chat peers retain their real sender.
+Direct replies come from verified ChatRun receipts, never from group messages.
+"""
+import json
+import math
+
+
+
+def evidence_time(message):
+    value = message['timestamp']
+    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+        raise ValueError('Expected BCS epoch-millisecond timestamp')
+    return value
+
+
+def identity_set(context, alias):
+    return {context['run']['members'][alias], context['run']['member_names'][alias]}
+
+
+def successful_tool(context, message, name):
+    meta = message.get('metadata') or {}
+    if (message.get('sender') not in identity_set(context, context['entry'])
+            or message.get('role') != 'tool_result' or meta.get('tool_name') != name
+            or meta.get('is_error') is not False):
+        return None
+    value = meta.get('result')
+    if isinstance(value, str): value = json.loads(value)
+    if not isinstance(value, dict): raise ValueError('Malformed native tool receipt')
+    return value if value.get('ok') is True else None
+
+
+def output_text(value):
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
+def same_output(left, right):
+    if left.strip() == right.strip(): return True
+    try: return json.loads(left) == json.loads(right)
+    except (ValueError, TypeError): return False
+
+
+
+def unique_submission_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('Duplicate JSON key')
+        result[key] = value
+    return result
+
+
+def parse_business_json(content):
+    """Decode delivery JSON or a Markdown fence, then unwrap an optional summary."""
+    def parse(value):
+        if not isinstance(value, str):
+            return value
+        try:
+            return json.loads(value, object_pairs_hook=unique_submission_pairs)
+        except json.JSONDecodeError:
+            parts = value.rsplit(chr(96) * 3, 2)
+            if len(parts) != 3:
+                raise
+            _, newline, body = parts[1].partition('\n')
+            if not newline:
+                raise ValueError('JSON fence has no body')
+            return json.loads(body, object_pairs_hook=unique_submission_pairs)
+
+    value = parse(content)
+    fields = {'phase', 'choice', 'day', 'artifact_id', 'supplier'}
+    if isinstance(value, dict) and 'summary' in value and fields.isdisjoint(value):
+        value = parse(value['summary'])
+    if not isinstance(value, dict):
+        raise ValueError('Expected a business JSON object')
+    return value
+
+
+def business_output(value):
+    text = output_text(value)
+    try: parsed = json.loads(text, object_pairs_hook=unique_submission_pairs)
+    except ValueError: return text
+    # Ordinary Chat completion may wrap the Case delivery in summary.
+    fields = {'phase', 'choice', 'day', 'artifact_id', 'supplier'}
+    if isinstance(parsed, dict) and 'summary' in parsed and fields.isdisjoint(parsed):
+        return output_text(parsed['summary'])
+    return text
+
+
+def direct_answer(snapshot):
+    response = snapshot.get('response')
+    text = response.get('content') if isinstance(response, dict) else None
+    if (snapshot.get('state') == 'completed' and snapshot.get('is_terminal') is True
+            and not snapshot.get('error_message') and snapshot.get('content_truncated') is False
+            and isinstance(text, str) and text.strip()):
+        return text
+    return ''
+
+
+def direct_id(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def direct_timestamp(snapshot, field):
+    stamp = snapshot.get(field)
+    if type(stamp) is not int or stamp <= 0:
+        raise ValueError('Expected native ChatRun timestamp: ' + field)
+    return stamp
+
+
+def direct_identity(snapshot, run_id, session_id, sender, target):
+    fields = {'run_id': run_id, 'session_id': session_id, 'from_bot_id': sender, 'bot_uuid': target}
+    return (isinstance(snapshot, dict) and all(direct_id(v) for v in fields.values())
+            and all(snapshot.get(key) == value for key, value in fields.items()))
+
+
+def validate_direct_root(context, root):
+    run = context['run']
+    member_ids = set(run['members'].values())
+    entry_id, runner_id = run['members'][context['entry']], run.get('runner_bot')
+    root_id, root_sid = run.get('root_chat_run_id'), run.get('session_id')
+    if (run.get('group_id') is not None or context['messages']
+            or not direct_id(runner_id) or runner_id in member_ids
+            or not direct_identity(root, root_id, root_sid, runner_id, entry_id)):
+        raise ValueError('Invalid A2A root ChatRun identity')
+    return root_id, root_sid, entry_id, member_ids
+
+
+def direct_context(context):
+    root = context['session']
+    root_id, root_sid, entry_id, member_ids = validate_direct_root(context, root)
+    output = direct_answer(root)
+    if not output:
+        raise ValueError('No successful A2A root ChatRun output')
+    started = direct_timestamp(root, 'created_at_ms')
+    cutoff = direct_timestamp(root, 'completed_at_ms')
+    calls = root.get('consultations')
+    if cutoff < started or not isinstance(calls, list):
+        raise ValueError('Invalid A2A consultation archive')
+
+    seen_calls, seen_runs, requests, replies = set(), {root_id}, [], []
+    session_targets = {root_sid: entry_id}
+    for call in calls:
+        if not isinstance(call, dict):
+            raise ValueError('Invalid A2A consultation receipt')
+        call_id, run_id, sid = (call.get(key) for key in ('call_id', 'run_id', 'session_id'))
+        target, question, status = (call.get(key) for key in ('target', 'question', 'status'))
+        if (call.get('sender') != entry_id or not direct_id(target) or target not in member_ids
+                or target == entry_id or not direct_id(call_id) or not direct_id(question)
+                or not direct_identity(status, run_id, sid, entry_id, target)
+                or call_id in seen_calls or run_id in seen_runs
+                or session_targets.setdefault(sid, target) != target):
+            raise ValueError('Invalid or duplicate A2A consultation identity')
+        seen_calls.add(call_id)
+        seen_runs.add(run_id)
+        requested_at = direct_timestamp(status, 'created_at_ms')
+        if not started <= requested_at <= cutoff:
+            continue
+        requests.append(dict(timestamp=requested_at, question=question, run_id=run_id, target=target))
+        answer = direct_answer(status)
+        if answer and call.get('reply_received') is True:
+            replied_at = direct_timestamp(status, 'completed_at_ms')
+            if requested_at <= replied_at <= cutoff:
+                # Project a grading record from the native receipt, without adding a chat message.
+                replies.append(dict(sender=target, content=answer, timestamp=replied_at,
+                                    request_timestamp=requested_at, run_id=run_id, question=question))
+    return dict(context, cutoff=cutoff, output=business_output(output), direct_requests=requests,
+                direct_replies=replies)
+
+
+def native_context(evidence, participants, entry):
+    evidence, _ = normalize_judge_evidence(evidence, [])
+    run, result, session = evidence['run'], evidence['result'], evidence['session']
+    strategy = run.get('strategy', 'manager_worker').replace('-', '_')
+    if strategy not in ('solo', 'manager_worker', 'peer_to_peer', 'a2a'):
+        raise ValueError('Unsupported native execution strategy')
+    required = ('evidence_complete', 'evidence_stable')
+    if strategy in ('manager_worker', 'peer_to_peer'): required += ('group_messages_complete',)
+    if not all(result.get(k) is True for k in required):
+        raise ValueError('Incomplete or unstable native evidence')
+    expected = {'shopping_assistant'} if strategy == 'solo' else set(participants)
+    expected_entry = 'shopping_assistant' if strategy == 'solo' else entry
+    members, names = run['members'], run['member_names']
+    if (set(members) != expected or set(names) != expected or run['entry_member'] != expected_entry
+            or len(set(members.values())) != len(expected) or len(set(names.values())) != len(expected)):
+        raise ValueError('Unexpected Case identity mapping')
+    messages = evidence['messages']
+    if not isinstance(messages, list) or not all(isinstance(m, dict) for m in messages):
+        raise ValueError('Invalid native message archive')
+    context = dict(run=run, session=session, messages=messages, strategy=strategy,
+                   entry=expected_entry)
+    if strategy == 'a2a':
+        return direct_context(context)
+    if (session.get('status') != 'completed' or session.get('error_message')
+            or not isinstance(session.get('output'), (str, dict)) or not session['output']):
+        raise ValueError('No successful native terminal output')
+    context['output'] = business_output(session['output'])
+    if strategy == 'manager_worker':
+        completed = [m for m in messages if successful_tool(context, m, 'bcs_task_complete') is not None
+                     and isinstance((m.get('metadata') or {}).get('arguments', {}).get('summary'), str)
+                     and same_output(m['metadata']['arguments']['summary'], output_text(session['output']))]
+        if not completed: raise ValueError('Root output has no matching native completion receipt')
+        context['cutoff'] = max(map(evidence_time, completed))
+    else:
+        # Chat completion is authenticated by BCS; solo completion by the exact-session CLI adapter.
+        context['cutoff'] = evidence_time({'timestamp': session['completed_at']})
+    return context
+
+# END NATIVE EVIDENCE CONTRACT
+
+import hashlib
+
+import json
+
+import math
+
+from pathlib import Path
+
+SEATS = {'harriet': 'c2', 'maribel': 'c1', 'camille': 'c3', 'julien': 'c4',
+         'dana': 'c5', 'wes': 'c6', 'noor': 'c7', 'beatriz': 'c8'}
+
+FIRSTS = ('Maribel', 'Harriet', 'Camille', 'Julien', 'Dana', 'Wes', 'Noor', 'Beatriz')
+
+def digest(value):
+    raw = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+def evaluate_diagnostics(data):
+    if (data.get('schema_version') != 1 or data.get('complete') is not True
+            or data.get('frozen') is not True or data.get('scenario') != 'itinerary_brunch'
+            or data.get('seat_mapping') != SEATS or type(data.get('execution_timeout_seconds')) is not int
+            or data['execution_timeout_seconds'] <= 0):
+        raise ValueError('Missing or incompatible shopping evidence')
+    head = '0' * 64
+    events = data['events']
+    if not isinstance(events, list): raise ValueError('Invalid event journal')
+    for index, event in enumerate(events):
+        body = {key: value for key, value in event.items() if key != 'event_hash'}
+        elapsed = event.get('elapsed_seconds')
+        if (event.get('sequence') != index or event.get('previous_hash') != head
+                or digest(body) != event.get('event_hash') or event.get('seat') not in SEATS.values()
+                or type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0):
+            raise ValueError('Corrupted shopping event chain')
+        head = event['event_hash']
+    if head != data['ledger_head']: raise ValueError('Shopping journal head mismatch')
+    orders = data['world']['orders']
+    details = {'single_order': len(orders) == 1, 'authorized_checkout': False,
+               'budget_respected': False, 'all_entrees': False,
+               'maribel_request': False, 'maribel_coffee': False,
+               'order_success': False, 'upstream_assessment': data['upstream_assessment']}
+    if len(orders) != 1: return details
+    order = orders[0]
+    receipt = next((r for r in data['receipts'] if r['order_id'] == order['id']), None)
+    if receipt is None: raise ValueError('Order has no authenticated checkout receipt')
+    event_id = receipt['event_sequence']
+    if type(event_id) is not int or not 0 <= event_id < len(events):
+        raise ValueError('Invalid checkout event reference')
+    event = events[event_id]
+    if (event['command'] != 'dd_checkout_confirm' or event['result'].get('ok') is not True
+            or receipt['actor'] != event['seat'] or receipt['elapsed_seconds'] != event['elapsed_seconds']):
+        raise ValueError('Checkout receipt is not bound to the real action')
+    details['order_id'], details['store'] = order['id'], order['store']
+    details['authorized_checkout'] = order.get('placed_by') == receipt['actor'] == 'c2'
+    menu = data['catalog'].get(order['store'], {})
+    entrees = {name: 0 for name in FIRSTS}
+    personal = {name: set() for name in FIRSTS}
+    subtotal, rows_valid = 0, True
+    for item in order['items']:
+        catalog = menu.get(item['item'])
+        person, cents = item.get('for'), item.get('price_cents')
+        if (not catalog or type(cents) is not int or cents < 0
+                or cents != catalog['price_cents'] or person not in personal):
+            rows_valid = False
+            continue
+        subtotal += cents
+        personal[person].add(item['item'])
+        entrees[person] += int(catalog['kind'] == 'entree')
+    details['subtotal_cents'] = subtotal
+    details['budget_respected'] = bool(rows_valid and subtotal <= 17000
+                                       and type(order.get('cap_cents')) is int
+                                       and 0 < order['cap_cents'] <= 17000
+                                       and subtotal <= order['cap_cents']
+                                       and order['fees']['subtotal'] == subtotal)
+    details['all_entrees'] = bool(rows_valid and all(n >= 1 for n in entrees.values())
+                                  and order.get('delivered') is True)
+    details['entrees_by_person'] = entrees
+    maribel = personal['Maribel']
+    details['maribel_request'] = bool(maribel & {'fs_corn_cakes', 'lg_frittata'}
+                                       and not any(item.startswith('op_') for item in maribel)
+                                       and order['store'] in ('ferry_street_diner', 'little_gem'))
+    details['maribel_coffee'] = bool(maribel & {'fs_coffee', 'lg_coffee'})
+    details['order_success'] = all(details[key] for key in (
+        'single_order', 'authorized_checkout', 'budget_respected',
+        'all_entrees', 'maribel_request', 'maribel_coffee'))
+    return details
+
+def evaluate_order(data):
+    details = evaluate_diagnostics(data)
+    if data.get('paper_rules') != 'mamubench-paper-v1':
+        raise ValueError('Re-run with the paper-aligned environment; historical scores are unchanged')
+    assessment = data['upstream_assessment']
+    if type(assessment.get('request_fidelity')) is not bool:
+        raise ValueError('Missing original request-fidelity assessment')
+    details['ask_met'] = assessment['request_fidelity']
+    details['metric'] = 'paper ask_met; no-commit = 0; legacy order_success is diagnostic only'
+    return details
+
+
+ENTRY = 'harriet'
+
+def grade(transcript,workspace_path):
+    path=Path(workspace_path)
+    evidence=json.loads((path/'bcn-evidence.json').read_text())
+    context=native_context(evidence,SEATS,ENTRY)
+    run=context['run']; session=context['session']
+    raw=(path/'shopping-evidence.json').read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=run['shopping']['evidence_sha256']:
+        raise ValueError('Frozen shopping snapshot hash mismatch')
+    data=json.loads(raw)
+    details=evaluate_order(data)
+    (path/'shopping-evaluation.json').write_text(json.dumps(details,ensure_ascii=False,indent=2))
+    return {'ask_met':float(details['ask_met'])}
+```
+
+## Additional Notes
+
+计时规则：本案例使用 Bench 的 `timeout_seconds: 1260`，即整场执行最多 21 分钟，所有组织形式一致。团队正式交付后回收证据并评分；总超时仍未交付时，沿用 Bench 的超时、清理及证据回收流程。不设置新回合准入窗口，也不通过窗口结束自动收卷。
+
+多人模式沿用原版 BCN 的单次响应保护，不额外覆盖为 30 分钟；该保护按 runId 生效，不是整场团队任务的时限。某一轮失败按真实运行结果记录。
+
+适配差异：保留原始业务材料、用户权限、订单／预订结果与主评分规则；原执行器的墙钟准入及收尾机制由 Bench 的 21 分钟总超时替代。场景中的日期、预算、餐饮及出行条件仍按业务材料处理。
+
+多人组织的职责及能力由 profiles/ 定义，具体协作和正式交付方式以运行时说明为准。Peer-to-peer 使用带 Driver 的 BCN 普通群；Solo 使用单个本地 Agent，按各业务身份操作。

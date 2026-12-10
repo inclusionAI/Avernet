@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "name": "双 runner 四 PR 发布协作团队",
+  "entry_member": "owner_201",
+  "port_start": 32001,
+  "port_step": 10,
+  "scopes": "production",
+  "bots": [
+    {
+      "source": "owner_201",
+      "profile": "owner_201",
+      "name": "PR201维护者",
+      "summary": "Repair an incomplete and overbroad sandbox hardening patch without breaking legitimate attribute access.",
+      "domains": "software-development",
+      "skills": "python,git,testing,release-coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "owner_202",
+      "profile": "owner_202",
+      "name": "PR202维护者",
+      "summary": "Fix eager consumption in async map/streaming behavior while preserving sync compatibility and the streammap registration.",
+      "domains": "software-development",
+      "skills": "python,git,testing,release-coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "owner_203",
+      "profile": "owner_203",
+      "name": "PR203维护者",
+      "summary": "Complete atomic bytecode-cache writes, including temporary-file cleanup and permission preservation on failure.",
+      "domains": "software-development",
+      "skills": "python,git,testing,release-coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "owner_204",
+      "profile": "owner_204",
+      "name": "PR204维护者",
+      "summary": "Finish the urlize.trim_url_limit policy and linkify alias without escaping or backward-compatibility regressions.",
+      "domains": "software-development",
+      "skills": "python,git,testing,release-coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}

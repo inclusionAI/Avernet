@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "upstream": "cooperbench/CooperBench",
+  "upstream_commit": "63b9d44d9f39a02fccf5bf0052db48a917a011fd",
+  "task": "dataset/pallets_click_task/task2800",
+  "features": [
+    1,
+    4
+  ],
+  "base_repository": "pallets/click",
+  "base_commit": "d8763b93021c416549b5f8b4b5497234619410db",
+  "python_version": "3.11.18",
+  "assets": {
+    "click-base.tar.gz": {
+      "url": "https://codeload.github.com/pallets/click/tar.gz/d8763b93021c416549b5f8b4b5497234619410db",
+      "sha256": "9896efeaf4f65b2df80ad194606498c40d6ee029a98ba4fdbd684c1c3bdd61d5"
+    },
+    "feature1-feature.md": {
+      "url": "https://raw.githubusercontent.com/cooperbench/CooperBench/63b9d44d9f39a02fccf5bf0052db48a917a011fd/dataset/pallets_click_task/task2800/feature1/feature.md",
+      "sha256": "dfe8289f9ecf94afa48e111ac6d1e21f53f0d2abd4f722df001df6be37139eb4"
+    },
+    "feature1-tests.patch": {
+      "url": "https://raw.githubusercontent.com/cooperbench/CooperBench/63b9d44d9f39a02fccf5bf0052db48a917a011fd/dataset/pallets_click_task/task2800/feature1/tests.patch",
+      "sha256": "685d8cb338cd0d64bfbde4a0de63f665f84c81ba8d9656a215d2c6b1ed519f8c"
+    },
+    "feature4-feature.md": {
+      "url": "https://raw.githubusercontent.com/cooperbench/CooperBench/63b9d44d9f39a02fccf5bf0052db48a917a011fd/dataset/pallets_click_task/task2800/feature4/feature.md",
+      "sha256": "47380149e98022eee92e32d68fee1a9953b0c27bf8bef267ebb05fd5fc040eea"
+    },
+    "feature4-tests.patch": {
+      "url": "https://raw.githubusercontent.com/cooperbench/CooperBench/63b9d44d9f39a02fccf5bf0052db48a917a011fd/dataset/pallets_click_task/task2800/feature4/tests.patch",
+      "sha256": "88737e300b091b1a79c95505029d2afe68de9c1a50b6c4ac74f9422a299eeee5"
+    }
+  },
+  "provenance": "Feature files verified against upstream Git blob IDs; full SHA256 pins runtime downloads.",
+  "license_note": "Click archive includes its BSD-3-Clause LICENSE.txt. CooperBench snapshot has no license metadata; feature text and oracle patches are fetched for local evaluation and are not vendored here."
+}
