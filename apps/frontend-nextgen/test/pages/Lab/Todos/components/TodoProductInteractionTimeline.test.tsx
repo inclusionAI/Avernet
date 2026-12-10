@@ -222,6 +222,34 @@ describe('TodoProductInteractionTimelineView', () => {
     );
   });
 
+  it('轮询刷新产物列表时保留已打开的预览并提示产物不可用', async () => {
+    const onReadArtifact = jest.fn().mockResolvedValue(new Blob(['# 分析报告']));
+    const timelineWithArtifactId: TodoProductInteractionTimeline = {
+      ...timeline,
+      events: timeline.events.map((event) =>
+        event.eventId === 'artifact-created'
+          ? { ...event, artifactId: fileArtifact.artifactId }
+          : event,
+      ),
+    };
+    const view = render(
+      renderTimeline(timelineWithArtifactId, { artifacts: [fileArtifact], onReadArtifact }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '预览' }));
+    await waitFor(() =>
+      expect(onReadArtifact).toHaveBeenCalledWith(fileArtifact.artifactId, 'inline'),
+    );
+
+    view.rerender(
+      renderTimeline(timelineWithArtifactId, { artifacts: [], onReadArtifact }),
+    );
+
+    expect(screen.getByRole('button', { name: /关闭文件预览/ })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('产物暂不可用');
+    expect(onReadArtifact).toHaveBeenCalledTimes(1);
+  });
+
   it('自动门禁调整以待办助手会话合并展示并承接新一轮执行', () => {
     const gateFailureInteraction: TodoProductInteraction = {
       interactionId: 'gate-failure-interaction',

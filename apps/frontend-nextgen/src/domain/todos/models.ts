@@ -192,6 +192,10 @@ interface TodoArtifactBase {
   artifactName: string;
   createdAt: string;
   stageCode?: string;
+  /** 后端可选返回的内容版本；缺省时由前端按产物元数据判断是否变化。 */
+  contentVersion?: string | number | null;
+  /** 后端可选返回的可用性；缺省视为 available，用于禁用/提示失效产物。 */
+  availability?: 'available' | 'deleted' | 'expired' | 'inaccessible' | string | null;
 }
 
 export type TodoArtifact =

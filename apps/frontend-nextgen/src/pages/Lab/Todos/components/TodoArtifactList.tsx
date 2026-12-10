@@ -1,10 +1,14 @@
 import { Button, Card, Empty, Spin } from '@/components/ui';
 import type { TodoArtifact, TodoStageProgress } from '@/domain/todos/models';
 import { ChevronDown, ChevronRight, Code2, Download, ExternalLink, Eye, File, FileText, Link2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { getPreviewKind } from '@/services/workspace/sessionFileUtils';
 import { TodoFilePreviewModal } from './TodoFilePreviewModal';
-import type { TodoFileArtifact } from './useTodoFilePreview';
+import {
+  isTodoFileArtifactUnavailable,
+  sameTodoFileArtifact,
+  type TodoFileArtifact,
+} from './useTodoFilePreview';
 
 interface TodoArtifactListProps {
   artifacts: TodoArtifact[];
@@ -255,9 +259,41 @@ export function TodoArtifactList({
 }: TodoArtifactListProps) {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [previewArtifactId, setPreviewArtifactId] = useState<string | null>(null);
+  // 预览持有打开时的产物快照，不随轮询替换的 artifacts 数组重算，避免窗口被重置或关闭。
+  const [previewArtifact, setPreviewArtifact] = useState<TodoFileArtifact | null>(null);
+  const [previewUnavailable, setPreviewUnavailable] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const artifactGroups = buildArtifactGroups(artifacts, stages);
+  const previewArtifactId = previewArtifact?.artifactId ?? null;
+
+  useEffect(() => {
+    if (!previewArtifact) return;
+    const latest = artifacts.find(
+      (artifact): artifact is TodoFileArtifact =>
+        artifact.kind === 'file' && artifact.artifactId === previewArtifact.artifactId,
+    );
+    if (!latest) {
+      // 轮询暂时没带回该产物时保留窗口与已加载内容，只在窗口内提示，不关闭预览。
+      setPreviewUnavailable(true);
+      return;
+    }
+    setPreviewUnavailable(isTodoFileArtifactUnavailable(latest));
+    setPreviewArtifact((current) => (current && sameTodoFileArtifact(current, latest) ? current : latest));
+  }, [artifacts, previewArtifact]);
+
+  const openPreview = (artifactId: string) => {
+    const artifact = artifacts.find(
+      (item): item is TodoFileArtifact => item.kind === 'file' && item.artifactId === artifactId,
+    );
+    if (!artifact) return;
+    setPreviewArtifact(artifact);
+    setPreviewUnavailable(false);
+  };
+
+  const closePreview = () => {
+    setPreviewArtifact(null);
+    setPreviewUnavailable(false);
+  };
 
   const handleFile = async (artifact: TodoFileArtifact, disposition: 'inline' | 'attachment') => {
     const actionKey = `${artifact.artifactId}:${disposition}`;
@@ -275,12 +311,11 @@ export function TodoArtifactList({
     }
   };
 
+  let content: ReactNode;
   if (loading && artifacts.length === 0) {
-    return <Spin tip="加载产物中…" className="py-12" />;
-  }
-
-  if (error && artifacts.length === 0) {
-    return (
+    content = <Spin tip="加载产物中…" className="py-12" />;
+  } else if (error && artifacts.length === 0) {
+    content = (
       <Empty
         compact
         title="产物加载失败"
@@ -294,76 +329,77 @@ export function TodoArtifactList({
         }
       />
     );
-  }
+  } else if (artifacts.length === 0) {
+    content = <Empty compact title="暂无产物" description="Bot 输出的文本、文件、链接和代码会汇总在这里。" />;
+  } else {
+    content = (
+      <>
+        {error ? (
+          <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+            {error}
+          </div>
+        ) : null}
+        {actionError ? (
+          <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+            {actionError}
+          </div>
+        ) : null}
 
-  if (artifacts.length === 0) {
-    return <Empty compact title="暂无产物" description="Bot 输出的文本、文件、链接和代码会汇总在这里。" />;
+        {artifactGroups.map((group) => {
+          const collapsed = collapsedGroups[group.id] ?? false;
+          return (
+            <Card key={group.id} className="overflow-hidden rounded-xl border-border shadow-none">
+              <Button
+                type="button"
+                variant="ghost"
+                className="flex h-auto w-full items-center gap-2 rounded-none border-0 px-3 py-2 text-left hover:bg-muted/30"
+                aria-label={`${collapsed ? '展开' : '收起'}${group.title}`}
+                aria-expanded={!collapsed}
+                onClick={() =>
+                  setCollapsedGroups((current) => ({ ...current, [group.id]: !collapsed }))
+                }
+              >
+                {collapsed ? (
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                ) : (
+                  <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                )}
+                <span className="min-w-0 break-words text-sm font-medium text-foreground">{group.title}</span>
+                <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                  {group.artifacts.length} 个产物
+                </span>
+              </Button>
+              {collapsed ? null : (
+                <div className="border-t border-border px-3 py-3">
+                  <div className="space-y-3">
+                    {group.artifacts.map((artifact) => (
+                      <TodoArtifactItem
+                        key={artifact.artifactId}
+                        artifact={artifact}
+                        previewArtifactId={previewArtifactId}
+                        busyAction={busyAction}
+                        onPreview={openPreview}
+                        onDownload={(fileArtifact, disposition) => void handleFile(fileArtifact, disposition)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </Card>
+          );
+        })}
+      </>
+    );
   }
 
   return (
     <section role="region" aria-label="待办产物" className="space-y-3">
-      {error ? (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-          {error}
-        </div>
-      ) : null}
-      {actionError ? (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-          {actionError}
-        </div>
-      ) : null}
-
-      {artifactGroups.map((group) => {
-        const collapsed = collapsedGroups[group.id] ?? false;
-        return (
-          <Card key={group.id} className="overflow-hidden rounded-xl border-border shadow-none">
-            <Button
-              type="button"
-              variant="ghost"
-              className="flex h-auto w-full items-center gap-2 rounded-none border-0 px-3 py-2 text-left hover:bg-muted/30"
-              aria-label={`${collapsed ? '展开' : '收起'}${group.title}`}
-              aria-expanded={!collapsed}
-              onClick={() =>
-                setCollapsedGroups((current) => ({ ...current, [group.id]: !collapsed }))
-              }
-            >
-              {collapsed ? (
-                <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              ) : (
-                <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              )}
-              <span className="min-w-0 break-words text-sm font-medium text-foreground">{group.title}</span>
-              <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                {group.artifacts.length} 个产物
-              </span>
-            </Button>
-            {collapsed ? null : (
-              <div className="border-t border-border px-3 py-3">
-                <div className="space-y-3">
-                  {group.artifacts.map((artifact) => (
-                    <TodoArtifactItem
-                      key={artifact.artifactId}
-                      artifact={artifact}
-                      previewArtifactId={previewArtifactId}
-                      busyAction={busyAction}
-                      onPreview={setPreviewArtifactId}
-                      onDownload={(fileArtifact, disposition) => void handleFile(fileArtifact, disposition)}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-          </Card>
-        );
-      })}
+      {content}
       <TodoFilePreviewModal
-        artifact={
-          artifacts.find(
-            (artifact): artifact is TodoFileArtifact =>
-              artifact.kind === 'file' && artifact.artifactId === previewArtifactId,
-          ) ?? null
-        }
-        onOpenChange={() => setPreviewArtifactId(null)}
+        artifact={previewArtifact}
+        unavailable={previewUnavailable}
+        onRetry={onRetry ? () => void onRetry() : undefined}
+        onOpenChange={closePreview}
         onDownload={(artifact) => void handleFile(artifact, 'attachment')}
         readArtifact={onReadFile}
       />
