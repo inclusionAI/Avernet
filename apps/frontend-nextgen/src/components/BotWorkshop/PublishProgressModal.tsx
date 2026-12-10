@@ -2,9 +2,11 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Modal, ModalContent, ModalHeader, ModalTitle } from '@/components/ui/Modal';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
+import { restartPublishStageOf } from '@/domain/botWorkshop';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import type { BotDomain } from '@/services/botWorkshop';
 import { useCallback, useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import { PublishProgressSection } from './PublishProgressSection';
 
 function formatTime(value?: string): string | null {
@@ -38,6 +40,7 @@ export function PublishProgressModal({
   internalStatus: internalStatusProp,
   userId,
   onRollbackSuccess,
+  onRestartPublish,
   onClose,
 }: {
   bot?: BotDomain;
@@ -53,6 +56,9 @@ export function PublishProgressModal({
   /** Invoked after a rollback is accepted (202); the modal closes and the caller
    *  refreshes the page/list so the restored version's deploy progress is visible. */
   onRollbackSuccess?: () => void;
+  /** Invoked after 重新发布 is submitted; the modal closes and the caller refreshes
+   *  so the 部署中 status (parked by the backend) shows on the bot row. */
+  onRestartPublish?: () => void;
   onClose: () => void;
 }) {
   // After a rollback the poll target is the restored previous version; until
@@ -76,6 +82,7 @@ export function PublishProgressModal({
     { canRollback: boolean; targetVersion?: number; reason?: string } | undefined
   >();
   const [rollbackPending, setRollbackPending] = useState(false);
+  const [restartPending, setRestartPending] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [rollbackError, setRollbackError] = useState<string | undefined>();
   const handleProgress = useCallback(
@@ -184,6 +191,36 @@ export function PublishProgressModal({
     (isFormalRunning && progressStatus === 'SUCCESS') ||
     (isFailedRollback && progressStatus === 'FAILED' && rollbackEligible);
   const rollbackDisabledReason = canRollback?.reason;
+  // 重新发布 lives in the 查看发布单 modal, ahead of 回滚. Enabling mirrors the
+  // publication-menu gating: backend _actions emits restart_publish only for
+  // SUCCESS/VALIDATING (a stable terminal — not mid-deploy *_PUB, not FAILED),
+  // plus teclaw is unsupported and an explicit bot.actions grant is required.
+  // Blue text always; bold only when the button is clickable (enabled).
+  const restartStage = bot ? restartPublishStageOf(bot.lifecycle) : undefined;
+  const restartPublishGranted = Boolean(bot?.actions.includes('restart_publish'));
+  const teclawRestartUnsupported = bot?.runtime?.engine === 'teclaw';
+  const stableRestartable = isFormalRunning || statusLower === 'validating';
+  const showRestartPublishButton = stableRestartable && Boolean(restartStage) && !teclawRestartUnsupported;
+  const restartPublishEnabled = showRestartPublishButton && restartPublishGranted && !restartPending;
+  const restartPublishDisabledReason = teclawRestartUnsupported
+    ? 'TeClaw 暂不支持重启操作'
+    : !restartPublishGranted
+    ? '当前用户无重新发布权限'
+    : undefined;
+  const submitRestartPublish = async () => {
+    if (!bot || !restartStage || !restartPublishEnabled) return;
+    setRestartPending(true);
+    try {
+      await botEditorService.restartLifecycle(bot.id, restartStage, bot.ownerId);
+      toast.success('重新发布请求已提交');
+      onClose();
+      onRestartPublish?.();
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : '重新发布失败，请稍后重试');
+    } finally {
+      setRestartPending(false);
+    }
+  };
   return (
     <Modal open={Boolean(bot)} onOpenChange={(open) => { if (!open) onClose(); }}>
       <ModalContent size="xl" className="max-h-[85vh] max-w-[720px] p-0">
@@ -219,38 +256,66 @@ export function PublishProgressModal({
               publicationId={polledPublicationId}
               onProgress={handleProgress}
               rollbackSlot={
-                showRollbackButton ? (
-                  <TooltipProvider>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        {/* span wrapper so the tooltip fires on a disabled button
-                            (disabled buttons swallow pointer events in some browsers). */}
-                        <span
-                          tabIndex={canRollback === undefined || !rollbackEligible ? 0 : undefined}
-                        >
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="min-w-[64px] justify-center font-bold text-destructive hover:text-destructive"
-                            disabled={!rollbackEligible || rollbackPending}
-                            onClick={() => {
-                              setRollbackError(undefined);
-                              setConfirmOpen(true);
-                            }}
-                          >
-                            回滚
-                          </Button>
-                        </span>
-                      </TooltipTrigger>
-                      {canRollback === undefined ? (
-                        <TooltipContent>正在检查是否可回滚…</TooltipContent>
-                      ) : !rollbackEligible ? (
-                        <TooltipContent>
-                          {rollbackDisabledReason || '当前版本不可回滚'}
-                        </TooltipContent>
-                      ) : null}
-                    </Tooltip>
-                  </TooltipProvider>
+                showRestartPublishButton || showRollbackButton ? (
+                  <div className="flex items-center justify-end gap-2">
+                    {showRestartPublishButton ? (
+                      <TooltipProvider>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span tabIndex={restartPublishEnabled ? undefined : 0}>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className={`min-w-[64px] justify-center text-blue-600 hover:text-blue-600 ${
+                                  restartPublishEnabled ? 'font-bold' : ''
+                                }`}
+                                disabled={!restartPublishEnabled}
+                                onClick={() => void submitRestartPublish()}
+                              >
+                                重新发布
+                              </Button>
+                            </span>
+                          </TooltipTrigger>
+                          {restartPublishDisabledReason ? (
+                            <TooltipContent>{restartPublishDisabledReason}</TooltipContent>
+                          ) : null}
+                        </Tooltip>
+                      </TooltipProvider>
+                    ) : null}
+                    {showRollbackButton ? (
+                      <TooltipProvider>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            {/* span wrapper so the tooltip fires on a disabled button
+                                (disabled buttons swallow pointer events in some browsers). */}
+                            <span
+                              tabIndex={canRollback === undefined || !rollbackEligible ? 0 : undefined}
+                            >
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="min-w-[64px] justify-center font-bold text-destructive hover:text-destructive"
+                                disabled={!rollbackEligible || rollbackPending}
+                                onClick={() => {
+                                  setRollbackError(undefined);
+                                  setConfirmOpen(true);
+                                }}
+                              >
+                                回滚
+                              </Button>
+                            </span>
+                          </TooltipTrigger>
+                          {canRollback === undefined ? (
+                            <TooltipContent>正在检查是否可回滚…</TooltipContent>
+                          ) : !rollbackEligible ? (
+                            <TooltipContent>
+                              {rollbackDisabledReason || '当前版本不可回滚'}
+                            </TooltipContent>
+                          ) : null}
+                        </Tooltip>
+                      </TooltipProvider>
+                    ) : null}
+                  </div>
                 ) : null
               }
             />
