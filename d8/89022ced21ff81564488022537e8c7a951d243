@@ -1,0 +1,161 @@
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/accs_registry_sync.py
+  s_c6630997e303f4::t_b1e314035f7226 1-150
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/extension.py
+  s_c6630997e303f4::t_5f2ad4013803d1 103,112-114,426-439
+apps/backend/src/agentclaw/corp/core/bot_self_heal/README.md
+  s_c6630997e303f4::t_510d53325e88ae 33-34
+apps/backend/src/agentclaw/corp/core/bot_self_heal/restart_attempt_repository.py
+  s_c6630997e303f4::t_b909ae118688c6 1-35
+apps/backend/src/agentclaw/corp/core/bot_self_heal/restart_ledger.py
+  s_c6630997e303f4::t_845bbf465a2311 1-66
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/app_services.py
+  s_c6630997e303f4::t_763f6bbe2bc706 12-14,127,140
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/bot_self_heal.py
+  s_c6630997e303f4::t_dfc4345575d6af 22,29,36
+apps/backend/src/agentclaw/corp/plugins/prod/bot_self_heal_bot_restart.py
+  s_c6630997e303f4::t_5d5b64bb275f87 14-15
+apps/backend/src/agentclaw/corp/plugins/prod/bot_self_heal_restart.py
+  s_c6630997e303f4::t_8cdfda19759674 11-12
+apps/backend/src/agentclaw/corp/plugins/prod/bot_self_heal_restart_attempt_repository.py
+  s_c6630997e303f4::t_06965f81969d6d 1,9-10,26-28,30-32,34,39-41,43-44,51,61,75-77,79,89-91,98-101,107-109,111-113
+apps/backend/tests/corp/core/bot_self_heal/test_bot_restart.py
+  s_c6630997e303f4::t_5e04f4a3e75c62 9
+apps/backend/tests/corp/core/bot_self_heal/test_online_restart.py
+  s_c6630997e303f4::t_89e25c14476d8b 6
+apps/backend/tests/corp/core/bot_self_heal/test_restart_ledger.py
+  s_c6630997e303f4::t_b502a4547e47a5 19-20,22,40-43,154,277,311,331-360
+apps/backend/tests/corp/core/test_quality_accs_registry_sync.py
+  s_c6630997e303f4::t_3c049c3a41fe6d 1-141
+apps/backend/tests/corp/core/test_quality_bot_extension_di.py
+  s_c6630997e303f4::t_85e388e696b3b9 47-55
+apps/evolverun/clawweb/.aci.yml
+  s_c6630997e303f4::t_de1766817f1d9f 2,18
+apps/evolverun/clawweb/README.md
+  s_c6630997e303f4::t_7f201cfa6c98b2 29
+apps/evolverun/clawweb/docs/workflow-management-browser.md
+  s_c6630997e303f4::t_29ab990fe2144b 1-75
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/abnormal-runs-logging.test.ts
+  s_c6630997e303f4::t_1b4ad18c11dc87 90-92
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/abnormal-runs-mount.test.ts
+  s_c6630997e303f4::t_a75e77cc79dbef 101-102,105
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/approval-workbench-mount.test.ts
+  s_c6630997e303f4::t_c7a2ad90370b4b 60
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/callback-compensation-composition.test.ts
+  s_c6630997e303f4::t_16cb6d8c77d646 69,78-83,87,100-102
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-composition.test.ts
+  s_c6630997e303f4::t_d40a6605f163ce 14,27,93,189,203
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/editor-deploy-transport.test.ts
+  s_c6630997e303f4::t_0dde7039bab6a4 57
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/editor-draft-host.test.ts
+  s_c6630997e303f4::t_a207a166d16441 116,119-121
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/editor-save-first-draft-host.test.ts
+  s_c6630997e303f4::t_5d83b383a54900 55
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/executable-workflows-mount.test.ts
+  s_c6630997e303f4::t_4ee4f58013cc88 1-175
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/health.test.ts
+  s_c6630997e303f4::t_c200e37366e54a 186-187
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-scripts-origin.test.ts
+  s_c6630997e303f4::t_483f22127ca299 11,61
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-scripts.test.ts
+  s_c6630997e303f4::t_6c2305df1d520c 53-57
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-version-logging.test.ts
+  s_c6630997e303f4::t_fc80e5800fbbf3 77-78,83
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-version-security.test.ts
+  s_c6630997e303f4::t_dfcd5b89d5cfa1 34
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/recovery-bot-scope.test.ts
+  s_c6630997e303f4::t_270cc4e4da15bc 21,29-32
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-launch-evidence-wiring.test.ts
+  s_c6630997e303f4::t_014cf5b45909ae 38
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/space-workflow-bots.test.ts
+  s_c6630997e303f4::t_5ee0bd7eb13c3d 1-330
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/space-workflows-mount.test.ts
+  s_c6630997e303f4::t_5bcb832459a2c8 1-356
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/teamclaw-bots.test.ts
+  s_c6630997e303f4::t_d10d9761fcc95c 175,178,198
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/teamclaw-spaces.test.ts
+  s_c6630997e303f4::t_b5f8e706923509 23-24,28-29,40-43,45-56,72-117,153-157,167-175
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/unified-save-host.test.ts
+  s_c6630997e303f4::t_6cb9a1b6977063 218
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-ai-draft-runtime.test.ts
+  s_c6630997e303f4::t_efbbcfadb7ea75 177-179
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-management-browser.test.ts
+  s_c6630997e303f4::t_270d216c75618d 1-481
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/executable-workflows-host.ts
+  s_c6630997e303f4::t_a6f3e21b234093 1-193
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  s_c6630997e303f4::t_55c59f25a1f4dc 17-19,87,92,103,323,491,510-511,515,519,531-532,545,556-560,583,594,946
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/services/space-workflow-bots.ts
+  s_c6630997e303f4::t_54f0aa6ac04103 1-68
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/services/teamclaw-spaces.ts
+  s_c6630997e303f4::t_573fa11a9de55a 21-23,26,32,35-41,52
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/space-workflows-mount.ts
+  s_c6630997e303f4::t_2938f10c4b3ce3 1-25
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-browser-reads.ts
+  s_c6630997e303f4::t_0560dcd62c4813 9,60
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-management-browser.ts
+  s_c6630997e303f4::t_5bc3bbc8f564da 1-303
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-routes-mount.ts
+  s_c6630997e303f4::t_59dd6cce1aa22a 1-79
+apps/evolverun/clawweb/internal/configs/application-pre.yaml
+  s_c6630997e303f4::t_e2d39eee0be5a2 26-30
+apps/evolverun/clawweb/internal/configs/application-prod.yaml
+  s_c6630997e303f4::t_6ff9345dc890f3 23-27
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/auth-executable-login.test.ts
+  s_c6630997e303f4::t_bcb80be50cc221 1-145
+apps/evolverun/clawweb/internal/modules/archive/server/routes/auth.ts
+  s_c6630997e303f4::t_986b8e4f33d26c 29-35,176-178,181-183,185-186,211-213,216-219,221,260-286
+apps/evolverun/clawweb/package-lock.json
+  s_c6630997e303f4::t_570e9af3006daa 41,290,292,1712-1752,4176-4277,4288-4324,4354-4383,4467-4488,4523-4528,4643-4651,4658-4674,4725-4742,4820-4831,5002-5030,5081-5086,5297-5335,5533-5583,5593-5598,5689-5692,5694-5698,5700-5730,5825-5833,5939-6024,6062-6096,6823-6868,6931-6949,6989-7001,7167-7181,7235-7240,7256-7271,7281-7312,7322-7330,7393-7409,7497-7512,7531-7542,7553-7579,7592-7606,8004-8014,8033-8055,8089-8167,8174-8206,8217-8231,8251-8265,8275-8293,8317-8356,8388-8465,8477-8534,8755-8766,9051-9056,9085-9163,10450-10458,10480-10508,10588-10605,10724-10732,10861-10869,11251-11286,11301-11342,11442-11503,11610-11634,11655-11693,11787-11843,12101-12113,12213-12269,12609-12617,12659-12677,12802-12874,12881-12902,12950-12967,13082-13099,13224-13236,13973-14063,14391-14488
+apps/evolverun/clawweb/package.json
+  s_c6630997e303f4::t_3ae820ca39acd7 32-36
+apps/evolverun/clawweb/scripts/ci/README.md
+  s_c6630997e303f4::t_ef477732e95c22 8-11,63-66
+apps/evolverun/clawweb/scripts/ci/checkout_external_ref.sh
+  s_c6630997e303f4::t_534a68b70f2777 6,10,30,34,91-104,145-172
+apps/evolverun/clawweb/scripts/ci/pair_task_escort_runtime.sh
+  s_c6630997e303f4::t_2b897cc0c56549 1-6
+apps/evolverun/clawweb/scripts/ci/test_clawweb_ci.sh
+  s_c6630997e303f4::t_41965759566835 11-13,23
+apps/evolverun/clawweb/scripts/ci/tests/callback-compensation-contract.test.mjs
+  s_c6630997e303f4::t_5d1c3992b6431c 33-37,97-111,135,143-159
+apps/evolverun/clawweb/scripts/ci/tests/ci-ref-selection.test.mjs
+  s_c6630997e303f4::t_a3074ece8fafb9 3,14,16,33-34,56,65-68,71,107,117,120-123,129,137,139,164-187
+apps/evolverun/clawweb/scripts/ci/tests/editor-draft-contract.test.mjs
+  s_c6630997e303f4::t_0534bfe381bc69 17,38,42-43,55,71,76
+apps/evolverun/clawweb/scripts/ci/tests/run-recovery-contract.test.mjs
+  s_c6630997e303f4::t_010c42efce7bdf 129
+apps/evolverun/clawweb/scripts/ci/verify_clawweb_workspace.mjs
+  s_c6630997e303f4::t_748aa366fb76ec 116,123,127-129,182,185-212,215-222,350-365,369
+apps/frontend-nextgen/scripts/public-tests.list
+  s_c6630997e303f4::t_3b0cfc999025df 140-144,326,333-334,338,340,342,347,457-458,478,480
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useConversationDirectory.test.tsx
+  s_c6630997e303f4::t_7dbcfeb3748f61 3,28-32,75,188-221
+devops/pipeline/PRChecker.aci.yml
+  s_c6630997e303f4::t_26a0ee0a37567e 524,526
+submodules/avernet
+  s_d23d2dd74fff18::t_ac1d2fb7392bf3 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d889022ced21ff81564488022537e8c7a951d243",
+  "prompts": {},
+  "sessions": {
+    "s_c6630997e303f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2538e-30da-7161-9846-ab27e81a15bb",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    },
+    "s_d23d2dd74fff18": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a13a79-4a70-7a40-84da-33a34fa4f69f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}
