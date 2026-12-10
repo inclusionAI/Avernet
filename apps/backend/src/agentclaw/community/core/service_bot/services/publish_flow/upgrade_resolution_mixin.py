@@ -190,6 +190,7 @@ class UpgradeResolutionMixin:
         """
         from agentclaw.community.core.service_bot.services.lossless_release_routing import (
             LOSSLESS_RELEASE_KEY,
+            is_partial_switch,
             select_routed_binding,
         )
 
@@ -199,6 +200,19 @@ class UpgradeResolutionMixin:
             old_bot_uuid = state.get("old_bot_uuid")
             old_binding_id = state.get("old_binding_id")
             if old_bot_uuid and old_binding_id:
+                # The recorded target was resolved once, but its bot could have
+                # been retired since (e.g. a predecessor rollback/finalize). A
+                # binding row alone is not proof of liveness, so re-check before
+                # routing a new release's traffic at it (P1 review finding).
+                if self._lossless_bot_is_gone(str(old_bot_uuid)):
+                    logger.warning(
+                        "[PublishFlowService._resolve_lossless_old_target] "
+                        "recorded lossless old bot is gone: "
+                        "publish_id=%s, bot_uuid=%s",
+                        getattr(publish_record, "id", None),
+                        old_bot_uuid,
+                    )
+                    return None, None
                 return old_bot_uuid, int(old_binding_id)
 
         last_pub_id = publish_record.last_pub_id
@@ -212,6 +226,31 @@ class UpgradeResolutionMixin:
         last_ext = last_publish.ext or {}
         last_state = last_ext.get(LOSSLESS_RELEASE_KEY)
         if isinstance(last_state, dict) and last_state.get("enabled"):
+            # A predecessor that is mid cut-over (0 < traffic < 100) has no
+            # single live version: both bots are serving. Deriving an old target
+            # from it would pick whichever side ``select_routed_binding`` happens
+            # to return for ``traffic_key=None`` (the new side), silently
+            # treating a partial canary as a full cut-over and bypassing the
+            # remaining observation stages. Fail closed instead: the operator
+            # must finalize or roll back the predecessor first (P1 review).
+            if is_partial_switch(last_state):
+                logger.warning(
+                    "[PublishFlowService._resolve_lossless_old_target] "
+                    "previous lossless publish is still switching traffic; "
+                    "refusing to chain a new release from a partial cut-over: "
+                    "publish_id=%s, last_pub_id=%s, state=%s, percent=%s",
+                    getattr(publish_record, "id", None),
+                    last_pub_id,
+                    last_state.get("state"),
+                    last_state.get("traffic_percent"),
+                )
+                raise PublishFlowServiceError(
+                    "previous lossless release is still switching traffic "
+                    f"(percent={last_state.get('traffic_percent')}); finalize or "
+                    "roll it back before starting another lossless release: "
+                    f"publish_id={getattr(publish_record, 'id', None)}, "
+                    f"last_pub_id={last_pub_id}"
+                )
             # The predecessor was a lossless release. Reuse the same routing
             # rule the connection resolver applies so we shift from whichever
             # version is *actually serving*: rolled_back/ready/releasing ->

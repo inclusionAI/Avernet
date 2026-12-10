@@ -15,6 +15,7 @@ from agentclaw.community.core.service_bot.services.lossless_release_routing impo
     STATE_RETIRED,
     STATE_ROLLED_BACK,
     STATE_SWITCHED,
+    STATE_SWITCHING,
     build_lossless_state,
     normalize_stages,
     select_routed_binding,
@@ -263,6 +264,48 @@ def test_lossless_old_target_rejects_destroyed_routed_binding():
     assert facade._resolve_lossless_old_target(record) == (None, None)
 
 
+@pytest.mark.parametrize("percent", [1, 10, 50, 99])
+def test_lossless_old_target_fails_closed_on_partial_switch(percent):
+    """A predecessor mid cut-over (0 < traffic < 100) has no single live
+    version; the next release must not resolve its new side as the old one."""
+    facade = UpgradeResolutionMixin()
+    facade._publish_service = _FakeResolutionPublishService(
+        _previous_lossless_record(state=STATE_SWITCHING, traffic_percent=percent),
+        {
+            11: SimpleNamespace(device_id="old-uuid"),
+            22: SimpleNamespace(device_id="new-uuid"),
+        },
+    )
+    record = SimpleNamespace(ext={}, last_pub_id=5)
+    with pytest.raises(PublishFlowServiceError):
+        facade._resolve_lossless_old_target(record)
+
+
+def test_lossless_old_target_rechecks_recorded_old_bot_liveness():
+    """The recorded old_* target is re-checked for liveness, not trusted
+    blindly: a destroyed recorded bot fails closed."""
+    facade = UpgradeResolutionMixin()
+    facade._publish_service = _FakeResolutionPublishService(
+        SimpleNamespace(ext={"binding": {"online": 11}}),
+        {11: SimpleNamespace(device_id="recorded-old")},
+    )
+    facade._baas_service = SimpleNamespace(
+        get_bot=lambda **kwargs: {"status": "RELEASED"}
+    )
+    record = SimpleNamespace(
+        ext={
+            LOSSLESS_RELEASE_KEY: {
+                "enabled": True,
+                "old_bot_uuid": "recorded-old",
+                "old_binding_id": 3,
+            },
+            "binding": {"online": 900},
+        },
+        last_pub_id=5,
+    )
+    assert facade._resolve_lossless_old_target(record) == (None, None)
+
+
 def test_lossless_opt_in_is_required():
     facade = _FakeFacade(state={})
     assert facade._should_use_lossless_release(facade.record) is False
@@ -455,6 +498,40 @@ def test_execute_lossless_release_creates_new_version_with_device_count():
     assert facade._release_runner.calls[0]["kwargs"]["device_count"] == 3
 
 
+def test_execute_lossless_release_reclaims_failed_attempt_bot():
+    """A retry after a failed deploy retires the previous attempt's partially
+    created new bot before creating another, so it is not orphaned (P2)."""
+    facade = _FakeFacade(state=_active_state())
+    facade._provider_behaviors = _FakeProviderBehaviors()
+    facade._resolve_lossless_device_count = lambda record: 1
+    facade._release_runner = _FakeReleaseRunner()
+    facade.device_provider = lambda bot: "baas"
+    record = SimpleNamespace(
+        id=1,
+        ext={
+            LOSSLESS_RELEASE_KEY: {"enabled": True, "stages": [10, 50, 100]},
+            "binding": {"online": 77},
+        },
+        source_bot_id="bot",
+        source_bot_pk=1,
+        version=2,
+        last_pub_id=1,
+    )
+
+    asyncio.run(
+        facade._execute_lossless_release(
+            publish_record=record,
+            operator="op",
+            migration_path="/tmp/artifact",
+            bot={"bot_id": "bot"},
+            old_bot_uuid="old-uuid",
+            old_binding_id=11,
+        )
+    )
+    assert facade._build_service.retired == ["new-uuid"]
+    assert facade.released == [(77, 901)]
+
+
 def test_execute_lossless_release_rejects_non_scaling_provider():
     facade = _FakeFacade(state=_active_state())
     facade._provider_behaviors = _FakeProviderBehaviors(supports_scale=False)
@@ -515,6 +592,15 @@ def test_advance_accepts_explicit_target_and_rejects_backwards():
         facade.advance_lossless_release(1, operator="op", target_percent=50)
 
 
+def test_advance_rejects_skipping_first_canary_stage():
+    """An explicit target cannot jump 0% -> 100% and bypass every observation
+    stage; the first shift must land on the first configured stage."""
+    facade = _FakeFacade(state=_active_state(traffic_percent=0))
+    with pytest.raises(PublishFlowServiceError):
+        facade.advance_lossless_release(1, operator="op", target_percent=100)
+    assert facade.record.ext[LOSSLESS_RELEASE_KEY]["traffic_percent"] == 0
+
+
 def test_advance_does_not_resurrect_canary_after_concurrent_rollback():
     """If a rollback wins between the read and the ext write, the stale advance
     must abort instead of flipping the record back to switching."""
@@ -547,6 +633,77 @@ def test_rollback_rejects_after_retirement():
     facade = _FakeFacade(state=_active_state(state=STATE_RETIRED, traffic_percent=100))
     with pytest.raises(PublishFlowServiceError):
         facade.rollback_lossless_release(1, operator="op")
+
+
+class _SuccessorPublishService(_FakePublishService):
+    def __init__(self, successor) -> None:
+        super().__init__()
+        self.successor = successor
+
+    def get_successor_publish(self, publish_id):
+        return self.successor
+
+
+def test_control_refused_when_record_is_upgraded():
+    """A superseded predecessor must not be advanced/rolled back/finalized: its
+    live side may be the successor's old target."""
+    facade = _FakeFacade(
+        state=_active_state(state=STATE_SWITCHED, traffic_percent=100)
+    )
+    facade.record.status = PublishStatus.UPGRADED
+    with pytest.raises(PublishFlowServiceError):
+        facade.advance_lossless_release(1, operator="op")
+    with pytest.raises(PublishFlowServiceError):
+        facade.rollback_lossless_release(1, operator="op")
+    with pytest.raises(PublishFlowServiceError):
+        facade.finalize_lossless_release(1, operator="op")
+    state = facade.record.ext[LOSSLESS_RELEASE_KEY]
+    assert state["state"] == STATE_SWITCHED
+    assert facade._build_service.retired == []
+
+
+def test_control_refused_when_successor_draft_exists():
+    facade = _FakeFacade(state=_active_state(traffic_percent=10))
+    facade._publish_service = _SuccessorPublishService(SimpleNamespace(id=2))
+    with pytest.raises(PublishFlowServiceError):
+        facade.rollback_lossless_release(1, operator="op")
+    assert facade._build_service.retired == []
+
+
+def test_finalize_does_not_destroy_old_side_after_concurrent_rollback():
+    """The terminal CAS must win before the old side is destroyed, so a
+    concurrent rollback cannot also destroy the other side."""
+    facade = _FakeFacade(
+        state=_active_state(state=STATE_SWITCHED, traffic_percent=100)
+    )
+    original = facade._mutate_and_update_ext
+
+    def _rollback_then_mutate(publish_id, mutator):
+        facade.record.ext[LOSSLESS_RELEASE_KEY]["state"] = STATE_ROLLED_BACK
+        facade.record.ext[LOSSLESS_RELEASE_KEY]["traffic_percent"] = 0
+        return original(publish_id, mutator)
+
+    facade._mutate_and_update_ext = _rollback_then_mutate
+    with pytest.raises(PublishFlowServiceError):
+        facade.finalize_lossless_release(1, operator="op")
+    assert facade.record.ext[LOSSLESS_RELEASE_KEY]["state"] == STATE_ROLLED_BACK
+    assert facade._build_service.retired == []
+
+
+def test_rollback_does_not_overwrite_concurrent_retirement():
+    facade = _FakeFacade(state=_active_state(traffic_percent=50))
+    original = facade._mutate_and_update_ext
+
+    def _retire_then_mutate(publish_id, mutator):
+        facade.record.ext[LOSSLESS_RELEASE_KEY]["state"] = STATE_RETIRED
+        facade.record.ext[LOSSLESS_RELEASE_KEY]["traffic_percent"] = 100
+        return original(publish_id, mutator)
+
+    facade._mutate_and_update_ext = _retire_then_mutate
+    with pytest.raises(PublishFlowServiceError):
+        facade.rollback_lossless_release(1, operator="op")
+    assert facade.record.ext[LOSSLESS_RELEASE_KEY]["state"] == STATE_RETIRED
+    assert facade._build_service.retired == []
 
 
 class _HealthFacade(LosslessReleaseMixin):

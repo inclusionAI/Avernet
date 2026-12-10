@@ -497,6 +497,32 @@ class TestUpgradePublish:
                 lossless_stages=[50, 10],
             )
 
+    def test_upgrade_publish_rejects_unsettled_lossless_predecessor(self):
+        """A lossless successor may only build on a settled predecessor
+        (retired/rolled_back); a mid-canary predecessor must be finalized or
+        rolled back first (P1 review finding)."""
+        mock_repo = Mock()
+        original_record = _create_mock_record(
+            record_id=1,
+            status=PublishStatus.SUCCESS,
+            version=1,
+            ext={
+                "lossless_release": {
+                    "enabled": True,
+                    "state": "switching",
+                    "traffic_percent": 50,
+                }
+            },
+        )
+        mock_repo.get_by_id.return_value = original_record
+        mock_repo.get_by_last_pub_id.return_value = None
+        mock_repo.get_by_publish_bot_id.return_value = original_record
+        service = _make_service(bot_publish_repo=mock_repo)
+
+        with pytest.raises(BotPublishServiceError):
+            service.upgrade_publish(publish_id=1, owner_id="user_001", lossless=True)
+        mock_repo.insert.assert_not_called()
+
     def test_upgrade_publish_carries_config_artifact_only(self):
         """teclaw 形态：原 ext 有 config_artifact → 新草稿只带 config_artifact，
         丢弃 binding/publish（指向上一版本容器，须由新草稿自己重新生成）。"""

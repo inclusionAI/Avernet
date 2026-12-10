@@ -39,6 +39,16 @@ STATE_ROLLED_BACK = "rolled_back"
 STATE_RETIRED = "retired"
 STATE_NOT_APPLICABLE = "not_applicable"
 
+#: Predecessor states a *lossless* successor may build on. ``retired`` has
+#: finalised the new side and destroyed the old one; ``rolled_back`` destroyed
+#: the new side and kept the old one. In both cases exactly one version is live,
+#: so the successor can shift traffic from it without orphaning the other side.
+#: ``ready`` / ``switching`` / ``switched`` still own a second live bot (and a
+#: partial ``switching`` ratio is ambiguous), so chaining from them is refused.
+TERMINAL_LOSSLESS_STATES_FOR_SUCCESSOR: frozenset[str] = frozenset(
+    {STATE_RETIRED, STATE_ROLLED_BACK, STATE_NOT_APPLICABLE}
+)
+
 #: The default staged rollout.  ``advance`` walks this list in order and the
 #: last entry must be 100 so the terminal stage is a full cut-over.  The Dima
 #: leaves the exact ratios to the design phase; this is the implementation
@@ -88,6 +98,38 @@ def normalize_stages(stages: Iterable[Any] | None) -> list[int]:
 def is_lossless_enabled(ext: dict[str, Any] | None) -> bool:
     state = (ext or {}).get(LOSSLESS_RELEASE_KEY)
     return bool(isinstance(state, dict) and state.get("enabled"))
+
+
+def predecessor_can_seed_lossless_successor(ext: dict[str, Any] | None) -> bool:
+    """Whether ``ext`` belongs to a predecessor a lossless successor may use.
+
+    A non-lossless predecessor always has a single live version, so it is
+    eligible. A lossless predecessor must have settled its canary (see
+    :data:`TERMINAL_LOSSLESS_STATES_FOR_SUCCESSOR`); otherwise a successor would
+    abandon or misinterpret a still-live side.
+    """
+    state = (ext or {}).get(LOSSLESS_RELEASE_KEY)
+    if not isinstance(state, dict) or not state.get("enabled"):
+        return True
+    return state.get("state") in TERMINAL_LOSSLESS_STATES_FOR_SUCCESSOR
+
+
+def is_partial_switch(state: dict[str, Any] | None) -> bool:
+    """True when a lossless release is mid cut-over (``0 < traffic < 100``).
+
+    A partial cut-over has no single live version: both bots serve a slice of
+    traffic. Callers deriving an "old" version must fail closed rather than
+    picking either side.
+    """
+    if not isinstance(state, dict) or not state.get("enabled"):
+        return False
+    if state.get("state") != STATE_SWITCHING:
+        return False
+    try:
+        percent = int(state.get("traffic_percent") or 0)
+    except (TypeError, ValueError):
+        return True
+    return 0 < percent < 100
 
 
 def build_lossless_state(

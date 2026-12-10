@@ -23,6 +23,7 @@ import uuid
 
 from agentclaw.community.core.service_bot.repository.models import (
     BotPublishRecord,
+    PublishStatus,
 )
 from agentclaw.community.core.service_bot.services.lossless_release_routing import (
     LOSSLESS_RELEASE_KEY,
@@ -81,6 +82,17 @@ class LosslessReleaseMixin:
                 f"instances; provider={provider}"
             )
 
+        # A retry after a failed deploy may leave the previous attempt's new bot
+        # recorded in ``ext.binding.online`` (or the state's ``new_binding_id``).
+        # Reclaim it before creating another so the failed attempt is not
+        # orphaned (P2 review finding).
+        self._reclaim_failed_attempt(
+            publish_record,
+            old_bot_uuid=old_bot_uuid,
+            old_binding_id=old_binding_id,
+            operator=operator,
+        )
+
         target_count = self._resolve_lossless_device_count(publish_record)
         stages = normalize_stages(
             (publish_record.ext or {}).get(LOSSLESS_RELEASE_KEY, {}).get("stages")
@@ -134,6 +146,90 @@ class LosslessReleaseMixin:
             )
             count = 1
         return max(1, int(count))
+
+    def _reclaim_failed_attempt(
+        self,
+        publish_record: BotPublishRecord,
+        *,
+        old_bot_uuid: str,
+        old_binding_id: int,
+        operator: str,
+    ) -> None:
+        """Best-effort reclaim of a new bot left by a failed prior attempt.
+
+        A failed lossless deploy keeps ``ext.binding.online`` pointing at the
+        partially created new bot (or the state's ``new_binding_id``). Without
+        this, the retry creates another bot and overwrites that binding, leaving
+        the first bot with no record referencing it.
+        """
+        ext = publish_record.ext or {}
+        state = ext.get(LOSSLESS_RELEASE_KEY)
+        leftover_binding_id: int | None = None
+        if isinstance(state, dict) and state.get("new_binding_id"):
+            leftover_binding_id = int(state["new_binding_id"])
+        if leftover_binding_id is None:
+            own_online = (ext.get("binding") or {}).get(PublishStage.ONLINE.value)
+            if own_online and int(own_online) != int(old_binding_id):
+                leftover_binding_id = int(own_online)
+        if leftover_binding_id is None or leftover_binding_id == int(old_binding_id):
+            return
+        try:
+            binding = self._publish_service.get_device_binding_by_id(
+                leftover_binding_id
+            )
+        except Exception:  # a missing binding has nothing to reclaim
+            binding = None
+        leftover_bot_uuid = getattr(binding, "device_id", None) if binding else None
+        if not leftover_bot_uuid or leftover_bot_uuid == old_bot_uuid:
+            return
+        try:
+            destroy_publish_id = self._build_service.retire_superseded_bot(
+                leftover_bot_uuid, operator=operator
+            )
+            self._release_binding(
+                leftover_binding_id, destroy_publish_id=destroy_publish_id
+            )
+            logger.info(
+                "[LosslessReleaseMixin] reclaimed failed attempt new version: "
+                "publish_id=%s, bot_uuid=%s, binding_id=%s",
+                getattr(publish_record, "id", None),
+                leftover_bot_uuid,
+                leftover_binding_id,
+            )
+        except Exception as exc:  # cleanup must not block the retry
+            logger.warning(
+                "[LosslessReleaseMixin] failed attempt reclaim failed: "
+                "publish_id=%s, bot_uuid=%s, error=%s",
+                getattr(publish_record, "id", None),
+                leftover_bot_uuid,
+                exc,
+            )
+
+    def _assert_control_allowed(
+        self, record: BotPublishRecord, action: str
+    ) -> None:
+        """Refuse canary control once a newer publish is based on this record.
+
+        A successor resolves this record's live side as its old target, so a
+        rollback here could destroy that bot and a finalize could retire the
+        other side. All control operations are refused while a successor (draft
+        or published) or an ``UPGRADED`` marker exists.
+        """
+        status = getattr(record, "status", None)
+        superseded = status in (
+            PublishStatus.UPGRADED,
+            PublishStatus.UPGRADED.value,
+        )
+        if not superseded:
+            lookup = getattr(self._publish_service, "get_successor_publish", None)
+            if lookup is not None:
+                superseded = bool(lookup(record.id))
+        if superseded:
+            raise PublishFlowServiceError(
+                f"lossless release {record.id} already has a newer publish based "
+                f"on it; refusing to {action} a superseded release: "
+                f"publish_id={record.id}"
+            )
 
     # ── sync-success hook ──────────────────────────────────────────────────
 
@@ -221,6 +317,7 @@ class LosslessReleaseMixin:
         target_percent: int | None = None,
     ) -> dict:
         record, state = self._load_lossless_state(publish_id)
+        self._assert_control_allowed(record, "advance")
         if state.get("state") not in _CANARY_CONTROL_STATES:
             raise PublishFlowServiceError(
                 f"lossless release is not switchable in state "
@@ -249,6 +346,15 @@ class LosslessReleaseMixin:
             if target <= current or target > 100:
                 raise PublishFlowServiceError(
                     f"invalid lossless target percent {target} (current {current})"
+                )
+            # The first shift must land on the first configured stage so a
+            # caller cannot jump 0% -> 100% and bypass every observation point
+            # (P3 review finding). Later explicit targets are operator choice.
+            if current <= 0 and target != stages[0]:
+                raise PublishFlowServiceError(
+                    "the first lossless traffic shift must land on the first "
+                    f"configured stage {stages[0]}% before skipping ahead: "
+                    f"publish_id={publish_id}, target={target}"
                 )
 
         def _advance(latest_ext: dict) -> None:
@@ -291,6 +397,7 @@ class LosslessReleaseMixin:
 
     def rollback_lossless_release(self, publish_id: int, *, operator: str) -> dict:
         record, state = self._load_lossless_state(publish_id)
+        self._assert_control_allowed(record, "roll back")
         if state.get("state") == STATE_RETIRED:
             raise PublishFlowServiceError(
                 f"lossless release already retired the previous version: "
@@ -324,6 +431,16 @@ class LosslessReleaseMixin:
         # this is the second-level safety switch the AC asks for.
         def _rollback(latest_ext: dict) -> None:
             latest = latest_ext.setdefault(LOSSLESS_RELEASE_KEY, {})
+            # A finalize/rollback that landed between our read and this write
+            # must win: never overwrite a terminal state (P2 review finding).
+            if latest.get("state") not in _CANARY_CONTROL_STATES + (
+                STATE_RELEASING,
+            ):
+                raise PublishFlowServiceError(
+                    "lossless release changed state concurrently; refusing to "
+                    f"roll back: publish_id={publish_id}, "
+                    f"state={latest.get('state')!r}"
+                )
             if new_binding_id:
                 latest["new_binding_id"] = new_binding_id
             if new_bot_uuid:
@@ -401,7 +518,13 @@ class LosslessReleaseMixin:
     def finalize_lossless_release(self, publish_id: int, *, operator: str) -> dict:
         record, state = self._load_lossless_state(publish_id)
         if state.get("state") == STATE_RETIRED:
+            # A prior finalize may have committed ``retired`` but failed the
+            # best-effort old-version cleanup; retry that cleanup if needed.
+            if state.get("retire_error") and not state.get("old_destroy_publish_id"):
+                state = self._retire_old_side(publish_id, state, operator=operator)
+                return self._finalize_payload(publish_id, state)
             return self.get_lossless_release(publish_id)
+        self._assert_control_allowed(record, "finalize")
         if (
             state.get("state") != STATE_SWITCHED
             or int(state.get("traffic_percent") or 0) < 100
@@ -412,37 +535,92 @@ class LosslessReleaseMixin:
                 f"{state.get('traffic_percent')}"
             )
 
-        old_bot_uuid = state.get("old_bot_uuid")
-        old_binding_id = state.get("old_binding_id")
-        destroy_publish_id = None
-        if old_bot_uuid:
-            destroy_publish_id = self._build_service.retire_superseded_bot(
-                old_bot_uuid, operator=operator
-            )
-            if old_binding_id:
-                self._release_binding(
-                    int(old_binding_id), destroy_publish_id=destroy_publish_id
-                )
-
         def _retire(latest_ext: dict) -> None:
             latest = latest_ext.setdefault(LOSSLESS_RELEASE_KEY, {})
+            # Re-check against the latest ext so a concurrent rollback wins
+            # instead of both sides being destroyed (P2 review finding).
+            if (
+                latest.get("state") != STATE_SWITCHED
+                or int(latest.get("traffic_percent") or 0) < 100
+            ):
+                raise PublishFlowServiceError(
+                    "lossless release changed state concurrently; refusing to "
+                    f"finalize: publish_id={publish_id}, "
+                    f"state={latest.get('state')!r}, "
+                    f"percent={latest.get('traffic_percent')}"
+                )
             latest["state"] = STATE_RETIRED
             latest["traffic_percent"] = 100
             latest["stage_index"] = len(latest.get("stages") or []) - 1
             latest["retired_at"] = utc_now_iso()
             latest["updated_at"] = latest["retired_at"]
             latest["retired_by"] = operator
-            latest["old_destroy_publish_id"] = destroy_publish_id
+            latest.pop("old_destroy_publish_id", None)
+            latest.pop("retire_error", None)
 
-        updated = self._mutate_and_update_ext(publish_id, _retire)
+        # Commit the terminal state *before* the destructive cleanup: a
+        # concurrent rollback now loses its CAS instead of destroying the other
+        # side too (P2 review finding).
+        self._mutate_and_update_ext(publish_id, _retire)
+        updated_state = self._retire_old_side(publish_id, state, operator=operator)
         logger.info(
             "[LosslessReleaseMixin] previous version retired: publish_id=%s, "
             "old_bot_uuid=%s, operator=%s",
             publish_id,
-            old_bot_uuid,
+            state.get("old_bot_uuid"),
             operator,
         )
-        payload = public_state(updated) or {}
+        return self._finalize_payload(publish_id, updated_state)
+
+    def _retire_old_side(
+        self, publish_id: int, state: dict, *, operator: str
+    ) -> dict:
+        """Best-effort destroy of the old version after the terminal CAS.
+
+        Cleanup failures are recorded on the state (``retire_error``) rather than
+        raised: traffic already points at the new version and the old bot is no
+        longer serving. A later idempotent finalize retries the cleanup.
+        """
+        old_bot_uuid = state.get("old_bot_uuid")
+        old_binding_id = state.get("old_binding_id")
+        destroy_publish_id = None
+        retire_error = None
+        if old_bot_uuid:
+            try:
+                destroy_publish_id = self._build_service.retire_superseded_bot(
+                    old_bot_uuid, operator=operator
+                )
+                if old_binding_id:
+                    self._release_binding(
+                        int(old_binding_id), destroy_publish_id=destroy_publish_id
+                    )
+            except Exception as exc:  # cleanup is best-effort; traffic is final
+                retire_error = str(exc)
+                logger.warning(
+                    "[LosslessReleaseMixin] finalize retired traffic but old "
+                    "version cleanup failed: publish_id=%s error=%s",
+                    publish_id,
+                    exc,
+                )
+
+        def _record(latest_ext: dict) -> None:
+            latest = latest_ext.setdefault(LOSSLESS_RELEASE_KEY, {})
+            if latest.get("state") == STATE_RETIRED:
+                latest["old_destroy_publish_id"] = destroy_publish_id
+                if retire_error:
+                    latest["retire_error"] = retire_error
+                else:
+                    latest.pop("retire_error", None)
+                latest["updated_at"] = utc_now_iso()
+
+        updated_ext = self._mutate_and_update_ext(publish_id, _record)
+        updated_state = updated_ext.get(LOSSLESS_RELEASE_KEY)
+        if isinstance(updated_state, dict):
+            return dict(updated_state)
+        return state
+
+    def _finalize_payload(self, publish_id: int, state: dict) -> dict:
+        payload = public_state({LOSSLESS_RELEASE_KEY: state}) or {}
         payload["publish_id"] = publish_id
         return payload
 

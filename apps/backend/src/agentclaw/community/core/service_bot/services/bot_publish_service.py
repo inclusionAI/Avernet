@@ -994,6 +994,26 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             )
             return existing_new
 
+        # A lossless successor may only build on a *settled* predecessor. A
+        # predecessor still in ready/switching/switched owns a second live bot
+        # that the successor would abandon (or, at a partial cut-over, mistake
+        # for its own old version). Refuse the draft and require the operator to
+        # finalize or roll back the previous lossless release first.
+        if lossless:
+            from agentclaw.community.core.service_bot.services.lossless_release_routing import (
+                predecessor_can_seed_lossless_successor,
+            )
+
+            if not predecessor_can_seed_lossless_successor(original.ext):
+                predecessor_state = (
+                    (original.ext or {}).get("lossless_release") or {}
+                ).get("state")
+                raise BotPublishServiceError(
+                    "cannot start a lossless release from an unsettled lossless "
+                    f"predecessor (state={predecessor_state!r}); finalize or roll "
+                    f"it back first: publish_id={publish_id}"
+                )
+
         # 5. 正常流程：创建新发布单
         new_version = self._get_next_version(original.publish_bot_id, original.owner_id)
         # 升级草稿用"当前在跑版本"的 config_artifact 作为起点，与新建 teclaw bot 草稿
@@ -1127,6 +1147,15 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
 
         # 5. 存在记录，只有 failed 状态可以重新升级
         return next_publish.status == PublishStatus.FAILED
+
+    def get_successor_publish(self, publish_id: int) -> BotPublishRecord | None:
+        """Return the publish record created directly on top of ``publish_id``.
+
+        Used by the lossless canary control API: once a successor exists, the
+        predecessor's still-live side may be that successor's old target, so
+        control operations on the predecessor must be refused.
+        """
+        return self._repo.get_by_last_pub_id(publish_id)
 
     def can_reset_to_draft(self, publish_id: int) -> tuple[bool, str]:
         """检查失败版本是否可以退回草稿（版本最新性守卫）。
