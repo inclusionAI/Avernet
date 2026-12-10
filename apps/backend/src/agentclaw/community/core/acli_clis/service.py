@@ -90,6 +90,7 @@ from agentclaw.community.core.mcp.services.cli_capabilities import (
 )
 from agentclaw.community.core.mcp.services.cli_passport_scope import (
     CliPassportScopeReconciler,
+    inherited_identity_source,
 )
 from agentclaw.community.core.repository.protocols.bot import (
     BotCollabLockRepositoryProtocol,
@@ -276,6 +277,10 @@ class AcliCliService(AcliCliServiceProtocol):
         )
         runtime = self._runtime(bot, stage)
         listed = await self._market_entry(cli_code)
+        if inherited_identity_source(bot) is not None:
+            await asyncio.to_thread(
+                self._reconciler.ensure_cli_grants, bot=bot, items=[{"cli_code": cli_code}],
+            )
         if self._managed is not None and runtime.stage == PublishStage.DRAFT:
             return await self._change_managed(
                 bot, runtime, actor_id, cli_code, AcliAction.INSTALL, lock_epoch=lock_epoch, run_async=run_async,

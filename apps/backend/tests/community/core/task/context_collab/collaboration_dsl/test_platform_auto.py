@@ -630,16 +630,17 @@ async def test_dsl_pump_pages_past_long_running_collets_and_isolates_errors(runt
     predictor = SimpleNamespace(predict=AsyncMock(return_value=prediction()))
     auto, profile = await setup_auto(runtime, predictor)
     try:
-        collets = [
-            await runtime.facade.create_product_collet(
+        collets = []
+        for i in range(5):
+            collet = await runtime.facade.create_product_collet(
                 profile.id,
                 f"objective {i}",
                 mode="platform_auto",
                 candidate_scope_binding=TEST_BINDING,
             )
-            for i in range(5)
-        ]
-        await auto.drain()
+            collets.append(collet)
+            # Finish each activation before seeding the next SQLite row.
+            await auto.drain()
         identities = sorted(c.id for c in collets)
         driven = []
 
