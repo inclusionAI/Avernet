@@ -73,7 +73,7 @@ class ManagedCliDelivery:
 
     async def probe(self, runtime: AcliRuntime) -> set[str]:
         try:
-            return {tool.name for tool in await self._port.list_tools(runtime)}
+            return {tool.name for tool in await self._port.list_tools(runtime) if tool.source == "market"}
         except AcliPortError as error:
             if error.code in {"not_running", "engine_unreachable", "timeout"}:
                 raise AcliBotNotRunningError(error.code, "the bot has no reachable running container") from error
