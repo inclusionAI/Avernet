@@ -13,12 +13,15 @@ skills, seed templates, grant Bot access or convert legacy executions.
   widen. Bot aliases are resolved through the existing address contract, not a
   new Bot repository behavior. The Todo hook remains business-owned: no
   `space_id` enters the Host, interpreter or handoff.
-- New tasks bind skills by name only. Every recipient must have exactly one
-  active installation with each frozen name; the Host uses that Bot's actual
+- Ordinary new tasks bind skills by name only. Every recipient must have exactly
+  one active installation with each frozen name; the Host uses that Bot's actual
   installation metadata rather than platform-configured versions/sources. Engine
   mapping verification must be valid and CONVERGED. Desired state, a name or a
   source prefix alone is insufficient. Historical frozen handoffs with exact
   name/source/version retain their original checks and are never rewritten.
+  Todo platform_auto does not use this Host skill/runtime admission check;
+  proxy-mode candidates still require unique address resolution, real candidate
+  scope membership and sender/worker separation.
 - Central relay planning calls the configured planning Bot via the existing L1
   OpenAPI delivery. Replies must conform to the bounded stage/finish contract;
   participants must belong to the admitted pool, finish must reference accepted
@@ -111,9 +114,12 @@ Production enablement order:
    tables were withdrawn before commit; do not create or drop them automatically.
    If a deployment applied that earlier draft independently, preserve its data
    and resolve migration explicitly before switching readers.
-2. Explicitly install ONLINE system templates; preserve existing
-   frozen snapshots. Set name-only handoff skill bindings and deploy compatible
-   task skill CLIs; activate and verify those skills on all eligible workers.
+2. Explicitly install ONLINE system templates and preserve existing
+   frozen snapshots. Ordinary DSL still requires name-only handoff bindings,
+   compatible task skill CLIs and verified activation. For the Todo
+   `platform_auto` canary, active handoff skills/runtime mappings are no longer
+   admission prerequisites, but workers still need the reachable bridge and real
+   transport credentials.
 3. Configure real L1 OpenAPI delivery/API grants, BCS client/participant sender
    credential, planning/review Bots and the reachable Backend bridge URL. Backend
    serves `/api/v1/collaboration/task/dsl`; it defines no `/backend` prefix. Restrict
@@ -148,7 +154,9 @@ must not include artifact text, model replies or credentials.
 Key admission, scope, worker, Host, planner/reviewer, group, task-command and
 artifact entrypoints emit `CONTEXT_COLLAB， ` (full-width comma) with
 `state=entered/returned` and elapsed time. Exceptions and handled failures use
-`CONTEXT_COLLAB_ERROR, ` (ASCII comma). Recoverable candidate skips and pump
+`CONTEXT_COLLAB_ERROR, ` (ASCII comma). Todo `platform_auto` chains use
+`CONTEXT_COLLAB_NEW， ` / `CONTEXT_COLLAB_NEW_ERROR, ` so proxy-mode incidents
+are separable from ordinary DSL execution. Recoverable candidate skips and pump
 failures keep WARNING severity; cancellation is INFO and rethrown. A normal
 method return is not evidence that a task completed.
 
@@ -166,15 +174,15 @@ include `error_type/error_site` and the explicitly wrapped root
 | `todo.candidates.summary` / `todo.candidates.excluded` | Business hook listing and exclusion counts; inspect Todo eligibility/membership, not public discovery. No Space IDs enter generic collaboration logs. |
 | `dsl.candidate_scope.resolved` / `empty_candidate_scope` | Scope kind and count; empty allowlist fails at G1 preflight, before the production Host. An empty scope need not surface as `CollaborationHostNotReady`. |
 | `dsl.candidate.rejected`: `bot_address_not_found`, `bot_address_ambiguous` | Exact candidate reference and address failure type/site; check current address/owner uniqueness. |
-| `dsl.candidate.skill_rejected`: `missing_active_skill`, `ambiguous_active_skill`, `historical_skill_mismatch` | Bot, required skill name and match count; inspect active installations, not desired config. Historical bindings remain exact. |
+| `dsl.candidate.skill_rejected`: `missing_active_skill`, `ambiguous_active_skill`, `historical_skill_mismatch` | Ordinary-DSL Bot, required skill name and match count; inspect active installations, not desired config. Historical bindings remain exact. Platform_auto does not emit this admission diagnostic. |
 | `dsl.candidate.runtime_probe` / `dsl.candidate.runtime_verify`; `runtime_mapping_unverified`, `skill_check_timeout` | Probe/verify failure site, or valid flag and mapping status; inspect actual engine mapping readiness. No raw probe/evidence is logged. |
-| `dsl.candidates.summary` / `candidate_time_budget_exhausted` | Pool, checked, rejected, duplicate and eligible counts plus time-budget exhaustion; zero eligible Bots raises `no_verified_candidates`. |
+| `dsl.candidates.summary` / `candidate_time_budget_exhausted` | Pool, checked, rejected, duplicate and eligible counts plus time-budget exhaustion. Ordinary DSL raises `no_verified_candidates`; platform_auto reports `no_candidates` because skills are not admission evidence. |
 | `dsl.candidate.sender_excluded` / `dsl.candidates.workers_ready` | Platform sender filtered from execution workers. `no_worker_distinct_from_sender` means none remain; `insufficient_eligible_bots` gives eligible/required counts. |
 | `dsl.host.prepare`, `dsl.decision.prepare`, `dsl.group.prepare` | Read-only preparation failure, with phase and cause/site. `no_independent_decision_bot` distinguishes an empty/excluded decision pool; `bcs_credential_unavailable` distinguishes a missing sender credential. |
 | `dsl.decision.invalid_reply` / `dsl.decision.provider_failed` | Invalid structured decision or a terminal failed run; no model output is printed. |
 | `dsl.worker.preflight` / `dsl.worker.execute` / `dsl.worker.commit` | Locate the failed phase by operation ID. Preflight/HostNotReady remains releasable; attempted provider effects retain UNKNOWN as before. `dsl.worker.operation_committed` follows the durable transition only. |
 | `dsl.pump_failed` | Per-Collet isolation boundary, now including safe root cause/site; search preceding operation/Bot diagnostics rather than inferring a cause from the wrapper class alone. |
-| `mode_decision.fallback` / `mode_decision.selected` | Prediction failure and the persisted selected template; no task content or raw prediction is printed. |
+| `mode_decision.fallback` / `mode_decision.selected` / `mode_decision.assistant_result` | Prediction failure, persisted selected template and proxy-mode assistant Bot ID. `assistant_result` contains the actual bounded reply (at most 16 KiB) for incident triage; it is not persisted. |
 
 Normal entries require INFO logging. Failure/rejection reasons remain available
 at WARNING/ERROR, even when INFO is disabled. The

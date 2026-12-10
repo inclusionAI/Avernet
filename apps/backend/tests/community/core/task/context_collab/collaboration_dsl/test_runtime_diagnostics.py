@@ -41,7 +41,7 @@ from .fixtures import inline, options, TEST_BINDING
 from .host_fixtures import production as production, upload, report
 
 
-def entries(caplog, marker):
+def entries(caplog, marker, *, new_chain=False):
     result = []
     for record in caplog.records:
         if record.name != "start":
@@ -49,12 +49,11 @@ def entries(caplog, marker):
         message = record.getMessage()
         if marker not in message:
             continue
-        prefix = (
-            "CONTEXT_COLLAB_ERROR, "
-            if record.levelno >= logging.WARNING
-            else "CONTEXT_COLLAB， "
+        error = "CONTEXT_COLLAB_NEW_ERROR, " if new_chain else "CONTEXT_COLLAB_ERROR, "
+        normal = "CONTEXT_COLLAB_NEW， " if new_chain else "CONTEXT_COLLAB， "
+        assert message.startswith(
+            error if record.levelno >= logging.WARNING else normal
         )
-        assert message.startswith(prefix)
         result.append((message, json.loads(message.split("fields=", 1)[1])))
     assert result, marker
     return result
@@ -198,7 +197,7 @@ def test_exhausted_candidate_budget_is_explicit(production, caplog, monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_pump_exposes_wrapped_cause_and_threaded_bot_checks_without_changing_claims(
+async def test_platform_auto_uses_new_logging_and_skips_skill_admission(
     production, caplog
 ):
     h = production
@@ -211,17 +210,16 @@ async def test_pump_exposes_wrapped_cause_and_threaded_bot_checks_without_changi
             await auto.drain()
     finally:
         await auto.shutdown()
-    message, fields = entries(caplog, "dsl.pump_failed")[0]
-    assert fields["collet_id"] == collet.id and fields["phase"] == "drive"
-    assert "error_type=CollaborationHostNotReady" in message
-    assert "cause_type=ContextCollabValidationError" in message
-    assert "cause_site=candidates.py:" in message
-    for _, fields in entries(caplog, "dsl.candidate.skill_rejected"):
-        assert fields["collet_id"] == collet.id and fields["operation_id"]
-        assert fields["reason"] == "missing_active_skill"
-    state = h.storage.read(collet.id, h.actor)
-    op = next(i["op"] for i in state.invocations.values() if i.get("op"))
-    assert op["status"] == "RESERVED" and not h.providers.sent
+    entries(caplog, "PlatformAutoService.recover_due", new_chain=True)
+    message, fields = entries(caplog, "dsl.worker.operation", new_chain=True)[0]
+    assert fields["collet_id"] == collet.id and fields["operation_id"]
+    assert not any(
+        "dsl.candidate.skill_rejected" in record.getMessage()
+        for record in caplog.records
+        if record.name == "start"
+    )
+    h.reader.active_capabilities.assert_not_called()
+    assert h.providers.sent
     assert "private task contents" not in caplog.text
 
 

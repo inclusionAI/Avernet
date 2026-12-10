@@ -14,8 +14,11 @@ from agentclaw.community.log import get_logger
 logger = get_logger()
 
 NORMAL_PREFIX = "CONTEXT_COLLAB， "
+NEW_NORMAL_PREFIX = "CONTEXT_COLLAB_NEW， "
 ERROR_PREFIX = "CONTEXT_COLLAB_ERROR, "
+NEW_ERROR_PREFIX = "CONTEXT_COLLAB_NEW_ERROR, "
 _context = ContextVar("context_collab_log_fields", default={})
+_new_runtime = ContextVar("context_collab_new_runtime_mode", default=False)
 
 # Deliberately exclude content, feedback, instructions, artifacts, routes and fences.
 _ID_FIELDS = (
@@ -69,6 +72,7 @@ _DIAGNOSTIC_FIELDS = (
     "valid",
     "reason",
     "budget_exhausted",
+    "assistant_result",
 )
 
 
@@ -125,7 +129,13 @@ def _field_values(arguments):
             if key in payload:
                 values.setdefault(key, payload[key])
     return {
-        key: value[:128] if type(value) is str else value
+        key: (
+            value[:16384]
+            if key == "assistant_result" and type(value) is str
+            else value[:128]
+            if type(value) is str
+            else value
+        )
         for key in (*_ID_FIELDS, *_DIAGNOSTIC_FIELDS)
         if type(value := values.get(key)) in (str, int, bool)
     }
@@ -137,6 +147,26 @@ def _fields(arguments):
         ensure_ascii=False,
         sort_keys=True,
     )
+
+
+@contextmanager
+def new_runtime_logging():
+    """Mark the current proxy-mode chain for new diagnostics."""
+    token = _new_runtime.set(True)
+    try:
+        yield
+    finally:
+        _new_runtime.reset(token)
+
+
+def new_runtime_active() -> bool:
+    return _new_runtime.get()
+
+
+def _prefixes():
+    if _new_runtime.get():
+        return NEW_NORMAL_PREFIX, NEW_ERROR_PREFIX
+    return NORMAL_PREFIX, ERROR_PREFIX
 
 
 def runtime_error_site(error: BaseException) -> str:
@@ -160,7 +190,8 @@ def runtime_error_cause(error: BaseException) -> BaseException:
 
 def runtime_event(operation: str, /, **identities):
     """Emit a payload-free progression/selection summary in the current span."""
-    logger.info("%s%s fields=%s", NORMAL_PREFIX, operation, _fields(identities))
+    normal_prefix, _ = _prefixes()
+    logger.info("%s%s fields=%s", normal_prefix, operation, _fields(identities))
 
 
 def runtime_failure(
@@ -173,13 +204,14 @@ def runtime_failure(
 ):
     """Log a rejected prerequisite or handled failure using safe reason codes."""
     log = logger.warning if recoverable else logger.error
+    _, error_prefix = _prefixes()
     if error is None:
-        log("%s%s fields=%s", ERROR_PREFIX, operation, _fields(identities))
+        log("%s%s fields=%s", error_prefix, operation, _fields(identities))
     else:
         cause = runtime_error_cause(error)
         log(
             "%s%s error_type=%s error_site=%s cause_type=%s cause_site=%s fields=%s",
-            ERROR_PREFIX,
+            error_prefix,
             operation,
             type(error).__name__,
             runtime_error_site(error),
@@ -198,7 +230,8 @@ def runtime_span(operation: str, /, **identities):
     """
     values = {**_context.get(), **_field_values(identities)}
     fields = json.dumps(values, ensure_ascii=False, sort_keys=True)
-    logger.info("%s%s state=entered fields=%s", NORMAL_PREFIX, operation, fields)
+    normal_prefix, error_prefix = _prefixes()
+    logger.info("%s%s state=entered fields=%s", normal_prefix, operation, fields)
     start = monotonic()
     token = _context.set(values)
     try:
@@ -210,7 +243,7 @@ def runtime_span(operation: str, /, **identities):
         cause = runtime_error_cause(error)
         log(
             "%s%s state=%s elapsed_ms=%d error_type=%s error_site=%s cause_type=%s cause_site=%s fields=%s",
-            NORMAL_PREFIX if cancelled else ERROR_PREFIX,
+            normal_prefix if cancelled else error_prefix,
             operation,
             "cancelled" if cancelled else "failed",
             elapsed_ms,
@@ -224,7 +257,7 @@ def runtime_span(operation: str, /, **identities):
     else:
         logger.info(
             "%s%s state=returned elapsed_ms=%d fields=%s",
-            NORMAL_PREFIX,
+            normal_prefix,
             operation,
             int((monotonic() - start) * 1000),
             fields,
@@ -257,5 +290,26 @@ def runtime_logged(function):
     def sync_call(*args, **kwargs):
         with runtime_span(function.__qualname__, **identities(args, kwargs)):
             return function(*args, **kwargs)
+
+    return sync_call
+
+
+def runtime_logged_new(function):
+    """Log an entrypoint as part of the proxy-mode diagnostics chain."""
+    logged = runtime_logged(function)
+
+    if iscoroutinefunction(function):
+
+        @wraps(function)
+        async def async_call(*args, **kwargs):
+            with new_runtime_logging():
+                return await logged(*args, **kwargs)
+
+        return async_call
+
+    @wraps(function)
+    def sync_call(*args, **kwargs):
+        with new_runtime_logging():
+            return logged(*args, **kwargs)
 
     return sync_call
