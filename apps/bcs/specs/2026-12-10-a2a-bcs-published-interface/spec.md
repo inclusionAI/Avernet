@@ -1,6 +1,6 @@
 # AgentCard 注册时自动加入 BCS 自身的 A2A 地址
 
-- 状态：提案，待评审；未实施。启用配置依赖后续单独实现的"BCS 作为客户端时跳过自身地址"（§7.4）。
+- 状态：已评审，待实施。启用配置依赖后续单独实现的"BCS 作为客户端时跳过自身地址"（§7.4）。
 - 日期：2026-12-10。
 - 归属：`apps/bcs`。涉及 `bcs-domain`、`bcs-service-api`、`bcs-bot`、`bcs-bot-store`、`bcs-app-a2a-bot`、`bcs-http` 和 `bootstrap/bcs`；
   需要独立组装 A2A Core 的宿主同步注入（见 §9）。
@@ -71,6 +71,23 @@ BCS 会部署在不同的应用里，每个应用、每个环境对外的 BCS A2
 ```
 
 Card 的其他字段保持业务提交的原样。
+
+### 4.1 业务提交时的处理
+
+业务不需要知道 BCS 地址，更新时也不需要保留它。每次写入都由 BCS 先剥离已识别的 BCS 地址，再把 `active` 加到最前面（§6）。以下以 `active` 为 `BCS`、`previous` 为 `OLD` 为例：
+
+| 业务提交的内容 | 入库并同步到 BCSFuse 的 `supportedInterfaces` |
+| --- | --- |
+| 不含 BCS 地址的新 Card：`[业务2]` | `[BCS, 业务2]` |
+| 从 BCS 或 BCSFuse 读到后修改再提交：`[BCS, 业务2]` | `[BCS, 业务2]`，不会重复 |
+| 含已下线的 BCS 地址：`[OLD, 业务2]` | `[BCS, 业务2]` |
+| 只有 BCS 地址：`[BCS]` | 拒绝，原因 `BUSINESS_INTERFACE_REQUIRED` |
+| URL 注册，业务修改了 URL 上的 Card | 下一轮刷新写入 `[BCS, 业务的新地址]`；URL 上的 Card 没变则不写库（§7.2） |
+
+- 业务提交的 Card 先按现有规则校验（包括大小上限），通过后再规范化入库。
+- 更新接口的响应、BCS 读接口和 BCSFuse 返回的都是入库后的 Card，带 BCS 地址。
+- 现有更新接口每次提交都会让 revision 加一（[`lib.rs`](../../crates/application/bcs-app-a2a-bot/src/lib.rs) `:205` 以 `skip_unchanged=false` 调用 `commit`）。
+  业务重复提交同样的 Card 时，入库内容不变，revision 照常加一，这一点不受本提案影响。
 
 ## 5. 配置
 
@@ -318,7 +335,7 @@ POST /admin/a2a/card-bcs-interfaces:reconcile
 
 添加和剥离 BCS 接口只发生在 `normalize` 这一处。以后做 AgentCard 版本化以及草稿 / 预发 / 正式管理时，把这一步挪到"发布"环节即可。已经存进库的 BCS 接口可以用当时的配置（`active` 加 `previous`）精确识别并剥离。
 
-## 13. 待评审问题
+## 13. 评审问题（均已决定）
 
 1. **Q1 — 已决定**：现有同步已包含 `supportedInterfaces`，本提案不改同步投影（§8.1）。
 2. **Q2 — 已决定**：同步到 BCSFuse 的字段集合不在本提案范围。
