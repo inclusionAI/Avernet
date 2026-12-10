@@ -36,9 +36,29 @@ function structuredFailure(value: unknown): boolean {
   return result.isError === true || result.status === "error" || result.status === "failed"
     || typeof result.exit_code === "number" && result.exit_code !== 0;
 }
-function messageFailure(message: Record<string, unknown>): boolean {
-  return message.role === "toolResult" && (message.isError === true
-    || items(message.content).some(item => object(item).type === "text" && structuredFailure(object(item).text)));
+function hasOutputContent(value: unknown): boolean {
+  if (typeof value === "string") return value.trim().length > 0;
+  if (typeof value === "number" || typeof value === "boolean") return true;
+  if (Array.isArray(value)) return value.some(hasOutputContent);
+  const part = object(value);
+  if (part.type === "text") return hasOutputContent(part.text);
+  return Object.entries(part).some(([key, content]) => key !== "type" && hasOutputContent(content));
+}
+function failedContent(content: unknown): boolean {
+  return structuredFailure(content) || items(content).some(item => object(item).type === "text" && structuredFailure(object(item).text));
+}
+function messageReceipts(record: Record<string, unknown>): Array<{ content: unknown; failed: boolean }> {
+  const message = object(record.message), role = message.role ?? record.type;
+  if (role === "user") {
+    // CC tool returns are user-role blocks, distinct from a real user message.
+    return items(message.content).map(object).filter(part => part.type === "tool_result")
+      .map(part => ({ content: part.content, failed: part.is_error === true || failedContent(part.content) }));
+  }
+  if (role === "toolResult") return [{ content: message.content, failed: message.isError === true || failedContent(message.content) }];
+  if (role !== "assistant") return [];
+  const content = Array.isArray(message.content) ? message.content.filter(part =>
+    !["tool_use", "toolCall", "thinking", "redacted_thinking"].includes(String(object(part).type))) : message.content;
+  return [{ content, failed: false }];
 }
 
 /** Reuse the ledger already hydrated for intervention checks; no extra reads or persisted state. */
@@ -59,10 +79,12 @@ export function noRecoveryReadFacts(calls: readonly ReadCall[]): NoRecoveryReadF
     const readAtMs = timestamp(result.recorded_at_ms);
     if (call.toolName === "session_read") {
       const records = [...items(result.messages), ...items(result.failure_context)].map(item => object(object(item).record));
-      const outputs = records.filter(record => ["assistant", "toolResult"].includes(String(object(record.message).role)) && !!object(record.message).content);
-      const usable = outputs.filter(record => !messageFailure(object(record.message)));
-      const times = usable.map(record => timestamp(record.timestamp)).filter(positive);
-      const failures = records.filter(record => messageFailure(object(record.message))).map(record => timestamp(record.timestamp)).filter(positive);
+      const receipts = records.flatMap(record => messageReceipts(record).map(receipt => ({ ...receipt,
+        at: timestamp(record.timestamp ?? object(record.message).timestamp) })));
+      const outputs = receipts.filter(receipt => hasOutputContent(receipt.content));
+      const usable = outputs.filter(receipt => !receipt.failed);
+      const times = usable.map(receipt => receipt.at).filter(positive);
+      const failures = receipts.filter(receipt => receipt.failed).map(receipt => receipt.at).filter(positive);
       if (!records.length) return [];
       return [{ callId: call.callId, source: "session_read" as const, readAtMs, sessionId: text(result.session_id),
         eventStartAtMs: times.length ? Math.min(...times) : undefined, eventEndAtMs: times.length ? Math.max(...times) : undefined,

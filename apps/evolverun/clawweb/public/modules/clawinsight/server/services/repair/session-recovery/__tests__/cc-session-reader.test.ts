@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it, vi } from "vitest";
 import { RecoverySessionReader } from "../session-reader.js";
+import { noRecoveryReadFacts } from "../no-recovery-evidence.js";
 
 it("reads the exact CC SDK file through Shell without using a session API or changing the file", async () => {
   const home = await mkdtemp(join(tmpdir(), "recovery-cc-read-"));
@@ -23,6 +24,8 @@ it("reads the exact CC SDK file through Shell without using a session API or cha
       { type: "user", uuid: "actual", message: { role: "user", content: `[会话自愈：send]\n继续 ${url(original)}` } },
       { type: "assistant", uuid: "reply", message: { role: "assistant", content: "已恢复原动作" } },
       { type: "assistant", uuid: "tool", message: { role: "assistant", content: [{ type: "tool_use", input: { url: url(copied) } }] } },
+      { type: "user", uuid: "receipt", timestamp: new Date(180).toISOString(), message: { role: "user",
+        content: [{ type: "tool_result", tool_use_id: "tool", content: "original tool completed", is_error: false }] } },
     ].map(record => JSON.stringify(record)).join("\n") + "\n";
     await writeFile(file, contents);
     const request = vi.fn();
@@ -34,6 +37,8 @@ it("reads the exact CC SDK file through Shell without using a session API or cha
     const result = await reader.read({ target, sessionKey: "agent:main:session:original:user:owner", deliveryKey: "send" });
     expect(result).toMatchObject({ session_id: "original", source: await realpath(file), delivery_confirmed: true, delivery: { message_id: "actual" } });
     expect(result.url_argument_comparisons).toEqual([{ status: "mismatch", source_line: 2, call_line: 4, call_index: 0 }]);
+    expect(noRecoveryReadFacts([{ callId: "read", toolName: "session_read", isWrite: false, status: "succeeded", request: {},
+      result: { ...result, recorded_at_ms: 300 } }])[0]).toMatchObject({ sessionId: "original", hasOutput: true, eventStartAtMs: 180, eventEndAtMs: 180 });
     expect(JSON.stringify(result)).not.toContain(original);
     expect(JSON.stringify(result)).not.toContain(copied);
     expect(request).not.toHaveBeenCalled();
