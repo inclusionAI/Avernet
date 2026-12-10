@@ -30,6 +30,8 @@ export async function fetchTrialPublishPreflight(
     path: PUBLISH_RESOURCE_ROOT_DIR,
     stage: 'draft',
     count_mode: 'effective',
+    // 单实例扫描预算放宽到 5 秒（后端默认 2 秒），减少大目录超时（2026-12-10）
+    timeout_seconds: 5,
   });
   const data = !isEnvelopeFailure(response) && response.data ? response.data : null;
   return { data, message: response.message };

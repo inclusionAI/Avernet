@@ -55,6 +55,8 @@ export interface BotFileCountQuery {
   stage?: BotFileCountStage;
   /** 发布预览必须显式传 effective（应用已保存 build-ignore 规则快照） */
   count_mode?: BotFileCountMode;
+  /** 单实例扫描预算秒数（后端约束 0 < t ≤ 120，缺省 2.0）；预检放宽到 5 秒 */
+  timeout_seconds?: number;
 }
 
 export const botFileCountController = {
@@ -67,6 +69,7 @@ export const botFileCountController = {
         path: query.path,
         stage: query.stage,
         count_mode: query.count_mode,
+        timeout_seconds: query.timeout_seconds,
       }),
       suppressErrorNotification: true,
     }),
