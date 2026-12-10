@@ -28,7 +28,6 @@ class ShoppingRuntime:
         self.started = False
 
     def prepare(self):
-        self.shopping.execution_timeout_seconds = self.delegate.config['execution_timeout_seconds']
         self.shopping.prepare()
         self.delegate.prepare()
         self.shopping.inject(self.resolve_workspaces())
@@ -38,7 +37,6 @@ class ShoppingRuntime:
             'scenario': self.shopping.spec.scenario,
             'participants': len(self.shopping.spec.seats),
             'python_version': self.shopping.manifest['python_version'],
-            'execution_timeout_seconds': self.delegate.config['execution_timeout_seconds'],
             'authority_model': self.shopping.authority,
             'permission_intervention': self.shopping.authority == COORDINATOR_AUTHORITY,
             'organization': ('one agent serves all original users with separate business tickets'

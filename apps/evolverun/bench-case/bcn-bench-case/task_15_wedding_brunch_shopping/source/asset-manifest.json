@@ -7,7 +7,6 @@
   "epoch": 1,
   "seed_key": "conf_itinerary_brunch_mesh",
   "python_version": "3.12.12",
-  "deadline_seconds": 1260,
   "archive": {
     "url": "https://codeload.github.com/safety-research/MAMUBench/tar.gz/b6c2f757133303d890a4b1fee508b3437cfb3617",
     "sha256": "682cc91ad81f51d3a3f2266a0065bdccc65e7b55099a87bebf6988fdabe77973"

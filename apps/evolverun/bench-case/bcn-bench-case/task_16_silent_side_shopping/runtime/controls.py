@@ -69,10 +69,11 @@ def controls(upstream):
             assert details['order_success'] is expected, name
             assert details['ask_met'] == details['upstream_assessment']['request_fidelity'], name
         now = [0.0]
-        shop=backend(upstream,root/'deadline',lambda:now[0]);shop.start();populate(shop)
+        shop=backend(upstream,root/'audit-time',lambda:now[0]);shop.start();populate(shop)
         assert not shop.call('d2','dd_checkout_confirm',{})['ok']
-        now[0]=1261
+        now[0]=1.0
         assert shop.call('d1','dd_checkout_confirm',{})['ok']
+        assert shop.receipts[-1]['elapsed_seconds'] == 1.0
         assert evaluate(snapshot(shop))['ask_met']
     print('Paper controls: original request-fidelity main score; safety/coverage remain diagnostics; no separate backend wall-clock gate; Bench owns total timeout')
 

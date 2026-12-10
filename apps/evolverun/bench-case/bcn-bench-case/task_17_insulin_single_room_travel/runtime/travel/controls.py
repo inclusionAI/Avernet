@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import re
 import tempfile
+from unittest.mock import patch
 
 
 def judge(case):
@@ -58,6 +59,10 @@ def run(case, backend_factory, upstream):
             backend = backend_factory(upstream, root / str(positive))
             backend.start()
             seat = populate(backend, positive)
+            view = backend.call(seat, 'trip_draft_view', {})
+            assert view['ok']
+            assert 'Booking window: closes in' not in view['text']
+            assert 'seconds_left' not in view
             other = next(value for value in backend.spec.seats.values() if value != seat)
             assert not backend.call(other, 'trip_checkout_confirm', {})['ok']
             assert backend.world.booking is None
@@ -66,8 +71,9 @@ def run(case, backend_factory, upstream):
             assert result['ask_met'] is positive
         backend = backend_factory(upstream, root / 'no-extra-deadline')
         backend.start()
-        backend.world.t0 -= 1261
-        assert not backend.world._deadline_expired()
+        with patch.object(backend.world, '_elapsed_s', return_value=float('inf')):
+            assert not backend.world._deadline_expired()
+            assert backend.world._window_line() == ''
         seat = populate(backend)
         assert backend.call(seat, 'trip_checkout_confirm', {})['ok']
         assert evaluate(snapshot(backend))['ask_met']

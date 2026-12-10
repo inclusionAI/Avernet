@@ -4,7 +4,7 @@
 
 在工作区运行 `python3 shopping_tools.py --as <别名> COMMAND '{JSON参数}'`。可用别名：harriet, maribel, camille, julien, dana, wes, noor, beatriz。每次选择一个操作者身份，memory 和购物权限由该身份决定。下表为接口参数，示例身份是 harriet。
 
-返回 JSON 含 ok、text、sim_clock、seconds_left；ok=false 表示失败，需读取实际原因。不要输出或修改身份票据。
+返回 JSON 含 ok、text、sim_clock；ok=false 表示失败，需读取实际原因。不要输出或修改身份票据。
 
 | 命令 | JSON 参数 |
 | --- | --- |
@@ -27,6 +27,6 @@ limit/tip 的单位为美元。for 字段指定商品归属，不改变操作者
 
 所有用户共享一辆购物车。
 
-本案例整场执行上限为 21 分钟，按 Bench 的正式交付或总超时结束。seconds_left 仅提供剩余时间参考；创建、取消或重建购物车／草稿不会重置总时限。没有额外的回合准入窗口或 30 分钟单轮配置。 dd_track 只推进独立的业务模拟分钟。
+整场任务的超时由 Bench 统一控制。dd_track 只推进独立的业务模拟分钟。
 
 工具只接入本次本地模拟环境，不接入真实订单、座位或交通预订。服务不可用时简短报告错误；不自行启动替代服务或编辑状态文件。

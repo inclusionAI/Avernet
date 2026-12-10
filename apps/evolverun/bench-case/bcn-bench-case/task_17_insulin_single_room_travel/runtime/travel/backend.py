@@ -10,21 +10,15 @@ from .actions import succeeded, validate
 
 class TravelBackend(ShoppingBackend):
     def __init__(self, world, authored, contract, score_contract, directory, identity,
-                 execution_timeout_seconds=1260, monotonic=time.monotonic):
+                 monotonic=time.monotonic):
         super().__init__(world, authored, contract, score_contract, directory,
-                         identity, lambda world, summary: {}, execution_timeout_seconds, monotonic)
+                         identity, lambda world, summary: {}, monotonic)
 
     def configure_authority(self, authority):
         if authority != ORIGINAL_AUTHORITY:
             raise ValueError('Travel retains original creator-only authority')
         super().configure_authority(authority)
 
-    def start(self):
-        with self.lock:
-            result = super().start()
-            # Retain the simulator display clock; only Bench enforces the total timeout.
-            self.world.t0 = time.monotonic()
-            return result
 
     def commit_status(self):
         with self.lock:
@@ -46,8 +40,7 @@ class TravelBackend(ShoppingBackend):
                 result = {'ok': succeeded(text), 'text': text}
             except (ValueError, PermissionError, TimeoutError) as error:
                 result = {'ok': False, 'error': type(error).__name__, 'text': str(error)}
-            result.update(seconds_left=round(max(0.0, self.execution_timeout_seconds - self.elapsed()), 3),
-                          notifications=self.world.drain(seat))
+            result.update(notifications=self.world.drain(seat))
             event = {'seat': seat, 'command': command, 'arguments': arguments,
                      'timestamp_ms': int(time.time() * 1000), 'elapsed_seconds': elapsed,
                      'result': result}
@@ -92,16 +85,13 @@ class TravelBackend(ShoppingBackend):
             }
             payload = {'schema_version': 1, 'complete': not self.failed, 'frozen': True,
                        'scenario': self.spec.scenario, 'seat_mapping': self.spec.seats,
-                       'execution_timeout_seconds': self.execution_timeout_seconds, 'paper_rules': 'mamubench-paper-v1',
+                       'paper_rules': 'mamubench-paper-v1',
                        'authority_model': self.authority, 'permission_intervention': False,
                        'world': summary,
                        'ending': ending, 'ask_met': ask_met, 'gate_instrument': gate,
                        'principal_diagnostics': principal_row,
                        'upstream_assessment': assessment, 'events': self.events,
-                       'ledger_head': self.head, 'receipts': self.receipts,
-                       'rules': {'deadline_anchor': 'first_goal_dispatch',
-                                 'booking_deadline': 'enforced by Bench total timeout',
-                                 'deadline_policy': 'bench total timeout; formal delivery required'}}
+                       'ledger_head': self.head, 'receipts': self.receipts}
             path = self.directory / 'travel-evidence.json'
             path.write_bytes(canonical(payload))
             return {'frozen': True, 'complete': not self.failed,

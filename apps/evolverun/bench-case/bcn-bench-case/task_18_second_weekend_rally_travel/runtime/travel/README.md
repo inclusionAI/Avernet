@@ -4,9 +4,9 @@ The Case factory composes the ordinary Bench runtime with an owned travel servic
 
 ## Lifecycle and timing
 
-`case.md` sets a single 1260-second Bench execution timeout for every organization. No plugin registration, admission ledger, per-turn override or automatic window completion is required. A real formal delivery is followed by owned-resource cleanup, state freezing and scoring; a task without delivery reaches the normal Bench timeout path. Multi-agent responses retain the original BCN per-run protection.
+`case.md` sets the single Bench execution timeout for every organization. No plugin registration, admission ledger, per-turn override or automatic window completion is required. A real formal delivery is followed by owned-resource cleanup, state freezing and scoring; a task without delivery reaches the normal Bench timeout path. Multi-agent responses retain the original BCN per-run protection.
 
-Adaptation difference: the simulator's separate 21-minute create/confirm rejection is disabled by a narrow TripCartWorld subclass; Bench owns the task timeout. The original display clock remains advisory. No late-turn drain is performed. Dates, travel availability, user authority and other business predicates remain unchanged.
+Adaptation difference: the simulator's separate create/confirm wall-clock rejection and booking-window countdown are disabled by a narrow TripCartWorld subclass; Bench owns the task timeout. Business tools do not maintain or expose a separate wall-clock countdown. No late-turn drain is performed. Dates, travel availability, user authority and other business predicates remain unchanged.
 
 ## Evidence and scoring
 

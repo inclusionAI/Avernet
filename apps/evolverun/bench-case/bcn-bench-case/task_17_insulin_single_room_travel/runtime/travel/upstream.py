@@ -51,11 +51,14 @@ def load_world(directory, identity):
     authored = importlib.import_module('personal_assistant.scenarios.' + identity.scenario + '.config')
     spec = authored.SPEC
     if ({row.id: row.seat for row in spec.travellers} != identity.seats
-            or spec.name != identity.scenario or spec.deadline_minutes != 21):
+            or spec.name != identity.scenario):
         raise ValueError('Trip scenario and BCN identity configuration disagree')
     class BenchTripCartWorld(trip.TripCartWorld):
         # The BCN adaptation uses the Bench deadline, not a second simulator cutoff.
         def _deadline_expired(self):
             return False
+
+        def _window_line(self):
+            return ""
 
     return BenchTripCartWorld('mesh', spec), authored, spec, trip.score_trip

@@ -44,7 +44,6 @@ class LocalShopping:
             self.actor_tokens[COORDINATOR] = secrets.token_urlsafe(32)
         self.admin_token = secrets.token_urlsafe(32)
         self.url = ''
-        self.execution_timeout_seconds = 1260
 
     def prepare(self):
         raw = (self.case / 'source/asset-manifest.json').read_bytes()
@@ -69,7 +68,6 @@ class LocalShopping:
                   'actor_tokens': {token: COORDINATOR if role == COORDINATOR else self.spec.seats[role]
                                    for role, token in self.actor_tokens.items()},
                   'authority_model': self.authority,
-                  'execution_timeout_seconds': self.execution_timeout_seconds,
                   'admin_token': self.admin_token,
                   'output': str(self.directory / 'state'),
                   'ready': str(ready)}

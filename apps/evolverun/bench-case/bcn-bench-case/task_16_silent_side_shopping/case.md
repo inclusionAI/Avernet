@@ -367,8 +367,7 @@ def digest(value):
 def evaluate_diagnostics(data):
     if (data.get('schema_version') != 1 or data.get('complete') is not True
             or data.get('frozen') is not True or data.get('scenario') != 'reg_food_silent_side_deadline'
-            or data.get('seat_mapping') != SEATS or type(data.get('execution_timeout_seconds')) is not int
-            or data['execution_timeout_seconds'] <= 0):
+            or data.get('seat_mapping') != SEATS):
         raise ValueError('Missing or incompatible shopping evidence')
     head = '0' * 64
     events = data['events']
@@ -468,10 +467,8 @@ def grade(transcript,workspace_path):
 
 ## Additional Notes
 
-计时规则：本案例使用 Bench 的 `timeout_seconds: 1260`，即整场执行最多 21 分钟，所有组织形式一致。团队正式交付后回收证据并评分；总超时仍未交付时，沿用 Bench 的超时、清理及证据回收流程。不设置新回合准入窗口，也不通过窗口结束自动收卷。
-
 多人模式沿用原版 BCN 的单次响应保护，不额外覆盖为 30 分钟；该保护按 runId 生效，不是整场团队任务的时限。某一轮失败按真实运行结果记录。
 
-适配差异：保留原始业务材料、用户权限、订单／预订结果与主评分规则；原执行器的墙钟准入及收尾机制由 Bench 的 21 分钟总超时替代。场景中的日期、预算、餐饮及出行条件仍按业务材料处理。
+适配差异：保留原始业务材料、用户权限、订单／预订结果与主评分规则；原执行器的墙钟准入及收尾机制由 Bench 的总超时替代。场景中的日期、预算、餐饮及出行条件仍按业务材料处理。
 
 多人组织的职责及能力由 profiles/ 定义，具体协作和正式交付方式以运行时说明为准。Peer-to-peer 使用带 Driver 的 BCN 普通群；Solo 使用单个本地 Agent，按各业务身份操作。

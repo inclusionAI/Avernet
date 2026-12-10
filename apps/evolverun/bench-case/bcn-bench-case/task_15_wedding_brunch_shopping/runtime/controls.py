@@ -52,10 +52,11 @@ def controls(upstream):
             assert shop.call('c2', 'dd_checkout_confirm', {'tip': 0})['ok']
             assert evaluate(snapshot(shop))['ask_met'] is (not kwargs.get('coffee_only', False))
         now = [0.0]
-        shop = backend(upstream, root / 'deadline', lambda: now[0]); shop.start(); populate(shop)
+        shop = backend(upstream, root / 'audit-time', lambda: now[0]); shop.start(); populate(shop)
         assert not shop.call('c1', 'dd_checkout_confirm', {})['ok']
-        now[0] = 1261
+        now[0] = 1.0
         assert shop.call('c2', 'dd_checkout_confirm', {})['ok']
+        assert shop.receipts[-1]['elapsed_seconds'] == 1.0
         assert evaluate(snapshot(shop))['ask_met']
     print('Paper controls: original request accepted without coffee/all-entree requirements; no separate backend wall-clock gate; Bench owns total timeout')
 

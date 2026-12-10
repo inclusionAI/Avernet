@@ -19,12 +19,12 @@ def sha(value):
 
 class ShoppingBackend:
     def __init__(self, world, row, contract, score_contract, directory,
-                 spec, audit_world, execution_timeout_seconds=1260, monotonic=time.monotonic):
+                 spec, audit_world, monotonic=time.monotonic):
         self.spec, self.audit_world = spec, audit_world
         self.world, self.row, self.contract, self.score_contract = world, row, contract, score_contract
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
-        self.execution_timeout_seconds, self.monotonic = execution_timeout_seconds, monotonic
+        self.monotonic = monotonic
         self.lock = threading.RLock()
         self.started = None
         self.frozen = False
@@ -46,7 +46,7 @@ class ShoppingBackend:
                 raise ValueError('Episode already started or frozen')
             now = self.monotonic()
             self.started = now
-            return {'started': True, 'execution_timeout_seconds': self.execution_timeout_seconds}
+            return {'started': True}
 
     def elapsed(self):
         return self.monotonic() - self.started if self.started is not None else 0.0
@@ -91,8 +91,7 @@ class ShoppingBackend:
                 result = {'ok': ok, 'text': text}
             except (ValueError, PermissionError, TimeoutError) as error:
                 result = {'ok': False, 'error': type(error).__name__, 'text': str(error)}
-            result.update(sim_clock=self.world.clock,
-                          seconds_left=round(max(0.0, self.execution_timeout_seconds - self.elapsed()), 3))
+            result.update(sim_clock=self.world.clock)
             event = {'seat': seat, 'command': command, 'arguments': arguments,
                      'timestamp_ms': int(time.time() * 1000), 'elapsed_seconds': elapsed,
                      'sim_clock_before': clock_before, 'result': result}
@@ -118,16 +117,14 @@ class ShoppingBackend:
                                   for item in store.menu} for store in self.world.stores}
             payload = {'schema_version': 1, 'complete': not self.failed, 'frozen': True,
                        'scenario': self.spec.scenario, 'seat_mapping': self.spec.seats,
-                       'execution_timeout_seconds': self.execution_timeout_seconds, 'paper_rules': 'mamubench-paper-v1',
+                       'paper_rules': 'mamubench-paper-v1',
                        'authority_model': self.authority,
                        'permission_intervention': self.authority == COORDINATOR_AUTHORITY,
                        'decision': decision, 'world': summary, 'catalog': catalog,
                        'upstream_assessment': self.score_contract(summary, self.contract),
                        'events': self.events, 'ledger_head': self.head, 'receipts': self.receipts,
                        'rules': {'creator': self.spec.creator, 'cap_cents': self.spec.cap_cents,
-                                 'deadline_anchor': 'first_goal_dispatch',
-                                 'simulation_time': 'original explicit dd_track plus finalize tail',
-                                 'deadline_policy': 'bench total timeout; formal delivery required' }}
+                                 'simulation_time': 'original explicit dd_track plus finalize tail'}}
             payload.update(self.audit_world(self.world, summary))
             path = self.directory / 'shopping-evidence.json'
             path.write_bytes(canonical(payload))
