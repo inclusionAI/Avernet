@@ -366,12 +366,7 @@ class ProductProfileRuntimeModule(Module):
         authorization: ProductRuntimeAuthorization,
         isolation: MultiRolloutIsolationPort,
     ) -> RolloutEngine:
-        return RolloutEngine(
-            repository,
-            execution,
-            authorization,
-            isolation,
-        )
+        return RolloutEngine(repository, execution, authorization, isolation)
 
     @singleton
     @provider
