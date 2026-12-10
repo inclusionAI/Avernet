@@ -1,42 +1,41 @@
 import { useState } from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { NodeExecution } from '@avernet/clawweb-shared/web/types'
-import NotificationDetail from '../../pages/NotificationDetail'
 import NotificationNodeDetails from '../NotificationNodeDetails'
 import DingTalkPanel from '../dingtalk-notifications/NotificationPanel'
 import NodeExecutionList from '../NodeExecutionList'
-import { workflowNotificationKey } from '../../api/workflow-notifications'
-import { AUDIT, businessNotification, FLOW, json, LIST, notificationNode } from './notification-fixtures'
+import { notificationStatusLabel } from '../WorkflowNotificationRecord'
+import { readNodeNotification } from '../../utils/workflow-notifications'
+import { AUDIT, businessNotification, FLOW, json, notificationNode, notificationOutput } from './notification-fixtures'
 
 const clients: QueryClient[] = []
 function harness(ui: React.ReactNode, handler: (url: string) => Response | Promise<Response> = url => {
-  if (url === LIST) return json({ notifications: [businessNotification()] })
   if (url === AUDIT) return json({ items: [] })
-  if (url === '/api/notifications/notice-1') return json({ notification: businessNotification() })
   throw new Error(`Unexpected request: ${url}`)
-}, path = '/') {
+}) {
   const fetchMock = vi.fn<typeof fetch>(async input => handler(String(input)))
   vi.stubGlobal('fetch', fetchMock)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchOnWindowFocus: false } } })
   clients.push(client)
-  const view = render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter></QueryClientProvider>)
+  const view = render(ui, { wrapper: ({ children }) => <QueryClientProvider client={client}><MemoryRouter>{children}</MemoryRouter></QueryClientProvider> })
   return { ...view, fetchMock, client }
 }
-function DetailRoute() { return <Routes><Route path="/notifications/:id" element={<NotificationDetail />} /></Routes> }
 function NodeList({ node = notificationNode() }: { node?: NodeExecution }) {
   const [selected, select] = useState<string>()
   return <NodeExecutionList nodes={[node]} selectedNodeId={selected} onSelectNode={id => select(previous => previous === id ? undefined : id)} />
 }
-const record = () => screen.findByRole('article', { name: '业务通知：检查完成通知' })
+const record = () => screen.getByRole('article', { name: '业务通知：检查完成通知' })
 afterEach(() => { cleanup(); clients.splice(0).forEach(client => client.clear()); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
-describe('persisted business notification reader', () => {
-  it('renders people/groups, the frozen message and ALL target records, without approval/send/read controls', async () => {
-    const h = harness(<DetailRoute />, undefined, '/notifications/notice-1')
-    const article = await record()
+describe('node execution notification output reader', () => {
+  it('reads result.notification directly from tracker output_json without a provider, request or notification store', () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    render(<NotificationNodeDetails node={notificationNode()} />)
+    const article = record()
     expect(within(article).getByText('收件人 A')).toBeInTheDocument()
     expect(within(article).getByText('通知测试群')).toBeInTheDocument()
     expect(within(article).getByText('test-person')).toBeInTheDocument()
@@ -48,168 +47,122 @@ describe('persisted business notification reader', () => {
     expect(within(article).getByText('平台已受理')).toBeInTheDocument()
     expect(within(article).getByText('受理状态未知')).toBeInTheDocument()
     expect(within(article).getAllByText('送达未知 / 阅读未知')).toHaveLength(2)
+    expect(within(article).getByRole('link')).toHaveAttribute('href', `/runs/${FLOW}`)
+    expect(article.querySelector('a[href^="/notifications/"]')).toBeNull()
     expect(article.textContent).not.toMatch(/审批人|待审批|已通过|已拒绝|已送达/)
-    expect(screen.queryByRole('button', { name: /通过|拒绝|审批|重发|查询已读/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /通过|拒绝|审批|重发|查询已读|刷新通知/ })).not.toBeInTheDocument()
     fireEvent.click(within(article).getByText('查看回执'))
     expect(article.textContent).toContain('test-receipt')
-    expect(h.fetchMock).toHaveBeenCalledTimes(1)
-    expect(h.fetchMock.mock.calls[0][0]).toBe('/api/notifications/notice-1')
-    expect(h.fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it.each(['pending', 'sending', 'partial', 'rejected', 'unknown'] as const)('keeps %s and HTTP 200 separate from delivery/read evidence', async status => {
+  it.each(['pending', 'sending', 'accepted', 'partial', 'rejected', 'unknown'] as const)('shows saved %s receipt without inferring from node success, counts or HTTP 200', status => {
     const source = businessNotification()
     source.deliveries = [{ ...source.deliveries[0], status, receipt: { httpStatus: 200 } }]
-    harness(<NotificationNodeDetails flowId={FLOW} nodeId="inform" />, () => json({ notifications: [source] }))
-    const article = await record()
-    expect(within(article).getAllByRole('row')).toHaveLength(3) // even a snapshot target with no receipt stays visible
+    const h = harness(<NotificationNodeDetails node={notificationNode({ output_json: notificationOutput(source) })} />)
+    const article = record()
+    expect(within(article).getByText(notificationStatusLabel[status], { exact: true })).toBeInTheDocument()
+    expect(within(article).getAllByRole('row')).toHaveLength(3)
     expect(within(article).getByText('受理状态未知（无发送记录）')).toBeInTheDocument()
     expect(within(article).getAllByText('送达未知 / 阅读未知')).toHaveLength(2)
     expect(within(article).queryByText('已送达', { exact: true })).not.toBeInTheDocument()
     expect(within(article).queryByText('已读', { exact: true })).not.toBeInTheDocument()
-    expect(within(article).queryByText('平台已受理', { exact: true })).not.toBeInTheDocument()
+    expect(h.fetchMock).not.toHaveBeenCalled()
   })
 
-  it('distinguishes initial loading, empty records and API errors', async () => {
-    let resolve!: (response: Response) => void
-    const h = harness(<NotificationNodeDetails flowId={FLOW} nodeId="inform" />, () => new Promise(done => { resolve = done }))
-    expect(screen.getByRole('status')).toHaveTextContent('加载通知记录')
-    expect(screen.queryByText(/暂无业务通知/)).not.toBeInTheDocument()
-    await act(async () => { resolve(json({ notifications: [] })) })
-    expect(await screen.findByText(/暂无业务通知记录/)).toBeInTheDocument()
-    h.unmount()
-    harness(<NotificationNodeDetails flowId={FLOW} nodeId="inform" />, () => json({ error: 'not available' }, 500))
-    expect(await screen.findByRole('alert')).toHaveTextContent('通知记录加载失败')
-    expect(screen.queryByText(/暂无业务通知/)).not.toBeInTheDocument()
-  })
-
-  it.each([401, 403, 404])('makes reader %s explicit rather than pretending a successful notification', async status => {
-    harness(<DetailRoute />, () => json({ error: 'internal diagnostic must not leak' }, status), '/notifications/notice-1')
-    const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent(String(status))
-    if (status === 403) expect(alert).toHaveTextContent('收件人身份不授予运行访问权限')
+  it.each([null, '', '{}', 'null', '{"acceptance":"accepted","counts":{"accepted":2}}', '{"result":{"notification":{}}}'])('makes old/missing notification output explicit: %s', output_json => {
+    const h = harness(<NotificationNodeDetails node={notificationNode({ status: 'succeeded', output_json })} />)
+    expect(screen.getByText('通知未记录，无法判断发送成功或失败。')).toBeInTheDocument()
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
-    expect(screen.queryByText(/暂无业务通知/)).not.toBeInTheDocument()
-    expect(alert).not.toHaveTextContent('internal diagnostic')
+    expect(screen.queryByText('平台已受理')).not.toBeInTheDocument()
+    expect(h.fetchMock).not.toHaveBeenCalled()
   })
 
-  it('removes cached snapshot content when a subsequent read is forbidden', async () => {
-    let status = 200
-    const h = harness(<DetailRoute />, () => status === 200 ? json({ notification: businessNotification() }) : json({ error: 'forbidden' }, status), '/notifications/notice-1')
-    await record()
-    status = 403
-    await act(async () => { await h.client.invalidateQueries({ queryKey: workflowNotificationKey('notice-1') }) })
-    expect(await screen.findByRole('alert')).toHaveTextContent('403')
+  it.each(['{"notification":', '{"notification":{}}', notificationOutput(businessNotification({ flowId: 'another-run' })), notificationOutput(businessNotification({ nodeId: 'other' }))])('fails closed on malformed/truncated or misassociated output: %s', output_json => {
+    const h = harness(<NotificationNodeDetails node={notificationNode({ output_json })} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('通知输出记录无效，无法判断发送成功或失败。')
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    expect(h.fetchMock).not.toHaveBeenCalled()
   })
 
-  it.each([{}, { notifications: null }, { notifications: [{ ...businessNotification(), flowId: 'another-run' }] }])('rejects malformed/misassociated success envelopes instead of showing empty: %j', async response => {
-    harness(<NotificationNodeDetails flowId={FLOW} nodeId="inform" />, () => json(response))
-    expect(await screen.findByRole('alert')).toHaveTextContent('通知记录加载失败')
-    expect(screen.queryByText(/暂无业务通知/)).not.toBeInTheDocument()
+  it('rejects repo-truncated outer output even when its notification DTO remains valid', () => {
+    const output_json = JSON.stringify({ ...JSON.parse(notificationOutput()), _truncated: true })
+    const node = notificationNode({ output_json })
+    expect(readNodeNotification(node)).toEqual({ status: 'invalid' })
+    const h = harness(<NotificationNodeDetails node={node} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('通知输出记录无效，无法判断发送成功或失败。')
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    expect(screen.queryByText('平台已受理')).not.toBeInTheDocument()
+    expect(h.fetchMock).not.toHaveBeenCalled()
   })
 
-  it.each(['contradictory-delivery', 'reused-key', 'duplicate-snapshot'] as const)('fails closed on %s in both read envelopes', async kind => {
+  it.each(['contradictory-delivery', 'reused-key', 'duplicate-snapshot'] as const)('rejects %s rather than concealing contradictory evidence', kind => {
     const source = businessNotification()
     if (kind === 'contradictory-delivery') source.deliveries.push({ ...source.deliveries[0], targetKey: 'other-key', status: 'rejected' })
     if (kind === 'reused-key') source.deliveries[1].targetKey = source.deliveries[0].targetKey
     if (kind === 'duplicate-snapshot') source.snapshot.recipients.push({ ...source.snapshot.recipients[0] })
-    harness(<><NotificationNodeDetails flowId={FLOW} nodeId="inform" /><DetailRoute /></>, url =>
-      url === LIST ? json({ notifications: [source] }) : json({ notification: source }), '/notifications/notice-1')
-    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2))
+    harness(<NotificationNodeDetails node={notificationNode({ output_json: notificationOutput(source) })} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('通知输出记录无效')
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
-    expect(screen.queryByText('平台已受理')).not.toBeInTheDocument()
   })
 
-  it('keeps the same target ID in distinct people/group namespaces valid', async () => {
-    const source = businessNotification()
+  it('preserves user/group namespaces and encodes the existing run link without using detailUrl from output', () => {
+    const flowId = 'run/with space'
+    const source = businessNotification({ flowId })
     source.snapshot.recipients[1].targetId = source.snapshot.recipients[0].targetId
     source.deliveries[1].targetId = source.deliveries[0].targetId
-    harness(<NotificationNodeDetails flowId={FLOW} nodeId="inform" />, () => json({ notifications: [source] }))
-    expect(within(await record()).getAllByRole('row')).toHaveLength(3)
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    const output_json = JSON.stringify({ ...JSON.parse(notificationOutput(source)), detailUrl: 'https://example.invalid/untrusted' })
+    const h = harness(<NotificationNodeDetails node={notificationNode({ flow_id: flowId, output_json })} />)
+    expect(within(record()).getAllByRole('row')).toHaveLength(3)
+    expect(within(record()).getByRole('link')).toHaveAttribute('href', `/runs/${encodeURIComponent(flowId)}`)
+    expect(h.fetchMock).not.toHaveBeenCalled()
   })
 
-  it('refreshes an expanded empty node and its shared tab query using GET only, disabling repeat clicks', async () => {
-    let resolve!: (response: Response) => void
-    let initial = true
-    const h = harness(<><NotificationNodeDetails flowId={FLOW} nodeId="inform" /><DingTalkPanel flowId={FLOW} /></>, url => {
-      if (url === AUDIT) return json({ items: [] })
-      if (initial) return json({ notifications: [] })
-      return new Promise(done => { resolve = done })
-    })
-    await screen.findByText(/暂无业务通知记录/)
-    const node = screen.getByRole('region', { name: '通知详情' })
-    initial = false
-    fireEvent.click(within(node).getByRole('button', { name: '刷新通知记录' }))
-    await waitFor(() => expect(within(node).getByRole('button', { name: '刷新通知记录' })).toBeDisabled())
-    expect(screen.getAllByRole('button', { name: '刷新通知记录' }).every(button => button.hasAttribute('disabled'))).toBe(true)
-    await act(async () => { resolve(json({ notifications: [businessNotification()] })) })
-    await waitFor(() => expect(screen.getAllByRole('article', { name: '业务通知：检查完成通知' })).toHaveLength(2))
-    expect(within(node).getByRole('button', { name: '刷新通知记录' })).toBeEnabled()
-    expect(h.fetchMock.mock.calls.filter(([url]) => url === LIST)).toHaveLength(2)
-    expect(h.fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
-  })
-
-  it('refreshes the detail from sending to accepted, then hides stale records on forbidden refresh', async () => {
-    const source = businessNotification()
-    source.deliveries = [{ ...source.deliveries[0], status: 'sending' }]
-    let forbidden = false
-    const h = harness(<DetailRoute />, () => forbidden ? json({ error: 'Forbidden' }, 403) : json({ notification: source }), '/notifications/notice-1')
-    await record()
-    expect(screen.getByText('发送中（受理未知）')).toBeInTheDocument()
-    source.deliveries[0].status = 'accepted'
-    fireEvent.click(screen.getByRole('button', { name: '刷新通知记录' }))
-    expect(await screen.findByText('平台已受理')).toBeInTheDocument()
-    forbidden = true
-    fireEvent.click(screen.getByRole('button', { name: '刷新通知记录' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('403')
-    expect(screen.queryByRole('article')).not.toBeInTheDocument()
-    expect(h.fetchMock).toHaveBeenCalledTimes(3)
-    expect(h.fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
-  })
-
-  it('URL-encodes run IDs and notification IDs using the exact read envelopes', async () => {
-    const flowId = 'run/with space'
-    const notificationId = 'notice/id with space'
-    const h = harness(<><NotificationNodeDetails flowId={flowId} nodeId="inform" /><DetailRoute /></>, url =>
-      url.startsWith('/api/runs/') ? json({ notifications: [businessNotification({ flowId })] }) : json({ notification: businessNotification({ notificationId }) }),
-    `/notifications/${encodeURIComponent(notificationId)}`)
-    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(2))
-    expect(h.fetchMock.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
-      `/api/runs/${encodeURIComponent(flowId)}/notifications`, `/api/notifications/${encodeURIComponent(notificationId)}`,
-    ]))
-  })
-
-  it('renders snapshot content as text and redacts unsafe receipt fields/URLs', async () => {
+  it('renders snapshots as text, redacts receipts and does not log message bodies or targets', () => {
+    const log = vi.spyOn(console, 'log')
+    const warn = vi.spyOn(console, 'warn')
+    const error = vi.spyOn(console, 'error')
     const source = businessNotification()
     source.snapshot.content = '<img src=x onerror=alert(1)>'
     source.deliveries[0].receipt = { accessToken: 'do-not-show', url: 'https://example.invalid/private' }
-    harness(<NotificationNodeDetails flowId={FLOW} nodeId="inform" />, () => json({ notifications: [source] }))
-    const article = await record()
-    expect(article.querySelector('img')).toBeNull()
-    expect(article.textContent).toContain(source.snapshot.content)
-    expect(article.textContent).not.toContain('do-not-show')
-    expect(article.textContent).not.toContain('https://example.invalid')
+    harness(<NotificationNodeDetails node={notificationNode({ output_json: notificationOutput(source) })} />)
+    expect(record().querySelector('img')).toBeNull()
+    expect(record().textContent).toContain(source.snapshot.content)
+    expect(record().textContent).not.toContain('do-not-show')
+    expect(record().textContent).not.toContain('https://example.invalid')
+    expect(log).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+    expect(error).not.toHaveBeenCalled()
+  })
+
+  it('updates solely from new node props and removes the previous attempt snapshot when output is cleared', () => {
+    const h = harness(<NotificationNodeDetails node={notificationNode()} />)
+    record()
+    h.rerender(<NotificationNodeDetails node={notificationNode({ attempt: 2, output_json: null })} />)
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    expect(screen.getByText(/通知未记录/)).toBeInTheDocument()
+    const next = businessNotification({ snapshot: { ...businessNotification().snapshot, title: '下一次执行快照' } })
+    h.rerender(<NotificationNodeDetails node={notificationNode({ attempt: 2, output_json: notificationOutput(next) })} />)
+    expect(screen.getByRole('article', { name: '业务通知：下一次执行快照' })).toBeInTheDocument()
+    expect(screen.queryByText('检查完成通知')).not.toBeInTheDocument()
+    expect(h.fetchMock).not.toHaveBeenCalled()
   })
 })
 
-describe('additive node/tab integration', () => {
-  it('only fetches when the notification row expands, and keeps existing table columns untouched', async () => {
+describe('local node/tab integration with unchanged delivery audit', () => {
+  it('expands the saved node without requests and keeps existing execution table columns untouched', () => {
     const h = harness(<NodeList />)
     const headers = screen.getAllByRole('columnheader').map(item => item.textContent)
-    expect(h.fetchMock).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText('通知节点').closest('tr')!)
-    const article = await record()
-    expect(screen.getByRole('region', { name: '通知详情' })).toContainElement(article)
-    expect(h.fetchMock.mock.calls.map(([url]) => url)).toEqual([LIST])
+    expect(screen.getByRole('region', { name: '通知详情' })).toContainElement(record())
+    expect(h.fetchMock).not.toHaveBeenCalled()
     expect(screen.queryByRole('region', { name: '审批详情' })).not.toBeInTheDocument()
     expect(screen.getAllByRole('columnheader').slice(0, headers.length).map(item => item.textContent)).toEqual(headers)
     fireEvent.click(screen.getByText('通知节点').closest('tr')!)
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
   })
 
-  it('does not read notifications for an expanded ordinary node', async () => {
+  it('does not mount business notification details for an ordinary node', () => {
     const h = harness(<NodeList node={notificationNode({ executor_type: 'action' })} />)
     fireEvent.click(screen.getByText('通知节点').closest('tr')!)
     expect(screen.getByText('节点详情')).toBeInTheDocument()
@@ -217,41 +170,55 @@ describe('additive node/tab integration', () => {
     expect(h.fetchMock).not.toHaveBeenCalled()
   })
 
-  it('waits for business identities before exposing legacy audit rows, then retains unrelated history', async () => {
-    let resolve!: (response: Response) => void
-    const h = harness(<DingTalkPanel flowId={FLOW} />, url => {
-      if (url === LIST) return new Promise(done => { resolve = done })
-      if (url === AUDIT) return json({ items: [
-        { notificationId: 'notice-1', title: '不得短暂显示的重复 audit', nodeId: 'inform', purpose: 'approval', recipients: [], attempts: [], canQuery: false, canResend: false },
-        { notificationId: 'legacy', title: '保留原审计', nodeId: 'old', purpose: 'run-completed', recipients: [], attempts: [], canQuery: false, canResend: false },
-      ] })
-      throw new Error(url)
-    })
-    await waitFor(() => expect(h.client.getQueryData(['dingtalk-notifications', FLOW])).toBeDefined())
-    expect(screen.queryByRole('article')).not.toBeInTheDocument()
-    expect(screen.queryByText('不得短暂显示的重复 audit')).not.toBeInTheDocument()
-    await act(async () => { resolve(json({ notifications: [businessNotification()] })) })
-    await record()
-    expect(screen.queryByText('不得短暂显示的重复 audit')).not.toBeInTheDocument()
-    expect(screen.getByRole('article', { name: '保留原审计' })).toBeInTheDocument()
-  })
-
-  it('shares one persisted list across tab/node details and removes duplicate audit IDs, not approval/lifecycle history', async () => {
-    const audit = (id: string, title: string) => ({ notificationId: id, title, nodeId: 'inform', cardId: null, purpose: 'approval', targetType: 'user', recipients: [], attempts: [], canQuery: false, canResend: false })
-    const h = harness(<><DingTalkPanel flowId={FLOW} /><NotificationNodeDetails flowId={FLOW} nodeId="inform" /></>, url => {
-      if (url === LIST) return json({ notifications: [businessNotification(), businessNotification({ notificationId: 'notice-other', nodeId: 'other', snapshot: { ...businessNotification().snapshot, title: '其他节点通知' } })] })
-      if (url === AUDIT) return json({ items: [audit('notice-1', '不得重复的 audit'), audit('approval-audit', '保留审批通知'), { ...audit('lifecycle-audit', '保留生命周期通知'), purpose: 'run-completed' }] })
-      throw new Error(url)
-    })
-    await waitFor(() => expect(screen.getAllByRole('article', { name: '业务通知：检查完成通知' })).toHaveLength(2))
+  it('derives shared tab/node snapshots immediately, deduplicates audit IDs and retains approval/lifecycle history', async () => {
+    const audit = (id: string, title: string) => ({ notificationId: id, title, nodeId: 'inform', purpose: 'approval', recipients: [], attempts: [], canQuery: false, canResend: false })
+    const nodes = [notificationNode(), notificationNode({ node_id: 'other', output_json: notificationOutput(businessNotification({ notificationId: 'notice-other', nodeId: 'other', snapshot: { ...businessNotification().snapshot, title: '其他节点通知' } })) })]
+    const h = harness(<><DingTalkPanel flowId={FLOW} nodeExecutions={nodes} /><NotificationNodeDetails node={nodes[0]} /></>, () => json({ items: [
+      audit('notice-1', '不得重复的 audit'), audit('approval-audit', '保留审批通知'), { ...audit('lifecycle-audit', '保留生命周期通知'), purpose: 'run-completed' },
+    ] }))
+    expect(screen.getAllByRole('article', { name: '业务通知：检查完成通知' })).toHaveLength(2)
     const tab = screen.getByRole('region', { name: '钉钉通知', exact: true })
     const node = screen.getByRole('region', { name: '通知详情', exact: true })
-    expect(within(tab).getAllByRole('article', { name: '业务通知：检查完成通知' })).toHaveLength(1)
     expect(within(tab).getByRole('article', { name: '业务通知：其他节点通知' })).toBeInTheDocument()
     expect(within(node).queryByText('其他节点通知')).not.toBeInTheDocument()
-    expect(screen.queryByText('不得重复的 audit')).not.toBeInTheDocument()
-    expect(within(tab).getByRole('article', { name: '保留审批通知' })).toBeInTheDocument()
+    expect(await within(tab).findByRole('article', { name: '保留审批通知' })).toBeInTheDocument()
     expect(within(tab).getByRole('article', { name: '保留生命周期通知' })).toBeInTheDocument()
-    expect(h.fetchMock.mock.calls.filter(([url]) => url === LIST)).toHaveLength(1)
+    expect(screen.queryByText('不得重复的 audit')).not.toBeInTheDocument()
+    expect(h.fetchMock.mock.calls.map(([url]) => url)).toEqual([AUDIT])
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'test-person' } })
+    expect(within(tab).getAllByRole('article')).toHaveLength(2)
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'rejected' } })
+    expect(within(tab).queryByRole('article')).not.toBeInTheDocument()
+    expect(screen.getByText(/没有匹配的通知/)).toBeInTheDocument()
+  })
+
+  it('ignores other runs/ordinary nodes, reports missing local records and does not invent audit evidence', async () => {
+    const nodes = [notificationNode({ output_json: null }), notificationNode({ executor_type: 'action' }), notificationNode({ flow_id: 'other-run' })]
+    const h = harness(<DingTalkPanel flowId={FLOW} nodeExecutions={nodes} />)
+    expect(screen.getByText(/节点 inform：通知未记录/)).toHaveTextContent('无法判断发送成功或失败')
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    await waitFor(() => expect(h.client.getQueryData(['dingtalk-notifications', FLOW])).toBeDefined())
+    expect(h.fetchMock.mock.calls.map(([url]) => url)).toEqual([AUDIT])
+  })
+
+  it('refreshes delivery audit only; local snapshots stay visible even if that independent read fails', async () => {
+    let fail = false
+    const h = harness(<DingTalkPanel flowId={FLOW} nodeExecutions={[notificationNode()]} />, () => fail ? json({ error: 'audit unavailable' }, 500) : json({ items: [] }))
+    record()
+    await waitFor(() => expect(screen.getByRole('button', { name: '刷新通知记录' })).toBeEnabled())
+    fail = true
+    fireEvent.click(screen.getByRole('button', { name: '刷新通知记录' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('通知证据读取失败')
+    record()
+    expect(h.fetchMock.mock.calls.map(([url]) => url)).toEqual([AUDIT, AUDIT])
+    expect(h.fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
+  })
+
+  it('parses the persisted DTO without modifying it', () => {
+    const node = notificationNode()
+    const previous = node.output_json
+    const output = readNodeNotification(node)
+    expect(output).toEqual({ status: 'recorded', notification: businessNotification() })
+    expect(node.output_json).toBe(previous)
   })
 })

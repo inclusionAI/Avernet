@@ -40,7 +40,7 @@ afterEach(async () => {
 });
 
 describe("mountStaticFrontend", () => {
-  it.each(["/", "/index.html", "/index.html?release=old", "/workflows/deployments/42", "/workflows?tab=runs", "/notifications/record-1", "/notifications/record.js"])(
+  it.each(["/", "/index.html", "/index.html?release=old", "/workflows/deployments/42", "/workflows?tab=runs", "/runs/record-1", "/runs/record.js"])(
     "serves the current index with no-cache at %s", async (path) => {
       const response = await fetch(baseUrl + path);
       expect(response.status).toBe(200);

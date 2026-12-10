@@ -1,7 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { notificationIdFor, notificationTargetKey, validateNotificationSnapshot, validateNotificationReceipt } from '../notifications.js';
-import { snapshot } from '../../repositories/__tests__/notification-fixture.js';
+import type { NotificationSnapshot } from '../notifications.js';
+
+const snapshot: NotificationSnapshot = { schemaVersion: 1, title: 'Rendered title', summary: '',
+  fields: [{ label: 'Reference', value: 'value' }], content: 'body', recipients: [
+    { targetType: 'user', targetId: '000123', name: 'User' },
+    { targetType: 'group', targetId: 'cidGroup', name: 'Group' },
+  ] };
 
 describe('notification strict cross-runtime contract', () => {
   it('uses NUL-separated SHA256 identities and trim-only opaque destination IDs', () => {

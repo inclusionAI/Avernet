@@ -1,4 +1,4 @@
-import type { NotificationDeliveryStatus, WorkflowNotification } from '../api/workflow-notifications'
+import type { NotificationDeliveryStatus, WorkflowNotification } from '../utils/workflow-notifications'
 import { formatTime } from '../utils/time'
 import { redactEvidence } from './dingtalk-notifications/evidence'
 
@@ -9,7 +9,7 @@ export const notificationStatusLabel: Record<NotificationDeliveryStatus, string>
 const targetIdentity = (type: string, id: string) => `${type}\0${id}`
 
 /** Display only the frozen snapshot and saved per-target receipts, never infer delivery/read. */
-export default function WorkflowNotificationRecord({ notification, detail = false }: { notification: WorkflowNotification; detail?: boolean }) {
+export default function WorkflowNotificationRecord({ notification }: { notification: WorkflowNotification }) {
   const { snapshot, deliveries } = notification
   const targets = new Set(snapshot.recipients.map(target => targetIdentity(target.targetType, target.targetId)))
   const rows = [
@@ -19,7 +19,7 @@ export default function WorkflowNotificationRecord({ notification, detail = fals
     ...deliveries.filter(item => !targets.has(targetIdentity(item.targetType, item.targetId)))
       .map(delivery => ({ targetType: delivery.targetType, targetId: delivery.targetId, name: delivery.targetName, delivery })),
   ]
-  const href = `/notifications/${encodeURIComponent(notification.notificationId)}`
+  const href = `/runs/${encodeURIComponent(notification.flowId)}`
 
   return <article aria-label={`业务通知：${snapshot.title}`} className="overflow-hidden rounded-md border border-border bg-card text-xs text-foreground">
     <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted px-3 py-2">
@@ -30,9 +30,7 @@ export default function WorkflowNotificationRecord({ notification, detail = fals
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2">
         <dt className="text-muted-foreground">通知 ID</dt><dd className="break-all font-mono">{notification.notificationId}</dd>
         <dt className="text-muted-foreground">节点</dt><dd className="break-all">{notification.nodeId}</dd>
-        {detail && <><dt className="text-muted-foreground">运行</dt><dd className="break-all"><a className="text-primary hover:underline" href={`/runs/${encodeURIComponent(notification.flowId)}`}>{notification.flowId}</a></dd>
-          <dt className="text-muted-foreground">工作流</dt><dd className="break-all">{notification.workflowId}</dd></>}
-        {!detail && <><dt className="text-muted-foreground">详情链接</dt><dd className="min-w-0"><a href={href} target="_blank" rel="noopener noreferrer" className="break-all text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{href}</a></dd></>}
+        <dt className="text-muted-foreground">运行</dt><dd className="min-w-0"><a href={href} className="break-all text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{href}</a></dd>
       </dl>
       <section aria-label="消息快照" className="space-y-2">
         <h6 className="font-semibold text-muted-foreground">消息快照（发送时保存）</h6>
