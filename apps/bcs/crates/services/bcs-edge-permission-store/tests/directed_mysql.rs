@@ -53,11 +53,13 @@ async fn mysql_directed_atomic_lifecycle_and_concurrency() {
     assert_eq!(store.execute(&ab, DirectedEdgeAction::Revoke).await.unwrap().outcome, Some(DirectedEdgeOutcome::Absent));
     assert_eq!(count(db.as_ref(), "permission_profiles").await, 0);
 
-    exec(db.as_ref(), "CREATE TRIGGER directed_fail_edge BEFORE INSERT ON edge_grants FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test-edge-write-failure'", vec![]).await;
+    // Force a real edge INSERT failure without requiring SUPER/binlog trigger
+    // privileges. The temporary constraint exists only in this disposable DB.
+    exec(db.as_ref(), "ALTER TABLE edge_grants ADD CONSTRAINT directed_fail_edge CHECK (status <> 'approved')", vec![]).await;
     assert!(store.execute(&ab, DirectedEdgeAction::Grant).await.is_err());
     assert_eq!(count(db.as_ref(), "permission_profiles").await, 0, "default must roll back with failed edge");
     assert_eq!(count(db.as_ref(), "edge_grants").await, 0);
-    exec(db.as_ref(), "DROP TRIGGER directed_fail_edge", vec![]).await;
+    exec(db.as_ref(), "ALTER TABLE edge_grants DROP CHECK directed_fail_edge", vec![]).await;
     assert_eq!(store.execute(&ab, DirectedEdgeAction::Grant).await.unwrap().outcome, Some(DirectedEdgeOutcome::Created));
     assert_eq!(store.execute(&ab, DirectedEdgeAction::Grant).await.unwrap().outcome, Some(DirectedEdgeOutcome::Unchanged));
     assert_eq!(store.execute(&ba, DirectedEdgeAction::Get).await.unwrap().state, DirectedEdgeState::Absent);
