@@ -29,6 +29,7 @@ import { BackendRequestError } from '../httpClient';
 import { isEnvelopeSuccess, type BackendApiEnvelope, type BackendApiPage } from '../types';
 import {
   archiveBotTeam,
+  cancelTodo as cancelTodoRequest,
   cancelTodoProductInteraction as cancelTodoProductInteractionRequest,
   cancelTodo as cancelTodoRequest,
   completeTodoStageReview as completeTodoStageReviewRequest,
@@ -219,6 +220,11 @@ export async function addTodo(input: CreateTodoInput): Promise<TodoRecord> {
 export async function acceptTodo(todoId: string, input: TodoAcceptanceInput): Promise<TodoRecord> {
   const response = await submitTodoAcceptance(todoId, input);
   return mapTodoDto(unwrap(response, TODO_ENDPOINTS.acceptance(todoId)));
+}
+
+export async function cancelTodo(todoId: string, reason?: string): Promise<TodoRecord> {
+  const response = await cancelTodoRequest(todoId, reason);
+  return mapTodoDto(unwrap(response, TODO_ENDPOINTS.cancel(todoId)));
 }
 
 export async function loadTodoInteractions(todoId: string): Promise<TodoEvent[]> {

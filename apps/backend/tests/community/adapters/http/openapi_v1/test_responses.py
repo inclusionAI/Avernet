@@ -44,6 +44,7 @@ from agentclaw.community.core.skill_center.errors import (
     LocalSkillEditLockUnavailableError,
     LocalSkillLayoutRollbackError,
 )
+from agentclaw.community.core.task.todos.errors import TodoCancelForbiddenError
 
 
 class _BotUpdate(BaseModel):
@@ -115,6 +116,21 @@ async def test_envelope_errors_maps_domain_error():
     assert body["data"] is None
     assert body["message"] == "Not found"
     assert body["request_id"] == "trace-123"
+
+
+@pytest.mark.asyncio
+async def test_envelope_errors_maps_todo_cancel_forbidden_to_403():
+    @envelope_errors
+    async def handler(request: Request):
+        raise TodoCancelForbiddenError("not the owner")
+
+    resp = await handler(request=_request())
+    assert isinstance(resp, JSONResponse)
+    assert resp.status_code == 403
+    body = json.loads(bytes(resp.body))
+    assert body["code"] == 403000
+    assert body["message"] == "Forbidden"
+    assert body["data"] is None
 
 
 @pytest.mark.asyncio

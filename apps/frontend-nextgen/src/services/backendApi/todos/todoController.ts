@@ -313,6 +313,7 @@ export const TODO_ENDPOINTS = {
   productInteractionCancel: (todoId: string, interactionId: string) =>
     `${TODO_API_BASE}/${encodeURIComponent(todoId)}/product-interactions/${encodeURIComponent(interactionId)}/cancel`,
   acceptance: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/acceptance`,
+  cancel: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/cancel`,
   stageComplete: (todoId: string, stageInstanceId: string) =>
     `${TODO_API_BASE}/${encodeURIComponent(todoId)}/stages/${encodeURIComponent(stageInstanceId)}/complete`,
   interactions: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/interactions`,
@@ -527,6 +528,15 @@ export function submitTodoAcceptance(todoId: string, input: TodoAcceptanceInput)
       })),
     },
     operation: 'accept-todo',
+  });
+}
+
+export function cancelTodo(todoId: string, reason?: string) {
+  return backendRequest<BackendApiEnvelope<TodoDto>>(TODO_ENDPOINTS.cancel(todoId), {
+    method: 'POST',
+    params: userScopedParams(),
+    data: reason ? { reason } : {},
+    operation: 'cancel-todo',
   });
 }
 

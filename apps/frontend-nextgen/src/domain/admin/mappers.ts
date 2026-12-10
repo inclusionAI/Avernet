@@ -81,14 +81,15 @@ function spaceTypeFrom(dto: BackendUnknownRecord): SpaceType {
 
 function spaceRoleFrom(dto: BackendUnknownRecord, key = 'current_user_role'): SpaceRole {
   const v = asString((dto as Record<string, unknown>)[key])?.toUpperCase();
-  if (v === 'ADMIN') return 'ADMIN';
+  // OWNER/ADMINISTRATOR are legacy persisted aliases of the canonical ADMIN role.
+  if (v === 'ADMIN' || v === 'OWNER' || v === 'ADMINISTRATOR') return 'ADMIN';
   if (v === 'MEMBER') return 'MEMBER';
   return UNKNOWN_SUFFIX as SpaceRole;
 }
 
 function memberRoleFrom(dto: BackendUnknownRecord): SpaceRole {
   const v = asString(dto.role)?.toUpperCase();
-  if (v === 'ADMIN') return 'ADMIN';
+  if (v === 'ADMIN' || v === 'OWNER' || v === 'ADMINISTRATOR') return 'ADMIN';
   if (v === 'MEMBER') return 'MEMBER';
   return UNKNOWN_SUFFIX as SpaceRole;
 }

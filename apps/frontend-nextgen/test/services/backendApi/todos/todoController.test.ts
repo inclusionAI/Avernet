@@ -1,5 +1,6 @@
 import { backendRequest } from '@/services/backendApi/httpClient';
 import {
+  cancelTodo,
   createBotTeam,
   createTodoAutoImportRule,
   createTodo,
@@ -383,6 +384,17 @@ describe('todoController', () => {
         targets: [],
       },
       operation: 'accept-todo',
+    });
+  });
+
+  it('取消待办时下发给定的原因与当前用户', async () => {
+    await cancelTodo('todo/1', '不再需要');
+
+    expect(request).toHaveBeenCalledWith('/openapi/v1/collaboration/tasks/todos/todo%2F1/cancel', {
+      method: 'POST',
+      params: userParams,
+      data: { reason: '不再需要' },
+      operation: 'cancel-todo',
     });
   });
 

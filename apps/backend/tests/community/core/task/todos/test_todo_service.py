@@ -26,7 +26,10 @@ from agentclaw.community.core.task.todos.models import (
 )
 from agentclaw.community.core.task.todos.services.todo_service import TodoService
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
-from agentclaw.community.core.task.todos.stage_models import TodoStageRecord
+from agentclaw.community.core.task.todos.stage_models import (
+    TodoParticipantBinding,
+    TodoStageRecord,
+)
 from agentclaw.community.core.task.todos.collaboration.protocol import (
     TodoCollaborationArtifact,
     TodoCollaborationContext,
@@ -363,6 +366,15 @@ def test_create_todo_persists_pending_without_creating_or_running_context():
             "bot_id": "bot_1",
             "bot_name": "Team Bot",
             "created_by": "user_1",
+            "participant_bindings": (
+                TodoParticipantBinding(
+                    key="todo_owner",
+                    label="待办负责人",
+                    subject_type="human",
+                    subject_id="user_1",
+                    subject_name="user_1",
+                ),
+            ),
         }
     ]
 
