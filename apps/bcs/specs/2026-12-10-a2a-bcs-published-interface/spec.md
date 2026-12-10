@@ -275,6 +275,10 @@ POST /admin/a2a/card-bcs-interfaces:reconcile
 - **执行方式**：每次请求处理一页（`limit` 不超过 100），同步返回结果；运维按 `next_after` 循环，直到它为 `null`。可重复执行，可断点续跑，不需要后台任务状态。
 - **鉴权**：沿用 [`delivery_policy.rs`](../../crates/adapters/http/bcs-http/src/routes/delivery_policy.rs) 的人类管理员边界，只允许管理员本人调用。
 - **成本**：每页 1 次分页查询（≤100 行），每个需要改写的行 1 次 CAS `UPDATE`。BCSFuse 写入由现有队列串行执行。不跨行开事务，不在事务里做网络调用。
+- **BCSFuse 推送**：改写成功的行由 Core 现有的提交通知推送到 BCSFuse，异步执行。接口返回只表示库已写好。
+  可靠性与现有同步相同：失败最多重试 10 次，队列在内存里。
+- **已知限制**：库已改写、但 BCSFuse 推送失败或实例重启前没推出去的直接提交 Card，再跑一次对账也不会补推（第二轮视为没有变化），要等这个 bot 下一次变更。
+  本期不提供补推参数。用 URL 注册的 Card 不受影响：后台刷新遇到没变化的 Card 会重新通知 BCSFuse。
 
 ### 8.3 配置变更流程
 
