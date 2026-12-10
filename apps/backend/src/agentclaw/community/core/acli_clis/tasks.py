@@ -147,7 +147,7 @@ class AcliOperationTaskHandler:
                 if error.code in _TRANSIENT_CODES:
                     return Reschedule(POLL_SECONDS)
                 return Fail(task_error(error.code, error.message))
-            if not any(tool.name == payload.cli_code for tool in tools):
+            if not any(tool.source == "market" and tool.name == payload.cli_code for tool in tools):
                 return Complete()
             if not await asyncio.to_thread(self._current, payload):
                 return Fail(SUPERSEDED_DELIVERY_ERROR)
