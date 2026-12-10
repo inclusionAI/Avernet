@@ -17,7 +17,7 @@ Absolute requests and link targets may also address its configured active skills
 root (`HOME/.claude/skills`) and effective workspace (`CLAUDE_CODE_DEFAULT_CWD`,
 then `RELAY_DEFAULT_CWD`, then the layout default). The workspace's parent is
 never implicitly allowed, and Claude Code does not inherit `openclawExt` access.
-Root symlink aliases are not resolved to enlarge authorization boundaries.
+Configured root aliases authorize their physical destinations for each scan; the physical parent is not implicitly allowed. An alias resolving to the filesystem root `/` is rejected.
 
 HTTP counting is independent of the engine's mutable file service and relay.
 Legacy downstream engines inheriting an unimplemented `FileService.count_files`
@@ -29,7 +29,7 @@ Unknown runtime layouts return 501/unsupported. Existing file read/write/list
 methods retain their behavior. Consumers must not downgrade to list_dir or
 represent failures as zero.
 
-The worker opens `/`, then directory components using descriptors and O_NOFOLLOW. Symlinks are read explicitly and resolved component by component within the explicitly configured allowed roots, retaining and verifying ancestors. Link expansion is bounded at 40 hops; active ancestor inode detection prevents directory cycles without globally deduplicating aliases. Cyclic, dangling and out-of-root links contribute zero, including when requested directly; no request error is raised for those skipped links. Permission errors, ordinary missing targets, directory replacements and worker failures still fail the request. Links in the configured root ancestry remain forbidden. Do not pass a symlink alias for the configured workspace; configure its actual absolute path. User-supplied `..` components are rejected, but relative link targets resolve `..` after preceding symlinks. `.` is the root. Empty, NUL and >4096 character inputs are invalid; request_id is required and at most 128 characters.
+The worker opens `/`, then directory components using descriptors and O_NOFOLLOW. Symlinks are read explicitly and resolved component by component within the explicitly configured allowed roots, retaining and verifying ancestors. Link expansion is bounded at 40 hops; active ancestor inode detection prevents directory cycles without globally deduplicating aliases. Cyclic, dangling and out-of-root links contribute zero, including when requested directly; no request error is raised for those skipped links. Permission errors, ordinary missing targets, directory replacements and worker failures still fail the request. Configured roots and their ancestor aliases are trusted deployment configuration: their chains are canonicalized against physical destinations captured at scan start, before appending the unresolved requested suffix. Intermediate configuration aliases are not individually retained or checked for later replacement; the 40-hop limit applies to ordinary traversed links. The allowlist includes configured paths and their physical destinations, not their physical parents. Unrelated targets remain outside the boundary; opened entries and directly traversed links retain identity checks. User-supplied `..` components are rejected, but relative link targets resolve `..` after preceding symlinks. `.` is the root. Empty, NUL and >4096 character inputs are invalid; request_id is required and at most 128 characters.
 
 Limits per Engine process: two concurrent workers, no pending queue (immediate
 503 on saturation). `timeout_seconds` defaults to 2.0 and must be finite, positive
@@ -158,3 +158,5 @@ progress explicitly marked incomplete; non-timeout errors and caller cancellatio
 remain failures. Boundary and scan-completed logs include the
 mode and rule revision; request logs include the non-sensitive rules, without
 credentials or scanned child-file lists.
+
+Completion diagnostics include `root_symlink_policy=follow_configured_targets`; no physical paths or file contents are added to this event.
