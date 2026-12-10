@@ -13,7 +13,9 @@ import type {
 } from '@/domain/botEditor';
 import type { ResourceRuntimeScope } from '@/domain/botWorkshop';
 import { botEditorController, type SkillDto, type SpaceSkillDto } from '@/services/backendApi/bots/botEditorController';
+import { readRelayBotModels } from '@/services/backendApi/bots/relayCodingController';
 import { BackendRequestError } from '@/services/backendApi/httpClient';
+import { useIdentityStore } from '@/stores/identityStore';
 import { isEnvelopeFailure } from '@/services/backendApi/types';
 import { clearBotCdnConfig, splitScopedBotId, storeBotCdnConfigs } from '@/services/bcs/libraryCdnInjector';
 import { dataOr, mapPublication, mapResource, mapScreen, mapSkill, toRoutineWrite } from './botEditorMappers';
@@ -497,7 +499,15 @@ export const botEditorService = {
     }));
   },
   async listRoutineModels(botId: string, ownerId?: string, target?: BotModelTarget) {
-    const items = await readModelPages(async (page) => {
+    // Coding-bot adapters are relay-native. Read the same proxypass catalog the
+    // engine owns; fall back to the management projection when no relay route
+    // is derivable (friend/subject scope or desktop-direct sockets).
+    const relayItems = await readRelayBotModels(botId, {
+      user_id: useIdentityStore.getState().currentIdentityId ?? '',
+      owner_id: ownerId,
+      ...target,
+    });
+    const items = relayItems ?? await readModelPages(async (page) => {
       const response = await botEditorController.listModels(botId, ownerId, { ...target, page });
       return response.data;
     });

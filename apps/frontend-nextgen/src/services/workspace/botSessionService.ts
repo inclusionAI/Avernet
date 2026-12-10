@@ -14,6 +14,11 @@ import {
   type OwnedBotDto,
 } from '@/services/backendApi/bots/botController';
 import {
+  getRelayConnection,
+  listRelayModels,
+  updateRelaySessionModel,
+} from '@/services/backendApi/bots/relayCodingController';
+import {
   createBotSession,
   deleteBotSession,
   deleteBotSessionMessages,
@@ -357,6 +362,35 @@ function toSessionView(
     botId,
     ...(favorite ? { favorite: true } : {}),
   };
+}
+
+type BotModelScopeParams = {
+  user_id: string;
+  owner_id?: string;
+  stage?: BotIamTokenStage;
+  device_uuid?: string;
+  f_user_id?: string;
+};
+
+/**
+ * Coding-bot adapters live on relay. Read the catalog straight from the
+ * proxypass endpoint the connection handoff already authorizes, and fall back
+ * to the management projection only when no relay route is derivable (friend /
+ * subject-scoped or desktop-direct sockets).
+ */
+async function readRelayModelPage(
+  botId: string,
+  params: BotModelScopeParams,
+): Promise<BotModelDto[] | null> {
+  if (params.f_user_id) return null;
+  try {
+    const relay = await getRelayConnection(botId, params);
+    if (!relay) return null;
+    const page = await listRelayModels(relay);
+    return page.items;
+  } catch {
+    return null;
+  }
 }
 
 function toModelView(s: BotModelDto): BotModelView {
@@ -754,6 +788,8 @@ export const botSessionService = {
         page: 1,
         page_size: 50,
       }, subjectScoped);
+      const relayRows = await readRelayModelPage(bot.realBotId, params);
+      if (relayRows) return { ok: true, data: relayRows.map(toModelView) };
       const rows = await readModelPages(async (page, page_size) =>
         (await listBotModels(bot.realBotId, {...params, page, page_size})).data, 50);
       return { ok: true, data: rows.map(toModelView) };
@@ -774,7 +810,21 @@ export const botSessionService = {
         bot, userId, { user_id: resolveUserId(userId) }, subjectScoped,
       );
       const runtime = templateProviderRuntime(model);
-      const resp = await updateBotSession(bot.realBotId, sessionId, params, {model,...(runtime ? {runtime} : {})});
+      if (!params.f_user_id) {
+        const relay = await getRelayConnection(bot.realBotId, params).catch(() => null);
+        if (relay) {
+          try {
+            const updated = await updateRelaySessionModel(relay, sessionId, model, runtime);
+            return { ok: true, data: toSessionView(updated, bot.botId) };
+          } catch {
+            // Older engines may not expose the relay update route; retry through
+            // the management projection rather than dropping the switch.
+          }
+        }
+      }
+      // The management projection rejects unknown fields; `runtime` is a relay
+      // concept and is only sent on the direct relay path above.
+      const resp = await updateBotSession(bot.realBotId, sessionId, params, { model });
       if (!resp.data) throw new Error('更新会话模型失败');
       return { ok: true, data: toSessionView(resp.data, bot.botId) };
     } catch (e) {

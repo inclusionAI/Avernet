@@ -26,10 +26,6 @@ class Model(BaseModel):
     name: str = Field(description="Display name; may be empty.")
     provider: str = Field(description="Provider name; may be empty.")
     runtime: str | None = Field(default=None, description="Execution runtime paired with this opaque model identifier; null when unreported.")
-    display_name: str | None = Field(default=None, description="Public display name when reported by the engine.")
-    upstream_provider_id: str | None = Field(default=None, description="Stable upstream provider identifier.")
-    upstream_provider_name: str | None = Field(default=None, description="Public upstream provider label.")
-    model_provider: str | None = Field(default=None, description="Engine provider identifier, not a credential.")
     engine: list[str] | None = Field(default=None, description="Supported execution engines when reported by the model provider; null when unreported.")
 
 

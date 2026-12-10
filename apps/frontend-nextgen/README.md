@@ -48,7 +48,7 @@ Deploy the compatible Backend before this frontend. Regression coverage is in
 ## Template and live model catalogs
 
 Creation reads the selected template version's public `ext_config.model_providers[].models`.
-Existing sessions and routines read the addressed Bot's paginated model API, not the template snapshot.
+Existing sessions and routines read the addressed Bot's relay model catalog through the connection handoff's `/proxypass` route, not the template snapshot; the management `/models` projection remains the fallback when no relay route is derivable.
 A provider-qualified Codex model keeps its full `codex/provider/<provider>/<native-id>` (the native ID may contain slashes) plus `runtime: "codex"` when selected.
 Search and truncation only change the display. A model appearing in the list does not certify vision, reasoning or tool support.
 Native Codex supplier labels use the non-empty `model_provider` (for example `theta`), while provider-qualified models keep their public supplier name and ID fallback. CodeFuse labels are not replaced by native Codex configuration names. Display grouping never changes the model ID or selected runtime.

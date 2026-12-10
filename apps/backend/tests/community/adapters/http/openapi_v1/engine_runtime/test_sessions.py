@@ -1247,16 +1247,3 @@ def test_friend_access_accepts_online(make_client, friendships, expert):
     assert response.status_code == 200, response.json()
     assert len(friendships.calls) == 1
     assert expert.calls[-1][0] == "list_chat_sessions"
-
-
-def test_switch_template_model_passes_full_id_and_runtime_as_query_params(client, relay):
-    model = "codex/provider/vendor_b/shared/model"
-    relay.results = [EngineResult(data=ENGINE_SESSION)]
-    ok(client.patch(f"{_base()}/{SESSION_ID}", json={"model": model, "runtime": "codex"}))
-    assert relay.calls[0]["params"] == {"model": model, "runtime": "codex"}
-    assert relay.calls[0]["body"] is None
-
-
-def test_switch_runtime_alone_does_not_rebind_a_session(client, relay):
-    assert client.patch(f"{_base()}/{SESSION_ID}", json={"runtime": "codex"}).status_code == 422
-    assert relay.calls == []

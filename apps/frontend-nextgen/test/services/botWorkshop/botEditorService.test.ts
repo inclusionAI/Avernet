@@ -1,6 +1,11 @@
 import { botEditorController } from '@/services/backendApi/bots/botEditorController';
 import { clearCdnConfig, getLibraryCdn } from '@/services/bcs/libraryCdnInjector';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
+import { readRelayBotModels } from '@/services/backendApi/bots/relayCodingController';
+
+jest.mock('@/services/backendApi/bots/relayCodingController', () => ({
+  readRelayBotModels: jest.fn(),
+}));
 
 jest.mock('@/services/backendApi/bots/botEditorController', () => ({
   botEditorController: {
@@ -38,9 +43,11 @@ jest.mock('@/services/backendApi/bots/botEditorController', () => ({
 }));
 
 const controller = botEditorController as jest.Mocked<typeof botEditorController>;
+const relayModels = readRelayBotModels as jest.MockedFunction<typeof readRelayBotModels>;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  relayModels.mockResolvedValue(null);
   clearCdnConfig();
   controller.listSkills.mockResolvedValue({ data: { total: 0, items: [] } });
   controller.listSkillSetResources.mockResolvedValue({
@@ -595,6 +602,19 @@ it('资源四接口缺省不传寻址（workshop 编辑面现状形态保持）'
   expect(controller.listResources).toHaveBeenLastCalledWith('bot-1', 'docs', undefined, false, undefined);
 });
 
+
+it('reads routine models from relay when the proxypass route is available', async () => {
+  relayModels.mockResolvedValue([
+    { model_id: 'codex/provider/b/shared/model', name: 'shared/model', display_name: 'Shared',
+      provider: 'codex', runtime: 'codex', upstream_provider_name: 'B' },
+  ]);
+  await expect(botEditorService.listRoutineModels('bot-1', 'owner-1', { stage: 'draft' })).resolves.toEqual([
+    { id: 'codex/provider/b/shared/model', name: 'Shared', provider: 'codex', runtime: 'codex',
+      upstream_provider_name: 'B' },
+  ]);
+  expect(relayModels).toHaveBeenCalledWith('bot-1', { user_id: '', owner_id: 'owner-1', stage: 'draft' });
+  expect(controller.listModels).not.toHaveBeenCalled();
+});
 
 it('keeps the configured supplier through the routine-model projection', async () => {
   controller.listModels.mockResolvedValue({
