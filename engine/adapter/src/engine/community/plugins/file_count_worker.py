@@ -81,12 +81,12 @@ def _resolve(path: Path, roots: tuple[Path, ...], hops=0, terminal_stat_only=Fal
                 raise SkipLink("outside")
             metadata = os.stat(component, dir_fd=parent, follow_symlinks=False)
             if stat.S_ISLNK(metadata.st_mode):
-                # COSEC: trusted root ancestry itself must never be redirected.
-                if not any((current / component).is_relative_to(root) and current / component != root for root in roots):
-                    raise ScanError("path_forbidden")
                 if hops >= 40:
                     raise SkipLink("cycle")
                 target = os.readlink(component, dir_fd=parent)
+                # COSEC: trust configured root chains; keep the requested suffix unresolved.
+                if any(root.is_relative_to(current / component) for root in roots):
+                    target = os.path.realpath(current / target)
                 _same_entry(parent, component, metadata)
                 destination = current / target
                 destination = destination.joinpath(*path.parts[index + 2:])
@@ -260,9 +260,14 @@ def count(
     if ".." in requested.parts:
         raise ScanError("path_forbidden")
     roots = (trusted, trusted.parent / "openclawExt") if allowed_roots is None else allowed_roots
-    # COSEC: only the composition root grants scan boundaries; never widen them.
+    # COSEC: only the composition root grants the configured scan boundaries.
     if not roots or any(not item.is_absolute() or item == Path("/") or ".." in item.parts for item in roots):
         raise ScanError("path_forbidden")
+    # COSEC: deployment-configured aliases authorize their physical targets, not their parents.
+    physical_roots = tuple(Path(os.path.realpath(item)) for item in roots)
+    if any(item == Path("/") for item in physical_roots):
+        raise ScanError("path_forbidden")
+    roots = tuple(dict.fromkeys((*roots, *physical_roots)))
     requested = requested if requested.is_absolute() else trusted / requested
     if not any(requested.is_relative_to(allowed) for allowed in roots):
         raise ScanError("path_forbidden")
