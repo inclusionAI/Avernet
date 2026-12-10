@@ -15,6 +15,8 @@ from ...errors import (
 )
 from .interpreter import tick, _roster, append_plan, FINAL
 from ...runtime_logging import runtime_logged, runtime_span, runtime_event
+from .runtime_context import new_runtime_logging_for_snapshot
+
 from ...g1_secure_govern.actor_context import ActorContext
 from ...g1_secure_govern.candidate_scope import CandidateScopePolicy, snapshot_binding
 from ...l2_agent_network.network_refs import PrincipalRef
@@ -68,24 +70,27 @@ class CollaborationWorker:
                     self.host, work["scope_snapshot"], work["scope_owner"]
                 )
                 try:
-                    with runtime_span("dsl.worker.preflight", phase="preflight"):
-                        await asyncio.to_thread(
-                            host.require,
-                            tuple(work["capabilities"]),
-                            work["skills"],
-                            work["roster"],
-                            actor,
-                        )
-                        if work["kind"] in {
-                            "plan",
-                            "select",
-                            "recruit",
-                            "group",
-                            "dispatch",
-                        }:
+                    with new_runtime_logging_for_snapshot(work["scope_snapshot"]):
+                        with runtime_span("dsl.worker.preflight", phase="preflight"):
                             await asyncio.to_thread(
-                                host.check_selection, work["payload"], refresh=False
+                                host.require,
+                                tuple(work["capabilities"]),
+                                work["skills"],
+                                work["roster"],
+                                actor,
                             )
+                            if work["kind"] in {
+                                "plan",
+                                "select",
+                                "recruit",
+                                "group",
+                                "dispatch",
+                            }:
+                                await asyncio.to_thread(
+                                    host.check_selection,
+                                    work["payload"],
+                                    refresh=False,
+                                )
                 except Exception:
                     # Preflight is side-effect free: no provider call has occurred.
                     await asyncio.to_thread(

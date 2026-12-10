@@ -1,6 +1,7 @@
 """Consumer evidence for configured assistant selection and untrusted output."""
 
 import json
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -17,6 +18,9 @@ from agentclaw.community.core.task.context_collab.l6_products.collaboration_runt
     TodoModePredictor,
     SCHEMA,
     parse_prediction,
+)
+from agentclaw.community.core.task.context_collab.runtime_logging import (
+    new_runtime_logging,
 )
 from agentclaw.community.core.task.task_config.repository_protocol import (
     TaskConfigRepositoryProtocol,
@@ -44,7 +48,7 @@ def make_predictor(value, run):
 
 @pytest.mark.asyncio
 async def test_predictor_queries_config_resolves_random_bot_and_requests_skill(
-    monkeypatch,
+    monkeypatch, caplog
 ):
     raw = {
         "schema": SCHEMA,
@@ -65,7 +69,18 @@ async def test_predictor_queries_config_resolves_random_bot_and_requests_skill(
         "agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.mode_prediction.random.choice",
         lambda values: values[-1],
     )
-    assert await predictor.predict("task objective", Mock()) == raw
+    with caplog.at_level(logging.INFO, logger="start"):
+        with new_runtime_logging():
+            assert await predictor.predict("task objective", Mock()) == raw
+    message = next(
+        record.getMessage()
+        for record in caplog.records
+        if "mode_decision.assistant_result" in record.getMessage()
+    )
+    assert message.startswith("CONTEXT_COLLAB_NEW， ")
+    logged = json.loads(message.split("fields=", 1)[1])
+    assert logged["bot_id"] == "assistant"
+    assert json.loads(logged["assistant_result"]) == raw
     assert (
         configs.get_by_name.call_args.kwargs["config_name"]
         == "context_collab_assistants"

@@ -28,7 +28,12 @@ from agentclaw.community.core.skills_pool.mapping_intent import (
 from agentclaw.community.core.skills_pool.models import MappingProjectionStatus
 from ...collaboration import CandidateScope
 from ...errors import ContextCollabValidationError as Invalid
-from ...runtime_logging import runtime_span, runtime_event, runtime_failure
+from ...runtime_logging import (
+    new_runtime_active,
+    runtime_span,
+    runtime_event,
+    runtime_failure,
+)
 
 
 class HostCandidates:
@@ -221,7 +226,13 @@ class HostCandidates:
                     break
                 checked += 1
                 try:
-                    identity = self.check_skills(reference, bindings)
+                    # Proxy-mode execution does not require installed skills as
+                    # an admission prerequisite.
+                    identity = (
+                        self.resolve(reference)
+                        if new_runtime_active()
+                        else self.check_skills(reference, bindings)
+                    )
                 except (
                     ValueError,
                     TimeoutError,
@@ -230,12 +241,16 @@ class HostCandidates:
                     BotLookupAmbiguousError,
                 ) as error:
                     rejected += 1
-                    reason = "skill_or_runtime_check_failed"
+                    reason = (
+                        "bot_resolution_failed"
+                        if new_runtime_active()
+                        else "skill_or_runtime_check_failed"
+                    )
                     if isinstance(error, BotAddressNotFoundError):
                         reason = "bot_address_not_found"
                     elif isinstance(error, BotLookupAmbiguousError):
                         reason = "bot_address_ambiguous"
-                    elif isinstance(error, TimeoutError):
+                    elif not new_runtime_active() and isinstance(error, TimeoutError):
                         reason = "skill_check_timeout"
                     runtime_failure(
                         "dsl.candidate.rejected",
@@ -264,7 +279,14 @@ class HostCandidates:
             )
             if not result:
                 runtime_failure(
-                    "dsl.candidates.unavailable", reason="no_verified_candidates"
+                    "dsl.candidates.unavailable",
+                    reason="no_candidates"
+                    if new_runtime_active()
+                    else "no_verified_candidates",
                 )
-                raise Invalid("no candidate has verified runtime handoff skills")
+                raise Invalid(
+                    "no candidate is available"
+                    if new_runtime_active()
+                    else "no candidate has verified runtime handoff skills"
+                )
             return result

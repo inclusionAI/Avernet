@@ -188,7 +188,8 @@ Each attempt samples one distinct entry and resolves its current live owner via
 the existing identity port. There are no hardcoded assistant IDs or credentials.
 The L1 request instructs it to use `context_collab_mode_predict`; that skill
 must already be installed/activated on the assistant. Sending the instruction
-is not evidence of skill activation. Assistant waiting is bounded to 180 seconds.
+is not evidence of skill activation. Assistant waiting is bounded to 180 seconds;
+the returned output is logged in the platform_auto diagnostic chain.
 
 The exact JSON response is:
 
@@ -202,7 +203,9 @@ explicit mode and participant bounds. Unknown keys, arbitrary DSL and malformed
 parameters are rejected. Invalid/failed/timed-out replies or absent/invalid
 assistant configuration select `relay_central@2` with default parameters. Only
 error **types**, the validated selection, claim fences and recovery trigger are
-audited; no private Bot reply or provider exception text is persisted.
+persisted. The proxy-mode diagnostic logger emits the actual assistant reply as
+bounded `mode_decision.assistant_result` content (at most 16 KiB) with the
+resolved Bot ID; provider exception text is still neither persisted nor logged.
 
 Mode selection and execution admission are separate. A selected mode is retained
 when ONLINE templates, authorization, platform skills or the host are unavailable;
@@ -300,7 +303,11 @@ Admission, deferred mode decisions, worker phases and reconciliation share the
 separate empty candidate scopes, rejected Bots/skills, preparation failures and
 uncertain provider effects. `dsl.pump_failed` preserves per-Collet isolation and
 WARNING severity while adding the root cause class/site; prediction fallback is
-explicitly logged before the persisted template selection. Logs never serialize
-DSL/task content, model replies, artifacts or credentials. INFO return markers
-are not task completion evidence, and observability does not change the worker's
-claim release, UNKNOWN no-resend or cancellation semantics.
+explicitly logged before the persisted template selection. The auto chain uses
+`CONTEXT_COLLAB_NEW， ` / `CONTEXT_COLLAB_NEW_ERROR, ` prefixes, including
+background recovery of a platform_auto snapshot; ordinary collaboration keeps
+the legacy `CONTEXT_COLLAB` prefixes. Logs never serialize DSL/task content,
+planner replies, artifacts or credentials; the bounded assistant result above is
+the explicit exception. INFO return markers are not task completion evidence, and
+observability does not change the worker's claim release, UNKNOWN no-resend or
+cancellation semantics.
