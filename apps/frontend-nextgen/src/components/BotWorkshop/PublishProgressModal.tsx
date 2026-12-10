@@ -261,7 +261,7 @@ export function PublishProgressModal({
               onProgress={handleProgress}
               rollbackSlot={
                 showRestartPublishButton || showRollbackButton ? (
-                  <div className="flex items-center justify-end gap-2">
+                  <div className="flex items-center justify-end gap-1">
                     {showRestartPublishButton ? (
                       <TooltipProvider>
                         <Tooltip>
