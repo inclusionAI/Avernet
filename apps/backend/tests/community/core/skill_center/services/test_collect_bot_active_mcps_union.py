@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from unittest.mock import MagicMock
+from dataclasses import replace
+from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from agentclaw.community.core.base import Base
+from agentclaw.community.core.config_compose.models import ComposeRequest
+from agentclaw.community.core.config_compose.services.config_composer import ConfigComposer
+from agentclaw.community.core.config_compose.services.mcporter_composer import McporterComposer
 from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.core.models.mcp import BotMCPInstallation, SkillSetMCPServer
 from agentclaw.community.core.models.skill import BotSkillInstallation, Skill, SkillSet
@@ -20,6 +24,7 @@ from agentclaw.community.core.repository.implementations.skill_center.skill impo
     SkillRepository,
     SkillSetRepository,
 )
+from agentclaw.community.core.skill_center.installation_read_config import InstallationReadConfig
 from agentclaw.community.core.skill_center.orm import DefaultSkillsetMcpExclusion
 from agentclaw.community.core.skill_center.services.bot_capability_state_reader import (
     BotCapabilityStateReader,
@@ -27,6 +32,8 @@ from agentclaw.community.core.skill_center.services.bot_capability_state_reader 
 from agentclaw.community.core.skill_center.services.skill_set_service import (
     SkillSetService,
 )
+from agentclaw.community.kernel.bot_config import StoreRef
+from tests.community.core.config_compose.test_collector import _collector
 from tests.community.skill_version_fakes import PassthroughSkillVersionResolver
 
 pytestmark = pytest.mark.unit
@@ -78,7 +85,10 @@ class _Bots:
         return [self.get_by_id_and_owner(bot_id, locator)]
 
 
-def _service(db: _Database, tmp_path, *, ext_info_provider=None) -> SkillSetService:
+def _service(
+    db: _Database, tmp_path, *, ext_info_provider=None, repository=None,
+    default_sync_only=False,
+) -> SkillSetService:
     skills = SkillRepository(db)
     return SkillSetService(
         skill_repo=skills,
@@ -96,10 +106,11 @@ def _service(db: _Database, tmp_path, *, ext_info_provider=None) -> SkillSetServ
         ext_info_provider=ext_info_provider,
         path_factory=MagicMock(),
         reader=BotCapabilityStateReader(
-            repository=CapabilityDesiredStateRepository(db),
+            repository=repository if repository is not None else CapabilityDesiredStateRepository(db),
             bot_repo=_Bots(),
             pool_skills=skills,
             version_resolver=PassthroughSkillVersionResolver(),
+            read_config=InstallationReadConfig(default_sync_only=default_sync_only),
         ),
     )
 
@@ -318,3 +329,162 @@ def test_stateless_provider_resolves_template_for_the_requested_entity(tmp_path)
     )
 
     service._bot_repo.get_by_id_and_entity.assert_called_with("bot", "owner")
+
+
+@pytest.mark.parametrize("sync_method", ["flush_installations", "sync_default_installations"])
+def test_standalone_syncs_once_per_call_and_retains_snapshot_and_fenced_reads(tmp_path, sync_method):
+    db = _Database()
+    repository = CapabilityDesiredStateRepository(db)
+    service = _service(
+        db, tmp_path, repository=repository,
+        default_sync_only=sync_method == "sync_default_installations",
+    )
+    address = {"entity_id": "owner", "bot_id": "bot", "user_id": "owner"}
+    bot = _Bots().get_by_id_and_owner("bot", "owner")
+    with db.transactional_orm_session() as session:
+        skill = Skill(
+            name="weather", git_path="git://team/weather",
+            mcp_dependencies='["z.weather"]', env="dev",
+        )
+        session.add(skill)
+        session.flush()
+        session.add(BotSkillInstallation(bot_id="bot", owner_id="owner", skill_id=skill.id, env="dev"))
+
+    with (
+        patch.object(repository, "flush_installations", wraps=repository.flush_installations) as full_sync,
+        patch.object(
+            repository, "sync_default_installations", wraps=repository.sync_default_installations,
+        ) as default_sync,
+    ):
+        sync, other_sync = (
+            (full_sync, default_sync) if sync_method == "flush_installations"
+            else (default_sync, full_sync)
+        )
+        initial = service.collect_bot_active_mcps(**address)
+        assert [entry["server_code"] for entry in initial] == ["z.weather"]
+        sync.assert_called_once()
+        snapshot = service._reader.active_capabilities(bot_id="bot", owner_id="owner", synchronize=False)
+
+        with db.transactional_orm_session() as session:
+            session.add(BotMCPInstallation(
+                bot_id="bot", owner_id="owner", server_code="a.direct", env="dev",
+            ))
+
+        assert service.collect_bot_active_mcps(**address, capability_snapshot=snapshot) == initial
+        for foreign_snapshot in (
+            replace(snapshot, bot_id="another-bot"),
+            replace(snapshot, owner_id="another-entity"),
+        ):
+            with pytest.raises(ValueError, match="Capability snapshot belongs to a different Bot"):
+                service.collect_bot_active_mcps(**address, capability_snapshot=foreign_snapshot)
+        sync.assert_called_once()
+        committed = service.collect_bot_active_mcps(**address, committed_bot=bot)
+        assert [entry["server_code"] for entry in committed] == ["a.direct", "z.weather"]
+        sync.assert_called_once()
+
+        assert service.collect_bot_active_mcps(**address) == committed
+        assert sync.call_count == 2
+        other_sync.assert_not_called()
+
+
+def test_entity_lookup_falls_back_to_current_owner_and_keeps_stable_address(tmp_path):
+    db = _Database()
+    repository = CapabilityDesiredStateRepository(db)
+    service = _service(db, tmp_path, repository=repository)
+    bot = {**_Bots().get_by_id_and_owner("bot", "owner"), "owner_id": "new-owner"}
+    service._bot_repo.get_by_id_and_entity.return_value = bot
+    with db.transactional_orm_session() as session:
+        session.add(BotMCPInstallation(
+            bot_id="bot", owner_id="owner", server_code="mcp.direct", env="dev",
+        ))
+    with (
+        patch.object(service._reader._bot_repo, "list_matches_by_legacy_locator", return_value=[]) as legacy,
+        patch.object(repository, "flush_installations", wraps=repository.flush_installations) as sync,
+    ):
+        result = service.collect_bot_active_mcps("owner", "bot", "owner")
+
+    assert [entry["server_code"] for entry in result] == ["mcp.direct"]
+    service._bot_repo.get_by_id_and_entity.assert_called_with("bot", "owner")
+    legacy.assert_called_once_with("bot", "owner")
+    assert sync.call_args.kwargs["staff_id"] == "new-owner"
+    assert sync.call_args.kwargs["owner_id"] == "owner"
+    sync.assert_called_once()
+
+
+def test_missing_bot_keeps_default_policy_without_synchronizing(tmp_path, monkeypatch):
+    db = _Database()
+    repository = CapabilityDesiredStateRepository(db)
+    service = _service(db, tmp_path, repository=repository)
+    service._bot_repo.get_by_id_and_entity.return_value = None
+    monkeypatch.setattr(
+        "agentclaw.community.core.skill_center.services.skill_set_mcps.get_default_mcp_servers",
+        lambda *args, **kwargs: [{"server_code": "mcp.platform-default"}],
+    )
+    with (
+        patch.object(service._reader._bot_repo, "list_matches_by_legacy_locator", return_value=[]),
+        patch.object(repository, "flush_installations", wraps=repository.flush_installations) as sync,
+    ):
+        result = service.collect_bot_active_mcps("owner", "missing", "owner")
+
+    assert [entry["server_code"] for entry in result] == ["mcp.platform-default"]
+    sync.assert_not_called()
+
+
+def test_skill_only_compose_matches_complete_artifact_with_precollected_mcps(tmp_path, monkeypatch):
+    db = _Database()
+    service = _service(db, tmp_path, ext_info_provider=lambda _: None)
+    service._bot_repo.get_by_id_and_entity.return_value = {"template_type": "custom"}
+    monkeypatch.setattr(
+        "agentclaw.community.core.skill_center.services.skill_set_mcps.get_default_mcp_servers",
+        lambda *args, **kwargs: [],
+    )
+    with db.transactional_orm_session() as session:
+        session.add(BotMCPInstallation(
+            bot_id="bot", owner_id="owner", server_code="a.direct", env="dev",
+        ))
+        skill = Skill(
+            name="weather", git_path="git://team/weather",
+            mcp_dependencies='["z.weather"]', env="dev",
+        )
+        session.add(skill)
+        session.flush()
+        session.add(BotSkillInstallation(bot_id="bot", owner_id="owner", skill_id=skill.id, env="dev"))
+
+    service.mcp_center.get_mcp_detail.side_effect = lambda code: {
+        "runMode": "REMOTE",
+        "endpoints": [{
+            "env": "PROD",
+            "networkType": "INTERNET",
+            "transportProtocol": "STREAMABLE_HTTP",
+            "url": f"https://mcp.example.com/{code}",
+        }],
+    }
+    mcp_config = MagicMock()
+    mcp_config.get_bot_override.return_value = None
+    mcp_config.get_user_unified_config.return_value = {}
+    mcp_config.build_mcp_sync_payload.return_value = (
+        "", {"X-Fixture": "skill-only"}, "PROD", "http",
+    )
+    composer = ConfigComposer(
+        mcporter_composer=McporterComposer(),
+        collector=_collector(skill_set_service=service, mcp_config_service=mcp_config),
+        stores={
+            "skill-repo": StoreRef(type="oss", bucket="fixture", base="skills"),
+            "bot-data": StoreRef(type="oss", bucket="fixture", base="bots"),
+        },
+    )
+    request = {
+        "entity_id": "owner", "bot_id": "bot", "user_id": "owner", "engine_type": "teclaw",
+        "desired_skills": ({"name": "weather", "git_path": "git://team/weather"},),
+    }
+    precollected_mcps = (
+        {"server_code": "a.direct", "name": "a.direct"},
+        {"server_code": "z.weather", "name": "z.weather"},
+    )
+
+    artifact = composer.compose(ComposeRequest(**request))
+    expected = composer.compose(ComposeRequest(**request, effective_mcps=precollected_mcps))
+
+    assert artifact.to_dict() == expected.to_dict()
+    assert [skill.name for skill in artifact.skills] == ["weather"]
+    assert [server.server_code for server in artifact.mcp.servers] == ["a.direct", "z.weather"]

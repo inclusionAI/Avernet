@@ -5,6 +5,7 @@ from unittest.mock import patch, MagicMock, AsyncMock
 import pytest
 
 from agentclaw.community.core.repository.protocols.skill_center import SkillSetRepository
+from agentclaw.community.core.skill_center.capability_state_contract import BotCapabilitySnapshot
 
 
 def _edit_guard():
@@ -296,7 +297,6 @@ class TestCollectBotActiveMcps:
 
     @pytest.mark.parametrize("reuse_snapshot", [False, True])
     def test_collect_excludes_user_excluded_default_mcps(self, caplog, reuse_snapshot):
-        from agentclaw.community.core.skill_center.capability_state_contract import BotCapabilitySnapshot
         from agentclaw.community.core.skills_pool.models import RegisteredSkillAsset
         from agentclaw.community.core.skill_center.services.skill_set_service import SkillSetService
         mock_repo = MagicMock()
@@ -319,7 +319,9 @@ class TestCollectBotActiveMcps:
 
             path_factory=MagicMock(),
             reader=MagicMock(
-                **{"active_mcp_server_codes.return_value": frozenset()}
+                active_capabilities=MagicMock(return_value=BotCapabilitySnapshot(
+                    "default", "entity1", (), frozenset(),
+                )),
             ),
         )
         svc.skill_set_repo = mock_repo
@@ -341,8 +343,9 @@ class TestCollectBotActiveMcps:
                 "entity1", "default", "user1", "staff", capability_snapshot=snapshot
             )
         if reuse_snapshot:
-            svc._reader.active_skill_assets.assert_not_called()
-            svc._reader.active_mcp_server_codes.assert_not_called()
+            svc._reader.active_capabilities.assert_not_called()
+        else:
+            svc._reader.active_capabilities.assert_called_once_with(bot_id="default", owner_id="user1")
 
         codes = {r["server_code"] for r in result}
         if reuse_snapshot:
@@ -353,8 +356,7 @@ class TestCollectBotActiveMcps:
             "default_ext_info",
             "active_skill_sets",
             "default_mcp_exclusions",
-            "active_skill_assets",
-            "installed_mcp_codes",
+            *(("active_skill_assets", "installed_mcp_codes") if reuse_snapshot else ("active_capabilities",)),
             "resolve_non_default_codes",
         ):
             assert any(
@@ -383,19 +385,17 @@ class TestCollectBotActiveMcps:
             path_factory=MagicMock(),
             reader=MagicMock(),
         )
-        failure = RuntimeError("active skill read failed")
+        failure = RuntimeError("installation synchronization failed")
+        svc._reader.active_capabilities.side_effect = failure
 
         caplog.set_level(logging.INFO)
-        with (
-            patch.object(svc, "_active_skill_assets", side_effect=failure),
-            pytest.raises(RuntimeError, match="active skill read failed"),
-        ):
+        with pytest.raises(RuntimeError, match="installation synchronization failed"):
             svc.collect_bot_active_mcps("entity1", "bot-1", "user1", "staff")
 
         messages = [record.getMessage() for record in caplog.records]
         assert any(
             "[collect_bot_active_mcps] timing" in message
-            and "stage=active_skill_assets" in message
+            and "stage=active_capabilities" in message
             and "outcome=error" in message
             for message in messages
         )
@@ -415,6 +415,9 @@ class TestCollectBotActiveMcps:
             path_factory=MagicMock(),
             reader=MagicMock(),
         )
+        svc._reader.active_capabilities.return_value = BotCapabilitySnapshot(
+            "bot-1", "entity1", (), frozenset({"direct"}),
+        )
         caplog.set_level(logging.INFO)
         with (
             patch.object(
@@ -433,8 +436,6 @@ class TestCollectBotActiveMcps:
                 "_default_policy_mcp_entries",
                 return_value=[{"server_code": "default-policy"}],
             ),
-            patch.object(svc, "_active_skill_assets", return_value=[]),
-            patch.object(svc, "_installed_mcp_codes", return_value={"direct"}),
             patch.object(
                 svc,
                 "_non_default_effective_mcp_entries",
