@@ -1,5 +1,6 @@
 """Stage file storage has no legacy graph, attempt, login or Relay dependency."""
 
+import logging
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import create_autospec
@@ -261,8 +262,6 @@ def test_object_key_must_match_deployment_and_exact_stage(runtime, key):
 
 
 def test_missing_object_returns_not_found(runtime, caplog):
-    import logging
-
     record = _upload(runtime)
     runtime.objects.clear()
     with caplog.at_level(logging.INFO, logger="start"):
@@ -293,8 +292,6 @@ def test_storage_read_failures_are_not_empty_success(runtime, read):
 
 
 def test_unknown_artifact_is_an_expected_outcome_not_an_error(runtime, caplog):
-    import logging
-
     with caplog.at_level(logging.INFO, logger="start"):
         with pytest.raises(TaskArtifactObjectNotFoundError):
             runtime.service.read_object_file("unknown")

@@ -264,7 +264,7 @@ def test_expected_domain_outcome_logs_normal_prefix_and_rethrows(caplog):
     assert "private" not in "\n".join(logs)
 
 
-def test_expected_outcome_stays_visible_when_info_logs_are_disabled(caplog):
+def test_expected_declaration_preserves_success_path_and_signature_identity(caplog):
     with caplog.at_level(logging.INFO, logger="start"):
         assert Lookup().hit(7, key="private artifact id") == "private artifact id"
     assert signature(Lookup.miss) == signature(Lookup.miss.__wrapped__)
@@ -300,4 +300,22 @@ def test_span_expected_declaration_classifies_only_listed_outcomes(caplog):
     assert len(logs) == 4
     assert logs[1].startswith(PREFIX) and "state=expected" in logs[1]
     assert logs[3].startswith(ERROR_PREFIX) and "state=failed" in logs[3]
+    assert "private" not in "\n".join(logs)
+
+
+@pytest.mark.asyncio
+async def test_expected_classification_covers_async_entrypoints(caplog):
+    class AsyncLookup:
+        collet_id = 14
+
+        @runtime_logged(expected=(LookupError,))
+        async def miss(self, stage_id):
+            raise LookupError("private missing id")
+
+    with caplog.at_level(logging.INFO, logger="start"):
+        with pytest.raises(LookupError):
+            await AsyncLookup().miss(5)
+    logs = messages(caplog)
+    assert logs[-1].startswith(PREFIX) and "state=expected" in logs[-1]
+    assert "error_type=LookupError" in logs[-1]
     assert "private" not in "\n".join(logs)
