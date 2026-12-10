@@ -1,0 +1,41 @@
+apps/backend/src/agentclaw/community/adapters/http/acli_cli_status.py
+  s_ef20f868e87c53::t_9c17cd8bb9d5b7 31,39
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/responses.py
+  s_ef20f868e87c53::t_b9db882e590580 326,968-969
+apps/backend/src/agentclaw/community/core/acli_clis/README.md
+  s_ef20f868e87c53::t_8d87e62a0e8768 31-34
+apps/backend/src/agentclaw/community/core/acli_clis/service.py
+  s_ef20f868e87c53::t_ced21b9d675b11 93,280-283
+apps/backend/src/agentclaw/community/core/caller_identity/README.md
+  s_ef20f868e87c53::t_e11d31f9562d21 37-39
+apps/backend/src/agentclaw/community/core/caller_identity/service.py
+  s_ef20f868e87c53::t_23b4f04c5cd846 11,63,147-152,507
+apps/backend/src/agentclaw/community/core/errors.py
+  s_ef20f868e87c53::t_277e675d0daed9 56-59
+apps/backend/src/agentclaw/community/core/mcp/README.md
+  s_ef20f868e87c53::t_c5e271065236a1 69
+apps/backend/src/agentclaw/community/core/mcp/services/cli_passport_scope.py
+  s_ef20f868e87c53::t_1a0e163a77011b 11,74,86,93-102,122-123,131-135,138,205,224-277
+apps/backend/src/agentclaw/community/core/skill_center/services/_skill_set_cli_commands.py
+  s_ef20f868e87c53::t_2e543c80c61b5a 3-4,11-14,65-68
+apps/backend/tests/community/adapters/http/openapi_v1/test_managed_cli_delivery.py
+  s_ef20f868e87c53::t_9739f81c8d9687 49,118,128,892-941
+apps/backend/tests/community/core/mcp/services/test_cli_passport_scope.py
+  s_ef20f868e87c53::t_9636529fe380be 9,470-528
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "652815d85eeed624fd245615db19df479c11f72f",
+  "prompts": {},
+  "sessions": {
+    "s_ef20f868e87c53": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2595c-3d85-7522-a769-f028d9e295d0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

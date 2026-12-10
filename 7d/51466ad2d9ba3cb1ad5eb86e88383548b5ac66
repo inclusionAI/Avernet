@@ -1,0 +1,32 @@
+apps/backend/tests/community/repository/skill_center/test_default_skill_allowlist.py
+  s_67ae83a42cdc46::t_c9044dc3fe733a 289,302,304,322
+  s_67ae83a42cdc46::t_35409e788f33a7 27-30,294-299,301,303,312-319
+  s_67ae83a42cdc46::t_22d8b04d5cdad4 293,300,305-311,320-321,323-325
+apps/backend/src/agentclaw/community/core/skill_center/README.md
+  s_67ae83a42cdc46::t_c9044dc3fe733a 454-458
+  s_67ae83a42cdc46::t_1fda16bcc9e135 452-453
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/apply_claim_commands.py
+  s_67ae83a42cdc46::t_0cff6de9bcf921 369-371,455-457,508-509
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/direct_installation_commands.py
+  s_67ae83a42cdc46::t_c730ce385ff106 63-65,138-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7d51466ad2d9ba3cb1ad5eb86e88383548b5ac66",
+  "prompts": {},
+  "sessions": {
+    "s_67ae83a42cdc46": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2555f-e0c9-70a3-a0f8-8f183d679ac7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_35409e788f33a7": 1,
+    "t_c9044dc3fe733a": 1
+  }
+}
