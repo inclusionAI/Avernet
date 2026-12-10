@@ -19,6 +19,8 @@ export interface PaginationProps {
   onPageSizeChange?: (pageSize: number) => void;
   /** 每页条数可选项 */
   pageSizeOptions?: number[];
+  /** 每页条数选择器的无障碍名称 */
+  pageSizeAriaLabel?: string;
   /** 是否显示「跳至 X 页」输入框（Enter 或 Go 触发，越界钳制到末页） */
   showQuickJumper?: boolean;
   /** 布局：end = 总数与控件整体靠右（历史默认）；between = 总数靠左、控件靠右（dmore 分页稿） */
@@ -56,6 +58,7 @@ export function Pagination({
   onChange,
   onPageSizeChange,
   pageSizeOptions = [10, 20, 50],
+  pageSizeAriaLabel,
   showQuickJumper = false,
   layout = 'end',
   showPageInfo = false,
@@ -104,7 +107,7 @@ export function Pagination({
               }
             }}
           >
-            <SelectTrigger className="h-[26px] w-[6.5rem] rounded-md text-xs">
+            <SelectTrigger aria-label={pageSizeAriaLabel} className="h-[26px] w-[6.5rem] rounded-md text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

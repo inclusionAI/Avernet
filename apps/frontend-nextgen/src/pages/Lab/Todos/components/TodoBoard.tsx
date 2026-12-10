@@ -1,10 +1,11 @@
-import { Badge, Button, Empty, Spin } from '@/components/ui';
+import { Badge, Button, Empty, Pagination, Spin } from '@/components/ui';
 import { DataTable, type DataTableColumn } from '@/components/ui/DataTable';
 import type { TodoRecord } from '@/domain/todos/models';
 import { TODO_STATUS_CLASS, TODO_STATUS_LABEL } from '@/domain/todos/status';
 import { cn } from '@/utils/cn';
-import { Bot, ChevronLeft, ChevronRight, Workflow } from 'lucide-react';
+import { Bot, Workflow } from 'lucide-react';
 import { useMemo } from 'react';
+import { TODO_PAGE_SIZE_OPTIONS } from '../todoListQuery';
 
 interface TodoBoardProps {
   todos: TodoRecord[];
@@ -16,6 +17,7 @@ interface TodoBoardProps {
   onRetry: () => void;
   onSelect: (todoId: string) => void;
   onPageChange: (page: number) => void;
+  onPageSizeChange: (pageSize: number) => void;
 }
 
 function formatDateTime(value?: string): string {
@@ -45,6 +47,7 @@ export function TodoBoard({
   onRetry,
   onSelect,
   onPageChange,
+  onPageSizeChange,
 }: TodoBoardProps) {
   const columns = useMemo<DataTableColumn<TodoRecord>[]>(
     () => [
@@ -147,29 +150,21 @@ export function TodoBoard({
         rowHeight="h-14"
         empty={<div className="py-10 text-sm text-muted-foreground">没有符合条件的待办</div>}
       />
-      {total > pageSize ? (
-        <div className="flex items-center justify-end gap-2 border-t border-divider px-4 py-3 text-xs text-muted-foreground">
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-7 rounded-lg"
-            aria-label="上一页"
-            disabled={page <= 1}
-            onClick={() => onPageChange(Math.max(1, page - 1))}
-          >
-            <ChevronLeft className="size-3.5" aria-hidden />
-          </Button>
-          <span>{page} / {Math.max(1, Math.ceil(total / pageSize))}</span>
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-7 rounded-lg"
-            aria-label="下一页"
-            disabled={page >= Math.ceil(total / pageSize)}
-            onClick={() => onPageChange(Math.min(Math.ceil(total / pageSize), page + 1))}
-          >
-            <ChevronRight className="size-3.5" aria-hidden />
-          </Button>
+      {total > 0 ? (
+        <div className="border-t border-divider px-4 py-3">
+          <Pagination
+            current={page}
+            pageSize={pageSize}
+            total={total}
+            onChange={onPageChange}
+            onPageSizeChange={onPageSizeChange}
+            pageSizeOptions={[...TODO_PAGE_SIZE_OPTIONS]}
+            pageSizeAriaLabel="每页条数"
+            showTotal
+            showPageInfo
+            showQuickJumper
+            layout="between"
+          />
         </div>
       ) : null}
     </section>
