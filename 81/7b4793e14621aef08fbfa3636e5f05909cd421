@@ -1,0 +1,31 @@
+apps/backend/tests/community/endpoints/test_openapi_config_manifest_apply.py
+  s_a80ea513f9cfff::t_8a3e9e5fbbbe41 660
+apps/backend/tests/community/endpoints/manifest_device_seed.py
+  s_a80ea513f9cfff::t_92e3a484ed7433 6,15-16,57
+  s_a80ea513f9cfff::t_593536754b9bc7 13-14,54
+  s_a80ea513f9cfff::t_f0eb71e2f7705b 34-38,41-45
+  s_a80ea513f9cfff::t_7963eb7da05150 3-5,12,31-33,39-40,46-53,55-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "817b4793e14621aef08fbfa3636e5f05909cd421",
+  "prompts": {},
+  "sessions": {
+    "s_a80ea513f9cfff": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254e9-082e-7d52-9050-3851cb90d655",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_593536754b9bc7": 1,
+    "t_7963eb7da05150": 1,
+    "t_8a3e9e5fbbbe41": 1,
+    "t_92e3a484ed7433": 1,
+    "t_f0eb71e2f7705b": 1
+  }
+}

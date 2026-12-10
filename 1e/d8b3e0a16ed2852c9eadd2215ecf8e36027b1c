@@ -1,0 +1,14 @@
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_events.py
+  h_a129abc57ede46 206-208,210,214-218,221-225,227,231-233,240-242,248-261,264,266,270-271,310,319
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1ed8b3e0a16ed2852c9eadd2215ecf8e36027b1c",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

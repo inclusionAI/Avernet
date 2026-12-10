@@ -1,0 +1,36 @@
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/tracking.rs
+  s_b033c54cc00da7::t_0b1523a5c21026 23,36,97
+apps/bcs-internal/specs/2026-11-20-native-cas-membership/verification.md
+  s_b033c54cc00da7::t_21c2e457fcf0f5 43-44,69-70,86-153
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/Cargo.toml
+  s_b033c54cc00da7::t_81df9df139b1e5 19-20,34-36
+  s_b033c54cc00da7::t_9d23bb181a17ae 37
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/proxy_gateway.rs
+  s_b033c54cc00da7::t_1fe61cbd5b30a7 117-119,161
+  s_b033c54cc00da7::t_d8d2ea9fd18764 130-135,156-159
+  s_b033c54cc00da7::t_0b1523a5c21026 255-258
+  s_b033c54cc00da7::t_6e9dc44489444c 121-129,136-155,160
+  s_b033c54cc00da7::t_9d23bb181a17ae 1-14,16-18,20-22,24-29,31-39,41-46,48-52,54-74,76-79,81-87,89-92,94-97,99-109,111-112,114-116,162-183,185-197,200,202-204,206-229,231,234-240,243-254,259-293,295-323,325-352,356-357
+  s_b033c54cc00da7::t_b3332a61b46aac 110,120,184
+  s_b033c54cc00da7::t_f0079b5bf37c1a 15,19,23,30,40,47,53,75,80,88,93,98,113,198-199,201,205,230,232-233,241-242,294,324,353-355
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/README.md
+  s_b033c54cc00da7::t_018a0932ab31d8 41-67
+apps/bcs-internal/Cargo.lock
+  s_b033c54cc00da7::t_e35cde36372196 830-843,1658-1667,1678-1702,2939-2940,2944,2946-2947,2958
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "c61ff841cc552e2e215048617e17ef33195dec46",
+  "prompts": {},
+  "sessions": {
+    "s_b033c54cc00da7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f49a-9c74-7520-a98f-cccfab724cf5",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

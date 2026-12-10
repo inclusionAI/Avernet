@@ -1,0 +1,23 @@
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_b033c54cc00da7::t_c1b8c63605a63b 25
+apps/bcs-internal/specs/2026-11-20-native-cas-membership/verification.md
+  s_b033c54cc00da7::t_bfc4056b286da3 22,79-84
+submodules/avernet
+  s_b033c54cc00da7::t_8713de5b2ab8e8 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a2535eb7dc9caf9ec79273c94d478c99f8dbf979",
+  "prompts": {},
+  "sessions": {
+    "s_b033c54cc00da7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f49a-9c74-7520-a98f-cccfab724cf5",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

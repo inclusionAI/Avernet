@@ -1,0 +1,16 @@
+simulator/modules/evolution/clawweb_tasks.py
+  h_7a798d84ef6599 251-253
+simulator/tests/test_simulator_platform.py
+  h_7a798d84ef6599 420-421
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9b7692f90ecd46283bb741d01651378dff45b9f0",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}
