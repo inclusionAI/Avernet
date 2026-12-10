@@ -11,6 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request
 
+from .preprod_log_observer import request_id_from_environment
 from .correlation import new_traceparent, record_response_id
 from .profile import identifier, unique_keys
 from .route_bindings import require_edge_case_binding
@@ -25,7 +26,7 @@ class WriteFriendTransportMixin:
                                  direction: str) -> tuple[dict, dict]:
         """POST only one reviewed friend-connection decision route, without fallback."""
         binding = require_edge_case_binding(self.profile, binding_name)
-        request_id = identifier("e2e-friend-" + uuid.uuid4().hex, "request_id")
+        request_id = identifier(request_id_from_environment("e2e-friend-" + uuid.uuid4().hex), "request_id")
         auth_headers = {header: value for header, value in self.headers.items()
                         if header != "Authorization"}
         headers = {**auth_headers, "Accept": "application/json",
@@ -115,7 +116,7 @@ class WriteFriendTransportMixin:
             auth_headers = dict(self.headers)
         else:
             raise WriteTransportError("friend-mutation route has an unsupported identity")
-        request_id = identifier("e2e-friend-mutation-" + uuid.uuid4().hex, "request_id")
+        request_id = identifier(request_id_from_environment("e2e-friend-mutation-" + uuid.uuid4().hex), "request_id")
         headers = {**auth_headers, "Accept": "application/json",
                     "X-Request-ID": request_id}
         traceparent = new_traceparent() if binding["traceparent"] == "w3c" else None

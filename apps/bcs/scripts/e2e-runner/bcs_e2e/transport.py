@@ -13,6 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, ProxyHandler, HTTPSHandler, build_opener
 
+from .preprod_log_observer import request_id_from_environment
 from .correlation import record_response_id
 from .profile import ConfigError, browser_headers, identifier, origin, unique_keys
 from .route_bindings import require_edge_case_binding
@@ -325,7 +326,7 @@ class ReadClient:
             self.webhook_subscription_binding = binding
         else:
             raise ObservationError("unsupported read-only operation")
-        request_id = "e2e-check-" + uuid.uuid4().hex
+        request_id = request_id_from_environment("e2e-check-" + uuid.uuid4().hex)
         if operation in _WEBHOOK_PRINCIPAL_READS:
             from .local_auth import minted_principal_headers
             auth_headers = minted_principal_headers(self.profile, self.local_auth)
@@ -544,7 +545,7 @@ class ReadClient:
                     or not parsed.path.endswith(".js") or ".." in parsed.path):
                 raise ObservationError("platform asset target is an unbound HTTPS URL")
             url = target
-        request_id = "e2e-check-" + uuid.uuid4().hex
+        request_id = request_id_from_environment("e2e-check-" + uuid.uuid4().hex)
         request = Request(url, method="GET", headers={
             "Accept": "application/javascript", "X-Request-ID": request_id,
         })
@@ -593,7 +594,7 @@ class ReadClient:
             raise ObservationError("channel-binding target differs from the dedicated driver Bot")
         if binding["path"] != "/openapi/v1/collaboration/channels/bindings":
             raise ObservationError("channel-binding create route differs from its contract")
-        request_id = "e2e-channel-" + uuid.uuid4().hex
+        request_id = request_id_from_environment("e2e-channel-" + uuid.uuid4().hex)
         auth_headers = {header: value for header, value in self.headers.items()
                         if header != "Authorization"}
         data = json.dumps({
@@ -663,7 +664,7 @@ class ReadClient:
                 or any(not isinstance(target, str) or not target for target in targets)
                 or len(set(targets)) != 2):
             raise ObservationError("bot query target binding is invalid")
-        request_id = "e2e-check-" + uuid.uuid4().hex
+        request_id = request_id_from_environment("e2e-check-" + uuid.uuid4().hex)
         auth_headers = {header: value for header, value in self.headers.items()
                         if header != "Authorization"}
         data = json.dumps({"bot_ids": targets}, separators=(",", ":")).encode()

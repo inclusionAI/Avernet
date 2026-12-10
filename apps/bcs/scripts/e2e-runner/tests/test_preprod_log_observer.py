@@ -1,6 +1,7 @@
 """Preprod log observer command and parser tests; no credentials are used."""
 from __future__ import annotations
 import json
+import os
 from pathlib import Path
 from typing import Any
 import unittest
@@ -13,6 +14,7 @@ from bcs_e2e.preprod_log_observer import (
     parse_provider_output,
     PreProdLogError,
     PreProdLogRequest,
+    request_id_from_environment,
 )
 
 
@@ -108,6 +110,17 @@ class PreProdLogObserverTests(unittest.TestCase):
         self.assertIn('et15', command)
         self.assertIn('--logstore', command)
         self.assertIn('bcs-common', command)
+
+    def test_request_id_comes_from_case_environment(self):
+        old = os.environ.get("BCS_E2E_PREPUB_REQUEST_ID")
+        try:
+            os.environ["BCS_E2E_PREPUB_REQUEST_ID"] = "bcs-prepub-case-id"
+            self.assertEqual(request_id_from_environment("fallback"), "bcs-prepub-case-id")
+        finally:
+            if old is None:
+                os.environ.pop("BCS_E2E_PREPUB_REQUEST_ID", None)
+            else:
+                os.environ["BCS_E2E_PREPUB_REQUEST_ID"] = old
 
 if __name__ == '__main__':
     unittest.main()

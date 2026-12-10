@@ -44,7 +44,30 @@ The command writes `preprod-log-observation.json` under `--state-dir`.
 - **FAIL** — the query succeeded, but one of the assertions failed or no sufficient matching rows were found.
 - **BLOCKED** — the provider could not be queried or the response could not be parsed as a valid JSON record set.
 
+## Auto-observation
+
+The target prepub wrapper can now automatically send one case-scoped `X-Request-ID` and then perform a log observation after each case run:
+
+```bash
+./run_prepub.sh --assert-log
+```
+
+Interactive usage:
+
+- `--log-observe`: only query logs and record the result
+- `--assert-log`: query logs and turn `PASS` into `FAIL` if no matching rows are found
+
+This mode uses the same `PreProdLogRequest` contract above. It defaults to `agentclawscs` and `yuntu`, and can be overridden with:
+
+```text
+--log-app-name
+--log-source
+```
+
+When enabled, each Run creates a case-scoped request ID and uses it as one searchable correlation key.
+
 ## Provider-specific configuration
+
 
 - `yuntu` only requires `--app-name`.
 - `antlogs` also requires `--region` and `--logstore`.

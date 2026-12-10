@@ -9,6 +9,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request
 
+from .preprod_log_observer import request_id_from_environment
 from .correlation import new_traceparent, valid_traceparent, record_response_id
 from .profile import ROUTE_BINDING_RESPONSE_BUDGET_MAXIMUM, identifier, unique_keys
 from .route_bindings import require_edge_case_binding
@@ -58,7 +59,7 @@ class WriteCoreTransportMixin:
             if not driver_id:
                 raise WriteTransportError("structured group delete requires the dedicated driver Bot")
             path = path.replace("{driver_actor_id}", quote(driver_id, safe=""))
-        request_id = identifier("e2e-structured-" + uuid.uuid4().hex, "request_id")
+        request_id = identifier(request_id_from_environment("e2e-structured-" + uuid.uuid4().hex), "request_id")
         auth_headers = self.local_auth.headers(self.profile) if self.local_auth is not None else self.headers
         if binding["auth"] == "human_cookie":
             # Human-scoped structured routes authenticate with the Human Cookie only.
@@ -201,7 +202,7 @@ class WriteCoreTransportMixin:
             evidence_path = path.replace("{invite_token}", "[REDACTED]")
         else:
             request_path, evidence_path = path, path
-        request_id = identifier(request_id, "request_id") if request_id else "e2e-step-" + uuid.uuid4().hex
+        request_id = identifier(request_id_from_environment(request_id), "request_id") if request_id else request_id_from_environment("e2e-step-" + uuid.uuid4().hex)
         if self.local_auth is not None:
             auth_headers = self.local_auth.headers(self.profile)
         elif self.profile.get("auth", {}).get("principal_signing_key_env"):
@@ -331,7 +332,7 @@ class WriteCoreTransportMixin:
             if not isinstance(subscription_id, str) or not subscription_id:
                 raise WriteTransportError("event subscription route requires a bound subscription ID")
             path = path.replace("{subscription_id}", quote(subscription_id, safe=""))
-        request_id = identifier("e2e-webhook-" + uuid.uuid4().hex, "request_id")
+        request_id = identifier(request_id_from_environment("e2e-webhook-" + uuid.uuid4().hex), "request_id")
         if self.local_auth is not None:
             auth_headers = self.local_auth.headers(self.profile)
         elif self.profile.get("auth", {}).get("principal_signing_key_env"):

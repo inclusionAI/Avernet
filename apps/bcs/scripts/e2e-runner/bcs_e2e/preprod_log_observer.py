@@ -8,6 +8,7 @@ queried rows satisfy the requested assertions.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 import json
 from pathlib import Path
 import re
@@ -20,6 +21,16 @@ REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9_.:@-]{1,128}$")
 JSON_START_RE = re.compile(r"^\s*(\[|\{)", re.MULTILINE)
 PROVIDERS = {"observ", "antlogs", "yuntu"}
 
+
+PREPUB_REQUEST_ID_ENV = "BCS_E2E_PREPUB_REQUEST_ID"
+
+
+def request_id_from_environment(default: str) -> str:
+    """Use a case-scoped request ID when an e2e-runner exports one."""
+    value = os.getenv(PREPUB_REQUEST_ID_ENV, "")
+    if value and REQUEST_ID_RE.fullmatch(value):
+        return value
+    return default
 
 class PreProdLogError(RuntimeError):
     pass

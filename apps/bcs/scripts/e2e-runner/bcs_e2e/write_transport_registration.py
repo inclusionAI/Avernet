@@ -11,6 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request
 
+from .preprod_log_observer import request_id_from_environment
 from .correlation import new_traceparent, record_response_id
 from .profile import browser_headers, identifier, unique_keys
 from .route_bindings import NETWORK_REGISTER_CREATE_PATH, require_edge_case_binding
@@ -30,7 +31,7 @@ class WriteRegistrationTransportMixin:
             raise WriteTransportError("actor-status target differs from the dedicated driver Bot")
         if binding.get("path") != ("/openapi/v1/collaboration/bots/" + quote(driver, safe="")):
             raise WriteTransportError("actor-status route differs from its reviewed target binding")
-        request_id = identifier("e2e-step-" + uuid.uuid4().hex, "request_id")
+        request_id = identifier(request_id_from_environment("e2e-step-" + uuid.uuid4().hex), "request_id")
         auth_headers = {header: value for header, value in self.headers.items()
                         if header != "Authorization"}
         traceparent = (new_traceparent() if binding["traceparent"] == "w3c" else None)
@@ -118,7 +119,7 @@ class WriteRegistrationTransportMixin:
         evidence_path = (NETWORK_REGISTER_CREATE_PATH
                          + "?token=[REDACTED-register-token]&bot-name="
                          + quote(bot_name, safe=""))
-        request_id = identifier("e2e-register-" + uuid.uuid4().hex, "request_id")
+        request_id = identifier(request_id_from_environment("e2e-register-" + uuid.uuid4().hex), "request_id")
         # The public-v1 product route stays anonymous: the minted register
         # token is its product credential.  Through the deployed preprod
         # Gateway, ACE rejects access without a browser Cookie even for an
