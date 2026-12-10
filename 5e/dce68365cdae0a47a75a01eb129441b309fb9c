@@ -1,0 +1,28 @@
+src/ecb/tests/online_dashboard/test_refresh_router.py
+  s_1640b7149dd56c::t_179b635ba1297b 137,139,172-175
+  s_1640b7149dd56c::t_131c3f76bb104c 171
+src/ecb/ecb/configs/application-prepub.yaml
+  s_1640b7149dd56c::t_131c3f76bb104c 140
+src/ecb/docs/specs/task_benchmark/2026-11-30-online-dashboard/2026-12-01-TRUSTED_FRONTEND_ORIGIN.md
+  s_1640b7149dd56c::t_4f36304b274552 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5edce68365cdae0a47a75a01eb129441b309fb9c",
+  "prompts": {},
+  "sessions": {
+    "s_1640b7149dd56c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25e24-55fe-7c51-8496-0819acc55886",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_131c3f76bb104c": 4,
+    "t_179b635ba1297b": 4
+  }
+}
