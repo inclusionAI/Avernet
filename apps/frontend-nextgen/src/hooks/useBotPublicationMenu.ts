@@ -7,6 +7,8 @@ import { Tracert } from '@/utils/tracert';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+// restart_publish 已迁入「查看发布单」弹窗（PublishProgressModal，回滚按钮前面），
+// 不再在发布单 per-record 下拉渲染；此处将其排除出菜单动作集。
 export type PublicationMenuAction = Exclude<ServicePublicationAction, 'restart_publish' | 'delete'>;
 export const publicationActionLabel: Record<PublicationMenuAction, string> = {
   publish_staging: '提交试运行',

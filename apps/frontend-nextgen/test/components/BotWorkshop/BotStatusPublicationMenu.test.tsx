@@ -17,6 +17,8 @@ jest.mock('@/services/botWorkshop/botEditorService', () => ({
     upgradeLifecycle: jest.fn(),
     cancelStaging: jest.fn(),
     retryLifecycle: jest.fn(),
+    restartLifecycle: jest.fn(),
+    resetToDraft: jest.fn(),
   },
 }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
