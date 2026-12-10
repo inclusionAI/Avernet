@@ -49,6 +49,7 @@ BCS 会部署在不同的应用里，每个应用、每个环境对外的 BCS A2
 | D5 | 不改 BCSFuse 同步，库里的 `supportedInterfaces` 由现有同步原样带过去 | 现有同步已包含该字段（评审确认，§8.1）。BCS 地址写进库后自然同步过去，两边一致。 |
 | D6 | BCS 作为客户端时跳过自身地址不在本提案范围；它上线之前，任何环境都不配置 `interfaces` | BCS 接口排在第一位，现有路由会选中它，请求会回到 BCS 自己（§7.4）。本提案提供 `is_bcs_url` 供后续逻辑使用。 |
 | D7 | 保留旧地址列表 `previous_urls` | 用 URL 注册的 Card 刷新时会从业务 URL 重新拉取，自行更新；直接提交的 Card 在库里只有合并后的结果，要靠它认出旧地址并剥离。否则改地址后旧地址会被当成业务地址保留，关闭功能对这些 Card 也不生效（§8.3）。未采用的做法：按位置识别（条数会变，未规范化的 Card 第一项是业务地址）；旧地址作为对账参数传入（对账后业务把旧 Card 原样提交会带回旧地址）；在库里记录 BCS 已添加的地址（要多存一份数据）。 |
+| D8 | 存量对账由运维手动触发，不做定时 | 只在启用、改地址、关闭这三种少见的配置变更后才需要。定时执行会让每个实例每轮读一遍全部直接提交的 Card，灰度期间还会把同一批 Card 反复改写并推送 BCSFuse；何时删除旧地址仍要运维判断（§8.2、§8.3）。 |
 
 ## 4. 对外效果
 
@@ -231,7 +232,8 @@ BCS 读接口一律不做加工，直接返回库里的 `agent_card`：V1 / 旧�
 
 ### 8.2 存量处理与对账接口
 
-已有的 Card 只在下一次变更时才会更新，所以需要一个显式触发的对账。
+已有的 Card 只在下一次变更时才会更新。用 URL 注册的 Card 由现有的定时刷新自行更新；直接提交的 Card 没有刷新，需要对账。
+对账由运维在配置全量发布后手动触发，不做定时（D8）。
 
 ```text
 POST /admin/a2a/published-interfaces:reconcile
@@ -249,7 +251,7 @@ POST /admin/a2a/published-interfaces:reconcile
   - CAS 冲突：计入 `conflicts`，不覆盖。
   - `normalize` 报错（例如历史数据里只有 BCS 地址）：计入 `failed`，不写库。
 - **执行方式**：每次请求处理一页（`limit` 不超过 100），同步返回结果；运维按 `next_after` 循环，直到它为 `null`。可重复执行，可断点续跑，不需要后台任务状态。
-- **鉴权**：沿用 [`delivery_policy.rs`](../../crates/adapters/http/bcs-http/src/routes/delivery_policy.rs) 的人类管理员边界，见 Q3。
+- **鉴权**：沿用 [`delivery_policy.rs`](../../crates/adapters/http/bcs-http/src/routes/delivery_policy.rs) 的人类管理员边界，只允许管理员本人调用。
 - **成本**：每页 1 次分页查询（≤100 行），每个需要改写的行 1 次 CAS `UPDATE`。BCSFuse 写入由现有队列串行执行。不跨行开事务，不在事务里做网络调用。
 
 ### 8.3 配置变更流程
@@ -315,8 +317,7 @@ POST /admin/a2a/published-interfaces:reconcile
 
 1. **Q1 — 已决定**：现有同步已包含 `supportedInterfaces`，本提案不改同步投影（§8.1）。
 2. **Q2 — 已决定**：同步到 BCSFuse 的字段集合不在本提案范围。
-3. **Q3 — 对账入口放在哪里？** 建议用 §8.2 的管理员 HTTP 接口。备选：leader 在启动时自动执行，或者 `bcs-admin` 命令；
-   但 `bcs-admin` 进程里没有 BCSFuse 同步队列，无法推送。管理员鉴权边界是否沿用 `delivery_policy.rs`，也需要确认。
+3. **Q3 — 已决定**：手动触发，使用 §8.2 的管理员 HTTP 接口，鉴权沿用 `delivery_policy.rs` 的人类管理员边界。
 4. **Q4 — 命名**：`a2a_publication`、`interfaces`、`previous_urls` 是否接受。
 
 ## 14. 实施顺序
