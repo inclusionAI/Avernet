@@ -1,0 +1,26 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/diagnosis-page-recovery-summary.md
+  h_0cbcb3d8ebfa69 20
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/DiagnosisRecord.tsx
+  h_0cbcb3d8ebfa69 34,50-52
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/MonitoringPanel.tsx
+  h_0cbcb3d8ebfa69 145,148
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/RecoveryProgress.tsx
+  h_0cbcb3d8ebfa69 4,6-7
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/__tests__/MonitoringPanel.test.tsx
+  h_0cbcb3d8ebfa69 99,161-173,178-179
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/__tests__/RecoveryProgress.test.tsx
+  h_0cbcb3d8ebfa69 22,29-34
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/monitoring-diagnosis-summary.css
+  h_0cbcb3d8ebfa69 5,32-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "78ed33c428067e49c6a56dc775148cf0394d3a4c",
+  "prompts": {},
+  "humans": {
+    "h_0cbcb3d8ebfa69": {
+      "author": "2001wjh <wangjianheng.wjh@antgroup.com>"
+    }
+  }
+}
