@@ -25,6 +25,9 @@ from agentclaw.community.core.service_bot.services.publish_flow.errors import (
 from agentclaw.community.core.service_bot.services.publish_flow.lossless_release_mixin import (
     LosslessReleaseMixin,
 )
+from agentclaw.community.core.service_bot.services.publish_flow.release_phase_mixin import (
+    ReleasePhaseMixin,
+)
 from agentclaw.community.core.devices.services.device_instance_service import (
     DeviceInstanceService,
 )
@@ -395,3 +398,39 @@ def test_health_snapshot_maps_baas_fields():
         record, {"new_bot_uuid": "u1", "device_count": 1}
     )
     assert result["healthy"] is False
+
+
+class _PhaseFacade(ReleasePhaseMixin):
+    _employee_publication_provider = None
+    _bot_service = SimpleNamespace(get_bot_by_address=lambda **kw: {"bot_id": "bot"})
+
+    def __init__(self) -> None:
+        self.called: dict | None = None
+
+    def _get_owner_id(self, publish_record):
+        return "owner"
+
+    def _should_use_lossless_release(self, publish_record):
+        return True
+
+    def _resolve_online_reuse_target(self, publish_record):
+        return ("old-uuid", 11)
+
+    async def _execute_lossless_release(self, **kwargs):
+        self.called = kwargs
+        return "ok"
+
+
+def test_release_phase_dispatches_lossless_before_inplace_upgrade():
+    facade = _PhaseFacade()
+    record = SimpleNamespace(
+        id=1,
+        source_bot_id="bot",
+        source_bot_pk=1,
+        ext={"migration_path": "/tmp/artifact"},
+    )
+    result = asyncio.run(facade.execute_release_phase(record, "op"))
+    assert result == "ok"
+    assert facade.called is not None
+    assert facade.called["old_bot_uuid"] == "old-uuid"
+    assert facade.called["old_binding_id"] == 11

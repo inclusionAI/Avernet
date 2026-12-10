@@ -2,6 +2,7 @@
 
 单元测试 - 不依赖网络、文件系统、数据库，使用 mock。
 """
+
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -127,14 +128,21 @@ def _make_service(
         bot = resolved_bot_repo.get_by_id_and_owner(bot_id, owner_id)
         if not isinstance(bot, dict) or not bot:
             return []
-        return [{"id": 100, "bot_id": bot_id, "entity_id": owner_id,
-                 "owner_id": owner_id, "env": "dev", **bot}]
+        return [
+            {
+                "id": 100,
+                "bot_id": bot_id,
+                "entity_id": owner_id,
+                "owner_id": owner_id,
+                "env": "dev",
+                **bot,
+            }
+        ]
 
     resolved_bot_repo.list_matches_by_legacy_locator.side_effect = _legacy_matches
+
     def _by_pk(bot_pk):
-        current_bot = resolved_bot_repo.get_by_id_and_owner(
-            "bot_001", "user_001"
-        )
+        current_bot = resolved_bot_repo.get_by_id_and_owner("bot_001", "user_001")
         if isinstance(current_bot, dict):
             return {
                 "bot_id": "bot_001",
@@ -154,18 +162,20 @@ def _make_service(
 
     resolved_bot_repo.get_by_pk.side_effect = _by_pk
     bot_publish_repo.get_by_source_bot_and_version.side_effect = (
-        lambda source_bot_pk, version, env: bot_publish_repo.get_by_publish_bot_id_and_version(
-            "bot_001_pub", "user_001", version, env
+        lambda source_bot_pk, version, env: (
+            bot_publish_repo.get_by_publish_bot_id_and_version(
+                "bot_001_pub", "user_001", version, env
+            )
         )
     )
-    bot_publish_repo.get_latest_by_source_bot.side_effect = (
-        lambda source_bot_pk, env: bot_publish_repo.get_by_publish_bot_id(
-            "bot_001", "user_001", env
-        )
+    bot_publish_repo.get_latest_by_source_bot.side_effect = lambda source_bot_pk, env: (
+        bot_publish_repo.get_by_publish_bot_id("bot_001", "user_001", env)
     )
     bot_publish_repo.get_latest_by_source_bot_and_status.side_effect = (
-        lambda source_bot_pk, status, env: bot_publish_repo.get_latest_by_source_bot_id_and_owner_and_status(
-            "bot_001", "user_001", status, env
+        lambda source_bot_pk, status, env: (
+            bot_publish_repo.get_latest_by_source_bot_id_and_owner_and_status(
+                "bot_001", "user_001", status, env
+            )
         )
     )
 
@@ -326,9 +336,7 @@ class TestCreatePublishImagePolicy:
         [None, {}, {"image": ""}],
         ids=["missing-or-disabled", "missing-image", "empty-image"],
     )
-    def test_existing_policy_is_not_copied_when_switch_is_inactive(
-        self, config_value
-    ):
+    def test_existing_policy_is_not_copied_when_switch_is_inactive(self, config_value):
         ext, common_config = self._create(
             source_bot={
                 "bot_type": "service",
@@ -418,7 +426,9 @@ class TestUpgradePublish:
         mock_repo.insert.return_value = new_record
         mock_repo.update_status.return_value = original_record
         mock_repo.get_by_publish_bot_id_and_version.return_value = None  # 版本不冲突
-        mock_repo.get_by_publish_bot_id.return_value = original_record  # _get_next_version 需要
+        mock_repo.get_by_publish_bot_id.return_value = (
+            original_record  # _get_next_version 需要
+        )
 
         service = _make_service(bot_publish_repo=mock_repo)
 
@@ -439,6 +449,54 @@ class TestUpgradePublish:
         assert inserted_data["ext"] is None
         assert inserted_data["audit_operator_id"] == "user_001"
 
+    def test_upgrade_publish_lossless_writes_canary_state(self):
+        """无损发布：升级草稿携带 enabled/stages/0% 的 canary 初始状态。"""
+        mock_repo = Mock()
+        original_record = _create_mock_record(
+            record_id=1, status=PublishStatus.SUCCESS, version=1
+        )
+        new_record = _create_mock_record(
+            record_id=2, status=PublishStatus.DRAFT, version=2, last_pub_id=1
+        )
+        mock_repo.get_by_id.return_value = original_record
+        mock_repo.get_by_last_pub_id.return_value = None
+        mock_repo.insert.return_value = new_record
+        mock_repo.get_by_publish_bot_id_and_version.return_value = None
+        mock_repo.get_by_publish_bot_id.return_value = original_record
+        service = _make_service(bot_publish_repo=mock_repo)
+
+        service.upgrade_publish(
+            publish_id=1,
+            owner_id="user_001",
+            lossless=True,
+            lossless_stages=[20, 100],
+        )
+
+        inserted_data = mock_repo.insert.call_args[0][0]
+        canary = inserted_data["ext"]["lossless_release"]
+        assert canary["enabled"] is True
+        assert canary["state"] == "pending"
+        assert canary["stages"] == [20, 100]
+        assert canary["traffic_percent"] == 0
+
+    def test_upgrade_publish_rejects_invalid_lossless_stages(self):
+        mock_repo = Mock()
+        original_record = _create_mock_record(
+            record_id=1, status=PublishStatus.SUCCESS, version=1
+        )
+        mock_repo.get_by_id.return_value = original_record
+        mock_repo.get_by_last_pub_id.return_value = None
+        mock_repo.get_by_publish_bot_id.return_value = original_record
+        service = _make_service(bot_publish_repo=mock_repo)
+
+        with pytest.raises(BotPublishServiceError):
+            service.upgrade_publish(
+                publish_id=1,
+                owner_id="user_001",
+                lossless=True,
+                lossless_stages=[50, 10],
+            )
+
     def test_upgrade_publish_carries_config_artifact_only(self):
         """teclaw 形态：原 ext 有 config_artifact → 新草稿只带 config_artifact，
         丢弃 binding/publish（指向上一版本容器，须由新草稿自己重新生成）。"""
@@ -456,7 +514,10 @@ class TestUpgradePublish:
             },
         )
         new_record = _create_mock_record(
-            record_id=2, status=PublishStatus.DRAFT, version=2, last_pub_id=1,
+            record_id=2,
+            status=PublishStatus.DRAFT,
+            version=2,
+            last_pub_id=1,
         )
         mock_repo.get_by_id.return_value = original_record
         mock_repo.get_by_last_pub_id.return_value = None
@@ -857,7 +918,9 @@ class TestOfflinePublish:
             bot_service=mock_bot_service,
         )
 
-        with pytest.raises(PublishAlreadyExistsError, match="Publish record already exists"):
+        with pytest.raises(
+            PublishAlreadyExistsError, match="Publish record already exists"
+        ):
             await service.offline_publish(publish_id=1)
 
 
@@ -1090,9 +1153,7 @@ class TestCanDeleteBot:
         "historical_status",
         [PublishStatus.UPGRADED, PublishStatus.RELEASED],
     )
-    def test_can_delete_bot_allows_inactive_publish_history(
-        self, historical_status
-    ):
+    def test_can_delete_bot_allows_inactive_publish_history(self, historical_status):
         """历史版本已升级或下线时，当前草稿仍可删除。"""
         mock_repo = Mock()
         draft_record = _create_mock_record(
@@ -1300,27 +1361,39 @@ class TestUpgradeBotToService:
         publish_repo.get_by_publish_bot_id.return_value = None
         publish_repo.get_by_publish_bot_id_and_version.return_value = None
         publish_repo.insert.return_value = _create_mock_record(
-            record_id=10, status=PublishStatus.DRAFT, ext={"sbot_use_default_image": True}
+            record_id=10,
+            status=PublishStatus.DRAFT,
+            ext={"sbot_use_default_image": True},
         )
         bot_repo = Mock()
         bot = {
-            "id": 100, "bot_id": "bot_001", "bot_name": "Test Bot",
-            "bot_type": "personal", "active_engine": "openclaw",
-            "owner_id": "user_001", "owner_name": "Test User",
+            "id": 100,
+            "bot_id": "bot_001",
+            "bot_name": "Test Bot",
+            "bot_type": "personal",
+            "active_engine": "openclaw",
+            "owner_id": "user_001",
+            "owner_name": "Test User",
             "ext": {"stale": True},
         }
         bot_repo.get_by_id_and_owner.return_value = bot
         bot_repo.update_by_owner.return_value = {
-            **bot, "bot_type": "service",
+            **bot,
+            "bot_type": "service",
             "ext": {"stale": True, "sbot_use_default_image": True},
         }
-        bot_repo.get_by_id_and_owner.side_effect = [bot, bot_repo.update_by_owner.return_value]
+        bot_repo.get_by_id_and_owner.side_effect = [
+            bot,
+            bot_repo.update_by_owner.return_value,
+        ]
         bot_service = Mock()
         bot_service.is_teclaw_bot.return_value = False
         common_config = Mock()
         common_config.get_value.return_value = {"image": "arca:v2"}
         service = _make_service(
-            publish_repo, bot_repo=bot_repo, bot_service=bot_service,
+            publish_repo,
+            bot_repo=bot_repo,
+            bot_service=bot_service,
             common_config_service=common_config,
         )
 
@@ -1328,10 +1401,15 @@ class TestUpgradeBotToService:
 
         assert result["publish_record"].id == 10
         bot_repo.update_by_owner.assert_called_once_with(
-            "bot_001", "user_001",
-            {"bot_type": "service", "ext": {
-                "stale": True, "sbot_use_default_image": True,
-            }},
+            "bot_001",
+            "user_001",
+            {
+                "bot_type": "service",
+                "ext": {
+                    "stale": True,
+                    "sbot_use_default_image": True,
+                },
+            },
         )
         assert publish_repo.insert.call_args.args[0]["ext"] == {
             "sbot_use_default_image": True,
@@ -1427,7 +1505,9 @@ class TestUpgradeBotToService:
         mock_bot_repo.get_by_id_and_owner.return_value = mock_bot
         mock_bot_repo.update_by_owner.return_value = {**mock_bot, "bot_type": "service"}
         mock_repo.get_by_publish_bot_id.return_value = None
-        new_publish_record = _create_mock_record(record_id=1, status=PublishStatus.DRAFT)
+        new_publish_record = _create_mock_record(
+            record_id=1, status=PublishStatus.DRAFT
+        )
         mock_repo.insert.return_value = new_publish_record
         mock_repo.get_by_publish_bot_id_and_version.return_value = None
 
@@ -1440,6 +1520,7 @@ class TestUpgradeBotToService:
 
         # Act — restart 若被调用会经过 threading.Thread；patch 成立即执行以便捕获误调用。
         with pytest.MonkeyPatch.context() as m:
+
             def mock_thread(target, daemon=False):
                 return Mock(start=lambda: target())
 
@@ -1522,7 +1603,9 @@ class TestUpgradeBotToService:
             bot_repo=mock_bot_repo,
         )
 
-        with pytest.raises(BotTypeNotSupportedError, match="aicoding type bot cannot be upgraded"):
+        with pytest.raises(
+            BotTypeNotSupportedError, match="aicoding type bot cannot be upgraded"
+        ):
             service.upgrade_bot_to_service(
                 bot_id="bot_001",
                 owner_id="user_001",
@@ -1556,7 +1639,9 @@ class TestUpgradeBotToService:
 
         mock_repo.get_by_publish_bot_id.return_value = None
 
-        new_publish_record = _create_mock_record(record_id=1, status=PublishStatus.DRAFT)
+        new_publish_record = _create_mock_record(
+            record_id=1, status=PublishStatus.DRAFT
+        )
         mock_repo.insert.return_value = new_publish_record
         mock_repo.get_by_publish_bot_id_and_version.return_value = None
 
@@ -1568,8 +1653,10 @@ class TestUpgradeBotToService:
 
         # Act
         with pytest.MonkeyPatch.context() as m:
+
             def mock_thread(target, daemon=False):
                 return Mock(start=lambda: None)
+
             m.setattr("threading.Thread", mock_thread)
 
             result = service.upgrade_bot_to_service(
@@ -1660,7 +1747,9 @@ class TestUpgradeBotToService:
     def test_upgrade_bot_to_service_switch_bot_failure_raises(self):
         """switch_bot 失败时抛出异常，中断流程。"""
         # Arrange
-        from agentclaw.community.core.bot_management.services.bcn_service import BcnServiceError
+        from agentclaw.community.core.bot_management.services.bcn_service import (
+            BcnServiceError,
+        )
 
         mock_repo = Mock()
         mock_bot_repo = Mock()
@@ -1736,8 +1825,9 @@ class TestUpgradeBotToService:
             passport_plugin=mock_passport,
         )
 
-        with caplog.at_level("ERROR"), pytest.raises(
-            BotNotFoundError, match="Failed to update bot"
+        with (
+            caplog.at_level("ERROR"),
+            pytest.raises(BotNotFoundError, match="Failed to update bot"),
         ):
             service.upgrade_bot_to_service("bot_001", "user_001")
 
@@ -1900,9 +1990,7 @@ class TestUpdateBotType:
             bot_repo=mock_bot_repo,
         )
 
-        with pytest.raises(
-            BotPublishServiceError, match="Invalid bot_type"
-        ):
+        with pytest.raises(BotPublishServiceError, match="Invalid bot_type"):
             service.update_bot_type(
                 bot_id="bot_001",
                 owner_id="user_001",
@@ -1967,7 +2055,9 @@ class TestDeleteServiceBot:
         mock_repo = Mock()
         mock_bot_service = Mock()
         mock_bot_service.get_bot_by_address.return_value = {
-            "bot_id": "bot_001", "entity_id": "user_001", "owner_id": "user_001",
+            "bot_id": "bot_001",
+            "entity_id": "user_001",
+            "owner_id": "user_001",
         }
         mock_publish_flow_service = Mock()
 
@@ -2014,7 +2104,9 @@ class TestDeleteServiceBot:
         mock_repo = Mock()
         mock_bot_service = Mock()
         mock_bot_service.get_bot_by_address.return_value = {
-            "bot_id": "bot_001", "entity_id": "user_001", "owner_id": "user_001",
+            "bot_id": "bot_001",
+            "entity_id": "user_001",
+            "owner_id": "user_001",
         }
         mock_publish_flow_service = Mock()
 
@@ -2038,7 +2130,9 @@ class TestDeleteServiceBot:
         mock_repo = Mock()
         mock_bot_service = Mock()
         mock_bot_service.get_bot_by_address.return_value = {
-            "bot_id": "bot_001", "entity_id": "user_001", "owner_id": "user_001",
+            "bot_id": "bot_001",
+            "entity_id": "user_001",
+            "owner_id": "user_001",
         }
         mock_publish_flow_service = Mock()
 
@@ -2067,7 +2161,9 @@ class TestDeleteServiceBot:
         mock_repo = Mock()
         mock_bot_service = Mock()
         mock_bot_service.get_bot_by_address.return_value = {
-            "bot_id": "bot_001", "entity_id": "user_001", "owner_id": "user_001",
+            "bot_id": "bot_001",
+            "entity_id": "user_001",
+            "owner_id": "user_001",
         }
         mock_publish_flow_service = Mock()
 
@@ -2079,7 +2175,9 @@ class TestDeleteServiceBot:
         mock_repo.list_by_source_bot.return_value = [draft_record]
 
         # 模拟销毁失败
-        mock_publish_flow_service.destroy_publish_history.side_effect = Exception("销毁失败")
+        mock_publish_flow_service.destroy_publish_history.side_effect = Exception(
+            "销毁失败"
+        )
 
         service = _make_service(
             bot_publish_repo=mock_repo,
@@ -2098,7 +2196,9 @@ class TestDeleteServiceBot:
         mock_repo = Mock()
         mock_bot_service = Mock()
         mock_bot_service.get_bot_by_address.return_value = {
-            "bot_id": "bot_001", "entity_id": "user_001", "owner_id": "user_001",
+            "bot_id": "bot_001",
+            "entity_id": "user_001",
+            "owner_id": "user_001",
         }
         mock_publish_flow_service = Mock()
 
@@ -2132,7 +2232,9 @@ class TestDeleteServiceBot:
         mock_repo = Mock()
         mock_bot_service = Mock()
         mock_bot_service.get_bot_by_address.return_value = {
-            "bot_id": "bot_001", "entity_id": "user_001", "owner_id": "user_001",
+            "bot_id": "bot_001",
+            "entity_id": "user_001",
+            "owner_id": "user_001",
         }
         mock_publish_flow_service = Mock()
 
@@ -2192,7 +2294,10 @@ class TestRecordDraftArtifact:
         updated_record = _create_mock_record(
             record_id=7,
             status=PublishStatus.DRAFT,
-            ext={"keep": "me", "config_artifact": {"schema_version": 4, "mcp": {"servers": []}}},
+            ext={
+                "keep": "me",
+                "config_artifact": {"schema_version": 4, "mcp": {"servers": []}},
+            },
         )
         mock_repo.compare_and_set_ext.return_value = updated_record
         service = _make_service(bot_publish_repo=mock_repo)
@@ -2219,7 +2324,9 @@ class TestRecordDraftArtifact:
         mock_repo.get_draft_by_publish_bot_id.return_value = None
         service = _make_service(bot_publish_repo=mock_repo)
 
-        ok = service.record_draft_artifact(bot_id="bot_x", artifact={"schema_version": 4})
+        ok = service.record_draft_artifact(
+            bot_id="bot_x", artifact={"schema_version": 4}
+        )
 
         assert ok is False
         mock_repo.compare_and_set_ext.assert_not_called()
@@ -2629,23 +2736,32 @@ class TestRollbackPublish:
         )
 
         # can_rollback 也会调用 get_by_id，所以需要设置 side_effect
-        mock_repo.get_by_id.side_effect = [current_record, target_record, current_record, target_record]
+        mock_repo.get_by_id.side_effect = [
+            current_record,
+            target_record,
+            current_record,
+            target_record,
+        ]
         mock_repo.get_by_last_pub_id.return_value = None
         # (#197) 原子翻转：两条 CAS 均命中
         mock_repo.rollback_flip.return_value = (True, True)
 
         # Mock execute_rollback
         mock_flow_service = MagicMock()
-        mock_flow_service.execute_rollback = AsyncMock(return_value=MagicMock(
-            status=PublishStatus.ONLINE_PUB,
-            message="回滚发布已提交",
-        ))
+        mock_flow_service.execute_rollback = AsyncMock(
+            return_value=MagicMock(
+                status=PublishStatus.ONLINE_PUB,
+                message="回滚发布已提交",
+            )
+        )
         service = _make_service(
             bot_publish_repo=mock_repo,
             publish_flow_service_provider=lambda: mock_flow_service,
         )
 
-        result = await service.rollback_publish(publish_id=3, operator="user_001", reason="回滚测试")
+        result = await service.rollback_publish(
+            publish_id=3, operator="user_001", reason="回滚测试"
+        )
 
         # 验证结果
         assert result["rolled_back_publish_id"] == 3
@@ -2739,12 +2855,19 @@ class TestRollbackPublish:
 
         # can_rollback: get_by_id 返回 current_record 和 target_record
         # rollback_publish: get_by_id 返回 current_record，但 target 返回 None
-        mock_repo.get_by_id.side_effect = [current_record, target_record, current_record, None]
+        mock_repo.get_by_id.side_effect = [
+            current_record,
+            target_record,
+            current_record,
+            None,
+        ]
         mock_repo.get_by_last_pub_id.return_value = None
 
         service = _make_service(bot_publish_repo=mock_repo)
 
-        with pytest.raises(PublishNotFoundError, match="Target publish record not found"):
+        with pytest.raises(
+            PublishNotFoundError, match="Target publish record not found"
+        ):
             await service.rollback_publish(publish_id=3)
 
     @pytest.mark.asyncio
@@ -2766,16 +2889,23 @@ class TestRollbackPublish:
             ext={"migration_path": "/tmp/build", "target_key": "target_value"},
         )
 
-        mock_repo.get_by_id.side_effect = [current_record, target_record, current_record, target_record]
+        mock_repo.get_by_id.side_effect = [
+            current_record,
+            target_record,
+            current_record,
+            target_record,
+        ]
         mock_repo.get_by_last_pub_id.return_value = None
         mock_repo.rollback_flip.return_value = (True, True)
 
         # Mock execute_rollback
         mock_flow_service = MagicMock()
-        mock_flow_service.execute_rollback = AsyncMock(return_value=MagicMock(
-            status=PublishStatus.ONLINE_PUB,
-            message="回滚发布已提交",
-        ))
+        mock_flow_service.execute_rollback = AsyncMock(
+            return_value=MagicMock(
+                status=PublishStatus.ONLINE_PUB,
+                message="回滚发布已提交",
+            )
+        )
         service = _make_service(
             bot_publish_repo=mock_repo,
             publish_flow_service_provider=lambda: mock_flow_service,
@@ -2824,15 +2954,22 @@ class TestRollbackPublish:
             ext={"migration_path": "/tmp/build"},
         )
 
-        mock_repo.get_by_id.side_effect = [current_record, target_record, current_record, target_record]
+        mock_repo.get_by_id.side_effect = [
+            current_record,
+            target_record,
+            current_record,
+            target_record,
+        ]
         mock_repo.get_by_last_pub_id.return_value = None
         mock_repo.rollback_flip.return_value = (True, True)
 
         mock_flow_service = MagicMock()
-        mock_flow_service.execute_rollback = AsyncMock(return_value=MagicMock(
-            status=PublishStatus.ONLINE_PUB,
-            message="回滚发布已提交",
-        ))
+        mock_flow_service.execute_rollback = AsyncMock(
+            return_value=MagicMock(
+                status=PublishStatus.ONLINE_PUB,
+                message="回滚发布已提交",
+            )
+        )
         service = _make_service(
             bot_publish_repo=mock_repo,
             publish_flow_service_provider=lambda: mock_flow_service,
@@ -2874,21 +3011,30 @@ class TestRollbackPublish:
             ext={"migration_path": "/tmp/build"},
         )
 
-        mock_repo.get_by_id.side_effect = [current_record, target_record, current_record, target_record]
+        mock_repo.get_by_id.side_effect = [
+            current_record,
+            target_record,
+            current_record,
+            target_record,
+        ]
         mock_repo.get_by_last_pub_id.return_value = None
         mock_repo.rollback_flip.return_value = (True, True)
 
         mock_flow_service = MagicMock()
-        mock_flow_service.execute_rollback = AsyncMock(return_value=MagicMock(
-            status=PublishStatus.ONLINE_PUB,
-            message="回滚发布已提交",
-        ))
+        mock_flow_service.execute_rollback = AsyncMock(
+            return_value=MagicMock(
+                status=PublishStatus.ONLINE_PUB,
+                message="回滚发布已提交",
+            )
+        )
         service = _make_service(
             bot_publish_repo=mock_repo,
             publish_flow_service_provider=lambda: mock_flow_service,
         )
 
-        result = await service.rollback_publish(publish_id=3, operator="user_001", reason="灰度失败回滚")
+        result = await service.rollback_publish(
+            publish_id=3, operator="user_001", reason="灰度失败回滚"
+        )
 
         assert result["rolled_back_publish_id"] == 3
         assert result["rolled_back_status"] == "draft"
@@ -2933,9 +3079,7 @@ class TestGetBotStageBindingInfo:
             device_props={"sandbox_id": "BOT-UUID-PERSONAL"},
         )
         bot_process_registry = Mock()
-        bot_process_registry.get.return_value.get_active_runtime_engine_type.return_value = (
-            "aicoding"
-        )
+        bot_process_registry.get.return_value.get_active_runtime_engine_type.return_value = "aicoding"
         service = _make_service(
             bot_publish_repo=mock_repo,
             bot_repo=bot_repo,
@@ -2985,7 +3129,9 @@ class TestGetBotStageBindingInfo:
             device_binding_repo=device_binding_repo,
         )
 
-        result = service.get_bot_stage_binding_info("bot_001", "user_001", PublishStage.DRAFT.value)
+        result = service.get_bot_stage_binding_info(
+            "bot_001", "user_001", PublishStage.DRAFT.value
+        )
 
         assert result == {
             "bot_id": "bot_001",
@@ -3003,10 +3149,12 @@ class TestGetBotStageBindingInfo:
 
     def test_service_bot_verify_success(self):
         mock_repo = Mock()
-        mock_repo.get_latest_by_source_bot_id_and_owner_and_status.return_value = _create_mock_record(
-            record_id=12,
-            status=PublishStatus.VALIDATING,
-            ext={"binding": {"verify": 601}},
+        mock_repo.get_latest_by_source_bot_id_and_owner_and_status.return_value = (
+            _create_mock_record(
+                record_id=12,
+                status=PublishStatus.VALIDATING,
+                ext={"binding": {"verify": 601}},
+            )
         )
         bot_repo = Mock()
         bot_repo.get_by_id_and_owner.return_value = {
@@ -3062,7 +3210,9 @@ class TestGetBotStageBindingInfo:
             quality_task_service=quality_task_service,
         )
 
-        result = service.get_bot_stage_binding_info("bot_001", "user_001", "eval-task-uuid-eval")
+        result = service.get_bot_stage_binding_info(
+            "bot_001", "user_001", "eval-task-uuid-eval"
+        )
 
         assert result == {
             "bot_id": "bot_001",
@@ -3099,8 +3249,12 @@ class TestGetBotStageBindingInfo:
             device_binding_repo=device_binding_repo,
         )
 
-        with pytest.raises(BotPublishServiceError, match="未找到 bot_id=bot_001 的评测环境绑定信息"):
-            service.get_bot_stage_binding_info("bot_001", "user_001", PublishStage.EVAL.value)
+        with pytest.raises(
+            BotPublishServiceError, match="未找到 bot_id=bot_001 的评测环境绑定信息"
+        ):
+            service.get_bot_stage_binding_info(
+                "bot_001", "user_001", PublishStage.EVAL.value
+            )
 
     def test_service_bot_eval_task_missing_bot_uuid_binding_fallback(self):
         """Quality Task 存在但缺少 bot_uuid 时，降级到 binding 表查询。"""
@@ -3122,15 +3276,21 @@ class TestGetBotStageBindingInfo:
             device_binding_repo=device_binding_repo,
         )
 
-        with pytest.raises(BotPublishServiceError, match="未找到 bot_id=bot_001 的评测环境绑定信息"):
-            service.get_bot_stage_binding_info("bot_001", "user_001", "eval-task-uuid-001")
+        with pytest.raises(
+            BotPublishServiceError, match="未找到 bot_id=bot_001 的评测环境绑定信息"
+        ):
+            service.get_bot_stage_binding_info(
+                "bot_001", "user_001", "eval-task-uuid-001"
+            )
 
     def test_service_bot_online_success(self):
         mock_repo = Mock()
-        mock_repo.get_latest_by_source_bot_id_and_owner_and_status.return_value = _create_mock_record(
-            record_id=13,
-            status=PublishStatus.SUCCESS,
-            ext={"binding": {"online": 602}},
+        mock_repo.get_latest_by_source_bot_id_and_owner_and_status.return_value = (
+            _create_mock_record(
+                record_id=13,
+                status=PublishStatus.SUCCESS,
+                ext={"binding": {"online": 602}},
+            )
         )
         bot_repo = Mock()
         bot_repo.get_by_id_and_owner.return_value = {
@@ -3172,7 +3332,9 @@ class TestGetBotStageBindingInfo:
         bot_repo.get_by_id_and_owner.return_value = None
         service = _make_service(bot_publish_repo=mock_repo, bot_repo=bot_repo)
 
-        with pytest.raises(BotNotFoundError, match="Bot not found: bot_id=bot_001, owner_id=user_001"):
+        with pytest.raises(
+            BotNotFoundError, match="Bot not found: bot_id=bot_001, owner_id=user_001"
+        ):
             service.get_bot_stage_binding_info("bot_001", "user_001", "online")
 
     def test_personal_bot_missing_binding_id(self):
@@ -3186,7 +3348,9 @@ class TestGetBotStageBindingInfo:
         }
         service = _make_service(bot_publish_repo=mock_repo, bot_repo=bot_repo)
 
-        with pytest.raises(BotPublishServiceError, match="Personal bot missing binding_id"):
+        with pytest.raises(
+            BotPublishServiceError, match="Personal bot missing binding_id"
+        ):
             service.get_bot_stage_binding_info("bot_001", "user_001", "online")
 
     def test_service_bot_verify_publish_not_found(self):
@@ -3200,7 +3364,9 @@ class TestGetBotStageBindingInfo:
         }
         service = _make_service(bot_publish_repo=mock_repo, bot_repo=bot_repo)
 
-        with pytest.raises(BotPublishServiceError, match="No validating publish found for service bot"):
+        with pytest.raises(
+            BotPublishServiceError, match="No validating publish found for service bot"
+        ):
             service.get_bot_stage_binding_info("bot_001", "user_001", "verify")
 
     def test_service_bot_online_publish_not_found(self):
@@ -3214,15 +3380,19 @@ class TestGetBotStageBindingInfo:
         }
         service = _make_service(bot_publish_repo=mock_repo, bot_repo=bot_repo)
 
-        with pytest.raises(BotPublishServiceError, match="No success publish found for service bot"):
+        with pytest.raises(
+            BotPublishServiceError, match="No success publish found for service bot"
+        ):
             service.get_bot_stage_binding_info("bot_001", "user_001", "online")
 
     def test_service_bot_missing_stage_binding(self):
         mock_repo = Mock()
-        mock_repo.get_latest_by_source_bot_id_and_owner_and_status.return_value = _create_mock_record(
-            record_id=16,
-            status=PublishStatus.SUCCESS,
-            ext={},
+        mock_repo.get_latest_by_source_bot_id_and_owner_and_status.return_value = (
+            _create_mock_record(
+                record_id=16,
+                status=PublishStatus.SUCCESS,
+                ext={},
+            )
         )
         bot_repo = Mock()
         bot_repo.get_by_id_and_owner.return_value = {
@@ -3232,7 +3402,10 @@ class TestGetBotStageBindingInfo:
         }
         service = _make_service(bot_publish_repo=mock_repo, bot_repo=bot_repo)
 
-        with pytest.raises(BotPublishServiceError, match="Service bot missing online stage binding: publish_id=16"):
+        with pytest.raises(
+            BotPublishServiceError,
+            match="Service bot missing online stage binding: publish_id=16",
+        ):
             service.get_bot_stage_binding_info("bot_001", "user_001", "online")
 
     def test_binding_not_found(self):
@@ -3252,7 +3425,9 @@ class TestGetBotStageBindingInfo:
             device_binding_repo=device_binding_repo,
         )
 
-        with pytest.raises(BotPublishServiceError, match="Binding record not found: binding_id=701"):
+        with pytest.raises(
+            BotPublishServiceError, match="Binding record not found: binding_id=701"
+        ):
             service.get_bot_stage_binding_info("bot_001", "user_001", "online")
 
     def test_personal_bot_baas_binding_missing_sandbox_id_uses_binding_device_id(self):
@@ -3304,7 +3479,10 @@ class TestGetBotStageBindingInfo:
             device_binding_repo=device_binding_repo,
         )
 
-        with pytest.raises(BotPublishServiceError, match="Binding record missing sandbox_id in device_props: binding_id=702"):
+        with pytest.raises(
+            BotPublishServiceError,
+            match="Binding record missing sandbox_id in device_props: binding_id=702",
+        ):
             service.get_bot_stage_binding_info("bot_001", "user_001", "online")
 
     def test_service_bot_eval_prefixed_stage_binding_fallback(self):
@@ -3327,7 +3505,9 @@ class TestGetBotStageBindingInfo:
             device_binding_repo=device_binding_repo,
         )
 
-        with pytest.raises(BotPublishServiceError, match="未找到 bot_id=bot_001 的评测环境绑定信息"):
+        with pytest.raises(
+            BotPublishServiceError, match="未找到 bot_id=bot_001 的评测环境绑定信息"
+        ):
             service.get_bot_stage_binding_info("bot_001", "user_001", "eval-biz-001")
 
     def test_service_bot_eval_stage_no_binding_found(self):
@@ -3350,7 +3530,9 @@ class TestGetBotStageBindingInfo:
             device_binding_repo=device_binding_repo,
         )
 
-        with pytest.raises(BotPublishServiceError, match="未找到 bot_id=bot_001 的评测环境绑定信息"):
+        with pytest.raises(
+            BotPublishServiceError, match="未找到 bot_id=bot_001 的评测环境绑定信息"
+        ):
             service.get_bot_stage_binding_info("bot_001", "user_001", "eval")
 
     def test_service_bot_eval_binding_path_success(self):
@@ -3408,7 +3590,9 @@ class TestGetBotStageBindingInfo:
             device_binding_repo=device_binding_repo,
         )
 
-        result = service.get_bot_stage_binding_info("bot_001", "user_001", "eval-task-uuid-999")
+        result = service.get_bot_stage_binding_info(
+            "bot_001", "user_001", "eval-task-uuid-999"
+        )
 
         assert result["device_id"] == "task-bot-uuid-999"
         assert result["binding_id"] is None  # Quality Task 路径不返回 binding_id
@@ -3442,7 +3626,10 @@ class TestGetBotStageBindingInfo:
             device_props={"AGENTCLAW_DEFAULT_TAG": "eval", "bot_id": "bot_001"},
         )
         device_binding_repo = Mock()
-        device_binding_repo.list_bindings.return_value = (2, [released_binding, active_binding])
+        device_binding_repo.list_bindings.return_value = (
+            2,
+            [released_binding, active_binding],
+        )
         service = _make_service(
             bot_publish_repo=mock_repo,
             bot_repo=bot_repo,
@@ -3483,7 +3670,10 @@ class TestGetBotStageBindingInfo:
             device_props={"AGENTCLAW_DEFAULT_TAG": "eval", "bot_id": "bot_001"},
         )
         device_binding_repo = Mock()
-        device_binding_repo.list_bindings.return_value = (2, [wrong_bot_binding, correct_binding])
+        device_binding_repo.list_bindings.return_value = (
+            2,
+            [wrong_bot_binding, correct_binding],
+        )
         service = _make_service(
             bot_publish_repo=mock_repo,
             bot_repo=bot_repo,
@@ -3567,10 +3757,12 @@ class TestGetBotStageBindingInfo:
 
         assert result["device_id"] == "eval-zone-bot-uuid"
         assert result["binding_id"] == 3001
-        mock_repo.get_latest_by_source_bot_id_and_owner_and_status.return_value = _create_mock_record(
-            record_id=17,
-            status=PublishStatus.VALIDATING,
-            ext={"binding": {"verify": 801}},
+        mock_repo.get_latest_by_source_bot_id_and_owner_and_status.return_value = (
+            _create_mock_record(
+                record_id=17,
+                status=PublishStatus.VALIDATING,
+                ext={"binding": {"verify": 801}},
+            )
         )
         bot_repo = Mock()
         bot_repo.get_by_id_and_owner.return_value = {
@@ -3586,15 +3778,19 @@ class TestGetBotStageBindingInfo:
             device_binding_repo=device_binding_repo,
         )
 
-        with pytest.raises(BotPublishServiceError, match="Binding record not found: binding_id=801"):
+        with pytest.raises(
+            BotPublishServiceError, match="Binding record not found: binding_id=801"
+        ):
             service.get_bot_stage_binding_info("bot_001", "user_001", "verify")
 
     def test_service_bot_online_binding_missing_device_id(self):
         mock_repo = Mock()
-        mock_repo.get_latest_by_source_bot_id_and_owner_and_status.return_value = _create_mock_record(
-            record_id=18,
-            status=PublishStatus.SUCCESS,
-            ext={"binding": {"online": 802}},
+        mock_repo.get_latest_by_source_bot_id_and_owner_and_status.return_value = (
+            _create_mock_record(
+                record_id=18,
+                status=PublishStatus.SUCCESS,
+                ext={"binding": {"online": 802}},
+            )
         )
         bot_repo = Mock()
         bot_repo.get_by_id_and_owner.return_value = {
@@ -3613,7 +3809,10 @@ class TestGetBotStageBindingInfo:
             device_binding_repo=device_binding_repo,
         )
 
-        with pytest.raises(BotPublishServiceError, match="Binding record missing device_id: binding_id=802"):
+        with pytest.raises(
+            BotPublishServiceError,
+            match="Binding record missing device_id: binding_id=802",
+        ):
             service.get_bot_stage_binding_info("bot_001", "user_001", "online")
 
     def test_non_service_bot_draft_uses_personal_binding_info(self):
@@ -3637,7 +3836,9 @@ class TestGetBotStageBindingInfo:
             bot_repo=bot_repo,
             device_binding_repo=device_binding_repo,
         )
-        result = service.get_bot_stage_binding_info("bot_001", "user_001", PublishStage.DRAFT.value)
+        result = service.get_bot_stage_binding_info(
+            "bot_001", "user_001", PublishStage.DRAFT.value
+        )
         assert result == {
             "bot_id": "bot_001",
             "owner_id": "user_001",
@@ -3651,6 +3852,7 @@ class TestGetBotStageBindingInfo:
             "device_provider": "arca",
             "device_id": "BOT-UUID-NON-SERVICE-DRAFT",
         }
+
     def test_non_service_bot_uses_personal_binding_info(self):
         mock_repo = Mock()
         bot_repo = Mock()
@@ -3695,9 +3897,7 @@ class TestDraftRestore:
         records = {draft.id: draft, source.id: source}
         repo.get_by_id.side_effect = lambda publish_id: records.get(publish_id)
 
-        def update_status_with_ext(
-            publish_id, target_status, ext, source_status
-        ):
+        def update_status_with_ext(publish_id, target_status, ext, source_status):
             record = records.get(publish_id)
             if not record or record.status != source_status:
                 return None
@@ -4033,9 +4233,7 @@ class TestDraftRestore:
             "draft_binding_id": 802,
         }
         operation.last_error = expected_error
-        service = _make_service(
-            repo, publish_operation_repo=operation_repo
-        )
+        service = _make_service(repo, publish_operation_repo=operation_repo)
 
         result = service.get_draft_restore_status(2, operation.id)
 
@@ -4050,9 +4248,8 @@ class TestDraftRestore:
         assert result["baas_status"] == "SUCCESS"
         assert result["error"] == expected_error
         assert (result["completed_at"] is not None) == (
-            operation_state in {
-                state.value for state in PublishOperationState.terminal()
-            }
+            operation_state
+            in {state.value for state in PublishOperationState.terminal()}
         )
 
     def test_get_draft_restore_status_hides_mismatched_operation(self):
@@ -4075,9 +4272,7 @@ class TestDraftRestore:
                 "env": "dev",
             }
         )
-        service = _make_service(
-            repo, publish_operation_repo=operation_repo
-        )
+        service = _make_service(repo, publish_operation_repo=operation_repo)
 
         with pytest.raises(PublishNotFoundError, match="草稿恢复操作不存在"):
             service.get_draft_restore_status(2, operation.id)
@@ -4114,9 +4309,7 @@ class TestDraftRestore:
                 "params": {
                     "source_publish_id": 1,
                     "source_version": 1,
-                    "deadline_at": (
-                        datetime.now() - timedelta(minutes=1)
-                    ).isoformat(),
+                    "deadline_at": (datetime.now() - timedelta(minutes=1)).isoformat(),
                 },
                 "env": "dev",
             }
@@ -4159,9 +4352,7 @@ class TestDraftRestore:
                 "params": {
                     "source_publish_id": 1,
                     "source_version": 1,
-                    "deadline_at": (
-                        datetime.now() - timedelta(minutes=1)
-                    ).isoformat(),
+                    "deadline_at": (datetime.now() - timedelta(minutes=1)).isoformat(),
                 },
                 "env": "dev",
             }
@@ -4239,7 +4430,9 @@ class TestDraftRestore:
         )
 
     @pytest.mark.asyncio
-    async def test_restore_draft_enqueue_failure_marks_operation_failed_and_can_retry(self):
+    async def test_restore_draft_enqueue_failure_marks_operation_failed_and_can_retry(
+        self,
+    ):
         draft = _create_mock_record(
             record_id=2,
             status=PublishStatus.DRAFT,
@@ -4320,20 +4513,34 @@ def test_status_updates_forward_explicit_audit_actor_without_changing_owner():
     repo.compare_and_set_status_with_ext.return_value = record
     service = _make_service(repo)
 
-    assert service.update_publish_status(
-        1, "online_pub", "validating", audit_operator_id="admin-actor"
-    ) is record
+    assert (
+        service.update_publish_status(
+            1, "online_pub", "validating", audit_operator_id="admin-actor"
+        )
+        is record
+    )
     repo.update_status.assert_called_once_with(
         1, "online_pub", "validating", audit_operator_id="admin-actor"
     )
 
-    assert service.update_publish_status_with_ext(
-        1, "online_pub", {"retry": True}, "failed", {},
-        audit_operator_id="admin-actor",
-    ) is record
+    assert (
+        service.update_publish_status_with_ext(
+            1,
+            "online_pub",
+            {"retry": True},
+            "failed",
+            {},
+            audit_operator_id="admin-actor",
+        )
+        is record
+    )
     repo.compare_and_set_status_with_ext.assert_called_once_with(
-        publish_id=1, source_status="failed", target_status="online_pub",
-        expected_ext={}, ext={"retry": True}, audit_operator_id="admin-actor",
+        publish_id=1,
+        source_status="failed",
+        target_status="online_pub",
+        expected_ext={},
+        ext={"retry": True},
+        audit_operator_id="admin-actor",
     )
 
 
@@ -4342,19 +4549,23 @@ def test_first_publish_records_authenticated_actor():
     repo.get_by_publish_bot_id_and_version.return_value = None
     repo.list_by_source_bot.return_value = []
     repo.get_by_source_bot_and_version.return_value = None
-    repo.insert.return_value = _create_mock_record(record_id=1, status=PublishStatus.DRAFT)
+    repo.insert.return_value = _create_mock_record(
+        record_id=1, status=PublishStatus.DRAFT
+    )
     bot_repo = Mock()
     bot = {
-        "id": 100, "bot_id": "bot_001", "entity_id": "stable-entity",
-        "owner_id": "current-owner", "creator_id": "original-creator",
-        "bot_type": "service", "env": "dev",
+        "id": 100,
+        "bot_id": "bot_001",
+        "entity_id": "stable-entity",
+        "owner_id": "current-owner",
+        "creator_id": "original-creator",
+        "bot_type": "service",
+        "env": "dev",
     }
     bot_repo.get_by_id_and_owner.return_value = bot
     service = _make_service(repo, bot_repo=bot_repo)
 
-    service.create_first_publish_for_bot(
-        "bot_001", "current-owner", "Service Bot"
-    )
+    service.create_first_publish_for_bot("bot_001", "current-owner", "Service Bot")
 
     inserted = repo.insert.call_args.args[0]
     assert inserted["owner_id"] == "stable-entity"

@@ -1,4 +1,5 @@
 """Line coverage tests for service bot publish router."""
+
 from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock
@@ -9,6 +10,7 @@ from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
 from agentclaw.community.adapters.http.service_bot import router_publish
 from agentclaw.community.adapters.http.service_bot.schemas_publish import (
     CreateFirstPublishRequest,
+    LosslessAdvanceRequest,
     PublishFlowRequest,
     UpdateBotTypeForOthersRequest,
     UpdateBotTypeRequest,
@@ -29,7 +31,9 @@ from agentclaw.community.core.service_bot.services.bot_publish_service import (
     PublishNotFoundError,
     PublishStatusInvalidError,
 )
-from agentclaw.community.core.service_bot.services.publish_flow_service import PublishFlowServiceError
+from agentclaw.community.core.service_bot.services.publish_flow_service import (
+    PublishFlowServiceError,
+)
 
 
 _USER = AuthenticatedUser(id="u1", staffId="u1", operatorName="u1")
@@ -53,14 +57,20 @@ class ModelDumpResult(DictOnlyResult):
 
 
 class Record:
-    def __init__(self, *, owner_id="owner", source_bot_id="bot", source_bot_pk=1, ext=None):
+    def __init__(
+        self, *, owner_id="owner", source_bot_id="bot", source_bot_pk=1, ext=None
+    ):
         self.owner_id = owner_id
         self.source_bot_id = source_bot_id
         self.source_bot_pk = source_bot_pk
         self.ext = ext
 
     def to_dict(self):
-        return {"owner_id": self.owner_id, "source_bot_id": self.source_bot_id, "ext": self.ext}
+        return {
+            "owner_id": self.owner_id,
+            "source_bot_id": self.source_bot_id,
+            "ext": self.ext,
+        }
 
 
 def assert_error(resp, code: int, text: str):
@@ -72,29 +82,59 @@ def assert_error(resp, code: int, text: str):
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_extract_from_publish_id_all_paths():
-    assert await router_publish.extract_from_publish_id("", InterceptorContext()) == router_publish.PermissionParams()
-    assert await router_publish.extract_from_publish_id("1", InterceptorContext()) == router_publish.PermissionParams()
+    assert (
+        await router_publish.extract_from_publish_id("", InterceptorContext())
+        == router_publish.PermissionParams()
+    )
+    assert (
+        await router_publish.extract_from_publish_id("1", InterceptorContext())
+        == router_publish.PermissionParams()
+    )
 
     injector = MagicMock()
     injector.get.side_effect = RuntimeError("no binding")
-    assert await router_publish.extract_from_publish_id("1", InterceptorContext(injector=injector)) == router_publish.PermissionParams()
+    assert (
+        await router_publish.extract_from_publish_id(
+            "1", InterceptorContext(injector=injector)
+        )
+        == router_publish.PermissionParams()
+    )
 
     service = MagicMock()
     injector = MagicMock()
     injector.get.return_value = service
 
-    assert await router_publish.extract_from_publish_id("bad", InterceptorContext(injector=injector)) == router_publish.PermissionParams()
+    assert (
+        await router_publish.extract_from_publish_id(
+            "bad", InterceptorContext(injector=injector)
+        )
+        == router_publish.PermissionParams()
+    )
 
     service.get_publish_by_id.return_value = None
-    assert await router_publish.extract_from_publish_id("12", InterceptorContext(injector=injector)) == router_publish.PermissionParams()
+    assert (
+        await router_publish.extract_from_publish_id(
+            "12", InterceptorContext(injector=injector)
+        )
+        == router_publish.PermissionParams()
+    )
 
-    service.get_publish_by_id.return_value = Record(owner_id="owner-1", source_bot_id="bot-1", source_bot_pk=1)
-    params = await router_publish.extract_from_publish_id("12", InterceptorContext(injector=injector))
+    service.get_publish_by_id.return_value = Record(
+        owner_id="owner-1", source_bot_id="bot-1", source_bot_pk=1
+    )
+    params = await router_publish.extract_from_publish_id(
+        "12", InterceptorContext(injector=injector)
+    )
     assert params.bot_id == "bot-1"
     assert params.owner_id == "owner-1"
 
     service.get_publish_by_id.side_effect = RuntimeError("db")
-    assert await router_publish.extract_from_publish_id("12", InterceptorContext(injector=injector)) == router_publish.PermissionParams()
+    assert (
+        await router_publish.extract_from_publish_id(
+            "12", InterceptorContext(injector=injector)
+        )
+        == router_publish.PermissionParams()
+    )
 
 
 @pytest.mark.unit
@@ -103,17 +143,25 @@ async def test_process_publish_success_and_errors():
     req = PublishFlowRequest(publish_id=1)
     flow = MagicMock()
     flow.process = AsyncMock(return_value=ModelDumpResult(message="processed"))
-    resp = await router_publish.process_publish(request=req, user=_USER, flow_service=flow)
+    resp = await router_publish.process_publish(
+        request=req, user=_USER, flow_service=flow
+    )
     assert resp.success is True
     assert resp.data["dumped"] is True
     flow.process.assert_awaited_once_with(publish_id=1, operator="u1")
 
-    flow.process = AsyncMock(return_value=DictOnlyResult(status=PublishStatus.FAILED, message="failed"))
-    resp = await router_publish.process_publish(request=req, user=_USER, flow_service=flow)
+    flow.process = AsyncMock(
+        return_value=DictOnlyResult(status=PublishStatus.FAILED, message="failed")
+    )
+    resp = await router_publish.process_publish(
+        request=req, user=_USER, flow_service=flow
+    )
     assert resp.success is False
     assert resp.data["message"] == "failed"
 
-    resp = await router_publish.process_publish(request=req, user=_ANON, flow_service=flow)
+    resp = await router_publish.process_publish(
+        request=req, user=_ANON, flow_service=flow
+    )
     assert_error(resp, 400, "无法获取用户信息")
 
     for exc, code in [
@@ -123,7 +171,9 @@ async def test_process_publish_success_and_errors():
         (RuntimeError("boom"), 500),
     ]:
         flow.process = AsyncMock(side_effect=exc)
-        resp = await router_publish.process_publish(request=req, user=_USER, flow_service=flow)
+        resp = await router_publish.process_publish(
+            request=req, user=_USER, flow_service=flow
+        )
         assert resp.error_code == code
         assert resp.success is False
 
@@ -135,7 +185,10 @@ async def test_get_bot_stage_binding_info_paths():
     service.get_bot_stage_binding_info.return_value = {"bot_id": "bot", "binding_id": 1}
 
     resp = await router_publish.get_bot_stage_binding_info(
-        "bot", "owner-1", "online", publish_service=service,
+        "bot",
+        "owner-1",
+        "online",
+        publish_service=service,
     )
     assert resp.success is True
     assert resp.message == "查询成功"
@@ -146,19 +199,30 @@ async def test_get_bot_stage_binding_info_paths():
 
     service.get_bot_stage_binding_info.side_effect = BotNotFoundError("bot missing")
     resp = await router_publish.get_bot_stage_binding_info(
-        "bot", "owner-1", "online", publish_service=service,
+        "bot",
+        "owner-1",
+        "online",
+        publish_service=service,
     )
     assert_error(resp, 404, "bot missing")
 
-    service.get_bot_stage_binding_info.side_effect = BotPublishServiceError("service bad")
+    service.get_bot_stage_binding_info.side_effect = BotPublishServiceError(
+        "service bad"
+    )
     resp = await router_publish.get_bot_stage_binding_info(
-        "bot", "owner-1", "online", publish_service=service,
+        "bot",
+        "owner-1",
+        "online",
+        publish_service=service,
     )
     assert_error(resp, 500, "service bad")
 
     service.get_bot_stage_binding_info.side_effect = RuntimeError("boom")
     resp = await router_publish.get_bot_stage_binding_info(
-        "bot", "owner-1", "online", publish_service=service,
+        "bot",
+        "owner-1",
+        "online",
+        publish_service=service,
     )
     assert_error(resp, 500, "查询绑定信息失败")
 
@@ -168,19 +232,27 @@ async def test_get_bot_stage_binding_info_paths():
 async def test_get_publish_record_paths():
     service = MagicMock()
     service.get_publish_by_id.return_value = Record()
-    resp = await router_publish.get_publish_record(1, user=_USER, publish_service=service)
+    resp = await router_publish.get_publish_record(
+        1, user=_USER, publish_service=service
+    )
     assert resp.success is True
     assert resp.message == "查询成功"
 
     service.get_publish_by_id.return_value = None
-    resp = await router_publish.get_publish_record(2, user=_USER, publish_service=service)
+    resp = await router_publish.get_publish_record(
+        2, user=_USER, publish_service=service
+    )
     assert_error(resp, 404, "发布记录不存在")
 
-    resp = await router_publish.get_publish_record(2, user=_ANON, publish_service=service)
+    resp = await router_publish.get_publish_record(
+        2, user=_ANON, publish_service=service
+    )
     assert_error(resp, 400, "无法获取用户信息")
 
     service.get_publish_by_id.side_effect = RuntimeError("db down")
-    resp = await router_publish.get_publish_record(3, user=_USER, publish_service=service)
+    resp = await router_publish.get_publish_record(
+        3, user=_USER, publish_service=service
+    )
     assert_error(resp, 500, "查询失败")
 
 
@@ -191,13 +263,22 @@ async def test_create_first_publish_success_and_errors():
     service = MagicMock()
     service.create_first_publish_for_bot.return_value = Record()
     user = AuthenticatedUser(id="u1", staffId="u1", operatorName="op", nickName="nick")
-    resp = await router_publish.create_first_publish(request=req, user=user, publish_service=service)
+    resp = await router_publish.create_first_publish(
+        request=req, user=user, publish_service=service
+    )
     assert resp.success is True
     service.create_first_publish_for_bot.assert_called_once_with(
-        bot_id="bot", owner_id="u1", name="name", permission_owner="owner", description="desc", owner_name="u1"
+        bot_id="bot",
+        owner_id="u1",
+        name="name",
+        permission_owner="owner",
+        description="desc",
+        owner_name="u1",
     )
 
-    resp = await router_publish.create_first_publish(request=req, user=_ANON, publish_service=service)
+    resp = await router_publish.create_first_publish(
+        request=req, user=_ANON, publish_service=service
+    )
     assert_error(resp, 400, "无法获取用户信息")
 
     for exc, code in [
@@ -208,7 +289,9 @@ async def test_create_first_publish_success_and_errors():
         (RuntimeError("boom"), 500),
     ]:
         service.create_first_publish_for_bot.side_effect = exc
-        resp = await router_publish.create_first_publish(request=req, user=_USER, publish_service=service)
+        resp = await router_publish.create_first_publish(
+            request=req, user=_USER, publish_service=service
+        )
         assert resp.error_code == code
         assert resp.success is False
 
@@ -220,11 +303,16 @@ async def test_upgrade_publish_success_and_errors(caplog):
     req = UpgradePublishRequest(publish_id=1)
     service = MagicMock()
     service.upgrade_publish.return_value.to_dict.return_value = {
-        "id": 2, "version": 2, "last_pub_id": 1, "status": "draft",
+        "id": 2,
+        "version": 2,
+        "last_pub_id": 1,
+        "status": "draft",
         "ext": {"secret": sentinel},
     }
     with caplog.at_level("INFO"):
-        resp = await router_publish.upgrade_publish(request=req, user=_USER, publish_service=service)
+        resp = await router_publish.upgrade_publish(
+            request=req, user=_USER, publish_service=service
+        )
     assert resp.success is True
     assert "service_bot.upgrade.request" in caplog.text
     assert "service_bot.upgrade.response" in caplog.text
@@ -234,7 +322,9 @@ async def test_upgrade_publish_success_and_errors(caplog):
         publish_id=1, owner_id="u1", lossless=False, lossless_stages=None
     )
 
-    resp = await router_publish.upgrade_publish(request=req, user=_ANON, publish_service=service)
+    resp = await router_publish.upgrade_publish(
+        request=req, user=_ANON, publish_service=service
+    )
     assert_error(resp, 400, "无法获取用户信息")
 
     for exc, code in [
@@ -244,7 +334,9 @@ async def test_upgrade_publish_success_and_errors(caplog):
         (RuntimeError("boom"), 500),
     ]:
         service.upgrade_publish.side_effect = exc
-        resp = await router_publish.upgrade_publish(request=req, user=_USER, publish_service=service)
+        resp = await router_publish.upgrade_publish(
+            request=req, user=_USER, publish_service=service
+        )
         assert resp.error_code == code
         assert resp.success is False
 
@@ -259,7 +351,9 @@ async def test_describe_publish_success_and_errors():
     assert resp.data["dumped"] is True
     flow.describe_publish.assert_called_once_with(publish_id=1)
 
-    flow.describe_publish.return_value = DictOnlyResult(status=PublishStatus.FAILED, message="failed")
+    flow.describe_publish.return_value = DictOnlyResult(
+        status=PublishStatus.FAILED, message="failed"
+    )
     resp = await router_publish.describe_publish(1, user=_USER, flow_service=flow)
     assert resp.success is False
 
@@ -288,7 +382,9 @@ async def test_sync_scale_progress_success_and_errors():
     assert resp.data["dumped"] is True
     flow.sync_scale_progress.assert_called_once_with(publish_id=1)
 
-    flow.sync_scale_progress.return_value = DictOnlyResult(status=PublishStatus.FAILED, message="failed")
+    flow.sync_scale_progress.return_value = DictOnlyResult(
+        status=PublishStatus.FAILED, message="failed"
+    )
     resp = await router_publish.sync_scale_progress(1, user=_USER, flow_service=flow)
     assert resp.success is False
 
@@ -302,7 +398,9 @@ async def test_sync_scale_progress_success_and_errors():
         (RuntimeError("boom"), 500),
     ]:
         flow.sync_scale_progress.side_effect = exc
-        resp = await router_publish.sync_scale_progress(1, user=_USER, flow_service=flow)
+        resp = await router_publish.sync_scale_progress(
+            1, user=_USER, flow_service=flow
+        )
         assert resp.error_code == code
         assert resp.success is False
         flow.sync_scale_progress.side_effect = None
@@ -311,11 +409,15 @@ async def test_sync_scale_progress_success_and_errors():
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_publish_status_success_and_errors():
-    req = UpdatePublishStatusRequest(source_status="draft", target_status="built", failed_status="building")
+    req = UpdatePublishStatusRequest(
+        source_status="draft", target_status="built", failed_status="building"
+    )
     service = MagicMock()
     service.get_publish_by_id.return_value = Record(ext={"old": "value"})
     service.update_publish_status_with_ext.return_value = Record(ext={"new": "value"})
-    resp = await router_publish.update_publish_status(1, req, user=_USER, publish_service=service)
+    resp = await router_publish.update_publish_status(
+        1, req, user=_USER, publish_service=service
+    )
     assert resp.success is True
     service.update_publish_status_with_ext.assert_called_once_with(
         publish_id=1,
@@ -327,18 +429,26 @@ async def test_update_publish_status_success_and_errors():
 
     service.get_publish_by_id.return_value = Record(ext=None)
     service.update_publish_status_with_ext.return_value = Record(ext={})
-    resp = await router_publish.update_publish_status(1, req, user=_USER, publish_service=service)
+    resp = await router_publish.update_publish_status(
+        1, req, user=_USER, publish_service=service
+    )
     assert resp.success is True
 
-    resp = await router_publish.update_publish_status(1, req, user=_ANON, publish_service=service)
+    resp = await router_publish.update_publish_status(
+        1, req, user=_ANON, publish_service=service
+    )
     assert_error(resp, 400, "无法获取用户信息")
 
     service.get_publish_by_id.side_effect = PublishNotFoundError("missing")
-    resp = await router_publish.update_publish_status(1, req, user=_USER, publish_service=service)
+    resp = await router_publish.update_publish_status(
+        1, req, user=_USER, publish_service=service
+    )
     assert_error(resp, 404, "missing")
 
     service.get_publish_by_id.side_effect = RuntimeError("boom")
-    resp = await router_publish.update_publish_status(1, req, user=_USER, publish_service=service)
+    resp = await router_publish.update_publish_status(
+        1, req, user=_USER, publish_service=service
+    )
     assert_error(resp, 500, "状态更新失败")
 
 
@@ -346,12 +456,16 @@ async def test_update_publish_status_success_and_errors():
 @pytest.mark.asyncio
 async def test_update_publish_status_reset_guard_blocks_stale_failed():
     """failed → draft 仅最新失败版本可退（OpenSpec add-reset-draft-newer-version-guard）。"""
-    req = UpdatePublishStatusRequest(source_status="failed", target_status="draft", failed_status="")
+    req = UpdatePublishStatusRequest(
+        source_status="failed", target_status="draft", failed_status=""
+    )
     service = MagicMock()
     service.get_publish_by_id.return_value = Record(ext={"source_status": "building"})
     service.can_reset_to_draft.return_value = (False, "已有更新的版本 v4，不能退回草稿")
 
-    resp = await router_publish.update_publish_status(1, req, user=_USER, publish_service=service)
+    resp = await router_publish.update_publish_status(
+        1, req, user=_USER, publish_service=service
+    )
     assert_error(resp, 409, "已有更新的版本 v4，不能退回草稿")
     service.update_publish_status_with_ext.assert_not_called()
 
@@ -359,13 +473,17 @@ async def test_update_publish_status_reset_guard_blocks_stale_failed():
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_publish_status_reset_guard_allows_latest_failed():
-    req = UpdatePublishStatusRequest(source_status="failed", target_status="draft", failed_status="")
+    req = UpdatePublishStatusRequest(
+        source_status="failed", target_status="draft", failed_status=""
+    )
     service = MagicMock()
     service.get_publish_by_id.return_value = Record(ext={"source_status": "building"})
     service.can_reset_to_draft.return_value = (True, "")
     service.update_publish_status_with_ext.return_value = Record(ext={"new": "value"})
 
-    resp = await router_publish.update_publish_status(1, req, user=_USER, publish_service=service)
+    resp = await router_publish.update_publish_status(
+        1, req, user=_USER, publish_service=service
+    )
     assert resp.success is True
     service.update_publish_status_with_ext.assert_called_once_with(
         publish_id=1,
@@ -384,9 +502,13 @@ async def test_update_publish_status_guard_skipped_for_other_transitions():
     service = MagicMock()
     service.get_publish_by_id.return_value = Record(ext=None)
     service.update_publish_status_with_ext.return_value = Record(ext={})
-    req = UpdatePublishStatusRequest(source_status="draft", target_status="built", failed_status="building")
+    req = UpdatePublishStatusRequest(
+        source_status="draft", target_status="built", failed_status="building"
+    )
 
-    resp = await router_publish.update_publish_status(1, req, user=_USER, publish_service=service)
+    resp = await router_publish.update_publish_status(
+        1, req, user=_USER, publish_service=service
+    )
     assert resp.success is True
     service.can_reset_to_draft.assert_not_called()
 
@@ -395,7 +517,9 @@ async def test_update_publish_status_guard_skipped_for_other_transitions():
 @pytest.mark.asyncio
 async def test_offline_publish_success_and_errors():
     service = MagicMock()
-    service.offline_publish = AsyncMock(return_value={"success": True, "message": "offline ok"})
+    service.offline_publish = AsyncMock(
+        return_value={"success": True, "message": "offline ok"}
+    )
     resp = await router_publish.offline_publish(1, user=_USER, publish_service=service)
     assert resp.success is True
     assert resp.message == "offline ok"
@@ -415,7 +539,9 @@ async def test_offline_publish_success_and_errors():
         (RuntimeError("boom"), 500),
     ]:
         service.offline_publish = AsyncMock(side_effect=exc)
-        resp = await router_publish.offline_publish(1, user=_USER, publish_service=service)
+        resp = await router_publish.offline_publish(
+            1, user=_USER, publish_service=service
+        )
         assert resp.error_code == code
         assert resp.success is False
 
@@ -454,50 +580,77 @@ async def test_restart_publish_success_and_errors():
 async def test_restart_in_place_success_failure_and_no_secret_log(caplog):
     caplog.set_level("INFO")
     flow = MagicMock()
-    flow.restart_bot.return_value = {"success": True, "stage": "online", "bot_uuid": "BOT-restart"}
-    resp = await router_publish.restart_publish_in_place(1, user=_USER, flow_service=flow)
+    flow.restart_bot.return_value = {
+        "success": True,
+        "stage": "online",
+        "bot_uuid": "BOT-restart",
+    }
+    resp = await router_publish.restart_publish_in_place(
+        1, user=_USER, flow_service=flow
+    )
     assert resp.success is True
     flow.restart_bot.assert_called_once_with(publish_id=1, operator="u1", in_place=True)
-    request = next(message for message in caplog.messages if "request publish_id=1" in message)
+    request = next(
+        message for message in caplog.messages if "request publish_id=1" in message
+    )
     assert "system=backend direction=inbound method=POST" in request
     assert "route=/{publish_id}/restart-in-place" in request
     assert "operator=u1 in_place=true" in request
-    response = next(message for message in caplog.messages if "response publish_id=1" in message)
+    response = next(
+        message for message in caplog.messages if "response publish_id=1" in message
+    )
     assert "stage=online in_place=true success=True bot_uuid=BOT-restart" in response
     assert float(response.rsplit("elapsed_ms=", 1)[1]) >= 0
     caplog.clear()
     flow.restart_bot.return_value = {"success": False, "message": "not restartable"}
-    assert not (await router_publish.restart_publish_in_place(1, user=_USER, flow_service=flow)).success
-    assert any("response publish_id=1" in message and "in_place=true success=False" in message
-               for message in caplog.messages)
+    assert not (
+        await router_publish.restart_publish_in_place(1, user=_USER, flow_service=flow)
+    ).success
+    assert any(
+        "response publish_id=1" in message and "in_place=true success=False" in message
+        for message in caplog.messages
+    )
     caplog.clear()
     flow.restart_bot.side_effect = RuntimeError("token=test-token")
-    resp = await router_publish.restart_publish_in_place(1, user=_USER, flow_service=flow)
+    resp = await router_publish.restart_publish_in_place(
+        1, user=_USER, flow_service=flow
+    )
     assert resp.error_code == 500
-    failure = next(message for message in caplog.messages if "failure publish_id=1" in message)
+    failure = next(
+        message for message in caplog.messages if "failure publish_id=1" in message
+    )
     assert "in_place=true error_type=RuntimeError error_code=500" in failure
     assert float(failure.rsplit("elapsed_ms=", 1)[1]) >= 0
     assert "test-token" not in caplog.text
     assert "test-token" not in resp.message
     caplog.clear()
     flow.restart_bot.reset_mock()
-    resp = await router_publish.restart_publish_in_place(1, user=_ANON, flow_service=flow)
+    resp = await router_publish.restart_publish_in_place(
+        1, user=_ANON, flow_service=flow
+    )
     assert resp.error_code == 400
     flow.restart_bot.assert_not_called()
-    assert any("response publish_id=1 in_place=true success=false error_code=400" in message
-               for message in caplog.messages)
+    assert any(
+        "response publish_id=1 in_place=true success=false error_code=400" in message
+        for message in caplog.messages
+    )
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("error,code", [
-    (PublishNotFoundError("missing"), 404),
-    (PublishStatusInvalidError("bad stage"), 400),
-    (PublishFlowServiceError("failed"), 500),
-])
+@pytest.mark.parametrize(
+    "error,code",
+    [
+        (PublishNotFoundError("missing"), 404),
+        (PublishStatusInvalidError("bad stage"), 400),
+        (PublishFlowServiceError("failed"), 500),
+    ],
+)
 async def test_restart_in_place_domain_error_mapping(error, code):
     flow = MagicMock()
     flow.restart_bot.side_effect = error
-    resp = await router_publish.restart_publish_in_place(1, user=_USER, flow_service=flow)
+    resp = await router_publish.restart_publish_in_place(
+        1, user=_USER, flow_service=flow
+    )
     assert resp.error_code == code
     assert not resp.success
     if code != 500:
@@ -511,18 +664,26 @@ async def test_restart_publish_for_others_success_and_errors():
     publish_service.get_publish_by_id.return_value = Record(owner_id="owner-9")
     flow = MagicMock()
     flow.restart_bot.return_value = {"success": True, "message": "restart ok"}
-    resp = await router_publish.restart_publish_for_others(1, user=_ADMIN, publish_service=publish_service, flow_service=flow)
+    resp = await router_publish.restart_publish_for_others(
+        1, user=_ADMIN, publish_service=publish_service, flow_service=flow
+    )
     assert resp.success is True
     flow.restart_bot.assert_called_once_with(publish_id=1, operator="owner-9")
 
-    resp = await router_publish.restart_publish_for_others(1, user=_ANON, publish_service=publish_service, flow_service=flow)
+    resp = await router_publish.restart_publish_for_others(
+        1, user=_ANON, publish_service=publish_service, flow_service=flow
+    )
     assert_error(resp, 400, "无法获取用户信息")
 
-    resp = await router_publish.restart_publish_for_others(1, user=_USER, publish_service=publish_service, flow_service=flow)
+    resp = await router_publish.restart_publish_for_others(
+        1, user=_USER, publish_service=publish_service, flow_service=flow
+    )
     assert_error(resp, 403, "无权限")
 
     publish_service.get_publish_by_id.return_value = None
-    resp = await router_publish.restart_publish_for_others(1, user=_ADMIN, publish_service=publish_service, flow_service=flow)
+    resp = await router_publish.restart_publish_for_others(
+        1, user=_ADMIN, publish_service=publish_service, flow_service=flow
+    )
     assert_error(resp, 404, "发布记录不存在")
 
     publish_service.get_publish_by_id.return_value = Record(owner_id="owner-9")
@@ -532,7 +693,9 @@ async def test_restart_publish_for_others_success_and_errors():
         (RuntimeError("boom"), 500),
     ]:
         flow.restart_bot.side_effect = exc
-        resp = await router_publish.restart_publish_for_others(1, user=_ADMIN, publish_service=publish_service, flow_service=flow)
+        resp = await router_publish.restart_publish_for_others(
+            1, user=_ADMIN, publish_service=publish_service, flow_service=flow
+        )
         assert resp.error_code == code
         assert resp.success is False
 
@@ -546,19 +709,30 @@ async def test_restart_status_success_and_errors():
     assert resp.success is True
     flow.sync_restart_progress.assert_called_once_with(publish_id=1)
 
-    from agentclaw.community.core.service_bot.schemas.publish_schemas import PublishFlowResult
+    from agentclaw.community.core.service_bot.schemas.publish_schemas import (
+        PublishFlowResult,
+    )
+
     progress = {"aicoding": {"restart": {"status": "FAILED", "message": "backup veto"}}}
     flow.sync_restart_progress.return_value = PublishFlowResult(
-        publish_id=1, status="success", success=False, message="backup veto", ext=progress,
+        publish_id=1,
+        status="success",
+        success=False,
+        message="backup veto",
+        ext=progress,
     )
     resp = await router_publish.restart_status(1, user=_USER, flow_service=flow)
     assert resp.success is False
     assert resp.data["status"] == "success"
     assert resp.data["ext"] == progress
-    assert "success" not in resp.data  # Internal operation outcome is not a new wire field.
+    assert (
+        "success" not in resp.data
+    )  # Internal operation outcome is not a new wire field.
     assert "restart" not in resp.data
 
-    flow.sync_restart_progress.return_value = DictOnlyResult(status=PublishStatus.FAILED, message="failed")
+    flow.sync_restart_progress.return_value = DictOnlyResult(
+        status=PublishStatus.FAILED, message="failed"
+    )
     resp = await router_publish.restart_status(1, user=_USER, flow_service=flow)
     assert resp.success is False
 
@@ -585,7 +759,9 @@ async def test_retry_publish_success_and_errors():
     assert resp.success is True
     flow.retry.assert_awaited_once_with(publish_id=1, operator="u1")
 
-    flow.retry = AsyncMock(return_value=DictOnlyResult(status=PublishStatus.FAILED, message="failed"))
+    flow.retry = AsyncMock(
+        return_value=DictOnlyResult(status=PublishStatus.FAILED, message="failed")
+    )
     resp = await router_publish.retry_publish(1, user=_USER, flow_service=flow)
     assert resp.success is False
 
@@ -610,24 +786,36 @@ async def test_retry_publish_for_others_success_and_errors():
     publish_service.get_publish_by_id.return_value = Record(owner_id="owner-9")
     flow = MagicMock()
     flow.retry = AsyncMock(return_value=ModelDumpResult(message="retried"))
-    resp = await router_publish.retry_publish_for_others(1, user=_ADMIN, publish_service=publish_service, flow_service=flow)
+    resp = await router_publish.retry_publish_for_others(
+        1, user=_ADMIN, publish_service=publish_service, flow_service=flow
+    )
     assert resp.success is True
     flow.retry.assert_awaited_once_with(
         publish_id=1, operator="owner-9", audit_operator_id="100000"
     )
 
-    flow.retry = AsyncMock(return_value=DictOnlyResult(status=PublishStatus.FAILED, message="failed"))
-    resp = await router_publish.retry_publish_for_others(1, user=_ADMIN, publish_service=publish_service, flow_service=flow)
+    flow.retry = AsyncMock(
+        return_value=DictOnlyResult(status=PublishStatus.FAILED, message="failed")
+    )
+    resp = await router_publish.retry_publish_for_others(
+        1, user=_ADMIN, publish_service=publish_service, flow_service=flow
+    )
     assert resp.success is False
 
-    resp = await router_publish.retry_publish_for_others(1, user=_ANON, publish_service=publish_service, flow_service=flow)
+    resp = await router_publish.retry_publish_for_others(
+        1, user=_ANON, publish_service=publish_service, flow_service=flow
+    )
     assert_error(resp, 400, "无法获取用户信息")
 
-    resp = await router_publish.retry_publish_for_others(1, user=_USER, publish_service=publish_service, flow_service=flow)
+    resp = await router_publish.retry_publish_for_others(
+        1, user=_USER, publish_service=publish_service, flow_service=flow
+    )
     assert_error(resp, 403, "无权限")
 
     publish_service.get_publish_by_id.return_value = None
-    resp = await router_publish.retry_publish_for_others(1, user=_ADMIN, publish_service=publish_service, flow_service=flow)
+    resp = await router_publish.retry_publish_for_others(
+        1, user=_ADMIN, publish_service=publish_service, flow_service=flow
+    )
     assert_error(resp, 404, "发布记录不存在")
 
     publish_service.get_publish_by_id.return_value = Record(owner_id="owner-9")
@@ -636,7 +824,9 @@ async def test_retry_publish_for_others_success_and_errors():
         (RuntimeError("boom"), 500),
     ]:
         flow.retry = AsyncMock(side_effect=exc)
-        resp = await router_publish.retry_publish_for_others(1, user=_ADMIN, publish_service=publish_service, flow_service=flow)
+        resp = await router_publish.retry_publish_for_others(
+            1, user=_ADMIN, publish_service=publish_service, flow_service=flow
+        )
         assert resp.error_code == code
         assert resp.success is False
 
@@ -646,17 +836,29 @@ async def test_retry_publish_for_others_success_and_errors():
 async def test_upgrade_bot_type_success_and_errors():
     req = UpgradeBotTypeRequest(bot_id="bot")
     service = MagicMock()
-    service.upgrade_bot_to_service.return_value = {"bot": {"id": "bot"}, "publish_record": Record()}
-    resp = await router_publish.upgrade_bot_type(request=req, user=_USER, publish_service=service)
+    service.upgrade_bot_to_service.return_value = {
+        "bot": {"id": "bot"},
+        "publish_record": Record(),
+    }
+    resp = await router_publish.upgrade_bot_type(
+        request=req, user=_USER, publish_service=service
+    )
     assert resp.success is True
     assert resp.data["publish_record"]["owner_id"] == "owner"
     service.upgrade_bot_to_service.assert_called_once_with(bot_id="bot", owner_id="u1")
 
-    service.upgrade_bot_to_service.return_value = {"bot": {"id": "bot"}, "publish_record": None}
-    resp = await router_publish.upgrade_bot_type(request=req, user=_USER, publish_service=service)
+    service.upgrade_bot_to_service.return_value = {
+        "bot": {"id": "bot"},
+        "publish_record": None,
+    }
+    resp = await router_publish.upgrade_bot_type(
+        request=req, user=_USER, publish_service=service
+    )
     assert resp.data["publish_record"] is None
 
-    resp = await router_publish.upgrade_bot_type(request=req, user=_ANON, publish_service=service)
+    resp = await router_publish.upgrade_bot_type(
+        request=req, user=_ANON, publish_service=service
+    )
     assert_error(resp, 400, "无法获取用户信息")
 
     for exc, code in [
@@ -667,7 +869,9 @@ async def test_upgrade_bot_type_success_and_errors():
         (RuntimeError("boom"), 500),
     ]:
         service.upgrade_bot_to_service.side_effect = exc
-        resp = await router_publish.upgrade_bot_type(request=req, user=_USER, publish_service=service)
+        resp = await router_publish.upgrade_bot_type(
+            request=req, user=_USER, publish_service=service
+        )
         assert resp.error_code == code
         assert resp.success is False
 
@@ -677,21 +881,35 @@ async def test_upgrade_bot_type_success_and_errors():
 async def test_upgrade_bot_type_for_others_success_and_errors():
     req = UpgradeBotTypeForOthersRequest(bot_id="bot", owner_id="owner-2")
     service = MagicMock()
-    service.upgrade_bot_to_service.return_value = {"bot": {"id": "bot"}, "publish_record": Record()}
-    resp = await router_publish.upgrade_bot_type_for_others(request=req, user=_ADMIN, publish_service=service)
+    service.upgrade_bot_to_service.return_value = {
+        "bot": {"id": "bot"},
+        "publish_record": Record(),
+    }
+    resp = await router_publish.upgrade_bot_type_for_others(
+        request=req, user=_ADMIN, publish_service=service
+    )
     assert resp.success is True
     service.upgrade_bot_to_service.assert_called_once_with(
         bot_id="bot", owner_id="owner-2", audit_operator_id="100000"
     )
 
-    resp = await router_publish.upgrade_bot_type_for_others(request=req, user=_ANON, publish_service=service)
+    resp = await router_publish.upgrade_bot_type_for_others(
+        request=req, user=_ANON, publish_service=service
+    )
     assert_error(resp, 400, "无法获取用户信息")
 
-    resp = await router_publish.upgrade_bot_type_for_others(request=req, user=_USER, publish_service=service)
+    resp = await router_publish.upgrade_bot_type_for_others(
+        request=req, user=_USER, publish_service=service
+    )
     assert_error(resp, 403, "无权限")
 
-    service.upgrade_bot_to_service.return_value = {"bot": {"id": "bot"}, "publish_record": None}
-    resp = await router_publish.upgrade_bot_type_for_others(request=req, user=_ADMIN, publish_service=service)
+    service.upgrade_bot_to_service.return_value = {
+        "bot": {"id": "bot"},
+        "publish_record": None,
+    }
+    resp = await router_publish.upgrade_bot_type_for_others(
+        request=req, user=_ADMIN, publish_service=service
+    )
     assert resp.data["publish_record"] is None
 
     for exc, code in [
@@ -702,7 +920,9 @@ async def test_upgrade_bot_type_for_others_success_and_errors():
         (RuntimeError("boom"), 500),
     ]:
         service.upgrade_bot_to_service.side_effect = exc
-        resp = await router_publish.upgrade_bot_type_for_others(request=req, user=_ADMIN, publish_service=service)
+        resp = await router_publish.upgrade_bot_type_for_others(
+            request=req, user=_ADMIN, publish_service=service
+        )
         assert resp.error_code == code
         assert resp.success is False
 
@@ -713,12 +933,18 @@ async def test_update_bot_type_success_and_errors():
     req = UpdateBotTypeRequest(bot_id="bot", bot_type="service")
     service = MagicMock()
     service.update_bot_type.return_value = {"bot": {"id": "bot", "bot_type": "service"}}
-    resp = await router_publish.update_bot_type(request=req, user=_USER, publish_service=service)
+    resp = await router_publish.update_bot_type(
+        request=req, user=_USER, publish_service=service
+    )
     assert resp.success is True
     assert resp.data["bot_type"] == "service"
-    service.update_bot_type.assert_called_once_with(bot_id="bot", owner_id="u1", bot_type="service")
+    service.update_bot_type.assert_called_once_with(
+        bot_id="bot", owner_id="u1", bot_type="service"
+    )
 
-    resp = await router_publish.update_bot_type(request=req, user=_ANON, publish_service=service)
+    resp = await router_publish.update_bot_type(
+        request=req, user=_ANON, publish_service=service
+    )
     assert_error(resp, 400, "无法获取用户信息")
 
     for exc, code in [
@@ -727,7 +953,9 @@ async def test_update_bot_type_success_and_errors():
         (RuntimeError("boom"), 500),
     ]:
         service.update_bot_type.side_effect = exc
-        resp = await router_publish.update_bot_type(request=req, user=_USER, publish_service=service)
+        resp = await router_publish.update_bot_type(
+            request=req, user=_USER, publish_service=service
+        )
         assert resp.error_code == code
         assert resp.success is False
 
@@ -735,17 +963,29 @@ async def test_update_bot_type_success_and_errors():
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_update_bot_type_for_others_success_and_errors():
-    req = UpdateBotTypeForOthersRequest(bot_id="bot", owner_id="owner-2", bot_type="personal")
+    req = UpdateBotTypeForOthersRequest(
+        bot_id="bot", owner_id="owner-2", bot_type="personal"
+    )
     service = MagicMock()
-    service.update_bot_type.return_value = {"bot": {"id": "bot", "bot_type": "personal"}}
-    resp = await router_publish.update_bot_type_for_others(request=req, user=_ADMIN, publish_service=service)
+    service.update_bot_type.return_value = {
+        "bot": {"id": "bot", "bot_type": "personal"}
+    }
+    resp = await router_publish.update_bot_type_for_others(
+        request=req, user=_ADMIN, publish_service=service
+    )
     assert resp.success is True
-    service.update_bot_type.assert_called_once_with(bot_id="bot", owner_id="owner-2", bot_type="personal")
+    service.update_bot_type.assert_called_once_with(
+        bot_id="bot", owner_id="owner-2", bot_type="personal"
+    )
 
-    resp = await router_publish.update_bot_type_for_others(request=req, user=_ANON, publish_service=service)
+    resp = await router_publish.update_bot_type_for_others(
+        request=req, user=_ANON, publish_service=service
+    )
     assert_error(resp, 400, "无法获取用户信息")
 
-    resp = await router_publish.update_bot_type_for_others(request=req, user=_USER, publish_service=service)
+    resp = await router_publish.update_bot_type_for_others(
+        request=req, user=_USER, publish_service=service
+    )
     assert_error(resp, 403, "无权限")
 
     for exc, code in [
@@ -754,7 +994,9 @@ async def test_update_bot_type_for_others_success_and_errors():
         (RuntimeError("boom"), 500),
     ]:
         service.update_bot_type.side_effect = exc
-        resp = await router_publish.update_bot_type_for_others(request=req, user=_ADMIN, publish_service=service)
+        resp = await router_publish.update_bot_type_for_others(
+            request=req, user=_ADMIN, publish_service=service
+        )
         assert resp.error_code == code
         assert resp.success is False
 
@@ -764,12 +1006,16 @@ async def test_update_bot_type_for_others_success_and_errors():
 async def test_delete_service_bot_success_and_errors():
     service = MagicMock()
     service.delete_service_bot.return_value = True
-    resp = await router_publish.delete_service_bot(1, user=_USER, publish_service=service)
+    resp = await router_publish.delete_service_bot(
+        1, user=_USER, publish_service=service
+    )
     assert resp.success is True
     assert resp.data == {"deleted": True}
     service.delete_service_bot.assert_called_once_with(publish_id=1)
 
-    resp = await router_publish.delete_service_bot(1, user=_ANON, publish_service=service)
+    resp = await router_publish.delete_service_bot(
+        1, user=_ANON, publish_service=service
+    )
     assert_error(resp, 400, "无法获取用户信息")
 
     for exc, code in [
@@ -778,13 +1024,16 @@ async def test_delete_service_bot_success_and_errors():
         (RuntimeError("boom"), 500),
     ]:
         service.delete_service_bot.side_effect = exc
-        resp = await router_publish.delete_service_bot(1, user=_USER, publish_service=service)
+        resp = await router_publish.delete_service_bot(
+            1, user=_USER, publish_service=service
+        )
         assert resp.error_code == code
         assert resp.success is False
 
 
 class RollbackRecord:
     """Record with rollback-specific fields for can_rollback tests."""
+
     def __init__(
         self,
         *,
@@ -841,7 +1090,9 @@ async def test_can_rollback_publish_success_and_errors():
     # Happy case: cannot rollback (no previous version)
     publish_service = MagicMock()
     publish_repo = MagicMock()
-    publish_repo.get_by_id.return_value = RollbackRecord(id=1, last_pub_id=None, status=PublishStatus.SUCCESS)
+    publish_repo.get_by_id.return_value = RollbackRecord(
+        id=1, last_pub_id=None, status=PublishStatus.SUCCESS
+    )
     publish_service.can_rollback.return_value = (False, "无上一版本")
 
     resp = await router_publish.can_rollback_publish(
@@ -884,12 +1135,14 @@ async def test_rollback_publish_success_and_errors():
     publish_service = MagicMock()
 
     # Happy case: rollback succeeds
-    publish_service.rollback_publish = AsyncMock(return_value={
-        "target_publish_id": 1,
-        "rolled_back_publish_id": 2,
-        "deploy_status": "validating",
-        "deploy_message": "rollback deploy started",
-    })
+    publish_service.rollback_publish = AsyncMock(
+        return_value={
+            "target_publish_id": 1,
+            "rolled_back_publish_id": 2,
+            "deploy_status": "validating",
+            "deploy_message": "rollback deploy started",
+        }
+    )
 
     resp = await router_publish.rollback_publish(
         2, user=_USER, publish_service=publish_service
@@ -897,13 +1150,17 @@ async def test_rollback_publish_success_and_errors():
     assert resp.success is True
     assert resp.data["target_publish_id"] == 1
     assert resp.data["deploy_status"] == "validating"
-    publish_service.rollback_publish.assert_awaited_once_with(publish_id=2, operator="u1", reason=None)
+    publish_service.rollback_publish.assert_awaited_once_with(
+        publish_id=2, operator="u1", reason=None
+    )
 
     # Happy case: rollback without deploy status
-    publish_service.rollback_publish = AsyncMock(return_value={
-        "rolled_back_publish_id": 2,
-        "deploy_status": "online_pub",
-    })
+    publish_service.rollback_publish = AsyncMock(
+        return_value={
+            "rolled_back_publish_id": 2,
+            "deploy_status": "online_pub",
+        }
+    )
     resp = await router_publish.rollback_publish(
         2, user=_USER, publish_service=publish_service
     )
@@ -933,10 +1190,12 @@ async def test_rollback_publish_success_and_errors():
         assert resp.success is False
 
         # Reset for next iteration
-        publish_service.rollback_publish = AsyncMock(return_value={
-            "target_publish_id": 1,
-            "deploy_status": "online_pub",
-        })
+        publish_service.rollback_publish = AsyncMock(
+            return_value={
+                "target_publish_id": 1,
+                "deploy_status": "online_pub",
+            }
+        )
 
 
 @pytest.mark.unit
@@ -975,6 +1234,7 @@ async def test_scale_publish_bot_success_and_errors():
 
 class MockRequest:
     """Mock FastAPI Request with form data."""
+
     def __init__(self, form_data: dict):
         self._form_data = form_data
 
@@ -984,7 +1244,16 @@ class MockRequest:
 
 class ApprovalRecord:
     """Record for approval tests with id field."""
-    def __init__(self, *, id=1, owner_id="owner_001", source_bot_id="bot_001", ext=None, status=None):
+
+    def __init__(
+        self,
+        *,
+        id=1,
+        owner_id="owner_001",
+        source_bot_id="bot_001",
+        ext=None,
+        status=None,
+    ):
         self.id = id
         self.owner_id = owner_id
         self.source_bot_id = source_bot_id
@@ -999,16 +1268,22 @@ async def test_publish_approval_callback_success_and_errors():
 
     # Happy case: callback succeeds
     approval_service = MagicMock()
-    approval_service.handle_approval_callback = AsyncMock(return_value={"success": True, "message": "ok"})
+    approval_service.handle_approval_callback = AsyncMock(
+        return_value={"success": True, "message": "ok"}
+    )
 
-    request = MockRequest({
-        "publish_id": "123",
-        "action": "online",
-        "applicant": "user_001",
-        "globalUniqueId": "puid_456",
-        "lastOperate": "AGREE",
-    })
-    result = await router_publish.publish_approval_callback(request, service=approval_service)
+    request = MockRequest(
+        {
+            "publish_id": "123",
+            "action": "online",
+            "applicant": "user_001",
+            "globalUniqueId": "puid_456",
+            "lastOperate": "AGREE",
+        }
+    )
+    result = await router_publish.publish_approval_callback(
+        request, service=approval_service
+    )
 
     assert result["success"] is True
     approval_service.handle_approval_callback.assert_awaited_once_with(
@@ -1021,20 +1296,28 @@ async def test_publish_approval_callback_success_and_errors():
 
     # Error case: invalid publish_id
     request = MockRequest({"publish_id": "invalid", "action": "AGREE"})
-    result = await router_publish.publish_approval_callback(request, service=approval_service)
+    result = await router_publish.publish_approval_callback(
+        request, service=approval_service
+    )
     assert result["success"] is False
     assert "Invalid publish_id" in result["message"]
 
     # Error case: service returns error
-    approval_service.handle_approval_callback = AsyncMock(return_value={"success": False, "message": "approval failed"})
-    request = MockRequest({
-        "publish_id": "123",
-        "action": "online",
-        "applicant": "user_001",
-        "globalUniqueId": "puid_456",
-        "lastOperate": "agree",
-    })
-    result = await router_publish.publish_approval_callback(request, service=approval_service)
+    approval_service.handle_approval_callback = AsyncMock(
+        return_value={"success": False, "message": "approval failed"}
+    )
+    request = MockRequest(
+        {
+            "publish_id": "123",
+            "action": "online",
+            "applicant": "user_001",
+            "globalUniqueId": "puid_456",
+            "lastOperate": "agree",
+        }
+    )
+    result = await router_publish.publish_approval_callback(
+        request, service=approval_service
+    )
     assert result["success"] is False
     assert result["message"] == "approval failed"
 
@@ -1043,7 +1326,9 @@ async def test_publish_approval_callback_success_and_errors():
 @pytest.mark.asyncio
 async def test_check_and_process_approval_success_and_errors():
     """Test check_and_process_approval endpoint - happy and error cases."""
-    from agentclaw.community.adapters.http.service_bot.schemas_publish import CheckApprovalRequest
+    from agentclaw.community.adapters.http.service_bot.schemas_publish import (
+        CheckApprovalRequest,
+    )
     from agentclaw.community.api.publish_approval import ApprovalResult
 
     approval_service = MagicMock()
@@ -1058,11 +1343,17 @@ async def test_check_and_process_approval_success_and_errors():
             message="无需审批",
         )
     )
-    publish_service.get_publish_by_id.return_value = ApprovalRecord(status=PublishStatus.VALIDATING.value)
+    publish_service.get_publish_by_id.return_value = ApprovalRecord(
+        status=PublishStatus.VALIDATING.value
+    )
 
     request = CheckApprovalRequest(action="online")
     resp = await router_publish.check_and_process_approval(
-        1, request=request, user=_USER, approval_service=approval_service, publish_service=publish_service
+        1,
+        request=request,
+        user=_USER,
+        approval_service=approval_service,
+        publish_service=publish_service,
     )
 
     assert resp.success is True
@@ -1079,11 +1370,17 @@ async def test_check_and_process_approval_success_and_errors():
             message="审批中",
         )
     )
-    publish_service.get_publish_by_id.return_value = ApprovalRecord(status=PublishStatus.SUCCESS.value)
+    publish_service.get_publish_by_id.return_value = ApprovalRecord(
+        status=PublishStatus.SUCCESS.value
+    )
 
     request = CheckApprovalRequest(action="offline")
     resp = await router_publish.check_and_process_approval(
-        1, request=request, user=_USER, approval_service=approval_service, publish_service=publish_service
+        1,
+        request=request,
+        user=_USER,
+        approval_service=approval_service,
+        publish_service=publish_service,
     )
 
     assert resp.success is True
@@ -1094,7 +1391,11 @@ async def test_check_and_process_approval_success_and_errors():
     # Error case: anonymous user
     request = CheckApprovalRequest(action="online")
     resp = await router_publish.check_and_process_approval(
-        1, request=request, user=_ANON, approval_service=approval_service, publish_service=publish_service
+        1,
+        request=request,
+        user=_ANON,
+        approval_service=approval_service,
+        publish_service=publish_service,
     )
     assert_error(resp, 400, "无法获取用户信息")
 
@@ -1102,21 +1403,31 @@ async def test_check_and_process_approval_success_and_errors():
     publish_service.get_publish_by_id.return_value = None
     request = CheckApprovalRequest(action="online")
     resp = await router_publish.check_and_process_approval(
-        999, request=request, user=_USER, approval_service=approval_service, publish_service=publish_service
+        999,
+        request=request,
+        user=_USER,
+        approval_service=approval_service,
+        publish_service=publish_service,
     )
     assert resp.error_code == 404
     assert "发布单不存在" in resp.message
 
     # Error case: service throws exception
-    publish_service.get_publish_by_id.return_value = ApprovalRecord(status=PublishStatus.VALIDATING.value)
-    approval_service.check_and_process_should_approval = AsyncMock(side_effect=RuntimeError("boom"))
+    publish_service.get_publish_by_id.return_value = ApprovalRecord(
+        status=PublishStatus.VALIDATING.value
+    )
+    approval_service.check_and_process_should_approval = AsyncMock(
+        side_effect=RuntimeError("boom")
+    )
     request = CheckApprovalRequest(action="online")
     resp = await router_publish.check_and_process_approval(
-        1, request=request, user=_USER, approval_service=approval_service, publish_service=publish_service
+        1,
+        request=request,
+        user=_USER,
+        approval_service=approval_service,
+        publish_service=publish_service,
     )
     assert_error(resp, 500, "检查审批状态失败")
-
-
 
 
 @pytest.mark.unit
@@ -1124,7 +1435,9 @@ async def test_check_and_process_approval_success_and_errors():
 async def test_draft_restore_query_and_execute_endpoints():
     publish_service = MagicMock()
     publish_service.can_restore_draft.return_value = (
-        True, "可以恢复草稿", {"source_publish_id": 1, "source_version": 1}
+        True,
+        "可以恢复草稿",
+        {"source_publish_id": 1, "source_version": 1},
     )
 
     query = await router_publish.can_restore_draft(
@@ -1134,13 +1447,15 @@ async def test_draft_restore_query_and_execute_endpoints():
     assert query.data["can_restore_draft"] is True
     assert query.data["restore_source"]["source_publish_id"] == 1
 
-    publish_service.restore_draft = AsyncMock(return_value={
-        "draft_publish_id": 2,
-        "source_publish_id": 1,
-        "source_version": 1,
-        "status": "restoring",
-        "task_id": "draft_restore_test",
-    })
+    publish_service.restore_draft = AsyncMock(
+        return_value={
+            "draft_publish_id": 2,
+            "source_publish_id": 1,
+            "source_version": 1,
+            "status": "restoring",
+            "task_id": "draft_restore_test",
+        }
+    )
     restored = await router_publish.restore_draft(
         2, user=_USER, publish_service=publish_service
     )
@@ -1228,15 +1543,23 @@ async def test_draft_restore_endpoint_error_paths():
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_upgrade_retains_draft_when_restart_submission_fails(caplog):
-    from agentclaw.community.core.service_bot.services.publish_exceptions import UpgradeDraftRestartError
+    from agentclaw.community.core.service_bot.services.publish_exceptions import (
+        UpgradeDraftRestartError,
+    )
 
     draft = MagicMock()
-    draft.to_dict.return_value = {"id": 2, "version": 2, "last_pub_id": 1, "status": "draft"}
+    draft.to_dict.return_value = {
+        "id": 2,
+        "version": 2,
+        "last_pub_id": 1,
+        "status": "draft",
+    }
     service = MagicMock()
     service.upgrade_publish.side_effect = UpgradeDraftRestartError(draft)
     with caplog.at_level("INFO"):
         response = await router_publish.upgrade_publish(
-            request=UpgradePublishRequest(publish_id=1), user=_USER,
+            request=UpgradePublishRequest(publish_id=1),
+            user=_USER,
             publish_service=service,
         )
     assert response.success is False
@@ -1247,3 +1570,60 @@ async def test_upgrade_retains_draft_when_restart_submission_fails(caplog):
     assert "service_bot.upgrade.failure" in caplog.text
     assert "success=False error_code=500 draft_id=2" in caplog.text
     assert "version=2 last_pub_id=1" in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_lossless_control_endpoints_success_and_error_mapping():
+    service = MagicMock()
+    service.get_lossless_release.return_value = {"state": "ready"}
+    resp = await router_publish.get_lossless_release(
+        1, user=_USER, publish_flow_service=service
+    )
+    assert resp.success is True
+    assert resp.data == {"state": "ready"}
+
+    service.advance_lossless_release.return_value = {"traffic_percent": 10}
+    resp = await router_publish.advance_lossless_release(
+        1,
+        LosslessAdvanceRequest(target_percent=10),
+        user=_USER,
+        publish_flow_service=service,
+    )
+    assert resp.success is True
+    assert resp.data == {"traffic_percent": 10}
+    service.advance_lossless_release.assert_called_once_with(
+        1, operator="u1", target_percent=10
+    )
+
+    service.rollback_lossless_release.return_value = {"state": "rolled_back"}
+    resp = await router_publish.rollback_lossless_release(
+        1, user=_USER, publish_flow_service=service
+    )
+    assert resp.success is True
+    assert resp.data == {"state": "rolled_back"}
+
+    service.finalize_lossless_release.return_value = {"state": "retired"}
+    resp = await router_publish.finalize_lossless_release(
+        1, user=_USER, publish_flow_service=service
+    )
+    assert resp.success is True
+    assert resp.data == {"state": "retired"}
+
+    service.get_lossless_release.side_effect = PublishNotFoundError("missing")
+    resp = await router_publish.get_lossless_release(
+        9, user=_USER, publish_flow_service=service
+    )
+    assert resp.error_code == 404
+
+    service.advance_lossless_release.side_effect = PublishFlowServiceError("unhealthy")
+    resp = await router_publish.advance_lossless_release(
+        1, LosslessAdvanceRequest(), user=_USER, publish_flow_service=service
+    )
+    assert resp.error_code == 400
+
+    service.rollback_lossless_release.side_effect = RuntimeError("boom")
+    resp = await router_publish.rollback_lossless_release(
+        1, user=_USER, publish_flow_service=service
+    )
+    assert resp.error_code == 500
