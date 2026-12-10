@@ -233,7 +233,13 @@ ordered stage instances are the product workflow:
   wrapper. The route never applies a local Todo stage outcome for hidden approval
   stages.
 - Explicit cancel enters `cancelled`; completed and cancelled Todos cannot be
-  resumed.
+  resumed. For a Todo bound to a Product Collet, cancel first requests a real
+  runtime shutdown through the Product interactive seam. The request uses the
+  stable id `todo_cancel:{todo_id}:v1`: the legacy runtime receives an explicit
+  stop request, while DSL collaboration receives `{"kind":"stop"}`. Only an
+  already-stopped Collet or a protocol `SHUTDOWN` response permits the local
+  `cancelled` projection; other runtime outcomes or propagation errors leave
+  the Todo active.
 
 `not_started` is only the never-dispatched initial state. Once the first stage
 has started, a Bot-to-Bot transition never regresses the Todo to `not_started`.

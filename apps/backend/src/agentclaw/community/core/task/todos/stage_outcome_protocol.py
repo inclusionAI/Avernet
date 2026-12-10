@@ -33,3 +33,11 @@ class TodoStageServiceProtocol(Protocol):
         reason: str | None = None,
         env: str | None = None,
     ) -> TodoRecord: ...
+
+    async def cancel_runtime(
+        *,
+        todo_id: str,
+        actor_id: str,
+        reason: str | None = None,
+        env: str | None = None,
+    ) -> TodoRecord: ...

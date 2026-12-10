@@ -84,6 +84,9 @@ class _TodoStageService:
     def cancel(self, **_kwargs: Any):
         return todo_record(status=TodoStatus.CANCELLED)
 
+    async def cancel_runtime(self, **_kwargs: Any):
+        return todo_record(status=TodoStatus.CANCELLED)
+
 
 def _bind_lifecycle_world(world: Any) -> None:
     enable_public_auth(world)
