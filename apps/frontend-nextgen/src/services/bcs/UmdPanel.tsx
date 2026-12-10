@@ -21,6 +21,7 @@ import { registerPanelContent } from '@tc-chat/ui/es/SidePanelContent';
 import type { PanelContentProps } from '@tc-chat/ui/es/SidePanelContent/registry';
 import { Component, type ComponentType, useCallback, useEffect, useId, useState } from 'react';
 import { resolveBcsStateMachineApiBaseUrl } from './bcsPanelBaseUrl';
+import { getLibraryCdn, subscribeLibraryCdn } from './libraryCdnInjector';
 import { RESERVED_DATA_KEYS, resolveExportName } from './resolveUmdExport';
 import { resolveUmdComponent } from './resolveUmdModule';
 
@@ -77,17 +78,29 @@ function GenericUmdPanel(props: PanelContentProps): React.ReactElement {
   const { tab, onAction, onInteraction, eventEmitter } = props;
   const tabData = (tab?.params ?? tab?.payload ?? {}) as Record<string, unknown>;
 
-  const cdn = tabData.cdn as string | undefined;
   const exportName = resolveExportName(tabData);
+  const libraryName = (tabData._libraryName as string | undefined) ?? undefined;
   const data = (tabData.data as Record<string, unknown> | undefined) ?? {};
+
+  // CDN 地址解析：tab params 烘焙的 cdn 优先；缺省时（时序缺口——引擎 openTab 时
+  // render-screens/manifest 尚未返回，resolveBusinessEntry 把 cdn 烘焙成 undefined，
+  // openTab 同 id 幂等合并不再重建）回查注入器映射，并订阅其更新：映射就绪后本组件
+  // 重渲、cdn 变化触发下方加载 effect，不再永久卡「缺少 CDN 地址」。
+  const declaredCdn = tabData.cdn as string | undefined;
+  const [state, setState] = useState<UmdState>({ Component: null, error: null });
+  const [, setCdnMapNonce] = useState(0);
+  useEffect(() => {
+    if (declaredCdn || !libraryName) return;
+    return subscribeLibraryCdn(() => setCdnMapNonce((n) => n + 1));
+  }, [declaredCdn, libraryName]);
+  const cdn = declaredCdn ?? (libraryName ? getLibraryCdn(libraryName) : undefined);
+
   const instanceId = useId();
   const source = `${instanceId}:${tab?.id ?? ''}:${cdn}:${exportName}`;
   const onOpenCreateGroup = useCallback((options?: unknown) => {
     useCollaborationGroupLaunchStore.getState().open(source, options);
   }, [source]);
   useEffect(() => () => useCollaborationGroupLaunchStore.getState().close(source), [source]);
-
-  const [state, setState] = useState<UmdState>({ Component: null, error: null });
 
   // external-React UMD 依赖 window.React；ensureReactGlobal 兜底（幂等）。
   useEffect(() => {
@@ -99,7 +112,6 @@ function GenericUmdPanel(props: PanelContentProps): React.ReactElement {
       setState({ Component: null, error: '缺少 CDN 地址' });
       return;
     }
-    const libraryName = (tabData._libraryName as string | undefined) ?? undefined;
     let cancelled = false;
     setState({ Component: null, error: null });
     resolveUmdComponent(cdn, exportName, libraryName)
@@ -143,7 +155,6 @@ function GenericUmdPanel(props: PanelContentProps): React.ReactElement {
   // BCS 状态机副屏取数基址注入：远程 UMD（@alipay/bcn-panel-asset）默认 base 为 `/bcnproxy`，
   // 部署态无该反代会被 CORB 拦截；注入 `/api/v1/collaboration` 走 Tern 同源反代。已显式提供
   // apiBaseUrl/baseUrl 时不覆盖，非 BCS 状态机 panel 不干预。详见 bcsPanelBaseUrl.ts。
-  const libraryName = (tabData._libraryName as string | undefined) ?? undefined;
   const injectedApiBaseUrl = resolveBcsStateMachineApiBaseUrl(
     libraryName,
     exportName,

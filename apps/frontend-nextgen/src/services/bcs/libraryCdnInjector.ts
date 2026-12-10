@@ -74,6 +74,30 @@ interface AixLibraryCdnGlobal {
   aixGetLibraryCdn?: (libraryName: string) => string | undefined;
 }
 
+/** CDN 映射更新监听者（无参回调：消费方自行按需重查 getLibraryCdn）。 */
+type LibraryCdnListener = () => void;
+
+/** CDN 映射更新监听集（UmdPanel 等"打开时映射未就绪"消费方在此回填后重取）。 */
+const listeners = new Set<LibraryCdnListener>();
+
+/**
+ * 订阅库映射更新：每次映射重建或清空同步（store 与 clear 系全部路径）后回调一次。
+ *
+ * 背景：引擎 openTab 时把 resolveBusinessEntry 解析结果（含当时映射是否命中的 cdn）
+ * 烘焙进 tab params；若 render-screens/manifest 拉取慢于消息渲染，烘焙 cdn 为 undefined
+ * 且 openTab 同 id 幂等合并不再重建。消费方（UmdPanel）据此订阅映射更新，就绪后重查
+ * getLibraryCdn 重新加载。返回退订函数。
+ */
+export function subscribeLibraryCdn(listener: LibraryCdnListener): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** 通知全部监听者映射已更新（node 环境亦生效，置于 window 守卫之前）。 */
+function broadcastLibraryCdnUpdate(): void {
+  listeners.forEach((listener) => listener());
+}
+
 function resolveCdnUrl(config: LibraryCdnConfig): string | undefined {
   return config.cdn_url || config.url;
 }
@@ -92,6 +116,7 @@ function collectLibraryCdnConfigs(configs: LibraryCdnConfig[]): Map<string, stri
 
 /** 同步合并后的库映射到 window.aixLibraryCdnMap + window.aixGetLibraryCdn。仅浏览器环境。 */
 export function syncToGlobalWindow(): void {
+  broadcastLibraryCdnUpdate();
   if (typeof window === 'undefined') return;
   const w = window as unknown as AixLibraryCdnGlobal & typeof globalThis;
   if (!w.aixLibraryCdnMap) w.aixLibraryCdnMap = new Map<string, string>();
