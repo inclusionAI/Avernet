@@ -1,0 +1,23 @@
+apps/backend/src/agentclaw/community/adapters/http/space_knowledge/router.py
+  s_aab7ba168b66ee::t_5649dab113449d 11-13
+apps/backend/src/agentclaw/community/core/knowledge_management/README.md
+  s_aab7ba168b66ee::t_04eee2841b2d2a 222
+apps/backend/tests/community/adapters/http/space_knowledge/test_space_knowledge_router.py
+  s_aab7ba168b66ee::t_28a9600b06be07 11-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "de25db51acfc8c5aa7b83f29ad16edc03c792478",
+  "prompts": {},
+  "sessions": {
+    "s_aab7ba168b66ee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ecd-4c88-7b40-9647-697aa8b6d717",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  }
+}

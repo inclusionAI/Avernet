@@ -1,0 +1,39 @@
+apps/backend/README.md
+  s_bdb819314933e8::t_0db72d1754ecee 129
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/README.md
+  s_bdb819314933e8::t_af546cfbf7dc9b 1-24
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md
+  s_bdb819314933e8::t_0033ab5b93bfb7 1-3,20-22,28-35,49-76,226-229
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/contracts.py
+  s_bdb819314933e8::t_bfde36276aaa8e 1,4,8-10,50-53
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/policy.py
+  s_bdb819314933e8::t_ac097015860dd1 1-89
+apps/backend/src/agentclaw/community/di/modules/task/collet_harness.py
+  s_bdb819314933e8::t_34bb5cf5701e8c 5,8,11-13
+apps/backend/tests/community/architecture/test_context_collab_harness_boundaries.py
+  s_bdb819314933e8::t_626866b808c97b 1-58
+apps/backend/tests/community/core/task/context_collab/test_harness_policy.py
+  s_bdb819314933e8::t_0e7d805fe3507c 1-154
+apps/backend/tests/community/repository/task/context_collab/product_relational/conftest.py
+  s_bdb819314933e8::t_a5b4fccdc7f47c 26-28
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_collet_harness.py
+  s_bdb819314933e8::t_8923caaddf112c 15,19,22,25-27,593
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_harness_work_messages.py
+  s_bdb819314933e8::t_8c09574a114976 13,16,19,22-24,363-411
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "db4ed8983caf0c89a9e9a98bb0c7d0ebd7a6c72b",
+  "prompts": {},
+  "sessions": {
+    "s_bdb819314933e8": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "82ce99cc-eda3-4a1e-a5c4-e9066438210f",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

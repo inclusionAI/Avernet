@@ -1,0 +1,20 @@
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryList.tsx
+  h_b601d8706f5d44 197-198
+apps/frontend-nextgen/src/pages/EvolutionFactory/index.tsx
+  h_b601d8706f5d44 3-4,13-18,55,69-86
+apps/frontend-nextgen/src/services/backendApi/clawinsight/recoveryController.ts
+  h_b601d8706f5d44 19
+apps/frontend-nextgen/test/evolution/recovery.test.tsx
+  h_b601d8706f5d44 3,5,8,11-12,22-23,25-29,34-43,74,78-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "595c3b0d4222755ea0399c24673ebb93f63be70c",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}
