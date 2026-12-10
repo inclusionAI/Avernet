@@ -35,12 +35,13 @@ export function failedServiceDeleteReason(bot: BotDomain) {
 }
 
 /**
- * 不做试运行发布文件数预检的 Bot（需求拍板）：teclaw 引擎与 AgentCoding 类
- * Bot 直接走既有提交通道。AICoding 发布自带默认构建排除（计数口径不同），
- * teclaw 引擎不做文件数检查。
+ * 试运行发布文件数预检的引擎白名单（需求拍板 2026-12-10 调整：仅 openclaw
+ * 引擎做预检）：其余引擎（teclaw / aicoding / claude_code / deepseek_harness
+ * 等）直接走既有提交通道；引擎信息缺失按白名单外处理（跳过预检，不挡发布）。
  */
 export function shouldSkipTrialPublishFileCheck(bot: BotDomain): boolean {
-  return bot.runtime.engine === 'teclaw' || bot.runtime.isAgentCodingBot === true;
+  const engine = bot.runtime.engine?.trim().toLowerCase();
+  return engine !== 'openclaw';
 }
 
 export function botDeleteDisabledReason(bot: BotDomain, lockedByOther: boolean) {
