@@ -1,0 +1,24 @@
+apps/backend/tests/community/repository/skill_center/test_default_skill_allowlist.py
+  s_f7710cffbd3a7a::t_db42b0f1b8aeae 241,334,609,624
+apps/backend/src/agentclaw/community/core/skill_center/skill_set_apply.py
+  s_f7710cffbd3a7a::t_b72bc94bf7ea2a 73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bfe5ee84fd47ab8fecf3fb6a8c85d1544cfada34",
+  "prompts": {},
+  "sessions": {
+    "s_f7710cffbd3a7a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a255c1-9af4-7250-9d01-62473bac682e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_db42b0f1b8aeae": 1
+  }
+}
