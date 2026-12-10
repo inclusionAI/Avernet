@@ -142,7 +142,10 @@ def _same_entry(parent: int, name: str, original: os.stat_result) -> None:
         raise ScanError("directory_changed")
 
 
-def _read_metadata(entry):
+def _read_metadata(entry, *, file_type_only=False):
+    # DirEntry falls back to lstat for unknown types; None marks a confirmed regular file.
+    if file_type_only and entry.is_file(follow_symlinks=False):
+        return entry, None
     return entry, entry.stat(follow_symlinks=False)
 
 
@@ -153,7 +156,7 @@ def _entries_with_metadata(entries, logical, ignored, pool, progress):
             yield _read_metadata(entry)
         return
     while batch := tuple(islice(eligible, EFFECTIVE_SCAN_WORKERS)):
-        futures = [pool.submit(_read_metadata, entry) for entry in batch]
+        futures = [pool.submit(_read_metadata, entry, file_type_only=True) for entry in batch]
         rows = {}
         try:
             for future in as_completed(futures):
@@ -187,7 +190,7 @@ def _scan(
         for entry, metadata in _entries_with_metadata(entries, logical, ignored, pool, progress):
             logical_child = logical / entry.name
             physical_child = physical / entry.name
-            if stat.S_ISREG(metadata.st_mode):
+            if metadata is None or stat.S_ISREG(metadata.st_mode):
                 total += 1
                 if progress is not None:
                     progress.advance(is_local or any(physical_child.is_relative_to(root) for root in local_roots))

@@ -94,15 +94,25 @@ Contract tests: `api/tests/test_shared_file_count.py` exercises real HTTP compos
 exactly the same authentication, FILE_LIST capability, concurrency limit,
 timeout and confined scanner as raw GET counting. Raw traversal semantics are unchanged; both modes now include explicit budget/completion fields.
 Effective scans reuse one four-thread metadata reader pool within the existing
-isolated worker; raw scans remain serial. Exclusions are filtered before stat,
-and batches contain at most four tasks. Each batch drains before directory
+isolated worker; raw scans remain serial and retain explicit stat reads.
+Effective readers first use `DirEntry.is_file(follow_symlinks=False)` to identify
+ordinary files without a redundant stat when directory entry types are known.
+Unknown entry types use the standard library's lstat fallback. Directories,
+symlinks and special entries still receive full metadata and the existing
+confined traversal checks; links are not followed by the type fast path.
+This remains a live-tree observation, not a file identity snapshot. Exclusions
+are filtered before any type or metadata read, and batches contain at most four tasks. Each batch drains before directory
 recursion or descriptor cleanup, including on failure. The coordinator alone
 updates total/local checkpoints; an observed metadata error is committed before
 waiting for any blocked reader, so deadline cleanup cannot hide that error.
 A partial result contains only confirmed coordinator progress, not prefetched
 metadata, and is not guaranteed to match a serial scan's partial count.
 Scan-completed diagnostics include `scan_workers` (the metadata concurrency
-limit, four for effective and one for raw); the HTTP response is unchanged.
+limit, four for effective and one for raw) and `metadata_strategy`
+(`direntry_file_type` for effective, `stat` for raw); the HTTP response is unchanged.
+Directory enumeration and confined subtree traversal remain serial; the file
+type fast path does not remove OSS directory-listing latency or deduplicate
+logical aliases.
 
 
 ```bash

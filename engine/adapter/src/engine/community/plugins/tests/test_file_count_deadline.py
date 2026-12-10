@@ -350,6 +350,10 @@ real=worker['os'].scandir
 started=threading.Event()
 class Entry:
     def __init__(self, entry): self.entry,self.name=entry,entry.name
+    def is_file(self, *, follow_symlinks):
+        # Model a filesystem whose unknown d_type needs the blocking metadata lookup.
+        self.stat(follow_symlinks=follow_symlinks)
+        return self.entry.is_file(follow_symlinks=follow_symlinks)
     def stat(self, *, follow_symlinks):
         if self.name=={'a' if error_first else 'b'!r}:
             started.wait(2)
@@ -388,6 +392,7 @@ async def test_completed_scan_diagnostics_report_metadata_concurrency(tmp_path, 
     assert result["file_count"] == 1 and result["complete"] is True
     record = next(r for r in caplog.records if r.msg == "engine.file_count.scan_completed")
     assert record.scan_workers == workers
+    assert record.metadata_strategy == ("direntry_file_type" if effective else "stat")
     assert record.file_count == 1 and record.timeout_seconds == 2.0
 
 
@@ -408,6 +413,10 @@ worker=runpy.run_path({scanner._WORKER!r})
 real=worker['os'].scandir
 class Entry:
     def __init__(self, entry): self.entry,self.name=entry,entry.name
+    def is_file(self, *, follow_symlinks):
+        # Model a filesystem whose unknown d_type needs the blocking metadata lookup.
+        self.stat(follow_symlinks=follow_symlinks)
+        return self.entry.is_file(follow_symlinks=follow_symlinks)
     def stat(self, *, follow_symlinks):
         if self.name.startswith('z'): time.sleep(60)
         return self.entry.stat(follow_symlinks=follow_symlinks)
