@@ -309,6 +309,7 @@ export default function LabTodosPage() {
         open={createOpen}
         executorOptions={executorOptions}
         owners={owners}
+        currentOwner={currentOwner}
         loading={todos.mutationLoading}
         onOpenChange={setCreateOpen}
         onSubmit={async (input) => Boolean(await todos.create(input))}
