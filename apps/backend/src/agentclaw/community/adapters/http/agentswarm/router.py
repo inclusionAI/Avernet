@@ -390,6 +390,15 @@ async def submit_run(
             status_code=422,
             detail=str(exc),
         ) from exc
+    except ValueError as exc:
+        # Roster refusals raised by resolution — a duplicate catalog name, or a
+        # name too long to spawn. These are caller errors about the request, not
+        # server faults, so they answer 422 with their own explanation instead of
+        # surfacing as a 500. Before this, both fell through unhandled.
+        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+               action=AuditAction.SUBMIT_REJECTED,
+               reason="roster_rejected")
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     _audit(audit_writer, tenant=tenant, actor=user.staffId,
            action=AuditAction.SUBMIT_ACCEPTED, run_id=run_id)
     return summary
