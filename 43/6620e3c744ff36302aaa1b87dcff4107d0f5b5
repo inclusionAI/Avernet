@@ -1,0 +1,20 @@
+simulator/AGENTS.md
+  h_61281d7158529e 1659-1664,1675-1679
+simulator/docs/bcs-e2e.md
+  h_61281d7158529e 159-195,232-234
+simulator/scripts/bcs_e2e_isolated.py
+  h_61281d7158529e 4-7,25,86-164,166-171,181,183,186,190,231-234,323-331,336-339,373
+simulator/scripts/tests/test_bcs_e2e_residents.py
+  h_61281d7158529e 1-109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "436620e3c744ff36302aaa1b87dcff4107d0f5b5",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+simulator/scripts/bcs_e2e_fixture.py
+  h_61281d7158529e 75-81
+simulator/scripts/bcs_e2e_isolated.py
+  h_61281d7158529e 183-199,273
+simulator/scripts/tests/test_bcs_e2e_data.py
+  h_61281d7158529e 10,51-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "16a261b9245b24507a712ee0fb3abbf64271ef7b",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}
