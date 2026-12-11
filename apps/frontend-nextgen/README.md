@@ -828,5 +828,4 @@ workflow-specific commands and extra instructions. Formal approval reads and
 votes use the authenticated backend record; human cards only prepare a response
 for review and sending in the originating session, without replacing a draft or
 automatically submitting. Existing online-editor read-only restrictions remain
-unchanged. See the [message and interaction contract](../../docs/specs/2026-12-10-workflow-wait-chat-cards/spec.md)
-and [validation record](../../docs/specs/2026-12-10-workflow-wait-chat-cards/validation.md).
+unchanged.
