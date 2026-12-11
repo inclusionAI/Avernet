@@ -115,6 +115,7 @@ source "$SCRIPT_DIR/delivery_fault_isolation_story.sh"
 source "$SCRIPT_DIR/log_rotation_story.sh"
 source "$SCRIPT_DIR/caller_config_storage_story.sh"
 source "$SCRIPT_DIR/edge_permission.sh"
+source "$SCRIPT_DIR/managers_sync_concurrent.sh"
 
 story_v1_http_tracing() {
     local result=0
