@@ -610,7 +610,7 @@ def test_ensure_member_is_idempotent_and_never_changes_active_role(db) -> None:
         assert rows[0].status == "ACTIVE"
 
 
-def test_ensure_member_reactivates_inactive_member_without_role_change(db) -> None:
+def test_ensure_member_reactivates_inactive_admin_as_plain_member(db) -> None:
     spaces = SpaceRepository(db, NoKnowledgeSpacePersistenceEffects())
     team = _team(spaces)
     added = spaces.ensure_member(
@@ -642,7 +642,7 @@ def test_ensure_member_reactivates_inactive_member_without_role_change(db) -> No
     )
 
     assert reactivated.id == added.id
-    assert reactivated.role is SpaceRole.ADMIN
+    assert reactivated.role is SpaceRole.MEMBER
     with db.orm_session() as session:
         row = (
             session.query(SpaceMemberModel)
@@ -650,6 +650,58 @@ def test_ensure_member_reactivates_inactive_member_without_role_change(db) -> No
             .one()
         )
         assert row.status == "ACTIVE"
+        assert row.role == "MEMBER"
         assert row.removed_at is None
         assert row.removed_by is None
         assert row.user_name == "Member One"
+
+
+def test_ensure_member_reactivates_inactive_admin_idempotently(db) -> None:
+    spaces = SpaceRepository(db, NoKnowledgeSpacePersistenceEffects())
+    team = _team(spaces)
+    with db.transactional_orm_session() as session:
+        session.add(
+            SpaceMemberModel(
+                space_id=team.id,
+                user_id="admin-1",
+                user_name="Admin One",
+                role="ADMIN",
+                status="INACTIVE",
+                env="dev",
+                created_by="owner-1",
+                removed_at=datetime.now(),
+                removed_by="owner-1",
+            )
+        )
+
+    first = spaces.ensure_member(
+        space_id=team.id,
+        user_id="admin-1",
+        user_name="Admin One",
+        role=SpaceRole.MEMBER,
+        creator_id="owner-1",
+        env="dev",
+    )
+    second = spaces.ensure_member(
+        space_id=team.id,
+        user_id="admin-1",
+        user_name="Admin One",
+        role=SpaceRole.ADMIN,
+        creator_id="owner-1",
+        env="dev",
+    )
+
+    assert first.role is SpaceRole.MEMBER
+    assert second.id == first.id
+    assert second.role is SpaceRole.MEMBER
+    with db.orm_session() as session:
+        rows = (
+            session.query(SpaceMemberModel)
+            .filter_by(space_id=team.id, user_id="admin-1", env="dev")
+            .all()
+        )
+        assert len(rows) == 1
+        assert rows[0].status == "ACTIVE"
+        assert rows[0].role == "MEMBER"
+        assert rows[0].removed_at is None
+        assert rows[0].removed_by is None
