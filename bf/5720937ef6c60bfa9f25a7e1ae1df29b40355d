@@ -1,0 +1,26 @@
+simulator/scripts/backends/contract.sh
+  h_a129abc57ede46 31-32,45-48
+simulator/scripts/bcs-distributed.sh
+  h_a129abc57ede46 151
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 80,100,441-442,505,1228
+simulator/scripts/k3s-init.sh
+  h_a129abc57ede46 66
+simulator/scripts/prereqs-check.sh
+  h_a129abc57ede46 68,180
+simulator/scripts/switch-context.sh
+  h_a129abc57ede46 35
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 3010
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bf5720937ef6c60bfa9f25a7e1ae1df29b40355d",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

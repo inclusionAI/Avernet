@@ -1,0 +1,28 @@
+apps/backend/docs/diagnostics/bot-runtime.md
+  h_109ba21d0fda5e 55-63
+apps/backend/src/agentclaw/corp/configs/application-dev.yaml
+  h_109ba21d0fda5e 18-22
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  h_109ba21d0fda5e 12-16
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  h_109ba21d0fda5e 12-16
+apps/backend/src/agentclaw/corp/core/devices/services/passport_recovery.py
+  h_109ba21d0fda5e 59,61,63-64,67,70
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/passport_recovery.py
+  h_109ba21d0fda5e 14,68-75
+apps/backend/tests/corp/core/config/test_corp_overlay_merge.py
+  h_109ba21d0fda5e 275-284
+apps/backend/tests/corp/core/devices/services/test_passport_recovery.py
+  h_109ba21d0fda5e 385-432
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5b2bf6007486f403db2b9d8e72d47e944a2798af",
+  "prompts": {},
+  "humans": {
+    "h_109ba21d0fda5e": {
+      "author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

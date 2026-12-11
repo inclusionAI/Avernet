@@ -1,0 +1,19 @@
+submodules/avernet
+  s_5f690c377038eb::t_14fe6807ce0f12 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "70a7f6c54ae7ba0b37ff8ede956af806d8db706b",
+  "prompts": {},
+  "sessions": {
+    "s_5f690c377038eb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b13-e77b-7462-a64f-bc971dcb48a1",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,36 @@
+docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md
+  s_9579bde6567ce4::t_b8f6f844a503f2 282,293,301
+apps/backend/src/agentclaw/community/core/service_bot/services/bot_build_service.py
+  s_9579bde6567ce4::t_c6fa4d5d71a7d1 1452
+  s_9579bde6567ce4::t_aa79d1309ad3ca 1450-1451,1453
+apps/backend/src/agentclaw/community/core/service_bot/services/deploy/arca_snapshot_producer.py
+  s_9579bde6567ce4::t_aa79d1309ad3ca 16-17,19-20,22,24,49-50,300,302-323,326,331-396
+  s_9579bde6567ce4::t_e3eb9043cdd7c6 324-325
+apps/backend/tests/community/core/service_bot/services/deploy/test_arca_cli_snapshot.py
+  s_9579bde6567ce4::t_c6fa4d5d71a7d1 1-3,8,15,19-20,30-135,137-138
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  s_9579bde6567ce4::t_b8f6f844a503f2 74-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "39d0fd1cd0d025a4de5d4c47770747f3a8a9b9bf",
+  "prompts": {},
+  "sessions": {
+    "s_9579bde6567ce4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25388-2410-7310-86ce-136aa184fd70",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5bcb4f9cca87d9": 1,
+    "t_aa79d1309ad3ca": 1,
+    "t_b8f6f844a503f2": 1,
+    "t_c6fa4d5d71a7d1": 1,
+    "t_e3eb9043cdd7c6": 1
+  }
+}

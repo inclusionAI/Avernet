@@ -1,0 +1,23 @@
+apps/backend/src/agentclaw/community/core/skill_center/services/git_sync_storage.py
+  s_4e8364ac73e794::t_87494114daa65e 272-278,287
+apps/backend/tests/community/core/skill_center/services/test_git_sync_oss_rsync.py
+  s_4e8364ac73e794::t_158337c5209184 23-26,31-65,184-212
+apps/backend/src/agentclaw/community/core/skill_center/AGENTS.md
+  s_4e8364ac73e794::t_87494114daa65e 329
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1598434c3dda2718d3052ca872939fdfc72e480c",
+  "prompts": {},
+  "sessions": {
+    "s_4e8364ac73e794": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c2d-1844-77d0-a6b3-cb16a7db4764",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

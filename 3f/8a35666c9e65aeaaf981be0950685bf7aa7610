@@ -1,0 +1,26 @@
+apps/backend/tests/community/endpoints/test_knowledge_search.py
+  s_241edf2eb224a4::t_7c0184bb449e08 93
+  s_241edf2eb224a4::t_218bdb7bc2e93f 1-92,94-132
+apps/backend/specs/2026-12-10-knowledge-search/spec.md
+  s_241edf2eb224a4::t_8267762b06388d 58-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3f8a35666c9e65aeaaf981be0950685bf7aa7610",
+  "prompts": {},
+  "sessions": {
+    "s_241edf2eb224a4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dfb-7c85-7de2-b2f7-b3fb68cf5335",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7c0184bb449e08": 8,
+    "t_8267762b06388d": 8
+  }
+}

@@ -1,0 +1,19 @@
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  s_491b025506e78b::t_e8dd8e1984b9dc 45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d7f1fff623f87b5a4fab3c2b46112aeec0175946",
+  "prompts": {},
+  "sessions": {
+    "s_491b025506e78b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c07-79e8-7910-902b-ae46dc62a6a1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

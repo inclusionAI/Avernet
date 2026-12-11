@@ -1,0 +1,26 @@
+apps/evolverun/clawweb/docs/run-recovery.md
+  h_5f06d4d8b4bdd5 78-89,129-147,151-156
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-composition.test.ts
+  h_5f06d4d8b4bdd5 15,47,65-67,80,83,155,158-159,202,331,388-390,392,412,434,439,443,481,530,553,567,571-577,592,601,614,626,641,648,662,672
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-launch-evidence-wiring.test.ts
+  h_5f06d4d8b4bdd5 7,44,48,53-54,58,60,64-68
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-runtime.test.ts
+  h_5f06d4d8b4bdd5 4,19-20,23,25,39,42-51
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_5f06d4d8b4bdd5 3,480-483,486-488,932-934
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-recovery-evidence-key.ts
+  h_5f06d4d8b4bdd5 1-10
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-recovery-runtime.ts
+  h_5f06d4d8b4bdd5 1,37,50,53,63,76-77,81,84,92,96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1f7fac71a10ff6b5db5b64458bea99a47cb0da38",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
