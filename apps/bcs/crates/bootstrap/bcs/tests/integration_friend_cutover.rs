@@ -47,12 +47,17 @@ fn test_config(db_path: &Path, bots_dir: &Path) -> bcs::BcsConfig {
     config
 }
 
-async fn boot(config: bcs::BcsConfig) -> (SocketAddr, tokio::task::JoinHandle<Result<(), bcs::BcsError>>) {
+async fn boot(
+    config: bcs::BcsConfig,
+) -> (
+    SocketAddr,
+    tokio::task::JoinHandle<Result<(), bcs::BcsError>>,
+    std::sync::Arc<bcs::server::BcsServerState>,
+) {
     let server = bcs::BcsServer::new_with_storage(config)
         .await
         .expect("server boots with the current schema");
-    let (addr, task, _state) = server.run_on_random_port_with_state().await.expect("server run");
-    (addr, task)
+    server.run_on_random_port_with_state().await.expect("server run")
 }
 
 async fn assert_no_legacy_objects(db: &LocalSqliteDbPlugin, context: &str) {
@@ -159,7 +164,7 @@ async fn fresh_bootstrap_and_restart_preserve_a_native_edge_request_without_lega
     let dir = helpers::create_temp_bots_dir();
     let db_path = dir.path().join("friend-cutover.sqlite");
     let db = LocalSqliteDbPlugin::new_file(db_path.to_str().unwrap()).unwrap();
-    let (addr, task) = boot(test_config(&db_path, dir.path())).await;
+    let (addr, task, _state) = boot(test_config(&db_path, dir.path())).await;
     assert_no_legacy_objects(&db, "fresh service bootstrap").await;
     let stop = Stop(task.abort_handle());
 
@@ -188,8 +193,14 @@ async fn fresh_bootstrap_and_restart_preserve_a_native_edge_request_without_lega
     drop(stop);
     task.abort();
     let _ = task.await;
-    let (addr, task) = boot(test_config(&db_path, dir.path())).await;
+    let (addr, task, state) = boot(test_config(&db_path, dir.path())).await;
     let stop = Stop(task.abort_handle());
+    state
+        .services
+        .registry
+        .ensure_human_actor("cutover-human", "Cutover Human")
+        .await
+        .expect("seed the human actor name");
     assert_no_legacy_objects(&db, "after restart").await;
     assert_eq!(request_status(&db, &request_id).await.as_deref(), Some("pending"));
 
@@ -217,6 +228,27 @@ async fn fresh_bootstrap_and_restart_preserve_a_native_edge_request_without_lega
     let list_body: serde_json::Value = listed.json().await.expect("list body");
     assert_eq!(list_body["data"]["total"], 1, "body: {list_body}");
     assert_eq!(list_body["data"]["items"][0]["actor"]["id"], target);
+    assert_eq!(
+        list_body["data"]["items"][0]["name"], "edge-only-target",
+        "bot friend names must be enriched by the registry: {list_body}"
+    );
+
+    let human_list_url = format!(
+        "http://{addr}/openapi/v1/collaboration/friend-connections?actor_type=bot&actor_id={target}&target_type=human"
+    );
+    let human_list = http
+        .get(&human_list_url)
+        .header("x-avernet-principal", principal("cutover-owner"))
+        .send()
+        .await
+        .expect("list the Bot's Human friends");
+    let human_list_body: serde_json::Value = human_list.json().await.expect("human list body");
+    assert_eq!(human_list_body["data"]["total"], 1, "body: {human_list_body}");
+    assert_eq!(human_list_body["data"]["items"][0]["actor"]["id"], "cutover-human");
+    assert_eq!(
+        human_list_body["data"]["items"][0]["name"], "Cutover Human",
+        "human friend names must be enriched by the registry: {human_list_body}"
+    );
 
     assert_eq!(request_status(&db, &request_id).await.as_deref(), Some("approved"));
     assert_eq!(approved_edge_count(&db, "human_cutover-human", &target).await, 1);
@@ -274,7 +306,7 @@ async fn upgraded_database_settles_pre_cutover_request_ids_and_drops_legacy_tabl
         assert_eq!(request_status(&db, request_id).await.as_deref(), Some("pending"));
     }
 
-    let (addr, task) = boot(test_config(&db_path, dir.path())).await;
+    let (addr, task, _state) = boot(test_config(&db_path, dir.path())).await;
     let stop = Stop(task.abort_handle());
     assert_no_legacy_objects(&db, "after the upgraded service boots").await;
     let http = reqwest::Client::builder().no_proxy()
