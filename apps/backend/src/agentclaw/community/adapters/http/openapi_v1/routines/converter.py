@@ -16,6 +16,7 @@ _FAILURE_REASONS = {
     "instances_not_found", "resolver_failed", "binding_not_active", "device_unavailable",
     "runtime_unavailable", "binding_unavailable", "caller_instance_not_ready",
     "caller_unavailable", "binding_missing", "publish_query_failed",
+    "already-running", "not-due", "invalid-spec",
 }
 
 
@@ -132,6 +133,7 @@ def map_trigger(data: dict, routine_id: str, context: dict | None = None) -> Rou
         **target_context({**data, **(context or {})}),
         run_id=str(upstream_run_id) if upstream_run_id else f"{routine_id}-{datetime.now(_tz.utc).isoformat()}",
         routine_id=routine_id, status=status,
+        reason=safe_reason(data["reason"]) if reason and status != "completed" else None,
     )
 
 
