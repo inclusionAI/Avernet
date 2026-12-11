@@ -534,65 +534,6 @@ class SpaceRepository(SpaceRepositoryProtocol):
         except IntegrityError as exc:
             raise SpaceMemberAlreadyExistsError("space member already exists") from exc
 
-    def ensure_member(
-        self,
-        *,
-        space_id: int,
-        user_id: str,
-        user_name: str | None = None,
-        role: SpaceRole,
-        creator_id: str,
-        env: str,
-    ):
-        """Idempotently ensure one ACTIVE member row.
-
-        A new row is inserted with the requested role. An existing ACTIVE row is
-        returned untouched. An INACTIVE row is reactivated and reset to the
-        requested role, matching the manual ``add_members`` reactivation
-        semantics, so automation can never restore a historical elevated role.
-        """
-        try:
-            with self._db.transactional_orm_session() as db:
-                parent = self._effects.lock_space(db, space_id=space_id, environment=env)
-                if parent is None:
-                    raise SpaceNotFoundError(f"space {space_id} not found")
-                row = (
-                    db.query(self._Member)
-                    .filter(
-                        self._Member.space_id == space_id,
-                        self._Member.user_id == user_id,
-                        self._Member.env == env,
-                    )
-                    .one_or_none()
-                )
-                if row is None:
-                    row = self._Member(
-                        space_id=space_id,
-                        user_id=user_id,
-                        user_name=user_name,
-                        role=self._stored_role(role),
-                        status="ACTIVE",
-                        env=env,
-                        created_by=creator_id,
-                    )
-                    db.add(row)
-                    db.flush()
-                    db.refresh(row)
-                    self._effects.record_membership(db, parent)
-                    return row.to_record()
-                if row.status != "ACTIVE":
-                    row.status = "ACTIVE"
-                    row.role = self._stored_role(role)
-                    row.removed_at = None
-                    row.removed_by = None
-                    if user_name and not row.user_name:
-                        row.user_name = user_name
-                    db.flush()
-                    self._effects.record_membership(db, parent)
-                return row.to_record()
-        except IntegrityError as exc:
-            raise SpaceMemberAlreadyExistsError("space member already exists") from exc
-
     def delete_member(self, *, space_id: int, user_id: str, env: str) -> bool:
         with self._db.transactional_orm_session() as db:
             parent = self._effects.lock_space(db, space_id=space_id, environment=env)

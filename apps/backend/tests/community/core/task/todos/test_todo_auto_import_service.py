@@ -60,6 +60,10 @@ def _space(space_id: int = 7) -> SpaceRecord:
 class _Access:
     def __init__(self) -> None:
         self.roles = {7: SpaceRole.MEMBER, 8: None}
+        self.member_roles = {
+            (7, "user_1"): SpaceRole.MEMBER,
+            (7, "user_3"): SpaceRole.MEMBER,
+        }
 
     def require_space_member(self, *, space_id: int, user_id: str):
         if self.roles.get(space_id) is None:
@@ -67,7 +71,9 @@ class _Access:
         return _space(space_id), SimpleNamespace(user_id=user_id)
 
     def get_space_role(self, *, space_id: int, user_id: str):
-        return self.roles.get(space_id)
+        if self.roles.get(space_id) is None:
+            return None
+        return self.member_roles.get((space_id, user_id))
 
 
 class _SpaceMembers:
@@ -75,7 +81,7 @@ class _SpaceMembers:
         self.calls: list[dict[str, Any]] = []
         self.failure = False
 
-    def ensure_member(self, **kwargs: Any):
+    def add_member(self, **kwargs: Any):
         self.calls.append(kwargs)
         if self.failure:
             raise RuntimeError("space member provider unavailable")
@@ -648,9 +654,33 @@ def test_auto_import_adds_dima_processor_as_plain_space_member() -> None:
             "space_id": 7,
             "actor_id": "user_1",
             "user_id": "user_2",
-            "user_name": "Dima 负责人",
+            "role": SpaceRole.MEMBER,
         }
     ]
+
+
+def test_auto_import_does_not_readd_existing_space_member() -> None:
+    service, _, access, _, members = _service_with_members()
+    access.member_roles[(7, "user_2")] = SpaceRole.MEMBER
+    rule = service.create_rule(
+        name="自动导入",
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+
+    result = service.process_item(
+        rule_id=rule.rule_id,
+        title="Imported task",
+        description="Created by an external Agent",
+        source=_source(),
+    )
+
+    assert result.status is TodoAutoImportProgressStatus.IMPORTED
+    assert members.calls == []
 
 
 def test_auto_import_adds_only_processor_and_never_participants() -> None:
@@ -684,7 +714,7 @@ def test_auto_import_adds_only_processor_and_never_participants() -> None:
             "space_id": 7,
             "actor_id": "user_1",
             "user_id": "user_2",
-            "user_name": "Dima 负责人",
+            "role": SpaceRole.MEMBER,
         }
     ]
 
@@ -722,7 +752,7 @@ def test_auto_import_member_failure_does_not_block_process_item() -> None:
             "space_id": 7,
             "actor_id": "user_1",
             "user_id": "external_owner",
-            "user_name": "空间外负责人",
+            "role": SpaceRole.MEMBER,
         }
     ]
 
@@ -806,7 +836,7 @@ def test_process_item_provisions_membership_before_checkpoint_failure() -> None:
             "space_id": 7,
             "actor_id": "user_1",
             "user_id": "user_2",
-            "user_name": "Dima 负责人",
+            "role": SpaceRole.MEMBER,
         }
     ]
 
@@ -854,7 +884,7 @@ def test_process_item_member_failure_still_records_import_checkpoint() -> None:
             "space_id": 7,
             "actor_id": "user_1",
             "user_id": "user_2",
-            "user_name": "Dima 负责人",
+            "role": SpaceRole.MEMBER,
         }
     ]
 

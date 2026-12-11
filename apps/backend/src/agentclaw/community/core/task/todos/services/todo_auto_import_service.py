@@ -13,6 +13,7 @@ from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.task.todo_auto_imports import (
     TodoAutoImportRepositoryProtocol,
 )
+from agentclaw.community.core.spaces.models import SpaceRole
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.spaces.space_service_protocol import (
     SpaceMemberServiceProtocol,
@@ -584,11 +585,19 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         if not todo.owner_id.strip():
             return
         try:
-            self._space_members.ensure_member(
+            if (
+                self._space_access.get_space_role(
+                    space_id=todo.space_id,
+                    user_id=todo.owner_id,
+                )
+                is not None
+            ):
+                return
+            self._space_members.add_member(
                 space_id=todo.space_id,
                 actor_id=todo.created_by,
                 user_id=todo.owner_id,
-                user_name=todo.owner_name or None,
+                role=SpaceRole.MEMBER,
             )
         except Exception:
             logger.warning(

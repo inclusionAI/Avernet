@@ -84,16 +84,6 @@ class SpaceMemberServiceProtocol(Protocol):
     ) -> SpaceMemberRecord: ...
 
     @abstractmethod
-    def ensure_member(
-        self,
-        *,
-        space_id: int,
-        actor_id: str,
-        user_id: str,
-        user_name: str | None = None,
-    ) -> SpaceMemberRecord: ...
-
-    @abstractmethod
     def delete_member(self, *, space_id: int, actor_id: str, user_id: str) -> bool: ...
 
     @abstractmethod
