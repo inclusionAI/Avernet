@@ -128,7 +128,13 @@ protocol_version = "1.0"
   Gateway 内部的 `GatewayCaller.tenant` 由宿主鉴权层根据调用方身份设置，表示调用方的租户，和接口上的 `tenant` 不是一回事。
 - Gateway 自己的 AgentCard 也不带 `tenant`
   （[`card.rs`](../../crates/adapters/http/bcs-dist-gateway-http/src/card.rs) 中的 `AgentInterface::new(url, "JSONRPC")`）。
-- 只有多个 bot 共用同一个 URL 时（例如将来的 gRPC），才需要用 `tenant = "{bot_id}"` 区分目标 bot。
+- 换成其他形态的入口时（例如 gRPC，或者所有 bot 共用一个 HTTP 地址），在对应条目里配置 `tenant`。它的值必须和该入口识别目标 bot 的方式一致：
+  - 按 bot 区分：`tenant = "{bot_id}"`，或带固定前缀，如 `tenant = "prod:{bot_id}"`；
+  - 固定值：`tenant = "bcs-prod"`，目标 bot 仍由 URL 区分。
+  BCS 自己的 gRPC 客户端会把接口的 `tenant` 写进请求体（[`grpc_client.rs`](../../crates/external-clients/bcs-a2a-http/src/grpc_client.rs)），调用方按 A2A 1.0 也是这样带上它。
+  入口读取 `tenant` 的逻辑属于 Gateway，不在本提案范围。
+- `{bot_id}` 在 `tenant` 中原样替换，不做编码。如果某种 binding 把 `tenant` 放进 URL 路径，编码由发请求的一方负责。
+- 识别 BCS 地址只看 `url`（§6），所以只改 `tenant`、不改 `url` 时不需要往 `previous` 里放旧条目，下次重写时就会换成新的 `tenant`。
 
 `bcs-config-pre.toml` 结构相同，填写预发环境自己的地址。
 
@@ -153,7 +159,8 @@ protocol_version = "1.0"
 - 每条接口用示例 bot_id 展开后，必须通过注册时同一套接口校验
   （[`a2a_management.rs`](../../crates/contracts/bcs-domain/src/a2a_management.rs) 中的 `validate_management_card` 对接口的检查）。
   此外不允许带查询参数（query）。
-- 同一份配置里，规范化后的 URL 不能重复，同一个 URL 不能同时出现在 `active` 和 `previous` 里。
+- 同一份配置里，规范化后的 URL 加 `protocol_binding` 不能重复。同一个 URL 可以配多种 binding，例如 JSONRPC 和 HTTP+JSON 共用一个入口。
+  同一个 URL 不能同时出现在 `active` 和 `previous` 里。
 - 上限：`active` 最多 8 条，`previous` 最多 16 条，单个 URL 最长 1024 字节。
 
 ## 6. 规则（纯函数）
@@ -360,8 +367,8 @@ POST /admin/a2a/card-bcs-interfaces:reconcile
 
 | 编号 | 内容 | 验证 |
 | --- | --- | --- |
-| T1 | `bcs-domain::a2a_card_bcs_interfaces`：展开、规范化、识别、`normalize` | 单元测试：编码（`bot/opaque` 编码为 `bot%2Fopaque`）、`tenant` 占位符、规范化比较、重复执行结果不变、`BUSINESS_INTERFACE_REQUIRED`、关闭时原样返回、只识别不添加、共享 gRPC 地址 |
-| T2 | 配置结构、启动校验、示例配置 | 配置测试：一节缺失、`previous` 条目与 `active` 同格式且同样校验、未知字段、错误占位符、query / fragment / 用户信息、非标准 binding、版本号、URL 重复、上限；基础文件加环境文件合并时数组被替换 |
+| T1 | `bcs-domain::a2a_card_bcs_interfaces`：展开、规范化、识别、`normalize` | 单元测试：编码（`bot/opaque` 编码为 `bot%2Fopaque`）、`tenant` 占位符、规范化比较、重复执行结果不变、`BUSINESS_INTERFACE_REQUIRED`、关闭时原样返回、只识别不添加、共享 gRPC 地址、只改 `tenant` 时重写为新值 |
+| T2 | 配置结构、启动校验、示例配置 | 配置测试：一节缺失、`previous` 条目与 `active` 同格式且同样校验、未知字段、错误占位符、query / fragment / 用户信息、非标准 binding、版本号、同 URL 同 binding 重复被拒绝而同 URL 不同 binding 允许、上限；基础文件加环境文件合并时数组被替换 |
 | T3 | Core 的四个提交点注入策略；`normalize_card`；service-api 升版本 | bcs-bot 测试：四个提交点入库的都是规范化后的 Card，且各通知一次；注册使用新生成的 `bot_uuid` |
 | T4 | 应用层刷新判断与错误白名单 | URL 上的 Card 没变时不写库、不推送；读出后原样提交，结果不变 |
 | T5 | 对账：repo 分页、Core 单条处理、应用层、管理员路由 | 只改写有变化的行；冲突时不覆盖；未变化的不写库、不推送；失败项列出；改地址后 `[A, B, 业务]` 收敛为 `[B, 业务]`；第二轮 `rewritten == 0` |
