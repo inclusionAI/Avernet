@@ -45,6 +45,8 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope_errors,
 )
 from agentclaw.community.api.file_count_service import FileCountServiceProtocol
+from agentclaw.community.api.build_ignore_service import BuildIgnoreServiceProtocol
+from agentclaw.community.kernel.build_ignore import BuildIgnoreCommand, BuildIgnoreError
 from agentclaw.community.kernel.file_count import FileCountError, FileCountQuery
 from agentclaw.community.core.bot_management.addressing import ResolvedBotContext
 from agentclaw.community.adapters.http.openapi_v1.bot_access import resolve_legacy_bot
@@ -75,6 +77,7 @@ from .startup_script_support import (
     _withdraw_the_write_if_the_bot_was_deleted,
 )
 from .schemas import (
+    BuildIgnoreWrite,
     BotQuotaExceededData,
     DataInitRequest,
     DataInitResult,
@@ -401,6 +404,57 @@ async def get_bot_file_count(
         })
         return error_response_for(500, "File count failed", request)
     logger.info("openapi.file_count.response %s", {
+        **fields, "status": "succeeded", "result": result,
+        "elapsed_ms": int((monotonic() - started) * 1000),
+    })
+    return envelope(result, request)
+
+
+@router.post(
+    "/{bot_id}/build-ignore",
+    response_model=Envelope[dict[str, Any]],
+    responses=USER_SCOPED_403,
+    dependencies=_GRANT_CHECKED_ADDRESSED_BOT,
+)
+async def change_bot_build_ignore(
+    bot_id: BotIdPath,
+    body: BuildIgnoreWrite,
+    request: Request,
+    user_id: UserIdDep,
+    bot: Annotated[ResolvedBotContext, Depends(resolve_legacy_bot)],
+    service: BuildIgnoreServiceProtocol = Injected(BuildIgnoreServiceProtocol),
+) -> Envelope[dict[str, Any]]:
+    """Change a next-build exclusion; existing releases and runtimes are unchanged."""
+    started = monotonic()
+    command = BuildIgnoreCommand(bot_id, bot.entity_id, trace_id(request) or str(uuid4()),
+                                 body.operation, body.path)
+    fields = {"system": "backend", "direction": "inbound", "operation": "build_ignore",
+              "method": "POST", "route": "/openapi/v1/bots/{bot_id}/build-ignore",
+              "request_id": command.request_id, "bot_id": for_log(bot_id),
+              "entity_id": for_log(bot.entity_id), "operator_id": for_log(user_id),
+              "action": body.operation, "path": for_log(body.path)}
+    logger.info("openapi.build_ignore.request %s", {**fields, "status": "received"})
+    try:
+        # COSEC: the authorized address supplies the stable entity; the trusted actor retains the service ADMIN check.
+        result = await service.change(command, user_id, is_admin=False)
+    except BuildIgnoreError as exc:
+        statuses = {"permission_denied": 403, "bot_not_found": 404, "not_service_bot": 409,
+                    "invalid_ignore_path": 409, "invalid_operation": 409,
+                    "ignore_rules_too_large": 409, "concurrent_update": 409}
+        code = exc.code if exc.code in statuses or exc.code.startswith("required_build_path:") else "build_ignore_unavailable"
+        status = statuses.get(code, 409)
+        logger.warning("openapi.build_ignore.failure %s", {
+            **fields, "status": "failed", "error_code": code, "status_code": status,
+            "error_type": type(exc).__name__, "elapsed_ms": int((monotonic() - started) * 1000),
+        })
+        return error_response_for(status, code, request)
+    except Exception as exc:
+        logger.warning("openapi.build_ignore.failure %s", {
+            **fields, "status": "failed", "error_code": "build_ignore_failed", "status_code": 500,
+            "error_type": type(exc).__name__, "elapsed_ms": int((monotonic() - started) * 1000),
+        })
+        return error_response_for(500, "Build ignore change failed", request)
+    logger.info("openapi.build_ignore.response %s", {
         **fields, "status": "succeeded", "result": result,
         "elapsed_ms": int((monotonic() - started) * 1000),
     })
