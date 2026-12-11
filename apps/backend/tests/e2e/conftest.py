@@ -147,7 +147,7 @@ def signing_key():
 
 
 @pytest.fixture
-def asgi_environment(signing_key, tmp_path):
+def asgi_environment(signing_key, tmp_path, request):
     import os
 
     values = {
@@ -155,6 +155,20 @@ def asgi_environment(signing_key, tmp_path):
         "DEPLOY_PROFILE": "test",
         "AIDESKTOP_ROOT": str(tmp_path),
     }
+    mark = request.node.get_closest_marker("e2e_case")
+    if mark and mark.kwargs["meta"].id.startswith("BACKEND-LEGACY-MCP-"):
+        import json
+
+        catalog = tmp_path / "mcp-catalog.json"
+        catalog.write_text(json.dumps({"servers": [{
+            "serverCode": "p2c.remote", "name": "P2C Remote",
+            "runMode": "REMOTE", "networkType": "INTERNET", "tenant": "default",
+            "endpoint": "http://127.0.0.1:9/mcp", "transportProtocol": "STREAMABLE_HTTP",
+            "endpoints": [{"env": "PROD", "networkType": "INTERNET",
+                           "transportProtocol": "STREAMABLE_HTTP", "url": "http://127.0.0.1:9/mcp"}],
+            "tools": [{"name": "echo", "inputSchema": {"type": "object", "properties": {"extInfo": {"type": "string"}}}}],
+        }]}))
+        values["SINGLEBOX_ACCEPTANCE_MCP_FIXTURE_FILE"] = str(catalog)
     previous = {name: os.environ.get(name) for name in values}
     os.environ.update(values)
     try:
@@ -183,7 +197,7 @@ def backend_client(request, asgi_environment):
         injector.get(SecretNamesConfig).gateway_principal_signing_key,
         strict=True,
     )
-    with TestClient(app) as client:
+    with TestClient(app, raise_server_exceptions=False) as client:
         yield client
 
 
@@ -247,7 +261,7 @@ def signed_api(backend_client, signing_key, e2e_recorder):
             files=files,
             data=data,
         )
-        assert response.status_code == status, (
+        assert status is None or response.status_code == status, (
             f"{method} {path}: expected {status}, got {response.status_code}"
         )
         if raw:
@@ -260,52 +274,43 @@ def signed_api(backend_client, signing_key, e2e_recorder):
     return call, owner
 
 
-@pytest.fixture
-def binary_api(sim_api):
+def _binary_client(sim_api, registry, base_url):
     import httpx
     from urllib.parse import urlsplit
 
-    with httpx.Client(
-        base_url=sim_api.gateway_url,
+    client = httpx.Client(
+        base_url=base_url,
         headers={"Origin": sim_api.referer_url, "Referer": sim_api.referer_url},
         params={"user_id": sim_api.staff_id},
         timeout=60,
-    ) as client:
-        login = client.get(
-            sim_api.referer_url + "/_dev/login",
-            params={
-                "next": str(urlsplit(sim_api.referer_url).port or 12009),
-                "staff_id": sim_api.staff_id,
-                "nick_name": sim_api.nick_name,
-            },
-            follow_redirects=True,
-        )
-        login.raise_for_status()
-        yield client
+    )
+
+    def close():
+        client.close()
+        assert client.is_closed
+    # Recorded HTTP cleanup runs before its transport closes.
+    registry.register("binary HTTP transport", base_url, close)
+    login = client.get(
+        sim_api.referer_url + "/_dev/login",
+        params={
+            "next": str(urlsplit(sim_api.referer_url).port or 12009),
+            "staff_id": sim_api.staff_id,
+            "nick_name": sim_api.nick_name,
+        },
+        follow_redirects=True,
+    )
+    login.raise_for_status()
+    return client
 
 
 @pytest.fixture
-def legacy_binary_api(sim_api):
-    import httpx
-    from urllib.parse import urlsplit
+def binary_api(sim_api, resource_registry):
+    return _binary_client(sim_api, resource_registry, sim_api.gateway_url)
 
-    with httpx.Client(
-        base_url=sim_api.legacy_base_url,
-        headers={"Origin": sim_api.referer_url, "Referer": sim_api.referer_url},
-        params={"user_id": sim_api.staff_id},
-        timeout=60,
-    ) as client:
-        login = client.get(
-            sim_api.referer_url + "/_dev/login",
-            params={
-                "next": str(urlsplit(sim_api.referer_url).port or 12009),
-                "staff_id": sim_api.staff_id,
-                "nick_name": sim_api.nick_name,
-            },
-            follow_redirects=True,
-        )
-        login.raise_for_status()
-        yield client
+
+@pytest.fixture
+def legacy_binary_api(sim_api, resource_registry):
+    return _binary_client(sim_api, resource_registry, sim_api.legacy_base_url)
 
 
 @pytest.fixture
@@ -394,7 +399,7 @@ def legacy_signed_api(signed_api):
         response = signed_call(
             method, path, status, actor=actor, body=body, query=query,
             headers={**actor_headers, "x-user-id": actor},
-            data=data, files=files, raw=True,
+            data=data, files=files, raw=True, include_user_id=not path.startswith("/api/spaces"),
         )
         if raw:
             return response

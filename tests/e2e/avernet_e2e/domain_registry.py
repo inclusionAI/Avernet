@@ -194,7 +194,6 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "sessions": (
         (
             "core/session/",
-            "core/session_resources/",
             "adapters/http/openapi_v1/sessions/",
             "adapters/http/openapi_v1/engine_runtime/sessions/",
         ),
@@ -202,19 +201,41 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
         ("backend-sessions", "backend-trace-discovery"),
     ),
     "resources": (
-        ("adapters/http/resources/", "core/resources/", "core/services/resources.py"),
+        ("adapters/http/resources/", "adapters/http/openapi_v1/resources/", "core/resources/", "core/services/resources.py"),
         ("/api/resources",),
-        ("backend-files", "backend-workspace-files"),
+        ("backend-files", "backend-workspace-files", "backend-legacy-resources"),
     ),
     "spaces": (
-        ("core/spaces/", "adapters/http/spaces/", "adapters/http/openapi_v1/spaces/"),
+        ("core/spaces/", "adapters/http/spaces/", "adapters/http/openapi_v1/spaces/",
+         "adapters/http/spaces_management/", "adapters/http/space_knowledge/router.py", "core/space_knowledge/"),
         ("/api/spaces",),
-        ("backend-spaces", "backend-space-requests"),
+        ("backend-spaces", "backend-space-requests", "backend-legacy-spaces"),
     ),
     "mcp": (
         ("core/mcp/", "adapters/http/mcp/", "adapters/http/openapi_v1/mcp/"),
         ("/api/mcp",),
-        ("backend-mcp-catalog", "backend-mcp-activation", "backend-mcp-user-settings"),
+        ("backend-mcp-catalog", "backend-mcp-activation", "backend-mcp-user-settings", "backend-legacy-mcp"),
+    ),
+    "session-resources": (
+        ("adapters/http/session_resources/", "core/session_resources/",
+         "core/repository/implementations/platform/session_resource.py"),
+        ("/api/session-resources",),
+        ("backend-legacy-resources",),
+    ),
+    "system-config": (
+        ("adapters/http/system_config/", "core/system_config/"),
+        ("/api/v1/config",),
+        ("backend-legacy-config",),
+    ),
+    "common-config": (
+        ("adapters/http/common_config/", "core/common_config/"),
+        ("/api/v1/common-config",),
+        ("backend-legacy-config",),
+    ),
+    "bot-common-config": (
+        ("adapters/http/bot_common_config/",),
+        ("/api/v1/bot-common-config",),
+        ("backend-legacy-config",),
     ),
     "genome": (
         (

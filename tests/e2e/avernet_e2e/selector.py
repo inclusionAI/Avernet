@@ -146,6 +146,7 @@ def _shared_boundary(path: PurePosixPath, app: str | None) -> bool:
             "responses.py", "response_envelope.py", "response_envelopes.py", "errors.py",
             "error_decorator.py", "app.py", "boot.py", "dependencies.py",
         })
+        or rel == "apps/backend/src/agentclaw/community/adapters/http/space_knowledge/registration.py"
         or rel.startswith("apps/backend/src/agentclaw/community/di/")
         or rel.startswith("apps/backend/src/agentclaw/community/core/auth/")
     )

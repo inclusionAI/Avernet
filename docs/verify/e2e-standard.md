@@ -62,6 +62,7 @@
 - **Session-scoped shared resources (`never_delete`)**: Cluster health preflight, running image digest checks, and shared baseline Bots.
 - **Function-scoped ephemeral resources (`case_run_id`)**: Every test generates a unique `case_run_id` and registers created entities in `ResourceRegistry`. Teardown runs **LIFO deletion through public APIs followed by 404 readback verification**, keeping business data clean without raw SQL shortcuts.
 - **In-process projection fixtures**: A service-api case can load historical projections that have no public deletion lifecycle into its own function-scoped, in-memory database. Register restoration of the test database snapshot in `ResourceRegistry` and verify absence through the public API. Release external resources, API-created containers such as Spaces, and artifact bytes through their respective cleanup interfaces. Never restore snapshots into a shared or live database.
+- **Cleanup transport lifetime**: HTTP clients used by registered cleaners must remain open until `ResourceRegistry` finishes. Register transport closure before the resources it serves, so LIFO cleanup deletes and reads back resources before closing their client. A yielding HTTP-client fixture can close too early when the recorder owns cleanup.
 - **Automated authentication**: Dev/simulator profiles authenticate via `/_dev/login` cookie jar (supporting `clone_as(...)` for multi-user authorization tests). Never commit or log credentials, cookies, or tokens.
 
 ## 4. Verdict Contract & PR Evidence Stamp

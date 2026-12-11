@@ -107,3 +107,26 @@ def test_legacy_skill_domain_ownership(source, domain):
     selection = select_cases(ROOT, base_ref="origin/dev", paths=[path])
     assert set(DOMAINS[domain][2]) <= set(selection["selected_suites"])
     assert not selection["unknown_mapping_paths"]
+
+
+@pytest.mark.parametrize(
+    ("source", "domain"),
+    [
+        ("adapters/http/resources/router.py", "resources"),
+        ("adapters/http/openapi_v1/resources/router.py", "resources"),
+        ("core/repository/implementations/platform/session_resource.py", "session-resources"),
+        ("adapters/http/session_resources/router.py", "session-resources"),
+        ("adapters/http/spaces_management/router.py", "spaces"),
+        ("adapters/http/space_knowledge/router.py", "spaces"),
+        ("adapters/http/mcp/router.py", "mcp"),
+        ("adapters/http/system_config/router.py", "system-config"),
+        ("adapters/http/common_config/router.py", "common-config"),
+        ("adapters/http/bot_common_config/router.py", "bot-common-config"),
+    ],
+)
+def test_p2bc_domain_ownership(source, domain):
+    path = COMMUNITY + source
+    assert source_domain(path) == domain
+    selection = select_cases(ROOT, base_ref="origin/dev", paths=[path])
+    assert set(DOMAINS[domain][2]) <= set(selection["selected_suites"])
+    assert not selection["unknown_mapping_paths"]
