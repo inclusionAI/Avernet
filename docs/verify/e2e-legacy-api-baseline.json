@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "base_sha": "361b84592cf70042ebda7286b6bb0be6d2121d7d",
+  "base_sha": "4c56a43ce68309a53b6299d1c7653fec19aad8b0",
   "scope_exclusions": [
     {
       "route": "GET /api/health",
