@@ -42,6 +42,8 @@ export interface BotRowLayout {
   stripVisible: boolean;
   /** 操作组 hover 让位的三档右侧预留（86/112/138px）。 */
   hoverActionsPadding: string;
+  /** 新建会话在途的静态让位（与操作组同宽）：loading 图标落位随条内图标组成浮动，需整宽预留。 */
+  pendingCreatePadding: string;
   pinnedMarkCount: number;
   pinnedMarked: boolean;
   pinnedMarkPadding: string;
@@ -96,6 +98,17 @@ export function resolveBotRowLayout(inputs: BotRowLayoutInputs): BotRowLayout {
       : actionButtonCount >= 4
         ? 'group-hover:pr-[112px] group-focus-within:pr-[112px] group-has-[[data-state=open]]:pr-[112px] [@media(hover:none)]:pr-[112px]'
         : 'group-hover:pr-[86px] group-focus-within:pr-[86px] [@media(hover:none)]:pr-[86px]';
+  // AF-01 重合修复（2026-12-11，Dima 2026120700121286865 验收发现）：loading 图标在右锚
+  // 操作条内的实际落位随图标组成浮动，按标记数计的窄让位（pr-9~pr-[86px]）盖不住它——
+  // 非 hover 态徽标常显 + loading 常显必然同屏。在途期间改用与操作组同宽的静态让位，
+  // 行内容（名称+徽标）与整条操作区（含 loading 图标）互不重合，视觉与 hover 态一致。
+  const pendingCreatePadding = createSessionPending
+    ? actionButtonCount >= 5
+      ? 'pr-[138px]'
+      : actionButtonCount >= 4
+        ? 'pr-[112px]'
+        : 'pr-[86px]'
+    : '';
   // 常显 icon 让位保留真正常驻的标记:激活条件(🔍 检索/实例、归属/范围筛选非默认项)与
   // 新建会话在途 loading(2026-12-07 重合修复:caller Bot 首次会话要等容器部署,等待期长,
   // 进度反馈常显并静态让位,消除与行尾徽标的重合)。
@@ -114,6 +127,7 @@ export function resolveBotRowLayout(inputs: BotRowLayoutInputs): BotRowLayout {
     showRemoveFriend,
     stripVisible,
     hoverActionsPadding,
+    pendingCreatePadding,
     pinnedMarkCount,
     pinnedMarked,
     pinnedMarkPadding,

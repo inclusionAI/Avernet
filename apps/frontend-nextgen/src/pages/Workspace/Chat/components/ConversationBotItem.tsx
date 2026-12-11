@@ -100,6 +100,7 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
     showRemoveFriend,
     stripVisible,
     hoverActionsPadding,
+    pendingCreatePadding,
     pinnedMarked,
     pinnedMarkPadding,
   } = resolveBotRowLayout({
@@ -174,6 +175,10 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
             stripVisible
               ? unavailable
                 ? 'pr-9'
+                : createSessionPending
+                ? // AF-01 修复：在途期间用与操作组同宽的静态让位（loading 图标落位随
+                  // 条内图标组成浮动，窄让位盖不住）；hover 变体继续叠加全组让位。
+                  [pendingCreatePadding, hoverActionsPadding]
                 : pinnedMarked
                 ? // 常显指示器静态让位 + hover 全组让位叠加(hover 类特异性高,非 hover
                   // 态落在常显宽度;漏叠会让展开态 hover 出现的整组按钮压名称——同日修正)。
