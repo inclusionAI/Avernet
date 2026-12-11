@@ -235,6 +235,9 @@ class CollaborationStorage:
                 "name": s.name,
                 "status": s.status,
                 "active_task_id": s.active_task_id,
+                "assignee_type": s.assignee_type,
+                "assignee_uuid": s.assignee_uuid,
+                "session_id": s.session_id,
             }
             for s in stage_rows
         ]
@@ -499,6 +502,9 @@ class CollaborationStorage:
                     {
                         "status": stage["status"],
                         "active_task_id": stage["active_task_id"],
+                        "assignee_type": stage["assignee_type"],
+                        "assignee_uuid": stage["assignee_uuid"],
+                        "session_id": stage["session_id"],
                     },
                     synchronize_session=False,
                 )
