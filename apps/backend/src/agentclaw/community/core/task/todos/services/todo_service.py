@@ -328,11 +328,50 @@ class TodoService(TodoServiceProtocol):
             collab_context_id=todo.collab_context_id,
             actor_id=normalized_actor_id,
         )
-        return tuple(
+        events = tuple(
             event
             for event in self._to_event_records(context.events)
             if event.event_type in _INTERACTION_EVENT_TYPES
         )
+        return self._with_owner_snapshot(events, todo)
+
+    @staticmethod
+    def _with_owner_snapshot(
+        events: tuple[TodoEventRecord, ...], todo: TodoRecord
+    ) -> tuple[TodoEventRecord, ...]:
+        """Attach the persisted owner name to the creator's own events.
+
+        ``owner_name`` is part of the Todo record written at creation time (for
+        Product Todos it comes from the owner binding), so it is a real snapshot
+        rather than a read-time directory lookup. That name only describes the
+        creator when creator and owner are the same person; a reassigned Todo
+        must not label the creator with the owner's name, so those events keep
+        their existing payload and fall back to identity/directory resolution.
+        """
+        owner_id = (todo.owner_id or "").strip()
+        owner_name = (todo.owner_name or "").strip()
+        creator_id = (todo.created_by or "").strip()
+        if (
+            not creator_id
+            or creator_id != owner_id
+            or not owner_name
+            or owner_name == owner_id
+        ):
+            return events
+        enriched = []
+        for event in events:
+            payload = dict(event.payload)
+            if (
+                event.actor_type == "human"
+                and event.actor_id == creator_id
+                and not str(payload.get("author_name") or "").strip()
+            ):
+                payload["author_name"] = owner_name
+                payload.setdefault("author_id", event.actor_id)
+                enriched.append(replace(event, payload=payload))
+                continue
+            enriched.append(event)
+        return tuple(enriched)
 
     async def create_interaction(
         self,
@@ -418,6 +457,7 @@ class TodoService(TodoServiceProtocol):
         *,
         todo_id: str,
         actor_id: str,
+        author_name: str | None = None,
         verdict: AcceptanceVerdict | str,
         decision_id: str,
         message: str | None,
@@ -436,6 +476,9 @@ class TodoService(TodoServiceProtocol):
         normalized_message = self._acceptance_message(
             verdict=normalized_verdict,
             message=message,
+        )
+        normalized_author_name = self._optional_text(
+            author_name, "author_name", MAX_ACTOR_NAME_LENGTH
         )
         normalized_targets = self._acceptance_targets(
             verdict=normalized_verdict,
@@ -471,6 +514,8 @@ class TodoService(TodoServiceProtocol):
                 "author_id": normalized_actor_id,
                 "targets": self._target_payloads(normalized_targets),
             }
+            if normalized_author_name is not None:
+                payload["author_name"] = normalized_author_name
             try:
                 decision_event = self._collaboration.append_event(
                     collab_context_id=context_id,

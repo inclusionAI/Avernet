@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated, Literal
 from urllib.parse import quote
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
@@ -17,18 +18,15 @@ from agentclaw.community.adapters.http.openapi_v1.dependencies import (
     require_principal,
 )
 from agentclaw.community.adapters.http.openapi_v1.principal import (
+    OwnerNameDep,
     call_user,
     USER_ID_DESCRIPTION,
-    caller_owner_id,
-    caller_user_display_name,
     refuse_app_only_caller,
 )
 from agentclaw.community.adapters.http.openapi_v1.responses import (
     created,
     envelope,
     envelope_errors,
-)
-from agentclaw.community.adapters.http.openapi_v1.responses import (
     page as page_envelope,
 )
 from agentclaw.community.api.task.todo_artifact_query_service import (
@@ -65,27 +63,23 @@ from agentclaw.community.core.task.todos.models import (
     TodoInteractionMentionActorType,
 )
 from agentclaw.community.core.task.todos.product_creation_models import (
+    TodoDimaImportItem,
     TodoExecutorKind,
     TodoExecutorSelection,
     TodoOwnerInput,
 )
-from agentclaw.community.core.task.todos.product_creation_models import (
-    TodoDimaImportItem,
-)
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 from agentclaw.community.core.task.todos.stage_models import TodoParticipantBindingInput
 from agentclaw.community.di import Injected
-from agentclaw.community.plugin_api.auth import AuthRequestContext
 from .progress_schemas import TodoProgressResponse
 from .product_interaction_schemas import (
     CreateTodoProductInteractionRequest,
     TodoProductInteractionPageResponse,
     TodoProductInteractionResponseSchema,
 )
-from .dima_import_schemas import (
-    ImportDimaTodosRequest,
-    ImportDimaTodosResponse,
-)
+from .dima_import_schemas import ImportDimaTodosRequest, ImportDimaTodosResponse
+from . import interaction_names
+from .request_context import auth_request as _auth_request
 from .schemas import (
     CancelTodoRequest,
     CompleteTodoStageRequest,
@@ -108,15 +102,6 @@ from .schemas import (
 )
 
 OwnersDep = Annotated[str, Query(min_length=1, description=USER_ID_DESCRIPTION)]
-
-def _auth_request(request: Request, principal: Principal) -> AuthRequestContext:
-    return AuthRequestContext(
-        cookies=dict(request.cookies),
-        headers=dict(request.headers),
-        query_params=dict(request.query_params),
-        base_url=str(request.base_url),
-        verified_actor_user_id=caller_owner_id(principal),
-    )
 
 router = APIRouter(
     prefix="/openapi/v1/collaboration/tasks/todos",
@@ -705,6 +690,11 @@ async def list_todo_product_interactions(
         page=page,
         page_size=page_size,
     )
+    result = await asyncio.to_thread(
+        interaction_names.enrich_product_interaction_page,
+        result,
+        interaction_names.staff_dept_reader(request),
+    )
     return envelope(TodoProductInteractionPageResponse.from_record(result), request)
 
 
@@ -719,6 +709,7 @@ async def create_todo_product_interaction(
     request: Request,
     response: Response,
     principal: PrincipalDep,
+    actor_name: OwnerNameDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
     service: TodoProductInteractionServiceProtocol = Injected(
         TodoProductInteractionServiceProtocol
@@ -729,7 +720,7 @@ async def create_todo_product_interaction(
     result = await service.send_interaction(
         todo_id=todo_id,
         actor_id=actor_id,
-        actor_name=caller_user_display_name(principal),
+        actor_name=actor_name,
         client_request_id=body.client_request_id,
         message=body.message,
         reply_to_interaction_id=body.reply_to_interaction_id,
@@ -748,6 +739,7 @@ async def cancel_todo_product_interaction(
     interaction_id: Annotated[str, Path(description="In-flight interaction to stop.")],
     request: Request,
     principal: PrincipalDep,
+    actor_name: OwnerNameDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
     service: TodoProductInteractionServiceProtocol = Injected(
         TodoProductInteractionServiceProtocol
@@ -758,7 +750,7 @@ async def cancel_todo_product_interaction(
     result = await service.cancel_interaction(
         todo_id=todo_id,
         actor_id=actor_id,
-        actor_name=caller_user_display_name(principal),
+        actor_name=actor_name,
         interaction_id=interaction_id,
     )
     return envelope(TodoProductInteractionResponseSchema.from_record(result), request)
@@ -866,6 +858,11 @@ async def list_todo_interactions(
         todo_id=todo_id,
         actor_id=actor_id,
     )
+    events = await asyncio.to_thread(
+        interaction_names.enrich_legacy_interaction_events,
+        events,
+        interaction_names.staff_dept_reader(request),
+    )
     return envelope(
         [TodoInteractionResponse.from_record(item) for item in events], request
     )
@@ -881,6 +878,7 @@ async def create_todo_interaction(
     request: Request,
     response: Response,
     principal: PrincipalDep,
+    actor_name: OwnerNameDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
     service: TodoServiceProtocol = Injected(TodoServiceProtocol),
 ) -> Envelope[TodoInteractionResponse]:
@@ -889,7 +887,7 @@ async def create_todo_interaction(
     event = await service.create_interaction(
         todo_id=todo_id,
         actor_id=actor_id,
-        author_name=None,
+        author_name=actor_name,
         message=body.message,
         reply_to_event_id=body.reply_to_event_id,
         mentions=tuple(
@@ -911,6 +909,7 @@ async def submit_todo_acceptance(
     body: SubmitTodoAcceptanceRequest,
     request: Request,
     principal: PrincipalDep,
+    actor_name: OwnerNameDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
     service: TodoServiceProtocol = Injected(TodoServiceProtocol),
 ) -> Envelope[TodoResponse]:
@@ -920,6 +919,7 @@ async def submit_todo_acceptance(
         service.submit_acceptance,
         todo_id=todo_id,
         actor_id=actor_id,
+        author_name=actor_name,
         verdict=body.verdict,
         decision_id=body.decision_id,
         message=body.message,

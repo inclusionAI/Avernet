@@ -1,10 +1,12 @@
 import { Button } from '@/components/ui/Button';
 import type { TodoAcceptanceTarget, TodoArtifact } from '@/domain/todos/models';
+import { isSameHumanIdentity } from '@/domain/userIdentity';
 import { cn } from '@/utils/cn';
 import { Bot, Pause, Reply } from 'lucide-react';
 import { TodoInteractionActorHeader } from './TodoInteractionActorHeader';
 import { TodoInteractionArtifactEntry } from './TodoInteractionArtifactEntry';
 import {
+  eventActorLabel,
   formatInteractionTime,
   interactionContent,
   replyToEventId,
@@ -20,18 +22,16 @@ function RejectionQuotes({
   targets,
   entryByTarget,
   botName,
-  humanName,
 }: {
   targets: TodoAcceptanceTarget[];
   entryByTarget: Map<string, TargetEntry>;
   botName: string;
-  humanName: string;
 }) {
   if (targets.length === 0) return null;
   return (
     <div className="mt-3 space-y-2" role="group" aria-label="问题引用">
       {targets.map((target) => {
-        const quote = rejectionQuote(target, entryByTarget, botName, humanName);
+        const quote = rejectionQuote(target, entryByTarget, botName);
         return (
           <blockquote
             key={targetKey(target)}
@@ -137,6 +137,7 @@ interface TodoInteractionStreamProps {
   botId: string;
   botName: string;
   humanName: string;
+  humanUserId?: string;
   humanAvatarUrl?: string;
   busyArtifactId: string | null;
   replyReferences: Map<string, InteractionReplyReference>;
@@ -154,6 +155,7 @@ export function TodoInteractionStream({
   botId,
   botName,
   humanName,
+  humanUserId,
   humanAvatarUrl,
   busyArtifactId,
   replyReferences,
@@ -212,8 +214,13 @@ export function TodoInteractionStream({
                   createdAt={entry.event.createdAt}
                   botId={botId}
                   botName={botName}
-                  humanName={humanName}
-                  humanAvatarUrl={humanAvatarUrl}
+                  humanName={eventActorLabel(entry.event, botName)}
+                  humanAvatarUrl={
+                    entry.event.actorType !== 'bot' &&
+                    isSameHumanIdentity(entry.event.actorId, humanUserId, 'human')
+                      ? humanAvatarUrl
+                      : undefined
+                  }
                 />
                 <div className="pl-[52px]">
                   {entry.event.eventType === 'task.rejected' ? (
@@ -227,7 +234,6 @@ export function TodoInteractionStream({
                     targets={rejectionTargets(entry.event)}
                     entryByTarget={entryByTarget}
                     botName={botName}
-                    humanName={humanName}
                   />
                   {replyReference ? (
                     <ReplyAction

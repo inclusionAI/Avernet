@@ -81,6 +81,7 @@ nothing — production or test — produced one.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated
 
 from fastapi import Depends, Query, Request
@@ -109,6 +110,8 @@ from agentclaw.community.di.openapi_user_id_bypass_config import (
     OpenApiUserIdBypassConfig,
 )
 from agentclaw.community.log import get_logger
+from agentclaw.community.plugin_api.staff_dept import StaffDeptPlugin
+from agentclaw.community.utils.work_no import normalize_work_no_for_lookup
 
 logger = get_logger()
 
@@ -373,15 +376,70 @@ async def require_user_id(
 UserIdDep = Annotated[str, Depends(require_user_id)]
 
 
+def _staff_dept_reader(request: Request) -> StaffDeptPlugin | None:
+    """The staff-directory reader for this app, or ``None`` when not wired.
+
+    Mirrors the org router's reader lookup: a bare test app without an injector
+    yields ``None`` instead of raising, and directory absence is a display gap
+    rather than an authorization decision.
+    """
+    app = request.scope.get("app")
+    injector = getattr(getattr(app, "state", None), "injector", None)
+    if injector is None:
+        return None
+    try:
+        return injector.get(StaffDeptPlugin)
+    except Exception:  # noqa: BLE001 — any resolution failure means "not wired"
+        logger.warning(
+            "no %s bound; owner display name falls back to principal fields",
+            StaffDeptPlugin.__name__,
+        )
+        return None
+
+
 async def require_owner_name(
+    request: Request,
     user_id: UserIdDep,
     principal: Annotated[Principal, Depends(require_principal)],
 ) -> str:
-    """Use the verified owner's display name, retaining the ID fallback."""
+    """Snapshot the verified owner's human-facing name, retaining the ID fallback.
+
+    The gateway only guarantees ``id`` and ``username``; ``display_name`` is
+    optional and is frequently absent, which used to leave callers persisting a
+    work number as the display name. Resolve the staff-directory nickname (the
+    same source the org/user and work-order projections use) before falling back
+    to the verified user id, so interaction history keeps a readable snapshot.
+
+    The lookup is display enrichment only: any failure is logged and ignored so
+    a directory outage cannot block a write. The request body never supplies the
+    name — only the verified principal and the directory do.
+    """
     user = getattr(principal, "user", None)
     # COSEC: delegated callers must not lend their identity to another owner.
     if user is not None and user.id == user_id and user.display_name:
-        return user.display_name.strip() or user_id
+        display_name = user.display_name.strip()
+        if display_name:
+            return display_name
+    reader = _staff_dept_reader(request)
+    if reader is not None:
+        try:
+            profile = await asyncio.to_thread(
+                reader.get_profile_by_work_no,
+                work_no=normalize_work_no_for_lookup(user_id),
+            )
+            nickname = (profile.nick_name or "").strip()
+            if nickname:
+                return nickname
+        except Exception:  # noqa: BLE001 — display enrichment only
+            logger.warning(
+                "staff profile lookup failed; falling back to principal name user_id=%s",
+                for_log(user_id),
+                exc_info=True,
+            )
+    # Do not fall back to ``user.username``: the gateway username is an account
+    # identifier (login / work number), not a display name. Returning it would
+    # change the shared ``OwnerNameDep`` contract for every bot endpoint, whose
+    # owner_name must degrade to the stable user id instead of a login string.
     return user_id
 
 

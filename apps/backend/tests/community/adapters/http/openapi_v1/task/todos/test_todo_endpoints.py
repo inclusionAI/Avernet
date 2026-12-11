@@ -1050,6 +1050,7 @@ async def test_create_interaction_uses_message_only_and_returns_created_event():
         ),
         response=response,
         principal={"user_id": "human_1"},
+        actor_name="human_1",
         user_id="human_1",
         service=service,
     )
@@ -1065,7 +1066,7 @@ async def test_create_interaction_uses_message_only_and_returns_created_event():
             "op": "create_interaction",
             "todo_id": "todo_1",
             "actor_id": "human_1",
-            "author_name": None,
+            "author_name": "human_1",
             "message": "Please include the rollback plan",
             "reply_to_event_id": None,
             "mentions": (),
@@ -1090,6 +1091,7 @@ async def test_create_interaction_maps_reply_and_structured_mentions():
         ),
         response=response,
         principal={"user_id": "human_1"},
+        actor_name="human_1",
         user_id="human_1",
         service=service,
     )
@@ -1124,6 +1126,7 @@ async def test_acceptance_returns_updated_todo_and_passes_verdict():
             "POST", "/openapi/v1/collaboration/tasks/todos/todo_1/acceptance"
         ),
         principal={"user_id": "human_1"},
+        actor_name="human_1",
         user_id="human_1",
         service=service,
     )
@@ -1135,6 +1138,7 @@ async def test_acceptance_returns_updated_todo_and_passes_verdict():
             "op": "submit_acceptance",
             "todo_id": "todo_1",
             "actor_id": "human_1",
+            "author_name": "human_1",
             "verdict": AcceptanceVerdict.APPROVED,
             "decision_id": "decision_1",
             "message": "Looks good",
@@ -1162,6 +1166,7 @@ async def test_rejection_forwards_full_message_and_stable_targets():
             "POST", "/openapi/v1/collaboration/tasks/todos/todo_1/acceptance"
         ),
         principal={"user_id": "human_1"},
+        actor_name="human_1",
         user_id="human_1",
         service=service,
     )

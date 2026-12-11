@@ -27,6 +27,7 @@ interface TodoInteractionPanelProps {
   botId: string;
   botName?: string;
   humanName?: string;
+  humanUserId?: string;
   humanAvatarUrl?: string;
   enabled: boolean;
   loading: boolean;
@@ -51,6 +52,7 @@ export function TodoInteractionPanel({
   botId,
   botName,
   humanName = '我',
+  humanUserId,
   humanAvatarUrl,
   enabled,
   loading,
@@ -81,8 +83,8 @@ export function TodoInteractionPanel({
   );
   const entryByTarget = useMemo(() => indexEntriesByTarget(entries), [entries]);
   const replyReferences = useMemo(
-    () => indexReplyReferences(entries, resolvedBotName, humanName),
-    [entries, humanName, resolvedBotName],
+    () => indexReplyReferences(entries, resolvedBotName),
+    [entries, resolvedBotName],
   );
   const floors = selectedFloors(selectedTargets);
   const openFileArtifact = async (artifact: Extract<TodoArtifact, { kind: 'file' }>) => {
@@ -123,6 +125,7 @@ export function TodoInteractionPanel({
         botId={botId}
         botName={resolvedBotName}
         humanName={humanName}
+        humanUserId={humanUserId}
         humanAvatarUrl={humanAvatarUrl}
         busyArtifactId={busyArtifactId}
         replyReferences={replyReferences}

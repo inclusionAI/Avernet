@@ -47,6 +47,25 @@ export function replyToEventId(item: TodoEvent): string | undefined {
   return payloadId(item, 'reply_to_event_id') || undefined;
 }
 
+/**
+ * Human sender name for one interaction event.
+ *
+ * The snapshot persisted at write time wins; a historical row without one
+ * degrades to its stable identity (`author_id` / event actor id). The current
+ * viewer's name is never part of this resolution.
+ */
+export function eventAuthorName(item: TodoEvent): string {
+  const authorName = item.payload?.author_name;
+  if (typeof authorName === 'string' && authorName.trim()) return authorName.trim();
+  const authorId = item.payload?.author_id;
+  if (typeof authorId === 'string' && authorId.trim()) return authorId.trim();
+  return item.actorId.trim() || '未命名成员';
+}
+
+export function eventActorLabel(item: TodoEvent, botName: string): string {
+  return item.actorType === 'bot' ? botName : eventAuthorName(item);
+}
+
 export function interactionContent(item: TodoEvent): string {
   if (item.content) return item.content;
   const content = payloadText(item, 'content');
@@ -226,7 +245,6 @@ function replyContent(entry: TargetEntry): string {
 export function indexReplyReferences(
   entries: InteractionEntry[],
   botName: string,
-  humanName: string,
 ): Map<string, InteractionReplyReference> {
   const indexed = new Map<string, InteractionReplyReference>();
   entries.forEach((entry, index) => {
@@ -239,9 +257,7 @@ export function indexReplyReferences(
       label:
         entry.kind === 'artifact'
           ? '产物'
-          : entry.event.actorType === 'bot'
-            ? botName
-            : humanName,
+          : eventActorLabel(entry.event, botName),
       content: replyContent(entry),
     });
   });
@@ -252,7 +268,6 @@ export function rejectionQuote(
   target: TodoAcceptanceTarget,
   entryByTarget: Map<string, TargetEntry>,
   botName: string,
-  humanName: string,
 ): { label: string; content: string } {
   const referenced = entryByTarget.get(targetKey(target));
   if (!referenced) {
@@ -266,7 +281,7 @@ export function rejectionQuote(
     return { label: '产物', content: previewText(`${presentation.title} · ${presentation.meta}`) };
   }
   return {
-    label: referenced.event.actorType === 'bot' ? botName : humanName,
+    label: eventActorLabel(referenced.event, botName),
     content: previewText(interactionContent(referenced.event)) || '该互动未包含文本内容。',
   };
 }
