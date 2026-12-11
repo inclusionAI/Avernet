@@ -205,6 +205,7 @@ async fn cli_chat_hitting_gray_routes_to_a2a_even_when_ws_disconnected_and_cance
         &CliChatA2aGrayConfig {
             mode: CliChatA2aGrayMode::Gray,
             bot_uuids: vec!["bot-target".into()],
+            ..Default::default()
         },
         cache,
         "bcs:",
@@ -291,6 +292,7 @@ async fn cli_chat_falls_back_to_legacy_when_agent_card_missing_or_no_bcn_url() {
             &CliChatA2aGrayConfig {
                 mode: CliChatA2aGrayMode::All,
                 bot_uuids: vec![],
+                ..Default::default()
             },
             cache,
             "bcs:",
@@ -340,6 +342,7 @@ async fn non_cli_client_never_hits_a2a_gray_and_auth_runs_before_gray() {
         &CliChatA2aGrayConfig {
             mode: CliChatA2aGrayMode::All,
             bot_uuids: vec![],
+            ..Default::default()
         },
         Arc::new(InMemoryCachePlugin::new()),
         "bcs:",
@@ -385,6 +388,7 @@ async fn non_cli_client_never_hits_a2a_gray_and_auth_runs_before_gray() {
         &CliChatA2aGrayConfig {
             mode: CliChatA2aGrayMode::All,
             bot_uuids: vec![],
+            ..Default::default()
         },
         Arc::new(InMemoryCachePlugin::new()),
         "bcs:",
@@ -649,6 +653,7 @@ async fn cli_chat_a2a_gray_non_queued_end_to_end_flows_through_message_flow_to_c
             &CliChatA2aGrayConfig {
                 mode: CliChatA2aGrayMode::Gray,
                 bot_uuids: vec!["bot-observer".into()],
+                ..Default::default()
             },
             Arc::new(InMemoryCachePlugin::new()),
             "bcs:",
@@ -797,6 +802,7 @@ async fn cli_chat_a2a_gray_queued_mode_dispatches_via_runtime_guards_drain_and_k
         &CliChatA2aGrayConfig {
             mode: CliChatA2aGrayMode::Gray,
             bot_uuids: vec!["bot-observer".into()],
+            ..Default::default()
         },
         Arc::new(InMemoryCachePlugin::new()),
         "bcs:",

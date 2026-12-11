@@ -26,22 +26,6 @@ async fn authenticate_human(
     headers: &HeaderMap,
     uri: &Uri,
 ) -> Result<HumanActor, StatusCode> {
-    for name in ["X-BCS-Service-Key", "X-Service-Credential"] {
-        if let Some(key) = headers.get(name) {
-            return Err(
-                if key
-                    .to_str()
-                    .ok()
-                    .and_then(|key| state.service_api_keys.resolve(key))
-                    .is_some()
-                {
-                    StatusCode::FORBIDDEN
-                } else {
-                    StatusCode::UNAUTHORIZED
-                },
-            );
-        }
-    }
     if state.bot_uuid_from_headers(headers).await?.is_some() {
         return Err(StatusCode::FORBIDDEN);
     }
@@ -92,14 +76,10 @@ async fn authenticate_human(
     let staff_no = user_id
         .filter(|id| !id.trim().is_empty())
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    let caller = CallerContext::Human(HumanActor {
+    Ok(HumanActor {
         actor_id: format!("human_{staff_no}"),
         staff_no,
-    });
-    match caller {
-        CallerContext::Human(human) => Ok(human),
-        _ => Err(StatusCode::FORBIDDEN),
-    }
+    })
 }
 
 fn map_error(error: ServiceError) -> Response {

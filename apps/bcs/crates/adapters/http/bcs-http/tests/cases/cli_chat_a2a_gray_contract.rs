@@ -118,9 +118,14 @@ impl bcs_auth_api::AuthPlugin for ContractAuth {
             principal.bot_uuid = Some("bot".into());
             return Ok(Some(principal));
         }
-        if headers.get("Cookie").and_then(|v| v.to_str().ok()) == Some("session=human-ok") {
+        let staff_no = match headers.get("Cookie").and_then(|v| v.to_str().ok()) {
+            Some("session=human-ok") => Some("operator"),
+            Some("session=viewer") => Some("viewer"),
+            _ => None,
+        };
+        if let Some(staff_no) = staff_no {
             let mut principal = bcs_auth_api::AuthPrincipal::new(bcs_auth_api::AuthSource::Cookie);
-            principal.user_id = Some("operator".into());
+            principal.user_id = Some(staff_no.into());
             return Ok(Some(principal));
         }
         Ok(None)
@@ -129,7 +134,7 @@ impl bcs_auth_api::AuthPlugin for ContractAuth {
 
 fn router_with_policy(policy: Arc<FakeGrayPolicy>) -> axum::Router {
     let admin: Arc<dyn bcs_service_api::CliChatA2aGrayAdminService> =
-        Arc::new(CliChatA2aGrayAdmin::new(policy));
+        Arc::new(CliChatA2aGrayAdmin::new(policy, ["operator".to_owned()].into()));
     build_router(
         HttpAppState::new(Services::noop())
             .with_cli_chat_a2a_gray_admin(Some(admin))
@@ -154,11 +159,14 @@ async fn admin_endpoints_enforce_human_auth_and_update_only_gray_bots() {
         vec!["bot-default".into()],
     ));
 
-    // Reject anonymous, bot token, and service key
+    // Only the authenticated Human identity is relevant to these routes.
     for (headers, expected) in [
         (vec![], StatusCode::UNAUTHORIZED),
         (vec![("Authorization", "Bearer bot-token")], StatusCode::FORBIDDEN),
-        (vec![("X-BCS-Service-Key", "service-key")], StatusCode::FORBIDDEN),
+        (vec![("X-BCS-Service-Key", "service-key")], StatusCode::UNAUTHORIZED),
+        (vec![("X-Service-Credential", "service-key")], StatusCode::UNAUTHORIZED),
+        (vec![("X-BCS-Service-Key", "service-key"), ("Cookie", "session=viewer")], StatusCode::OK),
+        (vec![("X-Service-Credential", "unrecognized"), ("Cookie", "session=viewer")], StatusCode::OK),
     ] {
         let mut req = Request::builder()
             .uri("/admin/cli-chat-a2a-gray/policy")
@@ -238,6 +246,23 @@ async fn admin_endpoints_enforce_human_auth_and_update_only_gray_bots() {
     assert_eq!(updated.source, CliChatA2aGrayBotsSource::Cache);
     assert_eq!(updated.bot_uuids, vec!["bot-1", "bot-2"]);
     assert_eq!(updated.updated_by.as_deref(), Some("human_operator"));
+
+    for method in ["PUT", "DELETE"] {
+        let resp = router_with_policy(policy.clone())
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri("/admin/cli-chat-a2a-gray/bots")
+                    .header("Cookie", "session=viewer")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"bot_uuids":[]}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{method}");
+        assert_eq!(policy.current_view(), updated);
+    }
 
     // DELETE clears cache override and reverts to config default
     let resp = router_with_policy(policy.clone())

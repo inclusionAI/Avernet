@@ -221,3 +221,10 @@ facade remains available to existing clients. Its [request DTOs](../../../contra
 still validate the optional string fields `from_actor`, `actor_kind`, `message`
 and the unsigned `page`/`page_size` query parameters; these fields do not
 select the legacy caller or enable pagination.
+
+## CLI chat A2A gray policy
+
+`GET /admin/cli-chat-a2a-gray/policy` accepts authenticated Humans. `PUT` and
+`DELETE` on `/admin/cli-chat-a2a-gray/bots` additionally require the authenticated
+staff number in `[cli_chat_a2a_gray].operator_staff_nos`. An empty or omitted
+list makes the policy read-only. These routes ignore service-key headers.

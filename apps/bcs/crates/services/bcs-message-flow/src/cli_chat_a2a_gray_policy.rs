@@ -11,7 +11,7 @@
 //!   fenced with a local `generation` counter so a slow read never overwrites a
 //!   newer `PUT`/`DELETE` mutation.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -22,7 +22,7 @@ use bcs_config_api::{
     CliChatA2aGrayMode, CliChatA2aGrayPolicyView, normalize_gray_bot_uuids,
 };
 use bcs_service_api::{
-    CallerContext, CliChatA2aGrayAdminService, CliChatA2aGrayPolicyPort, ServiceError,
+    CallerContext, CliChatA2aGrayAdminService, CliChatA2aGrayPolicyPort, HumanActor, ServiceError,
     ServiceResult,
 };
 use tokio::sync::{Mutex, RwLock};
@@ -332,14 +332,18 @@ impl CliChatA2aGrayPolicyPort for CacheCliChatA2aGrayPolicy {
 #[derive(Clone)]
 pub struct CliChatA2aGrayAdmin {
     policy: Arc<dyn CliChatA2aGrayPolicyPort>,
+    operator_staff_nos: BTreeSet<String>,
 }
 
 impl CliChatA2aGrayAdmin {
-    pub fn new(policy: Arc<dyn CliChatA2aGrayPolicyPort>) -> Self {
-        Self { policy }
+    pub fn new(
+        policy: Arc<dyn CliChatA2aGrayPolicyPort>,
+        operator_staff_nos: BTreeSet<String>,
+    ) -> Self {
+        Self { policy, operator_staff_nos }
     }
 
-    fn require_human(caller: &CallerContext) -> ServiceResult<&str> {
+    fn require_human(caller: &CallerContext) -> ServiceResult<&HumanActor> {
         match caller {
             CallerContext::Public => {
                 Err(ServiceError::Unauthorized("authenticated Human required".into()))
@@ -348,9 +352,18 @@ impl CliChatA2aGrayAdmin {
                 if !human.staff_no.trim().is_empty()
                     && human.actor_id == format!("human_{}", human.staff_no) =>
             {
-                Ok(&human.actor_id)
+                Ok(human)
             }
             _ => Err(ServiceError::Forbidden("authenticated Human required".into())),
+        }
+    }
+
+    fn require_operator(&self, caller: &CallerContext) -> ServiceResult<String> {
+        let human = Self::require_human(caller)?;
+        if self.operator_staff_nos.contains(&human.staff_no) {
+            Ok(human.actor_id.clone())
+        } else {
+            Err(ServiceError::Forbidden("gray policy operator required".into()))
         }
     }
 }
@@ -367,7 +380,7 @@ impl CliChatA2aGrayAdminService for CliChatA2aGrayAdmin {
         caller: CallerContext,
         bot_uuids: Vec<String>,
     ) -> ServiceResult<CliChatA2aGrayPolicyView> {
-        let actor = Self::require_human(&caller)?.to_owned();
+        let actor = self.require_operator(&caller)?;
         self.policy.replace_gray_bots(bot_uuids, actor).await
     }
 
@@ -375,7 +388,7 @@ impl CliChatA2aGrayAdminService for CliChatA2aGrayAdmin {
         &self,
         caller: CallerContext,
     ) -> ServiceResult<CliChatA2aGrayPolicyView> {
-        let actor = Self::require_human(&caller)?.to_owned();
+        let actor = self.require_operator(&caller)?;
         self.policy.clear_gray_bots_override(actor).await
     }
 }
@@ -392,6 +405,7 @@ mod tests {
             &CliChatA2aGrayConfig {
                 mode: CliChatA2aGrayMode::Disable,
                 bot_uuids: vec!["bot-1".into()],
+                ..Default::default()
             },
             cache.clone(),
             "bcs:",
@@ -403,6 +417,7 @@ mod tests {
             &CliChatA2aGrayConfig {
                 mode: CliChatA2aGrayMode::All,
                 bot_uuids: vec![],
+                ..Default::default()
             },
             cache,
             "bcs:",
@@ -417,6 +432,7 @@ mod tests {
         let cfg = CliChatA2aGrayConfig {
             mode: CliChatA2aGrayMode::Gray,
             bot_uuids: vec!["bot-default".into()],
+            ..Default::default()
         };
         let pod_a = CacheCliChatA2aGrayPolicy::with_refresh_interval(
             &cfg,
@@ -471,12 +487,14 @@ mod tests {
             &CliChatA2aGrayConfig {
                 mode: CliChatA2aGrayMode::Gray,
                 bot_uuids: vec![],
+                ..Default::default()
             },
             cache,
             "bcs:",
             "pre",
         ));
-        let admin = CliChatA2aGrayAdmin::new(policy);
+        let read_only = CliChatA2aGrayAdmin::new(policy.clone(), Default::default());
+        let admin = CliChatA2aGrayAdmin::new(policy, ["1001".to_owned()].into());
 
         assert!(matches!(
             admin.get_policy(CallerContext::Public).await,
@@ -493,10 +511,32 @@ mod tests {
                 .await,
             Err(ServiceError::Forbidden(_))
         ));
-        let human = CallerContext::Human(bcs_service_api::HumanActor {
+        let human = CallerContext::Human(HumanActor {
             actor_id: "human_1001".into(),
             staff_no: "1001".into(),
         });
+        assert!(read_only.get_policy(human.clone()).await.is_ok());
+        assert!(matches!(
+            read_only.replace_gray_bots(human.clone(), vec![]).await,
+            Err(ServiceError::Forbidden(_))
+        ));
+        assert!(matches!(
+            read_only.clear_gray_bots_override(human.clone()).await,
+            Err(ServiceError::Forbidden(_))
+        ));
+        let viewer = CallerContext::Human(HumanActor {
+            actor_id: "human_01001".into(),
+            staff_no: "01001".into(),
+        });
+        assert!(admin.get_policy(viewer.clone()).await.is_ok());
+        assert!(matches!(
+            admin.replace_gray_bots(viewer.clone(), vec!["bot-2".into()]).await,
+            Err(ServiceError::Forbidden(_))
+        ));
+        assert!(matches!(
+            admin.clear_gray_bots_override(viewer).await,
+            Err(ServiceError::Forbidden(_))
+        ));
         let updated = admin
             .replace_gray_bots(human, vec!["bot-1".into()])
             .await

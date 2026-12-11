@@ -5,6 +5,8 @@
 //! may be hot-updated at runtime and stored in the configured shared cache
 //! backend (e.g. Redis-compatible cache in production, in-memory in local/dev).
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 /// Global rollout switch for routing `bcs-cli chat` requests through A2A.
@@ -44,6 +46,11 @@ pub struct CliChatA2aGrayConfig {
     /// runtime cache override is present.
     #[serde(default)]
     pub bot_uuids: Vec<String>,
+
+    /// Authenticated staff numbers allowed to replace or clear the gray bot list.
+    /// An empty set makes the policy read-only over HTTP.
+    #[serde(default)]
+    pub operator_staff_nos: BTreeSet<String>,
 }
 
 /// Where the active gray `bot_uuid` allowlist came from.
@@ -112,8 +119,17 @@ mod tests {
             toml::from_str("mode = \"gray\"\nbot_uuids = [\"bot-a\", \"bot-b\"]").unwrap();
         assert_eq!(gray.mode, CliChatA2aGrayMode::Gray);
         assert_eq!(gray.bot_uuids, vec!["bot-a", "bot-b"]);
+        assert!(gray.operator_staff_nos.is_empty());
         let all: CliChatA2aGrayConfig = toml::from_str(r#"mode = "all""#).unwrap();
         assert_eq!(all.mode, CliChatA2aGrayMode::All);
+    }
+
+    #[test]
+    fn operator_staff_numbers_preserve_leading_zeros() {
+        let cfg: CliChatA2aGrayConfig =
+            toml::from_str(r#"operator_staff_nos = ["00123"]"#).unwrap();
+        assert!(cfg.operator_staff_nos.contains("00123"));
+        assert!(!cfg.operator_staff_nos.contains("123"));
     }
 
     #[test]

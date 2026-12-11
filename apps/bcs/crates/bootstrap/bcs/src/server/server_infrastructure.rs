@@ -551,6 +551,7 @@ impl BcsServer {
         let cli_chat_a2a_gray_admin: Arc<dyn bcs_service_api::CliChatA2aGrayAdminService> =
             Arc::new(bcs_message_flow::CliChatA2aGrayAdmin::new(
                 cli_chat_a2a_gray_policy.clone(),
+                config.cli_chat_a2a_gray.operator_staff_nos.clone(),
             ));
         let a2a_chat_impl = Arc::new(
             A2aChat::new_with_run_ports(
