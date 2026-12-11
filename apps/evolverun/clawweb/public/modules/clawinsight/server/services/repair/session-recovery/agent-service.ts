@@ -27,7 +27,7 @@ import { redactEvidenceValue, redactPersistableText } from "@avernet/clawweb-sha
 import { SessionRecoveryError } from "./errors.js";
 import { parseOwnerHandoffContent, validateCronWaitEvidence } from "./validation.js";
 import { RecoverySessionReader } from "./session-reader.js";
-import { redactSessionReadEvidence } from "./session-argument-evidence.js";
+import { redactSessionReadEvidence, visibleSessionEvidence } from "./session-argument-evidence.js";
 import { bootstrapEvidence } from "./bootstrap-evidence.js";
 import { bootstrapRequest, bootstrapCreatedEvent } from "./bootstrap-context.js";
 import { addSessionReadCoverage, boundedSessionReadCoverage } from "./session-read-coverage.js";
@@ -655,6 +655,11 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
   async toolGet(task: RecoveryStoredTask, id: string) {
     const call = await this.deps.audit.findToolCall(id);
     if (!call || call.taskId !== task.taskId) fail(404, "操作记录不存在");
+    if (call.toolName === "session_read") {
+      const { nas_evidence: _nas, ...request } = call.request as Record<string, unknown>;
+      return { ...call, toolCallId: call.callId, result: call.result ? visibleSessionEvidence(call.result as Record<string, unknown>) : call.result,
+        request };
+    }
     return { ...call, toolCallId: call.callId };
   }
   async reconcileWrite(task: RecoveryStoredTask, body: Record<string, unknown>) {

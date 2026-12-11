@@ -230,3 +230,20 @@ it("rejects a wrapper receipt whose page or continuation exceeds the stored sess
   expect(JSON.stringify(receipt.result)).not.toContain('"id":"future"');
   noExternalEffects();
 });
+
+
+it("projects NAS request bodies in tool_call_get without rewriting the stored audit", async () => {
+  const task = await create();
+  const evidence = { source: '/nas/prod/prod_staff_owner_openclaw_default/.openclaw/agents/main/sessions/original.jsonl',
+    session_id: 'original', delivery_key: request.delivery_key, messages: [{ line_no: 2, record: { id: 'M100', timestamp: 9000,
+      message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'private fixture', thinkingSignature: 'dummy' }, { type: 'text', text: 'visible result' }] } } }],
+    failure_context: [], historical_boundary: { message_id: 'M100', cutoff_at_ms: 10000, end_line: 2 }, next_line: null };
+  const receipt = await agent.sessionRead(task, { clientRequestId: "review-visibility", purpose: "读取当前对象", nas_evidence: evidence });
+  const audit = await new AgentToolCallRepository(db, "session_recovery").findToolCall(receipt.toolCallId);
+  expect(JSON.stringify(audit?.request)).toContain("private fixture");
+  const view = await agent.toolGet(await current(task.taskId), receipt.toolCallId);
+  expect(JSON.stringify(view)).not.toContain("private fixture");
+  expect(view.request).not.toHaveProperty("nas_evidence");
+  expect((view.result as any).messages[0].record.message.content[0]).toEqual({ type: "thinking" });
+  expect(JSON.stringify((await new AgentToolCallRepository(db, "session_recovery").findToolCall(receipt.toolCallId))?.request)).toContain("private fixture");
+});
