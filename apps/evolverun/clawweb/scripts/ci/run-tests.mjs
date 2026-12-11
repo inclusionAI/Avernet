@@ -49,6 +49,11 @@ export function testWorkerCount(parallelism = availableParallelism()) {
   return Math.max(1, Math.min(4, parallelism));
 }
 
+// Workflow's Git/SQLite suites leave little of ten minutes for JUnit and V8 coverage.
+export function testTimeoutMs(packageName) {
+  return packageName === workflowPackage ? 900_000 : 600_000;
+}
+
 function gitSha(root) {
   const result = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' });
   return result.status === 0 ? result.stdout.trim() : null;
@@ -149,9 +154,9 @@ export function main(args = process.argv.slice(2)) {
           '--coverage.include=src/**/*.{ts,tsx,js,jsx}',
           '--coverage.exclude=**/*.d.ts', '--coverage.exclude=**/*.{test,spec}.*',
           '--coverage.exclude=**/{__tests__,test,tests,fixtures,__fixtures__,dist,dist-server,node_modules}/**',
-        // The workflow package includes real Git/SQLite integration suites; allow the
-        // same bounded ten-minute budget as builds so coverage can finish on CI.
-        ], { cwd: pkg.root, stdio: 'inherit', timeout: 600_000, killSignal: 'SIGKILL',
+        // Workflow needs a bounded fifteen-minute test budget, including its
+        // real Git/SQLite suites and report/coverage serialization.
+        ], { cwd: pkg.root, stdio: 'inherit', timeout: testTimeoutMs(pkg.name), killSignal: 'SIGKILL',
           env: { ...process.env, NODE_ENV: 'test', CI: 'true' } });
         row.exitCode = child.status;
         row.signal = child.signal;
@@ -167,7 +172,7 @@ export function main(args = process.argv.slice(2)) {
       }
     } catch (error) {
       row.status = 'ERROR';
-      row.error = error.message;
+      row.error ||= error.message;
     }
     row.durationMs ??= Date.now() - started;
     rows.push(row);
