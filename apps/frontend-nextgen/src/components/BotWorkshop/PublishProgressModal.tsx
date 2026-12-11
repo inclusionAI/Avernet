@@ -5,7 +5,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { restartPublishStageOf } from '@/domain/botWorkshop';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import type { BotDomain } from '@/services/botWorkshop';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { PublishProgressSection } from './PublishProgressSection';
 
@@ -85,7 +85,13 @@ export function PublishProgressModal({
   const [restartPending, setRestartPending] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [restartConfirmOpen, setRestartConfirmOpen] = useState(false);
+  const [restartBlocking, setRestartBlocking] = useState(false);
   const [rollbackError, setRollbackError] = useState<string | undefined>();
+  // 稳定化回调,防止父 re-render 时 inline 函数新 identity 导致 blocking effect 重触发。
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const onRestartPublishRef = useRef(onRestartPublish);
+  onRestartPublishRef.current = onRestartPublish;
   const handleProgress = useCallback(
     (p: { timeline?: { gmt_create?: string; gmt_modified?: string }; status?: string } | undefined) => {
       setTimeline(p?.timeline);
@@ -167,6 +173,41 @@ export function PublishProgressModal({
     };
   }, [bot?.id, bot?.ownerId, polledPublicationId, progressStatus]);
 
+  // 阻塞弹窗:重启提交后锁住弹窗(X 不可关),轮询生命周期列表直到记录变为
+  // online_pub/validate_pub(部署中) → 自动解锁关闭。30s 超时兜底。
+  useEffect(() => {
+    if (!restartBlocking || !bot?.id || !polledPublicationId) return;
+    let active = true;
+    const startedAt = Date.now();
+    const poll = async () => {
+      if (!active) return;
+      if (Date.now() - startedAt > 30_000) {
+        setRestartBlocking(false);
+        toast.error('重新发布状态更新超时，请刷新列表查看');
+        return;
+      }
+      try {
+        const items = await botEditorService.listLifecycle(bot.id!, bot.ownerId);
+        if (!active) return;
+        const current = items.find((i) => i.publicationId === polledPublicationId);
+        const status = (current?.internalStatus ?? '').toLowerCase();
+        if (status === 'online_pub' || status === 'validate_pub') {
+          setRestartBlocking(false);
+          onRestartPublishRef.current?.();
+          onCloseRef.current();
+          return;
+        }
+      } catch {
+        // 忽略,继续轮询
+      }
+      setTimeout(poll, 1500);
+    };
+    poll();
+    return () => {
+      active = false;
+    };
+  }, [restartBlocking, bot?.id, bot?.ownerId, polledPublicationId]);
+
   const startAt = formatTime(timeline?.gmt_create);
   const TERMINAL_STATUSES = new Set(['SUCCESS', 'FAILED', 'REJECTED', 'REVOKED']);
   const isTerminal = !!progressStatus && TERMINAL_STATUSES.has(progressStatus);
@@ -215,8 +256,8 @@ export function PublishProgressModal({
       await botEditorService.restartLifecycle(bot.id, restartStage, bot.ownerId);
       toast.success('重新发布请求已提交');
       setRestartConfirmOpen(false);
-      onClose();
-      onRestartPublish?.();
+      // 锁住弹窗,轮询直到部署中(online_pub/validate_pub)再自动解锁关闭。
+      setRestartBlocking(true);
       return true;
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : '重新发布失败，请稍后重试');
@@ -226,7 +267,7 @@ export function PublishProgressModal({
     }
   };
   return (
-    <Modal open={Boolean(bot)} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Modal open={Boolean(bot)} onOpenChange={(open) => { if (!open && !restartBlocking) onClose(); }}>
       <ModalContent size="xl" className="max-h-[85vh] max-w-[720px] p-0">
         <ModalHeader className="border-b border-divider px-6 py-5">
           <ModalTitle>发布进度 · {bot?.name ?? bot?.id}</ModalTitle>
@@ -252,7 +293,12 @@ export function PublishProgressModal({
           ) : null}
         </ModalHeader>
         <div className="min-h-40 px-6 pt-1 pb-5">
-          {polledPublicationId ? (
+          {restartBlocking ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-12">
+              <div className="size-6 animate-spin rounded-full border-2 border-muted border-t-foreground" />
+              <p className="text-sm text-muted-foreground">正在重新发布，等待状态更新…</p>
+            </div>
+          ) : polledPublicationId ? (
             <PublishProgressSection
               botId={bot?.id}
               ownerId={bot?.ownerId}
