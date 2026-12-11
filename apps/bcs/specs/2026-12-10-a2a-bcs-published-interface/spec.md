@@ -217,6 +217,9 @@ impl BcsInterfacePolicy {
 | `commit_card_with_metadata` | `a2a_bot.rs:86` | 同上。 |
 | `commit_card` | `a2a_bot.rs:95` | 同上。 |
 
+`normalize` 只在内存里计算，不查库。每个提交点仍然只有原来那一次写入：注册是创建 bot 的同一个事务，更新是一次 CAS `UPDATE`。
+写入后也只通知一次 BCSFuse。不会先写业务的 Card 再补写 BCS 地址。
+
 注册、更新、刷新、`configure`，包括 V1、旧版 REST 和 Provider 注册入口，最终都经过这四个提交点。存储层（[`bcs-bot-store/src/a2a.rs`](../../crates/services/bcs-bot-store/src/a2a.rs)）不改，它写入的就是 Core 交给它的 Card。
 
 `A2aBotCoreService` 新增 `normalize_card(bot_uuid, card)`，默认实现原样返回。应用层通过它拿到与 Core 一致的规范化结果，不需要再单独注入一次策略。
