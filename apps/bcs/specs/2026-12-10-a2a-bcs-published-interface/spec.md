@@ -296,7 +296,7 @@ POST /admin/a2a/card-bcs-interfaces:reconcile
   - 相同：不写库，不推送。
   - 绑定或 revision 已变：计入 `conflicts`，不覆盖。
   - `normalize` 报错（例如历史数据里只有 BCS 地址）：计入 `failed`，不写库。
-  - 无法解码的存量行：计入 `failed`，这一页其余的行照常处理，`next_after` 照常返回。
+  - 无法解码的存量行，或单条写入时的存储错误：计入 `failed`，这一页其余的行照常处理，`next_after` 照常返回。只有分页读取失败时整个请求才报错。
 - **执行方式**：每次请求处理一页（`limit` 不超过 100），同步返回结果；运维按 `next_after` 循环，直到它为 `null`。可重复执行，可断点续跑，不需要后台任务状态。
 - **鉴权**：沿用 [`delivery_policy.rs`](../../crates/adapters/http/bcs-http/src/routes/delivery_policy.rs) 的人类管理员边界，只允许管理员本人调用。
 - **成本**：每页 1 次分页查询（≤100 行），每个需要改写的行 1 次 CAS `UPDATE`，不查绑定，不回读。BCSFuse 写入由现有队列串行执行。不跨行开事务，不在事务里做网络调用。
@@ -345,8 +345,8 @@ POST /admin/a2a/card-bcs-interfaces:reconcile
   - 新增一个管理员接口。
   - 响应结构不变。
 - **业务的并发校验**：对账会让 revision 加一，自己指定 expected revision 的旧版调用方可能遇到一次冲突；需要写进发布说明。
-- **Card 大小**：大小上限（`MAX_CARD_BYTES` = 1 MiB）校验的是业务提交的 Card。入库后最多多出配置里那几条接口（不超过约 8 KB）。
-  已知限制：大小紧贴上限的 Card，在"读出来原样提交"时可能被拒绝。
+- **Card 大小**：大小上限（`MAX_CARD_BYTES` = 1 MiB）对业务提交的 Card 和规范化后的 Card 都校验。入库后最多多出配置里那几条接口（不超过约 8 KB）；
+  加上 BCS 接口后超过上限的 Card 拒绝写入（`CardTooLarge`，原因 `SIZE_LIMIT_EXCEEDED`），对账时计入 `failed`。这样入库的 Card 总能原样读出再提交。
 - **访问成本**：常规写入和刷新只增加内存计算，不增加查询；只有对账是按页批量写入。
 
 ## 11. 安全与失败模式

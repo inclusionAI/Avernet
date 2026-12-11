@@ -168,3 +168,16 @@ fn bcs_addresses_of_any_bot_are_recognized_before_a_bot_id_exists() {
     assert!(!fixed.is_bcs_address("grpc://bcs-mesh.example.com:9001"));
     assert!(!BcsInterfacePolicy::disabled().is_bcs_address("https://bcs.example.com/bcs/a2a/agents/bot-1"));
 }
+
+#[test]
+fn a_card_enlarged_past_the_size_limit_is_rejected() {
+    let mut big = card(vec![biz()]);
+    big["padding"] = Value::String(String::new());
+    let size = serde_json::to_vec(&big).unwrap().len();
+    // Exactly at the limit before normalizing; the BCS interface pushes it over.
+    big["padding"] = Value::String("x".repeat(MAX_CARD_BYTES - size));
+    assert_eq!(serde_json::to_vec(&big).unwrap().len(), MAX_CARD_BYTES);
+    let error = policy().normalize("bot-1", &big).unwrap_err();
+    assert_eq!((error.code, error.field.as_str(), error.reason), (ManagementCode::CardTooLarge, "agent_card", "SIZE_LIMIT_EXCEEDED"));
+    assert_eq!(BcsInterfacePolicy::disabled().normalize("bot-1", &big).unwrap(), big);
+}

@@ -469,3 +469,18 @@ async fn manual_reconcile_rewrites_stock_cards_once_and_requires_a_human() {
     assert_eq!(page,BcsInterfaceReconcilePage {processed:1,failed:vec![result.bot_uuid.clone()],
         next_after:Some(result.bot_uuid.clone()),..Default::default()});
 }
+
+#[tokio::test]
+async fn a_card_write_failure_is_reported_without_aborting_the_page() {
+    let (chain,service,_,_)=fixture_with_policy(None,bcs_policy()).await;
+    let result=service.register_provider_bot(command(),"https://example.org/card.json".into(),1000).await.unwrap();
+    let cards=DbA2aBotStore::sqlite(chain.db.clone(),bcs_config::resolve_env_str());
+    let mut stock=cards.get(&result.bot_uuid).await.unwrap().unwrap();
+    stock.agent_card=validated().raw;stock.revision=2;
+    cards.replace(&stock).await.unwrap();
+    chain.db.execute(DbStatement::new("CREATE TRIGGER reject_card_rewrite BEFORE UPDATE ON bcs_bots BEGIN SELECT RAISE(ABORT, 'test failure'); END")).await.unwrap();
+    let page=service.reconcile_card_bcs_interfaces(operator(),None,1).await.unwrap();
+    assert_eq!(page,BcsInterfaceReconcilePage {processed:1,failed:vec![result.bot_uuid.clone()],
+        next_after:Some(result.bot_uuid.clone()),..Default::default()});
+    assert_eq!(cards.get(&result.bot_uuid).await.unwrap().unwrap(),stock);
+}

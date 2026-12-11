@@ -35,7 +35,14 @@ pub(crate) async fn reconcile_page(core: &dyn A2aBotCoreService, caller: CallerC
                 continue;
             }
         };
-        match core.reconcile_bcs_interfaces(record).await? {
+        // A per-Card storage error is reported like any other failure, so the
+        // page still returns its counts and cursor; only the page read aborts.
+        let outcome = core.reconcile_bcs_interfaces(record).await.unwrap_or_else(|error| {
+            tracing::warn!(target: "bcs_observation", event = "agent_card.bcs_interfaces_reconcile_write_failed",
+                bot_uuid = %record.bot_uuid, error = %error);
+            BcsInterfaceReconcileOutcome::Failed("WRITE_FAILED".into())
+        });
+        match outcome {
             BcsInterfaceReconcileOutcome::Rewritten => page.rewritten += 1,
             BcsInterfaceReconcileOutcome::Unchanged => page.unchanged += 1,
             BcsInterfaceReconcileOutcome::Conflict => page.conflicts += 1,

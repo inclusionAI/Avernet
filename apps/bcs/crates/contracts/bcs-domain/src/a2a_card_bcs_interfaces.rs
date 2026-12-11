@@ -6,7 +6,7 @@
 //! idempotent and a Card read back from BCS or BCSFuse round-trips unchanged.
 //! Recognition compares only the URL value (after canonicalization), never the
 //! binding, tenant or path meaning.
-use crate::a2a_management::{validate_interface, ManagementCode, ManagementError};
+use crate::a2a_management::{validate_interface, ManagementCode, ManagementError, MAX_CARD_BYTES};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -139,6 +139,11 @@ impl BcsInterfacePolicy {
         let mut card = card.clone();
         if let Some(object) = card.as_object_mut() {
             object.insert("supportedInterfaces".into(), Value::Array(list));
+        }
+        // The stored Card must pass the same size limit as a submitted one, so
+        // it can always be read back and submitted unchanged.
+        if serde_json::to_vec(&card).map_or(true, |bytes| bytes.len() > MAX_CARD_BYTES) {
+            return Err(ManagementError::new(ManagementCode::CardTooLarge, "agent_card", "SIZE_LIMIT_EXCEEDED"));
         }
         Ok(card)
     }
