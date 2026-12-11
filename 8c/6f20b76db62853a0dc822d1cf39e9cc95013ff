@@ -61,5 +61,8 @@ apps/frontend-nextgen/test/services/botWorkshop/botWorkshopService.test.ts
       },
       "human_author": "rudyLi <fengdian.lf@antgroup.com>"
     }
+  },
+  "trace_turns": {
+    "t_cd3bf01e729793": 68
   }
 }
