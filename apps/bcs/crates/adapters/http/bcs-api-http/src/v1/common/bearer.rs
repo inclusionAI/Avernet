@@ -17,3 +17,4 @@ pub(crate) fn bearer_token(headers: &HeaderMap) -> Result<&str, ApplicationError
     }
     Ok(token)
 }
+
