@@ -634,7 +634,7 @@ class A2aStory(Story):
             self.checks += 3
             result = request_workbench("interaction.resolve", {
                 "bcsRunId": frame["bcsRunId"], "interactionId": card_event["interactionId"],
-                "idempotencyKey": uuid.uuid4().hex, "resolution": {"decision": "allow_once"}})
+                "idempotencyKey": uuid.uuid4().hex, "decision": "allow_once"})
             assert result["payload"]["accepted"], "Exec decision was not accepted"
             assert result["payload"]["interactionStatus"] == "resolved", result["payload"]
             self.checks += 2
