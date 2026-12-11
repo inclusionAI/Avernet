@@ -136,7 +136,9 @@ impl DigestGuard {
         }
     }
 
-    pub(crate) fn set_req_bytes(&mut self, bytes: usize) { self.req_bytes = bytes; }
+    pub(crate) fn record_request(&mut self, request: &reqwest::Request) {
+        self.req_bytes = request.body().and_then(|body| body.as_bytes()).map_or(0, |bytes| bytes.len());
+    }
 
     pub(crate) fn set_log_correlation(&mut self, correlation: &bcs_tracing_api::LogCorrelation) {
         let [(_, trace_id), (_, span_id)] = correlation.fields();
@@ -365,7 +367,9 @@ mod tests {
                     tenant: Some("tenant,a"), context: &ctx,
                 })
             });
-            guard.set_req_bytes(128);
+            let mut request = reqwest::Request::new(reqwest::Method::POST, "http://localhost/".parse().unwrap());
+            *request.body_mut() = Some(vec![0; 128].into());
+            guard.record_request(&request);
             guard.set_log_correlation(&child_ids);
             guard.record_headers(200);
             guard.add_resp_bytes(256);

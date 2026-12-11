@@ -64,6 +64,7 @@
 //! established is kept by `crate::transport_error`.
 
 mod events;
+pub mod http;
 mod send_log;
 mod yaml_registry;
 
@@ -129,6 +130,7 @@ const FIRST_EVENT_TIMEOUT: Duration = Duration::from_secs(120);
 /// operation resolves the target and builds a fresh binding client.
 pub struct A2aDistAgentClient {
     resolver: Arc<dyn DistAgentResolver>,
+    http_binding: Option<http::HttpBindingFactory>,
     /// SSRF check for HTTP+JSON and JSON-RPC agent URLs.
     guard: OutboundUrlGuard,
     /// The mesh sidecar and its routes; `None` makes every gRPC target fail
@@ -220,9 +222,16 @@ impl A2aDistAgentClient {
     pub fn new(resolver: Arc<dyn DistAgentResolver>, guard: OutboundUrlGuard, grpc: Option<GrpcMeshConfig>) -> Self {
         Self {
             resolver,
+            http_binding: None,
             guard,
             grpc,
         }
+    }
+
+    /// Install the host's HTTP bindings after interface selection and outbound checks.
+    pub fn with_http_binding(mut self, factory: http::HttpBindingFactory) -> Self {
+        self.http_binding = Some(factory);
+        self
     }
 
     /// Builds the binding client of a target. An error means nothing was sent.
@@ -284,10 +293,14 @@ impl A2aDistAgentClient {
                 }
                 // SSRF check: resolve the host, refuse internal addresses,
                 // pin the checked addresses into the client.
-                let http = crate::card_fetch::guarded_client_with_headers(&self.guard, &interface.url, headers)
+                let builder = reqwest::Client::builder().retry(reqwest::retry::never());
+                let http = crate::card_fetch::guarded_client_with_headers(&self.guard, &interface.url, headers, builder)
                     .await
                     .map_err(|_| "address_rejected".to_owned())?;
-                if interface.binding == A2aBinding::JsonRpc {
+                if let Some(factory) = self.http_binding {
+                    let target = http::HttpTarget::new(interface.clone(), http)?;
+                    BindingClient::Custom(factory(target)?)
+                } else if interface.binding == A2aBinding::JsonRpc {
                     BindingClient::JsonRpc(crate::jsonrpc::JsonRpcClient::new(
                         http,
                         interface.url.clone(),

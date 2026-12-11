@@ -1,4 +1,4 @@
-//! Both bindings feed the same Task driver, projection and interruption lifecycle.
+//! Transport bindings used by the distributed Connector's agent client.
 use crate::{client::RestClient, grpc_client::GrpcClient};
 use a2a::A2AError;
 use futures::stream::BoxStream;

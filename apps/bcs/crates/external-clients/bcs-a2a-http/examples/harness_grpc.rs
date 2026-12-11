@@ -1,9 +1,9 @@
 //! Listening Rust SDK -> MOSN -> Harness smoke, distinct from full BCS E2E.
 //! Deployment routes and credentials are environment-only, never logged.
 use std::{error::Error,time::Duration};
-use bcs_a2a_http::{grpc_mesh::GrpcMeshConfig,card::select_card_with_bindings,projection::{Output,Projection}};
+mod support;
+use bcs_a2a_http::{grpc_mesh::GrpcMeshConfig,card::select_card_with_bindings};
 use bcs_service_api::types::a2a_bot::{A2aBinding,A2aInterface,A2aUpdateMode};
-use futures::StreamExt;
 use serde_json::json;
 
 #[tokio::main]
@@ -30,25 +30,12 @@ async fn main()->Result<(),Box<dyn Error>> {
     if mode=="async" {raw_request["configuration"]["returnImmediately"]=json!(true);}
     let request=serde_json::from_value(raw_request)?;
     tokio::time::timeout(Duration::from_secs(190),async {
-        let mut stream=if mode=="async" {
+        let stream=if mode=="async" {
             let a2a::SendMessageResponse::Task(task)=client.send_message(&request).await? else {return Err("Task required".into());};
             let query=serde_json::from_value(json!({"id":task.id}))?;
             client.subscribe_to_task(&query).await?
         } else {client.send_streaming_message(&request).await?};
-        let mut projection=Projection::default();let mut answer=String::new();let mut completed=false;let mut events=0;
-        while let Some(event)=stream.next().await {
-            let (next,outputs)=projection.stage(event?).map_err(|_|"invalid event projection")?;
-            for output in outputs {
-                match output {
-                    Output::Delta(text)=>answer.push_str(&text),
-                    Output::Status(a2a::TaskState::Completed)=>completed=true,
-                    Output::Status(a2a::TaskState::Failed|a2a::TaskState::Canceled|a2a::TaskState::Rejected)=>return Err("Task ended unsuccessfully".into()),
-                    _=>{}
-                }
-            }
-            projection=next;events+=1;
-        }
-        if !completed || answer.is_empty() {return Err("missing completed answer".into());}
+        let (events, answer) = support::completed_answer(stream, async |query| client.get_task(query).await).await?;
         println!("{}",json!({"status":"passed","scope":"Rust SDK -> MOSN -> Harness -> model","mode":mode,"events":events,"answer":answer}));
         Ok::<(),Box<dyn Error>>(())
     }).await??;

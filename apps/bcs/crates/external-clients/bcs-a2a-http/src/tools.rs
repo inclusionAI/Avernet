@@ -15,7 +15,6 @@ pub struct Tools {
 }
 
 impl Tools {
-    pub fn new(enabled: bool) -> Self { Self::with_versions(enabled, false) }
     pub fn with_versions(v1_enabled: bool, v2_enabled: bool) -> Self { Self { v1_enabled, v2_enabled, ..Self::default() } }
 
     pub fn decode(&mut self, message: &a2a::Message) -> Result<Vec<Value>, &'static str> {

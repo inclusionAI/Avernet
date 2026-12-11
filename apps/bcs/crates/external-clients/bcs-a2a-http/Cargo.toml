@@ -11,7 +11,7 @@ rust-version.workspace = true
 workspace = true
 
 [features]
-# The distributed Connector's agent client; not part of the `bcs` binary yet.
+# Agent resolution and invocation for the distributed Connector.
 dist-agent = ["dep:bcs-dist-model", "dep:serde_yaml"]
 
 [dependencies]
@@ -36,7 +36,6 @@ tokio = { workspace = true }
 async-trait = { workspace = true }
 bcs-route-security = { workspace = true }
 bcs-service-api = { workspace = true }
-bcs-protocol = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 tracing = { workspace = true }
@@ -45,14 +44,6 @@ tracing = { workspace = true }
 # Its own tests always include the distributed agent client.
 bcs-a2a-http = { path = ".", features = ["dist-agent"] }
 bcs-dist-model = { workspace = true }
-bcs-domain = { workspace = true }
-bcs-interaction = { workspace = true }
-bcs-message-store = { workspace = true }
 bcs-test-support = { workspace = true }
-bcs-db-api = { workspace = true }
-bcs-db-local = { workspace = true }
-bcs-chat-run-store = { workspace = true }
-bcs-bot-store = { workspace = true }
-bcs-message-flow = { workspace = true }
 axum = { workspace = true }
 tracing-subscriber = { workspace = true }

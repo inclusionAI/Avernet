@@ -1,9 +1,8 @@
 //! Listening HTTP smoke for the official Rust client against the Java adapter.
 //! Credentials are environment-only; this is not the full BCS delivery E2E.
 use std::{error::Error, time::Duration};
-use futures::StreamExt;
-use bcs_a2a_http::{card::select_card, client::bind_rest_client,
-    projection::{Output, Projection}};
+mod support;
+use bcs_a2a_http::{card::select_card, client::bind_rest_client};
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 use serde_json::json;
 
@@ -33,26 +32,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let request = serde_json::from_value(json!({"message":{
         "messageId":message_id,"role":"ROLE_USER",
         "parts":[{"text":"只回复：Rust和Java的A2A已连通。不要调用工具。"}]}}))?;
-    let mut stream = client.send_streaming_message(&request).await?;
-    let mut projection = Projection::default();
-    let mut answer = String::new();
-    let mut complete = false;
-    let mut count = 0;
-    while let Some(event) = stream.next().await {
-        let (next, outputs) = projection.stage(event?).map_err(|e| format!("Projection failed: {e:?}"))?;
-        for output in outputs {
-            match output {
-                Output::Delta(text) => answer.push_str(&text),
-                Output::Status(a2a::TaskState::Completed) => complete = true,
-                Output::Status(a2a::TaskState::Failed | a2a::TaskState::Canceled | a2a::TaskState::Rejected) =>
-                    return Err("Remote Task ended unsuccessfully".into()),
-                _ => {}
-            }
-        }
-        projection = next;
-        count += 1;
-    }
-    if !complete || answer.is_empty() { return Err("Stream ended without a completed answer".into()); }
+    let stream = client.send_streaming_message(&request).await?;
+    let (count, answer) = support::completed_answer(stream, async |query| client.get_task(query).await).await?;
     println!("{}", json!({"status":"passed","scope":"Rust SDK -> Java Harness -> real configured model",
         "events":count,"answer":answer}));
     Ok(())

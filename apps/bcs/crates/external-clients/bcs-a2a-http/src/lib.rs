@@ -1,5 +1,4 @@
 //! Outbound A2A adapter. SDK types stay at this delivery boundary.
-pub mod text;
 pub mod client;
 pub mod jsonrpc;
 pub mod grpc_client;
@@ -13,7 +12,6 @@ mod transport_error;
 #[cfg(feature = "dist-agent")]
 pub mod dist_agent;
 pub mod card;
-pub mod projection;
 pub mod card_fetch;
 mod subscribe;
 pub const DEDUP_EXTENSION: &str = "https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/message-dedup/v1.md";

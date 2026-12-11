@@ -46,10 +46,7 @@ pub(super) fn decode(value: Value, id: &str) -> Result<Value, A2AError> {
 impl JsonRpcClient {
     /// Supply custom defaults via `ClientWithDefaults`, before trace propagation.
     pub fn new(http: impl Into<ClientWithDefaults<reqwest::Client>>, url: String, tenant: Option<String>) -> Self {
-        Self::with_http(HttpClient::new(http.into()), url, tenant)
-    }
-    pub(super) fn with_http(http: HttpClient, url: String, tenant: Option<String>) -> Self {
-        Self { http, url, tenant, context: A2aCallContext::default() }
+        Self { http: HttpClient::new(http.into()), url, tenant, context: A2aCallContext::default() }
     }
     pub fn with_call_context(mut self, context: A2aCallContext) -> Self { self.context = context; self }
     fn start_digest(&self, invoke_type: InvokeType, method: &'static str) -> DigestGuard {
@@ -83,7 +80,6 @@ impl JsonRpcClient {
             });
             let mut response = self.http.send_observed(request, "A2A JSON-RPC request interrupted", &mut guard).await?;
             let status = response.status();
-            guard.record_headers(status.as_u16());
             let mut body = Vec::new();
             while let Some(chunk) = response.chunk().await
                 .map_err(|_| A2AError::internal("A2A JSON-RPC response incomplete"))? {

@@ -109,7 +109,8 @@ MOSN 可能追加身份凭据。
 
 Rust SDK smoke：`cargo run -p bcs-a2a-http --example harness_grpc`，环境提供
 `AVERNET_A2A_CARD_URL`、`AVERNET_A2A_BEARER`、`AVERNET_A2A_MESH_CONFIG`
-及 `AVERNET_A2A_MODE=stream|async`。它与完整 BCS 验收分开，不能相互替代。
+及 `AVERNET_A2A_MODE=stream|async`。示例检查流中出现文本及完成状态，再用 `GetTask` 读取同一 Task 的完整回答。
+它与完整 BCS 验收分开，不能相互替代。
 Harness 正常 Maven 测试使用临时端口，不依赖公司 MOSN。
 
 完整 BCS 验收复用 Harness `scripts/a2a_local.py` 的 text/tools/cancel 与

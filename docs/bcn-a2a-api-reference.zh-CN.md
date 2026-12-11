@@ -905,7 +905,7 @@ Agent 接受请求后，尽早输出含有效 id 的 Task，再继续长时间�
 - [Provider 管理注册约定](specs/a2a/provider-admin-registration-v1.md)、[最小 Card 注册与刷新约定](specs/a2a/minimal-card-registration-v1.md)。
 - [BCS 工具观察扩展 v1](specs/a2a/extensions/tools/v1.md)、[BCS 工具观察扩展 v2](specs/a2a/extensions/tools/v2.md)、[Structured Input exec profile v1](specs/a2a/structured-input-exec/v1.md)。
 - BCN 实现合同：[Provider HTTP DTO](../apps/bcs/crates/contracts/bcs-protocol/src/http/provider.rs)、[聊天运行 HTTP DTO](../apps/bcs/crates/contracts/bcs-protocol/src/http/chat_run.rs)。
-- 当前 A2A 下行绑定与文本规则：[REST client](../apps/bcs/crates/external-clients/bcs-a2a-http/src/client.rs)、[gRPC client](../apps/bcs/crates/external-clients/bcs-a2a-http/src/grpc_client.rs)、[Artifact 文本转换](../apps/bcs/crates/external-clients/bcs-a2a-http/src/text.rs)。
+- A2A 下行绑定见 [REST client](../apps/bcs/crates/external-clients/bcs-a2a-http/src/client.rs) 和 [gRPC client](../apps/bcs/crates/external-clients/bcs-a2a-http/src/grpc_client.rs)。分布式 Connector 的事件转换见 [A2A 流事件映射](../apps/bcs/crates/external-clients/bcs-a2a-http/src/dist_agent/events.rs)。
 
 
 ### Provider Bot 名称校验

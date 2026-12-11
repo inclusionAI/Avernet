@@ -384,8 +384,10 @@ Dispatch providers reuse checkpoints confirmed by that instance. A cold Worker
 recovers from shared storage. The Worker and its durable scan providers share
 one scan budget. The host drives
 the Worker, processor, supervisor and Connector lifecycles and supplies the
-peer client for the registered Worker instance. Connector resolves the current
-registered agent endpoint and credentials when it calls the agent. Agent IDs are
+peer client for the registered Worker instance. The host passes an
+`Arc<dyn DistAgentClientPort>` to `DirectA2aStores::connector`. For example,
+the [Singlebox host](tests/worker_runtime/direct.rs) supplies an `A2aDistAgentClient`
+that resolves endpoints and credentials from the Bot registry. Agent IDs are
 unique across the deployment: every Connector, in any pool, must resolve the same
 AgentId to the same endpoint and credentials, so a pool never namespaces agents. The Worker's
 `dispatch_pool` is the only place a Dispatch's pool is chosen and must name a pool
@@ -412,8 +414,8 @@ endpoint updates must preserve the same logical service/task store. Returned
 context IDs are stored in RemoteTaskRef for the current dispatch; cross-task
 Direct conversation continuity requires the Agent to honor the supplied context.
 
-Registry resolution cost is implementation-dependent. RegisteredAgentResolver
-calls resolve_delivery_target once per network operation, plus lazy capability
+For hosts using [RegisteredAgentResolver](src/dist_agent_registry.rs), the resolver
+calls `resolve_distributed_agent_target` once per network operation, plus lazy capability
 resolution per Connector holder. DbProviderStore caches binding, provider and
 credential reads for 30 seconds with bounded entries and local invalidation;
 PersistentBotRepo may serve Bot metadata from memory. The A2A card read still

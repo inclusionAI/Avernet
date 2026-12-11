@@ -69,7 +69,6 @@ pub(super) async fn post_stream_with_rpc<T: serde::Serialize + ?Sized>(
     ).await.map_err(|_| A2AError::internal("A2A subscription header timeout")).and_then(|r| r);
     let response = guard.observe_err(response)?;
     let status = response.status();
-    guard.record_headers(status.as_u16());
     let mime = response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v|v.to_str().ok())
         .and_then(|v|v.split(';').next()).map(str::trim);
     let is_json = mime.is_some_and(|value| value.eq_ignore_ascii_case("application/json"));

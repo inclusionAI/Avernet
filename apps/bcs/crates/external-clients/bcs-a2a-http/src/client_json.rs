@@ -1,7 +1,7 @@
 //! REST resource-path encoding and bounded Task snapshots. Models are SDK types.
 use crate::digest::DigestGuard;
 use crate::http_client::HttpClient;
-use a2a::{A2AError, Task, TypedDetail};
+use a2a::{A2AError, TypedDetail};
 
 pub(super) fn task_url(base: &str, id: &str, suffix: &str) -> Result<String, A2AError> {
     if id.is_empty() || id == "." || id == ".." { return Err(A2AError::invalid_params("Task ID is not addressable as an HTTP resource")); }
@@ -9,16 +9,11 @@ pub(super) fn task_url(base: &str, id: &str, suffix: &str) -> Result<String, A2A
     Ok(format!("{}/tasks/{id}{suffix}", base.trim_end_matches('/')))
 }
 
-pub(super) async fn task_response(http: &HttpClient, request: bcs_network_tracing::RequestWithDefaults<reqwest::RequestBuilder>, guard: DigestGuard) -> Result<Task, A2AError> {
-    json_response(http, request, guard).await
-}
-
 pub(super) async fn json_response<T:serde::de::DeserializeOwned>(http: &HttpClient, request: bcs_network_tracing::RequestWithDefaults<reqwest::RequestBuilder>, mut guard: DigestGuard) -> Result<T, A2AError> {
     let result = tokio::time::timeout(std::time::Duration::from_secs(15), async {
         let request = request.map(|request| request.header("A2A-Version", "1.0"));
         let mut response = http.send_observed(request, "A2A Task request interrupted", &mut guard).await?;
         let status = response.status();
-        guard.record_headers(status.as_u16());
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|_|A2AError::internal("A2A Task response incomplete"))? {
             guard.add_resp_bytes(chunk.len());

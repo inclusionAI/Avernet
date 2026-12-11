@@ -54,7 +54,7 @@ impl RestClient {
         let mut query = Vec::new();
         if let Some(length) = request.history_length { query.push(("historyLength", length.to_string())); }
         if let Some(tenant) = self.tenant.as_ref().or(request.tenant.as_ref()) { query.push(("tenant", tenant.clone())); }
-        crate::client_json::task_response(&self.http, self.http.transport.request(|http| http.get(url).query(&query)), guard).await
+        crate::client_json::json_response(&self.http, self.http.transport.request(|http| http.get(url).query(&query)), guard).await
     }
 
     pub async fn cancel_task(&self, request: &a2a::CancelTaskRequest) -> Result<a2a::Task, a2a::A2AError> {
@@ -62,7 +62,7 @@ impl RestClient {
         let url = guard.observe_err(crate::client_json::task_url(&self.base_url, &request.id, ":cancel"))?;
         let mut request = request.clone();
         if let Some(tenant) = &self.tenant { request.tenant = Some(tenant.clone()); }
-        crate::client_json::task_response(&self.http, self.http.transport.request(|http| http.post(url).json(&request)), guard).await
+        crate::client_json::json_response(&self.http, self.http.transport.request(|http| http.post(url).json(&request)), guard).await
     }
 
     /// Rust SDK 0.2.9 uses GET plus legacy fallback. The pinned 1.0.1
@@ -85,9 +85,10 @@ pub fn bind_rest_client(
     selected_interface_url: String,
     selected_tenant: Option<String>,
 ) -> RestClient {
-    rest_client(HttpClient::new(http.into()), selected_interface_url, selected_tenant)
-}
-
-pub(super) fn rest_client(http: HttpClient, base_url: String, tenant: Option<String>) -> RestClient {
-    RestClient { http, base_url, tenant, context: A2aCallContext::default() }
+    RestClient {
+        http: HttpClient::new(http.into()),
+        base_url: selected_interface_url,
+        tenant: selected_tenant,
+        context: A2aCallContext::default(),
+    }
 }
