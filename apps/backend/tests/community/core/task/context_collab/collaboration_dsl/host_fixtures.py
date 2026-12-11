@@ -43,7 +43,7 @@ from .fixtures import install_candidate_hook
 class Providers:
     def __init__(self):
         self.sent, self.runs, self.groups, self.group_chats = [], {}, {}, []
-        self.pending, self.bad_review = False, False
+        self.pending = False
 
     def baas(self, request):
         if request.method == "POST":
@@ -67,21 +67,6 @@ class Providers:
                         "participants": [data["allowed_bots"][0]],
                     }
                 )
-            elif "dsl-review" in capability:
-                data = json.loads(body["message"].split("\n")[-1])
-                result = {
-                    "accepted": not self.bad_review,
-                    "checks": [
-                        {
-                            "criterion": c,
-                            "passed": not self.bad_review,
-                            "artifact_ids": [
-                                a["artifact_id"] for a in data["artifacts"]
-                            ],
-                        }
-                        for c in data["acceptance"]
-                    ],
-                }
             self.runs[key] = {
                 "status": "RUNNING" if self.pending else "COMPLETED",
                 "session_id": "session-" + key,
@@ -136,7 +121,7 @@ def production(runtime):
             "active_engine": "openclaw",
         }
         for i, b in enumerate(
-            ("bot-a", "bot-b", "bot-c", "planner", "reviewer", "sender"), 1
+            ("bot-a", "bot-b", "bot-c", "planner", "sender"), 1
         )
     }
     repository = Mock()
@@ -201,7 +186,6 @@ def production(runtime):
     h.host_settings = {
         "command_base_url": "http://backend.example:8080/api/v1/collaboration/task/dsl",
         "planner_bots": ["planner"],
-        "reviewer_bots": ["reviewer"],
         "group_sender_bot": "sender",
     }
     h.host = ProductionCollaborationHost(

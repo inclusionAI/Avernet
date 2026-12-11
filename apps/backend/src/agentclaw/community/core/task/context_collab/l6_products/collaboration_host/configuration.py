@@ -9,7 +9,6 @@ from ...errors import ContextCollabValidationError as Invalid
 class HostSettings:
     command_base_url: str
     planner_bots: tuple[str, ...]
-    reviewer_bots: tuple[str, ...]
     group_sender_bot: str
 
     @classmethod
@@ -17,11 +16,10 @@ class HostSettings:
         if type(value) is not dict or set(value) != {
             "command_base_url",
             "planner_bots",
-            "reviewer_bots",
             "group_sender_bot",
         }:
             raise Invalid(
-                "DSL host requires command_base_url, planner_bots, reviewer_bots, group_sender_bot"
+                "DSL host requires command_base_url, planner_bots, group_sender_bot"
             )
         url = value["command_base_url"]
         if type(url) is not str:
@@ -41,7 +39,7 @@ class HostSettings:
             valid = False
         if not valid:
             raise Invalid("invalid DSL task bridge URL")
-        for key in ("planner_bots", "reviewer_bots"):
+        for key in ("planner_bots",):
             values = value[key]
             if (
                 type(values) is not list
@@ -60,6 +58,5 @@ class HostSettings:
         return cls(
             url.rstrip("/"),
             tuple(value["planner_bots"]),
-            tuple(value["reviewer_bots"]),
             sender,
         )

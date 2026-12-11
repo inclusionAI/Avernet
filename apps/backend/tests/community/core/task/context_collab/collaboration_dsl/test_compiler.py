@@ -73,6 +73,7 @@ def test_four_templates_and_strict_parameters():
     assert params["max_rollout_num"] == 1
     assert "initial_rollout_num" not in params
     assert "plan_next" in program.capabilities
+    assert "verify" not in program.capabilities
 
 
 def test_source_limits_and_duplicate_object_keys():

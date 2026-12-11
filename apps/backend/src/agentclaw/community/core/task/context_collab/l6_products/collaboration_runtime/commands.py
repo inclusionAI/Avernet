@@ -31,7 +31,7 @@ def _active(state, task_id, attempt_id, actor):
 
 
 def command(
-    state, actor, request_id, task_id, attempt_id, event, payload, *, verified=False
+    state, actor, request_id, task_id, attempt_id, event, payload, *, evidence_valid=False
 ):
     if type(request_id) is not str or not 0 < len(request_id) <= 128:
         raise Invalid("task command requires bounded request_id")
@@ -63,9 +63,9 @@ def command(
         proposal = deepcopy(payload)
         proposal["kind"] = "finish" if event == "propose_finish" else "next"
         if proposal["kind"] == "finish" and (
-            not verified or not proposal.get("evidence_refs")
+            not evidence_valid or not proposal.get("evidence_refs")
         ):
-            raise Invalid("finish requires trusted overall evidence validation")
+            raise Invalid("finish requires recorded overall artifact evidence")
         if proposal["kind"] == "next":
             validate_stage_proposal(proposal, {"single", "open"})
         task["proposal"] = proposal
@@ -74,10 +74,10 @@ def command(
         if (
             dispatch["status"] != "RUNNING"
             or task["status"] != "RUNNING"
-            or not verified
+            or not evidence_valid
         ):
             raise Conflict(
-                "completion requires active delivery and trusted verification"
+                "completion requires active delivery and recorded artifact evidence"
             )
         artifacts = payload.get("artifacts")
         if (

@@ -98,7 +98,6 @@ require this configuration. Scope comes from the trusted environment, not JSON.
   "host": {
     "command_base_url":"http://backend.example:8080/api/v1/collaboration/task/dsl",
     "planner_bots":["planner-bot"],
-    "reviewer_bots":["independent-reviewer"],
     "group_sender_bot":"platform-sender"
   }
 }
