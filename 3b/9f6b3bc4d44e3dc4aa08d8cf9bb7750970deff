@@ -1,0 +1,29 @@
+src/ecb/ecb/infrastructure/task_benchmark/online_dashboard/normalization.py
+  s_1640b7149dd56c::t_7b2e81404683ed 238-243
+src/ecb/tests/domain/task_benchmark/online_dashboard/test_bcs.py
+  s_1640b7149dd56c::t_8b2e7ff04bf166 1-74
+src/ecb/ecb/domain/task_benchmark/online_dashboard/bcs.py
+  s_1640b7149dd56c::t_7b2e81404683ed 85-92
+src/ecb/docs/specs/task_benchmark/2026-11-30-online-dashboard/daily-refresh.md
+  s_1640b7149dd56c::t_335d190cc3c241 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3b9f6b3bc4d44e3dc4aa08d8cf9bb7750970deff",
+  "prompts": {},
+  "sessions": {
+    "s_1640b7149dd56c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25e24-55fe-7c51-8496-0819acc55886",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7b2e81404683ed": 25,
+    "t_8b2e7ff04bf166": 25
+  }
+}

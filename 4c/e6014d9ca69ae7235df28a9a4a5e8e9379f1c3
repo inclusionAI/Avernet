@@ -1,0 +1,51 @@
+engine/docker/arca-openclaw/Dockerfile
+  s_0813b48e77b64d::t_5ea768486d963e 151-161,164-165
+  s_0813b48e77b64d::t_51bb0f7f23834c 162-163
+engine/bootloader/bootstrapping/configure_managed_cli_path.py
+  s_0813b48e77b64d::t_5ea768486d963e 51-55,57-59,130,134-139
+engine/bootloader/bootstrapping/start_service.sh
+  s_0813b48e77b64d::t_5ea768486d963e 1300,1302-1311
+  s_0813b48e77b64d::t_51bb0f7f23834c 1262,1291-1298,1348-1352
+engine/bootloader/bootstrapping/install_managed_clis.py
+  s_0813b48e77b64d::t_51bb0f7f23834c 99-112,115-127,147
+  s_0813b48e77b64d::t_5ea768486d963e 29-30,45,47,54-56,58-74,83-86,88-94,97-98,113-114,129,131-132,138-146,148-164,194-200,335,337-344,393
+  s_0813b48e77b64d::t_fe5c5fce802c80 128,130,402-403
+engine/bootloader/bootstrapping/README.md
+  s_5f44c377ba3542::t_36c59b9a581a55 7,13-17
+engine/bootloader/tests/managed_cli_fixture.py
+  s_5f44c377ba3542::t_d65fd8d05c5d82 22-24
+engine/bootloader/tests/test_managed_cli_installer.py
+  s_0813b48e77b64d::t_8e2d40185ebee4 11,475-598
+engine/bootloader/tests/test_managed_cli_path.py
+  s_5f44c377ba3542::t_27d509ac7b65e3 123-139
+engine/bootloader/tests/test_managed_cli_startup.py
+  s_5f44c377ba3542::t_50d5a88c708e73 38-45,89-90,384,388-407
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4ce6014d9ca69ae7235df28a9a4a5e8e9379f1c3",
+  "prompts": {},
+  "sessions": {
+    "s_0813b48e77b64d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fc0-2b63-7cf1-8944-439383bf051f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_5f44c377ba3542": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fc0-5861-72d2-89a2-83450769a7cd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_51bb0f7f23834c": 1,
+    "t_5ea768486d963e": 1
+  }
+}

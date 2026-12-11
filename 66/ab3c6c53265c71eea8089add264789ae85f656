@@ -1,0 +1,45 @@
+apps/bcs-internal/dist-configs/dist-config-local.toml
+  h_17d626b26a0ddc 14-16
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/mod.rs
+  h_17d626b26a0ddc 7-12,18-19,22,26-27,40-48,217-218,221-289,296-300,304,322-329,342-350,360,382,394,435,442,488-489,500,561-575
+  h_17d626b26a0ddc 1-6,13-17,20-21,23-25,28-39,49-216,219-220,290-295,301-303,305-321,330-341,351-359,361-381,383-393,395-434,436-441,443-487,490-499,501-560,576-580
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/resolve.rs
+  h_17d626b26a0ddc 149-155,162,1370-1415,1428,1579-1581
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/cell.rs
+  h_17d626b26a0ddc 79-85,90,103,106-110
+apps/bcs-internal/Cargo.toml
+  h_17d626b26a0ddc 183-184
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/loopback/mod.rs
+  h_17d626b26a0ddc 111-113
+apps/bcs-internal/Cargo.lock
+  h_17d626b26a0ddc 275,286-290,292,294,296-299,301-305,307-317,2185,2207,2211,4094,5610,6195,6215,6236,6249,6931,6953,7011,7398,7773,8131,8135,8772
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/tests.rs
+  h_17d626b26a0ddc 1-121,123-199,201-627,629-699,701-729,731-1139
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/stream.rs
+  h_17d626b26a0ddc 1-254
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/convert.rs
+  h_17d626b26a0ddc 1-569
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/auth.rs
+  h_17d626b26a0ddc 168
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/schema.rs
+  h_17d626b26a0ddc 182-191
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  h_17d626b26a0ddc 40,49-51
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/tests/dev_process.rs
+  h_17d626b26a0ddc 378-388,413,418-425
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/lib.rs
+  h_17d626b26a0ddc 14-17,170-181,206,676-772
+apps/bcs-internal/dist-configs/dist-config.toml
+  h_17d626b26a0ddc 93-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "66ab3c6c53265c71eea8089add264789ae85f656",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}
