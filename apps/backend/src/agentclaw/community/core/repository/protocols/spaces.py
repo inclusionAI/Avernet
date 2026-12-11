@@ -128,6 +128,18 @@ class SpaceRepositoryProtocol(Protocol):
     ) -> SpaceMemberRecord: ...
 
     @abstractmethod
+    def ensure_member(
+        self,
+        *,
+        space_id: int,
+        user_id: str,
+        user_name: str | None = None,
+        role: SpaceRole,
+        creator_id: str,
+        env: str,
+    ) -> SpaceMemberRecord: ...
+
+    @abstractmethod
     def delete_member(self, *, space_id: int, user_id: str, env: str) -> bool: ...
 
     @abstractmethod

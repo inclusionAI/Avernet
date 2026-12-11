@@ -70,6 +70,18 @@ class _Access:
         return self.roles.get(space_id)
 
 
+class _SpaceMembers:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.failure = False
+
+    def ensure_member(self, **kwargs: Any):
+        self.calls.append(kwargs)
+        if self.failure:
+            raise RuntimeError("space member provider unavailable")
+        return SimpleNamespace(user_id=kwargs["user_id"])
+
+
 class _Bots:
     def list_live_by_bot_id(self, bot_id: str):
         if bot_id == "scheduler_bot":
@@ -122,6 +134,7 @@ class _Repository:
         self.progress: list[TodoAutoImportProgressRecord] = []
         self.checkpoint_calls: list[TodoAutoImportCheckpoint] = []
         self.complete_scan_calls: list[dict[str, Any]] = []
+        self.checkpoint_failure = False
 
     def create_rule(self, **kwargs: Any) -> TodoAutoImportRuleRecord:
         rule = TodoAutoImportRuleRecord(
@@ -197,6 +210,8 @@ class _Repository:
         return updated
 
     def record_checkpoint(self, **kwargs: Any) -> TodoAutoImportProgressRecord:
+        if self.checkpoint_failure:
+            raise RuntimeError("checkpoint store unavailable")
         checkpoint = kwargs["checkpoint"]
         self.checkpoint_calls.append(checkpoint)
         progress = TodoAutoImportProgressRecord(
@@ -238,6 +253,7 @@ class _ProductCreation:
         if self.failure:
             raise RuntimeError("provider unavailable")
         executor = kwargs["executor"]
+        owner = kwargs["owner"]
         return TodoRecord(
             todo_id="todo_1",
             space_id=kwargs["space_id"],
@@ -252,18 +268,36 @@ class _ProductCreation:
             updated_at=NOW,
             template_id=executor.id,
             template_version_id=executor.revision_id,
+            owner_id=owner.user_id,
+            owner_name=owner.user_name,
         )
 
 
 def _service() -> tuple[TodoAutoImportService, _Repository, _Access, _ProductCreation]:
+    service, repository, access, todos, _members = _service_with_members()
+    return service, repository, access, todos
+
+
+def _service_with_members() -> tuple[
+    TodoAutoImportService, _Repository, _Access, _ProductCreation, _SpaceMembers
+]:
     repository = _Repository()
     access = _Access()
+    members = _SpaceMembers()
     todos = _ProductCreation()
     return (
-        TodoAutoImportService(repository, access, _Bots(), _BotTeams(), todos),
+        TodoAutoImportService(
+            repository,
+            access,
+            members,
+            _Bots(),
+            _BotTeams(),
+            todos,
+        ),
         repository,
         access,
         todos,
+        members,
     )
 
 
@@ -585,6 +619,242 @@ def test_any_rule_reader_can_create_with_rule_owned_scope() -> None:
                 user_name="Dima 负责人",
             ),
             "source": _source(import_mode="automatic"),
+        }
+    ]
+
+
+def test_auto_import_adds_dima_processor_as_plain_space_member() -> None:
+    service, _, _, _, members = _service_with_members()
+    rule = service.create_rule(
+        name="自动导入",
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+
+    result = service.process_item(
+        rule_id=rule.rule_id,
+        title="Imported task",
+        description="Created by an external Agent",
+        source=_source(),
+    )
+
+    assert result.status is TodoAutoImportProgressStatus.IMPORTED
+    assert members.calls == [
+        {
+            "space_id": 7,
+            "actor_id": "user_1",
+            "user_id": "user_2",
+            "user_name": "Dima 负责人",
+        }
+    ]
+
+
+def test_auto_import_adds_only_processor_and_never_participants() -> None:
+    service, _, _, _, members = _service_with_members()
+    rule = service.create_rule(
+        name="自动导入",
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+
+    result = service.process_item(
+        rule_id=rule.rule_id,
+        title="Imported task",
+        description="Created by an external Agent",
+        source=_source(
+            metadata={
+                "processor_id": "user_2",
+                "processor_name": "Dima 负责人",
+                "participants_json": '[{"user_id":"user_3","user_name":"参与者"}]',
+            }
+        ),
+    )
+
+    assert result.status is TodoAutoImportProgressStatus.IMPORTED
+    assert members.calls == [
+        {
+            "space_id": 7,
+            "actor_id": "user_1",
+            "user_id": "user_2",
+            "user_name": "Dima 负责人",
+        }
+    ]
+
+
+def test_auto_import_member_failure_does_not_block_process_item() -> None:
+    service, _, _, todos, members = _service_with_members()
+    members.failure = True
+    rule = service.create_rule(
+        name="自动导入",
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+
+    result = service.process_item(
+        rule_id=rule.rule_id,
+        title="Imported task",
+        description="Created by an external Agent",
+        source=_source(
+            metadata={
+                "processor_id": "external_owner",
+                "processor_name": "空间外负责人",
+            }
+        ),
+    )
+
+    assert result.status is TodoAutoImportProgressStatus.IMPORTED
+    assert result.todo_id == "todo_1"
+    assert len(todos.calls) == 1
+    assert members.calls == [
+        {
+            "space_id": 7,
+            "actor_id": "user_1",
+            "user_id": "external_owner",
+            "user_name": "空间外负责人",
+        }
+    ]
+
+
+def test_public_rule_todo_creation_does_not_provision_space_membership() -> None:
+    service, _, _, todos, members = _service_with_members()
+    rule = service.create_rule(
+        name="自动导入",
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+
+    service.create_todo_from_rule(
+        rule_id=rule.rule_id,
+        title="Imported task",
+        description="Created by an external Agent",
+        source=_source(
+            metadata={
+                "processor_id": "external_owner",
+                "processor_name": "空间外负责人",
+            }
+        ),
+    )
+
+    assert len(todos.calls) == 1
+    assert members.calls == []
+
+
+def test_process_item_duplicate_does_not_provision_space_membership() -> None:
+    service, _, _, todos, members = _service_with_members()
+    todos.duplicate = True
+    rule = service.create_rule(
+        name="自动导入",
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+
+    result = service.process_item(
+        rule_id=rule.rule_id,
+        title="Imported task",
+        description="Created by an external Agent",
+        source=_source(),
+    )
+
+    assert result.status is TodoAutoImportProgressStatus.DUPLICATE
+    assert members.calls == []
+
+
+def test_process_item_provisions_membership_before_checkpoint_failure() -> None:
+    service, repository, _, todos, members = _service_with_members()
+    repository.checkpoint_failure = True
+    rule = service.create_rule(
+        name="自动导入",
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+
+    with pytest.raises(RuntimeError, match="checkpoint store unavailable"):
+        service.process_item(
+            rule_id=rule.rule_id,
+            title="Imported task",
+            description="Created by an external Agent",
+            source=_source(),
+        )
+
+    assert len(todos.calls) == 1
+    assert members.calls == [
+        {
+            "space_id": 7,
+            "actor_id": "user_1",
+            "user_id": "user_2",
+            "user_name": "Dima 负责人",
+        }
+    ]
+
+    # Documented retry: source uniqueness returns the Todo already created by
+    # the failed checkpoints attempt; membership is not provisioned twice.
+    repository.checkpoint_failure = False
+    todos.duplicate = True
+    result = service.process_item(
+        rule_id=rule.rule_id,
+        title="Imported task",
+        description="Created by an external Agent",
+        source=_source(),
+    )
+
+    assert result.status is TodoAutoImportProgressStatus.DUPLICATE
+    assert len(members.calls) == 1
+
+
+def test_process_item_member_failure_still_records_import_checkpoint() -> None:
+    service, repository, _, todos, members = _service_with_members()
+    members.failure = True
+    rule = service.create_rule(
+        name="自动导入",
+        space_id=7,
+        actor_id="user_1",
+        source_container_ids=("W1",),
+        filter_text="all",
+        bot_id="team_1",
+        scheduler_bot_id="scheduler_bot",
+    )
+
+    result = service.process_item(
+        rule_id=rule.rule_id,
+        title="Imported task",
+        description="Prepared by the scheduler Bot",
+        source=_source(),
+    )
+
+    assert result.status is TodoAutoImportProgressStatus.IMPORTED
+    assert result.todo_id == "todo_1"
+    assert len(todos.calls) == 1
+    assert repository.checkpoint_calls == [_checkpoint()]
+    assert members.calls == [
+        {
+            "space_id": 7,
+            "actor_id": "user_1",
+            "user_id": "user_2",
+            "user_name": "Dima 负责人",
         }
     ]
 
