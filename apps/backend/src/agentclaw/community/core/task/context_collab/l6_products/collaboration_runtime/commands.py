@@ -30,8 +30,27 @@ def _active(state, task_id, attempt_id, actor):
     return task, dispatch, stage, current
 
 
+def _accepted(task):
+    return [
+        {
+            "condition": condition,
+            "passed": True,
+            "reason": "deterministic artifact evidence accepted",
+        }
+        for condition in task["spec"]["acceptance"]
+    ]
+
+
 def command(
-    state, actor, request_id, task_id, attempt_id, event, payload, *, evidence_valid=False
+    state,
+    actor,
+    request_id,
+    task_id,
+    attempt_id,
+    event,
+    payload,
+    *,
+    evidence_valid=False,
 ):
     if type(request_id) is not str or not 0 < len(request_id) <= 128:
         raise Invalid("task command requires bounded request_id")
@@ -100,6 +119,9 @@ def command(
         task["status"] = dispatch["status"] = stage["status"] = (
             "AWAITING_REVIEW" if task["spec"]["need_manual_review"] else "SUCCEEDED"
         )
+        stage["artifacts"] = deepcopy(task["artifacts"])
+        if task["status"] == "SUCCEEDED":
+            stage["acceptances"] = _accepted(task)
         result = {"accepted": True, "status": task["status"]}
     elif event == "report_error":
         if (
@@ -166,6 +188,8 @@ def approve(state, stage_id, review_id, actor):
     }:
         raise Conflict("review does not target an active review gate")
     task["status"] = stage["status"] = "SUCCEEDED"
+    stage["artifacts"] = deepcopy(task["artifacts"])
+    stage["acceptances"] = _accepted(task)
     state.dispatches[task["accepted_dispatch_id"]]["status"] = "SUCCEEDED"
     task["revision"] += 1
     result = {"stage_rollout_id": stage_id, "revision": state.collet["revision"] + 1}

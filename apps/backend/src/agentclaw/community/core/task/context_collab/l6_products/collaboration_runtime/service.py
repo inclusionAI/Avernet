@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from agentclaw.community.core.task.context_collab.collaboration import (
+    CollaborationArtifactReader,
     CollaborationHost,
     CandidateScopeBinding,
 )
@@ -24,6 +25,10 @@ from ...g1_secure_govern.candidate_scope import (
     PUBLIC_BINDING,
     snapshot_binding,
 )
+from ...l4_context_primitives.acceptance_result import (
+    AcceptanceResult,
+)
+from ...l4_context_primitives.artifact import Artifact, ArtifactContentText
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
 from ...l4_context_primitives.product_status import StatusEnum
 from ...l4_context_primitives.product_values import positive_id, text
@@ -95,6 +100,12 @@ def _status(mapping, value):
     return result
 
 
+def _stage_acceptances(values):
+    if type(values) is not list or any(type(value) is not dict for value in values):
+        raise Invalid("invalid persisted Stage acceptances")
+    return [AcceptanceResult(**value) for value in values]
+
+
 class UnavailableCollaborationHost:
     def __init__(self, reason="DSL host capabilities and scheduler are not installed"):
         self.reason = reason
@@ -117,11 +128,13 @@ class DslProductRuntime:
         *,
         settings_provider=None,
         candidate_scopes: CandidateScopePolicy | None = None,
+        artifact_reader: CollaborationArtifactReader | None = None,
     ):
         self.storage, self.host, self.settings = storage, host, settings
         self.settings_provider = settings_provider
         self.templates = TemplateRepository(storage)
         self.candidate_scopes = candidate_scopes or CandidateScopePolicy({})
+        self.artifact_reader = artifact_reader
         self.worker = CollaborationWorker(
             storage, host, candidate_scopes=self.candidate_scopes
         )
@@ -631,6 +644,28 @@ class DslProductRuntime:
         runtime_event("dsl.collet.activated", collet_id=identity)
         return CollaborationCollet(identity, content, "RUNNING", profile_id)
 
+    def _stage_artifacts(self, collet_id, references):
+        if self.artifact_reader is None:
+            return []
+        if type(references) is not list:
+            raise Invalid("invalid persisted Stage artifacts")
+        result = []
+        for reference in references:
+            if (
+                type(reference) is not dict
+                or type(reference.get("artifact_id")) is not str
+            ):
+                raise Invalid("invalid persisted Stage artifact reference")
+            record = self.artifact_reader.get(reference["artifact_id"], collet_id)
+            result.append(
+                Artifact(
+                    "text",
+                    record["name"],
+                    ArtifactContentText(record["content"]),
+                )
+            )
+        return result
+
     async def query(self, collet_id, all_rollout):
         if type(all_rollout) is not bool:
             raise Invalid("all_rollout must be boolean")
@@ -660,10 +695,10 @@ class DslProductRuntime:
                         status=_status(_STAGE_STATUS, stage["status"]),
                         assignee_type=stage["assignee_type"],
                         assignee_uuid=stage["assignee_uuid"],
-                        input=task["spec"]["objective"],
+                        input=stage["input"],
                         session_id=stage["session_id"],
-                        artifacts=[],
-                        acceptances=[],
+                        artifacts=self._stage_artifacts(collet_id, stage["artifacts"]),
+                        acceptances=_stage_acceptances(stage["acceptances"]),
                         error_msg=next(
                             (
                                 attempt.get("error", "")

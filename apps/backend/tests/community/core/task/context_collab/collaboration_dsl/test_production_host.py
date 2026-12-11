@@ -89,6 +89,24 @@ async def test_three_system_modes_complete_with_native_host_sql_and_http(
 
 
 @pytest.mark.asyncio
+async def test_query_receives_persisted_stage_evidence(production):
+    h = production
+    collet = await create(h, inline('single(candidates=["bot-a"])'))
+    d = active(h, collet)
+    artifact = await upload(h, collet, d, "bot-a")
+    await report(h, collet, d, "bot-a", "report_final", {"artifacts": [artifact]})
+
+    rollout = (await h.facade.query_collet_rollout(collet.id, False))[0]
+    stage = rollout.stages[0]
+
+    assert stage.input == "成语接龙\n候选 1/1：独立探索并保留本候选证据。"
+    assert [acceptance.passed for acceptance in stage.acceptances] == [True]
+    assert [(a.name, a.content.text) for a in stage.artifacts] == [
+        ("result.md", "一心一意 → 意气风发")
+    ]
+
+
+@pytest.mark.asyncio
 async def test_actual_shared_group_and_attributed_member_evidence(production):
     h = production
     collet = await create(

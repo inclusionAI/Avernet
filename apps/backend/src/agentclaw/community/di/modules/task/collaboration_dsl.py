@@ -125,6 +125,9 @@ class CollaborationDslModule(Module):
             if injector.binder.has_explicit_binding_for(CollaborationHost)
             else UnavailableCollaborationHost()
         )
+        from .collaboration_host import HostJournal
+
+        artifact_journal = injector.get(HostJournal)
         return DslProductRuntime(
             CollaborationStorage(db, authorization),
             host,
@@ -135,6 +138,7 @@ class CollaborationDslModule(Module):
                 if injector.binder.has_explicit_binding_for(CandidateScopePolicy)
                 else CandidateScopePolicy({})
             ),
+            artifact_reader=artifact_journal.artifacts,
         )
 
     @singleton

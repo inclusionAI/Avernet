@@ -251,6 +251,10 @@ def stage_method(state, key, record):
                 "assignee_type": "",
                 "assignee_uuid": "",
                 "session_id": "",
+                "input": "",
+                "acceptances": [],
+                "artifacts": [],
+                "error_msg": "",
             }
             stage["id"] = state.allocate_stage(stage)
             state.stages.append(stage)
@@ -314,7 +318,9 @@ def new_task(state, stage, spec, predecessor=None):
         "proposal": None,
     }
     state.tasks[identity] = task
-    stage["active_task_id"], stage["status"] = identity, "RUNNING"
+    stage["active_task_id"], stage["input"] = identity, task["spec"]["objective"]
+    stage["status"] = "RUNNING"
+    stage["acceptances"], stage["artifacts"] = [], []
     # A Stage row records the frozen task coordinator and, for group work, the
     # already-created shared session. Direct single-Bot session routes are
     # attached by the worker only after a real provider result returns.
