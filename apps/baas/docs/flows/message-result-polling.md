@@ -9,6 +9,10 @@ which resolves the stored run and delegates to the transport-neutral
 engine client directly.
 An absent run still produces HTTP 404; a key-prefix mismatch still produces a
 business error with `data: null`.
+An idempotent duplicate delivery (`message_id` already stored) returns the
+stored session only when it is a nonblank string. A stored `FAILED` run
+without a usable session returns the routers' existing `Session not exist`
+business error instead of a success with an empty `session_id`.
 
 When `data` is present, `data.error_code` is always included by the new
 polling handler:
