@@ -1,0 +1,19 @@
+apps/bcs/scripts/e2e-test/stories_provider_collaboration.sh
+  s_447b7b53283788::t_2cbc84bc770f41 158-162,168-173,178,181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3e2eace4c6634dea937eb7ac3c8c1579445f8900",
+  "prompts": {},
+  "sessions": {
+    "s_447b7b53283788": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258d8-3995-7ec1-8b99-c92c6ea12bcf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}
