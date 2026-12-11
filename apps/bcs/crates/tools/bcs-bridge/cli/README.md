@@ -385,9 +385,13 @@ gate (Claude Code 2.1.199) is selected and pinned with `--engine-version`. When
 no usable build exists the turn fails immediately with
 `engine_unavailable: missing Claude Code <pinned> …; installed: …` instead of
 waiting out the init handshake. A launcher that cannot report its versions is
-not probed and keeps the previous behavior; the outcome is cached per process
-keyed by the launcher path, its mtime and `CFUSE_CC_VERSION`, so a per-turn
-spawn does not repeat the probe.
+not probed and keeps the previous behavior. Installed builds are listed under
+the turn's `HOME` (the engine is spawned with it), falling back to the bridge
+process home. A resolved outcome is cached per process keyed by the launcher
+path, its mtime, the engine tree and `CFUSE_CC_VERSION`, so a per-turn spawn
+does not repeat the probe; a failed probe is not cached, so installing the
+missing build is picked up by the next turn instead of repeating
+`engine_unavailable` until the bridge restarts.
 
 Init failures now carry the cause as their code prefix, and the offending first
 stdout line is included as a bounded (512-byte) excerpt with ANSI styling

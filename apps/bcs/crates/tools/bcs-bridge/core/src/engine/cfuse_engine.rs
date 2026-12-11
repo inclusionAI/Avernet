@@ -14,9 +14,11 @@
 //! `builtin-engine-versions --json` (or a plain `claude` binary) is not
 //! probed at all and keeps the pre-probe behavior.
 //!
-//! The probe costs one short subprocess, so its outcome is cached per process,
-//! keyed by the engine binary path + mtime + the effective `CFUSE_CC_VERSION`:
-//! `run_turn` spawns on every turn and must not pay for the probe twice.
+//! The probe costs one short subprocess, so a resolved outcome is cached per
+//! process, keyed by the engine binary path + mtime + the engine tree + the
+//! effective `CFUSE_CC_VERSION`: `run_turn` spawns on every turn and must not
+//! pay for the probe twice. Failures are not cached — a build installed while
+//! the bridge runs is picked up by the next turn.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -57,12 +59,37 @@ static CACHE: OnceLock<Mutex<std::collections::HashMap<String, Result<Probe, Str
 /// `Ok(Probe::Skip)` means "keep the pre-probe behavior"; `Err` is a
 /// fail-fast `engine_unavailable` message (no usable build, so spawning would
 /// only burn the handshake timeout).
+///
+/// Only the success has to be remembered: the per-turn spawn must not re-probe.
+/// A failure is deliberately **not** cached, so installing the missing build
+/// during this process's lifetime is picked up by the next turn instead of
+/// repeating `engine_unavailable` until a restart.
 pub(super) async fn probe(bin: &Path, env: &[(String, String)]) -> Result<Probe, String> {
+    probe_in(bin, env, engine_dir(env).as_deref(), PROBE_TIMEOUT).await
+}
+
+/// Launcher engine tree: the `HOME` the engine is spawned with wins (the turn
+/// env carries it), the bridge's own home is the fallback. `None` when neither
+/// resolves, in which case no installed build can be listed.
+fn engine_dir(env: &[(String, String)]) -> Option<PathBuf> {
+    let home = env_value(env, "HOME").map(PathBuf::from).or_else(dirs::home_dir)?;
+    Some(home.join(ENGINE_DIR))
+}
+
+/// [`probe`] with the engine tree and the version-query deadline injected, so a
+/// test can point at a temporary tree and a cooperating launcher stub instead
+/// of the developer's real installation.
+async fn probe_in(
+    bin: &Path,
+    env: &[(String, String)],
+    engine_dir: Option<&Path>,
+    timeout: Duration,
+) -> Result<Probe, String> {
     if !is_launcher(bin) {
         return Ok(Probe::Skip);
     }
     let override_version = env_value(env, VERSION_ENV);
-    let key = cache_key(bin, override_version.as_deref());
+    let key = cache_key(bin, engine_dir, override_version.as_deref());
     if let Some(cached) = cache()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -70,11 +97,7 @@ pub(super) async fn probe(bin: &Path, env: &[(String, String)]) -> Result<Probe,
     {
         return cached.clone();
     }
-    let result = probe_fresh(bin, env, override_version.as_deref()).await;
-    // Only a resolved outcome is cached: the missing build can be installed
-    // while this process keeps running, and a cached failure would outlive its
-    // cause — every later turn would keep reporting `engine_unavailable` until
-    // the bridge was restarted.
+    let result = probe_fresh(bin, env, engine_dir, override_version.as_deref(), timeout).await;
     if result.is_ok() {
         cache()
             .lock()
@@ -89,15 +112,17 @@ fn cache() -> &'static Mutex<std::collections::HashMap<String, Result<Probe, Str
 }
 
 /// Cache identity: the binary (path + mtime, so an upgraded launcher re-probes)
-/// plus the effective version override, which decides the answer on its own.
-fn cache_key(bin: &Path, override_version: Option<&str>) -> String {
+/// plus the engine tree and the effective version override, which decide the
+/// answer on their own.
+fn cache_key(bin: &Path, engine_dir: Option<&Path>, override_version: Option<&str>) -> String {
     let mtime = std::fs::metadata(bin)
         .and_then(|metadata| metadata.modified())
         .ok()
         .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|age| age.as_nanos())
         .unwrap_or(0);
-    format!("{}\u{1}{mtime}\u{1}{}", bin.display(), override_version.unwrap_or(""))
+    let engine_dir = engine_dir.map(|dir| dir.display().to_string()).unwrap_or_default();
+    format!("{}\u{1}{mtime}\u{1}{engine_dir}\u{1}{}", bin.display(), override_version.unwrap_or(""))
 }
 
 /// Only the launcher exposes these version facts; a plain engine binary is
@@ -111,9 +136,11 @@ fn is_launcher(bin: &Path) -> bool {
 async fn probe_fresh(
     bin: &Path,
     env: &[(String, String)],
+    engine_dir: Option<&Path>,
     override_version: Option<&str>,
+    timeout: Duration,
 ) -> Result<Probe, String> {
-    let Some(pinned) = builtin_cc_version(bin, env).await else {
+    let Some(pinned) = builtin_cc_version(bin, env, timeout).await else {
         tracing::debug!(
             target: "bcs_bridge_core::engine",
             launcher = %bin.display(),
@@ -121,7 +148,7 @@ async fn probe_fresh(
         );
         return Ok(Probe::Skip);
     };
-    let installed = installed_cc_versions(env);
+    let installed = installed_cc_versions(engine_dir);
     let selected = select(&pinned, &installed, override_version);
     match &selected {
         Ok(Probe::Use { version, pin_on_argv }) => tracing::debug!(
@@ -144,7 +171,11 @@ async fn probe_fresh(
 ///
 /// `None` means the launcher does not expose the fact (older build, foreign
 /// binary, non-zero exit, malformed JSON): callers degrade to spawning blindly.
-async fn builtin_cc_version(bin: &Path, env: &[(String, String)]) -> Option<String> {
+async fn builtin_cc_version(
+    bin: &Path,
+    env: &[(String, String)],
+    timeout: Duration,
+) -> Option<String> {
     let mut command = tokio::process::Command::new(bin);
     command
         .arg("builtin-engine-versions")
@@ -156,7 +187,7 @@ async fn builtin_cc_version(bin: &Path, env: &[(String, String)]) -> Option<Stri
     for (key, value) in env {
         command.env(key, value);
     }
-    let output = tokio::time::timeout(PROBE_TIMEOUT, command.output()).await.ok()?.ok()?;
+    let output = tokio::time::timeout(timeout, command.output()).await.ok()?.ok()?;
     if !output.status.success() {
         return None;
     }
@@ -169,16 +200,8 @@ async fn builtin_cc_version(bin: &Path, env: &[(String, String)]) -> Option<Stri
 }
 
 /// Installed Claude Code builds, as named in the launcher engine tree.
-///
-/// The tree lives under `$HOME`, and the launcher runs with the turn's env, so
-/// the turn override wins over this process's own home — otherwise a turn that
-/// pins `HOME` would be judged against a different tree than it runs with.
-fn installed_cc_versions(env: &[(String, String)]) -> Vec<String> {
-    env_value(env, "HOME")
-        .map(PathBuf::from)
-        .or_else(dirs::home_dir)
-        .map(|home| installed_in(&home.join(ENGINE_DIR)))
-        .unwrap_or_default()
+fn installed_cc_versions(engine_dir: Option<&Path>) -> Vec<String> {
+    engine_dir.map(installed_in).unwrap_or_default()
 }
 
 fn installed_in(dir: &Path) -> Vec<String> {
@@ -346,15 +369,285 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failed_probe_is_re_probed_after_the_engine_is_installed() {
+    async fn non_launcher_binaries_are_not_probed() {
+        assert_eq!(probe(Path::new("/usr/bin/claude"), &[]).await, Ok(Probe::Skip));
+        assert_eq!(probe(Path::new("/"), &[]).await, Ok(Probe::Skip));
+    }
+
+    #[test]
+    fn is_launcher_matches_the_launcher_name_case_insensitively() {
+        assert!(is_launcher(Path::new("/usr/local/bin/cfuse")));
+        assert!(is_launcher(Path::new("/opt/bin/CFUSE")));
+        assert!(is_launcher(Path::new("/opt/bin/Cfuse-cc")));
+        assert!(is_launcher(Path::new("cfuse_cc")));
+        assert!(!is_launcher(Path::new("/usr/local/bin/claude")));
+        assert!(!is_launcher(Path::new("/usr/local/bin/pre-cfuse")));
+        assert!(!is_launcher(Path::new(".")));
+    }
+
+    #[test]
+    fn version_labels_ignore_a_v_prefix_and_a_suffix() {
+        assert_eq!(parse_version("v2.1.293"), Some(semver::Version::new(2, 1, 293)));
+        assert_eq!(parse_version("v2.1.293+meta"), Some(semver::Version::new(2, 1, 293)));
+        assert_eq!(parse_version(" 2.1.293 "), Some(semver::Version::new(2, 1, 293)));
+        assert_eq!(parse_version("vv2.1.293"), None);
+        assert_eq!(parse_version("."), None);
+    }
+
+    #[test]
+    fn version_override_is_read_from_the_turn_env_without_blank_values() {
+        let pinned = [("CFUSE_CC_VERSION".to_owned(), " 2.1.293 ".to_owned())];
+        assert_eq!(env_value(&pinned, VERSION_ENV).as_deref(), Some("2.1.293"));
+        // A blank value in the turn env never falls back to the bridge's own
+        // environment: it is simply no override.
+        let blank = [("CFUSE_CC_VERSION".to_owned(), "   ".to_owned())];
+        assert_eq!(env_value(&blank, VERSION_ENV), None);
+        assert_eq!(env_value(&[], "BCS_UNSET_PROBE_KEY"), None);
+    }
+
+    #[test]
+    fn a_long_installed_list_is_truncated_in_the_error() {
+        let installed: Vec<String> = (0..14).map(|step| format!("2.1.{}", 199 + step)).collect();
+        let error = select("2.1.199", &installed, Some("2.1.100")).err().unwrap();
+        assert!(error.contains("2.1.210, …"), "{error}");
+        assert!(!error.contains("2.1.211"), "list must stop at the cap: {error}");
+        assert!(error.contains("(CFUSE_CC_VERSION=2.1.100 is below the protocol gate)"), "{error}");
+    }
+
+    /// Directory holding every launcher stub of this test process.
+    #[cfg(unix)]
+    fn stub_dir() -> &'static Path {
+        static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+        DIR.get_or_init(|| tempfile::tempdir().unwrap()).path()
+    }
+
+    /// A launcher stub named `name` (so it passes [`is_launcher`]): `body` runs
+    /// with `$1 = builtin-engine-versions`.
+    ///
+    /// The stub is created outside the test's own temp dir and executed once
+    /// before the test relies on it: a file that was just written can fail
+    /// `exec` with `ETXTBSY` while a concurrently forked test child still holds
+    /// an inherited descriptor, and the probe would read that as "the launcher
+    /// cannot report its versions". The warm-up is killed at once (the failure
+    /// mode is decided by `exec`, not by the body), so a test whose stub records
+    /// its invocations must drop that record before it asserts on it.
+    #[cfg(unix)]
+    fn launcher_stub(name: &str, body: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
 
+        let path = stub_dir().join(name);
+        let staging = stub_dir().join(format!("{name}.staging"));
+        std::fs::write(&staging, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::rename(&staging, &path).unwrap();
+        for _ in 0..1000 {
+            let warm_up = std::process::Command::new(&path)
+                .arg("builtin-engine-versions")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+            match warm_up {
+                Ok(mut child) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return path;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    panic!("launcher stub {} is missing: {error}", path.display())
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(2)),
+            }
+        }
+        panic!("launcher stub stayed busy: {}", path.display());
+    }
+
+    /// An engine tree holding one directory per installed build. It is created
+    /// even when empty so the probe sees "no build installed", not "no tree".
+    #[cfg(unix)]
+    fn engine_tree(dir: &Path, versions: &[&str]) -> PathBuf {
+        let root = dir.join(ENGINE_DIR);
+        std::fs::create_dir_all(&root).unwrap();
+        for version in versions {
+            std::fs::create_dir_all(root.join(version)).unwrap();
+        }
+        root
+    }
+
+    #[cfg(unix)]
+    fn json_body(key: &str, version: &str) -> String {
+        format!("echo '{{\"{key}\":\"{version}\"}}'")
+    }
+
+    #[test]
+    fn the_engine_tree_follows_the_turn_home_before_the_bridge_home() {
+        // The engine is spawned with the turn env, so its HOME decides.
+        let turn_home = [("HOME".to_owned(), " /srv/agent ".to_owned())];
+        assert_eq!(engine_dir(&turn_home), Some(PathBuf::from("/srv/agent").join(ENGINE_DIR)));
+        // Otherwise the bridge's own home is the fallback (`None` if unset).
+        assert_eq!(engine_dir(&[]), dirs::home_dir().map(|home| home.join(ENGINE_DIR)));
+        // A blank HOME is no HOME at all, exactly like the version override.
+        let blank = [("HOME".to_owned(), "   ".to_owned())];
+        assert_eq!(engine_dir(&blank), dirs::home_dir().map(|home| home.join(ENGINE_DIR)));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probe_resolves_the_engine_tree_through_the_turn_home() {
         let dir = tempfile::tempdir().unwrap();
-        let bin = dir.path().join("cfuse-fake");
-        std::fs::write(&bin, "#!/bin/sh\nprintf '{\"cc\":\"2.1.199\"}'\n").unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
         let home = dir.path().join("home");
-        std::fs::create_dir_all(&home).unwrap();
+        let tree = home.join(ENGINE_DIR);
+        std::fs::create_dir_all(tree.join("2.1.293")).unwrap();
+        let bin = launcher_stub("cfuse-turn-home", &json_body("cc", "2.1.199"));
+        let env = [("HOME".to_owned(), home.display().to_string())];
+        // The pinned build is not installed under that home, the newer one is.
+        assert_eq!(
+            probe(&bin, &env).await,
+            Ok(Probe::Use { version: "2.1.293".into(), pin_on_argv: true })
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probe_keeps_the_pinned_build_that_is_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = launcher_stub("cfuse-pinned", &json_body("cc", "2.1.199"));
+        let tree = engine_tree(dir.path(), &["2.1.199", "2.1.293"]);
+        assert_eq!(
+            probe_in(&bin, &[], Some(&tree), PROBE_TIMEOUT).await,
+            Ok(Probe::Use { version: "2.1.199".into(), pin_on_argv: false })
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probe_pins_the_newest_compatible_build_the_launcher_lacks() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = launcher_stub("cfuse-newest", &json_body("cc", "2.1.199"));
+        let tree = engine_tree(dir.path(), &["2.1.180", "2.1.293", "2.1.258"]);
+        assert_eq!(
+            probe_in(&bin, &[], Some(&tree), PROBE_TIMEOUT).await,
+            Ok(Probe::Use { version: "2.1.293".into(), pin_on_argv: true })
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probe_reads_every_version_key_the_launcher_may_use() {
+        for key in ["cc", "claude_code", "claude"] {
+            let dir = tempfile::tempdir().unwrap();
+            let bin = launcher_stub(&format!("cfuse-key-{key}"), &json_body(key, "2.1.293"));
+            let tree = engine_tree(dir.path(), &["2.1.293"]);
+            assert_eq!(
+                probe_in(&bin, &[], Some(&tree), PROBE_TIMEOUT).await,
+                Ok(Probe::Use { version: "2.1.293".into(), pin_on_argv: false }),
+                "{key}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probe_degrades_to_the_pre_probe_behavior_when_the_launcher_is_silent() {
+        let dir = tempfile::tempdir().unwrap();
+        let tree = engine_tree(dir.path(), &["2.1.199"]);
+        for (step, body) in [
+            "exit 3",
+            "echo not-json",
+            "echo '{}'",
+            "echo '{\"cc\":\"\"}'",
+            "echo '{\"cc\":\"   \"}'",
+            "echo '{\"ccx\":\"2.1.199\"}'",
+            "echo '{\"cc\":199}'",
+        ].into_iter().enumerate() {
+            let bin = launcher_stub(&format!("cfuse-silent-{step}"), body);
+            assert_eq!(
+                probe_in(&bin, &[], Some(&tree), PROBE_TIMEOUT).await,
+                Ok(Probe::Skip),
+                "{body}"
+            );
+        }
+        // A launcher path that does not exist cannot be probed either.
+        let missing = dir.path().join("cfuse-missing");
+        assert_eq!(probe_in(&missing, &[], Some(&tree), PROBE_TIMEOUT).await, Ok(Probe::Skip));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probe_times_out_instead_of_waiting_for_a_launcher_that_never_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = launcher_stub("cfuse-slow", "sleep 5");
+        let tree = engine_tree(dir.path(), &["2.1.199"]);
+        let started = std::time::Instant::now();
+        assert_eq!(
+            probe_in(&bin, &[], Some(&tree), Duration::from_millis(100)).await,
+            Ok(Probe::Skip)
+        );
+        assert!(started.elapsed() < Duration::from_secs(2), "the probe must not block the turn");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probe_fails_fast_when_no_usable_build_is_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = launcher_stub("cfuse-empty", &json_body("cc", "2.1.199"));
+        let empty = engine_tree(dir.path(), &[]);
+        let error = probe_in(&bin, &[], Some(&empty), PROBE_TIMEOUT).await.unwrap_err();
+        assert!(error.starts_with("engine_unavailable: missing Claude Code 2.1.199"), "{error}");
+        assert!(error.contains("installed: none"), "{error}");
+        // An unresolvable engine tree is the same empty tree.
+        let error = probe_in(&bin, &[], None, PROBE_TIMEOUT).await.unwrap_err();
+        assert!(error.contains("installed: none"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probe_honors_the_turn_environment_override() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = launcher_stub("cfuse-override", &json_body("cc", "2.1.199"));
+        let tree = engine_tree(dir.path(), &["2.1.199"]);
+        let override_ok = [("CFUSE_CC_VERSION".to_owned(), "2.1.293".to_owned())];
+        assert_eq!(
+            probe_in(&bin, &override_ok, Some(&tree), PROBE_TIMEOUT).await,
+            Ok(Probe::Use { version: "2.1.293".into(), pin_on_argv: false })
+        );
+        let override_low = [("CFUSE_CC_VERSION".to_owned(), "2.1.100".to_owned())];
+        let error = probe_in(&bin, &override_low, Some(&tree), PROBE_TIMEOUT).await.unwrap_err();
+        assert!(error.contains("CFUSE_CC_VERSION=2.1.100 is below the protocol gate"), "{error}");
+        let override_junk = [("CFUSE_CC_VERSION".to_owned(), "latest".to_owned())];
+        assert_eq!(
+            probe_in(&bin, &override_junk, Some(&tree), PROBE_TIMEOUT).await,
+            Ok(Probe::Skip)
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probe_spawns_the_launcher_once_per_cache_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let calls = dir.path().join("calls");
+        let body = format!("echo call >> {}; echo '{{\"cc\":\"2.1.199\"}}'", calls.display());
+        let bin = launcher_stub("cfuse-count", &body);
+        // The warm-up already ran the stub once; start counting from the probe.
+        let _ = std::fs::remove_file(&calls);
+        let tree = engine_tree(dir.path(), &["2.1.199"]);
+        for _ in 0..3 {
+            assert_eq!(
+                probe_in(&bin, &[], Some(&tree), PROBE_TIMEOUT).await,
+                Ok(Probe::Use { version: "2.1.199".into(), pin_on_argv: false })
+            );
+        }
+        let spawned = std::fs::read_to_string(&calls).unwrap();
+        assert_eq!(spawned.lines().count(), 1, "the per-turn spawn must reuse the probe: {spawned}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_failed_probe_is_re_probed_after_the_engine_is_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = launcher_stub("cfuse-reprobe", &json_body("cc", "2.1.199"));
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(home.join(ENGINE_DIR)).unwrap();
         let env = vec![("HOME".to_owned(), home.to_string_lossy().into_owned())];
 
         // Nothing installed yet: the probe fails and must not be cached, so the
@@ -368,8 +661,27 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[tokio::test]
-    async fn non_launcher_binaries_are_not_probed() {
-        assert_eq!(probe(Path::new("/usr/bin/claude"), &[]).await, Ok(Probe::Skip));
+    async fn a_failed_probe_is_retried_so_a_late_install_is_picked_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let calls = dir.path().join("calls");
+        let body = format!("echo call >> {}; echo '{{\"cc\":\"2.1.199\"}}'", calls.display());
+        let bin = launcher_stub("cfuse-late", &body);
+        let _ = std::fs::remove_file(&calls);
+        let tree = engine_tree(dir.path(), &[]);
+        let error = probe_in(&bin, &[], Some(&tree), PROBE_TIMEOUT).await.unwrap_err();
+        assert!(error.contains("installed: none"), "{error}");
+        // The build is installed while the process lives: the same cache key
+        // must probe again rather than repeat the stale failure.
+        std::fs::create_dir_all(tree.join("2.1.199")).unwrap();
+        assert_eq!(
+            probe_in(&bin, &[], Some(&tree), PROBE_TIMEOUT).await,
+            Ok(Probe::Use { version: "2.1.199".into(), pin_on_argv: false })
+        );
+        // Two probes ran; the successful one is cached afterwards.
+        assert_eq!(std::fs::read_to_string(&calls).unwrap().lines().count(), 2);
+        assert!(probe_in(&bin, &[], Some(&tree), PROBE_TIMEOUT).await.is_ok());
+        assert_eq!(std::fs::read_to_string(&calls).unwrap().lines().count(), 2);
     }
 }

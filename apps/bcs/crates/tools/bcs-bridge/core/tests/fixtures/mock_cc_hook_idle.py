@@ -35,6 +35,21 @@ if case == "init_non_json_token":
     print("engine install failed: sk-ant-secret-value-that-must-not-leak", flush=True)
     time.sleep(60)
     sys.exit(0)
+if case == "init_non_json_long":
+    # A banner longer than the diagnostic bound: the excerpt must be cut and the
+    # cut must be visible.
+    print("launcher banner: engine build 2.1.199 not installed, retrying download " * 20, flush=True)
+    time.sleep(60)
+    sys.exit(0)
+if case == "init_stdout_closed":
+    # The launcher exits before writing any frame at all: the handshake reads
+    # EOF, which is its own class rather than a non-JSON banner.
+    sys.exit(0)
+if case == "init_frame_before_reject":
+    # A non-init frame may precede the response; only the response decides.
+    emit("system", subtype="session_state_changed", state="running")
+    emit("control_response", response=dict(subtype="error", request_id=init["request_id"], error="unsupported"))
+    sys.exit(0)
 if case in ("observe_init_failure", "observe_init_timeout"):
     if init["type"] == "user":
         emit("system", subtype="init")

@@ -324,3 +324,30 @@ async fn concurrent_producer_consumer_preserve_final_and_accounting() {
     handle.release_delivery();
     assert!(registry.get("concurrent").unwrap().matches("fp"));
 }
+
+/// The terminal engine log line can only name the failure class if the code
+/// survives extraction; a message without a code must not be mistaken for one.
+#[test]
+fn protocol_failure_codes_are_recognized_for_terminal_logging() {
+    let code = |message: &str| error_code(&TurnError::Protocol(message.to_owned())).to_owned();
+    assert_eq!(code("non_json_stdout: first stdout line is not JSON"), "non_json_stdout");
+    assert_eq!(code("version_too_low"), "version_too_low");
+    assert_eq!(code("timeout: no init response within 30s"), "timeout");
+    // A message that is not code-shaped, or is only a prefix of one, has no code.
+    assert_eq!(code("missing Claude Code 2.1.199"), "-");
+    assert_eq!(code("Non_Json_Stdout: upper case is not a code"), "-");
+    assert_eq!(code(""), "-");
+    assert_eq!(code(&"x".repeat(41)), "-");
+    assert_eq!(code(&format!("{}: at the length bound", "y".repeat(40))), "y".repeat(40));
+    // Classification is limited to protocol failures: the other variants carry
+    // their own display text and must not be parsed for a code.
+    for error in [
+        TurnError::Aborted,
+        TurnError::EngineExited("engine exited".into()),
+        TurnError::SessionStorage("io".into()),
+        TurnError::Io(std::io::Error::other("io")),
+        TurnError::Spawn(std::io::Error::other("spawn")),
+    ] {
+        assert_eq!(error_code(&error), "-", "{error}");
+    }
+}
