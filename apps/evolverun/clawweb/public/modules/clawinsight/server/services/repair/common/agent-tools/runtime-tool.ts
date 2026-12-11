@@ -1,3 +1,4 @@
+import { buildMcpSchemaCommand, mcpSchemaResult } from "./mcp-schema.js";
 import { posix as posixPath } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { AgentPlanAction, AgentRuntimeInspectInput, AgentToolContext } from "./contracts.js";
@@ -83,6 +84,8 @@ export function buildAgentRuntimeCommand(request: AgentRuntimeInspectInput, fram
     ? "\\( -path '*/.openclaw/agents/*/sessions' -o -path '*/.claude/projects' \\) -prune -o " : '';
   const prelude = (path: string) => `${resolvedPathPrelude(path)} ${historyGuard}`;
   switch (request.operation) {
+    case "mcp_schema":
+      return buildMcpSchemaCommand(request);
     case "fs_list": {
       const path = safePath(request.path);
       const maxEntries = integer(request.maxEntries, 200, 1, 500, "maxEntries");
@@ -257,6 +260,11 @@ export class AgentRuntimeTool {
       return redactEngineResult(await this.trajectory.read({ target: context.target, sessionKey: request.sessionKey, offset, limit, traceId: request.traceId }));
     }
     if (request.operation === "engine_read") return this.engine(context, request.request, false);
+    if (request.operation === "mcp_schema") {
+      if (context.target.activeEngine === "teclaw") throw new AgentToolError(422, "mcp_schema_unavailable", "当前引擎未提供 mcporter 元信息读取");
+      const result = await this.execute(context, request.operation, buildAgentRuntimeCommand(request), []);
+      return mcpSchemaResult(request, result);
+    }
     const requestFields = request as AgentRuntimeInspectInput & { path?: unknown };
     const requestLocators = STRUCTURED_FILESYSTEM_OPERATIONS.has(request.operation)
       ? evidenceLocatorsFromText(typeof requestFields.path === "string" ? requestFields.path : "")

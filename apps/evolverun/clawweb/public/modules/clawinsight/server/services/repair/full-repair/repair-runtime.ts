@@ -3048,7 +3048,7 @@ export class RepairTaskService {
         ocbApply: [...WRITE_OCB_OPERATIONS],
         runtimeRead: [
           ...(this.deps.runtimeTool.hasTrajectories ? ["trajectory_read"] : []),
-          "engine_read", "fs_list", "fs_find", "fs_stat", "fs_read", "fs_search", "process_list", "port_list", "http_get",
+          "engine_read", "mcp_schema", "fs_list", "fs_find", "fs_stat", "fs_read", "fs_search", "process_list", "port_list", "http_get",
           ...(config.diagnosticMode === "deep" ? ["shell_exec"] : []),
         ],
         applyAction: context.phase === "repair_apply",
