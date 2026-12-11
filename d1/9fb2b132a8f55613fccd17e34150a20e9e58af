@@ -1,0 +1,43 @@
+CLAUDE.md
+  s_e3202bbe242224::t_c78ebf71e908fd 15-18
+tests/ci/test_check_agent_docs.py
+  s_e3202bbe242224::t_9d727082692acd 1-117
+scripts/check_agent_docs.py
+  s_e3202bbe242224::t_1dfb7c4a457e01 39-44
+  s_f349cc2d5f1f23::t_7d23dc2c4ae07b 50-56
+devops/hook/pre_push.sh
+  s_e3202bbe242224::t_a51cf8a669981d 122-129
+docs/arch/ci.enforce.md
+  s_e3202bbe242224::t_6f56b0806c22a7 303-311
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d19fb2b132a8f55613fccd17e34150a20e9e58af",
+  "prompts": {},
+  "sessions": {
+    "s_e3202bbe242224": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "0b10eb91-2f4e-49e4-b48a-fb3a6ca5fc6c",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_f349cc2d5f1f23": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_f349cc2d5f1f23",
+        "model": "unknown"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1dfb7c4a457e01": 1,
+    "t_6f56b0806c22a7": 1,
+    "t_9d727082692acd": 1,
+    "t_a51cf8a669981d": 1,
+    "t_c78ebf71e908fd": 1
+  }
+}

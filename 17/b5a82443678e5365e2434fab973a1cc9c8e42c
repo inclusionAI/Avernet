@@ -1,0 +1,23 @@
+src/ecb/tests/knowledge_system/document_card/test_config.py
+  s_a8b0bd5af6e201::t_4400e2abca0a1f 271
+src/ecb/tests/knowledge_system/knowledge_extraction/test_llm_client.py
+  s_a8b0bd5af6e201::t_0352c26e7d8791 643
+src/ecb/ecb/infrastructure/knowledge_system/knowledge_extraction/config.py
+  s_a8b0bd5af6e201::t_103665fccbf9ea 118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "17b5a82443678e5365e2434fab973a1cc9c8e42c",
+  "prompts": {},
+  "sessions": {
+    "s_a8b0bd5af6e201": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "116729e9-4c80-4cb3-bd71-241e06ac70a0",
+        "model": "codefuse_official_channel/GLM-5.3:glink_domestic"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    }
+  }
+}

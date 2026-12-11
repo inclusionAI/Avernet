@@ -1,0 +1,30 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/diagnosis-page-recovery-summary.md
+  h_0cbcb3d8ebfa69 20-21
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/DiagnosisRecord.tsx
+  h_0cbcb3d8ebfa69 2,47-48,52-53,55-56
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/MonitoringPanel.tsx
+  h_0cbcb3d8ebfa69 145
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/RecoveryProgress.tsx
+  h_0cbcb3d8ebfa69 2,4-9
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/__tests__/MonitoringPanel.test.tsx
+  h_0cbcb3d8ebfa69 89,99,128,131,134-135,138,161,163-171
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/__tests__/RecoveryProgress.test.tsx
+  h_0cbcb3d8ebfa69 1-26
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/monitoring-diagnosis-summary.css
+  h_0cbcb3d8ebfa69 5,11-24,32-35
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/session-recovery/RecoveryTaskLinks.tsx
+  h_0cbcb3d8ebfa69 5,34
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/session-recovery/recoveryProgress.ts
+  h_0cbcb3d8ebfa69 1-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b31975804a8a4b5c4e15ada0c7b1091301535aff",
+  "prompts": {},
+  "humans": {
+    "h_0cbcb3d8ebfa69": {
+      "author": "2001wjh <wangjianheng.wjh@antgroup.com>"
+    }
+  }
+}

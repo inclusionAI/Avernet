@@ -1,0 +1,32 @@
+apps/bcs/crates/bootstrap/bcs/src/server/state.rs
+  s_f095cb43ebe6bc::t_a585d0a0675187 882
+apps/bcs/crates/bootstrap/bcs/src/lib.rs
+  s_f095cb43ebe6bc::t_a585d0a0675187 284-288
+apps/bcs/crates/bootstrap/bcs/src/server/server_construct.rs
+  s_f095cb43ebe6bc::t_a585d0a0675187 772
+apps/bcs/api-contracts/README.md
+  s_f095cb43ebe6bc::t_a585d0a0675187 53-55
+apps/bcs/crates/bootstrap/bcs/src/server/server_run.rs
+  s_f095cb43ebe6bc::t_a585d0a0675187 229-233,236,371,458,529
+apps/bcs/crates/bootstrap/bcs/src/server/server_infrastructure.rs
+  s_f095cb43ebe6bc::t_a585d0a0675187 962
+apps/bcs/crates/bootstrap/bcs/src/server/network_tracing_tests.rs
+  s_f095cb43ebe6bc::t_a585d0a0675187 85,87-88,120-158
+  s_f095cb43ebe6bc::t_2c96cd6815dc09 159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ac6e72fe1de6241c43fd73c87510b37bc508c7dc",
+  "prompts": {},
+  "sessions": {
+    "s_f095cb43ebe6bc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22a8c-741a-72e0-b31d-efdd1f922e11",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    }
+  }
+}

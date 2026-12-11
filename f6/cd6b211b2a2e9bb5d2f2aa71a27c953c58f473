@@ -1,0 +1,14 @@
+apps/bcs/scripts/e2e-test/fixtures/print-config-default.json
+  h_79ce6ccbd9fd24 249-250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f6cd6b211b2a2e9bb5d2f2aa71a27c953c58f473",
+  "prompts": {},
+  "humans": {
+    "h_79ce6ccbd9fd24": {
+      "author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

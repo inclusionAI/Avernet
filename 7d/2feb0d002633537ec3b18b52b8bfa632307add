@@ -1,0 +1,22 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/no-recovery-session-read.test.ts
+  s_b2fbae7d554008::t_919dcbd4cfda44 1-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7d2feb0d002633537ec3b18b52b8bfa632307add",
+  "prompts": {},
+  "sessions": {
+    "s_b2fbae7d554008": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258e1-75a3-73f3-817d-ba82fdd99da5",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_919dcbd4cfda44": 97
+  }
+}

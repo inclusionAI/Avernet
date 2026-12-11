@@ -1,0 +1,33 @@
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_05e170128f2170::t_13a56592302106 165-168
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/dev_execution.rs
+  s_05e170128f2170::t_9cde277c75a384 23,39,134,138,143-145
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/README.md
+  s_05e170128f2170::t_83a8a17e01a395 48-58,78-79
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/capacity.rs
+  s_05e170128f2170::t_584336d776017a 1,9-12,15,18,23-105,109-110,114-118
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/proxy_review_fixes.rs
+  s_05e170128f2170::t_54bccab9482ac2 1,9,15,23,25,38,43-45,48-53,56-64,114,119-121
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/proxy_runtime.rs
+  s_05e170128f2170::t_a52fe03afea5d5 10,26,155,160,177
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/mod.rs
+  s_05e170128f2170::t_07700163ccc603 18,76,89,115,119,144,218-242,324,327-332,339
+submodules/avernet
+  s_05e170128f2170::t_86fbce6d9e51ed 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dd6caa8b8ac538fa0d1850053ee322c0afb9923b",
+  "prompts": {},
+  "sessions": {
+    "s_05e170128f2170": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22778-4727-7621-97af-0569bab82951",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

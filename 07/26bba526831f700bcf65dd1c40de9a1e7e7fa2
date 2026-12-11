@@ -1,0 +1,21 @@
+apps/frontend-nextgen/test/evolution/recovery.test.tsx
+  s_0d2d7f5762ab21::t_27acde621dec9b 419,423,484-489
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryDetail.tsx
+  s_0d2d7f5762ab21::t_27acde621dec9b 45-50,54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "0726bba526831f700bcf65dd1c40de9a1e7e7fa2",
+  "prompts": {},
+  "sessions": {
+    "s_0d2d7f5762ab21": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23aad-12ef-7c50-9383-8b1478552a17",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

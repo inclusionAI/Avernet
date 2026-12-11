@@ -1,0 +1,33 @@
+apps/evolverun/clawweb/docs/pack-scripts-browser-auth.md
+  s_4d3c30d09ee23a::t_35696f6e2e925b 248,259-261,273-278,306-308,310-313,320-322
+apps/evolverun/clawweb/internal/configs/application-prod.yaml
+  s_4d3c30d09ee23a::t_12a6f7755051af 33
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-origin-bootstrap.test.ts
+  s_4d3c30d09ee23a::t_35696f6e2e925b 34
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-origin-config.test.ts
+  s_4d3c30d09ee23a::t_35696f6e2e925b 9,11-12,15,18,25-28,59,62,66-69,162,167-169,331-406
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/teamclaw-create-origin.test.ts
+  s_4d3c30d09ee23a::t_35696f6e2e925b 1-180
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/teamclaw-editor-origins.test.ts
+  s_4d3c30d09ee23a::t_8bb0baa06ceb59 19,22,24,169,171,216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e7e0b1424bf04212fb2c77318f5b7d12c55909b9",
+  "prompts": {},
+  "sessions": {
+    "s_4d3c30d09ee23a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258c4-c9d1-7223-926a-c40334005472",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_12a6f7755051af": 1,
+    "t_35696f6e2e925b": 1
+  }
+}

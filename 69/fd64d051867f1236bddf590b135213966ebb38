@@ -1,0 +1,32 @@
+apps/bcs-internal/Cargo.lock
+  h_f4a73db4ad12be 1828-1839,3077
+apps/bcs-internal/Cargo.toml
+  h_f4a73db4ad12be 69
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/README.md
+  h_f4a73db4ad12be 79-81
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/main.rs
+  h_f4a73db4ad12be 18,22-23,76
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/Cargo.toml
+  h_f4a73db4ad12be 39
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  h_f4a73db4ad12be 167-172
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/bin/dev_driver.rs
+  h_f4a73db4ad12be 128
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/peer.rs
+  h_f4a73db4ad12be 11,16-19,126,134,136-137
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/mod.rs
+  h_f4a73db4ad12be 36,53-55
+submodules/avernet
+  h_f4a73db4ad12be 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "69fd64d051867f1236bddf590b135213966ebb38",
+  "prompts": {},
+  "humans": {
+    "h_f4a73db4ad12be": {
+      "author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

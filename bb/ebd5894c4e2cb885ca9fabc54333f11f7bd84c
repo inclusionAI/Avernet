@@ -1,0 +1,52 @@
+apps/bcs-internal/docs/sofa-tracer.md
+  s_5d9dbba62628f7::t_f552499eaf2e51 32,34,37-38,40,91-94,100-105
+  s_5d9dbba62628f7::t_7ddb6bbf1bdc93 106
+apps/bcs-internal/crates/plugins/bcs-tracing-sofa/src/sink.rs
+  s_5d9dbba62628f7::t_80ed0fdcb25555 189-190,219-220,222,224-226,232-239
+  s_5d9dbba62628f7::t_8b105a36a10789 4,53,69,73,81,107,157,253-256,258-259,356-357
+  s_5d9dbba62628f7::t_f552499eaf2e51 108
+apps/bcs-internal/crates/plugins/bcs-tracing-sofa/src/stat.rs
+  s_5d9dbba62628f7::t_8db97ff496318f 2,4,8-12,18-19,128,130-132,161,174-193,206-207,220-224,229-242,244-245,252-275,291-292,302-324,326-328,331,333-348,356,359,366-369
+  s_5d9dbba62628f7::t_80ed0fdcb25555 404-407,416-417,423,425-427,439,518-520
+  s_5d9dbba62628f7::t_f552499eaf2e51 243,515-517
+  s_5d9dbba62628f7::t_a022fe27a28819 194-205,208-219,225-228,246-251,276-290,293-301,325,351-353,357-358,360-365,395-396,418-421,428-437,440-460,464-483,503-506,566,570,599-602
+  s_5d9dbba62628f7::t_0574aea889698c 370,394,397-403,408-415,422,461-463,484-502,507-514
+  s_5d9dbba62628f7::t_e384c04e7421fd 424,438,524,529-530,568,583,596-598,603
+apps/bcs-internal/third_party/tracer-rust/tracer-core/src/appender/mod.rs
+  s_5d9dbba62628f7::t_4a9c19336a9235 187-189
+  s_5d9dbba62628f7::t_f787d66640dd8c 268-312
+  s_5d9dbba62628f7::t_cb5f34a8fe7076 2,27-33,72,91-105,145-147,151-153,182-186,190-214
+  s_5d9dbba62628f7::t_08a5f29db02416 215
+apps/bcs-internal/crates/plugins/bcs-tracing-sofa/tests/rpc_bridge.rs
+  s_5d9dbba62628f7::t_f552499eaf2e51 155
+apps/agentclawscs/docker/utils/test-rotate-bcs-logs.sh
+  s_5d9dbba62628f7::t_f552499eaf2e51 213-216,236
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bbebd5894c4e2cb885ca9fabc54333f11f7bd84c",
+  "prompts": {},
+  "sessions": {
+    "s_5d9dbba62628f7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25f3d-4ccd-7cb3-be87-ae1d6c80334b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0574aea889698c": 10,
+    "t_4a9c19336a9235": 10,
+    "t_80ed0fdcb25555": 10,
+    "t_8b105a36a10789": 10,
+    "t_8db97ff496318f": 10,
+    "t_a022fe27a28819": 10,
+    "t_cb5f34a8fe7076": 10,
+    "t_e384c04e7421fd": 10,
+    "t_f552499eaf2e51": 10,
+    "t_f787d66640dd8c": 10
+  }
+}
