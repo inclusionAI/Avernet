@@ -1,0 +1,22 @@
+apps/agentclawscs/docker/ocbcn/Dockerfile
+  h_17d626b26a0ddc 3-5
+apps/agentclawscs/docker/ocbcn/README.md
+  h_17d626b26a0ddc 1,3,5-7
+apps/agentclawscs/docker/ocbcn/scripts/admin/bin/start.sh
+  h_17d626b26a0ddc 3,7-8,10,14,18-23
+apps/agentclawscs/docker/ocbcn/scripts/admin/bin/stop.sh
+  h_17d626b26a0ddc 3,6-12
+apps/agentclawscs/docker/ocbcn/tests/test_lifecycle.py
+  h_17d626b26a0ddc 1,13-18,21,26-27,30-31,33-84,86-89,92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7d0aea929bee6c33169245663729e159c28d039d",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

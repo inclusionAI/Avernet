@@ -1,0 +1,52 @@
+apps/bcs/README.md
+  s_20af8616485672::t_26b24fd63b0c57 17
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/cli_chat_a2a_gray_contract.rs
+  s_20af8616485672::t_79269515d83443 137
+  s_20af8616485672::t_863f58cd860c13 121-126,128,162,166-169,250-265
+  s_20af8616485672::t_95b59ef59a8344 266
+apps/bcs/crates/services/bcs-message-flow/src/cli_chat_a2a_gray_policy.rs
+  s_20af8616485672::t_49e6d0d3a33c75 528-539
+  s_20af8616485672::t_0dc804f33d6866 514,527
+  s_20af8616485672::t_338447568ace41 408,420,435,490
+  s_20af8616485672::t_79269515d83443 14,25,335,343,346,355,360-368,383,391,496-497,518-526
+  s_20af8616485672::t_60c0ebb1ffb8db 339-342
+apps/bcs/crates/service-api/bcs-service-api/src/application/cli_chat_a2a_gray.rs
+  s_20af8616485672::t_60c0ebb1ffb8db 10-11
+apps/bcs/crates/service-api/bcs-config-api/src/cli_chat_a2a_gray.rs
+  s_20af8616485672::t_60c0ebb1ffb8db 122,127-132
+  s_20af8616485672::t_79269515d83443 8-9,49-53
+  s_20af8616485672::t_79a4e7213ebe20 133-134
+apps/bcs/crates/adapters/http/bcs-http/CONTEXT.md
+  s_20af8616485672::t_26b24fd63b0c57 224-230
+apps/bcs/crates/bootstrap/bcs/src/server/server_infrastructure.rs
+  s_20af8616485672::t_79269515d83443 554
+apps/bcs/crates/adapters/http/bcs-http/src/routes/cli_chat_a2a_gray.rs
+  s_20af8616485672::t_79269515d83443 79,82
+apps/bcs/crates/services/bcs-message-flow/tests/cases/contract_a2a_chat/cli_chat_a2a_gray.rs
+  s_20af8616485672::t_338447568ace41 208,295,345,391,656,805
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6102ca9be45da6ea32b3a87411c3fd74d7abba98",
+  "prompts": {},
+  "sessions": {
+    "s_20af8616485672": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a262fe-c281-72c0-b92f-7515dd1c6ccb",
+        "model": "lingyuan/gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0dc804f33d6866": 5,
+    "t_26b24fd63b0c57": 5,
+    "t_338447568ace41": 5,
+    "t_49e6d0d3a33c75": 5,
+    "t_60c0ebb1ffb8db": 5,
+    "t_79269515d83443": 5,
+    "t_863f58cd860c13": 5
+  }
+}
