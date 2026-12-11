@@ -113,7 +113,7 @@ require this configuration. Scope comes from the trusted environment, not JSON.
   },
   "timeout_seconds": 3600,
   "host": {
-    "command_base_url":"http://backend.example:8080/api/v1/collaboration/task/dsl",
+    "command_base_url":"http://backend.example:8080/api/v1/collaboration/task/context",
     "planner_bots":["planner-bot"],
     "group_sender_bot":"platform-sender"
   }

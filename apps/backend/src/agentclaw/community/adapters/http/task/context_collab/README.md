@@ -618,11 +618,11 @@ and prove the new download route cannot expose an old protected Task artifact.
 ## Trusted-network DSL task bridge
 
 The [production Host](../../../../core/task/context_collab/l6_products/collaboration_host/README.md)
-adds `POST /api/v1/collaboration/task/dsl/commands` and `/dsl/artifacts` under
+adds `POST /api/v1/collaboration/task/context/commands` and `/context/artifacts` under
 this same collaboration router. They deliberately require no login, Cookie,
 Bearer token or Gateway-signed principal. They are not public product-management
 routes. Backend defines no `/backend` prefix. `command_base_url` is the complete
-reachable Backend address ending at `/api/v1/collaboration/task/dsl`; the Host
+reachable Backend address ending at `/api/v1/collaboration/task/context`; the Host
 appends `/commands` and `/artifacts` and injects the exact dispatched `bot_id`.
 
 **Deployment ingress must restrict these read/write APIs to trusted callers.**

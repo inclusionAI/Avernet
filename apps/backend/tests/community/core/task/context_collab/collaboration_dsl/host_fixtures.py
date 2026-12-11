@@ -183,7 +183,7 @@ def production(runtime):
     tokens.get_token.return_value = "test-participant-token"
     groups = HostGroups(bcs, tokens, h.candidates, h.journal)
     h.host_settings = {
-        "command_base_url": "http://backend.example:8080/api/v1/collaboration/task/dsl",
+        "command_base_url": "http://backend.example:8080/api/v1/collaboration/task/context",
         "planner_bots": ["planner"],
         "group_sender_bot": "sender",
     }

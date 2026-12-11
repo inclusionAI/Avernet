@@ -58,7 +58,7 @@ async def test_no_auth_artifact_report_and_replay(production, internal_client):
     base = identity(collet, d, request_id="file")
     actor_before = current_actor_context()
     response = client.post(
-        "/dsl/artifacts",
+        "/context/artifacts",
         json={**base, "name": "result", "content": "真实任务结果"},
     )
     assert response.status_code == 200, response.text
@@ -66,7 +66,7 @@ async def test_no_auth_artifact_report_and_replay(production, internal_client):
     # Same attribution, request and content reuse the original immutable artifact.
     assert (
         client.post(
-            "/dsl/artifacts",
+            "/context/artifacts",
             json={**base, "name": "result", "content": "真实任务结果"},
         ).json()
         == response.json()
@@ -77,11 +77,11 @@ async def test_no_auth_artifact_report_and_replay(production, internal_client):
         "event": "report_final",
         "payload": {"artifacts": [artifact]},
     }
-    response = client.post("/dsl/commands", json=payload)
+    response = client.post("/context/commands", json=payload)
     assert response.status_code == 200, response.text
     assert response.json()["data"]["accepted"]
     count = len(h.providers.sent)
-    assert client.post("/dsl/commands", json=payload).json() == response.json()
+    assert client.post("/context/commands", json=payload).json() == response.json()
     assert len(h.providers.sent) == count
     assert current_actor_context() == actor_before
     await h.dsl.worker.drive(collet.id, h.actor)
@@ -107,44 +107,53 @@ async def test_internal_ingress_preserves_identity_fences_and_bounds(
         {"X-Avernet-Principal": "not-a-signature"},
         {"Authorization": "Bearer ignored", "Cookie": "ignored=value"},
     ):
-        response = client.post("/dsl/commands", json=payload, headers=headers)
+        response = client.post("/context/commands", json=payload, headers=headers)
         assert response.status_code == 200, response.text
     for field in ("actor", "owner_id", "tenant", "env", "route"):
         assert (
             client.post(
-                "/dsl/commands", json={**payload, field: "not-accepted"}
+                "/context/commands", json={**payload, field: "not-accepted"}
             ).status_code
             == 422
         )
     assert (
         client.post(
-            "/dsl/commands", json={k: v for k, v in payload.items() if k != "bot_id"}
+            "/context/commands",
+            json={k: v for k, v in payload.items() if k != "bot_id"},
         ).status_code
         == 422
     )
     for bot in ("", " " * 2, "x" * 257):
         assert (
-            client.post("/dsl/commands", json={**payload, "bot_id": bot}).status_code
-            == 422
-        )
-    assert (
-        client.post("/dsl/commands", json={**payload, "bot_id": "bot-b"}).status_code
-        == 403
-    )
-    for field in ("task_id", "attempt_id"):
-        assert (
-            client.post("/dsl/commands", json={**payload, field: "unknown"}).status_code
+            client.post(
+                "/context/commands", json={**payload, "bot_id": bot}
+            ).status_code
             == 422
         )
     assert (
         client.post(
-            "/dsl/artifacts",
+            "/context/commands", json={**payload, "bot_id": "bot-b"}
+        ).status_code
+        == 403
+    )
+    for field in ("task_id", "attempt_id"):
+        assert (
+            client.post(
+                "/context/commands", json={**payload, field: "unknown"}
+            ).status_code
+            == 422
+        )
+    assert (
+        client.post(
+            "/context/artifacts",
             json={**identity(collet, d, "bot-b"), "name": "bad", "content": "bad"},
         ).status_code
         == 403
     )
     for resource in ("commands", "artifacts"):
-        assert client.post("/dsl/" + resource, content=b"x" * 65537).status_code == 413
+        assert (
+            client.post("/context/" + resource, content=b"x" * 65537).status_code == 413
+        )
     assert h.storage.read(collet.id, h.actor).tasks == before
 
 
@@ -160,11 +169,11 @@ async def test_internal_bridge_keeps_server_tenant_and_environment(
         "payload": {},
     }
     with avernet_tenant_scope("foreign"):
-        assert client.post("/dsl/commands", json=payload).status_code == 404
+        assert client.post("/context/commands", json=payload).status_code == 404
     with monkeypatch.context() as patch:
         patch.setenv("SERVER_ENV", "pre" if get_current_env() != "pre" else "dev")
-        assert client.post("/dsl/commands", json=payload).status_code == 404
-    assert client.post("/dsl/commands", json=payload).status_code == 200
+        assert client.post("/context/commands", json=payload).status_code == 404
+    assert client.post("/context/commands", json=payload).status_code == 200
 
 
 @pytest.mark.asyncio
@@ -184,7 +193,7 @@ async def test_no_auth_group_attributes_each_worker_and_fences_coordinator(
     artifacts = []
     for bot in bots:
         response = client.post(
-            "/dsl/artifacts",
+            "/context/artifacts",
             json={
                 **identity(collet, d, bot, "artifact"),
                 "name": "result",
@@ -194,7 +203,7 @@ async def test_no_auth_group_attributes_each_worker_and_fences_coordinator(
         assert response.status_code == 200, response.text
         artifacts.append(response.json()["data"])
     response = client.post(
-        "/dsl/commands",
+        "/context/commands",
         json={
             **identity(collet, d, bots[0]),
             "event": "read_dependencies",
@@ -210,8 +219,8 @@ async def test_no_auth_group_attributes_each_worker_and_fences_coordinator(
         "event": "report_final",
         "payload": {"artifacts": artifacts},
     }
-    assert client.post("/dsl/commands", json=payload).status_code == 403
-    response = client.post("/dsl/commands", json={**payload, "bot_id": bots[0]})
+    assert client.post("/context/commands", json=payload).status_code == 403
+    response = client.post("/context/commands", json={**payload, "bot_id": bots[0]})
     assert response.status_code == 200, response.text
     assert response.json()["data"]["accepted"]
 
@@ -224,7 +233,7 @@ async def test_internal_bridge_rejects_superseded_attempt_artifacts(
     collet = await create(h, inline('single(candidates=["bot-a"])'))
     base = identity(collet, active(h, collet))
     response = client.post(
-        "/dsl/commands",
+        "/context/commands",
         json={
             **base,
             "event": "report_error",
@@ -234,12 +243,12 @@ async def test_internal_bridge_rejects_superseded_attempt_artifacts(
     assert response.status_code == 200, response.text
     assert (
         client.post(
-            "/dsl/artifacts", json={**base, "name": "late", "content": "late"}
+            "/context/artifacts", json={**base, "name": "late", "content": "late"}
         ).status_code
         == 409
     )
     response = client.post(
-        "/dsl/commands",
+        "/context/commands",
         json={
             **base,
             "request_id": "late",

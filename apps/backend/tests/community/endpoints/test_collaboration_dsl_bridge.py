@@ -120,7 +120,7 @@ def _register(resource, fields, expected):
     body = dict(fields)
     endpoint_test(
         method="POST",
-        path="/api/v1/collaboration/task/dsl/" + resource,
+        path="/api/v1/collaboration/task/context/" + resource,
         scenario="trusted_network_assigned_bot_uses_real_sql",
         input=CaseInput(json_body=body),
         seed=lambda world: _seed(world, body),
@@ -128,7 +128,7 @@ def _register(resource, fields, expected):
     )(lambda: None)
     endpoint_test(
         method="POST",
-        path="/api/v1/collaboration/task/dsl/" + resource,
+        path="/api/v1/collaboration/task/context/" + resource,
         scenario="missing_task_identity_rejected",
         input=CaseInput(json_body={}),
         expect=ExpectError(status=422),
