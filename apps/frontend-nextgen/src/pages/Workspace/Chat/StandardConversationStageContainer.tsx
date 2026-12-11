@@ -36,6 +36,10 @@ interface StandardConversationStageContainerProps {
   onOpenSessionList(): void;
   /** 把普通 Runtime 的请求中状态回传给页面，用于侧边栏当前会话 loading。 */
   onChatRequestingChange?(isRequesting: boolean): void;
+  /** 会话入口 URL 带来的初始 prompt(外部链接 ?prompt=):首次目标就绪时写入草稿。 */
+  initialPrompt?: string | null;
+  /** 初始 prompt 已写入草稿后的回调,供页面清除一次性种子。 */
+  onInitialPromptConsumed?: () => void;
 }
 
 /**
@@ -53,6 +57,8 @@ export function StandardConversationStageContainer({
   sessions,
   onOpenSessionList,
   onChatRequestingChange,
+  initialPrompt,
+  onInitialPromptConsumed,
 }: StandardConversationStageContainerProps): JSX.Element {
   const userId = human?.userId ?? null;
   const panelRef = useRef<PanelHandle | null>(null);
@@ -93,6 +99,8 @@ export function StandardConversationStageContainer({
     inputRef,
     sessions: sessionEdits,
     presentation,
+    initialPrompt,
+    onInitialPromptConsumed,
   });
 
   // 副屏桥注册:对齐旧 useWorkspace(bridge.submit → bot 单聊 chat.onRequest)。

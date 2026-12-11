@@ -455,6 +455,36 @@ describe('交互式主舞台(mine / 好友 Bot 单聊)', () => {
     expect(options.botChat.send).not.toHaveBeenCalled();
   });
 
+  it('URL prompt 种子在目标就绪后写入草稿并只消费一次', () => {
+    const onInitialPromptConsumed = jest.fn();
+    const options = buildOptions({ initialPrompt: '请分析下面的报错日志', onInitialPromptConsumed });
+    render(<InteractiveStageHarness options={options} />);
+
+    expect(screen.getByTestId('chat-panel-stub')).toHaveAttribute('data-draft', '请分析下面的报错日志');
+    expect(onInitialPromptConsumed).toHaveBeenCalledTimes(1);
+    expect(options.botChat.send).not.toHaveBeenCalled();
+
+    // 用户仍可继续编辑,草稿是受控值。
+    fireEvent.click(screen.getByTestId('stub-draft'));
+    expect(screen.getByTestId('chat-panel-stub')).toHaveAttribute('data-draft', '草稿内容');
+    expect(onInitialPromptConsumed).toHaveBeenCalledTimes(1);
+  });
+
+  it('目标未就绪时暂存 prompt,目标出现后再写入草稿', () => {
+    const onInitialPromptConsumed = jest.fn();
+    const { rerender } = render(
+      <InteractiveStageHarness options={buildOptions({ target: null, initialPrompt: '等待目标的 prompt', onInitialPromptConsumed })} />,
+    );
+    expect(screen.getByTestId('chat-panel-stub')).toHaveAttribute('data-draft', '');
+    expect(onInitialPromptConsumed).not.toHaveBeenCalled();
+
+    rerender(
+      <InteractiveStageHarness options={buildOptions({ initialPrompt: '等待目标的 prompt', onInitialPromptConsumed })} />,
+    );
+    expect(screen.getByTestId('chat-panel-stub')).toHaveAttribute('data-draft', '等待目标的 prompt');
+    expect(onInitialPromptConsumed).toHaveBeenCalledTimes(1);
+  });
+
   it('认证用户信息与查看者身份透传 ChatPanel', () => {
     const options = buildOptions();
     render(<InteractiveStageHarness options={options} />);

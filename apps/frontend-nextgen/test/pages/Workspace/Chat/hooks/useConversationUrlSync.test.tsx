@@ -105,6 +105,21 @@ describe('useConversationUrlSync', () => {
     expect(historyReplace).toHaveBeenCalledWith('/workspace/chat?section=managed&bot=b-1&origin=mine&scope=favorite');
   });
 
+  it('preserves the one-shot prompt while projecting the canonical route', () => {
+    atUrl('/workspace/chat?prompt=%E4%BD%A0%E5%A5%BD&old=1');
+    renderHook(() =>
+      useConversationUrlSync({
+        hydrated: true,
+        selection: { section: 'managed', botId: 'b-1', origin: 'mine' },
+        onRouteSelection: jest.fn(),
+      }),
+    );
+
+    expect(historyReplace).toHaveBeenCalledWith(
+      '/workspace/chat?section=managed&bot=b-1&origin=mine&prompt=%E4%BD%A0%E5%A5%BD',
+    );
+  });
+
   it('projects the current selection only and never current/tab', () => {
     atUrl('/workspace/chat?current=327325&legacy=1');
     renderHook(() =>
