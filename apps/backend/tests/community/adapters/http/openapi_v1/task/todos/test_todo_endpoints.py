@@ -137,6 +137,7 @@ def _todo(
     owner_name: str = "Human One",
     source_type: str = "manual",
     source_import_mode: str | None = None,
+    source_url: str | None = None,
     completed_at: datetime | None = None,
 ) -> TodoRecord:
     return TodoRecord(
@@ -155,6 +156,7 @@ def _todo(
         owner_name=owner_name,
         source_type=source_type,  # type: ignore[arg-type]
         source_import_mode=source_import_mode,  # type: ignore[arg-type]
+        source_url=source_url,
         completed_at=completed_at,
     )
 
@@ -375,6 +377,7 @@ class _RecordedAutoImportService:
             collab_context_id=None,
             source_type="dima",
             source_import_mode="automatic",
+            source_url="https://project.alipay.com/workItem?workItemId=2026121000121444665",
         )
 
 
@@ -405,6 +408,7 @@ async def test_list_todos_maps_product_page_without_internal_fields():
     assert item.status == TodoStatus.IN_PROGRESS
     assert item.source_type == "manual"
     assert item.source_import_mode is None
+    assert item.source_url is None
     assert item.completed_at is None
     assert "created_by" not in item.model_dump()
     assert service.calls == [
@@ -890,6 +894,10 @@ async def test_auto_import_detail_update_progress_and_checkpoint_routes():
     assert created_response.status_code == 201
     assert created.data.todo_id == "todo_1"
     assert created.data.source_import_mode == "automatic"
+    assert (
+        created.data.source_url
+        == "https://project.alipay.com/workItem?workItemId=2026121000121444665"
+    )
     assert service.calls[:3] == [
         {
             "operation": "get_rule",

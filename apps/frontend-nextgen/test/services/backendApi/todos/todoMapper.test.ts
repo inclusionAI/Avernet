@@ -75,6 +75,20 @@ describe('mapTodoDto Dima import mode contract', () => {
       source_import_mode: 'automatic',
     }).sourceImportMode).toBeUndefined();
   });
+
+  it('maps the Dima source URL and omits it for manual or legacy rows', () => {
+    expect(mapTodoDto({
+      ...base,
+      source_type: 'dima',
+      source_url: 'https://project.alipay.com/workItem?workItemId=2026121000121444665',
+    }).sourceUrl).toBe('https://project.alipay.com/workItem?workItemId=2026121000121444665');
+    expect(mapTodoDto({ ...base, source_type: 'dima' }).sourceUrl).toBeUndefined();
+    expect(mapTodoDto({
+      ...base,
+      source_type: 'manual',
+      source_url: 'https://project.alipay.com/workItem?workItemId=2026121000121444665',
+    }).sourceUrl).toBeUndefined();
+  });
 });
 
 const stage = {

@@ -98,6 +98,9 @@ export function mapTodoDto(dto: TodoDto): TodoRecord {
       ? dto.source_import_mode === 'automatic' ? 'automatic' : 'manual'
       : undefined,
     sourceMetadata: dto.source_metadata ?? {},
+    sourceUrl: dto.source_type === 'dima'
+      ? stringValue(dto.source_url) || undefined
+      : undefined,
     completedAt: stringValue(dto.completed_at) || undefined,
     createdAt: stringValue(dto.created_at ?? dto.gmt_create),
     updatedAt: stringValue(dto.updated_at ?? dto.gmt_modified),
