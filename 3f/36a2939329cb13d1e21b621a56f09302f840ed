@@ -1,0 +1,22 @@
+simulator/scripts/tests/validate_managed_cli_schema.py
+  s_491b025506e78b::t_e4099c8a696961 153-155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3f36a2939329cb13d1e21b621a56f09302f840ed",
+  "prompts": {},
+  "sessions": {
+    "s_491b025506e78b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c07-79e8-7910-902b-ae46dc62a6a1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8ffcecac228b7b": 1
+  }
+}

@@ -1,0 +1,16 @@
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanel.tsx
+  h_2f73a63cacab42 31-32,100-115
+apps/frontend-nextgen/test/components/BotWorkshop/DebugChatPanel.bridge.test.tsx
+  h_2f73a63cacab42 1-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "deff6874728679d13a94f43992729b40f4525994",
+  "prompts": {},
+  "humans": {
+    "h_2f73a63cacab42": {
+      "author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}
