@@ -443,7 +443,17 @@ impl ConfigLoader {
             .and_then(|e| e.to_str())
             .unwrap_or("toml");
 
-        parse_config_content(ext, &content, &path.display().to_string())
+        let mut value = parse_config_content(ext, &content, &path.display().to_string())?;
+        // Resolve the old spelling per file so a legacy environment overlay still wins.
+        if let Some(table) = value.as_object_mut() {
+            if let Some(mut old) = table.remove("cli_chat_a2a_gray") {
+                if let Some(current) = table.get("chat_a2a_gray") {
+                    deep_merge(&mut old, current);
+                }
+                table.insert("chat_a2a_gray".into(), old);
+            }
+        }
+        Ok(value)
     }
 }
 

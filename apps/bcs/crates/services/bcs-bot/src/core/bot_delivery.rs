@@ -1,7 +1,18 @@
 use super::*;
 
+pub(super) enum RoutePurpose<'a> {
+    Chat(Option<bcs_service_api::A2aGrayScene>),
+    TestUser(&'a bcs_service_api::a2a_test_user::A2aTestUserConfig),
+    Abort(&'a bcs_service_api::BotRunTransportOwner),
+    Distributed,
+}
+
+pub(super) fn test_user_denied() -> ServiceError {
+    ServiceError::Forbidden("A2A test user destination is outside its configured scope".into())
+}
+
 impl BotCore {
-    pub(super) async fn resolve_delivery_target_impl(&self, bot_id: &str, for_abort:bool) -> ServiceResult<BotDeliveryTarget> {
+    pub(super) async fn resolve_delivery_target_impl(&self, bot_id: &str, purpose: RoutePurpose<'_>) -> ServiceResult<BotDeliveryTarget> {
         let bot = self
             .repo
             .try_get_for_delivery(bot_id)
@@ -13,6 +24,7 @@ impl BotCore {
             None => None,
         };
         let Some(binding) = binding else {
+            if matches!(purpose, RoutePurpose::TestUser(_)) { return Err(test_user_denied()); }
             // The memory adapter retains affiliation, not a current Provider route.
             // Only live Plugin metadata can disambiguate an affiliated WS target.
             // SQL adapters have no local marker and keep the configured projection.
@@ -67,9 +79,21 @@ impl BotCore {
             });
         }
 
+        let test_user = match &purpose {
+            RoutePurpose::TestUser(config) if config.provider_id == binding.provider_id => Some(*config),
+            RoutePurpose::TestUser(_) => return Err(test_user_denied()),
+            _ => None,
+        };
+        let sdk_invoker = match (&purpose, &self.sdk_routing) {
+            (RoutePurpose::TestUser(_), Some((_, invoker))) => Some(invoker),
+            (RoutePurpose::Chat(Some(scene)), Some((policy, invoker))) if policy.matches_scene(*scene, bot_id).await => Some(invoker),
+            (RoutePurpose::Abort(bcs_service_api::BotRunTransportOwner::A2a { .. }), Some((_, invoker))) => Some(invoker),
+            _ => None,
+        };
+        let distributed = matches!(purpose, RoutePurpose::Distributed);
         let card = match &self.a2a_cards {
-            Some(cards) => cards.get(bot_id).await?,
-            None => None,
+            Some(cards) if distributed || sdk_invoker.is_some() => cards.get(bot_id).await?,
+            _ => None,
         };
         if let Some(card) = &card {
             if card.provider_id != binding.provider_id || card.provider_bot_ref != binding.provider_bot_ref {
@@ -77,25 +101,58 @@ impl BotCore {
                     message: "A2A configuration unavailable or binding changed".into(), request_id: None });
             }
         }
-        let credential_kind = "downlink_bcs_to_provider";
+        let credential_kind = bcs_service_api::types::a2a_auth::PROVIDER_BEARER;
         let credentials = self.provider_credentials.as_ref().ok_or_else(|| {
             ServiceError::InternalError("provider credential repo not configured".to_string())
         })?;
-        let credential=credentials.get_credential_by_kind(&provider.provider_id,credential_kind).await?;
-        if let Some(card)=card {
-            let ready=credential.as_ref().is_some_and(|value|!value.disabled && !value.secret_value.trim().is_empty());
-            let auth=bcs_service_api::types::a2a_auth::select_authentication(&card.agent_card,true,ready)
-                .map_err(|message|ServiceError::InvalidOperation {message:message.into(),request_id:None})?;
-            let bearer=match auth {
-                bcs_service_api::types::a2a_auth::A2aAuthentication::Anonymous=>String::new(),
-                bcs_service_api::types::a2a_auth::A2aAuthentication::ProviderBearer=>credential.ok_or_else(||ServiceError::InternalError("validated credential disappeared".into()))?.secret_value,
+        let credential = credentials.get_credential_by_kind(&provider.provider_id, credential_kind).await?;
+        if let Some(record) = card {
+            let sdk_target = if let Some(config) = test_user {
+                use bcs_service_api::types::a2a_bot::{select_a2a_interface, A2aBinding, A2aUpdateMode};
+                let interface = select_a2a_interface(&record.agent_card, |binding, url| {
+                    binding == A2aBinding::JsonRpc && url == config.interface_url
+                        && self.a2a_url_guard.validate_configured_http_url(url).is_ok()
+                }).map_err(|_| test_user_denied())?;
+                if interface.update_mode != A2aUpdateMode::Stream { return Err(test_user_denied()); }
+                let target = sdk_invoker.ok_or_else(test_user_denied)?
+                    .prepare_test_target(&record.agent_card.to_string(), &config.interface_url)
+                    .map_err(|_| test_user_denied())?;
+                if target.selected_url != config.interface_url || target.protocol_binding != "JSONRPC" {
+                    return Err(test_user_denied());
+                }
+                Some(target)
+            } else {
+                sdk_invoker.and_then(|invoker| invoker.prepare_target(&record.agent_card.to_string()).ok())
             };
-            let extensions=if for_abort {vec![]} else {card.agent_card.pointer("/capabilities/extensions").and_then(serde_json::Value::as_array)
-                .into_iter().flatten().map(|value|serde_json::from_value(value.clone())).collect::<Result<Vec<_>,_>>()?};
-            return Ok(BotDeliveryTarget::A2a {bot_id:bot.bot_uuid,provider_id:provider.provider_id,
-                provider_bot_ref:binding.provider_bot_ref,interface:self.select_a2a_route(&card.agent_card)?,
-                credential_kind:auth.credential_kind().into(),bearer:RedactedToken::new(bearer),card_revision:card.revision,extensions});
+            if distributed || sdk_target.is_some() {
+                let ready = credential.as_ref().is_some_and(|c| !c.disabled && !c.secret_value.trim().is_empty());
+                let auth = bcs_service_api::types::a2a_auth::select_authentication(&record.agent_card, true, ready)
+                    .map_err(|reason| ServiceError::InvalidOperation { message: reason.into(), request_id: None })?;
+                if test_user.is_some() && auth != bcs_service_api::types::a2a_auth::A2aAuthentication::Anonymous {
+                    return Err(test_user_denied());
+                }
+                let bearer = match auth {
+                    bcs_service_api::types::a2a_auth::A2aAuthentication::Anonymous => RedactedToken::new(""),
+                    bcs_service_api::types::a2a_auth::A2aAuthentication::ProviderBearer => RedactedToken::new(
+                        credential.ok_or_else(|| ServiceError::InternalError("validated credential disappeared".into()))?.secret_value
+                    ),
+                };
+                if let Some(target) = sdk_target {
+                    return Ok(BotDeliveryTarget::A2aSdk {
+                        bot_id: bot.bot_uuid, provider_id: binding.provider_id, provider_bot_ref: binding.provider_bot_ref,
+                        card_revision: record.revision, bearer, target,
+                    });
+                }
+                let extensions = record.agent_card.pointer("/capabilities/extensions").and_then(serde_json::Value::as_array)
+                    .into_iter().flatten().map(|value| serde_json::from_value(value.clone())).collect::<Result<Vec<_>, _>>()?;
+                return Ok(BotDeliveryTarget::A2a {
+                    bot_id: bot.bot_uuid, provider_id: binding.provider_id, provider_bot_ref: binding.provider_bot_ref,
+                    interface: self.select_a2a_route(&record.agent_card)?, credential_kind: auth.credential_kind().into(),
+                    bearer, card_revision: record.revision, extensions,
+                });
+            }
         }
+        if test_user.is_some() { return Err(test_user_denied()); }
         let credential=credential.filter(|value|!value.disabled).ok_or_else(||ServiceError::InvalidOperation {
             message:"Provider downlink credential unavailable".into(),request_id:None})?;
         let webhook_url = binding.webhook_url.as_ref().or(downlink.webhook_url.as_ref())
@@ -206,9 +263,6 @@ impl BotCore {
             if binding.disabled {
                 continue;
             }
-            let card = a2a.get(&binding.bot_uuid);
-            if card.is_some_and(|card| !card.ready || card.provider_id != binding.provider_id
-                || card.provider_bot_ref != binding.provider_bot_ref) { continue; }
             let Some(provider) = providers.get(&binding.provider_id) else {
                 continue;
             };
@@ -218,16 +272,15 @@ impl BotCore {
             let Ok(downlink) = parse_downlink_config(&provider.config) else {
                 continue;
             };
-            if !downlink.enabled
-                || (card.is_none() && binding.webhook_url.as_ref().or(downlink.webhook_url.as_ref()).is_none())
-            {
-                continue;
-            }
-            let credential=credentials.get(&binding.provider_id);
-            if let Some(card)=card {
-                let ready=credential.is_some_and(|value|!value.disabled && !value.secret_value.trim().is_empty());
-                if bcs_service_api::types::a2a_auth::select_authentication(&card.authentication,true,ready).is_err() {continue;}
-            } else if !credential.is_some_and(|value|!value.disabled) {continue;}
+            if !downlink.enabled { continue; }
+            let credential = credentials.get(&binding.provider_id).filter(|credential| !credential.disabled);
+            let webhook_ready = credential.is_some() && binding.webhook_url.as_ref().or(downlink.webhook_url.as_ref()).is_some();
+            let sdk_ready = a2a.get(&binding.bot_uuid).is_some_and(|card| {
+                card.ready && card.provider_id == binding.provider_id && card.provider_bot_ref == binding.provider_bot_ref
+                    && bcs_service_api::types::a2a_auth::select_authentication(&card.authentication, true,
+                        credential.is_some_and(|c| !c.secret_value.trim().is_empty())).is_ok()
+            });
+            if !webhook_ready && !sdk_ready { continue; }
             active.insert(binding.bot_uuid);
         }
         Ok(self.activity_snapshot(observed_at_ms, bot_ids, active))
@@ -319,9 +372,6 @@ impl BotCore {
             if binding.disabled {
                 continue;
             }
-            let card = a2a.get(&binding.bot_uuid);
-            if card.is_some_and(|card| !card.ready || card.provider_id != binding.provider_id
-                || card.provider_bot_ref != binding.provider_bot_ref) { continue; }
             let Some(provider) = providers.get(&binding.provider_id) else {
                 continue;
             };
@@ -331,16 +381,15 @@ impl BotCore {
             let Ok(downlink) = parse_downlink_config(&provider.config) else {
                 continue;
             };
-            if !downlink.enabled
-                || (card.is_none() && binding.webhook_url.as_ref().or(downlink.webhook_url.as_ref()).is_none())
-            {
-                continue;
-            }
-            let credential=credentials.get(&binding.provider_id);
-            if let Some(card)=card {
-                let ready=credential.is_some_and(|value|!value.disabled && !value.secret_value.trim().is_empty());
-                if bcs_service_api::types::a2a_auth::select_authentication(&card.authentication,true,ready).is_err() {continue;}
-            } else if !credential.is_some_and(|value|!value.disabled) {continue;}
+            if !downlink.enabled { continue; }
+            let credential = credentials.get(&binding.provider_id).filter(|credential| !credential.disabled);
+            let webhook_ready = credential.is_some() && binding.webhook_url.as_ref().or(downlink.webhook_url.as_ref()).is_some();
+            let sdk_ready = a2a.get(&binding.bot_uuid).is_some_and(|card| {
+                card.ready && card.provider_id == binding.provider_id && card.provider_bot_ref == binding.provider_bot_ref
+                    && bcs_service_api::types::a2a_auth::select_authentication(&card.authentication, true,
+                        credential.is_some_and(|c| !c.secret_value.trim().is_empty())).is_ok()
+            });
+            if !webhook_ready && !sdk_ready { continue; }
             active.insert(binding.bot_uuid);
         }
 
@@ -359,12 +408,17 @@ impl BotCore {
     }
     async fn a2a_availability(&self, ids: &[String]) -> ServiceResult<HashMap<String, bcs_service_api::types::a2a_bot::A2aBotAvailability>> {
         let mut result = HashMap::new();
-        if let Some(cards) = &self.a2a_cards {
-            for chunk in ids.chunks(256) {
-                result.extend(cards.availability_many(chunk).await?.into_iter().map(|mut state| {
-                    state.ready=state.ready && self.select_a2a_route(&serde_json::json!({"supportedInterfaces":state.interfaces})).is_ok();
-                    (state.bot_uuid.clone(),state)
-                }));
+        let (Some(cards), Some((policy, invoker))) = (&self.a2a_cards, &self.sdk_routing) else { return Ok(result); };
+        use bcs_service_api::A2aGrayScene::{DirectA2a, Group};
+        if [DirectA2a, Group].iter().all(|scene| policy.scene_mode(*scene) == bcs_config_api::ChatA2aGrayMode::Disable) {
+            return Ok(result);
+        }
+        for chunk in ids.chunks(256) {
+            for card in cards.availability_many(chunk).await? {
+                if invoker.supports_chat_interfaces(&card.interfaces)
+                    && (policy.matches_scene(DirectA2a, &card.bot_uuid).await || policy.matches_scene(Group, &card.bot_uuid).await) {
+                    result.insert(card.bot_uuid.clone(), card);
+                }
             }
         }
         Ok(result)

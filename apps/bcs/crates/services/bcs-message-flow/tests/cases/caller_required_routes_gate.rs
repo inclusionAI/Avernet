@@ -47,7 +47,7 @@ impl BotDeliveryPort for RecordingIo {
 
 #[async_trait]
 impl ManagedDeliveryPreparationService for RecordingIo {
-    async fn is_available(&self, _bot_id: &str) -> bool {
+    async fn is_available(&self, _: &PersistedMessageDelivery, _: Option<&BotDeliveryTarget>) -> bool {
         true
     }
     async fn before_send(

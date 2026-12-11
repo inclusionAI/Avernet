@@ -1,4 +1,5 @@
 use super::*;
+use crate::delivery_scene::web_scene;
 
 impl QueuedGroupProjection {
     pub(crate) fn timeout_notice(row: &PersistedMessageDelivery, manager: &str) -> ServiceResult<Self> {
@@ -25,12 +26,14 @@ impl QueuedGroupProjection {
         projection.reply_context = None;
         projection.forward_hop = None;
         projection.provider_route_headers.clear();
+        projection.provider_headers_omitted = false;
         Ok(projection)
     }
     pub(crate) fn task_result(row: &PersistedMessageDelivery, task: crate::queued_task::TaskIntent, tags: Vec<String>, protected: Option<&str>) -> ServiceResult<Self> {
         let mut projection = Self::decode(row).map_err(|e| invalid(&e))?;
         projection.caller_execution = None;
         projection.sender_name = task.worker_name.clone();
+        projection.provider_headers_omitted = false;
         projection.target_tags = tags;
         projection.mentions = vec![task.manager.clone()];
         let worker_id = task.worker.clone();
@@ -98,7 +101,7 @@ impl QueuedGroupProjection {
             mentions: Vec::new(), target_tags: participant.tags.clone(),
             sender_name: bcs_service_api::core::BCS_SYSTEM_MESSAGE.into(), sender_owner: None,
             thinking: None, text_projection: TextProjection::Original,
-            reply_context: None, forward_hop: None, provider_route_headers: Vec::new(),
+            reply_context: None, forward_hop: None, provider_route_headers: Vec::new(), provider_headers_omitted: false,
             admission_rejection: None,
         })
     }
@@ -131,13 +134,14 @@ impl QueuedGroupProjection {
             return Err(invalid("queue admission requires a canonical session"));
         }
         use bcs_service_api::port::repo::message_delivery::DeliveryAdmissionRejection;
-        let (headers, target_rejection) = match flow.registry.resolve_delivery_target(&target.bot_uuid).await {
+        let (headers, provider_headers_omitted, target_rejection) = match flow.registry.resolve_delivery_target_for_scene(&target.bot_uuid, web_scene(command, target.delivery_type)).await {
             Ok(delivery_target) => {
                 // WS does not consume Provider-only headers. Preserve only explicitly
                 // approved routing metadata for a later Bot relay, never credentials.
                 let headers: Vec<_> = command.provider_bypass_headers.iter().filter(|(name, _)|
                     delivery_target.is_http_provider() || flow.queue_persistable_headers.iter().any(|a| a.eq_ignore_ascii_case(name))).cloned().collect();
-                (headers, None)
+                let omitted = matches!(delivery_target, BotDeliveryTarget::A2aSdk { .. }) && headers.len() < command.provider_bypass_headers.len();
+                (headers, omitted, None)
             }
             Err(error) => {
                 // Match inline delivery's per-recipient failure isolation. Keep
@@ -147,7 +151,7 @@ impl QueuedGroupProjection {
                     group_id = %group.id, session_id = ?command.session_id,
                     bot_id = %target.bot_uuid, error_code = error.as_ref(),
                     "queued group target resolution failed");
-                (Vec::new(), Some(DeliveryAdmissionRejection::TargetUnavailable))
+                (Vec::new(), false, Some(DeliveryAdmissionRejection::TargetUnavailable))
             }
         };
         let header_snapshot = bcs_config_api::queued_provider_headers::snapshot(&headers, &flow.queue_persistable_headers);
@@ -174,6 +178,7 @@ impl QueuedGroupProjection {
             drain_context: false,
             policy_version: None,
             provider_route_headers,
+            provider_headers_omitted,
             admission_rejection,
             version: 1,
             reply_context: None,

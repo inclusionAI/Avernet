@@ -275,6 +275,7 @@ fn agent_tool_event() -> String {
 
 #[derive(Default)]
 struct MemoryRegistry {
+    direct_targets: RwLock<HashMap<String, BotDeliveryTarget>>,
     bots: RwLock<HashMap<String, RegisteredBot>>,
 }
 
@@ -310,6 +311,13 @@ impl MemoryRegistry {
 
 #[async_trait::async_trait]
 impl BotRegistryCoreService for MemoryRegistry {
+    async fn resolve_delivery_target_for_scene(&self, bot_id: &str, scene: Option<bcs_service_api::A2aGrayScene>) -> ServiceResult<BotDeliveryTarget> {
+        if scene == Some(bcs_service_api::A2aGrayScene::DirectA2a) {
+            if let Some(target) = self.direct_targets.read().await.get(bot_id) { return Ok(target.clone()); }
+        }
+        self.resolve_delivery_target(bot_id).await
+    }
+
     async fn register(&self, bot_id: String, capabilities: BotCapabilities) -> ServiceResult<()> {
         self.bots.write().await.insert(
             bot_id.clone(),
@@ -774,3 +782,5 @@ mod organization;
 
 #[path = "contract_a2a_chat/friend_admission.rs"]
 mod friend_admission;
+#[path = "contract_a2a_chat/chat_a2a_gray.rs"]
+mod chat_a2a_gray;

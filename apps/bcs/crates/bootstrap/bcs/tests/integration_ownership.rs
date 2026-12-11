@@ -71,6 +71,7 @@ fn create_test_config(bots_dir: &PathBuf) -> BcsConfig {
         allowed_switch_provider_ids: Vec::new(),
         provider_stream_gray_enabled: false,
         provider_stream_gray_created_by: Vec::new(),
+        chat_a2a_gray: Default::default(),
         logging: LoggingConfig::default(),
         bcsfuse: bcs_fuse_client::BcsFuseConfig::default(),
         auth_sdk: Default::default(), // SDK NOT initialized

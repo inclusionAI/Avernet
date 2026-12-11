@@ -87,7 +87,7 @@ impl BotDeliveryPort for RecordingIo {
 
 #[async_trait]
 impl bcs_service_api::ManagedDeliveryPreparationService for RecordingIo {
-    async fn is_available(&self, _bot_id: &str) -> bool {
+    async fn is_available(&self, _: &PersistedMessageDelivery, _: Option<&BotDeliveryTarget>) -> bool {
         true
     }
     /// Real dispatch context (review P1-5): production resolves the row's

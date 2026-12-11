@@ -57,6 +57,8 @@ impl ChatRunState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ChatRunCompletionPolicy {
     WaitForFinal,
+    /// The SDK stream owns completion and must confirm a cancellation on the owning process.
+    WaitForSdkFinal,
     DetachDeliveryAck,
 }
 

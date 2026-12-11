@@ -281,11 +281,30 @@ impl std::fmt::Debug for RedactedToken {
     }
 }
 
+/// A Card restricted to the interfaces the installed SDK may use.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatA2aGrayTarget {
+    pub selected_url: String,
+    pub protocol_binding: String,
+    pub filtered_card_json: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BotDeliveryTarget {
     WebSocket {
         bot_id: String,
     },
+    /// Resolved with live credentials for one in-process SDK invocation.
+    #[serde(skip)]
+    A2aSdk {
+        bot_id: String,
+        provider_id: String,
+        provider_bot_ref: String,
+        card_revision: u64,
+        bearer: RedactedToken,
+        target: ChatA2aGrayTarget,
+    },
+    /// Registered endpoint description for the distributed Connector.
     A2a {
         bot_id: String,
         provider_id: String,
@@ -310,12 +329,12 @@ impl BotDeliveryTarget {
     pub fn bot_id(&self) -> &str {
         match self {
             Self::WebSocket { bot_id } => bot_id,
-            Self::HttpProvider { bot_id, .. } | Self::A2a { bot_id, .. } => bot_id,
+            Self::HttpProvider { bot_id, .. } | Self::A2a { bot_id, .. } | Self::A2aSdk { bot_id, .. } => bot_id,
         }
     }
 
     pub fn is_gateway(&self) -> bool {
-        matches!(self, Self::HttpProvider { .. } | Self::A2a { .. })
+        matches!(self, Self::HttpProvider { .. } | Self::A2a { .. } | Self::A2aSdk { .. })
     }
 
     pub fn is_http_provider(&self) -> bool {

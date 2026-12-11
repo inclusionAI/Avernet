@@ -203,6 +203,15 @@ async fn bot_final_event_relays_through_bot_delivery_port() {
 
 #[tokio::test]
 async fn failed_provider_bot_event_send_uses_unified_system_message() {
+    assert_relay_failure_notification(false).await;
+}
+
+#[tokio::test]
+async fn failed_sdk_bot_event_send_uses_unified_system_message() {
+    assert_relay_failure_notification(true).await;
+}
+
+async fn assert_relay_failure_notification(group_sdk: bool) {
     let support = support::FlowTestSupport::new_group_with_driver_and_observer().await;
     support
         .registry
@@ -211,6 +220,10 @@ async fn failed_provider_bot_event_send_uses_unified_system_message() {
             support::FakeRegistryService::provider_target("bot-driver"),
         )
         .await;
+    if group_sdk {
+        support.registry.set_scene_target("bot-driver", bcs_service_api::A2aGrayScene::Group,
+            support::FakeRegistryService::sdk_target("bot-driver")).await;
+    }
     support.bot_delivery.fail_for("bot-driver").await;
     let mut group = support.group.get("group-1").await.unwrap();
     group.routing_policy = Some(RoutingPolicy {

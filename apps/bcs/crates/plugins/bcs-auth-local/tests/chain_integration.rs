@@ -65,6 +65,29 @@ async fn local_plugin_always_matches() {
     assert_eq!(principal.source_name.as_deref(), Some("Local"));
 }
 
+#[tokio::test]
+async fn human_login_requires_an_enabled_explicit_mock_identity() {
+    for (allow_mock_headers, mock_header, expected_id) in [
+        (false, Some("operator"), None),
+        (true, None, None),
+        (true, Some(" "), None),
+        (true, Some("operator"), Some("operator")),
+    ] {
+        let config = LocalAuthConfig {
+            mock_user_id: Some("default".into()),
+            allow_mock_headers,
+            ..Default::default()
+        };
+        let chain = AuthPluginChain::new(vec![Box::new(LocalAuthPlugin::from_config(&config))]);
+        let mut headers = HeaderMap::new();
+        if let Some(id) = mock_header {
+            headers.insert("x-mock-user-id", id.parse().unwrap());
+        }
+        let principal = chain.authenticate_human(&headers, &config).await.unwrap();
+        assert_eq!(principal.and_then(|p| p.user_id).as_deref(), expected_id);
+    }
+}
+
 /// Contract: Chain stops at first match, skipping later plugins.
 #[tokio::test]
 async fn chain_stops_at_first_match() {

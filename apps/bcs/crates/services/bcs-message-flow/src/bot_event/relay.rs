@@ -358,7 +358,7 @@ pub(super) async fn relay_final_chat_event(
 
         let delivery_target = match flow
             .registry
-            .resolve_delivery_target(&target.bot_uuid)
+            .resolve_delivery_target_for_scene(&target.bot_uuid, crate::delivery_scene::group_scene(target.delivery_type, false))
             .await
         {
             Ok(target) => target,
@@ -393,8 +393,9 @@ pub(super) async fn relay_final_chat_event(
             &delivery_target,
         );
         let is_provider_send =
-            delivery_target.is_http_provider() && target.delivery_type == DeliveryType::Send;
-        let provider_tags = if delivery_target.is_http_provider() {
+            matches!(delivery_target, BotDeliveryTarget::HttpProvider { .. } | BotDeliveryTarget::A2aSdk { .. })
+                && target.delivery_type == DeliveryType::Send;
+        let provider_tags = if crate::delivery_scene::receives_recipient_tags(&delivery_target) {
             group
                 .participants
                 .iter()

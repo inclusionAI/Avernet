@@ -64,13 +64,15 @@
 //! established is kept by `crate::transport_error`.
 
 mod events;
+pub mod http;
 mod send_log;
+#[cfg(feature = "test-http-binding")]
+pub mod test_http_binding;
 mod yaml_registry;
 
 pub use yaml_registry::YamlAgentResolver;
 
 use crate::binding_client::BindingClient;
-use crate::client::bind_rest_client;
 use crate::grpc_mesh::GrpcMeshConfig;
 use crate::transport_error::NOT_CONNECTED;
 use a2a::A2AError;
@@ -129,6 +131,7 @@ const FIRST_EVENT_TIMEOUT: Duration = Duration::from_secs(120);
 /// operation resolves the target and builds a fresh binding client.
 pub struct A2aDistAgentClient {
     resolver: Arc<dyn DistAgentResolver>,
+    http_binding: Option<http::HttpBindingFactory>,
     /// SSRF check for HTTP+JSON and JSON-RPC agent URLs.
     guard: OutboundUrlGuard,
     /// The mesh sidecar and its routes; `None` makes every gRPC target fail
@@ -159,10 +162,10 @@ fn code_of(error: &A2AError) -> String {
     if error.message == NOT_CONNECTED {
         return "not_connected".to_owned();
     }
-    if let Some(status) = error.message.strip_prefix("A2A HTTP ") {
+    if let Some(status) = error.message.strip_prefix("A2A HTTP ").and_then(|v| v.parse::<u16>().ok()) {
         return format!("http_{status}");
     }
-    if let Some(code) = error.message.strip_prefix("A2A gRPC ") {
+    if let Some(code) = error.message.strip_prefix("A2A gRPC ").and_then(|v| v.parse::<i32>().ok()) {
         return format!("grpc_{code}");
     }
     if error.code != a2a::error_code::INTERNAL_ERROR {
@@ -220,9 +223,16 @@ impl A2aDistAgentClient {
     pub fn new(resolver: Arc<dyn DistAgentResolver>, guard: OutboundUrlGuard, grpc: Option<GrpcMeshConfig>) -> Self {
         Self {
             resolver,
+            http_binding: None,
             guard,
             grpc,
         }
+    }
+
+    /// Install the host's HTTP bindings after interface selection and outbound checks.
+    pub fn with_http_binding(mut self, factory: http::HttpBindingFactory) -> Self {
+        self.http_binding = Some(factory);
+        self
     }
 
     /// Builds the binding client of a target. An error means nothing was sent.
@@ -282,20 +292,17 @@ impl A2aDistAgentClient {
                         .map_err(|_| "extensions_invalid".to_owned())?;
                     headers.insert("a2a-extensions", value);
                 }
+                let factory = self
+                    .http_binding
+                    .ok_or_else(|| "http_binding_not_configured".to_owned())?;
                 // SSRF check: resolve the host, refuse internal addresses,
                 // pin the checked addresses into the client.
-                let http = crate::card_fetch::guarded_client_with_headers(&self.guard, &interface.url, headers)
+                let builder = reqwest::Client::builder().retry(reqwest::retry::never());
+                let http = crate::card_fetch::guarded_client_with_headers(&self.guard, &interface.url, headers, builder)
                     .await
                     .map_err(|_| "address_rejected".to_owned())?;
-                if interface.binding == A2aBinding::JsonRpc {
-                    BindingClient::JsonRpc(crate::jsonrpc::JsonRpcClient::new(
-                        http,
-                        interface.url.clone(),
-                        interface.tenant.clone(),
-                    ))
-                } else {
-                    BindingClient::Rest(bind_rest_client(http, interface.url.clone(), interface.tenant.clone()))
-                }
+                let target = http::HttpTarget::new(interface.clone(), http)?;
+                BindingClient::Custom(factory(target)?)
             }
         };
         Ok((client, tools, interface.update_mode, route))
@@ -543,7 +550,7 @@ impl DistAgentClientPort for A2aDistAgentClient {
     async fn capabilities(&self, target: &AgentId) -> Result<DownstreamCapabilities, AgentReadError> {
         let agent = self.resolver.resolve(target).await.map_err(|code| AgentReadError { code })?;
         Ok(DownstreamCapabilities {
-            idempotent_start: agent.extensions.iter().any(|uri| uri == crate::delivery::DEDUP_EXTENSION),
+            idempotent_start: agent.extensions.iter().any(|uri| uri == crate::DEDUP_EXTENSION),
             idempotent_input: false,
             query_by_request: false,
             query_by_task: true,

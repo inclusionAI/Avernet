@@ -5,8 +5,6 @@
 //! This assembly does not install that policy. Use a Direct-only namespace.
 mod directory;
 pub use directory::DirectSessionDirectory;
-use crate::dist_agent_registry::RegisteredAgentResolver;
-use bcs_a2a_http::{dist_agent::A2aDistAgentClient, grpc_mesh::GrpcMeshConfig};
 use bcs_app_dist_gateway::{DistGateway, DistGatewayConfig};
 use bcs_direct_a2a_runner::DirectA2aRunner;
 use bcs_dist_connector::{
@@ -30,11 +28,9 @@ use bcs_dist_worker::{
     ProcessorConfig, ProcessorPorts, RunnerRegistry, WorkerConfig, WorkerOutputReader,
     WorkerProcessor, WorkerRuntime, WorkerTaskAdmission,
 };
-use bcs_route_security::OutboundUrlGuard;
 use bcs_service_api::{
-    BotRegistryCoreService,
     application::dist_gateway::GatewayError,
-    port::dist_agent::DistSessionAuthorizerPort,
+    port::dist_agent::{DistAgentClientPort, DistSessionAuthorizerPort},
     port::dist_runtime::{DistPeerPort, DistWorkerPeerPort},
     port::repo::distributed::{budget::ScanBudgetPort, ownership::ShardLeasePort, session::Checkpoint},
     types::dist_runtime::RuntimeError,
@@ -158,29 +154,22 @@ impl DirectA2aStores {
     /// (a `CoordinationStore` built `with_partition_owners(config.pool)` over
     /// the same backends), so the engine's partition claims and the queue's
     /// ownership checks read the same records. `peers` reaches other
-    /// Connectors' control endpoints for the drain handoff.
-    #[allow(clippy::too_many_arguments, reason = "one argument per Connector port")]
+    /// Connectors' control endpoints for the drain handoff. The host supplies
+    /// the outbound `agent` client for its deployment.
     pub fn connector(
         &self,
         config: ConnectorConfig,
         queue: Arc<StoreDispatchQueue>,
         partitions: Arc<dyn ShardLeasePort>,
         peers: Arc<dyn DistPeerPort>,
-        registry: Arc<dyn BotRegistryCoreService>,
-        guard: OutboundUrlGuard,
-        grpc: Option<GrpcMeshConfig>,
+        agent: Arc<dyn DistAgentClientPort>,
     ) -> Result<ConnectorEngine, RuntimeError> {
-        let client = A2aDistAgentClient::new(
-            Arc::new(RegisteredAgentResolver::new(registry)),
-            guard,
-            grpc,
-        );
         ConnectorEngine::new(
             config,
             ConnectorPorts {
                 now: Arc::new(|| SystemClock.now()),
                 queue,
-                agent: Arc::new(client),
+                agent,
                 membership: self.coordination.clone(),
                 partitions,
                 peers,

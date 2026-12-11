@@ -43,15 +43,17 @@ impl HttpA2aCardFetcher {
 /// Re-resolve and pin policy-approved addresses on each outbound attempt.
 /// Credentials and URLs are never interpolated into externally visible errors.
 pub async fn guarded_client(guard: &OutboundUrlGuard, url: &str) -> ServiceResult<bcs_network_tracing::ClientWithDefaults<reqwest::Client>> {
-    guarded_client_with_headers(guard, url, reqwest::header::HeaderMap::new()).await
+    guarded_client_with_headers(guard, url, reqwest::header::HeaderMap::new(), reqwest::Client::builder()).await
 }
 
-pub(super) async fn guarded_client_with_headers(guard: &OutboundUrlGuard, url: &str, headers: reqwest::header::HeaderMap) -> ServiceResult<bcs_network_tracing::ClientWithDefaults<reqwest::Client>> {
+pub(super) async fn guarded_client_with_headers(
+    guard: &OutboundUrlGuard, url: &str, headers: reqwest::header::HeaderMap, builder: reqwest::ClientBuilder,
+) -> ServiceResult<bcs_network_tracing::ClientWithDefaults<reqwest::Client>> {
     if !bcs_service_api::types::a2a_bot::http_interface_address_allowed(url) {
         return Err(rejected("address rejected"));
     }
     let checked = guard.resolve_request_http_url(url).await.map_err(|_| rejected("address rejected"))?;
-    let mut builder = reqwest::Client::builder().no_proxy()
+    let mut builder = builder.no_proxy()
         .redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(5));
     if let Some((host, addresses)) = checked.dns_override() {
         builder = builder.resolve_to_addrs(host, addresses);

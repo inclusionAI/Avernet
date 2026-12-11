@@ -3,6 +3,8 @@
 mod registry;
 
 use super::assembly::Host;
+use bcs::dist_agent_registry::RegisteredAgentResolver;
+use bcs_a2a_http::dist_agent::A2aDistAgentClient;
 use bcs_a2a_http::grpc_mesh::{GrpcMeshConfig, GrpcMeshRoute};
 use bcs_app_dist_gateway::DistGatewayConfig;
 use bcs_dist_connector::ConnectorConfig;
@@ -99,7 +101,7 @@ pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
             card_revision: 1,
             // A retry would normally be permitted after a lost reply, but not after expiry.
             extensions: vec![A2aExtensionDeclaration {
-                uri: bcs_a2a_http::delivery::DEDUP_EXTENSION.into(), required: None, params: serde_json::Value::Null,
+                uri: bcs_a2a_http::DEDUP_EXTENSION.into(), required: None, params: serde_json::Value::Null,
             }],
         }).await;
         authorized.push(AgentId(name.into()));
@@ -137,14 +139,18 @@ pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
         config.receive_timeout = Duration::from_millis(20);
         config.ownership_interval = Duration::from_millis(50);
         config.handoff_reserve = Duration::from_secs(2);
+        let agent_client = A2aDistAgentClient::new(
+            Arc::new(RegisteredAgentResolver::new(registry.clone())),
+            OutboundUrlGuard::new(true, true),
+            Some(mesh.clone()),
+        )
+        .with_http_binding(bcs_a2a_http::dist_agent::test_http_binding::bind);
         let connector = stores.connector(
             config,
             Arc::new(host.queue.clone()),
             host.partitions.clone(),
             host.connectors.clone(),
-            registry.clone(),
-            OutboundUrlGuard::new(true, true),
-            Some(mesh.clone()),
+            Arc::new(agent_client),
         )?;
         host.connectors.0.lock().unwrap().push(connector.clone());
         let running = connector.clone();

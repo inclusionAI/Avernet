@@ -93,6 +93,23 @@ async fn web_send_event_echoes_attachments_verbatim() {
 }
 
 #[tokio::test]
+async fn group_sdk_eligible_recipient_gets_attachments_over_its_provider_route() {
+    let support = support::FlowTestSupport::new_group_with_driver_and_observer().await;
+    let provider = support::FakeRegistryService::provider_target("bot-driver");
+    support.registry.set_delivery_target("bot-driver", provider.clone()).await;
+    support.registry.set_scene_target("bot-driver", bcs_service_api::A2aGrayScene::Group,
+        support::FakeRegistryService::sdk_target("bot-driver")).await;
+    let flow = BcsMessageFlow::new(support.group.clone(), support.routing.clone(), support.registry.clone(),
+        support.bot_delivery.clone(), support.frontend_delivery.clone());
+    flow.handle_web_send(human_web_send("", Some(vec![file_attachment()]))).await.unwrap();
+    let index = support.bot_delivery.targets().await.iter().position(|t| t == &provider).expect("provider fallback");
+    let frames = support.bot_delivery.frames().await;
+    let BcsFrame::Request(frame) = &frames[index] else { panic!("expected request"); };
+    assert_eq!(frame.method, "chat.send");
+    assert_eq!(frame.params.as_ref().unwrap()["attachments"][0]["file_name"], "design.pdf");
+}
+
+#[tokio::test]
 async fn temporary_file_attachment_is_sent_only_to_active_chat_send() {
     let support = support::FlowTestSupport::new_group_with_driver_and_observer().await;
     let flow = BcsMessageFlow::new(

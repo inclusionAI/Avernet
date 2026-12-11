@@ -334,7 +334,7 @@ pub async fn handle_persistent_group_send(
         let run_id = uuid::Uuid::new_v4().to_string();
         let delivery_target = match flow
             .registry
-            .resolve_delivery_target(&target.bot_uuid)
+            .resolve_delivery_target_for_scene(&target.bot_uuid, crate::delivery_scene::group_scene(target.delivery_type, false))
             .await
         {
             Ok(delivery_target) => delivery_target,

@@ -53,6 +53,8 @@ pub struct BotCore {
     pub(super) provider_bindings: Option<Arc<dyn ProviderBotBindingRepoPort>>,
     pub(super) bot_providers: Option<Arc<dyn BotProviderRepoPort>>,
     pub(super) a2a_cards: Option<Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aBotRepoPort>>,
+    sdk_routing: Option<(Arc<dyn bcs_service_api::ChatA2aGrayPolicyPort>, Arc<dyn bcs_service_api::ChatA2aGrayPort>)>,
+    test_user_route: Option<bcs_service_api::a2a_test_user::A2aTestUserConfig>,
     a2a_url_guard:bcs_route_security::OutboundUrlGuard,
     a2a_grpc_urls:Vec<String>,
 }
@@ -88,6 +90,8 @@ impl BotCore {
             provider_bindings: None,
             bot_providers: None,
             a2a_cards: None,
+            sdk_routing: None,
+            test_user_route: None,
             a2a_url_guard:bcs_route_security::OutboundUrlGuard::strict(),
             a2a_grpc_urls:vec![],
         }
@@ -107,6 +111,8 @@ impl BotCore {
             provider_bindings: Some(provider_bindings),
             bot_providers: None,
             a2a_cards: None,
+            sdk_routing: None,
+            test_user_route: None,
             a2a_url_guard:bcs_route_security::OutboundUrlGuard::strict(),
             a2a_grpc_urls:vec![],
         }
@@ -117,6 +123,16 @@ impl BotCore {
 
     pub fn with_a2a_route_policy(mut self, guard:bcs_route_security::OutboundUrlGuard, grpc_urls:Vec<String>)->Self {
         self.a2a_url_guard=guard;self.a2a_grpc_urls=grpc_urls;self
+    }
+
+    pub fn with_sdk_routing(mut self, policy: Arc<dyn bcs_service_api::ChatA2aGrayPolicyPort>, invoker: Option<Arc<dyn bcs_service_api::ChatA2aGrayPort>>) -> Self {
+        self.sdk_routing = invoker.map(|invoker| (policy, invoker));
+        self
+    }
+
+    pub fn with_test_user_route(mut self, config: Option<bcs_service_api::a2a_test_user::A2aTestUserConfig>) -> Self {
+        self.test_user_route = config;
+        self
     }
 
     pub fn with_a2a_cards(mut self, cards: Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aBotRepoPort>) -> Self {
@@ -447,11 +463,32 @@ impl BotRegistryCoreService for BotCore {
     }
 
     async fn resolve_delivery_target(&self, bot_id: &str) -> ServiceResult<BotDeliveryTarget> {
-        self.resolve_delivery_target_impl(bot_id,false).await
+        self.resolve_delivery_target_for_scene(bot_id, None).await
     }
 
-    async fn resolve_abort_target(&self,bot_id:&str)->ServiceResult<BotDeliveryTarget> {
-        self.resolve_delivery_target_impl(bot_id,true).await
+    async fn resolve_delivery_target_for_scene(&self, bot_id: &str, scene: Option<bcs_service_api::A2aGrayScene>) -> ServiceResult<BotDeliveryTarget> {
+        self.resolve_delivery_target_impl(bot_id, delivery::RoutePurpose::Chat(scene)).await
+    }
+
+    async fn resolve_test_user_target(
+        &self, bot_id: &str, selection: &bcs_service_api::a2a_test_user::A2aTestUserSelection,
+    ) -> ServiceResult<BotDeliveryTarget> {
+        let config = self.test_user_route.as_ref().filter(|c| {
+            c.target_bot_id == bot_id && c.caller_bot_id == selection.caller_bot_id
+        }).ok_or_else(delivery::test_user_denied)?;
+        self.resolve_delivery_target_impl(bot_id, delivery::RoutePurpose::TestUser(config)).await
+    }
+
+    async fn resolve_distributed_agent_target(&self, bot_id: &str) -> ServiceResult<BotDeliveryTarget> {
+        self.resolve_delivery_target_impl(bot_id, delivery::RoutePurpose::Distributed).await
+    }
+
+    async fn resolve_abort_target_for_owner(&self, bot_id: &str, owner: &bcs_service_api::BotRunTransportOwner) -> ServiceResult<BotDeliveryTarget> {
+        let target = self.resolve_delivery_target_impl(bot_id, delivery::RoutePurpose::Abort(owner)).await?;
+        if bcs_service_api::BotRunTransportOwner::from_target(&target) != *owner {
+            return Err(ServiceError::InvalidOperation { message: "run transport owner changed".into(), request_id: None });
+        }
+        Ok(target)
     }
 
     async fn resolve_coordination_surface(
@@ -796,13 +833,7 @@ impl BotRegistryCoreService for BotCore {
         if bot.status != ActorStatus::Online {
             return false;
         }
-        if bcs_observability::observe_value("bot.online.connection", self.repo.is_connected(bot_id)).await {
-            return true;
-        }
-        matches!(
-            bcs_observability::observe_result("bot.online.delivery_target", self.resolve_delivery_target(bot_id)).await,
-            Ok(BotDeliveryTarget::HttpProvider { .. } | BotDeliveryTarget::A2a { .. })
-        )
+        !self.list_runtime_active_bot_ids_impl(&[bot_id.to_owned()]).await.is_empty()
     }
 
     async fn send_frame(&self, bot_id: &str, frame: String) -> Result<(), ()> {

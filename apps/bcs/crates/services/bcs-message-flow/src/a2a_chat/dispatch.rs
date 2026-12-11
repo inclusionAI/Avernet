@@ -68,13 +68,16 @@ impl A2aChat {
             return self.admit_direct(&cmd, &from_bot_id, &run_id, &session_key, expires_at_ms).await;
         }
         self.guard_legacy(&cmd.target_bot_id, &session_key).await?;
-        let delivery_target = bcs_observability::observe_result("chat.delivery.resolve", self
-            .registry
-            .resolve_delivery_target(&cmd.target_bot_id)).await?;
-        if cmd.a2a_test_user.is_some() && !matches!(delivery_target, BotDeliveryTarget::A2a { .. }) {
-            return Err(ServiceError::Forbidden("A2A test user requires an A2A target".into()));
+        let delivery_target = bcs_observability::observe_result("chat.delivery.resolve", async {
+            match &cmd.a2a_test_user {
+                Some(selection) => self.registry.resolve_test_user_target(&cmd.target_bot_id, selection).await,
+                None => self.registry.resolve_delivery_target_for_scene(&cmd.target_bot_id, direct_scene(cmd.client.as_deref())).await,
+            }
+        }).await?;
+        if cmd.a2a_test_user.is_some() && !matches!(&delivery_target, BotDeliveryTarget::A2aSdk { bearer, .. } if bearer.expose_secret().is_empty()) {
+            return Err(ServiceError::Forbidden("A2A test user destination is outside its configured scope".into()));
         }
-        let target_is_gateway = delivery_target.is_gateway();
+        let sdk = matches!(delivery_target, BotDeliveryTarget::A2aSdk { .. });
         if !bcs_observability::observe_value("chat.delivery.available", self.bot_delivery.is_available(&delivery_target)).await {
             self.emit_run_lifecycle(
                 DirectChatRunEvent::Failed,
@@ -88,10 +91,12 @@ impl A2aChat {
 
         let submit_on_provider_ack =
             cmd.async_mode
-                && target_is_gateway
+                && delivery_target.is_gateway() && !sdk
                 && is_detached_wait_mode(cmd.caller_wait_mode.as_deref());
         let completion_policy = if submit_on_provider_ack {
             ChatRunCompletionPolicy::DetachDeliveryAck
+        } else if sdk {
+            ChatRunCompletionPolicy::WaitForSdkFinal
         } else {
             ChatRunCompletionPolicy::WaitForFinal
         };
@@ -107,6 +112,7 @@ impl A2aChat {
             &cmd.message,
             &cmd.tags,
             cmd.caller_wait_mode.as_deref(),
+            if sdk { timeout_ms } else { A2A_DOWNSTREAM_EXECUTION_TIMEOUT_MS },
         )?;
         // Audit snapshot of the request actually sent to the target bot: the
         // whole `chat.send` frame serialized as {"method","params"}. Written
@@ -152,97 +158,12 @@ impl A2aChat {
         )
         .await;
 
-        // Outbound interceptor chain (security gateway etc.). Block here is a
-        // hard refusal — the run is marked failed and the error surfaces to
-        // the caller. Mirrors the missing-credential skip in
-        // group_flow::apply_outbound_interceptors so legacy bots are not
-        // mass-blocked.
-        if !self.interceptors.is_empty() {
-            use bcs_service_api::interceptor::{
-                InterceptorDecision, OutboundMessage,
-            };
-            use bcs_domain::{GroupMessage, GroupMessageType, MessageRole};
+        self.run_outbound_interceptors(&cmd, &from_bot_id, &run_id, client_kind)
+            .await?;
 
-            let credentials_pair = match (
-                bcs_observability::observe_value("chat.credentials.sender", self.registry.get_agent_credentials(&from_bot_id)).await,
-                bcs_observability::observe_value("chat.credentials.target", self.registry.get_agent_credentials(&cmd.target_bot_id)).await,
-            ) {
-                (Some(c), Some(r))
-                    if c.agent_code.as_deref().is_some_and(|s| !s.is_empty())
-                        && r.agent_code.as_deref().is_some_and(|s| !s.is_empty()) =>
-                {
-                    Some((c, r))
-                }
-                _ => {
-                    tracing::warn!(
-                        sender = %from_bot_id,
-                        receiver = %cmd.target_bot_id,
-                        run_id = %run_id,
-                        "skipping a2a outbound interceptor chain: missing agent_code (legacy/unregistered bot)"
-                    );
-                    None
-                }
-            };
-
-            if let Some((caller, receiver)) = credentials_pair {
-                let synthetic = GroupMessage {
-                    id: run_id.clone(),
-                    timestamp: 0,
-                    sender: from_bot_id.clone(),
-                    content: cmd.message.clone(),
-                    message_type: GroupMessageType::default(),
-                    bot_name: None,
-                    role: MessageRole::default(),
-                    run_id: String::new(),
-                    history_meta: None,
-                    metadata: None,
-                    attachments: None,
-                };
-                let mut outbound = OutboundMessage {
-                    group_id: run_id.clone(),
-                    message: synthetic,
-                    receiver_bot_id: cmd.target_bot_id.clone(),
-                    caller,
-                    receiver,
-                };
-                let block_context = DeliveryBlockContext {
-                    target: DeliveryMetricTarget::Bot,
-                    delivery_kind: DeliveryMetricKind::Send,
-                    surface: DeliveryBlockSurface::DirectChat,
-                    reason: DeliveryBlockReason::PolicyBlocked,
-                };
-                if let InterceptorDecision::Block(reason) = bcs_observability::observe_value("chat.security.check", self
-                    .interceptors
-                    .on_outbound_with_context(&mut outbound, block_context)).await
-                {
-                    if self
-                        .run_store
-                        .mark_failed(&run_id, &format!("blocked:{}", reason.code))
-                        .await
-                    {
-                        self.emit_run_lifecycle(
-                            DirectChatRunEvent::Failed,
-                            MetricsResult::Error,
-                            client_kind,
-                            DirectChatRunReason::Blocked,
-                        )
-                        .await;
-                    }
-                    tracing::warn!(
-                        interceptor = %reason.interceptor_id,
-                        code = %reason.code,
-                        run_id = %run_id,
-                        "a2a chat blocked by interceptor chain"
-                    );
-                    return Err(ServiceError::Forbidden(if reason.user_visible {
-                        reason.message
-                    } else {
-                        "a2a chat blocked by policy".to_string()
-                    }));
-                }
-            }
+        if sdk && selected_queue_mode.is_none() {
+            self.register_bot_run_context(&run_id, &cmd.target_bot_id, &session_key, timeout_ms).await;
         }
-
         let delivery = match bcs_observability::observe_result("chat.delivery.send", self
             .bot_delivery
             .deliver(BotDeliveryCommand {
@@ -328,6 +249,116 @@ impl A2aChat {
             .to_string(),
             response: None,
         })
+    }
+
+    async fn run_outbound_interceptors(
+        &self,
+        cmd: &A2aChatCommand,
+        from_bot_id: &str,
+        run_id: &str,
+        client_kind: DirectChatClientKind,
+    ) -> ServiceResult<()> {
+        // Outbound interceptor chain (security gateway etc.). Block here is a
+        // hard refusal — the run is marked failed and the error surfaces to
+        // the caller. Mirrors the missing-credential skip in
+        // group_flow::apply_outbound_interceptors so legacy bots are not
+        // mass-blocked.
+        if self.interceptors.is_empty() {
+            return Ok(());
+        }
+        use bcs_domain::{GroupMessage, GroupMessageType, MessageRole};
+        use bcs_service_api::interceptor::{InterceptorDecision, OutboundMessage};
+
+        let credentials_pair = match (
+            bcs_observability::observe_value(
+                "chat.credentials.sender",
+                self.registry.get_agent_credentials(from_bot_id),
+            )
+            .await,
+            bcs_observability::observe_value(
+                "chat.credentials.target",
+                self.registry.get_agent_credentials(&cmd.target_bot_id),
+            )
+            .await,
+        ) {
+            (Some(c), Some(r))
+                if c.agent_code.as_deref().is_some_and(|s| !s.is_empty())
+                    && r.agent_code.as_deref().is_some_and(|s| !s.is_empty()) =>
+            {
+                Some((c, r))
+            }
+            _ => {
+                tracing::warn!(
+                    sender = %from_bot_id,
+                    receiver = %cmd.target_bot_id,
+                    run_id = %run_id,
+                    "skipping a2a outbound interceptor chain: missing agent_code (legacy/unregistered bot)"
+                );
+                None
+            }
+        };
+
+        if let Some((caller, receiver)) = credentials_pair {
+            let synthetic = GroupMessage {
+                id: run_id.to_string(),
+                timestamp: 0,
+                sender: from_bot_id.to_string(),
+                content: cmd.message.clone(),
+                message_type: GroupMessageType::default(),
+                bot_name: None,
+                role: MessageRole::default(),
+                run_id: String::new(),
+                history_meta: None,
+                metadata: None,
+                attachments: None,
+            };
+            let mut outbound = OutboundMessage {
+                group_id: run_id.to_string(),
+                message: synthetic,
+                receiver_bot_id: cmd.target_bot_id.clone(),
+                caller,
+                receiver,
+            };
+            let block_context = DeliveryBlockContext {
+                target: DeliveryMetricTarget::Bot,
+                delivery_kind: DeliveryMetricKind::Send,
+                surface: DeliveryBlockSurface::DirectChat,
+                reason: DeliveryBlockReason::PolicyBlocked,
+            };
+            if let InterceptorDecision::Block(reason) = bcs_observability::observe_value(
+                "chat.security.check",
+                self.interceptors
+                    .on_outbound_with_context(&mut outbound, block_context),
+            )
+            .await
+            {
+                if self
+                    .run_store
+                    .mark_failed(run_id, &format!("blocked:{}", reason.code))
+                    .await
+                {
+                    self.emit_run_lifecycle(
+                        DirectChatRunEvent::Failed,
+                        MetricsResult::Error,
+                        client_kind,
+                        DirectChatRunReason::Blocked,
+                    )
+                    .await;
+                }
+                tracing::warn!(
+                    interceptor = %reason.interceptor_id,
+                    code = %reason.code,
+                    run_id = %run_id,
+                    "a2a chat blocked by interceptor chain"
+                );
+                return Err(ServiceError::Forbidden(if reason.user_visible {
+                    reason.message
+                } else {
+                    "a2a chat blocked by policy".to_string()
+                }));
+            }
+        }
+        Ok(())
     }
 
 }

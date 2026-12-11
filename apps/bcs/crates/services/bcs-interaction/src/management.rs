@@ -95,7 +95,7 @@ impl InteractionService for InteractionManagement {
                     });
                 }
             }
-            BotDeliveryTarget::HttpProvider { .. } | BotDeliveryTarget::A2a { .. } => {}
+            BotDeliveryTarget::HttpProvider { .. } | BotDeliveryTarget::A2a { .. } | BotDeliveryTarget::A2aSdk { .. } => {}
         }
         let payload_bytes = serde_json::to_vec(&command.payload)
             .map_err(|error| ServiceError::InvalidOperation {

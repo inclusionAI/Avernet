@@ -555,10 +555,11 @@ pub struct CallerDispatchContext {
 /// not implemented by a transport adapter; adapters only perform typed I/O.
 #[async_trait]
 pub trait ManagedDeliveryPreparationService: Send + Sync {
-    async fn is_available(&self, bot_id: &str) -> bool;
+    /// Use the prepared target when payload reconstruction can affect the route.
+    async fn is_available(&self, delivery: &PersistedMessageDelivery, target: Option<&bcs_domain::BotDeliveryTarget>) -> bool;
     /// Revalidate a prepared target before send-start. False discards the
     /// preparation but retains queued work; it is not a transport failure.
-    async fn still_valid(&self, _prepared: &PreparedManagedDelivery) -> bool { true }
+    async fn still_valid(&self, _delivery: &PersistedMessageDelivery, _prepared: &PreparedManagedDelivery) -> bool { true }
     async fn prepare(
         &self,
         delivery: &PersistedMessageDelivery,

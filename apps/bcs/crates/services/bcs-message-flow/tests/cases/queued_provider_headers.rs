@@ -35,6 +35,119 @@ async fn fixture() -> (support::FlowTestSupport, Arc<BcsMessageFlow>, Arc<Manage
 }
 
 #[tokio::test]
+async fn queued_group_sdk_admission_and_send_recheck_the_recipient_route() {
+    use bcs_service_api::{A2aGrayScene, DeliveryTransitionCommand};
+    use bcs_service_api::core::message_delivery::DeliveryLifecycleEvent;
+
+    let (support, mut flow, service) = fixture().await;
+    let mut participants = support.group.get("group-1").await.unwrap().participants;
+    participants.iter_mut().find(|p| p.bot_uuid == "bot-driver").unwrap().tags = vec!["target-a".into(), "target-a".into(), "target-b".into()];
+    Arc::get_mut(&mut flow).unwrap().session_management = Some(Arc::new(session::StaticSessionManagement::new(
+        session::test_session("group-1:headers", "group-1", participants))));
+    let sdk = support::FakeRegistryService::sdk_target("bot-driver");
+    support.registry.set_scene_target("bot-driver", A2aGrayScene::Group, sdk.clone()).await;
+    // This Provider-only header cannot be stored on the ordinary HTTP route.
+    let admitted = flow.handle_web_send(command("sdk", "cookie", "sensitive")).await.unwrap().queue_admission.unwrap();
+    let row = service.snapshot(None).await.unwrap().into_iter()
+        .find(|row| row.source_message_id == admitted.message_id && row.state.kind == DeliveryType::Send).unwrap();
+    assert_eq!(row.state.status, Status::Queued);
+    assert!(!row.semantic_projection_json.to_string().contains("sensitive"));
+    let preparer = QueuedGroupPreparation { flow: Arc::downgrade(&flow), deliveries: service.clone() };
+    let mut prepared = preparer.prepare(&row).await.unwrap();
+    assert_eq!(prepared.command.target, sdk);
+    assert!(preparer.is_available(&row, Some(&sdk)).await);
+    let bcs_protocol::BcsFrame::Request(frame) = &prepared.command.frame else { panic!("expected request"); };
+    assert_eq!(frame.params.as_ref().unwrap()["tags"], json!(["target-a", "target-a", "target-b"]));
+    assert!(prepared.command.provider_bypass_headers.is_empty());
+    assert!(preparer.still_valid(&row, &prepared).await);
+    let started = service.transition(DeliveryTransitionCommand {
+        delivery_id: row.delivery_id.clone(), expected_state_version: row.state.state_version,
+        event: DeliveryLifecycleEvent::StartSend, now_ms: chrono::Utc::now().timestamp_millis(),
+        request_id: None, actor_id: None, reply: None, transport_context_json: Some(prepared.transport_context_json.clone()),
+        deadline_at_ms: Some(i64::MAX), caller_dispatch_commit: None, caller_cancel: None, caller_terminal: None,
+    }).await.unwrap();
+    if let bcs_protocol::BcsFrame::Request(frame) = &mut prepared.command.frame { frame.id = started.request_id.clone().unwrap(); }
+    // Eligibility for direct A2A remains on when the independent group rollout is disabled.
+    support.registry.set_scene_target("bot-driver", A2aGrayScene::DirectA2a, sdk).await;
+    assert!(!preparer.still_valid(&row, &prepared).await);
+    assert!(preparer.before_send(&started, &prepared.command).await.is_err());
+    assert!(support.bot_delivery.frames().await.is_empty());
+}
+
+async fn attach_carrier_or_earlier_inject(flow: &BcsMessageFlow, carrier: &mut WebSendCommand, bound: bool) {
+    let image = serde_json::from_value(json!({"attachment_id":"image", "type":"image",
+        "file_name":"picture.png", "url":"https://bcs.test/image"})).unwrap();
+    if bound {
+        let mut inject = command("image-context", "x-routing-zone", "old");
+        inject.mentions = vec!["bot-observer".into()];
+        inject.attachments = Some(vec![image]);
+        flow.handle_web_send(inject).await.unwrap();
+    } else {
+        carrier.attachments = Some(vec![image]);
+    }
+}
+
+#[tokio::test]
+async fn group_sdk_falls_back_for_carrier_and_bound_images() {
+    use bcs_service_api::{A2aGrayScene, DeliveryTransitionCommand};
+    use bcs_service_api::core::message_delivery::DeliveryLifecycleEvent;
+
+    for bound in [false, true] {
+        let (support, flow, service) = fixture().await;
+        let provider = support::FakeRegistryService::provider_target("bot-driver");
+        support.registry.set_scene_target("bot-driver", A2aGrayScene::Group,
+            support::FakeRegistryService::sdk_target("bot-driver")).await;
+        let mut carrier = command("carrier", "x-routing-zone", "zone");
+        attach_carrier_or_earlier_inject(&flow, &mut carrier, bound).await;
+        let admitted = flow.handle_web_send(carrier).await.unwrap().queue_admission.unwrap();
+        let row = service.snapshot(None).await.unwrap().into_iter().find(|row|
+            row.source_message_id == admitted.message_id && row.target_bot_id == "bot-driver").unwrap();
+        let preparer = QueuedGroupPreparation { flow: Arc::downgrade(&flow), deliveries: service.clone() };
+        let mut prepared = preparer.prepare(&row).await.unwrap();
+        assert_eq!(prepared.command.target, provider);
+        assert_eq!(prepared.command.provider_bypass_headers, [("x-routing-zone".into(), "zone".into())]);
+        assert!(preparer.is_available(&row, Some(&provider)).await);
+        assert!(preparer.still_valid(&row, &prepared).await);
+        let started = service.transition(DeliveryTransitionCommand {
+            delivery_id: row.delivery_id.clone(), expected_state_version: row.state.state_version,
+            event: DeliveryLifecycleEvent::StartSend, now_ms: chrono::Utc::now().timestamp_millis(),
+            request_id: None, actor_id: None, reply: None, transport_context_json: Some(prepared.transport_context_json),
+            deadline_at_ms: Some(i64::MAX), caller_dispatch_commit: None, caller_cancel: None, caller_terminal: None,
+        }).await.unwrap();
+        let bcs_protocol::BcsFrame::Request(frame) = &mut prepared.command.frame else { panic!("expected request"); };
+        assert_eq!(frame.params.as_ref().unwrap()["attachments"][0]["attachment_id"], "image");
+        frame.id = started.request_id.clone().unwrap();
+        preparer.before_send(&started, &prepared.command).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn group_sdk_attachment_fallback_cannot_drop_required_provider_headers() {
+    use bcs_service_api::A2aGrayScene;
+    for bound in [false, true] {
+        let (support, flow, service) = fixture().await;
+        support.registry.set_scene_target("bot-driver", A2aGrayScene::Group,
+            support::FakeRegistryService::sdk_target("bot-driver")).await;
+        let mut carrier = command("carrier", "cookie", "never-persist-this");
+        attach_carrier_or_earlier_inject(&flow, &mut carrier, bound).await;
+        let admitted = flow.handle_web_send(carrier).await.unwrap().queue_admission.unwrap();
+        let row = service.snapshot(None).await.unwrap().into_iter().find(|row|
+            row.source_message_id == admitted.message_id && row.target_bot_id == "bot-driver").unwrap();
+        assert!(!row.semantic_projection_json.to_string().contains("never-persist-this"));
+        if bound {
+            let preparer = QueuedGroupPreparation { flow: Arc::downgrade(&flow), deliveries: service.clone() };
+            assert!(matches!(preparer.prepare(&row).await, Err(bcs_service_api::ServiceError::InvalidOperation { ref message, .. })
+                if message == "delivery_provider_headers_unsupported"));
+        } else {
+            assert_eq!(row.state.status, Status::Failed);
+            let target = admitted.deliveries.iter().find(|d| d.target_bot_id == "bot-driver").unwrap();
+            assert_eq!(target.admission_error, Some("delivery_provider_headers_unsupported"));
+        }
+        assert!(support.bot_delivery.frames().await.is_empty());
+    }
+}
+
+#[tokio::test]
 async fn a2a_abort_preparation_preserves_canonical_run_and_rejects_changed_owner() {
     use bcs_service_api::{BotDeliveryTarget, DeliveryTransitionCommand, RedactedToken};
     use bcs_service_api::core::message_delivery::DeliveryLifecycleEvent as Event;

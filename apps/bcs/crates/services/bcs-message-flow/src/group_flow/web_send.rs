@@ -667,7 +667,7 @@ pub(super) async fn handle_web_send_with_result(
                     continue;
                 }
             };
-        let delivery_target = match flow.registry.resolve_delivery_target(&target_bot_id).await {
+        let delivery_target = match flow.registry.resolve_delivery_target_for_scene(&target_bot_id, crate::delivery_scene::web_scene(&cmd, delivery_type)).await {
             Ok(target) => target,
             Err(error) => {
                 let error_text = error.to_string();
@@ -1196,7 +1196,7 @@ pub(super) async fn handle_web_send_with_result(
                 .get_participant(&t.bot_uuid)
                 .and_then(|p| p.bot_name.clone())
                 .unwrap_or_else(|| t.bot_uuid.clone());
-            let is_online = match flow.registry.resolve_delivery_target(&t.bot_uuid).await {
+            let is_online = match flow.registry.resolve_delivery_target_for_scene(&t.bot_uuid, crate::delivery_scene::web_scene(&cmd, t.delivery_type)).await {
                 Ok(target) => flow.bot_delivery.is_available(&target).await,
                 Err(_) => false,
             };

@@ -33,23 +33,31 @@ impl A2aChat {
         if bot.status == ActorStatus::Hidden { return Err(invalid("direct target hidden")); }
         let text = message.content.get("text").and_then(Value::as_str).ok_or_else(|| invalid("direct source text missing"))?;
         self.authorize_queued_text(run, &p.from_bot_id, &row.target_bot_id, text).await?;
-        let target = self.registry.resolve_delivery_target(&row.target_bot_id).await?;
+        let scene = direct_scene(p.client.as_deref());
+        let target = self.registry.resolve_delivery_target_for_scene(&row.target_bot_id, scene).await?;
+        if target.is_http_provider() && p.provider_headers_omitted {
+            return Err(invalid("delivery_provider_headers_unsupported"));
+        }
         let headers = bcs_config_api::queued_provider_headers::snapshot(&p.provider_route_headers, &flow.queue_persistable_headers).map_err(invalid)?;
         let connection_id = if target.is_gateway() { None } else {
             Some(self.bot_delivery.connection_identity(&target).await.ok_or_else(|| invalid("direct connection unavailable"))?)
         };
         let owner = BotRunTransportOwner::from_target(&target);
         let headers = if target.is_http_provider() { headers } else { Vec::new() };
-        let mut frame = build_chat_send_frame(run, &row.session_id, &row.target_bot_id, &p.from_bot_id, &p.sender_name, &p.from_actor_id, text, &p.target_tags, p.caller_wait_mode.as_deref())?;
+        let timeout_ms = if matches!(target, bcs_service_api::BotDeliveryTarget::A2aSdk { .. }) {
+            p.expires_at_ms.saturating_sub(now_ms()).max(1_000)
+        } else { A2A_DOWNSTREAM_EXECUTION_TIMEOUT_MS };
+        let mut frame = build_chat_send_frame(run, &row.session_id, &row.target_bot_id, &p.from_bot_id, &p.sender_name, &p.from_actor_id, text, &p.target_tags, p.caller_wait_mode.as_deref(), timeout_ms)?;
         if let BcsFrame::Request(request) = &mut frame {
             if let Some(params) = &mut request.params { params["idempotency_key"] = serde_json::json!(row.idempotency_key); }
         }
         let transport = crate::queued_group::QueuedTransportContext { caller_expires_at_ms: None, version: 1, owner, connection_id,
             downstream_run_id: None, cancel_reason: None, task_timeout: false, downstream_session_key: row.session_id.clone(),
-            provider_route_headers: headers.clone(), relay_route_headers: None };
+            provider_route_headers: headers.clone(), relay_route_headers: None,
+            chat_a2a_gray: false };
         Ok(PreparedManagedDelivery {
             command: BotDeliveryCommand { a2a_test_user: None, target, run_id: run.into(), frame, delivery_kind: BotDeliveryKind::Send,
-                provider_transport: if p.client.as_deref().is_some_and(|c| c.starts_with("bcs-cli")) { ProviderTransportPreference::Callback } else { ProviderTransportPreference::SseFirst },
+                provider_transport: if scene.is_some() { ProviderTransportPreference::Callback } else { ProviderTransportPreference::SseFirst },
                 provider_bypass_headers: headers },
             transport_context_json: serde_json::to_value(transport)?,
         })

@@ -31,6 +31,7 @@ mod security;
 mod session_files;
 mod telemetry;
 mod validation;
+pub(crate) use validation::validate_test_user_route;
 
 #[cfg(test)]
 mod tests;

@@ -349,6 +349,34 @@ pub trait BotRegistryCoreService: Send + Sync {
         })
     }
 
+    /// Chat delivery chooses an SDK route only for a participating scene.
+    async fn resolve_delivery_target_for_scene(&self, bot_id: &str, _scene: Option<crate::A2aGrayScene>) -> ServiceResult<BotDeliveryTarget> {
+        self.resolve_delivery_target(bot_id).await
+    }
+
+    /// Resolve only the destination explicitly configured for this pre-release test caller.
+    async fn resolve_test_user_target(
+        &self,
+        _bot_id: &str,
+        _selection: &crate::a2a_test_user::A2aTestUserSelection,
+    ) -> ServiceResult<BotDeliveryTarget> {
+        Err(ServiceError::Forbidden("A2A test user destination is outside its configured scope".into()))
+    }
+
+    /// The distributed Connector negotiates its own bindings independently of chat rollout.
+    async fn resolve_distributed_agent_target(&self, bot_id: &str) -> ServiceResult<BotDeliveryTarget> {
+        self.resolve_delivery_target(bot_id).await
+    }
+
+    /// Stop the transport which owns the run, including after a rollout change.
+    async fn resolve_abort_target_for_owner(&self, bot_id: &str, owner: &crate::BotRunTransportOwner) -> ServiceResult<BotDeliveryTarget> {
+        let target = self.resolve_abort_target(bot_id).await?;
+        if crate::BotRunTransportOwner::from_target(&target) != *owner {
+            return Err(ServiceError::InvalidOperation { message: "run transport owner changed".into(), request_id: None });
+        }
+        Ok(target)
+    }
+
     /// Cancellation-only target resolution. May use a previously validated A2A
     /// Card after refresh failure, but must retain current affiliation, enabled
     /// Provider/binding/downlink and credential checks. It does not authorize a

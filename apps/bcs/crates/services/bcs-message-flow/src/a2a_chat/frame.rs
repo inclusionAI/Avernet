@@ -11,6 +11,7 @@ pub(super) fn build_chat_send_frame(
     message: &str,
     tags: &[String],
     caller_wait_mode: Option<&str>,
+    timeout_ms: u64,
 ) -> ServiceResult<BcsFrame> {
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -51,9 +52,7 @@ pub(super) fn build_chat_send_frame(
             routing_mode: None,
             group_type: None,
         },
-        // Downstream execution has its own budget and must not inherit the
-        // caller's local polling deadline or the BCS run lifecycle deadline.
-        timeout_ms: Some(A2A_DOWNSTREAM_EXECUTION_TIMEOUT_MS),
+        timeout_ms: Some(timeout_ms),
         idempotency_key: None,
         // V3 keeps the execution session separate from the compatibility
         // `bcs_group_id` field. Direct chats do not have a real group, but

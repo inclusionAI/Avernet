@@ -115,6 +115,7 @@ fn target() -> AgentId {
 fn client_for(url: String, extensions: Vec<String>, failures: usize) -> A2aDistAgentClient {
     let resolver = Fixed { url, extensions, failures: Mutex::new(failures) };
     A2aDistAgentClient::new(Arc::new(resolver), OutboundUrlGuard::new(false, true), None)
+        .with_http_binding(bcs_a2a_http::dist_agent::test_http_binding::bind)
 }
 
 async fn fixture() -> (A2aDistAgentClient, Arc<Agent>) {
@@ -246,7 +247,7 @@ async fn a_start_is_sent_once_with_a_stable_message_id_and_mapped_to_events() {
 
 #[tokio::test]
 async fn a_direct_message_answer_completes_the_call() {
-    let dedup = bcs_a2a_http::delivery::DEDUP_EXTENSION;
+    let dedup = bcs_a2a_http::DEDUP_EXTENSION;
     let (client, agent) = fixture_with(vec![dedup.into()]).await;
     let caps = client.capabilities(&target()).await.unwrap();
     assert!(caps.idempotent_start && caps.subscribe);
@@ -295,7 +296,8 @@ async fn a_non_streaming_interface_is_sent_to_with_the_unary_operation() {
         url: format!("http://{address}/rpc"),
         bearer: Mutex::new(Some("test-original".into())),
     });
-    let client = A2aDistAgentClient::new(resolver.clone(), OutboundUrlGuard::new(false, true), None);
+    let client = A2aDistAgentClient::new(resolver.clone(), OutboundUrlGuard::new(false, true), None)
+        .with_http_binding(bcs_a2a_http::dist_agent::test_http_binding::bind);
 
     let caps = client.capabilities(&target()).await.unwrap();
     assert!(caps.query_by_task && caps.cancel);
@@ -488,7 +490,8 @@ async fn a_send_that_never_left_the_process_is_not_sent() {
 
     // The address is refused by the outbound policy.
     let resolver = Fixed { url: "http://127.0.0.1:9/rpc".into(), extensions: Vec::new(), failures: Mutex::new(0) };
-    let blocked = A2aDistAgentClient::new(Arc::new(resolver), OutboundUrlGuard::new(true, false), None);
+    let blocked = A2aDistAgentClient::new(Arc::new(resolver), OutboundUrlGuard::new(true, false), None)
+        .with_http_binding(bcs_a2a_http::dist_agent::test_http_binding::bind);
     assert_eq!(name(&blocked.start(&target(), request("r")).await), "not_sent:address_rejected");
 
     // Nothing listens on the port: the connection was never established.
@@ -722,7 +725,8 @@ async fn a_unary_task_reply_logs_the_method_and_the_remote_task() {
     let app = Router::new().route("/rpc", post(rpc)).with_state(agent.clone());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let resolver = Arc::new(Unary { url: format!("http://{address}/rpc"), bearer: Mutex::new(None) });
-    let client = A2aDistAgentClient::new(resolver, OutboundUrlGuard::new(false, true), None);
+    let client = A2aDistAgentClient::new(resolver, OutboundUrlGuard::new(false, true), None)
+        .with_http_binding(bcs_a2a_http::dist_agent::test_http_binding::bind);
 
     agent.on("SendMessage", Answer::Result(json!({"task": task("TASK_STATE_WORKING")})));
     let outcome = client.start(&target(), request("s0042.d1:start")).await;
@@ -772,4 +776,16 @@ async fn sends_that_fail_early_or_on_the_first_event_keep_agent_and_request_id()
     }
     assert!(lines[3].contains("binding=\"JSONRPC\""), "{}", lines[3]);
     assert_safe(&lines);
+}
+
+#[tokio::test]
+async fn http_target_without_host_binding_fails_as_not_sent() {
+    let resolver = Fixed {
+        url: "http://127.0.0.1:9/rpc".into(),
+        extensions: Vec::new(),
+        failures: Mutex::new(0),
+    };
+    let client = A2aDistAgentClient::new(Arc::new(resolver), OutboundUrlGuard::new(false, true), None);
+    let outcome = client.start(&target(), request("no-binding")).await;
+    assert_eq!(name(&outcome), "not_sent:http_binding_not_configured");
 }

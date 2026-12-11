@@ -74,7 +74,7 @@ struct MockIo {
 }
 #[async_trait]
 impl ManagedDeliveryPreparationService for MockIo {
-    async fn is_available(&self, bot: &str) -> bool { !(self.offline && bot == "bot000") }
+    async fn is_available(&self, row: &PersistedMessageDelivery, _: Option<&BotDeliveryTarget>) -> bool { !(self.offline && row.target_bot_id == "bot000") }
     async fn prepare(&self, row: &PersistedMessageDelivery) -> ServiceResult<PreparedManagedDelivery> {
         Ok(PreparedManagedDelivery {
             command: BotDeliveryCommand {

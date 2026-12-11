@@ -49,7 +49,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 /// Extensions this client can take part in; a card may declare more.
-const SUPPORTED_EXTENSIONS: &[&str] = &[crate::delivery::DEDUP_EXTENSION, crate::tools::EXTENSION, crate::tools::EXTENSION_V2];
+const SUPPORTED_EXTENSIONS: &[&str] = &[crate::DEDUP_EXTENSION, crate::tools::EXTENSION, crate::tools::EXTENSION_V2];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -200,7 +200,7 @@ fn resolved(
         .into_iter()
         .flatten()
         .filter_map(|extension| extension.get("uri").and_then(Value::as_str))
-        .filter(|uri| *uri == crate::delivery::DEDUP_EXTENSION || (streaming && crate::tools::is_extension(uri)))
+        .filter(|uri| *uri == crate::DEDUP_EXTENSION || (streaming && crate::tools::is_extension(uri)))
         .map(str::to_owned)
         .collect();
     Ok(ResolvedAgent {

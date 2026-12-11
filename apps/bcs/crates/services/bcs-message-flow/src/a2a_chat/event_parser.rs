@@ -21,6 +21,11 @@ pub fn drain_chat_event(event_str: &str, accumulated: &mut String) -> DrainOutco
     drain_chat_event_with_mode(event_str, accumulated, ChatResponseMode::Full)
 }
 
+pub(super) fn is_aborted_event(event_str: &str) -> bool {
+    matches!(serde_json::from_str::<bcs_protocol::BcsFrame>(event_str), Ok(bcs_protocol::BcsFrame::Event(event))
+        if event.event == "chat.event" && event.payload.as_ref().is_some_and(|payload| payload["state"] == "aborted"))
+}
+
 pub fn classify_detach_delivery_callback(event_str: &str) -> DetachDeliveryCallback {
     let frame = match serde_json::from_str::<bcs_protocol::BcsFrame>(event_str) {
         Ok(frame) => frame,

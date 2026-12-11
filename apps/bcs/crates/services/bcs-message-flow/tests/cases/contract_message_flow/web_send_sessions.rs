@@ -192,6 +192,15 @@ async fn web_send_with_session_id_routes_v3_with_explicit_bcs_session_id() {
 
 #[tokio::test]
 async fn web_send_to_provider_with_session_id_uses_explicit_bcs_session_id() {
+    check_session_target_tags(false).await;
+}
+
+#[tokio::test]
+async fn group_sdk_and_provider_recipients_get_their_own_session_tags() {
+    check_session_target_tags(true).await;
+}
+
+async fn check_session_target_tags(group_sdk: bool) {
     let support = support::FlowTestSupport::new_group_with_driver_and_observer().await;
     let session_id = "group-1:channel_dingtalk_abcdef12";
     let mut group = support.group.get("group-1").await.expect("group exists");
@@ -226,6 +235,10 @@ async fn web_send_to_provider_with_session_id_uses_explicit_bcs_session_id() {
             support::FakeRegistryService::provider_target("bot-observer"),
         )
         .await;
+    if group_sdk {
+        support.registry.set_scene_target("bot-driver", bcs_service_api::A2aGrayScene::Group,
+            support::FakeRegistryService::sdk_target("bot-driver")).await;
+    }
     let mut provider = Participant::bot("bot-driver", ParticipantRole::Driver);
     provider.tags = vec!["session-tag".to_string(), "tenant-a".to_string()];
     let mut observer = Participant::bot("bot-observer", ParticipantRole::Observer);
@@ -261,7 +274,7 @@ async fn web_send_to_provider_with_session_id_uses_explicit_bcs_session_id() {
         from_actor_id: "human_1".to_string(),
         from_name: Some("Human One".to_string()),
         message: "hello provider in session".to_string(),
-        mentions: vec![],
+        mentions: if group_sdk { vec!["bot-driver".into(), "bot-observer".into()] } else { vec![] },
         attachments: None,
         thinking: None,
         idempotency_key: None,
@@ -275,35 +288,22 @@ async fn web_send_to_provider_with_session_id_uses_explicit_bcs_session_id() {
 
     let frames = support.bot_delivery.frames().await;
     assert_eq!(frames.len(), 2);
-    assert!(
-        support
-            .bot_delivery
-            .targets()
-            .await
-            .iter()
-            .all(BotDeliveryTarget::is_http_provider)
-    );
-    let send = frames
-        .iter()
-        .find(|frame| matches!(frame, BcsFrame::Request(req) if req.method == "chat.send"))
-        .expect("provider chat.send frame");
-    let send_params = match send {
-        BcsFrame::Request(req) => req.params.as_ref().expect("send params"),
-        _ => unreachable!(),
-    };
-    assert_eq!(send_params["bcs_group_id"], "group-1");
-    assert_eq!(send_params["bcs_session_id"], session_id);
-    assert_eq!(send_params["session_key"], session_id);
-    assert_eq!(send_params["tags"], json!(["session-tag", "tenant-a"]));
-
-    let inject = frames
-        .iter()
-        .find(|frame| matches!(frame, BcsFrame::Request(req) if req.method == "chat.inject"))
-        .expect("provider chat.inject frame");
-    let inject_params = match inject {
-        BcsFrame::Request(req) => req.params.as_ref().expect("inject params"),
-        _ => unreachable!(),
-    };
-    assert_eq!(inject_params["bcs_session_id"], session_id);
-    assert_eq!(inject_params["tags"], json!(["online", "tenant-b"]));
+    let targets = support.bot_delivery.targets().await;
+    assert!(targets.contains(&support::FakeRegistryService::provider_target("bot-observer")));
+    let driver = if group_sdk { support::FakeRegistryService::sdk_target("bot-driver") }
+        else { support::FakeRegistryService::provider_target("bot-driver") };
+    assert!(targets.contains(&driver));
+    for (bot, method, tags) in [
+        ("bot-driver", "chat.send", json!(["session-tag", "tenant-a"])),
+        ("bot-observer", if group_sdk { "chat.send" } else { "chat.inject" }, json!(["online", "tenant-b"])),
+    ] {
+        let index = targets.iter().position(|target| target.bot_id() == bot).unwrap();
+        let BcsFrame::Request(frame) = &frames[index] else { panic!("expected request frame"); };
+        assert_eq!(frame.method, method);
+        let params = frame.params.as_ref().unwrap();
+        assert_eq!(params["bcs_group_id"], "group-1");
+        assert_eq!(params["bcs_session_id"], session_id);
+        assert_eq!(params["tags"], tags);
+        if method == "chat.send" { assert_eq!(params["session_key"], session_id); }
+    }
 }

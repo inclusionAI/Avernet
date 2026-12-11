@@ -129,6 +129,7 @@ pub trait BotDeliveryPort: Send + Sync {
             request_id: Some(cmd.command_id),
         })
     }
+
 }
 
 #[derive(Debug, Clone)]

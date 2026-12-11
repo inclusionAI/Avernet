@@ -221,3 +221,34 @@ facade remains available to existing clients. Its [request DTOs](../../../contra
 still validate the optional string fields `from_actor`, `actor_kind`, `message`
 and the unsigned `page`/`page_size` query parameters; these fields do not
 select the legacy caller or enable pagination.
+
+## Chat A2A gray policy
+
+`GET /admin/chat-a2a-gray/{scene}/policy` returns the selected scene’s static
+`mode`, active `bot_uuids`, and `source`. A cached override also includes
+`updated_by` and `updated_at_ms`. The scene is `direct_a2a` or `group`.
+Authenticated Humans can inspect either policy. `PUT` and `DELETE` on
+`/admin/chat-a2a-gray/{scene}/bots` require the authenticated staff number
+in `[chat_a2a_gray].operator_staff_nos`. An empty or omitted list makes both
+policies read-only. These routes authenticate the Human login independently of any accompanying machine credentials.
+
+Each scene has an independent `disable`, `gray`, or `all` mode in static
+configuration. Configure `[chat_a2a_gray.direct_a2a]` and
+`[chat_a2a_gray.group]` with `mode` and a fallback `bot_uuids` array.
+If the `direct_a2a` table is present it supplies both fields. Otherwise the
+flat `mode` and `bot_uuids` in `[chat_a2a_gray]` continue to govern direct
+chat. An omitted `group` table defaults to `disable` and an empty list.
+
+`PUT` accepts `{"bot_uuids":["target-bot"]}` and replaces only the selected
+scene’s override. `DELETE` restores its static fallback. The original `/policy`
+and `/bots` endpoints under `/admin/cli-chat-a2a-gray` continue to address direct
+chat and use its existing cache key. The old URL prefix also supports both scene paths.
+Existing `[cli_chat_a2a_gray]` config sections remain accepted. Group uses a separate cache key. During a rolling
+upgrade the scene-specific paths are served only by updated instances. Upgrade
+config readers before distributing new scene tables to instances sharing a config.
+
+The named pre-release `[a2a_test_user]` route has its own destination admission.
+It requires a configured SDK and application identity, the configured caller,
+Provider and target Bot, and the Card's exact configured anonymous JSONRPC
+streaming interface. Its user selection stays request-scoped and bypasses the
+managed queue; the direct and group rollout lists do not grant this permission.

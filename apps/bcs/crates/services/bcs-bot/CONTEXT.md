@@ -183,16 +183,19 @@ Core batches Card reads; discovery predicates identify nonmatching A2A Bots
 without loading their full payload or falling back to legacy capabilities.
 Cards are read from persistence, so refresh needs no duplicated query cache.
 Query/discovery orchestration is in application/bot_query.rs and bot_cards.rs.
-Refresh failure preserves the last validated Card for new sends and cancellation.
-New delivery interfaces derive from current egress/gRPC policy, without a saved
-route projection; availability uses the same pure selector.
-Affiliation, disabled binding/Provider/downlink and credential checks remain
-unchanged. Cancellation skips new extension negotiation and the outbound adapter
-uses the already-frozen Run endpoint/Task. No new database read or cache is added.
-Delivery targets project typed extension declarations with their required flag
-and full params. Core does not select an experimental draft/business profile;
-that interpretation belongs to the outbound protocol adapter. Invalid stored
-declarations fail rather than silently dropping negotiation data.
+Refresh failure preserves the last validated Card. Chat delivery validates the
+current Bot binding, Provider and downlink before evaluating the direct or group
+rollout for the recipient. A matching scene reads at most one stored Card per
+resolution and checks its Provider identity and reference. The installed SDK
+adapter filters and pins a compatible interface. Explicit Card authentication
+requirements must be satisfied. A policy miss, missing Card or ineligible
+interface follows the configured WebSocket or Provider webhook route.
+
+Queue preparation resolves against current configuration. The send-start check
+compares the prepared target with a fresh resolution, including the Card revision.
+Bulk presence checks read interface projections in chunks of at most 256 when
+SDK routing is enabled. The distributed Connector resolves its registered agent
+interface separately from chat rollout.
 
 
 ProviderRegistrationCore supports explicit validated A2A registration. It requires

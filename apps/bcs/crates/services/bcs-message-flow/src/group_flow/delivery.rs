@@ -35,7 +35,7 @@ pub(super) async fn frame_for_target(
             .collect::<Vec<_>>();
         (!attachments.is_empty()).then_some(attachments)
     });
-    let provider_tags = if delivery_target.is_http_provider() {
+    let provider_tags = if crate::delivery_scene::receives_recipient_tags(delivery_target) {
         group
             .participants
             .iter()

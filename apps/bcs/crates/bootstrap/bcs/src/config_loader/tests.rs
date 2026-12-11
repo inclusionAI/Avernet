@@ -834,3 +834,17 @@ weight = 2
     );
     assert!(err.contains("floating-point"), "unexpected error: {err}");
 }
+
+#[test]
+fn legacy_chat_rollout_overlay_overrides_the_renamed_base_section() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("bcs-config.toml"),
+        "[chat_a2a_gray]\nmode='disable'\noperator_staff_nos=['operator']").unwrap();
+    std::fs::write(dir.path().join("bcs-config-local.toml"),
+        "[cli_chat_a2a_gray]\nmode='gray'\nbot_uuids=['recipient']").unwrap();
+    let config: serde_json::Value = ConfigLoader::new(dir.path().to_owned())
+        .with_environment(Environment::Local).load().unwrap();
+    assert_eq!(config["chat_a2a_gray"], serde_json::json!({
+        "mode": "gray", "operator_staff_nos": ["operator"], "bot_uuids": ["recipient"]
+    }));
+}

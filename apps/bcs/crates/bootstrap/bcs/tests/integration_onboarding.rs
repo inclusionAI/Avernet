@@ -69,6 +69,7 @@ fn create_test_config(bots_dir: &PathBuf) -> BcsConfig {
         allowed_switch_provider_ids: Vec::new(),
         provider_stream_gray_enabled: false,
         provider_stream_gray_created_by: Vec::new(),
+        chat_a2a_gray: Default::default(),
         strict_container_validation: false,
         bcs_endpoint: None,
         botchat_url: None,

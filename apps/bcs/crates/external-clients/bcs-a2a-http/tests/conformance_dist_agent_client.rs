@@ -47,7 +47,8 @@ async fn conformance_a2a_dist_agent_client() {
     let app = Router::new().route("/rpc", post(|| async { axum::http::StatusCode::SERVICE_UNAVAILABLE }));
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let resolver = FailsOnce { url: format!("http://{address}/rpc"), failed: AtomicBool::new(false) };
-    let client = A2aDistAgentClient::new(Arc::new(resolver), OutboundUrlGuard::new(false, true), None);
+    let client = A2aDistAgentClient::new(Arc::new(resolver), OutboundUrlGuard::new(false, true), None)
+        .with_http_binding(bcs_a2a_http::dist_agent::test_http_binding::bind);
 
     let target = AgentId("agent-analyst".into());
     let request = |id: &str| StableSendRequest {

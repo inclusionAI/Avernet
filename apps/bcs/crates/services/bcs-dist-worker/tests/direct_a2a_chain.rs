@@ -257,7 +257,8 @@ async fn direct_rounds_stream_and_resume_on_the_original_downstream_context() {
         Arc::new(AgentRoute(format!("http://{addr}/rpc"))),
         OutboundUrlGuard::new(false, true),
         None,
-    );
+    )
+    .with_http_binding(bcs_a2a_http::dist_agent::test_http_binding::bind);
     let mut config = ConnectorConfig::new(
         Instance { node: "connector".into(), incarnation: "1".into() },
         PoolId("pool".into()),

@@ -27,47 +27,13 @@ pub(super) fn build_card_management(
     let core = Arc::new(A2aBotCore::new(cards.clone(), bots).with_catalog_changes(catalog_changes));
     let mut fetcher = HttpA2aCardFetcher::new(guard, vec![bcs_a2a_http::tools::EXTENSION.into(),
         bcs_a2a_http::tools::EXTENSION_V2.into(),
-        bcs_a2a_http::delivery::DEDUP_EXTENSION.into(),bcs_a2a_http::structured_exec::EXTENSION.into()]);
+        bcs_a2a_http::DEDUP_EXTENSION.into(),bcs_a2a_http::structured_exec::EXTENSION.into()]);
     if let Some(grpc)=grpc {fetcher=fetcher.with_grpc_mesh(grpc.clone())?;}
     Ok((
         Arc::new(A2aBotManagement::new(providers, core.clone(), Arc::new(fetcher)).with_catalog_label_policy(policy).with_registration(registration, registry)),
         core,
         cards,
     ))
-}
-
-pub(super) fn build_delivery(
-    db: Arc<dyn DbPlugin>, flavor: bcs_db_api::DbSqlFlavor,
-    credentials: Arc<dyn bcs_service_api::ProviderCredentialRepoPort>, guard: OutboundUrlGuard, config: &crate::BcsConfig,
-) -> crate::Result<Arc<bcs_a2a_http::delivery::A2aHttpTransport>> {
-    let runs = Arc::new(bcs_chat_run_store::a2a::DbA2aRunStore::new(db, crate::env::resolve_env(), flavor));
-    let mut transport=bcs_a2a_http::delivery::A2aHttpTransport::new(guard, runs, credentials);
-    if let Some(grpc)=&config.a2a_grpc {transport=transport.with_grpc_mesh(grpc.clone())?;}
-    if let Some(identity) = &config.a2a_http_identity {
-        let plugin = bcs_app_identity_api::build_outbound_app_identity(identity)
-            .map_err(|error| crate::BcsError::InvalidConfig(error.to_string()))?;
-        transport = transport.with_app_identity(plugin)?;
-    }
-    if let Some(test_user) = &config.a2a_test_user {
-        if crate::config_loader::Environment::resolve() != crate::config_loader::Environment::Pre {
-            return Err(crate::BcsError::InvalidConfig("a2a_test_user is pre-release only".into()));
-        }
-        transport = transport.with_test_user(test_user.clone())?;
-    }
-    Ok(Arc::new(transport))
-}
-
-pub(super) fn bind_input(
-    transport:&bcs_a2a_http::delivery::A2aHttpTransport,service:Arc<dyn bcs_service_api::InteractionService>,
-    deliveries:Arc<dyn bcs_service_api::ManagedMessageDeliveryService>,contexts:Arc<dyn bcs_service_api::BotRunContextPort>,config:&crate::BcsConfig,
-) -> crate::Result<()> {
-    config.a2a_input.validate().map_err(crate::BcsError::InvalidConfig)?;
-    let budgets=Arc::new(bcs_message_flow::run_budget_management::RunBudgetManagement::new(
-        Arc::new(bcs_message_flow::run_budget::RunBudgetCore),deliveries.clone(),contexts));
-    transport.set_input_runtime(bcs_a2a_http::delivery::InputRuntime::new(service,deliveries,
-        budgets,bcs_service_api::types::run_budget::RunBudgetLimits {
-            input_wait_ms:config.a2a_input.wait_timeout_ms,total_run_ms:config.a2a_input.total_timeout_ms,
-        }))?;Ok(())
 }
 
 pub(super) struct CardRefreshLoop(tokio::task::JoinHandle<()>);
@@ -97,13 +63,15 @@ pub(super) fn start_card_refresh(service: Arc<dyn A2aBotManagementService>) -> C
 pub(super) fn build_bot_core(
     repo:Arc<bcs_bot_store::PersistentBotRepo>,providers:&super::resource_builders::ProviderRepoBundle,
     db:Arc<dyn DbPlugin>,flavor:bcs_db_api::DbSqlFlavor,config:&crate::BcsConfig,guard:OutboundUrlGuard,
+    policy: Arc<dyn bcs_service_api::ChatA2aGrayPolicyPort>, invoker: Option<Arc<dyn bcs_service_api::ChatA2aGrayPort>>,
     catalog_changes:Option<Arc<dyn bcs_service_api::port::CatalogChangePort>>,
 )->Arc<bcs_bot::BotCore> {
     Arc::new(bcs_bot::BotCore::with_provider_repos(repo,providers.provider_repo.clone(),
         providers.provider_credentials.clone(),providers.provider_bindings.clone())
         .with_bot_provider_repo(providers.bot_providers.clone())
         .with_catalog_changes(catalog_changes)
-        .with_a2a_anonymous(config.a2a_allow_anonymous)
+        .with_sdk_routing(policy, invoker)
+        .with_test_user_route(config.a2a_test_user.clone())
         .with_a2a_route_policy(guard,config.a2a_grpc.as_ref().map(|mesh|mesh.routes.iter().map(|route|route.interface_url.clone()).collect()).unwrap_or_default())
         .with_a2a_cards(Arc::new(DbA2aBotStore::new(db,crate::env::resolve_env(),flavor))))
 }

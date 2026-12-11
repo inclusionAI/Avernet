@@ -4,6 +4,7 @@ mod queued;
 mod queued_runtime;
 mod frame;
 use frame::build_chat_send_frame;
+use crate::delivery_scene::direct_scene;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,11 +21,13 @@ use bcs_service_api::{
     BotRegistryCoreService, BotRunContext, BotRunContextPort, CallerContext,
     ChatRunCancelCommand, ChatRunCleanupPort,
     ChatRunEventPort, ChatRunQueryCommand,
-    ChatRunMetricCount, DeliveryBlockContext, DeliveryBlockReason, DeliveryBlockSurface,
-    DeliveryMetricKind, DeliveryMetricTarget, DirectChatClientKind, DirectChatRunEvent,
+    ChatRunMetricCount, DeliveryBlockContext, DeliveryBlockReason,
+    DeliveryBlockSurface, DeliveryMetricKind, DeliveryMetricTarget,
+    ChatA2aGrayPort,
+    DirectChatClientKind, DirectChatRunEvent,
     DirectChatRunLifecycleHook, DirectChatRunReason, DirectChatRunSnapshotPort,
-    MetricsResult, OrganizationCoreService, ProviderTransportPreference,
-    RegisteredBot, ServiceError, ServiceResult,
+    MetricsResult, OrganizationCoreService,
+    ProviderTransportPreference, RegisteredBot, ServiceError, ServiceResult,
 };
 use bcs_service_api::port::repo::EdgeGrantRepoPort;
 use serde_json::Value;
@@ -72,6 +75,8 @@ pub struct A2aChat {
     /// control judgment (bot-authority plan Task 6.5);
     /// unwired instances fail closed at that judgment.
     bot_authority: Option<Arc<dyn bcs_service_api::port::bot_authority::BotAuthorityPort>>,
+    /// Pluggable A2A gray invoker supplied by the composition root.
+    chat_a2a_gray_invoker: Option<Arc<dyn ChatA2aGrayPort>>,
 }
 
 impl A2aChat {
@@ -120,7 +125,14 @@ impl A2aChat {
             interceptors: Arc::new(bcs_service_api::interceptor::InterceptorChain::new()),
             organization: None,
             bot_authority: None,
+            chat_a2a_gray_invoker: None,
         }
+    }
+
+    /// Cancel an active SDK stream when its direct-chat run is cancelled.
+    pub fn with_a2a_sdk_invoker(mut self, invoker: Option<Arc<dyn ChatA2aGrayPort>>) -> Self {
+        self.chat_a2a_gray_invoker = invoker;
+        self
     }
 
     /// Wire the narrow bot-authority hook (Task 6.5).
@@ -214,6 +226,29 @@ impl A2aChat {
         self.run_lifecycle_hook
             .event(event, result, client_kind, reason)
             .await;
+    }
+
+    async fn sdk_owns_run(&self, record: &ChatRunRecord) -> bool {
+        if record.completion_policy == ChatRunCompletionPolicy::WaitForSdkFinal {
+            return true;
+        }
+        // Older SDK runs used the ordinary wait policy but registered their stream binding.
+        if direct_scene(record.client.as_deref()).is_some() && let Some(contexts) = &self.bot_run_context {
+            return matches!(contexts.get_provider_transport(&record.run_id).await,
+                Some(bcs_service_api::ProviderRunTransport::A2a { .. }));
+        }
+        false
+    }
+
+    async fn mark_run_cancelled(&self, record: &ChatRunRecord) -> bool {
+        let cancelled = self.run_store.mark_cancelled(&record.run_id).await;
+        if cancelled {
+            self.emit_run_lifecycle(
+                DirectChatRunEvent::Cancelled, MetricsResult::Success,
+                direct_chat_client_kind(record.client.as_deref()), DirectChatRunReason::None,
+            ).await;
+        }
+        cancelled
     }
 
     async fn fail_run_if_open_with_reason(
@@ -556,6 +591,11 @@ impl A2aChatService for A2aChat {
                 }
                 true
             }
+            // A scoped SDK stop can emit its terminal event before cancel_run wins the CAS.
+            DrainOutcome::Error(_) if event_parser::is_aborted_event(event_json) && self.sdk_owns_run(&record).await => {
+                self.mark_run_cancelled(&record).await;
+                true
+            }
             DrainOutcome::Error(msg) => {
                 let reason = direct_chat_failure_reason(&msg);
                 if self.run_store.mark_failed(run_id, msg).await {
@@ -587,22 +627,30 @@ impl A2aChatService for A2aChat {
             .ok_or_else(|| ServiceError::BotNotFound(format!("chat run {run_id}")))?;
         ensure_run_owner(&record, &from_bot_id)?;
         if record.delivery_id.is_some() { return self.cancel_managed(record, &from_bot_id).await; }
-        let client_kind = direct_chat_client_kind(record.client.as_deref());
-        let cancelled = self.run_store.mark_cancelled(run_id).await;
-        if cancelled {
-            self.emit_run_lifecycle(
-                DirectChatRunEvent::Cancelled,
-                MetricsResult::Success,
-                client_kind,
-                DirectChatRunReason::None,
-            )
-            .await;
+        if record.state.is_terminal() {
+            return Ok(run_status(&record, Some(false)));
         }
+        let sdk_owned = self.sdk_owns_run(&record).await;
+        if sdk_owned {
+            let scope = bcs_service_api::BotRunScope {
+                group_id: String::new(),
+                bot_id: record.bot_uuid.clone(),
+                session_id: record.session_key.clone(),
+            };
+            let Some(invoker) = &self.chat_a2a_gray_invoker else {
+                return Ok(run_status(&record, Some(false)));
+            };
+            if !invoker.cancel_scoped(run_id, &scope).await {
+                return Ok(run_status(&record, Some(false)));
+            }
+        }
+        let cancelled = self.mark_run_cancelled(&record).await;
         let record = self
             .run_store
             .try_get(run_id)
             .await?
             .ok_or_else(|| ServiceError::BotNotFound(format!("chat run {run_id}")))?;
+        let cancelled = cancelled || (sdk_owned && record.state == ChatRunState::Cancelled);
         Ok(run_status(&record, Some(cancelled)))
     }
 

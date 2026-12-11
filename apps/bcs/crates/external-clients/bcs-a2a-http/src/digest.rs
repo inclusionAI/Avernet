@@ -136,7 +136,9 @@ impl DigestGuard {
         }
     }
 
-    pub(crate) fn set_req_bytes(&mut self, bytes: usize) { self.req_bytes = bytes; }
+    pub(crate) fn record_request(&mut self, request: &reqwest::Request) {
+        self.req_bytes = request.body().and_then(|body| body.as_bytes()).map_or(0, |bytes| bytes.len());
+    }
 
     pub(crate) fn set_log_correlation(&mut self, correlation: &bcs_tracing_api::LogCorrelation) {
         let [(_, trace_id), (_, span_id)] = correlation.fields();
@@ -152,6 +154,7 @@ impl DigestGuard {
 
     pub(crate) fn resp_bytes_counter(&self) -> Arc<AtomicUsize> { Arc::clone(&self.resp_bytes) }
 
+    #[cfg(test)]
     pub(crate) fn add_resp_bytes(&self, bytes: usize) {
         self.resp_bytes.fetch_add(bytes, Ordering::Relaxed);
     }
@@ -168,11 +171,6 @@ impl DigestGuard {
 
     pub(crate) fn observe<T>(&mut self, result: Result<T, a2a::A2AError>) -> Result<T, a2a::A2AError> {
         match &result { Ok(_) => self.finish_ok(), Err(error) => self.finish_a2a_error(error) }
-        result
-    }
-
-    pub(crate) fn observe_err<T>(&mut self, result: Result<T, a2a::A2AError>) -> Result<T, a2a::A2AError> {
-        if let Err(error) = &result { self.finish_a2a_error(error); }
         result
     }
 
@@ -263,9 +261,6 @@ fn classify_a2a_error(
     status: u16,
     error: &a2a::A2AError,
 ) -> (&'static str, String) {
-    if crate::http_client::identity_failure(error).is_some() {
-        return (RESULT_AUTH_REJECTED, "IDENTITY_ERROR".into());
-    }
     if error.message.contains("timed out") || error.message.contains("timeout") {
         return (RESULT_TIMEOUT, "TIMEOUT".into());
     }
@@ -368,7 +363,9 @@ mod tests {
                     tenant: Some("tenant,a"), context: &ctx,
                 })
             });
-            guard.set_req_bytes(128);
+            let mut request = reqwest::Request::new(reqwest::Method::POST, "http://localhost/".parse().unwrap());
+            *request.body_mut() = Some(vec![0; 128].into());
+            guard.record_request(&request);
             guard.set_log_correlation(&child_ids);
             guard.record_headers(200);
             guard.add_resp_bytes(256);
@@ -386,7 +383,6 @@ mod tests {
 
     #[test]
     fn classify_a2a_error_covers_identity_timeout_rpc_http_and_parse_variants() {
-        assert_eq!(classify_a2a_error(Protocol::HttpJson, false, 0, &a2a::A2AError::internal("A2A application credential unavailable")), (RESULT_AUTH_REJECTED, "IDENTITY_ERROR".into()));
         assert_eq!(classify_a2a_error(Protocol::HttpJson, false, 0, &a2a::A2AError::internal("A2A Task request timed out")), (RESULT_TIMEOUT, "TIMEOUT".into()));
         assert_eq!(classify_a2a_error(Protocol::JsonRpc, true, 401, &a2a::A2AError::new(-32001, "A2A JSON-RPC failure")), (RESULT_AUTH_REJECTED, "-32001".into()));
         assert_eq!(classify_a2a_error(Protocol::JsonRpc, true, 429, &a2a::A2AError::new(-32001, "A2A JSON-RPC failure")), (RESULT_RATE_LIMITED, "-32001".into()));
