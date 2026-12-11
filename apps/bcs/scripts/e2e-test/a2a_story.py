@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import os
 import threading
@@ -17,13 +18,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit, urlencode, quote
 
 from provider_scope_story import Story
-from a2a_workbench import abort_task
+from a2a_workbench import abort_task, await_interaction, close_workbench, open_workbench
 from a2a_management_cases import exercise as exercise_management
 from a2a_provider_config_cases import exercise as exercise_provider_config
 from a2a_rpc_peer import dispatch as dispatch_rpc, envelope as rpc_envelope
 
 TOOLS = "https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/tools/v1.md"
 TOOLS_V2 = "https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/tools/v2.md"
+STRUCTURED_INPUT = "https://github.com/a2aproject/experimental-ext-structured-input/tree/main/v1"
+EXEC_PROFILE = "https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/structured-input-exec/v1.md"
 
 
 class Peer:
@@ -41,6 +44,7 @@ class Peer:
         self.methods = []
         self.cancels = []
         self.stops = {}
+        self.resolutions = []
         self.card_reads = 0
         self.identity_values = set()
         self.expect_identity = os.environ.get("BCS_E2E_APP_IDENTITY") == "1"
@@ -102,6 +106,39 @@ class Peer:
                 else:
                     self.json_response(404, {})
 
+            def exec_reply_part(self, body):
+                # The Human decision BCS sends back after `wait_input`.
+                for part in body.get("message", {}).get("parts", []):
+                    marker = (part.get("metadata") or {}).get(STRUCTURED_INPUT)
+                    if isinstance(marker, dict) and marker.get("type") == "structured_input":
+                        return part
+                return None
+
+            def handle_exec_reply(self, peer, body):
+                part = self.exec_reply_part(body)
+                if part is None:
+                    return False
+                assert body["configuration"].get("returnImmediately") is True
+                marker = part["metadata"][STRUCTURED_INPUT]
+                decisions = part["data"]["decisions"]
+                task_id = body["message"]["taskId"]
+                with peer.lock:
+                    task = peer.tasks.get(task_id)
+                    assert task, "Exec continuation referenced an unknown Task"
+                    # Persist the acceptance receipt BCS requires in Task metadata.
+                    task["status"]["state"] = "TASK_STATE_COMPLETED"
+                    task.setdefault("metadata", {})[EXEC_PROFILE] = {
+                        "version": 1, "requests": {marker["id"]: {"accepted": decisions}}}
+                    peer.resolutions.append({"taskId": task_id, "schemaId": marker["id"],
+                                             "decisions": decisions,
+                                             "contextId": body["message"]["contextId"]})
+                    response = copy.deepcopy(task)
+                    resolved = peer.stops.get(task_id)
+                if resolved:
+                    resolved.set()
+                self.json_response(200, {"task": response})
+                return True
+
             def do_POST(self):
                 if dispatch_rpc(self, peer):
                     return
@@ -129,6 +166,8 @@ class Peer:
                 if not self.authenticated():
                     return
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.handle_exec_reply(peer, body):
+                    return
                 with peer.lock:
                     # Group/session lifecycle notifications also use the real A2A link.
                     # Acknowledge them separately from the human request assertions.
@@ -151,6 +190,9 @@ class Peer:
                     if mode in ("wait", "replacement"):
                         task["status"]["state"] = "TASK_STATE_WORKING"
                         task["artifacts"] = []
+                    if mode == "input":
+                        # The task stays open until the Human's exec decision resolves it.
+                        task["status"]["state"] = "TASK_STATE_WORKING"
                     if mode == "wait":
                         peer.stops[task_id] = threading.Event()
                     if not question:
@@ -202,6 +244,14 @@ class Peer:
                         event = peer.tool_observation(task_id, context, "observation-" + record["phase"], record)
                         observations.extend([event, copy.deepcopy(event)])
                     events[2:2] = observations
+                elif mode == "input":
+                    # Structured Input must negotiate on the stream lane before
+                    # the Peer may publish its pinned exec schema card.
+                    assert STRUCTURED_INPUT in self.headers.get("A2A-Extensions", ""), \
+                        "Structured Input was not negotiated into the delivery"
+                    events.append({"statusUpdate": {"taskId": task_id, "contextId": context,
+                        "status": {"state": "TASK_STATE_INPUT_REQUIRED",
+                                   "message": peer.exec_request(task_id, context, sequence)}}})
                 elif mode == "wait":
                     events.append({"artifactUpdate": {"taskId": task_id, "contextId": context,
                         "artifact": {"artifactId": "answer", "parts": [{"text": "A2A-WAITING-" + str(sequence)}]},
@@ -223,7 +273,7 @@ class Peer:
                           for event in events]
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
-                if mode == "wait":
+                if mode in ("wait", "input"):
                     self.send_header("Connection", "close")
                     self.close_connection = True
                 else:
@@ -237,8 +287,8 @@ class Peer:
                     self.wfile.write(frame)
                     self.wfile.flush()
                     time.sleep(0.02)
-                if mode == "wait":
-                    assert peer.stops[task_id].wait(30), "Active task was not canceled"
+                if mode in ("wait", "input"):
+                    assert peer.stops[task_id].wait(30), "Active task was not canceled or resolved"
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
@@ -248,7 +298,11 @@ class Peer:
                      "name": "A2A public E2E", "description": "Initial description", "version": "1",
                      "supportedInterfaces": [{"url": self.base + "/a2a", "protocolBinding": self.binding,
                                               "protocolVersion": "1.0"}],
-                     "capabilities": {"streaming": True, "extensions": [{"uri": self.tools_uri, "required": False}]}, "defaultInputModes": ["text/plain"],
+                     "capabilities": {"streaming": True, "extensions": [{"uri": self.tools_uri, "required": False},
+                     # The Structured Input exec wire profile this Peer implements.
+                     {"uri": STRUCTURED_INPUT, "required": False,
+                      "params": {"jsonschema_draft": "2020-12", "bcs_exec_profile": EXEC_PROFILE}}]},
+                     "defaultInputModes": ["text/plain"],
                      "defaultOutputModes": ["text/plain"], "skills": [{"id": "e2e", "name": "Query",
                      "description": "Full skill description", "tags": ["e2e"], "futureField": {"keep": True}}]}
 
@@ -260,6 +314,42 @@ class Peer:
             message["metadata"] = {TOOLS: {"version": "1"}}
         return {"statusUpdate": {"taskId": task_id, "contextId": context,
                 "status": {"state": "TASK_STATE_WORKING", "message": message}}}
+
+    def exec_request(self, task_id, context, sequence):
+        """A pinned-shape Structured Input exec schema for `TASK_STATE_INPUT_REQUIRED`.
+
+        Mirrors `bcs-a2a-binding-api/src/structured_exec.rs`: the schema keeps
+        exactly the allowed keywords, binds one tool payload with its SHA-256,
+        and only the Human decision is missing before completion.
+        """
+        schema_id = "e2e-input-" + str(sequence)
+        args = {"order": "e2e-" + str(sequence)}
+        digest = hashlib.sha256(json.dumps(args, separators=(",", ":")).encode()).hexdigest()
+        schema = {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object", "additionalProperties": False, "required": ["decisions"],
+            "properties": {"decisions": {
+                "type": "object", "minProperties": 1, "additionalProperties": False,
+                "properties": {"exec-1": {"type": "string", "enum": ["allow_once", "deny"],
+                                           "title": "Ship order",
+                                           "description": "Allow or deny the one-time shipment"}},
+                "title": "Decisions", "description": "Structured Input exec decisions"}},
+            "x-bcs-exec": {"profile": EXEC_PROFILE, "version": 1,
+                           "expiresAtMs": int(time.time() * 1000) + 600_000,
+                           "tools": {"exec-1": {"name": "ship_order", "args": args,
+                                                "argsSha256": digest}},
+                           "accepted": {}},
+            "title": "Shipment approval", "description": "Approve the structured shipment"}
+        message = {"messageId": "input-schema-" + str(sequence), "taskId": task_id,
+                   "contextId": context, "role": "ROLE_AGENT",
+                   "parts": [
+                       {"data": schema, "metadata": {STRUCTURED_INPUT: {"type": "input_schema", "id": schema_id}}},
+                       # An informational Basic validation trailer; it grants no decision.
+                       {"data": {"valid": False, "message": "prior draft rejected"},
+                        "metadata": {STRUCTURED_INPUT: {"type": "validation_error"}}},
+                   ]}
+        self.stops.setdefault(task_id, threading.Event())
+        return message
 
     def start(self):
         self.thread.start()
@@ -497,7 +587,78 @@ class A2aStory(Story):
         self.named_rounds(provider, provider_name, poll_card)
         exercise_provider_config(self, provider, poll_card)
         exercise_management(self, provider, poll_card)
-        print(f"A2A story: {self.checks} live boundary assertions, thirteen stream and five polling deliveries passed")
+        self.input_rounds(provider, provider_name)
+        print(f"A2A story: {self.checks} live boundary assertions, thirteen stream deliveries, "
+              "five polling deliveries and one Structured Input approval passed")
+
+    def input_rounds(self, provider, provider_name):
+        """A streaming Agent negotiates Structured Input and runs a full allow_once loop.
+
+        The delivery flow must negotiate the pinned exec profile from the Card,
+        park on `TASK_STATE_INPUT_REQUIRED`, publish the Human-facing approval
+        card over the Workbench, and only finish after the recorded acceptance
+        receipt confirms the single decision.
+        """
+        admin = provider["provider_admin_token"]
+        card = copy.deepcopy(self.peer.card)
+        card["name"] = "审批助手-" + uuid.uuid4().hex[:8]
+        reference = "story-" + uuid.uuid4().hex
+        registration = self.request("POST", self.a2a_prefix + "/providers/" + provider_name + "/bots",
+            {"provider_bot_ref": reference, "owners": [self.owner], "agent_card": card},
+            token=admin, status=201)
+        bot_id = registration["bot_id"]
+        bindings = self.request("GET", "/providers/" + provider["provider_id"] + "/bots", token=admin)
+        self.bots.append((provider, next(item for item in bindings["items"] if item["bot_uuid"] == bot_id)))
+        policy = self.request("GET", "/admin/message-delivery/policy")
+        updated = copy.deepcopy(policy["policy"])
+        updated["bots"][bot_id] = {"mode": "enforce", "max_running": 1,
+                                  "min_send_interval_ms": 1, "max_queued": 10}
+        applied = self.request("PUT", "/admin/message-delivery/policy", {
+            "expected_version": policy["version"], "policy": updated})
+        self.policy_revision = applied["version"]
+        group = self.group(bot_id, [bot_id, "human_" + self.owner])
+        session = self.request("POST", "/groups/" + group + "/sessions", {}, status=201)["session_id"]
+        with self.peer.lock:
+            self.peer.mode = "input"
+            sequence = len(self.peer.requests) + 1
+        # Subscribe before the question: the approval card is pushed once.
+        conn, request_workbench, read_frame = open_workbench(self.base, self.owner, group, session)
+        try:
+            self.request("POST", "/sessions/" + session + "/chat",
+                        {"message": "A2A question " + str(sequence)})
+            frame = await_interaction(read_frame)
+            card_event = frame["payload"]
+            assert card_event["kind"] == "exec", card_event
+            assert card_event["options"][0]["decision"] == "allow_once", card_event
+            assert card_event["toolCallId"] == "exec-1", card_event
+            self.checks += 3
+            result = request_workbench("interaction.resolve", {
+                "bcsRunId": frame["bcsRunId"], "interactionId": card_event["interactionId"],
+                "idempotencyKey": uuid.uuid4().hex, "resolution": {"decision": "allow_once"}})
+            assert result["payload"]["accepted"], "Exec decision was not accepted"
+            assert result["payload"]["interactionStatus"] == "resolved", result["payload"]
+            self.checks += 2
+        finally:
+            close_workbench(conn)
+        expected = "A2A-ANSWER-" + str(sequence)
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            count = sum(expected == visible_text(message.get("content", ""))
+                        for message in self.history(session))
+            if count:
+                break
+            time.sleep(0.1)
+        else:
+            raise AssertionError("Resolved Structured Input delivery did not reach visible history: input")
+        assert count == 1, "Structured Input final text was duplicated"
+        with self.peer.lock:
+            assert len(self.peer.resolutions) == 1, "Exec continuation never reached the peer"
+            reply = self.peer.resolutions[-1]
+        assert reply == {"taskId": "peer-task-" + str(sequence),
+                         "schemaId": "e2e-input-" + str(sequence),
+                         "decisions": {"exec-1": "allow_once"},
+                         "contextId": "peer-context"}, reply
+        self.checks += 3
 
     def named_rounds(self, provider, provider_name, card):
         card = copy.deepcopy(card)
