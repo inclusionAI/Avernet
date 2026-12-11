@@ -53,9 +53,11 @@ def seed_scale_bot(
         ("service", '{"capacity": 32}', ""),
     ),
     baas_post_override=None,
+    seed_verifier: bool = True,
 ) -> dict:
     """Seed one service Bot, online binding, publication, allowlist, and BaaS stub."""
-    _seed_verifier(world)
+    if seed_verifier:
+        _seed_verifier(world)
     env = get_current_env()
     sys_cfg = world.get(SystemConfigService)
     try:
