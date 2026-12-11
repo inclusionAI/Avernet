@@ -1,4 +1,4 @@
-"""Temporarily replace Xiaoman on a running Singlebox table and verify both practice nodes."""
+"""Take Xiaoman's seat on a running Singlebox table for a game or a two-node exercise."""
 import argparse
 from contextlib import contextmanager
 import json
@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 import time
+from urllib.parse import urlsplit
 
 from prepare_profile import prepare
 
@@ -57,10 +58,10 @@ def temporary_seat(switch, port):
 
 
 @contextmanager
-def connected_worker(command, bot_id, log):
+def connected_worker(command, bot_id, log, *, env=None):
     with log.open("ab") as output, log.open(encoding="utf-8") as reader:
         reader.seek(0, os.SEEK_END)
-        child = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
+        child = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, env=env)
         try:
             deadline = time.monotonic() + 75
             while time.monotonic() < deadline:
@@ -92,7 +93,50 @@ def connected_worker(command, bot_id, log):
                     child.wait()
 
 
-def practice(session, runtime, cli):
+def table_model_settings(profile, environment):
+    """Translate the active Xiaoman profile to its SDK endpoint, model and credential."""
+    config = json.loads(profile.read_text(encoding="utf-8"))
+    agents = config["agents"]
+    main = next((agent for agent in agents.get("list", []) if agent.get("id") == "main"), {})
+    selected = main.get("model") or agents["defaults"]["model"]
+    primary = selected["primary"] if isinstance(selected, dict) else selected
+    provider_id, _, model = primary.partition("/")
+    provider = config["models"]["providers"].get(provider_id)
+    if not model or not provider:
+        raise ValueError("Xiaoman's primary model must name a configured provider and model")
+    entry = next((item for item in provider.get("models", []) if item.get("id") == model), {})
+    api = entry.get("api") or provider.get("api")
+    modes = {"openai-responses": "responses", "openai-completions": "chat-completions", "ollama": "chat-completions"}
+    if api not in modes:
+        raise ValueError("Use an Ollama or OpenAI-compatible table model, or supply the SDK settings yourself")
+    base = provider.get("baseUrl") or ""
+    address = urlsplit(base)
+    if (address.scheme not in ("http", "https") or not address.hostname or address.username is not None
+            or address.password is not None or address.query or address.fragment):
+        raise ValueError("The selected provider needs an explicit API base URL without embedded credentials")
+    key = provider.get("apiKey")
+    if isinstance(key, dict):
+        if key.get("source") != "env" or key.get("provider", "default") != "default":
+            raise ValueError("This profile needs a custom secret provider. Supply the SDK settings yourself")
+        key = environment.get(key["id"])
+    if key == "OPENAI_API_KEY":
+        key = environment.get("OPENAI_API_KEY")
+    if api == "ollama":
+        base = base.rstrip("/")
+        if not base.endswith("/v1"):
+            base += "/v1"
+        if "apiKey" not in provider:
+            key = "ollama"
+    if not isinstance(key, str) or not key.strip() or key.startswith("${"):
+        raise ValueError("Load the selected table provider's credential in this terminal")
+    settings = {"OPENAI_BASE_URL": base, "OPENAI_API_KEY": key, "OPENAI_MODEL": model, "OPENAI_MODEL_API": modes[api]}
+    # Match the non-thinking table setting for short local speeches and ballots.
+    if api == "ollama" and agents["defaults"].get("thinkingDefault") == "off":
+        settings.update(OPENAI_SPEECH_REASONING="none", OPENAI_VOTE_REASONING="none")
+    return settings
+
+
+def practice(session, runtime, cli, *, table_model=False):
     singlebox = Path.cwd() / "singlebox/singlebox.sh"
     profile = runtime / "profiles/undercover-player-xiaoman/.bcs/session.json"
     if not singlebox.is_file() or not profile.is_file():
@@ -100,11 +144,16 @@ def practice(session, runtime, cli):
     bot_id = json.loads(profile.read_text(encoding="utf-8"))["bot_uuid"]
     manager = str(runtime / "profiles/undercover-referee")
     env = dict(os.environ, STANDALONE_OPENCLAW_ROOT=str(runtime))
-    session_info = subprocess.check_output([cli, "--json", "session", "get", session], timeout=25,
-                                           env=dict(env, BOT_DATA_DIR=manager, OPENCLAW_DATA_DIR=manager))
-    details = json.loads(session_info)
-    if details.get("session_id", details.get("id")) != session or details.get("status") == "completed":
-        raise ValueError("Use the full ID of an open, dedicated practice session on this table.")
+    config = profile.parents[1] / "openclaw.json"
+    worker_env = env
+    if table_model:
+        worker_env = {**env, **table_model_settings(config, env)}
+    if session is not None:
+        session_info = subprocess.check_output([cli, "--json", "session", "get", session], timeout=25,
+                                               env=dict(env, BOT_DATA_DIR=manager, OPENCLAW_DATA_DIR=manager))
+        details = json.loads(session_info)
+        if details.get("session_id", details.get("id")) != session or details.get("status") == "completed":
+            raise ValueError("Use the full ID of an open, dedicated practice session on this table.")
 
     mixed = runtime / "undercover-openai-agents"
     mixed.mkdir(parents=True, exist_ok=True)
@@ -118,15 +167,25 @@ def practice(session, runtime, cli):
         subprocess.run([python, "-m", "pip", "install", "-r", HERE / "requirements.txt", "-c", HERE / "constraints.txt"],
                        check=True, stdout=sys.stderr)
         worker = [python, "-u", HERE / "main.py", "--session-file", profile]
-        subprocess.run([*worker, "--check-model"], check=True, stdout=sys.stderr)
+        subprocess.run([*worker, "--check-model"], check=True, stdout=sys.stderr, env=worker_env)
 
         def switch(action):
-            subprocess.run([singlebox, action, "bots", "--profile-dir", seat], check=True, env=env,
+            # A new terminal may have no Singlebox model selection. Restart from
+            # the already-running seat's profile without regenerating the table configuration.
+            restart_env = env
+            if action == "start":
+                restart_env = dict(env, SINGLEBOX_MODEL_CONFIG_PREPARED="1", OPENCLAW_MODEL_CONFIG_SOURCE=str(config))
+            subprocess.run([singlebox, action, "bots", "--profile-dir", seat], check=True, env=restart_env,
                            stdout=sys.stderr)
 
         log = mixed / "xiaoman.log"
         print(f"Using the single-seat profile {seat}. SDK log: {log}", file=sys.stderr, flush=True)
-        with temporary_seat(switch, port), connected_worker(worker, bot_id, log):
+        with temporary_seat(switch, port), connected_worker(worker, bot_id, log, env=worker_env) as child:
+            if session is None:
+                print("Xiaoman is online for games. Start a session in the workbench. Press Ctrl-C to restore the original seat.",
+                      file=sys.stderr, flush=True)
+                code = child.wait()
+                raise RuntimeError(f"SDK stopped during play (exit {code}). See {log}")
             # Publish the receipt on stdout only once the original gateway has been restored.
             result = subprocess.check_output([sys.executable, HERE / "evidence/check_join.py", "--session", session,
                                               "--runtime", runtime, "--cli", cli, "--worker-log", log,
@@ -138,7 +197,10 @@ def practice(session, runtime, cli):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--session", required=True, help="Full ID of a new practice session in your game group")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--session", help="Full ID of a new practice session in your game group")
+    mode.add_argument("--play", action="store_true", help="Keep Xiaoman at the table for real games until Ctrl-C")
+    parser.add_argument("--table-model", action="store_true", help="Use the model and provider of the original Xiaoman profile")
     parser.add_argument("--runtime", type=Path, default=os.getenv("STANDALONE_OPENCLAW_ROOT", ".standalone-openclaw"))
     parser.add_argument("--cli", default=shutil.which("bcs-cli") or "./apps/bcs/target/debug/bcs-cli")
     args = parser.parse_args()
@@ -148,10 +210,11 @@ def main():
     def interrupted(_signal, _frame):
         raise KeyboardInterrupt
 
+    signal.signal(signal.SIGINT, interrupted)
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGHUP, interrupted)
     try:
-        practice(args.session, args.runtime.resolve(), args.cli)
+        practice(args.session, args.runtime.resolve(), args.cli, table_model=args.table_model)
     except KeyboardInterrupt:
         raise SystemExit(130) from None
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:

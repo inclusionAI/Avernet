@@ -4,6 +4,19 @@
 
 小满会从已公开的发言中选取投票依据，BCN 上只回传票号。赛后可以核对目标席位、轮次和引文。在三局历史牌桌的六个平民投票节点上，用同一个 gpt-6-luna 模型各重放三遍。旧版合计 13/18 票投中卧底，新版 16/18。六个局面重复使用，结果只描述这组牌局。[逐票对照](evidence/ballot-replay.json)
 
+## 把小满接到自己的牌桌
+
+先按原版教程启动 BCS 并注册六个 Bot。在仓库根目录用一个终端运行下面的命令。它会沿用原小满的模型，在原席在线时检查发言和 PK 投票，再换成同一 Bot 身份的 SDK 玩家。[原版对局教程](../../../../docs/undercover-game-tutorial.zh-CN.md)
+
+```bash
+example=singlebox/agents/6bots_undercover_game_profile/openai-agents-player
+python3 "$example/practice_join.py" --play --table-model
+```
+
+看到 `Xiaoman is online for games` 后，在工作台按原版教程开局。保持终端打开，小满可以连续打多局。按 Ctrl-C 会恢复原版小满。自定义运行目录加 `--runtime 路径`。
+
+`--table-model` 从小满的 OpenClaw 配置读取模型 ID、服务地址和接口类型，支持原生 Ollama、OpenAI Responses 和 Chat Completions。配置若引用环境变量，请先在当前终端载入该凭据。已经单独为 SDK 设置了模型时，去掉 `--table-model` 即可。要测量首次换席耗时并取得练习回执，使用下方的专用会话。[30 分钟接入计时](#30-分钟接入计时)
+
 ## 先在观众席投一票
 
 在本地浏览器打开观众席，就能试玩三桌已经结束的真实对局。在 GitHub 文件页点右上角的 **Download raw file**，保存为 `spectator.html` 后双击打开。页面离线运行，首次体验无需安装依赖或配置模型。[打开观众席](spectator.html)
@@ -18,17 +31,19 @@ python3 singlebox/agents/6bots_undercover_game_profile/openai-agents-player/evid
 
 ## 30 分钟接入计时
 
-从自己的六席原版牌桌开始，在工作台的协作群中新建一个专用练习会话，记下完整 ID。BCS 从创建会话开始计时。在仓库根目录载入牌桌模型，运行下面的命令。使用 Linux、WSL 或 macOS 时只需一个终端。[沿用牌桌模型](#沿用牌桌模型) · [使用本机 Ollama](#使用本机-ollama)
+从自己的六席原版牌桌开始，在工作台的协作群中新建一个专用练习会话，记下完整 ID。BCS 从创建会话开始计时。在仓库根目录运行下面的命令。Linux、WSL 或 macOS 都可沿用小满的桌上模型。[沿用牌桌模型](#沿用牌桌模型) · [使用本机 Ollama](#使用本机-ollama)
 
 ```bash
 example=singlebox/agents/6bots_undercover_game_profile/openai-agents-player
 read -r -p '练习会话完整 ID：' session_id
-python3 "$example/practice_join.py" --session "$session_id"
+python3 "$example/practice_join.py" --session "$session_id" --table-model
 ```
 
 命令准备虚拟环境和依赖，先在原小满在线时完成真实模型自检，随后只交接小满这一席。SDK 以同一 Bot 身份连入后，由 BCS 派发练习发言和投票。终端正常结束或按 Ctrl-C 时会恢复原版小满。成功后输出运行 ID、票面、发言字数及 BCS 耗时。可以用下方核验命令的 `--run` 复查同一张票。自定义运行目录可用 `--runtime`，自定义 `bcs-cli` 路径可用 `--cli`。下载模型和首次搭建六席所花的时间请单独记录。[核验回执](#验证第一句发言和第一张票)
 
-要让 Python 小满留在桌上打完整局，请按下方「启动」交接席位。[启动](#启动)
+独立试用时，记录从开始读教程到拿到首张回执的总耗时、其中首次搭桌和下载依赖各用多久、在哪一步需要帮助。保留本地完整会话 ID 供复查，对外分享时只需写明模型、上述耗时、回执里的运行 ID、发言字数、票面和是否恢复六席。
+
+正式游戏使用开头的 `--play`。需要手动停止、启动或单独排查某一步时，可用下方的分步命令。[分步启动](#启动)
 
 一位未参与开发、此前审阅过公开说明的独立 Codex 评审用本流程首次换席。已有六席、免费本地模型和依赖缓存，从新建会话到收到一条合规发言和一张实票用时 **96.137 秒**，随后恢复原席。首次搭桌的耗时和真人同学的实操需分别记录。[逐项复验](VALIDATION.zh-CN.md#原版牌桌与独立接入复验)
 
