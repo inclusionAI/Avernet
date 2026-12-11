@@ -294,6 +294,8 @@ pub enum BotDeliveryTarget {
     WebSocket {
         bot_id: String,
     },
+    /// Resolved with live credentials for one in-process SDK invocation.
+    #[serde(skip)]
     A2aSdk {
         bot_id: String,
         provider_id: String,

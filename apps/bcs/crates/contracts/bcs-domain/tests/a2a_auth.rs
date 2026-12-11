@@ -37,6 +37,25 @@ fn bearer_accepts_protojson_omitted_empty_scope_list() {
 }
 
 #[test]
+fn resolved_sdk_target_with_credentials_cannot_cross_a_serde_boundary() {
+    use bcs_domain::provider::{BotDeliveryTarget, DirectChatA2aGrayTarget, RedactedToken};
+
+    let target = BotDeliveryTarget::A2aSdk {
+        bot_id: "bot".into(),
+        provider_id: "provider".into(),
+        provider_bot_ref: "recipient".into(),
+        card_revision: 1,
+        bearer: RedactedToken::new("fixture"),
+        target: DirectChatA2aGrayTarget {
+            selected_url: "https://example.test/chat".into(),
+            protocol_binding: "JSONRPC".into(),
+            filtered_card_json: "{}".into(),
+        },
+    };
+    assert!(serde_json::to_value(target).is_err());
+}
+
+#[test]
 fn omitted_empty_schemes_map_is_a_protojson_anonymous_alternative() {
     let card=json!({"securityRequirements":[{}]});
     assert_eq!(select_authentication(&card,true,false),Ok(A2aAuthentication::Anonymous));
