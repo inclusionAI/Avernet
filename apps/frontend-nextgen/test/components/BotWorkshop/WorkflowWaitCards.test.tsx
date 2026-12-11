@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { defaultCapabilities, extendCapabilities } from '@/capabilities';
-import { DebugAssistantMessage } from '@/components/BotWorkshop/Editor/DebugChatMessage';
+import { DebugAssistantMessage, getDebugMessageBlocks } from '@/components/BotWorkshop/Editor/DebugChatMessage';
 import { DebugChatPanel } from '@/components/BotWorkshop/Editor/DebugChatPanel';
 import { WorkflowWaitCard } from '@/components/WorkflowWaitCards';
 import type { BotDomain } from '@/domain/botWorkshop';
@@ -183,7 +183,7 @@ function message(text: string, shape: MessageShape): ChatMessage {
 function assistant(text: string, shape: MessageShape = 'content') {
   return (
     <DebugAssistantMessage
-      message={message(text, shape)}
+      blocks={getDebugMessageBlocks(message(text, shape))}
       botName="线上结算 Bot"
       avatarUrl=""
       isStreaming={shape === 'live blocks'}
@@ -262,7 +262,7 @@ async function renderWaitCardWithHint(card: WorkflowWaitCardData, shape: Message
   const before = JSON.stringify(source);
   render(
     <DebugAssistantMessage
-      message={source}
+      blocks={getDebugMessageBlocks(source)}
       botName="线上结算 Bot"
       avatarUrl=""
       isStreaming={shape === 'live blocks'}
@@ -302,7 +302,7 @@ it.each(shapes)(
 it.each(payloads)('$kind card and hint also survive separate live text blocks', async (card) => {
   const source = message('stale content must not replace live blocks', 'content');
   source.blocks = [textBlock(marker(card)), textBlock(dynamicHint)];
-  render(<DebugAssistantMessage message={source} botName="线上结算 Bot" avatarUrl="" isStreaming />);
+  render(<DebugAssistantMessage blocks={getDebugMessageBlocks(source)} botName="线上结算 Bot" avatarUrl="" isStreaming />);
   expectCompleteHintAfter(await readyCard(card));
   expect(screen.queryByText('stale content must not replace live blocks')).not.toBeInTheDocument();
   expect(resolveApproval).not.toHaveBeenCalled();

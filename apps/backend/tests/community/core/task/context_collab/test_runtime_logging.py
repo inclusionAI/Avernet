@@ -291,6 +291,29 @@ def test_expected_declaration_does_not_silence_unexpected_failures(caplog):
     assert "private" not in "\n".join(logs)
 
 
+def test_proxy_mode_keeps_expected_classification_and_safe_cause(caplog):
+    from agentclaw.community.core.task.context_collab.runtime_logging import (
+        NEW_NORMAL_PREFIX,
+        new_runtime_logging,
+    )
+
+    @runtime_logged(expected=(LookupError,))
+    def lookup(*, expected):
+        raise LookupError(expected) from ValueError("private cause")
+
+    with caplog.at_level(logging.INFO, logger="start"), new_runtime_logging():
+        with pytest.raises(LookupError, match="private input"):
+            lookup(expected="private input")
+
+    entered, outcome = [entry for entry in caplog.records if entry.name == "start"]
+    assert entered.getMessage().startswith(NEW_NORMAL_PREFIX)
+    assert outcome.levelno == logging.INFO
+    assert outcome.getMessage().startswith(NEW_NORMAL_PREFIX)
+    assert "state=expected" in outcome.getMessage()
+    assert "cause_type=ValueError" in outcome.getMessage()
+    assert "private" not in caplog.text
+
+
 def test_span_expected_declaration_classifies_only_listed_outcomes(caplog):
     from agentclaw.community.core.task.context_collab import runtime_logging
 
