@@ -102,6 +102,13 @@ BCS-only edits to the shared workflow
 therefore do not run full Backend tests, while Backend workflow edits still run
 the unchanged gate.
 
+Public OpenAPI, API and WebSocket changes also run the `E2E Quality Gates`
+workflow (`.github/workflows/e2e-gates.yml`). Its gates and the `@e2e_case`
+metadata contract are defined in the [E2E standard](../verify/e2e-standard.md):
+FEATURE-MAP sync, static E2E lint, base-branch anti-tampering and coverage for
+new `/openapi/v1` routes. Run `python3 tests/e2e/cli.py sync-map` after changing
+the coverage metadata so `FEATURE-MAP.md` stays in sync.
+
 The hook only checks committed changes in the pushed ref. Uncommitted working
 tree changes are outside the natural boundary of a pre-push hook.
 
