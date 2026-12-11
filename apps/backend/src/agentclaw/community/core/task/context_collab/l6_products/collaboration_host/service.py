@@ -1,7 +1,6 @@
 """Production CollaborationHost: real transport and conservative recovery."""
 
 import asyncio
-import base64
 from copy import deepcopy
 from ...collaboration import CandidateScope, CollaborationHostNotReady
 from ...l4_context_primitives.product_values import positive_id
@@ -349,7 +348,6 @@ class ProductionCollaborationHost:
                         "product_capability": "context-collab/task-commands@1",
                         "task_id": handoff["task_id"],
                         "attempt_id": handoff["attempt_id"],
-                        "collaboration_handoff": handoff,
                     },
                 )
             if not sent.session_id or not sent.run_id:
@@ -500,7 +498,6 @@ class ProductionCollaborationHost:
 
     @staticmethod
     def bridge_instruction(handoff, overall_objective=""):
-        encoded = base64.b64encode(canonical(handoff).encode()).decode("ascii")
         grant = handoff.get("relay_grant")
         if (
             type(grant) is dict
@@ -521,12 +518,11 @@ class ProductionCollaborationHost:
             relay_instruction = ""
         return (
             f"\n任务总体背景信息：{canonical(overall_objective)}\n"
-            "\n完整受信任务交接（base64 编码仅防止群聊路由将正文当 @mention，内容与 payload_digest 保持不变）：\n"
-            f"TASK_HANDOFF_BASE64={encoded}\n"
-            "将以上编码原样设为 TASK_HANDOFF_BASE64 并 export，执行 "
-            'python3 -c \'import os,base64;open("handoff.json","wb").write(base64.b64decode(os.environ["TASK_HANDOFF_BASE64"]))\'，'
-            "供本次精确绑定技能的 prepare/check-result 使用；不要重新构造 handoff/digest。\n"
-            "只按 handoff 绑定的 operation/skill_name 调用已激活技能。任务命令和产物登记由技能协议"
+            "\n本次消息不携带完整结构化 handoff 或 base64。开始执行前，先使用上面绑定的 "
+            "read_dependencies 操作，并使用本消息的 task_id/attempt_id 获取任务上下文；"
+            "该操作会返回当前 Stage Rollout、前序 Stage Rollout/Task、Collet Rollout "
+            "及后续命令所需的冻结任务上下文。\n"
+            "只按宿主激活的 operation/skill_name 调用技能。任务命令和产物登记由技能协议"
             "使用宿主受信能力完成；没有宿主能力回执时不得声称上报成功。\n"
             f"{relay_instruction}"
         )

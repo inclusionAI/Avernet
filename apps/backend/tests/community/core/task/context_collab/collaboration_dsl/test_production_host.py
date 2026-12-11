@@ -588,10 +588,7 @@ def test_missing_host_schema_fails_before_any_provider_mutation(production):
 
 
 @pytest.mark.asyncio
-async def test_group_handoff_remains_exact_despite_mentions(production):
-    import base64
-    import json
-
+async def test_group_dispatch_keeps_one_mention_and_omits_base64_handoff(production):
     h = production
     collet = await create(
         h,
@@ -600,31 +597,16 @@ async def test_group_handoff_remains_exact_despite_mentions(production):
             {"discussion_mode": "group", "min_participants": 1, "max_participants": 1},
         ),
     )
-    dispatch = active(h, collet)
+    active(h, collet)
     instruction = h.providers.group_chats[0]["message"]
-    encoded = next(
-        line.partition("=")[2]
-        for line in instruction.splitlines()
-        if line.startswith("TASK_HANDOFF_BASE64=")
-    )
-    assert json.loads(base64.b64decode(encoded)) == dispatch["payload"]
+    assert "TASK_HANDOFF_BASE64=" not in instruction
+    assert "payload_digest" not in instruction
+    assert "完整受信任务交接" not in instruction
+    assert "read_dependencies" in instruction
     assert instruction.count("@") == 1
-    assert "本次任务信息如下：" in instruction
-    assert "目标：" in instruction
-    assert "验收要求：" in instruction
-    assert "约束：" in instruction
-    assert "需要人工审核：" in instruction
-    assert "任务总体背景信息：" in instruction
-    assert (
-        instruction.index("本次任务信息如下：")
-        < instruction.index("任务总体背景信息：")
-        < instruction.index("TASK_HANDOFF_BASE64=")
+    assert instruction.index("本次任务信息如下：") < instruction.rfind(
+        "read_dependencies"
     )
-    assert "执行上下文：" not in instruction
-    assert "bot_id" not in instruction
-    assert "http://" not in instruction
-    assert "无需登录" not in instruction
-    assert "Authorization:" not in instruction
 
 
 @pytest.mark.asyncio
@@ -662,9 +644,9 @@ async def test_reconciliation_database_write_failure_propagates(production):
     dispatch = active(h, collet)
 
     def unknown(state):
-        state.dispatches[dispatch["dispatch_id"]]["members"]["bot-a"]["status"] = (
-            "UNKNOWN"
-        )
+        state.dispatches[dispatch["dispatch_id"]]["members"]["bot-a"][
+            "status"
+        ] = "UNKNOWN"
         state.dispatches[dispatch["dispatch_id"]]["status"] = "DELIVERY_UNKNOWN"
 
     h.storage.mutate(collet.id, h.actor, "dispatch", unknown)

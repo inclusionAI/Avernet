@@ -33,14 +33,17 @@ skills, seed templates, grant Bot access or convert legacy executions.
   it is not in the execution roster and cannot upload/report for workers. Real
   BCS access/friendship and participant credentials must permit these operations.
   Untrusted text cannot add mentions or reroute recipients.
-- The worker instruction includes the complete unchanged handoff as base64
-  (safe from group mention routing), the overall objective and relay progress.
-  It deliberately contains no HTTP URL, raw transport envelope or caller-selected
-  `bot_id`. Operation-specific skills own their six-argument command contract and
-  use the host-provided task-command and trusted artifact capabilities. A missing
-  capability receipt is a reporting failure, never chat-only completion. Relay@3
-  handoffs expose `relay_stage`/`max_relay_stages`, and the instruction tells the
-  final worker not to propose another hop.
+- The worker instruction contains the rendered task identity/objective/acceptance,
+  the overall objective and relay progress, but no base64 handoff and no duplicated handoff in outbound provider metadata. The Worker first invokes
+  the frozen `read_dependencies` operation with `task_id`/`attempt_id`; the trusted bridge
+  resolves the Collet, validates membership/attempt fences and returns the frozen handoff,
+  current Stage Rollout, predecessor Stage Rollouts and current/root Collet Rollouts.
+  Operation-specific skills consume that returned frozen context and use host-provided
+  task-command/artifact capabilities. The instruction deliberately contains no HTTP URL,
+  raw transport envelope or caller-selected `bot_id`. A missing capability receipt is a
+  reporting failure, never chat-only completion. Relay@3 handoffs expose
+  `relay_stage`/`max_relay_stages`, and the instruction tells the final worker not to
+  propose another hop.
 - The trusted task bridge remains deployment wiring behind those capabilities.
   **Deployment ingress must restrict its read/write routes to trusted callers.**
   The application implements no network ACL. The internal bridge carries an
