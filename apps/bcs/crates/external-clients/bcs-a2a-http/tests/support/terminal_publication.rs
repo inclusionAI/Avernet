@@ -2,7 +2,7 @@
 use super::*;
 
 struct TerminalIngest {
-    base:Arc<Ingest>, runs:Arc<DbA2aRunStore>, transport:A2aHttpTransport,
+    base:Arc<Ingest>, runs:Arc<DbA2aRunStore>, transport:A2aTaskDriver,
     next:Mutex<Option<BotDeliveryCommand>>, next_accepted:Mutex<Option<bool>>,
     observed:Mutex<Vec<(String,A2aRunState,u64)>>,
     failures:AtomicUsize,

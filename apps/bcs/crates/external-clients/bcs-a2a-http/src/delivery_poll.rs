@@ -1,7 +1,7 @@
 //! Non-streaming tracking uses bounded snapshots, never subscription fallback.
 use super::*;
 
-impl A2aHttpTransport {
+impl A2aTaskDriver {
     pub(super) async fn drive_poll(&self,record:&mut A2aRunRecord,projection:&mut Projection,
         mut stop:tokio::sync::watch::Receiver<bool>)->ServiceResult<()> {
         let mut failures=0;

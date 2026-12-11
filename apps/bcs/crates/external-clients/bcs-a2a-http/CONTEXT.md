@@ -4,6 +4,13 @@ This delivery adapter owns conversion between external A2A events and BCS
 outputs. Application policy, Bot ownership and persistence remain behind
 service-api ports. SDK and HTTP types must remain inside this boundary.
 
+`A2aTaskDriver` owns Run/Task correlation, event projection, recovery and
+interaction continuation. For monolithic JSONRPC and HTTP+JSON it calls the
+embedding host's five `HttpDeliveryPeer` operations on the frozen interface.
+The public bootstrap leaves these bindings unavailable. The distributed agent
+client and the opt-in wire test host use the built-in network adapters.
+AgentCard management has its own guarded fetcher and refresh loop.
+
 The standard gRPC binding (`grpc_client`) uses the same pinned SDK models and
 protobuf conversion library. Composition supplies a policy-checked channel and
 trusted MOSN routing metadata; this low-level binding does not discover a target,

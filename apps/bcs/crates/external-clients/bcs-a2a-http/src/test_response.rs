@@ -38,7 +38,7 @@ impl SensitiveRequestValues {
     }
 }
 
-pub(super) struct Diagnostic {
+pub struct Diagnostic {
     declared_bytes: Option<u64>,
     body_bytes_seen: usize,
     preview: Vec<u8>,
@@ -52,21 +52,25 @@ impl Diagnostic {
         response: &mut reqwest::Response, content_type: &'static str,
     ) -> Option<Self> {
         let sensitive = response.extensions_mut().remove::<SensitiveRequestValues>()?;
-        Some(Self {
-            declared_bytes: response.content_length(),
+        Some(Self::new(sensitive, response.status().as_u16(), content_type, response.content_length()))
+    }
+
+    pub(crate) fn new(sensitive: SensitiveRequestValues, http_status: u16, content_type: &'static str, declared_bytes: Option<u64>) -> Self {
+        Self {
+            declared_bytes,
             body_bytes_seen: 0,
             preview: Vec::new(),
             sensitive: Some(sensitive),
-            http_status: response.status().as_u16(),
+            http_status,
             content_type,
-        })
+        }
     }
 
     pub(super) fn preview_budget(&self) -> usize {
         self.declared_bytes.unwrap_or(MAX_BODY_BYTES + 1).min(MAX_BODY_BYTES + 1) as usize
     }
 
-    pub(super) fn observe(&mut self, chunk: &[u8]) {
+    pub fn observe(&mut self, chunk: &[u8]) {
         if self.sensitive.is_none() {
             return;
         }
@@ -80,7 +84,7 @@ impl Diagnostic {
         }
     }
 
-    pub(super) fn finish(&mut self, body_state: &'static str) {
+    pub fn finish(&mut self, body_state: &'static str) {
         let Some(sensitive) = self.sensitive.take() else { return; };
         let (body_format, fields) = if body_state == "complete" {
             diagnostic_fields(&self.preview, &sensitive)

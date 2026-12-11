@@ -196,6 +196,8 @@ impl std::fmt::Debug for BcsServerState {
 /// of the public plugin contracts without adding private SDKs to this crate.
 #[derive(Clone, Default)]
 pub struct BcsServerExtensions {
+    /// Optional host-owned A2A delivery. Standard HTTP is unavailable without a host.
+    pub a2a_delivery: Option<super::a2a_wiring::AssembleA2aDelivery>,
     /// Shared with separately assembled adapters; public bootstrap owns its sole worker.
     pub card_changes: Option<Arc<bcs_fusion::CardChangeQueue>>,
     pub auth_plugin_factories: Vec<AuthPluginFactory>,

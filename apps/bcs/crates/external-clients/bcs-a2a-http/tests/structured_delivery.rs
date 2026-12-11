@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use axum::{Router,Json,extract::{State,Path},http::HeaderMap,response::{IntoResponse,Response,sse::{Sse,Event}},routing::{get,post}};
 use futures::{stream::{self,BoxStream},StreamExt};
 use serde_json::{json,Value};
-use bcs_a2a_http::{delivery::{A2aHttpTransport,InputRuntime},structured_exec::{EXTENSION,PROFILE}};
+use bcs_a2a_http::{delivery::{A2aTaskDriver,InputRuntime},structured_exec::{EXTENSION,PROFILE}};
 use bcs_bot_store::MemoryProviderStore;
 use bcs_chat_run_store::a2a::DbA2aRunStore;
 use bcs_db_api::{DbPlugin,DbSqlFlavor,DbStatement};
@@ -115,7 +115,7 @@ impl ProviderEventIngestService for Ingest {
     }
 }
 struct Fixture {
-    transport:Arc<A2aHttpTransport>,target:BotDeliveryTarget,interactions:Arc<dyn InteractionService>,frontend:Arc<Frontend>,contexts:Arc<MemoryBotRunContextStore>,
+    transport:Arc<A2aTaskDriver>,target:BotDeliveryTarget,interactions:Arc<dyn InteractionService>,frontend:Arc<Frontend>,contexts:Arc<MemoryBotRunContextStore>,
     runs:Arc<DbA2aRunStore>,managed:Arc<ManagedMessageDelivery>,agent:Arc<Agent>,ingest:Arc<Ingest>,run:String,deadline:u64,server:tokio::task::JoinHandle<()>,
 }
 impl Drop for Fixture {fn drop(&mut self) {self.server.abort();}}
@@ -149,7 +149,7 @@ async fn fixture_with_identity_failure(batch:usize,confirm:bool,wait_ms:u64,fail
     let runs=Arc::new(DbA2aRunStore::new(db,"test".into(),DbSqlFlavor::Sqlite));
     let credentials=Arc::new(MemoryProviderStore::new());
     credentials.insert_credential(ProviderCredential {provider_id:"provider".into(),credential_kind:"downlink_bcs_to_provider".into(),secret_value:"test-exec-only".into(),disabled:false,created_at:1,updated_at:1}).await.unwrap();
-    let transport=Arc::new(A2aHttpTransport::new(OutboundUrlGuard::new(true,true),runs.clone(),credentials));
+    let transport=Arc::new(A2aTaskDriver::new(runs.clone(),credentials).with_http_peer(Arc::new(bcs_a2a_http::reference_http::ReferenceHttp(OutboundUrlGuard::new(true,true)))).unwrap());
     let contexts=Arc::new(MemoryBotRunContextStore::new());let ingest=Arc::new(Ingest::default());transport.set_ingest(ingest.clone(),contexts.clone()).unwrap();
     let frontend=Arc::new(Frontend::default());
     let interactions:Arc<dyn InteractionService>=Arc::new(InteractionManagement::new(Arc::new(MemoryInteractionStore::new()),Arc::new(Auth),transport.clone(),frontend.clone(),60_000));

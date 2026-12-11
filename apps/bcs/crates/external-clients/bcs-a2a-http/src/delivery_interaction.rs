@@ -57,7 +57,7 @@ fn resolution(input:&ExecInput,command:&InteractionProviderCommand)->ServiceResu
     Ok((tool,decision))
 }
 
-impl A2aHttpTransport {
+impl A2aTaskDriver {
     pub fn set_input_runtime(&self,runtime:InputRuntime)->ServiceResult<()> {
         if runtime.limits.input_wait_ms==0 || runtime.limits.total_run_ms==0 {return Err(invalid("positive input budgets required"));}
         runtime.service()?;
@@ -210,7 +210,7 @@ impl A2aHttpTransport {
 }
 
 #[async_trait]
-impl InteractionProviderPort for A2aHttpTransport {
+impl InteractionProviderPort for A2aTaskDriver {
     async fn resolve_interaction(&self,command:InteractionProviderCommand)->ServiceResult<InteractionProviderAck> {
         let record=self.inner.runs.get(&command.bcs_run_id).await?.ok_or_else(||invalid("input Run missing"))?;
         let BotDeliveryTarget::A2a {bot_id,provider_id,provider_bot_ref,interface,..}=&command.target else {return Err(invalid("input target mismatch"));};
