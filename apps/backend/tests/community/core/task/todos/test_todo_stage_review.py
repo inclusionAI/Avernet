@@ -16,7 +16,7 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.progress
 from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
     ColletRollout,
 )
-from agentclaw.community.core.task.context_collab.l5_methods.collaboration_runtime.views import (
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.views import (
     CollaborationRollout,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
