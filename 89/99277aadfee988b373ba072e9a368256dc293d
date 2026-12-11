@@ -1,0 +1,23 @@
+apps/backend/src/agentclaw/community/core/repository/implementations/identity/user_list.py
+  s_1450e706ca4721::t_dbc040faa676aa 110-114
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_api_response.py
+  s_1450e706ca4721::t_1889adc1754c37 27
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_service.py
+  s_1450e706ca4721::t_a8aa33b98f9962 656,1725-1727,1750-1754,1756-1769,1800,1805-1842
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8999277aadfee988b373ba072e9a368256dc293d",
+  "prompts": {},
+  "sessions": {
+    "s_1450e706ca4721": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253d9-552c-75e2-ace0-c679c39d359f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}
