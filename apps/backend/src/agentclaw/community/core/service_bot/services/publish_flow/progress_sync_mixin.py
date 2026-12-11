@@ -851,13 +851,10 @@ class ProgressSyncMixin:
                     restart_ext_expected = expected_ext.get("restart")
                     if isinstance(restart_ext_expected, dict):
                         restart_ext_expected.pop("restarting", None)
-                        # Drop the per-stage workflow handle too: the restart is
-                        # terminal, so its BaaS workflow no longer needs a read
-                        # handle. This also clears the marker the retry path keys
-                        # on (ext.restart.<stage>), so a future record reuse can't
-                        # misroute a normal-publish failure into the restart
-                        # retry branch.
-                        restart_ext_expected.pop(stage.value, None)
+                        # 保留 ext.restart.<stage>(workflow id):get_publish_progress
+                        # 优先读 ext.restart.<stage> → 重启成功后查看发布单显示的是
+                        # 重启对应的 BaaS workflow(而非老的原发布 workflow)。retry 判别
+                        # 风险被 supersede 模型挡住(SUCCESS 记录不重入正常发布)。
                     # Clear the transient retry flag too: a retry that rolled to a
                     # *_PUB wait state and re-deployed via the restart work is now
                     # terminal, so the retry-flag poll redirect must stop (mirrors
