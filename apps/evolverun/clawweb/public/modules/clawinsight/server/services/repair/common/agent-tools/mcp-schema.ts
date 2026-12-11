@@ -37,56 +37,96 @@ if (matches.length !== 1) fail('mcp_tool_ambiguous');
 const selected = matches[0];
 const schema = selected.inputSchema;
 if (typeof schema !== 'boolean' && (!schema || typeof schema !== 'object' || Array.isArray(schema))) fail('mcp_schema_missing');
-// A bounded root-local reference check, not a JSON Schema dialect evaluator.
+// A bounded root-local reference check, not a general-purpose JSON Schema validator.
 // Data in examples/default/const/enum is not a schema or an anchor registry.
 function checkReferences(root) {
-  if (typeof root !== 'boolean' && (!root || typeof root !== 'object' || Array.isArray(root))) fail('mcp_schema_missing');
-  const locations = new Map(), anchors = new Set(), references = [];
-  const legacyDraft = objectSchema => /^https?:\/\/json-schema\.org\/draft-0[467]\/schema#?$/.test(objectSchema?.$schema);
-  const anchorPattern = /draft\/2019-09\/schema#?$/.test(root?.$schema) ? /^[A-Za-z][A-Za-z0-9._:-]*$/ : /^[A-Za-z_][A-Za-z0-9._-]*$/;
-  const escape = token => token.replace(/~/g, '~0').replace(/\//g, '~1');
   const object = value => value && typeof value === 'object' && !Array.isArray(value);
+  // No declaration uses MCP's default, 2020-12. Unknown dialects are not guessed.
+  const declared = object(root) ? root.$schema : undefined;
+  const match = typeof declared === 'string' && /^https?:\/\/json-schema\.org\/(?:draft-(0[467])|draft\/(2019-09|2020-12))\/schema#?$/.exec(declared);
+  if (declared !== undefined && !match) fail('mcp_schema_reference_unsupported');
+  const version = declared === undefined ? '2020-12' : match[1] || match[2];
+  const legacy = { maps: ['definitions', 'properties', 'patternProperties'],
+    singles: ['additionalProperties', 'additionalItems', 'not'], arrays: ['allOf', 'anyOf', 'oneOf'],
+    tuples: true, booleans: true, refSiblings: false, id: '$id', dependencies: true, unsupported: [] };
+  const draft6 = { ...legacy, singles: [...legacy.singles, 'contains', 'propertyNames'] };
+  const draft7 = { ...draft6, singles: [...draft6.singles, 'if', 'then', 'else'] };
+  const draft2019 = { ...draft7, maps: ['$defs', 'properties', 'patternProperties', 'dependentSchemas'],
+    singles: [...draft7.singles, 'unevaluatedProperties', 'unevaluatedItems', 'contentSchema'],
+    refSiblings: true, dependencies: false, anchor: /^[A-Za-z][A-Za-z0-9._:-]*$/,
+    unsupported: ['$recursiveRef', '$recursiveAnchor', '$vocabulary'] };
+  const profiles = {
+    '04': { ...legacy, booleans: false, id: 'id' }, '06': draft6, '07': draft7,
+    '2019-09': draft2019,
+    '2020-12': { ...draft2019, tuples: false,
+      singles: draft2019.singles.filter(key => key !== 'additionalItems'), arrays: [...draft2019.arrays, 'prefixItems'],
+      anchor: /^[A-Za-z_][A-Za-z0-9._-]*$/, unsupported: ['$dynamicRef', '$dynamicAnchor', '$vocabulary'] },
+  };
+  const profile = profiles[version], visited = new Set(), anchors = new Set(), references = [], anchorRefs = [];
+  const escape = token => token.replace(/~/g, '~0').replace(/\//g, '~1');
   function visit(value, pointer) {
-    if (typeof value !== 'boolean' && !object(value)) return;
-    locations.set(pointer, value);
+    if (!object(value) && !(profile.booleans && typeof value === 'boolean')) fail('mcp_schema_invalid');
+    if (visited.has(pointer)) return;
+    visited.add(pointer);
     if (!object(value)) return;
-    if ((pointer !== '#' && ['$id', 'id', '$schema'].some(key => Object.hasOwn(value, key)))
-      || ['$dynamicRef', '$dynamicAnchor', '$recursiveRef', '$recursiveAnchor', '$vocabulary'].some(key => Object.hasOwn(value, key))) fail('mcp_schema_reference_unsupported');
-    if (Object.hasOwn(value, '$schema') && !/^https?:\/\/json-schema\.org\/(?:draft-0[467]|draft\/(?:2019-09|2020-12))\/schema#?$/.test(value.$schema)) fail('mcp_schema_reference_unsupported');
-    for (const key of ['$id', 'id']) if (Object.hasOwn(value, key)
-      && (typeof value[key] !== 'string' || value[key].split('#').slice(1).some(Boolean))) fail('mcp_schema_reference_unsupported');
-    if (Object.hasOwn(value, '$anchor')) {
-      if (legacyDraft(root)) fail('mcp_schema_reference_unsupported');
+    if (Object.hasOwn(value, '$ref')) {
+      references.push(value.$ref);
+      // Draft4/6/7 reference objects ignore siblings. Pointer targets there can
+      // still be schemas, so resolve them from the original document on demand.
+      if (!profile.refSiblings) return;
+    }
+    if ((pointer !== '#' && (Object.hasOwn(value, profile.id) || Object.hasOwn(value, '$schema')))
+      || profile.unsupported.some(key => Object.hasOwn(value, key))) fail('mcp_schema_reference_unsupported');
+    if (Object.hasOwn(value, profile.id) && (typeof value[profile.id] !== 'string'
+      || value[profile.id].split('#').slice(1).some(Boolean))) fail('mcp_schema_reference_unsupported');
+    if (profile.anchor && Object.hasOwn(value, '$anchor')) {
       const anchor = value.$anchor;
-      if (typeof anchor !== 'string' || !anchorPattern.test(anchor) || anchors.has(anchor)) fail('mcp_schema_reference_unresolved');
+      if (typeof anchor !== 'string' || !profile.anchor.test(anchor) || anchors.has(anchor)) fail('mcp_schema_reference_unresolved');
       anchors.add(anchor);
     }
-    if (Object.hasOwn(value, '$ref')) references.push(value.$ref);
-    for (const key of ['$defs', 'definitions', 'properties', 'patternProperties', 'dependentSchemas', 'dependencies']) {
-      if (object(value[key])) for (const [name, child] of Object.entries(value[key])) visit(child, pointer + '/' + key + '/' + escape(name));
+    for (const key of [...profile.maps, ...(profile.dependencies ? ['dependencies'] : [])]) {
+      if (!Object.hasOwn(value, key)) continue;
+      if (!object(value[key])) fail('mcp_schema_invalid');
+      for (const [name, child] of Object.entries(value[key])) {
+        if (key === 'dependencies' && Array.isArray(child)) continue;
+        visit(child, pointer + '/' + key + '/' + escape(name));
+      }
     }
-    for (const key of ['allOf', 'anyOf', 'oneOf', 'prefixItems', 'items']) {
-      if (Array.isArray(value[key])) value[key].forEach((child, index) => visit(child, pointer + '/' + key + '/' + index));
+    for (const key of profile.arrays) {
+      if (!Object.hasOwn(value, key)) continue;
+      if (!Array.isArray(value[key])) fail('mcp_schema_invalid');
+      value[key].forEach((child, index) => visit(child, pointer + '/' + key + '/' + index));
     }
-    for (const key of ['additionalProperties', 'unevaluatedProperties', 'propertyNames', 'items', 'additionalItems', 'contains', 'unevaluatedItems', 'not', 'if', 'then', 'else', 'contentSchema']) {
-      if (!Array.isArray(value[key])) visit(value[key], pointer + '/' + key);
+    for (const key of [...profile.singles, 'items']) {
+      if (!Object.hasOwn(value, key)) continue;
+      const child = value[key];
+      if (key === 'items' && profile.tuples && Array.isArray(child)) {
+        child.forEach((item, index) => visit(item, pointer + '/items/' + index));
+      } else if (!profile.booleans && typeof child === 'boolean' && ['additionalItems', 'additionalProperties'].includes(key)) {
+        // Draft4's control booleans are not standalone boolean schemas.
+        continue;
+      } else visit(child, pointer + '/' + key);
     }
   }
   visit(root, '#');
-  for (const ref of references) {
-    if (typeof ref !== 'string' || !ref.startsWith('#')) fail('mcp_schema_reference_unresolved');
+  for (let index = 0; index < references.length; index++) {
+    const ref = references[index];
+    if (typeof ref !== 'string' || ref !== '' && !ref.startsWith('#')) fail('mcp_schema_reference_unresolved');
     let fragment;
     try { fragment = decodeURIComponent(ref.slice(1)); } catch { fail('mcp_schema_reference_unresolved'); }
     if (!fragment) continue;
-    if (!fragment.startsWith('/')) {
-      if (!anchors.has(fragment)) fail('mcp_schema_reference_unresolved');
-      continue;
-    }
+    if (!fragment.startsWith('/')) { anchorRefs.push(fragment); continue; }
     const tokens = fragment.slice(1).split('/');
     if (tokens.some(token => /~(?:[^01]|$)/.test(token))) fail('mcp_schema_reference_unresolved');
-    const pointer = '#/' + tokens.map(token => escape(token.replace(/~1/g, '/').replace(/~0/g, '~'))).join('/');
-    if (!locations.has(pointer)) fail('mcp_schema_reference_unresolved');
+    const decoded = tokens.map(token => token.replace(/~1/g, '/').replace(/~0/g, '~'));
+    let target = root;
+    for (const token of decoded) {
+      if (!target || typeof target !== 'object' || !Object.hasOwn(target, token)) fail('mcp_schema_reference_unresolved');
+      target = target[token];
+    }
+    visit(target, '#/' + decoded.map(escape).join('/'));
   }
+  for (const anchor of anchorRefs) if (!anchors.has(anchor)) fail('mcp_schema_reference_unresolved');
 }
 checkReferences(schema);
 if (Object.hasOwn(selected, 'outputSchema')) checkReferences(selected.outputSchema);

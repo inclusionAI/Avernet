@@ -104,11 +104,10 @@ it.each([
   ["nested resource", { $defs: { value: { type: "number" }, child: { $id: "child", $ref: "#/$defs/value" } }, $ref: "#/$defs/child" }],
   ["anchor in example data", { examples: [{ $anchor: "missing" }], $ref: "#missing" }],
   ["pointer into annotation text", { description: "plain data", $ref: "#/description" }],
-  ["pointer into default data", { default: true, $ref: "#/default" }],
   ["ambiguous anchors", { $defs: { first: { $anchor: "same" }, second: { $anchor: "same" } }, $ref: "#same" }],
   ["invalid pointer escape", { $defs: { "a~2b": {} }, $ref: "#/$defs/a~2b" }],
   ["dynamic scope", { $dynamicAnchor: "node", properties: { child: { $dynamicRef: "#node" } } }],
-  ["recursive scope", { $recursiveAnchor: true, properties: { child: { $recursiveRef: "#" } } }],
+  ["recursive scope", { $schema: "https://json-schema.org/draft/2019-09/schema", $recursiveAnchor: true, properties: { child: { $recursiveRef: "#" } } }],
 ])("does not certify unresolved or unsupported reference semantics: %s", async (_name, inputSchema) => {
   const f = await fixture({ tools: [{ ...readTool, inputSchema }] });
   const result = await f.runtime.inspect(context, f.request);
@@ -124,14 +123,13 @@ it.each([
   { type: "object", properties: { $ref: { type: "string" }, $anchor: { type: "string" }, $defs: { type: "string" } } },
   { $id: "https://example.test/schema", $defs: { target: { $anchor: "value", type: "number" } }, $ref: "#value" },
   { $defs: { "a/b~c": { type: "number" } }, $ref: "#%2F%24defs%2Fa~1b~0c" },
-  { type: "array", items: [{ type: "number" }, { type: "string" }], dependencies: { name: ["id"] }, allOf: [{ $ref: "#/items/0" }] },
+  { $schema: "http://json-schema.org/draft-07/schema#", type: "array", items: [{ type: "number" }, { type: "string" }], dependencies: { name: ["id"] }, allOf: [{ $ref: "#/items/0" }] },
 ])("only interprets reference keywords in Schema locations (%#)", async inputSchema => {
   const f = await fixture({ tools: [{ ...readTool, inputSchema }] });
   expect(await f.runtime.inspect(context, f.request)).toMatchObject({ status: "success", tool: { inputSchema }, readCoverage: { complete: true } });
 });
 
 it.each([
-  { $schema: "http://json-schema.org/draft-07/schema#", $anchor: "ignored", $ref: "#ignored" },
   { $schema: "https://example.test/custom-dialect", $ref: "#" },
   { $vocabulary: { "https://example.test/custom-vocabulary": true }, $ref: "#" },
   { $defs: { child: { $schema: "http://json-schema.org/draft-07/schema#" } }, $ref: "#/$defs/child" },
@@ -158,4 +156,63 @@ it.each([
   const inputSchema = { $schema, $anchor, $ref: "#" + $anchor };
   const f = await fixture({ tools: [{ ...readTool, inputSchema }] });
   expect((await f.runtime.inspect(context, f.request)).readCoverage).toMatchObject({ complete });
+});
+
+const dialects = [
+  ["http://json-schema.org/draft-04/schema#", 4],
+  ["http://json-schema.org/draft-06/schema#", 6],
+  ["http://json-schema.org/draft-07/schema#", 7],
+  ["https://json-schema.org/draft/2019-09/schema", 2019],
+  ["https://json-schema.org/draft/2020-12/schema", 2020],
+] as const;
+const external = { $ref: "https://example.test/not-returned" };
+it.each(dialects)("uses effective keywords for %s", async ($schema, draft) => {
+  for (const [keyword, value, active] of [
+    ["if", external, draft >= 7],
+    ["dependentSchemas", { value: external }, draft >= 2019],
+    ["prefixItems", [external], draft === 2020],
+    ["contentSchema", external, draft >= 2019],
+    ["$dynamicRef", "#", draft === 2020],
+    ["$recursiveRef", "#", draft === 2019],
+    ["$vocabulary", { "https://example.test/custom": true }, draft >= 2019],
+  ] as const) {
+    const f = await fixture({ tools: [{ ...readTool, inputSchema: { $schema, [keyword]: value } }] });
+    const result = await f.runtime.inspect(context, f.request);
+    expect(result.readCoverage, String(keyword)).toMatchObject({ complete: !active });
+  }
+});
+it.each(dialects)("handles ref siblings and explicitly referenced targets for %s", async ($schema, draft) => {
+  const inputSchema = { $schema, $ref: "#/properties/value", properties: { value: { type: "number" } }, allOf: [external] };
+  const f = await fixture({ tools: [{ ...readTool, inputSchema }] });
+  expect((await f.runtime.inspect(context, f.request)).readCoverage).toMatchObject({ complete: draft < 2019 });
+});
+it.each(dialects)("does not apply obsolete identifier keywords for %s", async ($schema, draft) => {
+  for (const [keyword, active] of [["id", draft === 4], ["$id", draft !== 4]] as const) {
+    const inputSchema = { $schema, properties: { value: { [keyword]: "another-resource" } } };
+    const f = await fixture({ tools: [{ ...readTool, inputSchema }] });
+    expect((await f.runtime.inspect(context, f.request)).readCoverage, keyword).toMatchObject({ complete: !active });
+  }
+});
+it.each(dialects)("only treats booleans as referenced schemas from draft6 onward: %s", async ($schema, draft) => {
+  const f = await fixture({ tools: [{ ...readTool, inputSchema: { $schema, $ref: "#/default", default: false } }] });
+  expect((await f.runtime.inspect(context, f.request)).readCoverage).toMatchObject({ complete: draft >= 6 });
+});
+it.each(dialects)("interprets a directly referenced object even in an otherwise ignored location: %s", async ($schema) => {
+  const inputSchema = { $schema, $ref: "#/examples/0", examples: [{ type: "string" }] };
+  const f = await fixture({ tools: [{ ...readTool, inputSchema }] });
+  expect(await f.runtime.inspect(context, f.request)).toMatchObject({ status: "success", readCoverage: { complete: true } });
+});
+it("uses MCP's 2020-12 default for undeclared schemas instead of accepting legacy tuple items", async () => {
+  const f = await fixture({ tools: [{ ...readTool, inputSchema: { items: [{ type: "string" }] } }] });
+  expect(await f.runtime.inspect(context, f.request)).toMatchObject({ status: "failed", readCoverage: { complete: false } });
+});
+it.each([2019, 2020])("does not inspect obsolete dependencies as an applicator in %s", async draft => {
+  const $schema = `https://json-schema.org/draft/${draft === 2019 ? "2019-09" : "2020-12"}/schema`;
+  const f = await fixture({ tools: [{ ...readTool, inputSchema: { $schema, dependencies: { value: external } } }] });
+  expect(await f.runtime.inspect(context, f.request)).toMatchObject({ status: "success", readCoverage: { complete: true } });
+});
+
+it("does not register an ignored legacy anchor as a reference target", async () => {
+  const f = await fixture({ tools: [{ ...readTool, inputSchema: { $schema: "http://json-schema.org/draft-07/schema#", $anchor: "ignored", $ref: "#ignored" } }] });
+  expect(await f.runtime.inspect(context, f.request)).toMatchObject({ status: "failed", error: "mcp_schema_reference_unresolved", readCoverage: { complete: false } });
 });
