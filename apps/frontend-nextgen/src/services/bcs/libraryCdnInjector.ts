@@ -83,8 +83,8 @@ function collectLibraryCdnConfigs(configs: LibraryCdnConfig[]): Map<string, stri
   const cdnMap = new Map<string, string>();
   for (const config of configs) {
     const cdnUrl = resolveCdnUrl(config);
-    // Platform task panels always use the pinned local adapter, never a Bot CDN.
-    if (!cdnUrl || !config.name || config.name === 'taskPanel') continue;
+    // Platform task panels and workflow wait cards use pinned local components, never a Bot CDN.
+    if (!cdnUrl || !config.name || config.name === 'taskPanel' || config.name === 'workflowWait') continue;
     cdnMap.set(config.name, cdnUrl);
   }
   return cdnMap;

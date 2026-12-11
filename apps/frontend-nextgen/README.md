@@ -818,3 +818,14 @@ collaboration mode; the UI does not call the assistant or infer a mode itself.
 See the [backend delegation contract](../backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#todo-platform-auto-delegation)
 for schema/configuration and fail-closed deployment requirements.
 Regression: [creation dialog](test/pages/Lab/Todos/components/TodoCreateModal.test.tsx).
+
+## Workflow waits in chat
+
+Approval and human wait messages use the same local `workflowWait.WaitCard`
+renderer in workspace chat and Bot Workshop's detail/debug conversation. The
+entire dynamically generated command hint remains below each card, including
+workflow-specific commands and extra instructions. Formal approval reads and
+votes use the authenticated backend record; human cards only prepare a response
+for review and sending in the originating session, without replacing a draft or
+automatically submitting. Existing online-editor read-only restrictions remain
+unchanged.
