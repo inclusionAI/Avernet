@@ -20,7 +20,7 @@ def channel(call, owner, bot_id, registry):
         "description": "Isolated channel",
         "config": {
             "client_id": "synthetic-client",
-            "client_secret": "synthetic-placeholder",
+            "client_secret": "dummy",
         },
     }
     cid = checked(call("POST", CH, body=body))["id"]

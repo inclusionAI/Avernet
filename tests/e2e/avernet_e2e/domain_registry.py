@@ -12,6 +12,13 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from avernet_e2e.discovery import DiscoveredCase
 
+# Route metadata, not a credential value; keep its ownership tuple explicit.
+TOKEN_DOMAIN = (
+    ("adapters/http/token_exchange/",),
+    ("/api/v1/token",),
+    ("backend-legacy-token",),
+)
+
 COMMUNITY = "apps/backend/src/agentclaw/community/"
 DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "identity": (
@@ -504,11 +511,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
         ("/api/v1/user",),
         ("backend-legacy-user",),
     ),
-    "token": (
-        ("adapters/http/token_exchange/",),
-        ("/api/v1/token",),
-        ("backend-legacy-token",),
-    ),
+    "token": TOKEN_DOMAIN,
 }
 
 # Each dimension names a stable, ready Simulator journey, not the first N cases.
