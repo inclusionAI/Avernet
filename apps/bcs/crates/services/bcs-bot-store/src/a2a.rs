@@ -153,6 +153,11 @@ impl A2aBotRepoPort for DbA2aBotStore {
             vec![self.env.clone().into(),after.unwrap_or("").into(),i64::from(limit.clamp(1,16)).into()])).await.map_err(error)?;
         rows.iter().map(decode).collect()
     }
+    async fn cards_page(&self, after:Option<&str>, limit:u32)->ServiceResult<Vec<A2aBotRecord>> {
+        let rows=self.db.query(DbStatement::with_params("SELECT bot_uuid,provider_id,provider_bot_ref,agent_card,agent_card_url,agent_card_revision,catalog_labels,visibility,status,user_visibility,agent_code FROM bcs_bots WHERE env=? AND is_deleted=0 AND agent_card IS NOT NULL AND bot_uuid>? ORDER BY bot_uuid LIMIT ?",
+            vec![self.env.clone().into(),after.unwrap_or("").into(),i64::from(limit.clamp(1,100)).into()])).await.map_err(error)?;
+        rows.iter().map(decode).collect()
+    }
 }
 fn visibility_from_storage(value:&str)->Option<bcs_service_api::types::a2a_bot::A2aRegistrationVisibility> {
     match value {

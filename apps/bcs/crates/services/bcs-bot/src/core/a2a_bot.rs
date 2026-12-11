@@ -4,20 +4,31 @@ use bcs_service_api::{ServiceError, ServiceResult};
 use bcs_service_api::bot_provider::{BotConnectionMode, BotProviderRecord};
 use bcs_service_api::core::a2a_bot::A2aBotCoreService;
 use bcs_service_api::port::repo::{a2a_bot::{A2aBotRecord, A2aBotRepoPort}, bot_provider::BotProviderRepoPort};
+use bcs_service_api::types::a2a_bot::{BcsInterfaceReconcileOutcome, a2a_card_bcs_interfaces::BcsInterfacePolicy};
 
 pub struct A2aBotCore {
     cards: Arc<dyn A2aBotRepoPort>,
     bots: Arc<dyn BotProviderRepoPort>,
     catalog_changes: Option<Arc<dyn bcs_service_api::port::CatalogChangePort>>,
+    bcs_interfaces: Arc<BcsInterfacePolicy>,
 }
 
 impl A2aBotCore {
     pub fn new(cards: Arc<dyn A2aBotRepoPort>, bots: Arc<dyn BotProviderRepoPort>) -> Self {
-        Self { cards, bots, catalog_changes: None }
+        Self { cards, bots, catalog_changes: None, bcs_interfaces: Arc::new(BcsInterfacePolicy::disabled()) }
     }
     pub fn with_catalog_changes(mut self, port: Option<Arc<dyn bcs_service_api::port::CatalogChangePort>>) -> Self {
         self.catalog_changes = port;
         self
+    }
+    /// Apply BCS's own interfaces at every commit point (one shared policy per process).
+    pub fn with_bcs_interfaces(mut self, policy: Arc<BcsInterfacePolicy>) -> Self {
+        self.bcs_interfaces = policy;
+        self
+    }
+    fn normalized(&self, mut record: A2aBotRecord) -> ServiceResult<A2aBotRecord> {
+        record.agent_card = self.bcs_interfaces.normalize(&record.bot_uuid, &record.agent_card)?;
+        Ok(record)
     }
 
     fn notify_card_change(&self, record: &A2aBotRecord, mutation: &'static str) {
@@ -68,6 +79,7 @@ impl A2aBotCoreService for A2aBotCore {
     }
 
     async fn replace_card(&self, record:A2aBotRecord)->ServiceResult<A2aBotRecord> {
+        let record=self.normalized(record)?;
         let binding=self.provider_binding(&record.provider_id,&record.bot_uuid).await?;
         if binding.provider_bot_ref!=record.provider_bot_ref {return Err(ServiceError::Conflict("A2A Bot binding changed".into()));}
         let saved = self.cards.replace(&record).await?;
@@ -84,6 +96,7 @@ impl A2aBotCoreService for A2aBotCore {
     }
 
     async fn commit_card_with_metadata(&self,record:A2aBotRecord,expected:u64,visibility:Option<bcs_service_api::types::a2a_bot::A2aRegistrationVisibility>)->ServiceResult<A2aBotRecord> {
+        let record=self.normalized(record)?;
         let binding=self.provider_binding(&record.provider_id,&record.bot_uuid).await?;
         if binding.provider_bot_ref!=record.provider_bot_ref {return Err(ServiceError::Conflict("A2A Bot binding changed".into()));}
         if !self.cards.compare_and_set_with_visibility(&record,expected,visibility).await? {
@@ -93,6 +106,7 @@ impl A2aBotCoreService for A2aBotCore {
         Ok(record)
     }
     async fn commit_card(&self, record: A2aBotRecord, expected_revision: u64) -> ServiceResult<A2aBotRecord> {
+        let record = self.normalized(record)?;
         let binding = self.provider_binding(&record.provider_id, &record.bot_uuid).await?;
         if binding.provider_bot_ref != record.provider_bot_ref {
             return Err(ServiceError::Conflict("A2A Bot binding changed".into()));
@@ -102,5 +116,31 @@ impl A2aBotCoreService for A2aBotCore {
         }
         self.notify_card_change(&record, "commit_card");
         Ok(record)
+    }
+
+    fn normalize_card(&self, bot_uuid: &str, card: &serde_json::Value) -> ServiceResult<serde_json::Value> {
+        Ok(self.bcs_interfaces.normalize(bot_uuid, card)?)
+    }
+
+    async fn card_page(&self, after: Option<&str>, limit: u32) -> ServiceResult<Vec<A2aBotRecord>> {
+        self.cards.cards_page(after, limit.clamp(1, 100)).await
+    }
+
+    async fn reconcile_bcs_interfaces(&self, record: &A2aBotRecord) -> ServiceResult<BcsInterfaceReconcileOutcome> {
+        let card = match self.bcs_interfaces.normalize(&record.bot_uuid, &record.agent_card) {
+            Ok(card) => card,
+            Err(error) => return Ok(BcsInterfaceReconcileOutcome::Failed(error.reason.into())),
+        };
+        if card == record.agent_card { return Ok(BcsInterfaceReconcileOutcome::Unchanged); }
+        let Some(revision) = record.revision.checked_add(1) else {
+            return Ok(BcsInterfaceReconcileOutcome::Failed("REVISION_EXHAUSTED".into()));
+        };
+        let next = A2aBotRecord { agent_card: card, revision, ..record.clone() };
+        match self.commit_card(next, record.revision).await {
+            Ok(_) => Ok(BcsInterfaceReconcileOutcome::Rewritten),
+            Err(ServiceError::Conflict(_)) => Ok(BcsInterfaceReconcileOutcome::Conflict),
+            Err(ServiceError::Forbidden(_)) => Ok(BcsInterfaceReconcileOutcome::Failed("BINDING_UNAVAILABLE".into())),
+            Err(error) => Err(error),
+        }
     }
 }

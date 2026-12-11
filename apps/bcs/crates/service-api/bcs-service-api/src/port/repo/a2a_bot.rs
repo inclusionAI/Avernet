@@ -39,4 +39,9 @@ pub trait A2aBotRepoPort: Send + Sync {
     /// Exact, case-sensitive source extension agentId in one Provider; never a global lookup.
     async fn get_by_provider_ref(&self, provider_id:&str, provider_bot_ref:&str)->ServiceResult<Option<A2aBotRecord>>;
     async fn refreshable(&self, after_bot_uuid: Option<&str>, limit: u32) -> ServiceResult<Vec<A2aBotRecord>>;
+    /// Bounded keyset page of every A2A Card in this environment, URL-backed
+    /// or inline, ordered by bot UUID; at most 100 full snapshots.
+    async fn cards_page(&self, _after_bot_uuid: Option<&str>, _limit: u32) -> ServiceResult<Vec<A2aBotRecord>> {
+        Err(crate::ServiceError::InternalError("A2A Card paging unavailable".into()))
+    }
 }

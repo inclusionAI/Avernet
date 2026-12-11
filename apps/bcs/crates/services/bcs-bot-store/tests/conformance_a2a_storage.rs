@@ -256,6 +256,25 @@ async fn refresh_scan_is_keyset_bounded_and_excludes_inline_cards() {
 }
 
 #[tokio::test]
+async fn card_page_is_keyset_bounded_and_includes_inline_cards() {
+    let db=database().await;
+    for i in 0..105 {
+        db.execute(DbStatement::with_params("INSERT INTO bcs_bots (bot_uuid,env,provider_id,provider_bot_ref,connection_mode,agent_card,agent_card_url,agent_card_revision,is_deleted) VALUES (?,'test','provider',?,'gateway',?,?,1,?)",
+            vec![format!("page-{i:03}").into(),format!("page-ref-{i}").into(),if i==7 {bcs_db_api::DbValue::Null} else {"{}".into()},
+                if i%2==0 {bcs_db_api::DbValue::Null} else {"https://example.org/card".into()},i64::from(i==9).into()])).await.unwrap();
+    }
+    let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
+    let first=store.cards_page(None,u32::MAX).await.unwrap();assert_eq!(first.len(),100);
+    assert!(first.iter().any(|c|c.agent_card_url.is_none()));
+    let mut cursor=None;let mut seen=Vec::new();
+    loop {let page=store.cards_page(cursor.as_deref(),16).await.unwrap();if page.is_empty() {break;}
+        assert!(page.len()<=16);cursor=Some(page.last().unwrap().bot_uuid.clone());seen.extend(page.into_iter().map(|c|c.bot_uuid));}
+    assert_eq!(seen.len(),103);
+    assert!(!seen.contains(&"page-007".to_string()) && !seen.contains(&"page-009".to_string()));
+    assert!(DbA2aBotStore::sqlite(db,"other".into()).cards_page(None,100).await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn malformed_data_and_database_write_errors_are_not_success() {
     let db = database().await;
     let store = DbA2aBotStore::sqlite(db.clone(), "test".into());
