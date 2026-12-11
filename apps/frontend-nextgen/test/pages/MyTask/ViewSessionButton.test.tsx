@@ -69,4 +69,41 @@ describe('ViewSessionButton', () => {
     expect(screen.queryByRole('button', { name: '进入对话' })).not.toBeInTheDocument();
     expect(history.push).not.toHaveBeenCalled();
   });
+
+  it('协作群任务进入协作群页并携带任务焦点', () => {
+    render(
+      <ViewSessionButton
+        record={{
+          ...record,
+          task_id: 'task-group',
+          source_type: 'coop_group',
+          execution_config: { task_type: 'dynamic', main_session_id: 'bcs_grp_group-1:2' },
+        }}
+        label="查看群会话"
+        ownerBotUserIdMap={{}}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '查看群会话' }));
+
+    expect(useTaskSidePanelStore.getState().taskPanelOpenIntentTaskId).toBe('task-group');
+    expect(history.push).toHaveBeenCalledWith('/workspace/collaboration?group=bcs_grp_group-1&session=bcs_grp_group-1%3A2');
+  });
+
+  it('仅残留 source_group_id 的历史行仍可进入协作群', () => {
+    render(
+      <ViewSessionButton
+        record={{
+          ...record,
+          task_id: 'task-group-only',
+          source_type: 'coop_group',
+          execution_config: { task_type: 'dynamic', source_group_id: 'group-only' },
+        }}
+        label="查看群会话"
+        ownerBotUserIdMap={{}}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '查看群会话' }));
+
+    expect(history.push).toHaveBeenCalledWith('/workspace/collaboration?group=group-only');
+  });
 });

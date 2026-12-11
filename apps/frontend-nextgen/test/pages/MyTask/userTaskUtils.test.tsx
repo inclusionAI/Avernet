@@ -1,6 +1,7 @@
 import {
   getUserTaskAcceptanceText,
   getUserTaskGoal,
+  getUserTaskSessionSource,
   getUserTaskTitle,
   matchUserTaskScope,
 } from '@/pages/MyTask/userTaskUtils';
@@ -56,5 +57,39 @@ describe('MyTask task column text', () => {
 
   it('缺少目标时显示占位符', () => {
     expect(getUserTaskGoal({ task_spec: { metadata: { instruction: '任务描述' } } })).toBe('—');
+  });
+});
+
+describe('MyTask session source label', () => {
+  it('发起会话名称优先于群 ID', () => {
+    expect(
+      getUserTaskSessionSource({
+        source_type: 'coop_group',
+        execution_config: { main_session_name: '产品研发群', source_group_id: 'group-1' },
+      }),
+    ).toMatchObject({ label: '产品研发群', groupId: 'group-1', isGroup: true });
+  });
+
+  it('名称缺失时回退群 ID，并从 bcs_grp 会话推导群 ID', () => {
+    expect(
+      getUserTaskSessionSource({
+        source_type: 'bot',
+        execution_config: { main_session_id: 'bcs_grp_group-2:3' },
+      }),
+    ).toMatchObject({ label: 'bcs_grp_group-2', groupId: 'bcs_grp_group-2', isGroup: true });
+  });
+
+  it('历史记录从 teamclaw_context 兜底读取群标识', () => {
+    expect(
+      getUserTaskSessionSource({
+        source_type: 'coop_group',
+        execution_config: {},
+        task_spec: { context: { extend_props: { teamclaw_context: { source_group_id: 'legacy-group' } } } },
+      }).label,
+    ).toBe('legacy-group');
+  });
+
+  it('无会话/群记录时展示占位符', () => {
+    expect(getUserTaskSessionSource({ source_type: 'bot', execution_config: {} }).label).toBe('无会话记录');
   });
 });

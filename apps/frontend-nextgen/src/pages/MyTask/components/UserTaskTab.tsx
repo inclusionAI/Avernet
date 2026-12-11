@@ -29,6 +29,7 @@ import {
   UserTaskModifiedTime,
   UserTaskOwnerBotCell,
   UserTaskPrimaryContent,
+  UserTaskSessionSource,
 } from './UserTaskTableCells';
 
 function Th({ className, ...props }: React.ThHTMLAttributes<HTMLTableCellElement>) {
@@ -228,14 +229,18 @@ export function UserTaskTab({
                         ) : null}
                         <Td>
                           {isLabVariant ? (
-                            <UserTaskOwnerBotCell
-                              name={ownerBotName}
-                              botId={compositeBotId(
-                                ownerBotMetaMap[record.owner_bot_id.trim().toLowerCase()]?.botId || record.owner_bot_id,
-                                record.owner_bot_entity_id ?? undefined,
-                              )}
-                              avatarUrl={ownerBotMetaMap[record.owner_bot_id.trim().toLowerCase()]?.avatarUrl}
-                            />
+                            <div className="space-y-1">
+                              <UserTaskOwnerBotCell
+                                name={ownerBotName}
+                                botId={compositeBotId(
+                                  ownerBotMetaMap[record.owner_bot_id.trim().toLowerCase()]?.botId ||
+                                    record.owner_bot_id,
+                                  record.owner_bot_entity_id ?? undefined,
+                                )}
+                                avatarUrl={ownerBotMetaMap[record.owner_bot_id.trim().toLowerCase()]?.avatarUrl}
+                              />
+                              <UserTaskSessionSource record={record} />
+                            </div>
                           ) : (
                             <div className="space-y-1">
                               <div className="text-xs leading-5 text-foreground">
@@ -245,6 +250,7 @@ export function UserTaskTab({
                                 {sourceTypeBadge(record.source_type ?? '—')}
                                 {taskTypeBadge(record.execution_config?.task_type ?? '—')}
                               </div>
+                              <UserTaskSessionSource record={record} />
                             </div>
                           )}
                         </Td>
