@@ -137,6 +137,7 @@ def _todo(
     owner_name: str = "Human One",
     source_type: str = "manual",
     source_import_mode: str | None = None,
+    source_url: str | None = None,
     completed_at: datetime | None = None,
 ) -> TodoRecord:
     return TodoRecord(
@@ -155,6 +156,7 @@ def _todo(
         owner_name=owner_name,
         source_type=source_type,  # type: ignore[arg-type]
         source_import_mode=source_import_mode,  # type: ignore[arg-type]
+        source_url=source_url,
         completed_at=completed_at,
     )
 
@@ -405,6 +407,7 @@ async def test_list_todos_maps_product_page_without_internal_fields():
     assert item.status == TodoStatus.IN_PROGRESS
     assert item.source_type == "manual"
     assert item.source_import_mode is None
+    assert item.source_url is None
     assert item.completed_at is None
     assert "created_by" not in item.model_dump()
     assert service.calls == [
@@ -421,6 +424,44 @@ async def test_list_todos_maps_product_page_without_internal_fields():
             "page_size": 25,
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_list_todos_exposes_dima_source_url():
+    class _DimaSourceService(_RecordedService):
+        def list_todos(self, **kwargs):
+            self._record("list_todos", **kwargs)
+            return TodoPage(
+                total=1,
+                items=(
+                    _todo(
+                        source_type="dima",
+                        source_import_mode="automatic",
+                        source_url="https://dima.example/workitem/1",
+                    ),
+                ),
+            )
+
+    service = _DimaSourceService()
+
+    payload = await list_todos(
+        request=_request("GET", "/openapi/v1/collaboration/tasks/todos"),
+        page_params=_PageParams(page=1, page_size=20),
+        space_id=42,
+        principal={"user_id": "human_1"},
+        user_id="human_1",
+        keyword=None,
+        status=None,
+        bot_id=None,
+        template_id=None,
+        owner_user_id=None,
+        service=service,
+    )
+
+    item = payload.data.items[0]
+    assert item.source_type == "dima"
+    assert item.source_import_mode == "automatic"
+    assert item.source_url == "https://dima.example/workitem/1"
 
 
 @pytest.mark.asyncio

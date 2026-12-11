@@ -303,6 +303,7 @@ describe('TodoDetailPage', () => {
       ownerName: undefined,
       sourceType: 'dima',
       sourceImportMode: 'manual',
+      sourceUrl: 'https://dima.example/workitem/1',
       completedAt: '2026-11-22T03:04:00Z',
     });
     mockedService.loadTodoOwners.mockResolvedValue([
@@ -313,8 +314,37 @@ describe('TodoDetailPage', () => {
     const sidebar = await screen.findByRole('complementary', { name: '待办详情' });
 
     expect(within(sidebar).getByText('Dima 手动导入')).toBeInTheDocument();
+    const sourceLink = within(sidebar).getByRole('link', { name: /查看 Dima 工作项/ });
+    expect(sourceLink).toHaveAttribute('href', 'https://dima.example/workitem/1');
+    expect(sourceLink).toHaveAttribute('target', '_blank');
+    expect(sourceLink).toHaveAttribute('rel', 'noopener noreferrer');
     expect(within(sidebar).getByText('持续')).toBeInTheDocument();
     expect(within(sidebar).getByText(completedAt)).toBeInTheDocument();
+  });
+
+  it('非 Dima 来源不展示 Dima 工作项链接', async () => {
+    mockedService.loadTodo.mockResolvedValue({ ...todo, sourceType: 'manual' });
+
+    render(<TodoDetailPage />);
+    const sidebar = await screen.findByRole('complementary', { name: '待办详情' });
+
+    expect(within(sidebar).getByText('手动创建')).toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: /查看 Dima 工作项/ })).toBeNull();
+  });
+
+  it('Dima 来源缺少 URL 时静默降级不展示链接', async () => {
+    mockedService.loadTodo.mockResolvedValue({
+      ...todo,
+      sourceType: 'dima',
+      sourceImportMode: 'manual',
+      sourceUrl: '   ',
+    });
+
+    render(<TodoDetailPage />);
+    const sidebar = await screen.findByRole('complementary', { name: '待办详情' });
+
+    expect(within(sidebar).getByText('Dima 手动导入')).toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: /查看 Dima 工作项/ })).toBeNull();
   });
 
   it('切换互动视图并提交互动', async () => {

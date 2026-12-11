@@ -110,6 +110,7 @@ class TodoRecord:
     product_collet_id: int | None = None
     source_type: TodoSourceType = "manual"
     source_import_mode: TodoSourceImportMode | None = None
+    source_url: str | None = None
     source_metadata: dict[str, str] = field(default_factory=dict)
     completed_at: datetime | None = None
     mode: TodoMode = TodoMode.MANUAL
