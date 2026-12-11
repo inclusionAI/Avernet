@@ -531,15 +531,6 @@ export function submitTodoAcceptance(todoId: string, input: TodoAcceptanceInput)
   });
 }
 
-export function cancelTodo(todoId: string, reason?: string) {
-  return backendRequest<BackendApiEnvelope<TodoDto>>(TODO_ENDPOINTS.cancel(todoId), {
-    method: 'POST',
-    params: userScopedParams(),
-    data: reason ? { reason } : {},
-    operation: 'cancel-todo',
-  });
-}
-
 export function listTodoInteractions(todoId: string) {
   return backendRequest<BackendApiEnvelope<TodoEventDto[]>>(TODO_ENDPOINTS.interactions(todoId), {
     method: 'GET',

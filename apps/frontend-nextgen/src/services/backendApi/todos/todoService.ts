@@ -31,7 +31,6 @@ import {
   archiveBotTeam,
   cancelTodo as cancelTodoRequest,
   cancelTodoProductInteraction as cancelTodoProductInteractionRequest,
-  cancelTodo as cancelTodoRequest,
   completeTodoStageReview as completeTodoStageReviewRequest,
   createBotTeam,
   createTodo,
@@ -258,11 +257,6 @@ export async function completeTodoStageReview(
 ): Promise<TodoRecord> {
   const response = await completeTodoStageReviewRequest(todoId, stageInstanceId, idempotencyKey, input);
   return mapTodoDto(unwrap(response, TODO_ENDPOINTS.stageComplete(todoId, stageInstanceId)));
-}
-
-export async function cancelTodo(todoId: string, reason?: string): Promise<TodoRecord> {
-  const response = await cancelTodoRequest(todoId, reason);
-  return mapTodoDto(unwrap(response, TODO_ENDPOINTS.cancel(todoId)));
 }
 
 export async function addTodoProductInteraction(
