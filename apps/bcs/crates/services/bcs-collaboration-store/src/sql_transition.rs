@@ -282,11 +282,29 @@ impl MySqlCollaborationStore {
                 })?;
             steps.extend(event_plan.steps);
         }
-        self.db.transaction(steps).await.map_err(|error| {
-            ServiceError::Conflict(format!(
+        let transition_is_run_start = matches!(
+            transition,
+            StateMachineEventfulTransition::StartRun { .. }
+        );
+        match self.db.transaction(steps).await {
+            Ok(_) => Ok(true),
+            // The progression scanner may materialize a newly-created pending
+            // Run between create_run() and the foreground StartRun CAS. That is
+            // the same idempotent "already advanced" outcome as the memory
+            // store, not a terminal conflict for the HTTP bootstrap request.
+            Err(ref error)
+                if transition_is_run_start
+                    && matches!(
+                        *error,
+                        DbError::InvalidInput(ref message)
+                            if message.contains("references missing row 0 from step 0")
+                    ) =>
+            {
+                Ok(false)
+            }
+            Err(error) => Err(ServiceError::Conflict(format!(
                 "state-machine transition changed concurrently: {error}"
-            ))
-        })?;
-        Ok(true)
+            ))),
+        }
     }
 }
