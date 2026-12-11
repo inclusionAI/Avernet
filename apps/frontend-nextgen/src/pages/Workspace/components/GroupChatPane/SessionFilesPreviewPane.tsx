@@ -1,8 +1,9 @@
 import { SafeHtml } from '@/components/Common/RichContent';
 import { Badge, Button, IconButton } from '@/components/ui';
 import type { SessionFilePreviewState } from '@/pages/Workspace/hooks/useSessionFilePreview';
-import { formatFileSize } from '@/services/workspace/sessionFileUtils';
+import { formatFileSize, getFileExt } from '@/services/workspace/sessionFileUtils';
 import { ArrowLeft, Download, FileText, FolderOpen, Reply, Share2 } from 'lucide-react';
+import { JsonTreeView } from './JsonTreeView';
 import { isMarkdownFile, renderSessionFileMarkdown } from './sessionFileMarkdown';
 /** 预览面板所需的最小文件字段（群聊 / 单聊共用）。 */
 export interface PreviewFile {
@@ -95,13 +96,18 @@ function PreviewBody({ file, preview, onDownload }: PreviewBodyProps) {
   }
 
   if (preview.kind === 'text' && preview.text !== null) {
-    /* 已提供文本内容时沿用单聊自绘：md 走富文本渲染，json 美化缩进，其余等宽原文；
+    /* 已提供文本内容时沿用单聊自绘：md 走富文本渲染，json 走可折叠层级树，其余等宽原文；
        群文件未提供文本内容，走下方 iframe 导航以避开跨域字节读取。
        滚动契约：分支根 flex-1（非 h-full 百分比——overflow 父级下解析不可靠），
        最内层 overflow-y-auto 独占滚动。 */
+    const isJsonFile = getFileExt(file.name.trim()) === 'json';
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        {isMarkdownFile(file.name) ? (
+        {isJsonFile ? (
+          <div className="app-scrollbar m-0 min-h-0 flex-1 overflow-y-auto px-6 py-4">
+            <JsonTreeView raw={preview.text} />
+          </div>
+        ) : isMarkdownFile(file.name) ? (
           <SafeHtml
             className="markdown-body app-scrollbar min-h-0 flex-1 overflow-y-auto px-6 py-4 text-sm leading-6 text-foreground"
             html={renderSessionFileMarkdown(preview.text)}
