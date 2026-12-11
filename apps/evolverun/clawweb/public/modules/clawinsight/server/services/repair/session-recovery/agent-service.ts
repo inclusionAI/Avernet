@@ -29,6 +29,7 @@ import { parseOwnerHandoffContent } from "./validation.js";
 import { RecoverySessionReader } from "./session-reader.js";
 import { redactSessionReadEvidence } from "./session-argument-evidence.js";
 import { bootstrapEvidence } from "./bootstrap-evidence.js";
+import { bootstrapRequest, bootstrapCreatedEvent } from "./bootstrap-context.js";
 import { addSessionReadCoverage, boundedSessionReadCoverage } from "./session-read-coverage.js";
 import { cronJobId, cronRunSessionId } from "./session-identity.js";
 import { savedRecoveryHandbook } from "./handbook.js";
@@ -387,11 +388,11 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     // Keep the latest send fact available even after many observation reads, within the existing bound.
     if (latestMessage && !timeline.includes(latestMessage)) timeline.splice(0, 1, latestMessage);
     const engine = task.runtimeTarget?.target.activeEngine ?? { OC: "openclaw", CC: "claude_code", TE: "teclaw" }[task.request.target.engine] as "openclaw" | "claude_code" | "teclaw";
-    return { ...(recheck ? { effectRecheck: true } : {}), taskId: task.taskId, stepId: task.current!.stepId, executionId: execution.executionId, deliveryKey: this.latestDeliveryKey(task), task: { ...business, execution,
+    return { ...(recheck ? { effectRecheck: true } : {}), taskId: task.taskId, stepId: task.current!.stepId, executionId: execution.executionId, deliveryKey: this.latestDeliveryKey(task), task: { ...business, request: bootstrapRequest(business.request), execution,
         ...(recheck ? { status: "running", phase: recheck.phase, observationDeadlineAt: null, requiresFreshObservation: false,
           ownerRequest: undefined, cronWait: undefined } : {}),
         sessionReadCoverage: boundedSessionReadCoverage(sessionReadCoverage ?? []),
-        timeline: timeline.map(event => ({ ...event, payload: event.kind === "operation" ? { tool_call_id: event.payload.tool_call_id, status: event.payload.status, evidence_id: event.payload.evidence_id,
+        timeline: timeline.map(event => bootstrapCreatedEvent(event, business.request)).map(event => ({ ...event, payload: event.kind === "operation" ? { tool_call_id: event.payload.tool_call_id, status: event.payload.status, evidence_id: event.payload.evidence_id,
           ...(event === latestMessage ? { result: Object.fromEntries(["status", "delivery_key", "initial_message", "dry_run", "dispatched"].map(key => [key, (event.payload.result as Record<string, unknown>)[key]])) } : {}) } : event.payload })),
         evidence: bootstrapEvidence(business.evidence, trajectoryIndexReads, business.timeline),
       }, handbook: savedRecoveryHandbook(task),
@@ -542,7 +543,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     if (!this.deps.logs) fail(503, "日志工具未配置");
     const end = task.simulation?.cutoffAtMs ?? this.now();
     const context = { taskId: task.taskId, target: this.logicalTarget(task),
-      issue: { traceId: null, relatedTaskId: null, errorText: task.request.diagnosis,
+      issue: { traceId: null, relatedTaskId: null, errorText: null,
         timeRange: { from: Math.max(1, Math.floor(end / 1000) - 86400), to: Math.floor(end / 1000) } },
       ...(task.simulation ? { notAfterMs: task.simulation.cutoffAtMs } : {}) };
     return this.tool(task, body, "logs_search", false, () => this.deps.logs!.search(context, body));
@@ -925,7 +926,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
   }
   private context(task: RecoveryStoredTask, target = task.runtimeTarget!.target): AgentToolContext {
     return { taskId: task.taskId,
-      issue: { traceId: null, relatedTaskId: null, errorText: task.request.diagnosis,
+      issue: { traceId: null, relatedTaskId: null, errorText: null,
         timeRange: { from: Math.floor(this.now() / 1000) - 86400, to: Math.floor(this.now() / 1000) } },
       target };
   }
