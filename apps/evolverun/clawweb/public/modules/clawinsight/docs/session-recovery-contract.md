@@ -355,7 +355,9 @@ also checks factual contradictions without another database or remote read:
   An unparsed text/JSON slice is unknown, not proof of success or a contradictory
   receipt. A known failed event cannot become recovery proof through a slice.
   Nonempty assistant text may itself be a real business deliverable; it is not
-  automatically a successful tool execution.
+  automatically a successful tool execution. Session receipts are evaluated
+  independently within each read: input/metadata records cannot make a known
+  failed output usable or contribute its timestamp to a separate output's proof.
 
 Missing or conflicting time evidence requires `self_recovery_timing=unknown` only
 when self-recovery itself is verified. Unknown recovery still follows the normal

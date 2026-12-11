@@ -84,33 +84,29 @@ export function noRecoveryReadFacts(calls: readonly ReadCall[]): NoRecoveryReadF
     const readAtMs = timestamp(result.recorded_at_ms);
     if (call.toolName === "session_read") {
       const records = [...items(result.messages), ...items(result.failure_context)].map(object);
-      const events: ReadEvent[] = [];
-      const receipts = records.flatMap(item => {
+      // Keep each receipt separate: input/metadata records cannot make a known
+      // failed output usable, or contribute its clock to another output's proof.
+      return records.flatMap<NoRecoveryReadFact>(item => {
         const record = object(item.record), message = object(record.message);
         // OC's native event clock and the transcript envelope are distinct.
         // CC tool-result blocks normally have only the envelope's event clock.
         const at = timestamp(message.timestamp) ?? timestamp(record.timestamp);
         const envelopeAtMs = timestamp(record.timestamp);
         const identity = text(record.id) ?? text(record.uuid) ?? (positive(item.line_no) ? `line:${item.line_no}` : undefined);
-        const outputs = messageReceipts(record);
-        for (const receipt of outputs) {
-          const key = identity && receipt.identity ? `${identity}:${receipt.identity}` : identity;
-          if (key) events.push({ identity: key, atMs: at, envelopeAtMs, ...(receipt.failed ? { failed: true as const } : {}) });
-        }
-        // Include other records when checking whether a timestamp identifies one
-        // event. A different message at the same millisecond is not that event.
-        if (!outputs.length && identity) events.push({ identity, atMs: at, envelopeAtMs });
-        return outputs.map(receipt => ({ ...receipt, at }));
+        const receipts = messageReceipts(record);
+        // Non-output records remain candidates for fault-locator ambiguity and
+        // the Task-wide nonempty-read bound, but can never prove recovery.
+        return (receipts.length ? receipts : [undefined]).map(receipt => {
+          const hasOutput = receipt !== undefined && hasOutputContent(receipt.content);
+          const usable = hasOutput && !receipt?.failed;
+          const key = identity && receipt?.identity ? `${identity}:${receipt.identity}` : identity;
+          return { callId: call.callId, source: "session_read" as const, readAtMs, sessionId: text(result.session_id),
+            eventStartAtMs: usable ? at : undefined, eventEndAtMs: usable ? at : undefined,
+            hasOutput, ...(hasOutput && receipt?.failed ? { failedOutput: true as const } : {}),
+            ...(receipt?.failed && positive(at) ? { failureTimesMs: [at] } : {}),
+            events: key ? [{ identity: key, atMs: at, envelopeAtMs, ...(receipt?.failed ? { failed: true as const } : {}) }] : [] };
+        });
       });
-      const outputs = receipts.filter(receipt => hasOutputContent(receipt.content));
-      const usable = outputs.filter(receipt => !receipt.failed);
-      const times = usable.map(receipt => receipt.at).filter(positive);
-      const failures = receipts.filter(receipt => receipt.failed).map(receipt => receipt.at).filter(positive);
-      if (!records.length) return [];
-      return [{ callId: call.callId, source: "session_read" as const, readAtMs, sessionId: text(result.session_id),
-        eventStartAtMs: times.length ? Math.min(...times) : undefined, eventEndAtMs: times.length ? Math.max(...times) : undefined,
-        hasOutput: outputs.length > 0, ...(outputs.length && !usable.length ? { failedOutput: true } : {}),
-        ...(failures.length ? { failureTimesMs: [...new Set(failures)] } : {}), events }];
     }
     if (call.toolName === "runtime_inspect") {
       const body = object(result.body), data = object(body.data);
