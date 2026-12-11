@@ -106,4 +106,24 @@ describe('ViewSessionButton', () => {
 
     expect(history.push).toHaveBeenCalledWith('/workspace/collaboration?group=group-only');
   });
+
+  it('source_type=bot 且仅有 source_group_id 的历史行走协作群路由，不走单 Bot 路由', () => {
+    render(
+      <ViewSessionButton
+        record={{
+          ...record,
+          task_id: 'task-bot-group-only',
+          source_type: 'bot',
+          execution_config: { task_type: 'dynamic', source_group_id: 'group-only' },
+        }}
+        label="查看群会话"
+        ownerBotUserIdMap={{ 'bot-1': 'actual-owner-id' }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '查看群会话' }));
+
+    expect(useTaskSidePanelStore.getState().taskPanelOpenIntentTaskId).toBe('task-bot-group-only');
+    expect(history.push).toHaveBeenCalledWith('/workspace/collaboration?group=group-only');
+    expect(history.push).not.toHaveBeenCalledWith(expect.stringContaining('/workspace/chat'));
+  });
 });

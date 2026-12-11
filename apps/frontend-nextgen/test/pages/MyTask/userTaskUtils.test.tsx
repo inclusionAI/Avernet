@@ -89,6 +89,15 @@ describe('MyTask session source label', () => {
     ).toBe('legacy-group');
   });
 
+  it('仅有 source_group_id 的历史行按群识别，即使 source_type=bot 且无 bcs_grp 会话', () => {
+    expect(
+      getUserTaskSessionSource({
+        source_type: 'bot',
+        execution_config: { source_group_id: 'group-only' },
+      }),
+    ).toMatchObject({ label: 'group-only', groupId: 'group-only', isGroup: true });
+  });
+
   it('无会话/群记录时展示占位符', () => {
     expect(getUserTaskSessionSource({ source_type: 'bot', execution_config: {} }).label).toBe('无会话记录');
   });

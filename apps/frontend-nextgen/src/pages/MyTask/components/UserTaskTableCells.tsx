@@ -101,9 +101,16 @@ export function UserTaskOwnerBotCell({ name, botId, avatarUrl }: { name: string;
 export function UserTaskSessionSource({ record }: { record: TaskListItem }) {
   const { isGroup, label } = getUserTaskSessionSource(record);
   return (
-    <div className="flex min-w-0 items-center gap-1 text-xs leading-5 text-muted-foreground" title={label}>
-      <span className="shrink-0">{isGroup ? '发起群' : '发起会话'}：</span>
-      <span className="min-w-0 truncate">{label}</span>
-    </div>
+    <TooltipProvider delayDuration={300}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <div className="flex min-w-0 items-center gap-1 text-xs leading-5 text-muted-foreground">
+            <span className="shrink-0">{isGroup ? '发起群' : '发起会话'}：</span>
+            <span className="min-w-0 truncate">{label}</span>
+          </div>
+        </TooltipTrigger>
+        <TooltipContent className="max-w-sm whitespace-normal break-words">{label}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }

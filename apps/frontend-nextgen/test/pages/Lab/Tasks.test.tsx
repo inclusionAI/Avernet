@@ -194,7 +194,7 @@ const serviceBotTaskListItem = {
   owner_user_id: 'creator-user-id',
   owner_bot_id: 'b-service',
   execution_config: {
-    ...listItem.execution_config,
+    task_type: 'dynamic',
     main_session_id: 'sess-service',
   },
   task_spec: {
@@ -212,7 +212,7 @@ const botTaskListItem = {
   owner_user_id: 'creator-user-id',
   owner_bot_id: 'b-10',
   execution_config: {
-    ...listItem.execution_config,
+    task_type: 'dynamic',
     main_session_id: 'sess-b10',
   },
   task_spec: {

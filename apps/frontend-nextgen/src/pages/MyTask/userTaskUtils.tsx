@@ -224,7 +224,9 @@ export function getUserTaskSessionSource(record: any): UserTaskSessionSource {
       : sessionId
     : '';
   const groupId = configuredGroupId || groupIdFromSession;
-  const isGroup = record?.source_type === 'coop_group' || Boolean(groupIdFromSession);
+  // 群判定必须覆盖仅残留 source_group_id 的历史行：这类记录没有 bcs_grp 会话，
+  // 若不把 configuredGroupId 纳入判定，标识会展示「发起群」但跳转走单 Bot 分支。
+  const isGroup = record?.source_type === 'coop_group' || Boolean(groupId);
   return {
     sessionId,
     sessionName,

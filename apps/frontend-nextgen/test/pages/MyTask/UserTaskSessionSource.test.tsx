@@ -55,4 +55,18 @@ describe('UserTaskSessionSource', () => {
 
     expect(screen.getByText('无会话记录')).toBeInTheDocument();
   });
+
+  it('不依赖原生 title 属性承载完整标识（TC-G006）', () => {
+    const { container } = render(
+      <UserTaskSessionSource
+        record={makeRecord({
+          source_type: 'coop_group',
+          execution_config: { task_type: 'dynamic', source_group_id: 'group-with-a-very-long-identifier' },
+        })}
+      />,
+    );
+
+    expect(screen.getByText('group-with-a-very-long-identifier')).toBeInTheDocument();
+    expect(container.querySelector('[title]')).toBeNull();
+  });
 });
