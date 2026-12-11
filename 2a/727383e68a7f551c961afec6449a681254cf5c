@@ -1,0 +1,88 @@
+simulator/modules/bcs/manifest/pod.yaml
+  s_9aad05a643c954::t_4b2d0e425cf46e 65-70
+simulator/modules/mock-services/mock_services/core/http.py
+  s_9aad05a643c954::t_4b2d0e425cf46e 22,69-72,141-142
+simulator/modules/backend/docker/Dockerfile
+  s_9aad05a643c954::t_4b2d0e425cf46e 169,178
+  s_9aad05a643c954::t_1f8279cc682771 168
+simulator/modules/mock-services/docker/Dockerfile
+  s_9aad05a643c954::t_4b2d0e425cf46e 23-24
+  s_9aad05a643c954::t_1f8279cc682771 27
+  s_9aad05a643c954::t_19d47520c36bb7 28
+simulator/modules/dev-auth/tests/test_dev_auth.py
+  s_9aad05a643c954::t_426c00a31f3b8c 64-68,70,72-74,207-215,217-222,235-236,238-244,246-249
+  s_9aad05a643c954::t_1f8279cc682771 35-37,78-79,81
+  s_9aad05a643c954::t_8bde2aa9fdb77f 160-161
+  s_9aad05a643c954::t_5624580fbbb771 1-11,14-34,38-43,45-55,57,59-63,75-77,82-85,87-91,105-126,128-140,143-157,159,162-167,169,171-178,180-188,190-206,223-229,252,254-261,263-302,304-322,324-331
+  s_9aad05a643c954::t_12d26c30189d7e 12-13,92-104
+  s_9aad05a643c954::t_252b805156d17a 44,56,58,69,71,80,86,127,141-142,158,168,170,179,189,216,230-234,237,245,250-251,253,262,303,323
+simulator/modules/gateway/docker/Dockerfile
+  s_9aad05a643c954::t_4b2d0e425cf46e 86-90,125
+  s_9aad05a643c954::t_1f8279cc682771 104
+  s_9aad05a643c954::t_07ba193c4c21c2 105
+simulator/modules/bcs/config/bcs-config-dev.toml
+  s_9aad05a643c954::t_4b2d0e425cf46e 97-99,187
+simulator/modules/backend/manifest/pod.yaml
+  s_9aad05a643c954::t_dbb389d0b79632 88-93
+simulator/modules/gateway/manifest/pod.yaml
+  s_9aad05a643c954::t_4b2d0e425cf46e 53-58
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_9aad05a643c954::t_4b2d0e425cf46e 252
+simulator/modules/mock-services/manifest/pod.yaml
+  s_9aad05a643c954::t_4b2d0e425cf46e 62-69
+simulator/modules/bcs/docker/Dockerfile
+  s_9aad05a643c954::t_1f8279cc682771 182
+  s_9aad05a643c954::t_4b2d0e425cf46e 158
+  s_9aad05a643c954::t_91ea546fd6e536 183
+simulator/modules/mock-services/mock_services/services/buservice.py
+  s_9aad05a643c954::t_1f8279cc682771 10,198
+  s_9aad05a643c954::t_5624580fbbb771 111-112
+  s_9aad05a643c954::t_4b2d0e425cf46e 1-9,11-33,35-36,38-48,50-51,53-56,58-64,66-73,75-76,78-91,93-101,103-109,114-116,118-134,136-137,139-155,157-159,161-165,177-180,182-192,195-196,199-200,202-204,207-208
+  s_9aad05a643c954::t_8bde2aa9fdb77f 167-172,176
+  s_9aad05a643c954::t_ac014c4b18ead6 34,37,49,52,57,65,74,77,92,102,110,113,117,135,138,156,160,166,173-175,181,193-194,197,201,205-206,209
+simulator/modules/mock-services/README.md
+  s_9aad05a643c954::t_12d26c30189d7e 5-6
+simulator/modules/gateway/overlay/dev_login.py
+  s_9aad05a643c954::t_4b2d0e425cf46e 1-41
+  s_9aad05a643c954::t_ed55d68776c801 42-54
+simulator/modules/dev-auth/README.md
+  s_9aad05a643c954::t_12d26c30189d7e 1-69,71-72,74-96
+  s_9aad05a643c954::t_a7462a96b3fd7c 70,73
+simulator/modules/mock-services/mock_services/main.py
+  s_9aad05a643c954::t_4b2d0e425cf46e 72-75,77,86
+simulator/build-inputs.json
+  s_9aad05a643c954::t_29716a60e9f341 46,59-60,95,106-107,250,261-263,292,299-300
+simulator/modules/dev-auth/tests/sdk-probe/.gitignore
+  s_9aad05a643c954::t_b8255bb9e752b5 1-2
+simulator/modules/dev-auth/tests/sdk-probe/Cargo.toml
+  s_9aad05a643c954::t_632e4d94ede0b7 1-9
+simulator/modules/dev-auth/tests/sdk-probe/src/main.rs
+  s_9aad05a643c954::t_1e166a3cf87120 1-52
+simulator/modules/mock-services/simulator_dev_auth_guard.py
+  s_9aad05a643c954::t_d9d7a47d430d8d 1-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2a727383e68a7f551c961afec6449a681254cf5c",
+  "prompts": {},
+  "sessions": {
+    "s_9aad05a643c954": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2632f-da2e-7dd2-860f-0caee06ceaed",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_12d26c30189d7e": 1,
+    "t_1f8279cc682771": 1,
+    "t_426c00a31f3b8c": 1,
+    "t_4b2d0e425cf46e": 1,
+    "t_5624580fbbb771": 1,
+    "t_8bde2aa9fdb77f": 1,
+    "t_dbb389d0b79632": 1
+  }
+}
