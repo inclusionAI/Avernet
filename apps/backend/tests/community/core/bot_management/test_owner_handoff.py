@@ -52,6 +52,7 @@ class Passport:
         self.issues, self.retired = [], []
         self.status, self.timeout_after_issue, self.retire_fail = "ISSUED", False, False
         self.target_owner, self.next_credential_id = "B", "selected"
+        self.expected_bot_type = "service"
 
     def owner_handoff_supported(self, **kwargs):
         return True
@@ -68,7 +69,12 @@ class Passport:
             kwargs["owner_workno"],
             kwargs["expected_credential_id"],
             kwargs["bot_type"],
-        ) == ("A", self.target_owner, self.current["credential_id"], "service")
+        ) == (
+            "A",
+            self.target_owner,
+            self.current["credential_id"],
+            self.expected_bot_type,
+        )
         self.issues.append(kwargs)
         self.current = {
             "credential_id": self.next_credential_id,

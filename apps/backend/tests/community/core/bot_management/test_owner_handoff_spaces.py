@@ -42,6 +42,11 @@ def _team(world, *, member):
     return space_id
 
 
+def _set_bot_type(world, bot_type):
+    with world.db.orm_session() as db:
+        db.get(BotModel, world.bot["id"]).bot_type = bot_type
+
+
 @pytest.mark.parametrize("target_exists", [False, True])
 def test_personal_handoff_moves_with_owner_and_is_visible_in_new_workbench(world, target_exists):
     source = _personal(world, "A")
@@ -77,6 +82,33 @@ def test_team_handoff_keeps_team_and_memberships(world):
     for user in ("A", "B"):
         assert world.spaces_repo.get_member(space_id=team_id, user_id=user, env="dev")
     assert world.spaces_repo.get_personal_space(user_id="B", env="dev") is None
+
+
+def test_team_handoff_allows_non_service_bot(world):
+    _set_bot_type(world, "personal")
+    team_id = _team(world, member=True)
+    world.passport.expected_bot_type = "personal"
+    op = begin(world)
+    drain(world, op)
+    bot = world.bots.get_by_pk(world.bot["id"])
+    assert (bot["owner_id"], bot["space_id"], bot["bot_type"]) == (
+        "B",
+        team_id,
+        "personal",
+    )
+    assert world.passport.issues[0]["bot_type"] == "personal"
+    assert world.spaces_repo.get_member(space_id=team_id, user_id="B", env="dev")
+
+
+def test_personal_space_non_service_bot_still_requires_service_bot(world):
+    _set_bot_type(world, "personal")
+    source = _personal(world, "A")
+    _assign(world, source.id)
+    with pytest.raises(HandoffError, match="SERVICE_BOT_REQUIRED"):
+        begin(world)
+    bot = world.bots.get_by_pk(world.bot["id"])
+    assert (bot["owner_id"], bot["space_id"]) == ("A", source.id)
+    assert world.passport.issues == []
 
 
 @pytest.mark.parametrize("status", [None, "INACTIVE"])

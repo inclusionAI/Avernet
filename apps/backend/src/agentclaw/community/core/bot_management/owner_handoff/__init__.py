@@ -1,1 +1,1 @@
-"""Durable service-Bot responsibility transfer."""
+"""Durable Bot responsibility transfer (service Bots; Team-Space non-service Bots)."""

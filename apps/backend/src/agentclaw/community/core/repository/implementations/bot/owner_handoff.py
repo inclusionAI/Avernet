@@ -23,6 +23,9 @@ from agentclaw.community.core.bot_management.owner_handoff.contracts import (
 from agentclaw.community.core.bot_management.owner_handoff.models import (
     OwnerHandoffModel,
 )
+from agentclaw.community.core.bot_management.owner_handoff.eligibility import (
+    assert_handoff_scope,
+)
 from agentclaw.community.core.bot_management.owner_handoff.owner_identity import owner_user_id
 from agentclaw.community.core.work_orders.repository.models import (
     WorkOrderModel,
@@ -30,6 +33,7 @@ from agentclaw.community.core.work_orders.repository.models import (
 )
 from agentclaw.community.core.repository.implementations.bot.owner_handoff_space import (
     handoff_space_id,
+    handoff_space_type,
 )
 from agentclaw.community.core.repository.implementations.skill_center.capability_desired_state import (
     CapabilityDesiredStateRepository,
@@ -168,8 +172,11 @@ class OwnerHandoffRepository(OwnerHandoffRepositoryProtocol):
                 return _dict(prior)
             if actor_id != bot.owner_id and actor_id not in administrators:
                 raise HandoffError("OWNER_REQUIRED")
-            if bot.bot_type != "service" or bot.bot_id == "default":
-                raise HandoffError("SERVICE_BOT_REQUIRED")
+            assert_handoff_scope(
+                bot_id=bot.bot_id,
+                bot_type=bot.bot_type,
+                space_type=handoff_space_type(db, bot),
+            )
             if not bot.entity_id or new_owner_id == bot.owner_id:
                 raise HandoffError("INVALID_OWNER_HANDOFF")
             ext = json.loads(bot.ext or "{}")
