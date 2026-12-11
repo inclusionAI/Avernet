@@ -15,7 +15,6 @@ from agentclaw.community.core.spaces.models import SpaceRole
 from agentclaw.community.core.task_queue.repository.models import TaskQueueModel
 from agentclaw.community.core.ports.bot_knowledge_lifecycle import (
     TASK_TYPE,
-    BotKnowledgeChangeKind,
     BotKnowledgeTransition,
 )
 from agentclaw.community.plugin_api.models import BotModel
@@ -80,7 +79,6 @@ def test_same_space_owner_commit_captures_once_without_reentry(world):
     drain(world, operation)
     assert begin(world) == operation
     (change,) = events(world)
-    assert change.kind == BotKnowledgeChangeKind.OWNER_HANDOFF
     assert (change.before.owner_id, change.after.owner_id) == ("A", "B")
     assert change.before.space_id == change.after.space_id == pk
     assert change.before.entity_id == change.after.entity_id == "A"
@@ -92,7 +90,6 @@ def test_personal_handoff_captures_old_and_new_space_and_owner(world):
     operation = begin(world)
     drain(world, operation)
     (change,) = events(world)
-    assert change.kind == BotKnowledgeChangeKind.MOVE
     target = world.spaces_repo.get_personal_space(user_id="B", env="dev")
     assert (change.before.space_id, change.after.space_id) == (source.id, target.id)
     assert (change.before.owner_id, change.after.owner_id) == ("A", "B")

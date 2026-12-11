@@ -1,7 +1,6 @@
 """Immutable facts for deferred Bot knowledge authorization, not runtime policy."""
 
 from dataclasses import asdict, dataclass
-from enum import StrEnum
 
 TASK_TYPE = "bot_knowledge_lifecycle"
 SCHEMA_VERSION = 1
@@ -44,13 +43,6 @@ class BotKnowledgeSubject:
         )
 
 
-class BotKnowledgeChangeKind(StrEnum):
-    ENTER = "enter"
-    EXIT = "exit"
-    MOVE = "move"
-    OWNER_HANDOFF = "owner_handoff"
-
-
 @dataclass(frozen=True)
 class BotKnowledgeTransition:
     operation_id: str
@@ -60,16 +52,6 @@ class BotKnowledgeTransition:
     avernet_tenant: str
     before: BotKnowledgeSubject | None
     after: BotKnowledgeSubject | None
-
-    @property
-    def kind(self) -> BotKnowledgeChangeKind:
-        if self.before is None:
-            return BotKnowledgeChangeKind.ENTER
-        if self.after is None:
-            return BotKnowledgeChangeKind.EXIT
-        if self.before.space_id != self.after.space_id:
-            return BotKnowledgeChangeKind.MOVE
-        return BotKnowledgeChangeKind.OWNER_HANDOFF
 
     def to_payload(self) -> dict:
         return {"version": SCHEMA_VERSION, **asdict(self)}

@@ -26,7 +26,6 @@ from agentclaw.community.core.task_queue.repository.models import TaskQueueModel
 from agentclaw.community.core.task_queue.types import Complete, Fail, Retry
 from agentclaw.community.core.ports.bot_knowledge_lifecycle import (
     TASK_TYPE,
-    BotKnowledgeChangeKind,
     BotKnowledgeSubject,
     BotKnowledgeTransition,
 )
@@ -104,12 +103,6 @@ def test_create_move_return_delete_preserves_each_fact_and_opaque_identity(store
         assert bots.soft_delete_by_owner("0007", "0001")
         assert not bots.soft_delete_by_owner("0007", "0001")
     events = changes(database)
-    assert [e.kind for e in events] == [
-        BotKnowledgeChangeKind.ENTER,
-        BotKnowledgeChangeKind.MOVE,
-        BotKnowledgeChangeKind.MOVE,
-        BotKnowledgeChangeKind.EXIT,
-    ]
     assert [
         (e.before.space_id if e.before else None, e.after.space_id if e.after else None)
         for e in events
@@ -330,10 +323,7 @@ def test_same_space_owner_handoff_is_not_reentry_and_parser_rejects_noop():
     old = change.after
     new = replace(old, owner_id="0002")
     change = replace(change, before=old, after=new)
-    assert (
-        BotKnowledgeTransition.from_payload(change.to_payload()).kind
-        == BotKnowledgeChangeKind.OWNER_HANDOFF
-    )
+    assert BotKnowledgeTransition.from_payload(change.to_payload()) == change
     with pytest.raises(ValueError, match="no change"):
         BotKnowledgeTransition.from_payload(replace(change, after=old).to_payload())
 
@@ -430,7 +420,8 @@ async def test_full_di_source_worker_executor_chain_is_off_loop(store, monkeypat
             await asyncio.sleep(0.02)
         assert await asyncio.to_thread(succeeded)
         change, thread_id, tenant = calls[0]
-        assert change.kind == BotKnowledgeChangeKind.ENTER
+        assert change.before is None
+        assert change.after is not None
         assert thread_id != loop_thread
         assert tenant == "worker-source-tenant"
         assert len(calls) == 1
