@@ -1,5 +1,3 @@
-import { getCapabilities } from '@/capabilities';
-import { Checkbox } from '@/components/ui/Checkbox';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Modal, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle } from '@/components/ui/Modal';
@@ -18,6 +16,8 @@ interface TodoCreateModalProps {
   onSubmit: (input: Omit<CreateTodoInput, 'spaceId'>) => Promise<boolean>;
 }
 
+type ExecutionMode = 'team' | 'platform';
+
 export function TodoCreateModal({
   open,
   executorOptions,
@@ -26,17 +26,16 @@ export function TodoCreateModal({
   onOpenChange,
   onSubmit,
 }: TodoCreateModalProps) {
-  const [platformAuto, setPlatformAuto] = useState(false);
+  const [executionMode, setExecutionMode] = useState<ExecutionMode>('team');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [executor, setExecutor] = useState<TodoExecutor | undefined>();
   const [ownerId, setOwnerId] = useState('');
-  const runtimeEnvironment = getCapabilities().getRuntimeEnvironment().value;
-  const showPlatformAuto = runtimeEnvironment === 'PRE' || runtimeEnvironment === 'DEV';
+  const platformAuto = executionMode === 'platform';
 
   useEffect(() => {
     if (!open) return;
-    setPlatformAuto(false);
+    setExecutionMode('team');
     setTitle('');
     setDescription('');
     const firstExecutor = executorOptions[0];
@@ -81,11 +80,7 @@ export function TodoCreateModal({
         <ModalHeader>
           <ModalTitle>发起待办</ModalTitle>
 
-          <ModalDescription>
-            {showPlatformAuto
-              ? '填写待办内容，选择执行小队或平台代理，以及人工负责人。'
-              : '填写待办内容，选择执行小队，以及人工负责人。'}
-          </ModalDescription>
+          <ModalDescription>填写待办内容，选择执行模式和人工负责人。</ModalDescription>
         </ModalHeader>
         <div className="space-y-4">
           <label className="block space-y-1.5 text-sm font-medium text-foreground">
@@ -107,17 +102,47 @@ export function TodoCreateModal({
             />
           </label>
           <div className="space-y-1.5 text-sm font-medium text-foreground">
-            <div className="flex items-center gap-4">
-              <span>执行方</span>
-              {showPlatformAuto && (
-                <label className="inline-flex cursor-pointer items-center gap-2">
-                  <Checkbox checked={platformAuto} onCheckedChange={setPlatformAuto} />
-                  <span>平台代理</span>
-                </label>
-              )}
+            <span>执行模式</span>
+            <div className="flex gap-2" role="group" aria-label="执行模式">
+              <Button
+                type="button"
+                variant="ghost"
+                aria-pressed={executionMode === 'team'}
+                onClick={() => setExecutionMode('team')}
+                className={`h-auto min-w-0 flex-1 items-start justify-start whitespace-normal rounded-lg border px-3 py-2 text-left text-sm font-normal transition-all ${
+                  executionMode === 'team'
+                    ? 'border-primary bg-primary/5 ring-1 ring-primary text-foreground'
+                    : 'border-border bg-card text-muted-foreground hover:bg-accent'
+                }`}
+              >
+                <span className="min-w-0 space-y-0.5">
+                  <span className="block font-medium">小队模式</span>
+                  <span className="block text-xs text-muted-foreground">由用户指定小队执行该待办</span>
+                </span>
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                aria-pressed={executionMode === 'platform'}
+                onClick={() => setExecutionMode('platform')}
+                className={`h-auto min-w-0 flex-1 items-start justify-start whitespace-normal rounded-lg border px-3 py-2 text-left text-sm font-normal transition-all ${
+                  executionMode === 'platform'
+                    ? 'border-primary bg-primary/5 ring-1 ring-primary text-foreground'
+                    : 'border-border bg-card text-muted-foreground hover:bg-accent'
+                }`}
+              >
+                <span className="min-w-0 space-y-0.5">
+                  <span className="block font-medium">代理模式</span>
+                  <span className="block text-xs text-muted-foreground">由平台代理用户执行该待办</span>
+                </span>
+              </Button>
             </div>
-            <TodoExecutorSelect options={executorOptions} value={executor} onChange={setExecutor} disabled={platformAuto} />
-            {platformAuto && <p className="text-xs font-normal text-muted-foreground">由待办助手决策协作模式并安排执行，无需选择执行小队。</p>}
+          </div>
+          <div className="space-y-1.5 text-sm font-medium text-foreground">
+            <span>执行方</span>
+            {platformAuto ? null : (
+              <TodoExecutorSelect options={executorOptions} value={executor} onChange={setExecutor} />
+            )}
           </div>
           <label className="block space-y-1.5 text-sm font-medium text-foreground">
             <span>负责人</span>
