@@ -4,6 +4,8 @@ apps/agentclawscs/docker/bcnconn/scripts/admin/bin/health.sh
   h_45bbed694cc8b0 7-21
 apps/agentclawscs/docker/ocbcn/scripts/admin/bin/health.sh
   h_45bbed694cc8b0 2-5
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-composition.test.ts
+  h_5f06d4d8b4bdd5 546
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -16,6 +18,9 @@ apps/agentclawscs/docker/ocbcn/scripts/admin/bin/health.sh
     },
     "h_5f06d4d8b4bdd5": {
       "author": "fudp <dapeng.fdp@antgroup.com>"
+    },
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
     },
     "h_f4a73db4ad12be": {
       "author": "元歌 <yuange.zjy@antgroup.com>"
