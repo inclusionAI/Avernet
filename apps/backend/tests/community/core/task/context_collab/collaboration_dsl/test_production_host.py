@@ -101,7 +101,6 @@ def test_relay_bridge_instruction_exposes_chain_progress_and_final_stop():
         }
 
     first = ProductionCollaborationHost.bridge_instruction(
-        "/api/v1/collaboration/task/context",
         handoff(
             {
                 "allowed_selection": ["single", "open"],
@@ -110,13 +109,15 @@ def test_relay_bridge_instruction_exposes_chain_progress_and_final_stop():
             }
         ),
         "overall",
-        bot_id="bot-a",
     )
     assert "本棒是第 1/8 棒" in first
     assert "不得提交 propose_next" not in first
+    assert "http://" not in first
+    assert "/commands" not in first
+    assert "/artifacts" not in first
+    assert "bot_id" not in first
 
     final = ProductionCollaborationHost.bridge_instruction(
-        "/api/v1/collaboration/task/context",
         handoff(
             {
                 "allowed_selection": ["single", "open"],
@@ -125,16 +126,13 @@ def test_relay_bridge_instruction_exposes_chain_progress_and_final_stop():
             }
         ),
         "overall",
-        bot_id="bot-a",
     )
     assert "本棒是第 8/8 棒" in final
     assert "不得提交 propose_next" in final
 
     historical = ProductionCollaborationHost.bridge_instruction(
-        "/api/v1/collaboration/task/context",
         handoff({"allowed_selection": ["single", "open"]}),
         "overall",
-        bot_id="bot-a",
     )
     assert "本棒是第" not in historical
 
@@ -247,9 +245,7 @@ async def test_command_receipt_replay_skips_new_provider_calls(production):
 
 def test_removed_reviewer_pool_is_rejected(production):
     h = production
-    with pytest.raises(
-        Invalid, match="requires command_base_url, planner_bots, group_sender_bot"
-    ):
+    with pytest.raises(Invalid, match="requires planner_bots, group_sender_bot"):
         HostSettings.parse({**h.host_settings, "reviewer_bots": ["reviewer"]})
 
 
@@ -613,11 +609,11 @@ async def test_group_handoff_remains_exact_despite_mentions(production):
     )
     assert json.loads(base64.b64decode(encoded)) == dispatch["payload"]
     assert instruction.count("@") == 1
-    assert "data.dependencies" in instruction
     assert "总体目标" in instruction
-    bot_id = next(iter(dispatch["members"]))
-    assert '"bot_id":"' + bot_id + '"' in instruction
-    assert "无需登录" in instruction
+    assert "宿主受信能力" in instruction
+    assert "bot_id" not in instruction
+    assert "http://" not in instruction
+    assert "无需登录" not in instruction
     assert "Authorization:" not in instruction
 
 

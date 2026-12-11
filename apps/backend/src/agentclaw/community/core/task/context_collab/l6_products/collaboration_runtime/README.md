@@ -113,7 +113,6 @@ require this configuration. Scope comes from the trusted environment, not JSON.
   },
   "timeout_seconds": 3600,
   "host": {
-    "command_base_url":"http://backend.example:8080/api/v1/collaboration/task/context",
     "planner_bots":["planner-bot"],
     "group_sender_bot":"platform-sender"
   }
@@ -142,6 +141,8 @@ isolation, assigned-member task/attempt checks and business candidate-scope hook
 `limits`, when supplied, is a complete bounded mapping with the keys/defaults in
 `settings.py`, including `stage_max_attempt=3`, `swarm_method_max_attempt=30`.
 Neither DSL nor request bindings can override platform limits or skill names.
+Host TaskConfig contains no command URL: operation skills use deployment-provided
+task-command/artifact capabilities whose routing is owned outside the Worker prompt.
 
 The current explicit installer adds workflow@2, relay_central@2 and
 relay_distributed@3 without overwriting historical rows; open_discuss@1 is
