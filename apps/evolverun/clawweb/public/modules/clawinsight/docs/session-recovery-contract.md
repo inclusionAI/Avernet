@@ -1,5 +1,18 @@
 # ClawInsight session recovery
 
+### Agent investigation input
+
+The recovery bootstrap is a model-input projection, not the persisted Task or public detail view.
+It omits the upstream `diagnosis` narrative, including copies in the created event. The original
+request and creation audit remain unchanged in storage and user-facing APIs. Every stage,
+Owner continuation, closeout and effect recheck consumes the same projection.
+Session/trace/runtime identities and supplied fault/diagnosis timestamps remain available.
+`error_location`, `tc_fault_label` and preselected handbook chapters are upstream hints, not
+verified fault facts. Missing or ambiguous locators must not be replaced by a later failure or
+Task creation time. The Agent reads the original task and receipts before choosing intervention;
+unresolvable scope follows the existing insufficient-evidence contract. Recovery runtime/log
+contexts do not use the diagnosis narrative as a concrete error-text query.
+
 Self-healing is a ClawInsight business workflow. Every task starts an independent Agent to assess the diagnosis and current evidence, choose a targeted message, observe ongoing progress, or form an environment repair plan. If advice does not resolve the original problem, the Agent submits one complete environment repair plan. Owner cooperation belongs to that plan. The service controls authorization, stores the execution record and reports effect-wait expiry and terminal results to monitoring.
 
 ## Existing architecture
