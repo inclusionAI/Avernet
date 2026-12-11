@@ -74,9 +74,12 @@ chains, lock/CAS the Collet, and reject broken/forked/root-mismatched lineage,
 orphan tasks/dispatches, inconsistent handoffs and over-budget aggregates. A read
 transaction uses a consistent snapshot. Query `all_rollout=False` returns **each
 root's** latest head, including running/failed heads; `True` remains the default
-and returns all history. `current_rollout_id` is null only in the DSL response
-branch. Responses are complete and bounded; oversized output fails instead of
-silently truncating. Reads never schedule or repair execution. The existing
+and returns all history. The adapter maps those persisted facts to Product's
+`ColletRollout`/`StageRollout` objects, not a parallel DSL rollout view. DSL results
+carry `current_rollout_id=None` and the `collaboration_dsl_v1` list metadata, while
+HTTP can stamp that transport engine onto wire rollouts. Responses are complete and
+bounded; oversized output fails instead of silently truncating. Reads never schedule
+or repair execution. The existing
 config@1/@2 config-only maintenance writer rejects non-legacy engine rows; it
 cannot overwrite a DSL Profile with legacy YAML.
 

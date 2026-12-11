@@ -13,6 +13,12 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
+    ColletRollout,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
+    StageRollout,
+)
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.worker import (
     CollaborationWorker,
 )
@@ -30,8 +36,9 @@ async def test_existing_facade_template_multi_root_and_inheritance(runtime):
     collet = await h.facade.create_product_collet(profile.id, "ship feature")
     heads = await h.facade.query_collet_rollout(collet.id, False)
     assert len(heads) == 2 and heads.current_rollout_id is None
-    assert len({r.to_dict()["content"] for r in heads}) == 2
-    assert all(r.to_dict()["predecessor_id"] is None for r in heads)
+    assert all(type(r) is ColletRollout for r in heads)
+    assert len({r.content for r in heads}) == 2
+    assert all(type(stage) is StageRollout for head in heads for stage in head.stages)
     await h.dsl.worker.drive(collet.id, h.actor)
     assert len([c for c in h.host.calls if c[0] == "dispatch"]) == 2
     await finish(h, collet)
@@ -119,14 +126,14 @@ async def test_each_root_latest_successor_and_precise_task_intervention(runtime)
     )
     c = await h.facade.create_product_collet(p.id, "goal")
     original = await h.facade.query_collet_rollout(c.id, False)
-    a, b = [v.to_dict()["id"] for v in original]
+    a, b = [v.rollout_id for v in original]
     change = json.dumps({"kind": "rollout", "objective": "new goal"})
     await h.facade.interactive(a, "feedback-1", change)
     await h.facade.interactive(a, "feedback-1", change)
     heads = await h.facade.query_collet_rollout(c.id, False)
     assert len(heads) == 2
-    assert {r.to_dict()["id"] for r in heads} != {a, b}
-    assert b in {r.to_dict()["id"] for r in heads}
+    assert {r.rollout_id for r in heads} != {a, b}
+    assert b in {r.rollout_id for r in heads}
     assert len(await h.facade.query_collet_rollout(c.id)) == 3
     state = h.storage.read(c.id, h.actor)
     stage = next(s for s in state.stages if s["rollout_id"] == b)

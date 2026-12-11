@@ -64,7 +64,9 @@ class RolloutQueryResponse(BaseModel):
     @model_validator(mode="after")
     def validate_engine_pointer(self):
         engines = {r.get("execution_engine") for r in self.rollouts}
-        dsl = engines == {"collaboration_dsl_v1"}
+        dsl = self.current_rollout_id is None and (
+            not self.rollouts or engines == {"collaboration_dsl_v1"}
+        )
         if "collaboration_dsl_v1" in engines and not dsl:
             raise ValueError("mixed rollout engine response")
         if dsl != (self.current_rollout_id is None):
