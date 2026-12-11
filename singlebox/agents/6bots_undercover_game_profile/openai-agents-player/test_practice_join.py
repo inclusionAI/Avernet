@@ -118,6 +118,22 @@ class PracticeJoinTests(unittest.TestCase):
                 self.assertEqual(check.kwargs["env"]["OPENAI_MODEL"], "same-table-model")
                 self.assertEqual(worker.call_args.kwargs["env"], check.kwargs["env"])
 
+    def test_group_exercise_requests_a_silent_opening_and_checks_the_returned_group(self):
+        env = {"BOT_DATA_DIR": "referee"}
+        with patch.object(practice.subprocess, "check_output", return_value=b'{"session_id":"g1:room"}') as create:
+            self.assertEqual(practice.open_practice_session("cli", "g1", env), "g1:room")
+            args, kwargs = create.call_args
+            self.assertIn("--group", args[0])
+            self.assertEqual(args[0][-2:], ["--group-context-delivery", "inject"])
+            self.assertEqual(kwargs["env"], env)
+        with patch.object(practice.subprocess, "check_output", return_value=b'{"session_id":"g2:room"}'):
+            with self.assertRaises(ValueError):
+                practice.open_practice_session("cli", "g1", env)
+        with patch.object(practice.subprocess, "check_output") as create:
+            with self.assertRaises(ValueError):
+                practice.open_practice_session("cli", "g1:existing-room", env)
+            create.assert_not_called()
+
     def test_restores_original_seat_on_interruption_and_worker_failure(self):
         for failure in (KeyboardInterrupt(), RuntimeError("worker failed")):
             with self.subTest(failure=type(failure).__name__):

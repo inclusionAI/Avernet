@@ -12,6 +12,26 @@ from tempfile import TemporaryDirectory
 REFEREE = Path(__file__).resolve().parents[2] / "referee/skills/undercover-game-referee/scripts/undercover.py"
 
 
+def referee_rules(profile):
+    """Compare the running Singlebox referee skill with the copy shipped alongside this example."""
+    config = json.loads((profile / "openclaw.json").read_text(encoding="utf-8"))
+    workspace = Path(config["agents"]["defaults"]["workspace"]).expanduser()
+    if not workspace.is_absolute():
+        raise ValueError("The referee workspace must be an absolute path")
+    original = REFEREE.parents[1]
+    active = workspace / "skills" / original.name
+    files = [original / "SKILL.md", REFEREE, *sorted((original / "references").glob("*.md"))]
+    checked = []
+    for source in files:
+        name = source.relative_to(original)
+        installed = active / name
+        expected = hashlib.sha256(source.read_bytes()).hexdigest()
+        observed = hashlib.sha256(installed.read_bytes()).hexdigest() if installed.is_file() else None
+        checked.append({"path": name.as_posix(), "expected_sha256": expected, "actual_sha256": observed})
+    return {"rules_match": all(row["actual_sha256"] == row["expected_sha256"] for row in checked),
+            "files": checked}
+
+
 def workflow_progress(session, referee, run_id, cli):
     graph = cli("collaboration", "query", "--run", run_id, "--graph")
     run = graph["run"]
@@ -108,7 +128,9 @@ def check_result(session, profile, cli, *, include_summary=False, workflow=None)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--session", required=True, help="Full game session ID")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--session", help="Full game session ID")
+    source.add_argument("--rules", action="store_true", help="Compare the installed referee skill with this checkout")
     parser.add_argument("--runtime", type=Path, default=os.getenv("STANDALONE_OPENCLAW_ROOT", ".standalone-openclaw"))
     parser.add_argument("--cli", default="bcs-cli", help="Path to the original bcs-cli")
     parser.add_argument("--show-summary", action="store_true", help="Print the verified public reveal and ballot history")
@@ -125,6 +147,12 @@ def main():
         return json.loads(result.stdout)
 
     try:
+        if args.rules:
+            if args.show_summary or args.workflow:
+                parser.error("--show-summary and --workflow need a session ID")
+            rules = referee_rules(profile)
+            print(json.dumps(rules, ensure_ascii=False))
+            return 0 if rules["rules_match"] else 1
         receipt = check_result(args.session, profile, cli, include_summary=args.show_summary, workflow=args.workflow)
     except (OSError, ValueError, TypeError, KeyError, IndexError, subprocess.TimeoutExpired) as error:
         parser.exit(2, f"Could not verify the game: {error}\n")

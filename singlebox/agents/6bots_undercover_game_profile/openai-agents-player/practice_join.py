@@ -154,7 +154,21 @@ def restart_environment(env, config, mixed):
     return restart
 
 
-def practice(session, runtime, cli, *, table_model=False):
+def open_practice_session(cli, group, env):
+    if not group or ":" in group:
+        raise ValueError("Use the group ID before the colon in a table session ID")
+    output = subprocess.check_output(
+        [cli, "--json", "session", "create", "--group", group, "--title", "小满接入练习",
+         "--group-context-delivery", "inject"], env=env, timeout=25)
+    details = json.loads(output)
+    session = details.get("session_id") or details.get("id")
+    if not isinstance(session, str) or not session.startswith(group + ":") or not session.partition(":")[2]:
+        raise ValueError("BCS did not return a practice session in the requested group")
+    print(f"Practice session: {session}", file=sys.stderr, flush=True)
+    return session
+
+
+def practice(session, runtime, cli, *, table_model=False, group=None):
     singlebox = Path.cwd() / "singlebox/singlebox.sh"
     profile = runtime / "profiles/undercover-player-xiaoman/.bcs/session.json"
     if not singlebox.is_file() or not profile.is_file():
@@ -166,9 +180,10 @@ def practice(session, runtime, cli, *, table_model=False):
     worker_env = env
     if table_model:
         worker_env = {**env, **table_model_settings(config, env)}
+    manager_env = dict(env, BOT_DATA_DIR=manager, OPENCLAW_DATA_DIR=manager)
     if session is not None:
         session_info = subprocess.check_output([cli, "--json", "session", "get", session], timeout=25,
-                                               env=dict(env, BOT_DATA_DIR=manager, OPENCLAW_DATA_DIR=manager))
+                                               env=manager_env)
         details = json.loads(session_info)
         if details.get("session_id", details.get("id")) != session or details.get("status") == "completed":
             raise ValueError("Use the full ID of an open, dedicated practice session on this table.")
@@ -176,6 +191,8 @@ def practice(session, runtime, cli, *, table_model=False):
     mixed = runtime / "undercover-openai-agents"
     mixed.mkdir(parents=True, exist_ok=True)
     with practice_lock(mixed):
+        if group is not None:
+            session = open_practice_session(cli, group, manager_env)
         prepare(mixed, xiaoman_only=True)
         seat = mixed / "xiaoman-only"
         port = json.loads((seat / "bots.json").read_text(encoding="utf-8"))["port_start"]
@@ -214,6 +231,7 @@ def practice(session, runtime, cli, *, table_model=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--group", help="Create a practice session in this group with a silent referee opening")
     mode.add_argument("--session", help="Full ID of a new practice session in your game group")
     mode.add_argument("--play", action="store_true", help="Keep Xiaoman at the table for real games until Ctrl-C")
     parser.add_argument("--table-model", action="store_true", help="Use the model and provider of the original Xiaoman profile")
@@ -230,7 +248,7 @@ def main():
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGHUP, interrupted)
     try:
-        practice(args.session, args.runtime.resolve(), args.cli, table_model=args.table_model)
+        practice(args.session, args.runtime.resolve(), args.cli, table_model=args.table_model, group=args.group)
     except KeyboardInterrupt:
         raise SystemExit(130) from None
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:

@@ -31,12 +31,18 @@ python3 singlebox/agents/6bots_undercover_game_profile/openai-agents-player/evid
 
 ## 30 分钟接入计时
 
-从自己的六席原版牌桌开始，在工作台的协作群中新建一个专用练习会话，记下完整 ID。BCS 从创建会话开始计时。在仓库根目录运行下面的命令。Linux、WSL 或 macOS 都可沿用小满的桌上模型。[沿用牌桌模型](#沿用牌桌模型) · [使用本机 Ollama](#使用本机-ollama)
+从自己的六席原版牌桌开始，复制协作群 ID（完整会话 ID 中冒号之前的部分）。下面的命令新建练习会话，以 BCS 的 `inject` 模式把初始群上下文静默交给主持人。小满仍会收到真正的发言和投票节点。BCS 从创建练习会话开始计时。[沿用牌桌模型](#从原牌桌载入模型) · [使用本机 Ollama](#使用本机-ollama)
 
 ```bash
 example=singlebox/agents/6bots_undercover_game_profile/openai-agents-player
-read -r -p '练习会话完整 ID：' session_id
-bash "$example/join_table.sh" --session "$session_id"
+read -r -p '牌桌协作群 ID：' group_id
+bash "$example/join_table.sh" --group "$group_id"
+```
+
+终端会打印练习会话的完整 ID。已有静默创建的练习会话时，用 `--session "$session_id"` 接入。工作台默认创建会话会唤醒主持人，即使练习和正式游戏使用不同会话，同一个原版主持进程也共用一份工作区。需要验收原版整局时，可以在开局前和结束后各运行一次规则核验，核对活动工作区中的裁判程序、说明和规则引用。输出逐文件给出仓库和活动副本的 SHA-256，缺失或有差异时退出码为 1。
+
+```bash
+python3 "$example/evidence/check_result.py" --rules
 ```
 
 命令准备虚拟环境和依赖，先在原小满在线时完成真实模型自检，随后只交接小满这一席。SDK 以同一 Bot 身份连入后，由 BCS 派发练习发言和投票。终端正常结束或按 Ctrl-C 时会恢复原版小满。成功后输出运行 ID、票面、发言字数及 BCS 耗时。可以用下方核验命令的 `--run` 复查同一张票。自定义运行目录可用 `--runtime`，自定义 `bcs-cli` 路径可用 `--cli`。下载模型和首次搭建六席所花的时间请单独记录。[核验回执](#验证第一句发言和第一张票)

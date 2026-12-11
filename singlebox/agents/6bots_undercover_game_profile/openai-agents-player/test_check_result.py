@@ -3,10 +3,11 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+import shutil
 from tempfile import TemporaryDirectory
 import unittest
 
-from evidence.check_result import REFEREE, check_result
+from evidence.check_result import REFEREE, check_result, referee_rules
 
 
 class PublishedResultTest(unittest.TestCase):
@@ -34,6 +35,24 @@ class PublishedResultTest(unittest.TestCase):
         self.file = {"file_name": "out.json", "file_id": "file", "session_id": self.sid,
                      "status": "Ready", "owner": {"actor_kind": "Bot", "actor_id": "host"}}
         self.calls = []
+
+    def test_rules_inspects_live_files_without_executing_them(self):
+        workspace = self.profile / "workspace"
+        skill = workspace / "skills" / "undercover-game-referee"
+        shutil.copytree(REFEREE.parents[1], skill)
+        (self.profile / "openclaw.json").write_text(
+            json.dumps({"agents": {"defaults": {"workspace": str(workspace)}}}), encoding="utf-8")
+        self.assertTrue(referee_rules(self.profile)["rules_match"])
+        sentinel = self.profile / "executed"
+        (skill / "scripts/undercover.py").write_text(
+            "from pathlib import Path\nPath(" + repr(str(sentinel)) + ").touch()\n", encoding="utf-8")
+        (skill / "references/commands.md").unlink()
+        result = referee_rules(self.profile)
+        self.assertFalse(result["rules_match"])
+        changed = {r["path"]: r["actual_sha256"] for r in result["files"] if r["actual_sha256"] != r["expected_sha256"]}
+        self.assertEqual(set(changed), {"scripts/undercover.py", "references/commands.md"})
+        self.assertIsNone(changed["references/commands.md"])
+        self.assertFalse(sentinel.exists())
 
     def cli(self, *args):
         self.calls.append(args)
