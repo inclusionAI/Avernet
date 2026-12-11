@@ -222,13 +222,13 @@ async fn missing_and_foreign_endpoints_have_identical_http_errors() {
 }
 
 #[tokio::test]
-async fn inactive_history_is_excluded_by_both_directed_and_friend_interfaces() {
+async fn deleted_history_is_excluded_by_both_directed_and_friend_interfaces() {
     let fx = Fixture::new().await;
     fx.edge("PUT", "A", "B").await;
     fx.edge("PUT", "B", "A").await;
     fx.rosters(true).await;
-    fx.db.execute(DbStatement::new("UPDATE permission_profiles SET status='inactive' WHERE bot_id='B' AND env='dev'")).await.unwrap();
-    let history_sql = "SELECT g.* FROM edge_grants g JOIN permission_profiles p ON p.id=g.grant_ref_id WHERE p.status='inactive' ORDER BY g.id";
+    fx.db.execute(DbStatement::new("UPDATE permission_profiles SET status='deleted' WHERE bot_id='B' AND env='dev'")).await.unwrap();
+    let history_sql = "SELECT g.* FROM edge_grants g JOIN permission_profiles p ON p.id=g.grant_ref_id WHERE p.status='deleted' ORDER BY g.id";
     let history = format!("{:?}", fx.db.query(DbStatement::new(history_sql)).await.unwrap());
     fx.effective(false, true).await;
     fx.rosters(false).await;

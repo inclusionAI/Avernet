@@ -263,8 +263,8 @@ Query-result guards fail inside the transaction; ordinary INSERT/checked updates
 never silently repair malformed historical rows. Revoke is allowed on retired
 Bots, does not create profiles, and affects only the current active default in
 that direction, not unrelated profile/rules grants. Valid same-owner/same-env
-inactive profile history is excluded without rewriting it; dangling, wrong-owner
-and cross-environment references still fail, including inactive references.
+deleted profile history is excluded without rewriting it; dangling, wrong-owner
+and cross-environment references still fail, including deleted references.
 PUT creates/grants only the current active default, never migrates old edges.
 Bot Provider metadata is mandatory; bindings cannot supply missing identity.
 Missing/foreign endpoints (and missing Provider metadata) share a generic Forbidden
@@ -278,7 +278,7 @@ current plan. At most three attempts retry duplicate-key/condition failures and 
 query-result guard InvalidInput rollbacks only (as in authority management);
 unknown backend/commit outcomes are not retried. Preflight cardinality reads cap
 Bot/default/managed-edge results at 3/2/2 respectively, enough to reject duplicate
-or malformed state. Valid inactive history is filtered in SQL rather than
+or malformed state. Valid deleted history is filtered in SQL rather than
 materialized; rows examined still depend on the pair's indexed history and require
 representative EXPLAIN/load evidence for scale claims. The existing `bcs-admin`
 full-chain MySQL gate runs the shared `directed_mysql` lifecycle/relationship

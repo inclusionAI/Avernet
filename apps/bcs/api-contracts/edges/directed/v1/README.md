@@ -38,6 +38,9 @@ not cancel running work, revoke the reverse direction, or revoke other grant kin
 
 ## Relationship semantics and errors
 
+Persisted profile states are `active` and `deleted`; a historical, non-active
+profile is stored as `deleted`, not as an `inactive` status.
+
 This delivery manages relationships only. Existing A2A/admission runtime gates
 are unchanged; converting each consumer to an explicit single-direction or
 reciprocal requirement is outside this contract. Two approved current-default
@@ -47,14 +50,14 @@ A remaining non-default profile/rules grant is not revoked by this API and can
 still authorize operations under existing runtime policy.
 
 - GET and revoke select only the target's **current active default** relationship.
-  A correctly owned, same-environment inactive profile and its historical edges
+  A correctly owned, same-environment deleted profile and its historical edges
   are excluded, not errors. GET/revoke never create a profile or alter history.
 - PUT performs normal Provider and lifecycle checks and grants only the current
   active default. It creates one if absent, atomically with the new edge, without
-  migrating historical edges or reactivating an inactive profile. An existing
+  migrating historical edges or reactivating an deleted profile. An existing
   active default's content is preserved.
 - Dangling profile references, wrong owners and cross-environment references are
-  integrity errors, even when the referenced profile is inactive. They are not
+  integrity errors, even when the referenced profile is deleted. They are not
   silently filtered or repaired.
 - Either retired endpoint still permits GET/revoke under the owning Provider;
   PUT cannot establish/reactivate a relationship involving a retired endpoint.

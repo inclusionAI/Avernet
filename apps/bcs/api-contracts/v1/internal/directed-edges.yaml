@@ -12,9 +12,9 @@ DirectedEdgePath:
       admission.allowed; a retired Bot may still have an effective relationship.
       Querying never creates a default profile or changes an edge. No env query
       parameter, Gateway Principal or request body is required. Only the current
-      active default relationship is visible; valid inactive profile history is
+      active default relationship is visible; valid deleted profile history is
       ignored. Dangling, wrong-owner and cross-environment profile references
-      remain integrity errors, including inactive references. Runtime A2A and
+      remain integrity errors, including deleted references. Runtime A2A and
       admission gates are unchanged; a one-way relationship is not friendship.
     x-avernet-security: {}
     security: [{ProviderAdminBearer: []}]
@@ -38,7 +38,7 @@ DirectedEdgePath:
       created only if missing, in the SAME transaction as the edge write; an
       existing profile is not overwritten. Does not create the reverse edge.
       Only the current active default is granted after normal identity and
-      lifecycle checks. Inactive historical profiles/edges are neither migrated
+      lifecycle checks. Deleted historical profiles/edges are neither migrated
       nor reactivated. No request body or env query parameter. Invalid legacy
       rows are not repaired.
     x-avernet-security: {}
@@ -68,7 +68,7 @@ RevokeDirectedEdgePath:
       the reverse direction, or revoke other profile/rules grants. Repeated revoke
       and absent relationships succeed without changing authorization. Other
       authorizations may still permit calls after this relationship is revoked.
-      Only the current active default relationship is changed; inactive history
+      Only the current active default relationship is changed; deleted history
       is untouched. The reverse grant survives, but reciprocal friendship and
       runtime paths that require friendship can cease to hold.
     x-avernet-security: {}

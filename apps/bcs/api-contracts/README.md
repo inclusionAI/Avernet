@@ -92,7 +92,7 @@ accept no body or client env, and return the standard V1 envelope. GET returns
 only relationship effectiveness (not final admission), while PUT/revoke describe
 the current-direction mutation. Retired Bots may be queried/revoked but not
 granted/reactivated. Only the current active default relationship is managed;
-valid inactive history is ignored, while broken profile references remain errors.
+valid deleted history is ignored, while broken profile references remain errors.
 Bot Provider metadata is mandatory (no binding fallback). Missing and foreign
 endpoints share one generic 403 response. Existing runtime admission and A2A gates
 are unchanged; this API does not promise callability. These routes inherit the real ingress traceId and propagate it to

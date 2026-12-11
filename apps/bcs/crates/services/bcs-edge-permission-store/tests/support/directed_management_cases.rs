@@ -59,7 +59,7 @@ pub async fn verify(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) {
     store.execute(&ab, DirectedEdgeAction::Grant).await.unwrap();
     let old_profile = db.query(DbStatement::with_params(
         "SELECT id FROM permission_profiles WHERE bot_id=? AND env=?", vec![B.into(), ENV.into()])).await.unwrap()[0].get_i64("id").unwrap().unwrap();
-    exec(db.as_ref(), "UPDATE permission_profiles SET status='inactive' WHERE id=?", vec![old_profile.into()]).await;
+    exec(db.as_ref(), "UPDATE permission_profiles SET status='deleted' WHERE id=?", vec![old_profile.into()]).await;
     let old_profile_record = records(db.as_ref(), "permission_profiles").await;
     // Both approved and revoked history are ignored and never resurrected.
     for status in ["approved", "revoked"] {
@@ -70,7 +70,7 @@ pub async fn verify(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) {
         assert_eq!(records(db.as_ref(), "edge_grants").await, history);
         assert_eq!(records(db.as_ref(), "permission_profiles").await, old_profile_record);
     }
-    // Inactive history does not bypass lifecycle/authentication checks.
+    // Deleted profile history does not bypass lifecycle/authentication checks.
     exec(db.as_ref(), "UPDATE bcs_bots SET is_deleted=1 WHERE bot_uuid=? AND env=?", vec![B.into(), ENV.into()]).await;
     assert!(matches!(store.execute(&ab, DirectedEdgeAction::Grant).await, Err(ServiceError::Forbidden(_))));
     assert_eq!(store.execute(&ab, DirectedEdgeAction::Revoke).await.unwrap().state, DirectedEdgeState::Absent);
@@ -89,14 +89,14 @@ pub async fn verify(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) {
     let profiles = db.query(DbStatement::with_params("SELECT * FROM permission_profiles WHERE id=?", vec![old_profile.into()])).await.unwrap();
     assert_eq!(format!("{profiles:?}"), old_profile_record);
 
-    // Approved inactive history also survives current-default grant/revoke.
+    // Approved deleted history also survives current-default grant/revoke.
     exec(db.as_ref(), "UPDATE edge_grants SET status='approved' WHERE env=? AND grant_ref_id=?", vec![ENV.into(), old_profile.into()]).await;
     let approved_history = format!("{:?}", db.query(DbStatement::with_params(history_sql, vec![ENV.into(), old_profile.into()])).await.unwrap());
     assert_eq!(store.execute(&ab, DirectedEdgeAction::Grant).await.unwrap().outcome, Some(DirectedEdgeOutcome::Reactivated));
     store.execute(&ab, DirectedEdgeAction::Revoke).await.unwrap();
     assert_eq!(format!("{:?}", db.query(DbStatement::with_params(history_sql, vec![ENV.into(), old_profile.into()])).await.unwrap()), approved_history);
 
-    // A broken historical reference must not disappear behind the inactive filter,
+    // A broken historical reference must not disappear behind the current-default filter,
     // including case-only owner/env mismatches and MySQL's CI environment columns.
     for (column, bad, good) in [("bot_id", C, B), ("bot_id", "directed-history-b", B),
         ("env", "foreign", ENV), ("env", "DIRECTED-HISTORY", ENV)] {
