@@ -54,10 +54,15 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "adapters/http/forum/",
             "adapters/http/openapi_v1/forum/",
             "adapters/http/openapi_v1/task/bbs/",
-            "adapters/http/task/bbs/", "adapters/http/task/bbs_routes.py",
+            "adapters/http/task/bbs/",
+            "adapters/http/task/bbs_routes.py",
         ),
-        ("/api/forum", "/openapi/v1/forum", "/api/v1/collaboration/tasks/bbs",
-         "/api/v1/collaboration/tasks/bots/{}/bbs"),
+        (
+            "/api/forum",
+            "/openapi/v1/forum",
+            "/api/v1/collaboration/tasks/bbs",
+            "/api/v1/collaboration/tasks/bots/{}/bbs",
+        ),
         (
             "backend-forum-topics",
             "backend-forum-interactions",
@@ -73,21 +78,29 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "adapters/http/openapi_v1/task/todos/",
             "adapters/http/task/todos/",
         ),
-        ("/api/todos", "/api/v1/collaboration/tasks/todos",
-         "/api/v1/collaboration/tasks/todo-templates",
-         "/api/v1/collaboration/tasks/todo-template-capabilities"),
+        (
+            "/api/todos",
+            "/api/v1/collaboration/tasks/todos",
+            "/api/v1/collaboration/tasks/todo-templates",
+            "/api/v1/collaboration/tasks/todo-template-capabilities",
+        ),
         (
             "backend-todo-command-admission",
             "backend-todo-execution-history",
             "backend-todo-product-interactions",
             "backend-todo-auto-import-rules",
             "backend-todo-template-versions",
-            "backend-legacy-todos", "backend-legacy-teams",
+            "backend-legacy-todos",
+            "backend-legacy-teams",
         ),
     ),
     "collaboration": (
-        ("core/task/context_collab/", "adapters/http/openapi_v1/task/",
-         "adapters/http/task/", "core/task/"),
+        (
+            "core/task/context_collab/",
+            "adapters/http/openapi_v1/task/",
+            "adapters/http/task/",
+            "core/task/",
+        ),
         ("/api/v1/collaboration", "/openapi/v1/collaboration"),
         (
             "backend-task-discovery",
@@ -98,7 +111,8 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-risk-admission",
             "backend-collaboration-context",
             "backend-task-grant-reconciliation",
-            "backend-legacy-collaboration", "backend-legacy-forum",
+            "backend-legacy-collaboration",
+            "backend-legacy-forum",
         ),
     ),
     "skills": (
@@ -210,24 +224,43 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
         ("backend-sessions", "backend-trace-discovery"),
     ),
     "resources": (
-        ("adapters/http/resources/", "adapters/http/openapi_v1/resources/", "core/resources/", "core/services/resources.py"),
+        (
+            "adapters/http/resources/",
+            "adapters/http/openapi_v1/resources/",
+            "core/resources/",
+            "core/services/resources.py",
+        ),
         ("/api/resources",),
         ("backend-files", "backend-workspace-files", "backend-legacy-resources"),
     ),
     "spaces": (
-        ("core/spaces/", "adapters/http/spaces/", "adapters/http/openapi_v1/spaces/",
-         "adapters/http/spaces_management/", "adapters/http/space_knowledge/router.py", "core/space_knowledge/"),
+        (
+            "core/spaces/",
+            "adapters/http/spaces/",
+            "adapters/http/openapi_v1/spaces/",
+            "adapters/http/spaces_management/",
+            "adapters/http/space_knowledge/router.py",
+            "core/space_knowledge/",
+        ),
         ("/api/spaces",),
         ("backend-spaces", "backend-space-requests", "backend-legacy-spaces"),
     ),
     "mcp": (
         ("core/mcp/", "adapters/http/mcp/", "adapters/http/openapi_v1/mcp/"),
         ("/api/mcp",),
-        ("backend-mcp-catalog", "backend-mcp-activation", "backend-mcp-user-settings", "backend-legacy-mcp"),
+        (
+            "backend-mcp-catalog",
+            "backend-mcp-activation",
+            "backend-mcp-user-settings",
+            "backend-legacy-mcp",
+        ),
     ),
     "session-resources": (
-        ("adapters/http/session_resources/", "core/session_resources/",
-         "core/repository/implementations/platform/session_resource.py"),
+        (
+            "adapters/http/session_resources/",
+            "core/session_resources/",
+            "core/repository/implementations/platform/session_resource.py",
+        ),
         ("/api/session-resources",),
         ("backend-legacy-resources",),
     ),
@@ -352,10 +385,11 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "channels": (
         (
             "adapters/http/openapi_v1/channels/",
+            "adapters/http/channel/",
             "core/channel/",
         ),
-        (),
-        ("backend-channel-configuration",),
+        ("/api/channels",),
+        ("backend-channel-configuration", "backend-legacy-channels"),
     ),
     "coding": (
         ("adapters/http/openapi_v1/aicoding/",),
@@ -370,7 +404,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "access": (
         ("adapters/http/access/", "core/access/"),
         ("/api/v1/access",),
-        ("backend-legacy-access",),
+        ("backend-legacy-access", "backend-legacy-user"),
     ),
     "editors": (
         (
@@ -394,9 +428,14 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
         ("backend-expert-catalog",),
     ),
     "harness": (
-        ("adapters/http/openapi_v1/harness/",),
-        (),
-        ("backend-harness",),
+        (
+            "adapters/http/openapi_v1/harness/",
+            "adapters/http/harness/",
+            "core/harness/",
+            "core/repository/implementations/harness/",
+        ),
+        ("/api/harness",),
+        ("backend-harness", "backend-legacy-harness"),
     ),
     "hosting": (
         ("adapters/http/openapi_v1/dws_hosting/",),
@@ -412,12 +451,63 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
         (
             "adapters/http/openapi_v1/routines/",
             "core/task/routines/",
+            "adapters/http/cron/",
+            "core/cron/",
         ),
-        (),
+        ("/api/cron",),
         (
+            "backend-legacy-routines",
             "backend-routines",
             "backend-routine-execution",
         ),
+    ),
+    "approvals": (
+        ("adapters/http/approvals/",),
+        ("/api/approvals",),
+        ("backend-legacy-approvals",),
+    ),
+    "desktop": (
+        ("adapters/http/desktop/", "core/desktop_bot/"),
+        ("/api/desktop",),
+        ("backend-legacy-desktop",),
+    ),
+    "knowledge": (
+        (
+            "adapters/http/knowledge_management/",
+            "core/knowledge_management/",
+            "di/modules/knowledge_management_module.py",
+        ),
+        ("/api/knowledge",),
+        ("backend-legacy-knowledge", "backend-legacy-bot-knowledge"),
+    ),
+    "bot_knowledge": (
+        (
+            "adapters/http/bot_knowledge/",
+            "core/bot_knowledge/",
+            "di/modules/bot_knowledge_module.py",
+        ),
+        ("/api/bot-knowledge",),
+        ("backend-legacy-bot-knowledge", "backend-legacy-knowledge"),
+    ),
+    "expert_chats": (
+        ("adapters/http/expert_chat/", "core/expert_chat/"),
+        ("/api/v1/expert-chats",),
+        ("backend-legacy-expert-chats",),
+    ),
+    "org": (
+        ("adapters/http/org/",),
+        ("/api/v1/org",),
+        ("backend-legacy-org", "backend-legacy-expert-chats"),
+    ),
+    "user": (
+        ("adapters/http/access/schemas.py", "core/access/services/user_service.py"),
+        ("/api/v1/user",),
+        ("backend-legacy-user",),
+    ),
+    "token": (
+        ("adapters/http/token_exchange/",),
+        ("/api/v1/token",),
+        ("backend-legacy-token",),
     ),
 }
 

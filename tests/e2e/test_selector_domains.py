@@ -114,7 +114,10 @@ def test_legacy_skill_domain_ownership(source, domain):
     [
         ("adapters/http/resources/router.py", "resources"),
         ("adapters/http/openapi_v1/resources/router.py", "resources"),
-        ("core/repository/implementations/platform/session_resource.py", "session-resources"),
+        (
+            "core/repository/implementations/platform/session_resource.py",
+            "session-resources",
+        ),
         ("adapters/http/session_resources/router.py", "session-resources"),
         ("adapters/http/spaces_management/router.py", "spaces"),
         ("adapters/http/space_knowledge/router.py", "spaces"),
@@ -164,6 +167,54 @@ def test_p3a_source_ownership(source, domain):
     ],
 )
 def test_p3a_route_ownership(route, domain):
+    from avernet_e2e.domain_registry import legacy_domain
+
+    assert legacy_domain(route) == domain
+
+
+@pytest.mark.parametrize(
+    ("source", "domain"),
+    [
+        ("adapters/http/cron/router.py", "routines"),
+        ("adapters/http/channel/router.py", "channels"),
+        ("adapters/http/approvals/router.py", "approvals"),
+        ("adapters/http/harness/router.py", "harness"),
+        ("adapters/http/desktop/router.py", "desktop"),
+        ("adapters/http/knowledge_management/assembly.py", "knowledge"),
+        ("adapters/http/bot_knowledge/router.py", "bot_knowledge"),
+        ("adapters/http/expert_chat/router.py", "expert_chats"),
+        ("adapters/http/org/router.py", "org"),
+        ("adapters/http/access/router.py", "access"),
+        ("adapters/http/access/schemas.py", "user"),
+        ("core/access/services/user_service.py", "user"),
+        ("adapters/http/token_exchange/router.py", "token"),
+    ],
+)
+def test_p3bc_source_ownership(source, domain):
+    path = COMMUNITY + source
+    assert source_domain(path) == domain
+    selection = select_cases(ROOT, base_ref="origin/dev", paths=[path])
+    assert set(DOMAINS[domain][2]) <= set(selection["selected_suites"])
+    assert not selection["unknown_mapping_paths"]
+
+
+@pytest.mark.parametrize(
+    ("route", "domain"),
+    [
+        ("/api/cron/{task_id}", "routines"),
+        ("/api/channels/{channel_id}", "channels"),
+        ("/api/approvals/mode/get", "approvals"),
+        ("/api/harness/diagnose/{scan_id}", "harness"),
+        ("/api/desktop/bots/{bot_id}", "desktop"),
+        ("/api/knowledge/bots/{bot_id}/knowledge-bases", "knowledge"),
+        ("/api/bot-knowledge/{bot_id}", "bot_knowledge"),
+        ("/api/v1/expert-chats/{bot_id}/{owner_id}", "expert_chats"),
+        ("/api/v1/org/user", "org"),
+        ("/api/v1/user/{user_type}/{user_id}", "user"),
+        ("/api/v1/token/iam", "token"),
+    ],
+)
+def test_p3bc_route_ownership(route, domain):
     from avernet_e2e.domain_registry import legacy_domain
 
     assert legacy_domain(route) == domain
