@@ -205,4 +205,5 @@ fn profile_status_parses_deleted_and_rejects_unknown() {
     assert!(matches!(parse_profile_status("active"), Ok(ProfileStatus::Active)));
     assert!(matches!(parse_profile_status("deleted"), Ok(ProfileStatus::Deleted)));
     expect_internal(parse_profile_status("archived"), "unknown profile status: archived");
+    expect_internal(parse_profile_status("inactive"), "unknown profile status: inactive");
 }

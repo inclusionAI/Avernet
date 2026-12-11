@@ -49,6 +49,7 @@ prometheus-metrics = ["dep:metrics", "dep:metrics-exporter-prometheus"]
 test-utils = ["dep:bcs-a2a-binding-api", "dep:a2a-e2e-sdk", "dep:reqwest-e2e", "dep:a2a-pb-e2e", "dep:tonic-e2e"]
 
 [dependencies]
+bcs-app-directed-edge = { workspace = true }
 bcs-dist-encoding = { workspace = true, optional = true }
 bcs-direct-a2a-runner = { workspace = true, optional = true }
 bcs-dist-connector = { workspace = true, optional = true }
@@ -256,6 +257,7 @@ clap = { workspace = true }
 chrono = { workspace = true }
 
 [dev-dependencies]
+bcs-edge-log-context = { workspace = true }
 log = "0.4"
 dirs = "5.0"
 futures-util = "0.3"

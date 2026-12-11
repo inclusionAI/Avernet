@@ -337,6 +337,7 @@ dependencies = [
  "bcs-app-collaboration-definition",
  "bcs-app-collaboration-draft",
  "bcs-app-collaboration-template",
+ "bcs-app-directed-edge",
  "bcs-app-dist-gateway",
  "bcs-app-dist-runtime",
  "bcs-app-group",
@@ -390,6 +391,7 @@ dependencies = [
  "bcs-dist-test-runner",
  "bcs-dist-worker",
  "bcs-domain",
+ "bcs-edge-log-context",
  "bcs-edge-permission",
  "bcs-edge-permission-store",
  "bcs-event-store",
@@ -598,6 +600,7 @@ dependencies = [
  "bcs-config-api",
  "bcs-db-api",
  "bcs-domain",
+ "bcs-edge-log-context",
  "bcs-network-tracing",
  "bcs-observability",
  "bcs-service-api",
@@ -704,6 +707,22 @@ dependencies = [
  "async-trait",
  "bcs-service-api",
  "tokio",
+]
+
+[[package]]
+name = "bcs-app-directed-edge"
+version = "0.1.4-beta.3"
+dependencies = [
+ "async-trait",
+ "bcs-bot",
+ "bcs-bot-store",
+ "bcs-edge-log-context",
+ "bcs-edge-permission",
+ "bcs-service-api",
+ "bcs-test-support",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -1830,6 +1849,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcs-edge-log-context"
+version = "0.1.4-beta.3"
+dependencies = [
+ "tokio",
+]
+
+[[package]]
 name = "bcs-edge-permission"
 version = "0.1.4-beta.3"
 dependencies = [
@@ -1839,6 +1865,7 @@ dependencies = [
  "bcs-db-api",
  "bcs-db-local",
  "bcs-domain",
+ "bcs-edge-log-context",
  "bcs-edge-permission-store",
  "bcs-group-store",
  "bcs-relation",
@@ -1863,13 +1890,16 @@ dependencies = [
  "bcs-db-local",
  "bcs-db-mysql",
  "bcs-domain",
+ "bcs-edge-log-context",
  "bcs-service-api",
  "bcs-test-support",
+ "bcs-tracing-api",
  "mysql_async",
  "serde_json",
  "sha2",
  "tokio",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -2051,6 +2081,7 @@ dependencies = [
  "bcs-db-api",
  "bcs-db-local",
  "bcs-domain",
+ "bcs-edge-log-context",
  "bcs-edge-permission-store",
  "bcs-group",
  "bcs-group-store",

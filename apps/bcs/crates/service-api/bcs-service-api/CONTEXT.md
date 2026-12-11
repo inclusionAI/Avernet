@@ -1,5 +1,20 @@
 # bcs-service-api Context
 
+## Version 10.1.0 — directed relationship contracts
+
+Add `DirectedEdgeService`, `DirectedEdgeCoreService`, `DirectedEdgeRepoPort` and
+their business request/result types. Provider-admin management is implemented in
+`bcs-app-directed-edge`; Core and SQL repository implementations remain in
+`bcs-edge-permission` and `bcs-edge-permission-store`. HTTP consumes the
+application contract; bootstrap injects the implementations. Existing traits and
+HTTP responses are unchanged; workspace/path consumers rebuild together.
+
+Request/trace IDs and the log-only task scope are not business contracts and are
+not exported here. Conformance harnesses are in
+`bcs-test-support::contract::directed_edge`; application, Core and SQLite store
+tests invoke them. The minor version bump is for the new directed business APIs,
+not for logging.
+
 ## Reciprocal Bot friendships
 
 Two Bots are friends only while each holds an approved grant referencing the other
