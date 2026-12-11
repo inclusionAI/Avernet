@@ -112,6 +112,9 @@ class _ForbiddenTodoStageService:
     def cancel(self, **_kwargs: Any):
         raise TodoCancelForbiddenError("caller is neither owner nor Space admin")
 
+    async def cancel_runtime(self, **_kwargs: Any):
+        raise TodoCancelForbiddenError("caller is neither owner nor Space admin")
+
 
 def _bind_forbidden_cancel_world(world: Any) -> None:
     enable_public_auth(world)
