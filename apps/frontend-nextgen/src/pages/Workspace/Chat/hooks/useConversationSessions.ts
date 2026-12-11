@@ -44,13 +44,33 @@ export function useConversationSessions(options: {
   const scopeByFriendBotId = useConversationStore((s) => s.scopeByFriendBotId);
   const sessionKeyByBotId = useConversationStore((s) => s.sessionKeyByBotId);
   const sessionFilterRevisionByBotId = useConversationStore((s) => s.sessionFilterRevisionByBotId);
-  const botByBotId = useMemo(() => {
-    const map = new Map<string, ConversationBotView>();
-    for (const view of [...managedBots, ...friendBots]) map.set(view.bot.botId, view);
+  // 同一 Bot 可同时出现在「我协作的 Bot」(section=team)与「好友 Bot」(section=friend):
+  // 两套关系数据独立,展示入口也必须各自可展开。这里按 (section,botId) 精确定位,
+  // 避免旧的 botId 单键映射让后写入的好友视图覆盖团队视图,导致团队行无法展开/选中。
+  const viewsByBotId = useMemo(() => {
+    const map = new Map<string, ConversationBotView[]>();
+    for (const view of [...managedBots, ...friendBots]) {
+      const views = map.get(view.bot.botId);
+      if (views) views.push(view);
+      else map.set(view.bot.botId, [view]);
+    }
     return map;
   }, [managedBots, friendBots]);
+  const viewBySectionKey = useMemo(() => {
+    const map = new Map<string, ConversationBotView>();
+    for (const view of [...managedBots, ...friendBots]) map.set(`${view.section}:${view.bot.botId}`, view);
+    return map;
+  }, [managedBots, friendBots]);
+  const findView = useCallback(
+    (botId: string, section?: ConversationBotSection): ConversationBotView | undefined => {
+      if (section) return viewBySectionKey.get(`${section}:${botId}`);
+      const views = viewsByBotId.get(botId);
+      return views?.find((view) => isManagedConversationSection(view.section)) ?? views?.[0];
+    },
+    [viewBySectionKey, viewsByBotId],
+  );
   const expandBot = useConversationBotExpansion(userId);
-  const sessionCreation = useConversationSessionCreation(userId, botByBotId);
+  const sessionCreation = useConversationSessionCreation(userId, findView);
   const focusRestoredSession = useCallback(
     ({ view, origin, sessionId }: { view: ConversationBotView; origin: ConversationOrigin; sessionId: string }) => {
       const botId = view.bot.botId;
@@ -100,7 +120,7 @@ export function useConversationSessions(options: {
     () =>
       Object.keys({
         // Keep membership stable when a local key is first submitted or cleared.
-        ...Object.fromEntries(botByBotId),
+        ...Object.fromEntries(viewsByBotId),
         ...originByManagedBotId,
         ...effectiveScopeByManagedBotId,
         ...scopeByFriendBotId,
@@ -109,7 +129,7 @@ export function useConversationSessions(options: {
       })
         .sort()
         .map((botId) => {
-          const view = botByBotId.get(botId);
+          const view = findView(botId);
           const scope = effectiveScopeByManagedBotId[botId] ?? 'all';
           const requestSessionKey = view && usesLocalCodingSessionSearch(view, scope)
             ? ''
@@ -120,7 +140,8 @@ export function useConversationSessions(options: {
         })
         .join('|'),
     [
-      botByBotId,
+      findView,
+      viewsByBotId,
       effectiveScopeByManagedBotId,
       originByManagedBotId,
       scopeByFriendBotId,
@@ -138,22 +159,28 @@ export function useConversationSessions(options: {
     prevExpandedRef.current = new Set(Object.keys(expandedBotIds));
     const perf = getCapabilities().perfTelemetry;
     for (const botId of Object.keys(expandedBotIds)) {
-      const view = botByBotId.get(botId);
-      if (!view) continue;
+      const views = viewsByBotId.get(botId);
+      if (!views?.length) continue;
       // 展开打点只挂"未展开 → 展开"transition(真实用户交互语义;coding/不可聊 Bot 不计),
       // 终态由 loadSessionPage 回报(去重/缓存命中=success,请求成败/漂移口径见该模块)。
       // toggleBot 的同步首拉先落 in-flight,本 effect 随后的 ensure 会走去重命中即收口,
       // 与旧 loadFirstPage 接线口径一致;scopeSignature/pendingActions 触发的补刷不带 op。
-      const perfOp = !prev.has(botId) && view.bot.chatable && !view.bot.isAgentCodingBot
-        ? perf.actionStart('expand_session_list', { dims: { bot_id: view.bot.botId } })
+      // 双关系 Bot 的 friend/team 两个入口共享 botId 展开态,两个视图都要按各自 section
+      // 拉取会话;打点只消费一次,避免一条 Bot 重复起 operation。
+      let perfOp = !prev.has(botId) && views.some((view) => view.bot.chatable && !view.bot.isAgentCodingBot)
+        ? perf.actionStart('expand_session_list', { dims: { bot_id: botId } })
         : null;
-      ensureViewLoaded(view, perfOp);
+      for (const view of views) {
+        const useOp = perfOp && view.bot.chatable && !view.bot.isAgentCodingBot ? perfOp : null;
+        ensureViewLoaded(view, useOp);
+        if (useOp) perfOp = null;
+      }
     }
-  }, [botByBotId, ensureViewLoaded, expandedBotIds, scopeSignature, userId, pendingActions]);
+  }, [viewsByBotId, ensureViewLoaded, expandedBotIds, scopeSignature, userId, pendingActions]);
   const toggleBot = useCallback(
     (botId: string, section: ConversationBotSection): void => {
-      const view = botByBotId.get(botId);
-      if (!view || view.section !== section) return;
+      const view = findView(botId, section);
+      if (!view) return;
       const store = useConversationStore.getState();
       if (store.expandedBotIds[botId]) store.setExpandedBot(botId, false);
       else {
@@ -161,14 +188,14 @@ export function useConversationSessions(options: {
         ensureViewLoaded(view);
       }
     },
-    [botByBotId, ensureViewLoaded, expandBot],
+    [findView, ensureViewLoaded, expandBot],
   );
   const selectSession = useCallback(
     (section: ConversationBotSection, botId: string, sessionId: string): void => {
       const store = useConversationStore.getState();
       if (!store.expandedBotIds[botId]) store.setExpandedBot(botId, true);
       const scope = isManagedConversationSection(section) ? store.effectiveScopeByManagedBotId[botId] ?? 'all' : 'all';
-      const view = botByBotId.get(botId);
+      const view = findView(botId, section);
       const origin =
         isManagedConversationSection(section)
           ? store.originByManagedBotId[botId] ?? 'mine'
@@ -202,12 +229,12 @@ export function useConversationSessions(options: {
         sessionId,
       });
     },
-    [botByBotId],
+    [findView],
   );
   const loadMoreSessions = useCallback(
     async (botId: string, section: ConversationBotSection, scope: ConversationSessionScope): Promise<void> => {
-      const view = botByBotId.get(botId);
-      if (!view || view.section !== section) return;
+      const view = findView(botId, section);
+      if (!view) return;
       // friend 范围由 Store 快照在 loadPage 内读取,入参 scope 仅用于 managed 缓存一致性校验。
       if (isManagedConversationSection(section)) {
         const store = useConversationStore.getState();
@@ -218,16 +245,16 @@ export function useConversationSessions(options: {
       }
       loadPage(view, true);
     },
-    [botByBotId, loadPage],
+    [findView, loadPage],
   );
   const retrySessions = useCallback(
     (botId: string, section: ConversationBotSection) => {
-      const view = botByBotId.get(botId);
-      if (!view || view.section !== section) return;
+      const view = findView(botId, section);
+      if (!view) return;
       expandBot(view);
       ensureViewLoaded(view);
     },
-    [botByBotId, ensureViewLoaded, expandBot],
+    [findView, ensureViewLoaded, expandBot],
   );
   return {
     actions,
@@ -235,8 +262,8 @@ export function useConversationSessions(options: {
     archives,
     openBotIds: expandedBotIds,
     toggleBot,
-    selectMineSession: (botId, sessionId) =>
-      selectSession(botByBotId.get(botId)?.section ?? 'managed', botId, sessionId),
+    selectMineSession: (botId, sessionId, section) =>
+      selectSession(section ?? findView(botId)?.section ?? 'managed', botId, sessionId),
     selectFriendBotSession: (botId, sessionId) => selectSession('friend', botId, sessionId),
     createSession: sessionCreation.createSession,
     isCreatingSession: sessionCreation.isCreatingSession,

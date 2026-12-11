@@ -5,7 +5,12 @@
 // - 推导:当前选中对应的交互式(mine)与只读(others)视图数据在
 //   useConversationSessionResolution(列表解析 + 快照兜底 + 中央认领)。
 // 两个子 Hook 均为本文件大小阈值拆分,装配语义与调用方契约不变。
-import type { ConversationBotView, ConversationRouteState, ConversationUserView } from '@/domain/conversation';
+import type {
+  ConversationBotSection,
+  ConversationBotView,
+  ConversationRouteState,
+  ConversationUserView,
+} from '@/domain/conversation';
 import { isManagedConversationSection } from '@/domain/conversation/types';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
 import { useConversationStore, type ConversationState } from '@/stores/conversationStore';
@@ -51,6 +56,18 @@ export function useConversationSelection(options: {
     for (const view of [...managedBots, ...friendBots]) map.set(view.bot.botId, view.bot);
     return map;
   }, [managedBots, friendBots]);
+  // 双关系 Bot 在 managed/team 与 friend 两处都有视图:选中解析必须按 (section,botId)
+  // 取对应视图,否则好友视图会覆盖团队视图的 isFriendBot 等能力标记。
+  const botBySectionKey = useMemo(() => {
+    const map = new Map<string, ChatBotView>();
+    for (const view of [...managedBots, ...friendBots]) map.set(`${view.section}:${view.bot.botId}`, view.bot);
+    return map;
+  }, [managedBots, friendBots]);
+  const findBot = useCallback(
+    (botId: string, section: ConversationBotSection | null): ChatBotView | null =>
+      (section ? botBySectionKey.get(`${section}:${botId}`) : undefined) ?? botById.get(botId) ?? null,
+    [botById, botBySectionKey],
+  );
   // 目录 key 变化才触发重解析 effect(数组引用每次渲染都变)。
   const managedBotIdKey = useMemo(() => managedBots.map((v) => `${v.section}=${v.bot.botId}`).join('|'), [managedBots]);
   const friendBotIdKey = useMemo(() => friendBots.map((v) => v.bot.botId).join('|'), [friendBots]);
@@ -91,7 +108,7 @@ export function useConversationSelection(options: {
 
   const { interactive, readonly } = useConversationSessionResolution({
     store,
-    botById,
+    findBot,
     selectedInDirectory,
     origin,
   });
