@@ -1,0 +1,36 @@
+offline/clawinsight/README.md
+  s_fa037f72f499df::t_a831e0ab8612d9 87-101
+offline/clawinsight/odps_scripts/execute_sql/sql_30_rpt_user_bot_error_dist_ddl.sql
+  s_fa037f72f499df::t_a831e0ab8612d9 15,59-64,74-81
+offline/clawinsight/catalog/source-manifest.jsonl
+  s_fa037f72f499df::t_a831e0ab8612d9 60-61
+offline/clawinsight/odps_scripts/execute_sql/sql_31_rpt_user_bot_error_dist_insert.sql
+  s_fa037f72f499df::t_a831e0ab8612d9 6-8,11-13,21-23,25-61,63,70-101,104,108-109,111-114,134-136,143,151-152,166,176-178,203,209,213,284-287
+offline/clawinsight/odps_scripts/execute_sql/sql_26_task_complete_cate_long_table.sql
+  s_fa037f72f499df::t_a831e0ab8612d9 4,17,47-48,54-60
+offline/clawinsight/odps_scripts/execute_sql/sql_27_task_complete_cate_insert.sql
+  s_fa037f72f499df::t_a831e0ab8612d9 4,8,14,18-48,57,66-70,86-93,95-98,100-101
+offline/clawinsight/odps_scripts/execute_sql/sql_32_rpt_user_bot_error_dist_qa_and_di.sql
+  s_fa037f72f499df::t_a831e0ab8612d9 73-74,112,202-221
+offline/clawinsight/catalog/full-sql-reconciliation.jsonl
+  s_fa037f72f499df::t_a831e0ab8612d9 202-203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e2210dbbc501f74defb9c402f4f906a767352bbb",
+  "prompts": {},
+  "sessions": {
+    "s_fa037f72f499df": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a255b9-57c2-7f11-a7d3-bc3bce0762f8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "江绅 <zhaosen.lzs@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_a831e0ab8612d9": 2
+  }
+}

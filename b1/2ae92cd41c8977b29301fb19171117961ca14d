@@ -1,0 +1,41 @@
+apps/bcsfuse/docs/architecture/alipay-ard-search.md
+  s_ee7faec72ec072::t_b953f0b14e9c2f 26
+apps/bcsfuse/docs/architecture/alipay-discover-tr.md
+  s_ee7faec72ec072::t_bfceadb0cb488c 38-40
+apps/bcsfuse/docs/architecture/alipay-retrieval-runtime.md
+  s_ee7faec72ec072::t_e24a42456b9767 66,68-70,91
+apps/bcsfuse/docs/deployment/zbcsfuse-platform-setup.md
+  s_ee7faec72ec072::t_f58f8aaa9ba410 192-193,197,199,205
+apps/bcsfuse/docs/deployment/zbcsfuse-sre-tr-load-test.md
+  s_ee7faec72ec072::t_edfe6d9baa3a80 167,177-178,188,190,192
+apps/bcsfuse/internal/bcsfuse_internal/bootstrap/alipay.py
+  s_ee7faec72ec072::t_319819938e14aa 11-13,16-20
+apps/bcsfuse/internal/bcsfuse_internal/bootstrap/alipay_catalog.py
+  s_ee7faec72ec072::t_601fd4ba24d030 8,90,123,125-128
+apps/bcsfuse/internal/zbcsfuse_internal/application/discovery_scope.py
+  s_ee7faec72ec072::t_b79aec5d0a5f3c 8-9,14-15,21,36,39-71,87-88,94-95
+apps/bcsfuse/internal/zbcsfuse_internal/providers/bcn_relations.py
+  s_ee7faec72ec072::t_cf45ad7143af95 15-16,18-29,32
+apps/bcsfuse/tests/alipay/test_bcn_relations.py
+  s_ee7faec72ec072::t_4b5b61d7881d3c 39,43,45-52,56-57,60-70,73,76,83-84,86-91,93-96,104,106-109
+apps/bcsfuse/tests/alipay/test_discovery_peer_matrix.py
+  s_ee7faec72ec072::t_b36b0bb42c1362 88,93,140,160-165,169-170,175
+apps/bcsfuse/tests/alipay/test_discovery_relation_cache.py
+  s_ee7faec72ec072::t_12c98970b1810d 1-206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b12ae92cd41c8977b29301fb19171117961ca14d",
+  "prompts": {},
+  "sessions": {
+    "s_ee7faec72ec072": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20bb4-0877-7ef3-abef-b714be896d7a",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+simulator/AGENTS.md
+  h_a129abc57ede46 1181-1182,1185,1217
+simulator/profiles/README.md
+  h_a129abc57ede46 7,15
+simulator/profiles/default/profile.yaml
+  h_a129abc57ede46 19-20,23,25-26
+simulator/profiles/openclaw-fe/profile.yaml
+  h_a129abc57ede46 21,23-24
+simulator/profiles/zbcsfuse/profile.yaml
+  h_a129abc57ede46 7,10
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 1026-1027,1039-1040,1060,1063
+simulator/scripts/tests/test_published_artifacts.py
+  h_a129abc57ede46 168
+simulator/scripts/tests/test_startup_sut_profiles.py
+  h_a129abc57ede46 125-127,132,140,144,153-156
+simulator/scripts/tests/test_storage_startup.py
+  h_a129abc57ede46 90
+simulator/scripts/up.sh
+  h_a129abc57ede46 140,175,181,205,210,215-216,218-219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "10d8d98856aa92d486b78932746f715a676e147a",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

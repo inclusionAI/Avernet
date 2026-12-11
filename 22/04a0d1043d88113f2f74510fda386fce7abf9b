@@ -1,0 +1,22 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2204a0d1043d88113f2f74510fda386fce7abf9b",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_b0bd2ff80885c9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a235a4-e89a-7d81-adb9-b82a80c37a54",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

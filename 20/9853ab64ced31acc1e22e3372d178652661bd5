@@ -1,0 +1,79 @@
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/README.md
+  s_aab7ba168b66ee::t_3e1c2ea8ce1a9e 50-51
+  s_aab7ba168b66ee::t_42f471e1fff491 10,22-23,52-55
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/knowledge.py
+  s_aab7ba168b66ee::t_3e1c2ea8ce1a9e 1-45
+apps/backend/tests/corp/test_simulator_knowledge_wiring.py
+  s_aab7ba168b66ee::t_3e1c2ea8ce1a9e 1-226
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  s_aab7ba168b66ee::t_3e1c2ea8ce1a9e 288-289
+  s_aab7ba168b66ee::t_42f471e1fff491 309
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_aab7ba168b66ee::t_42f471e1fff491 22-33
+simulator/scripts/prepare-ecb-oss.py
+  s_aab7ba168b66ee::t_42f471e1fff491 1-111
+simulator/AGENTS.md
+  s_aab7ba168b66ee::t_42f471e1fff491 2037-2043
+simulator/scripts/ecb-source.sh
+  s_aab7ba168b66ee::t_42f471e1fff491 1-15
+simulator/scripts/cluster-common.sh
+  s_aab7ba168b66ee::t_42f471e1fff491 67,186,209,1888-1900
+simulator/modules/infra/manifest/coredns-custom.yaml
+  s_aab7ba168b66ee::t_42f471e1fff491 45-46
+simulator/modules/ecb/config/application-local-k8s.yaml
+  s_aab7ba168b66ee::t_42f471e1fff491 1-84
+simulator/scripts/start-service.sh
+  s_aab7ba168b66ee::t_42f471e1fff491 72-75
+simulator/modules/ecb/docker/Dockerfile
+  s_aab7ba168b66ee::t_42f471e1fff491 1-105
+simulator/scripts/build.sh
+  s_aab7ba168b66ee::t_42f471e1fff491 572-581
+apps/backend/tests/corp/di/test_local_k8s_column.py
+  s_aab7ba168b66ee::t_42f471e1fff491 102
+simulator/kustomization.yaml
+  s_aab7ba168b66ee::t_42f471e1fff491 61
+simulator/justfile
+  s_aab7ba168b66ee::t_42f471e1fff491 87-90
+simulator/modules/ecb/docker/entrypoint.sh
+  s_aab7ba168b66ee::t_42f471e1fff491 1-14
+simulator/scripts/tests/test-cluster-scripts.sh
+  s_aab7ba168b66ee::t_42f471e1fff491 1075,2069,2477
+simulator/scripts/help.sh
+  s_aab7ba168b66ee::t_42f471e1fff491 174,363-365
+simulator/modules/ecb/python/simulator_mysql.py
+  s_aab7ba168b66ee::t_42f471e1fff491 1-143
+simulator/scripts/up.sh
+  s_aab7ba168b66ee::t_42f471e1fff491 63
+simulator/tests/test_ecb_integration.py
+  s_aab7ba168b66ee::t_42f471e1fff491 1-496
+simulator/tests/test_ecb_mysql_driver_contract.py
+  s_aab7ba168b66ee::t_42f471e1fff491 1-256
+simulator/tests/test_prepare_ecb_oss.py
+  s_aab7ba168b66ee::t_42f471e1fff491 1-85
+simulator/modules/ecb/python/connection.py
+  s_aab7ba168b66ee::t_42f471e1fff491 1-12
+simulator/modules/ecb/manifest/pod.yaml
+  s_aab7ba168b66ee::t_42f471e1fff491 1-194
+simulator/modules/ecb/README.md
+  s_aab7ba168b66ee::t_42f471e1fff491 1-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "209853ab64ced31acc1e22e3372d178652661bd5",
+  "prompts": {},
+  "sessions": {
+    "s_aab7ba168b66ee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ecd-4c88-7b40-9647-697aa8b6d717",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3e1c2ea8ce1a9e": 9,
+    "t_42f471e1fff491": 19
+  }
+}
