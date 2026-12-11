@@ -46,7 +46,7 @@ worker-runtime-e2e = ["dist-direct-a2a", "dep:bcs-dist-connector-store", "dep:bc
 metrics = ["prometheus-metrics"]
 a2a-http-e2e = ["bcs-a2a-http/e2e-http"]
 prometheus-metrics = ["dep:metrics", "dep:metrics-exporter-prometheus"]
-test-utils = ["bcs-a2a-http/e2e-http", "dep:bcs-a2a-binding-api", "dep:a2a-e2e-sdk", "dep:reqwest-e2e", "dep:a2a-pb-e2e", "dep:tonic-e2e"]
+test-utils = ["bcs-a2a-http/e2e-http", "dep:a2a-e2e-sdk", "dep:reqwest-e2e", "dep:a2a-pb-e2e", "dep:tonic-e2e"]
 
 [dependencies]
 bcs-app-directed-edge = { workspace = true }
@@ -66,7 +66,8 @@ bcs-dist-test-runner = { workspace = true, optional = true }
 bcs-app-dist-runtime = { workspace = true, optional = true }
 bcs-store-api = { workspace = true, optional = true }
 bcs-app-identity-api.workspace = true
-bcs-a2a-binding-api = { workspace = true, optional = true }
+bcs-a2a-binding-api.workspace = true
+bcs-app-a2a-delivery.workspace = true
 a2a-e2e-sdk = { package = "a2a-lf", version = "=0.4.2", optional = true }
 reqwest-e2e = { package = "reqwest", version = "0.13", default-features = false, features = ["rustls", "json", "stream"], optional = true }
 a2a-pb-e2e = { package = "a2a-pb", version = "=0.3.2", optional = true }

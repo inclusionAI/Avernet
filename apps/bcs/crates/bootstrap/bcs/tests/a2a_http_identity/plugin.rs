@@ -47,9 +47,9 @@ inventory::submit! {
 pub async fn run(config_dir: Option<&std::path::PathBuf>) -> bcs::Result<()> {
     let config = bcs::BcsConfig::load_with_env(config_dir);
     let extensions = bcs::BcsServerExtensions {
-        a2a_delivery: Some(|driver, guard| Ok(Arc::new(driver.with_http_peer(Arc::new(
-            bcs_a2a_http::reference_http::ReferenceHttp(guard),
-        ))?))),
+        a2a_http: Some(Arc::new(bcs_a2a_http::reference_http::ReferenceHttp(
+            bcs::server::outbound_url_guard_from_config(&config),
+        ))),
         ..Default::default()
     };
     bcs::run_with_config_and_extensions(config, extensions).await

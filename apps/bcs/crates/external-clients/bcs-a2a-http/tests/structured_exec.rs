@@ -1,7 +1,7 @@
 use bcs_a2a_http::structured_exec::{Decision,ExecInput,EXTENSION,PROFILE};
 use serde_json::{json,Value};
 
-fn fixture()->Value {serde_json::from_str(include_str!("fixtures/java-structured-exec-input.json")).unwrap()}
+fn fixture()->Value {serde_json::from_str(include_str!("../../../application/bcs-app-a2a-delivery/tests/fixtures/java-structured-exec-input.json")).unwrap()}
 fn decode(raw:Value)->Result<ExecInput,&'static str> {
     ExecInput::decode(&serde_json::from_value(raw).unwrap(),"fixture-task","fixture-context",1_000)
 }

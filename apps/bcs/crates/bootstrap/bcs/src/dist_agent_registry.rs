@@ -30,7 +30,7 @@ impl DistAgentResolver for RegisteredAgentResolver {
         let extensions = extensions.into_iter()
             .map(|extension| extension.uri)
             .filter(|uri| {
-                uri == bcs_a2a_http::delivery::DEDUP_EXTENSION
+                uri == bcs_a2a_binding_api::delivery::DEDUP_EXTENSION
                     || (streaming && bcs_a2a_http::tools::is_extension(uri))
             })
             .collect();

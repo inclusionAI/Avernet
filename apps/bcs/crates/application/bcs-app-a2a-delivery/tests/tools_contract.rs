@@ -1,5 +1,6 @@
 use a2a::StreamResponse;
-use bcs_a2a_http::{projection::{Output, Projection, ProjectionError}, tools::{EXTENSION, EXTENSION_V2}};
+use bcs_app_a2a_delivery::projection::{Output, Projection, ProjectionError};
+use bcs_a2a_binding_api::tools::{EXTENSION, EXTENSION_V2};
 use serde_json::{json, Value};
 
 fn initial(enabled: bool) -> Projection {

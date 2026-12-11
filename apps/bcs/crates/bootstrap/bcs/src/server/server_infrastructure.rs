@@ -342,7 +342,7 @@ impl BcsServer {
                 .with_chat_run_timeout_ms(config.provider_chat_run_timeout_ms),
         );
         let a2a_transport = super::a2a_wiring::build_delivery(db_plugin.clone(), db_flavor,
-            provider_repos.provider_credentials.clone(), outbound_url_guard.clone(), &config, extensions.a2a_delivery)?;
+            provider_repos.provider_credentials.clone(), &config, extensions.a2a_http.clone())?;
         let provider_stream_gray_list = create_provider_stream_gray_list(&config);
         let raw_bot_delivery: Arc<dyn BotDeliveryPort> = Arc::new(
             bcs_provider_http::BotTransportMux::new(ws_bot_delivery, provider_transport.clone()).with_a2a(a2a_transport.clone()),
@@ -848,7 +848,7 @@ impl BcsServer {
         let provider_event_ingest: Arc<dyn bcs_service_api::ProviderEventIngestService> =
             provider_bot_events_impl.clone();
         let provider_bot_events: Arc<dyn ProviderBotEventService> = provider_bot_events_impl;
-        a2a_transport.bind_events(provider_event_ingest.clone(), bot_run_context.clone())?;
+        a2a_transport.set_ingest(provider_event_ingest.clone(), bot_run_context.clone())?;
         provider_transport.set_ingest(provider_event_ingest, bot_run_context.clone());
         let group_context_service = super::infrastructure_helpers::group_context_service(
             db_kind.clone(), db_plugin.clone(), sessions.clone(), session_repo.clone(),

@@ -1,5 +1,5 @@
 use a2a::{StreamResponse, TaskState};
-use bcs_a2a_http::projection::{Output, Projection, ProjectionError};
+use bcs_app_a2a_delivery::projection::{Output, Projection, ProjectionError};
 use serde_json::{json, Value};
 
 fn event(value: Value) -> StreamResponse { serde_json::from_value(value).unwrap() }

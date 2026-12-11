@@ -119,7 +119,7 @@ async fn polling_does_not_negotiate_optional_tool_observations() {
     let mut f=fixture(Mode::Complete).await;polling(&mut f);
     if let BotDeliveryTarget::A2a {extensions,..}=&mut f.target {
         extensions.push(bcs_service_api::types::a2a_bot::A2aExtensionDeclaration {
-            uri:bcs_a2a_http::tools::EXTENSION.into(),required:Some(false),params:Value::Null});
+            uri:bcs_a2a_binding_api::tools::EXTENSION.into(),required:Some(false),params:Value::Null});
     }
     f.transport.deliver(command(&f,"poll-no-tools").await).await.unwrap();
     completed(&f,"poll-no-tools").await;

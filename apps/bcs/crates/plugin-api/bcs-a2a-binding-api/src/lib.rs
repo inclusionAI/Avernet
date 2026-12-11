@@ -1,4 +1,8 @@
 //! Deployment-installed custom AgentCard bindings. No provider is enabled by default.
+pub mod delivery;
+pub mod tools;
+pub mod structured_exec;
+
 use std::{sync::{Arc, OnceLock}, time::Duration};
 use async_trait::async_trait;
 use futures::stream::BoxStream;

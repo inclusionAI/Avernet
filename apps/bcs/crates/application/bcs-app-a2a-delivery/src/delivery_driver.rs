@@ -10,33 +10,27 @@ impl A2aTaskDriver {
         for output in outputs {
             match output {
                 Output::Identity { task_id, context_id } => {
-                    if record.context_id.as_ref().is_some_and(|id|id != &context_id) { return Err(invalid("remote context changed")); }
-                    record.remote_task_id = Some(task_id); record.context_id = Some(context_id);
-                    self.save(record, A2aRunState::Running).await?;
+                    self.inner.core.transition(record, A2aRunChange::BindTask { task_id, context_id }).await?;
                 }
                 Output::Delta(text) => self.emit(record, ChatEventState::Delta, Some(text), None).await?,
                 Output::MessageFinal { text, context_id } => {
-                    if let Some(context) = context_id {
-                        if record.context_id.as_ref().is_some_and(|id|id != &context) {
-                            return Err(invalid("remote context changed"));
-                        }
-                        record.context_id = Some(context);
-                    }
+                    // Validate before publishing any text from this response.
+                    record.observe_context(context_id)?;
                     if !text.is_empty() { self.emit(record, ChatEventState::Delta, Some(text), None).await?; }
-                    self.save(record, A2aRunState::Completed).await?;
+                    self.inner.core.transition(record, A2aRunChange::Completed).await?;
                     self.emit(record, ChatEventState::Final, None, None).await?;
                     finished = true;
                     self.runtime()?.contexts.mark_provider_transport_terminal(&record.run_id).await;
                 }
                 Output::Status(state) => match state {
                     TaskState::Completed | TaskState::Failed | TaskState::Canceled | TaskState::Rejected => {
-                        let (state, remote) = match state {
-                            TaskState::Completed => (ChatEventState::Final, A2aRunState::Completed),
-                            TaskState::Canceled => (ChatEventState::Aborted, A2aRunState::Canceled),
-                            _ => (ChatEventState::Error, A2aRunState::Failed),
+                        let (state, change, failure) = match state {
+                            TaskState::Completed => (ChatEventState::Final, A2aRunChange::Completed, None),
+                            TaskState::Canceled => (ChatEventState::Aborted, A2aRunChange::Canceled, None),
+                            _ => (ChatEventState::Error, A2aRunChange::Failed, Some("remote_task_failed")),
                         };
-                        self.save(record, remote).await?;
-                        self.emit(record, state, None, (remote == A2aRunState::Failed).then_some("remote_task_failed")).await?;
+                        self.inner.core.transition(record, change).await?;
+                        self.emit(record, state, None, failure).await?;
                         self.runtime()?.contexts.mark_provider_transport_terminal(&record.run_id).await;
                         finished = true;
                     }
@@ -72,25 +66,10 @@ impl A2aTaskDriver {
     }
 
     pub(super) async fn tracking_failed(&self, record: &mut A2aRunRecord) {
-        match self.inner.runs.get(&record.run_id).await {
-            Ok(Some(current)) if current.state.is_terminal() => return,
-            Ok(Some(mut current)) => {
-                // A failed first identity write may leave a durable Submitting
-                // row without Task ID. Retain the authenticated response's ID
-                // solely for exact cleanup of this same immutable submission.
-                if current.remote_task_id.is_none() && current.run_id==record.run_id && current.scope==record.scope
-                    && current.group_id==record.group_id && current.interface==record.interface
-                    && current.message_id==record.message_id && current.request_digest==record.request_digest
-                    && current.credential_kind==record.credential_kind
-                    && (current.context_id.is_none() || current.context_id==record.context_id) {
-                    current.remote_task_id=record.remote_task_id.clone();
-                    current.context_id=record.context_id.clone();
-                }
-                *record=current;
-            }
-            _ => {
-                tracing::error!(run_id = %record.run_id, "A2A tracking failure could not read durable correlation");
-            }
+        match self.inner.core.reconcile_tracking(record).await {
+            Ok(()) if record.state.is_terminal() => return,
+            Ok(()) => {},
+            Err(_) => tracing::error!(run_id = %record.run_id, "A2A tracking failure could not read durable correlation"),
         }
         if self.tracking_lost(record).await.is_err() {
             tracing::error!(run_id = %record.run_id, "A2A tracking failure could not preserve uncertain delivery state");
@@ -103,11 +82,11 @@ impl A2aTaskDriver {
             match stopped {
                 Some(task) => {
                     let state = match task.status.state {
-                        TaskState::Completed => A2aRunState::Completed,
-                        TaskState::Canceled => A2aRunState::Canceled,
-                        _ => A2aRunState::Failed,
+                        TaskState::Completed => A2aRunChange::Completed,
+                        TaskState::Canceled => A2aRunChange::Canceled,
+                        _ => A2aRunChange::Failed,
                     };
-                    if self.save(record, state).await.is_err() {
+                    if self.inner.core.transition(record, state).await.is_err() {
                         tracing::error!(run_id = %record.run_id, "A2A cleanup result could not be persisted");
                         return;
                     }
@@ -126,15 +105,13 @@ impl A2aTaskDriver {
                 _ => tracing::warn!(run_id = %record.run_id, "A2A cleanup unconfirmed; context remains blocked"),
             }
         }
-        if !record.state.is_terminal() && self.save(record, A2aRunState::Unknown).await.is_err() {
+        if !record.state.is_terminal() && self.inner.core.transition(record, A2aRunChange::Unknown).await.is_err() {
             tracing::error!(run_id = %record.run_id, "A2A tracking failure could not persist unknown outcome");
         }
     }
 
     async fn cancel_remote(&self, record: &A2aRunRecord, timeout_ms: u64) -> ServiceResult<a2a::Task> {
-        if self.inner.runs.has_other_active_task_run(record).await? {
-            return Err(invalid("shared Task has another active Run; run-scoped cancellation would widen scope"));
-        }
+        self.inner.core.ensure_task_cancelable(record).await?;
         let deadline=tokio::time::Instant::now()+Duration::from_millis(timeout_ms);
         let task = record.remote_task_id.as_ref().ok_or_else(||invalid("cancel cannot infer remote Task ID"))?;
         let request = serde_json::from_value(json!({"id":task}))?;
@@ -229,36 +206,15 @@ impl A2aTaskDriver {
         let scope = A2aContextScope { bot_id: bot_id.clone(), provider_id: provider_id.clone(), provider_bot_ref: provider_bot_ref.clone(),
             session_id: cmd.session_id.clone(), interface_url: interface.url.clone(), tenant: interface.tenant.clone(),
             route_fingerprint:self.route_fingerprint(interface)? };
-        let mut record = if let Some(run) = &cmd.run_id {
-            self.inner.runs.get(run).await?.ok_or_else(||invalid("cancel Run not found"))?
-        } else {
-            let mut runs = self.inner.runs.active(&scope).await?;
-            if runs.len() != 1 { return Err(invalid("cancel scope is absent or ambiguous")); }
-            runs.remove(0)
-        };
-        if record.scope.bot_id != *bot_id || record.scope.provider_id != *provider_id
-            || record.scope.provider_bot_ref != *provider_bot_ref || record.scope.session_id != cmd.session_id
-            || record.group_id != cmd.group_id { return Err(invalid("cancel scope mismatch")); }
+        let mut record = self.inner.core.cancel_target(cmd.run_id.as_deref(), &scope, &cmd.group_id).await?;
         if record.state.is_terminal() {
             return Ok(BotAbortDeliveryResult {target_bot_id:bot_id.clone(),
                 aborted_run_ids:if record.state==A2aRunState::Canceled {vec![record.run_id]} else {vec![]}});
         }
         let result = self.cancel_remote(&record, cmd.timeout_ms).await?;
         let mut aborted = Vec::new();
-        if result.status.state == TaskState::Canceled {
-            // Confirm the actual Task, then fence against concurrent terminal
-            // persistence. Never return a successful broad scope cancellation.
-            for _ in 0..3 {
-                if record.state == A2aRunState::Canceled { aborted.push(record.run_id.clone()); break; }
-                if record.state.is_terminal() { break; }
-                match self.save(&mut record, A2aRunState::Canceled).await {
-                    Ok(()) => { aborted.push(record.run_id.clone()); break; }
-                    Err(ServiceError::Conflict(_)) => {}
-                    Err(error) => return Err(error),
-                }
-                record = self.inner.runs.get(&record.run_id).await?.ok_or_else(||invalid("cancel correlation missing"))?;
-            }
-            if aborted.is_empty() && !record.state.is_terminal() { return Err(invalid("cancel persistence unconfirmed")); }
+        if result.status.state == TaskState::Canceled && self.inner.core.confirm_canceled(&mut record).await? {
+            aborted.push(record.run_id.clone());
         }
         if !aborted.is_empty() {
             if let Some(stop) = self.inner.active.lock().map_err(|_|invalid("active map lock failed"))?.get(&record.run_id) {

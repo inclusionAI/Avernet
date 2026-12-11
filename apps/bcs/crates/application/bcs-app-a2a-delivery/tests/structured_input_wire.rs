@@ -1,5 +1,5 @@
 //! Captured from real Harness + official Java SDK HTTP, not a Rust-authored DTO.
-use bcs_a2a_http::projection::{Output, Projection};
+use bcs_app_a2a_delivery::projection::{Output, Projection};
 use serde_json::{json, Value};
 
 #[test]

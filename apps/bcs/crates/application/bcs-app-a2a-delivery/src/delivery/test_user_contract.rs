@@ -14,7 +14,7 @@ fn target(url: &str, binding: A2aBinding, mode: A2aUpdateMode) -> BotDeliveryTar
         bot_id: "target".into(), provider_id: "provider".into(), provider_bot_ref: "weather".into(),
         interface: A2aInterface { binding, update_mode: mode, url: url.into(), tenant: None, protocol_version: "1.0".into() },
         credential_kind: bcs_service_api::types::a2a_auth::ANONYMOUS.into(),
-        bearer: bcs_service_api::RedactedToken::new(""), card_revision: 1, extensions: vec![],
+        bearer: RedactedToken::new(""), card_revision: 1, extensions: vec![],
     }
 }
 
@@ -47,8 +47,8 @@ fn test_user_header_requires_an_exact_streaming_route_and_binding() {
     let http_route = target(&config.interface_url, A2aBinding::JsonRpc, A2aUpdateMode::Stream);
     let (name, value) = test_user_header(Some(&config), &selection, &http_route).unwrap();
     assert_eq!(name, "x-example-agent-user");
-    assert_eq!(value, "12345678");
-    assert!(value.is_sensitive());
+    assert_eq!(value.expose_secret(), "12345678");
+    assert!(!format!("{value:?}").contains("12345678"));
 }
 
 #[test]

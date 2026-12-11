@@ -96,12 +96,12 @@ Bot/session/message IDs, message text, Provider keys or credentials enter monito
 The scheduler shutdown waits for sampling to stop; the process LoggingGuard
 subsequently flushes the shared logging workers when runtime shutdown completes.
 
-Hosts install standard outbound A2A delivery through `BcsServerExtensions.a2a_delivery`.
-Bootstrap supplies the task driver and outbound URL guard, then binds the returned
-delivery and interaction ports to the live event-ingest and input services. Without
+Hosts install an HTTP peer through `BcsServerExtensions.a2a_http` using the deployment’s outbound URL guard.
+Bootstrap constructs the delivery core with its repositories, injects the peer into the application driver,
+and connects that driver to event ingestion and structured input. Without
 a host, JSONRPC and HTTP+JSON delivery reports `A2A transport is not configured`.
 Card services and configured gRPC/custom routes have their own composition paths.
-See the [task driver and wire contracts](../../external-clients/bcs-a2a-http/CONTEXT.md).
+See the [delivery application](../../application/bcs-app-a2a-delivery/CONTEXT.md) and [wire contracts](../../plugin-api/bcs-a2a-binding-api/CONTEXT.md).
 
 The HTTP adapter's fixed-column digest records go to
 tracing target `bcs_a2a_http_client_digest`, routed through the existing

@@ -23,7 +23,7 @@
 /// Message of an error raised before any connection was established. Like the
 /// `A2A HTTP <status>` and `A2A gRPC <code>` markers, it is generated here and
 /// never copied from the peer.
-pub(crate) const NOT_CONNECTED: &str = "A2A connection not established";
+pub(crate) use bcs_a2a_binding_api::delivery::NOT_CONNECTED;
 
 /// The error of a failed HTTP send: `NOT_CONNECTED` when no connection was
 /// established (reqwest's `is_connect`), otherwise the caller's generic

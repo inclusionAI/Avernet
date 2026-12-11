@@ -47,6 +47,12 @@ The guard adds no DB reads/writes or configuration. Existing Runs are not replay
 or changed. Generic message blocks and attachment-capable entry points are not
 part of this rule.
 
+## Outbound A2A Run correlation
+
+[A2aDeliveryCoreServiceImpl](src/a2a_delivery.rs) owns durable submission identity, context reuse, Task binding and state transitions for the [A2A delivery application](../../application/bcs-app-a2a-delivery/CONTEXT.md). It resolves the frozen provider credential kind for each client operation and returns redacted credentials. Anonymous bindings skip the credential repository.
+
+Delivery admission reads the Run, checks up to two active records in the scope, then looks up the saved context before reserving the new Run. The managed Bot/Session queue supplies serialization across this sequence. State changes use the existing Run and shared Task revision checks. A terminal race during cancellation requires re-reading the durable winner. A Run that shares a Task with another active Run cannot cancel it. There are no correlation writes for text deltas. The [core conformance suite](tests/cases/conformance_a2a_delivery_core.rs) exercises these transitions against SQLite.
+
 ## Provides
 
 The shared human-mention notify helper owns the per-Group external-notify
