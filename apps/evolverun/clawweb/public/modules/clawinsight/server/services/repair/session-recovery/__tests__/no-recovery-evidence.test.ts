@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { noRecoveryReadFacts, validateNoRecoveryEvidence } from "../no-recovery-evidence.js";
 import type { NoRecoveryReadFact } from "../no-recovery-evidence.js";
 import type { RecoveryStoredTask } from "../task-contracts.js";
+import { noRecoveryClassification } from "../validation.js";
 
 type Call = Parameters<typeof noRecoveryReadFacts>[0][number];
 const read = (id: string, request: Record<string, unknown>, result: Record<string, unknown>): Call => ({
@@ -18,10 +19,22 @@ function task(facts: NoRecoveryReadFact[], diagnosed = 200): RecoveryStoredTask 
   return { request: { target: { engine: "TE" }, session_key: "agent:bot:cron:run-original:user:owner", trace_id: "original", diagnosed_at_ms: diagnosed },
     noRecoveryReadFacts: facts } as RecoveryStoredTask;
 }
-const validate = (value: RecoveryStoredTask, reason: Parameters<typeof validateNoRecoveryEvidence>[1], ...ids: string[]) =>
-  validateNoRecoveryEvidence(value, reason, new Set(ids));
+const validate = (value: RecoveryStoredTask, reason: string, ...ids: string[]) => {
+  const classification = noRecoveryClassification(reason)!;
+  return validateNoRecoveryEvidence(value, classification.noRecoveryReason, new Set(ids), classification.selfRecoveryTiming);
+};
 
 describe("classification checks use the original event instead of current health", () => {
+  it("keeps recovery timing independent and treats equality as recovered by diagnosis completion", () => {
+    const value = task(noRecoveryReadFacts(trajectory("success", 200)));
+    expect(() => validateNoRecoveryEvidence(value, "self_recovered", new Set(["success"]), "before_diagnosis")).not.toThrow();
+    expect(() => validateNoRecoveryEvidence(value, "self_recovered", new Set(["success"]), "after_diagnosis_before_check")).toThrow("诊断完成时间");
+  });
+  it("does not use unknown timing to accept an index without recovery output, including ordinary sessions", () => {
+    const value = task(noRecoveryReadFacts(trajectory("success", 150).slice(0, 1)));
+    value.request.session_key = "agent:bot:main";
+    expect(() => validateNoRecoveryEvidence(value, "self_recovered", new Set(["success-index"]), "unknown")).toThrow("实际执行输出");
+  });
   it("does not accept a later Cron run, even when an original index was also read", () => {
     const facts = noRecoveryReadFacts([...trajectory("failure", 150), ...trajectory("success", 250, "next-run")]);
     for (const reason of ["self_recovered_before_diagnosis", "self_recovered_time_unknown"] as const) {

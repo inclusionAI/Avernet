@@ -316,18 +316,23 @@ An accepted or unknown delivery continues through observation.
 ### No-intervention reason classification
 
 Eligible live, non-Debug bootstrap responses advertise `noRecoveryReasons`, a
-code-to-label map of eight supported reasons. Workers add optional
+code-to-label map of five main reasons, and `selfRecoveryTimings`, a separate
+map of four recovery periods. Workers add optional
 `no_recovery_reason` to an `assessment/decision=no_recovery_needed` report or
 inside a recovered `observation.judgment` when there has been no intervention.
 The reason is explanatory metadata: it does not select a business transition,
 change `completionReason` or synthesize an effect. Old reports may omit it.
+Only `self_recovered` carries `self_recovery_timing` in the same report object;
+other reasons omit timing or use null. A new worker requires a negotiated timing
+for self-recovery and preserves that capability in audit/retry context.
 
 The Task service validates the enum, a successful controlled scene-read reference,
 complete no-intervention audit and absence of pending delivery under the existing
 version/execution checks. From the tool ledger already loaded by hydration, it
 also checks factual contradictions without another database or remote read:
 
-- Cron self-recovery must cite actual output from the frozen original trace or
+- Self-recovery must cite actual execution output, even if its timing is unknown.
+  Cron self-recovery must cite output from the frozen original trace or
   physical transcript; indexes and later-run health cannot substitute for it.
 - Known recovery-time categories require diagnosis completion and original output
   event timestamps. A read timestamp is not a recovery timestamp. All cited
@@ -339,14 +344,14 @@ also checks factual contradictions without another database or remote read:
   unfounded-fault claim. Unrelated errors and free-text summaries are not used to
   infer that a fault occurred or that a policy applies.
 
-Missing or conflicting time evidence requires `self_recovered_time_unknown` only
+Missing or conflicting time evidence requires `self_recovery_timing=unknown` only
 when self-recovery itself is verified. Unknown recovery still follows the normal
 stage protocol. Policy applicability and same-fault recovery remain Agent judgments
 supported by the existing summary and evidence references. The transient bounds
 are neither persisted nor exposed in Task detail/bootstrap. Rejected reports do
 not commit a classification or change the workflow phase.
 
-The service stores `noRecoveryReason` in existing Task JSON in
+The service stores `noRecoveryReason` and `selfRecoveryTiming` in existing Task JSON in
 the same atomic transition. Stage reports retain the original reason in their
 existing artifacts. Callback contracts and database columns are unchanged.
 
@@ -356,14 +361,26 @@ existing artifacts. Callback contracts and database columns are unchanged.
 | `policy_allowed_degradation` | Full delivery is unmet, but the delivered result satisfies an explicitly accepted degraded standard. |
 | `policy_allowed_nonblocking` | The original business proceeds or is complete without lowering its requirements; a real peripheral or execution-quality issue is explicitly allowed to remain. |
 | `diagnosis_unfounded` | Evidence disproves the alleged fault, including normal completion/wait incorrectly diagnosed as failure. |
-| `self_recovered_before_diagnosis` | Verified self-recovery before diagnosis completion. |
-| `self_recovered_after_diagnosis_before_check` | Verified self-recovery after diagnosis completion and before this Task's first effective scene check. |
-| `self_recovered_during_check` | The first check still found the blocker; verified self-recovery occurred during subsequent checks. |
-| `self_recovered_time_unknown` | Self-recovery is verified, but its timing cannot be established. |
+| `self_recovered` | A required original business step actually failed or was blocked, then the original Bot autonomously corrected/retried it or used an effective alternative that removed the same blocker. |
+
+| Timing | Meaning |
+| --- | --- |
+| `before_diagnosis` | Recovery occurred at or before diagnosis completion. |
+| `after_diagnosis_before_check` | Recovery occurred after diagnosis completion and at or before the first effective check. |
+| `during_check` | The first effective check still found the blocker; recovery occurred afterwards. |
+| `unknown` | Recovery and its autonomous source are verified, but its timing cannot be established. |
 
 Policy reasons require an explicit applicable policy and supporting evidence in
-the existing summary. A real failure followed by recovery is not an unfounded
-diagnosis. A successful later Cron run does not prove that the original run
+the existing summary. A failed optional investigation with no business blocker
+is not self-recovery and must not be called unfounded merely because the business
+continued. The general nonblocking policy permits retaining optional probe
+failures, redundant reads or polling only when all currently required business
+steps have valid results, no business blocker remains, and correctness, data
+state and required human confirmation, approval and submission were preserved.
+Completion, inability to undo a write, or lack of repair capability alone is not
+a waiver. Missing materials or required approvals do not meet this policy.
+A real required-step failure followed by recovery is not an unfounded diagnosis.
+A successful later Cron run does not prove that the original run
 recovered. Missing evidence of recovery is not an unknown recovery timestamp.
 Automatic recovery preserves `request.diagnosed_at_ms` from the diagnosis event's
 `diagnosedAt`; `fault_at_ms` remains the original fault timestamp. Missing legacy
@@ -374,8 +391,16 @@ complete existing Task audit, before the displayed timeline is bounded. These
 are check times, not recovery-event times. The worker identifies the first read
 that actually covers the diagnosed fault; empty or unrelated reads are not an
 effective check. AIS retries and stage resumes do not reset that boundary.
-Offline analysis reads `config_json.noRecoveryReason`; historical omissions stay
-unclassified. Deploy the compatible backend before the worker package.
+For rolling upgrades the backend accepts the old four `self_recovered_*` reasons
+and atomically stores `self_recovered` with their corresponding timing. An older
+worker selecting the new main reason without sending timing is recorded as
+`unknown`; an explicitly supplied invalid or conflicting timing is rejected.
+A new worker talking to an old backend uses its advertised old reason enum and
+omits the unadvertised timing field. Detail reads normalize historical labels
+without rewriting Task JSON or archived reports. Historical omissions stay
+unclassified. Offline analysis reads both Task JSON fields and applies the same
+legacy mapping. Deploy the compatible backend before the worker package; offline
+DDL, dataset/view updates and report publication are separate delivery steps.
 
 ### Cron delivery identity
 

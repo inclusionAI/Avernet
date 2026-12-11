@@ -36,7 +36,7 @@ import { savedRecoveryHandbook } from "./handbook.js";
 import { hasAssessmentDelivery, ownerContinuationState } from "./owner-cooperation.js";
 import { recoveryTaskResult, validateRecoveryEvidenceReferences } from "./task-state.js";
 import { recoveryMessagePending, recoveryResult } from "./result.js";
-import { RECOVERY_NO_RECOVERY_REASONS } from "./task-contracts.js";
+import { RECOVERY_NO_RECOVERY_REASONS, RECOVERY_SELF_RECOVERY_TIMINGS } from "./task-contracts.js";
 import type { RecoveryAgentExecutor } from "./task-service.js";
 import type { RecoveryActionNotifier, RecoveryExecutionView, RecoveryTermination, SessionRecoveryTaskApi, SessionRecoveryAgentApi } from "./contracts.js";
 import type { RecoveryAssessment, RecoveryEffectConfigCheck, RecoveryEffectRecheckAck, RecoveryStoredTask, RecoveryTaskResult, RecoveryTaskStore, RecoveryJudgment, RecoveryPlan } from "./task-contracts.js";
@@ -397,7 +397,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
         evidence: bootstrapEvidence(business.evidence, trajectoryIndexReads, business.timeline),
       }, handbook: savedRecoveryHandbook(task),
       ...(!recheck && !task.simulation && task.level !== "debug" && task.interventionStatus === "none" && !recoveryMessagePending(task)
-        ? { noRecoveryReasons: RECOVERY_NO_RECOVERY_REASONS } : {}),
+        ? { noRecoveryReasons: RECOVERY_NO_RECOVERY_REASONS, selfRecoveryTimings: RECOVERY_SELF_RECOVERY_TIMINGS } : {}),
       timings: { heartbeatSeconds: 20, decisionPollSeconds: 20 }, blockedReasons: ["insufficient_evidence"], ownerCooperationProtocol: "session-recovery-owner/v1", ownerHandoffProtocol: "session-recovery-handoff/v1", ownerHandoffReasons: ["owner_material_needed"], planProtocol: {
         allowedOperations: recoveryActionOperations,
         operationScope: "所有 Agent 执行动作需在方案内提供参考 Engine 请求或结构化 operationScope: { operation, target? }。operation 必须取自 allowedOperations，不自行构造动作名；定时任务启用和禁用使用 cron.update，target 填定时任务ID，文件操作的 target 填绝对路径。合法动作名不代表目标支持该操作，实际接口与工具以 tools.engine 和 supportedActionTypes 为准。参数内容可调整，主要动作和对象不可更换。MCP 和用户 Skill 的全部变更交给 Owner，写入 owner_cooperation；无需 Agent 操作时 actions 用空数组。Owner 完成配合后再继续验证和重试。Cron 必须使用声明的接口工具。Shell 仅承载其余获批环境动作，不得绕过接口或变更 MCP／Skill；服务不解析完整 Shell 业务语义。",
@@ -708,6 +708,9 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     if (body.kind === "blocked" && body.reason === "mcp_permission_required") body = { ...body, kind: "owner_handoff", effect: "not_recovered" };
     if (body.phase !== task.phase) fail(409, "回报不对应当前阶段，请重新读取任务");
     if (body.handoff !== undefined && body.kind !== "owner_handoff") fail(422, "handoff 交接说明仅用于 Owner 转交");
+    if ((body.no_recovery_reason !== undefined || body.self_recovery_timing !== undefined) && body.kind !== "assessment") {
+      fail(422, "无需自愈分类仅在初评顶层或已恢复的 observation.judgment 中填写");
+    }
     if (task.simulation && !["assessment", "plan", "blocked", "release"].includes(String(body.kind))) fail(403, "仿真只接受拟议判断和方案，不接受执行或效果回报");
     if (body.kind === "release") {
       await this.release(task, true);
@@ -715,7 +718,8 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       if (task.simulation) await this.deps.business().assessSimulation(task.taskId, task.version,
         { decision: body.decision, summary: body.summary, evidence_ids: body.evidence_ids, ...(body.knowledge === undefined ? {} : { knowledge: body.knowledge }), ...(body.message === undefined ? {} : { message: body.message }) } as RecoverySimulationAssessment, body.final_summary, source);
       else await this.deps.business().assess(task.taskId, task.version, { decision: body.decision as RecoveryAssessment["decision"], summary: body.summary as string, evidence_ids: body.evidence_ids as string[],
-        ...(body.no_recovery_reason === undefined ? {} : { no_recovery_reason: body.no_recovery_reason as RecoveryAssessment["no_recovery_reason"] }) }, body.final_summary, source);
+        ...(body.no_recovery_reason === undefined ? {} : { no_recovery_reason: body.no_recovery_reason as RecoveryAssessment["no_recovery_reason"] }),
+        ...(body.self_recovery_timing === undefined ? {} : { self_recovery_timing: body.self_recovery_timing as RecoveryAssessment["self_recovery_timing"] }) }, body.final_summary, source);
     } else if (body.kind === "observation") {
       const judgment = body.judgment as RecoveryJudgment;
       if (!judgment || !["recovered", "not_recovered", "unknown"].includes(judgment.effect)

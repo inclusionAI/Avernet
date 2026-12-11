@@ -1,5 +1,5 @@
 import type { AgentToolCall } from "../../../repositories/repair/agent-tool-call-repository.js";
-import type { RecoveryNoRecoveryReason, RecoveryStoredTask } from "./task-contracts.js";
+import type { RecoveryNoRecoveryReason, RecoverySelfRecoveryTiming, RecoveryStoredTask } from "./task-contracts.js";
 import { SessionRecoveryError } from "./errors.js";
 import { cronJobId, cronRunSessionId } from "./session-identity.js";
 
@@ -125,7 +125,7 @@ export function noRecoveryReadFacts(calls: readonly ReadCall[]): NoRecoveryReadF
 
 function invalid(message: string): never { throw new SessionRecoveryError(422, "invalid_session_recovery", message); }
 /** Reject provable contradictions. Recovery, fault identity and policy applicability remain evidence-based Agent judgments. */
-export function validateNoRecoveryEvidence(task: RecoveryStoredTask, reason: RecoveryNoRecoveryReason, callIds: ReadonlySet<string>): void {
+export function validateNoRecoveryEvidence(task: RecoveryStoredTask, reason: RecoveryNoRecoveryReason, callIds: ReadonlySet<string>, timing?: RecoverySelfRecoveryTiming | null): void {
   const facts = task.noRecoveryReadFacts ?? [];
   const cited = facts.filter(fact => callIds.has(fact.callId));
   const request = task.request;
@@ -138,25 +138,27 @@ export function validateNoRecoveryEvidence(task: RecoveryStoredTask, reason: Rec
     && cited.some(fact => fact.failureTimesMs?.includes(request.fault_at_ms!) && (request.trace_id ? fact.traceId === request.trace_id : original(fact)))) {
     invalid("被指故障的原始回执明确失败，不能归为故障不成立；核实是否已自行恢复，或问题仍在且有明确策略允许不干预");
   }
-  if (!reason.startsWith("self_recovered_")) return;
+  if (reason !== "self_recovered") return;
   const relevant = cron ? facts.filter(original) : facts;
   const proofs = cited.filter(fact => fact.hasOutput && !fact.failedOutput && (!cron || original(fact)));
-  if (cron && !proofs.length) invalid("自行恢复必须引用原Cron故障轮次的实际输出；运行列表、后续轮次正常和仅有轨迹索引不能证明原轮次恢复");
-  if (reason === "self_recovered_time_unknown") return;
-  if (!positive(request.diagnosed_at_ms)) invalid("缺少诊断完成时间，不能划分恢复时间；恢复事实已确认时使用self_recovered_time_unknown，不能用故障或任务创建时间代替");
+  if (!proofs.length) invalid(cron
+    ? "自行恢复必须引用原Cron故障轮次的实际输出；运行列表、后续轮次正常和仅有轨迹索引不能证明原轮次恢复"
+    : "自行恢复必须引用原任务的实际执行输出；读取索引、输入或失败回执不能证明已经恢复");
+  if (timing === "unknown" || timing === undefined) return;
+  if (!positive(request.diagnosed_at_ms)) invalid("缺少诊断完成时间，不能划分恢复时间；恢复事实已确认时使用self_recovery_timing=unknown，不能用故障或任务创建时间代替");
   const timed = proofs.filter(fact => positive(fact.eventEndAtMs) && positive(fact.readAtMs) && fact.eventEndAtMs <= fact.readAtMs);
   const times = timed.map(fact => fact.eventEndAtMs!);
-  if (!times.length) invalid("恢复时间分段需要引用带原始事件时间的实际输出；读取时间不能代替恢复时间，仅时间无法确认时使用self_recovered_time_unknown");
-  if (reason === "self_recovered_before_diagnosis" && timed.every(fact => (fact.eventStartAtMs ?? fact.eventEndAtMs!) > request.diagnosed_at_ms!)) {
+  if (!times.length) invalid("恢复时间分段需要引用带原始事件时间的实际输出；读取时间不能代替恢复时间，仅时间无法确认时使用self_recovery_timing=unknown");
+  if (timing === "before_diagnosis" && timed.every(fact => (fact.eventStartAtMs ?? fact.eventEndAtMs!) > request.diagnosed_at_ms!)) {
     invalid("引用的原始输出均发生在诊断完成后，不能标成诊断完成前恢复；重新核对实际恢复事件");
   }
-  if (reason !== "self_recovered_before_diagnosis" && times.every(time => time <= request.diagnosed_at_ms!)) {
+  if (timing !== "before_diagnosis" && times.every(time => time <= request.diagnosed_at_ms!)) {
     invalid("引用的原始输出均早于或等于诊断完成时间，不能标成诊断后或检查期间恢复；不要将故障时间当作诊断完成时间");
   }
   // A nonempty original read is only a lower bound: it does not prove that it covered the fault.
   // Thus do not infer recovery or exact first-effective-check time from this bound.
   const reads = relevant.map(fact => fact.readAtMs).filter(positive);
-  if (reason === "self_recovered_during_check" && reads.length && times.every(time => time < Math.min(...reads))) {
+  if (timing === "during_check" && reads.length && times.every(time => time <= Math.min(...reads))) {
     invalid("原始输出早于本Task全部非空原现场读取，不能标成检查期间恢复；跨阶段和AIS重试不重置首次核查");
   }
 }
