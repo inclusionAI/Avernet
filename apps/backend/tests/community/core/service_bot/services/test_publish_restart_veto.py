@@ -143,7 +143,8 @@ async def test_published_partial_backup_passes_enabled_guard_without_failure_fie
     assert result['success'] is True
     build.upgrade_async.assert_awaited_once()
     assert ledger.get_latest_by_kind(1, 'restart', 'online').state == PublishOperationState.COMPLETED.value
-    assert record.status == PublishStatus.SUCCESS.value
+    # The record is parked in ONLINE_PUB while the restart workflow runs.
+    assert record.status == PublishStatus.ONLINE_PUB.value
     assert not record.ext.get('error_message')
     assert 'phase=prepared status=partial_success' in caplog.text
     assert 'phase=verify status=' not in caplog.text
@@ -176,7 +177,7 @@ async def test_published_nonblocking_failure_keeps_warning_until_completion(publ
     assert progress['phase'] == 'WAITING_READY'
     assert progress['warning']['code'] == 'backup_failed_continue'
     assert '数据丢失风险' in progress['warning']['message']
-    assert record.status == 'success'
+    assert record.status == 'online_pub'
     assert record.ext['unrelated'] == {'keep': True}
 
     svc.get_baas_publish_progress = Mock(return_value={'status': 'SUCCESS'})
@@ -185,6 +186,7 @@ async def test_published_nonblocking_failure_keeps_warning_until_completion(publ
     svc.refresh_publish_handle = Mock()
     completed = svc.sync_restart_progress(1).ext['aicoding']['restart']
     assert completed['status'] == 'SUCCEEDED'
+    assert record.status == 'success'
     assert completed['warning'] == progress['warning']
     assert resolve_published_status_ext(record, public=True)['aicoding']['restart']['warning'] == progress['warning']
     # An explicit new attempt does not inherit the preceding warning.
