@@ -88,7 +88,6 @@ if TYPE_CHECKING:
     from ..collaboration_runtime.service import DslProductRuntime
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
 from ...l6_products.collaboration_runtime.views import (
-    CollaborationRollout,
     CollaborationStageDetails,
 )
 
@@ -573,13 +572,19 @@ class ProductProfileService(ProductProfileServiceProtocol):
     @runtime_logged
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
-    ) -> list[ColletRollout | CollaborationRollout]:
+    ) -> list[ColletRollout]:
         if type(all_rollout) is not bool:
             raise Invalid("all_rollout must be a boolean")
         if self._platform_auto is not None and await self._platform_auto.is_pending(
             collet_id
         ):
-            return RolloutList([], 1, None, False)
+            return RolloutList(
+                [],
+                1,
+                None,
+                False,
+                execution_engine="collaboration_dsl_v1",
+            )
         if self._collaboration is not None and await self._collaboration.handles(
             "collet", collet_id
         ):

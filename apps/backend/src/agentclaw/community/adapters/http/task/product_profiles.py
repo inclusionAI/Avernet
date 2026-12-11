@@ -96,12 +96,15 @@ def collaboration_options(value):
 
 
 class CollaborationSelection(ProductRequest):
-    mode: Literal[
-        "CollabModeWorkflow",
-        "CollabModeReact",
-        "CollabModeHandOff",
-        "CollabModeOpen",
-    ] | None = Field(
+    mode: (
+        Literal[
+            "CollabModeWorkflow",
+            "CollabModeReact",
+            "CollabModeHandOff",
+            "CollabModeOpen",
+        ]
+        | None
+    ) = Field(
         default=None,
         description="Explicit standard collaboration-mode domain object name.",
     )
@@ -339,7 +342,14 @@ async def query_rollouts(
     result = await service.query_collet_rollout(collet_id, all_rollout)
     return envelope(
         {
-            "rollouts": [r.to_dict() for r in result],
+            "rollouts": [
+                (
+                    {**r.to_dict(), "execution_engine": result.execution_engine}
+                    if result.execution_engine == "collaboration_dsl_v1"
+                    else r.to_dict()
+                )
+                for r in result
+            ],
             "revision": result.revision,
             "current_rollout_id": result.current_rollout_id,
             "stopped": result.stopped,

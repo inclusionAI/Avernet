@@ -60,7 +60,7 @@ def test_original_urls_support_dsl_defaults_overrides_and_null_heads(client, run
             "name": "http-dsl",
             "stages": "",
             "collaboration": wire_dsl(
-                "multi_rollout(single(candidates=[\"bot-a\"]),max_rollout_num=2)"
+                'multi_rollout(single(candidates=["bot-a"]),max_rollout_num=2)'
             ),
         },
     )
@@ -79,7 +79,7 @@ def test_original_urls_support_dsl_defaults_overrides_and_null_heads(client, run
     body = response.json()["data"]
     assert body["current_rollout_id"] is None and len(body["rollouts"]) == 2
     assert "multi_rollout_control" not in body
-    root = body["rollouts"][0]["id"]
+    root = body["rollouts"][0]["rollout_id"]
     response = client.post(
         f"{BASE}/rollouts/{root}/interactive",
         json={

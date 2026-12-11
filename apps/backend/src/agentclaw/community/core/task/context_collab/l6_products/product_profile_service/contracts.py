@@ -32,7 +32,6 @@ from ..collaboration_dsl.options import CollaborationOptions
 from ..collaboration_dsl.definition import DslProductProfile
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
 from ...l6_products.collaboration_runtime.views import (
-    CollaborationRollout,
     CollaborationStageDetails,
 )
 
@@ -143,7 +142,7 @@ class ProductProfileServiceProtocol(Protocol):
     @abstractmethod
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
-    ) -> list[ColletRollout | CollaborationRollout]:
+    ) -> list[ColletRollout]:
         """Read within a trusted actor scope and the authoritative tenant/env.
 
         A deployment-network query entrypoint may bind a fixed system reader,
@@ -202,20 +201,22 @@ class ProductProfileConfigAdminProtocol(Protocol):
         ...
 
 
-class RolloutList(list[ColletRollout | CollaborationRollout]):
+class RolloutList(list[ColletRollout]):
     """List result with transport/control metadata, not extra domain fields."""
 
     def __init__(
         self,
-        values: list[ColletRollout | CollaborationRollout],
+        values: list[ColletRollout],
         revision: int,
         current_rollout_id: int | None,
         stopped: bool,
         *,
         multi_rollout_control: dict | None = None,
+        execution_engine: str = "legacy",
     ) -> None:
         super().__init__(values)
         self.revision = revision
         self.current_rollout_id = current_rollout_id
         self.stopped = stopped
         self.multi_rollout_control = multi_rollout_control
+        self.execution_engine = execution_engine

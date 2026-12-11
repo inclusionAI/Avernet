@@ -13,8 +13,11 @@ below applies when the final definition is config@1/@2; it is not a restriction
 on the explicit config@3 branch. [The internal adapter](../collaboration_runtime/README.md)
 owns frozen standard-mode/DSL expansion, Collet override/receipt rules, platform
 skill bindings and independent SQL storage. Query, interactive, review and Stage messages route by the actual
-Collet engine. DSL rollout lists have one current head per root and a null single
-current pointer; they never pretend to be legacy MultiRolloutControl.
+Collet engine. `query_collet_rollout` returns the same `ColletRollout`/
+`StageRollout` domain objects for either engine. A DSL `all_rollout=false` list has
+one current head per root and a null single current pointer; it never pretends to be
+legacy MultiRolloutControl. The list's `execution_engine` metadata identifies the
+wire result only and does not create a second rollout domain type.
 
 For the Todo product only, `mode="platform_auto"` commits a pending Collet and
 returns before assistant prediction. It requires a server-side named candidate
@@ -260,9 +263,11 @@ DDL, HTTP body or response-field change is required. See the
   independent first rollout/stage IDs, actual MethodBinding/relations, owner,
   frozen policy/graph, receipt and initial advance intent together. Network IO is
   never inside that transaction.
-- `query_collet_rollout` is read-only. Its list result carries technical `revision`,
-  `current_rollout_id` and `stopped` attributes; these are not domain fields.
-  HTTP returns those alongside `rollouts` in its Envelope data. The default
+- `query_collet_rollout` is read-only and returns `list[ColletRollout]`. Its list
+  result carries technical `revision`, `current_rollout_id`, `stopped` and
+  `execution_engine` attributes; these are not domain fields. The DSL runtime maps
+  persisted Task/attempt facts through the same staged `ColletRollout` shape. HTTP
+  returns the metadata alongside `rollouts` in its Envelope data. The default
   `all_rollout=true` returns history; `all_rollout=false` returns only the persisted
   current pointer, not the last/largest ID. The repository seam supports a focused
   current read (`get_current_collet`) so the relational implementation selects the

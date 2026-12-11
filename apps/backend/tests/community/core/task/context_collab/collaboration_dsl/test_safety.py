@@ -482,13 +482,14 @@ async def test_public_selection_accepts_modes_not_templates(runtime):
         with pytest.raises(Invalid, match="standard mode or DSL"):
             CollaborationOptions(selected, "todo")
     profile = await h.facade.create_product_profile(
-        "standard-react", "", collaboration=options("relay_central", {"max_rollout_num": 1})
+        "standard-react",
+        "",
+        collaboration=options("relay_central", {"max_rollout_num": 1}),
     )
     state = h.storage.read(
         (await h.facade.create_product_collet(profile.id, "goal")).id, h.actor
     )
     assert state.snapshot["definition"]["collaboration"]["mode"] == "CollabModeReact"
-
 
 
 @pytest.mark.asyncio
@@ -611,10 +612,12 @@ async def test_multi_root_heads_keep_root_order_across_successors(runtime):
     a2 = await redo(a1, "a2")
     await redo(d, "c1")
     result = await h.facade.query_collet_rollout(c.id, False)
-    values = [r.to_dict() for r in result]
-    assert values[0]["id"] == a2 and values[1]["id"] == b
-    assert [r["root_rollout_id"] for r in values] == [a, b, d]
-    assert [r["generation"] for r in values] == [2, 0, 1]
+    values = [r.rollout_id for r in result]
+    heads = h.storage.read(c.id, h.actor).heads()
+    assert values[0] == a2 and values[1] == b
+    assert [r["id"] for r in heads] == values
+    assert [r["root_rollout_id"] for r in heads] == [a, b, d]
+    assert [r["generation"] for r in heads] == [2, 0, 1]
     assert len(await h.facade.query_collet_rollout(c.id)) == 6
 
 

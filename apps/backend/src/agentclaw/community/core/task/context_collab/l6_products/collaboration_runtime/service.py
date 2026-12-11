@@ -25,7 +25,10 @@ from ...g1_secure_govern.candidate_scope import (
     snapshot_binding,
 )
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
+from ...l4_context_primitives.product_status import StatusEnum
 from ...l4_context_primitives.product_values import positive_id, text
+from ...l5_methods.collet_rollout import ColletRollout
+from ...l5_methods.stage_rollout import StageRollout
 from .program import (
     ENGINE,
     Program,
@@ -43,7 +46,6 @@ from .commands import (
     _active,
 )
 from .views import (
-    CollaborationRollout,
     CollaborationStageDetails,
 )
 from ..collaboration_dsl.definition import (
@@ -64,6 +66,33 @@ from ..product_profile_service.profile_config_yaml import decode_config
 from ..product_profile_service.stages_yaml import compile_stages
 from .settings import CollaborationSettings
 from .templates import TemplateRepository
+
+
+_ROLLOUT_STATUS = {
+    "CREATED": StatusEnum.CREATE,
+    "RUNNING": StatusEnum.RUNNING,
+    "SUCCEEDED": StatusEnum.ACCEPTANCE_SUCCEED,
+    "FAILED": StatusEnum.RUN_FAILED,
+    "CANCELLED": StatusEnum.ACCEPTANCE_FAILED,
+    "SUPERSEDED": StatusEnum.ACCEPTANCE_FAILED,
+    "BLOCKED": StatusEnum.REVIEWING,
+}
+_STAGE_STATUS = {
+    "CREATED": StatusEnum.CREATE,
+    "RUNNING": StatusEnum.RUNNING,
+    "AWAITING_REVIEW": StatusEnum.REVIEWING,
+    "SUCCEEDED": StatusEnum.ACCEPTANCE_SUCCEED,
+    "FAILED": StatusEnum.RUN_FAILED,
+    "SUPERSEDED": StatusEnum.ACCEPTANCE_FAILED,
+    "BLOCKED": StatusEnum.REVIEWING,
+}
+
+
+def _status(mapping, value):
+    result = mapping.get(value)
+    if result is None:
+        raise Invalid(f"unknown DSL rollout status: {value!r}")
+    return result
 
 
 class UnavailableCollaborationHost:
@@ -614,37 +643,54 @@ class DslProductRuntime:
         values = state.rollouts if all_rollout else state.heads()
         result = []
         for rollout in values:
-            stages = []
+            typed_stages = []
             for stage in state.stages:
-                if stage["rollout_id"] == rollout["id"]:
-                    task = state.tasks[stage["active_task_id"]]
-                    stages.append(
-                        {
-                            **stage,
-                            "task": task,
-                            "attempts": [
-                                d
-                                for d in state.dispatches.values()
-                                if d["task_id"] == task["task_id"]
-                            ],
-                        }
+                if stage["rollout_id"] != rollout["id"]:
+                    continue
+                task = state.tasks[stage["active_task_id"]]
+                attempts = [
+                    dispatch
+                    for dispatch in state.dispatches.values()
+                    if dispatch["task_id"] == task["task_id"]
+                ]
+                typed_stages.append(
+                    StageRollout(
+                        name=stage["name"],
+                        stage_rollout_id=stage["id"],
+                        status=_status(_STAGE_STATUS, stage["status"]),
+                        assignee_type=stage["assignee_type"],
+                        assignee_uuid=stage["assignee_uuid"],
+                        input=task["spec"]["objective"],
+                        session_id=stage["session_id"],
+                        artifacts=[],
+                        acceptances=[],
+                        error_msg=next(
+                            (
+                                attempt.get("error", "")
+                                for attempt in reversed(attempts)
+                                if attempt.get("error")
+                            ),
+                            "",
+                        ),
                     )
+                )
             result.append(
-                CollaborationRollout(
-                    canonical(
-                        {
-                            **rollout,
-                            "schema": "context-collab/rollout@2",
-                            "execution_engine": ENGINE,
-                            "stages": stages,
-                        }
-                    )
+                ColletRollout(
+                    collet_id=collet_id,
+                    rollout_id=rollout["id"],
+                    stages=typed_stages,
+                    content=rollout["content"],
+                    status=_status(_ROLLOUT_STATUS, rollout["status"]),
                 )
             )
         if len(canonical([r.to_dict() for r in result]).encode()) > 8 * 1024 * 1024:
             raise Invalid("complete DSL result exceeds response budget")
         return RolloutList(
-            result, state.collet["revision"], None, state.collet["stopped"]
+            result,
+            state.collet["revision"],
+            None,
+            state.collet["stopped"],
+            execution_engine=ENGINE,
         )
 
     @runtime_logged

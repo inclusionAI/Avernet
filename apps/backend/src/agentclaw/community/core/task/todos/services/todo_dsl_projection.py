@@ -1,9 +1,15 @@
-"""Todo projections of DSL multi-root facts; never synthesize a legacy focus."""
+"""Project the single public Product rollout view for platform-auto Todos."""
 
 from dataclasses import replace
 
-from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.views import (
-    CollaborationRollout,
+from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    StatusEnum,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
+    ColletRollout,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
+    StageRollout,
 )
 from agentclaw.community.core.task.todos.errors import TodoNotFoundError
 from agentclaw.community.core.task.todos.models import TodoStatus
@@ -18,44 +24,62 @@ from agentclaw.community.core.task.todos.progress_models import (
 )
 
 STATUS = {
-    "CREATED": S.NOT_STARTED,
-    "RUNNING": S.IN_PROGRESS,
-    "SUCCEEDED": S.COMPLETED,
-    "FAILED": S.INTERRUPTED,
-    "CANCELLED": S.CANCELLED,
-    "SUPERSEDED": S.CANCELLED,
-    "BLOCKED": S.PENDING_ACTION,
-    "AWAITING_REVIEW": S.REVIEWING,
+    StatusEnum.CREATE: S.NOT_STARTED,
+    StatusEnum.RUNNING: S.IN_PROGRESS,
+    StatusEnum.RUN_FINISHED: S.PENDING_ACTION,
+    StatusEnum.REVIEWING: S.REVIEWING,
+    StatusEnum.RUN_FAILED: S.INTERRUPTED,
+    StatusEnum.ACCEPTANCE_SUCCEED: S.COMPLETED,
+    StatusEnum.ACCEPTANCE_FAILED: S.PENDING_ACTION,
 }
 
 
 def dsl_heads(raw):
-    if not isinstance(raw, list) or any(
-        not isinstance(v, CollaborationRollout) for v in raw
-    ):
-        raise ValueError("Todo platform_auto requires DSL rollout facts")
-    values = [v.to_dict() for v in raw]
-    predecessors = {
-        v["predecessor_id"] for v in values if v["predecessor_id"] is not None
-    }
-    return [v for v in values if v["id"] not in predecessors]
+    if not isinstance(raw, list) or any(type(v) is not ColletRollout for v in raw):
+        raise ValueError("Todo platform_auto requires Product rollout facts")
+    # query_collet_rollout(False) already returns one head per DSL root.
+    return list(raw)
+
+
+def _stage_outputs(stage: StageRollout) -> tuple[TodoProgressOutput, ...]:
+    outputs = []
+    for artifact in stage.artifacts:
+        content = getattr(artifact, "content", None)
+        summary = ""
+        if hasattr(content, "text"):
+            summary = content.text
+        elif hasattr(content, "link"):
+            summary = content.link
+        elif hasattr(content, "file_name"):
+            summary = content.file_name
+        outputs.append(
+            TodoProgressOutput(
+                None,
+                str(getattr(artifact, "type", "artifact")),
+                str(getattr(artifact, "name", "")) or "产物",
+                summary,
+            )
+        )
+    return tuple(outputs)
 
 
 def dsl_todo_status(raw):
     heads = dsl_heads(raw)
     if not heads:
         return None  # pending decision is not execution completion
-    statuses = {h["status"] for h in heads}
-    if statuses == {"SUCCEEDED"}:
+    statuses = {head.status for head in heads}
+    if statuses == {StatusEnum.ACCEPTANCE_SUCCEED}:
         return TodoStatus.COMPLETED
-    if statuses <= {"CANCELLED", "SUPERSEDED"}:
+    if raw.stopped and statuses <= {StatusEnum.ACCEPTANCE_FAILED}:
         return TodoStatus.CANCELLED
-    stages = [s for h in heads for s in h["stages"]]
-    if any(s["status"] in {"AWAITING_REVIEW", "BLOCKED"} for s in stages):
+    stages = [stage for head in heads for stage in head.stages]
+    if any(stage.status is StatusEnum.REVIEWING for stage in stages):
         return TodoStatus.PENDING_ACTION
-    if statuses <= {"SUCCEEDED", "FAILED", "CANCELLED", "SUPERSEDED"}:
-        return TodoStatus.INTERRUPTED
-    if "BLOCKED" in statuses:
+    if statuses <= {
+        StatusEnum.ACCEPTANCE_SUCCEED,
+        StatusEnum.RUN_FAILED,
+        StatusEnum.ACCEPTANCE_FAILED,
+    }:
         return TodoStatus.INTERRUPTED
     return TodoStatus.IN_PROGRESS
 
@@ -64,39 +88,26 @@ async def dsl_progress(todo, raw, expanded_code, products, limit):
     heads = dsl_heads(raw)
     projected, selected = [], None
     for head in heads:
-        for stage in head["stages"]:
-            task = stage["task"]
-            code = f"dsl:{stage['id']}"
-            spec = task["spec"]
-            participants = spec.get("participants", [])
-            outputs = tuple(
-                TodoProgressOutput(
-                    str(a.get("artifact_id", "")) or None,
-                    str(a.get("type", "artifact")),
-                    str(a.get("name", "产物")),
-                    "",
-                )
-                for a in task.get("artifacts", [])
-                if type(a) is dict
-            )
+        for stage in head.stages:
+            code = f"dsl:{stage.stage_rollout_id}"
             item = TodoStageProgress(
                 stage_instance_id=code,
                 code=code,
-                name=stage["name"],
+                name=stage.name,
                 order=len(projected),
-                kind=spec["stage_mode"],
-                status=STATUS[stage["status"]],
+                kind=stage.assignee_type,
+                status=STATUS.get(stage.status),
                 owner_user_id=todo.owner_id,
                 owner_user_name=todo.owner_name,
-                executor_subject_id=", ".join(participants),
-                executor_subject_name=", ".join(participants),
-                summary=spec["objective"],
+                executor_subject_id=stage.assignee_uuid,
+                executor_subject_name=stage.assignee_uuid,
+                summary=stage.input,
                 current_step=None,
-                outputs=outputs,
-                stage_rollout_id=stage["id"],
-                attempt_count=len(stage.get("attempts", [])),
+                outputs=_stage_outputs(stage),
+                stage_rollout_id=stage.stage_rollout_id,
+                attempt_count=0,
                 blocker=TodoProgressBlocker("等待人工审核或依赖恢复", None, None)
-                if stage["status"] in {"AWAITING_REVIEW", "BLOCKED"}
+                if stage.status is StatusEnum.REVIEWING
                 else None,
             )
             projected.append(item)
