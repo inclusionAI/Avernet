@@ -105,3 +105,41 @@ it("cannot re-stamp pre-feedback evidence with a new watermark", async () => {
   (f.call.result as Record<string, unknown>).recorded_at_ms = 101;
   await expect(bindAssessmentReview(f.task, f.body, f.get)).resolves.toHaveProperty("reviewWatermark");
 });
+
+
+it.each(["session_read", "trajectory_read", "runtime_inspect", "logs_search"])("cannot re-stamp old evidence after a newer %s read", async toolName => {
+  const f = await recorded();
+  const latest = { ...f.call, callId: "latest", toolName };
+  f.task.evidence.push({ ...f.task.evidence[0], evidence_id: "latest-evidence", tool_call_id: "latest", source: toolName });
+  f.task.timeline.push({ event_id: "latest", kind: "operation", actor: "agent", at_ms: 3, summary: "current remote read",
+    payload: { raw_tool_call_id: "latest", status: "succeeded" } });
+  const get = async (id: string) => id === "latest" ? latest : f.call;
+  expect(currentAssessmentReviews(f.task)).toEqual([]);
+  await expect(bindAssessmentReview(f.task, f.body, get)).rejects.toThrow("最新现场");
+  f.body.evidenceToolCallIds.push("latest");
+  await expect(bindAssessmentReview(f.task, f.body, get)).rejects.toThrow("最新现场"); // A supporting list alone is not a checked finding.
+  f.body.assessmentReview.checks[0].evidenceToolCallIds.push("latest");
+  const payload = await bindAssessmentReview(f.task, f.body, get);
+  f.task.timeline.push({ event_id: "new-review", kind: "observation", actor: "agent", at_ms: 4, summary: "current finding", payload });
+  expect(currentAssessmentReviews(f.task).map(item => item.reviewId)).toEqual(["new-review"]);
+  f.task.evidence.push({ ...f.task.evidence[0], evidence_id: "r3", tool_call_id: "r3", source: toolName });
+  f.task.timeline.push({ event_id: "r3", kind: "operation", actor: "agent", at_ms: 5, summary: "concurrent read", payload: { tool_call_id: "r3", status: "succeeded" } });
+  expect(currentAssessmentReviews(f.task)).toEqual([]);
+  await expect(bindAssessmentReview(f.task, f.body, get)).rejects.toThrow("最新现场");
+});
+
+it("binds the latest read without requiring over twenty historical pages or unrelated activity", async () => {
+  const f = fixture();
+  for (let n = 0; n < 25; n++) {
+    f.task.evidence.push({ ...f.task.evidence[0], evidence_id: `page-evidence-${n}`, tool_call_id: `page-${n}` });
+    f.task.timeline.push({ event_id: `page-${n}`, kind: "operation", actor: "agent", at_ms: n + 2, summary: "page read",
+      payload: { tool_call_id: `page-${n}`, status: "succeeded" } });
+  }
+  f.task.timeline.push({ event_id: "heartbeat", kind: "execution", actor: "service", at_ms: 30, summary: "heartbeat", payload: {} });
+  f.task.evidence.push({ ...f.task.evidence[0], evidence_id: "knowledge", tool_call_id: "knowledge", source: "knowledge_read" });
+  f.task.timeline.push({ event_id: "knowledge", kind: "operation", actor: "agent", at_ms: 31, summary: "handbook", payload: { tool_call_id: "knowledge", status: "succeeded" } });
+  f.body.evidenceToolCallIds.push("page-24");
+  f.body.assessmentReview.basis = "non_intervention";
+  Object.assign(f.body.assessmentReview, { policy: { condition: "当前仍按用户要求等待确认", evidenceToolCallIds: ["page-24"] } });
+  await expect(bindAssessmentReview(f.task, f.body, async id => ({ ...f.call, callId: id }))).resolves.toHaveProperty("reviewWatermark");
+});
