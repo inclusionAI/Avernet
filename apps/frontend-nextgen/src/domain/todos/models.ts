@@ -244,6 +244,10 @@ export interface TodoRecord {
   templateVersionId?: string;
   templateName?: string;
   status: TodoStatus;
+  /** Backend pending_action_kind: why the Todo waits for an explicit Human action. */
+  pendingActionKind?: string;
+  /** Backend state_reason: human-readable explanation of the current waiting state. */
+  stateReason?: string;
   collabContextId?: string;
   sourceType?: TodoSourceType;
   sourceImportMode?: TodoSourceImportMode;

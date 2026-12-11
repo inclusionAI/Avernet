@@ -32,6 +32,51 @@ export const TODO_STATUS_CLASS: Record<TodoStatus, string> = {
   cancelled: 'border-border bg-muted text-muted-foreground',
 };
 
+/**
+ * 待办等待人工动作的细分原因文案。
+ *
+ * 后端当前枚举为 planned_human_stage / blocked;需求补充了
+ * requirement_confirmation,这里按开放字符串做可回退映射,不新增 TodoStatus。
+ */
+export const TODO_PENDING_ACTION_KIND_LABEL: Record<string, string> = {
+  planned_human_stage: '等待人工处理',
+  blocked: '待解除阻塞',
+  requirement_confirmation: '需求确认中',
+};
+
+/**
+ * 解析待办状态展示文案:仅 pending_action 且命中细分原因时改用细分文案,
+ * 未知 kind 回退 state_reason,再回退既有状态文案。
+ */
+export function resolveTodoStatusLabel(
+  status: TodoStatus,
+  pendingActionKind?: string,
+  stateReason?: string,
+): string {
+  if (status === 'pending_action') {
+    const kindLabel = pendingActionKind
+      ? TODO_PENDING_ACTION_KIND_LABEL[pendingActionKind]
+      : undefined;
+    if (kindLabel) return kindLabel;
+    const reason = stateReason?.trim();
+    if (reason) return reason;
+  }
+  return TODO_STATUS_LABEL[status];
+}
+
+/**
+ * 解析待办「细分原因」次要信息:state_reason 直显优先,否则 kind 映射,皆空返回空串。
+ */
+export function resolveTodoStateReason(
+  pendingActionKind?: string,
+  stateReason?: string,
+): string {
+  const reason = stateReason?.trim();
+  if (reason) return reason;
+  if (pendingActionKind) return TODO_PENDING_ACTION_KIND_LABEL[pendingActionKind] ?? '';
+  return '';
+}
+
 const PRODUCT_TODO_INTERACTION_STATUSES = new Set<TodoStatus>([
   'in_progress',
   'pending_action',

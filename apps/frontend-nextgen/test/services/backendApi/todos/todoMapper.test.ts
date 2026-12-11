@@ -77,6 +77,29 @@ describe('mapTodoDto Dima import mode contract', () => {
   });
 });
 
+describe('mapTodoDto pending action detail contract', () => {
+  const base = { todo_id: 'todo-1', status: 'pending_action' } as const;
+
+  it('maps backend pending_action_kind and state_reason into the domain record', () => {
+    expect(
+      mapTodoDto({
+        ...base,
+        pending_action_kind: 'planned_human_stage',
+        state_reason: '等待发起人确认',
+      }),
+    ).toMatchObject({
+      pendingActionKind: 'planned_human_stage',
+      stateReason: '等待发起人确认',
+    });
+  });
+
+  it('keeps absent pending action detail fields undefined', () => {
+    const mapped = mapTodoDto(base);
+    expect(mapped.pendingActionKind).toBeUndefined();
+    expect(mapped.stateReason).toBeUndefined();
+  });
+});
+
 const stage = {
   stage_instance_id: 'stage-1',
   stage: 'stage-1',

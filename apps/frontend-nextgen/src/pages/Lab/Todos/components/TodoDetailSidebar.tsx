@@ -1,6 +1,10 @@
 import { Badge } from '@/components/ui';
 import type { TodoRecord } from '@/domain/todos/models';
-import { TODO_STATUS_CLASS, TODO_STATUS_LABEL } from '@/domain/todos/status';
+import {
+  TODO_STATUS_CLASS,
+  resolveTodoStateReason,
+  resolveTodoStatusLabel,
+} from '@/domain/todos/status';
 import { cn } from '@/utils/cn';
 import { TodoDetailItem } from './TodoDetailPrimitives';
 
@@ -46,6 +50,7 @@ export function TodoDetailSidebar({ todo, currentSpaceName }: TodoDetailSidebarP
     ? todo.templateName || todo.templateId
     : todo.botName || todo.botId;
   const participantNames = sourceParticipantNames(todo);
+  const stateReason = resolveTodoStateReason(todo.pendingActionKind, todo.stateReason);
 
   return (
     <aside className="w-full shrink-0 lg:w-64" aria-label="待办详情">
@@ -56,10 +61,11 @@ export function TodoDetailSidebar({ todo, currentSpaceName }: TodoDetailSidebarP
             label="状态"
             value={
               <Badge className={cn('border-0 px-1.5 py-0.5 text-[10px]', TODO_STATUS_CLASS[todo.status])}>
-                {TODO_STATUS_LABEL[todo.status]}
+                {resolveTodoStatusLabel(todo.status, todo.pendingActionKind, todo.stateReason)}
               </Badge>
             }
           />
+          {stateReason ? <TodoDetailItem label="细分原因" value={stateReason} /> : null}
           <TodoDetailItem label="执行方" value={executorName} />
           <TodoDetailItem label="负责人" value={todo.ownerName || todo.ownerId || '—'} />
           {participantNames.length > 0 ? (

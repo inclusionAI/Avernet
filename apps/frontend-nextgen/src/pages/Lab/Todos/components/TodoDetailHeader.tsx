@@ -1,6 +1,6 @@
 import { Badge, Button } from '@/components/ui';
 import type { TodoRecord } from '@/domain/todos/models';
-import { TODO_STATUS_CLASS, TODO_STATUS_LABEL } from '@/domain/todos/status';
+import { TODO_STATUS_CLASS, resolveTodoStatusLabel } from '@/domain/todos/status';
 import { cn } from '@/utils/cn';
 import { history } from '@umijs/max';
 import { ArrowLeft } from 'lucide-react';
@@ -23,7 +23,7 @@ export function TodoDetailHeader({ todo, returnSearch = '' }: { todo: TodoRecord
           {todo.title}
         </h1>
         <Badge className={cn("shrink-0 border-0 px-2 py-0.5 text-xs", TODO_STATUS_CLASS[todo.status])}>
-          {TODO_STATUS_LABEL[todo.status]}
+          {resolveTodoStatusLabel(todo.status, todo.pendingActionKind, todo.stateReason)}
         </Badge>
       </div>
     </header>
