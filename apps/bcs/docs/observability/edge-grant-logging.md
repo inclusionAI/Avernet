@@ -122,5 +122,5 @@ Provider authentication and application-result logging live in
 [`bcs-app-directed-edge`](../../crates/application/v1/bcs-app-directed-edge/CONTEXT.md).
 Core validation and SQL stores remain behind their respective contracts;
 bootstrap alone selects the implementations. Missing/forged diagnostic context
-cannot change Provider authentication, environment or relation state. This
-refactor adds no SQL or identity lookups and does not change transaction plans.
+cannot change Provider authentication, environment or relation state. Diagnostic
+attribution adds no SQL or identity lookups and does not change transaction plans.

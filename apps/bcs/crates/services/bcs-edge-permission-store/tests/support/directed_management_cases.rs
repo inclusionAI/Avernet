@@ -1,7 +1,8 @@
 //! Relationship-only contracts shared by SQLite and the full-chain MySQL gate.
 use std::sync::Arc;
 use bcs_db_api::{DbPlugin, DbSqlFlavor, DbStatement, DbValue};
-use bcs_edge_permission_store::DbDirectedEdgeStore;
+use bcs_edge_permission_store::{DbDirectedEdgeStore, DbEdgeGrantStore};
+use bcs_service_api::port::repo::EdgeGrantRepoPort;
 use bcs_service_api::{ServiceError, port::repo::directed_edge::DirectedEdgeRepoPort, types::directed_edge::*};
 
 const ENV: &str = "directed-history";
@@ -127,4 +128,7 @@ pub async fn verify(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) {
     store.execute(&ab, DirectedEdgeAction::Revoke).await.unwrap();
     assert_eq!(store.execute(&ab, DirectedEdgeAction::Get).await.unwrap().state, DirectedEdgeState::Revoked);
     assert_eq!(format!("{:?}", db.query(DbStatement::with_params(other_sql, vec![ENV.into(), custom.into()])).await.unwrap()), other);
+    // Pin the intentional distinction: default relationship false is not a
+    // promise of runtime denial under the unchanged all-grant authorization port.
+    assert!(DbEdgeGrantStore::new(db, flavor).is_authorized(A, B, ENV).await);
 }

@@ -13,8 +13,8 @@ Request/trace IDs are diagnostic scope data, not required business operands.
 Ambient subjects cannot authenticate a caller: the application clears ambient
 attribution, authenticates the credential, and scopes the verified subject only
 around the Core call. Failed authentication never reaches the repository and
-logs no asserted Provider identity. The new in-workspace Rust request types no
-longer contain log-only fields; REST URLs, authentication and responses are unchanged.
+logs no asserted Provider identity. Business request types contain only explicit
+authentication and relationship operands, never log-only fields.
 
 Tests in `tests/conformance_directed.rs` exercise real Provider authentication and Core
 validation with a recording repo, including forged ambient identity and secret
