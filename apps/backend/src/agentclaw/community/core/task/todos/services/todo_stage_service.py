@@ -44,7 +44,6 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     ProductProfileServiceProtocol,
 )
 from agentclaw.community.core.task.todos.errors import (
-from agentclaw.community.core.task.todos.errors import (
     TodoCancelForbiddenError,
     TodoProductRuntimeStopError,
     TodoStateConflictError,
@@ -249,8 +248,12 @@ class TodoStageService(TodoStageServiceProtocol):
         env: str | None = None,
     ) -> TodoRecord:
         """Cancel a Todo, stopping a bound Product runtime before persisting."""
-        todo = self._repository.get_todo(todo_id=todo_id)
-        self._require_cancel_operator(todo, actor_id=actor_id, env=env)
+        todo = await asyncio.to_thread(
+            self._load_cancel_target,
+            todo_id=todo_id,
+            actor_id=actor_id,
+            env=env,
+        )
         if todo.status is TodoStatus.COMPLETED:
             raise TodoStateConflictError("Completed Todos cannot be cancelled")
         if todo.status is TodoStatus.CANCELLED:
@@ -258,15 +261,19 @@ class TodoStageService(TodoStageServiceProtocol):
             return todo
         if todo.product_collet_id is not None:
             if not await self._stop_product_runtime(todo=todo, actor_id=actor_id):
-                raise TodoStateConflictError(
-                    "Product runtime did not confirm shutdown"
-                )
+                raise TodoStateConflictError("Product runtime did not confirm shutdown")
         try:
-            return self._repository.cancel_todo(todo_id=todo_id, reason=reason)
+            return await asyncio.to_thread(
+                self._repository.cancel_todo,
+                todo_id=todo_id,
+                reason=reason,
+            )
         except TodoStateConflictError:
             # A concurrent retry may have persisted the same terminal state
             # after our pre-read. Return that state instead of conflicting.
-            current = self._repository.get_todo(todo_id=todo_id)
+            current = await asyncio.to_thread(
+                self._repository.get_todo, todo_id=todo_id
+            )
             if current.status is TodoStatus.CANCELLED:
                 return current
             raise
@@ -289,6 +296,13 @@ class TodoStageService(TodoStageServiceProtocol):
                 "Todo cancellation requires its owner or a Space admin"
             )
 
+    def _load_cancel_target(
+        self, *, todo_id: str, actor_id: str, env: str | None
+    ) -> TodoRecord:
+        todo = self._repository.get_todo(todo_id=todo_id)
+        self._require_cancel_operator(todo, actor_id=actor_id, env=env)
+        return todo
+
     def mark_cancelled(
         self,
         *,
@@ -300,9 +314,7 @@ class TodoStageService(TodoStageServiceProtocol):
         del env
         return self._repository.cancel_todo(todo_id=todo_id, reason=reason)
 
-    async def _stop_product_runtime(
-        self, *, todo: TodoRecord, actor_id: str
-    ) -> bool:
+    async def _stop_product_runtime(self, *, todo: TodoRecord, actor_id: str) -> bool:
         """Ask the bound Product runtime to stop; never mutates local state.
 
         The stable request id makes repeated cancellation idempotent at the
@@ -325,9 +337,7 @@ class TodoStageService(TodoStageServiceProtocol):
             # Preserve protocol/permission semantics (e.g. stale rollout 409).
             raise
         except TimeoutError as exc:
-            raise TodoProductRuntimeStopError(
-                "Product runtime stop timed out"
-            ) from exc
+            raise TodoProductRuntimeStopError("Product runtime stop timed out") from exc
         except Exception as exc:  # noqa: BLE001 - runtime transport boundary
             raise TodoProductRuntimeStopError(
                 "Product runtime state is unavailable"
@@ -370,9 +380,7 @@ class TodoStageService(TodoStageServiceProtocol):
             # Preserve protocol/permission semantics (e.g. stale rollout 409).
             raise
         except TimeoutError as exc:
-            raise TodoProductRuntimeStopError(
-                "Product runtime stop timed out"
-            ) from exc
+            raise TodoProductRuntimeStopError("Product runtime stop timed out") from exc
         except Exception as exc:  # noqa: BLE001 - runtime transport boundary
             raise TodoProductRuntimeStopError(
                 "Product runtime stop request failed"
