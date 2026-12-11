@@ -110,10 +110,24 @@ describe("classification checks use the original event instead of current health
     expect(() => validate(value, "diagnosis_unfounded", "failure")).not.toThrow();
     expect(() => validate(value, "policy_allowed_nonblocking", "failure")).not.toThrow();
   });
+  it("merges full and sliced reads without treating missing failure metadata as success", () => {
+    const calls = trajectory("failure", 150);
+    calls[1].result = { recorded_at_ms: 300, found: true, content: '{"status":"error","output":"missing data"}' };
+    calls.push(read("slice", { trace_id: "original", observation_id: "failure", field: "output", content_offset: 1 }, {
+      recorded_at_ms: 310, found: true, content: '"status":', next_content_offset: 10,
+    }));
+    const value = task(noRecoveryReadFacts(calls)); value.request.fault_at_ms = 150;
+    expect(() => validate(value, "policy_excluded", "failure", "slice")).not.toThrow();
+    expect(() => validate(value, "diagnosis_unfounded", "slice")).toThrow("明确失败");
+    expect(() => validate(value, "self_recovered_time_unknown", "slice")).toThrow("原Cron故障轮次");
+    calls.push(...trajectory("recovered", 250));
+    value.noRecoveryReadFacts = noRecoveryReadFacts(calls);
+    expect(() => validate(value, "self_recovered_after_diagnosis_before_check", "slice", "recovered")).not.toThrow();
+  });
   it("scopes OC Cron output to its frozen physical transcript", () => {
     const calls: Call[] = ["original-session", "later-session"].map((session_id, index) => ({
       callId: `session-${index}`, toolName: "session_read", status: "succeeded", isWrite: false, request: {},
-      result: { session_id, recorded_at_ms: 300, messages: [{ record: { timestamp: 180,
+      result: { session_id, recorded_at_ms: 300, messages: [{ line_no: 1, record: { timestamp: 180,
         message: { role: "toolResult", content: [{ type: "text", text: '{"status":"error"}' }] } } }] },
     }));
     const value = task(noRecoveryReadFacts(calls));

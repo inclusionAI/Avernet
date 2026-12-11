@@ -486,14 +486,14 @@ async function noInterventionScene(reason?: string, timing?: string) {
   if (reason?.startsWith("self_recovered")) task = (await tasks.update(task.taskId, task.version, value => ({ ...value,
     version: value.version + 1, request: { ...value.request, diagnosed_at_ms: diagnosedAt } })))!;
   const output = (at: number, failed = false) => ({ status: "success" as const, exitCode: 0, stderr: "", durationMs: 1,
-    stdout: JSON.stringify({ session_id: "original", messages: [{ line_no: 1, record: { type: "message",
+    stdout: JSON.stringify({ session_id: "original", messages: [{ line_no: 1, record: { id: `native-${at}`, type: "message",
       timestamp: new Date(at).toISOString(), message: { role: "toolResult", content: [{ type: "text", text: JSON.stringify({ exit_code: failed ? 1 : 0 }) }] } } }], next_line: 2 }) });
   vi.mocked(runtime.executeShell).mockResolvedValue(output(period === "before_diagnosis" ? diagnosedAt - 100 : diagnosedAt + 100,
     period === "during_check"));
   let receipt = await agent.sessionRead(task, { clientRequestId: "reason-scene", purpose: "核实原故障和后续进展", from_line: 1 });
   if (period === "during_check") {
-    const recoveredAt = Date.now();
     await new Promise(resolve => setTimeout(resolve, 10));
+    const recoveredAt = Date.now();
     vi.mocked(runtime.executeShell).mockResolvedValue(output(recoveredAt));
     receipt = await agent.sessionRead((await tasks.find(task.taskId))!, { clientRequestId: "reason-recovered", purpose: "验证原失败步骤已成功", from_line: 1 });
   }
@@ -531,6 +531,24 @@ it.each(Object.keys(RECOVERY_NO_RECOVERY_REASONS) as Array<keyof typeof RECOVERY
     expect(await service.detail(task.taskId, actor)).toMatchObject({ noRecoveryReason: reason });
     expect(runtime.sendMessage).not.toHaveBeenCalled();
   });
+
+it("keeps recovered effect without inventing a source classification or retaining an old one", async () => {
+  let { task, evidenceIds } = await noInterventionScene();
+  await agent.report(task, { kind: "assessment", phase: "assess", decision: "observe", summary: "核实原任务恢复事实及来源", evidence_ids: evidenceIds });
+  task = (await tasks.find(task.taskId))!;
+  task = (await tasks.update(task.taskId, task.version, value => ({ ...value, version: value.version + 1,
+    noRecoveryReason: "self_recovered", selfRecoveryTiming: "before_diagnosis" })))!;
+  await agent.report(task, { kind: "observation", phase: "observe", judgment: {
+    delivery: "unconfirmed", response: "none", effect: "recovered", evidence_ids: evidenceIds,
+    summary: "原任务实际交付已核实，来源不足以支持五种无需干预分类，不捏造自主恢复。",
+  } });
+  const saved = (await tasks.find(task.taskId))!;
+  expect(saved).toMatchObject({ status: "completed", judgment: { effect: "recovered" } });
+  expect(saved).not.toHaveProperty("noRecoveryReason");
+  expect(saved).not.toHaveProperty("selfRecoveryTiming");
+  expect(saved.judgment).not.toHaveProperty("no_recovery_reason");
+  expect(runtime.sendMessage).not.toHaveBeenCalled();
+});
 
 it.each(Object.keys(RECOVERY_SELF_RECOVERY_TIMINGS))("persists independent recovery period %s in an assessment", async timing => {
   const { task, evidenceIds } = await noInterventionScene("self_recovered", timing);

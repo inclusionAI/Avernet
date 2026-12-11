@@ -321,7 +321,7 @@ map of four recovery periods. Workers add optional
 `no_recovery_reason` to an `assessment/decision=no_recovery_needed` report or
 inside a recovered `observation.judgment` when there has been no intervention.
 The reason is explanatory metadata: it does not select a business transition,
-change `completionReason` or synthesize an effect. Old reports may omit it.
+change `completionReason` or synthesize an effect. Old reports may omit it. A recovered observation without this Task's intervention may also omit both classification fields when recovery is verified but none of the five reasons has sufficient evidence (for example, an earlier Task intervened or the recovery source is unknown). It preserves the recovered effect and explains the gap in existing summary/evidence; it does not permit an assessment/no-recovery-needed report to omit a negotiated reason. Explicit null is not omission. An unclassified observation clears any stale classification in Task JSON.
 Only `self_recovered` carries `self_recovery_timing` in the same report object;
 other reasons omit timing or use null. A new worker requires a negotiated timing
 for self-recovery and preserves that capability in audit/retry context.
@@ -340,9 +340,22 @@ also checks factual contradictions without another database or remote read:
 - Task-wide nonempty original reads provide a lower bound, not proof of effective
   fault coverage. Outputs predating every such read cannot support during-check
   recovery; retries do not reset the bound. This does not infer business success.
-- A cited structured failure at the exact frozen fault event contradicts an
-  unfounded-fault claim. Unrelated errors and free-text summaries are not used to
-  infer that a fault occurred or that a policy applies.
+- A structured failure at the exact frozen fault locator in the original scene
+  contradicts an unfounded-fault claim even when that read was not cited. Native
+  record/observation identity disambiguates events; native event and transcript
+  envelope clocks are retained separately. Nearby timestamps, ambiguous events
+  and explicit foreign sessions are not associated with the fault. Unrelated
+  errors and free-text summaries do not establish that a fault occurred or a
+  policy applies.
+- Original physical identity reuses the binding already used by session reads.
+  Optional request session/trace IDs remain optional for ordinary reads; explicit
+  identity conflicts cannot prove recovery. TE Cron requires the original trace:
+  a shared session ID cannot identify the original run.
+- Repeated and partial reads of the same event merge established failure facts.
+  An unparsed text/JSON slice is unknown, not proof of success or a contradictory
+  receipt. A known failed event cannot become recovery proof through a slice.
+  Nonempty assistant text may itself be a real business deliverable; it is not
+  automatically a successful tool execution.
 
 Missing or conflicting time evidence requires `self_recovery_timing=unknown` only
 when self-recovery itself is verified. Unknown recovery still follows the normal
