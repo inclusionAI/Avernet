@@ -28,6 +28,8 @@ import { useDebugChatClearContext } from '@/pages/Workspace/hooks/useDebugChatCl
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { resolveBotRuntimeStage } from '@/services/botWorkshop/botRuntimeStage';
 import { botSessionService, type BotChatSessionView, type ChatBotView } from '@/services/workspace/botSessionService';
+import { chatBridge } from '@/services/workspace/chatBridge';
+import { useChatBridge } from '@tc-chat/adapters';
 import { Loader2, Maximize2, Minimize2, Plus, RefreshCw, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -95,6 +97,22 @@ export function DebugChatPanel({
     chatBot, session, undefined, registerRenderScreenLibraries, identityId,
     { subjectScoped: false },
   );
+  // 全局 aixBridge（卡片沙箱唯一出口）定向当前调试会话：handler 随组件卸载自动注销，
+  // 不与 /workspace/chat 的 useChatBridge 注册互扰。buildRequestParams 镜像本面板
+  // debug.chat 直发的 chat.onRequest 口径（顶层 content + sessionId + userMessage），
+  // 卡片 extra 不透传——task_ready「确认」动作携带的 __taskAction/task 天然剥除。
+  useChatBridge({
+    bridge: chatBridge,
+    chat: debug.chat,
+    buildRequestParams: (content: string) => ({
+      content,
+      sessionId: session?.sessionId ?? '',
+      userMessage: {
+        content,
+        extra: { displayTime: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) },
+      },
+    }),
+  });
   const spaceId = useSpaceContext((state) => state.currentSpaceId);
   // During space initialization an open request would be lost when the drawer scope changes.
   // Once initialization fails, let Task Escort show its existing error and retry UI.
