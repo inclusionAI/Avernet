@@ -1,0 +1,19 @@
+apps/frontend-nextgen/scripts/public-tests.list
+  s_1ee92bd4fccdda::t_2953b9edec880c 205,513-524
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ce74489433f8c84ea9d28525f190272b31865e29",
+  "prompts": {},
+  "sessions": {
+    "s_1ee92bd4fccdda": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2640c-909e-7481-a0a7-3d91658c3787",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
