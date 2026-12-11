@@ -183,6 +183,8 @@ describe('TrialPublishFileCheckModal — 数量合理确认弹窗', () => {
     // 渲染本身不得触发提交（静默直发已下线）
     expect(onProceed).not.toHaveBeenCalled();
     expect(screen.getByText(/120 个文件/)).toBeInTheDocument();
+    // 文案要求（2026-12-10）：弹窗标明统计范围是 Bot 的工作区（workspace）目录
+    expect(screen.getByText(/工作区（workspace）目录/)).toBeInTheDocument();
     expect(screen.queryByText(/忽略，提交试运行发布/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('确认提交试运行'));
     await act(async () => {});

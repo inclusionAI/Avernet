@@ -19,7 +19,6 @@
 import { canRestartFailedServiceBot } from './botManagementPolicy';
 import { useTrialPublishFileCheck } from '@/hooks/useTrialPublishFileCheck';
 import type { BotDomain } from '@/services/botWorkshop';
-import { formatInstanceName } from '@/services/botWorkshop/botContainerService';
 import { applyRestartOutcome } from '@/services/botWorkshop/botRestartTracking';
 import { botWorkshopService } from '@/services/botWorkshop/botWorkshopService';
 import {
@@ -62,7 +61,9 @@ function rowLabel(row: TrialPreflightRow): string {
 }
 
 function rowTitle(row: TrialPreflightRow): string {
-  const lines = [row.instanceId, rowLabel(row)];
+  // instance 不透出给用户（草稿只有一个实例，需求 2026-12-10）：
+  // title 只保留 Skills 子集说明
+  const lines = [rowLabel(row)];
   if (row.count !== null && row.skillsLocalFileCount !== null) {
     lines.push(`其中本地 Skills ${row.skillsLocalFileCount} 个（已计入总数，不重复相加）`);
   }
@@ -179,30 +180,31 @@ export function TrialPublishFileCheckModal({
           <h2 className="text-base font-semibold">发布文件数检查</h2>
           <p className="text-sm text-muted-foreground">
             {state.status === 'checking'
-              ? '正在统计发布目录文件数量…'
+              ? `正在统计「${bot.name}」工作区（workspace）目录的文件数量…`
               : outcome?.kind === 'direct-publish'
               ? '文件数量检查通过'
-              : `统计目标：${bot.name} 的发布目录文件`}
+              : `统计目标：${bot.name} 的工作区（workspace）目录`}
           </p>
         </div>
 
         {state.status === 'checking' ? (
           <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" aria-label="正在统计" />
-            正在统计「{bot.name}」的发布目录文件数量…
+            正在统计「{bot.name}」工作区（workspace）目录的文件数量…
           </div>
         ) : null}
 
         {outcome?.kind === 'direct-publish' ? (
           <div className="rounded-md border border-input bg-background p-2.5 text-sm text-foreground">
             {passText}，数量合理，可直接提交试运行。
+            统计范围：「{bot.name}」的工作区（workspace）目录。
           </div>
         ) : null}
 
         {outcome?.kind === 'remind' ? (
           <div className="space-y-3">
             <div className="rounded-md border border-input bg-background p-2.5 text-xs text-amber-600 dark:text-amber-400">
-              发布目录文件数量较多（超过 {TRIAL_FILE_WARNING_THRESHOLD} 个或存在统计失败的实例），提交后发布耗时可能较长。建议先减少发布目录文件后再重试。
+              发布目录文件数量较多（统计范围为该 Bot 的工作区（workspace）目录，超过 {TRIAL_FILE_WARNING_THRESHOLD} 个或存在统计失败的实例），提交后发布耗时可能较长。建议先减少发布目录文件后再重试。
             </div>
             <ul className="max-h-40 space-y-1 overflow-auto text-sm">
               {remindRows.map((row) => (
@@ -211,8 +213,6 @@ export function TrialPublishFileCheckModal({
                   className="whitespace-pre-line rounded-md bg-muted/60 px-2.5 py-1.5 text-foreground"
                   title={rowTitle(row)}
                 >
-                  <span className="text-muted-foreground">{formatInstanceName(row.instanceId)}</span>
-                  <span className="px-1.5">·</span>
                   {rowLabel(row)}
                 </li>
               ))}
