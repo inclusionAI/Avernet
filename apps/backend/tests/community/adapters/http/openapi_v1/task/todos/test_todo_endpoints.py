@@ -137,6 +137,7 @@ def _todo(
     owner_name: str = "Human One",
     source_type: str = "manual",
     source_import_mode: str | None = None,
+    source_url: str | None = None,
     completed_at: datetime | None = None,
 ) -> TodoRecord:
     return TodoRecord(
@@ -155,6 +156,7 @@ def _todo(
         owner_name=owner_name,
         source_type=source_type,  # type: ignore[arg-type]
         source_import_mode=source_import_mode,  # type: ignore[arg-type]
+        source_url=source_url,
         completed_at=completed_at,
     )
 
@@ -405,6 +407,7 @@ async def test_list_todos_maps_product_page_without_internal_fields():
     assert item.status == TodoStatus.IN_PROGRESS
     assert item.source_type == "manual"
     assert item.source_import_mode is None
+    assert "source_url" not in item.model_dump()
     assert item.completed_at is None
     assert "created_by" not in item.model_dump()
     assert service.calls == [
@@ -998,6 +1001,28 @@ async def test_get_and_run_use_authenticated_actor():
     assert product_service.runtime_calls == [
         {"todo_id": "todo_1", "actor_id": "human_1"},
     ]
+
+
+@pytest.mark.asyncio
+async def test_get_todo_returns_captured_source_url():
+    class _SourceUrlService(_RecordedService):
+        def get_todo(self, **kwargs: Any):
+            self._record("get_todo", **kwargs)
+            return _todo(
+                source_type="dima",
+                source_url="https://dima.example/items/work_1",
+            )
+
+    detail = await get_todo(
+        todo_id="todo_1",
+        request=_request("GET", "/openapi/v1/collaboration/tasks/todos/todo_1"),
+        principal={"user_id": "human_1"},
+        user_id="human_1",
+        service=_SourceUrlService(),
+    )
+
+    assert detail.data.source_type == "dima"
+    assert detail.data.source_url == "https://dima.example/items/work_1"
 
 
 @pytest.mark.asyncio
