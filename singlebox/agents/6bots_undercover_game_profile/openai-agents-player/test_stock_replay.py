@@ -81,6 +81,39 @@ class StockReplayTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_stock(series, self.parse_vote)
 
+    def test_preregistered_release_requires_every_attempt_and_the_shipped_rule_files(self):
+        source = Path(__file__).parent / "evidence/stock-dec11.json"
+        original = json.loads(source.read_text(encoding="utf-8"))["clean_tables"]
+        verify_stock(original, self.parse_vote)
+        for change in ("missing attempt", "missing integrity checks", "different release rules", "unreported live edit", "unearned result"):
+            with self.subTest(change=change):
+                series = copy.deepcopy(original)
+                if change == "missing attempt":
+                    series["sessions"].pop()
+                elif change == "missing integrity checks":
+                    del series["original_rule_sha256"]
+                elif change == "unearned result":
+                    series["sessions"][0]["same_result_on_reread"] = True
+                elif change == "different release rules":
+                    series["original_rule_sha256"]["scripts/undercover.py"] = "0" * 64
+                else:
+                    sample = series["sessions"][0]["rule_checks"]
+                    sample["last"]["scripts/undercover.py"] = "0" * 64
+                    sample["changed_during_observation"] = False
+                with self.assertRaises(ValueError):
+                    verify_stock(series, self.parse_vote)
+
+    def test_model_selected_table_requires_the_result_receipt_from_that_same_room(self):
+        source = Path(__file__).parent / "evidence/stock-dec11.json"
+        series = json.loads(source.read_text(encoding="utf-8"))["optional_model_selected_table"]
+        rooms, totals = verify_stock(series, self.parse_vote)
+        self.assertEqual(rooms, ["1347714a"])
+        self.assertEqual(totals["completed_nodes"], 48)
+        receipt = series["sessions"][0]["result_receipt"]
+        receipt["session_suffix"] = "another-room"
+        with self.assertRaises(ValueError):
+            verify_stock(series, self.parse_vote)
+
     def test_wrong_pk_seat_changed_artifact_and_duplicate_games_are_rejected(self):
         for change in ("pk", "artifact", "duplicate", "published_total"):
             with self.subTest(change=change):

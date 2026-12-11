@@ -2,8 +2,10 @@
 
 import argparse
 from collections import Counter
+import hashlib
 import json
 from pathlib import Path
+import re
 import runpy
 
 HERE = Path(__file__).resolve().parent
@@ -91,11 +93,39 @@ def verify_stock(data, parse_vote):
     sessions = data["sessions"]
     if len({game["session_suffix"] for game in sessions}) != len(sessions):
         raise ValueError("A stock session was counted more than once")
+    planned = data.get("protocol", {}).get("planned_rooms")
+    if planned is not None and [g["number"] for g in sessions] != list(range(1, planned + 1)):
+        raise ValueError("Stock rooms differ from the registered sequence")
+    expected_rules = data.get("original_rule_sha256")
+    if expected_rules is None and any("rule_checks" in game for game in sessions):
+        raise ValueError("Recorded rule checks require the original rule fingerprints")
+    if expected_rules is not None:
+        original = REFEREE.parents[1]
+        files = [original / "SKILL.md", REFEREE, *sorted((original / "references").glob("*.md"))]
+        shipped = {f.relative_to(original).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
+        if expected_rules != shipped:
+            raise ValueError("The recorded original rules differ from this checkout")
     totals, all_actions = Counter(), Counter()
     all_attempts = data.get("totals_all_attempts")
     for game in sessions:
         sid = game["session_suffix"]
         closed = game["phase"] == "FINISHED" and game["status"] == "completed"
+        if expected_rules is not None:
+            observed = game["rule_checks"]
+            if (observed["samples"] < 2 or observed["first"] != expected_rules
+                    or set(observed["last"]) != set(expected_rules)
+                    or (observed["last"] != expected_rules and not observed["changed_during_observation"])
+                    or (closed and observed["changed_during_observation"])):
+                raise ValueError(f"{sid}: the original rule files could not be verified")
+            receipt = game["result_receipt"]
+            if closed:
+                if (not receipt or not game["same_result_on_reread"] or receipt["result_verified"] is not True
+                        or receipt["session_suffix"] != sid or receipt["winner"] != game["winner"]
+                        or receipt["bcs_status"] != game["status"] or receipt["referee_phase"] != game["phase"]
+                        or not re.fullmatch(r"[0-9a-f]{64}", receipt["result_sha256"])):
+                    raise ValueError(f"{sid}: the live result receipt differs from the recorded game")
+            elif receipt or game["same_result_on_reread"]:
+                raise ValueError(f"{sid}: an unfinished game cannot claim a verified result")
         if closed != game["fully_closed"]:
             raise ValueError(f"{sid}: inconsistent terminal states")
         if not closed and all_attempts is None:
@@ -195,6 +225,9 @@ if __name__ == "__main__":
             series.append((evidence["manager_history_window"], "Qwen3.5 9B with dmHistoryLimit=1 configured (ignored for these session keys)"))
         if "effective_manager_window" in evidence:
             series.append((evidence["effective_manager_window"], "Qwen3.5 9B with a one-turn referee input relay"))
+        december = json.loads((HERE / "stock-dec11.json").read_text(encoding="utf-8"))
+        release = december["clean_tables"]
+        series.append((release, release["release"][:8] + " with one fresh table per room"))
         for data, label in series:
             completed, counts = verify_stock(data, parse_vote)
             vote_unit = "vote" if counts["valid_votes"] == 1 else "votes"
@@ -213,6 +246,9 @@ if __name__ == "__main__":
                 print(f"{scope}: counted SDK votes "
                       f"(valid={votes.get('valid_votes', 0)}, explicit abstentions={votes.get('abstentions', 0)}). "
                       f"First workflows: {all_rooms['first_workflows']}.")
+        shared = december["shared_table_attempts"]
+        print(f"{len(shared['sessions'])} earlier attempts on a shared deployment were recorded separately "
+              "because the running referee script changed.")
         raise SystemExit(0)
     if args.model_referee:
         installations = json.loads((HERE / "model-referee.json").read_text(encoding="utf-8"))["final_installations"]
@@ -230,3 +266,9 @@ if __name__ == "__main__":
     print(f"{len(games)} games, {len(turns)} ballots: {counts['valid_votes']} votes, "
           f"{counts['abstentions']} explicit abstentions, {counts['speeches']} public speeches, "
           f"{counts['speech_violations']} recorded speech {violation_label}.")
+    if args.model_referee:
+        example = json.loads((HERE / "stock-dec11.json").read_text(encoding="utf-8"))["optional_model_selected_table"]
+        finished, latest = verify_stock(example, parse_vote)
+        print(f"{len(finished)}/{len(example['sessions'])} games completed with the separately tested "
+              f"{example['release'][:8]} model-selected referee, {latest['completed_nodes']} completed nodes, "
+              f"finished-game SDK votes: valid={latest['valid_votes']}, explicit abstentions={latest['abstentions']}.")
