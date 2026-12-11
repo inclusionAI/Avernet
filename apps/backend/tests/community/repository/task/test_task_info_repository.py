@@ -300,3 +300,86 @@ def test_list_running_relay_filters_scope_and_creation_window(
     records = repo.list_running_relay(created_since=now - timedelta(days=30))
 
     assert [record.task_id for record in records] == ["T-RELAY-NEW"]
+
+
+def _set_task_times(db, task_id: str, *, created: datetime, modified: datetime) -> None:
+    from agentclaw.community.core.task.repository.models import TaskInfoModel
+
+    with db.orm_session() as session:
+        row = session.query(TaskInfoModel).filter_by(task_id=task_id).one()
+        row.gmt_create = created
+        row.gmt_modified = modified
+
+
+def test_list_records_orders_by_create_time_by_default(db):
+    from datetime import datetime
+
+    repo = TaskInfoRepository(db)
+    for tid in ("T-NEW", "T-OLD"):
+        repo.insert(_record(tid, Status.PENDING))
+    base = datetime(2026, 8, 22, 10, 0, 0)
+    _set_task_times(db, "T-OLD", created=base, modified=base)
+    _set_task_times(db, "T-NEW", created=base.replace(hour=11), modified=base.replace(hour=11))
+
+    assert [record.task_id for record in repo.list_records()] == ["T-NEW", "T-OLD"]
+    page, total = repo.list_records_page(page=1, page_size=1)
+    assert total == 2
+    assert [record.task_id for record in page] == ["T-NEW"]
+
+
+def test_list_records_orders_by_finish_time_and_puts_unfinished_last(db):
+    from datetime import datetime
+
+    repo = TaskInfoRepository(db)
+    repo.insert(_record("T-DONE-OLD", Status.DONE))
+    repo.insert(_record("T-SUCCESS-NEW", Status.SUCCESS))
+    repo.insert(_record("T-RUNNING", Status.RUNNING))
+    repo.insert(_record("T-PENDING", Status.PENDING))
+    base = datetime(2026, 8, 22, 9, 0, 0)
+    _set_task_times(db, "T-DONE-OLD", created=base, modified=base.replace(hour=10))
+    _set_task_times(db, "T-SUCCESS-NEW", created=base, modified=base.replace(hour=12))
+    _set_task_times(db, "T-RUNNING", created=base.replace(hour=11), modified=base.replace(hour=11))
+    _set_task_times(db, "T-PENDING", created=base.replace(hour=8), modified=base.replace(hour=8))
+
+    records = repo.list_records(sort_by="finish_time")
+    assert [record.task_id for record in records][:2] == ["T-SUCCESS-NEW", "T-DONE-OLD"]
+    assert {record.task_id for record in records[2:]} == {"T-RUNNING", "T-PENDING"}
+
+    page, total = repo.list_records_page(sort_by="finish_time", page=2, page_size=2)
+    assert total == 4
+    assert {record.task_id for record in page} == {"T-RUNNING", "T-PENDING"}
+
+
+def test_list_records_combines_keyword_status_and_finish_time_sort(db):
+    from datetime import datetime
+
+    repo = TaskInfoRepository(db)
+    repo.insert(replace(
+        _record("T-DONE-MATCH-OLD", Status.DONE),
+        task_spec={"context": {"title": "monthly report"}},
+    ))
+    repo.insert(replace(
+        _record("T-DONE-MATCH-NEW", Status.SUCCESS),
+        task_spec={"context": {"title": "Monthly Report"}},
+    ))
+    repo.insert(replace(
+        _record("T-DONE-OTHER", Status.DONE),
+        task_spec={"context": {"title": "unrelated"}},
+    ))
+    repo.insert(replace(
+        _record("T-RUNNING-MATCH", Status.RUNNING),
+        task_spec={"context": {"title": "monthly report"}},
+    ))
+    base = datetime(2026, 8, 22, 9, 0, 0)
+    _set_task_times(db, "T-DONE-MATCH-OLD", created=base, modified=base.replace(hour=10))
+    _set_task_times(db, "T-DONE-MATCH-NEW", created=base, modified=base.replace(hour=12))
+    _set_task_times(db, "T-DONE-OTHER", created=base, modified=base.replace(hour=11))
+    _set_task_times(db, "T-RUNNING-MATCH", created=base, modified=base.replace(hour=13))
+
+    records = repo.list_records(
+        [Status.DONE, Status.SUCCESS],
+        keyword="REPORT",
+        sort_by="finish_time",
+    )
+
+    assert [record.task_id for record in records] == ["T-DONE-MATCH-NEW", "T-DONE-MATCH-OLD"]

@@ -137,14 +137,15 @@ class _StubTaskService:
             raise TaskNotFoundError(task_id)
         return _graph()
 
-    def list_tasks(self, status=None, owner_user_id=None, *, keyword=None, task_ids=None):
-        self.list_calls.append((status, owner_user_id, keyword, task_ids))
+    def list_tasks(self, status=None, owner_user_id=None, *, keyword=None, task_ids=None, sort_by=None):
+        self.list_calls.append((status, owner_user_id, keyword, task_ids, sort_by))
         return [_task_record()]
 
     def list_tasks_page(
-        self, status=None, owner_user_id=None, page=1, page_size=100, *, keyword=None, task_ids=None
+        self, status=None, owner_user_id=None, page=1, page_size=100, *, keyword=None, task_ids=None,
+        sort_by=None,
     ):
-        self.page_calls.append((status, owner_user_id, page, page_size, keyword, task_ids))
+        self.page_calls.append((status, owner_user_id, page, page_size, keyword, task_ids, sort_by))
         return [_task_record()], 1
 
 
@@ -220,7 +221,7 @@ class TestInternalListMirror:
         data = response.json()["data"]
         assert isinstance(data, list) and len(data) == 1
         assert data[0]["task_id"] == "T-1"
-        assert svc.list_calls == [(None, "U-1", None, None)]
+        assert svc.list_calls == [(None, "U-1", None, None, "create_time")]
 
     def test_list_status_filter_passthrough(self):
         svc = _StubTaskService()
@@ -229,7 +230,7 @@ class TestInternalListMirror:
             "/api/v1/collaboration/tasks/list?user_id=U-1&status=RUNNING,PLANNING"
         )
         assert response.status_code == 200
-        assert svc.list_calls == [("RUNNING,PLANNING", "U-1", None, None)]
+        assert svc.list_calls == [("RUNNING,PLANNING", "U-1", None, None, "create_time")]
 
     def test_list_invalid_status_is_400(self):
         svc = _StubTaskService()
@@ -246,7 +247,7 @@ class TestInternalListMirror:
         assert paged.status_code == 200
         data = paged.json()["data"]
         assert data["total"] == 1 and len(data["items"]) == 1
-        assert svc.page_calls == [(None, "U-1", 1, 10, None, None)]
+        assert svc.page_calls == [(None, "U-1", 1, 10, None, None, "create_time")]
         half = client.get("/api/v1/collaboration/tasks/list?user_id=U-1&page=1")
         assert half.status_code == 400
 
@@ -258,13 +259,13 @@ class TestInternalListMirror:
             "/api/v1/collaboration/tasks/list?user_id=U-1&task_ids=T-2,T-1,T-2,missing"
         )
         assert full.status_code == 200, full.text
-        assert svc.list_calls == [(None, "U-1", None, ["T-2", "T-1", "missing"])]
+        assert svc.list_calls == [(None, "U-1", None, ["T-2", "T-1", "missing"], "create_time")]
 
         paged = client.get(
             "/api/v1/collaboration/tasks/list?user_id=U-1&task_ids=T-2&page=1&page_size=5"
         )
         assert paged.status_code == 200, paged.text
-        assert svc.page_calls == [(None, "U-1", 1, 5, None, ["T-2"])]
+        assert svc.page_calls == [(None, "U-1", 1, 5, None, ["T-2"], "create_time")]
 
     def test_list_rejects_blank_and_oversized_task_ids(self):
         svc = _StubTaskService()
@@ -286,10 +287,10 @@ class TestInternalListMirror:
 
         full = client.get("/api/v1/collaboration/tasks/list?user_id=U-1&keyword=title")
         assert full.status_code == 200, full.text
-        assert svc.list_calls == [(None, "U-1", "title", None)]
+        assert svc.list_calls == [(None, "U-1", "title", None, "create_time")]
 
         paged = client.get(
             "/api/v1/collaboration/tasks/list?user_id=U-1&keyword=title&page=2&page_size=20"
         )
         assert paged.status_code == 200, paged.text
-        assert svc.page_calls == [(None, "U-1", 2, 20, "title", None)]
+        assert svc.page_calls == [(None, "U-1", 2, 20, "title", None, "create_time")]

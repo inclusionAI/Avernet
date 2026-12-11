@@ -108,7 +108,7 @@ describe('MyTaskPage work identity visibility', () => {
     expect(screen.getByTestId('user-task-tab')).toBeInTheDocument();
     expect(screen.queryByTestId('routine-task-tab')).not.toBeInTheDocument();
     expect(screen.queryByText('定时任务')).not.toBeInTheDocument();
-    expect(mockedUseMyTaskTasks).toHaveBeenLastCalledWith('900003', 1, 10, 'all', true, '');
+    expect(mockedUseMyTaskTasks).toHaveBeenLastCalledWith('900003', 1, 10, 'all', true, '', 'create_time');
     expect(mockedUseRoutineTasks.mock.calls.at(-1)?.at(-1)).toBe(false);
   });
 
