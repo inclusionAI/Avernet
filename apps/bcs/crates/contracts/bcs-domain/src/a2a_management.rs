@@ -96,6 +96,27 @@ fn absolute_url(value: &Value, field: &str, http_only: bool) -> Result<()> {
     Ok(())
 }
 
+/// Validate one `supportedInterfaces` entry with the registration rules.
+pub fn validate_interface(interface: &Value, prefix: &str) -> Result<()> {
+    // Standard bindings require URLs. Deployment-defined bindings validate
+    // their address fields at the outbound admission boundary.
+    if matches!(interface["protocolBinding"].as_str(), Some("HTTP+JSON" | "JSONRPC" | "GRPC")) {
+        absolute_url(&interface["url"], &format!("{prefix}.url"), false)?;
+    }
+    text(
+        &interface["protocolBinding"],
+        &format!("{prefix}.protocolBinding"),
+    )?;
+    text(
+        &interface["protocolVersion"],
+        &format!("{prefix}.protocolVersion"),
+    )?;
+    if let Some(tenant) = interface.get("tenant") {
+        text(tenant, &format!("{prefix}.tenant"))?;
+    }
+    Ok(())
+}
+
 /// Validate the anonymous-only public admission contract. Legacy ID APIs may
 /// continue to use their existing authentication policy independently.
 pub fn validate_management_card(card: &Value) -> Result<()> {
@@ -132,23 +153,7 @@ pub fn validate_management_card(card: &Value) -> Result<()> {
         .filter(|v| !v.is_empty())
         .ok_or_else(|| invalid("agent_card.supportedInterfaces", "NONEMPTY_ARRAY_REQUIRED"))?;
     for (index, interface) in interfaces.iter().enumerate() {
-        let prefix = format!("agent_card.supportedInterfaces[{index}]");
-        // Standard bindings require URLs. Deployment-defined bindings validate
-        // their address fields at the outbound admission boundary.
-        if matches!(interface["protocolBinding"].as_str(), Some("HTTP+JSON" | "JSONRPC" | "GRPC")) {
-            absolute_url(&interface["url"], &format!("{prefix}.url"), false)?;
-        }
-        text(
-            &interface["protocolBinding"],
-            &format!("{prefix}.protocolBinding"),
-        )?;
-        text(
-            &interface["protocolVersion"],
-            &format!("{prefix}.protocolVersion"),
-        )?;
-        if let Some(tenant) = interface.get("tenant") {
-            text(tenant, &format!("{prefix}.tenant"))?;
-        }
+        validate_interface(interface, &format!("agent_card.supportedInterfaces[{index}]"))?;
     }
     let capabilities = card["capabilities"]
         .as_object()

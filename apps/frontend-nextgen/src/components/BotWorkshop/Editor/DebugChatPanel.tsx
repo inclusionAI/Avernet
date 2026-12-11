@@ -2,7 +2,6 @@ import BotAvatar from '@/components/BotWorkshop/BotAvatar';
 import { getCapabilities } from '@/capabilities';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
 import { DebugChatInput } from '@/components/BotWorkshop/Editor/DebugChatInput';
-import { DebugChatTaskEscort } from '@/components/BotWorkshop/Editor/DebugChatTaskEscort';
 import { DebugUserMessage } from '@/components/BotWorkshop/Editor/DebugUserMessage';
 import {
   DebugAssistantMessage,
@@ -11,6 +10,7 @@ import {
 } from '@/components/BotWorkshop/Editor/DebugChatMessage';
 import { BotModelSelector } from '@/components/Workspace/ChatPanel/BotModelSelector';
 import { TaskEscortPanel } from '@/components/Workspace/TaskEscortPanel';
+import { TaskEscortTrigger } from '@/components/Workspace/TaskEscortPanel/TaskEscortTrigger';
 import { useTaskEscortPanelNavigation } from '@/components/Workspace/TaskEscortPanel/useTaskEscortPanelNavigation';
 import { WorkflowRunMessageScope } from '@/components/Workspace/WorkflowRunCard/messageRenderers';
 import { Badge } from '@/components/ui/Badge';
@@ -28,6 +28,8 @@ import { useDebugChatClearContext } from '@/pages/Workspace/hooks/useDebugChatCl
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { resolveBotRuntimeStage } from '@/services/botWorkshop/botRuntimeStage';
 import { botSessionService, type BotChatSessionView, type ChatBotView } from '@/services/workspace/botSessionService';
+import { chatBridge } from '@/services/workspace/chatBridge';
+import { useChatBridge } from '@tc-chat/adapters';
 import { Loader2, Maximize2, Minimize2, Plus, RefreshCw, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -95,6 +97,22 @@ export function DebugChatPanel({
     chatBot, session, undefined, registerRenderScreenLibraries, identityId,
     { subjectScoped: false },
   );
+  // 全局 aixBridge（卡片沙箱唯一出口）定向当前调试会话：handler 随组件卸载自动注销，
+  // 不与 /workspace/chat 的 useChatBridge 注册互扰。buildRequestParams 镜像本面板
+  // debug.chat 直发的 chat.onRequest 口径（顶层 content + sessionId + userMessage），
+  // 卡片 extra 不透传——task_ready「确认」动作携带的 __taskAction/task 天然剥除。
+  useChatBridge({
+    bridge: chatBridge,
+    chat: debug.chat,
+    buildRequestParams: (content: string) => ({
+      content,
+      sessionId: session?.sessionId ?? '',
+      userMessage: {
+        content,
+        extra: { displayTime: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) },
+      },
+    }),
+  });
   const spaceId = useSpaceContext((state) => state.currentSpaceId);
   // During space initialization an open request would be lost when the drawer scope changes.
   // Once initialization fails, let Task Escort show its existing error and retry UI.
@@ -116,20 +134,21 @@ export function DebugChatPanel({
   const drawerKey = JSON.stringify([...chatScope, drawerGeneration]);
   const { history: escortHistory, openRun, requestClose } = useTaskEscortPanelNavigation(drawerKey);
   const [openEscortHistory, setOpenEscortHistory] = useState<typeof escortHistory | null>(null);
-  const workflowRunTriggerRef = useMemo(() => ({ current: null as HTMLElement | null }), [escortHistory]);
+  const escortOpen = openEscortHistory === escortHistory;
+  const escortTriggerRef = useMemo(() => ({ current: null as HTMLElement | null }), [escortHistory]);
   const openWorkflowRun = useCallback(
     (reference: WorkflowRunReference) => {
       const trigger = document.activeElement;
       openRun(reference, () => {
         if (trigger instanceof HTMLElement && trigger.matches('[data-workflow-run-trigger]')) {
-          workflowRunTriggerRef.current = trigger;
+          escortTriggerRef.current = trigger;
         }
         setOpenEscortHistory(escortHistory);
       });
     },
-    [escortHistory, openRun, workflowRunTriggerRef],
+    [escortHistory, openRun, escortTriggerRef],
   );
-  const closeWorkflowRun = useCallback(() => requestClose(() => setOpenEscortHistory(null)), [requestClose]);
+  const closeTaskEscort = useCallback(() => requestClose(() => setOpenEscortHistory(null)), [requestClose]);
   const messages = debug.chat.messages;
   const projected = useMemo(() => projectWorkflowRunMessages(messages, getDebugMessageBlocks), [messages]);
   const clearContext = useDebugChatClearContext(chatBot, identityId, session?.sessionId, debug.reloadHistory);
@@ -260,12 +279,15 @@ export function DebugChatPanel({
             ))}
           </SelectContent>
         </Select>
-        <DebugChatTaskEscort
-          scopeKey={JSON.stringify([
-            chatBot.realBotId, chatBot.ownerId, chatBot.engineOwnerId,
-            identityId, chatBot.runtimeStage, session?.sessionId,
-          ])}
-          botName={bot.name}
+        <TaskEscortTrigger
+          open={escortOpen}
+          onClick={(event) => {
+            if (escortOpen) closeTaskEscort();
+            else {
+              escortTriggerRef.current = event.currentTarget;
+              setOpenEscortHistory(escortHistory);
+            }
+          }}
         />
         {onClose ? (
           <>
@@ -354,11 +376,11 @@ export function DebugChatPanel({
       {debugPane}
       <TaskEscortPanel
         key={drawerKey}
-        open={openEscortHistory === escortHistory}
+        open={escortOpen}
         history={escortHistory}
-        onClose={closeWorkflowRun}
+        onClose={closeTaskEscort}
         botName={bot.name}
-        returnFocusRef={workflowRunTriggerRef}
+        returnFocusRef={escortTriggerRef}
         reserveChatSpace
       />
     </div>

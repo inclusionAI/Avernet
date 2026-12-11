@@ -54,6 +54,10 @@ describe('Todo status presentation contract', () => {
     ]);
   });
 
+  it('treats completed and cancelled as terminal statuses only', () => {
+    expect(statuses.filter(isTerminalTodoStatus)).toEqual(['completed', 'cancelled']);
+  });
+
   it('distinguishes external requirement confirmation without adding a new status', () => {
     expect(
       todoStatusLabel({
@@ -62,9 +66,5 @@ describe('Todo status presentation contract', () => {
       }),
     ).toBe('需求确认中');
     expect(todoStatusLabel({ status: 'pending_action' })).toBe('待人工介入');
-  });
-
-  it('treats completed and cancelled as terminal statuses only', () => {
-    expect(statuses.filter(isTerminalTodoStatus)).toEqual(['completed', 'cancelled']);
   });
 });

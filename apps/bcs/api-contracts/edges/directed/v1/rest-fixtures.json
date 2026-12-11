@@ -1,0 +1,200 @@
+[
+  {
+    "name": "get-effective",
+    "method": "GET",
+    "http_status": 200,
+    "response": {
+      "code": 20000,
+      "message": "OK",
+      "data": {
+        "from_bot_id": "A",
+        "to_bot_id": "B",
+        "env": "test",
+        "effective": true
+      },
+      "request_id": "request-get-effective",
+      "traceId": "trace-get-effective"
+    }
+  },
+  {
+    "name": "get-ineffective",
+    "method": "GET",
+    "http_status": 200,
+    "response": {
+      "code": 20000,
+      "message": "OK",
+      "data": {
+        "from_bot_id": "A",
+        "to_bot_id": "B",
+        "env": "test",
+        "effective": false
+      },
+      "request_id": "request-get-ineffective",
+      "traceId": "trace-get-ineffective"
+    }
+  },
+  {
+    "name": "grant-created",
+    "method": "PUT",
+    "http_status": 200,
+    "response": {
+      "code": 20000,
+      "message": "OK",
+      "data": {
+        "from_bot_id": "A",
+        "to_bot_id": "B",
+        "env": "test",
+        "status": "approved",
+        "outcome": "created"
+      },
+      "request_id": "request-grant-created",
+      "traceId": "trace-grant-created"
+    }
+  },
+  {
+    "name": "grant-reactivated",
+    "method": "PUT",
+    "http_status": 200,
+    "response": {
+      "code": 20000,
+      "message": "OK",
+      "data": {
+        "from_bot_id": "A",
+        "to_bot_id": "B",
+        "env": "test",
+        "status": "approved",
+        "outcome": "reactivated"
+      },
+      "request_id": "request-grant-reactivated",
+      "traceId": "trace-grant-reactivated"
+    }
+  },
+  {
+    "name": "grant-unchanged",
+    "method": "PUT",
+    "http_status": 200,
+    "response": {
+      "code": 20000,
+      "message": "OK",
+      "data": {
+        "from_bot_id": "A",
+        "to_bot_id": "B",
+        "env": "test",
+        "status": "approved",
+        "outcome": "unchanged"
+      },
+      "request_id": "request-grant-unchanged",
+      "traceId": "trace-grant-unchanged"
+    }
+  },
+  {
+    "name": "revoke-revoked",
+    "method": "POST",
+    "http_status": 200,
+    "response": {
+      "code": 20000,
+      "message": "OK",
+      "data": {
+        "from_bot_id": "A",
+        "to_bot_id": "B",
+        "env": "test",
+        "status": "revoked",
+        "outcome": "revoked"
+      },
+      "request_id": "request-revoke-revoked",
+      "traceId": "trace-revoke-revoked"
+    }
+  },
+  {
+    "name": "revoke-unchanged",
+    "method": "POST",
+    "http_status": 200,
+    "response": {
+      "code": 20000,
+      "message": "OK",
+      "data": {
+        "from_bot_id": "A",
+        "to_bot_id": "B",
+        "env": "test",
+        "status": "revoked",
+        "outcome": "unchanged"
+      },
+      "request_id": "request-revoke-unchanged",
+      "traceId": "trace-revoke-unchanged"
+    }
+  },
+  {
+    "name": "revoke-absent",
+    "method": "POST",
+    "http_status": 200,
+    "response": {
+      "code": 20000,
+      "message": "OK",
+      "data": {
+        "from_bot_id": "A",
+        "to_bot_id": "B",
+        "env": "test",
+        "status": "absent",
+        "outcome": "absent"
+      },
+      "request_id": "request-revoke-absent",
+      "traceId": "trace-revoke-absent"
+    }
+  },
+  {
+    "name": "invalid_request",
+    "method": "PUT",
+    "http_status": 400,
+    "response": {
+      "code": 40000,
+      "message": "Request rejected",
+      "data": {
+        "error_code": "invalid_request"
+      },
+      "request_id": "request-invalid_request",
+      "traceId": "trace-invalid_request"
+    }
+  },
+  {
+    "name": "unauthenticated",
+    "method": "PUT",
+    "http_status": 401,
+    "response": {
+      "code": 40100,
+      "message": "Request rejected",
+      "data": {
+        "error_code": "unauthenticated"
+      },
+      "request_id": "request-unauthenticated",
+      "traceId": "trace-unauthenticated"
+    }
+  },
+  {
+    "name": "forbidden",
+    "method": "PUT",
+    "http_status": 403,
+    "response": {
+      "code": 40300,
+      "message": "Request rejected",
+      "data": {
+        "error_code": "forbidden"
+      },
+      "request_id": "request-forbidden",
+      "traceId": "trace-forbidden"
+    }
+  },
+  {
+    "name": "internal_error",
+    "method": "PUT",
+    "http_status": 500,
+    "response": {
+      "code": 50000,
+      "message": "Request rejected",
+      "data": {
+        "error_code": "internal_error"
+      },
+      "request_id": "request-internal_error",
+      "traceId": "trace-internal_error"
+    }
+  }
+]

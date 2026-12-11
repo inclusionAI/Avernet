@@ -622,6 +622,7 @@ def test_list_todos_batches_display_fact_reads_for_the_page():
         source_type="dima",
         container_id="P1",
         item_id="work_1",
+        url="https://dima.example/workitem/work_1",
         import_mode="automatic",
     )
     repository.stage_records["todo_1"] = (
@@ -641,6 +642,10 @@ def test_list_todos_batches_display_fact_reads_for_the_page():
     assert [item.source_type for item in page.items] == ["dima", "manual"]
     assert [item.source_import_mode for item in page.items] == [
         "automatic",
+        None,
+    ]
+    assert [item.source_url for item in page.items] == [
+        "https://dima.example/workitem/work_1",
         None,
     ]
     assert [item.completed_at for item in page.items] == [NOW, None]
@@ -667,7 +672,7 @@ def test_list_and_get_project_dima_source_and_completion_time():
         source_type="dima",
         container_id="P1",
         item_id="work_1",
-        url=None,
+        url="https://dima.example/workitem/work_1",
         updated_at=None,
         metadata={
             "participants_json": (
@@ -693,6 +698,7 @@ def test_list_and_get_project_dima_source_and_completion_time():
 
     assert result.source_type == "dima"
     assert result.source_import_mode == "manual"
+    assert result.source_url == "https://dima.example/workitem/work_1"
     assert result.source_metadata == {
         "participants_json": '[{"user_id":"149845","user_name":"李四"}]'
     }
@@ -740,30 +746,6 @@ def test_get_todo_historical_dima_without_saved_source_url_is_none():
 
     assert result.source_type == "dima"
     assert result.source_url is None
-
-
-def test_list_todos_keeps_source_url_out_of_the_list_projection():
-    todo = _todo(todo_id="todo_with_url")
-    service, repository, _, _, _, _ = _service(todos=(todo,))
-    repository.source_bindings["todo_with_url"] = TodoSourceInput(
-        source_type="dima",
-        container_id="P1",
-        item_id="work_1",
-        url="https://dima.example/items/work_1",
-    )
-
-    page = service.list_todos(
-        space_id=7,
-        actor_id="user_1",
-        keyword=None,
-        status=None,
-        bot_id=None,
-        page=1,
-        page_size=10,
-    )
-
-    assert page.items[0].source_type == "dima"
-    assert page.items[0].source_url is None
 
 
 def test_list_keeps_completed_time_empty_while_a_todo_is_running():

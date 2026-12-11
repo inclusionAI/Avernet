@@ -251,6 +251,7 @@ export interface TodoRecord {
   sourceType?: TodoSourceType;
   sourceImportMode?: TodoSourceImportMode;
   sourceMetadata?: TodoSourceMetadata;
+  /** Original external work-item URL captured at import time, when the source supplied one. */
   sourceUrl?: string;
   completedAt?: string;
   createdAt: string;

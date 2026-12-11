@@ -1,5 +1,20 @@
 # bcs-service-api Context
 
+## Version 10.1.0 — directed relationship contracts
+
+Add `DirectedEdgeService`, `DirectedEdgeCoreService`, `DirectedEdgeRepoPort` and
+their business request/result types. Provider-admin management is implemented in
+`bcs-app-directed-edge`; Core and SQL repository implementations remain in
+`bcs-edge-permission` and `bcs-edge-permission-store`. HTTP consumes the
+application contract; bootstrap injects the implementations. Existing traits and
+HTTP responses are unchanged; workspace/path consumers rebuild together.
+
+Request/trace IDs and the log-only task scope are not business contracts and are
+not exported here. Conformance harnesses are in
+`bcs-test-support::contract::directed_edge`; application, Core and SQLite store
+tests invoke them. The minor version bump is for the new directed business APIs,
+not for logging.
+
 ## Reciprocal Bot friendships
 
 Two Bots are friends only while each holds an approved grant referencing the other
@@ -9,6 +24,19 @@ list and Connect duplicate checks share this rule; directional execution grants 
 Existing single Bot grants require a fresh Connect request to establish friendship;
 there is no automatic repair, schema or Rust signature change. Custom implementations
 of the edge port must enforce the same rule.
+
+## Version 10.1.0 — BCS interfaces in A2A Cards
+
+Additive only; every new trait method has a default. `types::a2a_bot` re-exports
+`bcs_domain::a2a_card_bcs_interfaces` (`BcsInterface`, `BcsInterfacePolicy`) and
+adds `BcsInterfaceReconcileOutcome` and `BcsInterfaceReconcilePage`.
+`A2aBotRepoPort::cards_page` pages every A2A Card (URL-backed or inline).
+`A2aBotCoreService::{normalize_card, card_page, reconcile_bcs_interfaces}` expose
+the commit-point normalization and its per-Card reconcile; the default
+`normalize_card` returns the Card unchanged. `A2aBotManagementService::
+reconcile_card_bcs_interfaces` runs one Human-authorized reconcile page.
+Implementations that commit Cards must apply the same policy at every commit
+point; see `specs/2026-12-10-a2a-bcs-published-interface/spec.md`.
 
 ## Version 10.0.0 — strict edge-owned friendship reads
 

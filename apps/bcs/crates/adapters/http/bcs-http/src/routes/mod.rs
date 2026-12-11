@@ -26,6 +26,7 @@ pub mod me;
 pub mod messages;
 mod message_delivery_caller;
 pub mod delivery_policy;
+pub mod a2a_card_bcs_interfaces;
 pub mod onboard;
 pub mod organizations;
 pub mod providers;

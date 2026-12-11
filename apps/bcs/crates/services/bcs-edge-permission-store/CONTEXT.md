@@ -248,3 +248,65 @@ database with `mysql_reciprocal_candidate_read_budget`):
   mirror fails the check. If a pre-atomic Connect writer left only the pending
   forward, rejection/cancellation closes that row alone. No mirror or grant is
   created, approval still fails, and either party can make a fresh request.
+
+## Directed default-profile management
+
+`DbDirectedEdgeStore` implements `DirectedEdgeRepoPort` for one injected environment.
+A read-only snapshot validates both Bot Provider identities (including retained
+retired identities), the active target default and the complete managed edge
+shape. GET never seeds profiles. PUT/revoke lock both binding rows first, then
+both Bot rows, sorting Bot IDs within each table to match Provider
+webhook/retirement writers. They recheck
+identity/lifecycle; PUT then creates a missing target default and the
+single directed edge in ONE transaction. Existing defaults are never overwritten.
+Query-result guards fail inside the transaction; ordinary INSERT/checked updates
+never silently repair malformed historical rows. Revoke is allowed on retired
+Bots, does not create profiles, and affects only the current active default in
+that direction, not unrelated profile/rules grants. Valid same-owner/same-env
+deleted profile history is excluded without rewriting it; dangling, wrong-owner
+and cross-environment references still fail, including deleted references.
+PUT creates/grants only the current active default, never migrates old edges.
+Bot Provider metadata is mandatory; bindings cannot supply missing identity.
+Missing/foreign endpoints (and missing Provider metadata) share a generic Forbidden
+error, checked before either endpoint's lifecycle details. MySQL snapshot predicates
+combine indexable equality with byte-exact identity residuals, so case-near-miss
+IDs do not produce false integrity errors. Runtime gates are not changed here.
+
+Healthy GET uses one transaction with three SELECTs. Mutation uses that preflight
+plus one guarded write transaction, at most 16 statements per attempt in the
+current plan. At most three attempts retry duplicate-key/condition failures and local
+query-result guard InvalidInput rollbacks only (as in authority management);
+unknown backend/commit outcomes are not retried. Preflight cardinality reads cap
+Bot/default/managed-edge results at 3/2/2 respectively, enough to reject duplicate
+or malformed state. Valid deleted history is filtered in SQL rather than
+materialized; rows examined still depend on the pair's indexed history and require
+representative EXPLAIN/load evidence for scale claims. The existing `bcs-admin`
+full-chain MySQL gate runs the shared `directed_mysql` lifecycle/relationship
+semantics and Bot-store `directed_writer_mysql` cases in its disposable schema,
+using the production migration chain, without a separate workflow service/step.
+The latter races grant/revoke with real webhook/retirement writers; a unit-plan
+assertion pins the binding-before-Bot lock order. SQLite
+results alone are not MySQL locking evidence or an EXPLAIN result.
+
+`bcs_edge_grants` emits committed details only after the corresponding transaction
+returns successfully. New directed operations carry ingress trace/request/Provider
+context. Existing `DbEdgeGrantStore` upsert, unconditional revoke and
+friend relation revoke, plus atomic Connect creation/decision commits, emit this target; unobservable old before-state is `unknown`,
+not a fabricated created/reactivated outcome. Authority composites and Bot-store
+lifecycle SQL do not all pass this boundary; this is not a claim of CDC/full-table
+coverage. Application-external SQL cannot be captured here.
+
+
+Shared writer attribution comes from the independent `bcs-edge-log-context` auxiliary crate: HTTP `request_id`, verified
+`actor_id`/`caller_type`, and `providerId` only for a Provider caller. No additional
+SQL or identity lookup is performed. `traceId` prefers the ingress-selected ID
+propagated in that async scope, then falls back to existing ambient correlation;
+without either it remains `missing`. No raw header parsing or span creation occurs
+in the store. See
+[edge log fields and output routing](../../../docs/observability/edge-grant-logging.md).
+
+Log-only scope values never participate in SQL, authorization, retry or outcome
+selection. The new directed command carries only business operands. Connect logs
+are emitted after the existing transaction and winner checks; replays, rejected/
+cancelled requests and rollbacks produce no fabricated edge-write events. Logging
+adds zero SQL statements, identity reads, locks or retries.

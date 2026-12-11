@@ -171,6 +171,11 @@ class TodoService(TodoServiceProtocol):
                         if item.todo_id in sources
                         else {}
                     ),
+                    source_url=(
+                        sources[item.todo_id].url
+                        if item.todo_id in sources
+                        else None
+                    ),
                     completed_at=completed_at.get(item.todo_id),
                 )
                 for item in result.items

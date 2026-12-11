@@ -1,3 +1,13 @@
+import type { RecoveryStoredTask } from "./task-contracts.js";
+
+/** The same frozen binding used by session reads and delivery. */
+export function originalRecoverySessionId(task: Pick<RecoveryStoredTask, "request" | "timeline">): string | undefined {
+  const requested = task.request.session_id ?? (task.request.target.engine === "OC" ? cronRunSessionId(task.request.session_key) : undefined);
+  if (requested) return requested;
+  const source = task.timeline?.find(event => event.kind === "operation" && (event.payload.result as Record<string, unknown>)?.session_id);
+  return source ? String((source.payload.result as Record<string, unknown>).session_id) : undefined;
+}
+
 /** Only the complete OpenClaw Cron-run key proves a physical transcript identity. */
 export function cronRunSessionId(sessionKey: string): string | undefined {
   return /^agent:[A-Za-z0-9_-]+:cron:[A-Za-z0-9_-]+:run:([A-Za-z0-9_-]+)$/.exec(sessionKey)?.[1];

@@ -1,5 +1,7 @@
 //! Reads the registered source Card using the same application authorization as
 //! Bot details. This is a registry read, not a public A2A Server AgentCard.
+//! When `[a2a_card_bcs_interfaces]` is configured, the stored Card already lists
+//! BCS's own interfaces first: they are added at each Card write, not on read.
 use axum::{Json, extract::{Path, State}, http::{HeaderMap, Uri}};
 use bcs_service_api::BotDetailCommand;
 use serde_json::Value;

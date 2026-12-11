@@ -45,26 +45,10 @@ impl From<BotSelfView> for BotSelfDto {
     }
 }
 
-fn bearer(headers: &HeaderMap) -> Result<&str, ApplicationError> {
-    let mut values = headers.get_all(axum::http::header::AUTHORIZATION).iter();
-    let value = values.next().and_then(|v| v.to_str().ok())
-        .ok_or(ApplicationError::Unauthenticated)?;
-    if values.next().is_some() {
-        return Err(ApplicationError::Unauthenticated);
-    }
-    let (scheme, token) = value.split_once(' ').ok_or(ApplicationError::Unauthenticated)?;
-    if !scheme.eq_ignore_ascii_case("Bearer") || token.is_empty()
-        || token.bytes().any(|b| b.is_ascii_whitespace() || b == b',')
-    {
-        return Err(ApplicationError::Unauthenticated);
-    }
-    Ok(token)
-}
-
 async fn get_me(State(state): State<ApiState>, headers: HeaderMap) -> Response {
     let request_id = RequestId::from_headers(&headers);
     let result = async {
-        let token = bearer(&headers)?;
+        let token = crate::v1::common::bearer_token(&headers)?;
         let service = state.bot_self_service.as_ref()
             .ok_or_else(|| ApplicationError::internal("Bot self service is not configured"))?;
         let actor = bcs_auth_api::expected_actor_id(&headers).map_err(|_| ApplicationError::Unauthenticated)?;
@@ -93,7 +77,7 @@ async fn get_agent_me(
     let request_id = RequestId::from_headers(&headers);
     let result = async {
         let Query(query) = query.map_err(|_| ApplicationError::invalid("invalid_request", "invalid Agent list query"))?;
-        let token = bearer(&headers)?;
+        let token = crate::v1::common::bearer_token(&headers)?;
         let service = state.bot_self_service.as_ref().ok_or_else(|| ApplicationError::internal("Agent self service is not configured"))?;
         service.get_agent_me(token, query.provider_id.as_deref(), query.cursor.as_deref(), query.limit.unwrap_or(50)).await
     }.await;

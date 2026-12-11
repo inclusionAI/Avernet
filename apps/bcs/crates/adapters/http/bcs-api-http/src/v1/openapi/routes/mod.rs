@@ -11,3 +11,5 @@ pub mod register;
 pub mod session;
 pub mod invite_code;
 pub mod worker_task;
+
+mod friend_logging;

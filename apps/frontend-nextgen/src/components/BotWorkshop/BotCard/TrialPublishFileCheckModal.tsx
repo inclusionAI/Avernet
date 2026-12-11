@@ -8,7 +8,8 @@
  *    不向用户展示失败视图；
  *  - remind：超阈值逐实例分行（partial 行「已统计 N 个」，不暴露部分结果语义），出口仅
  *    「忽略，提交试运行」与「取消」——nextgen 本期没有排除配置通道；
- *  - failed：阻断提交，取消/重试；同弹窗会话连续第 2 次失败起提供「重启」出口
+ *  - failed：取消/重试，并提供「忽略，继续提交试运行」出口（预检接口报错不阻断
+ *    发布，需求 2026121100121480672）；同弹窗会话连续第 2 次失败起提供「重启」出口
  *    （可见性沿 bot.actions/canRestartFailedServiceBot 门控）；重启受理后立即用
  *    响应修正列表内该 Bot 的状态展示（applyRestartOutcome——与操作菜单重启
  *    同一收敛机制，coding 引擎建 pendingRestart 钉、同步引擎采信响应状态）。
@@ -178,13 +179,14 @@ export function TrialPublishFileCheckModal({
       <ModalContent size="md" className="gap-4">
         <div className="space-y-1.5">
           <h2 className="text-base font-semibold">发布文件数检查</h2>
-          <p className="text-sm text-muted-foreground">
-            {state.status === 'checking'
-              ? `正在统计「${bot.name}」工作区（workspace）目录的文件数量…`
-              : outcome?.kind === 'direct-publish'
-              ? '文件数量检查通过'
-              : `统计目标：${bot.name} 的工作区（workspace）目录`}
-          </p>
+          {/* 统计中不渲染副标题：统计提示只保留加载图标旁那一条（需求 2026121100121480672） */}
+          {state.status !== 'checking' ? (
+            <p className="text-sm text-muted-foreground">
+              {outcome?.kind === 'direct-publish'
+                ? '文件数量检查通过'
+                : `统计目标：${bot.name} 的工作区（workspace）目录`}
+            </p>
+          ) : null}
         </div>
 
         {state.status === 'checking' ? (
@@ -257,12 +259,18 @@ export function TrialPublishFileCheckModal({
           ) : null}
           {outcome?.kind === 'failed' ? (
             <Button
-              variant="primary"
+              variant="secondary"
               size="default"
               onClick={() => check(bot)}
               disabled={submitting || restartPending}
             >
               重试
+            </Button>
+          ) : null}
+          {outcome?.kind === 'failed' ? (
+            <Button variant="primary" size="default" onClick={() => void handleIgnore()} disabled={submitting}>
+              {submitting ? <Loader2 className="mr-1 size-4 animate-spin" /> : null}
+              忽略，继续提交试运行
             </Button>
           ) : null}
         </div>
