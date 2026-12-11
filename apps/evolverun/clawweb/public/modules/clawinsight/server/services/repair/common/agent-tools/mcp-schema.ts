@@ -37,27 +37,58 @@ if (matches.length !== 1) fail('mcp_tool_ambiguous');
 const selected = matches[0];
 const schema = selected.inputSchema;
 if (typeof schema !== 'boolean' && (!schema || typeof schema !== 'object' || Array.isArray(schema))) fail('mcp_schema_missing');
-function walk(value, visit) {
-  if (!value || typeof value !== 'object') return;
-  visit(value);
-  for (const child of Object.values(value)) walk(child, visit);
-}
-const anchors = new Set();
-walk(schema, value => { if (typeof value.$anchor === 'string') anchors.add(value.$anchor); if (typeof value.$dynamicAnchor === 'string') anchors.add(value.$dynamicAnchor); });
-function resolved(ref) {
-  if (ref === '#') return true;
-  if (typeof ref !== 'string' || !ref.startsWith('#')) return false;
-  if (!ref.startsWith('#/')) return anchors.has(ref.slice(1));
-  let value = schema;
-  let parts;
-  try { parts = decodeURIComponent(ref.slice(2)).split('/').map(part => part.replace(/~1/g, '/').replace(/~0/g, '~')); } catch { return false; }
-  for (const part of parts) {
-    if (!value || typeof value !== 'object' || !Object.hasOwn(value, part)) return false;
-    value = value[part];
+// A bounded root-local reference check, not a JSON Schema dialect evaluator.
+// Data in examples/default/const/enum is not a schema or an anchor registry.
+function checkReferences(root) {
+  if (typeof root !== 'boolean' && (!root || typeof root !== 'object' || Array.isArray(root))) fail('mcp_schema_missing');
+  const locations = new Map(), anchors = new Set(), references = [];
+  const legacyDraft = objectSchema => /^https?:\/\/json-schema\.org\/draft-0[467]\/schema#?$/.test(objectSchema?.$schema);
+  const escape = token => token.replace(/~/g, '~0').replace(/\//g, '~1');
+  const object = value => value && typeof value === 'object' && !Array.isArray(value);
+  function visit(value, pointer) {
+    if (typeof value !== 'boolean' && !object(value)) return;
+    locations.set(pointer, value);
+    if (!object(value)) return;
+    if ((pointer !== '#' && ['$id', 'id', '$schema'].some(key => Object.hasOwn(value, key)))
+      || ['$dynamicRef', '$dynamicAnchor', '$recursiveRef', '$recursiveAnchor', '$vocabulary'].some(key => Object.hasOwn(value, key))) fail('mcp_schema_reference_unsupported');
+    if (Object.hasOwn(value, '$schema') && !/^https?:\/\/json-schema\.org\/(?:draft-0[467]|draft\/(?:2019-09|2020-12))\/schema#?$/.test(value.$schema)) fail('mcp_schema_reference_unsupported');
+    for (const key of ['$id', 'id']) if (Object.hasOwn(value, key)
+      && (typeof value[key] !== 'string' || value[key].split('#').slice(1).some(Boolean))) fail('mcp_schema_reference_unsupported');
+    if (Object.hasOwn(value, '$anchor')) {
+      if (legacyDraft(root)) fail('mcp_schema_reference_unsupported');
+      const anchor = value.$anchor;
+      if (typeof anchor !== 'string' || !/^[A-Za-z_][A-Za-z0-9._:-]*$/.test(anchor) || anchors.has(anchor)) fail('mcp_schema_reference_unresolved');
+      anchors.add(anchor);
+    }
+    if (Object.hasOwn(value, '$ref')) references.push(value.$ref);
+    for (const key of ['$defs', 'definitions', 'properties', 'patternProperties', 'dependentSchemas', 'dependencies']) {
+      if (object(value[key])) for (const [name, child] of Object.entries(value[key])) visit(child, pointer + '/' + key + '/' + escape(name));
+    }
+    for (const key of ['allOf', 'anyOf', 'oneOf', 'prefixItems', 'items']) {
+      if (Array.isArray(value[key])) value[key].forEach((child, index) => visit(child, pointer + '/' + key + '/' + index));
+    }
+    for (const key of ['additionalProperties', 'unevaluatedProperties', 'propertyNames', 'items', 'additionalItems', 'contains', 'unevaluatedItems', 'not', 'if', 'then', 'else', 'contentSchema']) {
+      if (!Array.isArray(value[key])) visit(value[key], pointer + '/' + key);
+    }
   }
-  return true;
+  visit(root, '#');
+  for (const ref of references) {
+    if (typeof ref !== 'string' || !ref.startsWith('#')) fail('mcp_schema_reference_unresolved');
+    let fragment;
+    try { fragment = decodeURIComponent(ref.slice(1)); } catch { fail('mcp_schema_reference_unresolved'); }
+    if (!fragment) continue;
+    if (!fragment.startsWith('/')) {
+      if (!anchors.has(fragment)) fail('mcp_schema_reference_unresolved');
+      continue;
+    }
+    const tokens = fragment.slice(1).split('/');
+    if (tokens.some(token => /~(?:[^01]|$)/.test(token))) fail('mcp_schema_reference_unresolved');
+    const pointer = '#/' + tokens.map(token => escape(token.replace(/~1/g, '/').replace(/~0/g, '~'))).join('/');
+    if (!locations.has(pointer)) fail('mcp_schema_reference_unresolved');
+  }
 }
-walk(schema, value => { for (const key of ['$ref', '$dynamicRef']) if (Object.hasOwn(value, key) && !resolved(value[key])) fail('mcp_schema_reference_unresolved'); });
+checkReferences(schema);
+if (Object.hasOwn(selected, 'outputSchema')) checkReferences(selected.outputSchema);
 const tool = { name: selected.name, description: selected.description || '', inputSchema: schema };
 for (const key of ['annotations', 'outputSchema']) if (Object.hasOwn(selected, key)) tool[key] = selected[key];
 const result = { ok: true, serverName: input.serverName, toolName: input.toolName, tool,

@@ -99,3 +99,52 @@ it("does not treat an over-budget full catalog as complete", async () => {
   const f = await fixture({ tools: [readTool], padding: "x".repeat(5 * 1024 * 1024) });
   expect(await f.runtime.inspect(context, f.request)).toMatchObject({ status: "failed", error: "mcp_catalog_too_large", readCoverage: { complete: false } });
 });
+
+it.each([
+  ["nested resource", { $defs: { value: { type: "number" }, child: { $id: "child", $ref: "#/$defs/value" } }, $ref: "#/$defs/child" }],
+  ["anchor in example data", { examples: [{ $anchor: "missing" }], $ref: "#missing" }],
+  ["pointer into annotation text", { description: "plain data", $ref: "#/description" }],
+  ["pointer into default data", { default: true, $ref: "#/default" }],
+  ["ambiguous anchors", { $defs: { first: { $anchor: "same" }, second: { $anchor: "same" } }, $ref: "#same" }],
+  ["invalid pointer escape", { $defs: { "a~2b": {} }, $ref: "#/$defs/a~2b" }],
+  ["dynamic scope", { $dynamicAnchor: "node", properties: { child: { $dynamicRef: "#node" } } }],
+  ["recursive scope", { $recursiveAnchor: true, properties: { child: { $recursiveRef: "#" } } }],
+])("does not certify unresolved or unsupported reference semantics: %s", async (_name, inputSchema) => {
+  const f = await fixture({ tools: [{ ...readTool, inputSchema }] });
+  const result = await f.runtime.inspect(context, f.request);
+  expect(result).toMatchObject({ status: "failed", readCoverage: { complete: false } });
+  expect(result).not.toHaveProperty("tool");
+});
+it("checks references in the output Schema before returning the whole tool as complete", async () => {
+  const f = await fixture({ tools: [{ ...readTool, outputSchema: { $ref: "#/$defs/missing" } }] });
+  expect(await f.runtime.inspect(context, f.request)).toMatchObject({ status: "failed", readCoverage: { complete: false } });
+});
+it.each([
+  { type: "object", examples: [{ $ref: "https://example.test/data" }], default: { $id: "data", $dynamicRef: "data" }, const: { $anchor: "data" } },
+  { type: "object", properties: { $ref: { type: "string" }, $anchor: { type: "string" }, $defs: { type: "string" } } },
+  { $id: "https://example.test/schema", $defs: { target: { $anchor: "value", type: "number" } }, $ref: "#value" },
+  { $defs: { "a/b~c": { type: "number" } }, $ref: "#%2F%24defs%2Fa~1b~0c" },
+  { type: "array", items: [{ type: "number" }, { type: "string" }], dependencies: { name: ["id"] }, allOf: [{ $ref: "#/items/0" }] },
+])("only interprets reference keywords in Schema locations (%#)", async inputSchema => {
+  const f = await fixture({ tools: [{ ...readTool, inputSchema }] });
+  expect(await f.runtime.inspect(context, f.request)).toMatchObject({ status: "success", tool: { inputSchema }, readCoverage: { complete: true } });
+});
+
+it.each([
+  { $schema: "http://json-schema.org/draft-07/schema#", $anchor: "ignored", $ref: "#ignored" },
+  { $schema: "https://example.test/custom-dialect", $ref: "#" },
+  { $vocabulary: { "https://example.test/custom-vocabulary": true }, $ref: "#" },
+  { $defs: { child: { $schema: "http://json-schema.org/draft-07/schema#" } }, $ref: "#/$defs/child" },
+])("does not guess reference semantics across dialects or vocabularies (%#)", async inputSchema => {
+  const f = await fixture({ tools: [{ ...readTool, inputSchema }] });
+  expect(await f.runtime.inspect(context, f.request)).toMatchObject({ status: "failed", error: "mcp_schema_reference_unsupported", readCoverage: { complete: false } });
+});
+it("keeps input and output reference resources independent", async () => {
+  const f = await fixture({ tools: [{ ...readTool, inputSchema: { $anchor: "inputOnly" }, outputSchema: { $ref: "#inputOnly" } }] });
+  expect(await f.runtime.inspect(context, f.request)).toMatchObject({ status: "failed", readCoverage: { complete: false } });
+});
+it("preserves complete output definitions and self references", async () => {
+  const outputSchema = { $defs: { child: { type: "object", properties: { next: { $ref: "#/$defs/child" } } } }, $ref: "#/$defs/child" };
+  const f = await fixture({ tools: [{ ...readTool, outputSchema }] });
+  expect(await f.runtime.inspect(context, f.request)).toMatchObject({ status: "success", tool: { ...readTool, outputSchema }, readCoverage: { complete: true } });
+});
