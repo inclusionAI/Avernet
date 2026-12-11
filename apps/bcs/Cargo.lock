@@ -2041,6 +2041,7 @@ dependencies = [
  "bcs-auth-local",
  "bcs-bot",
  "bcs-bot-store",
+ "bcs-cache-local",
  "bcs-channel-api",
  "bcs-cli",
  "bcs-collaboration-draft",
