@@ -141,6 +141,7 @@ impl DeliveryRuntime {
                 task_timeout: false,
                 provider_route_headers: Vec::new(),
                 relay_route_headers: None,
+                cli_chat_a2a_gray: false,
             };
             let mut transport_json = serde_json::to_value(transport)
                 .map_err(|_| ())

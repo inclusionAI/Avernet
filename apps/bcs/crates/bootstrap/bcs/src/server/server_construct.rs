@@ -732,6 +732,7 @@ impl BcsServer {
             fuse_client,
             provider_credentials: provider_repos.provider_credentials.clone(),
             provider_stream_gray_list,
+            cli_chat_a2a_gray_admin: None,
             channel_http_ingress: channel_runtime.http_ingress.clone(),
             group_metrics_snapshot,
             group_session_metrics_snapshot,

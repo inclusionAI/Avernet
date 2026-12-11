@@ -14,7 +14,12 @@ use serde::{Deserialize, Serialize};
 
 pub mod a2a_test_user;
 pub mod bcsfuse;
+pub mod cli_chat_a2a_gray;
 pub mod fixed_loop;
+pub use cli_chat_a2a_gray::{
+    CliChatA2aGrayBotsSnapshot, CliChatA2aGrayBotsSource, CliChatA2aGrayConfig,
+    CliChatA2aGrayMode, CliChatA2aGrayPolicyView, normalize_gray_bot_uuids,
+};
 pub mod message_delivery;
 pub mod queued_provider_headers;
 pub mod mysql;

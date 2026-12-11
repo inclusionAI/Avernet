@@ -86,6 +86,7 @@ impl ManagedDeliveryPreparationService for MockIo {
                 provider_bypass_headers: vec![],
             },
             transport_context_json: serde_json::json!({"version":1,"kind":"websocket"}),
+            cli_chat_a2a_gray: None,
         })
     }
     async fn before_send(&self, _: &PersistedMessageDelivery, _: &BotDeliveryCommand) -> ServiceResult<()> { Ok(()) }

@@ -51,6 +51,7 @@ fn create_config_bcsfuse_enabled(bots_dir: &PathBuf) -> BcsConfig {
         allowed_switch_provider_ids: Vec::new(),
         provider_stream_gray_enabled: false,
         provider_stream_gray_created_by: Vec::new(),
+        cli_chat_a2a_gray: Default::default(),
         strict_container_validation: false,
         bcs_endpoint: None,
         botchat_url: None,

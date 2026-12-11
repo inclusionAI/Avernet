@@ -417,6 +417,12 @@ fn build_api_routes() -> Router<HttpAppState> {
         )
         .route("/sessions/{sid}/chat", post(routes::sessions::session_chat))
         .route("/admin/message-delivery/policy", get(routes::delivery_policy::get).put(routes::delivery_policy::put))
+        .route("/admin/cli-chat-a2a-gray/policy", get(routes::cli_chat_a2a_gray::get_policy))
+        .route(
+            "/admin/cli-chat-a2a-gray/bots",
+            put(routes::cli_chat_a2a_gray::put_bots)
+                .delete(routes::cli_chat_a2a_gray::delete_bots),
+        )
         .route(
             "/sessions/{sid}/messages",
             get(routes::sessions::get_session_messages),

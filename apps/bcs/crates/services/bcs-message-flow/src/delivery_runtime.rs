@@ -463,7 +463,36 @@ impl DeliveryRuntime {
                         if entries.is_empty() { continue; }
                         let rate_ready = epoch.elapsed().as_millis() as u64 >= last_send.get(&bot).copied().unwrap_or(0).saturating_add(policy.min_send_interval_ms);
                         let transport_ready = !paused && active < policy.max_running && rate_ready;
-                        let online = if transport_ready { self.bot_available(&bot).await } else { true };
+                        let mut online = if transport_ready { self.bot_available(&bot).await } else { true };
+                        if transport_ready
+                            && !online
+                            && tokio::time::timeout(
+                                self.config.io_timeout,
+                                self.preparation.can_deliver_cli_chat_a2a_gray(&bot),
+                            )
+                            .await
+                            .unwrap_or(false)
+                        {
+                            let mut gray_entries = Vec::new();
+                            for entry in &entries {
+                                if let Some(row) = row_get!(&entry.delivery_id) {
+                                    let is_cli_direct = row.flow_kind
+                                        == bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a
+                                        && row
+                                            .semantic_projection_json
+                                            .get("client")
+                                            .and_then(serde_json::Value::as_str)
+                                            .is_some_and(|client| client.starts_with("bcs-cli"));
+                                    if is_cli_direct {
+                                        gray_entries.push(entry.clone());
+                                    }
+                                }
+                            }
+                            if !gray_entries.is_empty() {
+                                entries = gray_entries;
+                                online = true;
+                            }
+                        }
                         let selected = match MessageDeliveryCore.select(DeliveryScheduleSnapshot {
                             entries: &entries, max_running: policy.max_running.saturating_sub(active).max(1), bot_online: online,
                             paused, now_ms: now_ms(), monotonic_now_ms: epoch.elapsed().as_millis() as u64,
@@ -627,7 +656,13 @@ impl DeliveryRuntime {
                             let excluded = entries.iter().filter(|e| e.delivery_id != row.delivery_id).map(|e| e.delivery_id.clone()).collect();
                             let rate_ready = epoch.elapsed().as_millis() as u64 >= last_send.get(bot).copied().unwrap_or(0).saturating_add(policy.min_send_interval_ms);
                             let transport_ready = !paused && rate_ready;
-                            let online = if transport_ready { self.bot_available(bot).await } else { true };
+                            let online = if prepared.cli_chat_a2a_gray.is_some() {
+                                true
+                            } else if transport_ready {
+                                self.bot_available(bot).await
+                            } else {
+                                true
+                            };
                             let selected = match MessageDeliveryCore.select(DeliveryScheduleSnapshot {
                                 entries: &entries, max_running: policy.max_running, bot_online: online,
                                 paused, now_ms: now_ms(), monotonic_now_ms: epoch.elapsed().as_millis() as u64,
@@ -737,12 +772,14 @@ impl DeliveryRuntime {
                             let timeout = self.config.io_timeout;
                             let connection_id = started.transport_context_json.as_ref()
                                 .and_then(|v| v.get("connection_id")).and_then(|v| v.as_str()).map(str::to_owned);
+                            let cli_chat_a2a_gray = prepared.cli_chat_a2a_gray;
                             work.spawn(async move {
                                 // A panic is an unknown outcome (None): never resent.
                                 let result = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(tokio::time::timeout(timeout, async {
-                                    match connection_id {
-                                        Some(id) => io.deliver_on_connection(prepared.command, &id).await,
-                                        None => io.deliver(prepared.command).await,
+                                    match (cli_chat_a2a_gray, connection_id) {
+                                        (Some(gray), _) => io.deliver_cli_chat_a2a_gray(gray).await,
+                                        (None, Some(id)) => io.deliver_on_connection(prepared.command, &id).await,
+                                        (None, None) => io.deliver(prepared.command).await,
                                     }
                                 }))).await.ok().and_then(Result::ok);
                                 WorkResult::Sent(started.delivery_id, request_id, result)

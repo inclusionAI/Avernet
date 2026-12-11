@@ -92,6 +92,7 @@ impl bcs_service_api::ManagedDeliveryPreparationService for OrdinaryIo {
                 provider_bypass_headers: Vec::new(),
             },
             transport_context_json: json!({"provider_route_headers": []}),
+            cli_chat_a2a_gray: None,
         })
     }
     /// Real-context shape for the protected branch (review P1-5): the row's

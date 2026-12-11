@@ -146,6 +146,7 @@ impl bcs_service_api::ManagedDeliveryPreparationService for RecordingIo {
                 provider_bypass_headers: Vec::new(),
             },
             transport_context_json: json!({"provider_route_headers": []}),
+            cli_chat_a2a_gray: None,
         })
     }
     async fn prepare_abort(

@@ -535,6 +535,9 @@ pub trait DeliveryInstrumentation: Send + Sync {
 pub struct PreparedManagedDelivery {
     pub command: crate::port::BotDeliveryCommand,
     pub transport_context_json: serde_json::Value,
+    /// Optional A2A gray override populated ONLY for queued `bcs-cli chat`
+    /// (`DeliveryFlowKind::DirectA2a`) rows matching the gray rollout policy.
+    pub cli_chat_a2a_gray: Option<crate::port::DirectChatA2aGrayDelivery>,
 }
 
 /// The real dispatch context for one protected caller row (review P1-5):
@@ -556,6 +559,9 @@ pub struct CallerDispatchContext {
 #[async_trait]
 pub trait ManagedDeliveryPreparationService: Send + Sync {
     async fn is_available(&self, bot_id: &str) -> bool;
+    /// Whether a queued `DirectA2a` `bcs-cli` row for `bot_id` can be served via
+    /// the A2A gray HTTP client even when the bot's legacy WS connection is offline.
+    async fn can_deliver_cli_chat_a2a_gray(&self, _bot_id: &str) -> bool { false }
     /// Revalidate a prepared target before send-start. False discards the
     /// preparation but retains queued work; it is not a transport failure.
     async fn still_valid(&self, _prepared: &PreparedManagedDelivery) -> bool { true }

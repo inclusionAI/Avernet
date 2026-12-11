@@ -20,13 +20,15 @@ use bcs_service_api::{
     BotRegistryCoreService, BotRunContext, BotRunContextPort, CallerContext,
     ChatRunCancelCommand, ChatRunCleanupPort,
     ChatRunEventPort, ChatRunQueryCommand,
-    ChatRunMetricCount, DeliveryBlockContext, DeliveryBlockReason, DeliveryBlockSurface,
-    DeliveryMetricKind, DeliveryMetricTarget, DirectChatClientKind, DirectChatRunEvent,
+    ChatRunMetricCount, CliChatA2aGrayPolicyPort, DeliveryBlockContext, DeliveryBlockReason,
+    DeliveryBlockSurface, DeliveryMetricKind, DeliveryMetricTarget,
+    DirectChatA2aGrayDelivery, DirectChatA2aGrayPort, DirectChatA2aGrayTarget,
+    DirectChatClientKind, DirectChatRunEvent,
     DirectChatRunLifecycleHook, DirectChatRunReason, DirectChatRunSnapshotPort,
-    MetricsResult, OrganizationCoreService, ProviderTransportPreference,
-    RegisteredBot, ServiceError, ServiceResult,
+    MetricsResult, OrganizationCoreService,
+    ProviderTransportPreference, RegisteredBot, ServiceError, ServiceResult,
 };
-use bcs_service_api::port::repo::EdgeGrantRepoPort;
+use bcs_service_api::port::repo::{EdgeGrantRepoPort, a2a_bot::A2aBotRepoPort};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
@@ -72,6 +74,12 @@ pub struct A2aChat {
     /// control judgment (bot-authority plan Task 6.5);
     /// unwired instances fail closed at that judgment.
     bot_authority: Option<Arc<dyn bcs_service_api::port::bot_authority::BotAuthorityPort>>,
+    /// Policy deciding whether `bcs-cli chat` targets should attempt A2A gray delivery.
+    cli_chat_a2a_gray_policy: Option<Arc<dyn CliChatA2aGrayPolicyPort>>,
+    /// Pluggable A2A gray invoker supplied by the composition root.
+    cli_chat_a2a_gray_invoker: Option<Arc<dyn DirectChatA2aGrayPort>>,
+    /// Bot AgentCard repository used to look up target `AgentCard` by `bot_uuid`.
+    a2a_cards: Option<Arc<dyn A2aBotRepoPort>>,
 }
 
 impl A2aChat {
@@ -120,7 +128,23 @@ impl A2aChat {
             interceptors: Arc::new(bcs_service_api::interceptor::InterceptorChain::new()),
             organization: None,
             bot_authority: None,
+            cli_chat_a2a_gray_policy: None,
+            cli_chat_a2a_gray_invoker: None,
+            a2a_cards: None,
         }
+    }
+
+    /// Wire the `bcs-cli chat` A2A gray policy, optional SDK invoker, and AgentCard repo.
+    pub fn with_cli_chat_a2a_gray(
+        mut self,
+        policy: Arc<dyn CliChatA2aGrayPolicyPort>,
+        invoker: Option<Arc<dyn DirectChatA2aGrayPort>>,
+        a2a_cards: Option<Arc<dyn A2aBotRepoPort>>,
+    ) -> Self {
+        self.cli_chat_a2a_gray_policy = Some(policy);
+        self.cli_chat_a2a_gray_invoker = invoker;
+        self.a2a_cards = a2a_cards;
+        self
     }
 
     /// Wire the narrow bot-authority hook (Task 6.5).
@@ -590,6 +614,9 @@ impl A2aChatService for A2aChat {
         let client_kind = direct_chat_client_kind(record.client.as_deref());
         let cancelled = self.run_store.mark_cancelled(run_id).await;
         if cancelled {
+            if let Some(invoker) = &self.cli_chat_a2a_gray_invoker {
+                invoker.cancel(run_id).await;
+            }
             self.emit_run_lifecycle(
                 DirectChatRunEvent::Cancelled,
                 MetricsResult::Success,

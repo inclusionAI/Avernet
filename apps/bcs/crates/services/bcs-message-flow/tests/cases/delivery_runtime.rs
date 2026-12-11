@@ -100,6 +100,7 @@ impl ManagedDeliveryPreparationService for RecordingIo {
                 provider_bypass_headers: Vec::new(),
             },
             transport_context_json: serde_json::json!({"version":1, "kind":"websocket", "policy_version":0}),
+            cli_chat_a2a_gray: None,
         })
     }
     async fn before_send(

@@ -158,6 +158,9 @@ pub struct QueuedTransportContext {
     /// Causal routing metadata also crosses WS runs without entering their frames.
     #[serde(default)]
     pub relay_route_headers: Option<Vec<(String, String)>>,
+    /// True ONLY for queued `DirectA2a` `bcs-cli` rows routed via the A2A gray HTTP client.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cli_chat_a2a_gray: bool,
 }
 
 pub struct QueuedGroupPreparation {
@@ -168,6 +171,9 @@ pub struct QueuedGroupPreparation {
 #[async_trait::async_trait]
 impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
     async fn still_valid(&self, prepared: &PreparedManagedDelivery) -> bool {
+        if prepared.cli_chat_a2a_gray.is_some() {
+            return true;
+        }
         let Some(flow) = self.flow.upgrade() else { return false; };
         let Ok(target) = flow.registry.resolve_delivery_target(prepared.command.target_bot_id()).await else { return false; };
         if target != prepared.command.target || !flow.bot_delivery.is_available(&target).await { return false; }
@@ -184,6 +190,16 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
             Ok(target) => flow.bot_delivery.is_available(&target).await,
             Err(_) => false,
         }
+    }
+
+    async fn can_deliver_cli_chat_a2a_gray(&self, bot_id: &str) -> bool {
+        let Some(flow) = self.flow.upgrade() else {
+            return false;
+        };
+        let Some(direct_chat) = &flow.direct_chat else {
+            return false;
+        };
+        direct_chat.can_deliver_cli_chat_a2a_gray(bot_id).await
     }
 
     /// Real protected-dispatch resolution (review P1-5): the caller row's
@@ -364,20 +380,22 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         {
             return Err(invalid("queue send-start scope mismatch"));
         }
-        let matches_owner = transport.owner == BotRunTransportOwner::from_target(&command.target)
-            && transport.connection_id.is_some() == matches!(&command.target, BotDeliveryTarget::WebSocket { .. });
-        if !matches_owner || command.provider_bypass_headers != transport.provider_route_headers {
-            return Err(invalid("queue original transport owner mismatch"));
-        }
-        // Preparation may outlive a Provider mutation or WS reconnect. Resolve
-        // through the invalidation-aware store immediately before transport I/O.
-        let current_target = flow.registry.resolve_delivery_target(&delivery.target_bot_id).await?;
-        if current_target != command.target || !flow.bot_delivery.is_available(&current_target).await {
-            return Err(invalid("queue delivery target changed during preparation"));
-        }
-        if let Some(original_connection) = &transport.connection_id {
-            if flow.bot_delivery.connection_identity(&current_target).await.as_ref() != Some(original_connection) {
-                return Err(invalid("queue connection changed during preparation"));
+        if !transport.cli_chat_a2a_gray {
+            let matches_owner = transport.owner == BotRunTransportOwner::from_target(&command.target)
+                && transport.connection_id.is_some() == matches!(&command.target, BotDeliveryTarget::WebSocket { .. });
+            if !matches_owner || command.provider_bypass_headers != transport.provider_route_headers {
+                return Err(invalid("queue original transport owner mismatch"));
+            }
+            // Preparation may outlive a Provider mutation or WS reconnect. Resolve
+            // through the invalidation-aware store immediately before transport I/O.
+            let current_target = flow.registry.resolve_delivery_target(&delivery.target_bot_id).await?;
+            if current_target != command.target || !flow.bot_delivery.is_available(&current_target).await {
+                return Err(invalid("queue delivery target changed during preparation"));
+            }
+            if let Some(original_connection) = &transport.connection_id {
+                if flow.bot_delivery.connection_identity(&current_target).await.as_ref() != Some(original_connection) {
+                    return Err(invalid("queue connection changed during preparation"));
+                }
             }
         }
         let nonce = delivery
@@ -492,6 +510,17 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         // scope/accepted alias rather than treating an expired index as proof
         // that the downstream work stopped.
         let downstream_run_id = metadata.downstream_run_id.unwrap_or_else(|| run_id.clone());
+        if metadata.cli_chat_a2a_gray {
+            return Ok(bcs_service_api::BotAbortDeliveryCommand {
+                target,
+                command_id: String::new(),
+                group_id: delivery.group_id.clone(),
+                session_id: delivery.session_id.clone(),
+                run_id: Some(run_id.clone()),
+                provider_bypass_headers: Vec::new(),
+                timeout_ms: 30_000,
+            });
+        }
         if let BotRunTransportOwner::A2a { provider_id, provider_bot_ref } = &metadata.owner {
             if !matches!(&target, BotDeliveryTarget::A2a { provider_id: current_id, provider_bot_ref: current_ref, .. }
                 if current_id == provider_id && current_ref == provider_bot_ref) {
@@ -933,6 +962,7 @@ async fn prepare_queued_group_bounded(
         task_timeout: false,
         downstream_session_key: request_session_key(&frame)
             .ok_or_else(|| invalid("queue send lacks downstream session key"))?,
+        cli_chat_a2a_gray: false,
     };
     let mut transport_json = serde_json::to_value(transport).map_err(|_| invalid("queue transport metadata encoding failed"))?;
     transport_json["context_selection"] = serde_json::to_value(payload.selection).map_err(|_| invalid("queue selection encoding failed"))?;
@@ -947,6 +977,7 @@ async fn prepare_queued_group_bounded(
             provider_bypass_headers: provider_route_headers,
         },
         transport_context_json: transport_json,
+        cli_chat_a2a_gray: None,
     })
 }
 

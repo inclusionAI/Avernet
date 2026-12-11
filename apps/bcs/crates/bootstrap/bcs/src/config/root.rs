@@ -394,6 +394,11 @@ pub struct BcsConfig {
     /// when gray-list mode is enabled.
     #[serde(default)]
     pub provider_stream_gray_created_by: Vec<String>,
+
+    /// Rollout configuration for routing `bcs-cli chat` direct chats over A2A.
+    /// Global `mode` is static config; gray `bot_uuids` may be hot-updated via shared cache.
+    #[serde(default)]
+    pub cli_chat_a2a_gray: bcs_config_api::CliChatA2aGrayConfig,
 }
 
 fn default_bind() -> String {
@@ -547,6 +552,7 @@ impl Default for BcsConfig {
             uplink: Default::default(),
             provider_stream_gray_enabled: default_provider_stream_gray_enabled(),
             provider_stream_gray_created_by: Vec::new(),
+            cli_chat_a2a_gray: bcs_config_api::CliChatA2aGrayConfig::default(),
         }
     }
 }

@@ -9,6 +9,7 @@ pub mod bot_events;
 pub mod bots;
 pub mod bot_agent_card;
 pub mod channel;
+pub mod cli_chat_a2a_gray;
 pub mod collaboration_definitions;
 pub mod collaboration_drafts;
 pub mod collaboration_runs;

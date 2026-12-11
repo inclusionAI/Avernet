@@ -167,7 +167,7 @@ impl BcsServer {
             card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>),
         )?;
         register_late_lifecycles(&lifecycle, fuse_client.as_ref(), card_changes.clone(),
-            control_plane_repo.clone(), Some(a2a_cards), sessions.clone(), &config);
+            control_plane_repo.clone(), Some(a2a_cards.clone()), sessions.clone(), &config);
         let (organization_core, organization_management) = build_organization_services(
             organization_repo,
             &provider_repos,
@@ -410,6 +410,17 @@ impl BcsServer {
             &config, infrastructure_plugins.cache_kind(), cache_plugin.clone(), cache_key_prefix.clone(),
         )?;
         let bot_run_context: Arc<dyn BotRunContextPort> = tracked_run_context.clone();
+        let (bot_delivery, cli_chat_a2a_gray_delivery) = match extensions.cli_chat_a2a_gray.clone() {
+            Some(invoker) => {
+                let decorator = Arc::new(bcs_message_flow::CliChatA2aGrayDeliveryDecorator::new(
+                    bot_delivery,
+                    invoker,
+                    Some(bot_run_context.clone()),
+                ));
+                (decorator.clone() as Arc<dyn BotDeliveryPort>, Some(decorator))
+            }
+            None => (bot_delivery, None),
+        };
         let session_file_service = build_session_files_service(
             &config,
             crate::env::resolve_env(),
@@ -530,6 +541,17 @@ impl BcsServer {
             run_channels: run_channels.clone(),
         });
         let metrics = crate::metrics::MetricsRuntime::install(&config)?;
+        let cli_chat_a2a_gray_policy: Arc<dyn bcs_service_api::CliChatA2aGrayPolicyPort> =
+            Arc::new(bcs_message_flow::CacheCliChatA2aGrayPolicy::new(
+                &config.cli_chat_a2a_gray,
+                cache_plugin.clone(),
+                &cache_key_prefix,
+                &crate::env::resolve_env(),
+            ));
+        let cli_chat_a2a_gray_admin: Arc<dyn bcs_service_api::CliChatA2aGrayAdminService> =
+            Arc::new(bcs_message_flow::CliChatA2aGrayAdmin::new(
+                cli_chat_a2a_gray_policy.clone(),
+            ));
         let a2a_chat_impl = Arc::new(
             A2aChat::new_with_run_ports(
                 bot_delivery.clone(),
@@ -546,7 +568,12 @@ impl BcsServer {
             .with_interceptors(interceptors.clone())
             .with_run_lifecycle_hook(direct_chat_run_lifecycle_hook(metrics.as_ref()))
             .with_bot_run_context(bot_run_context.clone())
-            .with_bot_authority_hook(Some(bot_authority.hook.clone())),
+            .with_bot_authority_hook(Some(bot_authority.hook.clone()))
+            .with_cli_chat_a2a_gray(
+                cli_chat_a2a_gray_policy.clone(),
+                extensions.cli_chat_a2a_gray.clone(),
+                Some(a2a_cards),
+            ),
         );
         let a2a_chat: Arc<dyn A2aChatService> = a2a_chat_impl.clone();
         let a2a_chat_runs: Arc<dyn A2aChatRunService> = a2a_chat_impl.clone();
@@ -581,7 +608,7 @@ impl BcsServer {
             bot_authority.hook.clone(),
             session_authorization_core.clone(),
         );
-        let message_flow_builder = message_flow_builder.with_system_message(use_cases.system_message.clone()).with_direct_chat(a2a_chat_impl);
+        let message_flow_builder = message_flow_builder.with_system_message(use_cases.system_message.clone()).with_direct_chat(a2a_chat_impl.clone());
         let channel_slot = message_flow_builder.channel_slot();
         let (wired_message_flow, lease_store) = super::infrastructure_helpers::wire_caller_flow(
             &config, db_plugin.clone(), db_flavor, message_flow_builder,
@@ -827,6 +854,9 @@ impl BcsServer {
         let provider_event_ingest: Arc<dyn bcs_service_api::ProviderEventIngestService> =
             provider_bot_events_impl.clone();
         let provider_bot_events: Arc<dyn ProviderBotEventService> = provider_bot_events_impl;
+        if let Some(decorator) = &cli_chat_a2a_gray_delivery {
+            decorator.set_provider_event_ingest(&provider_event_ingest);
+        }
         a2a_transport.set_ingest(provider_event_ingest.clone(), bot_run_context.clone())?;
         provider_transport.set_ingest(provider_event_ingest, bot_run_context.clone());
         let group_context_service = super::infrastructure_helpers::group_context_service(
@@ -899,6 +929,7 @@ impl BcsServer {
             fuse_client,
             provider_credentials: provider_repos.provider_credentials.clone(),
             provider_stream_gray_list,
+            cli_chat_a2a_gray_admin: Some(cli_chat_a2a_gray_admin),
             channel_http_ingress: channel_runtime.http_ingress.clone(),
             group_metrics_snapshot,
             group_session_metrics_snapshot,
