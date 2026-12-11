@@ -43,12 +43,15 @@ export function parseAssessmentReview(value: unknown): AssessmentReview {
   return value as AssessmentReview;
 }
 
-/** Remote evidence reads and Owner feedback invalidate a review, not heartbeats or handbook reads. */
-export function assessmentReviewWatermark(task: RecoveryStoredTask): string {
-  const reads = task.timeline.filter(event => event.kind === "operation" && event.payload.status === "succeeded"
+function remoteReadIds(task: RecoveryStoredTask): string[] {
+  return task.timeline.filter(event => event.kind === "operation" && event.payload.status === "succeeded"
     && task.evidence.some(item => item.tool_call_id === (event.payload.raw_tool_call_id ?? event.payload.tool_call_id)
       && ["session_read", "trajectory_read", "runtime_inspect", "logs_search"].includes(item.source)))
-    .map(event => event.payload.raw_tool_call_id ?? event.payload.tool_call_id);
+    .map(event => String(event.payload.raw_tool_call_id ?? event.payload.tool_call_id));
+}
+/** Remote evidence reads and Owner feedback invalidate a review, not heartbeats or handbook reads. */
+export function assessmentReviewWatermark(task: RecoveryStoredTask): string {
+  const reads = remoteReadIds(task);
   return createHash("sha256").update(JSON.stringify([task.execution?.executionId, task.request.session_id,
     task.request.session_key, task.request.trace_id, task.simulation?.inputDigest, task.ownerRequest?.feedback,
     task.requiresFreshObservation === true, reads])).digest("hex");
@@ -58,6 +61,10 @@ export async function bindAssessmentReview(task: RecoveryStoredTask, body: Recor
   get: (id: string) => Promise<AgentToolCall>): Promise<Record<string, unknown>> {
   if (task.phase !== "assess" || task.requiresFreshObservation) invalid("核查只用于初评；Owner反馈后先读取最新原现场");
   const review = parseAssessmentReview(body.assessmentReview);
+  const latestReadId = remoteReadIds(task).at(-1);
+  const checkedIds = new Set([...review.checks.flatMap(item => item.evidenceToolCallIds), ...(review.policy?.evidenceToolCallIds ?? [])]);
+  // Bind to the current read generation without requiring every historical page to be cited.
+  if (!latestReadId || !checkedIds.has(latestReadId)) invalid("核查未关联当前最新现场读取，不能仅凭旧材料重新登记；请核实最新回执并在公开核查项或策略中引用");
   const source = await get(String(body.sourceToolCallId));
   const ids = new Set([source.callId, ...(body.evidenceToolCallIds as string[]), ...review.checks.flatMap(item => item.evidenceToolCallIds), ...(review.policy?.evidenceToolCallIds ?? [])]);
   for (const id of ids) {
