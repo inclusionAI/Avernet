@@ -15,6 +15,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
 from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
     ColletRollout,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+    ClarificationRecord,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile import (
     ProductProfile,
     ProductProfileStatus,
@@ -165,6 +168,16 @@ class ProductProfileServiceProtocol(Protocol):
     async def query_stage_rollout_details(
         self, stage_rollout_id: int, *, limit: int = 50
     ) -> StageRolloutDetails | CollaborationStageDetails: ...
+
+    @abstractmethod
+    async def query_open_clarification(
+        self, stage_rollout_id: int
+    ) -> ClarificationRecord | None: ...
+
+    @abstractmethod
+    async def query_clarifications(
+        self, stage_rollout_ids: tuple[int, ...]
+    ) -> tuple[ClarificationRecord, ...]: ...
 
 
 @runtime_checkable

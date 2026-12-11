@@ -20,6 +20,10 @@ from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout impo
 from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
     StageRollout,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+    ClarificationRecord,
+    SessionRoute,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     RolloutList,
 )
@@ -48,6 +52,7 @@ from agentclaw.community.core.task.todos.product_state_sync_scheduler import (
 from agentclaw.community.core.task.todos.product_state_sync_service import (
     TodoProductStateSyncService,
 )
+from agentclaw.community.core.task.todos.stage_models import TodoPendingActionKind
 from agentclaw.community.di.todo_config import TodoStateSyncConfig
 
 NOW = datetime(2026, 11, 29, tzinfo=timezone.utc)
@@ -92,6 +97,24 @@ def _rollouts(stage: StageRollout) -> list[ColletRollout]:
     return [ColletRollout(22, 501, [stage], "todo snapshot", StatusEnum.RUNNING)]
 
 
+def _clarification() -> ClarificationRecord:
+    return ClarificationRecord(
+        event_ref="evt_" + "a" * 32,
+        stage_rollout_id=1001,
+        todo_id="todo_1",
+        question="是否沿用旧接口？",
+        context="需求存在两种可行解释",
+        route=SessionRoute(
+            provider="baas",
+            session_id="session_1",
+            bot_id="bot_1",
+            owner_id="owner_1",
+            lifecycle_stage="running",
+            run_id="run_1",
+        ),
+    )
+
+
 class _Repository:
     def __init__(self, todo: TodoRecord, *, conflict: bool = False) -> None:
         self.todo = todo
@@ -121,6 +144,18 @@ class _Repository:
         self.todo = replace(self.todo, status=kwargs["new_status"])
         return self.todo
 
+    def project_product_state(self, **kwargs: Any) -> TodoRecord:
+        self.transitions.append(kwargs)
+        if self.conflict:
+            raise TodoStateConflictError("todo advanced")
+        self.todo = replace(
+            self.todo,
+            status=kwargs["new_status"],
+            pending_action_kind=kwargs["pending_action_kind"],
+            state_reason=kwargs["state_reason"],
+        )
+        return self.todo
+
     def get_todo(self, *, todo_id: str) -> TodoRecord:
         return self.todo
 
@@ -145,15 +180,27 @@ class _PagedRepository:
 
 
 class _ProductProfiles:
-    def __init__(self, rollouts: list[ColletRollout]) -> None:
+    def __init__(
+        self,
+        rollouts: list[ColletRollout],
+        clarification: ClarificationRecord | None = None,
+    ) -> None:
         self.rollouts = rollouts
+        self.clarification = clarification
         self.calls: list[dict[str, Any]] = []
+        self.clarification_calls: list[int] = []
 
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
     ) -> list[ColletRollout]:
         self.calls.append({"collet_id": collet_id, "all_rollout": all_rollout})
         return RolloutList(self.rollouts, 4, self.rollouts[-1].rollout_id, False)
+
+    async def query_open_clarification(
+        self, stage_rollout_id: int
+    ) -> ClarificationRecord | None:
+        self.clarification_calls.append(stage_rollout_id)
+        return self.clarification
 
 
 class _Notifications:
@@ -249,12 +296,13 @@ def _service(
     *,
     bot_teams: _BotTeams | None = None,
     interactions: _Interactions | None = None,
+    clarification: ClarificationRecord | None = None,
 ) -> tuple[
     TodoProductStateSyncService,
     _ProductProfiles,
     _Notifications,
 ]:
-    products = _ProductProfiles(rollouts)
+    products = _ProductProfiles(rollouts, clarification)
     publisher = notifications or _Notifications()
     return (
         TodoProductStateSyncService(
@@ -361,6 +409,8 @@ async def test_state_sync_persists_runtime_fact_and_notifies_owner(
             "todo_id": "todo_1",
             "expected_status": TodoStatus.IN_PROGRESS,
             "new_status": target,
+            "pending_action_kind": None,
+            "state_reason": None,
         }
     ]
     event = notifications.events[0]
@@ -403,6 +453,122 @@ async def test_state_sync_does_not_notify_for_running_stages(
 
 
 @pytest.mark.asyncio
+async def test_reviewing_clarification_projects_requirement_confirmation() -> None:
+    repository = _Repository(_todo())
+    service, products, notifications = _service(
+        repository,
+        _rollouts(_runtime_stage(StatusEnum.REVIEWING)),
+        clarification=_clarification(),
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=50)
+
+    assert failures == ()
+    assert summary["transitioned"] == 1
+    assert repository.todo.status is TodoStatus.PENDING_ACTION
+    assert repository.todo.pending_action_kind == (
+        TodoPendingActionKind.REQUIREMENT_CONFIRMATION.value
+    )
+    assert repository.todo.state_reason == "需求确认中"
+    assert products.clarification_calls == [1001]
+    assert len(notifications.events) == 1
+
+
+@pytest.mark.asyncio
+async def test_running_clarification_projects_requirement_confirmation() -> None:
+    """Stage stays RUNNING; the clarification fact alone projects pending_action."""
+    repository = _Repository(_todo())
+    service, products, notifications = _service(
+        repository,
+        _rollouts(_runtime_stage(StatusEnum.RUNNING)),
+        clarification=_clarification(),
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=50)
+
+    assert failures == ()
+    assert summary["transitioned"] == 1
+    assert repository.todo.status is TodoStatus.PENDING_ACTION
+    assert repository.todo.pending_action_kind == (
+        TodoPendingActionKind.REQUIREMENT_CONFIRMATION.value
+    )
+    assert repository.todo.state_reason == "需求确认中"
+    assert products.clarification_calls == [1001]
+    assert len(notifications.events) == 1
+    assert (
+        notifications.events[0].notification_type
+        is TodoNotificationType.HUMAN_ACTION_REQUIRED
+    )
+
+
+@pytest.mark.asyncio
+async def test_reviewing_without_clarification_keeps_normal_projection() -> None:
+    repository = _Repository(_todo())
+    service, products, _notifications = _service(
+        repository,
+        _rollouts(_runtime_stage(StatusEnum.REVIEWING)),
+    )
+
+    await service.execute_once(now=NOW, batch_size=50)
+
+    assert repository.todo.status is TodoStatus.PENDING_ACTION
+    assert repository.todo.pending_action_kind is None
+    assert repository.todo.state_reason is None
+    assert products.clarification_calls == [1001]
+
+
+@pytest.mark.asyncio
+async def test_same_pending_status_backfills_clarification_reason() -> None:
+    repository = _Repository(_todo(status=TodoStatus.PENDING_ACTION))
+    service, _products, _notifications = _service(
+        repository,
+        _rollouts(_runtime_stage(StatusEnum.REVIEWING)),
+        clarification=_clarification(),
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=50)
+
+    assert failures == ()
+    assert summary["transitioned"] == 1
+    assert repository.transitions == [
+        {
+            "todo_id": "todo_1",
+            "expected_status": TodoStatus.PENDING_ACTION,
+            "new_status": TodoStatus.PENDING_ACTION,
+            "pending_action_kind": "requirement_confirmation",
+            "state_reason": "需求确认中",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_running_after_clarification_clears_requirement_reason() -> None:
+    repository = _Repository(
+        _todo(
+            status=TodoStatus.PENDING_ACTION,
+            pending_action_kind="requirement_confirmation",
+            state_reason="需求确认中",
+        )
+    )
+    service, products, notifications = _service(
+        repository,
+        _rollouts(_runtime_stage(StatusEnum.RUNNING)),
+    )
+
+    summary, failures = await service.execute_once(now=NOW, batch_size=50)
+
+    assert failures == ()
+    assert summary["transitioned"] == 1
+    assert repository.todo.status is TodoStatus.IN_PROGRESS
+    assert repository.todo.pending_action_kind is None
+    assert repository.todo.state_reason is None
+    # RUNNING stages are queried for an open clarification fact so the
+    # requirement-confirmation projection can clear once it is closed.
+    assert products.clarification_calls == [1001]
+    assert notifications.events == []
+
+
+@pytest.mark.asyncio
 async def test_targeted_sync_reconciles_one_active_product_todo() -> None:
     repository = _Repository(_todo())
     stage = _runtime_stage(StatusEnum.RUN_FAILED)
@@ -423,6 +589,8 @@ async def test_targeted_sync_reconciles_one_active_product_todo() -> None:
             "todo_id": "todo_1",
             "expected_status": TodoStatus.IN_PROGRESS,
             "new_status": TodoStatus.INTERRUPTED,
+            "pending_action_kind": None,
+            "state_reason": None,
         }
     ]
     assert products.calls == [{"collet_id": 22, "all_rollout": True}]

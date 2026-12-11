@@ -5,6 +5,7 @@ import {
   TODO_STATUS_OPTIONS,
   canInteractWithProductTodo,
   canInteractWithTodo,
+  todoStatusLabel,
 } from '@/domain/todos/status';
 
 const statuses: TodoStatus[] = [
@@ -50,5 +51,15 @@ describe('Todo status presentation contract', () => {
       'interrupted',
       'pending_action',
     ]);
+  });
+
+  it('distinguishes external requirement confirmation without adding a new status', () => {
+    expect(
+      todoStatusLabel({
+        status: 'pending_action',
+        pendingActionKind: 'requirement_confirmation',
+      }),
+    ).toBe('需求确认中');
+    expect(todoStatusLabel({ status: 'pending_action' })).toBe('待人工介入');
   });
 });

@@ -158,6 +158,10 @@ def apply_progress(
     )
     if stage is None or snapshot.stopped or stage.status in TERMINAL:
         raise Conflict("stage is stopped, historical or already terminal")
+    if event.type is E.CLARIFICATION_REQUIRED:
+        # Clarification facts are handled by RolloutEngine's dedicated path;
+        # they never mutate the progress lifecycle.
+        raise Invalid("clarification events are not progress events")
     if event.type is E.RUN_FINISHED:
         status = S.RUN_FINISHED
     elif event.type is E.RUN_FAILED:

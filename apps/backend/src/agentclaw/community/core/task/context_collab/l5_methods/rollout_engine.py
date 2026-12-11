@@ -4,6 +4,7 @@ import asyncio
 from dataclasses import asdict, replace
 from time import time
 from secrets import choice
+from uuid import uuid4
 from agentclaw.community.core.errors import Forbidden
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
@@ -23,7 +24,11 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.artifact
     ArtifactContentText,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
+    ClarificationRequiredEvent,
+    ClarificationResultEvent,
     ProgressEvent,
+    RolloutEvent,
+    parse_rollout_event,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum as S,
@@ -38,9 +43,11 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
     RolloutRepository,
     RolloutExecutionPort,
     ProductRuntimeAuthorization,
+    ClarificationSessionDeliveryPort,
     ReportContext,
     SessionRoute,
 )
+from .clarification_delivery import UnavailableClarificationSessionDelivery
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_lifecycle import (
     replace_stage,
     apply_progress,
@@ -77,6 +84,7 @@ class RolloutEngine:
         execution: RolloutExecutionPort,
         authorization: ProductRuntimeAuthorization,
         isolation=UnavailableMultiRolloutIsolation(),
+        clarification_delivery: ClarificationSessionDeliveryPort | None = None,
     ) -> None:
         self.repository, self.execution, self.authorization = (
             repository,
@@ -85,9 +93,12 @@ class RolloutEngine:
         )
 
         self.isolation = isolation
+        self.clarification_delivery = (
+            clarification_delivery or UnavailableClarificationSessionDelivery()
+        )
 
-    async def report_internal(self, event: ProgressEvent, request_id: str) -> dict:
-        event = ProgressEvent.from_dict(event.to_dict())
+    async def report_internal(self, event: RolloutEvent, request_id: str) -> dict:
+        event = parse_rollout_event(event.to_dict())
         text(request_id, maximum=128)
         ingress_reader = ActorContext(
             PrincipalRef("human", "product-runtime-ingress"), "product_progress"
@@ -100,7 +111,145 @@ class RolloutEngine:
             PrincipalRef.from_dict(snapshot.owner.to_dict()), "product_progress"
         )
         with actor_context_scope(actor):
-            return await self.report(event, ReportContext(actor, request_id))
+            context = ReportContext(actor, request_id)
+            if isinstance(event, ProgressEvent):
+                return await self.report(event, context)
+            if isinstance(event, ClarificationRequiredEvent):
+                return await self._require_clarification(event, context)
+            return await self._complete_clarification(event, context)
+
+    async def _require_clarification(
+        self, event: ClarificationRequiredEvent, context: ReportContext
+    ) -> dict:
+        snapshot = await asyncio.to_thread(
+            self.repository.locate, event.stage_rollout_id, "stage"
+        )
+        self.authorization.check("report", context.actor, snapshot.owner)
+        record = next(
+            item
+            for item in snapshot.records
+            if item.stage_id == event.stage_rollout_id
+        )
+        payload = {"event": event.to_dict(), "attempt": record.attempt}
+        replay = await asyncio.to_thread(
+            self.repository.replay,
+            context.request_id,
+            "clarification_required",
+            payload,
+            context.actor,
+        )
+        if replay is not None:
+            return replay
+        if snapshot.stopped:
+            raise Conflict("stopped execution")
+        rollout = stage_rollout(snapshot, event.stage_rollout_id)
+        stage = next(
+            item
+            for item in rollout.stages
+            if item.stage_rollout_id == event.stage_rollout_id
+        )
+        if stage.status is not S.RUNNING:
+            raise Conflict("stage is not running")
+        if record.dispatch_state != "delivered" or record.route is None:
+            raise Conflict("stage has no bound Session route")
+        result = {
+            "accepted": True,
+            "event_ref": f"evt_{uuid4().hex}",
+            "stage_rollout_id": event.stage_rollout_id,
+            "type": event.type,
+        }
+        try:
+            return await asyncio.to_thread(
+                self.repository.open_clarification,
+                snapshot,
+                snapshot.revision,
+                request_id=context.request_id,
+                payload=payload,
+                context=context.actor,
+                result=result,
+                route=record.route,
+            )
+        except Conflict:
+            replay = await asyncio.to_thread(
+                self.repository.replay,
+                context.request_id,
+                "clarification_required",
+                payload,
+                context.actor,
+            )
+            if replay is None:
+                raise
+            return replay
+
+    async def _complete_clarification(
+        self, event: ClarificationResultEvent, context: ReportContext
+    ) -> dict:
+        payload = {"event": event.to_dict()}
+        replay = await asyncio.to_thread(
+            self.repository.replay,
+            context.request_id,
+            "clarification_result",
+            payload,
+            context.actor,
+        )
+        if replay is not None:
+            return replay
+        clarification = await asyncio.to_thread(
+            self.repository.record_clarification_result,
+            stage_rollout_id=event.stage_rollout_id,
+            clarification_ref=event.clarification_ref,
+            payload=payload,
+            context=context.actor,
+        )
+        message_id = f"clarification:{event.clarification_ref}:result"
+        await self.clarification_delivery.send(
+            clarification.route,
+            self._clarification_result_message(clarification),
+            message_id,
+        )
+        snapshot = await asyncio.to_thread(
+            self.repository.locate, event.stage_rollout_id, "stage"
+        )
+        result = {
+            "accepted": True,
+            "clarification_ref": event.clarification_ref,
+            "stage_rollout_id": event.stage_rollout_id,
+            "type": event.type,
+        }
+        try:
+            return await asyncio.to_thread(
+                self.repository.close_clarification,
+                snapshot,
+                snapshot.revision,
+                clarification_ref=event.clarification_ref,
+                message_id=message_id,
+                request_id=context.request_id,
+                payload=payload,
+                context=context.actor,
+                result=result,
+            )
+        except Conflict:
+            replay = await asyncio.to_thread(
+                self.repository.replay,
+                context.request_id,
+                "clarification_result",
+                payload,
+                context.actor,
+            )
+            if replay is None:
+                raise
+            return replay
+
+    @staticmethod
+    def _clarification_result_message(clarification) -> str:
+        participants = "、".join(clarification.participants) or "无"
+        return (
+            "需求确认已完成。\n\n"
+            f"确认结果：{clarification.result}\n"
+            f"确认结论：{clarification.conclusion}\n"
+            f"参与人：{participants}\n"
+            f"确认时间：{clarification.confirmed_at}"
+        )
 
     @runtime_logged
     async def advance(
@@ -649,6 +798,22 @@ class RolloutEngine:
                 event.stage_rollout_id,
             )
             return replay
+        clarification_reader = getattr(
+            self.repository, "get_open_clarification", None
+        )
+        if (
+            clarification_reader is not None
+            and event.type is not E.RUN_FAILED
+            and await asyncio.to_thread(
+                clarification_reader, event.stage_rollout_id
+            )
+            is not None
+        ):
+            # An open requirement clarification keeps the Stage RUNNING and
+            # owns its lifecycle until the result is delivered. Progress and
+            # acceptance facts would otherwise settle the Stage and make the
+            # pending result permanently unreplayable.
+            raise Conflict("stage is waiting for requirement clarification")
         # Preserve historical labels/files and exact receipt replays, but reject
         # noncanonical new facts before evidence verification or any writes.
         for artifact in event.artifacts:

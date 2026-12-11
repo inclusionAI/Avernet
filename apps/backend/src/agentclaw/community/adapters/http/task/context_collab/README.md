@@ -414,8 +414,14 @@ still contain the original submitted event (including `[]`), not a rewritten cop
 of the retained output. Evidence checks and acceptance/error-field updates remain
 unchanged. Existing receipts replay without reapplying or repairing historical state.
 
-Only `RUN_FAILED`, `RUN_FINISHED`, `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED`
-are valid event types. Acceptance content is trusted caller input: it does not have to exactly
+Only `RUN_FAILED`, `RUN_FINISHED`, `ACCEPTANCE_SUCCEED`, `ACCEPTANCE_FAILED`,
+`CLARIFICATION_REQUIRED` and `CLARIFICATION_RESULT` are valid event types. The
+two clarification types have strict DTOs, are routed to the dedicated
+clarification handler and never enter the progress/acceptance lifecycle. While
+a Stage has an open requirement clarification, new `RUN_FINISHED` and
+`ACCEPTANCE_*` progress reports return HTTP 409; `RUN_FAILED` remains a valid
+execution fact, and the Stage stays `RUNNING` until the clarification result is
+delivered. Acceptance content is trusted caller input: it does not have to exactly
 cover the frozen stage conditions, and artifacts are not mandatory for a
 successful acceptance. Both `ACCEPTANCE_SUCCEED` and `ACCEPTANCE_FAILED` can be
 reported directly for a valid, delivered allocation while its Stage is `CREATE`,

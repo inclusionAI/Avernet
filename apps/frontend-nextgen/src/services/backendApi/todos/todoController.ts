@@ -115,6 +115,8 @@ export interface TodoDto extends BackendUnknownRecord {
   template_version_id?: string;
   template_name_snapshot?: string;
   status?: string;
+  pending_action_kind?: string | null;
+  state_reason?: string | null;
   collab_context_id?: string;
   source_type?: 'manual' | 'dima';
   source_import_mode?: 'manual' | 'automatic' | null;
@@ -193,6 +195,13 @@ export interface TodoProductInteractionTimelineEventDto extends BackendUnknownRe
   artifact_id?: string | null;
   rollout_id?: number | string | null;
   trigger_interaction_id?: string | null;
+  clarification_ref?: string | null;
+  clarification_question?: string | null;
+  clarification_context?: string | null;
+  clarification_result?: string | null;
+  clarification_conclusion?: string | null;
+  clarification_participants?: string[];
+  confirmed_at?: string | null;
 }
 
 export interface TodoProductInteractionSessionDto extends BackendUnknownRecord {

@@ -83,6 +83,8 @@ class TodoProductInteractionTimelineEventType(StrEnum):
     STAGE_STARTED = "stage_started"
     PROGRESS = "progress"
     ARTIFACT = "artifact"
+    CLARIFICATION_REQUIRED = "clarification_required"
+    CLARIFICATION_RESULT = "clarification_result"
 
 
 @dataclass(frozen=True)
@@ -100,6 +102,13 @@ class TodoProductInteractionTimelineEvent:
     artifact_id: str | None = None
     rollout_id: int | None = None
     trigger_interaction_id: str | None = None
+    clarification_ref: str | None = None
+    clarification_question: str | None = None
+    clarification_context: str | None = None
+    clarification_result: str | None = None
+    clarification_conclusion: str | None = None
+    clarification_participants: tuple[str, ...] = ()
+    confirmed_at: str | None = None
 
 
 class TodoProductInteractionSessionSpeaker(StrEnum):
