@@ -82,6 +82,32 @@ class PracticeJoinTests(unittest.TestCase):
                 self.assertEqual(env["OPENAI_API_KEY"], "ollama")
                 self.assertEqual((env["OPENAI_SPEECH_REASONING"], env["OPENAI_VOTE_REASONING"]), ("none", "none"))
 
+    def test_manual_loopback_ollama_inherits_off_without_sending_the_table_key_to_metadata(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "openclaw.json"
+            provider = {"api": "openai-completions", "baseUrl": "http://127.0.0.1:11434/v1", "apiKey": "fixture"}
+            profile = {"agents": {"defaults": {"model": "table/local", "thinkingDefault": "off"}},
+                       "models": {"providers": {"table": provider}}}
+            path.write_text(json.dumps(profile), encoding="utf-8")
+            with patch.object(practice, "HTTPConnection") as client:
+                response = client.return_value.getresponse.return_value
+                response.status = 200
+                response.read.return_value = b'{"model_info":{},"capabilities":["completion","thinking"]}'
+                env = practice.table_model_settings(path, {"OPENAI_VOTE_REASONING": "auto"})
+                self.assertEqual((env["OPENAI_SPEECH_REASONING"], env["OPENAI_VOTE_REASONING"]), ("none", "auto"))
+                method, route, body, headers = client.return_value.request.call_args.args
+                self.assertEqual((method, route, json.loads(body)), ("POST", "/api/show", {"model": "local"}))
+                self.assertEqual(headers, {"Content-Type": "application/json"})
+                response.read.return_value = b'{"model_info":{},"capabilities":1}'
+                self.assertNotIn("OPENAI_SPEECH_REASONING", practice.table_model_settings(path, {}))
+                response.status = 404
+                self.assertNotIn("OPENAI_SPEECH_REASONING", practice.table_model_settings(path, {}))
+                provider["baseUrl"] = "https://table.example/v1"
+                path.write_text(json.dumps(profile), encoding="utf-8")
+                with patch.object(practice, "HTTPSConnection") as remote:
+                    self.assertNotIn("OPENAI_SPEECH_REASONING", practice.table_model_settings(path, {}))
+                    remote.assert_not_called()
+
     def test_play_mode_owns_one_worker_and_restores_after_it_exits(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

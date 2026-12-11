@@ -1,6 +1,7 @@
 """Take Xiaoman's seat on a running Singlebox table for a game or a two-node exercise."""
 import argparse
 from contextlib import contextmanager
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 import os
 from pathlib import Path
@@ -93,6 +94,27 @@ def connected_worker(command, bot_id, log, *, env=None):
                     child.wait()
 
 
+def local_ollama_thinking_model(address, model):
+    """Recognize the current model on a loopback Ollama OpenAI-compatible endpoint."""
+    if address.hostname not in ("localhost", "127.0.0.1", "::1") or address.path.rstrip("/") != "/v1":
+        return False
+    client = HTTPSConnection if address.scheme == "https" else HTTPConnection
+    connection = client(address.hostname, address.port, timeout=2)
+    try:
+        # Ollama's local metadata endpoint needs no SDK credential and does not run inference.
+        connection.request("POST", "/api/show", json.dumps({"model": model}), {"Content-Type": "application/json"})
+        response = connection.getresponse()
+        if response.status != 200:
+            return False
+        metadata = json.loads(response.read(512 * 1024))
+        return (isinstance(metadata, dict) and isinstance(metadata.get("model_info"), dict)
+                and isinstance(metadata.get("capabilities"), list) and "thinking" in metadata["capabilities"])
+    except (OSError, HTTPException, ValueError):
+        return False
+    finally:
+        connection.close()
+
+
 def table_model_settings(profile, environment):
     """Translate the active Xiaoman profile to its SDK endpoint, model and credential."""
     config = json.loads(profile.read_text(encoding="utf-8"))
@@ -131,8 +153,10 @@ def table_model_settings(profile, environment):
         raise ValueError("Load the selected table provider's credential in this terminal")
     settings = {"OPENAI_BASE_URL": base, "OPENAI_API_KEY": key, "OPENAI_MODEL": model, "OPENAI_MODEL_API": modes[api]}
     # Match the non-thinking table setting for short local speeches and ballots.
-    if api == "ollama" and agents["defaults"].get("thinkingDefault") == "off":
-        settings.update(OPENAI_SPEECH_REASONING="none", OPENAI_VOTE_REASONING="none")
+    if agents["defaults"].get("thinkingDefault") == "off" and (
+            api == "ollama" or (api == "openai-completions" and local_ollama_thinking_model(address, model))):
+        for name in ("OPENAI_SPEECH_REASONING", "OPENAI_VOTE_REASONING"):
+            settings[name] = environment.get(name) or "none"
     return settings
 
 
