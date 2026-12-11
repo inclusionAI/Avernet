@@ -273,6 +273,16 @@ The Interactions endpoint is actor/content-centric and richer: it includes the H
 
 The Artifacts endpoint remains the runtime-owned inventory and content source. Legacy Context Todos read their separately persisted rows. Product Collet Todos flatten the focused latest rollout returned by `ProductProfileServiceProtocol.query_collet_rollout(collet_id, all_rollout=False)` by default; `include_history=true` flattens every rollout instead. Public rows carry `stage_code` so clients group latest artifacts by stage without inferring ownership from execution IDs. The content route dispatches to the runtime that owns the Todo: Context Todos read their persisted Todo artifact row, while Product Collet Todos validate stage membership against all historical rollouts before delegating to the stage-only Object-file Protocol. Product file rows use their uploaded `artifact_id` when the Protocol reports it; file bytes still go through the same content route rather than being flattened into list payloads.
 
+The `/api/v1/collaboration/tasks/todos/{todo_id}/artifacts` inventory read and
+its `/{artifact_id}/content` file read support the active Agent execution
+credential directly. An Agent sends `todo_execution_id` as a query parameter
+and `X-Todo-Execution-Token` as a header; no browser Cookie, Gateway principal,
+or `user_id` is required. Both values are mandatory together, and the active
+execution must belong to the Todo in the URL. The `/openapi/v1` Human reads
+retain their verified-principal and named-user checks. For browser compatibility,
+the `/api/v1` routes still accept the existing logged-in `user_id` path when no
+execution credential is supplied.
+
 An interaction may persist `reply_to_event_id` and structured `mentions` in the
 same `user_interaction.posted` event payload. The reply ID must identify a
 replyable event already visible in the same Context; the UI floor is derived

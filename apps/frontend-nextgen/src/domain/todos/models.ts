@@ -240,6 +240,7 @@ export interface TodoRecord {
   botName?: string;
   ownerId?: string;
   ownerName?: string;
+  canCancel?: boolean;
   templateId?: string;
   templateVersionId?: string;
   templateName?: string;

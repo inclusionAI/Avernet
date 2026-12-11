@@ -56,6 +56,28 @@ describe('mapTodoArtifactDto stage ownership contract', () => {
   });
 });
 
+describe('mapTodoDto cancellation permission contract', () => {
+  it('maps caller-specific can_cancel', () => {
+    expect(mapTodoDto({
+      todo_id: 'todo-1',
+      status: 'in_progress',
+      can_cancel: true,
+    }).canCancel).toBe(true);
+    expect(mapTodoDto({
+      todo_id: 'todo-1',
+      status: 'in_progress',
+      can_cancel: false,
+    }).canCancel).toBe(false);
+  });
+
+  it('keeps list payloads without can_cancel compatible', () => {
+    expect(mapTodoDto({
+      todo_id: 'todo-1',
+      status: 'in_progress',
+    }).canCancel).toBeUndefined();
+  });
+});
+
 describe('mapTodoDto Dima import mode contract', () => {
   const base = { todo_id: 'todo-1', status: 'not_started' } as const;
 

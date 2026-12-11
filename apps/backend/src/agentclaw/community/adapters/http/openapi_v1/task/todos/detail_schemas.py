@@ -15,6 +15,11 @@ from .schemas import TodoResponse
 class TodoDetailResponse(TodoResponse):
     """Todo detail payload enriched with its captured external source URL."""
 
+    can_cancel: bool = Field(
+        description=(
+            "Whether the authenticated Human may cancel this non-terminal Todo."
+        )
+    )
     source_url: str | None = Field(
         default=None,
         description=(
@@ -28,10 +33,15 @@ class TodoDetailResponse(TodoResponse):
         cls,
         record: TodoRecord,
         *,
+        can_cancel: bool,
         product_runtime_status: TodoProductColletStatus | None = None,
     ) -> "TodoDetailResponse":
         base = TodoResponse.from_record(
             record,
             product_runtime_status=product_runtime_status,
         )
-        return cls(**base.model_dump(), source_url=record.source_url)
+        return cls(
+            **base.model_dump(),
+            can_cancel=can_cancel,
+            source_url=record.source_url,
+        )

@@ -860,12 +860,14 @@ class TaskTodoBindings(Module):
     def todo_artifact_query_service(
         self,
         todos: TodoServiceProtocol,
+        repository: TodoRepositoryProtocol,
         artifacts: TodoArtifactServiceProtocol,
         product_profiles: ProductProfileServiceProtocol,
         context_artifacts: ContextCollabArtifactObjectFileServiceProtocol,
     ) -> TodoArtifactQueryServiceProtocol:
         return TodoArtifactQueryService(
             todos=todos,
+            repository=repository,
             artifacts=artifacts,
             product_profiles=product_profiles,
             context_artifacts=context_artifacts,

@@ -146,10 +146,12 @@ class _Products:
         stopped: bool = False,
         interaction_type: AdjustTypeEnum = AdjustTypeEnum.SHUTDOWN,
         dsl: bool = False,
+        missing_rollout: bool = False,
     ) -> None:
         self.status = status
         self.stopped = stopped
         self.dsl = dsl
+        self.missing_rollout = missing_rollout
         self.interaction_type = interaction_type
         self.calls: list[dict[str, Any]] = []
 
@@ -179,6 +181,8 @@ class _Products:
                 "all_rollout": all_rollout,
             }
         )
+        if self.missing_rollout:
+            return RolloutList([], 4, None, self.stopped)
         if self.dsl:
             return RolloutList(
                 [CollaborationRollout('{"id": 601, "status": "RUNNING"}')],
@@ -305,7 +309,9 @@ def test_hidden_manual_review_requires_run_finished_runtime_stage() -> None:
     except TodoStateConflictError as exc:
         assert str(exc) == "Product stage is not waiting for review"
     else:
-        raise AssertionError("a stage that has not finished running must not be approved")
+        raise AssertionError(
+            "a stage that has not finished running must not be approved"
+        )
     assert len(products.calls) == 1
     assert progress.calls == []
 
@@ -371,15 +377,11 @@ def test_product_cancel_sends_shutdown_and_cancels_todo() -> None:
         "interactive_uuid": "todo_cancel:todo_1:v1",
         "interactive_context": "请停止当前待办执行。",
     }
-    assert todos.cancel_calls == [
-        {"todo_id": "todo_1", "reason": "No longer needed"}
-    ]
+    assert todos.cancel_calls == [{"todo_id": "todo_1", "reason": "No longer needed"}]
 
 
 def test_product_cancel_rejects_todo_without_runtime_shutdown() -> None:
-    products = _Products(
-        StatusEnum.RUNNING, interaction_type=AdjustTypeEnum.DO_NOTHING
-    )
+    products = _Products(StatusEnum.RUNNING, interaction_type=AdjustTypeEnum.DO_NOTHING)
     service, todos, _products, _progress = _service(
         _todo(product_collet_id=22, owner_id="owner_1"), products
     )
@@ -395,15 +397,29 @@ def test_product_cancel_rejects_todo_without_runtime_shutdown() -> None:
     assert todos.cancel_calls == []
 
 
+def test_product_cancel_rejects_when_runtime_rollout_cannot_be_located() -> None:
+    products = _Products(StatusEnum.RUNNING, missing_rollout=True)
+    service, todos, _products, _progress = _service(
+        _todo(product_collet_id=22, owner_id="owner_1"), products
+    )
+
+    with pytest.raises(
+        TodoStateConflictError,
+        match="Product runtime rollout for Todo cancellation was not found",
+    ):
+        asyncio.run(service.cancel_runtime(todo_id="todo_1", actor_id="owner_1"))
+
+    assert todos.cancel_calls == []
+    assert all(call["op"] != "interactive" for call in products.calls)
+
+
 def test_stopped_product_cancel_skips_shutdown() -> None:
     products = _Products(StatusEnum.RUNNING, stopped=True)
     service, todos, _products, _progress = _service(
         _todo(product_collet_id=22, owner_id="owner_1"), products
     )
 
-    result = asyncio.run(
-        service.cancel_runtime(todo_id="todo_1", actor_id="owner_1")
-    )
+    result = asyncio.run(service.cancel_runtime(todo_id="todo_1", actor_id="owner_1"))
 
     assert result.todo_id == "todo_1"
     assert len(todos.cancel_calls) == 1
@@ -416,9 +432,7 @@ def test_dsl_product_cancel_sends_typed_stop_command() -> None:
         _todo(product_collet_id=22, owner_id="owner_1"), products
     )
 
-    result = asyncio.run(
-        service.cancel_runtime(todo_id="todo_1", actor_id="owner_1")
-    )
+    result = asyncio.run(service.cancel_runtime(todo_id="todo_1", actor_id="owner_1"))
 
     assert result.todo_id == "todo_1"
     assert products.calls[-1] == {

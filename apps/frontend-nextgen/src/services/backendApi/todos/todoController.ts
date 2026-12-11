@@ -108,6 +108,7 @@ export interface TodoDto extends BackendUnknownRecord {
   bot_name?: string;
   owner_id?: string;
   owner_name?: string;
+  can_cancel?: boolean;
   template_id?: string;
   template_version_id?: string;
   template_name_snapshot?: string;

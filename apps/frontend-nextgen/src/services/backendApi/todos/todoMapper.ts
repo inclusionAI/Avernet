@@ -86,6 +86,7 @@ export function mapTodoDto(dto: TodoDto): TodoRecord {
     botName: stringValue(dto.bot_name) || undefined,
     ownerId: stringValue(dto.owner_id) || undefined,
     ownerName: stringValue(dto.owner_name) || undefined,
+    canCancel: typeof dto.can_cancel === 'boolean' ? dto.can_cancel : undefined,
     templateId: stringValue(dto.template_id) || undefined,
     templateVersionId: stringValue(dto.template_version_id) || undefined,
     templateName: stringValue(dto.template_name_snapshot) || undefined,

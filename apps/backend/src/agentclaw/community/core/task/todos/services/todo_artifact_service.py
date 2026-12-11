@@ -318,7 +318,21 @@ class TodoArtifactService:
         self, *, todo_id: str, actor_id: str, env: str | None = None
     ) -> tuple[TodoArtifactRecord, ...]:
         self._require_reader(todo_id=todo_id, actor_id=actor_id, env=env)
-        return self._artifacts.list_artifacts(todo_id=todo_id)
+        return self._list_artifacts(todo_id=todo_id)
+
+    def list_artifacts_for_execution(
+        self,
+        *,
+        todo_id: str,
+        todo_execution_id: str,
+        execution_token: str,
+    ) -> tuple[TodoArtifactRecord, ...]:
+        self._authorize(
+            todo_id=todo_id,
+            execution_id=todo_execution_id,
+            token=execution_token,
+        )
+        return self._list_artifacts(todo_id=todo_id)
 
     def read_file(
         self,
@@ -329,6 +343,27 @@ class TodoArtifactService:
         env: str | None = None,
     ) -> TodoArtifactDownload:
         self._require_reader(todo_id=todo_id, actor_id=actor_id, env=env)
+        return self._read_file(todo_id=todo_id, artifact_id=artifact_id)
+
+    def read_file_for_execution(
+        self,
+        *,
+        todo_id: str,
+        artifact_id: str,
+        todo_execution_id: str,
+        execution_token: str,
+    ) -> TodoArtifactDownload:
+        self._authorize(
+            todo_id=todo_id,
+            execution_id=todo_execution_id,
+            token=execution_token,
+        )
+        return self._read_file(todo_id=todo_id, artifact_id=artifact_id)
+
+    def _list_artifacts(self, *, todo_id: str) -> tuple[TodoArtifactRecord, ...]:
+        return self._artifacts.list_artifacts(todo_id=todo_id)
+
+    def _read_file(self, *, todo_id: str, artifact_id: str) -> TodoArtifactDownload:
         record = self._artifacts.get_artifact(todo_id=todo_id, artifact_id=artifact_id)
         if record.artifact_kind is not TodoArtifactKind.FILE:
             raise TodoArtifactContentError("artifact does not contain file bytes")

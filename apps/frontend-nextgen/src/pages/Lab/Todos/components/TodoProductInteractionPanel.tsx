@@ -18,6 +18,7 @@ interface TodoProductInteractionPanelProps {
   artifacts: TodoArtifact[];
   canSend: boolean;
   blockingInteractionId?: string;
+  canStop?: boolean;
   todoStatus: TodoStatus;
   loading: boolean;
   error: string | null;
@@ -39,6 +40,7 @@ export function TodoProductInteractionPanel({
   artifacts,
   canSend,
   blockingInteractionId,
+  canStop = false,
   todoStatus,
   loading,
   error,
@@ -131,6 +133,7 @@ export function TodoProductInteractionPanel({
         artifacts={artifacts}
         onReadArtifact={onReadArtifact}
         blockingInteractionId={blockingInteractionId}
+        canStop={canStop}
         onCancel={onCancel}
         renderReply={
           manualIntervention
@@ -164,15 +167,17 @@ export function TodoProductInteractionPanel({
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                loading={manualAction === 'cancel'}
-                disabled={manualBusy}
-                onClick={() => void submitCancel()}
-              >
-                取消
-              </Button>
+              {canStop ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  loading={manualAction === 'cancel'}
+                  disabled={manualBusy}
+                  onClick={() => void submitCancel()}
+                >
+                  取消
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 loading={manualAction === 'approve'}
