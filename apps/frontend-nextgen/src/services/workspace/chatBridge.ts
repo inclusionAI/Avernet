@@ -15,6 +15,15 @@
 // submitPanelMessage 发 <AixUI type="panel"> 给 bot 落库 → loadHistory 拉回持久）。
 import { ChatBridge, chatBridgeHelper } from '@tc-chat/core';
 
+// Window 增强：installGlobal:true 在运行期把单例写到 window.aixBridge，但 SDK 未提供
+// 全局类型。集中在此声明，业务与测试直接 window.aixBridge?.submit(...) 即可（免局部 as）。
+declare global {
+  interface Window {
+    /** ChatBridge 单例（chatBridge.ts installGlobal 写入）：aixcore 卡片沙箱唯一通信出口。 */
+    aixBridge?: ChatBridge;
+  }
+}
+
 export const chatBridge = new ChatBridge({ installGlobal: true });
 chatBridgeHelper.set('main', chatBridge);
 
