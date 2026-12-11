@@ -1,0 +1,25 @@
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/README.md
+  s_e9bde12d0c469c::t_435cdfed190e64 20,23-24,27-28
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/src/bcn.rs
+  s_e9bde12d0c469c::t_066b37a9f471f7 23,50-69,115,131,153,158-169,174-177,182,187-191,214,220-234,242,283-300,324,349-362,375,396-397,408-414,426,436-437,445-456,461-462,471,474-475,508-510,522,533,549,552-565,571,579
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/tests/conformance.rs
+  s_e9bde12d0c469c::t_e49e6291db071f 283
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/tests/triple_wire.rs
+  s_e9bde12d0c469c::t_92cd0c2b3ef7dc 92,111,173,215,233-253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a6223958490d646aca5f2c910cf0ebcf8990f9ca",
+  "prompts": {},
+  "sessions": {
+    "s_e9bde12d0c469c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a231c6-106d-79a2-a1ac-d516a3db5814",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}
