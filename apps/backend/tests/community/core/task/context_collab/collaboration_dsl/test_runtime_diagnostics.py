@@ -321,7 +321,7 @@ async def test_unknown_send_keeps_original_operation_and_redacts_provider_except
 
 
 @pytest.mark.asyncio
-async def test_successful_plan_dispatch_report_and_review_have_entry_and_return_spans(
+async def test_successful_plan_dispatch_report_and_evidence_have_entry_and_return_spans(
     production, caplog
 ):
     h = production
@@ -375,7 +375,7 @@ async def test_handled_decision_failures_log_no_raw_reply(
     collet = await admit(h, inline('single(candidates=["bot-a"])'))
     delivery = Mock(spec=OpenApiBotDeliveryPort)
     delivery.send_message = AsyncMock(
-        return_value=NS(run_id="run-review", session_id="session-review")
+        return_value=NS(run_id="run-plan", session_id="session-plan")
     )
     delivery.get_run = AsyncMock(
         return_value={"status": status, "result": "private malformed model output"}
@@ -385,9 +385,15 @@ async def test_handled_decision_failures_log_no_raw_reply(
     with caplog.at_level(logging.INFO, logger="start"):
         result = await decisions.decide(
             operation,
-            "review",
-            {"objective": "private goal", "acceptance": [], "artifacts": []},
-            ["reviewer"],
+            "plan",
+            {
+                "objective": "private goal",
+                "previous_results": [],
+                "artifacts": [],
+                "allowed_modes": ["single"],
+                "allowed_bots": ["bot-a"],
+            },
+            ["bot-a"],
             collet_id=collet.id,
         )
     assert result == {"status": "FAILED", "confirmed": True}
@@ -399,26 +405,30 @@ async def test_handled_decision_failures_log_no_raw_reply(
 
 
 @pytest.mark.asyncio
-async def test_independent_reviewer_preparation_failure_is_explicit(production, caplog):
+async def test_missing_planning_decision_pool_fails_closed(production, caplog):
     h = production
     collet = await admit(h, inline('single(candidates=["bot-a"])'))
     with caplog.at_level(logging.INFO, logger="start"):
         with pytest.raises(CollaborationHostNotReady):
             await h.host.decisions.decide(
                 "d" * 32,
-                "review",
-                {"objective": "private goal"},
-                ["bot-a"],
+                "plan",
+                {
+                    "objective": "private goal",
+                    "previous_results": [],
+                    "artifacts": [],
+                    "allowed_modes": ["single"],
+                    "allowed_bots": ["bot-a"],
+                },
+                [],
                 collet_id=collet.id,
-                exclude=["bot-a"],
             )
     fields = entries(caplog, "dsl.decision.unavailable")[0][1]
-    assert fields["reason"] == "no_independent_decision_bot"
-    assert fields["candidate_count"] == fields["excluded_count"] == 1
+    assert fields["reason"] == "no_planning_decision_bot"
+    assert fields["candidate_count"] == 0
     assert fields["phase"] == "decision_preparation"
     assert not h.providers.sent
     assert "private" not in caplog.text
-
 
 def test_candidate_summary_counts_aliases_without_duplicating_workers(
     production, caplog

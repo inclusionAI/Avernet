@@ -11,6 +11,9 @@ from agentclaw.community.core.task.context_collab.collaboration import Candidate
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.worker import (
     CollaborationWorker,
 )
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_host.configuration import (
+    HostSettings,
+)
 from .fixtures import options, TEST_BINDING, inline
 from .host_fixtures import production as production, upload, report
 
@@ -72,7 +75,7 @@ async def test_three_system_modes_complete_with_native_host_sql_and_http(
     assert any(
         "task-commands" in s["metadata"]["product_capability"] for s in h.providers.sent
     )
-    assert any(
+    assert not any(
         "dsl-review" in s["metadata"]["product_capability"] for s in h.providers.sent
     )
     if mode == "relay_central":
@@ -128,7 +131,7 @@ async def test_actual_shared_group_and_attributed_member_evidence(production):
 
 
 @pytest.mark.asyncio
-async def test_artifact_forgery_conflict_and_rejected_acceptance(production):
+async def test_artifact_forgery_conflict_and_recorded_evidence(production):
     h = production
     collet = await create(h, inline('single(candidates=["bot-a"])'))
     d = active(h, collet)
@@ -147,10 +150,11 @@ async def test_artifact_forgery_conflict_and_rejected_acceptance(production):
             "report_final",
             {"artifacts": [{"artifact_id": "invented"}]},
         )
-    h.providers.bad_review = True
-    with pytest.raises(Conflict):
-        await report(h, collet, d, "bot-a", "report_final", {"artifacts": [artifact]})
-    assert h.storage.read(collet.id, h.actor).tasks[d["task_id"]]["status"] == "RUNNING"
+    accepted = await report(
+        h, collet, d, "bot-a", "report_final", {"artifacts": [artifact]}
+    )
+    assert accepted["accepted"] is True
+    assert h.storage.read(collet.id, h.actor).tasks[d["task_id"]]["status"] != "RUNNING"
 
 
 @pytest.mark.asyncio
@@ -170,6 +174,14 @@ async def test_command_receipt_replay_skips_new_provider_calls(production):
     assert len(h.providers.sent) == count
     with pytest.raises(Conflict):
         await report(h, collet, d, "bot-a", "report_final", {"artifacts": []})
+
+
+def test_removed_reviewer_pool_is_rejected(production):
+    h = production
+    with pytest.raises(
+        Invalid, match="requires command_base_url, planner_bots, group_sender_bot"
+    ):
+        HostSettings.parse({**h.host_settings, "reviewer_bots": ["reviewer"]})
 
 
 def test_readiness_and_exact_skill_version_fail_closed(production):
@@ -548,6 +560,9 @@ async def test_verification_request_cannot_change_evidence_under_same_identity(
     collet = await create(h, inline('single(candidates=["bot-a"])'))
     d = active(h, collet)
     artifact = await upload(h, collet, d, "bot-a")
+    second = await upload(
+        h, collet, d, "bot-a", request="second", content="A different corrected result"
+    )
     with pytest.raises(Invalid, match="hash"):
         await report(
             h,
@@ -557,13 +572,11 @@ async def test_verification_request_cannot_change_evidence_under_same_identity(
             "report_final",
             {"artifacts": [{**artifact, "content_hash": "wrong"}]},
         )
-    h.providers.bad_review = True
-    with pytest.raises(Conflict):
-        await report(h, collet, d, "bot-a", "report_final", {"artifacts": [artifact]})
-    second = await upload(
-        h, collet, d, "bot-a", request="second", content="A different corrected result"
+    accepted = await report(
+        h, collet, d, "bot-a", "report_final", {"artifacts": [artifact]}
     )
-    with pytest.raises(Conflict, match="different evidence"):
+    assert accepted["accepted"] is True
+    with pytest.raises(Conflict, match="task command receipt conflict"):
         await report(h, collet, d, "bot-a", "report_final", {"artifacts": [second]})
 
 

@@ -744,7 +744,7 @@ class DslProductRuntime:
                 self.host, state.snapshot, state.collet["owner"]
             )
             await asyncio.to_thread(scoped_host.check_selection, payload)
-        verified = False
+        evidence_valid = False
         if active and event in {"report_final", "propose_finish"}:
             result = await self.host.execute(
                 "verify",
@@ -755,11 +755,10 @@ class DslProductRuntime:
                     "members": dispatch["members"],
                     "event": event,
                     "evidence": payload,
-                    "overall_objective": state.collet["content"],
                 },
                 actor,
             )
-            verified = type(result) is dict and result.get("accepted") is True
+            evidence_valid = type(result) is dict and result.get("accepted") is True
         return await asyncio.to_thread(
             self.storage.mutate,
             collet_id,
@@ -773,6 +772,6 @@ class DslProductRuntime:
                 attempt_id,
                 event,
                 payload,
-                verified=verified,
+                evidence_valid=evidence_valid,
             ),
         )

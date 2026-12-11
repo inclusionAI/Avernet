@@ -35,12 +35,12 @@ from business rows and append-only `collaboration_dsl.*` control events.
   evidence and cancellation intents; a late real route still needs cancellation.
 - `single` fans an admitted roster into independent Stage/Task results; `group`
   has one Task and an actual shared session, distinct member deliveries and a
-  frozen coordinator/completion policy. A trusted host verifies aggregate group
+  frozen coordinator/completion policy. The Host records and checks aggregate group
   evidence before the coordinator may complete it; a model's claim is not evidence.
 - Agent planning and current-worker proposals pass the same bounded typed Stage
   validator. Distributed relay's first worker is the Bot selected by `open`, not
   a second independent selection. Next/finish commands require the active assigned
-  Bot and a relay grant. Overall finish requires trusted verification.
+  Bot and a relay grant. Overall finish requires recorded artifact evidence.
 - Rollout intervention creates one successor on the targeted root. Precise Stage
   intervention creates a Task revision, invalidates consumed downstream evidence
   and defers static dependents. Dynamic subsequent plans are discarded and must

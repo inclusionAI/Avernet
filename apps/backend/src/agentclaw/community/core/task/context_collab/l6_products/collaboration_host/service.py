@@ -53,7 +53,7 @@ class ProductionCollaborationHost:
         )
         self.readiness, self.settings_provider = readiness, settings_provider
         self.decisions = BotDecisions(delivery, candidates, journal)
-        self.evidence = HostEvidence(journal, self.decisions)
+        self.evidence = HostEvidence(journal)
 
     @runtime_logged
     def settings(self):
@@ -94,9 +94,6 @@ class ProductionCollaborationHost:
                 raise Invalid("platform observer/sender cannot be an execution worker")
         if "plan" in requested:
             for reference in settings.planner_bots:
-                self.candidates.resolve(reference)
-        if "verify" in requested:
-            for reference in settings.reviewer_bots:
                 self.candidates.resolve(reference)
         if "group" in requested:
             if self.groups is None:
@@ -144,7 +141,7 @@ class ProductionCollaborationHost:
         if kind == "cancel":
             return await self.cancel(operation_id, payload)
         if kind == "verify":
-            return await self.evidence.verify(operation_id, payload, self.settings())
+            return await self.evidence.verify(payload)
         # Replay completed pure/provider results before consulting mutable discovery.
         # Unfinished reservations may only be recovered, never sent again.
         if kind in {"select", "recruit", "group", "dispatch", "plan"}:
