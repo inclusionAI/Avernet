@@ -15,6 +15,7 @@ from agentclaw.community.core.spaces.models import SpaceType
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
+    ProductActivationCancelledError,
 )
 from agentclaw.community.core.task.todos.candidate_scope import TodoCandidateScopeHook
 from agentclaw.community.core.task.todos.models import TodoMode
@@ -410,3 +411,16 @@ def test_hook_errors_are_logged_without_membership_exception_contents(business, 
         for message in records
     )
     assert "private" not in "\n".join(records)
+
+
+def test_hook_refuses_cancelled_todo_before_candidate_resolution(business):
+    h = business
+    with h.storage.transaction(write=True) as session:
+        session.query(TodoModel).filter_by(todo_id=h.todo.todo_id).update(
+            {"status": "cancelled"}
+        )
+
+    with pytest.raises(ProductActivationCancelledError):
+        h.hook.resolve(h.todo.todo_id, initiator_type="human", initiator_id="creator")
+
+    h.access.require_space_member.assert_not_called()

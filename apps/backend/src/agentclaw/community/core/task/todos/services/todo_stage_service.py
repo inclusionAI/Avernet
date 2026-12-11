@@ -259,9 +259,10 @@ class TodoStageService(TodoStageServiceProtocol):
         if todo.status is TodoStatus.CANCELLED:
             # A repeated cancel is an idempotent read of the terminal state.
             return todo
-        if todo.product_collet_id is not None:
-            if not await self._stop_product_runtime(todo=todo, actor_id=actor_id):
-                raise TodoStateConflictError("Product runtime did not confirm shutdown")
+        if todo.product_collet_id is not None and not await self._stop_product_runtime(
+            todo=todo, actor_id=actor_id
+        ):
+            raise TodoStateConflictError("Product runtime did not confirm shutdown")
         try:
             return await asyncio.to_thread(
                 self._repository.cancel_todo,
@@ -365,8 +366,12 @@ class TodoStageService(TodoStageServiceProtocol):
             instruction = EXPLICIT_STOP_COMMAND
 
         if rollout_id is None:
-            # No live rollout exists, so there is no runtime work to stop.
-            return True
+            # A pending platform_auto Collet has no rollout yet. Do not claim
+            # shutdown: cancellation must remain unconfirmed until the protocol
+            # can stop a live runtime and report it.
+            raise TodoStateConflictError(
+                "Product runtime has no active rollout; shutdown cannot be confirmed"
+            )
 
         try:
             with actor_context_scope(context):

@@ -215,9 +215,7 @@ def test_bound_cancel_keeps_local_state_when_runtime_rejects_stop() -> None:
 def test_dsl_bound_cancel_sends_typed_stop_command() -> None:
     async def scenario() -> None:
         products = _Products(rollouts=_dsl_rollouts())
-        service, repository = _service(
-            _todo(mode=TodoMode.PLATFORM_AUTO), products
-        )
+        service, repository = _service(_todo(mode=TodoMode.PLATFORM_AUTO), products)
 
         result = await service.cancel(todo_id="todo_1", actor_id="owner_1")
 
@@ -263,9 +261,7 @@ def test_cancel_unbound_todo_never_calls_protocol_layer() -> None:
 def test_completed_todo_cannot_be_cancelled() -> None:
     async def scenario() -> None:
         products = _Products(rollouts=_legacy_rollouts())
-        service, repository = _service(
-            _todo(status=TodoStatus.COMPLETED), products
-        )
+        service, repository = _service(_todo(status=TodoStatus.COMPLETED), products)
 
         try:
             await service.cancel(todo_id="todo_1", actor_id="owner_1")
@@ -283,9 +279,7 @@ def test_completed_todo_cannot_be_cancelled() -> None:
 def test_repeated_cancel_returns_terminal_state_without_runtime_call() -> None:
     async def scenario() -> None:
         products = _Products(rollouts=_legacy_rollouts())
-        service, repository = _service(
-            _todo(status=TodoStatus.CANCELLED), products
-        )
+        service, repository = _service(_todo(status=TodoStatus.CANCELLED), products)
 
         result = await service.cancel(todo_id="todo_1", actor_id="owner_1")
 
@@ -322,9 +316,7 @@ def test_dsl_non_shutdown_result_keeps_local_state() -> None:
             rollouts=_dsl_rollouts(),
             result=InteractiveResult(type=AdjustTypeEnum.DO_NOTHING, message="保持"),
         )
-        service, repository = _service(
-            _todo(mode=TodoMode.PLATFORM_AUTO), products
-        )
+        service, repository = _service(_todo(mode=TodoMode.PLATFORM_AUTO), products)
 
         try:
             await service.cancel(todo_id="todo_1", actor_id="owner_1")
@@ -341,12 +333,8 @@ def test_dsl_non_shutdown_result_keeps_local_state() -> None:
 
 def test_malformed_dsl_snapshot_maps_to_runtime_stop_error() -> None:
     async def scenario() -> None:
-        products = _Products(
-            rollouts=RolloutList([object()], 1, None, False)
-        )
-        service, repository = _service(
-            _todo(mode=TodoMode.PLATFORM_AUTO), products
-        )
+        products = _Products(rollouts=RolloutList([object()], 1, None, False))
+        service, repository = _service(_todo(mode=TodoMode.PLATFORM_AUTO), products)
 
         try:
             await service.cancel(todo_id="todo_1", actor_id="owner_1")
@@ -448,3 +436,24 @@ def test_concurrent_cancel_returns_terminal_state() -> None:
 def test_runtime_stop_error_maps_to_502() -> None:
     status, _ = TODO_HTTP_ERRORS[TodoProductRuntimeStopError]
     assert status == 502
+
+
+def test_pending_dsl_collet_without_rollout_fails_closed() -> None:
+    async def scenario() -> None:
+        # PlatformAutoService has not resolved the mode yet: query returns no
+        # rollout. Cancellation must not claim a shutdown or mutate local state.
+        products = _Products(rollouts=RolloutList([], 1, None, False))
+        service, repository = _service(_todo(mode=TodoMode.PLATFORM_AUTO), products)
+
+        try:
+            await service.cancel(todo_id="todo_1", actor_id="owner_1")
+        except TodoStateConflictError:
+            pass
+        else:  # pragma: no cover - explicit failure shape
+            raise AssertionError("expected TodoStateConflictError")
+
+        assert [call["op"] for call in products.calls] == ["query"]
+        assert repository.cancel_calls == []
+        assert repository.todo.status is TodoStatus.IN_PROGRESS
+
+    asyncio.run(scenario())

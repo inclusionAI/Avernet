@@ -710,3 +710,51 @@ async def test_g2_tick_schedules_recovery_without_waiting_for_slow_assistant(run
     finally:
         release.set()
         await auto.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_resolve_stops_pending_activation_when_todo_is_cancelled(runtime):
+    auto, profile = await setup_auto(
+        runtime,
+        SimpleNamespace(predict=AsyncMock(return_value=prediction("relay_central"))),
+    )
+    try:
+        from agentclaw.community.core.task.context_collab.g1_secure_govern.candidate_scope import (
+            CandidateScopePolicy,
+        )
+        from agentclaw.community.core.task.todos.candidate_scope import (
+            TodoCandidateScopeHook,
+        )
+        from agentclaw.community.core.task.todos.models import TodoStatus
+
+        class _CancelledTodos:
+            def get_todo(self, *, todo_id):
+                return SimpleNamespace(status=TodoStatus.CANCELLED)
+
+        policy = CandidateScopePolicy(
+            {
+                TEST_BINDING.hook: TodoCandidateScopeHook(
+                    _CancelledTodos(), Mock(), Mock()
+                )
+            }
+        )
+        runtime.dsl.candidate_scopes = runtime.dsl.worker.candidate_scopes = policy
+        identity, status = auto.repository.create(
+            profile.id,
+            "objective",
+            runtime.actor,
+            "cancelled-before-activation",
+            TEST_BINDING,
+        )
+        assert status == "PENDING_MODE"
+
+        await auto.resolve(identity)
+
+        with runtime.storage.transaction() as session:
+            row = session.query(ColletRow).filter_by(id=identity).one()
+            assert row.status == "CANCELLED"
+        assert await runtime.facade.query_collet_rollout(identity) == []
+        assert runtime.host.calls == []
+        assert auto.repository.scan(0, 10, datetime.now(timezone.utc)) == []
+    finally:
+        await auto.shutdown()
