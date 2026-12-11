@@ -5,7 +5,7 @@ import pytest
 from agentclaw.community.api.task.product_profile_service import (
     ProductProfileServiceProtocol,
 )
-from agentclaw.community.core.task.context_collab.l5_methods.collaboration_runtime.worker import (
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.worker import (
     CollaborationWorker,
 )
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.service import (
@@ -90,7 +90,9 @@ async def test_consumer_propagates_unknown_delivery_and_does_not_resend(world, r
     assert len(world.get(CollaborationHost).calls) == 1
     world.get(CollaborationHost).fail = None
     assert await world.get(CollaborationWorker).run_once() == 0
-    assert len(world.get(CollaborationHost).calls) == 1
+    calls = world.get(CollaborationHost).calls
+    assert [kind for kind, *_ in calls] == ["dispatch", "reconcile"]
+    assert calls[1][1] == calls[0][1]  # original operation; no second dispatch
     assert h.storage.read(c.id, h.actor).collet["status"] == "BLOCKED"
 
 

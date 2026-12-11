@@ -52,7 +52,7 @@ than pretending mock tokens prove a real credential cutover.
 ## Contract v1
 
 Only a current Owner or configured super administrator initiates a non-default
-service Bot transfer. Require a directory identity record; directory data does
+personal or service Bot transfer. Require a directory identity record; directory data does
 not certify active employment. Idempotency keys identify one actor/target request
 per scoped Bot. Get/retry expose only non-secret journal facts to the actor,
 previous/new Owner or an administrator. Status access grants no Bot resource
@@ -282,3 +282,33 @@ Passport before reissue and the normal runtime ACK and commit fences remain
 mandatory. Existing tasks continue through recovery/retry even when a new
 operation would fail preflight. Later provider outages or queue write failures
 can still require recovery; no automatic cancellation/unfreeze is added here.
+
+## Personal Bot operations
+
+Non-default personal Bots use the same commands, journal phases, authorization,
+credential-generation fences, runtime acknowledgements and recovery as service
+Bots. Preflight checks only the personal Bot's own binding; it does not read
+service publications or Caller instances. A missing/inactive runtime remains an
+error, not an offline handoff or a request to provision a replacement. Personal
+Space preparation and the final transaction retain the same membership rules.
+
+Personal registration, metadata, task routing and ownership repair use the
+immutable `bot_id:entity_id` reference. The personnel Owner changes separately.
+Deletion also retains the entity coordinate for Passport destruction and resource
+cleanup while authorizing the current Owner. Incomplete historical personal rows
+without an entity retain their legacy read/deletion address and cannot enter handoff.
+Legacy HTTP Bot envelopes expose `bcn_bot_id` without additional reads so clients
+do not reconstruct a reference from the new Owner. Default and unsupported Bot
+types remain excluded; the historical SERVICE_BOT_REQUIRED rejection code is
+retained for compatibility. This does not enable the separate personal execution
+identity management API.
+
+Existing Passport reissue already accepts the Bot type. No new credential RPC,
+callback protocol, database schema or ownership-delivery guarantee is introduced.
+Provider ACK tests do not certify live engine identity effects. Before enabling
+new operations, deploy all compatible workers and verify actual Provider bindings
+against the stable reference. Historical personal bindings registered using a
+staff-number suffix different from entity require explicit reconciliation; this
+change does not migrate remote conversations, grants or files. Recovery must stay
+enabled when stopping new requests, and rollback must retain stable addressing
+for Bots whose Owner has already changed.

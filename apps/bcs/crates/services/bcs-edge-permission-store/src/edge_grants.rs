@@ -1,4 +1,6 @@
 //! Edge grant SQL persistence.
+use bcs_edge_log_context::current_edge_log_context;
+use super::logging::{edge_trace_id, log_friend_revoke};
 use super::*;
 
 /// DB-backed `EdgeGrantRepoPort` implementation.
@@ -222,6 +224,14 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
                 ),
             )
             .await?;
+        let context = current_edge_log_context();
+        tracing::info!(target: "bcs_edge_grants", operation = "insert_grant", env = %env,
+            from_id = %from_id, to_id = %to_id, grant_kind = grant_kind_str(grant_kind), grant_ref_id,
+            status = edge_status_str(status), policy = originator_policy_type_str(originator_policy_type),
+            rules_present = rules.is_some(), policy_data_present = originator_policy_data.is_some(),
+            traceId = %edge_trace_id(&context), request_id = context.request_id(),
+            actor_id = %context.actor_id(), caller_type = context.caller_type(), providerId = context.provider_id(), affected_rows = result.affected_rows,
+            change = "unknown", result = "committed", "edge grant upsert committed");
         if let Some(id) = result.last_insert_id {
             if id != 0 {
                 return Ok(id);
@@ -266,7 +276,13 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
                 vec![DbValue::from(edge_id), DbValue::from(env)],
             ),
         )
-        .await
+        .await?;
+        let context = current_edge_log_context();
+        tracing::info!(target: "bcs_edge_grants", operation = "revoke_grant", env,
+            edge_id, traceId = %edge_trace_id(&context), request_id = context.request_id(),
+            actor_id = %context.actor_id(), caller_type = context.caller_type(), providerId = context.provider_id(), status = "revoked", change = "unknown",
+            result = "committed", "edge grant revoke committed");
+        Ok(())
     }
 
 
@@ -339,6 +355,11 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
                 .collect::<ServiceResult<_>>()?,
             _ => return Err(ServiceError::InternalError("friend revoke candidate query returned no result".into())),
         };
+        for (index, edge_id) in ids.iter().enumerate() {
+            if matches!(results.get(index + 1), Some(bcs_db_api::DbTransactionStepResult::Executed(result)) if result.affected_rows > 0) {
+                log_friend_revoke(env, *edge_id);
+            }
+        }
         Ok(ids)
     }
 

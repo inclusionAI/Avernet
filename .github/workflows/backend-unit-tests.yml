@@ -25,7 +25,8 @@ jobs:
   backend:
     name: Backend unit tests
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    # Leave time for coverage aggregation and reports after the full test suite.
+    timeout-minutes: 45
     env:
       # PR: compare against the checked-out merge commit's exact base tree.
       # push/dispatch: compare against dev (repo default branch) instead.

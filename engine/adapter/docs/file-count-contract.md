@@ -17,7 +17,7 @@ Absolute requests and link targets may also address its configured active skills
 root (`HOME/.claude/skills`) and effective workspace (`CLAUDE_CODE_DEFAULT_CWD`,
 then `RELAY_DEFAULT_CWD`, then the layout default). The workspace's parent is
 never implicitly allowed, and Claude Code does not inherit `openclawExt` access.
-Root symlink aliases are not resolved to enlarge authorization boundaries.
+Configured root aliases authorize their physical destinations for each scan; the physical parent is not implicitly allowed. An alias resolving to the filesystem root `/` is rejected.
 
 HTTP counting is independent of the engine's mutable file service and relay.
 Legacy downstream engines inheriting an unimplemented `FileService.count_files`
@@ -29,7 +29,7 @@ Unknown runtime layouts return 501/unsupported. Existing file read/write/list
 methods retain their behavior. Consumers must not downgrade to list_dir or
 represent failures as zero.
 
-The worker opens `/`, then directory components using descriptors and O_NOFOLLOW. Symlinks are read explicitly and resolved component by component within the explicitly configured allowed roots, retaining and verifying ancestors. Link expansion is bounded at 40 hops; active ancestor inode detection prevents directory cycles without globally deduplicating aliases. Cyclic, dangling and out-of-root links contribute zero, including when requested directly; no request error is raised for those skipped links. Permission errors, ordinary missing targets, directory replacements and worker failures still fail the request. Links in the configured root ancestry remain forbidden. Do not pass a symlink alias for the configured workspace; configure its actual absolute path. User-supplied `..` components are rejected, but relative link targets resolve `..` after preceding symlinks. `.` is the root. Empty, NUL and >4096 character inputs are invalid; request_id is required and at most 128 characters.
+The worker opens `/`, then directory components using descriptors and O_NOFOLLOW. Symlinks are read explicitly and resolved component by component within the explicitly configured allowed roots, retaining and verifying ancestors. Link expansion is bounded at 40 hops; active ancestor inode detection prevents directory cycles without globally deduplicating aliases. Cyclic, dangling and out-of-root links contribute zero, including when requested directly; no request error is raised for those skipped links. Permission errors, ordinary missing targets, directory replacements and worker failures still fail the request. Configured roots and their ancestor aliases are trusted deployment configuration: their chains are canonicalized against physical destinations captured at scan start, before appending the unresolved requested suffix. Intermediate configuration aliases are not individually retained or checked for later replacement; the 40-hop limit applies to ordinary traversed links. The allowlist includes configured paths and their physical destinations, not their physical parents. Unrelated targets remain outside the boundary; opened entries and directly traversed links retain identity checks. User-supplied `..` components are rejected, but relative link targets resolve `..` after preceding symlinks. `.` is the root. Empty, NUL and >4096 character inputs are invalid; request_id is required and at most 128 characters.
 
 Limits per Engine process: two concurrent workers, no pending queue (immediate
 503 on saturation). `timeout_seconds` defaults to 2.0 and must be finite, positive
@@ -93,6 +93,33 @@ Contract tests: `api/tests/test_shared_file_count.py` exercises real HTTP compos
 `POST /api/file/count` accepts one saved build-ignore snapshot as JSON. It uses
 exactly the same authentication, FILE_LIST capability, concurrency limit,
 timeout and confined scanner as raw GET counting. Raw traversal semantics are unchanged; both modes now include explicit budget/completion fields.
+Effective scans default to local-only Skill content: within the layout-owned
+active and Pool Skill directories, nonlocal Skill subtrees are skipped before
+their contents are enumerated. Exact legacy/Pool `skills-local` stores and
+activation links resolving into those stores remain included and separately
+counted. Ordinary workspace files remain included. This default also applies to
+direct requests for a nonlocal Skill subtree, which return a completed zero
+count; malformed or unauthorized requests retain their existing errors.
+The filter is derived from the original layout roots, not the parents of
+resolved local stores, so ordinary neighbours of a relocated store are retained.
+It neither changes nor saves the supplied build-ignore snapshot. Explicit user
+rules still take precedence, including rules excluding a local store or its
+logical parent. Raw GET continues to count all Skill content.
+
+Effective scans reuse one four-thread metadata reader pool within the existing
+isolated worker; raw scans remain serial. Exclusions are filtered before stat,
+and batches contain at most four tasks. Each batch drains before directory
+recursion or descriptor cleanup, including on failure. The coordinator alone
+updates total/local checkpoints; an observed metadata error is committed before
+waiting for any blocked reader, so deadline cleanup cannot hide that error.
+A partial result contains only confirmed coordinator progress, not prefetched
+metadata, and is not guaranteed to match a serial scan's partial count.
+Scan-completed diagnostics include `scan_workers` (the metadata concurrency
+limit, four for effective and one for raw), `default_skill_filter` (`local_only`
+or `none`), and aggregate `skipped_non_local_skills` entry counts, separate from
+abnormal `skipped_links`. The HTTP response is unchanged. Timeout checkpoints
+retain total/local counts but may not retain aggregate skip counts.
+
 
 ```bash
 curl -X POST "$ENGINE_URL/api/file/count" \
@@ -138,7 +165,11 @@ raw GET retains its existing ability to count them. Confined links reached from
 the main root retain raw alias semantics. Local content targets remain included
 and identified in the local subset. User rules match the logical alias path.
 
-This is a live source-tree count after the selected user rules, not a count of
+`rule_source` identifies the source of the user rules; it does not mean that
+user rules are the only filtering applied by the scanner.
+
+This is a live source-tree count after the selected user rules and the default
+local-only Skill filter, not a count of
 a completed release artifact: default build exclusions, extra sync roots,
 materialization, generated configuration and later filesystem changes can make
 the artifact differ. Runtime installation `.service_bot_publish_ignore` rules
@@ -147,3 +178,5 @@ progress explicitly marked incomplete; non-timeout errors and caller cancellatio
 remain failures. Boundary and scan-completed logs include the
 mode and rule revision; request logs include the non-sensitive rules, without
 credentials or scanned child-file lists.
+
+Completion diagnostics include `root_symlink_policy=follow_configured_targets`; no physical paths or file contents are added to this event.

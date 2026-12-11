@@ -1,6 +1,6 @@
 import { Button, Card, Empty, Spin } from '@/components/ui';
 import type { TodoAcceptanceTarget } from '@/domain/todos/models';
-import { canInteractWithTodo } from '@/domain/todos/status';
+import { canInteractWithTodo, isTerminalTodoStatus } from '@/domain/todos/status';
 import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import { useSpaceContext } from '@/hooks/useSpaceContext';
 import { useTodoDetail } from '@/hooks/useTodoDetail';
@@ -8,8 +8,8 @@ import { useLocation, useParams } from '@umijs/max';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TodoAcceptanceActions } from './components/TodoAcceptanceActions';
 import { TodoArtifactList } from './components/TodoArtifactList';
-import { TodoDetailTab } from './components/TodoDetailPrimitives';
 import { TodoDetailHeader } from './components/TodoDetailHeader';
+import { TodoDetailTab } from './components/TodoDetailPrimitives';
 import { TodoDetailSidebar } from './components/TodoDetailSidebar';
 import { TodoInteractionPanel } from './components/TodoInteractionPanel';
 import { TodoProductInteractionComposer, TodoProductInteractionPanel } from './components/TodoProductInteractionPanel';
@@ -30,6 +30,7 @@ export default function TodoDetailPage() {
   const { todoId } = useParams<{ todoId: string }>();
   const location = useLocation();
   const currentSpace = useSpaceContext((state) => state.currentSpace);
+  const spaces = useSpaceContext((state) => state.spaces);
   const { identity: humanIdentity } = useHumanIdentity();
   const [view, setView] = useState<DetailView>('progress');
   const [rejectionMode, setRejectionMode] = useState(false);
@@ -45,12 +46,46 @@ export default function TodoDetailPage() {
   const todo = useMemo(() => {
     const selectedTodo = detail.selectedTodo;
     if (!selectedTodo) return null;
-    const ownerName = selectedTodo.ownerName
-      || (selectedTodo.ownerId
-        ? owners.find((owner) => owner.userId === selectedTodo.ownerId)?.userName
-        : undefined);
+    const ownerName =
+      selectedTodo.ownerName ||
+      (selectedTodo.ownerId ? owners.find((owner) => owner.userId === selectedTodo.ownerId)?.userName : undefined);
     return ownerName ? { ...selectedTodo, ownerName } : selectedTodo;
   }, [detail.selectedTodo, owners]);
+
+  const currentUserId = humanIdentity?.userId?.trim();
+  // 空间上下文可能停留在别的空间（深链/切换后），按 Todo 自身 space 取角色。
+  const todoSpaceRole = useMemo(() => {
+    if (!todo) return undefined;
+    const matched = spaces?.find((space) => space.spaceId === todo.spaceId);
+    if (matched) return matched.currentUserRole;
+    return currentSpace?.spaceId === todo.spaceId ? currentSpace.currentUserRole : undefined;
+  }, [currentSpace, spaces, todo]);
+  const canCancel = useMemo(() => {
+    if (!todo || !currentUserId || isTerminalTodoStatus(todo.status)) return false;
+    return todo.ownerId === currentUserId || todoSpaceRole === 'ADMIN';
+  }, [currentUserId, todo, todoSpaceRole]);
+  // 人工介入由 todo.status 判定；审核动作必须落在当前 stage，而不是任意历史 pending_action stage。
+  const currentReviewStage = useMemo(() => {
+    const stages = detail.progress?.stages ?? [];
+    const currentStageCode = detail.progress?.currentStageCode;
+    const currentStage = currentStageCode
+      ? stages.find((stage) => stage.code === currentStageCode)
+      : undefined;
+    if (
+      currentStage &&
+      (currentStage.reviewRequired ||
+        currentStage.reviewStageInstanceId ||
+        currentStage.status === 'pending_action' ||
+        currentStage.status === 'reviewing')
+    ) {
+      return currentStage;
+    }
+    return (
+      stages.find((stage) => stage.reviewStageInstanceId) ??
+      stages.find((stage) => stage.status === 'reviewing') ??
+      stages.find((stage) => stage.status === 'pending_action')
+    );
+  }, [detail.progress]);
 
   useEffect(() => {
     setRejectionMode(false);
@@ -122,7 +157,13 @@ export default function TodoDetailPage() {
         </div>
       ) : todo ? (
         <>
-          <TodoDetailHeader todo={todo} returnSearch={returnSearch} />
+          <TodoDetailHeader
+            todo={todo}
+            returnSearch={returnSearch}
+            canCancel={canCancel}
+            cancelling={detail.mutationLoading}
+            onCancel={detail.cancel}
+          />
 
           <div className="mx-auto flex w-full max-w-[1200px] flex-col items-start gap-6 px-4 py-6 sm:px-6 lg:flex-row lg:px-10">
             <div className="min-w-0 flex-1 space-y-5">
@@ -148,11 +189,7 @@ export default function TodoDetailPage() {
               </section>
 
               <Card className="overflow-hidden rounded-xl border-border shadow-none">
-                <div
-                  role="group"
-                  aria-label="待办详情视图"
-                  className="flex items-center border-b border-divider px-5"
-                >
+                <div role="group" aria-label="待办详情视图" className="flex items-center border-b border-divider px-5">
                   <TodoDetailTab active={view === 'progress'} onClick={() => setView('progress')}>
                     进度
                   </TodoDetailTab>
@@ -197,19 +234,17 @@ export default function TodoDetailPage() {
                       canSend={detail.productInteractionPage?.canSend ?? false}
                       blockingInteractionId={detail.productInteractionPage?.blockingInteractionId}
                       todoStatus={todo.status}
+                      canCancel={canCancel}
                       loading={detail.mutationLoading}
                       error={detail.productInteractionError}
                       timeline={detail.productInteractionPage?.timeline}
                       onCancel={detail.productStopInteraction}
+                      onCancelTodo={detail.cancelTodo}
                       onReadArtifact={detail.readArtifactContent}
                       onRetry={() => void detail.refreshProductInteractions()}
                       onSubmit={detail.productInteract}
-                      reviewStage={detail.progress?.stages.find(
-                        (stage) =>
-                          stage.reviewStageInstanceId && stage.status === 'pending_action',
-                      )}
+                      reviewStage={currentReviewStage}
                       onApproveReview={detail.approveStageReview}
-                      onRejectReview={detail.rejectStageReview}
                     />
                   ) : null}
 
@@ -252,7 +287,7 @@ export default function TodoDetailPage() {
                 </div>
               </Card>
 
-              {view === 'interactions' && detail.isProductInteractionRuntime ? (
+              {view === 'interactions' && detail.isProductInteractionRuntime && todo.status !== 'pending_action' ? (
                 <TodoProductInteractionComposer
                   todoId={todoId || ''}
                   canSend={detail.productInteractionPage?.canSend ?? false}

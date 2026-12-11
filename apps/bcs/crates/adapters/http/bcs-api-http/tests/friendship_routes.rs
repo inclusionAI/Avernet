@@ -12,3 +12,6 @@ mod read;
 mod retired;
 #[path = "friendship_routes/write.rs"]
 mod write;
+
+#[path = "friendship_routes/logging.rs"]
+mod logging;

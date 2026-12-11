@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import wraps
 from inspect import iscoroutinefunction, signature
 import json
@@ -12,7 +13,12 @@ from agentclaw.community.log import get_logger
 
 logger = get_logger()
 
+NORMAL_PREFIX = "CONTEXT_COLLAB， "
+NEW_NORMAL_PREFIX = "CONTEXT_COLLAB_NEW， "
 ERROR_PREFIX = "CONTEXT_COLLAB_ERROR, "
+NEW_ERROR_PREFIX = "CONTEXT_COLLAB_NEW_ERROR, "
+_context = ContextVar("context_collab_log_fields", default={})
+_new_runtime = ContextVar("context_collab_new_runtime_mode", default=False)
 
 # Deliberately exclude content, feedback, instructions, artifacts, routes and fences.
 _ID_FIELDS = (
@@ -42,10 +48,35 @@ _ID_FIELDS = (
     "message_id",
     "todo_id",
     "collab_context_id",
+    "template_id",
+    "operation_id",
+    "task_id",
+    "attempt_id",
+    "group_id",
+)
+# Diagnostic values must be explicitly supplied by code, never auto-extracted
+# from method arguments/metadata where e.g. "reason" may be free-form task prose.
+_DIAGNOSTIC_FIELDS = (
+    "scope_kind",
+    "candidate_count",
+    "checked_count",
+    "eligible_count",
+    "rejected_count",
+    "duplicate_count",
+    "excluded_count",
+    "required_count",
+    "participant_count",
+    "skill_name",
+    "match_count",
+    "mapping_status",
+    "valid",
+    "reason",
+    "budget_exhausted",
+    "assistant_result",
 )
 
 
-def _fields(arguments):
+def _field_values(arguments):
     values = dict(arguments)
     owner = values.get("self")
     if owner is not None and hasattr(owner, "collet_id"):
@@ -91,15 +122,51 @@ def _fields(arguments):
                 )
                 if value is not None:
                     values.setdefault(field, value)
+    # Only technical envelope IDs, never task/command bodies or handoff contents.
+    payload = values.get("payload")
+    if type(payload) is dict:
+        for key in ("collet_id", "task_id", "attempt_id"):
+            if key in payload:
+                values.setdefault(key, payload[key])
+    return {
+        key: (
+            value[:16384]
+            if key == "assistant_result" and type(value) is str
+            else value[:128]
+            if type(value) is str
+            else value
+        )
+        for key in (*_ID_FIELDS, *_DIAGNOSTIC_FIELDS)
+        if type(value := values.get(key)) in (str, int, bool)
+    }
+
+
+def _fields(arguments):
     return json.dumps(
-        {
-            key: value[:128] if type(value) is str else value
-            for key in _ID_FIELDS
-            if type(value := values.get(key)) in (str, int, bool)
-        },
+        {**_context.get(), **_field_values(arguments)},
         ensure_ascii=False,
         sort_keys=True,
     )
+
+
+@contextmanager
+def new_runtime_logging():
+    """Mark the current proxy-mode chain for new diagnostics."""
+    token = _new_runtime.set(True)
+    try:
+        yield
+    finally:
+        _new_runtime.reset(token)
+
+
+def new_runtime_active() -> bool:
+    return _new_runtime.get()
+
+
+def _prefixes():
+    if _new_runtime.get():
+        return NEW_NORMAL_PREFIX, NEW_ERROR_PREFIX
+    return NORMAL_PREFIX, ERROR_PREFIX
 
 
 def runtime_error_site(error: BaseException) -> str:
@@ -112,62 +179,164 @@ def runtime_error_site(error: BaseException) -> str:
     return f"{PurePath(trace.tb_frame.f_code.co_filename).name}:{trace.tb_lineno}"
 
 
+def runtime_error_cause(error: BaseException) -> BaseException:
+    """Follow explicit wrapping, bounded against cycles, without reading messages."""
+    seen = set()
+    while error.__cause__ is not None and id(error) not in seen:
+        seen.add(id(error))
+        error = error.__cause__
+    return error
+
+
+def runtime_event(operation: str, /, **identities):
+    """Emit a payload-free progression/selection summary in the current span."""
+    normal_prefix, _ = _prefixes()
+    logger.info("%s%s fields=%s", normal_prefix, operation, _fields(identities))
+
+
+def runtime_failure(
+    operation: str,
+    error: BaseException | None = None,
+    /,
+    *,
+    recoverable: bool = False,
+    **identities,
+):
+    """Log a rejected prerequisite or handled failure using safe reason codes."""
+    log = logger.warning if recoverable else logger.error
+    _, error_prefix = _prefixes()
+    if error is None:
+        log("%s%s fields=%s", error_prefix, operation, _fields(identities))
+    else:
+        cause = runtime_error_cause(error)
+        log(
+            "%s%s error_type=%s error_site=%s cause_type=%s cause_site=%s fields=%s",
+            error_prefix,
+            operation,
+            type(error).__name__,
+            runtime_error_site(error),
+            type(cause).__name__,
+            runtime_error_site(cause),
+            _fields(identities),
+        )
+
+
 @contextmanager
-def runtime_span(operation: str, /, **identities):
+def runtime_span(
+    operation: str, /, *, expected: tuple[type[BaseException], ...] = (), **identities
+):
     """Time one boundary call, preserving its result, failure and cancellation.
 
     Only allowlisted technical identities are emitted. Provider exception text
     and traceback locals are deliberately excluded because they can contain input.
+    ``expected`` lists domain outcomes the caller serves on purpose; they stay
+    rethrown and are logged as normal-level ``state=expected`` diagnostics, not
+    error-path noise, while every other failure remains an error.
     """
-    fields = _fields(identities)
-    logger.info("CONTEXT_COLLAB， %s state=entered fields=%s", operation, fields)
+    values = {**_context.get(), **_field_values(identities)}
+    fields = json.dumps(values, ensure_ascii=False, sort_keys=True)
+    normal_prefix, error_prefix = _prefixes()
+    logger.info("%s%s state=entered fields=%s", normal_prefix, operation, fields)
     start = monotonic()
+    token = _context.set(values)
     try:
         yield
     except BaseException as error:
         elapsed_ms = int((monotonic() - start) * 1000)
         cancelled = isinstance(error, asyncio.CancelledError)
-        log = logger.info if cancelled else logger.error
+        anticipated = not cancelled and isinstance(error, expected)
+        log = logger.info if cancelled or anticipated else logger.error
+        cause = runtime_error_cause(error)
         log(
-            "%s%s state=%s elapsed_ms=%d error_type=%s error_site=%s fields=%s",
-            "CONTEXT_COLLAB， " if cancelled else ERROR_PREFIX,
+            "%s%s state=%s elapsed_ms=%d error_type=%s error_site=%s cause_type=%s cause_site=%s fields=%s",
+            normal_prefix if cancelled or anticipated else error_prefix,
             operation,
-            "cancelled" if cancelled else "failed",
+            "cancelled" if cancelled else ("expected" if anticipated else "failed"),
             elapsed_ms,
             type(error).__name__,
             runtime_error_site(error),
+            type(cause).__name__,
+            runtime_error_site(cause),
             fields,
         )
         raise
     else:
         logger.info(
-            "CONTEXT_COLLAB， %s state=returned elapsed_ms=%d fields=%s",
+            "%s%s state=returned elapsed_ms=%d fields=%s",
+            normal_prefix,
             operation,
             int((monotonic() - start) * 1000),
             fields,
         )
+    finally:
+        _context.reset(token)
 
 
-def runtime_logged(function):
-    """Log sync/async entrypoints without changing their invocation contract."""
-    parameters = signature(function)
+def runtime_logged(function=None, /, *, expected: tuple[type[BaseException], ...] = ()):
+    """Log sync/async entrypoints without changing their invocation contract.
+
+    Used bare (``@runtime_logged``) it reports every failure as an error; with
+    ``expected`` it classifies the listed rethrown domain outcomes as
+    normal-level ``state=expected`` diagnostics instead, mirroring how
+    cancellation is reported separately from failures.
+    """
+
+    def decorate(function):
+        parameters = signature(function)
+
+        def identities(args, kwargs):
+            return {
+                key: value
+                for key, value in parameters.bind(*args, **kwargs).arguments.items()
+                if key != "expected" and key not in _DIAGNOSTIC_FIELDS
+            }
+
+        if iscoroutinefunction(function):
+
+            @wraps(function)
+            async def async_call(*args, **kwargs):
+                with runtime_span(
+                    function.__qualname__,
+                    expected=expected,
+                    **identities(args, kwargs),
+                ):
+                    return await function(*args, **kwargs)
+
+            return async_call
+
+        @wraps(function)
+        def sync_call(*args, **kwargs):
+            with runtime_span(
+                function.__qualname__,
+                expected=expected,
+                **identities(args, kwargs),
+            ):
+                return function(*args, **kwargs)
+
+        return sync_call
+
+    if function is None:
+        return decorate
+
+    return decorate(function)
+
+
+def runtime_logged_new(function):
+    """Log an entrypoint as part of the proxy-mode diagnostics chain."""
+    logged = runtime_logged(function)
 
     if iscoroutinefunction(function):
 
         @wraps(function)
         async def async_call(*args, **kwargs):
-            with runtime_span(
-                function.__qualname__, **parameters.bind(*args, **kwargs).arguments
-            ):
-                return await function(*args, **kwargs)
+            with new_runtime_logging():
+                return await logged(*args, **kwargs)
 
         return async_call
 
     @wraps(function)
     def sync_call(*args, **kwargs):
-        with runtime_span(
-            function.__qualname__, **parameters.bind(*args, **kwargs).arguments
-        ):
-            return function(*args, **kwargs)
+        with new_runtime_logging():
+            return logged(*args, **kwargs)
 
     return sync_call

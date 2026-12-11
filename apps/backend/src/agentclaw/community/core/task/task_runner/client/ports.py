@@ -148,6 +148,21 @@ class BcsClientPort(Protocol):
     ) -> list[dict[str, Any]]:
         """Read existing delivery facts as the same authenticated participant."""
         ...
+    async def cancel_message_delivery(
+        self,
+        session_id: str,
+        *,
+        message_id: str,
+        delivery_id: str,
+        caller_bearer: str,
+    ) -> list[dict[str, Any]]:
+        """Cancel the ORIGINAL managed member delivery as its session participant.
+
+        Returns provider cancellation observations, not proof of termination.
+        Callers must query the same delivery and require terminal evidence.
+        """
+        ...
+
     # ``caller_bearer``:会话历史读口有参与者级 ACL("valid Human identity or
     # Bot token is required")——服务 HMAC 签名不足。传入持有者 bot 的
     # session_token 时 HTTP 实现携带 ``Authorization: Bearer``(同 ``create_group``

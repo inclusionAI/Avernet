@@ -11,6 +11,7 @@ from agentclaw.community.api.task.todo_stage_service import TodoStageServiceProt
 from agentclaw.community.api.task.todo_template_creation_service import (
     TodoTemplateCreationServiceProtocol,
 )
+from agentclaw.community.core.task.todos.errors import TodoCancelForbiddenError
 from agentclaw.community.core.task.todos.models import TodoStatus
 from tests.community.endpoints.todo_endpoint_support import (
     BOT_ID,
@@ -100,6 +101,20 @@ def _bind_lifecycle_world(world: Any) -> None:
     binder.bind(
         TodoStageServiceProtocol,
         to=_TodoStageService(),
+        scope=singleton,
+    )
+
+
+class _ForbiddenTodoStageService:
+    def cancel(self, **_kwargs: Any):
+        raise TodoCancelForbiddenError("caller is neither owner nor Space admin")
+
+
+def _bind_forbidden_cancel_world(world: Any) -> None:
+    enable_public_auth(world)
+    world.injector.binder.bind(
+        TodoStageServiceProtocol,
+        to=_ForbiddenTodoStageService(),
         scope=singleton,
     )
 
@@ -289,7 +304,24 @@ def resume_todo_forbidden():
     ),
 )
 def cancel_todo_ok():
-    """The creator explicitly cancels an active Todo."""
+    """The owner explicitly cancels an active Todo."""
+
+
+@endpoint_test(
+    method="POST",
+    path=f"{_BASE}/{{todo_id}}/cancel",
+    scenario="not_owner",
+    input=CaseInput(
+        path_params={"todo_id": TODO_ID},
+        query_params=_QUERY,
+        headers=_HEADERS,
+        json_body=_CANCEL_BODY,
+    ),
+    seed=_bind_forbidden_cancel_world,
+    expect=ExpectError(status=403),
+)
+def cancel_todo_not_owner_forbidden():
+    """A caller who is not the Todo owner or a Space admin is rejected with 403."""
 
 
 @endpoint_test(

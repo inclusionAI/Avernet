@@ -298,6 +298,8 @@ POST /api/insight/v1/monitoring/session-recoveries/:taskId/terminate
 
 任务仍为 `running / assess`，后端在既有 Task JSON 保存 `cronWait: { startedAt, deadlineAt }`，首次设置固定 5 分钟期限。重复评估、新日志和执行恢复均不延长期限，runner 复用约 60 秒的轮询续跑 Agent。到期再次提交 `wait_cron` 返回 HTTP 422，要求按最新证据收口。窗口内本轮已结束时，仍可使用原评估分支，离开评估后清除 `cronWait`；发送成功后的效果观察沿用原期限。
 
+`runtime_inspect` 增加只读操作 `mcp_schema`，参数为已核实的 mcporter 配置文件绝对路径 `path`、精确 `serverName` 和 `toolName`，沿用执行票据、冻结目标和工具审计。仅在支持 Shell/mcporter 的目标中读取元信息：固定 `mcporter list` 参数，20 秒超时，目录最多 4 MiB，选中定义最多 16 KiB。输入及返回的输出 Schema 均检查引用；未声明 `$schema` 时按 MCP 默认 2020-12 处理；已声明时分别使用 draft4/6/7、2019-09、2020-12 的关键词、引用同级语义和布尔 Schema 规则，不混用草案。现代默认元 Schema 继续将 `definitions` 作为 `$defs` 的兼容别名核对。仅支持同一根资源内的本地 JSON Pointer 与当前草案的唯一命名锚点；示例和默认值不自动作为 Schema 遍历，但显式引用指向的合法 Schema 会按需核对。嵌套资源作用域、动态/递归引用或未支持的词汇表明确返回未覆盖，不当作完整解析。服务未注册/未激活、目标缺失/歧义、引用未解析或读取超限均不提供完整覆盖；只有成功回执的 `readCoverage.complete=true` 可作为当前目标定义依据，不执行 MCP 业务工具。旧后端不支持该操作，先发布后端再更新声明此操作的 Skill 包。
+
 Agent 通过已有 `runtime_inspect` 的 `engine_read` 查询 `GET /api/cron/running`，结合执行历史与原会话核对本轮；空列表、索引缺失或当前文件末尾不证明本轮已完成。消息工具对正在运行的对应 Cron 返回 `cron_run_running`、`dispatched=false`；状态不可核实则返回 `cron_state_unavailable`，均不实际发送。
 
 到期刷新后仍在运行或本轮结果未确认，按 `owner_handoff` 协议转交并结束，说明具体 Cron、已观察时长、实际进展、待核查事项和未发送消息的事实；未知结果使用 `effect=unknown`，不宣称 Cron 已超时失败。用户续聊和其他独立、已核实的转交条件继续适用。Debug／仿真及已 accepted／unknown 投递后的效果回收不进入此等待；没有新增数据库表、业务状态或 AIS Base 配置。

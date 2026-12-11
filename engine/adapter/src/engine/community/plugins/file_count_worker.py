@@ -5,7 +5,9 @@ This module is also directly executable; only stdlib imports are needed.
 from __future__ import annotations
 
 import errno
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
+from contextlib import contextmanager, nullcontext
+from itertools import islice
 import json
 import mmap
 import os
@@ -15,6 +17,7 @@ import struct
 import sys
 
 
+EFFECTIVE_SCAN_WORKERS = 4
 PROGRESS_SIZE = 49
 START_SCAN = b"\x01"
 PROGRESS_ERRORS = (
@@ -78,12 +81,12 @@ def _resolve(path: Path, roots: tuple[Path, ...], hops=0, terminal_stat_only=Fal
                 raise SkipLink("outside")
             metadata = os.stat(component, dir_fd=parent, follow_symlinks=False)
             if stat.S_ISLNK(metadata.st_mode):
-                # COSEC: trusted root ancestry itself must never be redirected.
-                if not any((current / component).is_relative_to(root) and current / component != root for root in roots):
-                    raise ScanError("path_forbidden")
                 if hops >= 40:
                     raise SkipLink("cycle")
                 target = os.readlink(component, dir_fd=parent)
+                # COSEC: trust configured root chains; keep the requested suffix unresolved.
+                if any(root.is_relative_to(current / component) for root in roots):
+                    target = os.path.realpath(current / target)
                 _same_entry(parent, component, metadata)
                 destination = current / target
                 destination = destination.joinpath(*path.parts[index + 2:])
@@ -139,23 +142,66 @@ def _same_entry(parent: int, name: str, original: os.stat_result) -> None:
         raise ScanError("directory_changed")
 
 
+def _read_metadata(entry):
+    return entry, entry.stat(follow_symlinks=False)
+
+
+def _entries_with_metadata(entries, logical, ignored, pool, progress):
+    eligible = (entry for entry in entries if logical / entry.name not in ignored)
+    if pool is None:
+        for entry in eligible:
+            yield _read_metadata(entry)
+        return
+    while batch := tuple(islice(eligible, EFFECTIVE_SCAN_WORKERS)):
+        futures = [pool.submit(_read_metadata, entry) for entry in batch]
+        rows = {}
+        try:
+            for future in as_completed(futures):
+                rows[future] = future.result()
+        except Exception as error:
+            code = ("permission_denied" if isinstance(error, PermissionError) else
+                    "directory_changed" if isinstance(error, (FileNotFoundError, NotADirectoryError)) else
+                    "scan_failed")
+            # COSEC: preserve observed failure even if another stat blocks until the hard deadline.
+            if progress is not None:
+                progress.publish(2 + PROGRESS_ERRORS.index(code))
+            raise
+        finally:
+            # COSEC: retain directory fds until all readers finish, including on error.
+            wait(futures)
+        for future in futures:
+            yield rows[future]
+
+
+def _keep_skill_content(logical, physical, skill_roots, local_roots):
+    """Retain skill containers, local stores and their aliases, never store neighbours."""
+    if not any(path.is_relative_to(root) for path in (logical, physical) for root in skill_roots):
+        return True
+    return any(path.is_relative_to(local) or local.is_relative_to(path)
+               for path in (logical, physical) for local in local_roots)
+
+
 def _scan(
     directory: int, physical: Path, roots: tuple[Path, ...], active: set, skipped: dict,
     *, logical: Path | None = None, ignored: frozenset[Path] = frozenset(), local_roots: tuple[Path, ...] = (),
-    progress: Progress | None = None, is_local: bool = False,
+    progress: Progress | None = None, is_local: bool = False, pool=None, skill_roots: tuple[Path, ...] = (),
 ) -> int:
     logical = physical if logical is None else logical
     is_local = is_local or any(physical.is_relative_to(root) or logical.is_relative_to(root) for root in local_roots)
+    if not is_local and not _keep_skill_content(logical, physical, skill_roots, local_roots):
+        skipped["non_local_skills"] = skipped.get("non_local_skills", 0) + 1
+        return 0
     before = os.fstat(directory)
     active = active | {_identity(before)}
     total = 0
     with os.scandir(directory) as entries:
-        for entry in entries:
+        for entry, metadata in _entries_with_metadata(entries, logical, ignored, pool, progress):
             logical_child = logical / entry.name
             physical_child = physical / entry.name
-            if logical_child in ignored:
+            if (not is_local and not stat.S_ISLNK(metadata.st_mode)
+                    and not _keep_skill_content(logical_child, physical_child, skill_roots, local_roots)):
+                skipped["non_local_skills"] = skipped.get("non_local_skills", 0) + 1
                 continue
-            metadata = entry.stat(follow_symlinks=False)
             if stat.S_ISREG(metadata.st_mode):
                 total += 1
                 if progress is not None:
@@ -170,7 +216,8 @@ def _scan(
                         skipped["cycle"] = skipped.get("cycle", 0) + 1
                     else:
                         total += _scan(child, physical_child, roots, active, skipped,
-                                       logical=logical_child, ignored=ignored, local_roots=local_roots, progress=progress, is_local=is_local)
+                                       logical=logical_child, ignored=ignored, local_roots=local_roots, progress=progress, is_local=is_local, pool=pool,
+                                       skill_roots=skill_roots)
                     _same_entry(directory, entry.name, opened)
                 finally:
                     os.close(child)
@@ -178,6 +225,9 @@ def _scan(
                 target_regular = False
                 try:
                     with _resolve(physical_child, roots) as (child, target, resolved):
+                        if not is_local and not _keep_skill_content(logical_child, resolved, skill_roots, local_roots):
+                            _same_entry(directory, entry.name, metadata)
+                            raise SkipLink("non_local_skills")
                         if stat.S_ISREG(target.st_mode):
                             total += 1
                             target_regular = True
@@ -185,7 +235,8 @@ def _scan(
                             if _identity(target) in active:
                                 raise SkipLink("cycle")
                             total += _scan(child, resolved, roots, active, skipped,
-                                           logical=logical_child, ignored=ignored, local_roots=local_roots, progress=progress, is_local=is_local)
+                                           logical=logical_child, ignored=ignored, local_roots=local_roots, progress=progress, is_local=is_local, pool=pool,
+                                           skill_roots=skill_roots)
                     _same_entry(directory, entry.name, metadata)
                     if target_regular and progress is not None:
                         progress.advance(is_local or any(physical_child.is_relative_to(root) or resolved.is_relative_to(root)
@@ -229,9 +280,14 @@ def count(
     if ".." in requested.parts:
         raise ScanError("path_forbidden")
     roots = (trusted, trusted.parent / "openclawExt") if allowed_roots is None else allowed_roots
-    # COSEC: only the composition root grants scan boundaries; never widen them.
+    # COSEC: only the composition root grants the configured scan boundaries.
     if not roots or any(not item.is_absolute() or item == Path("/") or ".." in item.parts for item in roots):
         raise ScanError("path_forbidden")
+    # COSEC: deployment-configured aliases authorize their physical targets, not their parents.
+    physical_roots = tuple(Path(os.path.realpath(item)) for item in roots)
+    if any(item == Path("/") for item in physical_roots):
+        raise ScanError("path_forbidden")
+    roots = tuple(dict.fromkeys((*roots, *physical_roots)))
     requested = requested if requested.is_absolute() else trusted / requested
     if not any(requested.is_relative_to(allowed) for allowed in roots):
         raise ScanError("path_forbidden")
@@ -242,6 +298,8 @@ def count(
         ignored = frozenset(trusted / item for item in paths)
         if any(part in ignored for part in (requested, *requested.parents)):
             return 0
+    # COSEC: only layout-owned local roots identify skill containers; physical stores never grant their parent.
+    skill_roots = _local_targets(tuple(local.parent for local in local_roots if local.name == "skills-local"), roots) if paths is not None else ()
     local_roots = _local_targets(local_roots, roots)
     if skipped is None:
         skipped = {}
@@ -251,8 +309,11 @@ def count(
             if directory is None:
                 raise ScanError("not_directory")
             scanning = True
-            return _scan(directory, physical, roots, set(), skipped,
-                         logical=requested, ignored=ignored, local_roots=local_roots, progress=progress)
+            executor = ThreadPoolExecutor(max_workers=EFFECTIVE_SCAN_WORKERS) if paths is not None else nullcontext(None)
+            with executor as pool:
+                return _scan(directory, physical, roots, set(), skipped,
+                             logical=requested, ignored=ignored, local_roots=local_roots, progress=progress, pool=pool,
+                             skill_roots=skill_roots)
     except SkipLink as error:
         reason = str(error)
         skipped[reason] = skipped.get(reason, 0) + 1
@@ -292,6 +353,8 @@ def main() -> None:
         result = {"file_count": count(sys.argv[1], sys.argv[2], skipped, allowed_roots=roots,
                                       progress=progress, **options),
                   "skills_local_file_count": progress.skills_local_total}
+        if non_local_skills := skipped.pop("non_local_skills", 0):
+            result["skipped_non_local_skills"] = non_local_skills
         if skipped:
             result["skipped_links"] = skipped
     except ScanError as error:

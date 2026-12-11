@@ -163,8 +163,7 @@ def test_requested_directory_replaced_before_open_is_detected(tmp_path, monkeypa
         count(str(tmp_path), 'child')
 
 
-def test_link_to_shared_parent_is_outside_and_extra_root_must_be_real(tmp_path):
-    from engine.community.plugins.file_count_worker import ScanError
+def test_link_to_shared_parent_is_outside_and_extra_root_may_be_an_alias(tmp_path):
     root = tmp_path / 'root'
     root.mkdir()
     (root / 'parent').symlink_to('..')
@@ -172,8 +171,7 @@ def test_link_to_shared_parent_is_outside_and_extra_root_must_be_real(tmp_path):
     assert count(str(root), 'parent', skipped) == 0
     assert skipped == {'outside': 1}
     (tmp_path / 'openclawExt').symlink_to(root)
-    with pytest.raises(ScanError, match='path_forbidden'):
-        count(str(root), str(tmp_path / 'openclawExt'))
+    assert count(str(root), str(tmp_path / 'openclawExt')) == 0
 
 
 @pytest.mark.asyncio

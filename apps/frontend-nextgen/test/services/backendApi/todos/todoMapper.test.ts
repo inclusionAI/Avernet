@@ -77,6 +77,24 @@ describe('mapTodoDto Dima import mode contract', () => {
   });
 });
 
+describe('mapTodoDto Dima source url contract', () => {
+  const base = { todo_id: 'todo-1', status: 'not_started' } as const;
+
+  it('maps the original work-item URL for Dima Todos', () => {
+    expect(mapTodoDto({
+      ...base,
+      source_type: 'dima',
+      source_url: 'https://dima.example/workitem/1',
+    }).sourceUrl).toBe('https://dima.example/workitem/1');
+  });
+
+  it('degrades to undefined when the source URL is absent or blank', () => {
+    expect(mapTodoDto({ ...base, source_type: 'dima' }).sourceUrl).toBeUndefined();
+    expect(mapTodoDto({ ...base, source_type: 'dima', source_url: '   ' }).sourceUrl).toBeUndefined();
+    expect(mapTodoDto({ ...base, source_type: 'dima', source_url: null }).sourceUrl).toBeUndefined();
+  });
+});
+
 const stage = {
   stage_instance_id: 'stage-1',
   stage: 'stage-1',
@@ -302,6 +320,52 @@ describe('mapTodoProductInteractionDto contract', () => {
         ],
         errorCode: undefined,
       },
+    });
+  });
+
+  it('映射需求确认问题和配对结果事件', () => {
+    const page = mapTodoProductInteractionPageDto({
+      items: [],
+      can_send: true,
+      timeline: {
+        events: [
+          {
+            event_id: 'required-1',
+            todo_id: 'todo-1',
+            event_type: 'clarification_required',
+            occurred_at: '2026-12-09T01:00:00Z',
+            title: '需要确认需求',
+            clarification_ref: 'evt_0123456789abcdef0123456789abcdef',
+            clarification_question: '是否包含历史数据？',
+            clarification_context: '需求澄清阶段',
+          },
+          {
+            event_id: 'result-1',
+            todo_id: 'todo-1',
+            event_type: 'clarification_result',
+            occurred_at: '2026-12-09T02:00:00Z',
+            title: '需求确认完成',
+            clarification_ref: 'evt_0123456789abcdef0123456789abcdef',
+            clarification_result: 'confirmed',
+            clarification_conclusion: '包含最近三个月数据',
+            clarification_participants: ['149844'],
+            confirmed_at: '2026-12-09T10:00:00+08:00',
+          },
+        ],
+        sessions: [],
+      },
+    });
+
+    expect(page.timeline.events[0]).toMatchObject({
+      eventType: 'clarification_required',
+      clarificationQuestion: '是否包含历史数据？',
+      clarificationContext: '需求澄清阶段',
+    });
+    expect(page.timeline.events[1]).toMatchObject({
+      eventType: 'clarification_result',
+      clarificationResult: 'confirmed',
+      clarificationConclusion: '包含最近三个月数据',
+      clarificationParticipants: ['149844'],
     });
   });
 

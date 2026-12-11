@@ -74,6 +74,8 @@ function statusValue(value: unknown): TodoStatus {
 
 export function mapTodoDto(dto: TodoDto): TodoRecord {
   const collabContextId = stringValue(dto.collab_context_id);
+  const pendingActionKind = stringValue(dto.pending_action_kind);
+  const stateReason = stringValue(dto.state_reason);
   return {
     mode: dto.mode === 'platform_auto' ? 'platform_auto' : 'manual',
     todoId: stringValue(dto.todo_id ?? dto.id),
@@ -88,12 +90,15 @@ export function mapTodoDto(dto: TodoDto): TodoRecord {
     templateVersionId: stringValue(dto.template_version_id) || undefined,
     templateName: stringValue(dto.template_name_snapshot) || undefined,
     status: statusValue(dto.status),
+    ...(pendingActionKind ? { pendingActionKind } : {}),
+    ...(stateReason ? { stateReason } : {}),
     collabContextId: collabContextId || undefined,
     sourceType: dto.source_type === 'dima' ? 'dima' : 'manual',
     sourceImportMode: dto.source_type === 'dima'
       ? dto.source_import_mode === 'automatic' ? 'automatic' : 'manual'
       : undefined,
     sourceMetadata: dto.source_metadata ?? {},
+    sourceUrl: stringValue(dto.source_url).trim() || undefined,
     completedAt: stringValue(dto.completed_at) || undefined,
     createdAt: stringValue(dto.created_at ?? dto.gmt_create),
     updatedAt: stringValue(dto.updated_at ?? dto.gmt_modified),
@@ -517,6 +522,8 @@ const TODO_PRODUCT_TIMELINE_EVENT_TYPES = new Set<TodoProductInteractionTimeline
   'stage_started',
   'progress',
   'artifact',
+  'clarification_required',
+  'clarification_result',
 ]);
 
 function mapTodoProductTimelineEventDto(
@@ -536,6 +543,15 @@ function mapTodoProductTimelineEventDto(
   ) {
     throw new Error('Todo Product timeline identity fields are missing');
   }
+  const clarificationParticipants = Array.isArray(dto.clarification_participants)
+    ? dto.clarification_participants.map((value) => stringValue(value)).filter(Boolean)
+    : [];
+  const clarificationRef = optionalString(dto.clarification_ref);
+  const clarificationQuestion = optionalString(dto.clarification_question);
+  const clarificationContext = optionalString(dto.clarification_context);
+  const clarificationResult = optionalString(dto.clarification_result);
+  const clarificationConclusion = optionalString(dto.clarification_conclusion);
+  const confirmedAt = optionalString(dto.confirmed_at);
   return {
     eventId,
     todoId,
@@ -548,6 +564,13 @@ function mapTodoProductTimelineEventDto(
     artifactId: optionalString(dto.artifact_id),
     rolloutId: optionalNumber(dto.rollout_id),
     triggerInteractionId: optionalString(dto.trigger_interaction_id),
+    ...(clarificationRef ? { clarificationRef } : {}),
+    ...(clarificationQuestion ? { clarificationQuestion } : {}),
+    ...(clarificationContext ? { clarificationContext } : {}),
+    ...(clarificationResult ? { clarificationResult } : {}),
+    ...(clarificationConclusion ? { clarificationConclusion } : {}),
+    ...(clarificationParticipants.length ? { clarificationParticipants } : {}),
+    ...(confirmedAt ? { confirmedAt } : {}),
   };
 }
 

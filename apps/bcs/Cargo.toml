@@ -81,6 +81,7 @@ members = [
     "crates/application/v1/bcs-app-session",
     "crates/application/v1/bcs-app-invitation",
     "crates/application/v1/bcs-app-register",
+    "crates/application/v1/bcs-app-directed-edge",
     "crates/application/v1/bcs-app-collaboration-template",
     "crates/application/v1/bcs-app-collaboration-definition",
     "crates/application/v1/bcs-app-auth",
@@ -138,6 +139,7 @@ members = [
     "crates/tools/bcs-cli",
     "crates/tools/bcs-rule-bot",
     # auxiliary
+    "crates/auxiliary/bcs-edge-log-context",
     "crates/auxiliary/bcs-telemetry",
     "crates/auxiliary/bcs-observability",
     "crates/auxiliary/ding-logger",
@@ -165,6 +167,7 @@ version      = "0.1.4-beta.3"
 [workspace.dependencies]
 bcs-dist-model = { path = "crates/contracts/bcs-dist-model" }
 bcs-cell-runtime = { path = "crates/services/bcs-cell-runtime" }
+bcs-app-directed-edge = { path = "crates/application/v1/bcs-app-directed-edge" }
 bcs-dist-encoding = { path = "crates/auxiliary/bcs-dist-encoding" }
 bcs-dist-store = { path = "crates/services/bcs-dist-store" }
 bcs-dist-projection = { path = "crates/services/bcs-dist-projection" }
@@ -339,6 +342,7 @@ bcs-edge-permission-store = { path = "crates/services/bcs-edge-permission-store"
 bcs-edge-permission = { path = "crates/services/bcs-edge-permission" }
 bcs-secret         = { path = "crates/services/bcs-secret" }
 bcs-telemetry      = { path = "crates/auxiliary/bcs-telemetry" }
+bcs-edge-log-context = { path = "crates/auxiliary/bcs-edge-log-context" }
 bcs-observability  = { path = "crates/auxiliary/bcs-observability" }
 ding-logger    = { path = "crates/auxiliary/ding-logger" }
 bcs-service-api  = { path = "crates/service-api/bcs-service-api" }

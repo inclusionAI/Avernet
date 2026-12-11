@@ -143,7 +143,29 @@ class RetryOpsMixin:
         # left it — e.g. an inert SUCCESS-branch flag), or the poll would sync a
         # stale restart workflow instead of the fresh release
         # (``ext.publish.<stage>``) and strand the record.
-        use_restart = rollback_status in _RESTART_RETRY_STATUSES
+        # A restart-retry must re-run via the restart work (_retry_via_restart),
+        # NOT _retry_via_online_release (which re-runs the online_release task and
+        # its _handle_sync_success supersede — wrong for a same-record restart).
+        # The pre-parking retryable set ({VALIDATE_PUB, SUCCESS}) covers a
+        # non-parked restart failure. A publish-parked ONLINE-stage restart that
+        # failed also records ext.source_status=ONLINE_PUB — but so does a normal
+        # online publish that failed at its ONLINE_PUB wait, whose retry MUST take
+        # the release branch (re-issue a fresh upgrade attempt + supersede, since
+        # it is genuinely publishing a new version). The discriminator is whether
+        # this record was restarted: only restart_mixin writes ext.restart.<stage>
+        # (the restart workflow id, keyed by STAGE name e.g. "online"), so its
+        # presence (with the ONLINE_PUB source) marks a parked-online-restart
+        # failure that must retry via restart.
+        parked_restart_stage = self._determine_restart_stage(rollback_status)
+        is_parked_online_restart_failure = (
+            rollback_status == PublishStatus.ONLINE_PUB
+            and parked_restart_stage is not None
+            and parked_restart_stage.value in (ext.get("restart") or {})
+        )
+        use_restart = (
+            rollback_status in _RESTART_RETRY_STATUSES
+            or is_parked_online_restart_failure
+        )
         if use_restart:
             ext["retry"] = True
         else:

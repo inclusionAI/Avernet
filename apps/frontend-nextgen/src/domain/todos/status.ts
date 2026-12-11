@@ -1,4 +1,4 @@
-import type { TodoStatus } from './models';
+import type { TodoRecord, TodoStatus } from './models';
 
 export const TODO_STATUS_VALUES: TodoStatus[] = [
   'not_started',
@@ -32,11 +32,28 @@ export const TODO_STATUS_CLASS: Record<TodoStatus, string> = {
   cancelled: 'border-border bg-muted text-muted-foreground',
 };
 
+export function todoStatusLabel(todo: Pick<TodoRecord, 'status' | 'pendingActionKind'>): string {
+  if (
+    todo.status === 'pending_action' &&
+    todo.pendingActionKind === 'requirement_confirmation'
+  ) {
+    return '需求确认中';
+  }
+  return TODO_STATUS_LABEL[todo.status];
+}
+
 const PRODUCT_TODO_INTERACTION_STATUSES = new Set<TodoStatus>([
   'in_progress',
   'pending_action',
   'interrupted',
 ]);
+
+const TERMINAL_TODO_STATUSES = new Set<TodoStatus>(['completed', 'cancelled']);
+
+/** 终态待办不再接受取消等状态变更。 */
+export function isTerminalTodoStatus(status: TodoStatus): boolean {
+  return TERMINAL_TODO_STATUSES.has(status);
+}
 
 /** 历史 Context 互动仅在 Bot 明确等待人工介入时开启。 */
 export function canInteractWithTodo(status: TodoStatus): boolean {

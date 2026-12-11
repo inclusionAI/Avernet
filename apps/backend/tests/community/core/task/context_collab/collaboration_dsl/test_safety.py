@@ -21,7 +21,7 @@ from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs 
 from agentclaw.community.core.task.context_collab.l4_context_primitives.task_handoff import (
     HandoffSkillBindings,
 )
-from agentclaw.community.core.task.context_collab.l5_methods.collaboration_runtime.worker import (
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.worker import (
     CollaborationWorker,
 )
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_dsl.options import (
@@ -456,12 +456,9 @@ async def test_custom_template_exact_namespace_publication_and_immutability(runt
     assert h.dsl.templates.register(custom, h.actor) == identity
     with pytest.raises(Conflict):
         h.dsl.templates.register(replace(custom, dsl="single()"), h.actor)
-    with actor_context_scope(ActorContext(PrincipalRef("human", "intruder"), "signed")):
-        with pytest.raises(Forbidden):
-            h.dsl.templates.register(
-                replace(custom, version="2"),
-                ActorContext(PrincipalRef("human", "intruder"), "signed"),
-            )
+    other_actor = ActorContext(PrincipalRef("human", "another-user"), "signed")
+    with actor_context_scope(other_actor):
+        assert h.dsl.templates.register(replace(custom, version="2"), other_actor) > 0
     h.dsl.templates.install_system(h.actor)
     with h.storage.transaction() as session:
         assert (
@@ -540,7 +537,7 @@ async def test_deadline_cancels_active_routes_and_report_is_late(runtime, monkey
     await h.dsl.worker.drive(c.id, h.actor)
     state = h.storage.read(c.id, h.actor)
     d = next(iter(state.dispatches.values()))
-    from agentclaw.community.core.task.context_collab.l5_methods.collaboration_runtime import (
+    from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime import (
         interpreter,
     )
 
@@ -670,8 +667,9 @@ def test_draft_cas_edit_and_product_template_listing_are_scoped(runtime):
         and next(r for r in rows if r["id"] == identity)["definition"]["dsl"]
         == replacement.dsl
     )
-    with pytest.raises(Forbidden):
-        h.dsl.templates.list_for_product("other-product", h.actor)
+    other = h.dsl.templates.list_for_product("other-product", h.actor)
+    assert len(other) == 4
+    assert all(row["definition"]["origin"] == "system" for row in other)
 
 
 @pytest.mark.asyncio

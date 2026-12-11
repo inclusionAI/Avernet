@@ -1,25 +1,22 @@
 import { Button } from '@/components/ui';
-import type {
-  TodoArtifact,
-  TodoProductInteraction,
-  TodoProductInteractionTimelineEvent,
-} from '@/domain/todos/models';
+import type { TodoArtifact, TodoProductInteraction, TodoProductInteractionTimelineEvent } from '@/domain/todos/models';
 import { Bot, ChevronDown, ChevronRight } from 'lucide-react';
-import { TodoArtifactItem } from '../TodoArtifactList';
 import type { ReactElement } from 'react';
+import { TodoArtifactItem } from '../TodoArtifactList';
 import { formatInteractionTime, TODO_ASSISTANT_NAME } from './interactionConversation';
 import type { TodoProductInteractionSessionView } from './productInteractionSessions';
 
 const RECEIVED_MESSAGE = '已收到当前任务，开始处理。';
 
-export interface TodoExecutionBlock {
+export interface TodoStageExecutionBlock {
   id: string;
-  triggerInteractionId?: string;
+  stageCode?: string;
+  stageName: string;
   events: TodoProductInteractionTimelineEvent[];
 }
 
 export type TodoSessionContentBlock =
-  | { kind: 'execution'; execution: TodoExecutionBlock }
+  | { kind: 'stage'; stage: TodoStageExecutionBlock }
   | { kind: 'interaction'; interaction: TodoProductInteraction };
 
 function timestamp(value: string): number {
@@ -46,7 +43,36 @@ function eventMessage(event: TodoProductInteractionTimelineEvent): string {
       return `进度：${title}`;
     case 'artifact':
       return `产出产物「${title}」`;
+    case 'clarification_required':
+      return `需求确认：${event.clarificationQuestion?.trim() || title}`;
+    case 'clarification_result':
+      return `确认结果：${event.clarificationConclusion?.trim() || event.clarificationResult?.trim() || title}`;
   }
+}
+
+function eventDescription(event: TodoProductInteractionTimelineEvent): string | undefined {
+  if (event.eventType === 'progress') return event.description;
+  if (event.eventType === 'clarification_required') {
+    return [
+      event.clarificationContext?.trim(),
+      event.clarificationRef ? `确认项：${event.clarificationRef}` : undefined,
+    ]
+      .filter(Boolean)
+      .join('\n') || undefined;
+  }
+  if (event.eventType === 'clarification_result') {
+    return [
+      event.clarificationResult ? `结果：${event.clarificationResult}` : undefined,
+      event.clarificationParticipants?.length
+        ? `参与人：${event.clarificationParticipants.join('、')}`
+        : undefined,
+      event.confirmedAt ? `确认时间：${formatInteractionTime(event.confirmedAt)}` : undefined,
+      event.clarificationRef ? `确认项：${event.clarificationRef}` : undefined,
+    ]
+      .filter(Boolean)
+      .join('\n') || undefined;
+  }
+  return undefined;
 }
 
 function artifactHref(artifact: TodoArtifact): string | undefined {
@@ -118,15 +144,12 @@ function eventTimelineEntry(
   artifactById: ReadonlyMap<string, TodoArtifact>,
   onOpenFile?: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void,
 ) {
-  const description = event.eventType === 'progress' ? event.description : undefined;
+  const description = eventDescription(event);
   const artifact = event.artifactId ? artifactById.get(event.artifactId) : undefined;
 
   return (
     <li key={`event-${event.eventId}`} className="relative pl-4">
-      <span
-        className="absolute left-0 top-2 size-1.5 rounded-full bg-primary/60"
-        aria-hidden
-      />
+      <span className="absolute left-0 top-2 size-1.5 rounded-full bg-primary/60" aria-hidden />
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <time dateTime={event.occurredAt} className="text-xs text-muted-foreground/70">
           {formatInteractionTime(event.occurredAt)}
@@ -138,9 +161,7 @@ function eventTimelineEntry(
         )}
       </div>
       {description ? (
-        <p className="m-0 mt-1 whitespace-pre-wrap text-xs leading-5 text-muted-foreground">
-          {description}
-        </p>
+        <p className="m-0 mt-1 whitespace-pre-wrap text-xs leading-5 text-muted-foreground">{description}</p>
       ) : null}
     </li>
   );
@@ -151,71 +172,78 @@ export function assistantIntro(
 ): TodoProductInteractionTimelineEvent | undefined {
   if (session.speaker !== 'todo_assistant') return undefined;
   return session.events.find(
-    (event) =>
-      event.eventType === 'todo_started' || event.eventType === 'automatic_adjustment',
+    (event) => event.eventType === 'todo_started' || event.eventType === 'automatic_adjustment',
   );
 }
 
-export function buildExecutionBlocks(
+/**
+ * 把一次 session 内的执行轨迹按 stage 分组。产物事件带有 stageCode/stageName，
+ * 与执行步骤落在同一分组下，保证「每张 session 卡内按 stage 展示执行轨迹与产物」。
+ */
+export function buildStageExecutionBlocks(
   session: TodoProductInteractionSessionView,
   introEventId?: string,
-): TodoExecutionBlock[] {
-  const grouped = new Map<string, TodoProductInteractionTimelineEvent[]>();
+): TodoStageExecutionBlock[] {
+  const grouped = new Map<string, TodoStageExecutionBlock & { firstOccurredAt: number }>();
 
   session.events.forEach((event) => {
     if (event.eventId === introEventId) return;
-    const key = event.triggerInteractionId ?? 'initial';
-    const events = grouped.get(key) ?? [];
-    events.push(event);
-    grouped.set(key, events);
+    const stageCode = event.stageCode?.trim();
+    const stageName = event.stageName?.trim();
+    const key = stageCode ? `code:${stageCode}` : stageName ? `name:${stageName}` : 'unscoped';
+    const existing = grouped.get(key);
+    if (existing) {
+      existing.events.push(event);
+      return;
+    }
+    const occurredAt = timestamp(event.occurredAt);
+    grouped.set(key, {
+      id: `${session.sessionId}:stage:${key}`,
+      stageCode,
+      stageName: stageName || stageCode || '其他进展',
+      events: [event],
+      firstOccurredAt: occurredAt,
+    });
   });
 
-  return Array.from(grouped.entries()).map(([key, events]) => ({
-    id: `${session.sessionId}:execution:${key}`,
-    triggerInteractionId: key === 'initial' ? undefined : key,
-    events: [...events].sort(
-      (left, right) => timestamp(left.occurredAt) - timestamp(right.occurredAt),
-    ),
-  }));
+  return Array.from(grouped.values())
+    .sort((left, right) => left.firstOccurredAt - right.firstOccurredAt)
+    .map((block) => ({
+      id: block.id,
+      stageCode: block.stageCode,
+      stageName: block.stageName,
+      events: [...block.events].sort((left, right) => timestamp(left.occurredAt) - timestamp(right.occurredAt)),
+    }));
 }
 
 export function buildSessionContent(
   session: TodoProductInteractionSessionView,
-  executions: TodoExecutionBlock[],
+  stages: TodoStageExecutionBlock[],
 ): TodoSessionContentBlock[] {
-  const initialExecutions = executions.filter((execution) => !execution.triggerInteractionId);
-  const executionByInteractionId = new Map(
-    executions
-      .filter((execution) => execution.triggerInteractionId)
-      .map((execution) => [execution.triggerInteractionId as string, execution]),
-  );
-  const interactionIds = new Set(
-    session.interactions.map((interaction) => interaction.interactionId),
-  );
-  const orphanExecutions = executions.filter(
-    (execution) =>
-      execution.triggerInteractionId && !interactionIds.has(execution.triggerInteractionId),
-  );
-  const content: TodoSessionContentBlock[] = initialExecutions.map((execution) => ({
-    kind: 'execution',
-    execution,
-  }));
+  const content: Array<{
+    sortAt: number;
+    order: number;
+    block: TodoSessionContentBlock;
+  }> = [];
 
-  session.interactions.forEach((interaction) => {
-    content.push({ kind: 'interaction', interaction });
-    const execution = executionByInteractionId.get(interaction.interactionId);
-    if (execution) content.push({ kind: 'execution', execution });
+  session.interactions.forEach((interaction, index) => {
+    content.push({
+      sortAt: timestamp(interaction.createdAt),
+      order: index,
+      block: { kind: 'interaction', interaction },
+    });
+  });
+  stages.forEach((stage, index) => {
+    content.push({
+      sortAt: timestamp(stage.events[0]?.occurredAt ?? ''),
+      order: session.interactions.length + index,
+      block: { kind: 'stage', stage },
+    });
   });
 
-  orphanExecutions
-    .sort(
-      (left, right) =>
-        timestamp(left.events[0]?.occurredAt ?? '') -
-        timestamp(right.events[0]?.occurredAt ?? ''),
-    )
-    .forEach((execution) => content.push({ kind: 'execution', execution }));
-
-  return content;
+  return content
+    .sort((left, right) => left.sortAt - right.sortAt || left.order - right.order)
+    .map(({ block }) => block);
 }
 
 export function AssistantIntroMessage({
@@ -268,14 +296,8 @@ function fileArtifactTimelineEntry({
 }: FileArtifact): ReactElement {
   return (
     <li key={`file-artifact-${event.eventId}`} className="relative pl-4">
-      <span
-        className="absolute left-0 top-2 size-1.5 rounded-full bg-primary/60"
-        aria-hidden
-      />
-      <time
-        dateTime={event.occurredAt}
-        className="mb-1 block text-xs text-muted-foreground/70"
-      >
+      <span className="absolute left-0 top-2 size-1.5 rounded-full bg-primary/60" aria-hidden />
+      <time dateTime={event.occurredAt} className="mb-1 block text-xs text-muted-foreground/70">
         {formatInteractionTime(event.occurredAt)}
       </time>
       <TodoArtifactItem
@@ -289,8 +311,8 @@ function fileArtifactTimelineEntry({
   );
 }
 
-export function ExecutionSection({
-  execution,
+export function StageExecutionSection({
+  stage,
   expanded,
   onToggle,
   artifactById,
@@ -299,7 +321,7 @@ export function ExecutionSection({
   previewArtifactId,
   busyAction,
 }: {
-  execution: TodoExecutionBlock;
+  stage: TodoStageExecutionBlock;
   expanded: boolean;
   onToggle: () => void;
   artifactById: ReadonlyMap<string, TodoArtifact>;
@@ -311,13 +333,14 @@ export function ExecutionSection({
   return (
     <section
       className="overflow-hidden rounded-lg border border-border bg-muted/20"
-      aria-label="执行情况"
+      aria-label={`${stage.stageName} 阶段执行情况`}
     >
       <Button
         type="button"
         variant="ghost"
         className="flex h-auto w-full items-center gap-2 rounded-none px-3 py-2 text-left hover:bg-muted/30"
         aria-expanded={expanded}
+        aria-label={`${stage.stageName}阶段执行详情`}
         onClick={onToggle}
       >
         {expanded ? (
@@ -325,14 +348,13 @@ export function ExecutionSection({
         ) : (
           <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         )}
-        <span className="text-sm font-medium text-foreground">执行情况</span>
-        <span className="ml-auto text-xs text-muted-foreground">
-          {execution.events.length} 条
-        </span>
+        <span className="text-sm font-medium text-foreground">{stage.stageName}</span>
+        <span className="text-xs text-muted-foreground">执行轨迹与产物</span>
+        <span className="ml-auto text-xs text-muted-foreground">{stage.events.length} 条</span>
       </Button>
       {expanded ? (
         <ol className="m-0 list-none space-y-3 border-t border-border px-3 py-3">
-          {execution.events.map((event) => {
+          {stage.events.map((event) => {
             const artifact = event.artifactId ? artifactById.get(event.artifactId) : undefined;
             if (artifact?.kind === 'file') {
               return fileArtifactTimelineEntry({

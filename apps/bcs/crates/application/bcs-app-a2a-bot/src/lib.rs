@@ -9,6 +9,7 @@ pub mod v1;
 mod registration;
 mod names;
 mod management;
+mod reconcile;
 
 #[derive(Default)]
 struct RefreshRound {cursor:Option<String>,next_round_ms:Option<i64>}
@@ -59,7 +60,9 @@ impl A2aBotManagement {
                 if policy(&current.agent_card).is_ok() {policy(&card.raw)?;}
                 if current.revision==expected && current.provider_id==provider_id
                     && current.provider_bot_ref==binding.provider_bot_ref
-                    && current.agent_card_url==agent_card_url && current.agent_card==card.raw {
+                    && current.agent_card_url==agent_card_url
+                    // Compare the stored form: the Core adds BCS interfaces before each write.
+                    && current.agent_card==self.core.normalize_card(&bot_uuid,&card.raw)? {
                     // A no-op refresh still validates affiliation after the network wait.
                     // Concurrent configuration changes must not be acknowledged as this refresh.
                     let latest=self.core.provider_binding(&provider_id,&bot_uuid).await?;
@@ -230,5 +233,9 @@ impl A2aBotManagementService for A2aBotManagement {
         // Advance past failures so later pages cannot starve; durable write
         // errors still propagate instead of being reported as success.
         if let Some(error)=failure {return Err(error);}Ok(count)
+    }
+    async fn reconcile_card_bcs_interfaces(&self,caller:bcs_service_api::CallerContext,after_bot_uuid:Option<String>,limit:u32)
+        ->ServiceResult<bcs_service_api::types::a2a_bot::BcsInterfaceReconcilePage> {
+        reconcile::reconcile_page(self.core.as_ref(),caller,after_bot_uuid,limit).await
     }
 }

@@ -26,7 +26,10 @@ from agentclaw.community.core.task.todos.models import (
 )
 from agentclaw.community.core.task.todos.services.todo_service import TodoService
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
-from agentclaw.community.core.task.todos.stage_models import TodoStageRecord
+from agentclaw.community.core.task.todos.stage_models import (
+    TodoParticipantBinding,
+    TodoStageRecord,
+)
 from agentclaw.community.core.task.todos.collaboration.protocol import (
     TodoCollaborationArtifact,
     TodoCollaborationContext,
@@ -363,6 +366,15 @@ def test_create_todo_persists_pending_without_creating_or_running_context():
             "bot_id": "bot_1",
             "bot_name": "Team Bot",
             "created_by": "user_1",
+            "participant_bindings": (
+                TodoParticipantBinding(
+                    key="todo_owner",
+                    label="待办负责人",
+                    subject_type="human",
+                    subject_id="user_1",
+                    subject_name="user_1",
+                ),
+            ),
         }
     ]
 
@@ -610,6 +622,7 @@ def test_list_todos_batches_display_fact_reads_for_the_page():
         source_type="dima",
         container_id="P1",
         item_id="work_1",
+        url="https://dima.example/workitem/work_1",
         import_mode="automatic",
     )
     repository.stage_records["todo_1"] = (
@@ -629,6 +642,10 @@ def test_list_todos_batches_display_fact_reads_for_the_page():
     assert [item.source_type for item in page.items] == ["dima", "manual"]
     assert [item.source_import_mode for item in page.items] == [
         "automatic",
+        None,
+    ]
+    assert [item.source_url for item in page.items] == [
+        "https://dima.example/workitem/work_1",
         None,
     ]
     assert [item.completed_at for item in page.items] == [NOW, None]
@@ -655,7 +672,7 @@ def test_list_and_get_project_dima_source_and_completion_time():
         source_type="dima",
         container_id="P1",
         item_id="work_1",
-        url=None,
+        url="https://dima.example/workitem/work_1",
         updated_at=None,
         metadata={
             "participants_json": (
@@ -681,6 +698,7 @@ def test_list_and_get_project_dima_source_and_completion_time():
 
     assert result.source_type == "dima"
     assert result.source_import_mode == "manual"
+    assert result.source_url == "https://dima.example/workitem/work_1"
     assert result.source_metadata == {
         "participants_json": '[{"user_id":"149845","user_name":"李四"}]'
     }

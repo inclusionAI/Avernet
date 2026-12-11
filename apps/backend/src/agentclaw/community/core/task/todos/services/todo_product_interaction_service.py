@@ -77,6 +77,7 @@ from agentclaw.community.core.task.todos.progress_projection_models import (
 )
 from agentclaw.community.core.task.todos.services.todo_product_interaction_timeline import (
     _artifact_event,
+    _clarification_events,
     _local_events,
     _progress_event,
     _stage_completion_occurred_at,
@@ -664,9 +665,9 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                     self._collet_id(todo),
                     True,
                 )
-            runtime = parse_product_rollouts(raw_rollouts)
-            events = [events[0]]
-            events.extend(await self._runtime_events(todo, todo_stages, runtime))
+                runtime = parse_product_rollouts(raw_rollouts)
+                events = [events[0]]
+                events.extend(await self._runtime_events(todo, todo_stages, runtime))
             adjustments = automatic_adjustments(history, tuple(runtime.rollouts))
             events.extend(
                 automatic_adjustment_events(
@@ -733,12 +734,29 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         for row in projection_rows:
             rows_by_stage_rollout.setdefault(row.stage_rollout_id, []).append(row)
 
+        query_clarifications = getattr(
+            self._product_profiles, "query_clarifications", None
+        )
+        clarifications = (
+            await query_clarifications(visible_stage_rollout_ids)
+            if query_clarifications is not None
+            else ()
+        )
+        stage_context: dict[int, tuple[str, str, int]] = {}
+
         events: list[TodoProductInteractionTimelineEvent] = []
         for rollout in tuple(runtime.rollouts):
+            rollout_last_occurred_at: str | None = None
+            has_started_stage = False
             for runtime_stage in rollout.stages:
                 visible_stage = stage_by_code.get(runtime_stage.name)
                 if visible_stage is None:
                     continue
+                stage_context[runtime_stage.stage_rollout_id] = (
+                    runtime_stage.name,
+                    visible_stage.stage_name,
+                    rollout.rollout_id,
+                )
                 rows = tuple(
                     rows_by_stage_rollout.get(runtime_stage.stage_rollout_id, ())
                 )
@@ -747,7 +765,28 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                     for row in visible_projection_steps(rows)
                     if row.stage_code == runtime_stage.name
                 )
-                stage_time = runtime_stage.created_at or _stage_occurred_at(visible_stage)
+                # Every StageRollout is created when the rollout starts, so only
+                # the first started stage can use created_at as its start fact.
+                if not has_started_stage:
+                    stage_time = runtime_stage.created_at or _stage_occurred_at(
+                        visible_stage
+                    )
+                elif visible_stage.started_at is not None:
+                    stage_time = visible_stage.started_at.isoformat()
+                elif progress_rows:
+                    stage_time = progress_rows[0].occurred_at
+                else:
+                    stage_time = (
+                        runtime_stage.updated_at
+                        or rollout_last_occurred_at
+                        or runtime_stage.created_at
+                        or _stage_occurred_at(visible_stage)
+                    )
+                if (
+                    rollout_last_occurred_at is not None
+                    and stage_time < rollout_last_occurred_at
+                ):
+                    stage_time = rollout_last_occurred_at
                 if runtime_stage.status is not StatusEnum.CREATE:
                     events.append(
                         _stage_event(
@@ -758,6 +797,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                             stage_time,
                         )
                     )
+                    has_started_stage = True
                 events.extend(
                     _progress_event(
                         todo.todo_id,
@@ -784,6 +824,15 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                     )
                     if event is not None:
                         events.append(event)
+                if runtime_stage.status is not StatusEnum.CREATE:
+                    occurred_at = [stage_time]
+                    occurred_at.extend(row.occurred_at for row in progress_rows)
+                    if runtime_stage.artifacts:
+                        occurred_at.append(artifact_time)
+                    rollout_last_occurred_at = max(occurred_at)
+        events.extend(
+            _clarification_events(todo.todo_id, clarifications, stage_context)
+        )
         return events
 
     async def _fail(

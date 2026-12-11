@@ -1,24 +1,20 @@
 import { Button, Card } from '@/components/ui';
-import type {
-  TodoArtifact,
-  TodoProductInteraction,
-  TodoProductInteractionTimeline,
-} from '@/domain/todos/models';
+import type { TodoArtifact, TodoProductInteraction, TodoProductInteractionTimeline } from '@/domain/todos/models';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
-import { InteractionMessage } from './InteractionMessage';
-import { TODO_ASSISTANT_NAME } from './interactionConversation';
-import { buildProductInteractionSessionViews } from './productInteractionSessions';
 import { TodoFilePreviewModal } from '../TodoFilePreviewModal';
 import type { TodoFileArtifact } from '../useTodoFilePreview';
+import { InteractionMessage } from './InteractionMessage';
 import {
   assistantIntro,
   AssistantIntroMessage,
-  buildExecutionBlocks,
   buildSessionContent,
-  ExecutionSection,
+  buildStageExecutionBlocks,
+  StageExecutionSection,
 } from './TodoProductInteractionExecution';
+import { TODO_ASSISTANT_NAME } from './interactionConversation';
+import { buildProductInteractionSessionViews } from './productInteractionSessions';
 
 const EMPTY_MESSAGE = '该会话还没有可展示的待办进展。';
 
@@ -26,10 +22,7 @@ interface TodoProductInteractionTimelineViewProps {
   timeline: TodoProductInteractionTimeline;
   interactions: TodoProductInteraction[];
   artifacts?: TodoArtifact[];
-  onReadArtifact?: (
-    artifactId: string,
-    disposition: 'inline' | 'attachment',
-  ) => Promise<Blob>;
+  onReadArtifact?: (artifactId: string, disposition: 'inline' | 'attachment') => Promise<Blob>;
   blockingInteractionId?: string;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
   renderReply?: (interaction?: TodoProductInteraction) => ReactNode;
@@ -44,39 +37,30 @@ export function TodoProductInteractionTimelineView({
   onCancel,
   renderReply,
 }: TodoProductInteractionTimelineViewProps) {
-  const sessions = useMemo(
-    () => buildProductInteractionSessionViews(timeline, interactions),
-    [timeline, interactions],
-  );
+  const sessions = useMemo(() => buildProductInteractionSessionViews(timeline, interactions), [timeline, interactions]);
   const sessionViews = useMemo(
     () =>
       sessions.map((session) => {
         const intro = assistantIntro(session);
-        const executions = buildExecutionBlocks(session, intro?.eventId);
+        const stages = buildStageExecutionBlocks(session, intro?.eventId);
         return {
           session,
           intro,
-          executions,
-          content: buildSessionContent(session, executions),
+          stages,
+          content: buildSessionContent(session, stages),
         };
       }),
     [sessions],
   );
-  const executionIds = useMemo(
+  const stageIds = useMemo(
     () =>
-      sessionViews.flatMap((view) =>
-        view.content.flatMap((block) =>
-          block.kind === 'execution' ? [block.execution.id] : [],
-        ),
-      ),
+      sessionViews.flatMap((view) => view.content.flatMap((block) => (block.kind === 'stage' ? [block.stage.id] : []))),
     [sessionViews],
   );
-  const latestExecutionId = executionIds.at(-1);
+  const latestStageId = stageIds.at(-1);
   const manuallyToggled = useRef(new Set<string>());
-  const [expandedExecutions, setExpandedExecutions] = useState<Record<string, boolean>>({});
-  const [collapsedAssistantSessions, setCollapsedAssistantSessions] = useState<
-    Record<string, boolean>
-  >({});
+  const [expandedStages, setExpandedStages] = useState<Record<string, boolean>>({});
+  const [collapsedAssistantSessions, setCollapsedAssistantSessions] = useState<Record<string, boolean>>({});
   const [previewArtifact, setPreviewArtifact] = useState<TodoFileArtifact | null>(null);
   const [downloadingArtifactId, setDownloadingArtifactId] = useState<string | null>(null);
   const artifactById = useMemo(
@@ -103,37 +87,32 @@ export function TodoProductInteractionTimelineView({
   };
 
   useEffect(() => {
-    setExpandedExecutions((current) => {
-      let changed = Object.keys(current).length !== executionIds.length;
+    setExpandedStages((current) => {
+      let changed = Object.keys(current).length !== stageIds.length;
       const next: Record<string, boolean> = {};
 
-      executionIds.forEach((executionId) => {
-        const shouldExpand = manuallyToggled.current.has(executionId)
-          ? Boolean(current[executionId])
-          : executionId === latestExecutionId;
-        next[executionId] = shouldExpand;
-        if (current[executionId] !== shouldExpand) changed = true;
+      stageIds.forEach((stageId) => {
+        const shouldExpand = manuallyToggled.current.has(stageId)
+          ? Boolean(current[stageId])
+          : stageId === latestStageId;
+        next[stageId] = shouldExpand;
+        if (current[stageId] !== shouldExpand) changed = true;
       });
 
       return changed ? next : current;
     });
-  }, [executionIds, latestExecutionId]);
+  }, [latestStageId, stageIds]);
 
   if (!sessions.length) return null;
 
   return (
-    <ol
-      className="m-0 list-none space-y-3 p-0"
-      aria-label={`${TODO_ASSISTANT_NAME}互动会话`}
-    >
+    <ol className="m-0 list-none space-y-3 p-0" aria-label={`${TODO_ASSISTANT_NAME}互动会话`}>
       {sessionViews.map(({ session, intro, content }, sessionIndex) => {
         const latestInteraction = session.interactions.at(-1);
-        const hasVisibleContent =
-          session.speaker === 'todo_assistant' || content.length > 0;
+        const hasVisibleContent = session.speaker === 'todo_assistant' || content.length > 0;
         const sessionContentId = `todo-product-session-${session.sessionId}-content`;
         const isAssistantSession = session.speaker === 'todo_assistant';
-        const isSessionExpanded =
-          !isAssistantSession || !collapsedAssistantSessions[session.sessionId];
+        const isSessionExpanded = !isAssistantSession || !collapsedAssistantSessions[session.sessionId];
 
         return (
           <li key={session.sessionId}>
@@ -184,42 +163,32 @@ export function TodoProductInteractionTimelineView({
                         );
                       }
 
-                      const isExpanded =
-                        expandedExecutions[block.execution.id] ??
-                        block.execution.id === latestExecutionId;
+                      const isExpanded = expandedStages[block.stage.id] ?? block.stage.id === latestStageId;
                       return (
-                        <ExecutionSection
-                          key={block.execution.id}
-                          execution={block.execution}
+                        <StageExecutionSection
+                          key={block.stage.id}
+                          stage={block.stage}
                           artifactById={artifactById}
                           onPreviewFile={setPreviewArtifact}
                           onDownloadFile={(artifact) => void downloadArtifact(artifact)}
                           previewArtifactId={previewArtifact?.artifactId ?? null}
-                          busyAction={
-                            downloadingArtifactId ? `${downloadingArtifactId}:attachment` : null
-                          }
+                          busyAction={downloadingArtifactId ? `${downloadingArtifactId}:attachment` : null}
                           expanded={isExpanded}
                           onToggle={() => {
-                            manuallyToggled.current.add(block.execution.id);
-                            setExpandedExecutions((current) => ({
+                            manuallyToggled.current.add(block.stage.id);
+                            setExpandedStages((current) => ({
                               ...current,
-                              [block.execution.id]: !isExpanded,
+                              [block.stage.id]: !isExpanded,
                             }));
                           }}
                         />
                       );
                     })}
-                    {!hasVisibleContent ? (
-                      <p className="m-0 text-sm text-muted-foreground">{EMPTY_MESSAGE}</p>
-                    ) : null}
+                    {!hasVisibleContent ? <p className="m-0 text-sm text-muted-foreground">{EMPTY_MESSAGE}</p> : null}
                     {timeline.errorCode && session.speaker === 'todo_assistant' ? (
-                      <p className="m-0 text-xs text-warning">
-                        部分运行历史暂不可用，已展示待办本地事实。
-                      </p>
+                      <p className="m-0 text-xs text-warning">部分运行历史暂不可用，已展示待办本地事实。</p>
                     ) : null}
-                    {sessionIndex === sessionViews.length - 1 && renderReply
-                      ? renderReply(latestInteraction)
-                      : null}
+                    {sessionIndex === sessionViews.length - 1 && renderReply ? renderReply(latestInteraction) : null}
                   </div>
                 ) : null}
               </div>

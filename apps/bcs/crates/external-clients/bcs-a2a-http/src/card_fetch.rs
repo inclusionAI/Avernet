@@ -15,6 +15,7 @@ pub struct HttpA2aCardFetcher {
     guard: OutboundUrlGuard,
     supported_extensions: Vec<String>,
     grpc: Option<GrpcMeshConfig>,
+    bcs_interfaces: std::sync::Arc<bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy>,
 }
 
 fn rejected(reason: &str) -> ServiceError {
@@ -31,7 +32,13 @@ fn rejected(reason: &str) -> ServiceError {
 
 impl HttpA2aCardFetcher {
     pub fn new(guard: OutboundUrlGuard, supported_extensions: Vec<String>) -> Self {
-        Self { guard, supported_extensions, grpc:None }
+        Self { guard, supported_extensions, grpc:None, bcs_interfaces:Default::default() }
+    }
+
+    /// BCS's own interfaces never count as the Card's business route, so a Card
+    /// is not admitted on the strength of a BCS address alone.
+    pub fn with_bcs_interfaces(mut self, policy: std::sync::Arc<bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy>) -> Self {
+        self.bcs_interfaces=policy; self
     }
 
     pub fn with_grpc_mesh(mut self, config: GrpcMeshConfig) -> ServiceResult<Self> {
@@ -90,7 +97,8 @@ impl A2aCardPort for HttpA2aCardFetcher {
             let extensions = self.supported_extensions.iter().map(String::as_str).collect::<Vec<_>>();
             let bindings: &[&str] = if self.grpc.is_some() { &["GRPC", "HTTP+JSON", "JSONRPC", "CUSTOM"] } else { &["HTTP+JSON", "JSONRPC", "CUSTOM"] };
             let card = select_card_with_bindings(raw, &extensions, bearer_configured, bindings,
-                |target| if target.protocol_binding == "CUSTOM" {
+                |target| if self.bcs_interfaces.is_bcs_address(&target.url) {false}
+                else if target.protocol_binding == "CUSTOM" {
                     bcs_a2a_binding_api::registry().fingerprint(&target.url).is_ok()
                 } else if target.protocol_binding == "GRPC" {
                     self.grpc.as_ref().is_some_and(|mesh|mesh.supports(&target.url))

@@ -2,6 +2,7 @@ import { registerTaskPanel } from '@/services/tasks/panel/registerTaskPanel';
 import { TaskPanelAdapter } from '@/components/Workspace/TaskPanelAdapter';
 import { defaultCapabilities, getCapabilities } from '@/capabilities';
 import { TaskLoopCard } from '@/components/TaskCards';
+import { WorkflowWaitCard } from '@/components/WorkflowWaitCards';
 import { registerUmdPanelHandler } from '@/services/bcs/UmdPanel';
 import { TASK_READ_API_BASE } from '@/services/tasks/taskConfig';
 import { ensureReactGlobal } from '@/services/workspace';
@@ -78,6 +79,8 @@ export function registerSidePanelWiring(): void {
   registerTaskPanel();
   // Open Core task-loop skill card: public component key replaces the internal cardId loader.
   registerPanelContent('taskCard.TaskLoopCard', TaskLoopCard as ComponentType<PanelContentProps>);
+  // Chat-inline human/approval waits; their original chatInject text remains below the card.
+  registerPanelContent('workflowWait.WaitCard', WorkflowWaitCard);
   // 业务层覆盖注入登录用户工号：协群后端 opening_message.params 不带 userId，副屏下钻需登录人工号
   // 判定群成员归属本人 bot（view_bot_id）与跨用户单聊权限；缺省回填，已有 userId 则沿用。
   registerPanelContent('taskPanel.TaskLoopView', TaskPanelAdapterWithUser);

@@ -48,9 +48,16 @@ def _setup(engine):
 async def test_default_restart_keeps_existing_state_and_never_runs_coding_policy(engine):
     svc, ledger, baas, build, record = _setup(engine)
     assert (await svc.execute_restart(1, 'online', 'operator'))['success']
-    assert record.status == PublishStatus.SUCCESS.value
+    # The record is parked at ONLINE_PUB (部署中) to surface the re-deploy; the
+    # durable restart poll writes SUCCESS back on BaaS SUCCESS. The in-memory
+    # ``record`` here is not mutated by the parked CAS (it goes through the mocked
+    # _publish_service), so its .status still reads the pre-park SUCCESS — the
+    # contract under test is the park CALL, not the local mock's mutation.
     assert record.ext['restart'] == {'restarting': True, 'online': 901}
-    svc._publish_service.update_publish_status_with_ext.assert_not_called()
+    svc._publish_service.update_publish_status_with_ext.assert_called_once()
+    parked = svc._publish_service.update_publish_status_with_ext.call_args
+    assert parked.kwargs['target_status'] == PublishStatus.ONLINE_PUB
+    assert parked.kwargs['source_status'] == PublishStatus.SUCCESS
     baas.list_devices_by_bot_uuid.assert_not_called()
     baas.post_bots_api.assert_not_called()
     build.upgrade_async.assert_awaited_once()
@@ -141,7 +148,12 @@ async def test_coding_policy_still_adopts_after_post_submit_persistence_crash(en
     assert (await svc.execute_restart(1, 'online', 'operator'))['success']
     build.upgrade_async.assert_awaited_once()
     assert baas.post_bots_api.call_count == probes
-    svc._publish_service.update_publish_status_with_ext.assert_not_called()
+    # The successful (re)delivery parks the record at ONLINE_PUB (部署中); the
+    # earlier crashed delivery never reached the park (it died before recording).
+    svc._publish_service.update_publish_status_with_ext.assert_called_once()
+    parked = svc._publish_service.update_publish_status_with_ext.call_args
+    assert parked.kwargs['target_status'] == PublishStatus.ONLINE_PUB
+    assert parked.kwargs['source_status'] == PublishStatus.SUCCESS
     assert ledger.get_latest_by_kind(1, 'restart', 'online').state == PublishOperationState.COMPLETED.value
 
 

@@ -3,8 +3,10 @@ import { TODO_STATUS_VALUES } from '@/domain/todos/status';
 
 export const DEFAULT_TODO_PAGE = 1;
 export const DEFAULT_TODO_PAGE_SIZE = 10;
+export const TODO_PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
 
 const TODO_STATUSES = new Set<TodoStatus>(TODO_STATUS_VALUES);
+const TODO_PAGE_SIZES = new Set<number>(TODO_PAGE_SIZE_OPTIONS);
 
 export interface TodoListRouteState {
   page: number;
@@ -26,6 +28,12 @@ function optionalValue(value: string | null): string | undefined {
   return trimmed || undefined;
 }
 
+/** 每页条数只接受支持列表内的档位；其余值（含非数字、越界值）回退到默认值。 */
+function todoPageSize(value: string | null, fallback: number): number {
+  const parsed = positiveInteger(value, fallback);
+  return TODO_PAGE_SIZES.has(parsed) ? parsed : fallback;
+}
+
 export function isTodoExecutorFilter(value: string | undefined): value is string {
   if (!value) return false;
   const separator = value.indexOf(':');
@@ -41,7 +49,7 @@ export function readTodoListRouteState(search: string | undefined): TodoListRout
 
   return {
     page: positiveInteger(params.get('page'), DEFAULT_TODO_PAGE),
-    pageSize: positiveInteger(params.get('page_size'), DEFAULT_TODO_PAGE_SIZE),
+    pageSize: todoPageSize(params.get('page_size'), DEFAULT_TODO_PAGE_SIZE),
     keyword: params.get('keyword') ?? '',
     status: statusValue && TODO_STATUSES.has(statusValue as TodoStatus)
       ? (statusValue as TodoStatus)

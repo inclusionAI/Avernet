@@ -279,3 +279,52 @@ def _append_stop_event(session, axes, collet, context, revision) -> None:
             gmt_modified=now,
         )
     )
+
+
+def clarification_event_id(kind: str, clarification_ref: str) -> str:
+    text(kind, maximum=16)
+    text(clarification_ref, maximum=64)
+    return f"product-clarification-{kind}-v1:{clarification_ref}"
+
+
+def append_clarification_event(
+    session,
+    axes: dict,
+    collet,
+    rollout,
+    stage,
+    context,
+    *,
+    kind: str,
+    clarification_ref: str,
+    payload: dict,
+    revision: int,
+) -> None:
+    if kind not in {"required", "result", "closed"}:
+        raise Invalid("invalid clarification event kind")
+    if (
+        stage.collet_rollout_id != rollout.id
+        or rollout.collet_id != collet.id
+        or collet.current_rollout_id != rollout.id
+    ):
+        raise Invalid("clarification audit has an inconsistent parent chain")
+    now = datetime.now(timezone.utc)
+    session.add(
+        ContextCollabEventModel(
+            **axes,
+            collab_context_id=collet.collab_context_id,
+            event_id=clarification_event_id(kind, clarification_ref),
+            event_kind=f"product_runtime.clarification.{kind}",
+            collet_rollout_id=rollout.id,
+            collet_stage_rollout_id=stage.id,
+            actor_ref=canonical(context.actor.to_dict()),
+            visibility="private",
+            payload=canonical(payload),
+            primitive_type=None,
+            parent_event=None,
+            context_version_after=revision,
+            occurred_at=now,
+            gmt_create=now,
+            gmt_modified=now,
+        )
+    )

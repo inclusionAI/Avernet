@@ -2,7 +2,7 @@ import { parseBotRuntimeIdentity } from "@avernet/clawweb-shared/server/services
 import { SessionRecoveryError } from "./errors.js";
 import { containsSecret } from "@avernet/clawweb-shared/server/services/redaction";
 import type { RecoveryRequest } from "./contracts.js";
-import { RECOVERY_NO_RECOVERY_REASONS, type RecoveryNoRecoveryReason, type RecoveryOwnerHandoffContent, type RecoveryStoredTask } from "./task-contracts.js";
+import { RECOVERY_NO_RECOVERY_REASONS, RECOVERY_SELF_RECOVERY_TIMINGS, type RecoveryNoRecoveryClassification, type RecoveryOwnerHandoffContent, type RecoveryStoredTask } from "./task-contracts.js";
 import { recoveryMessagePending } from "./result.js";
 import { validateNoRecoveryEvidence } from "./no-recovery-evidence.js";
 import { cronRunSessionId } from "./session-identity.js";
@@ -69,10 +69,39 @@ export function parseRequest(raw: unknown): RecoveryRequest {
     target: { bot_id: botId, entity_id: entityId, env: target.env, engine: target.engine, ...(runtimeIdentity ? { runtime_identity: runtimeIdentity } : {}) }, session_key: sessionKey };
 }
 
-/** Validate provenance and eligibility; the worker explains the factual classification in its existing summary. */
-export function validateNoRecoveryReason(task: RecoveryStoredTask, raw: unknown, evidenceIds: readonly string[]): RecoveryNoRecoveryReason | undefined {
-  if (raw === undefined) return undefined;
-  if (typeof raw !== "string" || !Object.hasOwn(RECOVERY_NO_RECOVERY_REASONS, raw)) invalid("未知的无需自愈细分原因");
+const LEGACY_RECOVERY_TIMINGS = {
+  self_recovered_before_diagnosis: "before_diagnosis",
+  self_recovered_after_diagnosis_before_check: "after_diagnosis_before_check",
+  self_recovered_during_check: "during_check",
+  self_recovered_time_unknown: "unknown",
+} as const;
+
+/** Normalize old reports and read projections without rewriting historical Task JSON. */
+export function noRecoveryClassification(raw: unknown, timing?: unknown): RecoveryNoRecoveryClassification | undefined {
+  if (raw === undefined) {
+    if (timing !== undefined && timing !== null) invalid("恢复时段仅用于 self_recovered 原因");
+    return undefined;
+  }
+  if (typeof raw !== "string") invalid("未知的无需自愈细分原因");
+  const legacy = Object.hasOwn(LEGACY_RECOVERY_TIMINGS, raw)
+    ? LEGACY_RECOVERY_TIMINGS[raw as keyof typeof LEGACY_RECOVERY_TIMINGS] : undefined;
+  const reason = legacy ? "self_recovered" : raw;
+  if (!Object.hasOwn(RECOVERY_NO_RECOVERY_REASONS, reason)) invalid("未知的无需自愈细分原因");
+  if (legacy && timing !== undefined && timing !== legacy) invalid("旧恢复原因与恢复时段冲突");
+  if (reason !== "self_recovered") {
+    if (timing !== undefined && timing !== null) invalid("恢复时段仅用于 self_recovered 原因");
+    return { noRecoveryReason: reason as RecoveryNoRecoveryClassification["noRecoveryReason"], selfRecoveryTiming: null };
+  }
+  // Old workers can select the new main reason but do not yet send its separate timing.
+  const resolved = legacy ?? (timing === undefined ? "unknown" : timing);
+  if (typeof resolved !== "string" || !Object.hasOwn(RECOVERY_SELF_RECOVERY_TIMINGS, resolved)) invalid("未知的自行恢复时段");
+  return { noRecoveryReason: "self_recovered", selfRecoveryTiming: resolved as RecoveryNoRecoveryClassification["selfRecoveryTiming"] };
+}
+
+/** Validate provenance and eligibility; business semantics stay in the existing summary and evidence. */
+export function validateNoRecoveryClassification(task: RecoveryStoredTask, raw: unknown, evidenceIds: readonly string[], timing?: unknown): RecoveryNoRecoveryClassification | undefined {
+  const classification = noRecoveryClassification(raw, timing);
+  if (!classification) return undefined;
   if (task.simulation || task.level === "debug" || task.interventionStatus !== "none" || recoveryMessagePending(task)) {
     invalid("无需自愈细分原因仅用于已确认未干预、无待确认投递的真实任务");
   }
@@ -82,6 +111,7 @@ export function validateNoRecoveryReason(task: RecoveryStoredTask, raw: unknown,
     && ["session_read", "trajectory_read", "runtime_inspect"].includes(item.source) && reads.has(item.tool_call_id))) {
     invalid("无需自愈细分原因必须引用成功的现场读取证据");
   }
-  validateNoRecoveryEvidence(task, raw as RecoveryNoRecoveryReason, new Set(task.evidence.filter(item => evidenceIds.includes(item.evidence_id)).map(item => item.tool_call_id)));
-  return raw as RecoveryNoRecoveryReason;
+  validateNoRecoveryEvidence(task, classification.noRecoveryReason,
+    new Set(task.evidence.filter(item => evidenceIds.includes(item.evidence_id)).map(item => item.tool_call_id)), classification.selfRecoveryTiming);
+  return classification;
 }

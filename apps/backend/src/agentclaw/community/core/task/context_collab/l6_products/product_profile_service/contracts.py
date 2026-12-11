@@ -15,6 +15,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
 from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
     ColletRollout,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+    ClarificationRecord,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile import (
     ProductProfile,
     ProductProfileStatus,
@@ -28,7 +31,7 @@ from agentclaw.community.core.task.context_collab.l6_products.profile_record imp
 from ..collaboration_dsl.options import CollaborationOptions
 from ..collaboration_dsl.definition import DslProductProfile
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
-from ...l5_methods.collaboration_runtime.views import (
+from ...l6_products.collaboration_runtime.views import (
     CollaborationRollout,
     CollaborationStageDetails,
 )
@@ -132,7 +135,8 @@ class ProductProfileServiceProtocol(Protocol):
         Neither task text nor assistant/DSL parameters can select this hook.
         Only Todo config@3 Profiles support this mode. Collaboration may carry a
         stable request_id, but not caller-selected execution/bindings. Recovery
-        continues the persisted delegation and rechecks product grants at admission.
+        continues the persisted delegation and rechecks runtime authorization and
+        the business candidate scope at admission; no product ACL is configured.
         """
         ...
 
@@ -165,6 +169,16 @@ class ProductProfileServiceProtocol(Protocol):
     async def query_stage_rollout_details(
         self, stage_rollout_id: int, *, limit: int = 50
     ) -> StageRolloutDetails | CollaborationStageDetails: ...
+
+    @abstractmethod
+    async def query_open_clarification(
+        self, stage_rollout_id: int
+    ) -> ClarificationRecord | None: ...
+
+    @abstractmethod
+    async def query_clarifications(
+        self, stage_rollout_ids: tuple[int, ...]
+    ) -> tuple[ClarificationRecord, ...]: ...
 
 
 @runtime_checkable

@@ -1,10 +1,10 @@
 import type {
   BotTeamDetail,
   BotTeamRecord,
+  CompleteTodoStageReviewInput,
   CreateTodoAutoImportRuleInput,
   CreateTodoInput,
   CreateTodoInteractionInput,
-  CompleteTodoStageReviewInput,
   CreateTodoProductInteractionInput,
   DimaImportResult,
   ImportDimaTodosInput,
@@ -28,39 +28,40 @@ import type {
 import { BackendRequestError } from '../httpClient';
 import { isEnvelopeSuccess, type BackendApiEnvelope, type BackendApiPage } from '../types';
 import {
-  createTodoAutoImportRule as createTodoAutoImportRuleRequest,
   archiveBotTeam,
   cancelTodoProductInteraction as cancelTodoProductInteractionRequest,
+  cancelTodo as cancelTodoRequest,
   completeTodoStageReview as completeTodoStageReviewRequest,
-  createTodo,
   createBotTeam,
+  createTodo,
+  createTodoAutoImportRule as createTodoAutoImportRuleRequest,
   createTodoInteraction,
   createTodoProductInteraction,
   downloadTodoArtifactContent as downloadTodoArtifactContentRequest,
-  listTodoProductInteractions,
-  getTodo,
   getBotTeam,
+  getTodo,
   getTodoProgress,
   getTodoSourceDraft,
+  importDimaTodos,
+  listBotTeams,
   listTodoArtifacts,
+  listTodoAutoImportRules,
   listTodoEvents,
   listTodoInteractions,
+  listTodoProductInteractions,
   listTodos,
   listTodoSourceProjects,
   listTodoSourceWorkItems,
-  listTodoAutoImportRules,
-  listBotTeams,
   listTodoSpaces,
   runTodo,
   submitTodoAcceptance,
   TODO_ENDPOINTS,
-  updateTodoAutoImportRule as updateTodoAutoImportRuleRequest,
   updateBotTeam,
-  importDimaTodos,
+  updateTodoAutoImportRule as updateTodoAutoImportRuleRequest,
   type BotTeamDetailDto,
   type BotTeamRecordDto,
-  type TodoAutoImportRuleDto,
   type TodoArtifactDto,
+  type TodoAutoImportRuleDto,
   type TodoDto,
   type TodoEventDto,
   type TodoProductInteractionDto,
@@ -166,14 +167,8 @@ export async function loadTodo(todoId: string): Promise<TodoRecord> {
   return mapTodoDto(unwrap(response, TODO_ENDPOINTS.detail(todoId)));
 }
 
-export async function loadBotTeams(
-  spaceId: number,
-  status?: 'active' | 'archived',
-): Promise<BotTeamPage> {
-  const data = unwrap<BackendApiPage<BotTeamRecordDto>>(
-    await listBotTeams(spaceId, status),
-    TODO_ENDPOINTS.botTeams,
-  );
+export async function loadBotTeams(spaceId: number, status?: 'active' | 'archived'): Promise<BotTeamPage> {
+  const data = unwrap<BackendApiPage<BotTeamRecordDto>>(await listBotTeams(spaceId, status), TODO_ENDPOINTS.botTeams);
   const items = Array.isArray(data.items) ? data.items.map(mapBotTeamRecordDto) : [];
   return {
     items,
@@ -184,15 +179,11 @@ export async function loadBotTeams(
 }
 
 export async function loadBotTeam(botTeamId: string): Promise<BotTeamDetail> {
-  return mapBotTeamDetailDto(
-    unwrap<BotTeamDetailDto>(await getBotTeam(botTeamId), TODO_ENDPOINTS.botTeam(botTeamId)),
-  );
+  return mapBotTeamDetailDto(unwrap<BotTeamDetailDto>(await getBotTeam(botTeamId), TODO_ENDPOINTS.botTeam(botTeamId)));
 }
 
 export async function addBotTeam(input: SaveBotTeamInput & { spaceId: number }): Promise<BotTeamDetail> {
-  return mapBotTeamDetailDto(
-    unwrap<BotTeamDetailDto>(await createBotTeam(input), TODO_ENDPOINTS.botTeams),
-  );
+  return mapBotTeamDetailDto(unwrap<BotTeamDetailDto>(await createBotTeam(input), TODO_ENDPOINTS.botTeams));
 }
 
 export async function saveBotTeam(botTeamId: string, input: SaveBotTeamInput): Promise<BotTeamDetail> {
@@ -212,10 +203,9 @@ export async function importTodoDimaItems(input: ImportDimaTodosInput): Promise<
   return (Array.isArray(data.items) ? data.items : []).map(mapDimaImportResultDto);
 }
 
-
 export async function loadTodoProgress(
   todoId: string,
-  options?: { expandedStageCode?: string; messageLimit?: number }
+  options?: { expandedStageCode?: string; messageLimit?: number },
 ): Promise<TodoProgress> {
   const response = await getTodoProgress(todoId, options);
   return mapTodoProgressDto(unwrap(response, TODO_ENDPOINTS.progress(todoId)));
@@ -260,13 +250,13 @@ export async function completeTodoStageReview(
   idempotencyKey: string,
   input: CompleteTodoStageReviewInput,
 ): Promise<TodoRecord> {
-  const response = await completeTodoStageReviewRequest(
-    todoId,
-    stageInstanceId,
-    idempotencyKey,
-    input,
-  );
+  const response = await completeTodoStageReviewRequest(todoId, stageInstanceId, idempotencyKey, input);
   return mapTodoDto(unwrap(response, TODO_ENDPOINTS.stageComplete(todoId, stageInstanceId)));
+}
+
+export async function cancelTodo(todoId: string, reason?: string): Promise<TodoRecord> {
+  const response = await cancelTodoRequest(todoId, reason);
+  return mapTodoDto(unwrap(response, TODO_ENDPOINTS.cancel(todoId)));
 }
 
 export async function addTodoProductInteraction(
@@ -274,10 +264,7 @@ export async function addTodoProductInteraction(
   input: CreateTodoProductInteractionInput,
 ): Promise<TodoProductInteraction> {
   const path = TODO_ENDPOINTS.productInteractions(todoId);
-  const data = unwrap<TodoProductInteractionDto>(
-    await createTodoProductInteraction(todoId, input),
-    path,
-  );
+  const data = unwrap<TodoProductInteractionDto>(await createTodoProductInteraction(todoId, input), path);
   return mapTodoProductInteractionDto(data);
 }
 
@@ -322,7 +309,8 @@ export function downloadTodoArtifactContent(
 }
 
 function positiveInteger(value: unknown, path: string, response: unknown): number {
-  const parsed = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : Number.NaN;
+  const parsed =
+    typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : Number.NaN;
   if (!Number.isInteger(parsed) || parsed <= 0) {
     throw invalidResponse(path, 'Dima 自动导入规则响应无效', response);
   }
@@ -407,9 +395,7 @@ function mapAutoImportRule(dto: TodoAutoImportRuleDto, path: string): TodoAutoIm
   if (!Array.isArray(dto.source_container_ids) || dto.source_container_ids.length === 0) {
     throw invalidResponse(path, 'Dima 自动导入规则响应无效', dto);
   }
-  const sourceContainerIds = dto.source_container_ids.map((item) =>
-    requiredText(item, path, dto),
-  );
+  const sourceContainerIds = dto.source_container_ids.map((item) => requiredText(item, path, dto));
   if (dto.status !== 'enabled' && dto.status !== 'disabled') {
     throw invalidResponse(path, 'Dima 自动导入规则响应无效', dto);
   }
@@ -425,9 +411,7 @@ function mapAutoImportRule(dto: TodoAutoImportRuleDto, path: string): TodoAutoIm
     filterText: requiredText(dto.filter_text, path, dto),
     botId: requiredText(dto.bot_id, path, dto),
     schedulerBotId:
-      typeof dto.scheduler_bot_id === 'string' && dto.scheduler_bot_id.trim()
-        ? dto.scheduler_bot_id
-        : undefined,
+      typeof dto.scheduler_bot_id === 'string' && dto.scheduler_bot_id.trim() ? dto.scheduler_bot_id : undefined,
     triggerIntervalSeconds: positiveInteger(dto.trigger_interval_seconds, path, dto),
     scheduleType,
     cronExpression: requiredText(dto.cron_expression, path, dto),
@@ -451,9 +435,7 @@ export async function loadTodoSourceWorkItems(
   options: { spaceId: number; query?: string },
 ): Promise<TodoSourceWorkItem[]> {
   const path = TODO_ENDPOINTS.dimaWorkItems(projectId);
-  return unwrap(await listTodoSourceWorkItems(projectId, options), path).map((item) =>
-    mapSourceWorkItem(item, path),
-  );
+  return unwrap(await listTodoSourceWorkItems(projectId, options), path).map((item) => mapSourceWorkItem(item, path));
 }
 
 export async function loadTodoSourceDraft(projectId: string, workItemId: string): Promise<TodoSourceDraft> {
@@ -464,7 +446,10 @@ export async function loadTodoSourceDraft(projectId: string, workItemId: string)
 const AUTO_IMPORT_RULES_PATH = TODO_ENDPOINTS.dimaAutoImportRules;
 
 export async function createTodoAutoImportRule(input: CreateTodoAutoImportRuleInput): Promise<TodoAutoImportRule> {
-  return mapAutoImportRule(unwrap(await createTodoAutoImportRuleRequest(input), AUTO_IMPORT_RULES_PATH), AUTO_IMPORT_RULES_PATH);
+  return mapAutoImportRule(
+    unwrap(await createTodoAutoImportRuleRequest(input), AUTO_IMPORT_RULES_PATH),
+    AUTO_IMPORT_RULES_PATH,
+  );
 }
 
 export async function loadTodoAutoImportRules(spaceId: number): Promise<TodoAutoImportRule[]> {

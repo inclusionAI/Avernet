@@ -6,6 +6,7 @@ import * as todoService from '@/services/todos/todoService';
 import type { TodoPage } from '@/services/todos/todoService';
 import { useSpaceContextStore } from '@/stores/spaceContextStore';
 import { useTodoStore } from '@/stores/todoStore';
+import * as errorToast from '@/utils/errorToast';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -86,6 +87,7 @@ Element.prototype.scrollIntoView ??= () => undefined;
 const mockedService = jest.mocked(todoService);
 const mockedHistory = jest.mocked(history);
 const mockedUseHumanIdentity = jest.mocked(useHumanIdentity);
+const mockedErrorToast = jest.mocked(errorToast);
 
 const awaitingAcceptanceTodo: TodoRecord = {
   todoId: 'todo-1',
@@ -152,6 +154,45 @@ const publishedBotTeam = {
   updatedAt: '2026-11-27T00:00:00Z',
 };
 
+const createdBotTeamRecord = {
+  ...publishedBotTeam,
+  botTeamId: 'todo_tpl_new',
+  name: '新小队',
+  description: '新小队描述',
+  publishedRevisionId: 'todo_tplv_new',
+  createdAt: '2026-12-11T09:00:00Z',
+  updatedAt: '2026-12-11T09:00:00Z',
+};
+
+const createdBotTeamDetail = {
+  botTeam: createdBotTeamRecord,
+  revisions: [
+    {
+      botTeamRevisionId: 'todo_tplv_new',
+      botTeamId: 'todo_tpl_new',
+      revisionNo: 1,
+      name: '新小队',
+      description: '新小队描述',
+      nodes: [
+        {
+          code: 'node_1',
+          name: '节点 1',
+          botIds: ['bot-owned:u-1'],
+          approvalRequired: false,
+          completionGate: '',
+          gateFailureAction: 'human_intervention' as const,
+        },
+      ],
+      definitionHash: 'hash-new',
+      createdBy: 'u-1',
+      publishedBy: 'u-1',
+      publishedAt: '2026-12-11T09:00:00Z',
+      createdAt: '2026-12-11T09:00:00Z',
+      updatedAt: '2026-12-11T09:00:00Z',
+    },
+  ],
+};
+
 const createdTodo: TodoRecord = {
   ...awaitingAcceptanceTodo,
   todoId: 'todo-new',
@@ -184,6 +225,24 @@ function resetTodoStore() {
 async function chooseSelect(triggerName: string, optionName: string) {
   fireEvent.click(screen.getByRole('combobox', { name: triggerName }));
   fireEvent.click(await screen.findByRole('option', { name: optionName }));
+}
+
+async function openBotTeamCreateEditor(name: string) {
+  render(<LabTodosPage />);
+  await screen.findByText('编写实施方案');
+  fireEvent.click(screen.getByRole('button', { name: 'Bot 小队' }));
+  await screen.findByRole('heading', { name: 'Bot 小队' });
+
+  fireEvent.click(screen.getByRole('button', { name: '创建小队' }));
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.change(within(dialog).getByRole('textbox', { name: '名称' }), {
+    target: { value: name },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: '创建' }));
+
+  fireEvent.click(await screen.findByRole('button', { name: '添加首个节点' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: '选择执行 Bot 写作助手' }));
+  return screen.getByRole('button', { name: '创建并发布' });
 }
 
 beforeEach(() => {
@@ -411,6 +470,43 @@ describe('LabTodosPage（产品待办工作台）', () => {
     await waitFor(() => expect(mockedHistory.replace).toHaveBeenLastCalledWith(
       '/lab/todos?status=in_progress&owner_id=u-2',
     ));
+  });
+
+  it('分页区展示总条数与每页条数下拉，切换后重置到第一页并按新条数查询', async () => {
+    mockTodoListSearch = '?page=2&status=in_progress';
+
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+
+    expect(screen.getByText(/共 2 条/)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '每页条数' })).toHaveTextContent('10 条/页');
+
+    await chooseSelect('每页条数', '20 条/页');
+
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      status: 'in_progress',
+      page: 1,
+      pageSize: 20,
+    }));
+    expect(screen.getByRole('combobox', { name: '每页条数' })).toHaveTextContent('20 条/页');
+    await waitFor(() => expect(mockedHistory.replace).toHaveBeenLastCalledWith(
+      '/lab/todos?status=in_progress&page_size=20',
+    ));
+  });
+
+  it('URL 中不支持的每页条数回退为默认 10', async () => {
+    mockTodoListSearch = '?page_size=15';
+
+    render(<LabTodosPage />);
+
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      page: 1,
+      pageSize: 10,
+    }));
+    expect(screen.getByRole('combobox', { name: '每页条数' })).toHaveTextContent('10 条/页');
+    await waitFor(() => expect(mockedHistory.replace).toHaveBeenLastCalledWith('/lab/todos'));
   });
 
   it('创建待办提交执行方和人工负责人，不在前端自动 Run', async () => {
@@ -835,5 +931,54 @@ describe('LabTodosPage（产品待办工作台）', () => {
     const row = await screen.findByRole('row', { name: /编写实施方案/ });
     fireEvent.click(row);
     expect(mockedHistory.push).toHaveBeenCalledWith('/lab/todos/todo-1');
+  });
+
+  it('创建 Bot 小队成功后自动返回列表并刷新，使新小队可见', async () => {
+    let teams = [publishedBotTeam];
+    mockedService.loadBotTeams.mockImplementation(async () => ({
+      items: teams,
+      total: teams.length,
+      page: 1,
+      pageSize: 100,
+    }));
+    mockedService.addBotTeam.mockImplementation(async () => {
+      teams = [createdBotTeamRecord, ...teams];
+      return createdBotTeamDetail;
+    });
+
+    const save = await openBotTeamCreateEditor('新小队');
+    const callsBeforeSave = mockedService.loadBotTeams.mock.calls.length;
+    fireEvent.click(save);
+
+    await waitFor(() =>
+      expect(mockedService.addBotTeam).toHaveBeenCalledWith(
+        expect.objectContaining({ spaceId: 10, name: '新小队' }),
+      ),
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Bot 小队' })).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Bot 小队列表' });
+    expect(within(table).getByText('新小队')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(mockedService.loadBotTeams.mock.calls.length).toBeGreaterThan(callsBeforeSave),
+    );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('创建 Bot 小队失败时停留在创建界面并保留已输入内容', async () => {
+    mockedService.addBotTeam.mockRejectedValue(new Error('小队名称已存在'));
+
+    const save = await openBotTeamCreateEditor('新小队');
+    fireEvent.click(save);
+
+    await waitFor(() =>
+      expect(mockedErrorToast.safeReportError).toHaveBeenCalledWith(expect.any(Error), {
+        title: 'Bot 小队创建失败',
+      }),
+    );
+    expect(screen.getByRole('button', { name: '创建并发布' })).toBeInTheDocument();
+    expect(screen.getByDisplayValue('新小队')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Bot 小队列表' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Bot 小队' })).not.toBeInTheDocument();
   });
 });

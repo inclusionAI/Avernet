@@ -1288,6 +1288,7 @@ class TestRestartGuardOrchestration:
             owner_workno="user001",
             name="TestBot",
             summary="",
+            provider_bot_ref="bot001:staff_user001",
             avatar_url="",
         )
         baas.upgrade_bot.assert_called_once()
