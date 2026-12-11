@@ -60,6 +60,7 @@ function renderStage(
   const result = render(item(currentStage));
   return {
     onExpandStage,
+    container: result.container,
     rerenderStage: (nextStage: TodoStageProgress) => result.rerender(item(nextStage)),
   };
 }
@@ -109,6 +110,13 @@ test('查看会话在新页面打开且不离开待办详情', () => {
   expect(link).toHaveAttribute('href', '/workspace/chat?bot=bot-1%3Aowner-1&session=session-1');
   expect(link).toHaveAttribute('target', '_blank');
   expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+});
+
+test('空 blocker 不渲染黄色提示框', () => {
+  const { container } = renderStage(stage({ blocker: {} }));
+
+  expect(container.querySelector('.bg-warning\\/10')).not.toBeInTheDocument();
+  expect(screen.queryByText(/下一步：/)).not.toBeInTheDocument();
 });
 
 test('当前阶段详情暂不可用时不展示手动加载按钮', () => {
