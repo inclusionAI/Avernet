@@ -126,6 +126,48 @@ class CheckAgentDocsTest(unittest.TestCase):
             result.stderr,
         )
 
+    def test_adr_next_number_claim_must_match_files(self):
+        self.write("apps/baas/docs/adr/0001-decision.md", "# Decision\n")
+        self.write("apps/baas/docs/adr/0002-decision.md", "# Decision\n")
+        self.write("apps/baas/AGENTS.md", "The next number is 0004.\n")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "apps/baas/AGENTS.md: ADR next number is 0004, expected 0003",
+            result.stderr,
+        )
+
+    def test_adr_number_gap_fails(self):
+        self.write("apps/baas/docs/adr/0001-first.md", "# First\n")
+        self.write("apps/baas/docs/adr/0003-third.md", "# Third\n")
+        self.write("apps/baas/AGENTS.md", "# BaaS\n")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "apps/baas/docs/adr: missing ADR number(s) 0002",
+            result.stderr,
+        )
+
+    def test_adr_reference_must_resolve(self):
+        self.write("apps/baas/docs/adr/0001-first.md", "# First\n")
+        self.write("apps/baas/AGENTS.md", "Read ADR-0005 before this change.\n")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "apps/baas/AGENTS.md: references missing ADR-0005",
+            result.stderr,
+        )
+
+    def test_consistent_adr_set_passes(self):
+        self.write("apps/baas/docs/adr/0001-first.md", "# First\n")
+        self.write("apps/baas/docs/adr/0002-second.md", "# Second\n")
+        self.write(
+            "apps/baas/AGENTS.md",
+            "The current set is ADR-0001 … ADR-0002; the next number is 0003.\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
