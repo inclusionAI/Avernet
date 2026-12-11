@@ -1,4 +1,4 @@
-import { gzipSync } from "node:zlib";
+import { brotliCompressSync, gzipSync } from "node:zlib";
 import { agentToolValidation } from "./errors.js";
 import type { AgentRuntimeInspectInput } from "./contracts.js";
 
@@ -154,7 +154,7 @@ export function buildMcpSchemaCommand(request: SchemaRequest): string {
   const input = gzipSync(Buffer.from(JSON.stringify({ path: request.path, serverName: request.serverName, toolName: request.toolName }))).toString("base64");
   // Like the session reader, compress the fixed program before host user wrapping.
   // Quoting the full reference walker at every Shell layer exceeds command limits.
-  const loader = `eval(require("node:zlib").gunzipSync(Buffer.from("${gzipSync(reader).toString("base64")}","base64")).toString("utf8"))`;
+  const loader = `eval(require("node:zlib").brotliDecompressSync(Buffer.from("${brotliCompressSync(Buffer.from(reader)).toString("base64")}","base64")).toString("utf8"))`;
   return `node -e ${quote(loader)} ${quote(input)}`;
 }
 
