@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from injector import inject
 
+from agentclaw.community.core.errors import DomainError
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
 )
@@ -28,6 +30,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
     ProgressEvent,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+    EXPLICIT_STOP_COMMAND,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_progress_protocol import (
     RolloutProgressServiceProtocol,
@@ -63,6 +68,8 @@ from agentclaw.community.core.task.todos.services.todo_product_progress_service 
 from agentclaw.community.core.task.todos.stage_outcome_protocol import (
     TodoStageServiceProtocol,
 )
+
+_STOP_TIMEOUT_SECONDS = 5 * 60
 
 
 class TodoStageService(TodoStageServiceProtocol):
@@ -254,7 +261,15 @@ class TodoStageService(TodoStageServiceProtocol):
                 raise TodoStateConflictError(
                     "Product runtime did not confirm shutdown"
                 )
-        return self._repository.cancel_todo(todo_id=todo_id, reason=reason)
+        try:
+            return self._repository.cancel_todo(todo_id=todo_id, reason=reason)
+        except TodoStateConflictError:
+            # A concurrent retry may have persisted the same terminal state
+            # after our pre-read. Return that state instead of conflicting.
+            current = self._repository.get_todo(todo_id=todo_id)
+            if current.status is TodoStatus.CANCELLED:
+                return current
+            raise
 
     def _require_cancel_operator(
         self, todo: TodoRecord, *, actor_id: str, env: str | None
@@ -302,10 +317,18 @@ class TodoStageService(TodoStageServiceProtocol):
         )
         try:
             with actor_context_scope(context):
-                raw_rollouts = await self._product_profiles.query_collet_rollout(
-                    collet_id, False
+                raw_rollouts = await asyncio.wait_for(
+                    self._product_profiles.query_collet_rollout(collet_id, False),
+                    timeout=_STOP_TIMEOUT_SECONDS,
                 )
-        except Exception as exc:  # noqa: BLE001 - runtime boundary
+        except DomainError:
+            # Preserve protocol/permission semantics (e.g. stale rollout 409).
+            raise
+        except TimeoutError as exc:
+            raise TodoProductRuntimeStopError(
+                "Product runtime stop timed out"
+            ) from exc
+        except Exception as exc:  # noqa: BLE001 - runtime transport boundary
             raise TodoProductRuntimeStopError(
                 "Product runtime state is unavailable"
             ) from exc
@@ -314,7 +337,12 @@ class TodoStageService(TodoStageServiceProtocol):
             return True
 
         if todo.mode is TodoMode.PLATFORM_AUTO:
-            rollout_id = self._dsl_rollout_id(raw_rollouts)
+            try:
+                rollout_id = self._dsl_rollout_id(raw_rollouts)
+            except Exception as exc:  # noqa: BLE001 - malformed runtime payload
+                raise TodoProductRuntimeStopError(
+                    "Product runtime returned an invalid rollout snapshot"
+                ) from exc
             instruction = '{"kind":"stop"}'
         else:
             try:
@@ -324,7 +352,7 @@ class TodoStageService(TodoStageServiceProtocol):
                     "Product runtime returned an invalid rollout snapshot"
                 ) from exc
             rollout_id = snapshot.current_rollout_id
-            instruction = "请停止当前待办执行。"
+            instruction = EXPLICIT_STOP_COMMAND
 
         if rollout_id is None:
             # No live rollout exists, so there is no runtime work to stop.
@@ -332,10 +360,20 @@ class TodoStageService(TodoStageServiceProtocol):
 
         try:
             with actor_context_scope(context):
-                result = await self._product_profiles.interactive(
-                    rollout_id, request_id, instruction
+                result = await asyncio.wait_for(
+                    self._product_profiles.interactive(
+                        rollout_id, request_id, instruction
+                    ),
+                    timeout=_STOP_TIMEOUT_SECONDS,
                 )
-        except Exception as exc:  # noqa: BLE001 - runtime boundary
+        except DomainError:
+            # Preserve protocol/permission semantics (e.g. stale rollout 409).
+            raise
+        except TimeoutError as exc:
+            raise TodoProductRuntimeStopError(
+                "Product runtime stop timed out"
+            ) from exc
+        except Exception as exc:  # noqa: BLE001 - runtime transport boundary
             raise TodoProductRuntimeStopError(
                 "Product runtime stop request failed"
             ) from exc

@@ -14,6 +14,10 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
 from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
     ColletRollout,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+    EXPLICIT_STOP_COMMAND,
+    is_explicit_shutdown_request,
+)
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.views import (
     CollaborationRollout,
 )
@@ -28,6 +32,9 @@ from agentclaw.community.core.task.todos.errors import (
 from agentclaw.community.core.task.todos.models import TodoMode, TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.services.todo_stage_service import (
     TodoStageService,
+)
+from agentclaw.community.adapters.http.openapi_v1.task.errors_todo import (
+    TODO_HTTP_ERRORS,
 )
 
 NOW = datetime(2026, 12, 11, tzinfo=timezone.utc)
@@ -103,17 +110,21 @@ class _Products:
         *,
         rollouts: RolloutList,
         result: InteractiveResult | Exception | None = None,
+        query_exception: Exception | None = None,
     ) -> None:
         self.rollouts = rollouts
         self.result = result or InteractiveResult(
             type=AdjustTypeEnum.SHUTDOWN, message="已停止"
         )
+        self.query_exception = query_exception
         self.calls: list[dict[str, Any]] = []
 
     async def query_collet_rollout(self, collet_id: int, all_rollout: bool = True):
         self.calls.append(
             {"op": "query", "collet_id": collet_id, "all_rollout": all_rollout}
         )
+        if self.query_exception is not None:
+            raise self.query_exception
         return self.rollouts
 
     async def interactive(
@@ -166,7 +177,7 @@ def test_legacy_bound_cancel_stops_runtime_then_persists() -> None:
                 "op": "interactive",
                 "rollout_id": 101,
                 "request_id": "todo_cancel:todo_1:v1",
-                "content": "请停止当前待办执行。",
+                "content": EXPLICIT_STOP_COMMAND,
             },
         ]
         assert repository.cancel_calls == [
@@ -174,6 +185,10 @@ def test_legacy_bound_cancel_stops_runtime_then_persists() -> None:
         ]
 
     asyncio.run(scenario())
+
+
+def test_legacy_stop_command_is_accepted_by_the_real_shutdown_gate() -> None:
+    assert is_explicit_shutdown_request(EXPLICIT_STOP_COMMAND) is True
 
 
 def test_bound_cancel_keeps_local_state_when_runtime_rejects_stop() -> None:
@@ -299,3 +314,137 @@ def test_runtime_stop_transport_failure_maps_to_runtime_stop_error() -> None:
         assert repository.todo.status is TodoStatus.IN_PROGRESS
 
     asyncio.run(scenario())
+
+
+def test_dsl_non_shutdown_result_keeps_local_state() -> None:
+    async def scenario() -> None:
+        products = _Products(
+            rollouts=_dsl_rollouts(),
+            result=InteractiveResult(type=AdjustTypeEnum.DO_NOTHING, message="保持"),
+        )
+        service, repository = _service(
+            _todo(mode=TodoMode.PLATFORM_AUTO), products
+        )
+
+        try:
+            await service.cancel(todo_id="todo_1", actor_id="owner_1")
+        except TodoStateConflictError:
+            pass
+        else:  # pragma: no cover - explicit failure shape
+            raise AssertionError("expected TodoStateConflictError")
+
+        assert repository.cancel_calls == []
+        assert repository.todo.status is TodoStatus.IN_PROGRESS
+
+    asyncio.run(scenario())
+
+
+def test_malformed_dsl_snapshot_maps_to_runtime_stop_error() -> None:
+    async def scenario() -> None:
+        products = _Products(
+            rollouts=RolloutList([object()], 1, None, False)
+        )
+        service, repository = _service(
+            _todo(mode=TodoMode.PLATFORM_AUTO), products
+        )
+
+        try:
+            await service.cancel(todo_id="todo_1", actor_id="owner_1")
+        except TodoProductRuntimeStopError:
+            pass
+        else:  # pragma: no cover - explicit failure shape
+            raise AssertionError("expected TodoProductRuntimeStopError")
+
+        assert repository.cancel_calls == []
+
+    asyncio.run(scenario())
+
+
+def test_runtime_query_failure_maps_to_runtime_stop_error() -> None:
+    async def scenario() -> None:
+        products = _Products(
+            rollouts=_legacy_rollouts(), query_exception=RuntimeError("db down")
+        )
+        service, repository = _service(_todo(), products)
+
+        try:
+            await service.cancel(todo_id="todo_1", actor_id="owner_1")
+        except TodoProductRuntimeStopError:
+            pass
+        else:  # pragma: no cover - explicit failure shape
+            raise AssertionError("expected TodoProductRuntimeStopError")
+
+        assert repository.cancel_calls == []
+
+    asyncio.run(scenario())
+
+
+def test_protocol_domain_conflict_is_preserved() -> None:
+    async def scenario() -> None:
+        from agentclaw.community.core.task.context_collab.errors import (
+            ContextCollabVersionConflict,
+        )
+
+        products = _Products(
+            rollouts=_legacy_rollouts(),
+            result=ContextCollabVersionConflict("stale rollout"),
+        )
+        service, repository = _service(_todo(), products)
+
+        try:
+            await service.cancel(todo_id="todo_1", actor_id="owner_1")
+        except ContextCollabVersionConflict:
+            pass
+        else:  # pragma: no cover - explicit failure shape
+            raise AssertionError("expected ContextCollabVersionConflict")
+
+        assert repository.cancel_calls == []
+
+    asyncio.run(scenario())
+
+
+def test_stop_timeout_maps_to_runtime_stop_error() -> None:
+    async def scenario() -> None:
+        products = _Products(
+            rollouts=_legacy_rollouts(), result=TimeoutError("slow runtime")
+        )
+        service, repository = _service(_todo(), products)
+
+        try:
+            await service.cancel(todo_id="todo_1", actor_id="owner_1")
+        except TodoProductRuntimeStopError:
+            pass
+        else:  # pragma: no cover - explicit failure shape
+            raise AssertionError("expected TodoProductRuntimeStopError")
+
+        assert repository.cancel_calls == []
+
+    asyncio.run(scenario())
+
+
+def test_concurrent_cancel_returns_terminal_state() -> None:
+    class _ConcurrentRepository(_Repository):
+        def cancel_todo(self, *, todo_id: str, reason: str | None = None):
+            self.todo = replace(self.todo, status=TodoStatus.CANCELLED)
+            raise TodoStateConflictError("already cancelled")
+
+    async def scenario() -> None:
+        products = _Products(rollouts=_legacy_rollouts())
+        repository = _ConcurrentRepository(_todo())
+        service = TodoStageService(
+            repository=repository,
+            space_access=_Spaces(),
+            product_profiles=products,
+            rollout_progress=_Progress(),
+        )
+
+        result = await service.cancel(todo_id="todo_1", actor_id="owner_1")
+
+        assert result.status is TodoStatus.CANCELLED
+
+    asyncio.run(scenario())
+
+
+def test_runtime_stop_error_maps_to_502() -> None:
+    status, _ = TODO_HTTP_ERRORS[TodoProductRuntimeStopError]
+    assert status == 502
