@@ -27,6 +27,12 @@ export interface TaskArtifactPreviewDrawerProps {
   onClose: () => void;
   /** 嵌套在宿主 Drawer 时将预览挂到宿主内部，避免外层模态层拦截滚动与点击。 */
   portalContainer?: HTMLElement | null;
+  /** 轮询后发现当前产物已失效/被删除；保持窗口打开并在内容区提示。 */
+  unavailable?: boolean;
+  unavailableMessage?: string;
+  /** 轮询后发现同一产物内容有更新；提示用户主动刷新，不打断当前阅读。 */
+  updateAvailable?: boolean;
+  onRefresh?: () => void;
 }
 
 const actionStyle: React.CSSProperties = {
@@ -84,10 +90,16 @@ export const TaskArtifactPreviewDrawer: React.FC<TaskArtifactPreviewDrawerProps>
   context,
   onClose,
   portalContainer,
+  unavailable = false,
+  unavailableMessage = '该产物已失效、被删除或暂时无法访问，预览窗口将保持打开。',
+  updateAvailable = false,
+  onRefresh,
 }) => {
   const host = useTaskPanelHost();
   const preview = useTaskArtifactPreview(artifact, context);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [downloading, setDownloading] = useState(false);
   const isLinkArtifact =
     artifact.kind === 'url_link' ||
@@ -109,14 +121,14 @@ export const TaskArtifactPreviewDrawer: React.FC<TaskArtifactPreviewDrawerProps>
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     closeRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') onCloseRef.current();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
       previousFocus?.focus();
     };
-  }, [onClose]);
+  }, []);
 
   const download = async () => {
     setDownloading(true);
@@ -164,7 +176,11 @@ export const TaskArtifactPreviewDrawer: React.FC<TaskArtifactPreviewDrawerProps>
     }
     if (preview.status === 'loading') return <PreviewMessage>正在加载产物预览…</PreviewMessage>;
     if (preview.status === 'error') {
-      return null;
+      return (
+        <PreviewMessage danger>
+          {preview.errorMessage ?? '预览加载失败，请稍后重试。'}
+        </PreviewMessage>
+      );
     }
     if (preview.status === 'unsupported') {
       return <PreviewMessage>该文件类型暂不支持站内预览，请下载后查看。</PreviewMessage>;
@@ -293,6 +309,48 @@ export const TaskArtifactPreviewDrawer: React.FC<TaskArtifactPreviewDrawerProps>
             <Close size={16} />
           </button>
         </header>
+        {unavailable ? (
+          <div
+            role="alert"
+            data-testid="task-artifact-preview-unavailable"
+            style={{
+              flexShrink: 0,
+              padding: '10px 20px',
+              borderBottom: `1px solid ${C.border}`,
+              background: 'rgba(220, 38, 38, 0.08)',
+              color: C.danger,
+              fontSize: 12,
+              lineHeight: '18px',
+            }}
+          >
+            {unavailableMessage}
+          </div>
+        ) : updateAvailable ? (
+          <div
+            role="status"
+            data-testid="task-artifact-preview-update"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              flexShrink: 0,
+              padding: '8px 20px',
+              borderBottom: `1px solid ${C.border}`,
+              background: C.surfaceAlt,
+              color: C.textSecondary,
+              fontSize: 12,
+              lineHeight: '18px',
+            }}
+          >
+            <span>产物内容已更新，当前仍保持原内容不变。</span>
+            {onRefresh ? (
+              <button type="button" onClick={onRefresh} style={{ ...actionStyle, minHeight: 26, padding: '0 10px' }}>
+                刷新预览
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         <div
           style={{
             display: 'flex',

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ArtifactOwner, TaskPanelHost } from '../../contracts';
 import { getFileExt, getPreviewKind, prettifyJsonText, SESSION_FILE_TEXT_PREVIEW_MAX_BYTES, type SessionFilePreviewKind } from '../../data/filePreview';
+import { artifactVersionKey } from '../artifactDescriptor';
 import { useTaskPanelHost } from '../hostContext';
 import type { TaskArtifactView } from '../types';
 export type TaskArtifactAccessContext = ArtifactOwner & { host?: TaskPanelHost | null };
@@ -30,8 +31,14 @@ function readText(blob: Blob): Promise<string> {
 }
 export function useTaskArtifactPreview(artifact: TaskArtifactView | null, context: TaskArtifactAccessContext): TaskArtifactPreviewState {
   const injected = useTaskPanelHost(); const host = context.host ?? injected;
+  // 轮询会周期性重建 TaskView/产物对象；按内容语义 key 去重，避免同内容对象重建
+  // 触发 effect 重跑（重新 loading、撤销 blob URL、重置滚动位置）。
+  const previewKey = artifact ? artifactVersionKey(artifact) : '';
+  const artifactRef = useRef(artifact);
+  artifactRef.current = artifact;
   const [state, setState] = useState(() => stateFor('other', 'unsupported'));
   useEffect(() => {
+    const artifact = artifactRef.current;
     if (!artifact) { setState(stateFor('other', 'unsupported')); return; }
     if (artifact.kind === 'text') {
       const text = artifact.summary ?? '';
@@ -66,7 +73,7 @@ export function useTaskArtifactPreview(artifact: TaskArtifactView | null, contex
       }
     })();
     return () => { ctrl.abort(); if (url) URL.revokeObjectURL(url); };
-  }, [artifact, context.taskId, context.ownerBotId, context.ownerUserId, host]);
+  }, [previewKey, context.taskId, context.ownerBotId, context.ownerUserId, host]);
   return state;
 }
 export async function downloadTaskArtifact(artifact: TaskArtifactView, context: TaskArtifactAccessContext): Promise<void> {

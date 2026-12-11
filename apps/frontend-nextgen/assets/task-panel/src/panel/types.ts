@@ -43,6 +43,10 @@ export interface TaskArtifactView {
   /** 产出者可读名：单 Bot 名或协作群成员名列表；缺省回落 owner ID。 */
   ownerLabel?: string | null;
   updatedAt: string; // ISO 或格式化后的展示串
+  /** 后端可选的内容版本标识；缺省时前端回落 updatedAt/summary 做变更检测。 */
+  contentVersion?: string | number | null;
+  /** 后端可选的产物可用性：available/deleted/expired/inaccessible；缺省视为 available。 */
+  availability?: string | null;
   /** file 形态的存储寻址(使用既有资源/会话文件服务读取,后端不给现成 URL) */
   fileRef?: {
     storageType: 'bot_workspace' | 'session_file' | 'object_file';
