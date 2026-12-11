@@ -27,7 +27,7 @@ Read only the sources relevant to the boundary being changed.
 | Frontend | `apps/frontend/AGENTS.md` and the affected API/UI contract |
 | Gateway | [Gateway guide](apps/gateway/README.md) — teamclawgw community edition, open-source gateway skeleton (DI/SPI plugin pattern). |
 | Proxy | [Proxy guide](apps/proxy/README.md) — sandboxproxy-community, standalone reverse proxy delegating client traffic to Aliyun ACK pods. |
-| Frontend nextgen | [Nextgen README](apps/frontend-nextgen/README.md) and [CLAUDE.md](apps/frontend-nextgen/CLAUDE.md) — open-core export from TeamClaw; boundary rules in root `CLAUDE.md`. |
+| Frontend nextgen | [Nextgen README](apps/frontend-nextgen/README.md) and [CLAUDE.md](apps/frontend-nextgen/CLAUDE.md) — open-core export from TeamClaw; boundary rules live in its `CLAUDE.md`. |
 | Evolution RSI control plane | [Offline runs](apps/backend/src/agentclaw/community/core/evolution_runs/README.md), [pre-release CI and smoke](docs/specs/2026-12-03-evolution-backend-control/preflight.md), [Bot binding drafts](apps/backend/src/agentclaw/community/core/evolution_bindings/README.md), [Backend release catalog](apps/backend/src/agentclaw/community/core/evolution_catalog/README.md), [Evolution guide](apps/evolution/README.md), [shared Genome contracts](packages/genome-contracts/README.md), [ADR 0029](docs/adr/0029-backend-control-isolated-evolution-execution.md); [Backend release gates](docs/specs/2026-12-03-evolution-backend-control/spec.md). |
 | Evolverun / AgentEvolve | [Evolverun README](apps/evolverun/README.md) and [Agent evolve doc](docs/agent-evolve.md) — historical `clawweb-*` names retained in paths; `apps/evolverun` has no `AGENTS.md` yet. |
 
