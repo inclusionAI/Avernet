@@ -484,3 +484,14 @@ An evidence-backed, authorized correction, bounded retry or continuation must be
 Owner handoff requires a remaining blocker that the available recovery methods cannot safely resolve. Verified recovery completes through ordinary observation; optional optimization advice belongs in the completion summary and existing result notice. Explicit or saved `recovered` effects cannot be terminated as `owner_handoff`, nor silently downgraded to enable it: invalid reports return 422 without state changes or notifications. Older task records remain readable. An accepted/uncertain initial message in assessment must transition into observation before a terminal Owner handoff.
 
 Recovery discovered during planning uses the existing observation report with `phase=plan` and `effect=recovered`; it rejoins `observe`. Pending delivery preserves the last message's original observation deadline. No new task state, report field, configuration or Base change is introduced.
+
+
+### Assessment review protocol
+
+The bootstrap capability `assessmentReviewProtocol: session-recovery-assessment/v1` enables the runner's bounded review before a candidate `no_recovery_needed` report. An already valid current-execution review is consumed directly; only a missing review triggers one read-only invocation of the same Agent. This is a public findings record, not a reasoning trace or an independent semantic judge.
+
+`record_conclusion` can include `assessmentReview`: an original message ID (OC/CC) or trace ID and optional observation ID (TE), checks containing requirements, observations, supported/contradicted/unknown findings and successful read-call references, and a completion or non-intervention basis. Non-intervention requires an evidenced policy/normal-wait condition. Completion cannot rely on contradicted/unknown checks. Existing observation events hold the record and server-derived execution/read watermark; no business phase or table is added. New original reads and Owner feedback invalidate it. The source is verified against actual returned records; deciding which business claim matters remains the Agent's responsibility.
+
+New runners attach `assessment_review_id` themselves and cannot silently skip review on an old backend. Old packages may omit it during rollout. Both normal and simulation assessment validate supplied references. Existing self-recovery classification still applies; a non-intervention record cannot establish `self_recovered`. Missing or failed review uses the existing insufficient/blocked outcome, never an automatic Owner handoff. Simulation remains read-only; real actions return to the ordinary workflow after a fresh controlled read.
+
+Session evidence exposed to the Agent preserves original message/line/block positions but removes assistant reasoning content and signatures. Tool payload fields with the same names are business data and remain intact. Original native records and persisted audits are not rewritten.

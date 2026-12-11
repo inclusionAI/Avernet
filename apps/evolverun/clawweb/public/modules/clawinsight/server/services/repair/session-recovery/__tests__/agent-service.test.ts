@@ -651,3 +651,29 @@ it("rejects a provably wrong recovery-time label without committing a business t
   expect(await tasks.find(task.taskId)).not.toHaveProperty("noRecoveryReason");
   expect(runtime.sendMessage).not.toHaveBeenCalled();
 });
+
+
+it("binds a public review through the real service and consumes its ref before completing", async () => {
+  const ack = await service.create({ ...request, session_id: "original" }, actor);
+  await vi.waitFor(async () => expect((await tasks.find(ack.task_id))?.execution?.jobId).toBe("job-1"));
+  vi.mocked(runtime.executeShell).mockResolvedValue({ status: "success", durationMs: 1, exitCode: 0, stderr: "", stdout: JSON.stringify({
+    session_id: "original", messages: [{ line_no: 14, record: { id: "answer", type: "message", message: { role: "assistant", content: [
+      { type: "thinking", thinking: "private fixture", thinkingSignature: "dummy" }, { type: "text", text: "当前方案等待用户确认" }] } } }] }) });
+  const receipt = await agent.sessionRead((await tasks.find(ack.task_id))!, { clientRequestId: "review-source", purpose: "读取当前结果" });
+  const current = (await tasks.find(ack.task_id))!;
+  expect(receipt.status).toBe("succeeded");
+  expect(JSON.stringify(receipt)).not.toContain("private fixture");
+  const call = receipt.toolCallId;
+  const registered = await agent.conclusion(current, { sourceToolCallId: call, evidenceToolCallIds: [call], conclusionZh: "当前约定要求等待确认",
+    assessmentReview: { object: { messageId: "answer" }, basis: "non_intervention",
+      checks: [{ requirement: "交方案后等待确认", observation: "方案已交付且未收到确认", status: "supported", evidenceToolCallIds: [call] }],
+      policy: { condition: "原用户要求先确认再执行", evidenceToolCallIds: [call] } } });
+  const fresh = (await tasks.find(ack.task_id))!;
+  expect((await agent.bootstrap(fresh)).assessmentReviews).toEqual([expect.objectContaining({ reviewId: registered.reviewId })]);
+  await expect(agent.report(fresh, { kind: "assessment", phase: "assess", decision: "no_recovery_needed", summary: "原任务正常等待",
+    evidence_ids: [receipt.evidenceId], assessment_review_id: "forged", no_recovery_reason: "diagnosis_unfounded" })).rejects.toThrow();
+  await agent.report((await tasks.find(ack.task_id))!, { kind: "assessment", phase: "assess", decision: "no_recovery_needed", summary: "原任务正常等待",
+    evidence_ids: [receipt.evidenceId], assessment_review_id: registered.reviewId, no_recovery_reason: "diagnosis_unfounded" });
+  expect((await tasks.find(ack.task_id))?.completionReason).toBe("no_recovery_needed");
+  expect(runtime.sendMessage).not.toHaveBeenCalled();
+});
