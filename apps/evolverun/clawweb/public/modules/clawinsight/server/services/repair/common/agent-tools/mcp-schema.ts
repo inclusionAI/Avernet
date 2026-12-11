@@ -51,7 +51,8 @@ function checkReferences(root) {
     tuples: true, booleans: true, refSiblings: false, id: '$id', dependencies: true, unsupported: [] };
   const draft6 = { ...legacy, singles: [...legacy.singles, 'contains', 'propertyNames'] };
   const draft7 = { ...draft6, singles: [...draft6.singles, 'if', 'then', 'else'] };
-  const draft2019 = { ...draft7, maps: ['$defs', 'properties', 'patternProperties', 'dependentSchemas'],
+  // Modern default metaschemas retain definitions as a compatibility alias of $defs.
+  const draft2019 = { ...draft7, maps: ['$defs', 'definitions', 'properties', 'patternProperties', 'dependentSchemas'],
     singles: [...draft7.singles, 'unevaluatedProperties', 'unevaluatedItems', 'contentSchema'],
     refSiblings: true, dependencies: false, anchor: /^[A-Za-z][A-Za-z0-9._:-]*$/,
     unsupported: ['$recursiveRef', '$recursiveAnchor', '$vocabulary'] };

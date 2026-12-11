@@ -216,3 +216,15 @@ it("does not register an ignored legacy anchor as a reference target", async () 
   const f = await fixture({ tools: [{ ...readTool, inputSchema: { $schema: "http://json-schema.org/draft-07/schema#", $anchor: "ignored", $ref: "#ignored" } }] });
   expect(await f.runtime.inspect(context, f.request)).toMatchObject({ status: "failed", error: "mcp_schema_reference_unresolved", readCoverage: { complete: false } });
 });
+
+it.each([undefined, "https://json-schema.org/draft/2019-09/schema", "https://json-schema.org/draft/2020-12/schema"])("preserves legacy definitions under a modern default meta-schema (%#)", async $schema => {
+  for (const field of ["inputSchema", "outputSchema"] as const) {
+    const declaration = $schema ? { $schema } : {};
+    const valid = { ...declaration, definitions: { value: { $anchor: "legacyValue", type: "string" } }, $ref: "#legacyValue" };
+    const f = await fixture({ tools: [{ ...readTool, [field]: valid }] });
+    expect(await f.runtime.inspect(context, f.request)).toMatchObject({ status: "success", tool: { [field]: valid }, readCoverage: { complete: true } });
+    const missing = { ...declaration, definitions: { value: external } };
+    const g = await fixture({ tools: [{ ...readTool, [field]: missing }] });
+    expect(await g.runtime.inspect(context, g.request)).toMatchObject({ status: "failed", error: "mcp_schema_reference_unresolved", readCoverage: { complete: false } });
+  }
+});
