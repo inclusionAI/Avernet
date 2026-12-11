@@ -216,3 +216,30 @@ The provider owns ordering, filtering, totals and progress. The BFF does not mer
 pages, enrich items, retry via legacy lists, or schedule work. Existing `/sources`
 and `/yuque/book-imports` contracts are unchanged. Deploy provider support before
 clients switch to this additive endpoint.
+
+## Search content delivery
+
+`POST /api/knowledge/spaces/{space_id}/knowledge-bases/{kb_id}/search`
+uses the existing authenticated content capability. A catalog-detail preflight
+checks the exact space/KB relationship and native read access before retrieval;
+its synchronous I/O runs in FastAPI's worker pool. Read access is sufficient:
+management rights, Bot grants and Bot enablement are not required.
+
+The request requires a nonblank `query` (at most 4096 characters). Optional
+`top_k` budgets (topic/segment/fact, each 1–100), `mode` (cascade/segment_only),
+`hybrid_retrieval`, `entity_bridge`, `rerank`, `direct_fact_retrieval`,
+`evidence_set_selector` and `query_decomposition` are validated. Omitted options
+stay omitted so provider defaults remain authoritative. Actor, tenant, upstream
+URL and evaluation diagnostics are not browser inputs.
+
+The provider adapter posts once to its fixed KB search path using the existing
+request-scoped credentials. Result JSON bytes pass through without a response
+DTO, field filtering, renaming, enrichment or envelope. The provider owns result
+schema evolution; browser consumers adapt to breaking field changes. Existing
+JSON object/array validation, 2 MiB response cap, HTTP timeout, sanitized headers
+and error translation remain unchanged. This does not add streaming, automatic
+retries, persistence, configuration, a new provider/plugin or a frontend view.
+
+Verification: `tests/community/knowledge_management/test_search_http.py` covers
+schema evolution, authenticated forwarding, scope/ACL refusal, request validation
+and upstream error compatibility through the real content adapters.

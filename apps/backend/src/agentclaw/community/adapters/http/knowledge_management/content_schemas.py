@@ -6,6 +6,24 @@ from agentclaw.community.adapters.http.knowledge_management.schemas import Stric
 from pydantic import Field, StrictInt, model_validator
 
 
+class SearchTopK(StrictBody):
+    topic: int | None = Field(None, ge=1, le=100)
+    segment: int | None = Field(None, ge=1, le=100)
+    fact: int | None = Field(None, ge=1, le=100)
+
+
+class SearchRequest(StrictBody):
+    query: str = Field(min_length=1, max_length=4096, pattern=r"\S")
+    top_k: SearchTopK | None = None
+    mode: Literal["cascade", "segment_only"] = "cascade"
+    hybrid_retrieval: bool = False
+    entity_bridge: bool = False
+    rerank: bool = False
+    direct_fact_retrieval: bool = False
+    evidence_set_selector: bool = False
+    query_decomposition: bool = False
+
+
 class YuqueItem(StrictBody):
     doc_id: int | None = Field(None, gt=0)
     slug: str | None = Field(None, max_length=512)
