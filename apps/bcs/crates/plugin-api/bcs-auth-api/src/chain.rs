@@ -18,9 +18,6 @@ pub trait AuthPlugin: Send + Sync {
         headers: &HeaderMap,
     ) -> Result<Option<AuthPrincipal>, AuthError>;
 
-    /// Opt in only for explicit Human login credentials this plugin verifies.
-    fn can_authenticate_human(&self, _headers: &HeaderMap) -> bool { false }
-
     /// Lower = higher priority.
     fn priority(&self) -> u8;
 
@@ -39,21 +36,37 @@ impl AuthPluginChain {
     }
 
     /// Run only Human login sources. A Bot credential cannot shadow a Human session.
-    pub async fn authenticate_human(&self, headers: &HeaderMap) -> Result<Option<AuthPrincipal>, AuthError> {
+    pub async fn authenticate_human(
+        &self,
+        headers: &HeaderMap,
+        local: &crate::LocalAuthConfig,
+    ) -> Result<Option<AuthPrincipal>, AuthError> {
         let mut login = HeaderMap::new();
         for name in ["cookie", "x-mock-user-id", "x-mock-nick-name"] {
             for value in headers.get_all(name) {
                 login.append(name, value.clone());
             }
         }
+        // Local can otherwise match its configured default even without a login.
+        let explicit_mock = local.allow_mock_headers
+            && login
+                .get("x-mock-user-id")
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|id| !id.trim().is_empty());
         for plugin in &self.plugins {
-            if plugin.can_authenticate_human(&login) {
-                if let Some(principal) = plugin.authenticate(&login).await? {
-                    if principal.bot_uuid.is_some() || principal.owner_id.is_some() {
-                        return Err(AuthError::Forbidden("Human identity required".into()));
-                    }
-                    return Ok(Some(principal));
+            match plugin.name() {
+                "cookie" | "oauth_session" => {}
+                "local" if explicit_mock => {}
+                _ => continue,
+            }
+            if !plugin.can_authenticate(&login) {
+                continue;
+            }
+            if let Some(principal) = plugin.authenticate(&login).await? {
+                if principal.bot_uuid.is_some() || principal.owner_id.is_some() {
+                    return Err(AuthError::Forbidden("Human identity required".into()));
                 }
+                return Ok(Some(principal));
             }
         }
         Ok(None)

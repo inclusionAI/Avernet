@@ -60,10 +60,6 @@ fn header_value(headers: &HeaderMap, name: &str) -> Option<String> {
 
 #[async_trait]
 impl AuthPlugin for LocalAuthPlugin {
-    fn can_authenticate_human(&self, headers: &HeaderMap) -> bool {
-        self.mock_user_id_from_headers(headers).is_some()
-    }
-
     fn can_authenticate(&self, headers: &HeaderMap) -> bool {
         self.mock_user_id_from_headers(headers).is_some() || self.user_id.is_some()
     }

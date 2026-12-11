@@ -39,17 +39,14 @@ struct ContractAuth;
 
 #[async_trait]
 impl bcs_auth_api::AuthPlugin for ContractAuth {
-    fn can_authenticate_human(&self, headers: &axum::http::HeaderMap) -> bool {
+    fn can_authenticate(&self, headers: &axum::http::HeaderMap) -> bool {
         headers.contains_key("Cookie")
-    }
-    fn can_authenticate(&self, _: &axum::http::HeaderMap) -> bool {
-        true
     }
     fn priority(&self) -> u8 {
         10
     }
     fn name(&self) -> &'static str {
-        "contract_auth"
+        "cookie"
     }
     async fn authenticate(
         &self,

@@ -33,7 +33,8 @@ async fn authenticate_human(
     uri: &Uri,
 ) -> Result<HumanActor, StatusCode> {
     let user_id = if let Some(chain) = &state.auth_chain {
-        chain.authenticate_human(headers).await
+        chain.authenticate_human(headers, &state.auth_config.local)
+            .await
             .map_err(|_| StatusCode::UNAUTHORIZED)?
             .and_then(|principal| principal.user_id)
     } else {
