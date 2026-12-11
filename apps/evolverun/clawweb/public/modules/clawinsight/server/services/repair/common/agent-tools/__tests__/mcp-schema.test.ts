@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtemp, writeFile, mkdir, rm, readFile, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { AgentRuntimeTool, buildAgentRuntimeCommand } from "../runtime-tool.js";
 import type { AgentRuntimeInspectInput, AgentToolContext } from "../contracts.js";
@@ -46,7 +46,7 @@ it("selects the exact tool before the response limit without borrowing a sibling
 });
 it("preserves the exact config path through compressed command arguments", async () => {
   const f = await fixture({ name: "demo", tools: [readTool] });
-  const path = join(f.path, "..", "config '雪'.json");
+  const path = join(dirname(f.path), "config '雪'.json");
   await writeFile(path, await readFile(f.path));
   const result = await f.runtime.inspect(context, { ...f.request, path: await realpath(path) });
   expect(result).toMatchObject({ status: "success", tool: readTool, readCoverage: { complete: true } });
