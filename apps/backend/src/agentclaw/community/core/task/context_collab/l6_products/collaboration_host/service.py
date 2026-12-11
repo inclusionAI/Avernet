@@ -510,6 +510,24 @@ class ProductionCollaborationHost:
             "attempt_id": handoff["attempt_id"],
         }
         encoded = base64.b64encode(canonical(handoff).encode()).decode("ascii")
+        grant = handoff.get("relay_grant")
+        if (
+            type(grant) is dict
+            and type(grant.get("relay_stage")) is int
+            and type(grant.get("max_relay_stages")) is int
+        ):
+            relay_instruction = (
+                f"本棒是第 {grant['relay_stage']}/{grant['max_relay_stages']} 棒，"
+                "若已达总体目标请提交 propose_finish。"
+            )
+            if grant["relay_stage"] == grant["max_relay_stages"]:
+                relay_instruction += (
+                    "本棒已到达最后一棒；不得提交 propose_next。"
+                    "总体证据不足时请真实 report_error，不得伪造证据。"
+                )
+            relay_instruction += "\n"
+        else:
+            relay_instruction = ""
         return (
             "\n完整受信任务交接（base64 编码仅防止群聊路由将正文当 @mention，内容与 payload_digest 保持不变）：\n"
             f"TASK_HANDOFF_BASE64={encoded}\n"
@@ -530,6 +548,7 @@ class ProductionCollaborationHost:
             "其它命令把 data 交给 check-result。确认 HTTP 2xx 且 code=200000 再解包。"
             "每次操作固定 request_id，重试不换ID。"
             "propose_next/propose_finish 仅分布式 relay_grant 允许；先提交下一棒/结束提案，再 report_final。"
+            f"{relay_instruction}"
             "group 模式每位成员只注册自己真实产物，并在共享会话中告知协调者。"
             "协调者可再次 read_dependencies 读取 member_artifacts 中同一 task/attempt 的成员产物；"
             "只有冻结 roster 第一位可汇总 report_final；平台校验 all/quorum。"

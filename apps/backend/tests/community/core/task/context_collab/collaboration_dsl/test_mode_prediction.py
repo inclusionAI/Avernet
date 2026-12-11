@@ -157,3 +157,17 @@ def test_legacy_pending_template_prediction_normalizes_to_mode():
         "mode": "CollabModeHandOff",
         "parameters": {},
     }
+
+
+def test_distributed_prediction_accepts_bounded_relay_chain_budget():
+    prediction = {
+        "schema": SCHEMA,
+        "mode": "CollabModeHandOff",
+        "parameters": {
+            "max_rollout_num": 1,
+            "max_stages": 5,
+            "stage_mode": ["single", "open"],
+        },
+    }
+
+    assert parse_prediction(prediction) == prediction

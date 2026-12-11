@@ -70,10 +70,21 @@ def test_four_templates_and_strict_parameters():
     with pytest.raises(Invalid):
         t.expand({"arbitrary": "single()"}, {})
     program, params = system_templates()[2].expand({}, {})
-    assert params["max_rollout_num"] == 1
+    assert params == {
+        "max_rollout_num": 1,
+        "stage_mode": ["single", "open"],
+        "max_stages": 8,
+    }
     assert "initial_rollout_num" not in params
     assert "plan_next" in program.capabilities
     assert "verify" not in program.capabilities
+    swarm = program.node()["args"][0]["args"][1]
+    assert swarm["method"] == "swarm"
+    assert swarm["params"]["planner"] == "current_worker"
+    assert swarm["params"]["max_stages"] == 8
+    assert system_templates()[2].expand({"max_stages": 5}, {})[1]["max_stages"] == 5
+    with pytest.raises(Invalid):
+        system_templates()[2].expand({"max_stages": 101}, {})
 
 
 def test_source_limits_and_duplicate_object_keys():
@@ -192,6 +203,6 @@ def test_changed_system_templates_get_new_immutable_versions():
     assert {t.template_id: t.version for t in system_templates()} == {
         "workflow": "2",
         "relay_central": "2",
-        "relay_distributed": "2",
+        "relay_distributed": "3",
         "open_discuss": "1",
     }

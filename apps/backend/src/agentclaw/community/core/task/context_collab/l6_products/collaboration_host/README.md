@@ -37,8 +37,11 @@ skills, seed templates, grant Bot access or convert legacy executions.
   Workers call Backend directly; neither Gateway, login, Bearer credentials nor
   `X-Avernet-Principal` signatures are required. The instruction includes the
   complete unchanged handoff as base64 (safe from group mention routing), overall
-  objective and the precise recipient's `bot_id`. Existing offline skill CLIs
-  prepare command arguments; transport adds this frozen member ID for attribution.
+  objective and the precise recipient's `bot_id`. Relay@3 handoffs additionally
+  expose their `relay_stage`/`max_relay_stages` progress, and the bridge
+  instruction tells the last worker not to propose another hop. Existing offline
+  skill CLIs prepare command arguments; transport adds this frozen member ID for
+  attribution.
   `read_dependencies` unwraps `data.dependencies` for CLI checking and supplies
   actual bodies in `data.artifacts`/`data.member_artifacts`.
   **Deployment ingress must restrict these read/write routes to trusted callers.**

@@ -67,11 +67,7 @@ def parse_prediction(value):
     parameters = value.get("parameters")
     if type(parameters) is not dict or mode is None:
         raise ValueError("invalid mode prediction schema")
-    template = next(
-        t
-        for t in system_templates()
-        if t.template_id == mode.template_id
-    )
+    template = next(t for t in system_templates() if t.template_id == mode.template_id)
     try:
         template.expand(parameters, {})
     except Exception as exc:
@@ -144,7 +140,8 @@ class TodoModePredictor:
             "mode 只能是 CollabModeReact（中心化接力）、CollabModeHandOff（分布式接力）、"
             "CollabModeOpen（公开讨论）。relay 可省略 parameters 中的全部参数使用系统默认值；"
             "可用 max_rollout_num 为 1..32，central 的 stage_mode 为 single/group/open 的单值或非空子集，"
-            "distributed 为 single/open。open_discuss 必须提供 discussion_mode（single/group）、"
+            "distributed 为 single/open，且可用 max_stages 指定本条接力链的最大棒数（1..100，默认 8）。"
+            "为开放性任务选择一个足以完成目标的较短上限，而不是使用全量预算。open_discuss 必须提供 discussion_mode（single/group）、"
             "min_participants 和 max_participants（1<=min<=max<=100）；group 可用 completion=all，"
             "或 completion=quorum 并提供 quorum（正整数，不超过 max_participants）。"
             "禁止 workflow、任意 DSL 或额外字段。\n任务信息 JSON："

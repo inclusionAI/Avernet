@@ -5,7 +5,10 @@ classes. It carries actual `task_id`, `attempt_id`, Task revision, scalar trace
 IDs, the objective/acceptance/review/constraints document, exact predecessor
 Task/accepted-attempt/artifact references, configured skill operations and
 execution context. Optional `relay_grant` is present only for distributed relay.
-The renderer uses the payload's bindings, never hard-coded skill names. Both the
+Current relay grants carry `allowed_selection` plus integer
+`relay_stage`/`max_relay_stages` progress; historical frozen grants may contain
+only `allowed_selection`, and existing snapshots are never rewritten. The renderer
+uses the payload's bindings, never hard-coded skill names. Both the
 structured payload and its deterministic Chinese instruction text are persisted
 in the dispatch. Their identities/digest/rendering are checked on reads.
 
