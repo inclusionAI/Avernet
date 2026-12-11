@@ -74,6 +74,7 @@ pub(super) async fn contract(store: &dyn StateMachineRunRepoPort) {
     );
     let saved = store.get_history_message(&id(&p)).await.unwrap().unwrap();
     assert!(saved.delivered_at_ms.is_none());
+    assert_eq!(saved.progress_version, 0);
     assert_eq!(
         store
             .get_node_run(&run.run_id, "node-000")
@@ -173,11 +174,11 @@ pub(super) async fn contract(store: &dyn StateMachineRunRepoPort) {
     let confirmed = store.get_history_message(&id(&p)).await.unwrap().unwrap();
     let first_delivered_at = confirmed.delivered_at_ms;
     assert!(matches!(first_delivered_at, Some(200 | 201)));
+    assert_eq!(confirmed.progress_version, 1);
     store.confirm_history_message(&confirmed, 300).await.unwrap();
-    assert_eq!(
-        store.get_history_message(&id(&p)).await.unwrap().unwrap().delivered_at_ms,
-        first_delivered_at
-    );
+    let replayed = store.get_history_message(&id(&p)).await.unwrap().unwrap();
+    assert_eq!(replayed.delivered_at_ms, first_delivered_at);
+    assert_eq!(replayed.progress_version, 1);
     let mut conflict = confirmed.clone();
     conflict.payload.message.content["text"] = json!("tampered");
     assert!(store.confirm_history_message(&conflict, 202).await.is_err());
@@ -404,7 +405,7 @@ async fn sqlite_history_confirmation_compares_payload_values_not_json_field_orde
 }
 
 #[tokio::test]
-async fn sqlite_history_confirmation_propagates_missing_and_write_failures() {
+async fn sqlite_history_confirmation_propagates_missing_write_and_overflow_failures() {
     let db = Arc::new(LocalSqliteDbPlugin::new().unwrap());
     bootstrap_migrations::run_sqlite_migrations(db.as_ref()).await.unwrap();
     let store = MySqlCollaborationStore::sqlite(db.clone(), "test".into());
@@ -459,6 +460,28 @@ async fn sqlite_history_confirmation_propagates_missing_and_write_failures() {
         store.get_history_message(&id(&p)).await.unwrap().unwrap().delivered_at_ms,
         Some(200)
     );
+
+    let run = seed(&store, "history-overflow", 1).await;
+    let p = payload(&run, "node-000", 0, "output");
+    let saved = store
+        .accept_history_message(AcceptStateMachineHistory {
+            payload: p.clone(),
+            mutation: StateMachineHistoryMutation::AcceptOutput { judging: false },
+            event: None,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    db.execute(DbStatement::with_params(
+        "UPDATE bcs_collaboration_delivery_checkpoints SET progress_version = ? WHERE env = ? AND operation_key = ?",
+        vec![DbValue::from(i64::MAX), DbValue::from("test"), DbValue::from(saved.operation_key.as_str())],
+    ))
+    .await
+    .unwrap();
+    assert!(store.confirm_history_message(&saved, 200).await.is_err());
+    let unchanged = store.get_history_message(&id(&p)).await.unwrap().unwrap();
+    assert_eq!(unchanged.progress_version, i64::MAX);
+    assert!(unchanged.delivered_at_ms.is_none());
 }
 
 struct HistoryCostDb {

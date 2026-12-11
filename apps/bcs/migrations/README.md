@@ -305,13 +305,14 @@ new disposable database. MySQL evidence does not certify OceanBase behavior.
 
 `bcs_collaboration_delivery_checkpoints.progress_version` is an additive
 `BIGINT NOT NULL DEFAULT 0` (SQLite `INTEGER NOT NULL DEFAULT 0`) used by the
-terminal IM update CAS. Existing checkpoints keep their `progress_json`,
-status, lease and deadline and start at version `0`; the stored version counts
-updates after this migration, not historical progress writes, so no backfill
-or history reconstruction is required. History confirmation no longer compares
-JSON in SQL: it reads the pending checkpoint by primary key, compares the
-immutable payload in Rust and then confirms by status. Old history rows use
-the same payload and need no schema change.
+terminal IM update CAS and history confirmation. Existing checkpoints keep
+their `progress_json`, status, lease and deadline and start at version `0`;
+the stored version counts updates after this migration, not historical
+progress writes, so no backfill or history reconstruction is required.
+History confirmation no longer compares JSON in SQL: it reads the pending
+checkpoint by primary key, compares the immutable payload in Rust, then
+confirms by status while fencing on `progress_version` and incrementing it.
+Old history rows use the same payload and need no schema change.
 
 Apply the remote DDL before the new binaries, with a short drain that stops
 older terminal IM writers and recovery tasks first; then start the new version.
