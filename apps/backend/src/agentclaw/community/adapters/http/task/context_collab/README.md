@@ -621,9 +621,9 @@ The [production Host](../../../../core/task/context_collab/l6_products/collabora
 adds `POST /api/v1/collaboration/task/context/commands` and `/context/artifacts` under
 this same collaboration router. They deliberately require no login, Cookie,
 Bearer token or Gateway-signed principal. They are not public product-management
-routes. Backend defines no `/backend` prefix. `command_base_url` is the complete
-reachable Backend address ending at `/api/v1/collaboration/task/context`; the Host
-appends `/commands` and `/artifacts` and injects the exact dispatched `bot_id`.
+routes, and they are not embedded in Worker task text or Host TaskConfig.
+Deployment capability routing maps the six-argument task-command skill contract to
+this bridge and supplies the attributed frozen member internally.
 
 **Deployment ingress must restrict these read/write APIs to trusted callers.**
 No application-level network ACL is implemented. `bot_id` is task-member
@@ -663,11 +663,10 @@ planner/dispatch synchronously; the lifecycle harness pumps persisted intents.
 Host admission no longer depends on a Gateway signing key. Outbound L1/BCS
 credentials, configured skills and a running scheduler remain required.
 
-This changes the internal bridge wire/library contract: signed callers must
-also supply `bot_id`; the Service API is now `invoke(command)`. Deploy HTTP,
+This changes the internal bridge wire/library contract: callers supply
+`bot_id`; the Service API is `invoke(command)`. Deploy HTTP, capability routing,
 Host instructions and DI together. No persisted task/snapshot/receipt migration
-is performed. For already delivered instructions, add the exact dispatched Bot
-reference to each request; do not substitute a coordinator or rewrite old evidence.
+is performed. Do not rewrite old Worker prompts or substitute a coordinator.
 Commission A2A and other login/signed-principal endpoints retain authentication.
 
 The [native bridge tests](../../../../../../../tests/community/core/task/context_collab/collaboration_dsl/test_production_bridge.py)

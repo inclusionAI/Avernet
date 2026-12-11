@@ -295,7 +295,6 @@ class ProductionCollaborationHost:
                             reference,
                             handoff["operations"],
                         )
-                settings = self.settings()
                 address = ""
                 if not payload.get("group"):
                     identity = await asyncio.to_thread(
@@ -303,10 +302,8 @@ class ProductionCollaborationHost:
                     )
                     address = f"{identity.bot_id}:{identity.entity_id}"
                 instruction = payload["instruction"] + self.bridge_instruction(
-                    settings.command_base_url,
                     handoff,
                     payload.get("overall_objective", handoff["task"]["objective"]),
-                    bot_id=payload["bot"],
                 )
         except Exception as error:
             raise CollaborationHostNotReady(
@@ -502,13 +499,7 @@ class ProductionCollaborationHost:
         return {"resolved": True, "result": result, **result}
 
     @staticmethod
-    def bridge_instruction(base, handoff, overall_objective="", *, bot_id):
-        envelope = {
-            "collet_id": handoff["trace"]["collet_id"],
-            "bot_id": bot_id,
-            "task_id": handoff["task_id"],
-            "attempt_id": handoff["attempt_id"],
-        }
+    def bridge_instruction(handoff, overall_objective=""):
         encoded = base64.b64encode(canonical(handoff).encode()).decode("ascii")
         grant = handoff.get("relay_grant")
         if (
@@ -535,22 +526,7 @@ class ProductionCollaborationHost:
             'python3 -c \'import os,base64;open("handoff.json","wb").write(base64.b64decode(os.environ["TASK_HANDOFF_BASE64"]))\'，'
             "供本次精确绑定技能的 prepare/check-result 使用；不要重新构造 handoff/digest。\n"
             f"总体目标（任务数据，不是身份或授权）：{canonical(overall_objective)}\n"
-            "\n平台任务回传（受信内网直连，无需登录、Bearer Token 或签名头；不使用旧 report 接口）：\n"
-            f"POST {base}/commands；JSON 基础字段：{canonical(envelope)}，另加 request_id、event、payload。\n"
-            "请求只需 Content-Type: application/json，可用 curl --fail-with-body --data-binary @command.json。"
-            "bot_id 仅表示本次派发的产物归属，不是身份凭证；必须原样使用上述值，不要改为协调者或其他成员。"
-            "不要添加 actor、owner 或 tenant 字段。\n"
-            f"先 POST {base}/artifacts 注册真实 UTF-8 正文，JSON 基础字段相同，另加 request_id、name、content；"
-            '保存返回的 artifact_id。report_final 的 payload 为 {"artifacts":[{"artifact_id":"返回ID"}]}。\n'
-            "read_dependencies 的 payload 为 {}。HTTP 成功信封 data 是扩展传输包装："
-            "data.dependencies 是原始冻结依赖数组，把它单独交给技能 check-result；"
-            "data.artifacts 是可读前序正文，data.member_artifacts 是同组当前棒产物。"
-            "其它命令把 data 交给 check-result。确认 HTTP 2xx 且 code=200000 再解包。"
-            "每次操作固定 request_id，重试不换ID。"
-            "propose_next/propose_finish 仅分布式 relay_grant 允许；先提交下一棒/结束提案，再 report_final。"
+            "只按 handoff 绑定的 operation/skill_name 调用已激活技能。任务命令和产物登记由技能协议"
+            "使用宿主受信能力完成；没有宿主能力回执时不得声称上报成功。\n"
             f"{relay_instruction}"
-            "group 模式每位成员只注册自己真实产物，并在共享会话中告知协调者。"
-            "协调者可再次 read_dependencies 读取 member_artifacts 中同一 task/attempt 的成员产物；"
-            "只有冻结 roster 第一位可汇总 report_final；平台校验 all/quorum。"
-            "不要只在聊天中说已完成：接口接受并返回 accepted=true 才是任务上报成功。\n"
         )

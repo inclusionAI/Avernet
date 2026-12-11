@@ -33,23 +33,20 @@ skills, seed templates, grant Bot access or convert legacy executions.
   it is not in the execution roster and cannot upload/report for workers. Real
   BCS access/friendship and participant credentials must permit these operations.
   Untrusted text cannot add mentions or reroute recipients.
-- The handoff supplies the internal HTTP bridge at `command_base_url`.
-  Workers call Backend directly; neither Gateway, login, Bearer credentials nor
-  `X-Avernet-Principal` signatures are required. The instruction includes the
-  complete unchanged handoff as base64 (safe from group mention routing), overall
-  objective and the precise recipient's `bot_id`. Relay@3 handoffs additionally
-  expose their `relay_stage`/`max_relay_stages` progress, and the bridge
-  instruction tells the last worker not to propose another hop. Existing offline
-  skill CLIs prepare command arguments; transport adds this frozen member ID for
-  attribution.
-  `read_dependencies` unwraps `data.dependencies` for CLI checking and supplies
-  actual bodies in `data.artifacts`/`data.member_artifacts`.
-  **Deployment ingress must restrict these read/write routes to trusted callers.**
-  The application implements no network ACL. A submitted `bot_id` is not proof of
-  identity: any reachable caller can name a frozen member. The service reads with
-  a fixed internal system actor, checks exact frozen membership, then binds the
-  attributed member for task commands. It never borrows the Collet owner or
-  accepts caller-selected tenant/environment. Task/attempt fences still apply.
+- The worker instruction includes the complete unchanged handoff as base64
+  (safe from group mention routing), the overall objective and relay progress.
+  It deliberately contains no HTTP URL, raw transport envelope or caller-selected
+  `bot_id`. Operation-specific skills own their six-argument command contract and
+  use the host-provided task-command and trusted artifact capabilities. A missing
+  capability receipt is a reporting failure, never chat-only completion. Relay@3
+  handoffs expose `relay_stage`/`max_relay_stages`, and the instruction tells the
+  final worker not to propose another hop.
+- The trusted task bridge remains deployment wiring behind those capabilities.
+  **Deployment ingress must restrict its read/write routes to trusted callers.**
+  The application implements no network ACL. The internal bridge carries an
+  attributed frozen `bot_id`, which is not proof of identity. The service checks
+  exact frozen membership and task/attempt fences, never borrows the Collet owner
+  and never accepts caller-selected tenant/environment.
 - Artifacts are immutable, scoped UTF-8 text (32 KiB per artifact; aggregate
   verification budget 256 KiB). Their hash, creator, Collet, task and attempt are
   recorded on trusted-network upload. The existing `task_artifact` table stores
@@ -92,7 +89,6 @@ URLs and IDs here are **examples**, not deployable credentials or installed asse
 ```json
 {
   "host": {
-    "command_base_url": "http://backend.example:8080/api/v1/collaboration/task/context",
     "planner_bots": ["planner-bot-id"],
     "group_sender_bot": "platform-sender-id"
   }
@@ -124,11 +120,11 @@ Production enablement order:
    admission prerequisites, but workers still need the reachable bridge and real
    transport credentials.
 3. Configure real L1 OpenAPI delivery/API grants, BCS client/participant sender
-   credential, planning Bots and the reachable Backend bridge URL. Backend
-   serves `/api/v1/collaboration/task/context`; it defines no `/backend` prefix. Restrict
-   bridge access at deployment ingress; no Gateway signing key or worker inbound
-   credential is required for these two routes. Outbound L1/BCS credentials remain
-   necessary. Do not put secrets into TaskConfig, DSL or this repo.
+   credential and planning Bots. Do not configure a task-command URL in
+   TaskConfig; the skill runtime/deployment owns capability routing, and the
+   worker text stays transport-free. Restrict bridge access at deployment
+   ingress. Outbound L1/BCS credentials remain necessary. Do not put secrets into
+   TaskConfig, DSL or this repo.
 4. Deploy DI and HTTP routes together. The production Host binds when its actual
    required outbound ports are installed; incomplete lightweight/legacy profiles
    retain the unavailable fail-closed Host. The harness lifecycle shares actual
@@ -241,8 +237,9 @@ providers must agree on frozen task identities, name-only/legacy-exact skill sha
 original-operation semantics.
 Changes affect DSL task reporting but do not change legacy product reports,
 commission A2A authentication, generic Bot APIs or the platform-wide Plugin API.
-The internal bridge now requires a body `bot_id` and its library Protocol takes
-`invoke(command)`, not signed Bot/owner arguments. Deploy Host instructions and
-HTTP/core/DI together. Existing frozen tasks/receipts are not rewritten; workers
-with older instructions must add their exact dispatched Bot reference as `bot_id`.
+The internal bridge wire keeps its `bot_id` for frozen-member attribution, but
+`command_base_url` is no longer a Host setting or worker prompt input. Deploy
+Host instructions, capability routing and HTTP/core/DI together. Existing frozen
+tasks/receipts are not rewritten; older prompts remain historical evidence and
+must not be extended by rewriting published handoff snapshots.
 Old signed evidence remains readable; new attribution is not authentication.
