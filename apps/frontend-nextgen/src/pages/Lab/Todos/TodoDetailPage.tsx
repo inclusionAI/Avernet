@@ -8,8 +8,8 @@ import { useLocation, useParams } from '@umijs/max';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TodoAcceptanceActions } from './components/TodoAcceptanceActions';
 import { TodoArtifactList } from './components/TodoArtifactList';
-import { TodoDetailTab } from './components/TodoDetailPrimitives';
 import { TodoDetailHeader } from './components/TodoDetailHeader';
+import { TodoDetailTab } from './components/TodoDetailPrimitives';
 import { TodoDetailSidebar } from './components/TodoDetailSidebar';
 import { TodoInteractionPanel } from './components/TodoInteractionPanel';
 import { TodoProductInteractionComposer, TodoProductInteractionPanel } from './components/TodoProductInteractionPanel';
@@ -45,10 +45,9 @@ export default function TodoDetailPage() {
   const todo = useMemo(() => {
     const selectedTodo = detail.selectedTodo;
     if (!selectedTodo) return null;
-    const ownerName = selectedTodo.ownerName
-      || (selectedTodo.ownerId
-        ? owners.find((owner) => owner.userId === selectedTodo.ownerId)?.userName
-        : undefined);
+    const ownerName =
+      selectedTodo.ownerName ||
+      (selectedTodo.ownerId ? owners.find((owner) => owner.userId === selectedTodo.ownerId)?.userName : undefined);
     return ownerName ? { ...selectedTodo, ownerName } : selectedTodo;
   }, [detail.selectedTodo, owners]);
 
@@ -148,11 +147,7 @@ export default function TodoDetailPage() {
               </section>
 
               <Card className="overflow-hidden rounded-xl border-border shadow-none">
-                <div
-                  role="group"
-                  aria-label="待办详情视图"
-                  className="flex items-center border-b border-divider px-5"
-                >
+                <div role="group" aria-label="待办详情视图" className="flex items-center border-b border-divider px-5">
                   <TodoDetailTab active={view === 'progress'} onClick={() => setView('progress')}>
                     进度
                   </TodoDetailTab>
@@ -201,15 +196,12 @@ export default function TodoDetailPage() {
                       error={detail.productInteractionError}
                       timeline={detail.productInteractionPage?.timeline}
                       onCancel={detail.productStopInteraction}
+                      onCancelTodo={detail.cancelTodo}
                       onReadArtifact={detail.readArtifactContent}
                       onRetry={() => void detail.refreshProductInteractions()}
                       onSubmit={detail.productInteract}
-                      reviewStage={detail.progress?.stages.find(
-                        (stage) =>
-                          stage.reviewStageInstanceId && stage.status === 'pending_action',
-                      )}
+                      reviewStage={detail.progress?.stages.find((stage) => stage.status === 'pending_action')}
                       onApproveReview={detail.approveStageReview}
-                      onRejectReview={detail.rejectStageReview}
                     />
                   ) : null}
 
@@ -252,7 +244,7 @@ export default function TodoDetailPage() {
                 </div>
               </Card>
 
-              {view === 'interactions' && detail.isProductInteractionRuntime ? (
+              {view === 'interactions' && detail.isProductInteractionRuntime && todo.status !== 'pending_action' ? (
                 <TodoProductInteractionComposer
                   todoId={todoId || ''}
                   canSend={detail.productInteractionPage?.canSend ?? false}

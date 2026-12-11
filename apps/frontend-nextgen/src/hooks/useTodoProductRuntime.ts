@@ -3,12 +3,9 @@ import type {
   TodoProductInteractionResponseType,
   TodoRecord,
 } from '@/domain/todos/models';
-import { mergeTodoProgressDetails } from '@/domain/todos/progressMerge';
 import { EMPTY_PRODUCT_INTERACTION_PAGE } from '@/domain/todos/productInteractionDrafts';
-import {
-  loadTodoProductInteractionPage,
-  loadTodoProgress,
-} from '@/services/todos/todoService';
+import { mergeTodoProgressDetails } from '@/domain/todos/progressMerge';
+import { loadTodoProductInteractionPage, loadTodoProgress } from '@/services/todos/todoService';
 import { useTodoStore } from '@/stores/todoStore';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTodoProductRuntimeActions } from './useTodoProductRuntimeActions';
@@ -18,6 +15,7 @@ interface TodoProductRuntimeOptions {
   selectedTodo: TodoRecord | null;
   hasCurrentDetail: boolean;
   onListRefresh?: () => Promise<void> | void;
+  onDetailRefresh: () => Promise<void> | void;
   onExecutionRefreshRequested?: (input: {
     previousRolloutRevision?: number;
     responseType: TodoProductInteractionResponseType;
@@ -29,6 +27,7 @@ export function useTodoProductRuntime({
   selectedTodo,
   hasCurrentDetail,
   onListRefresh,
+  onDetailRefresh,
   onExecutionRefreshRequested,
 }: TodoProductRuntimeOptions) {
   const storedProgress = useTodoStore((state) => state.progress);
@@ -131,6 +130,7 @@ export function useTodoProductRuntime({
     selectedTodo,
     isProductInteractionRuntime,
     onListRefresh,
+    refreshTodoDetail: onDetailRefresh,
     refreshProgress,
     refreshProductInteractions,
   });
@@ -140,9 +140,7 @@ export function useTodoProductRuntime({
     const basePage = baseProductInteractionPage ?? EMPTY_PRODUCT_INTERACTION_PAGE;
     const serverInteractionIds = new Set(basePage.items.map((interaction) => interaction.interactionId));
     const serverClientRequestIds = new Set(
-      basePage.items.flatMap((interaction) =>
-        interaction.clientRequestId ? [interaction.clientRequestId] : [],
-      ),
+      basePage.items.flatMap((interaction) => (interaction.clientRequestId ? [interaction.clientRequestId] : [])),
     );
     const visibleDrafts = actions.draftInteractions.filter(
       (interaction) =>
@@ -151,27 +149,19 @@ export function useTodoProductRuntime({
     );
     const blockingDraft = [...visibleDrafts]
       .reverse()
-      .find((interaction) =>
-        ['sending', 'delivery_unknown', 'cancel_requested'].includes(
-          interaction.deliveryState,
-        ),
-      );
+      .find((interaction) => ['sending', 'delivery_unknown', 'cancel_requested'].includes(interaction.deliveryState));
     return {
       ...basePage,
       items: [...basePage.items, ...visibleDrafts],
       canSend: blockingDraft ? false : basePage.canSend,
-      blockingInteractionId:
-        blockingDraft?.interactionId ?? basePage.blockingInteractionId,
+      blockingInteractionId: blockingDraft?.interactionId ?? basePage.blockingInteractionId,
     };
   }, [actions.draftInteractions, baseProductInteractionPage]);
 
   useEffect(() => {
     if (!baseProductInteractionPage) return;
     const currentStates = new Map<string, TodoProductInteractionDeliveryState>(
-      baseProductInteractionPage.items.map((interaction) => [
-        interaction.interactionId,
-        interaction.deliveryState,
-      ]),
+      baseProductInteractionPage.items.map((interaction) => [interaction.interactionId, interaction.deliveryState]),
     );
     if (!interactionStatesInitializedRef.current) {
       interactionStatesRef.current = currentStates;
@@ -179,14 +169,12 @@ export function useTodoProductRuntime({
       return;
     }
 
-    const completedInteraction = [...baseProductInteractionPage.items]
-      .reverse()
-      .find((interaction) => {
-        if (interaction.deliveryState !== 'succeeded') return false;
-        const responseType = interaction.response?.type;
-        if (responseType !== 'OPTIMIZE' && responseType !== 'RE_DO') return false;
-        return interactionStatesRef.current.get(interaction.interactionId) !== 'succeeded';
-      });
+    const completedInteraction = [...baseProductInteractionPage.items].reverse().find((interaction) => {
+      if (interaction.deliveryState !== 'succeeded') return false;
+      const responseType = interaction.response?.type;
+      if (responseType !== 'OPTIMIZE' && responseType !== 'RE_DO') return false;
+      return interactionStatesRef.current.get(interaction.interactionId) !== 'succeeded';
+    });
     interactionStatesRef.current = currentStates;
     if (!completedInteraction?.response) return;
     void onExecutionRefreshRequested?.({
@@ -218,6 +206,7 @@ export function useTodoProductRuntime({
     refreshProductInteractions,
     productInteract: actions.productInteract,
     productStopInteraction: actions.productStopInteraction,
+    cancelTodo: actions.cancelTodo,
     approveStageReview: actions.approveStageReview,
     rejectStageReview: actions.rejectStageReview,
   };
