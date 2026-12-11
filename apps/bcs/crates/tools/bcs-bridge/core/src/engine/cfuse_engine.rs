@@ -18,7 +18,7 @@
 //! keyed by the engine binary path + mtime + the effective `CFUSE_CC_VERSION`:
 //! `run_turn` spawns on every turn and must not pay for the probe twice.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -71,10 +71,16 @@ pub(super) async fn probe(bin: &Path, env: &[(String, String)]) -> Result<Probe,
         return cached.clone();
     }
     let result = probe_fresh(bin, env, override_version.as_deref()).await;
-    cache()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .insert(key, result.clone());
+    // Only a resolved outcome is cached: the missing build can be installed
+    // while this process keeps running, and a cached failure would outlive its
+    // cause — every later turn would keep reporting `engine_unavailable` until
+    // the bridge was restarted.
+    if result.is_ok() {
+        cache()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(key, result.clone());
+    }
     result
 }
 
@@ -115,7 +121,7 @@ async fn probe_fresh(
         );
         return Ok(Probe::Skip);
     };
-    let installed = installed_cc_versions();
+    let installed = installed_cc_versions(env);
     let selected = select(&pinned, &installed, override_version);
     match &selected {
         Ok(Probe::Use { version, pin_on_argv }) => tracing::debug!(
@@ -163,8 +169,14 @@ async fn builtin_cc_version(bin: &Path, env: &[(String, String)]) -> Option<Stri
 }
 
 /// Installed Claude Code builds, as named in the launcher engine tree.
-fn installed_cc_versions() -> Vec<String> {
-    dirs::home_dir()
+///
+/// The tree lives under `$HOME`, and the launcher runs with the turn's env, so
+/// the turn override wins over this process's own home — otherwise a turn that
+/// pins `HOME` would be judged against a different tree than it runs with.
+fn installed_cc_versions(env: &[(String, String)]) -> Vec<String> {
+    env_value(env, "HOME")
+        .map(PathBuf::from)
+        .or_else(dirs::home_dir)
         .map(|home| installed_in(&home.join(ENGINE_DIR)))
         .unwrap_or_default()
 }
@@ -239,7 +251,7 @@ fn unavailable(
     let note = note.map(|note| format!(" ({note})")).unwrap_or_default();
     format!(
         "engine_unavailable: missing Claude Code {pinned} (this protocol needs >= {minimum}); \
-         installed: {installed}{note}"
+         installed: {installed}{note}; install it and retry — a failed probe is not cached"
     )
 }
 
@@ -331,6 +343,29 @@ mod tests {
         }
         assert_eq!(installed_in(dir.path()), names(&["2.1.199", "v2.1.258"]));
         assert!(installed_in(&dir.path().join("missing")).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_failed_probe_is_re_probed_after_the_engine_is_installed() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("cfuse-fake");
+        std::fs::write(&bin, "#!/bin/sh\nprintf '{\"cc\":\"2.1.199\"}'\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let env = vec![("HOME".to_owned(), home.to_string_lossy().into_owned())];
+
+        // Nothing installed yet: the probe fails and must not be cached, so the
+        // same process re-probes once the engine appears.
+        let error = probe(&bin, &env).await.err().unwrap();
+        assert!(error.contains("installed: none"), "{error}");
+        std::fs::create_dir_all(home.join(ENGINE_DIR).join("2.1.199")).unwrap();
+        assert_eq!(
+            probe(&bin, &env).await,
+            Ok(Probe::Use { version: "2.1.199".into(), pin_on_argv: false })
+        );
     }
 
     #[tokio::test]
