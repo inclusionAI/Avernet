@@ -1,0 +1,34 @@
+.gitmodules
+  h_059e888e5e4e82 4
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  s_6a65e1215daa61::t_8d47e80aa608a6 269,275
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8dc8e61d279a8880377e50bc220f1237db93e783",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  },
+  "sessions": {
+    "s_00caee03cd4cd6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_00caee03cd4cd6",
+        "model": "unknown"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    },
+    "s_6a65e1215daa61": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "432eb123-20cf-43d5-ba1d-2bb5a3a95c38",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

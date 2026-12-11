@@ -1,0 +1,28 @@
+apps/frontend-nextgen/src/components/BotWorkshop/TaskEscort/index.tsx
+  s_67bfbf0b0171c2::t_999ba3d0a66c05 2,8-13,16-17
+apps/frontend-nextgen/test/pages/BotWorkshop/DebugChatStage.test.tsx
+  s_67bfbf0b0171c2::t_22b9bd10b2599b 128-133,137,139,146-147
+  s_67bfbf0b0171c2::t_96728f5cad1853 7,27-29,134-136,138,140-145
+apps/frontend-nextgen/test/components/BotWorkshop/TaskEscort.visibility.test.tsx
+  s_67bfbf0b0171c2::t_b184d549bc6557 1-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8c0b772cdc7bab984011240942d33bd1f5273534",
+  "prompts": {},
+  "sessions": {
+    "s_67bfbf0b0171c2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fd5-9704-70c1-a2fa-9c6f20da0eab",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_22b9bd10b2599b": 7,
+    "t_999ba3d0a66c05": 5
+  }
+}

@@ -1,0 +1,24 @@
+autocoding/skills/teamclaw-goal/SKILL.md
+  h_a129abc57ede46 74-75,90
+autocoding/skills/teamclaw-goal/references/project-chain.md
+  h_a129abc57ede46 26
+autocoding/skills/teamclaw-goal/references/run-disposition.md
+  h_a129abc57ede46 54
+autocoding/skills/teamclaw-goal/references/simple-tier.md
+  h_a129abc57ede46 29,41
+autocoding/skills/teamclaw-goal/scripts/source_check.py
+  h_a129abc57ede46 2,5,7,9-19,25,27,29,58-164,225-274,277-285,287,289-370
+autocoding/skills/teamclaw-goal/tests/test_goal_contracts.py
+  h_a129abc57ede46 467,469-470,472-473,1092-1191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9cbf4fe539ab5d5d0d75c22240148777f37d5d79",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
