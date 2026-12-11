@@ -100,6 +100,16 @@ pub(super) enum CollaborationCommands {
         content: String,
     },
 
+    /// Cancel an active Run so its session lock is released
+    Cancel {
+        /// Run ID returned by `collaborate run` or `collaborate query`
+        run: String,
+
+        /// Optional cancellation reason recorded on the Run
+        #[arg(long)]
+        reason: Option<String>,
+    },
+
     /// Validate a custom collaboration definition against the current BCS server
     Validate {
         /// YAML file to validate

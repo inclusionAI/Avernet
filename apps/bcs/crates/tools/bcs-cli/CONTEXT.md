@@ -13,6 +13,9 @@
 - `collaborate respond` first confirms the exact execution ID in the authorized
   pending list, then submits only content to that ID. The server still owns
   authorization and race rejection. Paths encode returned IDs as opaque segments.
+- `collaborate cancel <run_id>` terminates an active Run through the authorized
+  cancel route and reports the resulting Run view, releasing the session for
+  subsequent chat and Runs.
 - Validation text preserves server warnings and authoring paths; a successful
   v2 preview does not enable production execution.
 - Direct group creation via `create-group`, with explicit participants and a driver

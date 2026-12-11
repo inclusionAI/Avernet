@@ -50,6 +50,8 @@ use super::{
     test_sessions
 };
 
+use bcs_service_api::CancelStateMachineRunCommand;
+
 #[tokio::test]
 async fn one_shot_session_run_uses_transient_bindings_keeps_chat_open_and_publishes_as_initiator() {
     let group_store = Arc::new(GroupStore::new());
@@ -382,4 +384,209 @@ async fn manager_worker_one_shot_human_input_consumes_the_assigned_human_chat_re
     assert_eq!(response.node.artifact_text.as_deref(), Some("确认"));
     assert_eq!(response.node.responded_by.as_deref(), Some("human_1001"));
     assert_eq!(response.run.status, StateMachineRunStatus::Completed);
+}
+
+#[tokio::test]
+async fn completed_one_shot_run_releases_session_chat_and_allows_the_next_run() {
+    let group_store = Arc::new(GroupStore::new());
+    let group = session_collaboration_group(GroupStrategy::Chat);
+    group_store
+        .upsert(group.clone())
+        .await
+        .expect("seed chat group");
+    let mut participants = group.participants.clone();
+    let mut human = Participant::human("human_1001", ParticipantRole::Observer);
+    human.mode = Some(ParticipantMode::Present);
+    human.message_view_scope = MessageViewScope::Participant;
+    participants.push(human);
+    let sessions = test_sessions();
+    let session = sessions
+        .create_or_reactivate(CreateOrReactivateCommand {
+            group_id: group.id.clone(),
+            session_id: None,
+            params: NewSessionParams {
+                session_kind: SessionKind::Chat,
+                participants,
+                message_visibility_version: 1,
+                ..Default::default()
+            },
+        })
+        .await
+        .expect("seed chat session")
+        .session;
+    let store = Arc::new(MemoryCollaborationStore::new());
+    let runtime = test_runtime!(
+        store.clone(),
+        store.clone(),
+        store.clone(),
+        store,
+        group_store,
+        sessions,
+        Arc::new(RecordingDelivery::default()),
+        noop_judge(),
+    )
+    .with_message_repo(Arc::new(MemoryMessageRepo::new()))
+    .with_result_publisher(Arc::new(RecordingResultPublisher::default()));
+
+    let started = runtime
+        .start_session_state_machine_run(StartSessionStateMachineRunCommand {
+            session_id: session.id.clone(),
+            caller_bot_id: "driver-bot".to_string(),
+            definition_yaml: one_shot_human_input_authoring_yaml(),
+            participant_bindings: BTreeMap::new(),
+            opening_message: None,
+            input: Value::Null,
+            judge_available: false,
+            caller_association: None,
+        })
+        .await
+        .expect("start one-shot HumanInput run");
+    assert_eq!(started.view.run.status, StateMachineRunStatus::Running);
+
+    let outcome = runtime
+        .handle_session_human_input(HandleSessionHumanInputCommand {
+            group_id: group.id.clone(),
+            session_id: Some(session.id.clone()),
+            caller_actor_id: "human_1001".to_string(),
+            content: "通过".to_string(),
+            source: HumanResponseSource::Http,
+            caller_ingress: None,
+        })
+        .await
+        .expect("human reply completes the one-shot run");
+    let HandleSessionHumanInputOutcome::Consumed { response } = outcome else {
+        panic!("assigned Human reply must be consumed by the one-shot run");
+    };
+    assert_eq!(response.run.status, StateMachineRunStatus::Completed);
+
+    // Regression: the driver Bot used to receive
+    // 403 "caller is not a present Human participant" here because the
+    // terminal Run was still treated as the session's Human-input owner.
+    let after_terminal = runtime
+        .handle_session_human_input(HandleSessionHumanInputCommand {
+            group_id: group.id.clone(),
+            session_id: Some(session.id.clone()),
+            caller_actor_id: "driver-bot".to_string(),
+            content: "评审完成，开始下一轮".to_string(),
+            source: HumanResponseSource::Http,
+            caller_ingress: None,
+        })
+        .await
+        .expect("a completed run must release the session chat lock");
+    assert!(matches!(
+        after_terminal,
+        HandleSessionHumanInputOutcome::NotStateMachine
+    ));
+
+    let permission = runtime
+        .get_session_state_machine_permission(SessionStateMachinePermissionCommand {
+            session_id: session.id.clone(),
+            caller_bot_id: "driver-bot".to_string(),
+        })
+        .await
+        .expect("query permission after terminal run");
+    assert!(permission.allowed, "{permission:?}");
+
+    let next = runtime
+        .start_session_state_machine_run(StartSessionStateMachineRunCommand {
+            session_id: session.id.clone(),
+            caller_bot_id: "driver-bot".to_string(),
+            definition_yaml: one_shot_authoring_yaml(),
+            participant_bindings: BTreeMap::from([(
+                "writer".to_string(),
+                RuntimeParticipantBinding {
+                    source: "manual".to_string(),
+                    bot_ids: vec!["worker-bot".to_string()],
+                    extensions: Default::default(),
+                },
+            )]),
+            opening_message: None,
+            input: json!({"question": "next round"}),
+            judge_available: false,
+            caller_association: None,
+        })
+        .await
+        .expect("the same session must accept a new run after the prior one completed");
+    assert_eq!(next.view.run.session_id, session.id);
+    assert_ne!(next.view.run.run_id, started.view.run.run_id);
+}
+
+#[tokio::test]
+async fn aborted_one_shot_run_also_releases_session_chat() {
+    let group_store = Arc::new(GroupStore::new());
+    let group = session_collaboration_group(GroupStrategy::Chat);
+    group_store
+        .upsert(group.clone())
+        .await
+        .expect("seed chat group");
+    let sessions = test_sessions();
+    let session = sessions
+        .create_or_reactivate(CreateOrReactivateCommand {
+            group_id: group.id.clone(),
+            session_id: None,
+            params: NewSessionParams {
+                session_kind: SessionKind::Chat,
+                participants: group.participants.clone(),
+                ..Default::default()
+            },
+        })
+        .await
+        .expect("seed chat session")
+        .session;
+    let store = Arc::new(MemoryCollaborationStore::new());
+    let runtime = test_runtime!(
+        store.clone(),
+        store.clone(),
+        store.clone(),
+        store,
+        group_store,
+        sessions,
+        Arc::new(RecordingDelivery::default()),
+        noop_judge(),
+    );
+
+    let started = runtime
+        .start_session_state_machine_run(StartSessionStateMachineRunCommand {
+            session_id: session.id.clone(),
+            caller_bot_id: "driver-bot".to_string(),
+            definition_yaml: one_shot_authoring_yaml(),
+            participant_bindings: BTreeMap::from([(
+                "writer".to_string(),
+                RuntimeParticipantBinding {
+                    source: "manual".to_string(),
+                    bot_ids: vec!["worker-bot".to_string()],
+                    extensions: Default::default(),
+                },
+            )]),
+            opening_message: None,
+            input: Value::Null,
+            judge_available: false,
+            caller_association: None,
+        })
+        .await
+        .expect("start one-shot run");
+    let cancelled = runtime
+        .cancel_state_machine_run(CancelStateMachineRunCommand {
+            run_id: started.view.run.run_id,
+            reason: Some("stuck node".to_string()),
+        })
+        .await
+        .expect("cancel the active run");
+    assert_eq!(cancelled.run.status, StateMachineRunStatus::Aborted);
+
+    let after_terminal = runtime
+        .handle_session_human_input(HandleSessionHumanInputCommand {
+            group_id: group.id,
+            session_id: Some(session.id),
+            caller_actor_id: "driver-bot".to_string(),
+            content: "继续讨论".to_string(),
+            source: HumanResponseSource::Http,
+            caller_ingress: None,
+        })
+        .await
+        .expect("an aborted run must release the session chat lock");
+    assert!(matches!(
+        after_terminal,
+        HandleSessionHumanInputOutcome::NotStateMachine
+    ));
 }

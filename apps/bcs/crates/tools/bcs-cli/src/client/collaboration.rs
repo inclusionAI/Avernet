@@ -162,6 +162,24 @@ impl BcsClient {
         Self::collaboration_response(response).await
     }
 
+    /// Cancel an active Run and release the session for ordinary chat.
+    pub async fn cancel_collaboration_run(
+        &self,
+        run_id: &str,
+        reason: Option<&str>,
+    ) -> Result<serde_json::Value> {
+        let response = self
+            .add_auth(
+                self.http_client
+                    .post(self.collaboration_run_url(run_id, &["cancel"])?),
+            )
+            .json(&serde_json::json!({"reason": reason}))
+            .send()
+            .await
+            .context("Failed to cancel state-machine Run")?;
+        Self::collaboration_response(response).await
+    }
+
     async fn collaboration_response(response: reqwest::Response) -> Result<serde_json::Value> {
         if !response.status().is_success() {
             let status = response.status();
