@@ -61,6 +61,14 @@ Then deploy readers/workers using the new name. Do not rerun the baseline
 migration or create a second empty dispatch table. No request/startup path
 performs this rename; target-database execution must be verified separately.
 
+`ac_context_collab_stage_rollout` persists the actual execution facts as they
+become known. `assignee_type`/`assignee_uuid` record the frozen task coordinator
+(the first Bot of a group roster and the selected Bot of a single Stage); a group
+Stage records its already-created shared session in `session_id`, while a direct
+single-Bot Stage records the returned provider route session. Empty means the
+fact is not yet known—the engine never invents a session or assignee. Complete
+member/delivery routes remain in the dispatch table.
+
 SQL reads/writes carry tenant/environment, validate engine and complete parent
 chains, lock/CAS the Collet, and reject broken/forked/root-mismatched lineage,
 orphan tasks/dispatches, inconsistent handoffs and over-budget aggregates. A read

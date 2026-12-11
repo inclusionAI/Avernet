@@ -37,6 +37,10 @@ from business rows and append-only `collaboration_dsl.*` control events.
   has one Task and an actual shared session, distinct member deliveries and a
   frozen coordinator/completion policy. The Host records and checks aggregate group
   evidence before the coordinator may complete it; a model's claim is not evidence.
+  For relational projection, each Stage row records the frozen task coordinator in
+  `assignee_type`/`assignee_uuid`; `session_id` records the group's shared session
+  or, for direct single-Bot delivery, the active returned provider route. Empty
+  values remain observable until the corresponding fact exists.
 - Agent planning and current-worker proposals pass the same bounded typed Stage
   validator. Distributed relay's first worker is the Bot selected by `open`, not
   a second independent selection. Next/finish commands require the active assigned

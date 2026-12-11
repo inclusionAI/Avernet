@@ -248,6 +248,9 @@ def stage_method(state, key, record):
                 "name": params.get("name", node_key)[-256:],
                 "status": "CREATED",
                 "active_task_id": "",
+                "assignee_type": "",
+                "assignee_uuid": "",
+                "session_id": "",
             }
             stage["id"] = state.allocate_stage(stage)
             state.stages.append(stage)
@@ -312,6 +315,12 @@ def new_task(state, stage, spec, predecessor=None):
     }
     state.tasks[identity] = task
     stage["active_task_id"], stage["status"] = identity, "RUNNING"
+    # A Stage row records the frozen task coordinator and, for group work, the
+    # already-created shared session. Direct single-Bot session routes are
+    # attached by the worker only after a real provider result returns.
+    stage["assignee_type"], stage["assignee_uuid"] = "bot", task["spec"]["roster"][0]
+    if task["spec"]["group"] is not None:
+        stage["session_id"] = task["spec"]["group"]["session_id"]
     reserve_dispatch(state, stage, task)
     return task
 

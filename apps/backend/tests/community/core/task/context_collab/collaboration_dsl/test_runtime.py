@@ -264,6 +264,64 @@ async def test_engine_probe_preserves_legacy_auth_and_scalar_validation(runtime)
 
 
 @pytest.mark.asyncio
+async def test_stage_rows_persist_assignee_and_real_route(runtime):
+    from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
+        StageRolloutRow,
+    )
+
+    h = runtime
+    profile = await h.facade.create_product_profile(
+        "stage-facts", "", collaboration=inline('single(candidates=["bot-a"])')
+    )
+    collet = await h.facade.create_product_collet(profile.id, "one")
+    with h.storage.transaction() as session:
+        before = h.storage.query(session, StageRolloutRow).one()
+        assert (before.assignee_type, before.assignee_uuid) == ("bot", "bot-a")
+        assert before.session_id == ""
+
+    await h.dsl.worker.drive(collet.id, h.actor)
+    state = h.storage.read(collet.id, h.actor)
+    dispatch = next(d for d in state.dispatches.values() if d["status"] == "RUNNING")
+    operation_id = next(iter(dispatch["members"].values()))["operation_id"]
+    with h.storage.transaction() as session:
+        after = h.storage.query(session, StageRolloutRow).one()
+        assert after.session_id == operation_id
+
+
+@pytest.mark.asyncio
+async def test_group_stage_row_persists_coordinator_and_shared_session(runtime):
+    from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
+        StageRolloutRow,
+    )
+
+    h = runtime
+    profile = await h.facade.create_product_profile(
+        "group-facts",
+        "",
+        collaboration=options(
+            "open_discuss",
+            {
+                "discussion_mode": "group",
+                "min_participants": 2,
+                "max_participants": 2,
+            },
+        ),
+    )
+    collet = await h.facade.create_product_collet(profile.id, "discuss")
+    await h.dsl.worker.drive(collet.id, h.actor)
+    state = h.storage.read(collet.id, h.actor)
+    stage = state.stages[0]
+    task = state.tasks[stage["active_task_id"]]
+    with h.storage.transaction() as session:
+        row = h.storage.query(session, StageRolloutRow).one()
+        assert (row.assignee_type, row.assignee_uuid) == (
+            "bot",
+            task["spec"]["roster"][0],
+        )
+        assert row.session_id == task["spec"]["group"]["session_id"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("source", "roots", "tasks"),
     [
