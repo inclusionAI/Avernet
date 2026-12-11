@@ -105,6 +105,7 @@ purpose: "Service API Protocols — transport-agnostic contracts between adapter
 provides:
   - EvolutionBindingServiceProtocol
   - EvolutionCatalogServiceProtocol
+  - KnowledgeAutoAuthorizationServiceProtocol
   - ProductProfileServiceProtocol
   - ProductProfileConfigAdminProtocol  # Internal login-only, cross-scope config replacement
   - ContextCollabArtifactObjectFileServiceProtocol
@@ -157,6 +158,7 @@ consumes:
   - "No service impls at import time — Protocols only declare shape, they don't depend on concrete services"
   - "A small number of core dataclass / schema types used to type Protocol method signatures (see internal_dependencies)"
 internal_dependencies:
+  - agentclaw.community.core.knowledge_management.automation.contracts
   - agentclaw.community.core.service_bot.bot_retirement_protocol
   - agentclaw.community.core.evolution_bindings.protocols
   - agentclaw.community.core.evolution_runs.protocols

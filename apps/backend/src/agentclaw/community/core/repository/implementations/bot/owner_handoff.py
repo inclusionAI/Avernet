@@ -35,6 +35,13 @@ from agentclaw.community.core.repository.implementations.skill_center.capability
     CapabilityDesiredStateRepository,
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.core.repository.protocols.bot_knowledge_effects import (
+    BotKnowledgePersistenceEffects,
+)
+from agentclaw.community.core.repository.implementations.bot.knowledge_effects import (
+    NoBotKnowledgePersistenceEffects,
+    subject_of,
+)
 from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.utils.env_utils import get_current_env
 
@@ -54,8 +61,13 @@ def _dict(row):
 
 class OwnerHandoffRepository(OwnerHandoffRepositoryProtocol):
     @inject
-    def __init__(self, db: DatabasePlugin):
+    def __init__(
+        self,
+        db: DatabasePlugin,
+        knowledge_effects: BotKnowledgePersistenceEffects = NoBotKnowledgePersistenceEffects(),
+    ):
         self._db = db
+        self._knowledge_effects = knowledge_effects
 
     @staticmethod
     def _query(db):
@@ -321,6 +333,7 @@ class OwnerHandoffRepository(OwnerHandoffRepositoryProtocol):
             ):
                 raise HandoffError("BOT_IDENTITY_CONFLICT")
             self._assert_orders(db, bot)
+            before = subject_of(bot)
             target_space_id = handoff_space_id(db, bot, row.new_owner_id)
             bindings = self._bindings(db, row.bot_pk)
             if row.binding_id is None:
@@ -355,6 +368,14 @@ class OwnerHandoffRepository(OwnerHandoffRepositoryProtocol):
                 BotCollaboratorModel.user_id == row.old_owner_id,
                 BotCollaboratorModel.env == row.env,
             ).delete(synchronize_session=False)
+            self._knowledge_effects.record(
+                db,
+                bot_pk=bot.id,
+                environment=bot.env,
+                avernet_tenant=bot.avernet_tenant,
+                before=before,
+                after=subject_of(bot),
+            )
             row.phase = "SUCCEEDED"
             row.error_code = None
             row.worker = None

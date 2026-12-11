@@ -15,6 +15,9 @@ existing browser contract, not a vendor-specific engine dependency.
 ```yaml
 purpose: Provider-neutral workspace knowledge management and bounded display aggregation.
 provides:
+  - KnowledgeAutoAuthorizationServiceProtocol
+  - KnowledgeAutoAuthorizationService
+  - KnowledgeAutomationExecutor
   - KnowledgeManagementService
   - ConversationKnowledgeService
   - KnowledgeSourceRepository
@@ -27,6 +30,8 @@ consumes:
   - HumanBotFriendshipServiceProtocol
 internal_dependencies:
   - agentclaw.community.core.knowledge_management
+  - agentclaw.community.core.repository.protocols
+  - agentclaw.community.core.ports
   - agentclaw.community.core.bot_knowledge
   - agentclaw.community.core.bot_chat
   - agentclaw.community.core.bot_collaborator
@@ -216,3 +221,45 @@ The provider owns ordering, filtering, totals and progress. The BFF does not mer
 pages, enrich items, retry via legacy lists, or schedule work. Existing `/sources`
 and `/yuque/book-imports` contracts are unchanged. Deploy provider support before
 clients switch to this additive endpoint.
+
+## Minimal automatic Bot authorization
+
+Per-library policy switches are stored in existing common_config, default OFF.
+The existing queue carries an ON fill task and immutable source lifecycle tasks.
+A single executor pages through current libraries/Bots in memory and invokes the
+external grant port with native grant revisions. Normal fill only creates missing
+records; fresh entry may regrant a prior false. OFF retains actual grants.
+
+Manual grant APIs are unchanged. There is no manual-priority ledger, per-Bot lane,
+command reservation, progress store, completion marker or dedicated replay tool.
+Retries start from the beginning using existing Worker backoff/deadline. An entry
+still pending after a lost provider response can regrant over a manual revocation
+made before its retry; continuous-membership manual priority is not guaranteed.
+Current source checks skip stale entry/exit, not a FIFO or cross-service atomic
+guarantee.
+Normalizing a legacy NULL Bot to its Owner's existing personal-space ID is not
+an entry: the source write emits no task, and retained normalization tasks have
+no grant effect. Entry tasks skip a provider library reported as not found and
+continue other libraries; access denials, conflicts and transient failures still
+propagate to the existing Worker retry. No local policy cleanup is inferred.
+Owner carryover creates the new subject's missing choice before revoking the old.
+
+`bot_knowledge_lifecycle.capture_enabled` is the only deployment admission flag,
+not the per-library switch. Production AutomationGrantAccess now delegates
+native grant-state reads and grant/revoke writes to the current library Owner.
+Existing provider metadata returns the Owner; an active local space member is
+used only for metadata discovery, never as the grant actor. Owner metadata is
+resolved once per library/fill attempt (paged exit catalogs already include it),
+not once per Bot. A retry resolves it again, so a transferred library does not
+keep using its creator or the policy setter. No Owner login cookie is required.
+Service-caller authentication is outside this feature's approved scope; this
+adapter does not claim to authenticate a supplied staff number.
+No runtime permission change or new schema. ON/OFF emits no activity; actual
+Provider grant/revoke activity remains native. The common-config operator API is
+an operational escape hatch, not the product switch API and does not enqueue fill.
+
+Existing Bot HTTP entry points retain their original synchronous service calls;
+automatic authorization adds only transactional queue capture beneath them.
+Threadpool migration is outside this feature. The source INSERT still runs in
+that original request execution context; it is not an event-loop responsiveness
+guarantee. Remote grant work stays on the existing off-loop TaskWorker.
