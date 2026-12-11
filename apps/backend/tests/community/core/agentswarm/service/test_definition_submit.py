@@ -7,6 +7,7 @@ definitions. Provenance is written beside the catalog snapshot, never inside it.
 from __future__ import annotations
 
 import asyncio
+import uuid
 from contextlib import contextmanager
 
 import pytest
@@ -18,6 +19,9 @@ from agentclaw.community.core.agentswarm.config.settings import (
     AgentSwarmConfig, LlmConfig,
 )
 from agentclaw.community.core.agentswarm.domain import models as dm
+from agentclaw.community.core.agentswarm.domain.models import (
+    SPAWN_NAME_MAX_CHARS, SPAWN_NAME_SUFFIX_CHARS,
+)
 from agentclaw.community.core.agentswarm.repository import registry as om
 from agentclaw.community.core.agentswarm.repository.agent import AgentRepository
 from agentclaw.community.core.agentswarm.repository.agent_attempt import (
@@ -126,6 +130,25 @@ def _mk_definition(svc, *, name="reviewer", owner=ALICE, role="checks"):
     return svc.create_definition(
         tenant=TENANT, owner_id=owner, name=name, role=role,
         kind=dm.AgentKind.BOT, engine="openclaw",
+    )
+
+
+def _force_definition(svc, *, name: str, owner: str = ALICE):
+    """Store a definition without the create-time name check.
+
+    Only over-limit names need this: the guard is what the tests above prove, and
+    resolution must still refuse whatever reaches it.
+    """
+    return svc._definition_repo.create(
+        definition=dm.AgentDefinition(
+            definition_id=dm.AgentDefinitionId(uuid.uuid4().hex),
+            tenant=dm.TenantId(TENANT), owner_id=owner,
+            creator_id=owner, modifier_id=owner,
+            name=name, role="checks", instructions="", kind=dm.AgentKind.BOT,
+            model=None, engine="openclaw", bot_type="personal",
+            manifest_document="", manifest_digest="",
+            created_at=dm.EpochMillis(0), row_id=0,
+        ),
     )
 
 
@@ -308,6 +331,99 @@ def test_resolver_refuses_a_name_repeated_across_sources(db):
 
     with pytest.raises(ValueError, match="duplicate agent name"):
         svc._resolve_roster(req)
+
+
+def test_a_definition_name_that_could_not_spawn_is_refused_at_create(db):
+    """The name limit is stated where the name is chosen.
+
+    The roster path refuses a too-long name too, but a 422's message on the
+    public envelope is the bare reason phrase, so create is the only place the
+    caller is *told* the limit.
+    """
+    svc = _service(db)
+
+    with pytest.raises(ValueError, match="over the 115-character limit"):
+        svc.create_definition(
+            tenant=TENANT, owner_id=ALICE, name="a" * 116,
+            role="r", kind=dm.AgentKind.BOT, engine="openclaw",
+        )
+
+
+def test_the_longest_spawnable_name_is_accepted_at_create(db):
+    svc = _service(db)
+    d = svc.create_definition(
+        tenant=TENANT, owner_id=ALICE, name="a" * 115,
+        role="r", kind=dm.AgentKind.BOT, engine="openclaw",
+    )
+    assert len(d.name) == 115
+
+
+def test_update_refuses_a_name_that_could_not_spawn(db):
+    svc = _service(db)
+    d = _mk_definition(svc)
+
+    with pytest.raises(ValueError, match="over the 115-character limit"):
+        svc.update_definition(
+            definition_id=d.definition_id, tenant=TENANT, owner_id=ALICE,
+            expected_row_id=d.row_id, name="a" * 120, role="r",
+            kind=dm.AgentKind.BOT, engine="openclaw",
+        )
+
+
+def test_resolver_refuses_a_catalog_name_that_cannot_spawn(db):
+    """A name + the spawn suffix must fit the agent column.
+
+    A spawn is `{catalog_name}_{agent_id[:12]}` and the column holds 128
+    characters, so a 120-character definition name dies at INSERT — after the
+    run row exists, as a failed run reporting a raw MySQL error. It is refused
+    at submit instead.
+    """
+    svc = _service(db)
+    # Written straight through the repository: create_definition now refuses an
+    # over-limit name, and this case is about the *alias* path reaching
+    # resolution with a long name instead.
+    d = _force_definition(svc, name="a" * 120)
+
+    req = SubmitRunRequest(
+        tenant=TENANT, goal="g", owner_id=ALICE, identity_bot_id=IDENTITY,
+        agents=(), agent_refs=(AgentDefinitionRef(d.definition_id),),
+    )
+
+    with pytest.raises(ValueError, match="agent name too long"):
+        svc._resolve_roster(req)
+
+
+def test_resolver_accepts_the_longest_name_that_still_spawns(db):
+    """115 is the exact ceiling: 115 + 13 = 128, which the column holds."""
+    svc = _service(db)
+    d = _mk_definition(svc, name="a" * 115)
+
+    req = SubmitRunRequest(
+        tenant=TENANT, goal="g", owner_id=ALICE, identity_bot_id=IDENTITY,
+        agents=(), agent_refs=(AgentDefinitionRef(d.definition_id),),
+    )
+
+    roster = svc._resolve_roster(req)
+
+    assert len(roster.specs[0].name) == 115
+    assert len(roster.specs[0].name) + SPAWN_NAME_SUFFIX_CHARS == SPAWN_NAME_MAX_CHARS
+
+
+def test_the_refusal_names_the_actual_limit(db):
+    """The message must say what to type, not just that it failed."""
+    svc = _service(db)
+    d = _force_definition(svc, name="a" * 116)
+
+    req = SubmitRunRequest(
+        tenant=TENANT, goal="g", owner_id=ALICE, identity_bot_id=IDENTITY,
+        agents=(), agent_refs=(AgentDefinitionRef(d.definition_id),),
+    )
+    with pytest.raises(ValueError) as caught:
+        svc._resolve_roster(req)
+    message = str(caught.value)
+
+    assert "116 characters" in message
+    assert "115 characters" in message
 
 
 def test_resolved_bot_agent_inherits_the_runs_identity_source(db):
