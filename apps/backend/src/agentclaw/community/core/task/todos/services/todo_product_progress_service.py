@@ -379,7 +379,7 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             with actor_context_scope(context):
                 raw_rollouts = await self._product_profiles.query_collet_rollout(
                     todo.product_collet_id,
-                    False,
+                    True,
                 )
             runtime = parse_product_rollouts(raw_rollouts)
             selected_rollout = (

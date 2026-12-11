@@ -404,7 +404,7 @@ def test_service_exposes_all_plan_rollouts_and_expands_selected_one() -> None:
     ]
     assert progress.rollouts[0].selected is True
     assert progress.rollouts[1].is_focus is True
-    assert products.calls[-1]["stage_rollout_id"] == 2001
+    assert progress.stages[0].stage_rollout_id == 2001
 
 
 def test_adaptive_history_is_not_projected_as_plan_cards() -> None:
@@ -425,7 +425,14 @@ def test_adaptive_history_is_not_projected_as_plan_cards() -> None:
 
 
 def test_service_queries_current_rollout_and_only_the_current_stage_details() -> None:
-    service, _todos, _teams, products = _service()
+    products = RecordingProductProfiles()
+    projection = RecordingProjection()
+    service = TodoProductProgressService(
+        todos=_Todos(_todo()),
+        bot_teams=_BotTeams(),
+        product_profiles=products,
+        projection=projection,
+    )
 
     progress = asyncio_run(
         service.get_progress(todo_id="todo_1", actor_id="human_1", limit=25)
@@ -438,11 +445,11 @@ def test_service_queries_current_rollout_and_only_the_current_stage_details() ->
     assert progress.current_stage_code == "stage_1"
     assert [stage.code for stage in progress.stages] == ["stage_1", "stage_2"]
     assert progress.stages[0].status is TodoProgressStageStatus.IN_PROGRESS
-    assert progress.stages[0].attempt_count == 0
+    assert progress.stages[0].attempt_count == 2
     assert progress.stages[0].session_id == "session_1"
     assert [
         (call["op"], call["collet_id"], call["all_rollout"]) for call in products.calls
-    ] == [("query_collet_rollout", 22, False)]
+    ] == [("query_collet_rollout", 22, True)]
     assert {
         (call["op"], call["todo_id"], call["stage_rollout_id"])
         for call in projection.calls
