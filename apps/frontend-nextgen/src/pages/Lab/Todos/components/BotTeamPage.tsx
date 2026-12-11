@@ -193,7 +193,12 @@ export function BotTeamPage({ spaceId, currentUserId, bots, owners, onBack, onCh
               ? await saveBotTeam(editor.botTeamId, input)
               : await addBotTeam({ ...input, spaceId });
             notifySuccess(editor.botTeamId ? 'Bot 小队已更新并发布新版本' : 'Bot 小队已创建');
-            setEditor(botTeamEditorFromDetail(detail, 'view'));
+            if (editor.botTeamId) {
+              setEditor(botTeamEditorFromDetail(detail, 'view'));
+            } else {
+              // 新建成功后立即回到列表；失败路径不会进入这里，编辑内容仍留在原界面。
+              setEditor(null);
+            }
             await refresh();
             onChanged?.();
           } catch (cause) {
