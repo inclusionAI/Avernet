@@ -151,14 +151,17 @@ Selector ownership is an explicit complete source-prefix / route-prefix / suite
 registry in `tests/e2e/avernet_e2e/domain_registry.py`. It chooses only ready
 Simulator cases in the affected suites; `selected_suites` also reports registered
 legacy suites whose cases are still draft. It always reports the full ready
-service-api inventory. Shared response/runtime boundaries use seven reviewed
-representatives (Bot, Identity, files, Session, publication, collaboration, BaaS),
+service-api inventory. Shared response/runtime boundaries use eight reviewed
+representatives (Bot, Identity, legacy Identity, files, Session, publication,
+collaboration, BaaS),
 validated for existence, layer and readiness. Unknown app source paths use that
 app's representatives and appear in `unknown_mapping_paths`; they never silently
 waive testing or select the whole repository.
 
-Legacy Identity device journeys remain `simulator/draft` until target-profile
+`BACKEND-LEGACY-IDENTITY-004` is `simulator/ready` after target-profile
 execution. Bot personas use disposable Bots with API deletion and 404 readback.
+`BACKEND-LEGACY-IDENTITY-005` remains `simulator/draft` until its entity baseline
+is provisioned and verified.
 Entity default-device personas have no public DELETE; the draft journey requires
 dedicated never-delete `SIM_IDENTITY_STAFF_ID`, `SIM_IDENTITY_PROJ_ID` and
 `SIM_IDENTITY_TEAM_ID` baselines with pre-existing non-empty persona files, registers LIFO restoration

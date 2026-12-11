@@ -93,7 +93,7 @@ def test_entity_validation(legacy_signed_api, resource_registry, e2e_recorder):
     id="BACKEND-LEGACY-IDENTITY-004",
     suite="backend-legacy-identity",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /api/identity/{entity_type}/{entity_id}/bot/{bot_id}/{file_type}",
         "PUT /api/identity/{entity_type}/{entity_id}/bot/{bot_id}/{file_type}",

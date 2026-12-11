@@ -1,0 +1,90 @@
+"""Real source ownership regressions for ready Backend Simulator suites."""
+
+from pathlib import Path
+
+import pytest
+
+from avernet_e2e.discovery import scan_cases
+from avernet_e2e.domain_registry import COMMUNITY, DOMAINS, source_domain
+from avernet_e2e.selector import select_cases
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.mark.parametrize(
+    ("pattern", "domain"),
+    [
+        ("bots/*genome*.py", "genome"),
+        ("bots/*manifest*.py", "manifest"),
+        ("bots/*cli_tools.py", "cli_tools"),
+        ("bots/*acli_clis.py", "cli_tools"),
+        ("bots/caller_token_expiry.py", "caller_identity"),
+        ("bots/schemas_caller_instance.py", "caller_identity"),
+        ("bots/engine_*.py", "engine_runtime"),
+        ("bots/schemas_engine*.py", "engine_runtime"),
+        ("bots/router_runtime.py", "engine_runtime"),
+        ("bots/startup_script_support.py", "engine_runtime"),
+        ("bots/collaboration_repair.py", "collaboration_repair"),
+        ("evolution*.py", "evolution"),
+        ("service_publications/*.py", "publication"),
+    ],
+)
+def test_specialized_sources_override_generic_bots(pattern, domain):
+    paths = sorted((ROOT / COMMUNITY / "adapters/http/openapi_v1").glob(pattern))
+    assert paths, pattern
+    cases = scan_cases(ROOT)
+    expected = {
+        case.id
+        for case in cases
+        if case.state == "ready"
+        and case.layer == "simulator"
+        and case.suite in DOMAINS[domain][2]
+    }
+    for path in paths:
+        rel = path.relative_to(ROOT).as_posix()
+        assert source_domain(rel) == domain
+        selected = select_cases(ROOT, base_ref="origin/dev", paths=[rel])
+        assert set(selected["selected_cases"]) == expected
+        assert not selected["unknown_mapping_paths"]
+
+
+def test_registered_suites_match_real_decorators():
+    suites = {case.suite for case in scan_cases(ROOT)}
+    assert {s for _, _, names in DOMAINS.values() for s in names} <= suites
+
+
+def test_all_ready_backend_simulator_suites_have_reachable_source():
+    cases = scan_cases(ROOT)
+    ready = {
+        case.suite
+        for case in cases
+        if case.app == "backend" and case.state == "ready" and case.layer == "simulator"
+    }
+    reachable = set()
+    for domain, (prefixes, _, suites) in DOMAINS.items():
+        candidates = []
+        for prefix in prefixes:
+            path = ROOT / COMMUNITY / prefix
+            candidates.extend(path.rglob("*.py") if path.is_dir() else [path])
+        source = next(
+            (
+                p
+                for p in candidates
+                if p.is_file()
+                and p.suffix == ".py"
+                and source_domain(p.relative_to(ROOT).as_posix()) == domain
+            ),
+            None,
+        )
+        if source is None:
+            continue
+        selected = select_cases(
+            ROOT, base_ref="origin/dev", paths=[source.relative_to(ROOT).as_posix()]
+        )
+        by_id = {case.id: case for case in cases}
+        reachable.update(by_id[key].suite for key in selected["selected_cases"])
+        assert set(suites) <= set(selected["selected_suites"])
+        assert not selected["unknown_mapping_paths"]
+    assert not ready - reachable, (
+        f"Unreachable ready suites: {sorted(ready - reachable)}"
+    )

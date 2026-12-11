@@ -1,7 +1,7 @@
 """Explicit source/route ownership and reviewed Simulator representatives.
 
 Prefixes are complete paths, never bag-of-words matches. More specific owners
-win; suite names may be registered before their draft cases are implemented.
+win; suite names must match discovered cases exactly.
 """
 
 from __future__ import annotations
@@ -30,6 +30,8 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "adapters/http/openapi_v1/service_bot/",
             "adapters/http/openapi_v1/service_eval/",
             "adapters/http/openapi_v1/lifecycle/",
+            "adapters/http/openapi_v1/service_publications/",
+            "adapters/http/openapi_v1/containers/",
         ),
         (
             "/api/service-bot",
@@ -41,12 +43,15 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-service-editors",
             "backend-community-evaluation",
             "backend-evaluation-discovery",
-            "backend-legacy-publication",
-            "backend-legacy-evaluation",
         ),
     ),
     "forum": (
-        ("core/task/forum/", "adapters/http/forum/", "adapters/http/openapi_v1/forum/"),
+        (
+            "core/task/forum/",
+            "adapters/http/forum/",
+            "adapters/http/openapi_v1/forum/",
+            "adapters/http/openapi_v1/task/bbs/",
+        ),
         ("/api/forum", "/openapi/v1/forum"),
         (
             "backend-forum-topics",
@@ -90,6 +95,8 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "core/skillsets/",
             "adapters/http/skills/",
             "adapters/http/skillsets/",
+            "adapters/http/openapi_v1/skill_sets/",
+            "adapters/http/openapi_v1/spaces/skill_routes.py",
         ),
         ("/api/skills", "/api/skillsets"),
         (
@@ -108,7 +115,12 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
         ),
     ),
     "bots": (
-        ("core/bot/", "adapters/http/openapi_v1/bots/"),
+        (
+            "core/bot/",
+            "core/bot_management/",
+            "adapters/http/openapi_v1/bots/",
+            "adapters/http/openapi_v1/managed_bots/",
+        ),
         ("/api/bots", "/openapi/v1/bots"),
         (
             "backend-bot-lifecycle",
@@ -119,24 +131,194 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
         ),
     ),
     "sessions": (
-        ("core/session/", "adapters/http/openapi_v1/sessions/"),
+        (
+            "core/session/",
+            "core/session_resources/",
+            "adapters/http/openapi_v1/sessions/",
+            "adapters/http/openapi_v1/engine_runtime/sessions/",
+        ),
         ("/api/sessions",),
         ("backend-sessions", "backend-trace-discovery"),
     ),
     "resources": (
-        ("adapters/http/resources/", "core/services/resources.py"),
+        ("adapters/http/resources/", "core/resources/", "core/services/resources.py"),
         ("/api/resources",),
         ("backend-files", "backend-workspace-files"),
     ),
     "spaces": (
-        ("core/spaces/", "adapters/http/spaces/"),
+        ("core/spaces/", "adapters/http/spaces/", "adapters/http/openapi_v1/spaces/"),
         ("/api/spaces",),
         ("backend-spaces", "backend-space-requests"),
     ),
     "mcp": (
-        ("core/mcp/", "adapters/http/mcp/"),
+        ("core/mcp/", "adapters/http/mcp/", "adapters/http/openapi_v1/mcp/"),
         ("/api/mcp",),
         ("backend-mcp-catalog", "backend-mcp-activation", "backend-mcp-user-settings"),
+    ),
+    "genome": (
+        (
+            "adapters/http/openapi_v1/bots/genome.py",
+            "adapters/http/openapi_v1/bots/schemas_genome.py",
+            "adapters/http/openapi_v1/admission_genome_routes.py",
+            "adapters/http/openapi_v1/authorization_rules_genome.py",
+            "adapters/http/openapi_v1/errors_genome.py",
+            "core/bot_genome/",
+        ),
+        (),
+        ("backend-genome",),
+    ),
+    "evolution": (
+        (
+            "adapters/http/openapi_v1/evolution.py",
+            "adapters/http/openapi_v1/evolution_offline.py",
+            "adapters/http/openapi_v1/authorization_rules_evolution.py",
+            "core/evolution_bindings/",
+            "core/evolution_catalog/",
+            "core/evolution_runs/",
+        ),
+        (),
+        ("backend-evolution",),
+    ),
+    "manifest": (
+        (
+            "adapters/http/openapi_v1/bots/config_manifest.py",
+            "adapters/http/openapi_v1/bots/config_manifest_apply.py",
+            "adapters/http/openapi_v1/bots/config_manifest_export.py",
+            "adapters/http/openapi_v1/bots/config_manifest_support.py",
+            "adapters/http/openapi_v1/bots/create_with_manifest.py",
+            "adapters/http/openapi_v1/bots/schemas_config_manifest_apply.py",
+            "adapters/http/openapi_v1/bots/schemas_create_with_manifest.py",
+            "adapters/http/openapi_v1/bots/schemas_manifest_discovery.py",
+            "core/bot_config_manifest/",
+            "core/apply_engine/",
+        ),
+        (),
+        ("backend-manifest",),
+    ),
+    "cli_tools": (
+        (
+            "adapters/http/openapi_v1/bots/cli_tools.py",
+            "adapters/http/openapi_v1/bots/schemas_cli_tools.py",
+            "adapters/http/openapi_v1/bots/acli_clis.py",
+            "adapters/http/openapi_v1/bots/schemas_acli_clis.py",
+            "core/acli_clis/",
+            "adapters/http/openapi_v1/market/",
+        ),
+        (),
+        (
+            "backend-cli-tool-delivery",
+            "backend-market-cli",
+        ),
+    ),
+    "caller_identity": (
+        (
+            "adapters/http/openapi_v1/bots/caller_token_expiry.py",
+            "adapters/http/openapi_v1/bots/schemas_caller_instance.py",
+            "core/caller_identity/",
+            "adapters/http/openapi_v1/caller_identity/",
+        ),
+        (),
+        ("backend-caller-identity",),
+    ),
+    "engine_runtime": (
+        (
+            "adapters/http/openapi_v1/bots/engine_config.py",
+            "adapters/http/openapi_v1/bots/engine_version.py",
+            "adapters/http/openapi_v1/bots/schemas_engine_version.py",
+            "adapters/http/openapi_v1/bots/router_runtime.py",
+            "adapters/http/openapi_v1/bots/startup_script_support.py",
+            "core/engine_runtime/",
+            "adapters/http/openapi_v1/engine_runtime/",
+        ),
+        (),
+        ("backend-engine",),
+    ),
+    "collaboration_repair": (
+        (
+            "adapters/http/openapi_v1/bots/collaboration_repair.py",
+            "adapters/http/openapi_v1/errors_collaboration_repair.py",
+            "adapters/http/openapi_v1/schemas_collaboration_repair.py",
+        ),
+        (),
+        ("backend-task-grant-reconciliation",),
+    ),
+    "app_grants": (
+        (
+            "adapters/http/openapi_v1/authorized_apps/",
+            "core/bot_app_grant/",
+        ),
+        (),
+        ("backend-app-grants",),
+    ),
+    "teams": (
+        (
+            "adapters/http/openapi_v1/task/todos/bot_team_router.py",
+            "adapters/http/openapi_v1/task/todos/bot_team_schemas.py",
+        ),
+        (),
+        ("backend-bot-team-revisions",),
+    ),
+    "channels": (
+        (
+            "adapters/http/openapi_v1/channels/",
+            "core/channel/",
+        ),
+        (),
+        ("backend-channel-configuration",),
+    ),
+    "coding": (
+        ("adapters/http/openapi_v1/aicoding/",),
+        (),
+        ("backend-coding-work-items",),
+    ),
+    "dormant": (
+        ("adapters/http/openapi_v1/local/",),
+        (),
+        ("backend-dormant",),
+    ),
+    "editors": (
+        (
+            "adapters/http/openapi_v1/editors/",
+            "core/work_orders/",
+            "adapters/http/openapi_v1/work_orders/",
+        ),
+        (),
+        (
+            "backend-editors",
+            "backend-editor-requests",
+            "backend-work-order-inbox",
+        ),
+    ),
+    "experts": (
+        ("adapters/http/openapi_v1/experts/",),
+        (),
+        ("backend-expert-catalog",),
+    ),
+    "harness": (
+        ("adapters/http/openapi_v1/harness/",),
+        (),
+        ("backend-harness",),
+    ),
+    "hosting": (
+        ("adapters/http/openapi_v1/dws_hosting/",),
+        (),
+        ("backend-hosting-eligibility",),
+    ),
+    "public_catalog": (
+        ("adapters/http/openapi_v1/bot_public/",),
+        (),
+        ("backend-public-bot-catalog",),
+    ),
+    "routines": (
+        (
+            "adapters/http/openapi_v1/routines/",
+            "core/task/routines/",
+        ),
+        (),
+        (
+            "backend-routines",
+            "backend-routine-execution",
+        ),
     ),
 }
 
@@ -144,6 +326,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
 REPRESENTATIVES = {
     "bot": "BACKEND-BOT-001",
     "identity": "BACKEND-IDENTITY-001",
+    "legacy_identity": "BACKEND-LEGACY-IDENTITY-004",
     "files": "BACKEND-FILES-002",
     "session": "BACKEND-SESSION-001",
     "publication": "BACKEND-PUBLISH-006",

@@ -112,11 +112,12 @@ for Simulator cookie calls. Both return status plus the complete response payloa
 legacy `success`, `content`, `files`, `detail` and raw text are never unwrapped.
 Query spoofing stays separate from the authenticated actor. Set
 `SIM_LEGACY_BASE_URL` only when `/api` needs a frontend origin different from the
-OpenAPI gateway. Device file journeys in `e2e/legacy/test_identity.py` are draft
-until Simulator validation; local validation/authorization cases are service-api.
+OpenAPI gateway. `BACKEND-LEGACY-IDENTITY-004` is ready after Simulator
+validation; `005` remains draft pending a dedicated entity device baseline.
+Local validation/authorization cases are service-api.
 
 The explicit domain registry selects related OpenAPI and legacy suites. Shared
-response/runtime edits select seven ready Simulator representatives; unknown
+response/runtime edits select eight ready Simulator representatives; unknown
 source paths select app representatives and emit `unknown_mapping_paths`.
 Service-api still runs in full. See the
 [E2E standard](../../../docs/verify/e2e-standard.md#legacy-api-contracts-and-domain-selection)

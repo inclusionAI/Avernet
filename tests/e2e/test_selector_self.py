@@ -199,8 +199,7 @@ def test_explicit_domains(path, suites, excluded):
     selected = select_cases(ROOT, base_ref="origin/dev", paths=[COMMUNITY + path])
     by_id = {case.id: case for case in scan_cases(ROOT)}
     actual = {by_id[key].suite for key in selected["selected_cases"]}
-    # Legacy identity is draft until Simulator verification: not mandatory yet.
-    assert suites - {"backend-legacy-identity"} <= actual
+    assert suites <= actual
     assert suites <= set(selected["selected_suites"])
     assert not excluded & actual
     assert not selected["unknown_mapping_paths"]
