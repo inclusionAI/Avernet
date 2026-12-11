@@ -1,0 +1,30 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-version-logging.test.ts
+  s_228a5a9e49328d::t_50fdd701078d48 83
+  s_228a5a9e49328d::t_dcfd872d1c8e68 77-78
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/health.test.ts
+  s_228a5a9e49328d::t_af6a1584c2b3e0 187
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/internal-approval-card-recovery.test.ts
+  s_228a5a9e49328d::t_b56de82ab3f1e2 6
+  s_228a5a9e49328d::t_c3188192396c9f 17
+  s_228a5a9e49328d::t_349050d736be45 42
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/approval-workbench-mount.test.ts
+  s_228a5a9e49328d::t_e7eb0491f0c5d2 60
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/abnormal-runs-logging.test.ts
+  s_228a5a9e49328d::t_3edd0ae5ab55fc 91-92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4f0c73af68d0ba78e76c26b6380aae523c06fbbf",
+  "prompts": {},
+  "sessions": {
+    "s_228a5a9e49328d": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "d2a5fff9-226a-4676-ab53-91a93042cc9b",
+        "model": "codefuse_official_channel/GLM-5.3:glink_domestic"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
