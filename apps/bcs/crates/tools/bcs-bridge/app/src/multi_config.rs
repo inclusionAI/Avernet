@@ -93,8 +93,12 @@ pub(crate) fn load_document(document: &Document, path: &Path, credentials: &dyn 
                 Ok(settings)
             }).collect::<anyhow::Result<Vec<_>>>()?;
         let token = if group.get("mode").and_then(toml::Value::as_str) == Some("plugin") { None }
-            else { Some(credentials.webhook_token(group.get("provider_id").and_then(toml::Value::as_str)
-                .context("Gateway configuration requires provider_id")?)?) };
+            else {
+                let provider = group.get("provider_id").and_then(toml::Value::as_str).context("Gateway configuration requires provider_id")?;
+                if group.get("a2a").and_then(|a| a.get("auth")).and_then(toml::Value::as_str) == Some("none") {
+                    credentials.optional_webhook_token(provider)?
+                } else { Some(credentials.webhook_token(provider)?) }
+            };
         let mut config = config::runtime(group, path, token.as_deref())?;
         config.cli_api_base_url = cli_api_base_url.clone();
         providers.push(LoadedProvider { config, registrations });
