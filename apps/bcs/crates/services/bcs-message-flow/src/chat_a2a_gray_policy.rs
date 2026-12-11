@@ -14,11 +14,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use async_trait::async_trait;
 use bcs_cache_api::{CachePlugin, CacheSetMode};
 use bcs_config_api::{
-    A2aGrayScene, CliChatA2aGrayBotsSnapshot, CliChatA2aGrayBotsSource, CliChatA2aGrayConfig,
-    CliChatA2aGrayMode, CliChatA2aGrayPolicyView, normalize_gray_bot_uuids,
+    A2aGrayScene, ChatA2aGrayBotsSnapshot, ChatA2aGrayBotsSource, ChatA2aGrayConfig,
+    ChatA2aGrayMode, ChatA2aGrayPolicyView, normalize_gray_bot_uuids,
 };
 use bcs_service_api::{
-    CallerContext, CliChatA2aGrayAdminService, CliChatA2aGrayPolicyPort, HumanActor, ServiceError,
+    CallerContext, ChatA2aGrayAdminService, ChatA2aGrayPolicyPort, HumanActor, ServiceError,
     ServiceResult,
 };
 use tokio::sync::{Mutex, RwLock};
@@ -29,21 +29,21 @@ const DEFAULT_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 struct CachedGrayBots {
     bot_set: HashSet<String>,
     bot_list: Vec<String>,
-    source: CliChatA2aGrayBotsSource,
+    source: ChatA2aGrayBotsSource,
     updated_by: Option<String>,
     updated_at_ms: Option<i64>,
     fetched_at: Option<Instant>,
 }
 
-/// `CachePlugin`-backed implementation of [`CliChatA2aGrayPolicyPort`].
+/// `CachePlugin`-backed implementation of [`ChatA2aGrayPolicyPort`].
 #[derive(Clone)]
-pub struct CacheCliChatA2aGrayPolicy {
+pub struct CacheChatA2aGrayPolicy {
     direct_a2a: Arc<ScenePolicy>,
     group: Arc<ScenePolicy>,
 }
 
 struct ScenePolicy {
-    mode: CliChatA2aGrayMode,
+    mode: ChatA2aGrayMode,
     default_bot_uuids: Vec<String>,
     cache: Arc<dyn CachePlugin>,
     cache_key: String,
@@ -52,9 +52,9 @@ struct ScenePolicy {
     refresh_lock: Mutex<()>,
 }
 
-impl CacheCliChatA2aGrayPolicy {
+impl CacheChatA2aGrayPolicy {
     pub fn new(
-        config: &CliChatA2aGrayConfig,
+        config: &ChatA2aGrayConfig,
         cache: Arc<dyn CachePlugin>,
         cache_key_prefix: &str,
         env: &str,
@@ -69,7 +69,7 @@ impl CacheCliChatA2aGrayPolicy {
     }
 
     pub fn with_refresh_interval(
-        config: &CliChatA2aGrayConfig,
+        config: &ChatA2aGrayConfig,
         cache: Arc<dyn CachePlugin>,
         cache_key_prefix: &str,
         env: &str,
@@ -106,7 +106,7 @@ impl CacheCliChatA2aGrayPolicy {
 
 impl ScenePolicy {
     fn new(
-        mode: CliChatA2aGrayMode,
+        mode: ChatA2aGrayMode,
         defaults: &[String],
         cache: Arc<dyn CachePlugin>,
         cache_key: String,
@@ -123,7 +123,7 @@ impl ScenePolicy {
             snapshot: RwLock::new(CachedGrayBots {
                 bot_set,
                 bot_list: default_bot_uuids,
-                source: CliChatA2aGrayBotsSource::Config,
+                source: ChatA2aGrayBotsSource::Config,
                 updated_by: None,
                 updated_at_ms: None,
                 fetched_at: None,
@@ -136,15 +136,15 @@ impl ScenePolicy {
         CachedGrayBots {
             bot_set: self.default_bot_uuids.iter().cloned().collect(),
             bot_list: self.default_bot_uuids.clone(),
-            source: CliChatA2aGrayBotsSource::Config,
+            source: ChatA2aGrayBotsSource::Config,
             updated_by: None,
             updated_at_ms: None,
             fetched_at: Some(fetched_at),
         }
     }
 
-    fn to_view(&self, cached: &CachedGrayBots) -> CliChatA2aGrayPolicyView {
-        CliChatA2aGrayPolicyView {
+    fn to_view(&self, cached: &CachedGrayBots) -> ChatA2aGrayPolicyView {
+        ChatA2aGrayPolicyView {
             mode: self.mode,
             bot_uuids: cached.bot_list.clone(),
             source: cached.source,
@@ -153,7 +153,7 @@ impl ScenePolicy {
         }
     }
 
-    async fn read_from_cache(&self) -> Result<Option<CliChatA2aGrayBotsSnapshot>, String> {
+    async fn read_from_cache(&self) -> Result<Option<ChatA2aGrayBotsSnapshot>, String> {
         let raw = self
             .cache
             .get_value(&self.cache_key)
@@ -162,7 +162,7 @@ impl ScenePolicy {
         let Some(bytes) = raw else {
             return Ok(None);
         };
-        let mut parsed: CliChatA2aGrayBotsSnapshot = serde_json::from_slice(&bytes)
+        let mut parsed: ChatA2aGrayBotsSnapshot = serde_json::from_slice(&bytes)
             .map_err(|err| format!("invalid cached gray bots json: {err}"))?;
         parsed.bot_uuids = normalize_gray_bot_uuids(parsed.bot_uuids);
         Ok(Some(parsed))
@@ -202,7 +202,7 @@ impl ScenePolicy {
     // Caller holds the per-scene refresh lock through cache I/O and local publication.
     async fn refresh_snapshot(&self) -> ServiceResult<()> {
         let stored = self.read_from_cache().await.map_err(|error| {
-            ServiceError::InternalError(format!("cli_chat_a2a_gray cache read failed: {error}"))
+            ServiceError::InternalError(format!("chat_a2a_gray cache read failed: {error}"))
         })?;
         let now = Instant::now();
         *self.snapshot.write().await = match stored {
@@ -212,11 +212,11 @@ impl ScenePolicy {
         Ok(())
     }
 
-    fn cached_snapshot(snapshot: CliChatA2aGrayBotsSnapshot, now: Instant) -> CachedGrayBots {
+    fn cached_snapshot(snapshot: ChatA2aGrayBotsSnapshot, now: Instant) -> CachedGrayBots {
         CachedGrayBots {
             bot_set: snapshot.bot_uuids.iter().cloned().collect(),
             bot_list: snapshot.bot_uuids,
-            source: CliChatA2aGrayBotsSource::Cache,
+            source: ChatA2aGrayBotsSource::Cache,
             updated_by: Some(snapshot.updated_by),
             updated_at_ms: Some(snapshot.updated_at_ms),
             fetched_at: Some(now),
@@ -225,9 +225,9 @@ impl ScenePolicy {
 
     async fn matches_bot(&self, target_bot_id: &str) -> bool {
         match self.mode {
-            CliChatA2aGrayMode::Disable => false,
-            CliChatA2aGrayMode::All => true,
-            CliChatA2aGrayMode::Gray => {
+            ChatA2aGrayMode::Disable => false,
+            ChatA2aGrayMode::All => true,
+            ChatA2aGrayMode::Gray => {
                 let target = target_bot_id.trim();
                 if target.is_empty() {
                     return false;
@@ -238,7 +238,7 @@ impl ScenePolicy {
         }
     }
 
-    async fn get_policy(&self) -> ServiceResult<CliChatA2aGrayPolicyView> {
+    async fn get_policy(&self) -> ServiceResult<ChatA2aGrayPolicyView> {
         let _refresh_guard = self.refresh_lock.lock().await;
         self.refresh_snapshot().await?;
         let guard = self.snapshot.read().await;
@@ -249,21 +249,21 @@ impl ScenePolicy {
         &self,
         bot_uuids: Vec<String>,
         updated_by: String,
-    ) -> ServiceResult<CliChatA2aGrayPolicyView> {
-        let snapshot = CliChatA2aGrayBotsSnapshot {
+    ) -> ServiceResult<ChatA2aGrayPolicyView> {
+        let snapshot = ChatA2aGrayBotsSnapshot {
             bot_uuids: normalize_gray_bot_uuids(bot_uuids),
             updated_by: updated_by.clone(),
             updated_at_ms: now_ms_i64(),
         };
         let bytes = serde_json::to_vec(&snapshot).map_err(|err| {
-            ServiceError::InternalError(format!("serialize cli_chat_a2a_gray bots failed: {err}"))
+            ServiceError::InternalError(format!("serialize chat_a2a_gray bots failed: {err}"))
         })?;
         let _refresh_guard = self.refresh_lock.lock().await;
         self.cache
             .set_value(&self.cache_key, bytes, None, CacheSetMode::Upsert)
             .await
             .map_err(|err| {
-                ServiceError::InternalError(format!("cli_chat_a2a_gray cache write failed: {err}"))
+                ServiceError::InternalError(format!("chat_a2a_gray cache write failed: {err}"))
             })?;
         let mut guard = self.snapshot.write().await;
         *guard = Self::cached_snapshot(snapshot, Instant::now());
@@ -274,7 +274,7 @@ impl ScenePolicy {
             mode = self.mode.as_str(),
             bot_count = view.bot_uuids.len(),
             updated_by = %updated_by,
-            "cli_chat_a2a_gray bot allowlist updated in cache"
+            "chat_a2a_gray bot allowlist updated in cache"
         );
         Ok(view)
     }
@@ -282,10 +282,10 @@ impl ScenePolicy {
     async fn clear_gray_bots_override(
         &self,
         cleared_by: String,
-    ) -> ServiceResult<CliChatA2aGrayPolicyView> {
+    ) -> ServiceResult<ChatA2aGrayPolicyView> {
         let _refresh_guard = self.refresh_lock.lock().await;
         self.cache.delete(&self.cache_key).await.map_err(|err| {
-            ServiceError::InternalError(format!("cli_chat_a2a_gray cache delete failed: {err}"))
+            ServiceError::InternalError(format!("chat_a2a_gray cache delete failed: {err}"))
         })?;
         let mut guard = self.snapshot.write().await;
         *guard = self.fallback_snapshot(Instant::now());
@@ -296,7 +296,7 @@ impl ScenePolicy {
             mode = self.mode.as_str(),
             bot_count = view.bot_uuids.len(),
             cleared_by = %cleared_by,
-            "cli_chat_a2a_gray cache override cleared; reverted to config defaults"
+            "chat_a2a_gray cache override cleared; reverted to config defaults"
         );
         Ok(view)
     }
@@ -311,8 +311,8 @@ fn now_ms_i64() -> i64 {
 }
 
 #[async_trait]
-impl CliChatA2aGrayPolicyPort for CacheCliChatA2aGrayPolicy {
-    fn scene_mode(&self, scene: A2aGrayScene) -> CliChatA2aGrayMode {
+impl ChatA2aGrayPolicyPort for CacheChatA2aGrayPolicy {
+    fn scene_mode(&self, scene: A2aGrayScene) -> ChatA2aGrayMode {
         self.for_scene(scene).mode
     }
 
@@ -320,7 +320,7 @@ impl CliChatA2aGrayPolicyPort for CacheCliChatA2aGrayPolicy {
         self.for_scene(scene).matches_bot(target_bot_id).await
     }
 
-    async fn get_policy(&self, scene: A2aGrayScene) -> ServiceResult<CliChatA2aGrayPolicyView> {
+    async fn get_policy(&self, scene: A2aGrayScene) -> ServiceResult<ChatA2aGrayPolicyView> {
         self.for_scene(scene).get_policy().await
     }
 
@@ -329,7 +329,7 @@ impl CliChatA2aGrayPolicyPort for CacheCliChatA2aGrayPolicy {
         scene: A2aGrayScene,
         bot_uuids: Vec<String>,
         updated_by: String,
-    ) -> ServiceResult<CliChatA2aGrayPolicyView> {
+    ) -> ServiceResult<ChatA2aGrayPolicyView> {
         self.for_scene(scene).replace_gray_bots(bot_uuids, updated_by).await
     }
 
@@ -337,22 +337,22 @@ impl CliChatA2aGrayPolicyPort for CacheCliChatA2aGrayPolicy {
         &self,
         scene: A2aGrayScene,
         cleared_by: String,
-    ) -> ServiceResult<CliChatA2aGrayPolicyView> {
+    ) -> ServiceResult<ChatA2aGrayPolicyView> {
         self.for_scene(scene).clear_gray_bots_override(cleared_by).await
     }
 }
 
-/// Application-layer service wrapping [`CliChatA2aGrayPolicyPort`] for Human-only
+/// Application-layer service wrapping [`ChatA2aGrayPolicyPort`] for Human-only
 /// admin endpoints, keeping HTTP adapters decoupled from outbound cache ports.
 #[derive(Clone)]
-pub struct CliChatA2aGrayAdmin {
-    policy: Arc<dyn CliChatA2aGrayPolicyPort>,
+pub struct ChatA2aGrayAdmin {
+    policy: Arc<dyn ChatA2aGrayPolicyPort>,
     operator_staff_nos: BTreeSet<String>,
 }
 
-impl CliChatA2aGrayAdmin {
+impl ChatA2aGrayAdmin {
     pub fn new(
-        policy: Arc<dyn CliChatA2aGrayPolicyPort>,
+        policy: Arc<dyn ChatA2aGrayPolicyPort>,
         operator_staff_nos: BTreeSet<String>,
     ) -> Self {
         Self { policy, operator_staff_nos }
@@ -384,12 +384,12 @@ impl CliChatA2aGrayAdmin {
 }
 
 #[async_trait]
-impl CliChatA2aGrayAdminService for CliChatA2aGrayAdmin {
+impl ChatA2aGrayAdminService for ChatA2aGrayAdmin {
     async fn get_policy(
         &self,
         caller: CallerContext,
         scene: A2aGrayScene,
-    ) -> ServiceResult<CliChatA2aGrayPolicyView> {
+    ) -> ServiceResult<ChatA2aGrayPolicyView> {
         Self::require_human(&caller)?;
         self.policy.get_policy(scene).await
     }
@@ -399,7 +399,7 @@ impl CliChatA2aGrayAdminService for CliChatA2aGrayAdmin {
         caller: CallerContext,
         scene: A2aGrayScene,
         bot_uuids: Vec<String>,
-    ) -> ServiceResult<CliChatA2aGrayPolicyView> {
+    ) -> ServiceResult<ChatA2aGrayPolicyView> {
         let actor = self.require_operator(&caller)?;
         self.policy.replace_gray_bots(scene, bot_uuids, actor).await
     }
@@ -408,7 +408,7 @@ impl CliChatA2aGrayAdminService for CliChatA2aGrayAdmin {
         &self,
         caller: CallerContext,
         scene: A2aGrayScene,
-    ) -> ServiceResult<CliChatA2aGrayPolicyView> {
+    ) -> ServiceResult<ChatA2aGrayPolicyView> {
         let actor = self.require_operator(&caller)?;
         self.policy.clear_gray_bots_override(scene, actor).await
     }
@@ -422,9 +422,9 @@ mod tests {
     #[tokio::test]
     async fn disable_and_all_modes_ignore_bot_list() {
         let cache = Arc::new(InMemoryCachePlugin::new());
-        let disabled = CacheCliChatA2aGrayPolicy::new(
-            &CliChatA2aGrayConfig {
-                mode: CliChatA2aGrayMode::Disable,
+        let disabled = CacheChatA2aGrayPolicy::new(
+            &ChatA2aGrayConfig {
+                mode: ChatA2aGrayMode::Disable,
                 bot_uuids: vec!["bot-1".into()],
                 ..Default::default()
             },
@@ -434,9 +434,9 @@ mod tests {
         );
         assert!(!disabled.matches_bot("bot-1").await);
 
-        let all = CacheCliChatA2aGrayPolicy::new(
-            &CliChatA2aGrayConfig {
-                mode: CliChatA2aGrayMode::All,
+        let all = CacheChatA2aGrayPolicy::new(
+            &ChatA2aGrayConfig {
+                mode: ChatA2aGrayMode::All,
                 bot_uuids: vec![],
                 ..Default::default()
             },
@@ -451,19 +451,19 @@ mod tests {
     #[tokio::test]
     async fn gray_mode_uses_config_fallback_then_hot_updates_via_cache() {
         let cache = Arc::new(InMemoryCachePlugin::new());
-        let cfg = CliChatA2aGrayConfig {
-            mode: CliChatA2aGrayMode::Gray,
+        let cfg = ChatA2aGrayConfig {
+            mode: ChatA2aGrayMode::Gray,
             bot_uuids: vec!["bot-default".into()],
             ..Default::default()
         };
-        let pod_a = CacheCliChatA2aGrayPolicy::with_refresh_interval(
+        let pod_a = CacheChatA2aGrayPolicy::with_refresh_interval(
             &cfg,
             cache.clone(),
             "bcs:",
             "pre",
             Duration::from_millis(0),
         );
-        let pod_b = CacheCliChatA2aGrayPolicy::with_refresh_interval(
+        let pod_b = CacheChatA2aGrayPolicy::with_refresh_interval(
             &cfg,
             cache,
             "bcs:",
@@ -472,7 +472,7 @@ mod tests {
         );
 
         let initial = pod_a.get_policy(A2aGrayScene::DirectA2a).await.unwrap();
-        assert_eq!(initial.source, CliChatA2aGrayBotsSource::Config);
+        assert_eq!(initial.source, ChatA2aGrayBotsSource::Config);
         assert_eq!(initial.bot_uuids, vec!["bot-default"]);
         assert!(pod_a.matches_bot("bot-default").await);
         assert!(!pod_a.matches_bot("bot-hot").await);
@@ -485,7 +485,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(updated.source, CliChatA2aGrayBotsSource::Cache);
+        assert_eq!(updated.source, ChatA2aGrayBotsSource::Cache);
         assert_eq!(updated.bot_uuids, vec!["bot-hot"]);
         assert_eq!(updated.updated_by.as_deref(), Some("human_1001"));
 
@@ -497,7 +497,7 @@ mod tests {
             .clear_gray_bots_override(A2aGrayScene::DirectA2a, "human_1001".into())
             .await
             .unwrap();
-        assert_eq!(cleared.source, CliChatA2aGrayBotsSource::Config);
+        assert_eq!(cleared.source, ChatA2aGrayBotsSource::Config);
         assert_eq!(cleared.bot_uuids, vec!["bot-default"]);
         assert!(pod_b.matches_bot("bot-default").await);
         assert!(!pod_b.matches_bot("bot-hot").await);
@@ -512,16 +512,16 @@ mod tests {
             br#"{"bot_uuids":["legacy-hot"],"updated_by":"original","updated_at_ms":3}"#.to_vec(),
             None, CacheSetMode::Upsert,
         ).await.unwrap();
-        let config = CliChatA2aGrayConfig {
-            mode: CliChatA2aGrayMode::Gray,
+        let config = ChatA2aGrayConfig {
+            mode: ChatA2aGrayMode::Gray,
             bot_uuids: vec!["direct-default".into()],
-            group: bcs_config_api::CliChatA2aGraySceneConfig {
-                mode: CliChatA2aGrayMode::Gray,
+            group: bcs_config_api::ChatA2aGraySceneConfig {
+                mode: ChatA2aGrayMode::Gray,
                 bot_uuids: vec!["group-default".into()],
             },
             ..Default::default()
         };
-        let pod = || CacheCliChatA2aGrayPolicy::with_refresh_interval(
+        let pod = || CacheChatA2aGrayPolicy::with_refresh_interval(
             &config, cache.clone(), "bcs:", "pre", Duration::ZERO,
         );
         let (writer, reader) = (pod(), pod());
@@ -544,9 +544,9 @@ mod tests {
     #[tokio::test]
     async fn admin_service_enforces_human_caller() {
         let cache = Arc::new(InMemoryCachePlugin::new());
-        let policy = Arc::new(CacheCliChatA2aGrayPolicy::new(
-            &CliChatA2aGrayConfig {
-                mode: CliChatA2aGrayMode::Gray,
+        let policy = Arc::new(CacheChatA2aGrayPolicy::new(
+            &ChatA2aGrayConfig {
+                mode: ChatA2aGrayMode::Gray,
                 bot_uuids: vec![],
                 ..Default::default()
             },
@@ -554,8 +554,8 @@ mod tests {
             "bcs:",
             "pre",
         ));
-        let read_only = CliChatA2aGrayAdmin::new(policy.clone(), Default::default());
-        let admin = CliChatA2aGrayAdmin::new(policy, ["1001".to_owned()].into());
+        let read_only = ChatA2aGrayAdmin::new(policy.clone(), Default::default());
+        let admin = ChatA2aGrayAdmin::new(policy, ["1001".to_owned()].into());
 
         assert!(matches!(
             admin.get_policy(CallerContext::Public, A2aGrayScene::Group).await,

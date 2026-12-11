@@ -38,7 +38,7 @@ fn bearer_accepts_protojson_omitted_empty_scope_list() {
 
 #[test]
 fn resolved_sdk_target_with_credentials_cannot_cross_a_serde_boundary() {
-    use bcs_domain::provider::{BotDeliveryTarget, DirectChatA2aGrayTarget, RedactedToken};
+    use bcs_domain::provider::{BotDeliveryTarget, ChatA2aGrayTarget, RedactedToken};
 
     let target = BotDeliveryTarget::A2aSdk {
         bot_id: "bot".into(),
@@ -46,7 +46,7 @@ fn resolved_sdk_target_with_credentials_cannot_cross_a_serde_boundary() {
         provider_bot_ref: "recipient".into(),
         card_revision: 1,
         bearer: RedactedToken::new("fixture"),
-        target: DirectChatA2aGrayTarget {
+        target: ChatA2aGrayTarget {
             selected_url: "https://example.test/chat".into(),
             protocol_binding: "JSONRPC".into(),
             filtered_card_json: "{}".into(),

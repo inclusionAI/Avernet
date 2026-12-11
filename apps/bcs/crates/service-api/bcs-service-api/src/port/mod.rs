@@ -10,7 +10,7 @@ pub mod bot_terminal_observer;
 pub mod channel_binding_cleanup;
 pub mod channel_delivery;
 pub mod chat_run;
-pub mod cli_chat_a2a_gray;
+pub mod chat_a2a_gray;
 pub mod delivery;
 pub mod event_delivery;
 pub mod event_metrics;
@@ -60,9 +60,9 @@ pub use chat_run::{
     ActiveBotRunContext, BotRunContext, BotRunContextPort, BotRunScope, BotRunTransportOwner,
     ChatRunCleanupPort, ChatRunEventPort, ProviderRunTransport,
 };
-pub use cli_chat_a2a_gray::{
-    CliChatA2aGrayPolicyPort, DirectChatA2aGrayDispatchCommand,
-    DirectChatA2aGrayPort, DirectChatA2aGrayTarget,
+pub use chat_a2a_gray::{
+    ChatA2aGrayPolicyPort, ChatA2aGrayDispatchCommand,
+    ChatA2aGrayPort, ChatA2aGrayTarget,
 };
 pub use delivery::{
     BotAbortDeliveryCommand, BotAbortDeliveryResult, BotDeliveryCommand, BotDeliveryKind,

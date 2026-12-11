@@ -1,13 +1,13 @@
 //! Ports for scene-specific A2A rollout policy and SDK invocation.
 //!
 //! Public BCS owns target selection, policy, and message-flow orchestration;
-//! embedding binaries inject an implementation of [`DirectChatA2aGrayPort`]
+//! embedding binaries inject an implementation of [`ChatA2aGrayPort`]
 //! backed by their A2A HTTP client without adding private SDKs to public BCS.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use bcs_config_api::{A2aGrayScene, CliChatA2aGrayMode, CliChatA2aGrayPolicyView};
+use bcs_config_api::{A2aGrayScene, ChatA2aGrayMode, ChatA2aGrayPolicyView};
 
 use crate::{BotRunContextPort, ProviderEventIngestService, ServiceResult};
 
@@ -17,14 +17,14 @@ use crate::{BotRunContextPort, ProviderEventIngestService, ServiceResult};
 /// the `bot_uuid` allowlist is hot-updatable and stored in the shared cache
 /// with static TOML fallback.
 #[async_trait]
-pub trait CliChatA2aGrayPolicyPort: Send + Sync {
-    fn scene_mode(&self, scene: A2aGrayScene) -> CliChatA2aGrayMode;
+pub trait ChatA2aGrayPolicyPort: Send + Sync {
+    fn scene_mode(&self, scene: A2aGrayScene) -> ChatA2aGrayMode;
 
     /// Whether this scene should attempt A2A delivery to the recipient.
     async fn matches_scene(&self, scene: A2aGrayScene, target_bot_id: &str) -> bool;
 
     /// Compatibility accessors for direct chat callers.
-    fn mode(&self) -> CliChatA2aGrayMode {
+    fn mode(&self) -> ChatA2aGrayMode {
         self.scene_mode(A2aGrayScene::DirectA2a)
     }
 
@@ -33,7 +33,7 @@ pub trait CliChatA2aGrayPolicyPort: Send + Sync {
     }
 
     /// Read the authoritative policy view for admin inspection.
-    async fn get_policy(&self, scene: A2aGrayScene) -> ServiceResult<CliChatA2aGrayPolicyView>;
+    async fn get_policy(&self, scene: A2aGrayScene) -> ServiceResult<ChatA2aGrayPolicyView>;
 
     /// Replace the hot-updated gray `bot_uuid` list in the shared cache.
     async fn replace_gray_bots(
@@ -41,21 +41,21 @@ pub trait CliChatA2aGrayPolicyPort: Send + Sync {
         scene: A2aGrayScene,
         bot_uuids: Vec<String>,
         updated_by: String,
-    ) -> ServiceResult<CliChatA2aGrayPolicyView>;
+    ) -> ServiceResult<ChatA2aGrayPolicyView>;
 
     /// Clear the shared cache override so `bot_uuids` falls back to static config.
     async fn clear_gray_bots_override(
         &self,
         scene: A2aGrayScene,
         cleared_by: String,
-    ) -> ServiceResult<CliChatA2aGrayPolicyView>;
+    ) -> ServiceResult<ChatA2aGrayPolicyView>;
 }
 
-pub use bcs_domain::provider::DirectChatA2aGrayTarget;
+pub use bcs_domain::provider::ChatA2aGrayTarget;
 
-/// Command passed to [`DirectChatA2aGrayPort::dispatch`] once permission checks,
+/// Command passed to [`ChatA2aGrayPort::dispatch`] once permission checks,
 /// run creation, and outbound interceptors have all succeeded.
-pub struct DirectChatA2aGrayDispatchCommand {
+pub struct ChatA2aGrayDispatchCommand {
     pub run_id: String,
     pub session_key: String,
     pub from_bot_id: String,
@@ -72,7 +72,7 @@ pub struct DirectChatA2aGrayDispatchCommand {
     pub timeout_ms: Option<u64>,
     /// Absolute deadline of the registered run, an upper bound on the SDK call.
     pub deadline_ms: u64,
-    pub target: DirectChatA2aGrayTarget,
+    pub target: ChatA2aGrayTarget,
     pub event_sink: Arc<dyn ProviderEventIngestService>,
     /// Optional run-context port used to bind the A2A transport owner and
     /// seal terminal state on completion/error/cancellation.
@@ -81,7 +81,7 @@ pub struct DirectChatA2aGrayDispatchCommand {
 
 /// Pluggable SDK adapter for selected direct and group `chat.send` requests.
 #[async_trait]
-pub trait DirectChatA2aGrayPort: Send + Sync {
+pub trait ChatA2aGrayPort: Send + Sync {
     /// Bounded presence queries load only projected interfaces. Actual sends validate the complete Card.
     fn supports_chat_interfaces(&self, _interfaces: &serde_json::Value) -> bool { false }
 
@@ -91,11 +91,11 @@ pub trait DirectChatA2aGrayPort: Send + Sync {
     /// Returns `Err(reason)` when the card has no eligible interface (or is
     /// malformed), signaling the caller to log a warning and fall back to the
     /// legacy WebSocket / HTTP Provider path.
-    fn prepare_target(&self, agent_card_json: &str) -> Result<DirectChatA2aGrayTarget, String>;
+    fn prepare_target(&self, agent_card_json: &str) -> Result<ChatA2aGrayTarget, String>;
 
     /// Prepare only the configured pre-release streaming JSONRPC endpoint. The
     /// prepared Card must contain exactly that interface. Ordinary routing is ineligible.
-    fn prepare_test_target(&self, _agent_card_json: &str, _configured_url: &str) -> Result<DirectChatA2aGrayTarget, String> {
+    fn prepare_test_target(&self, _agent_card_json: &str, _configured_url: &str) -> Result<ChatA2aGrayTarget, String> {
         Err("scoped A2A test user unsupported".into())
     }
 
@@ -105,7 +105,7 @@ pub trait DirectChatA2aGrayPort: Send + Sync {
     /// delivered via `cmd.event_sink.ingest_provider_event(...)`, terminating
     /// with a `Final`, `Error`, or `Aborted` event (including synthesized error
     /// on unexpected stream EOF or timeout).
-    async fn dispatch(&self, cmd: DirectChatA2aGrayDispatchCommand) -> ServiceResult<()>;
+    async fn dispatch(&self, cmd: ChatA2aGrayDispatchCommand) -> ServiceResult<()>;
 
     /// Cancel only the matching live invocation, including after its run index expires.
     async fn cancel_scoped(&self, _run_id: &str, _scope: &crate::BotRunScope) -> bool {

@@ -18,6 +18,9 @@ pub trait AuthPlugin: Send + Sync {
         headers: &HeaderMap,
     ) -> Result<Option<AuthPrincipal>, AuthError>;
 
+    /// Opt in only for explicit Human login credentials this plugin verifies.
+    fn can_authenticate_human(&self, _headers: &HeaderMap) -> bool { false }
+
     /// Lower = higher priority.
     fn priority(&self) -> u8;
 
@@ -33,6 +36,27 @@ impl AuthPluginChain {
     pub fn new(mut plugins: Vec<Box<dyn AuthPlugin>>) -> Self {
         plugins.sort_by_key(|p| p.priority());
         Self { plugins }
+    }
+
+    /// Run only Human login sources. A Bot credential cannot shadow a Human session.
+    pub async fn authenticate_human(&self, headers: &HeaderMap) -> Result<Option<AuthPrincipal>, AuthError> {
+        let mut login = HeaderMap::new();
+        for name in ["cookie", "x-mock-user-id", "x-mock-nick-name"] {
+            for value in headers.get_all(name) {
+                login.append(name, value.clone());
+            }
+        }
+        for plugin in &self.plugins {
+            if plugin.can_authenticate_human(&login) {
+                if let Some(principal) = plugin.authenticate(&login).await? {
+                    if principal.bot_uuid.is_some() || principal.owner_id.is_some() {
+                        return Err(AuthError::Forbidden("Human identity required".into()));
+                    }
+                    return Ok(Some(principal));
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// Run the chain. First plugin to return `Some` wins. All `None` => anonymous.

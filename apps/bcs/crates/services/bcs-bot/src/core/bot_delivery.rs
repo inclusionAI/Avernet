@@ -410,7 +410,7 @@ impl BotCore {
         let mut result = HashMap::new();
         let (Some(cards), Some((policy, invoker))) = (&self.a2a_cards, &self.sdk_routing) else { return Ok(result); };
         use bcs_service_api::A2aGrayScene::{DirectA2a, Group};
-        if [DirectA2a, Group].iter().all(|scene| policy.scene_mode(*scene) == bcs_config_api::CliChatA2aGrayMode::Disable) {
+        if [DirectA2a, Group].iter().all(|scene| policy.scene_mode(*scene) == bcs_config_api::ChatA2aGrayMode::Disable) {
             return Ok(result);
         }
         for chunk in ids.chunks(256) {

@@ -8,22 +8,22 @@ use bcs_protocol::{BcsFrame, ChatSendParams};
 use bcs_service_api::{
     BotAbortDeliveryCommand, BotAbortDeliveryResult, BotDeliveryCommand, BotDeliveryKind,
     BotDeliveryPort, BotDeliveryResult, BotDeliveryTarget, BotRunContextPort, BotRunScope,
-    DirectChatA2aGrayDispatchCommand, DirectChatA2aGrayPort, ProviderEventIngestService,
+    ChatA2aGrayDispatchCommand, ChatA2aGrayPort, ProviderEventIngestService,
     ServiceError, ServiceResult,
 };
 
 #[derive(Clone)]
-pub struct CliChatA2aGrayDeliveryDecorator {
+pub struct ChatA2aGrayDeliveryDecorator {
     inner: Arc<dyn BotDeliveryPort>,
-    invoker: Arc<dyn DirectChatA2aGrayPort>,
+    invoker: Arc<dyn ChatA2aGrayPort>,
     bot_run_context: Option<Arc<dyn BotRunContextPort>>,
     event_ingest: Arc<OnceLock<Weak<dyn ProviderEventIngestService>>>,
 }
 
-impl CliChatA2aGrayDeliveryDecorator {
+impl ChatA2aGrayDeliveryDecorator {
     pub fn new(
         inner: Arc<dyn BotDeliveryPort>,
-        invoker: Arc<dyn DirectChatA2aGrayPort>,
+        invoker: Arc<dyn ChatA2aGrayPort>,
         bot_run_context: Option<Arc<dyn BotRunContextPort>>,
     ) -> Self {
         Self {
@@ -47,7 +47,7 @@ fn invalid(message: &str) -> ServiceError {
 }
 
 #[async_trait]
-impl BotDeliveryPort for CliChatA2aGrayDeliveryDecorator {
+impl BotDeliveryPort for ChatA2aGrayDeliveryDecorator {
     async fn is_available(&self, target: &BotDeliveryTarget) -> bool {
         if matches!(target, BotDeliveryTarget::A2aSdk { .. }) {
             return self.bot_run_context.is_some()
@@ -140,7 +140,7 @@ impl BotDeliveryPort for CliChatA2aGrayDeliveryDecorator {
             .and_then(Weak::upgrade)
             .ok_or_else(|| invalid("A2A event ingest unavailable"))?;
         self.invoker
-            .dispatch(DirectChatA2aGrayDispatchCommand {
+            .dispatch(ChatA2aGrayDispatchCommand {
                 run_id: cmd.run_id,
                 session_key: session,
                 from_bot_id: params

@@ -407,7 +407,7 @@ impl FakeRegistryService {
         BotDeliveryTarget::A2aSdk {
             bot_id: bot_id.into(), provider_id: "sdk-provider".into(), provider_bot_ref: bot_id.into(), card_revision: 1,
             bearer: RedactedToken::new(""),
-            target: bcs_service_api::DirectChatA2aGrayTarget {
+            target: bcs_service_api::ChatA2aGrayTarget {
                 selected_url: "https://gateway.example.test/a2a".into(), protocol_binding: "JSONRPC".into(),
                 filtered_card_json: "{}".into(),
             },

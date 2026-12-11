@@ -782,5 +782,5 @@ mod organization;
 
 #[path = "contract_a2a_chat/friend_admission.rs"]
 mod friend_admission;
-#[path = "contract_a2a_chat/cli_chat_a2a_gray.rs"]
-mod cli_chat_a2a_gray;
+#[path = "contract_a2a_chat/chat_a2a_gray.rs"]
+mod chat_a2a_gray;

@@ -2,36 +2,36 @@ use super::*;
 use bcs_db_api::{DbPlugin,DbStatement};
 use bcs_db_local::LocalSqliteDbPlugin;
 use bcs_bot_store::a2a::DbA2aBotStore;
-use bcs_service_api::{A2aGrayScene, BotRunTransportOwner, CliChatA2aGrayPolicyPort, DirectChatA2aGrayDispatchCommand, DirectChatA2aGrayPort, DirectChatA2aGrayTarget, ProviderCredentialRepoPort, ProviderRepoPort, ServiceResult};
-use bcs_config_api::{CliChatA2aGrayMode, CliChatA2aGrayPolicyView};
+use bcs_service_api::{A2aGrayScene, BotRunTransportOwner, ChatA2aGrayPolicyPort, ChatA2aGrayDispatchCommand, ChatA2aGrayPort, ChatA2aGrayTarget, ProviderCredentialRepoPort, ProviderRepoPort, ServiceResult};
+use bcs_config_api::{ChatA2aGrayMode, ChatA2aGrayPolicyView};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct GroupPolicy;
 #[async_trait::async_trait]
-impl CliChatA2aGrayPolicyPort for GroupPolicy {
-    fn scene_mode(&self, scene: A2aGrayScene) -> CliChatA2aGrayMode {
-        if scene == A2aGrayScene::Group { CliChatA2aGrayMode::All } else { CliChatA2aGrayMode::Disable }
+impl ChatA2aGrayPolicyPort for GroupPolicy {
+    fn scene_mode(&self, scene: A2aGrayScene) -> ChatA2aGrayMode {
+        if scene == A2aGrayScene::Group { ChatA2aGrayMode::All } else { ChatA2aGrayMode::Disable }
     }
-    async fn matches_scene(&self, scene: A2aGrayScene, _: &str) -> bool { self.scene_mode(scene) == CliChatA2aGrayMode::All }
-    async fn get_policy(&self, _: A2aGrayScene) -> ServiceResult<CliChatA2aGrayPolicyView> { unreachable!() }
-    async fn replace_gray_bots(&self, _: A2aGrayScene, _: Vec<String>, _: String) -> ServiceResult<CliChatA2aGrayPolicyView> { unreachable!() }
-    async fn clear_gray_bots_override(&self, _: A2aGrayScene, _: String) -> ServiceResult<CliChatA2aGrayPolicyView> { unreachable!() }
+    async fn matches_scene(&self, scene: A2aGrayScene, _: &str) -> bool { self.scene_mode(scene) == ChatA2aGrayMode::All }
+    async fn get_policy(&self, _: A2aGrayScene) -> ServiceResult<ChatA2aGrayPolicyView> { unreachable!() }
+    async fn replace_gray_bots(&self, _: A2aGrayScene, _: Vec<String>, _: String) -> ServiceResult<ChatA2aGrayPolicyView> { unreachable!() }
+    async fn clear_gray_bots_override(&self, _: A2aGrayScene, _: String) -> ServiceResult<ChatA2aGrayPolicyView> { unreachable!() }
 }
 
 #[derive(Default)]
 struct Sdk(AtomicUsize);
 #[async_trait::async_trait]
-impl DirectChatA2aGrayPort for Sdk {
-    fn prepare_target(&self, card: &str) -> Result<DirectChatA2aGrayTarget, String> {
+impl ChatA2aGrayPort for Sdk {
+    fn prepare_target(&self, card: &str) -> Result<ChatA2aGrayTarget, String> {
         self.0.fetch_add(1, Ordering::SeqCst);
         let card: serde_json::Value = serde_json::from_str(card).unwrap();
         let url = card["supportedInterfaces"][0]["url"].as_str().ok_or("missing interface")?;
-        Ok(DirectChatA2aGrayTarget { selected_url: url.into(), protocol_binding: "HTTP+JSON".into(), filtered_card_json: card.to_string() })
+        Ok(ChatA2aGrayTarget { selected_url: url.into(), protocol_binding: "HTTP+JSON".into(), filtered_card_json: card.to_string() })
     }
-    fn prepare_test_target(&self, card: &str, url: &str) -> Result<DirectChatA2aGrayTarget, String> {
-        Ok(DirectChatA2aGrayTarget { selected_url: url.into(), protocol_binding: "JSONRPC".into(), filtered_card_json: card.into() })
+    fn prepare_test_target(&self, card: &str, url: &str) -> Result<ChatA2aGrayTarget, String> {
+        Ok(ChatA2aGrayTarget { selected_url: url.into(), protocol_binding: "JSONRPC".into(), filtered_card_json: card.into() })
     }
-    async fn dispatch(&self, _: DirectChatA2aGrayDispatchCommand) -> ServiceResult<()> { unreachable!() }
+    async fn dispatch(&self, _: ChatA2aGrayDispatchCommand) -> ServiceResult<()> { unreachable!() }
 }
 
 use bcs_service_api::port::repo::a2a_bot::*;

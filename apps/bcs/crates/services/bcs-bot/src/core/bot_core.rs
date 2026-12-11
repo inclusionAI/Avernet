@@ -53,7 +53,7 @@ pub struct BotCore {
     pub(super) provider_bindings: Option<Arc<dyn ProviderBotBindingRepoPort>>,
     pub(super) bot_providers: Option<Arc<dyn BotProviderRepoPort>>,
     pub(super) a2a_cards: Option<Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aBotRepoPort>>,
-    sdk_routing: Option<(Arc<dyn bcs_service_api::CliChatA2aGrayPolicyPort>, Arc<dyn bcs_service_api::DirectChatA2aGrayPort>)>,
+    sdk_routing: Option<(Arc<dyn bcs_service_api::ChatA2aGrayPolicyPort>, Arc<dyn bcs_service_api::ChatA2aGrayPort>)>,
     test_user_route: Option<bcs_service_api::a2a_test_user::A2aTestUserConfig>,
     a2a_url_guard:bcs_route_security::OutboundUrlGuard,
     a2a_grpc_urls:Vec<String>,
@@ -125,7 +125,7 @@ impl BotCore {
         self.a2a_url_guard=guard;self.a2a_grpc_urls=grpc_urls;self
     }
 
-    pub fn with_sdk_routing(mut self, policy: Arc<dyn bcs_service_api::CliChatA2aGrayPolicyPort>, invoker: Option<Arc<dyn bcs_service_api::DirectChatA2aGrayPort>>) -> Self {
+    pub fn with_sdk_routing(mut self, policy: Arc<dyn bcs_service_api::ChatA2aGrayPolicyPort>, invoker: Option<Arc<dyn bcs_service_api::ChatA2aGrayPort>>) -> Self {
         self.sdk_routing = invoker.map(|invoker| (policy, invoker));
         self
     }

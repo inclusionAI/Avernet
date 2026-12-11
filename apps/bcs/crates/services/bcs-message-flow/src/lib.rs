@@ -1,7 +1,7 @@
 pub mod a2a_chat;
 pub mod bot_event;
-pub mod cli_chat_a2a_gray_delivery;
-pub mod cli_chat_a2a_gray_policy;
+pub mod chat_a2a_gray_delivery;
+pub mod chat_a2a_gray_policy;
 pub mod group_flow;
 pub mod group_fusion;
 pub mod group_history;
@@ -109,8 +109,8 @@ pub(crate) async fn update_group_status(
 }
 
 pub use a2a_chat::A2aChat;
-pub use cli_chat_a2a_gray_delivery::CliChatA2aGrayDeliveryDecorator;
-pub use cli_chat_a2a_gray_policy::{CacheCliChatA2aGrayPolicy, CliChatA2aGrayAdmin};
+pub use chat_a2a_gray_delivery::ChatA2aGrayDeliveryDecorator;
+pub use chat_a2a_gray_policy::{CacheChatA2aGrayPolicy, ChatA2aGrayAdmin};
 pub use group_flow::BcsMessageFlow;
 pub use group_fusion::BcsGroupFusion;
 pub use group_history::BcsGroupMessageHistory;

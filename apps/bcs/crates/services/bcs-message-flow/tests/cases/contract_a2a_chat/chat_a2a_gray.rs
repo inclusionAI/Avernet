@@ -1,10 +1,10 @@
 use std::sync::{Arc, Mutex as StdMutex};
 
 use async_trait::async_trait;
-use bcs_message_flow::CliChatA2aGrayDeliveryDecorator;
+use bcs_message_flow::ChatA2aGrayDeliveryDecorator;
 use bcs_service_api::{
-    A2aChatService, BotEventOutcome, A2aGrayScene, DirectChatA2aGrayDispatchCommand,
-    DirectChatA2aGrayPort, DirectChatA2aGrayTarget, ProviderEventIngestCommand,
+    A2aChatService, BotEventOutcome, A2aGrayScene, ChatA2aGrayDispatchCommand,
+    ChatA2aGrayPort, ChatA2aGrayTarget, ProviderEventIngestCommand,
     ProviderEventIngestService, ServiceError, ServiceResult,
 };
 use serde_json::{Value, json};
@@ -21,8 +21,8 @@ struct FakeA2aGrayInvoker {
 }
 
 #[async_trait]
-impl DirectChatA2aGrayPort for FakeA2aGrayInvoker {
-    fn prepare_target(&self, agent_card_json: &str) -> Result<DirectChatA2aGrayTarget, String> {
+impl ChatA2aGrayPort for FakeA2aGrayInvoker {
+    fn prepare_target(&self, agent_card_json: &str) -> Result<ChatA2aGrayTarget, String> {
         if let Some(reason) = &self.reject_reason {
             return Err(reason.clone());
         }
@@ -34,14 +34,14 @@ impl DirectChatA2aGrayPort for FakeA2aGrayInvoker {
         if !url.starts_with("https://gateway.example.test") {
             return Err("no_bcn_http_interface".to_string());
         }
-        Ok(DirectChatA2aGrayTarget {
+        Ok(ChatA2aGrayTarget {
             selected_url: url.to_string(),
             protocol_binding: "JSONRPC".to_string(),
             filtered_card_json: agent_card_json.to_string(),
         })
     }
 
-    async fn dispatch(&self, cmd: DirectChatA2aGrayDispatchCommand) -> ServiceResult<()> {
+    async fn dispatch(&self, cmd: ChatA2aGrayDispatchCommand) -> ServiceResult<()> {
         assert_eq!(cmd.text_parts, ["hello"]);
         assert_eq!(cmd.to_bot_tags, ["release", "release", "beta"]);
         assert!(cmd.group_id.is_empty());
@@ -104,7 +104,7 @@ async fn cli_chat_hitting_gray_routes_to_a2a_even_when_ws_disconnected_and_cance
     let invoker = Arc::new(FakeA2aGrayInvoker::default());
     let ingest: Arc<dyn ProviderEventIngestService> = Arc::new(NoopIngest);
     let contexts = Arc::new(bcs_message_flow::MemoryBotRunContextStore::new());
-    let decorator = Arc::new(CliChatA2aGrayDeliveryDecorator::new(
+    let decorator = Arc::new(ChatA2aGrayDeliveryDecorator::new(
         inner_delivery.clone(),
         invoker.clone(),
         Some(contexts.clone()),
@@ -185,7 +185,7 @@ async fn non_cli_client_never_hits_a2a_gray_and_auth_runs_before_gray() {
     let inner_delivery = Arc::new(RecordingDelivery::new(true));
     let invoker = Arc::new(FakeA2aGrayInvoker::default());
     let ingest: Arc<dyn ProviderEventIngestService> = Arc::new(NoopIngest);
-    let decorator = Arc::new(CliChatA2aGrayDeliveryDecorator::new(
+    let decorator = Arc::new(ChatA2aGrayDeliveryDecorator::new(
         inner_delivery.clone(),
         invoker.clone(),
         None,
@@ -220,7 +220,7 @@ async fn non_cli_client_never_hits_a2a_gray_and_auth_runs_before_gray() {
     // Non-bcs-cli client goes straight to legacy delivery even in `mode = all`
     let pub_inner = Arc::new(RecordingDelivery::new(true));
     let pub_invoker = Arc::new(FakeA2aGrayInvoker::default());
-    let pub_decorator = Arc::new(CliChatA2aGrayDeliveryDecorator::new(
+    let pub_decorator = Arc::new(ChatA2aGrayDeliveryDecorator::new(
         pub_inner.clone(),
         pub_invoker.clone(),
         None,
@@ -338,21 +338,21 @@ impl StreamingFakeA2aGrayInvoker {
 }
 
 #[async_trait]
-impl DirectChatA2aGrayPort for StreamingFakeA2aGrayInvoker {
-    fn prepare_target(&self, agent_card_json: &str) -> Result<DirectChatA2aGrayTarget, String> {
+impl ChatA2aGrayPort for StreamingFakeA2aGrayInvoker {
+    fn prepare_target(&self, agent_card_json: &str) -> Result<ChatA2aGrayTarget, String> {
         let value: Value = serde_json::from_str(agent_card_json).map_err(|e| e.to_string())?;
         let url = value
             .pointer("/supportedInterfaces/0/url")
             .and_then(Value::as_str)
             .ok_or_else(|| "no_bcn_http_interface".to_string())?;
-        Ok(DirectChatA2aGrayTarget {
+        Ok(ChatA2aGrayTarget {
             selected_url: url.to_string(),
             protocol_binding: "JSONRPC".to_string(),
             filtered_card_json: agent_card_json.to_string(),
         })
     }
 
-    async fn dispatch(&self, cmd: DirectChatA2aGrayDispatchCommand) -> ServiceResult<()> {
+    async fn dispatch(&self, cmd: ChatA2aGrayDispatchCommand) -> ServiceResult<()> {
         if cmd.bot_run_context.is_some() {
             self.saw_run_context
                 .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -455,7 +455,7 @@ impl DirectChatA2aGrayPort for StreamingFakeA2aGrayInvoker {
 }
 
 #[tokio::test]
-async fn cli_chat_a2a_gray_non_queued_end_to_end_flows_through_message_flow_to_chat_run_store() {
+async fn chat_a2a_gray_non_queued_end_to_end_flows_through_message_flow_to_chat_run_store() {
     for (emit_error, response_mode, expected_state, expected_text) in [
         (
             false,
@@ -479,7 +479,7 @@ async fn cli_chat_a2a_gray_non_queued_end_to_end_flows_through_message_flow_to_c
         let contexts = Arc::new(bcs_message_flow::MemoryBotRunContextStore::new());
         let invoker = Arc::new(StreamingFakeA2aGrayInvoker::new(emit_error));
         let inner_delivery = Arc::new(RecordingDelivery::new(false));
-        let decorator = Arc::new(CliChatA2aGrayDeliveryDecorator::new(
+        let decorator = Arc::new(ChatA2aGrayDeliveryDecorator::new(
             inner_delivery.clone(),
             invoker.clone(),
             Some(contexts.clone()),
@@ -572,7 +572,7 @@ async fn cli_chat_a2a_gray_non_queued_end_to_end_flows_through_message_flow_to_c
 }
 
 #[tokio::test]
-async fn cli_chat_a2a_gray_queued_mode_dispatches_via_runtime_and_guards_drain()
+async fn chat_a2a_gray_queued_mode_dispatches_via_runtime_and_guards_drain()
 {
     use bcs_domain::message_delivery::MessageDeliveryStatus;
     use bcs_message_flow::delivery_policy::LiveDeliveryPolicy;
@@ -617,7 +617,7 @@ async fn cli_chat_a2a_gray_queued_mode_dispatches_via_runtime_and_guards_drain()
     let inner_delivery = Arc::new(RecordingDelivery::new(false));
     let invoker = Arc::new(StreamingFakeA2aGrayInvoker::new(false));
     let contexts = Arc::new(bcs_message_flow::MemoryBotRunContextStore::new());
-    let decorator = Arc::new(CliChatA2aGrayDeliveryDecorator::new(
+    let decorator = Arc::new(ChatA2aGrayDeliveryDecorator::new(
         inner_delivery.clone(),
         invoker.clone(),
         Some(contexts.clone()),

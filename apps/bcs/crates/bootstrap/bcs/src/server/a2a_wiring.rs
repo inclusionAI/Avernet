@@ -63,7 +63,7 @@ pub(super) fn start_card_refresh(service: Arc<dyn A2aBotManagementService>) -> C
 pub(super) fn build_bot_core(
     repo:Arc<bcs_bot_store::PersistentBotRepo>,providers:&super::resource_builders::ProviderRepoBundle,
     db:Arc<dyn DbPlugin>,flavor:bcs_db_api::DbSqlFlavor,config:&crate::BcsConfig,guard:OutboundUrlGuard,
-    policy: Arc<dyn bcs_service_api::CliChatA2aGrayPolicyPort>, invoker: Option<Arc<dyn bcs_service_api::DirectChatA2aGrayPort>>,
+    policy: Arc<dyn bcs_service_api::ChatA2aGrayPolicyPort>, invoker: Option<Arc<dyn bcs_service_api::ChatA2aGrayPort>>,
     catalog_changes:Option<Arc<dyn bcs_service_api::port::CatalogChangePort>>,
 )->Arc<bcs_bot::BotCore> {
     Arc::new(bcs_bot::BotCore::with_provider_repos(repo,providers.provider_repo.clone(),

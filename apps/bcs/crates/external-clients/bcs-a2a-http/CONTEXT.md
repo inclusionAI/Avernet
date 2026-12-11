@@ -5,7 +5,7 @@ bindings for the distributed Connector. For group and CLI chat delivery, BotCore
 selects the target and the host-installed SDK adapter sends the request. The
 SDK receives the recipient's routing tags in request-level `metadata.to_bot_tags`.
 See the [BotCore routing contract](../../services/bcs-bot/CONTEXT.md#a2a-card-core)
-and the [scene rollout configuration](../../adapters/http/bcs-http/CONTEXT.md#cli-chat-a2a-gray-policy).
+and the [scene rollout configuration](../../adapters/http/bcs-http/CONTEXT.md#chat-a2a-gray-policy).
 
 The standard gRPC binding (`grpc_client`) uses the same pinned SDK models and
 protobuf conversion library. Composition supplies a policy-checked channel and

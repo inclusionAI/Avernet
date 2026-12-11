@@ -222,27 +222,28 @@ still validate the optional string fields `from_actor`, `actor_kind`, `message`
 and the unsigned `page`/`page_size` query parameters; these fields do not
 select the legacy caller or enable pagination.
 
-## CLI chat A2A gray policy
+## Chat A2A gray policy
 
-`GET /admin/cli-chat-a2a-gray/{scene}/policy` returns the selected scene’s static
+`GET /admin/chat-a2a-gray/{scene}/policy` returns the selected scene’s static
 `mode`, active `bot_uuids`, and `source`. A cached override also includes
 `updated_by` and `updated_at_ms`. The scene is `direct_a2a` or `group`.
 Authenticated Humans can inspect either policy. `PUT` and `DELETE` on
-`/admin/cli-chat-a2a-gray/{scene}/bots` require the authenticated staff number
-in `[cli_chat_a2a_gray].operator_staff_nos`. An empty or omitted list makes both
-policies read-only. These routes ignore service-key headers.
+`/admin/chat-a2a-gray/{scene}/bots` require the authenticated staff number
+in `[chat_a2a_gray].operator_staff_nos`. An empty or omitted list makes both
+policies read-only. These routes authenticate the Human login independently of any accompanying machine credentials.
 
 Each scene has an independent `disable`, `gray`, or `all` mode in static
-configuration. Configure `[cli_chat_a2a_gray.direct_a2a]` and
-`[cli_chat_a2a_gray.group]` with `mode` and a fallback `bot_uuids` array.
+configuration. Configure `[chat_a2a_gray.direct_a2a]` and
+`[chat_a2a_gray.group]` with `mode` and a fallback `bot_uuids` array.
 If the `direct_a2a` table is present it supplies both fields. Otherwise the
-flat `mode` and `bot_uuids` in `[cli_chat_a2a_gray]` continue to govern direct
+flat `mode` and `bot_uuids` in `[chat_a2a_gray]` continue to govern direct
 chat. An omitted `group` table defaults to `disable` and an empty list.
 
 `PUT` accepts `{"bot_uuids":["target-bot"]}` and replaces only the selected
 scene’s override. `DELETE` restores its static fallback. The original `/policy`
 and `/bots` endpoints under `/admin/cli-chat-a2a-gray` continue to address direct
-chat and use its existing cache key. Group uses a separate key. During a rolling
+chat and use its existing cache key. The old URL prefix also supports both scene paths.
+Existing `[cli_chat_a2a_gray]` config sections remain accepted. Group uses a separate cache key. During a rolling
 upgrade the scene-specific paths are served only by updated instances. Upgrade
 config readers before distributing new scene tables to instances sharing a config.
 

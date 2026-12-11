@@ -192,7 +192,7 @@ pub use onboard::{
     EnsureBotCommand, EnsureBotResult, OnboardActorIdentity,
 };
 pub use application::{
-    CliChatA2aGrayAdminService,
+    ChatA2aGrayAdminService,
     DeleteProviderBotCommand, DeleteProviderBotOutcome,
     ProviderBotEventCommand, ProviderBotEventCredential,
     ProviderBotEventError, ProviderBotEventOutcome, ProviderBotEventService,
@@ -225,11 +225,11 @@ pub use port::{
     CompositeBotTerminalObserver, ProviderRunTransport, ProviderTransportPreference,
     NoopBotTerminalObserver, NoopBotCatalogCleanupPort, NoopChannelBindingCleanupPort,
     ChatRunCleanupPort,
-    ChatRunEventPort, ChatRunMetricCount, CliChatA2aGrayPolicyPort, DeliveryBlockContext,
+    ChatRunEventPort, ChatRunMetricCount, ChatA2aGrayPolicyPort, DeliveryBlockContext,
     DeliveryBlockReason, DeliveryBlockSurface, DeliveryMetricKind, DeliveryMetricTarget,
     DeliveryPolicyBlockInstrumentationHook,
-    DirectChatA2aGrayDispatchCommand, DirectChatA2aGrayPort,
-    DirectChatA2aGrayTarget, DirectChatClientKind, DirectChatRunEvent,
+    ChatA2aGrayDispatchCommand, ChatA2aGrayPort,
+    ChatA2aGrayTarget, DirectChatClientKind, DirectChatRunEvent,
     DirectChatRunLifecycleHook, DirectChatRunReason, DirectChatRunSnapshotPort, DirectChatRunState,
     StateMachineLoopInstrumentationHook, StateMachineLoopMetric, StateMachineLoopOutcome,
     StateMachineLoopCompileRejection,

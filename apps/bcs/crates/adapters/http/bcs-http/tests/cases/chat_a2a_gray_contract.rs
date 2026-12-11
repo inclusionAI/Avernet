@@ -7,26 +7,26 @@ use axum::{
 };
 use bcs_cache_local::InMemoryCachePlugin;
 use bcs_config_api::{
-    A2aGrayScene, CliChatA2aGrayBotsSource, CliChatA2aGrayConfig, CliChatA2aGrayMode,
-    CliChatA2aGrayPolicyView, CliChatA2aGraySceneConfig,
+    A2aGrayScene, ChatA2aGrayBotsSource, ChatA2aGrayConfig, ChatA2aGrayMode,
+    ChatA2aGrayPolicyView, ChatA2aGraySceneConfig,
 };
 use bcs_http::{
     router::build_router,
     service_key::{ApiKeyEntry, ApiKeyRegistry, sha256_hex},
     state::HttpAppState,
 };
-use bcs_service_api::CliChatA2aGrayPolicyPort;
-use bcs_message_flow::{CacheCliChatA2aGrayPolicy, CliChatA2aGrayAdmin};
+use bcs_service_api::ChatA2aGrayPolicyPort;
+use bcs_message_flow::{CacheChatA2aGrayPolicy, ChatA2aGrayAdmin};
 use bcs_services_container::Services;
 use tower::ServiceExt;
 
-fn test_policy() -> Arc<CacheCliChatA2aGrayPolicy> {
-    Arc::new(CacheCliChatA2aGrayPolicy::new(
-        &CliChatA2aGrayConfig {
-            mode: CliChatA2aGrayMode::Gray,
+fn test_policy() -> Arc<CacheChatA2aGrayPolicy> {
+    Arc::new(CacheChatA2aGrayPolicy::new(
+        &ChatA2aGrayConfig {
+            mode: ChatA2aGrayMode::Gray,
             bot_uuids: vec!["bot-default".into()],
-            group: CliChatA2aGraySceneConfig {
-                mode: CliChatA2aGrayMode::All,
+            group: ChatA2aGraySceneConfig {
+                mode: ChatA2aGrayMode::All,
                 bot_uuids: vec!["group-default".into()],
             },
             ..Default::default()
@@ -39,6 +39,9 @@ struct ContractAuth;
 
 #[async_trait]
 impl bcs_auth_api::AuthPlugin for ContractAuth {
+    fn can_authenticate_human(&self, headers: &axum::http::HeaderMap) -> bool {
+        headers.contains_key("Cookie")
+    }
     fn can_authenticate(&self, _: &axum::http::HeaderMap) -> bool {
         true
     }
@@ -71,12 +74,12 @@ impl bcs_auth_api::AuthPlugin for ContractAuth {
     }
 }
 
-fn router_with_policy(policy: Arc<CacheCliChatA2aGrayPolicy>) -> axum::Router {
-    let admin: Arc<dyn bcs_service_api::CliChatA2aGrayAdminService> =
-        Arc::new(CliChatA2aGrayAdmin::new(policy, ["operator".to_owned()].into()));
+fn router_with_policy(policy: Arc<CacheChatA2aGrayPolicy>) -> axum::Router {
+    let admin: Arc<dyn bcs_service_api::ChatA2aGrayAdminService> =
+        Arc::new(ChatA2aGrayAdmin::new(policy, ["operator".to_owned()].into()));
     build_router(
         HttpAppState::new(Services::noop())
-            .with_cli_chat_a2a_gray_admin(Some(admin))
+            .with_chat_a2a_gray_admin(Some(admin))
             .with_auth_chain(
                 Arc::new(bcs_auth_api::AuthPluginChain::new(vec![Box::new(
                     ContractAuth,
@@ -99,7 +102,7 @@ async fn invalid_scene_cannot_modify_the_legacy_direct_policy() {
         let resp = router_with_policy(policy.clone()).oneshot(
             Request::builder()
                 .method(method)
-                .uri("/admin/cli-chat-a2a-gray/unknown/bots")
+                .uri("/admin/chat-a2a-gray/unknown/bots")
                 .header("Cookie", "session=human-ok")
                 .header("Content-Type", "application/json")
                 .body(Body::from(r#"{"bot_uuids":[]}"#)).unwrap(),
@@ -116,14 +119,17 @@ async fn admin_endpoints_enforce_human_auth_and_update_only_gray_bots() {
     // Only the authenticated Human identity is relevant to these routes.
     for (headers, expected) in [
         (vec![], StatusCode::UNAUTHORIZED),
-        (vec![("Authorization", "Bearer bot-token")], StatusCode::FORBIDDEN),
+        (vec![("Authorization", "Bearer bot-token")], StatusCode::UNAUTHORIZED),
+        (vec![("X-BCS-Bot-Token", "unknown")], StatusCode::UNAUTHORIZED),
+        (vec![("Cookie", "session=viewer"), ("Authorization", "Bearer bot-token"),
+              ("X-BCS-Bot-Token", "other")], StatusCode::OK),
         (vec![("X-BCS-Service-Key", "service-key")], StatusCode::UNAUTHORIZED),
         (vec![("X-Service-Credential", "service-key")], StatusCode::UNAUTHORIZED),
         (vec![("X-BCS-Service-Key", "service-key"), ("Cookie", "session=viewer")], StatusCode::OK),
         (vec![("X-Service-Credential", "unrecognized"), ("Cookie", "session=viewer")], StatusCode::OK),
     ] {
         let mut req = Request::builder()
-            .uri("/admin/cli-chat-a2a-gray/policy")
+            .uri("/admin/chat-a2a-gray/policy")
             .method("GET");
         for (k, v) in &headers {
             req = req.header(*k, *v);
@@ -135,11 +141,16 @@ async fn admin_endpoints_enforce_human_auth_and_update_only_gray_bots() {
         assert_eq!(resp.status(), expected, "GET headers={headers:?}");
     }
 
+    let legacy = router_with_policy(policy.clone()).oneshot(Request::builder()
+        .uri("/admin/cli-chat-a2a-gray/policy").header("Cookie", "session=viewer")
+        .body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(legacy.status(), StatusCode::OK);
+
     // Human GET returns config fallback initially
     let resp = router_with_policy(policy.clone())
         .oneshot(
             Request::builder()
-                .uri("/admin/cli-chat-a2a-gray/policy")
+                .uri("/admin/chat-a2a-gray/policy")
                 .method("GET")
                 .header("Cookie", "session=human-ok")
                 .body(Body::empty())
@@ -148,17 +159,17 @@ async fn admin_endpoints_enforce_human_auth_and_update_only_gray_bots() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    let view: CliChatA2aGrayPolicyView =
+    let view: ChatA2aGrayPolicyView =
         serde_json::from_slice(&to_bytes(resp.into_body(), 10240).await.unwrap()).unwrap();
-    assert_eq!(view.mode, CliChatA2aGrayMode::Gray);
-    assert_eq!(view.source, CliChatA2aGrayBotsSource::Config);
+    assert_eq!(view.mode, ChatA2aGrayMode::Gray);
+    assert_eq!(view.source, ChatA2aGrayBotsSource::Config);
     assert_eq!(view.bot_uuids, vec!["bot-default"]);
 
     // Reject attempts to mutate global `mode` via PUT (deny_unknown_fields -> 422)
     let resp = router_with_policy(policy.clone())
         .oneshot(
             Request::builder()
-                .uri("/admin/cli-chat-a2a-gray/bots")
+                .uri("/admin/chat-a2a-gray/bots")
                 .method("PUT")
                 .header("Cookie", "session=human-ok")
                 .header("content-type", "application/json")
@@ -175,12 +186,14 @@ async fn admin_endpoints_enforce_human_auth_and_update_only_gray_bots() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
 
-    // Valid PUT replaces gray bot list in cache
+    // A valid Human login authorizes the write even with unrelated machine credentials.
     let resp = router_with_policy(policy.clone())
         .oneshot(
             Request::builder()
-                .uri("/admin/cli-chat-a2a-gray/bots")
+                .uri("/admin/chat-a2a-gray/bots")
                 .method("PUT")
+                .header("Authorization", "Bearer bot-token")
+                .header("X-BCS-Bot-Token", "other")
                 .header("Cookie", "session=human-ok")
                 .header("content-type", "application/json")
                 .body(Body::from(
@@ -194,21 +207,21 @@ async fn admin_endpoints_enforce_human_auth_and_update_only_gray_bots() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    let updated: CliChatA2aGrayPolicyView =
+    let updated: ChatA2aGrayPolicyView =
         serde_json::from_slice(&to_bytes(resp.into_body(), 10240).await.unwrap()).unwrap();
-    assert_eq!(updated.mode, CliChatA2aGrayMode::Gray);
-    assert_eq!(updated.source, CliChatA2aGrayBotsSource::Cache);
+    assert_eq!(updated.mode, ChatA2aGrayMode::Gray);
+    assert_eq!(updated.source, ChatA2aGrayBotsSource::Cache);
     assert_eq!(updated.bot_uuids, vec!["bot-1", "bot-2"]);
     assert_eq!(updated.updated_by.as_deref(), Some("human_operator"));
 
     let explicit = router_with_policy(policy.clone()).oneshot(
         Request::builder()
-            .uri("/admin/cli-chat-a2a-gray/direct_a2a/policy")
+            .uri("/admin/chat-a2a-gray/direct_a2a/policy")
             .header("Cookie", "session=viewer")
             .body(Body::empty()).unwrap(),
     ).await.unwrap();
     assert_eq!(explicit.status(), StatusCode::OK);
-    let explicit_view: CliChatA2aGrayPolicyView = serde_json::from_slice(
+    let explicit_view: ChatA2aGrayPolicyView = serde_json::from_slice(
         &to_bytes(explicit.into_body(), 10240).await.unwrap(),
     ).unwrap();
     assert_eq!(explicit_view, updated);
@@ -218,7 +231,7 @@ async fn admin_endpoints_enforce_human_auth_and_update_only_gray_bots() {
             .oneshot(
                 Request::builder()
                     .method(method)
-                    .uri("/admin/cli-chat-a2a-gray/bots")
+                    .uri("/admin/chat-a2a-gray/bots")
                     .header("Cookie", "session=viewer")
                     .header("content-type", "application/json")
                     .body(Body::from(r#"{"bot_uuids":[]}"#))
@@ -234,7 +247,7 @@ async fn admin_endpoints_enforce_human_auth_and_update_only_gray_bots() {
     let resp = router_with_policy(policy.clone())
         .oneshot(
             Request::builder()
-                .uri("/admin/cli-chat-a2a-gray/bots")
+                .uri("/admin/chat-a2a-gray/bots")
                 .method("DELETE")
                 .header("Cookie", "session=human-ok")
                 .body(Body::empty())
@@ -243,9 +256,9 @@ async fn admin_endpoints_enforce_human_auth_and_update_only_gray_bots() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    let reverted: CliChatA2aGrayPolicyView =
+    let reverted: ChatA2aGrayPolicyView =
         serde_json::from_slice(&to_bytes(resp.into_body(), 10240).await.unwrap()).unwrap();
-    assert_eq!(reverted.source, CliChatA2aGrayBotsSource::Config);
+    assert_eq!(reverted.source, ChatA2aGrayBotsSource::Config);
     assert_eq!(reverted.bot_uuids, vec!["bot-default"]);
 }
 
@@ -263,7 +276,7 @@ async fn group_admin_requests_use_the_group_policy_and_operator_allowlist() {
     ] {
         let resp = app.clone().oneshot(
             Request::builder().method(method)
-                .uri(format!("/admin/cli-chat-a2a-gray/group/{route}"))
+                .uri(format!("/admin/chat-a2a-gray/group/{route}"))
                 .header("Cookie", cookie)
                 .header("Content-Type", "application/json")
                 .body(Body::from(r#"{"bot_uuids":["group-hot"]}"#)).unwrap(),
@@ -271,16 +284,16 @@ async fn group_admin_requests_use_the_group_policy_and_operator_allowlist() {
         assert_eq!(resp.status(), expected, "{method} {cookie}");
         assert_eq!(policy.get_policy(A2aGrayScene::DirectA2a).await.unwrap(), direct);
         if expected == StatusCode::OK {
-            let view: CliChatA2aGrayPolicyView = serde_json::from_slice(
+            let view: ChatA2aGrayPolicyView = serde_json::from_slice(
                 &to_bytes(resp.into_body(), 10240).await.unwrap(),
             ).unwrap();
-            assert_eq!(view.mode, CliChatA2aGrayMode::All);
+            assert_eq!(view.mode, ChatA2aGrayMode::All);
             if method == "PUT" {
                 assert_eq!(view.bot_uuids, ["group-hot"]);
                 assert_eq!(view.updated_by.as_deref(), Some("human_operator"));
             } else {
                 assert_eq!(view.bot_uuids, ["group-default"]);
-                assert_eq!(view.source, CliChatA2aGrayBotsSource::Config);
+                assert_eq!(view.source, ChatA2aGrayBotsSource::Config);
             }
         }
     }

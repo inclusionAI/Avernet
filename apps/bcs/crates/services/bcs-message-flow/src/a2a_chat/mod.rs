@@ -23,7 +23,7 @@ use bcs_service_api::{
     ChatRunEventPort, ChatRunQueryCommand,
     ChatRunMetricCount, DeliveryBlockContext, DeliveryBlockReason,
     DeliveryBlockSurface, DeliveryMetricKind, DeliveryMetricTarget,
-    DirectChatA2aGrayPort,
+    ChatA2aGrayPort,
     DirectChatClientKind, DirectChatRunEvent,
     DirectChatRunLifecycleHook, DirectChatRunReason, DirectChatRunSnapshotPort,
     MetricsResult, OrganizationCoreService,
@@ -76,7 +76,7 @@ pub struct A2aChat {
     /// unwired instances fail closed at that judgment.
     bot_authority: Option<Arc<dyn bcs_service_api::port::bot_authority::BotAuthorityPort>>,
     /// Pluggable A2A gray invoker supplied by the composition root.
-    cli_chat_a2a_gray_invoker: Option<Arc<dyn DirectChatA2aGrayPort>>,
+    chat_a2a_gray_invoker: Option<Arc<dyn ChatA2aGrayPort>>,
 }
 
 impl A2aChat {
@@ -125,13 +125,13 @@ impl A2aChat {
             interceptors: Arc::new(bcs_service_api::interceptor::InterceptorChain::new()),
             organization: None,
             bot_authority: None,
-            cli_chat_a2a_gray_invoker: None,
+            chat_a2a_gray_invoker: None,
         }
     }
 
     /// Cancel an active SDK stream when its direct-chat run is cancelled.
-    pub fn with_a2a_sdk_invoker(mut self, invoker: Option<Arc<dyn DirectChatA2aGrayPort>>) -> Self {
-        self.cli_chat_a2a_gray_invoker = invoker;
+    pub fn with_a2a_sdk_invoker(mut self, invoker: Option<Arc<dyn ChatA2aGrayPort>>) -> Self {
+        self.chat_a2a_gray_invoker = invoker;
         self
     }
 
@@ -637,7 +637,7 @@ impl A2aChatService for A2aChat {
                 bot_id: record.bot_uuid.clone(),
                 session_id: record.session_key.clone(),
             };
-            let Some(invoker) = &self.cli_chat_a2a_gray_invoker else {
+            let Some(invoker) = &self.chat_a2a_gray_invoker else {
                 return Ok(run_status(&record, Some(false)));
             };
             if !invoker.cancel_scoped(run_id, &scope).await {

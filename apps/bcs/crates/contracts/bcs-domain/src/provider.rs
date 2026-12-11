@@ -283,7 +283,7 @@ impl std::fmt::Debug for RedactedToken {
 
 /// A Card restricted to the interfaces the installed SDK may use.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DirectChatA2aGrayTarget {
+pub struct ChatA2aGrayTarget {
     pub selected_url: String,
     pub protocol_binding: String,
     pub filtered_card_json: String,
@@ -302,7 +302,7 @@ pub enum BotDeliveryTarget {
         provider_bot_ref: String,
         card_revision: u64,
         bearer: RedactedToken,
-        target: DirectChatA2aGrayTarget,
+        target: ChatA2aGrayTarget,
     },
     /// Registered endpoint description for the distributed Connector.
     A2a {

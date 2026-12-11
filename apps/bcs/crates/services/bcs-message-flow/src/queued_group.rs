@@ -163,8 +163,8 @@ pub struct QueuedTransportContext {
     #[serde(default)]
     pub relay_route_headers: Option<Vec<(String, String)>>,
     /// True ONLY for queued `DirectA2a` `bcs-cli` rows routed via the A2A gray HTTP client.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub cli_chat_a2a_gray: bool,
+    #[serde(default, rename = "cli_chat_a2a_gray", skip_serializing_if = "is_false")]
+    pub chat_a2a_gray: bool,
 }
 
 pub struct QueuedGroupPreparation {
@@ -485,7 +485,7 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         if metadata.version != 1 {
             return Err(invalid("unsupported queue transport version"));
         }
-        let target = if metadata.cli_chat_a2a_gray {
+        let target = if metadata.chat_a2a_gray {
             // Rows written by the previous direct-only rollout recorded the fallback owner.
             let sdk = flow.registry.resolve_delivery_target_for_scene(&delivery.target_bot_id, Some(bcs_service_api::A2aGrayScene::DirectA2a)).await?;
             if !matches!(sdk, BotDeliveryTarget::A2aSdk { .. }) { return Err(invalid("original SDK run is unavailable")); }
@@ -500,7 +500,7 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         // scope/accepted alias rather than treating an expired index as proof
         // that the downstream work stopped.
         let downstream_run_id = metadata.downstream_run_id.unwrap_or_else(|| run_id.clone());
-        if metadata.cli_chat_a2a_gray {
+        if metadata.chat_a2a_gray {
             return Ok(bcs_service_api::BotAbortDeliveryCommand {
                 target,
                 command_id: String::new(),
@@ -956,7 +956,7 @@ async fn prepare_queued_group_bounded(
         task_timeout: false,
         downstream_session_key: request_session_key(&frame)
             .ok_or_else(|| invalid("queue send lacks downstream session key"))?,
-        cli_chat_a2a_gray: false,
+        chat_a2a_gray: false,
     };
     let mut transport_json = serde_json::to_value(transport).map_err(|_| invalid("queue transport metadata encoding failed"))?;
     transport_json["context_selection"] = serde_json::to_value(payload.selection).map_err(|_| invalid("queue selection encoding failed"))?;

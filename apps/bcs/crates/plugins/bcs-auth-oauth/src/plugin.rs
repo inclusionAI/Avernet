@@ -57,6 +57,10 @@ impl OAuthSessionPlugin {
 
 #[async_trait]
 impl AuthPlugin for OAuthSessionPlugin {
+    fn can_authenticate_human(&self, headers: &HeaderMap) -> bool {
+        self.can_authenticate(headers)
+    }
+
     fn can_authenticate(&self, headers: &HeaderMap) -> bool {
         extract_session_cookie(headers).is_some()
     }

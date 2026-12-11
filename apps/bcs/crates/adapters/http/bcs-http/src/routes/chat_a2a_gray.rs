@@ -32,52 +32,12 @@ async fn authenticate_human(
     headers: &HeaderMap,
     uri: &Uri,
 ) -> Result<HumanActor, StatusCode> {
-    if state.bot_uuid_from_headers(headers).await?.is_some() {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    if headers.contains_key("X-BCS-Bot-Token") {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    if let Some(token) = crate::headers::extract_bearer_token(headers) {
-        if state
-            .bot_runtime_token_resolver
-            .try_provider_admin(&token)
-            .await
-            .is_some()
-        {
-            return Err(StatusCode::FORBIDDEN);
-        }
-    }
     let user_id = if let Some(chain) = &state.auth_chain {
-        let principal = chain
-            .authenticate(headers)
-            .await
+        chain.authenticate_human(headers).await
             .map_err(|_| StatusCode::UNAUTHORIZED)?
-            .principal
-            .ok_or(StatusCode::UNAUTHORIZED)?;
-        if principal.bot_uuid.is_some()
-            || matches!(
-                principal.source_name.as_deref(),
-                Some("AgentPass" | "SessionToken")
-            )
-        {
-            return Err(StatusCode::FORBIDDEN);
-        }
-        if headers.contains_key("Authorization")
-            && principal.source_name.as_deref() == Some("Local")
-        {
-            return Err(StatusCode::UNAUTHORIZED);
-        }
-        principal.user_id
+            .and_then(|principal| principal.user_id)
     } else {
-        if headers.contains_key("Authorization") {
-            return Err(StatusCode::UNAUTHORIZED);
-        }
-        state
-            .user_identity
-            .extract(headers, uri)
-            .await
-            .and_then(|identity| identity.staff_no)
+        state.user_identity.extract(headers, uri).await.and_then(|identity| identity.staff_no)
     };
     let staff_no = user_id
         .filter(|id| !id.trim().is_empty())
@@ -95,7 +55,7 @@ fn map_error(error: ServiceError) -> Response {
         ServiceError::InvalidOperation { message, .. } => (StatusCode::BAD_REQUEST, message),
         _ => (
             StatusCode::SERVICE_UNAVAILABLE,
-            "cli_chat_a2a_gray policy unavailable".to_string(),
+            "chat_a2a_gray policy unavailable".to_string(),
         ),
     };
     (status, Json(serde_json::json!({ "error": message }))).into_response()
@@ -111,10 +71,10 @@ pub async fn get_policy(
         Ok(human) => human,
         Err(status) => return status.into_response(),
     };
-    let Some(admin) = &state.cli_chat_a2a_gray_admin else {
+    let Some(admin) = &state.chat_a2a_gray_admin else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({ "error": "cli_chat_a2a_gray policy is not configured" })),
+            Json(serde_json::json!({ "error": "chat_a2a_gray policy is not configured" })),
         )
             .into_response();
     };
@@ -139,7 +99,7 @@ pub async fn put_bots(
                 actor_id = "non_human_or_unauthenticated",
                 outcome = "authentication_denied",
                 status = status.as_u16(),
-                "cli_chat_a2a_gray bots update audited"
+                "chat_a2a_gray bots update audited"
             );
             return status.into_response();
         }
@@ -151,15 +111,15 @@ pub async fn put_bots(
                 scene = scene.as_str(),
                 actor_id = %human.actor_id,
                 outcome = "invalid_payload",
-                "cli_chat_a2a_gray bots update audited"
+                "chat_a2a_gray bots update audited"
             );
             return error.into_response();
         }
     };
-    let Some(admin) = &state.cli_chat_a2a_gray_admin else {
+    let Some(admin) = &state.chat_a2a_gray_admin else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({ "error": "cli_chat_a2a_gray policy is not configured" })),
+            Json(serde_json::json!({ "error": "chat_a2a_gray policy is not configured" })),
         )
             .into_response();
     };
@@ -175,7 +135,7 @@ pub async fn put_bots(
                 mode = view.mode.as_str(),
                 bot_count = view.bot_uuids.len(),
                 outcome = "updated",
-                "cli_chat_a2a_gray bots update audited"
+                "chat_a2a_gray bots update audited"
             );
             Json(view).into_response()
         }
@@ -197,15 +157,15 @@ pub async fn delete_bots(
                 actor_id = "non_human_or_unauthenticated",
                 outcome = "authentication_denied",
                 status = status.as_u16(),
-                "cli_chat_a2a_gray bots override delete audited"
+                "chat_a2a_gray bots override delete audited"
             );
             return status.into_response();
         }
     };
-    let Some(admin) = &state.cli_chat_a2a_gray_admin else {
+    let Some(admin) = &state.chat_a2a_gray_admin else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({ "error": "cli_chat_a2a_gray policy is not configured" })),
+            Json(serde_json::json!({ "error": "chat_a2a_gray policy is not configured" })),
         )
             .into_response();
     };
@@ -221,7 +181,7 @@ pub async fn delete_bots(
                 mode = view.mode.as_str(),
                 bot_count = view.bot_uuids.len(),
                 outcome = "cleared",
-                "cli_chat_a2a_gray bots override delete audited"
+                "chat_a2a_gray bots override delete audited"
             );
             Json(view).into_response()
         }

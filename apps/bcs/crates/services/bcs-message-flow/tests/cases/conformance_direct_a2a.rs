@@ -125,7 +125,7 @@ async fn test_user_dispatches_without_persisting_a_queue_row() {
         let target = BotDeliveryTarget::A2aSdk {
             bot_id: "bot-observer".into(), provider_id: "provider".into(), provider_bot_ref: "weather".into(),
             bearer: RedactedToken::new(""), card_revision: 1,
-            target: DirectChatA2aGrayTarget {
+            target: ChatA2aGrayTarget {
                 selected_url: "https://gateway.example.test/weather".into(),
                 protocol_binding: "JSONRPC".into(), filtered_card_json: "{}".into(),
             },

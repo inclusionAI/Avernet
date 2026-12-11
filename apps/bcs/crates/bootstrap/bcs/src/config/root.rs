@@ -397,8 +397,8 @@ pub struct BcsConfig {
 
     /// Rollout configuration for direct and group A2A delivery. Each mode is static,
     /// with runtime bot allowlist overrides in the shared cache.
-    #[serde(default)]
-    pub cli_chat_a2a_gray: bcs_config_api::CliChatA2aGrayConfig,
+    #[serde(default, alias = "cli_chat_a2a_gray")]
+    pub chat_a2a_gray: bcs_config_api::ChatA2aGrayConfig,
 }
 
 fn default_bind() -> String {
@@ -552,7 +552,7 @@ impl Default for BcsConfig {
             uplink: Default::default(),
             provider_stream_gray_enabled: default_provider_stream_gray_enabled(),
             provider_stream_gray_created_by: Vec::new(),
-            cli_chat_a2a_gray: bcs_config_api::CliChatA2aGrayConfig::default(),
+            chat_a2a_gray: bcs_config_api::ChatA2aGrayConfig::default(),
         }
     }
 }

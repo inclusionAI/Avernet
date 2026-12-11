@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 /// Controlled exclusively via configuration files (not mutable over HTTP).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum CliChatA2aGrayMode {
+pub enum ChatA2aGrayMode {
     /// Use the existing delivery path.
     #[default]
     Disable,
@@ -24,7 +24,7 @@ pub enum CliChatA2aGrayMode {
     All,
 }
 
-impl CliChatA2aGrayMode {
+impl ChatA2aGrayMode {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Disable => "disable",
@@ -54,18 +54,18 @@ impl A2aGrayScene {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct CliChatA2aGraySceneConfig {
-    pub mode: CliChatA2aGrayMode,
+pub struct ChatA2aGraySceneConfig {
+    pub mode: ChatA2aGrayMode,
     pub bot_uuids: Vec<String>,
 }
 
-/// Static configuration section `[cli_chat_a2a_gray]` in `bcs-config*.toml`.
+/// Static configuration section `[chat_a2a_gray]` in `bcs-config*.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct CliChatA2aGrayConfig {
+pub struct ChatA2aGrayConfig {
     /// Legacy direct rollout switch when `direct_a2a` is omitted.
     #[serde(default)]
-    pub mode: CliChatA2aGrayMode,
+    pub mode: ChatA2aGrayMode,
 
     /// Default target `bot_uuid` allowlist used when `mode = "gray"` and no
     /// runtime cache override is present.
@@ -74,11 +74,11 @@ pub struct CliChatA2aGrayConfig {
 
     /// The complete direct policy, superseding the legacy flat settings when present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub direct_a2a: Option<CliChatA2aGraySceneConfig>,
+    pub direct_a2a: Option<ChatA2aGraySceneConfig>,
 
     /// Group recipient rollout. Omission leaves group delivery disabled.
     #[serde(default)]
-    pub group: CliChatA2aGraySceneConfig,
+    pub group: ChatA2aGraySceneConfig,
 
     /// Authenticated staff numbers allowed to replace or clear the gray bot list.
     /// An empty set makes the policy read-only over HTTP.
@@ -86,8 +86,8 @@ pub struct CliChatA2aGrayConfig {
     pub operator_staff_nos: BTreeSet<String>,
 }
 
-impl CliChatA2aGrayConfig {
-    pub fn settings(&self, scene: A2aGrayScene) -> (CliChatA2aGrayMode, &[String]) {
+impl ChatA2aGrayConfig {
+    pub fn settings(&self, scene: A2aGrayScene) -> (ChatA2aGrayMode, &[String]) {
         let config = match scene {
             A2aGrayScene::DirectA2a => self.direct_a2a.as_ref(),
             A2aGrayScene::Group => Some(&self.group),
@@ -102,7 +102,7 @@ impl CliChatA2aGrayConfig {
 /// Where the active gray `bot_uuid` allowlist came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum CliChatA2aGrayBotsSource {
+pub enum ChatA2aGrayBotsSource {
     /// Loaded from the shared runtime cache (e.g. Redis-compatible cache).
     Cache,
     /// Fallback to the selected scene’s static TOML configuration.
@@ -111,7 +111,7 @@ pub enum CliChatA2aGrayBotsSource {
 
 /// Persisted payload written to the shared cache for hot-updated gray `bot_uuid` lists.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CliChatA2aGrayBotsSnapshot {
+pub struct ChatA2aGrayBotsSnapshot {
     pub bot_uuids: Vec<String>,
     pub updated_by: String,
     pub updated_at_ms: i64,
@@ -119,13 +119,13 @@ pub struct CliChatA2aGrayBotsSnapshot {
 
 /// Operator-facing view returned by the admin HTTP endpoint.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CliChatA2aGrayPolicyView {
+pub struct ChatA2aGrayPolicyView {
     /// Selected scene’s switch from config (read-only over HTTP).
-    pub mode: CliChatA2aGrayMode,
+    pub mode: ChatA2aGrayMode,
     /// Active gray `bot_uuid` allowlist (deduplicated, sorted).
     pub bot_uuids: Vec<String>,
     /// Source of `bot_uuids` (`cache` or `config`).
-    pub source: CliChatA2aGrayBotsSource,
+    pub source: ChatA2aGrayBotsSource,
     /// Actor that last updated the cache override, if `source == Cache`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_by: Option<String>,
@@ -152,27 +152,27 @@ mod tests {
 
     #[test]
     fn default_config_is_disabled_and_empty() {
-        let cfg = CliChatA2aGrayConfig::default();
-        assert_eq!(cfg.mode, CliChatA2aGrayMode::Disable);
+        let cfg = ChatA2aGrayConfig::default();
+        assert_eq!(cfg.mode, ChatA2aGrayMode::Disable);
         assert!(cfg.bot_uuids.is_empty());
     }
 
     #[test]
     fn deserializes_all_three_modes() {
-        let disable: CliChatA2aGrayConfig = toml::from_str(r#"mode = "disable""#).unwrap();
-        assert_eq!(disable.mode, CliChatA2aGrayMode::Disable);
-        let gray: CliChatA2aGrayConfig =
+        let disable: ChatA2aGrayConfig = toml::from_str(r#"mode = "disable""#).unwrap();
+        assert_eq!(disable.mode, ChatA2aGrayMode::Disable);
+        let gray: ChatA2aGrayConfig =
             toml::from_str("mode = \"gray\"\nbot_uuids = [\"bot-a\", \"bot-b\"]").unwrap();
-        assert_eq!(gray.mode, CliChatA2aGrayMode::Gray);
+        assert_eq!(gray.mode, ChatA2aGrayMode::Gray);
         assert_eq!(gray.bot_uuids, vec!["bot-a", "bot-b"]);
         assert!(gray.operator_staff_nos.is_empty());
-        let all: CliChatA2aGrayConfig = toml::from_str(r#"mode = "all""#).unwrap();
-        assert_eq!(all.mode, CliChatA2aGrayMode::All);
+        let all: ChatA2aGrayConfig = toml::from_str(r#"mode = "all""#).unwrap();
+        assert_eq!(all.mode, ChatA2aGrayMode::All);
     }
 
     #[test]
     fn nested_scene_tables_accept_independent_rollout_settings() {
-        let cfg = toml::from_str::<CliChatA2aGrayConfig>(r#"
+        let cfg = toml::from_str::<ChatA2aGrayConfig>(r#"
             mode = "disable"
             bot_uuids = ["legacy"]
             operator_staff_nos = ["00123"]
@@ -184,16 +184,16 @@ mod tests {
         "#).unwrap();
         assert!(cfg.operator_staff_nos.contains("00123"));
         let (direct_mode, direct_bots) = cfg.settings(A2aGrayScene::DirectA2a);
-        assert_eq!(direct_mode, CliChatA2aGrayMode::All);
+        assert_eq!(direct_mode, ChatA2aGrayMode::All);
         assert!(direct_bots.is_empty());
         let (group_mode, group_bots) = cfg.settings(A2aGrayScene::Group);
-        assert_eq!(group_mode, CliChatA2aGrayMode::Gray);
+        assert_eq!(group_mode, ChatA2aGrayMode::Gray);
         assert_eq!(group_bots, ["group-only"]);
     }
 
     #[test]
     fn operator_staff_numbers_preserve_leading_zeros() {
-        let cfg: CliChatA2aGrayConfig =
+        let cfg: ChatA2aGrayConfig =
             toml::from_str(r#"operator_staff_nos = ["00123"]"#).unwrap();
         assert!(cfg.operator_staff_nos.contains("00123"));
         assert!(!cfg.operator_staff_nos.contains("123"));
