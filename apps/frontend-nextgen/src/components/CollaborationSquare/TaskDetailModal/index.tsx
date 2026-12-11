@@ -6,6 +6,11 @@ import {
 } from '@/components/CollaborationSquare/TaskCard';
 import { Modal, ModalContent, ModalDescription, ModalHeader, ModalTitle } from '@/components/ui/Modal';
 import { Skeleton } from '@/components/ui/Skeleton';
+import {
+  getBbsProductStatusPresentation,
+  getBbsStatusGroupLabel,
+  getBbsTaskActionLabel,
+} from '@/domain/collaborationSquare/taskStatus';
 import { getPublicTaskStatusPresentation, type PublicTask } from '@/domain/collaborationSquare/types';
 import type { ReactNode } from 'react';
 
@@ -38,14 +43,19 @@ export interface TaskDetailModalProps {
  * 弹层内不含任何写操作按钮（认领/提交/对话/跳转），仅提供关闭途径。状态以文字 + 语义徽标双通道呈现。
  */
 export function TaskDetailModal({ open, task, loading, onClose }: TaskDetailModalProps) {
-  const statusLabel = task ? getPublicTaskStatusPresentation(task.status).label : '';
+  const statusLabel = task
+    ? task.productStatus
+      ? getBbsProductStatusPresentation(task.productStatus).label
+      : getPublicTaskStatusPresentation(task.status).label
+    : '';
+  const statusGroupLabel = task?.statusGroup ? getBbsStatusGroupLabel(task.statusGroup) : '';
   return (
     <Modal open={open} onOpenChange={(next) => !next && onClose()}>
       <ModalContent size="lg" closeLabel={TASK_DETAIL_MODAL_CLOSE_LABEL}>
         <ModalHeader>
           <div className="flex flex-wrap items-center gap-2">
             <ModalTitle>{task ? task.name : '任务详情'}</ModalTitle>
-            {task && <TaskStatusBadge status={task.status} />}
+            {task && <TaskStatusBadge status={task.status} productStatus={task.productStatus} />}
           </div>
           <ModalDescription>
             只读详情，展示任务目标、验收标准、发布认领时间线、当前状态与输出内容，不提供任何写操作。
@@ -110,7 +120,26 @@ export function TaskDetailModal({ open, task, loading, onClose }: TaskDetailModa
               </DetailRow>
             )}
             <DetailRow label="当前状态">
-              <p className="m-0 text-foreground">{statusLabel}</p>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="m-0 text-foreground">{statusLabel}</p>
+                  {statusGroupLabel && (
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                      {statusGroupLabel}
+                    </span>
+                  )}
+                </div>
+                {task.productStatus && (
+                  <p className="m-0 text-xs text-muted-foreground">
+                    {getBbsProductStatusPresentation(task.productStatus).description}
+                  </p>
+                )}
+                {task.allowedActions && task.allowedActions.length > 0 && (
+                  <p className="m-0 text-xs text-muted-foreground">
+                    可执行动作：{task.allowedActions.map(getBbsTaskActionLabel).join('、')}
+                  </p>
+                )}
+              </div>
             </DetailRow>
             {task.output && (
               <DetailRow label="输出内容">
