@@ -363,6 +363,7 @@ impl BotDeliveryPort for A2aTaskDriver {
                     Err(_) => ("first_event_timeout", None),
                 };
                 tracing::info!(
+                    target: "bcs_a2a_http::delivery",
                     log_class = "business_key",
                     event_code = "a2a.test_submission",
                     run_id = %record.run_id,

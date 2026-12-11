@@ -65,6 +65,7 @@ impl Diagnostic {
             ("unavailable", Value::Null)
         };
         tracing::warn!(
+            target: "bcs_a2a_http::test_response",
             log_class = "business_key",
             event_code = "a2a.test_response",
             http_status = self.http_status,
