@@ -32,12 +32,36 @@
 | POST | `/{bot_id}/edit-lock` | 获取编辑锁 |
 | DELETE | `/{bot_id}/edit-lock` | 释放自己的编辑锁 |
 | POST | `/{bot_id}/edit-lock/steal` | Bot Member 及以上抢占编辑锁 |
+| POST | `/{bot_id}/build-ignore` | ADMIN 添加或删除下一次构建的发布排除规则 |
 
 完整示例：
 
 ```text
 GET /openapi/v1/bots/20260817_abcd1234/lifecycle?user_id=165137&entity_id=168944
 ```
+
+## 构建发布排除规则
+
+```http
+POST /openapi/v1/bots/example-service/build-ignore?user_id=example-owner&entity_id=example-owner
+Content-Type: application/json
+
+{"operation":"add","path":"workflow/recovery/runtime.sqlite"}
+```
+
+删除时将 `operation` 改为 `remove`，不使用 `delete`。请求体只接受
+`operation` 和 `path`；`bot_id` 在路径中，`user_id` 和可选 `entity_id`
+沿通用 Query 约定传入。接口复用既有构建排除服务，要求 ADMIN 权限，
+应用调用还需目标 Bot 的授权；不提供内部管理员绕过。
+
+成功返回标准 Envelope，`data` 保留 `scope="build"`、`bot_id`、解析后的
+稳定 `entity_id`、`engine_type`、`paths`、`revision`、`changed` 和
+`request_id`。重复添加或删除不存在项返回 `changed=false`，不增加 revision。
+该接口只更改下一次构建的保存规则，无 `stage`，不修改已有发布物或运行实例。
+
+参数或额外 body 字段错误为 `422`；业务权限拒绝为 `403`，无法访问或解析的
+Bot 保持既有 `404` 掩码。非法相对路径、必需构建路径、非服务 Bot、规则容量或
+并发冲突为 `409`；意外存储错误为安全的 `500`，不会伪装成成功。
 
 ## 统一列表服务卡片
 
