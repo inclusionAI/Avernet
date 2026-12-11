@@ -31,7 +31,7 @@ import { redactSessionReadEvidence } from "./session-argument-evidence.js";
 import { bootstrapEvidence } from "./bootstrap-evidence.js";
 import { bootstrapRequest, bootstrapCreatedEvent } from "./bootstrap-context.js";
 import { addSessionReadCoverage, boundedSessionReadCoverage } from "./session-read-coverage.js";
-import { cronJobId, cronRunSessionId } from "./session-identity.js";
+import { cronJobId, cronRunSessionId, originalRecoverySessionId } from "./session-identity.js";
 import { savedRecoveryHandbook } from "./handbook.js";
 import { hasAssessmentDelivery, ownerContinuationState } from "./owner-cooperation.js";
 import { recoveryTaskResult, validateRecoveryEvidenceReferences } from "./task-state.js";
@@ -965,10 +965,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     return event ? String((event.payload.result as Record<string, unknown>).delivery_key) : task.request.delivery_key;
   }
   private originalSessionId(task: RecoveryStoredTask): string | undefined {
-    const requested = task.request.session_id ?? (task.request.target.engine === "OC" ? cronRunSessionId(task.request.session_key) : undefined);
-    if (requested) return requested;
-    const source = task.timeline.find(event => event.kind === "operation" && (event.payload.result as Record<string, unknown>)?.session_id);
-    return source ? String((source.payload.result as Record<string, unknown>).session_id) : undefined;
+    return originalRecoverySessionId(task);
   }
   private async required(id: string, forBootstrap = false) {
     const task = await this.deps.tasks.find(id, { forBootstrap });

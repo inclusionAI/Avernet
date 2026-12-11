@@ -274,7 +274,8 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
         observing = { ...observing, phase: "observe", observationDeadlineAt: value.observationDeadlineAt
           ?? (typeof finishedAt === "number" ? finishedAt + this.deps.observationMs : null) };
       }
-      return { ...value, ...observeRecovery(observing, classifiedJudgment, this.now()), ...classification,
+      return { ...value, ...observeRecovery(observing, classifiedJudgment, this.now()),
+        noRecoveryReason: classification?.noRecoveryReason, selfRecoveryTiming: classification?.selfRecoveryTiming,
         timeline: [...value.timeline, this.event("observation", "agent", judgment.summary, { judgment, evidence })] };
     }, finalSummary, source);
     if (["completed", "failed", "waiting_effect"].includes(task.status)) await this.deps.agent.release(task);

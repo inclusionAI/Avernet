@@ -5,7 +5,7 @@ import type { RecoveryStoredTask } from "../task-contracts.js";
 
 type Call = Parameters<typeof noRecoveryReadFacts>[0][number];
 function record(at: number, role: string, content: unknown) {
-  return { type: role, timestamp: new Date(at).toISOString(), message: { role, content } };
+  return { uuid: `native-${at}`, type: role, timestamp: new Date(at).toISOString(), message: { role, content } };
 }
 function read(id: string, at: number, records: unknown[]): Call {
   return { callId: id, toolName: "session_read", status: "succeeded", isWrite: false, request: {},
