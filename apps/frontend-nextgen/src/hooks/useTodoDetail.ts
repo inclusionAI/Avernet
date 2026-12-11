@@ -41,8 +41,7 @@ export function useTodoDetail(todoId: string | null, onListRefresh?: () => Promi
   const selectedTodo = storedSelectedTodo?.todoId === todoId ? storedSelectedTodo : null;
   const hasCurrentDetail = selectedTodo !== null;
   const interactions = hasCurrentDetail ? storedInteractions : [];
-  const error =
-    hasCurrentDetail || detailLoading || loadedTodoIdRef.current === todoId ? storedError : null;
+  const error = hasCurrentDetail || detailLoading || loadedTodoIdRef.current === todoId ? storedError : null;
   const loading = detailLoading || Boolean(todoId && !hasCurrentDetail && !error);
   const mentionBots = useTodoMentionBots(selectedTodo?.spaceId);
   const resources = useTodoDetailResources(todoId, hasCurrentDetail);
@@ -57,10 +56,7 @@ export function useTodoDetail(todoId: string | null, onListRefresh?: () => Promi
     setLoading(true);
     setError(null);
     try {
-      const [todo, todoInteractions] = await Promise.all([
-        loadTodo(todoId),
-        loadTodoInteractions(todoId),
-      ]);
+      const [todo, todoInteractions] = await Promise.all([loadTodo(todoId), loadTodoInteractions(todoId)]);
       if (requestId !== requestRef.current) return;
       setSelectedTodo(todo);
       setInteractions(sortEvents(todoInteractions));
@@ -71,14 +67,7 @@ export function useTodoDetail(todoId: string | null, onListRefresh?: () => Promi
     } finally {
       if (requestId === requestRef.current) setLoading(false);
     }
-  }, [
-    resetDetail,
-    setError,
-    setInteractions,
-    setLoading,
-    setSelectedTodo,
-    todoId,
-  ]);
+  }, [resetDetail, setError, setInteractions, setLoading, setSelectedTodo, todoId]);
 
   const beginExecutionRefresh = useCallback(
     async ({
@@ -94,11 +83,7 @@ export function useTodoDetail(todoId: string | null, onListRefresh?: () => Promi
       });
       setProgress(null);
       resources.invalidateArtifacts();
-      await Promise.all([
-        refreshDetailRecord(),
-        resources.refreshEvents(),
-        resources.refreshArtifacts(),
-      ]);
+      await Promise.all([refreshDetailRecord(), resources.refreshEvents(), resources.refreshArtifacts()]);
     },
     [
       refreshDetailRecord,
@@ -114,6 +99,7 @@ export function useTodoDetail(todoId: string | null, onListRefresh?: () => Promi
     selectedTodo,
     hasCurrentDetail,
     onListRefresh,
+    onDetailRefresh: refreshDetailRecord,
     onExecutionRefreshRequested: beginExecutionRefresh,
   });
 
@@ -153,9 +139,7 @@ export function useTodoDetail(todoId: string | null, onListRefresh?: () => Promi
     selectedTodo?.status === 'in_progress' ||
     productRuntime.progress?.status === 'in_progress' ||
     productRuntime.productInteractionPage?.items.some((interaction) =>
-      ['sending', 'delivery_unknown', 'cancel_requested'].includes(
-        interaction.deliveryState,
-      ),
+      ['sending', 'delivery_unknown', 'cancel_requested'].includes(interaction.deliveryState),
     ) === true ||
     rolloutTransition !== null;
 
@@ -172,8 +156,7 @@ export function useTodoDetail(todoId: string | null, onListRefresh?: () => Promi
     const revision = productRuntime.progress?.rolloutRevision;
     const revisionAdvanced =
       revision !== undefined &&
-      (rolloutTransition.previousRolloutRevision === undefined ||
-        revision > rolloutTransition.previousRolloutRevision);
+      (rolloutTransition.previousRolloutRevision === undefined || revision > rolloutTransition.previousRolloutRevision);
     if (!revisionAdvanced || settlingTransitionRef.current === rolloutTransition.id) return;
 
     settlingTransitionRef.current = rolloutTransition.id;
@@ -185,9 +168,7 @@ export function useTodoDetail(todoId: string | null, onListRefresh?: () => Promi
       productRuntime.refreshProductInteractions(),
     ]).finally(() => {
       settlingTransitionRef.current = null;
-      setRolloutTransition((current) =>
-        current?.id === transitionId ? null : current,
-      );
+      setRolloutTransition((current) => (current?.id === transitionId ? null : current));
     });
   }, [
     productRuntime.progress?.rolloutRevision,
@@ -231,6 +212,7 @@ export function useTodoDetail(todoId: string | null, onListRefresh?: () => Promi
     interact: actions.interact,
     productInteract: productRuntime.productInteract,
     productStopInteraction: productRuntime.productStopInteraction,
+    cancelTodo: productRuntime.cancelTodo,
     approveStageReview: productRuntime.approveStageReview,
     rejectStageReview: productRuntime.rejectStageReview,
     accept: actions.accept,
