@@ -298,10 +298,7 @@ class Peer:
                      "name": "A2A public E2E", "description": "Initial description", "version": "1",
                      "supportedInterfaces": [{"url": self.base + "/a2a", "protocolBinding": self.binding,
                                               "protocolVersion": "1.0"}],
-                     "capabilities": {"streaming": True, "extensions": [{"uri": self.tools_uri, "required": False},
-                     # The Structured Input exec wire profile this Peer implements.
-                     {"uri": STRUCTURED_INPUT, "required": False,
-                      "params": {"jsonschema_draft": "2020-12", "bcs_exec_profile": EXEC_PROFILE}}]},
+                     "capabilities": {"streaming": True, "extensions": [{"uri": self.tools_uri, "required": False}]},
                      "defaultInputModes": ["text/plain"],
                      "defaultOutputModes": ["text/plain"], "skills": [{"id": "e2e", "name": "Query",
                      "description": "Full skill description", "tags": ["e2e"], "futureField": {"keep": True}}]}
@@ -601,6 +598,12 @@ class A2aStory(Story):
         """
         admin = provider["provider_admin_token"]
         card = copy.deepcopy(self.peer.card)
+        # This approval flow uses the managed queue to persist deadline changes.
+        card["capabilities"]["extensions"].append({
+            "uri": STRUCTURED_INPUT,
+            "required": False,
+            "params": {"jsonschema_draft": "2020-12", "bcs_exec_profile": EXEC_PROFILE},
+        })
         card["name"] = "审批助手-" + uuid.uuid4().hex[:8]
         reference = "story-" + uuid.uuid4().hex
         registration = self.request("POST", self.a2a_prefix + "/providers/" + provider_name + "/bots",
