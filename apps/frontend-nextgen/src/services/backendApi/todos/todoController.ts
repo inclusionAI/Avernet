@@ -313,7 +313,6 @@ export const TODO_ENDPOINTS = {
   productInteractionCancel: (todoId: string, interactionId: string) =>
     `${TODO_API_BASE}/${encodeURIComponent(todoId)}/product-interactions/${encodeURIComponent(interactionId)}/cancel`,
   acceptance: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/acceptance`,
-  cancel: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/cancel`,
   stageComplete: (todoId: string, stageInstanceId: string) =>
     `${TODO_API_BASE}/${encodeURIComponent(todoId)}/stages/${encodeURIComponent(stageInstanceId)}/complete`,
   interactions: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/interactions`,
