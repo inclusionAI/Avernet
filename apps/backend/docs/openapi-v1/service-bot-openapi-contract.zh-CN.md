@@ -28,6 +28,7 @@
 | POST | `/{bot_id}/lifecycle/offline` | 下线线上版本 |
 | POST | `/{bot_id}/lifecycle/retry` | 重试最新失败发布 |
 | POST | `/{bot_id}/lifecycle/reset-to-draft` | 按 entity 和版本将失败发布退回草稿 |
+| POST | `/{bot_id}/lifecycle/scale` | 按 Bot 白名单容量门禁对线上服务 Bot 进行扩缩容 |
 | GET | `/{bot_id}/edit-lock` | 查询编辑锁 |
 | POST | `/{bot_id}/edit-lock` | 获取编辑锁 |
 | DELETE | `/{bot_id}/edit-lock` | 释放自己的编辑锁 |
@@ -215,3 +216,39 @@ Content-Type: application/json
 沿用 MEMBER、应用授权和协作编辑锁检查；不存在或无权访问返回 404，非服务 Bot 返回 501，非失败态或并发修改返回 409，未持有所需编辑锁返回 423。重复退回已处于草稿的版本返回 409。源和目标状态不可由请求覆盖。
 
 兼容边界：公共权限及协作锁沿用既有 Owner/entity 地址校验；若同一 Bot ID 的 entity 恰与另一记录的 Owner 重名导致地址歧义，请求会被拒绝且不修改发布单。本接口不迁移通用权限或锁服务。
+
+### 服务 Bot 扩缩容
+
+```http
+POST /openapi/v1/bots/example-bot/lifecycle/scale?user_id=example-user&entity_id=example-entity
+Content-Type: application/json
+
+{"count": 4}
+```
+
+- `entity_id` 必填；Body 仅开放 `count`（大于等于 1 的严格正整数），传入未开放字段（如 `cpu`）返回 `422`。
+- 需要对目标服务 Bot 具备 `ADMIN` 及以上权限（无需协作编辑锁），且当前环境存在已发布 `SUCCESS` 线上版本、有效在线 binding 及支持扩缩容的运行时引擎（`teclaw` 等不支持扩缩容的引擎返回 `409`）。
+- 强制查询 `ac_entity_user_list` 白名单（`subject_type='bot'`、`entity_id='{bot_id}:{entity_id}'`、`user_list_type='service_bot_scale'`、`bot_type in ('service', 'all')`），校验 `count * per_instance_cpu <= business_ext.capacity`（单实例 CPU 优先读 `service_bot_config.cpu`，缺失时默认 `2` 核；未命中白名单、配置非法或超出容量均 fail-closed 返回 `403` 且不修改 `bot.ext`）。
+- 校验通过后增量更新 `bot.ext.service_bot_config.device_count`（完整保留 `cpu`/`memory`/`disk`/`should_approval` 等既有字段），调用 `PublishFlowService.scale_bot` 触发 BaaS 扩缩容；触发失败时自动补偿恢复 `device_count`。
+- 成功返回 HTTP `202 Accepted`：
+
+```json
+{
+  "code": 202000,
+  "message": "Accepted",
+  "data": {
+    "bot_id": "example-bot",
+    "entity_id": "example-entity",
+    "publication_id": 102,
+    "bot_uuid": "BOT-UUID-1",
+    "target_count": 4,
+    "per_instance_cpu": 8,
+    "cpu_source": "bot_config",
+    "required_cpu": 32,
+    "capacity_cpu": 32,
+    "baas_publish_id": 700,
+    "accepted": true
+  },
+  "request_id": "trace-id"
+}
+```

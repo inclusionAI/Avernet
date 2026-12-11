@@ -20,6 +20,7 @@ def nocase_repository(tmp_path):
           user_list_type VARCHAR(64) NOT NULL, env VARCHAR(20) NOT NULL,
           subject_type VARCHAR(20) NOT NULL DEFAULT 'user',
           bot_type VARCHAR(20) NOT NULL DEFAULT 'all',
+          business_ext VARCHAR(2048) NULL,
           gmt_create DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
           gmt_modified DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
           UNIQUE(entity_id, user_list_type, env, subject_type, bot_type)

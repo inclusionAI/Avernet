@@ -12,6 +12,8 @@ exception text.
 from __future__ import annotations
 
 from agentclaw.community.core.service_bot.errors import (
+    ServiceBotScaleCapacityExceededError,
+    ServiceBotScaleNotAllowedError,
     ServicePublishUpstreamError,
     ServicePublishWorkflowNotFoundError,
 )
@@ -19,6 +21,11 @@ from agentclaw.community.core.service_bot.errors import (
 SERVICE_PUBLISH_ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     ServicePublishWorkflowNotFoundError: (404, "Not found"),
     ServicePublishUpstreamError: (502, "Publish service error"),
+    ServiceBotScaleNotAllowedError: (403, "Service bot is not allowed to scale"),
+    ServiceBotScaleCapacityExceededError: (
+        403,
+        "Requested scale count exceeds configured CPU capacity",
+    ),
 }
 
 __all__ = ["SERVICE_PUBLISH_ENVELOPE_ERRORS"]

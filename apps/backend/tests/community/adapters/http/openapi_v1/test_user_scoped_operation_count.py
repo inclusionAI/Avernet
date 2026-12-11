@@ -185,4 +185,5 @@ def test_the_pinned_number_of_operations_take_it():
     # Bot-addressed, user-scoped operations: 373 -> 377.
     # BCN channel binding list, create, and delete take user_id: 377 -> 380.
     # File count adds one user-scoped Bot operation: 380 -> 381.
-    assert len(taking) == 381
+    # Service-Bot lifecycle scale adds one user-scoped Bot operation: 381 -> 382.
+    assert len(taking) == 382

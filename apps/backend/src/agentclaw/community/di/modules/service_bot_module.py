@@ -891,6 +891,7 @@ class ServiceBotModule(Module):
         bot_service: BotService,
         device_service: DeviceServiceProtocol,
         eval_gate: ServiceBotEvalPlugin,
+        user_list_repository: UserListRepositoryProtocol,
     ) -> ServicePublicationFacade:
         """Construct the public publication facade from existing domain services."""
         return ServicePublicationFacade(
@@ -904,6 +905,7 @@ class ServiceBotModule(Module):
             bot_service=bot_service,
             device_service=device_service,
             eval_gate=eval_gate,
+            user_list_repo=user_list_repository,
         )
 
     @singleton

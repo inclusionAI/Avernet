@@ -35467,6 +35467,154 @@
         ],
         "title": "BcnBindingResponse",
         "type": "object"
+      },
+      "Envelope_ServiceBotScaleResult_": {
+        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
+        "properties": {
+          "code": {
+            "description": "6-digit code: HTTP status (3) + business subcode (3).",
+            "example": 200000,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServiceBotScaleResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Response payload; present but null on errors or empty results."
+          },
+          "message": {
+            "description": "Human-readable status; always English (e.g. \"OK\").",
+            "example": "OK",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Trace id; mirrors the X-Trace-Id response header.",
+            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "title": "Envelope[ServiceBotScaleResult]",
+        "type": "object"
+      },
+      "ServiceBotScaleRequest": {
+        "additionalProperties": false,
+        "description": "Target online instance count for service-Bot scaling.",
+        "properties": {
+          "count": {
+            "description": "Desired number of online service-Bot instances (positive integer).",
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "ServiceBotScaleRequest",
+        "type": "object"
+      },
+      "ServiceBotScaleResult": {
+        "description": "Acknowledgement for an accepted service-Bot scale operation.",
+        "properties": {
+          "accepted": {
+            "default": true,
+            "description": "Whether the scale request was accepted.",
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "baas_publish_id": {
+            "description": "BaaS asynchronous scale workflow identifier.",
+            "title": "Baas Publish Id",
+            "type": "integer"
+          },
+          "bot_id": {
+            "description": "Stable Bot identifier.",
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "bot_uuid": {
+            "description": "BaaS online Bot UUID.",
+            "title": "Bot Uuid",
+            "type": "string"
+          },
+          "capacity_cpu": {
+            "description": "Configured Bot allowlist CPU capacity ceiling.",
+            "minimum": 1.0,
+            "title": "Capacity Cpu",
+            "type": "integer"
+          },
+          "cpu_source": {
+            "description": "Whether per_instance_cpu came from bot config or platform default.",
+            "enum": [
+              "bot_config",
+              "default"
+            ],
+            "title": "Cpu Source",
+            "type": "string"
+          },
+          "entity_id": {
+            "description": "Authoritative entity identifier owning the Bot.",
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "ext": {
+            "additionalProperties": true,
+            "description": "Engine-namespaced extensions.",
+            "title": "Ext",
+            "type": "object"
+          },
+          "per_instance_cpu": {
+            "description": "Effective per-instance CPU cores.",
+            "minimum": 1.0,
+            "title": "Per Instance Cpu",
+            "type": "integer"
+          },
+          "publication_id": {
+            "description": "Live online publication identifier.",
+            "title": "Publication Id",
+            "type": "integer"
+          },
+          "required_cpu": {
+            "description": "Total CPU cores required after scaling.",
+            "minimum": 1.0,
+            "title": "Required Cpu",
+            "type": "integer"
+          },
+          "target_count": {
+            "description": "Requested target instance count.",
+            "minimum": 1.0,
+            "title": "Target Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bot_id",
+          "entity_id",
+          "publication_id",
+          "bot_uuid",
+          "target_count",
+          "per_instance_cpu",
+          "cpu_source",
+          "required_cpu",
+          "capacity_cpu",
+          "baas_publish_id"
+        ],
+        "title": "ServiceBotScaleResult",
+        "type": "object"
       }
     }
   },
@@ -128535,6 +128683,228 @@
         "tags": [
           "channels"
         ]
+      }
+    },
+    "/openapi/v1/bots/{bot_id}/lifecycle/scale": {
+      "post": {
+        "description": "Scale a live online service Bot within its allowlisted CPU capacity.",
+        "operationId": "scale_service_bot_openapi_v1_bots__bot_id__lifecycle_scale_post",
+        "parameters": [
+          {
+            "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
+            "in": "path",
+            "name": "bot_id",
+            "required": true,
+            "schema": {
+              "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
+              "title": "Bot Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact entity owning the service Bot.",
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "description": "Exact entity owning the service Bot.",
+              "minLength": 1,
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
+            "in": "query",
+            "name": "owner_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
+              "title": "Owner Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceBotScaleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ServiceBotScaleResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The user_id names a user the authenticated caller may not act for"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "Scale Service Bot"
       }
     }
   }

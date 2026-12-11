@@ -294,6 +294,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
     ),
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/reset-to-draft"): Check(PermissionLevel.MEMBER, EDIT_LOCK, explicit=True),
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/scale"): Check(PermissionLevel.ADMIN, explicit=True),
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/retry"): Check(
         PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
     ),

@@ -44,6 +44,9 @@ from agentclaw.community.core.devices.services.device_instance_service import (
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.bot_management.addressing import BotAddressResolver
 from agentclaw.community.core.bot_management.errors import BotAddressNotFoundError
+from agentclaw.community.core.repository.protocols.identity import (
+    UserListRepositoryProtocol,
+)
 from agentclaw.community.core.repository.protocols.publishing import (
     BotPublishRepositoryProtocol,
 )
@@ -69,6 +72,9 @@ from agentclaw.community.core.service_bot.services.bot_publish_service import (
 )
 from agentclaw.community.core.service_bot.services.service_publication_facade_rollback_mixin import (
     ServicePublicationFacadeRollbackMixin,
+)
+from agentclaw.community.core.service_bot.services.service_publication_facade_scale_mixin import (
+    ServicePublicationFacadeScaleMixin,
 )
 from agentclaw.community.core.service_bot.services.publish_exceptions import (
     PublishNotFoundError,
@@ -115,7 +121,10 @@ class _ServiceEditLockInfo:
     need_lock: bool
 
 
-class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
+class ServicePublicationFacade(
+    ServicePublicationFacadeRollbackMixin,
+    ServicePublicationFacadeScaleMixin,
+):
     """One authorization and projection boundary for service publications."""
 
     def __init__(
@@ -130,6 +139,7 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
         bot_service: BotService,
         device_service: ServiceRuntimeDevicePort,
         eval_gate: ServiceBotEvalPlugin,
+        user_list_repo: UserListRepositoryProtocol | None = None,
     ) -> None:
         self._bot_repo = bot_repo
         self._publish_repo = publish_repo
@@ -141,6 +151,7 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
         self._bot_service = bot_service
         self._device_service = device_service
         self._eval_gate = eval_gate
+        self._user_list_repo = user_list_repo
 
     def _resolve_bot(
         self,
