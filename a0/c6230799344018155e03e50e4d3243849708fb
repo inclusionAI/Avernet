@@ -3,7 +3,7 @@
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.4",
+  "git_ai_version": "1.7.8",
   "base_commit_sha": "a0c6230799344018155e03e50e4d3243849708fb",
   "prompts": {},
   "humans": {
