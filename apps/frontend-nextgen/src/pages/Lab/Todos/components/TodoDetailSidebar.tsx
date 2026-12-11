@@ -2,6 +2,7 @@ import { Badge } from '@/components/ui';
 import type { TodoRecord } from '@/domain/todos/models';
 import { TODO_STATUS_CLASS, TODO_STATUS_LABEL } from '@/domain/todos/status';
 import { cn } from '@/utils/cn';
+import { ExternalLink } from 'lucide-react';
 import { TodoDetailItem } from './TodoDetailPrimitives';
 
 interface TodoDetailSidebarProps {
@@ -18,6 +19,13 @@ function formatDateTime(value?: string): string {
 function sourceName(todo: TodoRecord): string {
   if (todo.sourceType !== 'dima') return '手动创建';
   return todo.sourceImportMode === 'automatic' ? 'Dima 自动导入' : 'Dima 手动导入';
+}
+
+/** Only http(s) links are rendered; historical rows without a usable URL stay hidden. */
+function dimaSourceUrl(todo: TodoRecord): string | undefined {
+  if (todo.sourceType !== 'dima') return undefined;
+  const url = todo.sourceUrl?.trim();
+  return url && /^https?:\/\//i.test(url) ? url : undefined;
 }
 
 function sourceParticipantNames(todo: TodoRecord): string[] {
@@ -46,6 +54,7 @@ export function TodoDetailSidebar({ todo, currentSpaceName }: TodoDetailSidebarP
     ? todo.templateName || todo.templateId
     : todo.botName || todo.botId;
   const participantNames = sourceParticipantNames(todo);
+  const dimaSource = dimaSourceUrl(todo);
 
   return (
     <aside className="w-full shrink-0 lg:w-64" aria-label="待办详情">
@@ -67,6 +76,22 @@ export function TodoDetailSidebar({ todo, currentSpaceName }: TodoDetailSidebarP
           ) : null}
           <TodoDetailItem label="当前空间" value={currentSpaceName || `空间 ${todo.spaceId}`} />
           <TodoDetailItem label="创建方式" value={sourceName(todo)} />
+          {dimaSource ? (
+            <TodoDetailItem
+              label="Dima 来源"
+              value={
+                <a
+                  href={dimaSource}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-primary underline underline-offset-2 hover:no-underline"
+                >
+                  查看 Dima 工作项
+                  <ExternalLink className="size-3" aria-hidden />
+                </a>
+              }
+            />
+          ) : null}
           <TodoDetailItem label="创建时间" value={formatDateTime(todo.createdAt)} />
           <TodoDetailItem label="完成时间" value={formatDateTime(todo.completedAt)} />
           <TodoDetailItem label="更新时间" value={formatDateTime(todo.updatedAt)} />

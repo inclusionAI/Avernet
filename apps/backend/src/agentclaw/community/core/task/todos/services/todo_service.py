@@ -171,6 +171,11 @@ class TodoService(TodoServiceProtocol):
                         if item.todo_id in sources
                         else {}
                     ),
+                    source_url=(
+                        sources[item.todo_id].url
+                        if item.todo_id in sources
+                        else None
+                    ),
                     completed_at=completed_at.get(item.todo_id),
                 )
                 for item in result.items
@@ -277,6 +282,7 @@ class TodoService(TodoServiceProtocol):
             todo,
             source_type=source_type,
             source_import_mode=source.import_mode if source is not None else None,
+            source_url=source.url if source is not None else None,
             source_metadata=source.metadata if source is not None else {},
             completed_at=completed_at,
         )
