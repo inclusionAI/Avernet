@@ -335,10 +335,21 @@ class SubagentRuntime:
                 # 12.5: fail fast without calling the subagent — a run degrades
                 # through its normal failure path instead of burning the
                 # attempt budget waiting out timeouts against a dead upstream.
+                #
+                # The breaker's name alone says only that the upstream is
+                # believed dead; the execution is shed because *something*
+                # failed `failure_threshold` times, and that something is the
+                # reason an operator needs. Name both, so the report does not
+                # require a log replay to answer "what actually broke".
+                cause = self._upstream_breaker.last_failure_reason
+                shed_error = (
+                    f"upstream_breaker_open: {cause}"
+                    if cause else "upstream_breaker_open"
+                )
                 await self._journal_result(
-                    item, ordinal, "FAILED", "upstream_breaker_open")
+                    item, ordinal, "FAILED", shed_error)
                 return self._mk_result(
-                    item, AgentStatus.FAILED, None, "upstream_breaker_open", ordinal,
+                    item, AgentStatus.FAILED, None, shed_error, ordinal,
                 )
 
             subagent = None
@@ -433,7 +444,7 @@ class SubagentRuntime:
                 parked = False
                 last_error = "timeout"
                 await self._journal_result(item, ordinal, "TIMEOUT", "timeout")
-                self._record_upstream_failure()
+                self._record_upstream_failure(last_error)
                 logger.warning("[agentswarm][runtime] agent=%s ordinal=%d timeout", item.agent_id, ordinal)
             except asyncio.CancelledError:
                 # Mid-park cancellation is the ONLY path that leaves ``parked``
@@ -487,7 +498,7 @@ class SubagentRuntime:
                     break
                 last_error = str(exc)
                 await self._journal_result(item, ordinal, "FAILED", last_error)
-                self._record_upstream_failure()
+                self._record_upstream_failure(last_error)
                 logger.warning("[agentswarm][runtime] agent=%s ordinal=%d error=%s", item.agent_id, ordinal, exc)
             finally:
                 if subagent is not None and not parked:
@@ -640,9 +651,9 @@ class SubagentRuntime:
         except (ValueError, TypeError, KeyError):
             return AgentKind.LLM.value
 
-    def _record_upstream_failure(self) -> None:
+    def _record_upstream_failure(self, reason: str | None = None) -> None:
         if self._upstream_breaker is not None:
-            self._upstream_breaker.record_failure(time.monotonic())
+            self._upstream_breaker.record_failure(time.monotonic(), reason)
 
     @staticmethod
     def _unanimous_catalog_surface(run: Run) -> dict[str, Any]:
