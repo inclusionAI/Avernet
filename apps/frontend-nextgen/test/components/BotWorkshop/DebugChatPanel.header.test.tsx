@@ -63,7 +63,7 @@ test('调试对话标题区:无下边框、无 Human-to-Agent 副标题', async 
   expect(screen.queryByText(/草稿环境|线上环境/)).not.toBeInTheDocument();
 });
 
-test('工具栏顺序:新建会话 → 刷新 → 全屏 → 历史会话 → 关闭,关闭前有短分割线', async () => {
+test('工具栏顺序:新建会话 → 刷新 → 全屏 → 历史会话 → 任务护航 → 关闭,关闭前有短分割线', async () => {
   render(
     <DebugChatPanel
       bot={bot}
@@ -74,7 +74,7 @@ test('工具栏顺序:新建会话 → 刷新 → 全屏 → 历史会话 → �
   );
   await waitFor(() => expect(sessions).toHaveBeenCalled());
 
-  const labels = ['新建会话', '刷新调试会话', '全屏调试对话窗口', '历史会话', '关闭调试对话'];
+  const labels = ['新建会话', '刷新调试会话', '全屏调试对话窗口', '历史会话', '任务护航', '关闭调试对话'];
   const nodes = labels.map((label) => screen.getByLabelText(label));
   for (let index = 0; index < nodes.length - 1; index += 1) {
     expect(
@@ -87,4 +87,16 @@ test('工具栏顺序:新建会话 → 刷新 → 全屏 → 历史会话 → �
   const divider = close.previousElementSibling;
   expect(divider?.className).toContain('w-px');
   expect(divider?.className).toContain('h-5');
+});
+
+test('任务护航入口与主对话共用盾牌图标和抽屉关联', async () => {
+  render(<DebugChatPanel bot={bot} authenticatedUserId="197262" />);
+  await waitFor(() => expect(sessions).toHaveBeenCalled());
+
+  const trigger = screen.getByRole('button', { name: '任务护航' });
+  expect(trigger.querySelector('svg.lucide-shield-check')).toBeInTheDocument();
+  expect(trigger).toHaveAttribute('aria-pressed', 'false');
+  expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  expect(trigger).toHaveAttribute('aria-controls', 'task-escort-panel');
+  expect(trigger).toHaveAttribute('data-task-escort-trigger');
 });
