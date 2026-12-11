@@ -73,7 +73,7 @@ async fn older_or_invalid_native_versions_are_rejected() {
     for init in inputs {
         for mode in [None, Some("hook_idle")] {
             let error = run_case_with_init("basic", mode, None, Some(init.clone())).await.expect_err("must reject native version");
-            assert_eq!(error, "engine protocol error: completion_capability_unavailable", "{init} {mode:?}");
+            assert_eq!(error, "engine protocol error: version_too_low", "{init} {mode:?}");
         }
     }
 }
@@ -105,6 +105,37 @@ async fn newer_native_versions_do_not_bypass_evidence_checks() {
 }
 
 #[tokio::test]
+async fn init_failures_are_classified_by_cause() {
+    // A launcher with a missing engine build writes installer progress: not
+    // JSON at all, and no reason to wait for the handshake deadline.
+    let error = run_case("init_non_json", "hook_idle").await.expect_err("non-JSON stdout");
+    assert!(error.starts_with("engine protocol error: non_json_stdout: "), "{error}");
+    // The offending first line is carried, bounded, for diagnosis.
+    assert!(error.contains("Downloading engine build 2.1.199"), "{error}");
+    assert!(error.len() < 1024, "diagnostic excerpt is unbounded: {error}");
+    // A peer that answers with an error response is a rejection, not a timeout.
+    let error = run_case("observe_init_failure", "hook_idle").await.expect_err("init rejected");
+    assert!(error.starts_with("engine protocol error: init_rejected: "), "{error}");
+    // An older native build is its own class: the peer speaks the protocol.
+    let error = run_case_with_init("basic", Some("hook_idle"), None,
+        Some(serde_json::json!({"claude_code_version": "2.1.198"}))).await.expect_err("old version");
+    assert_eq!(error, "engine protocol error: version_too_low", "{error}");
+    // And a peer that never answers times out under its own code.
+    let error = run_case("observe_init_timeout", "hook_idle").await.expect_err("init timeout");
+    assert!(error.starts_with("engine protocol error: timeout: "), "{error}");
+}
+
+#[tokio::test]
+async fn stdout_excerpts_never_carry_tokens() {
+    // A banner that echoes an env credential must not reach the error text.
+    let error = run_case_with_init("init_non_json_token", Some("hook_idle"), None, None)
+        .await.expect_err("token banner");
+    assert!(error.starts_with("engine protocol error: non_json_stdout: "), "{error}");
+    assert!(!error.contains("sk-ant-secret-value-that-must-not-leak"), "credential leaked: {error}");
+    assert!(error.contains("<redacted>"), "token was not masked: {error}");
+}
+
+#[tokio::test]
 async fn default_mode_native_auth_failure_does_not_wait_for_completion_hooks() {
     let error = run_case_traced("authentication_error", None, None).await
         .expect_err("native authentication failure must terminate without Stop/idle");
@@ -123,8 +154,8 @@ async fn direct_constructor_uses_hook_idle() {
 #[tokio::test]
 async fn default_mode_never_falls_back_to_legacy() {
     for (case, expected) in [("missing_hook", "completion_evidence_unavailable"),
-        ("unknown_version", "completion_capability_unavailable"),
-        ("observe_init_failure", "completion_capability_unavailable")] {
+        ("unknown_version", "version_too_low"),
+        ("observe_init_failure", "init_rejected")] {
         let error = run_case_traced(case, None, None).await.expect_err(case);
         assert!(error.contains(expected), "{case}: {error}");
     }
@@ -163,7 +194,12 @@ async fn blocked_stop_requires_a_new_snapshot_after_continuation() {
 async fn unavailable_or_conflicting_evidence_never_returns_success() {
     for case in ["missing_hook", "missing_tasks", "wrong_session", "wrong_callback", "late_task", "unknown_version", "duplicate_hook", "no_idle", "null_tasks", "unknown_task", "scheduled", "too_many_tasks", "old_idle", "late_hook", "duplicate_result", "unbounded_line", "replayed_idle"] {
         let error = run_case(case, "hook_idle").await.expect_err(case);
-        assert!((error.contains("completion_evidence_") || error.contains("completion_capability_")), "{case}: {error}");
+        assert!(error.contains("completion_evidence_")
+            || error.contains("completion_capability_")
+            || error.contains("init_rejected")
+            || error.contains("non_json_stdout")
+            || error.contains("version_too_low")
+            || error.contains("timeout"), "{case}: {error}");
         assert!(!error.contains("PRIVATE"), "untrusted hook content leaked: {error}");
     }
 }

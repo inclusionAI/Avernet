@@ -636,6 +636,20 @@ async fn run_driver(
                                 }
                             }
                             Err(e) => {
+                                // The terminal frame carries a client-facing
+                                // summary; this line is the only place an
+                                // operator can see which class of failure
+                                // ended the run (e.g. a launcher that never
+                                // spoke the protocol).
+                                tracing::error!(
+                                    target: "bcs_bridge_core::run",
+                                    %run_id,
+                                    bcs_session_id = %session_id,
+                                    provider_bot_ref = %bot.provider_bot_ref,
+                                    code = error_code(&e),
+                                    error = %e,
+                                    "engine turn failed"
+                                );
                                 let _ = push_frame(&handle, &mut seq, &run_id,
                                     &sse::chat_error(&run_id, &e.to_string(),
                                         Some("runtime_error")),
@@ -678,6 +692,18 @@ async fn run_driver(
         .await;
     // Publish terminal only after all driver cleanup and persistence work.
     state.runs.finish(&run_id);
+}
+
+/// Stable reason code a protocol failure carries as its message prefix
+/// (`non_json_stdout: …`, `version_too_low`, …); `-` for failures that have no
+/// code of their own.
+fn error_code(error: &TurnError) -> &str {
+    let TurnError::Protocol(message) = error else { return "-"; };
+    let code = message.split(':').next().unwrap_or(message);
+    let code_shaped = !code.is_empty()
+        && code.len() <= 40
+        && code.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_');
+    if code_shaped { code } else { "-" }
 }
 
 /// Retain a typed event; reserve one bounded terminal error beyond the budget.

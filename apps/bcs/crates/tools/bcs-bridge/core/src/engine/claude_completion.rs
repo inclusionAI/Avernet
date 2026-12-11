@@ -29,10 +29,59 @@ impl CompletionMode {
 
 pub(super) const UNAVAILABLE: &str = "completion_evidence_unavailable";
 pub(super) const CONFLICT: &str = "completion_evidence_conflict";
+/// A capability the completion protocol needs is missing from a frame that
+/// otherwise parsed (unsupported background task kind, scheduled crons).
 pub(super) const CAPABILITY: &str = "completion_capability_unavailable";
+/// The init handshake was answered, but not with the expected
+/// `control_response` / `subtype=success` pair.
+pub(super) const INIT_REJECTED: &str = "init_rejected";
+/// The engine wrote something that is not a JSON frame first: an installer or
+/// launcher banner on stdout, most often "engine not installed" progress.
+pub(super) const NON_JSON_STDOUT: &str = "non_json_stdout";
+/// The peer reported a Claude Code version below the protocol gate, or none.
+pub(super) const VERSION_TOO_LOW: &str = "version_too_low";
+/// No init response arrived inside the bounded handshake window.
+pub(super) const TIMEOUT: &str = "timeout";
 const MAX_RESULT_BYTES: usize = 1024 * 1024;
+/// Longest engine stdout excerpt carried into an error: enough to recognize a
+/// launcher banner, short enough to stay one log line.
+const MAX_DIAGNOSTIC_BYTES: usize = 512;
+/// A run of token-shaped characters at least this long is masked before an
+/// excerpt leaves this module (credentials and session ids are not diagnostic).
+const MIN_SECRET_RUN: usize = 32;
 const MAX_CALLBACKS: usize = 2048;
 const MAX_TASKS: usize = 512;
+
+/// Bounded, credential-free excerpt of one engine stdout line for error
+/// context. ANSI styling is dropped, token-shaped runs (32+ chars) are masked
+/// and the result is cut to [`MAX_DIAGNOSTIC_BYTES`] on a char boundary. Only
+/// frames the engine wrote before any user input reach this path, so a prompt
+/// cannot leak here; masking keeps a banner that echoes an env credential out
+/// of `bridge.log` and the BCS error message.
+pub(super) fn redact_stdout(line: &str) -> String {
+    let plain = crate::engine::trace::strip_ansi(line);
+    let mut redacted = String::with_capacity(plain.len().min(MAX_DIAGNOSTIC_BYTES));
+    let mut run = 0usize;
+    for ch in plain.chars() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '+' | '/' | '=') {
+            run += 1;
+            if run <= MIN_SECRET_RUN { redacted.push(ch); }
+        } else {
+            if run > MIN_SECRET_RUN { redacted.push_str("<redacted>"); }
+            run = 0;
+            redacted.push(ch);
+        }
+    }
+    if run > MIN_SECRET_RUN { redacted.push_str("<redacted>"); }
+    truncate_bytes(&redacted, MAX_DIAGNOSTIC_BYTES)
+}
+
+fn truncate_bytes(text: &str, limit: usize) -> String {
+    if text.len() <= limit { return text.to_owned(); }
+    let mut end = limit;
+    while end > 0 && !text.is_char_boundary(end) { end -= 1; }
+    format!("{}…(+{} bytes)", &text[..end], text.len() - end)
+}
 
 /// No task descriptions, answers, tool arguments or environment enter diagnostics.
 pub(super) fn trace_line(line: &str) -> String {
@@ -67,7 +116,7 @@ impl Completion {
     pub(super) fn initialized(&self, v: &Value) -> Result<bool, &'static str> {
         if v["type"] != "control_response" { return Ok(false); }
         if v["response"]["request_id"] != self.initialize_id || v["response"]["subtype"] != "success" {
-            return Err(CAPABILITY);
+            return Err(INIT_REJECTED);
         }
         Ok(true)
     }
@@ -112,8 +161,8 @@ impl Completion {
         }
         if ty == "system" && sub == "init" {
             let version = v["claude_code_version"].as_str()
-                .and_then(|version| semver::Version::parse(version).ok()).ok_or(CAPABILITY)?;
-            if version < semver::Version::new(2, 1, 199) { return Err(CAPABILITY); }
+                .and_then(|version| semver::Version::parse(version).ok()).ok_or(VERSION_TOO_LOW)?;
+            if version < semver::Version::new(2, 1, 199) { return Err(VERSION_TOO_LOW); }
             let sid = identifier(&v["session_id"])?;
             if self.session.as_ref().is_some_and(|s| s != sid) { return Err(CONFLICT); }
             self.session = Some(sid.to_owned());
