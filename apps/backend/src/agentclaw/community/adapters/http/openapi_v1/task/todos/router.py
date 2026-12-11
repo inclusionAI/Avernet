@@ -82,10 +82,8 @@ from .product_interaction_schemas import (
     TodoProductInteractionPageResponse,
     TodoProductInteractionResponseSchema,
 )
-from .dima_import_schemas import (
-    ImportDimaTodosRequest,
-    ImportDimaTodosResponse,
-)
+from .detail_schemas import TodoDetailResponse
+from .dima_import_schemas import ImportDimaTodosRequest, ImportDimaTodosResponse
 from .schemas import (
     CancelTodoRequest,
     CompleteTodoStageRequest,
@@ -96,7 +94,6 @@ from .schemas import (
     SubmitTodoAcceptanceRequest,
     TodoArtifactRecordResponse,
     TodoAutoImportRuleResponse,
-    TodoDetailResponse,
     TodoEventResponse,
     TodoInteractionResponse,
     TodoResponse,
