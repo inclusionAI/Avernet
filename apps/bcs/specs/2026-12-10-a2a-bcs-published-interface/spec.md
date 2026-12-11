@@ -85,6 +85,7 @@ Card 的其他字段保持业务提交的原样。
 | URL 注册，业务修改了 URL 上的 Card | 下一轮刷新写入 `[BCS, 业务的新地址]`；URL 上的 Card 没变则不写库（§7.2） |
 
 - 业务提交的 Card 先按现有规则校验（包括大小上限），通过后再规范化入库。
+- 业务接口原样保留，包括它的 `tenant`。调用方经 BCS 地址调用时，BCS 转发给业务仍按业务接口的 `tenant` 发请求。
 - 更新接口的响应、BCS 读接口和 BCSFuse 返回的都是入库后的 Card，带 BCS 地址。
 - 现有更新接口每次提交都会让 revision 加一（[`lib.rs`](../../crates/application/bcs-app-a2a-bot/src/lib.rs) `:205` 以 `skip_unchanged=false` 调用 `commit`）。
   业务重复提交同样的 Card 时，入库内容不变，revision 照常加一，这一点不受本提案影响。
