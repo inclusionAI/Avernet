@@ -12,6 +12,35 @@ export type TaskStatusFilter = 'all' | PlazaTaskStatus;
 /** 状态徽标语义 tone，配合文案双通道呈现，避免仅依赖颜色。 */
 export type TaskStatusTone = 'warning' | 'brand' | 'info' | 'success';
 
+/** 时间展示偏好：相对时间（3 小时前）或绝对时间（2026-12-03 14:30:00）。 */
+export type TaskTimeDisplayMode = 'relative' | 'absolute';
+
+/** 单个版本（Rollout）的展示状态，兼容后端运行态与验收结论。 */
+export type PublicTaskRolloutStatus = 'pending' | 'running' | 'completed' | 'failed' | 'unknown';
+
+/** 任务阶段时间线节点（详情页时间线与耗时明细共用）。 */
+export interface PublicTaskStage {
+  id: string;
+  name: string;
+  status: PublicTaskRolloutStatus;
+  beginAt?: string;
+  endAt?: string;
+  /** 阶段产物详情地址；后端未提供时仅展示时间线节点，不提供跳转。 */
+  artifactUrl?: string;
+}
+
+/** 同一任务下的一个执行版本（多 Rollout / 多次尝试）。 */
+export interface PublicTaskRollout {
+  id: string;
+  name: string;
+  status: PublicTaskRolloutStatus;
+  beginAt?: string;
+  endAt?: string;
+  assigneeName?: string;
+  resultSummary?: string;
+  stages?: PublicTaskStage[];
+}
+
 export interface PublicTask {
   id: string;
   name: string;
@@ -28,6 +57,14 @@ export interface PublicTask {
   claimedBotName?: string;
   claimedAt?: string;
   completedAt?: string;
+  /** 承接开始时间（后端 relay_begin_time）；用于执行耗时计算，缺失时回退 claimedAt。 */
+  relayBeginAt?: string;
+  /** 承接结束时间（后端 relay_end_time）；用于执行/验收耗时计算，缺失时回退 completedAt。 */
+  relayEndAt?: string;
+  /** 多版本列表；单版本或后端未提供时为空/缺省，前端不展示版本入口。 */
+  rollouts?: PublicTaskRollout[];
+  /** 当前版本的阶段列表；用于详情页时间线与各 Stage 耗时明细。 */
+  stages?: PublicTaskStage[];
   /** 任务输出内容（来自 BBS `extend_props.output`）；无输出时为 undefined。 */
   output?: string;
 }

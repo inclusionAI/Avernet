@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from sqlalchemy import and_, case, func, or_
 
 from agentclaw.community.core.task.repository.models import (
@@ -9,8 +11,42 @@ from agentclaw.community.core.task.repository.models import (
     TaskNodeModel,
     TaskNodeRunInfoModel,
 )
-from agentclaw.community.core.task.repository.types import BbsTaskOverviewRecord
+from agentclaw.community.core.task.repository.types import (
+    BbsTaskOverviewRecord,
+    BbsTaskRolloutRecord,
+)
 from agentclaw.community.utils.env_utils import get_current_env
+
+
+def _summarize_rollout_output(raw: object) -> str | None:
+    """把 run_info.output 压成单行结果概要（供版本列表展示），不臆造内容。"""
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        text = raw.strip()
+    elif isinstance(raw, dict):
+        text = ""
+        for key in ("output", "content", "summary"):
+            value = raw.get(key)
+            if isinstance(value, str) and value.strip():
+                text = value.strip()
+                break
+        if not text:
+            text = json.dumps(raw, ensure_ascii=False)
+    else:
+        return None
+    if not text:
+        return None
+    return text[:160] + ("…" if len(text) > 160 else "")
+
+
+def _rollout_status(node_status: str, acceptance_result: dict | None) -> str:
+    verdict = str((acceptance_result or {}).get("verdict") or "").upper()
+    if verdict in {"PASS", "DONE", "SUCCESS", "ACCEPTANCE_SUCCEED"}:
+        return "SUCCESS"
+    if verdict in {"FAIL", "FAILED", "ACCEPTANCE_FAILED"}:
+        return "FAILED"
+    return node_status
 
 
 class TaskGraphBbsOverviewMixin:
@@ -121,6 +157,53 @@ class TaskGraphBbsOverviewMixin:
                 publishers = {tid: oid for tid, oid, _ in publisher_rows if oid}
                 owner_users = {tid: uid for tid, _, uid in publisher_rows if uid}
 
+            # 多版本时间展示：同一 (task_id, node_id) 的所有 run_info 行即该节点的执行尝试/版本。
+            # 一次 in_() 批量取回，按 retry/id 升序稳定排列；不改变主列表的分页与排序语义。
+            node_status_by_pair: dict[tuple[str, str], str] = {
+                (run.task_id, node.node_id): node.to_record().status.value
+                for run, node in joined
+                if node.status is not None
+            }
+            rollouts_by_pair: dict[tuple[str, str], list[BbsTaskRolloutRecord]] = {}
+            if task_ids:
+                rollout_rows = (
+                    db.query(TaskNodeRunInfoModel)
+                    .filter(TaskNodeRunInfoModel.task_id.in_(task_ids))
+                    .order_by(
+                        TaskNodeRunInfoModel.retry.asc(),
+                        TaskNodeRunInfoModel.id.asc(),
+                    )
+                    .all()
+                )
+                for rollout_row in rollout_rows:
+                    rollout_rec = rollout_row.to_record()
+                    pair = (rollout_rec.task_id, rollout_rec.node_id)
+                    if pair not in node_status_by_pair:
+                        continue  # 非当前页 BBS 节点（同 task 下的其它非 BBS 运行）
+                    props = rollout_rec.extend_props or {}
+                    plan_name = props.get("plan_name")
+                    name = plan_name.strip() if isinstance(plan_name, str) and plan_name.strip() else (
+                        f"方案 {rollout_rec.retry + 1}"
+                    )
+                    rollouts_by_pair.setdefault(pair, []).append(
+                        BbsTaskRolloutRecord(
+                            rollout_id=rollout_row.id,
+                            retry=rollout_rec.retry,
+                            name=name,
+                            status=_rollout_status(
+                                node_status_by_pair[pair], rollout_rec.acceptance_result
+                            ),
+                            begin_time=rollout_rec.gmt_create,
+                            end_time=rollout_rec.gmt_modified,
+                            assignee_name=(
+                                str(props["assignee_name"]).strip()
+                                if isinstance(props.get("assignee_name"), str)
+                                else None
+                            ),
+                            result_summary=_summarize_rollout_output(rollout_rec.output),
+                        )
+                    )
+
             records: list[BbsTaskOverviewRecord] = []
             for run, node in joined:
                 run_rec = run.to_record()  # 已 JSON 解析 extend_props/acceptance_result
@@ -145,6 +228,7 @@ class TaskGraphBbsOverviewMixin:
                         publisher=publishers.get(run_rec.task_id),
                         owner_user_id=owner_users.get(run_rec.task_id),
                         # publisher_name 由 TaskService._enrich_bbs_publisher_names 批量补(repo 不查 BotService)
+                        rollouts=rollouts_by_pair.get((run_rec.task_id, run_rec.node_id), []),
                     )
                 )
             return records, total
