@@ -87,7 +87,7 @@ from ..collaboration_dsl.definition import DslProductProfile
 if TYPE_CHECKING:
     from ..collaboration_runtime.service import DslProductRuntime
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
-from ...l5_methods.collaboration_runtime.views import (
+from ...l6_products.collaboration_runtime.views import (
     CollaborationRollout,
     CollaborationStageDetails,
 )
@@ -882,4 +882,53 @@ class ProductProfileService(ProductProfileServiceProtocol):
             raise Invalid("message provider violated the bounded list contract")
         return StageRolloutDetails(
             stage_rollout_id, stage.session_id, messages, True, limit
+        )
+
+    @runtime_logged
+    async def query_open_clarification(self, stage_rollout_id: int):
+        positive_id(stage_rollout_id)
+        if self._collaboration is not None and await self._collaboration.handles(
+            "stage", stage_rollout_id
+        ):
+            return None
+        context = current_actor_context()
+        snapshot = await asyncio.to_thread(
+            self._repository.locate, stage_rollout_id, "stage"
+        )
+        self._authorization.check("read", context, snapshot.owner)
+        return await asyncio.to_thread(
+            self._repository.get_open_clarification, stage_rollout_id
+        )
+
+    @runtime_logged
+    async def query_clarifications(self, stage_rollout_ids: tuple[int, ...]):
+        if not stage_rollout_ids:
+            return ()
+        if any(
+            type(stage_id) is not int or stage_id <= 0
+            for stage_id in stage_rollout_ids
+        ):
+            raise Invalid("stage_rollout_ids must contain positive integers")
+        unique_ids = tuple(dict.fromkeys(stage_rollout_ids))
+        if self._collaboration is not None:
+            handled = [
+                await self._collaboration.handles("stage", stage_id)
+                for stage_id in unique_ids
+            ]
+            if any(handled):
+                return ()
+        context = current_actor_context()
+        snapshot = await asyncio.to_thread(
+            self._repository.locate, unique_ids[0], "stage"
+        )
+        available = {
+            stage.stage_rollout_id
+            for rollout in snapshot.rollouts
+            for stage in rollout.stages
+        }
+        if any(stage_id not in available for stage_id in unique_ids):
+            raise Invalid("stage_rollout_ids must belong to one Product Collet")
+        self._authorization.check("read", context, snapshot.owner)
+        return await asyncio.to_thread(
+            self._repository.list_clarifications, unique_ids
         )

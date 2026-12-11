@@ -4,6 +4,7 @@ import { containsSecret } from "@avernet/clawweb-shared/server/services/redactio
 import type { RecoveryRequest } from "./contracts.js";
 import { RECOVERY_NO_RECOVERY_REASONS, type RecoveryNoRecoveryReason, type RecoveryOwnerHandoffContent, type RecoveryStoredTask } from "./task-contracts.js";
 import { recoveryMessagePending } from "./result.js";
+import { validateNoRecoveryEvidence } from "./no-recovery-evidence.js";
 import { cronRunSessionId } from "./session-identity.js";
 
 function invalid(message: string): never { throw new SessionRecoveryError(422, "invalid_session_recovery", message); }
@@ -81,5 +82,6 @@ export function validateNoRecoveryReason(task: RecoveryStoredTask, raw: unknown,
     && ["session_read", "trajectory_read", "runtime_inspect"].includes(item.source) && reads.has(item.tool_call_id))) {
     invalid("无需自愈细分原因必须引用成功的现场读取证据");
   }
+  validateNoRecoveryEvidence(task, raw as RecoveryNoRecoveryReason, new Set(task.evidence.filter(item => evidenceIds.includes(item.evidence_id)).map(item => item.tool_call_id)));
   return raw as RecoveryNoRecoveryReason;
 }

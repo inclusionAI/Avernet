@@ -22,6 +22,9 @@
   revocation, friend edge reads), carrying the new
   `(from_id, to_id, env, grant_kind, grant_ref_id)` unique key and the
   one-approved-owner-per-Bot uniqueness from migration 033/034.
+- Default profile seeding uses the returned ID only for a one-row insert with a
+  nonzero ID. An ignored insert or missing ID requires one indexed read of the
+  active default; its stored Bot ID and environment must match byte-for-byte.
 - A MySQL conformance surface for the authority contracts
   (`tests/authority_mysql.rs`, executed explicitly by CI with an
   injected fresh `BCS_TEST_MYSQL_URL`); SQLite runs the same harnesses

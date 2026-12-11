@@ -71,6 +71,7 @@ class SearchCachePolicy(BaseModel):
     query_embedding: CachePolicy = CachePolicy(ttl_ms=0)
     card_metadata: CachePolicy = CachePolicy(ttl_ms=60000)
     default_candidates: CachePolicy = CachePolicy(ttl_ms=60000)
+    discovery_relations: CachePolicy = CachePolicy(ttl_ms=15000)
 
 
 class EmergencyPolicy(BaseModel):

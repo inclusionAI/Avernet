@@ -1,14 +1,14 @@
 import type {
+  CompleteTodoStageReviewInput,
   CreateTodoAutoImportRuleInput,
   CreateTodoInput,
+  CreateTodoInteractionInput,
+  CreateTodoProductInteractionInput,
   ImportDimaTodosInput,
   SaveBotTeamInput,
-  CreateTodoInteractionInput,
-  CompleteTodoStageReviewInput,
-  CreateTodoProductInteractionInput,
   TodoAcceptanceInput,
-  TodoListQuery,
   TodoAutoImportRuleStatus,
+  TodoListQuery,
   UpdateTodoAutoImportRuleInput,
 } from '@/domain/todos/models';
 import { TASK_READ_API_BASE } from '@/services/tasks/taskConfig';
@@ -26,7 +26,7 @@ import type { BackendApiEnvelope, BackendApiPage, BackendUnknownRecord } from '.
  */
 function userScopedParams(params: BackendUnknownRecord = {}) {
   const scoped = buildUserScopedParams(params);
-   if (typeof scoped.user_id !== 'string' || !scoped.user_id.trim()) {
+  if (typeof scoped.user_id !== 'string' || !scoped.user_id.trim()) {
     throw new Error('Todo request requires an authenticated user_id');
   }
   return scoped;
@@ -35,13 +35,8 @@ const INTERNAL_TASK_API_BASE = '/api/v1/collaboration/tasks';
 const INTERNAL_DIRECT_ENGINE = TASK_READ_API_BASE === INTERNAL_TASK_API_BASE;
 const TODO_API_BASE = `${TASK_READ_API_BASE}/todos`;
 const BOT_TEAM_API_BASE = `${TASK_READ_API_BASE}/bot-teams`;
-const TODO_SPACES_API_PATH = INTERNAL_DIRECT_ENGINE
-  ? `${TASK_READ_API_BASE}/spaces`
-  : '/openapi/v1/bots/spaces';
-const TODO_BOTS_API_PATH = INTERNAL_DIRECT_ENGINE
-  ? `${TASK_READ_API_BASE}/bots`
-  : '/openapi/v1/bots/all';
-
+const TODO_SPACES_API_PATH = INTERNAL_DIRECT_ENGINE ? `${TASK_READ_API_BASE}/spaces` : '/openapi/v1/bots/spaces';
+const TODO_BOTS_API_PATH = INTERNAL_DIRECT_ENGINE ? `${TASK_READ_API_BASE}/bots` : '/openapi/v1/bots/all';
 
 export interface BotTeamNodeDto extends BackendUnknownRecord {
   code?: string;
@@ -59,6 +54,8 @@ export interface BotTeamRecordDto extends BackendUnknownRecord {
   name?: string;
   description?: string;
   status?: string;
+  pending_action_kind?: string | null;
+  state_reason?: string | null;
   published_revision_id?: string | null;
   created_by?: string;
   updated_by?: string;
@@ -193,6 +190,13 @@ export interface TodoProductInteractionTimelineEventDto extends BackendUnknownRe
   artifact_id?: string | null;
   rollout_id?: number | string | null;
   trigger_interaction_id?: string | null;
+  clarification_ref?: string | null;
+  clarification_question?: string | null;
+  clarification_context?: string | null;
+  clarification_result?: string | null;
+  clarification_conclusion?: string | null;
+  clarification_participants?: string[];
+  confirmed_at?: string | null;
 }
 
 export interface TodoProductInteractionSessionDto extends BackendUnknownRecord {
@@ -302,12 +306,12 @@ export const TODO_ENDPOINTS = {
   bots: TODO_BOTS_API_PATH,
   list: TODO_API_BASE,
   detail: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}`,
+  cancel: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/cancel`,
   progress: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/progress`,
   productInteractions: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/product-interactions`,
   productInteractionCancel: (todoId: string, interactionId: string) =>
     `${TODO_API_BASE}/${encodeURIComponent(todoId)}/product-interactions/${encodeURIComponent(interactionId)}/cancel`,
   acceptance: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/acceptance`,
-  cancel: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/cancel`,
   stageComplete: (todoId: string, stageInstanceId: string) =>
     `${TODO_API_BASE}/${encodeURIComponent(todoId)}/stages/${encodeURIComponent(stageInstanceId)}/complete`,
   interactions: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/interactions`,
@@ -342,12 +346,15 @@ export function listTodoSpaces() {
 }
 
 export function listTodoSpaceMembers(spaceId: number | string, page = 1) {
-  return backendRequest<BackendApiEnvelope<BackendApiPage<BackendUnknownRecord>>>(TODO_ENDPOINTS.spaceMembers(spaceId), {
-    method: 'GET',
-    params: userScopedParams({ page_no: page, page_size: 100 }),
-    operation: 'list-todo-space-members',
-    retryOnTransient: true,
-  });
+  return backendRequest<BackendApiEnvelope<BackendApiPage<BackendUnknownRecord>>>(
+    TODO_ENDPOINTS.spaceMembers(spaceId),
+    {
+      method: 'GET',
+      params: userScopedParams({ page_no: page, page_size: 100 }),
+      operation: 'list-todo-space-members',
+      retryOnTransient: true,
+    },
+  );
 }
 
 export function listTodoBotInventory(spaceId: number | string) {
@@ -388,6 +395,16 @@ export function getTodo(todoId: string) {
     retryOnTransient: true,
   });
 }
+
+export function cancelTodo(todoId: string, reason?: string) {
+  return backendRequest<BackendApiEnvelope<TodoDto>>(TODO_ENDPOINTS.cancel(todoId), {
+    method: 'POST',
+    params: userScopedParams(),
+    data: reason ? { reason } : {},
+    operation: 'cancel-todo',
+  });
+}
+
 export function getTodoProgress(todoId: string, options?: { expandedStageCode?: string; messageLimit?: number }) {
   const progressParams: BackendUnknownRecord = {};
   if (options?.expandedStageCode) progressParams.expanded_stage_code = options.expandedStageCode;
@@ -415,10 +432,12 @@ export function createTodo(input: CreateTodoInput) {
     space_id: input.spaceId,
     title: input.title,
     description: input.description,
-    ...(platformAuto ? { mode: 'platform_auto' } : {
-      ...(input.executor?.type === 'bot' ? { bot_id: input.executor.id } : {}),
-      executor: executorData(input.executor!),
-    }),
+    ...(platformAuto
+      ? { mode: 'platform_auto' }
+      : {
+          ...(input.executor?.type === 'bot' ? { bot_id: input.executor.id } : {}),
+          executor: executorData(input.executor!),
+        }),
     owner: { user_id: input.owner.userId, user_name: input.owner.userName },
   };
   if (input.source) {
@@ -440,15 +459,12 @@ export function createTodo(input: CreateTodoInput) {
 }
 
 export function listTodoProductInteractions(todoId: string, page = 1, pageSize = 20) {
-  return backendRequest<BackendApiEnvelope<TodoProductInteractionPageDto>>(
-    TODO_ENDPOINTS.productInteractions(todoId),
-    {
-      method: 'GET',
-      params: userScopedParams({ page, page_size: pageSize }),
-      operation: 'list-todo-product-interactions',
-      retryOnTransient: true,
-    },
-  );
+  return backendRequest<BackendApiEnvelope<TodoProductInteractionPageDto>>(TODO_ENDPOINTS.productInteractions(todoId), {
+    method: 'GET',
+    params: userScopedParams({ page, page_size: pageSize }),
+    operation: 'list-todo-product-interactions',
+    retryOnTransient: true,
+  });
 }
 
 export function createTodoProductInteraction(todoId: string, input: CreateTodoProductInteractionInput) {
@@ -457,15 +473,12 @@ export function createTodoProductInteraction(todoId: string, input: CreateTodoPr
     message: input.message,
   };
   if (input.replyToInteractionId) data.reply_to_interaction_id = input.replyToInteractionId;
-  return backendRequest<BackendApiEnvelope<TodoProductInteractionDto>>(
-    TODO_ENDPOINTS.productInteractions(todoId),
-    {
-      method: 'POST',
-      params: userScopedParams(),
-      data,
-      operation: 'create-todo-product-interaction',
-    },
-  );
+  return backendRequest<BackendApiEnvelope<TodoProductInteractionDto>>(TODO_ENDPOINTS.productInteractions(todoId), {
+    method: 'POST',
+    params: userScopedParams(),
+    data,
+    operation: 'create-todo-product-interaction',
+  });
 }
 
 export function completeTodoStageReview(
@@ -474,9 +487,7 @@ export function completeTodoStageReview(
   idempotencyKey: string,
   input: CompleteTodoStageReviewInput,
 ) {
-  const summary = input.approved
-    ? input.reason?.trim() || '人工审核通过'
-    : input.reason?.trim() || '人工审核不通过';
+  const summary = input.approved ? input.reason?.trim() || '人工审核通过' : input.reason?.trim() || '人工审核不通过';
   return backendRequest<BackendApiEnvelope<TodoDto>>(TODO_ENDPOINTS.stageComplete(todoId, stageInstanceId), {
     method: 'POST',
     params: userScopedParams(),
@@ -515,15 +526,6 @@ export function submitTodoAcceptance(todoId: string, input: TodoAcceptanceInput)
       })),
     },
     operation: 'accept-todo',
-  });
-}
-
-export function cancelTodo(todoId: string, reason?: string) {
-  return backendRequest<BackendApiEnvelope<TodoDto>>(TODO_ENDPOINTS.cancel(todoId), {
-    method: 'POST',
-    params: userScopedParams(),
-    data: reason ? { reason } : {},
-    operation: 'cancel-todo',
   });
 }
 
@@ -601,10 +603,7 @@ export function listTodoSourceProjects() {
   });
 }
 
-export function listTodoSourceWorkItems(
-  projectId: string,
-  options: { spaceId: number; query?: string },
-) {
+export function listTodoSourceWorkItems(projectId: string, options: { spaceId: number; query?: string }) {
   return backendRequest<BackendApiEnvelope<TodoSourceWorkItemDto[]>>(TODO_ENDPOINTS.dimaWorkItems(projectId), {
     method: 'GET',
     params: userScopedParams({
@@ -676,7 +675,6 @@ export function updateTodoAutoImportRule(ruleId: string, input: UpdateTodoAutoIm
     operation: 'update-todo-auto-import-rule',
   });
 }
-
 
 function botTeamDefinitionData(input: SaveBotTeamInput): BackendUnknownRecord {
   return {

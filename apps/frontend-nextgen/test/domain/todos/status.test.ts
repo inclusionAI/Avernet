@@ -6,6 +6,7 @@ import {
   canInteractWithProductTodo,
   canInteractWithTodo,
   isTerminalTodoStatus,
+  todoStatusLabel,
 } from '@/domain/todos/status';
 
 const statuses: TodoStatus[] = [
@@ -55,5 +56,15 @@ describe('Todo status presentation contract', () => {
 
   it('treats completed and cancelled as terminal statuses only', () => {
     expect(statuses.filter(isTerminalTodoStatus)).toEqual(['completed', 'cancelled']);
+  });
+
+  it('distinguishes external requirement confirmation without adding a new status', () => {
+    expect(
+      todoStatusLabel({
+        status: 'pending_action',
+        pendingActionKind: 'requirement_confirmation',
+      }),
+    ).toBe('需求确认中');
+    expect(todoStatusLabel({ status: 'pending_action' })).toBe('待人工介入');
   });
 });

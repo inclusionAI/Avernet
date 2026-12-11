@@ -4,7 +4,7 @@ import { useBotChat } from '@/pages/Workspace/hooks/useBotChat';
 import { useBotSessionFilesFeature } from '@/pages/Workspace/hooks/useBotSessionFilesFeature';
 import { botSessionService } from '@/services/workspace/botSessionService';
 import type { BotLifecycle, BotRuntimeStage } from '@/domain/botWorkshop';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
 let mockSearch = '';
@@ -24,10 +24,11 @@ jest.mock('@/hooks/useSpaceContext', () => ({ useSpaceContext: () => undefined }
 jest.mock('@/pages/BotWorkshop/Detail/useBotEditorPanels', () => ({
   useBotEditorPanels: () => ({ panels: [], additionalTabs: [] }),
 }));
-jest.mock('@/pages/BotWorkshop/Detail/useHostingTabs', () => ({ useHostingTabs: () => ({ visibleMainTabs: [] }) }));
+jest.mock('@/pages/BotWorkshop/Detail/useHostingTabs', () => ({
+  useHostingTabs: () => ({ tab: 'escort', more: undefined, visibleMainTabs: [] }),
+}));
 jest.mock('@/pages/BotWorkshop/Detail/DetailHeader', () => ({ DetailHeader: () => null }));
 jest.mock('@/pages/BotWorkshop/Detail/DetailNavigation', () => ({ DetailNavigation: () => null }));
-jest.mock('@/pages/BotWorkshop/Detail/DetailPanelContent', () => ({ DetailPanelContent: () => null }));
 jest.mock('@/pages/Workspace/hooks/useBotChat');
 jest.mock('@/pages/Workspace/hooks/useBotSessionFilesFeature', () => ({
   useBotSessionFilesFeature: jest.fn(() => ({ capabilitySets: null, featureNode: null, cancelUploads: jest.fn() })),
@@ -123,4 +124,24 @@ it('编辑模式下预发(prestable)仍显示锁定横幅并整页禁用', async
   const fieldset = document.querySelector('fieldset') as HTMLFieldSetElement;
   expect(fieldset.disabled).toBe(true);
   expect(fieldset.className).toContain('pointer-events-none');
+});
+
+it('keeps the task header and online debug conversation while hiding task controls', async () => {
+  mockLifecycle = 'running';
+  mockSearch = '?id=bot&type=view&runtime_stage=online';
+  render(<Page />);
+
+  const taskPanel = within(screen.getByRole('group'));
+  expect(taskPanel.getByRole('heading', { name: '任务护航', level: 2 })).toBeInTheDocument();
+  expect(taskPanel.getByText('配置护航流程，跟踪并分析 Bot 任务的执行日志。')).toBeInTheDocument();
+  for (const label of ['流程配置', '日志分析', '操作指南']) {
+    expect(taskPanel.queryByText(label)).not.toBeInTheDocument();
+  }
+  expect(taskPanel.queryByRole('combobox')).not.toBeInTheDocument();
+
+  const debugPanel = within(screen.getByRole('complementary'));
+  expect(debugPanel.getByText('调试对话')).toBeInTheDocument();
+  expect(await debugPanel.findByTestId('composer')).toBeInTheDocument();
+  expect(debugPanel.getByRole('combobox', { name: '历史会话' })).toBeInTheDocument();
+  expect(mockComposerDisabled).toBe(true);
 });

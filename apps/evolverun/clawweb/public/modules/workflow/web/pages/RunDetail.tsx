@@ -388,7 +388,7 @@ function RunDetailContent({ flowId, searchParams, ancestors, readOnly = false, h
             )}
 
             {activeTab === 'dingtalk' && (
-              <DingTalkNotificationPanel flowId={flowId} readOnly={readOnly} />
+              <DingTalkNotificationPanel flowId={flowId} readOnly={readOnly} nodeExecutions={nodes} />
             )}
 
             {activeTab === 'archive' && (

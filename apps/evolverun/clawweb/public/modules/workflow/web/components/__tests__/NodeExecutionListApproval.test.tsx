@@ -8,7 +8,6 @@ import type { ApprovalCardSummary } from '@avernet/clawweb-shared/web/api/client
 import type { NodeExecution } from '@avernet/clawweb-shared/web/types'
 import NodeExecutionList from '../NodeExecutionList'
 import { formatTime } from '../../utils/time'
-import { workflowNotificationsKey } from '../../api/workflow-notifications'
 import { businessNotification } from './notification-fixtures'
 import { notification } from '../dingtalk-notifications/__tests__/test-support'
 
@@ -220,7 +219,7 @@ describe('NodeExecutionList inline approval details', () => {
     })
     const { client } = renderList([node()], undefined, true)
     const cachedBusiness = { notifications: [businessNotification({ flowId: FLOW_ID, nodeId: 'review' })] }
-    client.setQueryData(workflowNotificationsKey(FLOW_ID), cachedBusiness, { updatedAt: Date.now() - 10_000 })
+    client.setQueryData(['workflow-notifications', FLOW_ID], cachedBusiness, { updatedAt: Date.now() - 10_000 })
 
     await userEvent.click(nodeRow())
 
@@ -246,8 +245,8 @@ describe('NodeExecutionList inline approval details', () => {
     expect(refresh).toBeEnabled()
     expect(within(panel).queryByRole('article', { name: /业务通知/ })).not.toBeInTheDocument()
     expect(fetchMock.mock.calls.map(([input]) => String(input))).not.toContain(`/api/runs/${FLOW_ID}/notifications`)
-    expect(client.getQueryData(workflowNotificationsKey(FLOW_ID))).toEqual(cachedBusiness)
-    expect(client.getQueryState(workflowNotificationsKey(FLOW_ID))?.fetchStatus).toBe('idle')
+    expect(client.getQueryData(['workflow-notifications', FLOW_ID])).toEqual(cachedBusiness)
+    expect(client.getQueryState(['workflow-notifications', FLOW_ID])?.fetchStatus).toBe('idle')
     for (const [, init] of fetchMock.mock.calls) {
       expect(init?.method ?? 'GET').toBe('GET')
       expect(init?.body).toBeUndefined()

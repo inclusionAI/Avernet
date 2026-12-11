@@ -20,7 +20,7 @@ export default function AgentComputeDefinitionsPage() {
         <div className="flex w-full flex-col gap-5 px-5 py-6">
           <PageHeader
             title="我的 Agent 库"
-            description="保存可复用的 Agent 定义。配置计算任务时可从这里引用，空白新建的 Agent 也会保存到这里。"
+            description="保存可复用的 Agent 定义。配置计算任务时可从这里引用，空白创建的 Agent 也会保存到这里。"
             onBack={() => {
               // Back to wherever the reader came from — a run detail, a submit
               // page, or the list. A fixed destination sent anyone who arrived

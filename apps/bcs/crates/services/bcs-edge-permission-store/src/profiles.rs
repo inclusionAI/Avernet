@@ -62,7 +62,7 @@ impl DbPermissionProfileStore {
         })
     }
 
-    /// Idempotent INSERT of the default profile on PK `id`.
+    /// Seed once per (Bot, environment) active default.
     /// SQLite `INSERT OR IGNORE` vs MySQL `INSERT IGNORE` — D12 rule 2:
     /// never overwrite or bump an existing default.
     fn insert_default_profile_sql(&self) -> &'static str {
@@ -113,13 +113,14 @@ impl PermissionProfileRepoPort for DbPermissionProfileStore {
                 ),
             )
             .await?;
-        if let Some(id) = result.last_insert_id {
-            if id != 0 {
-                return Ok(id);
-            }
+        // An ignored insert did not create a profile; its reported ID is not ours.
+        if let (1, Some(id @ 1..)) = (result.affected_rows, result.last_insert_id) {
+            return Ok(id);
         }
         self.get_active_default(bot_id, env)
             .await
+            // A legacy case-insensitive or PAD SPACE key can match a different identity.
+            .filter(|profile| profile.bot_id == bot_id && profile.env == env)
             .map(|profile| profile.permission_profile_id)
             .ok_or_else(|| ServiceError::InternalError(format!("default profile for bot '{}' missing after ensure", bot_id)))
     }

@@ -67,54 +67,64 @@ partitioning or regex backtracking is used, and valid inputs have no arbitrary
 length cap. Author validation does not guarantee that a path resolves or that a
 rendered default is a valid recipient array; runtime must revalidate the result.
 
-## Run and detail pages
 
-- Expand a notification node in the existing execution table to see its saved
-  message snapshot and **all** recipient targets, including those without receipts.
-- The existing **钉钉通知** tab adds the same persisted business records alongside
-  legacy approval/lifecycle audit. Audit items with the same `notificationId` are
-  omitted, without changing unrelated legacy audit/query/resend behavior.
-- The notification's `/notifications/:id` link opens a read-only detail page in
-  the normal existing authenticated application shell. No approval/reject,
-  resend, or mark-read controls are provided for business notifications in v1.
 
-Business records come from `workflow_notifications` and
-`notification_deliveries`, not from inferred log events or clicks:
+## Execution records and read-only run UI
 
-| Read API | Envelope |
-| --- | --- |
-| `GET /api/runs/:flowId/notifications` | `{ notifications: DTO[] }` |
-| `GET /api/notifications/:id` | `{ notification: DTO }` |
+`notification` executes like other nodes. It does not wait for approval and has
+no independent notification persistence. The existing `node_executions` row is
+the source of its recorded result; no notification or delivery tables are added.
 
-Run/node readers share the same list/query identity. Frozen snapshot data remains
-the displayed message even if workflow configuration later changes. Platform
-acceptance is not terminal delivery or reading evidence. Pending/sending,
+The executor returns `result` with `notificationId`, `detailUrl` (`/runs/${flowId}`),
+`acceptance`, `counts`, and `notification: WorkflowNotification`. The controller
+serializes that `result` directly into the lifecycle event's `outputJson`; the
+existing tracker writes it to `node_executions.output_json`. In the web API's
+`NodeExecution`, read `JSON.parse(node.output_json).notification`, **not**
+`JSON.parse(node.output_json).result.notification`.
+
+The `WorkflowNotification` DTO keeps `notificationId`, `flowId`, `nodeId`,
+`workflowId`, `snapshot`, `createdAt`, and `deliveries`. Each delivery retains its
+original `targetKey`, `targetType`, `targetId`, `targetName`, `status`, optional
+`attemptId` and `receipt`, and `updatedAt` fields.
+
+- Expand a notification node in the existing execution table to see the recorded
+  snapshot and **all** recipient targets, including those without receipts.
+  `NotificationNodeDetails` reads only the supplied node's output.
+- The existing **钉钉通知** tab derives business notifications from the run's
+  supplied node executions. It performs no separate business-notification fetch.
+  It keeps legacy approval/lifecycle delivery audit, its existing API, query-read
+  and confirmed-resend behavior. Duplicate audit IDs already shown as local
+  business records are omitted without changing unrelated history.
+- Links point to the existing `/runs/:flowId` page. There is no independent
+  `/notifications/:id` page or notification detail/list API client.
+- When ordinary run data is refreshed, updated node props update the snapshot.
+  The tab's existing **刷新通知记录** button refreshes delivery audit only; it does
+  not fetch, resend or mark read any business notification.
+
+Frozen snapshots remain displayed even if workflow configuration later changes.
+Platform acceptance is not terminal delivery or reading evidence. Pending/sending,
 accepted, partial, rejected and unknown are displayed separately; without
-independent evidence, delivery and reading stay **unknown**. Opening a detail or
-an HTTP 2xx does not mark anything delivered/read. There is no automatic resend.
+independent evidence, delivery and reading stay **unknown**. Node success,
+aggregate acceptance/counts, an HTTP 2xx, or opening the run cannot substitute for
+per-target evidence. There is no automatic resend for business notifications.
 
-The node expansion, run tab and detail page provide **刷新通知记录**, a GET-only
-refresh of saved records (never resend or query platform read status). Use it to
-update an initially empty or pending/sending result without reopening the page.
-Refresh is disabled during an in-flight read. Duplicate snapshot targets or
-contradictory delivery identity/key records in a successful HTTP response are
-read errors, not a partial display that could conceal a rejected target.
+Old/missing notification output explicitly displays **通知未记录，无法判断发送成功或失败**,
+not inferred success or failure. Malformed/truncated output, duplicate snapshot
+or delivery identities/keys, and mismatched flow/node IDs fail closed with an
+invalid-record notice rather than concealing contradictory evidence. There is no
+fallback to logs, a separate store, or a legacy detail request.
 
-Loading, no saved records, and read failures are distinct. An empty business list
-does not add a second large empty panel to historical runs. All reads enforce
-existing run ACL: being a recipient alone grants no run access. The detail page
-shows an explicit permission error on HTTP 403, not a success or an empty record;
-401 and 404 are also explicit. A failed refresh hides cached business content.
-
-## Assembly and schema
-
-See [host and schema integration](notification-integration.md) before enabling
-these APIs in a host. Web migration170 is additive and does not reuse the
-published subworkflow snapshot versions147/148. Source availability and the
-isolated fixture do not establish host mounting, runtime support or deployment.
+Access remains governed by the existing run API and authenticated application
+shell. Being a recipient alone grants no run access. A failed/forbidden run read
+must not display stale node snapshots. Message bodies/targets are rendered as
+text within the existing run boundary, not logged; receipts keep existing
+redaction. Business notifications add no approval/reject, resend or mark-read
+controls.
 
 ## Local visual fixture
 
 The [isolated fixture](../e2e/notification-preview/README.md) renders actual source
-components with synthetic mock GET responses only. It is not an authentication
-or integrated-host acceptance test, and performs no sends or real service calls.
+components with synthetic node execution output and existing read-only API mocks.
+It retains the Editor preview and has no standalone notification-detail route.
+It is not an authentication or integrated-host acceptance test, and performs no
+sends or real service calls.

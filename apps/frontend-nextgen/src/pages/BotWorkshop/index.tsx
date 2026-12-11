@@ -276,6 +276,7 @@ const BotWorkshopPage: React.FC = () => {
           internalStatus={publishProgress?.internalStatus}
           userId={workshop.currentUserId}
           onRollbackSuccess={() => void workshop.retry()}
+          onRestartPublish={() => { setPublishProgress(undefined); void workshop.retry(); }}
           onClose={() => setPublishProgress(undefined)}
         />
         <ContainerInstancesModal

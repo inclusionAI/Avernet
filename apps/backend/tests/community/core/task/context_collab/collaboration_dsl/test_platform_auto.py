@@ -4,7 +4,7 @@ import asyncio
 import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -341,17 +341,16 @@ async def test_invalid_bot_advice_uses_central_fallback(runtime, bad):
 
 
 @pytest.mark.asyncio
-async def test_revoked_product_grant_prevents_assistant_io(runtime):
-    from agentclaw.community.core.task.context_collab.g1_secure_govern.collaboration_access import (
-        CollaborationGrantPolicy,
-    )
+async def test_runtime_authorization_denial_prevents_assistant_io(runtime):
+    from agentclaw.community.core.errors import Forbidden
 
     predictor = SimpleNamespace(predict=AsyncMock(return_value=prediction()))
     auto, profile = await setup_auto(runtime, predictor)
     identity, _ = auto.repository.create(
         profile.id, "objective", runtime.actor, "revoked", TEST_BINDING
     )
-    runtime.dsl.access = CollaborationGrantPolicy()
+    runtime.storage.authorization = Mock()
+    runtime.storage.authorization.check.side_effect = Forbidden("runtime access denied")
     try:
         await auto.recover_due(datetime.now(timezone.utc) + timedelta(minutes=6), 10)
         await auto.drain()
@@ -630,16 +629,21 @@ async def test_dsl_pump_pages_past_long_running_collets_and_isolates_errors(runt
     predictor = SimpleNamespace(predict=AsyncMock(return_value=prediction()))
     auto, profile = await setup_auto(runtime, predictor)
     try:
-        collets = [
-            await runtime.facade.create_product_collet(
-                profile.id,
-                f"objective {i}",
-                mode="platform_auto",
-                candidate_scope_binding=TEST_BINDING,
+        collets = []
+        for i in range(5):
+            collets.append(
+                await runtime.facade.create_product_collet(
+                    profile.id,
+                    f"objective {i}",
+                    mode="platform_auto",
+                    candidate_scope_binding=TEST_BINDING,
+                )
             )
-            for i in range(5)
-        ]
-        await auto.drain()
+            # Each background activation must reach the DSL engine before the next
+            # Collet is created. This keeps the fixture's ID pages independent of
+            # scheduling or server timing instead of racing five activation tasks.
+            await auto.drain()
+            assert not await auto.is_pending(collets[-1].id)
         identities = sorted(c.id for c in collets)
         driven = []
 

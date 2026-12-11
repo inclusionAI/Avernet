@@ -8,7 +8,9 @@ import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 
-const RESTART_ACTIONS = new Set<BotManagementVerb>(['restart', 'engine_restart', 'restart_publish']);
+// restart_publish 已迁入发布单 per-record 菜单（useBotPublicationMenu），不再走
+// BotCard 管理动作路径；RESTART_ACTIONS 只保留容器/引擎重启。
+const RESTART_ACTIONS = new Set<BotManagementVerb>(['restart', 'engine_restart']);
 
 export function useBotWorkshopActions(load: () => Promise<void>, userId?: string) {
   const pending = useRef(new Set<string>());

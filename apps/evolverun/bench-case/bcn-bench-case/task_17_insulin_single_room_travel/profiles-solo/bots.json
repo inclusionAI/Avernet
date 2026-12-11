@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "name": "八人滑雪旅行单人执行",
+  "entry_member": "travel_assistant",
+  "port_start": 37001,
+  "port_step": 10,
+  "scopes": "production",
+  "bots": [
+    {
+      "source": "travel_assistant",
+      "profile": "travel_assistant",
+      "name": "旅行助理",
+      "summary": "集中处理本次全部用户的旅行委托。",
+      "domains": "personal-assistant",
+      "skills": "travel",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}

@@ -139,7 +139,7 @@ def test_work_kinds_and_outcomes_preserve_existing_values():
 @pytest.mark.parametrize(
     "bot_type,bot_id,reference,expected",
     [
-        ("personal", "bot", None, "bot:owner"),
+        ("personal", "bot", None, "bot:stable"),
         (None, "bot", None, "bot:owner"),
         ("desktop", "bot", None, "bot:owner"),
         ("service", "default", None, "default:owner"),

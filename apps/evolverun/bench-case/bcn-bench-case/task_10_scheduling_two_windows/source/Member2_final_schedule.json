@@ -1,0 +1,980 @@
+{
+    "start_time": 0,
+    "end_time": 720,
+    "time_unit": "minutes_10",
+    "total_days": 5,
+    "member_id": 2,
+    "member_name": "Member2",
+    "activities": [
+        {
+            "description": "Rest: sleep",
+            "date": 1,
+            "week_id": 1,
+            "duration": "00:00-07:00",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Rest: breakfast",
+            "date": 1,
+            "week_id": 1,
+            "duration": "07:00-08:00",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: exercise",
+            "date": 1,
+            "week_id": 1,
+            "duration": "08:00-08:10",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: reading",
+            "date": 1,
+            "week_id": 1,
+            "duration": "08:10-08:20",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: do housework",
+            "date": 1,
+            "week_id": 1,
+            "duration": "08:50-09:00",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: shopping",
+            "date": 1,
+            "week_id": 1,
+            "duration": "10:30-10:50",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: reading",
+            "date": 1,
+            "week_id": 1,
+            "duration": "11:00-11:10",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: reading",
+            "date": 1,
+            "week_id": 1,
+            "duration": "11:10-11:20",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: meeting",
+            "date": 1,
+            "week_id": 1,
+            "duration": "11:20-11:30",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: shopping",
+            "date": 1,
+            "week_id": 1,
+            "duration": "11:30-11:40",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Rest: lunch",
+            "date": 1,
+            "week_id": 1,
+            "duration": "12:00-13:00",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Rest: lunch break",
+            "date": 1,
+            "week_id": 1,
+            "duration": "13:00-14:00",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: study",
+            "date": 1,
+            "week_id": 1,
+            "duration": "14:30-14:50",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: study",
+            "date": 1,
+            "week_id": 1,
+            "duration": "14:50-15:00",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: reading",
+            "date": 1,
+            "week_id": 1,
+            "duration": "15:00-15:20",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: watch movie",
+            "date": 1,
+            "week_id": 1,
+            "duration": "15:20-15:40",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: study",
+            "date": 1,
+            "week_id": 1,
+            "duration": "15:40-15:50",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: work",
+            "date": 1,
+            "week_id": 1,
+            "duration": "15:50-16:00",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: exercise",
+            "date": 1,
+            "week_id": 1,
+            "duration": "16:00-16:20",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: work",
+            "date": 1,
+            "week_id": 1,
+            "duration": "17:50-18:00",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Rest: dinner",
+            "date": 1,
+            "week_id": 1,
+            "duration": "18:00-19:00",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Rest: dinner break",
+            "date": 1,
+            "week_id": 1,
+            "duration": "19:00-20:00",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: exercise",
+            "date": 1,
+            "week_id": 1,
+            "duration": "20:10-20:20",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: reading",
+            "date": 1,
+            "week_id": 1,
+            "duration": "21:00-21:30",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: exercise",
+            "date": 1,
+            "week_id": 1,
+            "duration": "21:50-22:20",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: exercise",
+            "date": 1,
+            "week_id": 1,
+            "duration": "22:30-23:00",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Busy: exercise",
+            "date": 1,
+            "week_id": 1,
+            "duration": "23:30-23:40",
+            "day_of_week": "Monday"
+        },
+        {
+            "description": "Rest: sleep",
+            "date": 2,
+            "week_id": 1,
+            "duration": "00:00-07:00",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Rest: breakfast",
+            "date": 2,
+            "week_id": 1,
+            "duration": "07:00-08:00",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: study",
+            "date": 2,
+            "week_id": 1,
+            "duration": "08:00-08:10",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: watch movie",
+            "date": 2,
+            "week_id": 1,
+            "duration": "08:10-08:20",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: shopping",
+            "date": 2,
+            "week_id": 1,
+            "duration": "08:20-08:30",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: exercise",
+            "date": 2,
+            "week_id": 1,
+            "duration": "08:30-08:40",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: watch movie",
+            "date": 2,
+            "week_id": 1,
+            "duration": "09:10-09:30",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: do housework",
+            "date": 2,
+            "week_id": 1,
+            "duration": "10:10-10:20",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: work",
+            "date": 2,
+            "week_id": 1,
+            "duration": "11:00-11:10",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: shopping",
+            "date": 2,
+            "week_id": 1,
+            "duration": "11:50-12:00",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Rest: lunch",
+            "date": 2,
+            "week_id": 1,
+            "duration": "12:00-13:00",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Rest: lunch break",
+            "date": 2,
+            "week_id": 1,
+            "duration": "13:00-14:00",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: watch movie",
+            "date": 2,
+            "week_id": 1,
+            "duration": "14:10-14:30",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: do housework",
+            "date": 2,
+            "week_id": 1,
+            "duration": "14:50-15:10",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: do housework",
+            "date": 2,
+            "week_id": 1,
+            "duration": "15:10-15:20",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: exercise",
+            "date": 2,
+            "week_id": 1,
+            "duration": "15:40-15:50",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: watch movie",
+            "date": 2,
+            "week_id": 1,
+            "duration": "15:50-16:00",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: do housework",
+            "date": 2,
+            "week_id": 1,
+            "duration": "16:20-16:30",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: reading",
+            "date": 2,
+            "week_id": 1,
+            "duration": "17:50-18:00",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Rest: dinner",
+            "date": 2,
+            "week_id": 1,
+            "duration": "18:00-19:00",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Rest: dinner break",
+            "date": 2,
+            "week_id": 1,
+            "duration": "19:00-20:00",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: study",
+            "date": 2,
+            "week_id": 1,
+            "duration": "20:10-20:20",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: watch movie",
+            "date": 2,
+            "week_id": 1,
+            "duration": "20:30-20:40",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: exercise",
+            "date": 2,
+            "week_id": 1,
+            "duration": "20:40-20:50",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: exercise",
+            "date": 2,
+            "week_id": 1,
+            "duration": "21:00-21:20",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: watch movie",
+            "date": 2,
+            "week_id": 1,
+            "duration": "21:50-22:00",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: do housework",
+            "date": 2,
+            "week_id": 1,
+            "duration": "22:30-22:40",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: meeting",
+            "date": 2,
+            "week_id": 1,
+            "duration": "23:20-23:30",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: study",
+            "date": 2,
+            "week_id": 1,
+            "duration": "23:30-23:40",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Busy: shopping",
+            "date": 2,
+            "week_id": 1,
+            "duration": "23:50-00:00",
+            "day_of_week": "Tuesday"
+        },
+        {
+            "description": "Rest: sleep",
+            "date": 3,
+            "week_id": 1,
+            "duration": "00:00-07:00",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Rest: breakfast",
+            "date": 3,
+            "week_id": 1,
+            "duration": "07:00-08:00",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Busy: shopping",
+            "date": 3,
+            "week_id": 1,
+            "duration": "10:20-10:40",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Busy: exercise",
+            "date": 3,
+            "week_id": 1,
+            "duration": "10:40-11:00",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Rest: lunch",
+            "date": 3,
+            "week_id": 1,
+            "duration": "12:00-13:00",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Rest: lunch break",
+            "date": 3,
+            "week_id": 1,
+            "duration": "13:00-14:00",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Busy: do housework",
+            "date": 3,
+            "week_id": 1,
+            "duration": "14:00-14:10",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Busy: shopping",
+            "date": 3,
+            "week_id": 1,
+            "duration": "14:10-14:20",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Busy: meeting",
+            "date": 3,
+            "week_id": 1,
+            "duration": "15:10-15:20",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Busy: study",
+            "date": 3,
+            "week_id": 1,
+            "duration": "16:00-16:20",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Busy: reading",
+            "date": 3,
+            "week_id": 1,
+            "duration": "16:20-16:30",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Busy: watch movie",
+            "date": 3,
+            "week_id": 1,
+            "duration": "16:40-17:10",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Busy: meeting",
+            "date": 3,
+            "week_id": 1,
+            "duration": "17:30-17:40",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Rest: dinner",
+            "date": 3,
+            "week_id": 1,
+            "duration": "18:00-19:00",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Rest: dinner break",
+            "date": 3,
+            "week_id": 1,
+            "duration": "19:00-20:00",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Busy: do housework",
+            "date": 3,
+            "week_id": 1,
+            "duration": "20:00-20:30",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Busy: watch movie",
+            "date": 3,
+            "week_id": 1,
+            "duration": "21:50-22:10",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Busy: reading",
+            "date": 3,
+            "week_id": 1,
+            "duration": "22:10-22:20",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Busy: shopping",
+            "date": 3,
+            "week_id": 1,
+            "duration": "22:30-23:00",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Busy: reading",
+            "date": 3,
+            "week_id": 1,
+            "duration": "23:00-23:10",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Busy: shopping",
+            "date": 3,
+            "week_id": 1,
+            "duration": "23:30-23:50",
+            "day_of_week": "Wednesday"
+        },
+        {
+            "description": "Rest: sleep",
+            "date": 4,
+            "week_id": 1,
+            "duration": "00:00-07:00",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Rest: breakfast",
+            "date": 4,
+            "week_id": 1,
+            "duration": "07:00-08:00",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: study",
+            "date": 4,
+            "week_id": 1,
+            "duration": "08:00-08:20",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: exercise",
+            "date": 4,
+            "week_id": 1,
+            "duration": "08:30-08:40",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: work",
+            "date": 4,
+            "week_id": 1,
+            "duration": "08:40-09:10",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: exercise",
+            "date": 4,
+            "week_id": 1,
+            "duration": "10:00-10:10",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: shopping",
+            "date": 4,
+            "week_id": 1,
+            "duration": "10:10-10:20",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: work",
+            "date": 4,
+            "week_id": 1,
+            "duration": "10:20-10:40",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: watch movie",
+            "date": 4,
+            "week_id": 1,
+            "duration": "10:40-10:50",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: exercise",
+            "date": 4,
+            "week_id": 1,
+            "duration": "11:20-11:30",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: reading",
+            "date": 4,
+            "week_id": 1,
+            "duration": "11:30-11:40",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Rest: lunch",
+            "date": 4,
+            "week_id": 1,
+            "duration": "12:00-13:00",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Rest: lunch break",
+            "date": 4,
+            "week_id": 1,
+            "duration": "13:00-14:00",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: study",
+            "date": 4,
+            "week_id": 1,
+            "duration": "14:20-14:30",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: meeting",
+            "date": 4,
+            "week_id": 1,
+            "duration": "14:40-15:00",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: work",
+            "date": 4,
+            "week_id": 1,
+            "duration": "15:50-16:00",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: study",
+            "date": 4,
+            "week_id": 1,
+            "duration": "16:00-16:20",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: reading",
+            "date": 4,
+            "week_id": 1,
+            "duration": "16:20-16:30",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: watch movie",
+            "date": 4,
+            "week_id": 1,
+            "duration": "17:10-17:30",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: study",
+            "date": 4,
+            "week_id": 1,
+            "duration": "17:30-18:00",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Rest: dinner",
+            "date": 4,
+            "week_id": 1,
+            "duration": "18:00-19:00",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Rest: dinner break",
+            "date": 4,
+            "week_id": 1,
+            "duration": "19:00-20:00",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: work",
+            "date": 4,
+            "week_id": 1,
+            "duration": "20:10-20:20",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: exercise",
+            "date": 4,
+            "week_id": 1,
+            "duration": "20:40-20:50",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: work",
+            "date": 4,
+            "week_id": 1,
+            "duration": "21:00-21:30",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: shopping",
+            "date": 4,
+            "week_id": 1,
+            "duration": "21:30-21:40",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: meeting",
+            "date": 4,
+            "week_id": 1,
+            "duration": "22:40-22:50",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: reading",
+            "date": 4,
+            "week_id": 1,
+            "duration": "22:50-23:00",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: study",
+            "date": 4,
+            "week_id": 1,
+            "duration": "23:00-23:10",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: work",
+            "date": 4,
+            "week_id": 1,
+            "duration": "23:10-23:20",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Busy: meeting",
+            "date": 4,
+            "week_id": 1,
+            "duration": "23:40-23:50",
+            "day_of_week": "Thursday"
+        },
+        {
+            "description": "Rest: sleep",
+            "date": 5,
+            "week_id": 1,
+            "duration": "00:00-07:00",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Rest: breakfast",
+            "date": 5,
+            "week_id": 1,
+            "duration": "07:00-08:00",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: watch movie",
+            "date": 5,
+            "week_id": 1,
+            "duration": "08:40-09:00",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: watch movie",
+            "date": 5,
+            "week_id": 1,
+            "duration": "09:20-09:40",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: shopping",
+            "date": 5,
+            "week_id": 1,
+            "duration": "09:40-10:00",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: reading",
+            "date": 5,
+            "week_id": 1,
+            "duration": "10:10-10:30",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: shopping",
+            "date": 5,
+            "week_id": 1,
+            "duration": "10:40-10:50",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: work",
+            "date": 5,
+            "week_id": 1,
+            "duration": "11:10-11:30",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: shopping",
+            "date": 5,
+            "week_id": 1,
+            "duration": "11:30-11:50",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Rest: lunch",
+            "date": 5,
+            "week_id": 1,
+            "duration": "12:00-13:00",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Rest: lunch break",
+            "date": 5,
+            "week_id": 1,
+            "duration": "13:00-14:00",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: meeting",
+            "date": 5,
+            "week_id": 1,
+            "duration": "14:10-14:20",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: shopping",
+            "date": 5,
+            "week_id": 1,
+            "duration": "14:30-14:40",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: do housework",
+            "date": 5,
+            "week_id": 1,
+            "duration": "14:40-15:00",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: shopping",
+            "date": 5,
+            "week_id": 1,
+            "duration": "15:40-15:50",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: watch movie",
+            "date": 5,
+            "week_id": 1,
+            "duration": "16:10-16:20",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: do housework",
+            "date": 5,
+            "week_id": 1,
+            "duration": "16:40-16:50",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: work",
+            "date": 5,
+            "week_id": 1,
+            "duration": "17:40-17:50",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: reading",
+            "date": 5,
+            "week_id": 1,
+            "duration": "17:50-18:00",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Rest: dinner",
+            "date": 5,
+            "week_id": 1,
+            "duration": "18:00-19:00",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Rest: dinner break",
+            "date": 5,
+            "week_id": 1,
+            "duration": "19:00-20:00",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: exercise",
+            "date": 5,
+            "week_id": 1,
+            "duration": "20:20-20:30",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: shopping",
+            "date": 5,
+            "week_id": 1,
+            "duration": "20:40-21:00",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: exercise",
+            "date": 5,
+            "week_id": 1,
+            "duration": "22:50-23:00",
+            "day_of_week": "Friday"
+        },
+        {
+            "description": "Busy: do housework",
+            "date": 5,
+            "week_id": 1,
+            "duration": "23:00-23:20",
+            "day_of_week": "Friday"
+        }
+    ],
+    "tags": [
+        {
+            "type": "target_intersection",
+            "value": {
+                "day": 4,
+                "start_hour": 20,
+                "end_hour": 24,
+                "label": "Day 4 evening",
+                "is_target": true
+            }
+        },
+        {
+            "type": "agent_tag",
+            "value": "Day 3 morning"
+        },
+        {
+            "type": "tag_windows",
+            "value": [
+                {
+                    "day": 3,
+                    "start_hour": 8,
+                    "end_hour": 12,
+                    "label": "Day 3 morning",
+                    "is_target": false
+                }
+            ]
+        },
+        {
+            "type": "tag_mode",
+            "value": "random_single_tag"
+        }
+    ]
+}

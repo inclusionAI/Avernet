@@ -1,9 +1,9 @@
-"""Strict DSL -> L5 IR compiler; rejects invalid topology before business writes."""
+"""Strict collaboration DSL -> inert IR compiler; rejects invalid topology before business writes."""
 
 from copy import deepcopy
 
 from ...errors import ContextCollabValidationError as Invalid
-from ...l5_methods.collaboration_runtime.program import Program, canonical, digest
+from ...l6_products.collaboration_runtime.program import Program, canonical, digest
 from .parser import parse
 
 _PARAMETERS = {

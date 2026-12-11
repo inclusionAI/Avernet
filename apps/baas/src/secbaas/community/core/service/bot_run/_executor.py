@@ -48,12 +48,11 @@ from ._bot_run_utils import (
     resolve_bot_id,
 )
 from ._bot_service_selector import BotServiceSelector
-from ._chat_errors import exception_ws_error_code
 from ._internal_protocols import (
     RequestExecutor,
     SessionLockService,
 )
-from ._ws_failure import WsErrorChunk
+from ._run_outcome import StreamRunOutcomeTracker, record_run_failure
 
 if TYPE_CHECKING:
     from secbaas.community.core.repository.bot_run_queue_chunk import (
@@ -426,7 +425,7 @@ class BotRunRequestExecutor:
             self._repo.update_timeout(run.run_id, "Task execution timeout")
         except Exception as e:
             logger.exception("[BotRunExecutor] failed run_id=%s: %s", run.run_id, e)
-            self._update_error(run.run_id, str(e), exception_ws_error_code(e))
+            record_run_failure(self._repo, run.run_id, e)
 
     def _update_error(self, run_id: str, error: str, error_code: str | None) -> None:
         if error_code is None:
@@ -603,13 +602,13 @@ class BotRunRequestExecutor:
                 cache_key, f"{seq}:{stream_chunk.type}", ttl_seconds=120
             )
 
-        final_content = ""
-        error_chunk: StreamChunk | None = None
+        tracker = StreamRunOutcomeTracker()
         last_flush_ts = time.monotonic()
 
         def _handle_chunk(chunk: StreamChunk) -> None:
             """处理单个 chunk，返回后由外层统一判断是否需要 flush。"""
-            nonlocal final_content, error_chunk, pending_bytes, last_flush_ts
+            nonlocal pending_bytes, last_flush_ts
+            tracker.observe(chunk)
             if chunk.type == "delta":
                 pending.append(("delta", chunk.content, chunk.engine_type))
                 pending_bytes += len(chunk.content or "")
@@ -617,15 +616,7 @@ class BotRunRequestExecutor:
                 agent_payload = chunk.metadata or {}
                 pending.append(("agent", agent_payload, chunk.engine_type))
                 pending_bytes += len(json.dumps(agent_payload, ensure_ascii=False))
-            elif chunk.type == "final":
-                final_content = chunk.content
-                _write_chunk(chunk)
-                last_flush_ts = time.monotonic()
-            elif chunk.type == "error":
-                error_chunk = chunk
-                _write_chunk(chunk)
-                last_flush_ts = time.monotonic()
-            elif chunk.type == "interaction":
+            elif chunk.type in ("rate_limit", "final", "error", "interaction"):
                 _write_chunk(chunk)
                 last_flush_ts = time.monotonic()
             else:
@@ -689,19 +680,12 @@ class BotRunRequestExecutor:
         # flush 残留 buffer
         _flush_buffers()
 
-        if error_chunk is not None:
-            error_code = None
-            if isinstance(error_chunk, WsErrorChunk):
-                error_code = error_chunk.error_code
-            self._update_error(
-                run.run_id, error_chunk.content or "stream error", error_code
-            )
-        else:
-            self._repo.update_result(
-                run_id=run.run_id,
-                content_long=final_content,
-                extra={"session_id": session_id, "stream": "true"},
-            )
+        tracker.finalize(
+            self._repo,
+            run.run_id,
+            extra={"session_id": session_id, "stream": "true"},
+            update_error_fn=self._update_error,
+        )
 
     async def _do_inject(
         self,

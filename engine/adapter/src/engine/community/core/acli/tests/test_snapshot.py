@@ -34,6 +34,7 @@ def draft(fake_acli, tmp_path, install_dir, monkeypatch):
     runner = AcliRunner(
         environ=os.environ, executable=fake.executable, install_dir=install_dir,
         legacy_install_dir=str(legacy / "bin"),
+        default_bin_dir=str(tmp_path / "agentclaw-default" / "bin"),
     )
     return (
         AcliOperations(runner, OperationStore(tmp_path / "operations"), draft_dir=config.find_acli_draft_dir),
@@ -117,6 +118,35 @@ async def test_legacy_binary_merge_preserves_version_and_default_paths(draft):
     assert json.loads(index.read_text())["tools"] == [default]
     assert default_bin.read_text() == "default bin"
     assert (default_dir / "install-state.json").exists()
+
+
+async def test_active_default_is_outside_the_market_snapshot_and_uninstall(draft, tmp_path):
+    ops, directory, _, _, calls = draft
+    default = tmp_path / "agentclaw-default" / "bin" / "dataphin"
+    default.parent.mkdir(parents=True)
+    default.write_text("active default")
+    default.chmod(0o755)
+
+    absent = await _change(ops, UNINSTALL, "dataphin")
+    assert absent.result == {"name": "dataphin", "uninstalled": False}
+    assert not any(call["args"][:2] == ["tool", "uninstall"] for call in calls())
+    assert _pointer(directory)["size_bytes"] == 0
+
+    await _change(ops, INSTALL, "alpha")
+    pointer = _pointer(directory)
+    assert pointer["cli_codes"] == ["alpha"]
+    with tarfile.open(directory / pointer["archive"]) as archive:
+        assert set(archive.getnames()) == {
+            ".", "bin", "bin/alpha", "acli-home", "acli-home/.acli", "acli-home/.acli/tools",
+            "acli-home/.acli/tools/records", "acli-home/.acli/tools/records/alpha.json",
+        }
+
+    await _change(ops, INSTALL, "dataphin")
+    removed = await _change(ops, UNINSTALL, "dataphin")
+    assert removed.result == {"name": "dataphin", "uninstalled": True}
+    assert _pointer(directory)["cli_codes"] == ["alpha"]
+    assert default.read_text() == "active default"
+    assert os.access(default, os.X_OK)
 
 
 async def test_merge_legacy_npm_with_aliases(draft):

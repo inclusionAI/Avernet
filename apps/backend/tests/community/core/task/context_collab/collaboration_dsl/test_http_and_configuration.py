@@ -126,17 +126,9 @@ def test_platform_config_strict_lazy_document_and_required_skill_resolution(runt
     calls = []
     data = {
         "handoff_skills": {
-            b.operation: {
-                k: v
-                for k, v in asdict(b).items()
-                if k in {"skill_name", "skill_version", "skill_ref"}
-            }
+            b.operation: {"skill_name": b.skill_name}
             for b in runtime.settings.skills.bindings
         },
-        "products": [
-            {"key": "todo", "members": [runtime.actor.actor.to_dict()], "managers": []}
-        ],
-        "system_installers": [],
     }
     row = SimpleNamespace(
         config_type="single_string", config_value=json.dumps(json.dumps(data))
@@ -149,14 +141,18 @@ def test_platform_config_strict_lazy_document_and_required_skill_resolution(runt
     config = DslPlatformConfiguration(SimpleNamespace(get_by_name=get))
     assert not calls
     assert len(config.settings().skills.for_task(True)) == 4
-    config.check_product("todo", runtime.actor)
+    assert config.settings().skills.for_task(False) == [
+        b.to_dict()
+        for b in runtime.settings.skills.bindings
+        if b.operation != "plan_next"
+    ]
     assert len(calls) == 2
     row.config_type = "string_list"
     with pytest.raises(Invalid):
         config.settings()
 
 
-def test_skill_names_can_share_one_exact_skill_but_not_conflicting_versions(runtime):
+def test_historical_skill_names_keep_exact_identity_conflict_validation(runtime):
     bindings = tuple(
         SkillBinding(b.operation, "shared-skill", "1", "center://test/shared")
         for b in runtime.settings.skills.bindings

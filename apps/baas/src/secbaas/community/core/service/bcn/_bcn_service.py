@@ -39,6 +39,7 @@ from secbaas.community.core.service.bcn.uplink import BcnUplinkCallback, UplinkC
 from secbaas.community.core.service.bot_run import (
     BotRunAbortSurface,
     build_caller_identity_metadata,
+    record_deliver_failure,
 )
 from secbaas.community.logger import get_logger
 
@@ -343,18 +344,16 @@ class DefaultBcnDownlinkService(BcnDownlinkService):
                     chat_send_input.run_id,
                     e,
                 )
-                self._run_repository.update_error(
-                    run_id=chat_send_input.run_id,
-                    error="Message delivery failed",
+                run_id = chat_send_input.run_id
+                record_deliver_failure(
+                    self._run_repository, run_id, e, "Message delivery failed"
                 )
-                await self._uplink_callback(chat_send_input.run_id)
+                await self._uplink_callback(run_id)
 
         asyncio.create_task(_async_deliver())
-
         logger.info(
             "[chat.send] async message delivered: run_id=%s", chat_send_input.run_id
         )
-
         return ChatSendResult(ok=True)
 
     async def handle_chat_send_stream(

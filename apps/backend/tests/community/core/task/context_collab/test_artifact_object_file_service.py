@@ -1,5 +1,6 @@
 """Stage file storage has no legacy graph, attempt, login or Relay dependency."""
 
+import logging
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import create_autospec
@@ -260,11 +261,19 @@ def test_object_key_must_match_deployment_and_exact_stage(runtime, key):
     runtime.storage.get_object.assert_not_called()
 
 
-def test_missing_object_returns_not_found(runtime):
+def test_missing_object_returns_not_found(runtime, caplog):
     record = _upload(runtime)
     runtime.objects.clear()
-    with pytest.raises(TaskArtifactObjectNotFoundError):
-        runtime.service.read_object_file(record.artifact_id)
+    with caplog.at_level(logging.INFO, logger="start"):
+        with pytest.raises(TaskArtifactObjectNotFoundError):
+            runtime.service.read_object_file(record.artifact_id)
+    records = [entry for entry in caplog.records if entry.name == "start"]
+    assert records and all(entry.levelno <= logging.INFO for entry in records)
+    last = records[-1].getMessage()
+    assert last.startswith("CONTEXT_COLLAB， ") and "state=expected" in last
+    assert not any(
+        entry.getMessage().startswith("CONTEXT_COLLAB_ERROR") for entry in records
+    )
 
 
 @pytest.mark.parametrize(
@@ -280,3 +289,18 @@ def test_storage_read_failures_are_not_empty_success(runtime, read):
     runtime.storage.get_object.return_value = read
     with pytest.raises(TaskArtifactStorageError):
         runtime.service.read_object_file(record.artifact_id)
+
+
+def test_unknown_artifact_is_an_expected_outcome_not_an_error(runtime, caplog):
+    with caplog.at_level(logging.INFO, logger="start"):
+        with pytest.raises(TaskArtifactObjectNotFoundError):
+            runtime.service.read_object_file("unknown")
+    records = [entry for entry in caplog.records if entry.name == "start"]
+    assert records
+    assert all(entry.levelno <= logging.INFO for entry in records)
+    last = records[-1].getMessage()
+    assert last.startswith("CONTEXT_COLLAB， ")
+    assert "state=expected" in last
+    assert "error_type=TaskArtifactObjectNotFoundError" in last
+    assert "state=failed" not in last
+    assert not any(entry.getMessage().startswith("CONTEXT_COLLAB_ERROR") for entry in records)

@@ -98,8 +98,9 @@ export function useConversationRouteResolver(options: {
         : 'all';
       const friendUserId =
         isManagedConversationSection(section) && managedOrigin === 'others'
-          ? route.friendUserId ??
-            (selectedIsCodingBot ? extractCodingSessionCreatorUserId(route.sessionId ?? '') : null)
+          ? selectedIsCodingBot
+            ? extractCodingSessionCreatorUserId(route.sessionId ?? '')
+            : route.friendUserId ?? null
           : null;
       // 平铺 others 不要求好友身份；friend 仅兼容历史链接。
       const sessionId = route.sessionId ?? null;

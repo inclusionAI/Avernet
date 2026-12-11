@@ -1,3 +1,4 @@
+import { getCapabilities } from '@/capabilities';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -30,6 +31,8 @@ export function TodoCreateModal({
   const [description, setDescription] = useState('');
   const [executor, setExecutor] = useState<TodoExecutor | undefined>();
   const [ownerId, setOwnerId] = useState('');
+  const runtimeEnvironment = getCapabilities().getRuntimeEnvironment().value;
+  const showPlatformAuto = runtimeEnvironment === 'PRE' || runtimeEnvironment === 'DEV';
 
   useEffect(() => {
     if (!open) return;
@@ -77,7 +80,12 @@ export function TodoCreateModal({
       <ModalContent size="lg" aria-describedby={undefined}>
         <ModalHeader>
           <ModalTitle>发起待办</ModalTitle>
-          <ModalDescription>填写待办内容，选择执行小队或平台代理，以及人工负责人。</ModalDescription>
+
+          <ModalDescription>
+            {showPlatformAuto
+              ? '填写待办内容，选择执行小队或平台代理，以及人工负责人。'
+              : '填写待办内容，选择执行小队，以及人工负责人。'}
+          </ModalDescription>
         </ModalHeader>
         <div className="space-y-4">
           <label className="block space-y-1.5 text-sm font-medium text-foreground">
@@ -101,10 +109,12 @@ export function TodoCreateModal({
           <div className="space-y-1.5 text-sm font-medium text-foreground">
             <div className="flex items-center gap-4">
               <span>执行方</span>
-              <label className="inline-flex cursor-pointer items-center gap-2">
-                <Checkbox checked={platformAuto} onCheckedChange={setPlatformAuto} />
-                <span>平台代理</span>
-              </label>
+              {showPlatformAuto && (
+                <label className="inline-flex cursor-pointer items-center gap-2">
+                  <Checkbox checked={platformAuto} onCheckedChange={setPlatformAuto} />
+                  <span>平台代理</span>
+                </label>
+              )}
             </div>
             <TodoExecutorSelect options={executorOptions} value={executor} onChange={setExecutor} disabled={platformAuto} />
             {platformAuto && <p className="text-xs font-normal text-muted-foreground">由待办助手决策协作模式并安排执行，无需选择执行小队。</p>}

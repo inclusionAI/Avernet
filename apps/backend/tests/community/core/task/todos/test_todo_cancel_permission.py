@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-
 from agentclaw.community.core.errors import Forbidden
 from agentclaw.community.core.spaces.models import SpaceRole
 from agentclaw.community.core.task.todos.errors import (
@@ -19,7 +18,7 @@ from agentclaw.community.core.task.todos.services.todo_stage_service import (
     TodoStageService,
 )
 
-NOW = datetime(2026, 12, 10, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 10, tzinfo=UTC)
 
 
 def _todo(**overrides: Any) -> TodoRecord:

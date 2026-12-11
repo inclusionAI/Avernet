@@ -622,4 +622,13 @@ moved out, deactivated or deleted after recruitment cannot receive a new task;
 new eligible Bots may be discovered on the next query. Five-minute recovery,
 retries and successor rollouts retain the same Todo reference. Assistant choice
 from `context_collab_assistants` is independent of these execution candidates.
+
+`todo.candidates.resolve`, `.space_access` and `.list` emit entry/return/failure
+spans with the same collaboration log prefixes. `.summary` records fetched,
+eligible and rejected counts; `.excluded` groups exclusions by safe reason code
+(scope/owner/ambiguous-or-unavailable/live-state). Todo IDs and inherited
+Collet/operation IDs correlate these with the
+[Host's candidate diagnostics](../context_collab/l6_products/collaboration_host/README.md#execution-chain-logs).
+Empty allowlists are logged as a summary here and rejected explicitly at G1
+preflight; no logs include task content, membership details or credentials.
 See the [generic hook contract](../context_collab/l6_products/collaboration_runtime/README.md#candidate-scope-hooks).

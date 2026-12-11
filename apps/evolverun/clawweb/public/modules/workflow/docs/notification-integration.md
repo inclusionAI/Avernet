@@ -1,92 +1,53 @@
-# Notification host and schema integration
+# Notification host and node-output integration
 
-This is the integration boundary for the [independent notification executor](notification-node.md),
-not approval/HITL, a human wait, or the existing lifecycle notification scheduler.
-The module provides author validation, durable snapshot/delivery persistence and
-read-only browser views. A host supplies identity, permission adapters, signed
-internal API assembly and an execution runtime that implements the executor.
-The repository's module tests do not prove external host/runtime deployment.
+The [notification executor](notification-node.md) is an ordinary workflow node,
+not approval/HITL, a human wait, or the lifecycle notification scheduler. The
+runtime delivers notifications and returns its result through the existing node
+execution tracker. This Web module validates authoring and renders the recorded
+`WorkflowNotification` DTO; it owns no sender, credentials or retry worker.
 
 ## Composition and trust
 
-Construct `NotificationRepository` with the host's shared `IDatabase` and mount:
+The runtime result contains `notificationId`, `detailUrl` (`/runs/${flowId}`),
+`acceptance`, `counts` and `notification`. The existing tracker serializes that
+result directly as the node's output, so the DTO is at `node.output.notification`,
+not an extra `result` wrapper. The ordinary node-execution APIs persist and read
+`output_json` in `node_executions`; they need no notification repository, separate
+notification API, or `/notifications/:id` page.
 
-| Module surface | Host mounting responsibility |
-| --- | --- |
-| `server/routes/notifications.ts` → `createNotificationsRouter` | Under `/api`, behind the existing authenticated application boundary. Inject a verified `resolvePrincipal` and the existing run-view `resolveViewScope`. |
-| `server/routes/internal/notifications.ts` → `createInternalNotificationsRouter` | Under `/api/internal/notifications`, behind the host's required engine signature and existing request/body/rate-limit policy. The router does not authenticate a signature itself. |
-| `web/pages/NotificationDetail.tsx` | `/notifications/:id` in the existing application shell. The public app route/static navigation is registered; this is not a new recipient-only public link. |
+Run detail passes its existing node executions to the notification tab and node
+details. These views render the stored snapshot and original delivery fields;
+they never fetch `/api/runs/:flowId/notifications` or `/api/notifications/:id`.
+Missing, malformed or outer `_truncated: true` output is explicitly unrecorded or
+invalid evidence, not proof of delivery success or failure. Node completion alone
+must not be used to infer notification acceptance or recipient reading.
 
-The generic public bootstrap does not mount the new notification persistence/read
-routers automatically. A consuming host must assemble them explicitly and test
-its real identity adapters before enabling the UI/runtime. An absent route is an
-integration gap, not an empty notification history. Never mount the internal
-router as an unsigned browser API. Query parameters, arbitrary identity headers,
-Bot IDs or recipient membership alone are not verified user identity.
+Notification body and targets remain behind the existing run/node read permission
+boundary. Do not add recipient-only public access, browser send actions, extra
+payload logging, or infer identity from query parameters or arbitrary headers.
+Existing DingTalk delivery audit/read/resend controls retain their own identity
+and read-only rules. Business notification records do not replace those records,
+and approval capabilities are unchanged.
 
-Browser reads are `GET /api/runs/:flowId/notifications` and
-`GET /api/notifications/:id`, returning `{ notifications }` / `{ notification }`.
-The read router checks exact run workflow metadata and existing origin-Bot owner
-scope before loading business content; unauthorized/missing runs are masked as
-404. Host authentication may also return401/403, which the UI displays as errors.
-All notification responses are `Cache-Control: no-store`.
+## Schema compatibility
 
-The signed persistence wire contract provides GET `/:id`, POST `/` with
-`notification_id`, `flow_id`, `node_id`, `workflow_id`, `snapshot`, POST
-`/:id/claim` with `target_key`, `attempt_id`, and POST `/:id/receipt` with
-`target_key`, `attempt_id`, `status`, `receipt`. Responses use camelCase DTOs.
-Only `claimed: true` authorizes the initial send. A replayed claim, including the
-same attempt, must not send again. Snapshots are immutable; receipts are
-whitelisted terminal evidence. Unknown transport outcomes are not retried here.
-This module owns no credentials, sender, retry worker or browser send action.
-
-## Additive schema and ledger ordering
-
-- The Web registration is `shared/server/schema-workflow-notifications.ts`,
-  collected by `shared/server/db/migrations-registry.ts` at **version170**.
-  The pinned dev registry previously ended at169. Published snapshot147/148 and
-  reserved146/149 remain untouched. Registration rejects a collision involving
-  notification170; it does not renumber existing migrations.
-- Runtime notification schema46 has a separate ledger. Its numbering is not the
-  Web version. Hosts must verify the physical cross-runtime schema, not infer
-  compatibility from matching or differing ledger numbers.
-- The tables are `workflow_notifications` (64-character hash primary key) and
-  `notification_deliveries` (notification/target hash composite primary key).
-  Opaque business identifiers/names remain255 characters. `created_at` and
-  `updated_at` are milliseconds; `gmt_*` retain existing database semantics.
-- SQLite uses TEXT/INTEGER and the canonical modification triggers. MySQL/ZDAS
-  retain MEDIUMTEXT snapshots, nullable attempt/receipt columns, BIGINT
-  milliseconds, TIMESTAMP defaults/updates, a flow lookup prefix index and
-  InnoDB. Existing unrelated dialect behavior is unchanged.
-
-Managed accounts without DDL permissions must provision the additive schema with
-DBA review, using the existing artifact convention:
-
-- [MySQL/ZDAS SQL](../../../shared/scripts/sql/migrate_v170_workflow_notifications_mysql.sql)
-- [SQLite SQL](../../../shared/scripts/sql/migrate_v170_workflow_notifications_sqlite.sql)
-
-The migration runner's normal permission/deferred-write policy remains intact.
-The SQL artifacts do not write the ledger. `CREATE TABLE IF NOT EXISTS` does not
-verify an existing table's columns, PKs, defaults, nullability, triggers or engine;
-compare those first. A pre-release installation that used the old notification147
-proposal must keep its data/claims, verify the same physical shape and advance
-through170 normally. Do not rewrite snapshot147/148 or clear a ledger to force
-DDL. Incompatible existing tables require an explicit migration plan; the new
-migration does not silently repair them. On rollback, retain both notification
-tables and claims to prevent duplicate sends; do not drop tables or reset claims.
+No new tables or notification-specific SQL provisioning are required. The Web
+notification migration proposal at **v170** is retired from the migration
+registry and its SQL artifacts removed. Published workflow snapshot migrations
+**v147/v148** and all unrelated registrations remain unchanged. Existing legacy
+`workflow_notifications` / `notification_deliveries` tables, contents and ledger
+entries are left untouched: this change neither drops tables nor rewrites or
+resets historical migration versions. Rollback must likewise preserve them.
 
 ## Acceptance and verification boundaries
 
-Before host activation, verify schema compatibility and real signed create →
-claim → receipt → authenticated GET behavior, forged-identity rejection, no
-second send on claim replay, and allowed/denied run scopes. Confirm both existing
-DingTalk transport records and lifecycle query/resend evidence remain isolated by
-`recordKey`/`notificationIdentity`, while business records stay GET-only. Ordinary
-run logs and their cache invalidation remain the existing source of log evidence.
+Local tests cover DTO contracts, ordinary node-execution write/read and write
+failure behavior, source-based React rendering without notification requests,
+truncated/missing evidence, and retired migration behavior. The
+[visual fixture](../e2e/notification-preview/README.md) retains editor preview and
+synthetic node-output records rather than a dedicated notification details route.
 
-Local suites exercise real in-memory SQLite repository operations, loopback HTTP
-routers with injected identity, dialect/artifact equivalence, migration gating
-through169→170, shared grammar/pathological inputs, and real React source views.
-They do not certify live MySQL/ZDAS servers, external runtime schema46, production
-authentication, actual delivery/reading, browser host assembly or remote CodeQL.
-The [visual fixture](../e2e/notification-preview/README.md) is synthetic and GET-only.
+These tests do not certify external runtime deployment, production authorization,
+actual delivery/reading, live MySQL/ZDAS servers, or browser host assembly. Runtime
+changes are coordinated separately; older node outputs without the DTO remain
+explicitly unrecorded rather than being reconstructed from legacy tables.

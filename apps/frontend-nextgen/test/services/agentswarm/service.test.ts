@@ -90,3 +90,56 @@ test('a blank source counts as absent', () => {
 test('one bot-kind agent among llm agents still requires a source', () => {
   expect(validateIdentitySource({ agents: [llmAgent, botAgent] })).toContain('执行权限 Bot');
 });
+
+// ── gateway / client parity across every roster shape ──────────────────────
+//
+// `validateIdentitySource` and `validateDraft` must answer the same question
+// the gateway's `_require_identity_source` does: an entry with no identity
+// source of its own needs the run-level one. These four shapes are the ones
+// that matter, and the Bot-only case is the one that used to short-circuit.
+
+test('parity: a pure Bot roster needs no run-level identity', () => {
+  expect(validateIdentitySource({ bot_refs: [{ bot_id: 'b', owner_id: 'u' }] })).toBeNull();
+});
+
+test('parity: a pure expert roster needs the run-level identity', () => {
+  expect(validateIdentitySource({ expert_refs: [{ expert_id: 'e' }] })).toContain('执行权限 Bot');
+});
+
+test('parity: a mixed Bot + expert roster needs the run-level identity', () => {
+  // The Bot entry brings its own; the expert inherits. One unsourced entry is
+  // enough to require the picker.
+  expect(
+    validateIdentitySource({
+      bot_refs: [{ bot_id: 'b', owner_id: 'u' }],
+      expert_refs: [{ expert_id: 'e' }],
+    }),
+  ).toContain('执行权限 Bot');
+});
+
+test('parity: a mixed Bot + definition roster needs the run-level identity', () => {
+  expect(
+    validateIdentitySource({
+      bot_refs: [{ bot_id: 'b', owner_id: 'u' }],
+      agent_refs: [{ definition_id: 'd' }],
+    }),
+  ).toContain('执行权限 Bot');
+});
+
+test('parity: the mirrored draft rule agrees with the DTO rule', () => {
+  const bot = [{ bot_id: 'b', owner_id: 'u' }];
+  // Any draft entry that is not Bot-sourced forces the requirement.
+  const shapes: Array<Parameters<typeof validateIdentitySource>[0]> = [
+    { bot_refs: bot },
+    { expert_refs: [{ expert_id: 'e' }] },
+    { bot_refs: bot, expert_refs: [{ expert_id: 'e' }] },
+    { bot_refs: bot, agent_refs: [{ definition_id: 'd' }] },
+  ];
+  for (const shape of shapes) {
+    const needs =
+      (shape.agents ?? []).some((agent) => agent.kind === 'bot') ||
+      (shape.agent_refs ?? []).length > 0 ||
+      (shape.expert_refs ?? []).length > 0;
+    expect(validateIdentitySource(shape) === null).toBe(!needs);
+  }
+});

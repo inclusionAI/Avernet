@@ -1,4 +1,3 @@
-import { workflowNotificationMigrations } from '../schema-workflow-notifications.js';
 import { migrations } from '../schema.js';
 import { workflowSnapshotMigrations } from '../schema-workflow-snapshot.js';
 import { ordinaryRunRequestMigrations } from '../schema-ordinary-run-request.js';
@@ -14,10 +13,11 @@ import { auditedRetryNodeMigrations } from '../schema-audited-retry-node.js';
 /** Unified registrations, freshly collected per run to preserve upstream registry behavior. */
 export function collectMigrations() {
   // v155/v156 are retired no-DDL tombstones, retained for ledger compatibility.
+  // v170 notification-table DDL is retired; do not reuse it or alter existing tables/ledger entries.
   const registry = [
     ...migrations, ...workflowSnapshotMigrations, ...ordinaryRunRequestMigrations,
     ...aistudioTrainMigrations, ...distributedLockMigrations, ...approvalConsumptionMigrations,
-    ...approvalInputSnapshotMigrations, ...runRecoveryBatchMigrations, ...workflowNotificationMigrations,
+    ...approvalInputSnapshotMigrations, ...runRecoveryBatchMigrations,
   ].sort((left, right) => left.version - right.version);
   for (const { version } of aistudioTrainMigrations) {
     if (registry.filter(migration => migration.version === version).length !== 1) {
@@ -46,11 +46,6 @@ export function collectMigrations() {
   for (const { version } of [...retryAuditMigrations, ...retryAuditProducerMigrations, ...auditedRetryNodeMigrations]) {
     if (registry.filter(migration => migration.version === version).length > 1) {
       throw new Error(`Conflicting retry audit migration version ${version}`);
-    }
-  }
-  for (const { version } of workflowNotificationMigrations) {
-    if (registry.filter(migration => migration.version === version).length !== 1) {
-      throw new Error(`Conflicting workflow notification migration version ${version}`);
     }
   }
   return registry;

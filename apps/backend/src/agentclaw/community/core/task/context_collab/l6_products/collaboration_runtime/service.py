@@ -26,22 +26,23 @@ from ...g1_secure_govern.candidate_scope import (
 )
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
 from ...l4_context_primitives.product_values import positive_id, text
-from ...l5_methods.collaboration_runtime.program import (
+from .program import (
     ENGINE,
     Program,
     canonical,
     digest,
     rollout_width,
 )
-from ...l5_methods.collaboration_runtime.interpreter import tick
-from ...l5_methods.collaboration_runtime.worker import CollaborationWorker
-from ...l5_methods.collaboration_runtime.commands import (
+from .interpreter import tick
+from .worker import CollaborationWorker
+from ...runtime_logging import runtime_logged, runtime_span, runtime_event
+from .commands import (
     command,
     intervene,
     approve,
     _active,
 )
-from ...l5_methods.collaboration_runtime.views import (
+from .views import (
     CollaborationRollout,
     CollaborationStageDetails,
 )
@@ -65,9 +66,14 @@ from .templates import TemplateRepository
 
 
 class UnavailableCollaborationHost:
-    def require(self, capabilities, skills, roster, context, *, candidate_scope):
-        raise Invalid("DSL host capabilities and scheduler are not installed")
+    def __init__(self, reason="DSL host capabilities and scheduler are not installed"):
+        self.reason = reason
 
+    @runtime_logged
+    def require(self, capabilities, skills, roster, context, *, candidate_scope):
+        raise Invalid(self.reason)
+
+    @runtime_logged
     async def execute(self, kind, operation_id, payload, context):
         raise Invalid("DSL host capability is unavailable")
 
@@ -76,21 +82,15 @@ class DslProductRuntime:
     def __init__(
         self,
         storage,
-        access,
         host: CollaborationHost,
         settings: CollaborationSettings | None,
         *,
         settings_provider=None,
         candidate_scopes: CandidateScopePolicy | None = None,
     ):
-        self.storage, self.access, self.host, self.settings = (
-            storage,
-            access,
-            host,
-            settings,
-        )
+        self.storage, self.host, self.settings = storage, host, settings
         self.settings_provider = settings_provider
-        self.templates = TemplateRepository(storage, access)
+        self.templates = TemplateRepository(storage)
         self.candidate_scopes = candidate_scopes or CandidateScopePolicy({})
         self.worker = CollaborationWorker(
             storage, host, candidate_scopes=self.candidate_scopes
@@ -151,7 +151,6 @@ class DslProductRuntime:
             raise Invalid(
                 "Profile collaboration requires explicit selection and product_key"
             )
-        self.access.check_product(options.product_key, actor)
         bindings = self._bindings(stages, options.bindings)
         chosen = options.selection
         template_snapshot = None
@@ -175,6 +174,7 @@ class DslProductRuntime:
             options.product_key, chosen, bindings, program, template_snapshot
         )
 
+    @runtime_logged
     async def create_profile(self, name, stages, options):
         actor = current_actor_context()
         text(name, maximum=256)
@@ -186,6 +186,7 @@ class DslProductRuntime:
             options = CollaborationOptions.from_dict(asdict(options))
         if options is not None and options.request_id is not None:
             raise Invalid("Profile creation does not accept request_id")
+        self.storage.authorization.check("create", actor, actor.actor)
 
         def write():
             with self.storage.transaction(write=True) as session:
@@ -201,9 +202,6 @@ class DslProductRuntime:
                             "DSL selection conflicts with existing legacy Profile name"
                         )
                     profile = self._profile(existing)
-                    self.access.check_product(
-                        decode_definition(profile.definition)["product_key"], actor
-                    )
                     base = decode_definition(existing.config)
                     frozen = (
                         base["resolved_definition"]["template"]
@@ -221,7 +219,6 @@ class DslProductRuntime:
                 if options is None:
                     raise Missing("DSL Profile name not found")
                 definition = self._definition(session, options, stages, actor)
-                self.storage.authorization.check("create", actor, actor.actor)
                 row = ProductProfileRow(
                     **self.storage.axes(),
                     name=name,
@@ -238,6 +235,7 @@ class DslProductRuntime:
 
         return await asyncio.to_thread(write)
 
+    @runtime_logged
     async def update_profile(self, identity, **changes):
         actor = current_actor_context()
         positive_id(identity)
@@ -272,9 +270,6 @@ class DslProductRuntime:
                 )
                 if row is None:
                     raise Missing("DSL Profile not found")
-                self.access.check_product(
-                    decode_definition(row.config)["product_key"], actor
-                )
                 self.storage.authorization.check("update", actor, actor.actor)
                 for key in ("name", "description", "status"):
                     value = changes.get(key)
@@ -286,6 +281,7 @@ class DslProductRuntime:
 
         return await asyncio.to_thread(write)
 
+    @runtime_logged
     async def create_collet(
         self,
         profile_id,
@@ -329,12 +325,6 @@ class DslProductRuntime:
                 if row is None:
                     raise Missing("Profile not found in scope")
                 self.storage.authorization.check("create", actor, actor.actor)
-                if row.execution_engine == ENGINE:
-                    self.access.check_product(
-                        decode_definition(row.config)["product_key"], actor
-                    )
-                elif options and options.product_key:
-                    self.access.check_product(options.product_key, actor)
                 if request_key:
                     from ..persistence.product_relational_models import EventRow
 
@@ -353,7 +343,6 @@ class DslProductRuntime:
                 if row.execution_engine == ENGINE:
                     base = decode_definition(row.config)
                     key = base["product_key"]
-                    self.access.check_product(key, actor)
                     if (
                         options
                         and options.product_key is not None
@@ -453,9 +442,12 @@ class DslProductRuntime:
         scoped_host = CandidateScopedCollaborationHost(
             self.host, self.candidate_scopes, binding, actor
         )
-        await asyncio.to_thread(
-            scoped_host.require, program.capabilities, skills, [], actor
-        )
+        with runtime_span(
+            "dsl.collet.preflight", collet_id=_pending[0] if _pending else None
+        ):
+            await asyncio.to_thread(
+                scoped_host.require, program.capabilities, skills, [], actor
+            )
         body = program.node()
         width = rollout_width(body) if body["method"] == "multi_rollout" else 1
         if (
@@ -602,6 +594,7 @@ class DslProductRuntime:
                 return row.id
 
         identity = await asyncio.to_thread(create)
+        runtime_event("dsl.collet.activated", collet_id=identity)
         return CollaborationCollet(identity, content, "RUNNING", profile_id)
 
     async def query(self, collet_id, all_rollout):
@@ -649,6 +642,7 @@ class DslProductRuntime:
             result, state.collet["revision"], None, state.collet["stopped"]
         )
 
+    @runtime_logged
     async def interactive(self, rollout_id, request_id, content):
         actor = current_actor_context()
         positive_id(rollout_id)
@@ -669,6 +663,7 @@ class DslProductRuntime:
             lambda state: intervene(state, rollout_id, request_id, instruction, actor),
         )
 
+    @runtime_logged
     async def approve(self, stage_id, review_id):
         text(review_id, maximum=128)
         actor = current_actor_context()
@@ -709,6 +704,7 @@ class DslProductRuntime:
                         )
         return CollaborationStageDetails(stage_id, sessions)
 
+    @runtime_logged
     async def task_command(
         self, collet_id, request_id, task_id, attempt_id, event, payload
     ):
@@ -720,13 +716,24 @@ class DslProductRuntime:
         # Read/authority fence before any verification I/O; late requests do not
         # fetch new provider evidence, and cannot advance a superseded task.
         state = await asyncio.to_thread(self.storage.read, collet_id, actor)
-        _, dispatch, _, active = _active(state, task_id, attempt_id, actor)
+        task, dispatch, _, active = _active(state, task_id, attempt_id, actor)
         receipt_key = digest([actor.actor.to_dict(), "command", request_id])
         if receipt_key in state.receipts:
             receipt = state.receipts[receipt_key]
             if receipt["fingerprint"] != digest([task_id, attempt_id, event, payload]):
                 raise Conflict("task command receipt conflict")
             return receipt["result"]
+        if (
+            active
+            and event in {"report_final", "report_error"}
+            and task["spec"]["stage_mode"] == "group"
+            and actor.actor.principal_id != task["spec"]["roster"][0]
+        ):
+            from agentclaw.community.core.errors import Forbidden
+
+            raise Forbidden(
+                "only the frozen group coordinator may report aggregate completion"
+            )
         if active and event == "propose_next":
             scoped_host = self.candidate_scopes.host(
                 self.host, state.snapshot, state.collet["owner"]
@@ -736,12 +743,14 @@ class DslProductRuntime:
         if active and event in {"report_final", "propose_finish"}:
             result = await self.host.execute(
                 "verify",
-                digest([attempt_id, request_id]),
+                digest([attempt_id, actor.actor.to_dict(), request_id, event]),
                 {
+                    "collet_id": collet_id,
                     "handoff": dispatch["payload"],
                     "members": dispatch["members"],
                     "event": event,
                     "evidence": payload,
+                    "overall_objective": state.collet["content"],
                 },
                 actor,
             )

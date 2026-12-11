@@ -20,14 +20,20 @@ Spec: `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md` (builds on
   unfinished operation returns `202`. Verify and online retain their
   low-level operation semantics.
 - **Draft reads separate desired state, delivery and installation.** Installation comes from
-  the Engine listing. An installed package without a managed or Default source is
-  `legacy_runtime`. OpenClaw exposes tools in the former NAS ledger for
-  observation. Its market installs and removals use the local runtime.
+  the Engine listing, including OpenClaw's active Default CLIs. An installed
+  Market package without a managed delivery or desired source is `legacy_runtime`.
+  OpenClaw exposes tools in the former NAS Market ledger for observation.
+  Its Market installs and removals use the local runtime.
   SkillSet and background reconciliation process recorded delivery intents.
 - **Passport grants are retained.** Committed installs batch grants through
   the independent CLI scope. The worker verifies the grant before submitting
   an install. Capability removal and runtime uninstall retain the grant.
   Cancelling changes the operation and delivery status.
+- **Identity-inheriting Bots use the source Passport.** Direct and SkillSet CLI
+  additions require an existing source grant. Missing grants return 403 before
+  membership or delivery is recorded. Bootstrap reads that scope and installs
+  only applicable Default CLIs already granted on the source.
+  The stable entity locates the source Bot. Passport reads use that Bot's current Owner.
 - Database schema for managed delivery and SkillSet membership is in
   [the incremental DDL](../skill_center/sql/2026_12_06_managed_cli.sql).
 - **The Engine persists CLI snapshots.** Managed install and uninstall update
@@ -36,8 +42,10 @@ Spec: `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md` (builds on
   artifact. See the [publication boundary](../service_bot/README.md#market-cli-publication).
 - **Managed uninstall matches the installed market package name.** The worker
   checks the Adapter's tool list before submitting standard `POST /uninstall`.
-  If the package is absent, including on a retry, the worker completes without
-  submitting an uninstall or triggering snapshot publication.
+  The precheck uses Market entries and accepts older listings without a source
+  field. If the Market package is absent, including when only the Default CLI
+  is active, the worker completes without submitting an uninstall or triggering
+  snapshot publication.
 - **The market is independent of Bot runtimes.** The OpenAPI list and detail
   use `CliMarketService` and `CLICenterPlugin`. The default catalog is empty.
   Community deployments can set `user_config.cli_center.registry_config_path`

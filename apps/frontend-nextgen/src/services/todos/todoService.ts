@@ -1,13 +1,9 @@
 import type { BotDomain } from '@/domain/botWorkshop';
 import type { TodoBotOption, TodoOwner } from '@/domain/todos/models';
-import { mapBotList } from '@/services/botWorkshop/botMapper';
-import {
-  listTodoBotInventory,
-  listTodoSpaceMembers,
-  TODO_ENDPOINTS,
-} from '@/services/backendApi/todos/todoController';
-import { isEnvelopeSuccess } from '@/services/backendApi/types';
+import { listTodoBotInventory, listTodoSpaceMembers, TODO_ENDPOINTS } from '@/services/backendApi/todos/todoController';
 import type { BackendApiEnvelope } from '@/services/backendApi/types';
+import { isEnvelopeSuccess } from '@/services/backendApi/types';
+import { mapBotList } from '@/services/botWorkshop/botMapper';
 
 /**
  * Todo domain service facade.
@@ -30,17 +26,17 @@ export {
   loadBotTeam,
   loadBotTeams,
   loadTodo,
-  loadTodoProgress,
   loadTodoArtifacts,
   loadTodoAutoImportRules,
   loadTodoEvents,
   loadTodoInteractions,
+  loadTodoProductInteractionPage,
+  loadTodoProgress,
   loadTodos,
-  loadTodoSpaces,
   loadTodoSourceDraft,
   loadTodoSourceProjects,
   loadTodoSourceWorkItems,
-  loadTodoProductInteractionPage,
+  loadTodoSpaces,
   saveBotTeam,
   startTodoRun,
   stopTodoProductInteraction,
@@ -77,8 +73,8 @@ export async function loadTodoOwners(spaceId: number | string): Promise<TodoOwne
           typeof raw.display_name === 'string' && raw.display_name.trim()
             ? raw.display_name.trim()
             : typeof raw.user_name === 'string' && raw.user_name.trim()
-              ? raw.user_name.trim()
-              : userId;
+            ? raw.user_name.trim()
+            : userId;
         return [{ userId, userName: displayName }];
       }),
     );

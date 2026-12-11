@@ -1,20 +1,13 @@
-import { useWorkflowNotifications } from '../api/workflow-notifications'
-import NotificationReadError from './NotificationReadError'
+import type { NodeExecution } from '@avernet/clawweb-shared/web/types'
+import { readNodeNotification } from '../utils/workflow-notifications'
 import WorkflowNotificationRecord from './WorkflowNotificationRecord'
-import { buttonClass } from './dingtalk-notifications/evidence'
 
-export default function NotificationNodeDetails({ flowId, nodeId }: { flowId: string; nodeId: string }) {
-  const query = useWorkflowNotifications(flowId)
-  const records = (query.data?.notifications ?? []).filter(item => item.flowId === flowId && item.nodeId === nodeId)
-    .toSorted((a, b) => b.createdAt - a.createdAt || a.notificationId.localeCompare(b.notificationId))
+export default function NotificationNodeDetails({ node }: { node: NodeExecution }) {
+  const output = readNodeNotification(node)
   return <section aria-label="通知详情" className="space-y-2 text-xs text-foreground">
-    <header className="flex flex-wrap items-center justify-between gap-2">
-      <h4 className="font-semibold text-muted-foreground">通知详情</h4>
-      <button type="button" className={buttonClass} disabled={query.isFetching || !flowId} onClick={() => { void query.refetch() }}>刷新通知记录</button>
-    </header>
-    {query.isLoading && <p role="status" className="rounded-md border border-border bg-muted px-3 py-2 text-muted-foreground">加载通知记录…</p>}
-    {query.isError && <NotificationReadError error={query.error} busy={query.isFetching} retry={() => { void query.refetch() }} />}
-    {!query.isLoading && !query.isError && records.length === 0 && <p className="text-muted-foreground">暂无业务通知记录，不代表已发送或已读。</p>}
-    {!query.isError && records.map(item => <WorkflowNotificationRecord key={item.notificationId} notification={item} />)}
+    <h4 className="font-semibold text-muted-foreground">通知详情</h4>
+    {output.status === 'missing' && <p className="text-muted-foreground">通知未记录，无法判断发送成功或失败。</p>}
+    {output.status === 'invalid' && <p role="alert" className="text-destructive">通知输出记录无效，无法判断发送成功或失败。</p>}
+    {output.status === 'recorded' && <WorkflowNotificationRecord notification={output.notification} />}
   </section>
 }

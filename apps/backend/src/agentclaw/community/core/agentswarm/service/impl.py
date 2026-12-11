@@ -212,14 +212,22 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
     def _resolve_roster(self, req: SubmitRunRequest) -> ResolvedRoster:
         """Resolve a submit's roster to specs plus provenance.
 
-        Inline rosters pass through untouched apart from the run-level identity
-        source (below). A reference roster is resolved in **one batch read
+        **One merge point for every roster source.** The adapter has already
+        exported ``bot_refs`` and ``expert_refs`` into ordinary specs and
+        handed their provenance along on ``agents``; what remains here is
+        resolving ``agent_refs`` from the stored library and merging the result
+        with what arrived. A reference roster is resolved in **one batch read
         scoped to the caller**, so a definition owned by someone else is never
         even loaded; an unknown, deleted or foreign reference refuses the whole
         submit before any run or dispatch row exists.
 
+        **Catalog-name uniqueness spans the merged roster**, not each source.
+        The orchestrator resolves spawns to catalog entries by name, so a name
+        repeated across two sources would be ambiguous at spawn time exactly as
+        a name repeated within one source would.
+
         **The run-level identity source is stamped onto every bot-kind agent
-        that has none of its own**, here, for every roster form. A ``bot_refs``
+        that has none of its own**, here, for every roster source. A ``bot_refs``
         agent arrives already carrying its source Bot; an inline agent, a
         definition reference and an ``expert_refs`` agent have no source to
         carry, so the run-level value is what they inherit. ``_require_identity_source``
@@ -230,76 +238,61 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
         run-level source exists to skip.
         """
         fallback = (req.identity_bot_id or "").strip()
-        if not req.agent_refs:
-            # The adapter resolves bot references into ordinary specs and hands
-            # their provenance along; an inline roster passes both through
-            # otherwise untouched.
-            specs = tuple(req.agents)
-            if fallback:
-                # Only an agent with no source of its own inherits the run-level
-                # one: a bot reference's own Bot must not be overwritten.
-                specs = tuple(
-                    dataclasses.replace(spec, identity_bot_id=fallback)
-                    if spec.kind is AgentKind.BOT
-                    and not (spec.identity_bot_id or "").strip()
-                    else spec
-                    for spec in specs
-                )
-            return ResolvedRoster(
-                specs=specs,
-                refs=(),
-                bot_refs=tuple(req.bot_ref_provenance),
-            )
 
-        if req.agents:
-            raise ValueError("supply either agents or agent_refs, not both")
-
-        wanted = [r.definition_id for r in req.agent_refs]
-        found = {
-            d.definition_id: d
-            for d in self._definition_repo.get_many_live(
-                wanted, TenantId(req.tenant), req.owner_id,
-            )
-        }
-
-        specs: list[AgentSpec] = []
+        resolved: list[AgentSpec] = []
         refs: list[RunAgentRef] = []
-        seen: set[str] = set()
-        for ref in req.agent_refs:
-            definition = found.get(ref.definition_id)
-            if definition is None:
-                raise AgentReferenceUnresolved(str(ref.definition_id))
-
-            name = ref.alias or definition.name
-            if name in seen:
-                # The orchestrator resolves spawns to catalog entries by name,
-                # so a duplicate name would be ambiguous at spawn time.
-                raise ValueError(f"duplicate agent name in roster: {name!r}")
-            seen.add(name)
-
-            spec = definition.to_spec()
-            # Mirror the inline path: only a bot-kind agent provisions a Bot, so
-            # only it carries the run's identity source. A definition cannot
-            # store one (the field is not on the table), so without this the
-            # resolved Bot agent would hold no source and apply for its own
-            # passport instead of inheriting the run's — parking at the human
-            # authorization gate the inline form skips.
-            if spec.kind is AgentKind.BOT and (req.identity_bot_id or "").strip():
-                spec = dataclasses.replace(
-                    spec, identity_bot_id=(req.identity_bot_id or "").strip(),
+        if req.agent_refs:
+            wanted = [r.definition_id for r in req.agent_refs]
+            found = {
+                d.definition_id: d
+                for d in self._definition_repo.get_many_live(
+                    wanted, TenantId(req.tenant), req.owner_id,
                 )
-            specs.append(
-                spec if name == definition.name
-                else dataclasses.replace(spec, name=name)
+            }
+            for ref in req.agent_refs:
+                definition = found.get(ref.definition_id)
+                if definition is None:
+                    raise AgentReferenceUnresolved(str(ref.definition_id))
+                name = ref.alias or definition.name
+                spec = definition.to_spec()
+                resolved.append(
+                    spec if name == definition.name
+                    else dataclasses.replace(spec, name=name)
+                )
+                refs.append(RunAgentRef(
+                    run_id=RunId(""),  # stamped with the run id below
+                    tenant=TenantId(req.tenant),
+                    catalog_name=name,
+                    definition_id=definition.definition_id,
+                    definition_row_id=definition.row_id,
+                ))
+
+        specs = tuple(req.agents) + tuple(resolved)
+
+        # One pass over the merged roster: a duplicate name is a duplicate
+        # whether it came from a Bot, an expert, or the library.
+        seen: set[str] = set()
+        for spec in specs:
+            if spec.name in seen:
+                raise ValueError(f"duplicate agent name in roster: {spec.name!r}")
+            seen.add(spec.name)
+
+        if fallback:
+            # Only an agent with no source of its own inherits the run-level
+            # one: a bot reference's own Bot must not be overwritten.
+            specs = tuple(
+                dataclasses.replace(spec, identity_bot_id=fallback)
+                if spec.kind is AgentKind.BOT
+                and not (spec.identity_bot_id or "").strip()
+                else spec
+                for spec in specs
             )
-            refs.append(RunAgentRef(
-                run_id=RunId(""),  # stamped with the run id below
-                tenant=TenantId(req.tenant),
-                catalog_name=name,
-                definition_id=definition.definition_id,
-                definition_row_id=definition.row_id,
-            ))
-        return ResolvedRoster(specs=tuple(specs), refs=tuple(refs))
+
+        return ResolvedRoster(
+            specs=specs,
+            refs=tuple(refs),
+            bot_refs=tuple(req.bot_ref_provenance),
+        )
 
     async def submit_async(self, req: SubmitRunRequest) -> str:
         self._require_identity_source(req)

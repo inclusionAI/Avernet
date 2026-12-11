@@ -16,6 +16,8 @@ CASES=apps/evolverun/bench-case/bcn-bench-case
 python3 -m pip install -r apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/requirements.txt
 ```
 
+声明 `runtime.json` 的案例会先准备或复用业务依赖。准备脚本正常结束、失败、超时或被 Ctrl+C 中断后，运行器会清理本轮创建的准备进程组；只有确认组内无活动进程才报告清理成功，不按端口或进程名终止其他任务。
+
 Solo 直接运行 OpenClaw，可跳过以下服务准备。其余三种策略需要已构建的 BCN 插件、健康的 Backend 和 BCS；首次使用时准备依赖：
 
 ```bash

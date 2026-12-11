@@ -7,6 +7,9 @@
         "active_engine": {
           "type": "string"
         },
+        "bcn_bot_id": {
+          "type": "string"
+        },
         "binding_id": {
           "type": "integer"
         },
@@ -216,6 +219,7 @@
       },
       "required": [
         "active_engine",
+        "bcn_bot_id",
         "binding_id",
         "bot_desc",
         "bot_id",

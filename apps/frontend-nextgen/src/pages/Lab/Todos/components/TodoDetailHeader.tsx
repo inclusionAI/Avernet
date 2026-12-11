@@ -1,6 +1,6 @@
 import { Badge, Button, ConfirmDialog } from '@/components/ui';
 import type { TodoRecord } from '@/domain/todos/models';
-import { TODO_STATUS_CLASS, TODO_STATUS_LABEL } from '@/domain/todos/status';
+import { TODO_STATUS_CLASS, todoStatusLabel } from '@/domain/todos/status';
 import { cn } from '@/utils/cn';
 import { history } from '@umijs/max';
 import { ArrowLeft } from 'lucide-react';
@@ -37,7 +37,7 @@ export function TodoDetailHeader({
           {todo.title}
         </h1>
         <Badge className={cn("shrink-0 border-0 px-2 py-0.5 text-xs", TODO_STATUS_CLASS[todo.status])}>
-          {TODO_STATUS_LABEL[todo.status]}
+          {todoStatusLabel(todo)}
         </Badge>
         {canCancel ? (
           <ConfirmDialog

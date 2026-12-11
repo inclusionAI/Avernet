@@ -240,36 +240,51 @@ async def submit_run(
     wait: bool = Query(False, description="block until terminal and return the full run"),
 ) -> SubmitRunResponseDTO | RunSummaryDTO:
     tenant = (dto.tenant or "").strip()
+    # Every reference form is a roster *source*, so any combination of them may
+    # appear in one request — a Bot-sourced executor beside an expert-sourced
+    # reviewer is the ordinary case. Exporting happens here rather than in the
+    # service because export needs platform services the swarm core may not
+    # import (D17/D35). A refusal raises before the service is called, so a bad
+    # reference never creates a run.
+    #
+    # `agent_refs` is the exception: resolving it needs the definition
+    # repository the service owns, so it stays on the request and the service
+    # merges it with `agents` below. Inline `agents` cannot appear beside a
+    # reference form (the schema refuses `agents` + `agent_refs`, and presence of
+    # either reference array means `agents` was empty), so `exported` is the
+    # whole adapter-side roster.
+    exported = []
+    provenance = []
     if dto.bot_refs:
-        # Export each referenced Bot into an ordinary inline spec. This happens
-        # here rather than in the service because export needs platform services
-        # the swarm core may not import (D17/D35). A refusal raises before the
-        # service is called, so a bad reference never creates a run.
-        exported, provenance = await resolve_bot_refs(
+        bot_specs, bot_provenance = await resolve_bot_refs(
             dto.bot_refs,
             owner_id=user.staffId,
             request=request,
             tenant=tenant,
         )
-        dto = dto.model_copy(update={"agents": [], "bot_refs": []})
+        exported.extend(bot_specs)
+        provenance.extend(bot_provenance)
+    if dto.expert_refs:
+        # Exported into an ordinary inline spec — the same shape the Bot branch
+        # produces, with a self-contained document instead of a reference one.
+        # No provenance is carried: an expert is not addressed by (bot_id,
+        # owner_id), and the exported document already rides the run's catalog
+        # snapshot.
+        exported.extend(
+            resolve_expert_refs(
+                dto.expert_refs,
+                request=request,
+                tenant=tenant,
+            )
+        )
+    if exported or dto.bot_refs or dto.expert_refs:
+        dto = dto.model_copy(update={"agents": [], "bot_refs": [], "expert_refs": []})
         req = _to_domain(dto, user.staffId)
         req = dataclasses.replace(
-            req, agents=tuple(exported), bot_ref_provenance=tuple(provenance)
+            req,
+            agents=tuple(exported),
+            bot_ref_provenance=tuple(provenance),
         )
-    elif dto.expert_refs:
-        # Export each referenced expert into an ordinary inline spec — the same
-        # shape the bot branch produces, with a self-contained document instead
-        # of a reference one. No provenance is carried: an expert is not
-        # addressed by (bot_id, owner_id), and the exported document already
-        # rides the run's catalog snapshot.
-        exported = resolve_expert_refs(
-            dto.expert_refs,
-            request=request,
-            tenant=tenant,
-        )
-        dto = dto.model_copy(update={"agents": [], "expert_refs": []})
-        req = _to_domain(dto, user.staffId)
-        req = dataclasses.replace(req, agents=tuple(exported))
     else:
         req = _to_domain(dto, user.staffId)
     try:
