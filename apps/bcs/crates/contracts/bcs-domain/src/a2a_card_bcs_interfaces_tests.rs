@@ -142,3 +142,51 @@ fn canonical_url_rules() {
     assert_eq!(canonical_url("https://example.com").as_deref(), Some("https://example.com"));
     assert_eq!(canonical_url("http://example.com:8080/x").as_deref(), Some("http://example.com:8080/x"));
 }
+
+#[test]
+fn signed_cards_are_never_rewritten() {
+    let mut signed = card(vec![biz()]);
+    signed["signatures"] = json!([{"protected": "e30", "signature": "sig"}]);
+    let error = policy().normalize("bot-1", &signed).unwrap_err();
+    assert_eq!((error.field.as_str(), error.reason), ("agent_card.signatures", "SIGNED_CARD_REWRITE_UNSUPPORTED"));
+    // A signed Card that already has the normalized form is accepted unchanged.
+    let mut already = card(vec![bcs("bot-1"), biz()]);
+    already["signatures"] = signed["signatures"].clone();
+    assert_eq!(policy().normalize("bot-1", &already).unwrap(), already);
+    // Stripping a retired BCS address also changes the signed content.
+    let previous_only = BcsInterfacePolicy::new(vec![], vec![entry(OLD, "JSONRPC")]).unwrap();
+    let mut with_old = card(vec![json!({"url": "https://bcs-old.example.com/a2a/agents/bot-1", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}), biz()]);
+    with_old["signatures"] = signed["signatures"].clone();
+    assert!(previous_only.normalize("bot-1", &with_old).is_err());
+    // Empty signatures and the disabled policy change nothing.
+    let mut empty = card(vec![biz()]);
+    empty["signatures"] = json!([]);
+    assert!(policy().normalize("bot-1", &empty).is_ok());
+    assert_eq!(BcsInterfacePolicy::disabled().normalize("bot-1", &signed).unwrap(), signed);
+}
+
+#[test]
+fn bcs_addresses_of_any_bot_are_recognized_before_a_bot_id_exists() {
+    let p = policy();
+    for url in [
+        "https://bcs.example.com/bcs/a2a/agents/bot-1",
+        "HTTPS://BCS.example.com:443/bcs/a2a/agents/other/",
+        "https://bcs-old.example.com/a2a/agents/bot%2Fopaque%2E",
+    ] {
+        assert!(p.is_bcs_address(url), "{url}");
+    }
+    for url in [
+        "https://bcs.example.com/bcs/a2a/agents/",
+        "https://bcs.example.com/bcs/a2a/agents/a/b",
+        "https://bcs.example.com/bcs/a2a/agents/a?x=1",
+        "https://bcs.example.com/bcs/a2a/agent/bot-1",
+        "https://biz.example.com/a2a",
+        "not a url",
+    ] {
+        assert!(!p.is_bcs_address(url), "{url}");
+    }
+    let fixed = BcsInterfacePolicy::new(vec![entry("grpc://bcs-mesh.example.com:9000", "GRPC")], vec![]).unwrap();
+    assert!(fixed.is_bcs_address("grpc://bcs-mesh.example.com:9000"));
+    assert!(!fixed.is_bcs_address("grpc://bcs-mesh.example.com:9001"));
+    assert!(!BcsInterfacePolicy::disabled().is_bcs_address("https://bcs.example.com/bcs/a2a/agents/bot-1"));
+}

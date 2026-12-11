@@ -16,6 +16,8 @@ pub const MAX_ACTIVE: usize = 8;
 pub const MAX_PREVIOUS: usize = 16;
 pub const MAX_URL_BYTES: usize = 1024;
 const SAMPLE_BOT_ID: &str = "bot-sample";
+/// Stands for `{bot_id}` when matching a template; survives canonicalization.
+const ADDRESS_SENTINEL: &str = "bcsbotidsentinel0";
 const BINDINGS: [&str; 3] = ["JSONRPC", "HTTP+JSON", "GRPC"];
 
 /// One configured BCS interface. `url` may hold `{bot_id}` in its path, encoded
@@ -89,8 +91,26 @@ impl BcsInterfacePolicy {
         canonical_url(url).is_some_and(|url| self.bcs_urls(bot_id).contains(&url))
     }
 
+    /// Whether `url` is a BCS address of any Bot: it matches an `active` or
+    /// `previous` template with `{bot_id}` standing for one non-empty path
+    /// segment. Admission uses this before a `bot_uuid` exists, so a Card is
+    /// never admitted on the strength of a BCS address alone.
+    pub fn is_bcs_address(&self, url: &str) -> bool {
+        let Some(url) = canonical_url(url) else { return false };
+        self.active.iter().chain(&self.previous).any(|entry| {
+            let Some(template) = canonical_url(&expand_url(&entry.url, ADDRESS_SENTINEL)) else { return false };
+            match template.split_once(ADDRESS_SENTINEL) {
+                None => template == url,
+                Some((prefix, suffix)) => url.len() > prefix.len() + suffix.len()
+                    && url.starts_with(prefix) && url.ends_with(suffix)
+                    && !url[prefix.len()..url.len() - suffix.len()].contains(['/', '?', '#']),
+            }
+        })
+    }
+
     /// Strip recognized BCS interfaces, then prepend `active` in configured
-    /// order. Other Card fields are untouched.
+    /// order. Other Card fields are untouched. A signed Card is never changed:
+    /// `supportedInterfaces` is covered by the signature, and BCS cannot re-sign.
     pub fn normalize(&self, bot_id: &str, card: &Value) -> Result<Value, ManagementError> {
         if self.is_disabled() {
             return Ok(card.clone());
@@ -117,6 +137,12 @@ impl BcsInterfacePolicy {
         }
         let mut list: Vec<Value> = self.active.iter().map(|entry| interface_json(entry, bot_id)).collect();
         list.extend(business);
+        if list == *interfaces {
+            return Ok(card.clone());
+        }
+        if card.get("signatures").and_then(Value::as_array).is_some_and(|signatures| !signatures.is_empty()) {
+            return Err(ManagementError::new(ManagementCode::InvalidCard, "agent_card.signatures", "SIGNED_CARD_REWRITE_UNSUPPORTED"));
+        }
         let mut card = card.clone();
         if let Some(object) = card.as_object_mut() {
             object.insert("supportedInterfaces".into(), Value::Array(list));

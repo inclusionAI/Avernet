@@ -38,7 +38,7 @@ fn urls(card: &Value) -> Vec<String> {
     card["supportedInterfaces"].as_array().unwrap().iter().map(|i| i["url"].as_str().unwrap().to_owned()).collect()
 }
 
-struct Fixture { core: A2aBotCore, plain: A2aBotCore, cards: Arc<DbA2aBotStore>, changes: Arc<Changes>, record: A2aBotRecord }
+struct Fixture { core: A2aBotCore, plain: A2aBotCore, cards: Arc<DbA2aBotStore>, changes: Arc<Changes>, record: A2aBotRecord, db: Arc<LocalSqliteDbPlugin> }
 
 async fn fixture() -> Fixture {
     let db = Arc::new(LocalSqliteDbPlugin::new().unwrap());
@@ -71,7 +71,7 @@ async fn fixture() -> Fixture {
         status: bcs_service_api::ActorStatus::Online, user_visibility: bcs_service_api::UserVisibility::Protected,
         agent_id: None, agent_card_url: None, agent_card: card(&["https://agent.example.org/a2a"]), revision: 1,
     };
-    Fixture { core, plain, cards, changes, record }
+    Fixture { core, plain, cards, changes, record, db }
 }
 
 fn expected_after(business: &str) -> Vec<String> {
@@ -125,7 +125,7 @@ async fn reconcile_reports_each_outcome() {
     let f = fixture().await;
     // Stock data written before the policy existed.
     f.plain.commit_card(f.record.clone(), 0).await.unwrap();
-    let stock = f.core.card_page(None, 0).await.unwrap();
+    let stock: Vec<A2aBotRecord> = f.core.card_page(None, 0).await.unwrap().into_iter().map(|entry| entry.record.unwrap()).collect();
     assert_eq!(stock.len(), 1);
     assert_eq!(f.core.reconcile_bcs_interfaces(&stock[0]).await.unwrap(), BcsInterfaceReconcileOutcome::Rewritten);
     let current = f.cards.get("bot-a").await.unwrap().unwrap();
@@ -143,7 +143,38 @@ async fn reconcile_reports_each_outcome() {
     let mut unbound = current.clone();
     unbound.bot_uuid = "missing".into();
     unbound.agent_card = card(&["https://agent.example.org/a2a"]);
-    assert_eq!(f.core.reconcile_bcs_interfaces(&unbound).await.unwrap(),
-        BcsInterfaceReconcileOutcome::Failed("BINDING_UNAVAILABLE".into()));
+    assert_eq!(f.core.reconcile_bcs_interfaces(&unbound).await.unwrap(), BcsInterfaceReconcileOutcome::Conflict);
     assert_eq!(f.changes.0.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn reconcile_writes_only_the_card_and_keeps_later_visibility_and_status() {
+    let f = fixture().await;
+    f.plain.commit_card(f.record.clone(), 0).await.unwrap();
+    let page: Vec<A2aBotRecord> = f.core.card_page(None, 100).await.unwrap().into_iter().map(|entry| entry.record.unwrap()).collect();
+    // The owner hides the Bot after the page was read; that does not bump the Card revision.
+    f.db.execute(DbStatement::with_params("UPDATE bcs_bots SET visibility='private',status='hidden',catalog_labels='{\"stage\":[\"x\"]}' WHERE bot_uuid=?",
+        vec!["bot-a".into()])).await.unwrap();
+    assert_eq!(f.core.reconcile_bcs_interfaces(&page[0]).await.unwrap(), BcsInterfaceReconcileOutcome::Rewritten);
+    let stored = f.cards.get("bot-a").await.unwrap().unwrap();
+    assert_eq!(urls(&stored.agent_card), expected_after("https://agent.example.org/a2a"));
+    assert_eq!(stored.revision, 2);
+    assert_eq!(stored.visibility, bcs_service_api::types::a2a_bot::A2aRegistrationVisibility::Private);
+    assert_eq!(stored.status, bcs_service_api::ActorStatus::Hidden);
+    assert_ne!(stored.catalog_labels, page[0].catalog_labels);
+}
+
+#[tokio::test]
+async fn reconcile_never_rewrites_a_signed_card() {
+    let f = fixture().await;
+    let mut signed = f.record.clone();
+    signed.agent_card["signatures"] = json!([{"protected": "e30", "signature": "sig"}]);
+    f.plain.commit_card(signed.clone(), 0).await.unwrap();
+    let page = f.core.card_page(None, 100).await.unwrap();
+    let record = page[0].record.clone().unwrap();
+    assert_eq!(f.core.reconcile_bcs_interfaces(&record).await.unwrap(),
+        BcsInterfaceReconcileOutcome::Failed("SIGNED_CARD_REWRITE_UNSUPPORTED".into()));
+    assert_eq!(f.cards.get("bot-a").await.unwrap().unwrap().agent_card, signed.agent_card);
+    let error = f.core.commit_card(A2aBotRecord { revision: 2, ..record }, 1).await.unwrap_err();
+    assert!(format!("{error:?}").contains("SIGNED_CARD_REWRITE_UNSUPPORTED"), "{error:?}");
 }

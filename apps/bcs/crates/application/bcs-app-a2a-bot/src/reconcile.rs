@@ -20,11 +20,21 @@ pub(crate) async fn reconcile_page(core: &dyn A2aBotCoreService, caller: CallerC
     let limit = limit.clamp(1, 100);
     let records = core.card_page(after.as_deref(), limit).await?;
     let mut page = BcsInterfaceReconcilePage {
-        next_after: if records.len() as u32 == limit { records.last().map(|r| r.bot_uuid.clone()) } else { None },
+        next_after: if records.len() as u32 == limit { records.last().map(|entry| entry.bot_uuid.clone()) } else { None },
         ..Default::default()
     };
-    for record in &records {
+    for entry in &records {
         page.processed += 1;
+        // A row that cannot be decoded is reported and skipped, never retried here.
+        let record = match &entry.record {
+            Ok(record) => record,
+            Err(reason) => {
+                tracing::warn!(target: "bcs_observation", event = "agent_card.bcs_interfaces_reconcile_failed",
+                    bot_uuid = %entry.bot_uuid, reason = "UNREADABLE_RECORD", detail = %reason);
+                page.failed.push(entry.bot_uuid.clone());
+                continue;
+            }
+        };
         match core.reconcile_bcs_interfaces(record).await? {
             BcsInterfaceReconcileOutcome::Rewritten => page.rewritten += 1,
             BcsInterfaceReconcileOutcome::Unchanged => page.unchanged += 1,

@@ -462,4 +462,10 @@ async fn manual_reconcile_rewrites_stock_cards_once_and_requires_a_human() {
     assert_eq!(page,BcsInterfaceReconcilePage {processed:1,unchanged:1,..Default::default()});
     let page=service.reconcile_card_bcs_interfaces(operator(),Some(result.bot_uuid.clone()),100).await.unwrap();
     assert_eq!(page,BcsInterfaceReconcilePage::default());
+    // A damaged row is reported, and the page still completes with a cursor.
+    chain.db.execute(DbStatement::with_params("UPDATE bcs_bots SET agent_card='invalid-json' WHERE bot_uuid=?",
+        vec![result.bot_uuid.clone().into()])).await.unwrap();
+    let page=service.reconcile_card_bcs_interfaces(operator(),None,1).await.unwrap();
+    assert_eq!(page,BcsInterfaceReconcilePage {processed:1,failed:vec![result.bot_uuid.clone()],
+        next_after:Some(result.bot_uuid.clone()),..Default::default()});
 }

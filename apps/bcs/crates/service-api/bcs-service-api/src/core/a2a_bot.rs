@@ -49,7 +49,8 @@ pub trait A2aBotCoreService: Send + Sync {
         Ok(card.clone())
     }
     /// Keyset page of every stored A2A Card, at most 100.
-    async fn card_page(&self, _after_bot_uuid: Option<&str>, _limit: u32) -> ServiceResult<Vec<A2aBotRecord>> {
+    async fn card_page(&self, _after_bot_uuid: Option<&str>, _limit: u32)
+        -> ServiceResult<Vec<crate::port::repo::a2a_bot::A2aCardPageEntry>> {
         Err(crate::ServiceError::InternalError("A2A Card paging unavailable".into()))
     }
     /// Rewrite one stored Card when normalizing changes it, fenced by its revision.

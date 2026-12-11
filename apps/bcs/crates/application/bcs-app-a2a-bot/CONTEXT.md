@@ -137,5 +137,11 @@ lacks the BCS interface does not bump the revision on every refresh.
 `reconcile_card_bcs_interfaces` is the manual, Human-only reconcile behind
 `POST /admin/a2a/card-bcs-interfaces:reconcile`. Each call reads one keyset page
 (at most 100 Cards) and performs at most one revision-fenced write per changed
-Card; conflicts and per-Card failures are counted, not retried. Rewrites notify
-the catalog queue like any other Card write.
+Card. That write changes only the Card document and revision, fenced by the
+Provider binding and expected revision in one statement, so a visibility or status
+change made after the page was read is kept. Conflicts, rows that cannot be decoded
+and per-Card failures (such as signed Cards, which BCS cannot re-sign) are counted,
+not retried. Rewrites notify the catalog queue like any other Card write.
+
+The V1 register service's `ProviderRegistrationCore` takes the same policy, and
+both Card fetchers skip BCS addresses when they select the delivery interface.

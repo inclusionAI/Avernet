@@ -82,9 +82,12 @@ Card 的其他字段保持业务提交的原样。
 | 从 BCS 或 BCSFuse 读到后修改再提交：`[BCS, 业务2]` | `[BCS, 业务2]`，不会重复 |
 | 含已下线的 BCS 地址：`[OLD, 业务2]` | `[BCS, 业务2]` |
 | 只有 BCS 地址：`[BCS]` | 拒绝，原因 `BUSINESS_INTERFACE_REQUIRED` |
+| 带 `signatures` 的已签名 Card，且需要改动接口列表 | 拒绝，原因 `SIGNED_CARD_REWRITE_UNSUPPORTED`；已经是规范化形态的已签名 Card 原样接受 |
 | URL 注册，业务修改了 URL 上的 Card | 下一轮刷新写入 `[BCS, 业务的新地址]`；URL 上的 Card 没变则不写库（§7.2） |
 
 - 业务提交的 Card 先按现有规则校验（包括大小上限），通过后再规范化入库。
+- 准入选择投递接口时跳过任何 bot 的 BCS 地址（`active` 或 `previous` 模板，`{bot_id}` 匹配一个非空路径段）。否则一个仍可访问的旧 BCS 地址就能让 Card 通过准入，剥离后却没有可投递的业务接口。注册时 `bot_uuid` 尚未生成，所以按模板匹配。
+- A2A 的签名覆盖 `supportedInterfaces`，BCS 不能重新签名。改动已签名 Card 会让原签名失效，所以只要接口列表需要变化就拒绝，对账时计入 `failed` 并保留原卡。
 - 业务接口原样保留，包括它的 `tenant`。调用方经 BCS 地址调用时，BCS 转发给业务仍按业务接口的 `tenant` 发请求。
 - 更新接口的响应、BCS 读接口和 BCSFuse 返回的都是入库后的 Card，带 BCS 地址。
 - 现有更新接口每次提交都会让 revision 加一（[`lib.rs`](../../crates/application/bcs-app-a2a-bot/src/lib.rs) `:205` 以 `skip_unchanged=false` 调用 `commit`）。
@@ -216,11 +219,12 @@ impl BcsInterfacePolicy {
 | `replace_card` | [`a2a_bot.rs`](../../crates/services/bcs-bot/src/core/a2a_bot.rs) `:70` | 调用 repo 之前对 `record.agent_card` 调用 `normalize`。 |
 | `commit_card_with_metadata` | `a2a_bot.rs:86` | 同上。 |
 | `commit_card` | `a2a_bot.rs:95` | 同上。 |
+| V1 注册 | [`provider_registration.rs`](../../crates/services/bcs-bot/src/core/provider_registration.rs) `register_a2a_with_ownership` | 生成 `bot_uuid` 后、构造记录时调用 `normalize`，仍在创建 bot 的同一个事务里写入。 |
 
 `normalize` 只在内存里计算，不查库。每个提交点仍然只有原来那一次写入：注册是创建 bot 的同一个事务，更新是一次 CAS `UPDATE`。
 写入后也只通知一次 BCSFuse。不会先写业务的 Card 再补写 BCS 地址。
 
-注册、更新、刷新、`configure`，包括 V1、旧版 REST 和 Provider 注册入口，最终都经过这四个提交点。存储层（[`bcs-bot-store/src/a2a.rs`](../../crates/services/bcs-bot-store/src/a2a.rs)）不改，它写入的就是 Core 交给它的 Card。
+注册、更新、刷新、`configure`，包括 V1、旧版 REST 和 Provider 注册入口，最终都经过这五个提交点。存储层（[`bcs-bot-store/src/a2a.rs`](../../crates/services/bcs-bot-store/src/a2a.rs)）不改，它写入的就是 Core 交给它的 Card。
 
 `A2aBotCoreService` 新增 `normalize_card(bot_uuid, card)`，默认实现原样返回。应用层通过它拿到与 Core 一致的规范化结果，不需要再单独注入一次策略。
 
@@ -285,16 +289,19 @@ POST /admin/a2a/card-bcs-interfaces:reconcile
 
 - **契约**：
   - 应用层 `A2aBotManagementService::reconcile_card_bcs_interfaces(after, limit)`。
-  - Core `A2aBotCoreService::card_page(after, limit)` 读一页；`A2aBotCoreService::reconcile_bcs_interfaces(record)` 处理这一页里的一条记录，直接使用页里读到的记录，不再重读。返回 Rewritten / Unchanged / Conflict / Failed 之一；绑定失效记为 Failed（`BINDING_UNAVAILABLE`）。
-  - Repo `A2aBotRepoPort::cards_page(after, limit)`：与 `refreshable` 相同，只是不要求 `agent_card_url` 非空。
+  - Core `A2aBotCoreService::card_page(after, limit)` 读一页；`A2aBotCoreService::reconcile_bcs_interfaces(record)` 处理这一页里的一条记录，直接使用页里读到的记录，不再重读。返回 Rewritten / Unchanged / Conflict / Failed 之一。
+  - Repo `A2aBotRepoPort::cards_page(after, limit)`：与 `refreshable` 相同，只是不要求 `agent_card_url` 非空；逐行解码，每行返回 `bot_uuid` 和解码结果。
+  - Repo `A2aBotRepoPort::rewrite_card_document(record, expected)`：对账专用的窄写入。
 - **单条处理**：
-  - 规范化结果与库里不同：调用 `commit_card(record, revision)`。revision 加一，由 Core 现有的提交通知推送 BCSFuse。
+  - 规范化结果与库里不同：一条 `UPDATE` 只写 `agent_card`、revision 加一和修改时间，`WHERE` 里同时校验 Provider 绑定和预期 revision。
+    不用 `commit_card`：它会把分页快照里的 `visibility`、`status`、标签一起写回，而所有者改可见性不会让 revision 加一，会被快照覆盖。成功后由 Core 通知 BCSFuse。
   - 相同：不写库，不推送。
-  - CAS 冲突：计入 `conflicts`，不覆盖。
-  - `normalize` 报错（例如历史数据里只有 BCS 地址）：计入 `failed`，不写库。
+  - 绑定或 revision 已变：计入 `conflicts`，不覆盖。
+  - `normalize` 报错（例如历史数据里只有 BCS 地址，或已签名的 Card）：计入 `failed`，不写库。
+  - 无法解码的存量行：计入 `failed`，这一页其余的行照常处理，`next_after` 照常返回。
 - **执行方式**：每次请求处理一页（`limit` 不超过 100），同步返回结果；运维按 `next_after` 循环，直到它为 `null`。可重复执行，可断点续跑，不需要后台任务状态。
 - **鉴权**：沿用 [`delivery_policy.rs`](../../crates/adapters/http/bcs-http/src/routes/delivery_policy.rs) 的人类管理员边界，只允许管理员本人调用。
-- **成本**：每页 1 次分页查询（≤100 行），每个需要改写的行 1 次 CAS `UPDATE`。BCSFuse 写入由现有队列串行执行。不跨行开事务，不在事务里做网络调用。
+- **成本**：每页 1 次分页查询（≤100 行），每个需要改写的行 1 次 CAS `UPDATE`，不查绑定，不回读。BCSFuse 写入由现有队列串行执行。不跨行开事务，不在事务里做网络调用。
 - **BCSFuse 推送**：改写成功的行由 Core 现有的提交通知推送到 BCSFuse，异步执行。接口返回只表示库已写好。
   可靠性与现有同步相同：失败最多重试 10 次，队列在内存里。
 - **已知限制**：库已改写、但 BCSFuse 推送失败或实例重启前没推出去的直接提交 Card，再跑一次对账也不会补推（第二轮视为没有变化），要等这个 bot 下一次变更。
@@ -331,7 +338,7 @@ POST /admin/a2a/card-bcs-interfaces:reconcile
 
 - **数据库**：不改表结构，不加迁移。`agent_card` 的内容多出 BCS 接口；`bot_info` 投影只从 name / description / skills 等字段派生，不受影响。
 - **service-api**：`bcs-service-api` 从 `10.0.0` 升到 `10.1.0`，全部为新增，新增的 trait 方法都带默认实现：
-  - `A2aBotRepoPort::cards_page`；
+  - `A2aBotRepoPort::{cards_page, rewrite_card_document}`，以及 `A2aCardPageEntry`；
   - `A2aBotCoreService::{normalize_card, card_page, reconcile_bcs_interfaces}`；
   - `A2aBotManagementService::reconcile_card_bcs_interfaces`；
   - 以及对应的结果类型。
@@ -353,6 +360,10 @@ POST /admin/a2a/card-bcs-interfaces:reconcile
 | 配置灰度期间各实例配置不同 | Card 可能来回变化；全量发布后对账收敛，旧地址保留到第二轮对账（§8.3）。 |
 | 某个宿主实例没有注入策略 | 由 §9 的宿主组装验收覆盖。 |
 | 历史数据里只有 BCS 地址 | 对账将其列入 `failed`，不写库，需要人工处理。 |
+| 已签名的 Card 需要改动接口列表 | 写入拒绝（`SIGNED_CARD_REWRITE_UNSUPPORTED`）；对账列入 `failed` 并保留原卡。业务需要自己签出带 BCS 接口的 Card。 |
+| Card 只能经旧 BCS 地址投递 | 准入时 BCS 地址不算业务路由，拒绝注册或更新。 |
+| 对账期间所有者改了可见性或状态 | 对账只写 Card 文档和 revision，不覆盖可见性、状态和标签。 |
+| 对账的权限边界 | 目前任何已登录的 Human 都能调用（与 `delivery_policy.rs` 相同）；环境管理员权限待定。 |
 | A2A `securitySchemes` 是整张 Card 共用的 | Card 上声明的是业务的鉴权方式，经 BCS 调用时的鉴权可能不同。不在本提案范围（§2）。 |
 
 ## 12. 与后续版本化的关系
@@ -372,7 +383,7 @@ POST /admin/a2a/card-bcs-interfaces:reconcile
 | --- | --- | --- |
 | T1 | `bcs-domain::a2a_card_bcs_interfaces`：展开、规范化、识别、`normalize` | 单元测试：编码（`bot/opaque` 编码为 `bot%2Fopaque`）、`tenant` 占位符、规范化比较、重复执行结果不变、`BUSINESS_INTERFACE_REQUIRED`、关闭时原样返回、只识别不添加、共享 gRPC 地址、只改 `tenant` 时重写为新值 |
 | T2 | 配置结构、启动校验、示例配置 | 配置测试：一节缺失、`previous` 条目与 `active` 同格式且同样校验、未知字段、错误占位符、query / fragment / 用户信息、非标准 binding、版本号、同 URL 同 binding 重复被拒绝而同 URL 不同 binding 允许、上限；基础文件加环境文件合并时数组被替换 |
-| T3 | Core 的四个提交点注入策略；`normalize_card`；service-api 升版本 | bcs-bot 测试：四个提交点入库的都是规范化后的 Card，且各通知一次；注册使用新生成的 `bot_uuid` |
+| T3 | Core 的五个提交点（含 V1 注册）注入策略；`normalize_card`；service-api 升版本 | bcs-bot 测试：各提交点入库的都是规范化后的 Card，且各通知一次；注册使用新生成的 `bot_uuid` |
 | T4 | 应用层刷新判断与错误白名单 | URL 上的 Card 没变时不写库、不推送；读出后原样提交，结果不变 |
 | T5 | 对账：repo 分页、Core 单条处理、应用层、管理员路由 | 只改写有变化的行；冲突时不覆盖；未变化的不写库、不推送；失败项列出；改地址后 `[A, B, 业务]` 收敛为 `[B, 业务]`；第二轮 `rewritten == 0` |
 | T6 | 组装、`a2a_catalog_stack`、端到端 | V1 注册后，`GET /bots/{id}/agent-card` 的 `supportedInterfaces` 中 BCS 接口在第一位，并发出一次目录变更通知；未配置时与改动前完全一致 |

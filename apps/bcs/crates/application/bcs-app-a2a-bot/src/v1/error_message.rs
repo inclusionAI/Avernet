@@ -84,6 +84,9 @@ fn public_reason(reason: &str) -> Option<&'static str> {
         "BUSINESS_INTERFACE_REQUIRED" => {
             "the Card must keep at least one interface that is not a BCS address"
         }
+        "SIGNED_CARD_REWRITE_UNSUPPORTED" => {
+            "a signed Card must already list the BCS interfaces first, because BCS cannot re-sign it"
+        }
         "BOOLEAN_REQUIRED" => "a boolean is required",
         "INVALID_JSON" => "the Card must be valid JSON",
         "INVALID_NAME" => {

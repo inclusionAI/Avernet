@@ -122,7 +122,8 @@ impl A2aBotCoreService for A2aBotCore {
         Ok(self.bcs_interfaces.normalize(bot_uuid, card)?)
     }
 
-    async fn card_page(&self, after: Option<&str>, limit: u32) -> ServiceResult<Vec<A2aBotRecord>> {
+    async fn card_page(&self, after: Option<&str>, limit: u32)
+        -> ServiceResult<Vec<bcs_service_api::port::repo::a2a_bot::A2aCardPageEntry>> {
         self.cards.cards_page(after, limit.clamp(1, 100)).await
     }
 
@@ -136,11 +137,13 @@ impl A2aBotCoreService for A2aBotCore {
             return Ok(BcsInterfaceReconcileOutcome::Failed("REVISION_EXHAUSTED".into()));
         };
         let next = A2aBotRecord { agent_card: card, revision, ..record.clone() };
-        match self.commit_card(next, record.revision).await {
-            Ok(_) => Ok(BcsInterfaceReconcileOutcome::Rewritten),
-            Err(ServiceError::Conflict(_)) => Ok(BcsInterfaceReconcileOutcome::Conflict),
-            Err(ServiceError::Forbidden(_)) => Ok(BcsInterfaceReconcileOutcome::Failed("BINDING_UNAVAILABLE".into())),
-            Err(error) => Err(error),
+        // Only the Card document and revision are written: the page snapshot's
+        // visibility, status and labels may already be stale. The binding and
+        // revision fence share the one UPDATE; a miss is a conflict.
+        if !self.cards.rewrite_card_document(&next, record.revision).await? {
+            return Ok(BcsInterfaceReconcileOutcome::Conflict);
         }
+        self.notify_card_change(&next, "reconcile_bcs_interfaces");
+        Ok(BcsInterfaceReconcileOutcome::Rewritten)
     }
 }

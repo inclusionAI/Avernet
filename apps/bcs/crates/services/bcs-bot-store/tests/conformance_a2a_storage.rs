@@ -265,13 +265,44 @@ async fn card_page_is_keyset_bounded_and_includes_inline_cards() {
     }
     let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
     let first=store.cards_page(None,u32::MAX).await.unwrap();assert_eq!(first.len(),100);
-    assert!(first.iter().any(|c|c.agent_card_url.is_none()));
+    assert!(first.iter().any(|c|c.record.as_ref().unwrap().agent_card_url.is_none()));
     let mut cursor=None;let mut seen=Vec::new();
     loop {let page=store.cards_page(cursor.as_deref(),16).await.unwrap();if page.is_empty() {break;}
         assert!(page.len()<=16);cursor=Some(page.last().unwrap().bot_uuid.clone());seen.extend(page.into_iter().map(|c|c.bot_uuid));}
     assert_eq!(seen.len(),103);
     assert!(!seen.contains(&"page-007".to_string()) && !seen.contains(&"page-009".to_string()));
     assert!(DbA2aBotStore::sqlite(db,"other".into()).cards_page(None,100).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn card_page_reports_a_damaged_row_without_failing_the_page() {
+    let db=database().await;
+    for (id,card,labels) in [("a","{}","{}"),("b","invalid-json","{}"),("c","{}","not-labels"),("d","{}","{}")] {
+        db.execute(DbStatement::with_params("INSERT INTO bcs_bots (bot_uuid,env,provider_id,provider_bot_ref,connection_mode,agent_card,agent_card_revision,catalog_labels) VALUES (?,'test','provider',?,'gateway',?,1,?)",
+            vec![id.into(),id.into(),card.into(),labels.into()])).await.unwrap();
+    }
+    let page=DbA2aBotStore::sqlite(db,"test".into()).cards_page(None,100).await.unwrap();
+    let ids:Vec<_>=page.iter().map(|entry|(entry.bot_uuid.as_str(),entry.record.is_ok())).collect();
+    assert_eq!(ids,vec![("a",true),("b",false),("c",false),("d",true)]);
+}
+
+#[tokio::test]
+async fn card_document_rewrite_is_fenced_and_leaves_other_columns() {
+    let db=database().await;
+    let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
+    assert!(store.compare_and_set(&record(),0).await.unwrap());
+    db.execute(DbStatement::new("UPDATE bcs_bots SET visibility='private',status='hidden' WHERE env='test' AND bot_uuid='bot'")).await.unwrap();
+    let mut next=record();next.revision=2;next.agent_card["description"]="rewritten".into();
+    next.visibility=bcs_service_api::types::a2a_bot::A2aRegistrationVisibility::Public;
+    let mut other_binding=next.clone();other_binding.provider_bot_ref="moved".into();
+    assert!(!store.rewrite_card_document(&other_binding,1).await.unwrap());
+    assert!(!store.rewrite_card_document(&next,0).await.unwrap());
+    assert!(store.rewrite_card_document(&next,1).await.unwrap());
+    let stored=store.get("bot").await.unwrap().unwrap();
+    assert_eq!((stored.revision,stored.agent_card["description"].as_str()),(2,Some("rewritten")));
+    assert_eq!(stored.visibility,bcs_service_api::types::a2a_bot::A2aRegistrationVisibility::Private);
+    assert_eq!(stored.status,bcs_service_api::ActorStatus::Hidden);
+    assert!(!store.rewrite_card_document(&next,1).await.unwrap());
 }
 
 #[tokio::test]
