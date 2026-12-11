@@ -1,6 +1,6 @@
 use super::*;
 
-impl A2aHttpTransport {
+impl A2aTaskDriver {
     pub(super) async fn apply(&self, record: &mut A2aRunRecord, projection: &mut Projection, event: StreamResponse) -> ServiceResult<bool> {
         let (mut next, outputs) = projection.stage(event).map_err(|_|invalid("unsupported or inconsistent remote event"))?;
         let mut finished = false;

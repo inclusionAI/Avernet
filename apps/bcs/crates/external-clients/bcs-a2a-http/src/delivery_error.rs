@@ -6,7 +6,8 @@ pub(super) fn initial_rejection(error: &a2a::A2AError) -> Option<Value> {
     // the peer's diagnostic message. 408/409/429 and all 5xx remain uncertain.
     let http = error.message.strip_prefix("A2A HTTP ").and_then(|value|value.parse::<u16>().ok());
     let grpc = error.message.strip_prefix("A2A gRPC ").and_then(|value|value.parse::<i32>().ok());
-    if !http.is_some_and(|status|matches!(status,400|401|403|404|405|406|415|422))
+    let rpc_rejection = error.message == "A2A JSON-RPC failure" && matches!(error.code, -32700 | -32602..=-32600 | -32009..=-32001);
+    if !rpc_rejection && !http.is_some_and(|status|matches!(status,400|401|403|404|405|406|415|422))
         && !grpc.is_some_and(|code|matches!(code,3|5|7|12|16)) {return None;}
     let reason = (error.code != a2a::error_code::INTERNAL_ERROR).then(||a2a::error_reason(error.code));
     let code = reason.map(str::to_owned).unwrap_or_else(||match (http,grpc) {
@@ -39,7 +40,7 @@ pub(super) fn protocol_failure(error:&a2a::A2AError,operation:&str)->ServiceErro
     invalid(&format!("{operation}: {}",diagnostic(error)))
 }
 
-impl A2aHttpTransport {
+impl A2aTaskDriver {
     pub(super) async fn rejected(&self, record:&mut A2aRunRecord, payload:Value, message: &str) -> ServiceResult<BotDeliveryResult> {
         self.save(record,A2aRunState::Failed).await?;
         self.emit_payload(record,ChatEventState::Error,payload).await?;

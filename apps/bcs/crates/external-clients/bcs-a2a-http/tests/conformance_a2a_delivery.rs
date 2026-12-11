@@ -3,7 +3,7 @@ use std::{collections::HashMap, convert::Infallible, sync::{Arc, Mutex, atomic::
 use async_trait::async_trait;
 use axum::{Json, Router, extract::{Path, State}, http::{HeaderMap, StatusCode}, response::{IntoResponse, Response, sse::{Event, Sse}}, routing::{get, post}};
 use futures::{stream, StreamExt};
-use bcs_a2a_http::delivery::A2aHttpTransport;
+use bcs_a2a_http::delivery::A2aTaskDriver;
 use bcs_bot_store::MemoryProviderStore;
 use bcs_chat_run_store::a2a::DbA2aRunStore;
 use bcs_db_api::{DbPlugin, DbSqlFlavor, DbStatement};
@@ -161,7 +161,7 @@ impl ProviderEventIngestService for Ingest {
 }
 
 struct Fixture {
-    transport: A2aHttpTransport, target: BotDeliveryTarget, runs: Arc<DbA2aRunStore>, contexts: Arc<MemoryBotRunContextStore>,
+    transport: A2aTaskDriver, target: BotDeliveryTarget, runs: Arc<DbA2aRunStore>, contexts: Arc<MemoryBotRunContextStore>,
     ingest: Arc<Ingest>, agent: Arc<Agent>, server: tokio::task::JoinHandle<()>, db: Arc<LocalSqliteDbPlugin>,
 }
 impl Drop for Fixture { fn drop(&mut self) { self.server.abort(); } }
@@ -190,7 +190,7 @@ async fn fixture_with_identity(
     let credentials = Arc::new(MemoryProviderStore::new());
     credentials.insert_credential(ProviderCredential { provider_id:"provider".into(), credential_kind:"downlink_bcs_to_provider".into(),
         secret_value:"test-a2a-bearer".into(), disabled:false, created_at:1, updated_at:1 }).await.unwrap();
-    let transport = A2aHttpTransport::new(OutboundUrlGuard::new(true,true), runs.clone(), credentials);
+    let transport = A2aTaskDriver::new(runs.clone(), credentials).with_http_peer(Arc::new(bcs_a2a_http::reference_http::ReferenceHttp(OutboundUrlGuard::new(true,true)))).unwrap();
     let transport = match identity {
         Some(plugin) => transport.with_app_identity(plugin).unwrap(),
         None => transport,

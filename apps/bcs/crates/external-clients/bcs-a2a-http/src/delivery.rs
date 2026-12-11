@@ -4,7 +4,6 @@ use async_trait::async_trait;
 use a2a::{StreamResponse, TaskState};
 use futures::{stream::BoxStream, StreamExt};
 use bcs_protocol::{BcsFrame, MessageContent};
-use bcs_route_security::OutboundUrlGuard;
 use bcs_service_api::{BotAbortDeliveryCommand, BotAbortDeliveryResult, BotDeliveryCommand, BotDeliveryPort,
     BotDeliveryResult, BotDeliveryTarget, BotEventCommand, BotRunContextPort, ChatEventState,
     ProviderCredentialRepoPort, ProviderEventIngestCommand, ProviderEventIngestService, ProviderEventSource,
@@ -39,7 +38,7 @@ struct Active {
 }
 
 struct Inner {
-    guard: OutboundUrlGuard,
+    http: Option<Arc<dyn crate::delivery_http::HttpDeliveryPeer>>,
     runs: Arc<dyn A2aRunRepoPort>,
     credentials: Arc<dyn ProviderCredentialRepoPort>,
     runtime: RwLock<Option<Runtime>>,
@@ -52,13 +51,17 @@ struct Inner {
 }
 
 #[derive(Clone)]
-pub struct A2aHttpTransport { inner: Arc<Inner> }
+pub struct A2aTaskDriver { inner: Arc<Inner> }
 
 struct Lease { inner: Arc<Inner>, run_id: String, _slot: tokio::sync::OwnedSemaphorePermit }
 impl Drop for Lease {
     fn drop(&mut self) {
         if let Ok(mut active) = self.inner.active.lock() { active.remove(&self.run_id); }
     }
+}
+
+fn http_unconfigured() -> ServiceError {
+    ServiceError::InvalidOperation { message: "A2A transport is not configured".into(), request_id: None }
 }
 
 fn invalid(message: &str) -> ServiceError {
@@ -95,10 +98,16 @@ fn rejected_input(bot_id:&str,message:&str)->BotDeliveryResult {
 }
 fn now_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64 }
 
-impl A2aHttpTransport {
-    pub fn new(guard: OutboundUrlGuard, runs: Arc<dyn A2aRunRepoPort>, credentials: Arc<dyn ProviderCredentialRepoPort>) -> Self {
-        Self { inner: Arc::new(Inner { guard, runs, credentials, runtime: RwLock::new(None),
+impl A2aTaskDriver {
+    pub fn new(runs: Arc<dyn A2aRunRepoPort>, credentials: Arc<dyn ProviderCredentialRepoPort>) -> Self {
+        Self { inner: Arc::new(Inner { http: None, runs, credentials, runtime: RwLock::new(None),
             active: Mutex::new(HashMap::new()), input:RwLock::new(None), slots: Arc::new(tokio::sync::Semaphore::new(256)), grpc:None, identity: None, test_user: None }) }
+    }
+
+    /// Install the embedding host's standard HTTP operations before sharing the driver.
+    pub fn with_http_peer(mut self, peer: Arc<dyn crate::delivery_http::HttpDeliveryPeer>) -> ServiceResult<Self> {
+        Arc::get_mut(&mut self.inner).ok_or_else(||invalid("configure HTTP peer before sharing driver"))?.http = Some(peer);
+        Ok(self)
     }
 
     pub fn with_grpc_mesh(mut self, config: GrpcMeshConfig) -> ServiceResult<Self> {
@@ -180,6 +189,7 @@ impl A2aHttpTransport {
             return Ok(BindingClient::Grpc(mesh.client_with_optional_bearer(&record.interface,bearer.as_deref(),&negotiated)?
                 .with_timeout(Duration::from_millis(record.deadline_ms.saturating_sub(now_ms()).max(5_000)))));
         }
+        let peer = self.inner.http.as_ref().ok_or_else(http_unconfigured)?;
         let mut headers = reqwest::header::HeaderMap::new();
         if let Some(bearer)=bearer {
             let mut value=reqwest::header::HeaderValue::from_str(&format!("Bearer {bearer}")).map_err(|_|invalid("credential header invalid"))?;
@@ -193,33 +203,14 @@ impl A2aHttpTransport {
         if let Some((name, value)) = submission_header {
             headers.insert(name, value);
         }
-        let http = crate::card_fetch::guarded_client_with_headers(&self.inner.guard, &record.interface.url, headers).await?;
-        let mut http = crate::http_client::HttpClient::new(http);
-        if let Some(identity) = &self.inner.identity {
-            http = http.with_identity(identity.clone(), record.scope.provider_id.clone());
-        }
-        if require_identity {
-            http = http.require_identity();
-        }
-        let call_context = crate::digest::A2aCallContext {
-            bot_id: record.scope.bot_id.clone(),
-            provider_id: record.scope.provider_id.clone(),
-            run_id: record.run_id.clone(),
+        let target = crate::delivery_http::HttpCallTarget {
+            interface: record.interface.clone(), context: crate::digest::A2aCallContext {
+                provider_id: record.scope.provider_id.clone(), run_id: record.run_id.clone(), bot_id: record.scope.bot_id.clone(),
+            },
+            deadline_ms: record.deadline_ms, headers,
+            identity: self.inner.identity.clone(), require_identity,
         };
-        if record.interface.binding == A2aBinding::JsonRpc {
-            return Ok(BindingClient::JsonRpc(
-                crate::jsonrpc::JsonRpcClient::with_http(
-                    http, record.interface.url.clone(), record.interface.tenant.clone(),
-                )
-                .with_call_context(call_context),
-            ));
-        }
-        Ok(BindingClient::Rest(
-            crate::client::rest_client(
-                http, record.interface.url.clone(), record.interface.tenant.clone(),
-            )
-            .with_call_context(call_context),
-        ))
+        Ok(BindingClient::Hosted(peer.clone(), Arc::new(target)))
     }
 
     async fn save(&self, record: &mut A2aRunRecord, state: A2aRunState) -> ServiceResult<()> {
@@ -285,14 +276,14 @@ impl A2aHttpTransport {
 }
 
 #[async_trait]
-impl BotDeliveryPort for A2aHttpTransport {
+impl BotDeliveryPort for A2aTaskDriver {
     async fn is_available(&self, target: &BotDeliveryTarget) -> bool {
         let binding_ready=match target {
             BotDeliveryTarget::A2a {interface,..} if interface.binding==A2aBinding::Custom =>
                 bcs_a2a_binding_api::registry().fingerprint(&interface.url).is_ok(),
             BotDeliveryTarget::A2a {interface,..} if interface.binding==A2aBinding::Grpc =>
                 self.inner.grpc.as_ref().is_some_and(|mesh|mesh.supports(&interface.url)),
-            BotDeliveryTarget::A2a {..}=>true,
+            BotDeliveryTarget::A2a {..}=>self.inner.http.is_some(),
             _=>false,
         };
         binding_ready && self.runtime().is_ok_and(|runtime| runtime.ingest.upgrade().is_some())
@@ -302,6 +293,9 @@ impl BotDeliveryPort for A2aHttpTransport {
         let BotDeliveryTarget::A2a { bot_id, provider_id, provider_bot_ref, interface, credential_kind, extensions, .. } = &cmd.target else {
             return Err(invalid("incorrect delivery target"));
         };
+        if matches!(interface.binding, A2aBinding::HttpJson | A2aBinding::JsonRpc) && self.inner.http.is_none() {
+            return Err(http_unconfigured());
+        }
         let BcsFrame::Request(frame) = &cmd.frame else { return Err(invalid("request frame required")); };
         if frame.method != "chat.send" {
             return Ok(BotDeliveryResult { target_bot_id: bot_id.clone(), delivered: false,
@@ -429,7 +423,15 @@ impl BotDeliveryPort for A2aHttpTransport {
                         // A prior network attempt may already have reached the peer.
                         break;
                     }
+                    if matches!(client, BindingClient::Hosted(..)) && error.message == crate::transport_error::NOT_CONNECTED {
+                        if attempt == 0 {
+                            let payload = json!({"state":"error", "errorKind":"a2a_transport", "errorCode":"A2A_NOT_SENT", "errorMessage":error.message});
+                            return self.rejected(&mut record, payload, "request did not reach the peer").await;
+                        }
+                        break;
+                    }
                     if let Some(payload)=delivery_error::initial_rejection(&error) {
+                        if attempt > 0 { break; }
                         return self.rejected(&mut record, payload, "remote request rejected before Task creation").await;
                     }
                 }
@@ -465,6 +467,9 @@ impl BotDeliveryPort for A2aHttpTransport {
     }
 
     async fn abort(&self, cmd: BotAbortDeliveryCommand) -> ServiceResult<BotAbortDeliveryResult> {
+        if matches!(&cmd.target, BotDeliveryTarget::A2a { interface, .. } if matches!(interface.binding, A2aBinding::HttpJson | A2aBinding::JsonRpc)) && self.inner.http.is_none() {
+            return Err(http_unconfigured());
+        }
         self.cancel(cmd).await
     }
 }

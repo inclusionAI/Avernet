@@ -78,7 +78,7 @@ impl InvokeType {
 
 /// RAII digest recorder ensuring every HTTP+JSON / JSONRPC call emits
 /// exactly one digest record across success, error, timeout, stream end, or drop.
-pub(crate) struct DigestGuard {
+pub struct DigestGuard {
     trace_id: String,
     span_id: String,
     request_id: String,
@@ -136,42 +136,42 @@ impl DigestGuard {
         }
     }
 
-    pub(crate) fn set_req_bytes(&mut self, bytes: usize) { self.req_bytes = bytes; }
+    pub fn set_req_bytes(&mut self, bytes: usize) { self.req_bytes = bytes; }
 
-    pub(crate) fn set_log_correlation(&mut self, correlation: &bcs_tracing_api::LogCorrelation) {
+    pub fn set_log_correlation(&mut self, correlation: &bcs_tracing_api::LogCorrelation) {
         let [(_, trace_id), (_, span_id)] = correlation.fields();
         self.trace_id = trace_id.to_owned();
         self.span_id = span_id.to_owned();
     }
 
-    pub(crate) fn record_headers(&mut self, status: u16) {
+    pub fn record_headers(&mut self, status: u16) {
         self.http_status = status;
         self.headers_received = true;
         self.ttfb_ms = i64::try_from(self.started.elapsed().as_millis()).unwrap_or(i64::MAX);
     }
 
-    pub(crate) fn resp_bytes_counter(&self) -> Arc<AtomicUsize> { Arc::clone(&self.resp_bytes) }
+    pub fn resp_bytes_counter(&self) -> Arc<AtomicUsize> { Arc::clone(&self.resp_bytes) }
 
     pub(crate) fn add_resp_bytes(&self, bytes: usize) {
         self.resp_bytes.fetch_add(bytes, Ordering::Relaxed);
     }
 
-    pub(crate) fn inc_stream_events(&mut self) {
+    pub fn inc_stream_events(&mut self) {
         self.stream_events = self.stream_events.saturating_add(1);
     }
 
-    pub(crate) fn finish_ok(&mut self) { self.emit(RESULT_OK, ""); }
+    pub fn finish_ok(&mut self) { self.emit(RESULT_OK, ""); }
 
     pub(crate) fn finish_err(&mut self, result_code: &'static str, error_code: &str) {
         self.emit(result_code, error_code);
     }
 
-    pub(crate) fn observe<T>(&mut self, result: Result<T, a2a::A2AError>) -> Result<T, a2a::A2AError> {
+    pub fn observe<T>(&mut self, result: Result<T, a2a::A2AError>) -> Result<T, a2a::A2AError> {
         match &result { Ok(_) => self.finish_ok(), Err(error) => self.finish_a2a_error(error) }
         result
     }
 
-    pub(crate) fn observe_err<T>(&mut self, result: Result<T, a2a::A2AError>) -> Result<T, a2a::A2AError> {
+    pub fn observe_err<T>(&mut self, result: Result<T, a2a::A2AError>) -> Result<T, a2a::A2AError> {
         if let Err(error) = &result { self.finish_a2a_error(error); }
         result
     }
