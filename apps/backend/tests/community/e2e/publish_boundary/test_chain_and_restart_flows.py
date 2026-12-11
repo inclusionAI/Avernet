@@ -136,6 +136,10 @@ async def test_c3_restart_always_hits_baas_despite_current_deployment(
     assert baas.updates_of(online_uuid) == 1
     assert baas.latest_workflow(online_uuid)["publish_type"] == "UPDATE"
 
+    # The in-place upgrade restart parked the record at 部署中 (ONLINE_PUB) while
+    # BaaS runs the UPDATE — restart surfaces 部署中 during the re-deploy.
+    assert status_of(world, V1) == PublishStatus.ONLINE_PUB.value
+
     baas.finish_all("SUCCESS")
     await api(app, "POST", RESTART_STATUS.format(publish_id=V1))
     assert status_of(world, V1) == PublishStatus.SUCCESS.value
@@ -175,8 +179,9 @@ async def test_c4_restart_recreate_on_gone_bot(app_with_testing_modules, world):
     binding = world.get(DeviceBindingRepository).get_by_id(ext["binding"]["online"])
     assert binding.device_id == new_uuid
 
-    # Record status untouched by the recreate; restart-status still resolves.
-    assert status_of(world, V1) == PublishStatus.SUCCESS.value
+    # The recreate parked the record at 部署中 (ONLINE_PUB) while BaaS runs the
+    # FIRST_RELEASE — the recreate leg surfaces 部署中 just like the upgrade leg.
+    assert status_of(world, V1) == PublishStatus.ONLINE_PUB.value
     baas.finish_all("SUCCESS")
     resp = await api(app, "POST", RESTART_STATUS.format(publish_id=V1))
     assert resp.status_code == 200, resp.text

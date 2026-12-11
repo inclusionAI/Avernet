@@ -4313,7 +4313,137 @@ def test_advance_publish_progress_no_baas_publish_id_returns_guard():
     assert "not found" in result.message
 
 
-def test_advance_publish_progress_success_dispatches_handle_success():
+def test_advance_publish_progress_restart_marker_redirects_to_restart_sync():
+    # A publish-parked restart (ext.restart.restarting set) re-enters the
+    # *_PUB wait state; a stale progress poll must route to sync_restart_progress,
+    # NOT fall through to _handle_sync_success (supersede).
+    record = _make_publish_record(
+        status=PublishStatus.ONLINE_PUB.value,
+        ext={"restart": {"restarting": True, "online": 700}, "publish": {"online": 700}},
+    )
+    svc, publish_service = _svc_with_record(record)
+    sentinel = Mock()
+    svc.sync_restart_progress = Mock(return_value=sentinel)
+    assert svc.advance_publish_progress(publish_id=1) is sentinel
+    svc.sync_restart_progress.assert_called_once_with(1)
+    publish_service.update_publish_status_with_ext.assert_not_called()
+
+
+def test_park_to_deploying_skips_non_restartable_source():
+    # A non-restartable-stable source (e.g. already parked at ONLINE_PUB, or any
+    # status other than SUCCESS/VALIDATING) is a no-op: the poll's stable branch
+    # owns ongoing terminal handling.
+    record = _make_publish_record(status=PublishStatus.ONLINE_PUB.value, ext={})
+    svc, publish_service = _svc_with_record(record)
+    svc._park_to_deploying(1, source_status=PublishStatus.ONLINE_PUB)
+    publish_service.update_publish_status_with_ext.assert_not_called()
+
+
+def test_park_to_deploying_missing_record_is_noop():
+    # The record was deleted between the caller's read and the park CAS: no raise,
+    # nothing written (defensive — execute_restart already validated the record,
+    # but a concurrent delete must not 500 the restart task).
+    svc, publish_service = _svc_with_record(None)
+    svc._park_to_deploying(1, source_status=PublishStatus.SUCCESS)
+    publish_service.update_publish_status_with_ext.assert_not_called()
+
+
+def test_park_to_deploying_cas_miss_is_reconciled_not_raised():
+    # A redelivered RESTART_TASK or a concurrent /restart_status observer already
+    # parked/advanced the record: the CAS raises PublishNotFoundError, the helper
+    # re-reads, sees the record reconciled, and returns — no 500 to the task.
+    parked = _make_publish_record(
+        status=PublishStatus.ONLINE_PUB.value,
+        ext={"restart": {"restarting": True, "online": 700}},
+    )
+    svc, publish_service = _svc_with_record(parked)
+    publish_service.update_publish_status_with_ext.side_effect = PublishNotFoundError("miss")
+    # Re-read after CAS miss returns the (already-parked) record.
+    publish_service.get_publish_by_id.return_value = parked
+    svc._park_to_deploying(1, source_status=PublishStatus.SUCCESS)
+    publish_service.update_publish_status_with_ext.assert_called_once()
+
+
+def test_park_to_deploying_validating_parks_to_validate_pub():
+    # The verify stage parks VALIDATING -> VALIDATE_PUB (the 部署中 wait state
+    # that precedes VALIDATING), distinct from the online SUCCESS -> ONLINE_PUB
+    # park. The terminal is written back by sync_restart_progress's stable branch.
+    record = _make_publish_record(
+        status=PublishStatus.VALIDATING.value,
+        ext={"restart": {"restarting": True, "verify": 701}},
+    )
+    svc, publish_service = _svc_with_record(record)
+    svc._park_to_deploying(1, source_status=PublishStatus.VALIDATING)
+    publish_service.update_publish_status_with_ext.assert_called_once()
+    kwargs = publish_service.update_publish_status_with_ext.call_args.kwargs
+    assert kwargs["target_status"] == PublishStatus.VALIDATE_PUB.value
+    assert kwargs["source_status"] == PublishStatus.VALIDATING.value
+
+
+def test_park_to_deploying_cas_miss_missing_record_reraises():
+    # CAS misses AND the re-read (inside the except) finds the record gone: the
+    # helper re-raises PublishNotFoundError rather than swallowing — the caller
+    # (RESTART_TASK) must see the record is gone, not a false success. The first
+    # read (before the CAS) returns the record so the park proceeds; the re-read
+    # after the CAS miss returns None → re-raise.
+    record = _make_publish_record(status=PublishStatus.SUCCESS.value)
+    svc, publish_service = _svc_with_record(record)
+    publish_service.update_publish_status_with_ext.side_effect = PublishNotFoundError("miss")
+    publish_service.get_publish_by_id.side_effect = [record, None]
+    with pytest.raises(PublishNotFoundError):
+        svc._park_to_deploying(1, source_status=PublishStatus.SUCCESS)
+
+
+def test_sync_restart_progress_parked_write_back_cas_miss_missing_record_reraises():
+    # The C write-back's reconcile re-reads after a CAS miss; if the record was
+    # deleted in the window, re-raise PublishNotFoundError (not a silent 500 / not
+    # a false terminal report). First read returns the parked record so the sync
+    # proceeds to the write-back; the re-read after the CAS miss returns None.
+    from agentclaw.community.core.service_bot.services.bot_publish_service import (
+        PublishNotFoundError,
+    )
+    record = _make_publish_record(
+        status=PublishStatus.ONLINE_PUB.value,
+        source_bot_id="bot-src",
+        ext={"restart": {"restarting": True, "online": 700}, "binding": {"online": 88}},
+    )
+    svc, publish_service = _svc_with_record(record)
+    svc.get_baas_publish_progress = Mock(return_value={"status": "SUCCESS"})
+    svc._activate_binding = Mock()
+    svc._refresh_provider_mcp_after_success = Mock()
+    svc.refresh_publish_handle = Mock()
+    publish_service.update_publish_status_with_ext.side_effect = PublishNotFoundError("miss")
+    svc.get_publish_record = Mock(side_effect=[record, None])
+    with pytest.raises(PublishNotFoundError):
+        svc.sync_restart_progress(publish_id=1)
+
+
+
+def test_sync_restart_progress_parked_write_back_cas_conflict_returns_retryable():
+    # Concurrent dual-driver (durable restart_poll + client /restart_status): the
+    # loser's terminal write-back CAS hits zero rows while an ext-only writer
+    # fenced the snapshot without advancing. Re-read still parked → retryable
+    # conflict result, no 500, no terminal progress payload reported.
+    from agentclaw.community.core.service_bot.services.bot_publish_service import (
+        PublishNotFoundError,
+    )
+    record = _make_publish_record(
+        status=PublishStatus.ONLINE_PUB.value,
+        source_bot_id="bot-src",
+        ext={"restart": {"restarting": True, "online": 700}, "binding": {"online": 88}},
+    )
+    svc, publish_service = _svc_with_record(record)
+    svc.get_baas_publish_progress = Mock(return_value={"status": "SUCCESS"})
+    svc._activate_binding = Mock()
+    svc._refresh_provider_mcp_after_success = Mock()
+    svc.refresh_publish_handle = Mock()
+    publish_service.update_publish_status_with_ext.side_effect = PublishNotFoundError("miss")
+    # Re-read after CAS miss: status unchanged (still parked) → retryable conflict.
+    svc.get_publish_record = Mock(return_value=record)
+    result = svc.sync_restart_progress(publish_id=1)
+    assert result.status == PublishStatus.ONLINE_PUB
+    assert "retry pending" in result.message
+
     record = _make_publish_record(
         status=PublishStatus.VALIDATE_PUB.value, ext={"publish": {"verify": 500}}
     )
