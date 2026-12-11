@@ -2,6 +2,8 @@
 
 Wire adapters use `HttpCallHeaders` to validate static headers before Run reservation and to resolve application identity for the exact, approved request origin at send time. The caller supplies the selected provider, redacted Bearer and scoped test-user selection through the [binding contract](../../plugin-api/bcs-a2a-binding-api/src/delivery.rs). Adapters own DNS checks, redirects and network I/O.
 
+The scoped diagnostics keep the `bcs_a2a_http::delivery` and `bcs_a2a_http::test_response` tracing targets so existing module filters still select them.
+
 For this scoped submission, `a2a.test_response` records HTTP status, media
 type, observed byte count and body state. Complete bodies up to 512 bytes,
 including chunked bodies, can supply allowlisted JSON error fields. The log
