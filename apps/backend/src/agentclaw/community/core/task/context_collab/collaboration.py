@@ -154,6 +154,20 @@ class CollaborationSchedulerReadiness:
 
 
 @runtime_checkable
+class CollaborationArtifactReader(Protocol):
+    """Read one scope-validated collaboration artifact for domain projection.
+
+    The implementation owns provenance and tenant/environment checks. It must
+    fail for missing, cross-Collet, or tampered manifest evidence; callers never
+    infer an artifact body from an `artifact_id` reference.
+    """
+
+    def get(self, artifact_id: str, collet_id: int) -> dict:
+        """Return the typed artifact manifest, name and bounded content."""
+        ...
+
+
+@runtime_checkable
 class CollaborationTaskBridge(Protocol):
     """Internal Service API for deployment-network trusted callers, without auth.
 

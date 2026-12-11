@@ -65,9 +65,15 @@ performs this rename; target-database execution must be verified separately.
 become known. `assignee_type`/`assignee_uuid` record the frozen task coordinator
 (the first Bot of a group roster and the selected Bot of a single Stage); a group
 Stage records its already-created shared session in `session_id`, while a direct
-single-Bot Stage records the returned provider route session. Empty means the
-fact is not yet known—the engine never invents a session or assignee. Complete
-member/delivery routes remain in the dispatch table.
+single-Bot Stage records the returned provider route session. `input` records the
+active Task objective as soon as that Task exists. A final report records the
+verified immutable artifact references in `artifacts`; `acceptances` records
+deterministic `AcceptanceResult` values only after the Stage is accepted—after a
+no-manual final report, or after a manual review approval. An awaiting-review
+Stage therefore retains empty acceptance results even though its submitted
+artifact references are visible. Empty means the fact is not yet known—the engine
+never invents a session, assignee, or acceptance result. Complete member/delivery
+routes remain in the dispatch table.
 
 SQL reads/writes carry tenant/environment, validate engine and complete parent
 chains, lock/CAS the Collet, and reject broken/forked/root-mismatched lineage,

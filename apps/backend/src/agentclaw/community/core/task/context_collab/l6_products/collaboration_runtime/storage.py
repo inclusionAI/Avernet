@@ -44,6 +44,16 @@ from ..persistence.product_relational_models import (
 from ..persistence.collaboration_models import CollaborationDispatchRow
 
 
+def _json_list(value, field):
+    try:
+        result = json.loads(value)
+    except (TypeError, ValueError):
+        raise Invalid(f"DSL Stage {field} is corrupt") from None
+    if type(result) is not list:
+        raise Invalid(f"DSL Stage {field} is corrupt")
+    return result
+
+
 class CollaborationStorage:
     def __init__(self, db: DatabasePlugin, authorization):
         self.db, self.authorization = db, authorization
@@ -238,6 +248,10 @@ class CollaborationStorage:
                 "assignee_type": s.assignee_type,
                 "assignee_uuid": s.assignee_uuid,
                 "session_id": s.session_id,
+                "input": s.input,
+                "acceptances": _json_list(s.acceptances, "acceptances"),
+                "artifacts": _json_list(s.artifacts, "artifacts"),
+                "error_msg": s.error_msg,
             }
             for s in stage_rows
         ]
@@ -392,10 +406,10 @@ class CollaborationStorage:
             active_task_id=None,
             name=value["name"],
             status="CREATED",
-            input="{}",
-            acceptances="[]",
-            error_msg="",
-            artifacts="[]",
+            input=value.get("input", ""),
+            acceptances=canonical(value.get("acceptances", [])),
+            error_msg=value.get("error_msg", ""),
+            artifacts=canonical(value.get("artifacts", [])),
         )
         session.add(row)
         session.flush()
@@ -505,6 +519,10 @@ class CollaborationStorage:
                         "assignee_type": stage["assignee_type"],
                         "assignee_uuid": stage["assignee_uuid"],
                         "session_id": stage["session_id"],
+                        "input": stage["input"],
+                        "acceptances": canonical(stage["acceptances"]),
+                        "error_msg": stage["error_msg"],
+                        "artifacts": canonical(stage["artifacts"]),
                     },
                     synchronize_session=False,
                 )

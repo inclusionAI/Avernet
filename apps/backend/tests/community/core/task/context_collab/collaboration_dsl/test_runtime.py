@@ -296,6 +296,42 @@ async def test_stage_rows_persist_assignee_and_real_route(runtime):
 
 
 @pytest.mark.asyncio
+async def test_stage_row_persists_input_acceptance_and_artifacts(runtime):
+    import json
+
+    from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
+        StageRolloutRow,
+    )
+
+    h = runtime
+    profile = await h.facade.create_product_profile(
+        "evidence-facts", "", collaboration=inline('single(candidates=["bot-a"])')
+    )
+    collet = await h.facade.create_product_collet(profile.id, "one")
+    with h.storage.transaction() as session:
+        before = h.storage.query(session, StageRolloutRow).one()
+        assert before.input == "one\n候选 1/1：独立探索并保留本候选证据。"
+        assert json.loads(before.acceptances) == []
+        assert json.loads(before.artifacts) == []
+
+    await h.dsl.worker.drive(collet.id, h.actor)
+    await finish(h, collet)
+    with h.storage.transaction() as session:
+        after = h.storage.query(session, StageRolloutRow).one()
+        assert after.input == "one\n候选 1/1：独立探索并保留本候选证据。"
+        assert json.loads(after.acceptances) == [
+            {
+                "condition": "完成目标并提交可验证产物",
+                "passed": True,
+                "reason": "deterministic artifact evidence accepted",
+            }
+        ]
+        assert json.loads(after.artifacts) == [
+            {"artifact_id": "artifact-1", "type": "text"}
+        ]
+
+
+@pytest.mark.asyncio
 async def test_group_stage_row_persists_coordinator_and_shared_session(runtime):
     from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
         StageRolloutRow,

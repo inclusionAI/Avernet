@@ -120,9 +120,7 @@ def production(runtime):
             "bot_type": "personal",
             "active_engine": "openclaw",
         }
-        for i, b in enumerate(
-            ("bot-a", "bot-b", "bot-c", "planner", "sender"), 1
-        )
+        for i, b in enumerate(("bot-a", "bot-b", "bot-c", "planner", "sender"), 1)
     }
     repository = Mock()
     repository.get_unique_by_id.side_effect = rows.get
@@ -168,6 +166,7 @@ def production(runtime):
         BotAddressResolver(repository), h.discovery, h.reader, h.mappings
     )
     h.journal, h.providers = HostJournal(h.storage), Providers()
+    h.dsl.artifact_reader = h.journal.artifacts
     delivery = L1OpenApiBotDelivery(
         base_url="https://baas.example",
         api_key="dummy",
