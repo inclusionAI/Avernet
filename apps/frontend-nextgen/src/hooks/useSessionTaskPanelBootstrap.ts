@@ -90,6 +90,7 @@ export function buildSessionTaskPanelTab(record: TaskListItem, userId: string): 
 export function useSessionTaskPanelBootstrap(options: {
   sessionId: string | null;
   kind?: ConversationRef['kind'];
+  botId?: string | null;
   userId: string | null;
   panelRef: PanelRef;
   enabled?: boolean;
@@ -97,7 +98,7 @@ export function useSessionTaskPanelBootstrap(options: {
   historyScope?: string | null;
 }) {
   return useSharedTaskPanelRecovery({
-    conversation: options.sessionId ? { sessionId: options.sessionId, kind: options.kind ?? (options.sessionId.startsWith('bcs_grp_') ? 'group' : 'bot') } : null,
+    conversation: options.sessionId ? { sessionId: options.sessionId, kind: options.kind ?? (options.sessionId.startsWith('bcs_grp_') ? 'group' : 'bot'), botId: options.botId } : null,
     userId: options.userId, panelRef: options.panelRef,
     enabled: options.enabled !== false, history: options.history ?? null, historyScope: options.historyScope,
   });

@@ -138,18 +138,31 @@ export function createTaskPanelController(host: TaskPanelHost) {
       const isCurrent = () => !disposed && generation === epoch && !signal.aborted && host.getViewer()?.userId === viewerId;
       const ids = await client.bySession(conversation.sessionId, signal);
       if (!isCurrent()) return;
-      update({ associatedTaskIds: [...new Set([...ids, ...snapshot.associatedTaskIds])] });
       if (ids.length) {
         let records: TaskListRecord[] = [];
         try { records = await loadRecords(generation, signal, ids); } catch { /* task id is already authoritative; metadata is supplemental */ }
         if (!isCurrent()) return;
+        const botId = conversation.botId?.trim() || null;
+        const scopedIds = botId
+          ? ids.filter(id => {
+            const record = records.find(r => r.task_id === id);
+            if (!record?.owner_bot_id) return true;
+            return record.owner_bot_id.trim() === botId;
+          })
+          : ids;
+        update({ associatedTaskIds: [...new Set([...scopedIds, ...snapshot.associatedTaskIds])] });
         const created = new Map(records.map(record => [record.task_id, Date.parse((record.gmt_create ?? '').replace(' ', 'T'))]));
         // by_session is newest-first by association update, not task creation.
         // Creation time wins; absent metadata retains the reverse index order.
-        const ordered = [...new Set(ids)].reverse().sort((a, b) => {
+        const ordered = [...new Set(scopedIds)].reverse().sort((a, b) => {
           const left = created.get(a); const right = created.get(b);
           return Number.isFinite(left) && Number.isFinite(right) ? left! - right! : 0;
         });
+        if (!ordered.length) {
+          update({ orderedTaskIds: [...snapshot.orderedTaskIds.filter(id => !ids.includes(id))],
+            activeTaskId: snapshot.activeTaskId });
+          return;
+        }
         update({ orderedTaskIds: [...ordered, ...snapshot.orderedTaskIds.filter(id => !ordered.includes(id))],
           activeTaskId: snapshot.activeTaskId ?? ordered[ordered.length - 1] });
         for (const id of ordered) {

@@ -52,6 +52,7 @@ export function useChatHeaderPanels(options: UseChatHeaderPanelsOptions): UseCha
     kind: options.section === 'friend' ? 'friend' : 'bot',
     enabled: options.historyReady !== false,
     sessionId: sidePaneEnabled ? sessionId : null,
+    botId: sidePaneEnabled ? (options.bot?.botId ?? options.session?.botId ?? options.botId) : null,
     userId: sidePaneEnabled ? options.userId : null,
     panelRef,
   });
