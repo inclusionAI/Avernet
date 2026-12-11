@@ -93,6 +93,45 @@ class TestUpstreamBreaker:
         assert breaker.state is BreakerState.OPEN
         assert breaker.consecutive_failures == 1
 
+    def test_last_failure_reason_records_what_opened_the_breaker(self):
+        """The breaker reports the cause, so a shed execution can name it.
+
+        Without this an operator sees only ``upstream_breaker_open`` and has to
+        replay logs to learn whether the persona timed out, the chat was
+        refused, or the database died.
+        """
+        breaker = UpstreamBreaker(failure_threshold=2, open_seconds=60.0)
+        assert breaker.last_failure_reason is None
+
+        breaker.record_failure(100.0, "timeout")
+        breaker.record_failure(101.0, "RuntimeError: gateway 503")
+
+        assert breaker.state is BreakerState.OPEN
+        assert breaker.last_failure_reason == "RuntimeError: gateway 503"
+
+    def test_last_failure_reason_survives_the_probe_reopen(self):
+        """A probe failure re-opens and must update the reason, not keep a stale one."""
+        breaker = UpstreamBreaker(failure_threshold=1, open_seconds=60.0)
+        breaker.record_failure(100.0, "timeout")
+        breaker.record_failure(161.0, "DatabaseError: record changed")
+
+        assert breaker.last_failure_reason == "DatabaseError: record changed"
+
+    def test_success_clears_the_recorded_reason(self):
+        breaker = UpstreamBreaker(failure_threshold=1, open_seconds=60.0)
+        breaker.record_failure(100.0, "timeout")
+        breaker.record_success()
+
+        assert breaker.last_failure_reason is None
+
+    def test_reason_is_optional_for_existing_callers(self):
+        """Callers that record only the fact of a failure still work."""
+        breaker = UpstreamBreaker(failure_threshold=1, open_seconds=60.0)
+        breaker.record_failure(100.0)
+
+        assert breaker.state is BreakerState.OPEN
+        assert breaker.last_failure_reason is None
+
 
 # ---------------------------------------------------------------------------
 # Breaker + runtime integration (12.5). max_width=1 keeps pool processing
@@ -115,6 +154,27 @@ class _RaisingSubagent:
 
     async def run_task(self, envelope) -> dm.SubagentResult:
         raise RuntimeError("llm down")
+
+
+class _TimingOutSubagent:
+    """Hangs past the per-task timeout — the failure mode a slow persona boot
+    produces, and the one that trips the breaker in practice."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    async def setup(self) -> None:
+        return None
+
+    async def teardown(self) -> None:
+        return None
+
+    async def halt(self) -> None:
+        return None
+
+    async def run_task(self, envelope) -> dm.SubagentResult:
+        await asyncio.sleep(60.0)
+        raise AssertionError("unreachable: the boundary timeout must win")
 
 
 class _FlakySubagent:
@@ -215,13 +275,46 @@ class TestBreakerRuntimeIntegration:
         # The OPEN breaker fails the third execution before any subagent is
         # constructed — no attempt cycle against the dead upstream.
         assert third["status"] is dm.AgentStatus.FAILED
-        assert third["error"] == "upstream_breaker_open"
+        # The shed error carries the cause that opened the breaker ("llm down"
+        # from the two prior failures), so the report alone explains itself.
+        assert third["error"] == "upstream_breaker_open: llm down"
         assert third["attempts"] == 1
 
         assert breaker.state is BreakerState.OPEN
         assert factory.creates.get("a1") == 1
         assert factory.creates.get("a2") == 1
         assert "a3" not in factory.creates
+
+    def test_breaker_shed_names_a_timeout_as_the_cause(self):
+        """The observed production failure: slow persona boots time out until
+        the breaker opens, and every later run reports only
+        ``upstream_breaker_open``. The shed error must name the timeout, so the
+        run report answers "why" without a log replay.
+        """
+
+        async def main():
+            breaker = UpstreamBreaker(failure_threshold=1, open_seconds=60.0)
+            rt = SubagentRuntime(
+                factory=_CountingFactory(_TimingOutSubagent), max_width=1,
+                max_attempts=1, per_task_timeout=0.05,
+                upstream_breaker=breaker,
+            )
+            run = _flat_run()
+            await rt.start()
+            first = await rt.spawn(run, _env_for("a1"))
+            second = await rt.spawn(run, _env_for("a2"))
+            try:
+                completions = await rt.wait_for_completions(timeout=10.0)
+            finally:
+                await rt.stop()
+            return first, second, completions
+
+        first, second, completions = asyncio.run(main())
+
+        by_agent = {c["agent_id"]: c for c in completions}
+        assert by_agent[first]["error"] == "timeout"
+        assert by_agent[second]["status"] is dm.AgentStatus.FAILED
+        assert by_agent[second]["error"] == "upstream_breaker_open: timeout"
 
     def test_probe_success_closes_breaker_through_runtime(self):
         async def main():
