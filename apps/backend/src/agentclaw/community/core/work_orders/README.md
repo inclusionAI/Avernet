@@ -189,6 +189,17 @@ read. The adapter never derives one field from the other or reconstructs either
 payload based on `biz_type`. Historical scalar or plain-text rows are exposed
 under `legacy_value` so the response remains object-shaped without losing data.
 
+Read-time display refresh is the one deliberate exception, and it is owned by
+`services/work_order_presentation.py`, not the adapter. For
+`BOT_COLLABORATOR_APPLIED` and `SPACE_JOIN_APPLIED` items, list and detail
+rebuild the applicant copy from the current staff profile (nickname first, the
+stored user id when the profile is unavailable or has no nickname) so aged rows
+that stored a work number render consistently. The guard is the event type and
+does not depend on order status. The service returns a `model_copy`; it never
+writes `content` or `biz_data` back. A failed staff or Space lookup keeps the
+stored text. Do not turn this display behavior into a persistence or schema
+change.
+
 | Scenario | Event | Category | Persisted title | API title | Content |
 | --- | --- | --- | --- | --- | --- |
 | Waiting for review | `SPACE_JOIN_APPLIED` | `APPROVAL` | `SPACE_JOIN_PENDING` | `空间加入申请待审批` | `用户「{applicant_name}」申请加入空间「{space_name}」，请及时处理。` |
