@@ -152,6 +152,11 @@ _MEMBER = SpaceMemberRecord(
 
 
 class _FixedSpaceAccess:
+    def get_space_role(self, *, space_id: int, user_id: str) -> SpaceRole | None:
+        if space_id == _SPACE_ID and user_id == _USER_ID:
+            return _MEMBER.role
+        return None
+
     def require_space_member(self, **_kwargs):
         return _SPACE, _MEMBER
 
