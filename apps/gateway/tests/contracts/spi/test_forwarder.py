@@ -7,6 +7,7 @@ end to end (``MockTransport`` pre-materialises the body and can't stream).
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Generator
 from dataclasses import dataclass
 from typing import Any
@@ -14,6 +15,7 @@ from typing import Any
 import httpx
 import pytest
 
+from gateway.community.logger import get_logger
 from gateway.community.plugins.forwarder.httpx import HttpxForwarder
 from gateway.community.spi.forwarder import (
     Forwarder,
@@ -384,6 +386,60 @@ async def test_request_body_closes_when_send_fails(
             ):
                 pass
     assert body.closed
+
+
+@pytest.mark.parametrize(
+    ("url", "transport", "error"),
+    [
+        ("http://up/upload", _FailingTransport(), httpx.ConnectError),
+        ("http://[::1", _FailingTransport(), httpx.InvalidURL),
+    ],
+    ids=["transport-failure", "invalid-metadata"],
+)
+async def test_upstream_send_failure_names_the_exception_type(
+    url: str,
+    transport: httpx.AsyncBaseTransport,
+    error: type[Exception],
+) -> None:
+    """The error line must name the exception class for log-based triage.
+
+    CDO aggregates the formatted message only, so a line that says just
+    ``upstream send failed`` collapses connection failures, timeouts and
+    protocol errors into one indistinguishable signature. Naming the class
+    keeps the signature low-cardinality while the traceback (``exc_info``)
+    retains the detail.
+    """
+    records: list[logging.LogRecord] = []
+
+    class _ListHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    handler = _ListHandler()
+    forwarder_logger = get_logger("http-forwarder")
+    forwarder_logger.addHandler(handler)
+    try:
+        async with httpx.AsyncClient(transport=transport) as client:
+            forwarder = HttpxForwarder(client=client)
+            with pytest.raises(error):
+                async with forwarder.forward(
+                    ForwardRequest(method="POST", url=url, body=_RecordingBody([b"x"]))
+                ):
+                    pass
+    finally:
+        forwarder_logger.removeHandler(handler)
+
+    assert records
+    record = next(
+        record
+        for record in records
+        if record.getMessage().startswith("upstream send failed for POST ")
+    )
+    assert f"({error.__name__})" in record.getMessage()
+    # The message is what CDO aggregates; the traceback is what an operator
+    # reads next. Pin both so a future change cannot drop either silently.
+    assert record.levelno == logging.ERROR
+    assert record.exc_info is not None
 
 
 async def test_upstream_early_response_closes_both_streams() -> None:
