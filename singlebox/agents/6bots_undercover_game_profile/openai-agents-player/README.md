@@ -10,12 +10,12 @@
 
 ```bash
 example=singlebox/agents/6bots_undercover_game_profile/openai-agents-player
-python3 "$example/practice_join.py" --play --table-model
+bash "$example/join_table.sh" --play
 ```
 
 看到 `Xiaoman is online for games` 后，在工作台按原版教程开局。保持终端打开，小满可以连续打多局。按 Ctrl-C 会恢复原版小满。自定义运行目录加 `--runtime 路径`。
 
-`--table-model` 从小满的 OpenClaw 配置读取模型 ID、服务地址和接口类型，支持原生 Ollama、OpenAI Responses 和 Chat Completions。配置若引用环境变量，请先在当前终端载入该凭据。已经单独为 SDK 设置了模型时，去掉 `--table-model` 即可。要测量首次换席耗时并取得练习回执，使用下方的专用会话。[30 分钟接入计时](#30-分钟接入计时)
+`--table-model` 从小满的 OpenClaw 配置读取模型 ID、服务地址和接口类型，支持原生 Ollama、OpenAI Responses 和 Chat Completions。入口在子进程中按 Singlebox 的方式载入本机 `singlebox/.env.local`，适用于原版教程的 manual 配置。如果该文件以 `OPENAI_API_KEY` 指代外部凭据，请先在当前终端导出它。已经单独配置 SDK 模型时，可直接运行 `python3 "$example/practice_join.py" --play`。要测量首次换席耗时并取得练习回执，使用下方的专用会话。[30 分钟接入计时](#30-分钟接入计时)
 
 ## 先在观众席投一票
 
@@ -36,7 +36,7 @@ python3 singlebox/agents/6bots_undercover_game_profile/openai-agents-player/evid
 ```bash
 example=singlebox/agents/6bots_undercover_game_profile/openai-agents-player
 read -r -p '练习会话完整 ID：' session_id
-python3 "$example/practice_join.py" --session "$session_id" --table-model
+bash "$example/join_table.sh" --session "$session_id"
 ```
 
 命令准备虚拟环境和依赖，先在原小满在线时完成真实模型自检，随后只交接小满这一席。SDK 以同一 Bot 身份连入后，由 BCS 派发练习发言和投票。终端正常结束或按 Ctrl-C 时会恢复原版小满。成功后输出运行 ID、票面、发言字数及 BCS 耗时。可以用下方核验命令的 `--run` 复查同一张票。自定义运行目录可用 `--runtime`，自定义 `bcs-cli` 路径可用 `--cli`。下载模型和首次搭建六席所花的时间请单独记录。[核验回执](#验证第一句发言和第一张票)
@@ -126,7 +126,7 @@ python3 "$example/evidence/check_result.py" --session "$game_session" --runtime 
 
 ### 从原牌桌载入模型
 
-Python 进程从 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` 读取模型配置。若原牌桌使用 Singlebox 手动模式，且模型支持 Responses，请在仓库根目录运行下面的命令。按原版教程把配置保存在本机 `singlebox/.env.local` 的同学，可以先执行 `. ./singlebox/.env.local`，让当前终端也读到这些变量。服务地址、模型 ID 和密钥应来自同一路服务。使用其他配置模式时，直接给 Python 进程设置这三个变量即可。省略模型时默认使用 `gpt-6-luna`，命令行也支持 `--model`。
+Python 进程从 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` 读取模型配置。若原牌桌使用 Singlebox 手动模式，且模型支持 Responses，请在仓库根目录运行下面的命令。按原版教程把配置保存在本机 `singlebox/.env.local` 的同学，可以先开启 `set -a`，执行 `. ./singlebox/.env.local` 后再执行 `set +a`，让 Python 子进程读到这些变量。服务地址、模型 ID 和密钥应来自同一路服务。使用其他配置模式时，直接给 Python 进程设置这三个变量即可。省略模型时默认使用 `gpt-6-luna`，命令行也支持 `--model`。
 
 ```bash
 export OPENAI_BASE_URL="${OPENCLAW_OPENAI_BASE_URL:?请先载入原牌桌的服务地址}"

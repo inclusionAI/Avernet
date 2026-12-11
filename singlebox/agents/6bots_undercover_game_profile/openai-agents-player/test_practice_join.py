@@ -32,6 +32,42 @@ class PracticeJoinTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 practice.table_model_settings(path, {})
 
+    @unittest.skipUnless(os.name == "posix", "The Singlebox entry point uses Bash")
+    def test_new_terminal_loads_manual_file_and_resolves_its_named_alias(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            example = root / "singlebox/agents/table/player"
+            example.mkdir(parents=True)
+            source = Path(practice.__file__).parent
+            wrapper = example / "join_table.sh"
+            wrapper.write_bytes((source / wrapper.name).read_bytes())
+            # A subprocess uses the actual resolver but returns only nonsecret checks.
+            probe = example / "practice_join.py"
+            probe.write_text(
+                "import json, os, sys\nfrom pathlib import Path\nsys.path.insert(0, " + repr(str(source)) + ")\n"
+                "from practice_join import table_model_settings, restart_environment\n"
+                "cfg = Path('profile.json')\nm = table_model_settings(cfg, os.environ)\n"
+                "r = restart_environment(os.environ, cfg, Path('mixed'))\n"
+                "print(json.dumps([sys.argv[1:], m['OPENAI_API_KEY'] == 'fixture', m['OPENAI_MODEL_API'], "
+                "r['SINGLEBOX_MODEL_CONFIG_PREPARED'], r.get('SINGLEBOX_MODEL_CONFIG_FILE')]))\n",
+                encoding="utf-8")
+            ref = {"source": "env", "provider": "default", "id": "OPENCLAW_OPENAI_API_KEY"}
+            provider = {"baseUrl": "http://localhost:9000/v1", "api": "openai-completions", "apiKey": ref}
+            cfg = {"models": {"providers": {"openai-compatible": provider}},
+                   "agents": {"defaults": {"model": {"primary": "openai-compatible/class"}}}}
+            (root / "profile.json").write_text(json.dumps(cfg), encoding="utf-8")
+            for setting, prepared, model_file in (("fixture", "1", None),
+                                                  ("OPENAI_API_KEY", "0", "mixed/manual-model.json")):
+                with self.subTest(setting=setting):
+                    (root / "singlebox/.env.local").write_text(
+                        f"OPENCLAW_OPENAI_API_KEY={setting}\nOPENAI_API_KEY=fixture\n"
+                        "OPENCLAW_OPENAI_BASE_URL=http://localhost:9000/v1\nOPENCLAW_OPENAI_MODEL_ID=class\n",
+                        encoding="utf-8")
+                    result = subprocess.run(["bash", wrapper, "--play"], cwd=example, env={"PATH": os.defpath},
+                                            capture_output=True, text=True, check=True)
+                    self.assertEqual(json.loads(result.stdout), [["--table-model", "--play"], True,
+                                                                 "chat-completions", prepared, model_file])
+
     def test_native_ollama_uses_the_same_server_without_an_ambient_sdk_key(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "openclaw.json"

@@ -136,6 +136,24 @@ def table_model_settings(profile, environment):
     return settings
 
 
+def restart_environment(env, config, mixed):
+    restart = dict(env, SINGLEBOX_MODEL_CONFIG_PREPARED="1", OPENCLAW_MODEL_CONFIG_SOURCE=str(config))
+    if env.get("OPENCLAW_OPENAI_API_KEY") != "OPENAI_API_KEY":
+        return restart
+    # A manual profile stores a SecretRef. Let Singlebox resolve its literal alias
+    # again after it sources .env.local, without rewriting the shared model config.
+    provider_id = env.get("OPENCLAW_OPENAI_PROVIDER_ID") or "openai-compatible"
+    original = json.loads(config.read_text(encoding="utf-8"))
+    provider = original.get("models", {}).get("providers", {}).get(provider_id, {})
+    primary = original.get("agents", {}).get("defaults", {}).get("model")
+    ref = {"source": "env", "provider": "default", "id": "OPENCLAW_OPENAI_API_KEY"}
+    if (provider.get("apiKey") == ref and provider.get("baseUrl") == env.get("OPENCLAW_OPENAI_BASE_URL")
+            and primary == {"primary": f"{provider_id}/{env.get('OPENCLAW_OPENAI_MODEL_ID')}"}):
+        restart.update(SINGLEBOX_MODEL_CONFIG_MODE="manual", SINGLEBOX_MODEL_CONFIG_PREPARED="0",
+                       SINGLEBOX_MODEL_CONFIG_FILE=str(mixed / "manual-model.json"))
+    return restart
+
+
 def practice(session, runtime, cli, *, table_model=False):
     singlebox = Path.cwd() / "singlebox/singlebox.sh"
     profile = runtime / "profiles/undercover-player-xiaoman/.bcs/session.json"
@@ -172,11 +190,11 @@ def practice(session, runtime, cli, *, table_model=False):
         def switch(action):
             # A new terminal may have no Singlebox model selection. Restart from
             # the already-running seat's profile without regenerating the table configuration.
-            restart_env = env
-            if action == "start":
-                restart_env = dict(env, SINGLEBOX_MODEL_CONFIG_PREPARED="1", OPENCLAW_MODEL_CONFIG_SOURCE=str(config))
+            restart_env = restart_environment(env, config, mixed) if action == "start" else env
             subprocess.run([singlebox, action, "bots", "--profile-dir", seat], check=True, env=restart_env,
                            stdout=sys.stderr)
+            if action == "start" and json.loads(profile.read_text(encoding="utf-8"))["bot_uuid"] != bot_id:
+                raise RuntimeError("The restored profile has a different Bot identity.")
 
         log = mixed / "xiaoman.log"
         print(f"Using the single-seat profile {seat}. SDK log: {log}", file=sys.stderr, flush=True)
@@ -190,8 +208,6 @@ def practice(session, runtime, cli, *, table_model=False):
             result = subprocess.check_output([sys.executable, HERE / "evidence/check_join.py", "--session", session,
                                               "--runtime", runtime, "--cli", cli, "--worker-log", log,
                                               "--time-from-session"], env=env, timeout=480)
-        if json.loads(profile.read_text(encoding="utf-8"))["bot_uuid"] != bot_id:
-            raise RuntimeError("The restored profile has a different Bot identity.")
         sys.stdout.buffer.write(result)
 
 
