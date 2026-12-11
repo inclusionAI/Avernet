@@ -2,7 +2,6 @@ import BotAvatar from '@/components/BotWorkshop/BotAvatar';
 import { getCapabilities } from '@/capabilities';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
 import { DebugChatInput } from '@/components/BotWorkshop/Editor/DebugChatInput';
-import { DebugChatTaskEscort } from '@/components/BotWorkshop/Editor/DebugChatTaskEscort';
 import { DebugUserMessage } from '@/components/BotWorkshop/Editor/DebugUserMessage';
 import {
   DebugAssistantMessage,
@@ -11,6 +10,7 @@ import {
 } from '@/components/BotWorkshop/Editor/DebugChatMessage';
 import { BotModelSelector } from '@/components/Workspace/ChatPanel/BotModelSelector';
 import { TaskEscortPanel } from '@/components/Workspace/TaskEscortPanel';
+import { TaskEscortTrigger } from '@/components/Workspace/TaskEscortPanel/TaskEscortTrigger';
 import { useTaskEscortPanelNavigation } from '@/components/Workspace/TaskEscortPanel/useTaskEscortPanelNavigation';
 import { WorkflowRunMessageScope } from '@/components/Workspace/WorkflowRunCard/messageRenderers';
 import { Badge } from '@/components/ui/Badge';
@@ -116,20 +116,21 @@ export function DebugChatPanel({
   const drawerKey = JSON.stringify([...chatScope, drawerGeneration]);
   const { history: escortHistory, openRun, requestClose } = useTaskEscortPanelNavigation(drawerKey);
   const [openEscortHistory, setOpenEscortHistory] = useState<typeof escortHistory | null>(null);
-  const workflowRunTriggerRef = useMemo(() => ({ current: null as HTMLElement | null }), [escortHistory]);
+  const escortOpen = openEscortHistory === escortHistory;
+  const escortTriggerRef = useMemo(() => ({ current: null as HTMLElement | null }), [escortHistory]);
   const openWorkflowRun = useCallback(
     (reference: WorkflowRunReference) => {
       const trigger = document.activeElement;
       openRun(reference, () => {
         if (trigger instanceof HTMLElement && trigger.matches('[data-workflow-run-trigger]')) {
-          workflowRunTriggerRef.current = trigger;
+          escortTriggerRef.current = trigger;
         }
         setOpenEscortHistory(escortHistory);
       });
     },
-    [escortHistory, openRun, workflowRunTriggerRef],
+    [escortHistory, openRun, escortTriggerRef],
   );
-  const closeWorkflowRun = useCallback(() => requestClose(() => setOpenEscortHistory(null)), [requestClose]);
+  const closeTaskEscort = useCallback(() => requestClose(() => setOpenEscortHistory(null)), [requestClose]);
   const messages = debug.chat.messages;
   const projected = useMemo(() => projectWorkflowRunMessages(messages, getDebugMessageBlocks), [messages]);
   const clearContext = useDebugChatClearContext(chatBot, identityId, session?.sessionId, debug.reloadHistory);
@@ -260,12 +261,15 @@ export function DebugChatPanel({
             ))}
           </SelectContent>
         </Select>
-        <DebugChatTaskEscort
-          scopeKey={JSON.stringify([
-            chatBot.realBotId, chatBot.ownerId, chatBot.engineOwnerId,
-            identityId, chatBot.runtimeStage, session?.sessionId,
-          ])}
-          botName={bot.name}
+        <TaskEscortTrigger
+          open={escortOpen}
+          onClick={(event) => {
+            if (escortOpen) closeTaskEscort();
+            else {
+              escortTriggerRef.current = event.currentTarget;
+              setOpenEscortHistory(escortHistory);
+            }
+          }}
         />
         {onClose ? (
           <>
@@ -354,11 +358,11 @@ export function DebugChatPanel({
       {debugPane}
       <TaskEscortPanel
         key={drawerKey}
-        open={openEscortHistory === escortHistory}
+        open={escortOpen}
         history={escortHistory}
-        onClose={closeWorkflowRun}
+        onClose={closeTaskEscort}
         botName={bot.name}
-        returnFocusRef={workflowRunTriggerRef}
+        returnFocusRef={escortTriggerRef}
         reserveChatSpace
       />
     </div>
