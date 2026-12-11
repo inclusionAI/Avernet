@@ -216,9 +216,9 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       }
       const ownerRequest = value.ownerRequest;
       if (input.decision === "message" && ownerRequest?.status === "confirmed") {
-        if (!hasAssessmentDelivery(value)) this.fail(422, "message 决策需要本次 Owner 反馈对应的已受理或结果未知的续接投递回执；发送前失败可用新请求号重试，已在推进请选择 observe");
+        if (!hasAssessmentDelivery(value)) throw new SessionRecoveryError(422, "recovery_action_required", "message 决策需要本次 Owner 反馈对应的已受理或结果未知的续接投递回执；发送前失败可用新请求号重试，已在推进请选择 observe");
       } else if (input.decision === "message" && !value.delivery && !(value.level === "debug" && value.timeline.some(event =>
-        event.kind === "operation" && (event.payload.result as Record<string, unknown>)?.dry_run === true))) this.fail(422, "message 决策需要已留存的初始消息或拟发送内容。若 retry_message 在投递前失败且无法继续，请保留受阻结论并返回 blocked；不要改写为已发送，也不要盲目重发结果未知的消息。");
+        event.kind === "operation" && (event.payload.result as Record<string, unknown>)?.dry_run === true))) throw new SessionRecoveryError(422, "recovery_action_required", "message 决策需要已留存的初始消息或拟发送内容。若 retry_message 在投递前失败且无法继续，请保留受阻结论并返回 blocked；不要改写为已发送，也不要盲目重发结果未知的消息。");
       const debugFinished = value.level === "debug" && input.decision !== "environment";
       const observationPhase = value.ownerRequest?.status === "confirmed" && value.ownerRequest.resumePhase === "verify" ? "verify" as const : "observe" as const;
       return { ...value, version: value.version + 1, cronWait: undefined, phase: input.decision === "environment" ? "plan" : observationPhase,

@@ -184,7 +184,7 @@ export function validateNoRecoveryEvidence(task: RecoveryStoredTask, reason: Rec
   const knownFailureOnly = (fact: NoRecoveryReadFact) => !!fact.events?.length && fact.events.every(event => failures.has(eventKey(fact, event)));
   const proofs = cited.filter(fact => fact.hasOutput && !fact.failedOutput && !knownFailureOnly(fact)
     && (cron ? original(fact) : !conflicting(fact)));
-  if (!proofs.length) invalid(cron
+  if (!proofs.length) throw new SessionRecoveryError(422, "recovery_evidence_required", cron
     ? "自行恢复必须引用原Cron故障轮次的实际输出；运行列表、后续轮次正常和仅有轨迹索引不能证明原轮次恢复"
     : "自行恢复必须引用原任务的实际执行输出；读取索引、输入或失败回执不能证明已经恢复");
   if (timing === "unknown" || timing === undefined) return;

@@ -1,3 +1,5 @@
+import type { AgentToolCall } from "../../../repositories/repair/agent-tool-call-repository.js";
+import { cronJobId } from "./session-identity.js";
 import { parseBotRuntimeIdentity } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import { SessionRecoveryError } from "./errors.js";
 import { containsSecret } from "@avernet/clawweb-shared/server/services/redaction";
@@ -114,4 +116,35 @@ export function validateNoRecoveryClassification(task: RecoveryStoredTask, raw: 
   validateNoRecoveryEvidence(task, classification.noRecoveryReason,
     new Set(task.evidence.filter(item => evidenceIds.includes(item.evidence_id)).map(item => item.tool_call_id)), classification.selfRecoveryTiming);
   return classification;
+}
+
+/** A later running job cannot justify waiting for the frozen failed run.
+ * Read one existing audit receipt, not the live Bot; keep delivery concurrency guards unchanged.
+ */
+export async function validateCronWaitEvidence(task: RecoveryStoredTask, findCall: (id: string) => Promise<AgentToolCall | null>): Promise<void> {
+  const cronId = task.request.target.engine === "OC" ? cronJobId(task.request.session_key) : undefined;
+  const faultAt = task.request.fault_at_ms;
+  if (!cronId || typeof faultAt !== "number" || !Number.isSafeInteger(faultAt) || faultAt <= 0) return;
+  const path = `/api/cron/${cronId}`;
+  const reads = task.timeline.filter(event => {
+    const request = event.payload.request as { operation?: string; request?: { method?: string; path?: string } } | undefined;
+    return event.kind === "operation" && event.payload.tool_name === "runtime_inspect" && event.payload.status === "succeeded"
+      && request?.operation === "engine_read" && request.request?.method === "GET"
+      && ["/api/cron/running", path].includes(request.request.path ?? "");
+  });
+  const latest = reads.at(-1);
+  const id = latest?.payload.raw_tool_call_id ?? latest?.payload.tool_call_id;
+  if (typeof id !== "string") return;
+  const call = await findCall(id);
+  if (!call || call.taskId !== task.taskId || call.toolName !== "runtime_inspect" || call.isWrite || call.status !== "succeeded") return;
+  const result = call.result as { body?: { data?: { running?: Array<{ id?: string; running_at_ms?: number }>; id?: string; state?: { running_at_ms?: number } } } } | null;
+  const data = result?.body?.data;
+  const request = call.request as { request?: { path?: string } };
+  const startedAt = request.request?.path === "/api/cron/running"
+    ? (Array.isArray(data?.running) ? data.running.find(job => job?.id === cronId)?.running_at_ms : undefined)
+    : data?.id === cronId ? data.state?.running_at_ms : undefined;
+  if (typeof startedAt === "number" && Number.isSafeInteger(startedAt) && startedAt > faultAt) {
+    throw new SessionRecoveryError(422, "cron_run_mismatch",
+      "运行中的 Cron 启动时间晚于原故障，属于后续轮次，不能据此 wait_cron。核实原故障轮次的实际输出及剩余步骤；原会话仍不可续接时按真实限制收口，不绕过发送并发或会话定位校验。");
+  }
 }

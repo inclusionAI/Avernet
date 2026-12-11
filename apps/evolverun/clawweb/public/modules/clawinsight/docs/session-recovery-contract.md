@@ -439,7 +439,21 @@ new evidence and replacement executions cannot extend it. No table, status,
 phase, scheduler or Base configuration is added. The runner reuses its existing
 60-second polling and Agent session, bounds waiting turns, and never infers a
 business conclusion from elapsed time. A new `wait_cron` report after expiry is
-rejected for correction.
+rejected for correction. Before accepting a wait, the service reuses the latest
+successful audited Cron status read. A matching job whose `running_at_ms` is later
+than the frozen `fault_at_ms` belongs to a subsequent run and returns HTTP 422
+`cron_run_mismatch`; it must not start or extend the original-run window. The
+existing delivery concurrency and original-session identity checks remain in force.
+
+Assessment reports missing an initial delivery return HTTP 422
+`recovery_action_required`; a claimed self-recovery lacking the original output
+returns `recovery_evidence_required`. These codes let a compatible worker resume
+one bounded assessment correction to obtain missing evidence or perform a missing
+authorized action. Accepted/unknown writes must not be replayed, and user
+continuation must be checked again before acting. Other result/format errors keep
+the existing tool-free correction path. Old workers still treat these as rejected
+422 reports; deploy the service before the compatible worker package. No result
+fields, database schema, permissions or recovery claims are added.
 
 The Agent refreshes original-run evidence and the declared Cron status on each
 turn. A current running job does not identify a historical run by itself; an empty
