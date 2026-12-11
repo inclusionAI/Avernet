@@ -1,0 +1,19 @@
+apps/bcs/crates/services/bcs-edge-permission-store/tests/directed_mysql.rs
+  s_447b7b53283788::t_c9be056538f96b 56-58,62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "74077c888a89c88bd54bb3d5df8a5e860620da3c",
+  "prompts": {},
+  "sessions": {
+    "s_447b7b53283788": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258d8-3995-7ec1-8b99-c92c6ea12bcf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

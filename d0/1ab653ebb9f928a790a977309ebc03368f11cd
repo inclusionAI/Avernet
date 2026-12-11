@@ -1,0 +1,32 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/collaboration.py
+  h_059e888e5e4e82 156-169
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md
+  h_059e888e5e4e82 68-76
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/commands.py
+  h_059e888e5e4e82 33-43,45-53,122-124,191-192
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/interpreter.py
+  h_059e888e5e4e82 254-257,321-323
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/service.py
+  h_059e888e5e4e82 12,28-31,103-108,131,137,647-668,698,700-701
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/storage.py
+  h_059e888e5e4e82 47-56,251-254,409-412,522-525
+apps/backend/src/agentclaw/community/di/modules/task/collaboration_dsl.py
+  h_059e888e5e4e82 128-130,141
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/host_fixtures.py
+  h_059e888e5e4e82 123,169
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_production_host.py
+  h_059e888e5e4e82 91-108
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_runtime.py
+  h_059e888e5e4e82 298-333
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d01ab653ebb9f928a790a977309ebc03368f11cd",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
