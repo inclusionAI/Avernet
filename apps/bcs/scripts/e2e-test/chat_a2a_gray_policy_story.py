@@ -51,8 +51,8 @@ class Story:
             payload = {}
             if response.status != status:
                 return payload
-            raw = response.read().decode()
-            if raw:
+            raw = response.read().decode().strip()
+            if raw.startswith("{"):
                 try:
                     payload = json.loads(raw)
                 except json.JSONDecodeError:
@@ -113,7 +113,8 @@ def main():
 
     # Only the configured operator staff number may mutate the policy.
     story.request("outsider cannot write", "PUT", put_delete,
-                  status=403, human=args.outsider, nick="Outsider")
+                  body={"bot_uuids": ["forbidden"]}, status=403,
+                  human=args.outsider, nick="Outsider")
     story.request("outsider cannot clear", "DELETE", put_delete,
                   status=403, human=args.outsider, nick="Outsider")
     outsider_view = story.request("outsider may read", "GET", direct,
