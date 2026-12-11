@@ -1,0 +1,25 @@
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/TrialPublishFileCheckModal.tsx
+  s_8939e25e91b74a::t_f2fd9e356e1bb4 181-188
+apps/frontend-nextgen/test/components/BotWorkshop/TrialPublishFileCheckModal.test.tsx
+  s_8939e25e91b74a::t_bea9789d315a2e 172-182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c391e358188fcb894a9812401e59be6fece9b370",
+  "prompts": {},
+  "sessions": {
+    "s_8939e25e91b74a": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "8e77dabf-7f83-4060-b1b9-75a7d8428646",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_bea9789d315a2e": 2,
+    "t_f2fd9e356e1bb4": 2
+  }
+}
