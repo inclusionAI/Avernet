@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/Button';
 import type { TodoArtifact } from '@/domain/todos/models';
-import { ArrowRight, Code2, FileText, Link2 } from 'lucide-react';
+import { ArrowRight, Code2, Download, FileText, Link2 } from 'lucide-react';
 import { TodoInteractionActorHeader } from './TodoInteractionActorHeader';
 import { artifactPresentation, type InteractionEntry } from './todoInteractionModel';
 
@@ -38,7 +38,10 @@ interface TodoInteractionArtifactEntryProps {
   humanName: string;
   humanAvatarUrl?: string;
   busy: boolean;
-  onOpenFile: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void;
+  /** 预览入口：调用既有 content?disposition=inline 的读取能力，在页面内展示。 */
+  onPreviewFile: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void;
+  /** 默认点击/下载入口：保留 attachment 下载，不改变既有下载行为。 */
+  onDownloadFile: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void;
 }
 
 export function TodoInteractionArtifactEntry({
@@ -48,10 +51,14 @@ export function TodoInteractionArtifactEntry({
   humanName,
   humanAvatarUrl,
   busy,
-  onOpenFile,
+  onPreviewFile,
+  onDownloadFile,
 }: TodoInteractionArtifactEntryProps) {
   const actorBotId = entry.event?.actorId || botId;
   const createdAt = entry.event?.createdAt || entry.artifact.createdAt;
+  const fileName = entry.artifact.kind === 'file'
+    ? entry.artifact.content.fileName || entry.artifact.artifactName
+    : entry.artifact.artifactName;
   return (
     <article className="min-w-0">
       <TodoInteractionActorHeader
@@ -71,15 +78,31 @@ export function TodoInteractionArtifactEntry({
             </p>
           </div>
         ) : entry.artifact.kind === 'file' ? (
-          <Button
-            variant="ghost"
-            className="block h-auto w-full rounded-xl border-0 bg-transparent p-0 text-left hover:bg-transparent"
-            aria-label={`打开产物 ${entry.artifact.content.fileName || entry.artifact.artifactName}`}
-            disabled={busy}
-            onClick={() => onOpenFile(entry.artifact as Extract<TodoArtifact, { kind: 'file' }>)}
-          >
-            <ArtifactCard artifact={entry.artifact} />
-          </Button>
+          <div className="space-y-2">
+            {/* 文件卡片默认点击进入站内浏览器预览（复用 content?disposition=inline）；下载保留为独立入口。 */}
+            <Button
+              variant="ghost"
+              className="block h-auto w-full rounded-xl border-0 bg-transparent p-0 text-left hover:bg-transparent"
+              aria-label={`预览产物 ${fileName}`}
+              disabled={busy}
+              onClick={() => onPreviewFile(entry.artifact as Extract<TodoArtifact, { kind: 'file' }>)}
+            >
+              <ArtifactCard artifact={entry.artifact} />
+            </Button>
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                leftIcon={<Download className="size-4" aria-hidden />}
+                aria-label={`下载产物 ${fileName}`}
+                disabled={busy}
+                onClick={() => onDownloadFile(entry.artifact as Extract<TodoArtifact, { kind: 'file' }>)}
+              >
+                下载
+              </Button>
+            </div>
+          </div>
         ) : (
           <a
             href={artifactPresentation(entry.artifact).href || '#'}
