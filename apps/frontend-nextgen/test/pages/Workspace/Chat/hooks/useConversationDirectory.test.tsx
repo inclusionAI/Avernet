@@ -195,3 +195,33 @@ it('团队加载独立：失败不影响管理/好友，可单独重试且按 ca
   await waitFor(() => expect(result.current.teamBots).toEqual([{ section: 'team', bot: teamBot }]));
   expect(listOwnedBotsWithMeta).toHaveBeenCalledTimes(1);
 });
+
+it('同一 Bot 同时是团队协作 Bot 与好友时，团队组和好友组都保留入口', async () => {
+  const sharedBotId = 'shared:2088';
+  const sharedTeamBot = {
+    ...ownedBot,
+    botId: sharedBotId,
+    realBotId: 'shared',
+    ownerId: '2088',
+    displayName: '双关系 Bot',
+  };
+  listOwnedBotsWithMeta.mockResolvedValue({ ok: true, data: { bots: [], hasAgentCodingBots: false } });
+  listFriends.mockResolvedValue({
+    ok: true,
+    data: {
+      items: [{ ...friendSource, id: sharedBotId, name: '双关系 Bot' }],
+      total: 1,
+      offset: 0,
+      limit: 100,
+      hasMore: false,
+    },
+  });
+  listTeam.mockResolvedValue({ ok: true, data: [sharedTeamBot] });
+
+  const { result } = renderHook(() => useConversationDirectory('327325'));
+
+  await waitFor(() => expect(result.current.teamBots).toHaveLength(1));
+  expect(result.current.teamBots[0]).toMatchObject({ section: 'team', bot: { botId: sharedBotId } });
+  expect(result.current.friendBots).toHaveLength(1);
+  expect(result.current.friendBots[0]).toMatchObject({ section: 'friend', bot: { botId: sharedBotId } });
+});
