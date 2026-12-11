@@ -37,7 +37,10 @@ from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout impor
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
-from agentclaw.community.core.task.todos.errors import TodoStateConflictError
+from agentclaw.community.core.task.todos.errors import (
+    TodoCancelForbiddenError,
+    TodoStateConflictError,
+)
 from agentclaw.community.core.task.todos.models import TodoRecord
 from agentclaw.community.core.task.todos.stage_models import (
     TodoStageRecord,
@@ -232,8 +235,26 @@ class TodoStageService(TodoStageServiceProtocol):
         env: str | None = None,
     ) -> TodoRecord:
         todo = self._repository.get_todo(todo_id=todo_id)
-        self._require_operator(todo, actor_id=actor_id, env=env)
+        self._require_cancel_operator(todo, actor_id=actor_id, env=env)
         return self._repository.cancel_todo(todo_id=todo_id, reason=reason)
+
+    def _require_cancel_operator(
+        self, todo: TodoRecord, *, actor_id: str, env: str | None
+    ) -> None:
+        """Cancellation belongs to the Todo owner (todo_owner binding) or a Space admin."""
+
+        self._space_access.require_space_member(
+            space_id=todo.space_id, user_id=actor_id, env=env
+        )
+        if todo.owner_id and actor_id == todo.owner_id:
+            return
+        role = self._space_access.get_space_role(
+            space_id=todo.space_id, user_id=actor_id
+        )
+        if role not in {SpaceRole.ADMIN, SpaceRole.OWNER, SpaceRole.ADMINISTRATOR}:
+            raise TodoCancelForbiddenError(
+                "Todo cancellation requires its owner or a Space admin"
+            )
 
     def _find_stage(self, *, todo_id: str, stage_instance_id: str):
         for stage in self._repository.list_stages(todo_id=todo_id):

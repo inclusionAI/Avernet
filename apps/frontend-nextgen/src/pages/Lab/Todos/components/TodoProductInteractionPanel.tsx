@@ -19,6 +19,7 @@ interface TodoProductInteractionPanelProps {
   canSend: boolean;
   blockingInteractionId?: string;
   todoStatus: TodoStatus;
+  canCancel?: boolean;
   loading: boolean;
   error: string | null;
   timeline?: TodoProductInteractionTimelineModel;
@@ -40,6 +41,7 @@ export function TodoProductInteractionPanel({
   canSend,
   blockingInteractionId,
   todoStatus,
+  canCancel = true,
   loading,
   error,
   timeline,
@@ -164,15 +166,17 @@ export function TodoProductInteractionPanel({
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                loading={manualAction === 'cancel'}
-                disabled={manualBusy}
-                onClick={() => void submitCancel()}
-              >
-                取消
-              </Button>
+              {canCancel ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  loading={manualAction === 'cancel'}
+                  disabled={manualBusy}
+                  onClick={() => void submitCancel()}
+                >
+                  取消
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 loading={manualAction === 'approve'}

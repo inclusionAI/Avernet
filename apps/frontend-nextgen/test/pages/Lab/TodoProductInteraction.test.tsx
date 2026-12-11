@@ -79,6 +79,7 @@ const todo: TodoRecord = {
   description: '整理三款产品的定价与功能矩阵',
   botId: 'bot-1',
   botName: '数据分析助手',
+  ownerId: 'user-1',
   status: 'pending_action',
   collabContextId: 'ctx-1',
   createdAt: '2026-11-08T01:12:00Z',

@@ -18,6 +18,10 @@ class TodoStateConflictError(Conflict):
     """The requested mutation is not legal in the Todo's current state."""
 
 
+class TodoCancelForbiddenError(Forbidden):
+    """The caller is neither the Todo owner nor a Space administrator."""
+
+
 class TodoBotScopeError(Forbidden):
     """The selected Bot is not eligible for the Todo's Space."""
 
