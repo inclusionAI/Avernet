@@ -1,0 +1,61 @@
+apps/bcsfuse/packages/search-core/tests/test_peer_visibility.py
+  s_6eae490813494e::t_78a5b28d5fbfb7 1-23,26-125
+  s_6eae490813494e::t_c5dc210b78b511 24-25
+  s_6eae490813494e::t_b256b2dbe67eef 126-133
+apps/bcsfuse/packages/search-core/src/search_core/providers/keyword.py
+  s_6eae490813494e::t_07200fee060c2a 18,180,198,205
+  s_6eae490813494e::t_7cb6664bfd9071 14
+apps/bcsfuse/packages/search-core/src/search_core/application/catalog_retrieval.py
+  s_6eae490813494e::t_07200fee060c2a 28
+apps/bcsfuse/packages/search-core/src/search_core/application/cache.py
+  s_6eae490813494e::t_07200fee060c2a 175
+apps/bcsfuse/packages/search-core/src/search_core/application/default_candidates.py
+  s_6eae490813494e::t_07200fee060c2a 29,52,110,122,135
+apps/bcsfuse/packages/search-core/src/search_core/core/retrieval.py
+  s_6eae490813494e::t_07200fee060c2a 142,156
+apps/bcsfuse/packages/search-core/src/search_core/bootstrap/http.py
+  s_6eae490813494e::t_6aed4b97cc8963 33,43
+apps/bcsfuse/packages/search-core/src/search_core/plugin_api/retrieval.py
+  s_6eae490813494e::t_07200fee060c2a 8,18,25
+apps/bcsfuse/packages/search-core/src/search_core/application/search.py
+  s_6eae490813494e::t_b256b2dbe67eef 14,253-255,258-260
+  s_6eae490813494e::t_07200fee060c2a 51,251-252,256-257
+apps/bcsfuse/packages/search-core/tests/test_qdrant_modes.py
+  s_6eae490813494e::t_c5dc210b78b511 13
+  s_6eae490813494e::t_eaad0c850d8a67 3,11,299-369
+apps/bcsfuse/packages/search-core/src/search_core/providers/qdrant_filters.py
+  s_6eae490813494e::t_07200fee060c2a 1-32,34-35,37-38
+  s_6eae490813494e::t_049dba7aef7549 33,36
+apps/bcsfuse/packages/search-core/src/search_core/providers/qdrant.py
+  s_6eae490813494e::t_07200fee060c2a 313-315,338-339
+  s_6eae490813494e::t_b256b2dbe67eef 22-23
+  s_6eae490813494e::t_650ae0c348c777 290
+apps/bcsfuse/packages/search-core/src/search_core/providers/qdrant_index.py
+  s_6eae490813494e::t_b256b2dbe67eef 131
+  s_6eae490813494e::t_07200fee060c2a 7,125-126,128-130,132-134,137-138,142,146-147,153,158-159,165
+apps/bcsfuse/packages/search-core/src/search_core/api/models.py
+  s_6eae490813494e::t_b256b2dbe67eef 109-112
+  s_6eae490813494e::t_07200fee060c2a 7,100-108,113-119,125-139,144-149
+  s_6eae490813494e::t_981edb4ba6dc4d 140-143
+apps/bcsfuse/packages/search-core/docs/provider-contracts.md
+  s_6eae490813494e::t_53f178c418f53d 13-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "11da390a7b007c289341157fe2186390659cca8c",
+  "prompts": {},
+  "sessions": {
+    "s_6eae490813494e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20c99-20e3-7d50-9a76-d160a636004d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_6aed4b97cc8963": 25
+  }
+}

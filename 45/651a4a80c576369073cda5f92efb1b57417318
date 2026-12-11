@@ -1,0 +1,36 @@
+.github/workflows/unit-tests.yml
+  h_79ce6ccbd9fd24 184-198
+apps/bcs/README.md
+  h_79ce6ccbd9fd24 192-224
+apps/bcs/api-contracts/v1/authentication/contract.md
+  h_79ce6ccbd9fd24 3-4,133-135,191-201,215-228,264-283,287-320,322-323
+apps/bcs/configs/bcs-config-example.toml
+  h_79ce6ccbd9fd24 315-317
+apps/bcs/configs/bcs-config-local.toml
+  h_79ce6ccbd9fd24 217-218,223-226,229-236
+apps/bcs/docs/superpowers/specs/2026-08-28-openapi-auth-facade.md
+  h_79ce6ccbd9fd24 11-17,31-33,127,129-136,165-167
+apps/bcs/migrations/README.md
+  h_79ce6ccbd9fd24 719,721-722,729-736,744-745,749-751
+apps/bcs/scripts/build_e2e_companions.sh
+  h_79ce6ccbd9fd24 19-37
+apps/bcs/scripts/test_local_api_auth_config.py
+  h_79ce6ccbd9fd24 1-93
+apps/bcs/specs/2026-11-11-v1-api-auth-local-config-cutover/plan.md
+  h_79ce6ccbd9fd24 44,59,81,102,138,157,215,251,268,295,319,333,442,474,492,504,519,535,571,590,614,628,635,642,656,668,682,688,707,720,746
+apps/bcs/specs/2026-11-11-v1-api-auth-local-config-cutover/spec.md
+  h_79ce6ccbd9fd24 5-7,10-11,189,191-412
+docs/singlebox-nextgen-local.md
+  h_79ce6ccbd9fd24 215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "45651a4a80c576369073cda5f92efb1b57417318",
+  "prompts": {},
+  "humans": {
+    "h_79ce6ccbd9fd24": {
+      "author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

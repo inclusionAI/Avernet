@@ -1,0 +1,66 @@
+apps/evolverun/clawweb/public/modules/workflow/e2e/notification-preview/main.tsx
+  s_3e04f02a5d3148::t_9790ba04ce3acb 9,24-25,28-30,38-43,61,64-66
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/notification-node-output.test.ts
+  s_3e04f02a5d3148::t_c66e49ab8a889a 9,48
+  s_3e04f02a5d3148::t_b49711219cb37b 23,37-39,41-43,93-94,108
+  s_3e04f02a5d3148::t_9790ba04ce3acb 1-8,10-22,24-36,40,44-47,49-92,95-107,109-110
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/WorkflowNotifications.test.tsx
+  s_3e04f02a5d3148::t_9790ba04ce3acb 2,4,10-12,18,23,30,33-38,50-51,53,56,59,62-65,70,73-75,77-78,81-83,85,88-96,99,104-105,109-111,114-118,121-124,128-148,152-153,157-158,165,173-179,184,186-222
+apps/evolverun/clawweb/public/shared/server/db/dialect.ts
+  s_3e04f02a5d3148::t_9790ba04ce3acb 345,435,444
+apps/evolverun/clawweb/public/modules/workflow/web/pages/RunDetail.tsx
+  s_3e04f02a5d3148::t_c66e49ab8a889a 391
+apps/evolverun/clawweb/public/shared/server/__tests__/managed-migrations.test.ts
+  s_3e04f02a5d3148::t_c66e49ab8a889a 211-212,349,367,472,502-514
+  s_3e04f02a5d3148::t_1a5354ad5bc16a 515
+apps/evolverun/clawweb/public/modules/workflow/docs/notification-integration.md
+  s_3e04f02a5d3148::t_b49711219cb37b 1,3-7,11-40,44-48,50-53
+apps/evolverun/clawweb/public/modules/workflow/web/components/WorkflowNotificationRecord.tsx
+  s_3e04f02a5d3148::t_9790ba04ce3acb 1,12,22,33
+apps/evolverun/clawweb/public/shared/server/__tests__/workflow-notifications-schema.test.ts
+  s_3e04f02a5d3148::t_c66e49ab8a889a 1,5-7,10-14,16-24,26-28,30-47,49-64,66-74
+apps/evolverun/clawweb/public/modules/workflow/server/contracts/__tests__/notifications.test.ts
+  s_3e04f02a5d3148::t_9790ba04ce3acb 4-10
+apps/evolverun/clawweb/public/modules/workflow/docs/notification-node.md
+  s_3e04f02a5d3148::t_9790ba04ce3acb 72-122,127-130
+apps/evolverun/clawweb/public/modules/workflow/web/components/dingtalk-notifications/NotificationPanel.tsx
+  s_3e04f02a5d3148::t_c66e49ab8a889a 10-11,14,56
+  s_3e04f02a5d3148::t_9790ba04ce3acb 2,5,9,15-17,20,39,48-51,54-55
+apps/evolverun/clawweb/public/modules/workflow/web/components/NodeExecutionList.tsx
+  s_3e04f02a5d3148::t_9790ba04ce3acb 530
+apps/evolverun/clawweb/public/modules/workflow/e2e/notification-preview/README.md
+  s_3e04f02a5d3148::t_9790ba04ce3acb 20,32-46
+apps/evolverun/clawweb/public/modules/workflow/web/utils/workflow-notifications.ts
+  s_3e04f02a5d3148::t_9790ba04ce3acb 1-85
+apps/evolverun/clawweb/public/shared/server/db/migrations-registry.ts
+  s_3e04f02a5d3148::t_c66e49ab8a889a 16,20
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/static-frontend.test.ts
+  s_3e04f02a5d3148::t_9790ba04ce3acb 43
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/notification-fixtures.ts
+  s_3e04f02a5d3148::t_9790ba04ce3acb 1,26,31-35
+apps/evolverun/clawweb/public/modules/workflow/web/components/NotificationNodeDetails.tsx
+  s_3e04f02a5d3148::t_9790ba04ce3acb 1-2,5-6,8-11
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/NodeExecutionListApproval.test.tsx
+  s_3e04f02a5d3148::t_0f67fac9b4ec6a 222,248-249
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0fc30ad6494934233a972716ba8075ed17c9035e",
+  "prompts": {},
+  "sessions": {
+    "s_3e04f02a5d3148": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25efd-32dc-7771-88b7-d09c1dccf74e",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_9790ba04ce3acb": 7,
+    "t_b49711219cb37b": 9,
+    "t_c66e49ab8a889a": 7
+  }
+}

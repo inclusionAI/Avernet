@@ -1,0 +1,52 @@
+apps/baas/tests/architecture/test_enterprise_registration.py
+  s_62cd2b40941d44::t_340541bd9ade9b 7,69-73,75,77,80-83,99,109,168,172
+  s_62cd2b40941d44::t_87a109561cf26a 131-133,169-171
+  s_62cd2b40941d44::t_9984648b63eddc 1-6,8-68,74,76,78-79,84-98,100-108,110-130,134-167,173-180
+apps/baas/docs/adr/0006-internal-routers-dev-headers.md
+  s_62cd2b40941d44::t_340541bd9ade9b 35-37,62
+apps/baas/src/secbaas/enterprise/bootstrap/_register.py
+  s_62cd2b40941d44::t_9984648b63eddc 197
+apps/baas/src/secbaas/enterprise/plugins/http_header/__init__.py
+  s_62cd2b40941d44::t_9984648b63eddc 3-5,12,26,32
+apps/baas/justfiles/lint.just
+  s_62cd2b40941d44::t_9984648b63eddc 22-25
+apps/baas/docs/arch/README.md
+  s_62cd2b40941d44::t_340541bd9ade9b 15-17
+apps/baas/tests/architecture/test_enterprise_boundaries.py
+  s_62cd2b40941d44::t_87a109561cf26a 1-41,43,45-110
+  s_62cd2b40941d44::t_ebbaac50a74bd0 42
+  s_62cd2b40941d44::t_1a7553693d9bf1 44
+apps/baas/CLAUDE.md
+  s_0f81cde11d43f2::t_67d684cc9a53ad 1,3-6
+apps/baas/README.md
+  s_0f81cde11d43f2::t_a6a997b4625ab0 1,3,5,7-10,12,14-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "350e468b4228eff7a9885a5264f19c8e4485db65",
+  "prompts": {},
+  "sessions": {
+    "s_0f81cde11d43f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25165-6ebe-75b3-97e1-5a3eab2dbaa2",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_62cd2b40941d44": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25166-48bd-7ad2-8cb8-9e0694fda54c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_340541bd9ade9b": 1,
+    "t_87a109561cf26a": 1,
+    "t_9984648b63eddc": 1
+  }
+}

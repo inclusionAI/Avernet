@@ -1,0 +1,39 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/insight-management-mount.test.ts
+  s_a6cf0b4901b3a8::t_66d1904df34888 12,15,18,61-95
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/monitoring-runtime.test.ts
+  s_a6cf0b4901b3a8::t_7d3d36f7c075d8 373-386
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/teamclaw-bots.test.ts
+  s_a6cf0b4901b3a8::t_9c046e72e26544 133-174
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/teamclaw-recovery-gateway.test.ts
+  s_a6cf0b4901b3a8::t_f149220c0bbcb5 1-44
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  s_a6cf0b4901b3a8::t_c9c43b3562c693 37,147,662-664,689,748-750,753-754,763,770,773
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/insight-management-mount.ts
+  s_a6cf0b4901b3a8::t_ab9d5b6bcc2665 5,8-17
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/monitoring-runtime.ts
+  s_a6cf0b4901b3a8::t_c2f6837153234d 9-10,37,61,63-67
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/services/monitoring-space-settings.ts
+  s_a6cf0b4901b3a8::t_7c2c41a13a6234 1-62
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/services/teamclaw-bots.ts
+  s_a6cf0b4901b3a8::t_37197fb16885fa 18,23,39,41-44,58-62,64,68-72
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/session-recovery-runtime.ts
+  s_a6cf0b4901b3a8::t_69bc756e757a94 11-12,25-26,28,30-32,35-37
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/teamclaw-recovery-gateway.ts
+  s_a6cf0b4901b3a8::t_eee188483ac319 1-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "910f47a797f4774831dd80b530f7a3050a04d753",
+  "prompts": {},
+  "sessions": {
+    "s_a6cf0b4901b3a8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a211d3-b312-7363-b8f8-a812788340a7",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

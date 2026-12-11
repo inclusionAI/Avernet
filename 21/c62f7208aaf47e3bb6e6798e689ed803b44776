@@ -1,0 +1,114 @@
+apps/backend/specs/2026-12-08-todo-platform-auto/implementation.md
+  h_059e888e5e4e82 1-128
+apps/backend/specs/2026-12-08-todo-platform-auto/spec.md
+  h_059e888e5e4e82 1-59
+apps/backend/specs/README.md
+  h_059e888e5e4e82 15
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/router.py
+  h_059e888e5e4e82 239-248,250-256,271-272
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/schemas.py
+  h_059e888e5e4e82 304-307,329-338,874-876,926,961
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/models.py
+  h_059e888e5e4e82 34,76,162
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/todo_repository.py
+  h_059e888e5e4e82 39,103,118,210
+apps/backend/src/agentclaw/community/core/repository/protocols/task/todos.py
+  h_059e888e5e4e82 14,23-25,42,191
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md
+  h_059e888e5e4e82 25,242-259
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/contracts.py
+  h_059e888e5e4e82 87-96
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/policy.py
+  h_059e888e5e4e82 90-96
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/service.py
+  h_059e888e5e4e82 18,39,48,58-65
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md
+  h_059e888e5e4e82 128-130,140-198
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/mode_prediction.py
+  h_059e888e5e4e82 1-121
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/pending_modes.py
+  h_059e888e5e4e82 1-184
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/platform_auto.py
+  h_059e888e5e4e82 1-218
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/service.py
+  h_059e888e5e4e82 276,458-488,501-504
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/storage.py
+  h_059e888e5e4e82 118,569,572-573,590
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 6,16-22
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/contracts.py
+  h_059e888e5e4e82 122-131
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/service.py
+  h_059e888e5e4e82 122,125,369,371-376,559-564
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_059e888e5e4e82 565-593
+apps/backend/src/agentclaw/community/core/task/todos/models.py
+  h_059e888e5e4e82 31-35,115
+apps/backend/src/agentclaw/community/core/task/todos/product_creation_models.py
+  h_059e888e5e4e82 11,162
+apps/backend/src/agentclaw/community/core/task/todos/product_creation_protocol.py
+  h_059e888e5e4e82 8-9,34-35
+apps/backend/src/agentclaw/community/core/task/todos/product_state_sync_service.py
+  h_059e888e5e4e82 36,176-177,246-303
+apps/backend/src/agentclaw/community/core/task/todos/progress_projection_service.py
+  h_059e888e5e4e82 28,130-132
+apps/backend/src/agentclaw/community/core/task/todos/service_protocol.py
+  h_059e888e5e4e82 15,54-55
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_dsl_projection.py
+  h_059e888e5e4e82 1-157
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_platform_auto.py
+  h_059e888e5e4e82 1-69
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_creation_service.py
+  h_059e888e5e4e82 49,109-110,122-139,326-337
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_progress_service.py
+  h_059e888e5e4e82 43,219-251
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_service.py
+  h_059e888e5e4e82 53,163,195-196,209-219,227-235,241-243,246-247,266,636-638
+apps/backend/src/agentclaw/community/core/task/todos/sql/2026_12_08_platform_auto.sql
+  h_059e888e5e4e82 1-4
+apps/backend/src/agentclaw/community/di/modules/task/collet_harness.py
+  h_059e888e5e4e82 7,64-69
+apps/backend/src/agentclaw/community/di/modules/task/product_profile_runtime.py
+  h_059e888e5e4e82 10-12,139-141,345,357
+apps/backend/src/agentclaw/community/di/modules/task/todo_platform_auto.py
+  h_059e888e5e4e82 1-60
+apps/backend/tests/community/adapters/http/openapi_v1/task/todos/test_platform_auto.py
+  h_059e888e5e4e82 1-139
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_mode_prediction.py
+  h_059e888e5e4e82 1-119
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_platform_auto.py
+  h_059e888e5e4e82 1-630
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_actor_scope.py
+  h_059e888e5e4e82 39,61-63
+apps/backend/tests/community/repository/task/todos/test_platform_auto_todos.py
+  h_059e888e5e4e82 1-63
+apps/frontend-nextgen/README.md
+  h_059e888e5e4e82 808-820
+apps/frontend-nextgen/src/domain/todos/models.ts
+  h_059e888e5e4e82 2-3,234,288-289
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoBoard.tsx
+  h_059e888e5e4e82 28
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoCreateModal.tsx
+  h_059e888e5e4e82 1,28,36,65,69,80,101-111,134
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoDetailSidebar.tsx
+  h_059e888e5e4e82 45
+apps/frontend-nextgen/src/services/backendApi/todos/todoController.ts
+  h_059e888e5e4e82 104,402,411-412,417-420
+apps/frontend-nextgen/src/services/backendApi/todos/todoMapper.ts
+  h_059e888e5e4e82 78
+apps/frontend-nextgen/test/pages/Lab/Todos/components/TodoCreateModal.test.tsx
+  h_059e888e5e4e82 1-39
+apps/frontend-nextgen/test/services/backendApi/todos/platformAuto.test.ts
+  h_059e888e5e4e82 1-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "21c62f7208aaf47e3bb6e6798e689ed803b44776",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

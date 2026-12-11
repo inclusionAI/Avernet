@@ -1,0 +1,63 @@
+apps/backend/tests/e2e/test_directory.py
+  s_3ccccd82de1328::t_9442d6d39c4dc1 40,63,66,74-76,85-87
+  s_36c61bf705e970::t_c5ff53cd4f7f5c 58
+  s_3ccccd82de1328::t_d562f093b9de9a 104,106,123-124
+  s_3ccccd82de1328::t_cbf5817ea9adb6 32
+  s_3ccccd82de1328::t_0b15bc7cbc7f20 38,41,44-51,53-57,59-62,64-65,67-73,77-84,88-103,105,108-117,119-120
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_3ccccd82de1328::t_4ce7d1ff61782e 74
+  s_3ccccd82de1328::t_6880c923d76ec5 67
+  s_3ccccd82de1328::t_ff075f71c7f6e7 41
+  s_3ccccd82de1328::t_e38495c7994aca 28
+  s_3ccccd82de1328::t_49bbdbf92d5640 122
+FEATURE-MAP.md
+  s_3ccccd82de1328::t_00524f56b5fa6a 10
+apps/backend/tests/e2e/test_routines.py
+  s_3ccccd82de1328::t_5771caf6528ccc 57-58,62,66-70,123-125
+  s_3ccccd82de1328::t_8169f6518bef93 93-94,101-109,119-121
+  s_3ccccd82de1328::t_1f1e1f1ec60122 40
+  s_3ccccd82de1328::t_c14b3ccd4c3831 110-117
+apps/backend/tests/e2e/test_bot_metadata.py
+  s_3ccccd82de1328::t_2cf5465ba9f8ae 207
+apps/backend/tests/e2e/test_evaluation.py
+  s_3ccccd82de1328::t_edddd6dbe16d3a 315
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "133fb4695b4a58ea06bc2207991409d4f4873b52",
+  "prompts": {},
+  "sessions": {
+    "s_36c61bf705e970": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a244d5-1a19-7f72-a23e-b49d4439e247",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_3ccccd82de1328": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a241ba-03d9-7db0-b9bd-e6883b77073d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_00524f56b5fa6a": 26,
+    "t_0b15bc7cbc7f20": 25,
+    "t_1f1e1f1ec60122": 25,
+    "t_2cf5465ba9f8ae": 25,
+    "t_4ce7d1ff61782e": 25,
+    "t_5771caf6528ccc": 25,
+    "t_6880c923d76ec5": 25,
+    "t_8169f6518bef93": 25,
+    "t_9442d6d39c4dc1": 25,
+    "t_c14b3ccd4c3831": 25,
+    "t_cbf5817ea9adb6": 25,
+    "t_d562f093b9de9a": 25,
+    "t_e38495c7994aca": 25
+  }
+}

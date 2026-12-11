@@ -1,0 +1,46 @@
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/botManagementPolicy.ts
+  s_a3f4fd46d620b3::t_940b1caad4b212 38-40,43-44
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/TrialPublishFileCheckModal.tsx
+  s_a3f4fd46d620b3::t_01742ba235fd18 200
+  s_a3f4fd46d620b3::t_9eb85b40f603c0 193
+  s_a3f4fd46d620b3::t_0fba26a6f08b4d 207
+  s_a3f4fd46d620b3::t_c37119bb08df8f 183,186
+  s_a3f4fd46d620b3::t_4a7629d074db90 64-66
+apps/frontend-nextgen/test/components/BotWorkshop/BotStatusPublicationMenu.test.tsx
+  s_a3f4fd46d620b3::t_925920f6803fff 9
+  s_a3f4fd46d620b3::t_2f42d169d87392 383,392,407-420
+  s_a3f4fd46d620b3::t_292e3e95f89aaa 421-422
+apps/frontend-nextgen/test/components/BotWorkshop/TrialPublishFileCheckModal.test.tsx
+  s_a3f4fd46d620b3::t_e753784bc7bc89 186-187
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotStatusPublicationMenu.tsx
+  s_a3f4fd46d620b3::t_767582f468e09c 174-175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f6a9bb5fae615748ca964185f7b8b4898a2c108e",
+  "prompts": {},
+  "sessions": {
+    "s_a3f4fd46d620b3": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "eece0ee5-0a06-47c2-a2a5-6886965f094a",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_01742ba235fd18": 31,
+    "t_064d0620662096": 32,
+    "t_0fba26a6f08b4d": 31,
+    "t_2f42d169d87392": 29,
+    "t_4a7629d074db90": 32,
+    "t_730de8c26a6a6a": 32,
+    "t_925920f6803fff": 29,
+    "t_940b1caad4b212": 29,
+    "t_9eb85b40f603c0": 31,
+    "t_c37119bb08df8f": 31,
+    "t_e753784bc7bc89": 31
+  }
+}

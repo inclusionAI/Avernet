@@ -1,0 +1,24 @@
+apps/evolverun/clawweb/docs/approval-browser-origins.md
+  h_5f06d4d8b4bdd5 1-18
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/approval-workbench-mount.test.ts
+  h_5f06d4d8b4bdd5 6,45-46,48-49,80-135
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/approval-workbench-mount.ts
+  h_5f06d4d8b4bdd5 9-21,27,30-35,38-40,45-48
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_5f06d4d8b4bdd5 531
+apps/evolverun/clawweb/internal/configs/application-pre.yaml
+  h_5f06d4d8b4bdd5 13-17
+apps/evolverun/clawweb/internal/configs/application-prod.yaml
+  h_5f06d4d8b4bdd5 12-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "995333b8ece902fec9ff9636bdca6dace6424197",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
