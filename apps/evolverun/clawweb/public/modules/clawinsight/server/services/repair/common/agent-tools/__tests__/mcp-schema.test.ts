@@ -44,6 +44,14 @@ it("selects the exact tool before the response limit without borrowing a sibling
   expect(JSON.stringify(result)).not.toContain("exclusiveMinimum");
   expect(JSON.parse(await readFile(f.calls, "utf8"))).toEqual(["list", "demo", "--config", await realpath(f.path), "--schema", "--json"]);
 });
+it("preserves the exact config path through compressed command arguments", async () => {
+  const f = await fixture({ name: "demo", tools: [readTool] });
+  const path = join(f.path, "..", "config '雪'.json");
+  await writeFile(path, await readFile(f.path));
+  const result = await f.runtime.inspect(context, { ...f.request, path: await realpath(path) });
+  expect(result).toMatchObject({ status: "success", tool: readTool, readCoverage: { complete: true } });
+  expect(JSON.parse(await readFile(f.calls, "utf8"))).toEqual(["list", "demo", "--config", await realpath(path), "--schema", "--json"]);
+});
 it.each([
   [{ name: "demo", tools: [] }, "mcp_tool_not_found"],
   [{ name: "demo", tools: [readTool, readTool] }, "mcp_tool_ambiguous"],
