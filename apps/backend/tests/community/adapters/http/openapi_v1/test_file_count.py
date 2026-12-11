@@ -187,7 +187,7 @@ def test_boundary_logs_request_response_and_failure_without_credentials(world, c
     import logging
 
     caplog.set_level(logging.INFO, logger="start")
-    secrets = {"Authorization": "Bearer qa-private-auth", "Cookie": "IAM_TOKEN=qa-private-cookie"}
+    secrets = {"Authorization": "Bearer e2e-token", "Cookie": "IAM_TOKEN=dev-secret"}
     response = world.client.get(URL, params={"path": "workspace/demo"}, headers=secrets)
     assert response.status_code == 200
     assert "openapi.file_count.request" in caplog.text
@@ -199,7 +199,7 @@ def test_boundary_logs_request_response_and_failure_without_credentials(world, c
     assert response.status_code == 500
     assert response.json()["message"] == "File count failed"
     assert "openapi.file_count.failure" in caplog.text and "RuntimeError" in caplog.text
-    for secret in ["qa-private-auth", "qa-private-cookie", "qa-private-exception"]:
+    for secret in ["e2e-token", "dev-secret", "qa-private-exception"]:
         assert secret not in caplog.text and secret not in response.text
 
 
