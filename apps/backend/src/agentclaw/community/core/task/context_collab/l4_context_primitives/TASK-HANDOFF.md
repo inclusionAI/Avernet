@@ -8,9 +8,14 @@ execution context. Optional `relay_grant` is present only for distributed relay.
 Current relay grants carry `allowed_selection` plus integer
 `relay_stage`/`max_relay_stages` progress; historical frozen grants may contain
 only `allowed_selection`, and existing snapshots are never rewritten. The renderer
-uses the payload's bindings, never hard-coded skill names. Both the
-structured payload and its deterministic Chinese instruction text are persisted
-in the dispatch. Their identities/digest/rendering are checked on reads.
+uses the payload's bindings, never hard-coded skill names. The renderer
+presents the task objective, acceptance criteria, constraints and manual-review
+flag as concise Chinese task text, while frozen predecessor and execution
+metadata remain in the structured payload rather than duplicated JSON prompt
+blocks. The production Host appends the overall Collet background and the
+base64 handoff consumed by the task-skill CLIs. Both the structured payload and
+its deterministic instruction text are persisted in the dispatch; identities,
+digest and rendering are checked on reads.
 
 New skill bindings contain `operation`, `skill_name` and the fixed
 `protocol_ref=context-collab/task-commands@1`. Platform configuration supplies

@@ -609,8 +609,18 @@ async def test_group_handoff_remains_exact_despite_mentions(production):
     )
     assert json.loads(base64.b64decode(encoded)) == dispatch["payload"]
     assert instruction.count("@") == 1
-    assert "总体目标" in instruction
-    assert "宿主受信能力" in instruction
+    assert "本次任务信息如下：" in instruction
+    assert "目标：" in instruction
+    assert "验收要求：" in instruction
+    assert "约束：" in instruction
+    assert "需要人工审核：" in instruction
+    assert "任务总体背景信息：" in instruction
+    assert (
+        instruction.index("本次任务信息如下：")
+        < instruction.index("任务总体背景信息：")
+        < instruction.index("TASK_HANDOFF_BASE64=")
+    )
+    assert "执行上下文：" not in instruction
     assert "bot_id" not in instruction
     assert "http://" not in instruction
     assert "无需登录" not in instruction
