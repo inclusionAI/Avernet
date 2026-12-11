@@ -1,0 +1,18 @@
+apps/bcs-internal/.aci/bcnruntime-dev-deploy.aci.yml
+  h_45bbed694cc8b0 40,44-45,55,59,84
+apps/bcs-internal/.aci/bcnruntime-pre-deploy.aci.yml
+  h_45bbed694cc8b0 40,44-45,55,59,84
+apps/bcs-internal/.aci/bcnruntime-prod-deploy.aci.yml
+  h_45bbed694cc8b0 43,47-48,58,62,87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f0d9c9f776dd508103d1c8dc185ef2aeb6405ba5",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}
