@@ -1,0 +1,16 @@
+.github/workflows/backend-unit-tests.yml
+  h_059e888e5e4e82 28
+singlebox/ci/tests/test_unit_test_workflow_diff.py
+  h_059e888e5e4e82 66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "11336ae81434f08a8ea9dd8d8be6b166a96b8f92",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
