@@ -271,9 +271,13 @@ Normal Method runtime diagnostics use the exact message prefix `CONTEXT_COLLAB�
 (full-width comma followed by a space). Errors and handled failures instead use
 `CONTEXT_COLLAB_ERROR, ` (ASCII comma followed by a space), including Product
 creation, candidate validation, failed advance-after-report, worker retry, harness
-and artifact failures. Unexpected entrypoint exceptions are ERROR, while existing
-recoverable WARNING cases retain their severity. Cancellation remains a separate
-INFO state and is rethrown, not classified as a failed task.
+and unexpected artifact failures. Unexpected entrypoint exceptions are ERROR, while
+existing recoverable WARNING cases retain their severity. Cancellation remains a
+separate INFO state and is rethrown, not classified as a failed task. Entrypoints
+may declare rethrown domain outcomes as `expected`; each such outcome is logged as
+a normal-prefix INFO `state=expected` diagnostic with the same identity fields —
+for example the stage artifact download's `TaskArtifactObjectNotFoundError` (HTTP
+404) — so only failures outside the declaration keep the error prefix.
 
 The shared [layer-neutral logger](../runtime_logging.py) supplies
 `runtime_logged` and `runtime_span`; [`runtime_logging.py`](runtime_logging.py)

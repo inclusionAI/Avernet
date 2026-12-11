@@ -113,11 +113,16 @@ def runtime_error_site(error: BaseException) -> str:
 
 
 @contextmanager
-def runtime_span(operation: str, /, **identities):
+def runtime_span(
+    operation: str, /, *, expected: tuple[type[BaseException], ...] = (), **identities
+):
     """Time one boundary call, preserving its result, failure and cancellation.
 
     Only allowlisted technical identities are emitted. Provider exception text
     and traceback locals are deliberately excluded because they can contain input.
+    ``expected`` lists domain outcomes the caller serves on purpose; they stay
+    rethrown and are logged as normal-level ``state=expected`` diagnostics, not
+    error-path noise, while every other failure remains an error.
     """
     fields = _fields(identities)
     logger.info("CONTEXT_COLLAB， %s state=entered fields=%s", operation, fields)
@@ -127,12 +132,13 @@ def runtime_span(operation: str, /, **identities):
     except BaseException as error:
         elapsed_ms = int((monotonic() - start) * 1000)
         cancelled = isinstance(error, asyncio.CancelledError)
-        log = logger.info if cancelled else logger.error
+        anticipated = not cancelled and isinstance(error, expected)
+        log = logger.info if cancelled or anticipated else logger.error
         log(
             "%s%s state=%s elapsed_ms=%d error_type=%s error_site=%s fields=%s",
-            "CONTEXT_COLLAB， " if cancelled else ERROR_PREFIX,
+            "CONTEXT_COLLAB， " if cancelled or anticipated else ERROR_PREFIX,
             operation,
-            "cancelled" if cancelled else "failed",
+            "cancelled" if cancelled else ("expected" if anticipated else "failed"),
             elapsed_ms,
             type(error).__name__,
             runtime_error_site(error),
@@ -148,26 +154,43 @@ def runtime_span(operation: str, /, **identities):
         )
 
 
-def runtime_logged(function):
-    """Log sync/async entrypoints without changing their invocation contract."""
-    parameters = signature(function)
+def runtime_logged(function=None, /, *, expected: tuple[type[BaseException], ...] = ()):
+    """Log sync/async entrypoints without changing their invocation contract.
 
-    if iscoroutinefunction(function):
+    Used bare (``@runtime_logged``) it reports every failure as an error; with
+    ``expected`` it classifies the listed rethrown domain outcomes as
+    normal-level ``state=expected`` diagnostics instead, mirroring how
+    cancellation is reported separately from failures.
+    """
+
+    def decorate(function):
+        parameters = signature(function)
+
+        if iscoroutinefunction(function):
+
+            @wraps(function)
+            async def async_call(*args, **kwargs):
+                with runtime_span(
+                    function.__qualname__,
+                    expected=expected,
+                    **parameters.bind(*args, **kwargs).arguments,
+                ):
+                    return await function(*args, **kwargs)
+
+            return async_call
 
         @wraps(function)
-        async def async_call(*args, **kwargs):
+        def sync_call(*args, **kwargs):
             with runtime_span(
-                function.__qualname__, **parameters.bind(*args, **kwargs).arguments
+                function.__qualname__,
+                expected=expected,
+                **parameters.bind(*args, **kwargs).arguments,
             ):
-                return await function(*args, **kwargs)
+                return function(*args, **kwargs)
 
-        return async_call
+        return sync_call
 
-    @wraps(function)
-    def sync_call(*args, **kwargs):
-        with runtime_span(
-            function.__qualname__, **parameters.bind(*args, **kwargs).arguments
-        ):
-            return function(*args, **kwargs)
+    if function is None:
+        return decorate
 
-    return sync_call
+    return decorate(function)
