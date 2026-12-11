@@ -1,4 +1,4 @@
-import { brotliCompressSync, gzipSync } from "node:zlib";
+import { brotliCompressSync } from "node:zlib";
 import { agentToolValidation } from "./errors.js";
 import type { AgentRuntimeInspectInput } from "./contracts.js";
 
@@ -11,7 +11,7 @@ const outputLimit = 16 * 1024;
 const reader = String.raw`
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
-const input = JSON.parse(require('node:zlib').gunzipSync(Buffer.from(process.argv[1], 'base64')).toString('utf8'));
+const input = JSON.parse(process.argv[1]);
 function fail(code) { process.stdout.write(JSON.stringify({ ok: false, error_code: code })); process.exit(0); }
 let path, config;
 try {
@@ -151,11 +151,12 @@ export function buildMcpSchemaCommand(request: SchemaRequest): string {
     agentToolValidation("invalid_mcp_tool_name", "需要实际注册的 MCP 服务名和精确工具名");
   }
   const quote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
-  const input = gzipSync(Buffer.from(JSON.stringify({ path: request.path, serverName: request.serverName, toolName: request.toolName }))).toString("base64");
-  // Like the session reader, compress the fixed program before host user wrapping.
-  // Quoting the full reference walker at every Shell layer exceeds command limits.
-  const loader = `eval(require("node:zlib").brotliDecompressSync(Buffer.from("${brotliCompressSync(Buffer.from(reader)).toString("base64")}","base64")).toString("utf8"))`;
-  return `node -e ${quote(loader)} ${quote(input)}`;
+  // Compress the fixed program and arguments together before host user wrapping.
+  // A single payload preserves headroom for long Unicode paths and tool names.
+  const payload = brotliCompressSync(Buffer.from(JSON.stringify({ source: reader,
+    input: { path: request.path, serverName: request.serverName, toolName: request.toolName } }))).toString("base64");
+  const loader = 'const payload=JSON.parse(require("node:zlib").brotliDecompressSync(Buffer.from(process.argv[1],"base64")).toString("utf8"));process.argv[1]=JSON.stringify(payload.input);eval(payload.source)';
+  return `node -e ${quote(loader)} ${quote(payload)}`;
 }
 
 export function mcpSchemaResult(request: SchemaRequest, runtime: Record<string, unknown>): Record<string, unknown> {
