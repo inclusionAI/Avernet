@@ -451,15 +451,26 @@ impl MySqlCollaborationStore {
         if c.operation_key != key(&self.env, &id)? {
             return Err(invalid("confirmation identity mismatch"));
         }
-        // Native MySQL JSON canonicalizes whitespace and object key order.
-        // Compare JSON values, not the textual serialization of that column.
-        let payload_match = if self.flavor == DbSqlFlavor::Mysql {
-            "payload_json = CAST(? AS JSON)"
-        } else {
-            "payload_json = ?"
-        };
-        let changed = self.db.execute(DbStatement::with_params(format!("UPDATE bcs_collaboration_delivery_checkpoints SET status = 'delivered', delivered_at_ms = ? WHERE env = ? AND operation_key = ? AND operation_kind = 'history_message' AND status = 'pending' AND delivered_at_ms IS NULL AND {payload_match}"), vec![at.into(),self.env.as_str().into(),c.operation_key.as_str().into(),serde_json::to_string(&c.payload).map_err(invalid)?.into()])).await.map_err(invalid)?;
+        // The payload is immutable after acceptance, so compare the saved fact
+        // in Rust instead of asking the database to compare JSON.
+        let saved = self
+            .history_get(&id)
+            .await?
+            .ok_or_else(|| invalid("checkpoint missing"))?;
+        if saved.operation_key != c.operation_key || !same(&saved.payload, &c.payload)? {
+            return Err(invalid("confirmation payload mismatch"));
+        }
+        if saved.delivered_at_ms.is_some() {
+            // Preserve the first confirmation time on replay.
+            return Ok(());
+        }
+        let changed = self.db.execute(DbStatement::with_params(
+            "UPDATE bcs_collaboration_delivery_checkpoints SET status = 'delivered', delivered_at_ms = ? \
+             WHERE env = ? AND operation_key = ? AND operation_kind = 'history_message' AND status = 'pending' AND delivered_at_ms IS NULL",
+            vec![at.into(), self.env.as_str().into(), c.operation_key.as_str().into()])).await.map_err(invalid)?;
         if changed.affected_rows == 0 {
+            // A concurrent confirmation may have won. Accept only the same
+            // immutable payload in its Delivered state.
             let saved = self
                 .history_get(&id)
                 .await?

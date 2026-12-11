@@ -36,6 +36,10 @@ pub enum StateMachineTerminalImStatus { Pending, Delivered, Failed, Superseded }
 pub struct StateMachineTerminalImCheckpoint {
     pub payload: StateMachineTerminalImPayload,
     pub progress: StateMachineTerminalImProgress,
+    /// Monotonic update counter for `progress` within this checkpoint. It is
+    /// incremented by each successful progress write; the lease token remains
+    /// the holder-generation fence.
+    pub progress_version: i64,
     pub status: StateMachineTerminalImStatus,
     pub lease_owner: Option<String>,
     pub lease_token: i64,

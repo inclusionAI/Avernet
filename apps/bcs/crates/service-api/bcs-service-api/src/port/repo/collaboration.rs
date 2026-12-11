@@ -346,11 +346,13 @@ pub trait StateMachineRunRepoPort: Send + Sync {
     async fn claim_terminal_im(&self, _run: &str, _owner: String, _now: u64, _until: u64) -> ServiceResult<Option<StateMachineTerminalImClaim>> {
         Err(crate::ServiceError::InternalError("terminal IM claim is not configured".into()))
     }
-    /// Whole-progress CAS within this one notification checkpoint, fenced by
-    /// owner/token/lease and original Session activation. Terminal recipients
-    /// cannot regress and Sending cannot become Pending. No external IO inside.
+    /// Progress CAS within this one notification checkpoint, fenced by
+    /// owner/token/lease, `expected_version` and original Session activation.
+    /// A successful write advances the stored version atomically. Terminal
+    /// recipients cannot regress and Sending cannot become Pending. Version
+    /// overflow is an error. No external IO inside.
     async fn update_terminal_im_progress(&self, _claim: &StateMachineTerminalImClaim, _expected: StateMachineTerminalImProgress,
-        _next: StateMachineTerminalImProgress, _now: u64) -> ServiceResult<bool> {
+        _expected_version: i64, _next: StateMachineTerminalImProgress, _now: u64) -> ServiceResult<bool> {
         Err(crate::ServiceError::InternalError("terminal IM acknowledgement is not configured".into()))
     }
     async fn release_terminal_im(&self, _claim: &StateMachineTerminalImClaim) -> ServiceResult<bool> {

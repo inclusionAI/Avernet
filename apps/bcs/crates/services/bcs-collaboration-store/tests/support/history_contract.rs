@@ -159,6 +159,11 @@ pub(super) async fn contract(store: &dyn StateMachineRunRepoPort) {
     keys.sort();
     keys.dedup();
     assert_eq!(keys.len(), 103);
+    let pending = store.get_history_message(&id(&p)).await.unwrap().unwrap();
+    assert!(pending.delivered_at_ms.is_none());
+    let mut pending_conflict = pending.clone();
+    pending_conflict.payload.message.content["text"] = json!("tampered");
+    assert!(store.confirm_history_message(&pending_conflict, 199).await.is_err());
     let (a, b) = tokio::join!(
         store.confirm_history_message(&saved, 200),
         store.confirm_history_message(&saved, 201)
@@ -166,7 +171,13 @@ pub(super) async fn contract(store: &dyn StateMachineRunRepoPort) {
     a.unwrap();
     b.unwrap();
     let confirmed = store.get_history_message(&id(&p)).await.unwrap().unwrap();
-    assert!(matches!(confirmed.delivered_at_ms, Some(200 | 201)));
+    let first_delivered_at = confirmed.delivered_at_ms;
+    assert!(matches!(first_delivered_at, Some(200 | 201)));
+    store.confirm_history_message(&confirmed, 300).await.unwrap();
+    assert_eq!(
+        store.get_history_message(&id(&p)).await.unwrap().unwrap().delivered_at_ms,
+        first_delivered_at
+    );
     let mut conflict = confirmed.clone();
     conflict.payload.message.content["text"] = json!("tampered");
     assert!(store.confirm_history_message(&conflict, 202).await.is_err());
@@ -326,6 +337,130 @@ async fn sqlite_activation_and_event_are_atomic_with_prompt() {
     );
 }
 
+fn reverse_json_object_order(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut keys = map.keys().collect::<Vec<_>>();
+            keys.reverse();
+            let fields = keys
+                .into_iter()
+                .map(|key| format!("{}:{}", serde_json::Value::String(key.clone()), reverse_json_object_order(&map[key])))
+                .collect::<Vec<_>>();
+            format!("{{{}}}", fields.join(","))
+        }
+        serde_json::Value::Array(items) => format!(
+            "[{}]",
+            items.iter().map(reverse_json_object_order).collect::<Vec<_>>().join(",")
+        ),
+        other => other.to_string(),
+    }
+}
+
+#[tokio::test]
+async fn sqlite_history_confirmation_compares_payload_values_not_json_field_order() {
+    let db = Arc::new(LocalSqliteDbPlugin::new().unwrap());
+    bootstrap_migrations::run_sqlite_migrations(db.as_ref()).await.unwrap();
+    let store = MySqlCollaborationStore::sqlite(db.clone(), "test".into());
+    let run = seed(&store, "history-field-order", 1).await;
+    let p = payload(&run, "node-000", 0, "output");
+    let saved = store
+        .accept_history_message(AcceptStateMachineHistory {
+            payload: p.clone(),
+            mutation: StateMachineHistoryMutation::AcceptOutput { judging: false },
+            event: None,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    let rows = db
+        .query(DbStatement::with_params(
+            "SELECT payload_json FROM bcs_collaboration_delivery_checkpoints WHERE env = ? AND operation_key = ? AND operation_kind = 'history_message'",
+            vec![DbValue::from("test"), DbValue::from(saved.operation_key.as_str())],
+        ))
+        .await
+        .unwrap();
+    let original = bcs_db_api::db_get_column::<String>(&rows[0], "payload_json").unwrap();
+    let reordered = reverse_json_object_order(&serde_json::from_str(&original).unwrap());
+    assert_ne!(reordered, original, "the stored JSON text must actually change field order");
+    db.execute(DbStatement::with_params(
+        "UPDATE bcs_collaboration_delivery_checkpoints SET payload_json = ? WHERE env = ? AND operation_key = ?",
+        vec![DbValue::from(reordered), DbValue::from("test"), DbValue::from(saved.operation_key.as_str())],
+    ))
+    .await
+    .unwrap();
+    let stored = store.get_history_message(&id(&p)).await.unwrap().unwrap();
+    store.confirm_history_message(&stored, 200).await.unwrap();
+    assert_eq!(
+        store.get_history_message(&id(&p)).await.unwrap().unwrap().delivered_at_ms,
+        Some(200)
+    );
+    db.execute(DbStatement::with_params(
+        "UPDATE bcs_collaboration_delivery_checkpoints SET payload_json = '{}' WHERE env = ? AND operation_key = ?",
+        vec![DbValue::from("test"), DbValue::from(saved.operation_key.as_str())],
+    ))
+    .await
+    .unwrap();
+    assert!(store.confirm_history_message(&stored, 201).await.is_err());
+}
+
+#[tokio::test]
+async fn sqlite_history_confirmation_propagates_missing_and_write_failures() {
+    let db = Arc::new(LocalSqliteDbPlugin::new().unwrap());
+    bootstrap_migrations::run_sqlite_migrations(db.as_ref()).await.unwrap();
+    let store = MySqlCollaborationStore::sqlite(db.clone(), "test".into());
+    let missing_run = seed(&store, "history-missing", 1).await;
+    let missing_payload = payload(&missing_run, "node-000", 0, "output");
+    let missing = store
+        .accept_history_message(AcceptStateMachineHistory {
+            payload: missing_payload,
+            mutation: StateMachineHistoryMutation::AcceptOutput { judging: false },
+            event: None,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    db.execute(DbStatement::with_params(
+        "DELETE FROM bcs_collaboration_delivery_checkpoints WHERE env = ? AND operation_key = ?",
+        vec![DbValue::from("test"), DbValue::from(missing.operation_key.as_str())],
+    ))
+    .await
+    .unwrap();
+    assert!(store.confirm_history_message(&missing, 200).await.is_err());
+
+    let run = seed(&store, "history-write-failure", 1).await;
+    let p = payload(&run, "node-000", 0, "output");
+    let saved = store
+        .accept_history_message(AcceptStateMachineHistory {
+            payload: p.clone(),
+            mutation: StateMachineHistoryMutation::AcceptOutput { judging: false },
+            event: None,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    db.execute(DbStatement::new(
+        "CREATE TRIGGER reject_history_confirm BEFORE UPDATE ON bcs_collaboration_delivery_checkpoints WHEN OLD.operation_kind = 'history_message' BEGIN SELECT RAISE(ABORT,'injected confirmation failure'); END",
+    ))
+    .await
+    .unwrap();
+    assert!(store.confirm_history_message(&saved, 200).await.is_err());
+    assert!(store
+        .get_history_message(&id(&p))
+        .await
+        .unwrap()
+        .unwrap()
+        .delivered_at_ms
+        .is_none());
+    db.execute(DbStatement::new("DROP TRIGGER reject_history_confirm"))
+        .await
+        .unwrap();
+    store.confirm_history_message(&saved, 200).await.unwrap();
+    assert_eq!(
+        store.get_history_message(&id(&p)).await.unwrap().unwrap().delivered_at_ms,
+        Some(200)
+    );
+}
+
 struct HistoryCostDb {
     inner: Arc<dyn DbPlugin>,
     calls: Mutex<Vec<(&'static str, usize)>>,
@@ -395,7 +530,8 @@ async fn history_normal_retry_and_pending_scan_have_bounded_database_cost() {
         .unwrap();
     assert_eq!(
         &*db.calls.lock().await,
-        &[("query", 0), ("transaction", 3), ("execute", 1)]
+        &[("query", 0), ("transaction", 3), ("query", 1), ("execute", 1)],
+        "normal confirmation reads the saved payload by primary key, then updates status"
     );
     db.calls.lock().await.clear();
     messages
@@ -408,7 +544,8 @@ async fn history_normal_retry_and_pending_scan_have_bounded_database_cost() {
         .unwrap();
     assert_eq!(
         &*db.calls.lock().await,
-        &[("query", 1), ("query", 1), ("execute", 1), ("query", 1)]
+        &[("query", 1), ("query", 1), ("query", 1)],
+        "a delivered replay reads once and returns without an update"
     );
     assert_eq!(messages.get_current_seq(&run.session_id).await.unwrap(), 1);
     // Mark pending to model a committed message whose confirmation was lost.

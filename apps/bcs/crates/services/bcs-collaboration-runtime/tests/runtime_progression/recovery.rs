@@ -125,13 +125,13 @@ impl StateMachineRunRepoPort for FaultyRuns {
         if self.fail_im_claim.swap(false, Ordering::SeqCst) { return Err(injected()); }
         self.inner.claim_terminal_im(run, owner, now, until).await
     }
-    async fn update_terminal_im_progress(&self, claim: &bcs_service_api::StateMachineTerminalImClaim, expected: bcs_service_api::StateMachineTerminalImProgress, next: bcs_service_api::StateMachineTerminalImProgress, now: u64) -> ServiceResult<bool> {
+    async fn update_terminal_im_progress(&self, claim: &bcs_service_api::StateMachineTerminalImClaim, expected: bcs_service_api::StateMachineTerminalImProgress, expected_version: i64, next: bcs_service_api::StateMachineTerminalImProgress, now: u64) -> ServiceResult<bool> {
         use bcs_service_api::StateMachineTerminalImDelivery as D;
         if next.deliveries.iter().zip(&expected.deliveries).any(|(n, e)| matches!(n, D::Sending) && n != e)
             && self.fail_im_marker.swap(false, Ordering::SeqCst) { return Err(injected()); }
         if next.deliveries.iter().zip(&expected.deliveries).any(|(n, e)| matches!(n, D::Delivered { .. }) && n != e)
             && self.fail_im_ack.swap(false, Ordering::SeqCst) { return Err(injected()); }
-        self.inner.update_terminal_im_progress(claim, expected, next, now).await
+        self.inner.update_terminal_im_progress(claim, expected, expected_version, next, now).await
     }
     async fn release_terminal_im(&self, claim: &bcs_service_api::StateMachineTerminalImClaim) -> ServiceResult<bool> { self.inner.release_terminal_im(claim).await }
     async fn supersede_terminal_im(&self, run: &str) -> ServiceResult<bool> { self.inner.supersede_terminal_im(run).await }

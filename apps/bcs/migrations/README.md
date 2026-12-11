@@ -296,6 +296,39 @@ view. Actual `mysqldump` acceptance is separate from those catalog assertions:
 reproduce success before 050, error 1356 after 050, then success after 051 on a
 new disposable database. MySQL evidence does not certify OceanBase behavior.
 
+## Collaboration checkpoint progress version (MySQL 052 / SQLite 049)
+
+| Version | File | Purpose |
+| --- | --- | --- |
+| 052 | `mysql/052_collaboration_checkpoint_progress_version.sql` | Add the terminal IM progress CAS version |
+| 049 | `sqlite/049_collaboration_checkpoint_progress_version.sql` | Add the terminal IM progress CAS version |
+
+`bcs_collaboration_delivery_checkpoints.progress_version` is an additive
+`BIGINT NOT NULL DEFAULT 0` (SQLite `INTEGER NOT NULL DEFAULT 0`) used by the
+terminal IM update CAS. Existing checkpoints keep their `progress_json`,
+status, lease and deadline and start at version `0`; the stored version counts
+updates after this migration, not historical progress writes, so no backfill
+or history reconstruction is required. History confirmation no longer compares
+JSON in SQL: it reads the pending checkpoint by primary key, compares the
+immutable payload in Rust and then confirms by status. Old history rows use
+the same payload and need no schema change.
+
+Apply the remote DDL before the new binaries, with a short drain that stops
+older terminal IM writers and recovery tasks first; then start the new version.
+Recovery keeps the original deadline and the Sending/failed-is-unknown rules.
+There is no dual write, backfill job or old-SQL fallback branch. Frozen
+migration numbers, names and checksums stay unchanged; SQLite startup applies
+049 automatically after 048.
+
+Verification: the collaboration store contract suite covers stale-version
+rejection, version increment, lease takeover, Session re-activation, invalid
+transitions, version overflow, history payload mismatch (Pending and
+Delivered), field-order-insensitive comparison, concurrent confirmation and
+read/write failure propagation on Memory and SQLite. The
+`BCS_TEST_MYSQL_URL`-gated migration chain test covers the additive MySQL
+migration; validate the two update paths on the target OceanBase version and
+confirm their SQL no longer compares JSON.
+
 ## Bot authority generated columns (MySQL/OceanBase 036)
 
 The explicitly requested OceanBase compatibility correction keeps
@@ -735,12 +768,13 @@ Terminal IM uses the same checkpoint table with nullable `progress_json`
 (JSON on MySQL, TEXT on SQLite) and the bounded pending-page index
 `(env, operation_kind, status, aggregate_id)`. Other operation kinds leave progress
 NULL. The immutable payload freezes the original target set, text, activation and
-deadline; progress records cleanup and each recipient's send/ack state. The
-normal path saves this intent before completing the Service Session, even when
-the scanner is disabled. Apply this schema before starting this binary;
-already completed historical Sessions are not backfilled. SQLite 029 creates
-these fields together with the checkpoint table; no whole-workflow transaction
-is needed.
+deadline; progress records cleanup and each recipient's send/ack state. MySQL 052
+and SQLite 049 add `progress_version` as the progress CAS counter, so an update
+no longer compares `progress_json` in SQL. The normal path saves this intent
+before completing the Service Session, even when the scanner is disabled. Apply
+this schema before starting this binary; already completed historical Sessions
+are not backfilled. SQLite 029 creates these fields together with the checkpoint
+table; no whole-workflow transaction is needed.
 The new scanner preserves unknown sends without replay and fences old activations;
 downgrade must drain pending IM as well as active Runs.
 

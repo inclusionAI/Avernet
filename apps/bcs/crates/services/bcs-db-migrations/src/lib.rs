@@ -171,6 +171,10 @@ const SQLITE_VERSIONED_MIGRATIONS: &[SqliteMigration] = &[
         version: 48,
         name: "retire_legacy_friendship",
     },
+    SqliteMigration {
+        version: 49,
+        name: "collaboration_checkpoint_progress_version",
+    },
 ];
 
 pub fn sqlite_target_version() -> i64 {
@@ -625,6 +629,15 @@ async fn apply_sqlite_migration_body(
             }
             Ok(())
         }
+        // Version CAS for terminal IM progress. Existing rows keep their
+        // progress and start at version 0; no backfill.
+        49 => {
+            db.execute(DbStatement::new(include_str!(
+                "../../../../migrations/sqlite/049_collaboration_checkpoint_progress_version.sql"
+            )))
+            .await?;
+            Ok(())
+        }
         _ => Ok(()),
     }
 }
@@ -737,6 +750,9 @@ fn sqlite_migration_checksum(migration: &SqliteMigration) -> String {
     if migration.version == 48 {
         hasher.update(include_bytes!("../../../../migrations/sqlite/048_retire_legacy_friendship.sql"));
     }
+    if migration.version == 49 {
+        hasher.update(include_bytes!("../../../../migrations/sqlite/049_collaboration_checkpoint_progress_version.sql"));
+    }
     hex::encode(hasher.finalize())
 }
 
@@ -786,3 +802,7 @@ mod catalog_labels_tests;
 #[cfg(test)]
 #[path = "migrations/dist_archive_tests.rs"]
 mod dist_archive_tests;
+
+#[cfg(test)]
+#[path = "migrations/collaboration_checkpoint_tests.rs"]
+mod collaboration_checkpoint_tests;
