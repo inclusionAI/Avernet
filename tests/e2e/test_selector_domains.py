@@ -88,3 +88,22 @@ def test_all_ready_backend_simulator_suites_have_reachable_source():
     assert not ready - reachable, (
         f"Unreachable ready suites: {sorted(ready - reachable)}"
     )
+
+
+@pytest.mark.parametrize(
+    ("source", "domain"),
+    [
+        ("skill_category.py", "skill-categories"),
+        ("skill_auth.py", "skill-permissions"),
+        ("skill_scan.py", "skill-scan"),
+        ("skillsets_delivery_routes.py", "skillsets"),
+        ("sync.py", "skill-center"),
+        ("skills_asset_routes.py", "skills"),
+    ],
+)
+def test_legacy_skill_domain_ownership(source, domain):
+    path = COMMUNITY + "adapters/http/skill_center/" + source
+    assert source_domain(path) == domain
+    selection = select_cases(ROOT, base_ref="origin/dev", paths=[path])
+    assert set(DOMAINS[domain][2]) <= set(selection["selected_suites"])
+    assert not selection["unknown_mapping_paths"]

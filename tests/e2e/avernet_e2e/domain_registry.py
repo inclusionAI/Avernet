@@ -37,12 +37,15 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "/api/service-bot",
             "/openapi/v1/bots/{}/lifecycle",
             "/openapi/v1/bots/{}/evaluation",
+            "/openapi/v1/bots/{}/eval",
         ),
         (
             "backend-publication",
             "backend-service-editors",
             "backend-community-evaluation",
             "backend-evaluation-discovery",
+            "backend-legacy-publication",
+            "backend-legacy-evaluation",
         ),
     ),
     "forum": (
@@ -92,14 +95,15 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "skills": (
         (
             "core/skill_center/",
-            "core/skillsets/",
-            "adapters/http/skills/",
-            "adapters/http/skillsets/",
-            "adapters/http/openapi_v1/skill_sets/",
+            "adapters/http/skill_center/",
+            "adapters/http/openapi_v1/skills/",
+            "core/repository/implementations/skill_center/",
             "adapters/http/openapi_v1/spaces/skill_routes.py",
         ),
-        ("/api/skills", "/api/skillsets"),
+        ("/api/skills",),
         (
+            "backend-legacy-skills",
+            "backend-legacy-skillsets",
             "backend-space-skill-authoring",
             "backend-space-skill-grants",
             "backend-skill-publication",
@@ -114,10 +118,66 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-skill-center-reference-admission",
         ),
     ),
+    "skillsets": (
+        (
+            "adapters/http/openapi_v1/skill_sets/",
+            "adapters/http/skill_center/skillsets.py",
+            "adapters/http/skill_center/skillsets_collection_routes.py",
+            "adapters/http/skill_center/skillsets_member_routes.py",
+            "adapters/http/skill_center/skillsets_mcp_routes.py",
+            "adapters/http/skill_center/skillsets_default_routes.py",
+            "adapters/http/skill_center/skillsets_delivery_routes.py",
+        ),
+        ("/api/skillsets",),
+        (
+            "backend-legacy-skillsets",
+            "backend-skill-sets",
+            "backend-skill-set-membership",
+            "backend-skill-set-mcp",
+            "backend-local-skill-distribution",
+            "backend-skill-center-reference-admission",
+        ),
+    ),
+    "skill-permissions": (
+        (
+            "adapters/http/skill_center/skill_auth.py",
+            "core/skill_center/services/skill_auth_service.py",
+        ),
+        ("/api/skill",),
+        ("backend-legacy-skills",),
+    ),
+    "skill-categories": (
+        ("adapters/http/skill_center/skill_category.py",),
+        ("/api/skill-categories",),
+        ("backend-legacy-skills",),
+    ),
+    "skill-scan": (
+        (
+            "adapters/http/skill_center/skill_scan.py",
+            "core/skill_center/services/skill_scan.py",
+        ),
+        ("/api/skill-scan",),
+        ("backend-legacy-skills",),
+    ),
+    "skill-center": (
+        (
+            "adapters/http/skill_center/sync.py",
+            "adapters/http/skill_center/batch_sync.py",
+            "adapters/http/skill_center/verify.py",
+            "core/skill_center/services/skill_center_sync_service.py",
+        ),
+        ("/api/v1/skill-center",),
+        (
+            "backend-legacy-skills",
+            "backend-legacy-skillsets",
+            "backend-skill-center-reference-admission",
+        ),
+    ),
     "bots": (
         (
             "core/bot/",
             "core/bot_management/",
+            "adapters/http/bot_management/",
             "adapters/http/openapi_v1/bots/",
             "adapters/http/openapi_v1/managed_bots/",
         ),
@@ -128,6 +188,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-bot-copy",
             "backend-data-init",
             "backend-managed-bots",
+            "backend-legacy-bots",
         ),
     ),
     "sessions": (
@@ -276,15 +337,23 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
         (),
         ("backend-dormant",),
     ),
+    "access": (
+        ("adapters/http/access/", "core/access/"),
+        ("/api/v1/access",),
+        ("backend-legacy-access",),
+    ),
     "editors": (
         (
             "adapters/http/openapi_v1/editors/",
+            "adapters/http/bot_collaborator/",
+            "core/bot_collaborator/",
             "core/work_orders/",
             "adapters/http/openapi_v1/work_orders/",
         ),
-        (),
+        ("/api/bot/collaborator",),
         (
             "backend-editors",
+            "backend-legacy-collaborators",
             "backend-editor-requests",
             "backend-work-order-inbox",
         ),

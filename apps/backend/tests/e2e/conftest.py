@@ -199,6 +199,7 @@ def signed_api(backend_client, signing_key, e2e_recorder):
         actor=owner,
         body=None,
         files=None,
+        data=None,
         application=None,
         query=None,
         headers=None,
@@ -244,6 +245,7 @@ def signed_api(backend_client, signing_key, e2e_recorder):
             params={**({"user_id": actor} if include_user_id else {}), **(query or {})},
             json=body,
             files=files,
+            data=data,
         )
         assert response.status_code == status, (
             f"{method} {path}: expected {status}, got {response.status_code}"
@@ -265,6 +267,30 @@ def binary_api(sim_api):
 
     with httpx.Client(
         base_url=sim_api.gateway_url,
+        headers={"Origin": sim_api.referer_url, "Referer": sim_api.referer_url},
+        params={"user_id": sim_api.staff_id},
+        timeout=60,
+    ) as client:
+        login = client.get(
+            sim_api.referer_url + "/_dev/login",
+            params={
+                "next": str(urlsplit(sim_api.referer_url).port or 12009),
+                "staff_id": sim_api.staff_id,
+                "nick_name": sim_api.nick_name,
+            },
+            follow_redirects=True,
+        )
+        login.raise_for_status()
+        yield client
+
+
+@pytest.fixture
+def legacy_binary_api(sim_api):
+    import httpx
+    from urllib.parse import urlsplit
+
+    with httpx.Client(
+        base_url=sim_api.legacy_base_url,
         headers={"Origin": sim_api.referer_url, "Referer": sim_api.referer_url},
         params={"user_id": sim_api.staff_id},
         timeout=60,
@@ -357,11 +383,21 @@ def legacy_signed_api(signed_api):
     """Bind LocalAuth to the signed actor independently of spoofable queries."""
     signed_call, owner = signed_api
 
-    def call(method, path, status=200, *, actor=owner, body=None, query=None):
+    def call(
+        method, path, status=200, *, actor=owner, body=None, query=None,
+        data=None, files=None, headers=None, raw=False,
+    ):
+        actor_headers = {
+            key: value for key, value in (headers or {}).items()
+            if key.lower() != "x-user-id"
+        }
         response = signed_call(
             method, path, status, actor=actor, body=body, query=query,
-            headers={"x-user-id": actor}, raw=True,
+            headers={**actor_headers, "x-user-id": actor},
+            data=data, files=files, raw=True,
         )
+        if raw:
+            return response
         try:
             payload = response.json()
         except ValueError:
