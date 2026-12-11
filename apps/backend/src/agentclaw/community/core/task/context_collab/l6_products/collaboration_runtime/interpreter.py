@@ -331,6 +331,23 @@ def new_task(state, stage, spec, predecessor=None):
     return task
 
 
+def relay_budget(state, spec):
+    if not spec.get("relay") or not spec.get("swarm_key"):
+        return None
+    record = state.invocations.get(spec["swarm_key"])
+    if record is None:
+        raise Invalid("relay stage budget invocation is missing")
+    maximum = record["node"]["params"].get("max_stages")
+    plan_count = len(record.get("plans", []))
+    if (
+        type(maximum) is not int
+        or not 1 <= maximum <= 100
+        or not 1 <= plan_count <= maximum
+    ):
+        raise Invalid("relay stage budget is corrupt")
+    return plan_count, maximum
+
+
 def reserve_dispatch(state, stage, task):
     previous = [v for v in state.dispatches.values() if v["task_id"] == task["task_id"]]
     limits, spec = state.snapshot["limits"], task["spec"]
@@ -347,6 +364,10 @@ def reserve_dispatch(state, stage, task):
         if spec["relay"] or v["operation"] != "plan_next"
     ]
     rollout = next(r for r in state.rollouts if r["id"] == stage["rollout_id"])
+    budget = relay_budget(state, spec)
+    if spec["relay"] and budget is None:
+        raise Invalid("relay task requires a resolvable stage budget")
+    relay_stage, max_relay_stages = budget if budget else (None, None)
     payload = TaskHandoffPayload(
         task["task_id"],
         attempt,
@@ -383,7 +404,15 @@ def reserve_dispatch(state, stage, task):
                 "namespace": task["task_id"] + "/" + attempt,
             }
         ),
-        canonical({"allowed_selection": ["single", "open"]}) if spec["relay"] else None,
+        canonical(
+            {
+                "allowed_selection": ["single", "open"],
+                "relay_stage": relay_stage,
+                "max_relay_stages": max_relay_stages,
+            }
+        )
+        if spec["relay"]
+        else None,
     )
     body = payload.to_dict()
     state.dispatches[attempt] = {
@@ -489,7 +518,8 @@ def swarm(state, key, record):
     if record.get("finished"):
         completed(record, results)
         return
-    if len(plans) >= p["max_stages"]:
+    stage_budget_exhausted = len(plans) >= p["max_stages"]
+    if stage_budget_exhausted and planner == "agent":
         record["status"] = "FAILED"
         return
     if planner == "agent":
@@ -525,8 +555,14 @@ def swarm(state, key, record):
         if proposal:
             if proposal["kind"] == "finish":
                 record["finished"] = True
+            elif stage_budget_exhausted:
+                record["status"] = "FAILED"
+                return
             else:
                 append_plan(record, proposal, key, True, results)
+        elif stage_budget_exhausted:
+            record["status"] = "FAILED"
+            return
 
 
 def append_plan(record, proposal, key, relay=False, dependencies=None):

@@ -9,7 +9,7 @@ from ...errors import (
 )
 from .program import digest
 from .proposals import validate_stage_proposal
-from .interpreter import tick, new_task, reserve_dispatch, FINAL
+from .interpreter import tick, new_task, reserve_dispatch, relay_budget, FINAL
 
 
 def _active(state, task_id, attempt_id, actor):
@@ -86,6 +86,13 @@ def command(
         ):
             raise Invalid("finish requires recorded overall artifact evidence")
         if proposal["kind"] == "next":
+            stage, maximum = relay_budget(state, task["spec"]) or (None, None)
+            if stage is None:
+                raise Invalid("relay task has no resolvable stage budget")
+            if stage >= maximum:
+                raise Invalid(
+                    "relay stage budget exhausted; submit propose_finish with recorded evidence"
+                )
             validate_stage_proposal(proposal, {"single", "open"})
         task["proposal"] = proposal
         result = {"accepted": True}

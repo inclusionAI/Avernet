@@ -17,7 +17,7 @@ from agentclaw.community.core.task.context_collab.l6_products.collaboration_mode
     [
         ("CollabModeWorkflow", CollabModeWorkflow, "workflow", "2"),
         ("CollabModeReact", CollabModeReact, "relay_central", "2"),
-        ("CollabModeHandOff", CollabModeHandOff, "relay_distributed", "2"),
+        ("CollabModeHandOff", CollabModeHandOff, "relay_distributed", "3"),
         ("CollabModeOpen", CollabModeOpen, "open_discuss", "1"),
     ],
 )

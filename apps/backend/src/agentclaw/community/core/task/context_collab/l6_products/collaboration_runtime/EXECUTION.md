@@ -42,9 +42,15 @@ from business rows and append-only `collaboration_dsl.*` control events.
   or, for direct single-Bot delivery, the active returned provider route. Empty
   values remain observable until the corresponding fact exists.
 - Agent planning and current-worker proposals pass the same bounded typed Stage
-  validator. Distributed relay's first worker is the Bot selected by `open`, not
+  validator. Distributed relay@3 is bounded by its frozen `max_stages` value
+  (default 8; 1..100). Its first worker is the Bot selected by `open`, not
   a second independent selection. Next/finish commands require the active assigned
-  Bot and a relay grant. Overall finish requires recorded artifact evidence.
+  Bot and a relay grant. Every relay grant carries `relay_stage` and
+  `max_relay_stages`; at the final allowed hop, `propose_next` is rejected and the
+  worker must submit an evidence-backed `propose_finish`, or fail. A final-hop
+  finish is consumed before the exhausted-stage check. Historical frozen @2
+  snapshots retain their previous implicit limit and grant shape. Overall finish
+  always requires recorded artifact evidence.
 - Rollout intervention creates one successor on the targeted root. Precise Stage
   intervention creates a Task revision, invalidates consumed downstream evidence
   and defers static dependents. Dynamic subsequent plans are discarded and must

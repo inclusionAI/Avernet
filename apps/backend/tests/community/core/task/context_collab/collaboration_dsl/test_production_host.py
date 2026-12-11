@@ -16,6 +16,9 @@ from agentclaw.community.core.task.context_collab.l6_products.collaboration_host
 )
 from .fixtures import options, TEST_BINDING, inline
 from .host_fixtures import production as production, upload, report
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_host.service import (
+    ProductionCollaborationHost,
+)
 
 
 async def create(h, selection):
@@ -86,6 +89,54 @@ async def test_three_system_modes_complete_with_native_host_sql_and_http(
             )
             == 2
         )
+
+
+def test_relay_bridge_instruction_exposes_chain_progress_and_final_stop():
+    def handoff(grant):
+        return {
+            "trace": {"collet_id": 1},
+            "task_id": "task-current",
+            "attempt_id": "attempt-current",
+            "relay_grant": grant,
+        }
+
+    first = ProductionCollaborationHost.bridge_instruction(
+        "/api/v1/collaboration/task/context",
+        handoff(
+            {
+                "allowed_selection": ["single", "open"],
+                "relay_stage": 1,
+                "max_relay_stages": 8,
+            }
+        ),
+        "overall",
+        bot_id="bot-a",
+    )
+    assert "本棒是第 1/8 棒" in first
+    assert "不得提交 propose_next" not in first
+
+    final = ProductionCollaborationHost.bridge_instruction(
+        "/api/v1/collaboration/task/context",
+        handoff(
+            {
+                "allowed_selection": ["single", "open"],
+                "relay_stage": 8,
+                "max_relay_stages": 8,
+            }
+        ),
+        "overall",
+        bot_id="bot-a",
+    )
+    assert "本棒是第 8/8 棒" in final
+    assert "不得提交 propose_next" in final
+
+    historical = ProductionCollaborationHost.bridge_instruction(
+        "/api/v1/collaboration/task/context",
+        handoff({"allowed_selection": ["single", "open"]}),
+        "overall",
+        bot_id="bot-a",
+    )
+    assert "本棒是第" not in historical
 
 
 @pytest.mark.asyncio

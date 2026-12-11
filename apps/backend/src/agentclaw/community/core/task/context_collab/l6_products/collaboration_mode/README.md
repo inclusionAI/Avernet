@@ -7,7 +7,7 @@ front of frozen DSL storage. Each mode is a separate concrete class and file:
 | --- | --- | --- |
 | `CollabModeWorkflow` | `workflow.py` | `workflow@2` |
 | `CollabModeReact` | `react.py` | `relay_central@2` |
-| `CollabModeHandOff` | `hand_off.py` | `relay_distributed@2` |
+| `CollabModeHandOff` | `hand_off.py` | `relay_distributed@3` |
 | `CollabModeOpen` | `open_discuss.py` | `open_discuss@1` |
 
 The public wire remains
@@ -48,6 +48,6 @@ definitions and do not follow later mode-object changes.
   `workflow@2`.
 - [`CollabModeReact`](react.py) maps centralized hand-off to `relay_central@2`.
 - [`CollabModeHandOff`](hand_off.py) maps distributed hand-off to
-  `relay_distributed@2`.
+  `relay_distributed@3`.
 - [`CollabModeOpen`](open_discuss.py) maps public discussion to
   `open_discuss@1`.

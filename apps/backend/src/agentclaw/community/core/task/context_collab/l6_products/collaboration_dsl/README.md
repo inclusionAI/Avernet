@@ -20,7 +20,7 @@ requires a `product_key` as its definition/mode namespace, not an access grant.
 | --- | --- |
 | `CollabModeWorkflow` | `workflow@2` |
 | `CollabModeReact` | `relay_central@2` |
-| `CollabModeHandOff` | `relay_distributed@2` |
+| `CollabModeHandOff` | `relay_distributed@3` |
 | `CollabModeOpen` | `open_discuss@1` |
 
 `bindings` is a complete input document,
@@ -44,12 +44,15 @@ fail before business writes. Adding an operator requires an explicit compiler
 rule and L6 DSL executor registration, not just adding a name to a template.
 
 The four public modes are backed by the existing exact system DSL rows:
-workflow@2, relay_central@2, relay_distributed@2 and open_discuss@1. These rows
+workflow@2, relay_central@2, relay_distributed@3 and open_discuss@1. These rows
 are internal storage, not an in-memory runtime catalog and not a public
 selection concept. Execution still selects an ONLINE database row with exact
 scope/origin/product/key/version/digest and uses the existing runtime
 authorization hook, not a configured product ACL or installer whitelist. A
-standard mode expands its parameters against that row. Existing Profiles freeze
+standard mode expands its parameters against that row. `relay_distributed@3`
+adds the explicit `max_stages` parameter (default 8, range 1..100) for every
+hand-off chain; historical `relay_distributed@2` snapshots remain unchanged.
+Existing Profiles freeze
 their complete resolved definitions; changing or taking a backing row OFFLINE
 does not reinterpret them. Inline custom DSL is compiled and then frozen
 directly. A public `template` selection is no longer the external contract.

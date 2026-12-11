@@ -144,8 +144,12 @@ isolation, assigned-member task/attempt checks and business candidate-scope hook
 Neither DSL nor request bindings can override platform limits or skill names.
 
 The current explicit installer adds workflow@2, relay_central@2 and
-relay_distributed@2 without overwriting their historical @1 rows; open_discuss@1
-is unchanged. Existing Profile/Collet snapshots are not migrated. New definitions
+relay_distributed@3 without overwriting historical rows; open_discuss@1 is
+unchanged. Distributed relay@3 exposes `max_stages` (default 8, 1..100):
+`relay_grant` carries `relay_stage`/`max_relay_stages`, the final hop rejects
+`propose_next`, and the final hop must submit evidence-backed `propose_finish`.
+Historical @2 instances retain their frozen 100-hop compiler limit and do not
+gain the new grant fields. Existing Profile/Collet snapshots are not migrated. New definitions
 must use the current argument names and exact versions from the
 [definition contract](../collaboration_dsl/README.md#static-stages-and-candidate-count).
 

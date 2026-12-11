@@ -4,6 +4,7 @@ import pytest
 
 from agentclaw.community.core.errors import Forbidden
 from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabValidationError as Invalid,
     ContextCollabVersionConflict as Conflict,
 )
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
@@ -186,7 +187,11 @@ async def test_distributed_first_worker_and_next_permission(runtime):
     state = h.storage.read(c.id, h.actor)
     dispatch = next(iter(state.dispatches.values()))
     assert list(dispatch["members"]) == ["bot-a"]
-    assert dispatch["payload"]["relay_grant"]
+    assert dispatch["payload"]["relay_grant"] == {
+        "allowed_selection": ["single", "open"],
+        "relay_stage": 1,
+        "max_relay_stages": 8,
+    }
     assert "custom-plan-next" in dispatch["instruction"]
     await finish(
         h,
@@ -204,6 +209,130 @@ async def test_distributed_first_worker_and_next_permission(runtime):
     await h.dsl.worker.drive(c.id, h.actor)
     assert len(h.storage.read(c.id, h.actor).tasks) == 2
     assert not any(c[0] == "plan" for c in h.host.calls)
+
+
+@pytest.mark.asyncio
+async def test_final_relay_hop_rejects_next_and_accepts_finish(runtime):
+    h = runtime
+    p = await h.facade.create_product_profile(
+        "relay",
+        "",
+        collaboration=options(
+            "relay_distributed", {"max_rollout_num": 1, "max_stages": 1}
+        ),
+    )
+    c = await h.facade.create_product_collet(p.id, "relay")
+    await h.dsl.worker.drive(c.id, h.actor)
+    state = h.storage.read(c.id, h.actor)
+    dispatch = next(iter(state.dispatches.values()))
+    grant = dispatch["payload"]["relay_grant"]
+    assert grant == {
+        "allowed_selection": ["single", "open"],
+        "relay_stage": 1,
+        "max_relay_stages": 1,
+    }
+    with pytest.raises(Invalid, match="relay stage budget exhausted"):
+        await finish(
+            h,
+            c,
+            event="propose_next",
+            body={
+                "mode": "single",
+                "participants": ["bot-b"],
+                "objective": "next goal",
+                "acceptance": ["tested"],
+            },
+            request="forbidden-next",
+        )
+    await finish(
+        h,
+        c,
+        event="propose_finish",
+        body={"evidence_refs": ["artifact-1"]},
+        request="finish",
+    )
+    await finish(h, c, request="final")
+    await h.dsl.worker.drive(c.id, h.actor)
+    state = h.storage.read(c.id, h.actor)
+    assert state.collet["status"] == "SUCCEEDED"
+    assert len(state.tasks) == 1
+
+
+@pytest.mark.asyncio
+async def test_relay_chain_stops_at_second_budgeted_hop(runtime):
+    h = runtime
+    p = await h.facade.create_product_profile(
+        "relay",
+        "",
+        collaboration=options(
+            "relay_distributed", {"max_rollout_num": 1, "max_stages": 2}
+        ),
+    )
+    c = await h.facade.create_product_collet(p.id, "relay")
+    await h.dsl.worker.drive(c.id, h.actor)
+    await finish(
+        h,
+        c,
+        event="propose_next",
+        body={
+            "mode": "single",
+            "participants": ["bot-b"],
+            "objective": "second hop",
+            "acceptance": ["tested"],
+        },
+        request="next",
+    )
+    await finish(h, c, request="first-done")
+    await h.dsl.worker.drive(c.id, h.actor)
+    second = next(
+        d
+        for d in h.storage.read(c.id, h.actor).dispatches.values()
+        if d["payload"]["relay_grant"]["relay_stage"] == 2
+    )
+    assert second["payload"]["relay_grant"]["relay_stage"] == 2
+    assert second["payload"]["relay_grant"]["max_relay_stages"] == 2
+    with pytest.raises(Invalid, match="relay stage budget exhausted"):
+        await finish(
+            h,
+            c,
+            event="propose_next",
+            body={
+                "mode": "single",
+                "participants": ["bot-a"],
+                "objective": "third hop",
+                "acceptance": ["not allowed"],
+            },
+            request="forbidden-third",
+        )
+    await finish(
+        h,
+        c,
+        event="propose_finish",
+        body={"evidence_refs": ["artifact-1"]},
+        request="finish",
+    )
+    await finish(h, c, request="second-done")
+    await h.dsl.worker.drive(c.id, h.actor)
+    state = h.storage.read(c.id, h.actor)
+    assert state.collet["status"] == "SUCCEEDED"
+    assert len(state.tasks) == 2
+
+
+@pytest.mark.asyncio
+async def test_final_relay_hop_without_finish_fails_closed(runtime):
+    h = runtime
+    p = await h.facade.create_product_profile(
+        "relay",
+        "",
+        collaboration=options(
+            "relay_distributed", {"max_rollout_num": 1, "max_stages": 1}
+        ),
+    )
+    c = await h.facade.create_product_collet(p.id, "relay")
+    await h.dsl.worker.drive(c.id, h.actor)
+    await finish(h, c, request="done-without-finish")
+    await h.dsl.worker.drive(c.id, h.actor)
+    assert h.storage.read(c.id, h.actor).collet["status"] == "FAILED"
 
 
 @pytest.mark.asyncio
