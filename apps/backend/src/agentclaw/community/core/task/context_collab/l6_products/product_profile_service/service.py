@@ -71,7 +71,15 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     compile_configuration,
     validate_configuration,
     default_composition,
+    plan_bot_composition,
     multi_policy,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_policy import (
+    ParallelBestOf,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.plan_bot import (
+    PLAN_SELECTION_REF,
+    ProductPlanBot,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.ports import (
     ProductProfileRepository,
@@ -124,6 +132,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
         activity: ProductInteractionActivity | None = None,
         collaboration_runtime: DslProductRuntime | None = None,
         platform_auto=None,
+        planner: ProductPlanBot | None = None,
     ) -> None:
         self._collaboration = collaboration_runtime
         self._platform_auto = platform_auto
@@ -135,7 +144,20 @@ class ProductProfileService(ProductProfileServiceProtocol):
         self._multi_rollout = multi_rollout
         self._candidate_skills = candidate_skills
         self._activity = activity
+        self._planner = planner
         self._engine = RolloutEngine(repository, execution, authorization)
+
+    async def _composition(self):
+        """Select the product-owned composition from current task configuration."""
+
+        launch = (
+            await asyncio.to_thread(self._planner.configuration)
+            if self._planner is not None
+            else None
+        )
+        if launch is None:
+            return default_composition(), None
+        return plan_bot_composition(launch.rollouts, launch.max_concurrency), launch
 
     async def create_product_profile(
         self,
@@ -194,7 +216,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 operation_id,
                 step,
             )
-            composition = default_composition()
+            composition, _ = await self._composition()
             specs, execution_policy = await asyncio.to_thread(
                 compile_configuration, composition, stages
             )
@@ -323,7 +345,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
                     step,
                 )
                 specs, execution_policy = await asyncio.to_thread(
-                    compile_configuration, default_composition(), stages
+                    compile_configuration, (await self._composition())[0], stages
                 )
                 logger.info(
                     "CONTEXT_COLLAB， product_profile.update.step.complete operation_id=%s profile_id=%d step=%s stage_count=%d execution_ref=%s acceptance_ref=%s",
@@ -341,10 +363,11 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 profile.id,
                 step,
             )
+            composition, _ = await self._composition()
             record = await asyncio.to_thread(
                 self._repository.update_profile,
                 profile.id,
-                default_composition(),
+                composition,
                 context,
                 name=name,
                 description=description,
@@ -485,7 +508,40 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 profile.id,
                 step,
             )
+            plan_contents = None
+            policy = multi_policy(profile.composition)
+            if (
+                policy is not None
+                and isinstance(policy.strategy, ParallelBestOf)
+                and policy.strategy.selection_ref == PLAN_SELECTION_REF
+            ):
+                step = "plan-bot-expansion"
+                logger.info(
+                    "CONTEXT_COLLAB， product_collet.create.step.start operation_id=%s profile_id=%d step=%s rollouts=%d",
+                    operation_id,
+                    profile.id,
+                    step,
+                    policy.strategy.samples,
+                )
+                if self._planner is None:
+                    raise Invalid("plan Bot planning capability is not installed")
+                if not getattr(self._repository, "supports_multi_rollout", False):
+                    raise Invalid(
+                        "plan-Bot fan-out requires a MultiRollout-capable repository"
+                    )
+                plan_contents = await self._planner.expand(
+                    content, policy.strategy.samples, context
+                )
+                logger.info(
+                    "CONTEXT_COLLAB， product_collet.create.step.complete operation_id=%s profile_id=%d step=%s plan_count=%d",
+                    operation_id,
+                    profile.id,
+                    step,
+                    len(plan_contents),
+                )
             kwargs = {"multi_setup": setup} if setup else {}
+            if plan_contents is not None:
+                kwargs["plan_contents"] = plan_contents
             step = "repository-persistence"
             logger.info(
                 "CONTEXT_COLLAB， product_collet.create.step.start operation_id=%s profile_id=%d step=%s",

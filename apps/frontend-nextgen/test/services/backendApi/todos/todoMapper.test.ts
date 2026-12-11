@@ -149,6 +149,9 @@ describe('mapTodoProgressDto contract', () => {
       currentStageCode: 'analyze',
       rolloutRevision: 3,
       stopped: false,
+      rollouts: [],
+      focusRolloutId: undefined,
+      selectedRolloutId: undefined,
       stages: [
         expect.objectContaining({
           code: 'analyze',
@@ -167,6 +170,49 @@ describe('mapTodoProgressDto contract', () => {
         }),
       ],
     });
+  });
+
+  it('映射多方案 Rollout 摘要并保留焦点/选中状态', () => {
+    const progress = mapTodoProgressDto({
+      todo_id: 'todo-1',
+      status: 'in_progress',
+      runtime_kind: 'product_collet',
+      runtime_unavailable: false,
+      rollouts: [
+        {
+          rollout_id: 11,
+          ordinal: 1,
+          title: '页面优先',
+          status: 'completed',
+          is_focus: false,
+          is_winner: true,
+          selected: true,
+          plan_digest: 'a'.repeat(64),
+          outputs: [{ artifact_id: 'art-1', kind: 'text', name: '方案说明', summary: '完成' }],
+        },
+        {
+          rollout_id: 12,
+          ordinal: 2,
+          title: '接口优先',
+          status: 'in_progress',
+          is_focus: true,
+          is_winner: false,
+          selected: false,
+        },
+      ],
+      focus_rollout_id: 12,
+      selected_rollout_id: 11,
+      stages: [],
+    });
+
+    expect(progress.rollouts?.map((rollout) => [rollout.rolloutId, rollout.title])).toEqual([
+      [11, '页面优先'],
+      [12, '接口优先'],
+    ]);
+    expect(progress.rollouts?.[0].isWinner).toBe(true);
+    expect(progress.rollouts?.[0].outputs[0].name).toBe('方案说明');
+    expect(progress.focusRolloutId).toBe(12);
+    expect(progress.selectedRolloutId).toBe(11);
   });
 
   it('未知阶段状态直接失败，不默认为未开始', () => {
