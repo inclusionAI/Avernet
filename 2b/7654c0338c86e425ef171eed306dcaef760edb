@@ -1,0 +1,19 @@
+submodules/avernet
+  s_f0451d9bcb457b::t_cd982da722b1ff 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "2b7654c0338c86e425ef171eed306dcaef760edb",
+  "prompts": {},
+  "sessions": {
+    "s_f0451d9bcb457b": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "f3235de3-d83f-4f3a-843a-b138274c25b2",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}
