@@ -77,6 +77,13 @@ impl BcsServer {
         ));
         let control_plane_repo: Arc<dyn BotControlPlaneRepoPort> = bot_repo.clone();
         let bot_metrics_snapshot: Arc<dyn BotMetricsSnapshotPort> = bot_repo.clone();
+        let chat_a2a_gray_policy: Arc<dyn bcs_service_api::ChatA2aGrayPolicyPort> =
+            Arc::new(bcs_message_flow::CacheChatA2aGrayPolicy::new(
+                &config.chat_a2a_gray,
+                cache_plugin.clone(),
+                &cache_key_prefix,
+                &crate::env::resolve_env(),
+            ));
         let bot_core_arc=super::a2a_wiring::build_bot_core(
             bot_repo.clone(),&provider_repos,db_plugin.clone(),db_flavor,&config,outbound_url_guard.clone(),
             card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>));
@@ -531,6 +538,11 @@ impl BcsServer {
             run_channels: run_channels.clone(),
         });
         let metrics = crate::metrics::MetricsRuntime::install(&config)?;
+        let chat_a2a_gray_admin: Arc<dyn bcs_service_api::ChatA2aGrayAdminService> =
+            Arc::new(bcs_message_flow::ChatA2aGrayAdmin::new(
+                chat_a2a_gray_policy.clone(),
+                config.chat_a2a_gray.operator_staff_nos.clone(),
+            ));
         let a2a_chat_impl = Arc::new(
             A2aChat::new_with_run_ports(
                 bot_delivery.clone(),
@@ -908,6 +920,7 @@ impl BcsServer {
             fuse_client,
             provider_credentials: provider_repos.provider_credentials.clone(),
             provider_stream_gray_list,
+            chat_a2a_gray_admin: Some(chat_a2a_gray_admin),
             channel_http_ingress: channel_runtime.http_ingress.clone(),
             group_metrics_snapshot,
             group_session_metrics_snapshot,
