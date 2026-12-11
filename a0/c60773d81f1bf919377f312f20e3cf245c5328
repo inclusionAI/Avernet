@@ -1,0 +1,97 @@
+apps/backend/docs/openapi-v1/engine-surface.md
+  s_3ccccd82de1328::t_65f19f458dbabc 725
+  s_3ccccd82de1328::t_509f4985cc66ae 723-724,726-728
+apps/backend/tests/community/core/task/task_runner/integration/test_open_api_bot_adapter.py
+  s_3ccccd82de1328::t_956cafe7134ccf 33-59
+apps/backend/docs/openapi-v1/engine-surface.zh-CN.md
+  s_3ccccd82de1328::t_65f19f458dbabc 555
+  s_3ccccd82de1328::t_509f4985cc66ae 556-557
+apps/backend/tests/community/adapters/http/openapi_v1/routines/test_routine_detail_errors.py
+  s_3ccccd82de1328::t_4323824b871ef3 4,34-47
+  s_3ccccd82de1328::t_65f19f458dbabc 25-27
+  s_3ccccd82de1328::t_ddc77a3d164c13 1-3,5-22,24,30-31,33
+  s_3ccccd82de1328::t_b33fb3d6fe15d5 23,28-29,32
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/routines/converter.py
+  s_3ccccd82de1328::t_509f4985cc66ae 121-123
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/routines/router.py
+  s_3ccccd82de1328::t_4767d49b08d249 190
+apps/backend/tests/community/adapters/http/openapi_v1/routines/test_routine_trigger_receipt.py
+  s_3ccccd82de1328::t_c9066d4dad1b34 1-21
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/routines/relay.py
+  s_3ccccd82de1328::t_65f19f458dbabc 3,54-64,80
+  s_3ccccd82de1328::t_aed73f16b35698 11,81
+apps/backend/src/agentclaw/community/core/task/task_runner/client/open_api_bot_adapter.py
+  s_3ccccd82de1328::t_71c3a492cb23b3 269-276
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a0c60773d81f1bf919377f312f20e3cf245c5328",
+  "prompts": {},
+  "sessions": {
+    "s_3ccccd82de1328": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a241ba-03d9-7db0-b9bd-e6883b77073d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_063d373a98ab54": 18,
+    "t_20fd709a23539d": 18,
+    "t_22dffb6a6f1663": 18,
+    "t_28ac188adf8365": 18,
+    "t_2d4967be9a67f3": 18,
+    "t_2e47fc65590575": 18,
+    "t_30d51999c293e9": 18,
+    "t_34d7650e690a18": 18,
+    "t_377af42bb05b76": 18,
+    "t_37a2a503f07227": 18,
+    "t_4323824b871ef3": 20,
+    "t_4767d49b08d249": 20,
+    "t_4a129763020bd2": 18,
+    "t_4aba1e083a1f4e": 18,
+    "t_4e9f33045a288f": 18,
+    "t_4fd4c1f4ceec1e": 18,
+    "t_509f4985cc66ae": 20,
+    "t_5718415e005554": 18,
+    "t_613a8187f8f891": 18,
+    "t_629376990df3e9": 18,
+    "t_64023d5fbfd17e": 18,
+    "t_65f19f458dbabc": 20,
+    "t_66a27e6b375e55": 18,
+    "t_688e71180ab015": 18,
+    "t_71c3a492cb23b3": 20,
+    "t_7656e35eeeb6f2": 18,
+    "t_7d6d5c687e69cc": 18,
+    "t_7df919313ca222": 18,
+    "t_82062d778cd5d1": 18,
+    "t_8805e17cb536c1": 18,
+    "t_8e5a3a7a12ba2e": 18,
+    "t_956cafe7134ccf": 20,
+    "t_95c3e7a08748e0": 18,
+    "t_96cb224d3207b0": 18,
+    "t_99c27d4a307126": 18,
+    "t_9b08aafbc59abf": 18,
+    "t_a80e9febdf2cdf": 18,
+    "t_a85ba6ea21e955": 18,
+    "t_aed73f16b35698": 20,
+    "t_b10e84db3dd90f": 18,
+    "t_b33fb3d6fe15d5": 20,
+    "t_c9066d4dad1b34": 20,
+    "t_cc133f5bd70fa9": 18,
+    "t_d21c07cecbc98d": 18,
+    "t_d3ccd088829ae6": 18,
+    "t_d767aad0a342d1": 18,
+    "t_dcde87bcb5c026": 18,
+    "t_ddc77a3d164c13": 20,
+    "t_df5ada543ea443": 18,
+    "t_e6648d8f25b53c": 18,
+    "t_ea042af4d1e053": 18,
+    "t_f6bad8de217f2a": 18,
+    "t_f6df613625021c": 18,
+    "t_f98c5445f75e6d": 18
+  }
+}

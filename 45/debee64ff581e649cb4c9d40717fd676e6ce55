@@ -1,0 +1,169 @@
+apps/backend/tests/community/core/service_bot/test_file_count_runtime.py
+  s_7562e9ab6f728d::t_52944aa0fb2bf7 146-196
+  s_7562e9ab6f728d::t_05fc2630db3466 76-77,80-81,92-93,103
+apps/backend/src/agentclaw/community/core/service_bot/services/file_count_service.py
+  s_7562e9ab6f728d::t_a230722d50f4db 8-12,16,24,27,38-39,44-46,52-53,101-118
+  s_7562e9ab6f728d::t_cae7a17f7293f3 33,61
+  s_7562e9ab6f728d::t_4c82a3feab7aff 51
+engine/adapter/src/engine/community/core/file/models.py
+  s_7562e9ab6f728d::t_790c07f6eb56d4 20-22
+engine/adapter/src/engine/community/core/file/count_protocol.py
+  s_7562e9ab6f728d::t_790c07f6eb56d4 9-11,15-16
+  s_7562e9ab6f728d::t_4d3a71a86586b6 5
+apps/backend/tests/community/core/service_bot/test_file_count_engine_contract.py
+  s_7562e9ab6f728d::t_05fc2630db3466 55,65,71
+  s_7562e9ab6f728d::t_3764fdacf81a9f 225
+  s_7562e9ab6f728d::t_67a3f8d1eb0e21 226
+  s_7562e9ab6f728d::t_25915f05bf7ef4 52,54,56-57,69-70,72-74,103-105,171-202,205-206,210-213,216-219,234-235,238-239
+  s_7562e9ab6f728d::t_6f2a4f2d449af2 203-204,207-209,214-215,220-224,227-233,236-237,240-244
+apps/backend/tests/community/endpoints/test_file_count.py
+  s_7562e9ab6f728d::t_8fb2359fbe9b5a 41-59
+  s_7562e9ab6f728d::t_cae7a17f7293f3 2-4
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  s_7562e9ab6f728d::t_3c945be2be4dcd 527-534
+  s_7562e9ab6f728d::t_bfe89aba840d8a 511-526
+engine/adapter/src/engine/community/plugins/tests/test_effective_file_count.py
+  s_7562e9ab6f728d::t_e166250513de2d 55-66
+  s_7562e9ab6f728d::t_c7bce3a6637533 1-54
+apps/backend/specs/service-bot-file-count/004-frontend-api.md
+  s_7562e9ab6f728d::t_ab934a6976ddaf 15,111-112,148-170
+  s_7562e9ab6f728d::t_2c3ec9de4ba17d 104
+  s_7562e9ab6f728d::t_5f73e448794886 46-48
+  s_7562e9ab6f728d::t_f49ac0713bdb03 105-110,113-147
+  s_7562e9ab6f728d::t_ff9a285d233c64 70-72,82-84,94-95,100
+apps/backend/tests/community/core/service_bot/test_effective_file_count.py
+  s_7562e9ab6f728d::t_05fc2630db3466 15,40
+  s_7562e9ab6f728d::t_3c025f538ee04a 94-140
+  s_7562e9ab6f728d::t_7d50332d3b3f59 1-14,16-39,41-93
+apps/backend/tests/community/api/test_file_count_router.py
+  s_7562e9ab6f728d::t_9e85d337b28758 35-50
+  s_7562e9ab6f728d::t_05fc2630db3466 51-67
+engine/adapter/src/engine/community/plugins/tests/test_file_count_deadline.py
+  s_7562e9ab6f728d::t_4c82a3feab7aff 1-55,82,99,109
+  s_7562e9ab6f728d::t_1dc381ba8fb8c0 73,79,81,98,103,105-106,108,120,125,167,169-170,176-177,196,201,207-208,210,212-247
+  s_7562e9ab6f728d::t_58fdba5e244dd9 56-72,74-78,80,83-97,100-102,104,107,110-119,121-124,126-166,168,171-175,178-195,197-200,202-206,209,211
+apps/backend/src/agentclaw/community/di/modules/service_bot_module.py
+  s_7562e9ab6f728d::t_a230722d50f4db 278
+apps/backend/src/agentclaw/community/kernel/file_count.py
+  s_7562e9ab6f728d::t_4c82a3feab7aff 3,15-20
+  s_7562e9ab6f728d::t_a230722d50f4db 14,21-32
+apps/backend/src/agentclaw/community/plugins/community/file_count_runtime.py
+  s_7562e9ab6f728d::t_6477a8dc460313 7,38,58,64-66,68
+  s_7562e9ab6f728d::t_4c82a3feab7aff 16,60,62-63,70,75,82,92,100,113-119,127-128
+  s_7562e9ab6f728d::t_cae7a17f7293f3 69,71-72,83-88,91,97-99,120-126,136,141
+engine/adapter/src/engine/community/api/file/schemas.py
+  s_7562e9ab6f728d::t_18ac0d6b47cac3 4-8,34-45,47-54
+  s_7562e9ab6f728d::t_790c07f6eb56d4 46
+engine/adapter/src/engine/community/config.py
+  s_7562e9ab6f728d::t_4d3a71a86586b6 580-601
+apps/backend/tests/community/factories/file_count.py
+  s_7562e9ab6f728d::t_3a1f6b93065d1b 26-37,40-51,53-59
+  s_7562e9ab6f728d::t_05fc2630db3466 10-11,22,38-39,52
+engine/adapter/src/engine/community/plugins/file_count.py
+  s_7562e9ab6f728d::t_fcd689bb2eaac0 79,177
+  s_7562e9ab6f728d::t_254eea1f8043ad 25-29,38-48,52-54,56-57,67-74,94-96,132,145-146,148-149,163,183,185-191
+  s_7562e9ab6f728d::t_790c07f6eb56d4 7,11,14-17,80,82-83,91-93,97,99-131,133-135,140,142-144,147,150-162,165-168,172-173,175,179
+  s_7562e9ab6f728d::t_1dc381ba8fb8c0 55,58-66,136-139,141,164,184
+apps/backend/tests/community/contracts/test_file_count_runtime.py
+  s_7562e9ab6f728d::t_a230722d50f4db 70
+  s_7562e9ab6f728d::t_f49ac0713bdb03 175-176
+  s_7562e9ab6f728d::t_05fc2630db3466 16-17,31,109-110,184
+  s_7562e9ab6f728d::t_9e85d337b28758 164-174,177-183,185-198
+engine/adapter/src/engine/community/plugins/local_file_count.py
+  s_7562e9ab6f728d::t_4d3a71a86586b6 6,10,13,18-19,21
+  s_7562e9ab6f728d::t_790c07f6eb56d4 15-17,20
+apps/backend/src/agentclaw/community/plugin_api/file_count_runtime.py
+  s_7562e9ab6f728d::t_a230722d50f4db 3,12
+engine/adapter/src/engine/community/api/file/router.py
+  s_7562e9ab6f728d::t_6da2216e1a40b0 73
+  s_7562e9ab6f728d::t_790c07f6eb56d4 42,52-54,75,78-79,89,99-101
+  s_7562e9ab6f728d::t_91b54c87435595 17-19,24,33-34,55-56,63-72,74,76-77,88,90-91,98,102-103
+  s_7562e9ab6f728d::t_031e491fe19777 35,57-62
+  s_7562e9ab6f728d::t_b63dec743c82a8 15
+engine/adapter/docs/file-count-contract.md
+  s_7562e9ab6f728d::t_43e2c2bd8c9383 86-90,92-95,97-98,100-119,121-135,139-140
+  s_7562e9ab6f728d::t_1dc381ba8fb8c0 38-47,56-59
+  s_7562e9ab6f728d::t_e638e6628b66b4 62-65
+  s_7562e9ab6f728d::t_681f2c264d4849 3,9,11,34-37,48-55,60-61,66-70,74,77,91,96,99,120,136-138
+engine/adapter/src/engine/community/plugins/file_count_worker.py
+  s_7562e9ab6f728d::t_e41f6ddcaee259 62,74-75,89,99,139-140,143-144,150-151,153-154,158-159,169-170,175,177,180,184-185,187-188,198-210,214,249,253-254,270-271,273-276,279-289
+  s_7562e9ab6f728d::t_f3936bb36e593f 241-244
+  s_7562e9ab6f728d::t_6da2216e1a40b0 141,234-240
+  s_7562e9ab6f728d::t_031e491fe19777 152
+  s_7562e9ab6f728d::t_fe2dbca6e17389 10,14,18-48,142,215,297-304
+apps/backend/src/agentclaw/community/adapters/http/service_bot/router_file_count.py
+  s_7562e9ab6f728d::t_4c82a3feab7aff 29,31
+  s_7562e9ab6f728d::t_a230722d50f4db 2,28
+engine/adapter/src/engine/community/plugins/tests/test_file_count.py
+  s_7562e9ab6f728d::t_4d3a71a86586b6 272-273
+  s_7562e9ab6f728d::t_6da2216e1a40b0 141-142,157-163
+  s_7562e9ab6f728d::t_1dc381ba8fb8c0 388-389
+  s_7562e9ab6f728d::t_ff9c436712341b 170-172,356-358
+engine/adapter/src/engine/community/api/tests/test_shared_file_count.py
+  s_7562e9ab6f728d::t_099ad8f5aed08f 175-186,188-194,196-215,217-230,309,315-316
+  s_7562e9ab6f728d::t_6da2216e1a40b0 258,267
+  s_7562e9ab6f728d::t_cae7a17f7293f3 187,195,216,231-257,259-266,268-274,279,286,314
+  s_7562e9ab6f728d::t_d8cbf3f2dad656 275-278,280-285,287-308,310-313,317-323
+engine/adapter/src/engine/community/kernel/file_count.py
+  s_7562e9ab6f728d::t_4d3a71a86586b6 4-5,30-68
+  s_7562e9ab6f728d::t_e6b6c580423a6d 69-79
+engine/adapter/src/engine/community/manager.py
+  s_7562e9ab6f728d::t_4d3a71a86586b6 379,383
+engine/adapter/src/engine/community/plugins/tests/test_file_count_symlinks.py
+  s_7562e9ab6f728d::t_03342b333c8b4c 191,195,198,206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "45debee64ff581e649cb4c9d40717fd676e6ce55",
+  "prompts": {},
+  "sessions": {
+    "s_7562e9ab6f728d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25099-9350-75f2-bf96-d0bafda3feff",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_031e491fe19777": 4,
+    "t_05fc2630db3466": 4,
+    "t_1dc381ba8fb8c0": 4,
+    "t_254eea1f8043ad": 4,
+    "t_2a9b944929fcb0": 4,
+    "t_2c3ec9de4ba17d": 4,
+    "t_361086d0351485": 5,
+    "t_3764fdacf81a9f": 4,
+    "t_3c025f538ee04a": 4,
+    "t_3c945be2be4dcd": 4,
+    "t_3ce8bbd96fb754": 8,
+    "t_3f7c3dd89cee76": 4,
+    "t_4c82a3feab7aff": 4,
+    "t_4d3a71a86586b6": 4,
+    "t_4f7917c7dae385": 4,
+    "t_52944aa0fb2bf7": 4,
+    "t_5f73e448794886": 4,
+    "t_67a3f8d1eb0e21": 4,
+    "t_681f2c264d4849": 4,
+    "t_6da2216e1a40b0": 4,
+    "t_7337c005cf73a8": 4,
+    "t_790c07f6eb56d4": 4,
+    "t_7d50332d3b3f59": 4,
+    "t_95bbb8fb1281dd": 5,
+    "t_9e85d337b28758": 4,
+    "t_a230722d50f4db": 4,
+    "t_aa441d66b2a9e3": 5,
+    "t_ab934a6976ddaf": 4,
+    "t_af47fd2087e01b": 4,
+    "t_cae7a17f7293f3": 4,
+    "t_dfe14f9a48e456": 4,
+    "t_e166250513de2d": 4,
+    "t_e638e6628b66b4": 8,
+    "t_f3936bb36e593f": 4,
+    "t_f49ac0713bdb03": 4,
+    "t_f90ef46bafd5ba": 4,
+    "t_ff9a285d233c64": 4
+  }
+}

@@ -1,0 +1,16 @@
+apps/bcs-internal/Cargo.lock
+  h_8cf115709f234f 583-584,2045-2071,2764
+apps/bcs-internal/tests/support/v1_cookie_fixture.rs
+  h_8cf115709f234f 490
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "feed8929077cb10c29038b9a01b04414730a4029",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}
