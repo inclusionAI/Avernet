@@ -16,15 +16,19 @@ pub(super) fn build_card_management(
     policy: Arc<bcs_service_api::types::catalog_labels::CatalogLabelPolicy>,
     guard: OutboundUrlGuard, grpc: Option<&bcs_a2a_http::grpc_mesh::GrpcMeshConfig>,
     catalog_changes: Option<Arc<dyn bcs_service_api::port::CatalogChangePort>>,
+    bcs_interfaces: &crate::config::A2aCardBcsInterfacesConfig,
 ) -> crate::Result<(
     Arc<dyn A2aBotManagementService>,
     Arc<dyn bcs_service_api::core::a2a_bot::A2aBotCoreService>,
     Arc<dyn A2aBotRepoPort>,
 )> {
+    // One policy instance for every Card write path: registration and the Card Core.
+    let bcs_interfaces = bcs_interfaces.policy().map_err(crate::BcsError::InvalidConfig)?;
     let cards = Arc::new(DbA2aBotStore::new(db, crate::env::resolve_env(), flavor).with_registry(&registry_repo));
     let registration = Arc::new(bcs_bot::core::a2a_provider_registration::A2aProviderRegistrationCore::new(providers.clone(), bots.clone())
-        .with_catalog_changes(catalog_changes.clone()));
-    let core = Arc::new(A2aBotCore::new(cards.clone(), bots).with_catalog_changes(catalog_changes));
+        .with_catalog_changes(catalog_changes.clone()).with_bcs_interfaces(bcs_interfaces.clone()));
+    let core = Arc::new(A2aBotCore::new(cards.clone(), bots).with_catalog_changes(catalog_changes)
+        .with_bcs_interfaces(bcs_interfaces));
     let mut fetcher = HttpA2aCardFetcher::new(guard, vec![bcs_a2a_http::tools::EXTENSION.into(),
         bcs_a2a_http::tools::EXTENSION_V2.into(),
         bcs_a2a_http::delivery::DEDUP_EXTENSION.into(),bcs_a2a_http::structured_exec::EXTENSION.into()]);

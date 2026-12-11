@@ -466,6 +466,29 @@ client_secret_secret = "bcs-api-github-client-secret"
 # kid = "kid-2026-01"
 # public_pem = "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"
 
+# =============================================================================
+# BCS interfaces in A2A AgentCards
+# (specs/2026-12-10-a2a-bcs-published-interface/spec.md)
+# Set per environment only, in bcs-config-{env}.toml: an env file's arrays
+# replace the base file's arrays. Absent or empty = Cards are left unchanged.
+# Each `active` entry is prepended to every Card in this order; `previous`
+# entries are stripped and never added. `{bot_id}` may appear once, in the
+# path only. Invalid entries refuse STARTUP. Stored Cards are rewritten only
+# by POST /admin/a2a/card-bcs-interfaces:reconcile (Human only).
+# Launch gate: enable only once BCS clients skip BCS's own interfaces.
+# =============================================================================
+#
+# [[a2a_card_bcs_interfaces.active]]
+# url = "https://bcs.example.com/bcs/a2a/agents/{bot_id}"
+# protocol_binding = "JSONRPC"
+# protocol_version = "1.0"
+# # tenant = "{bot_id}"   # omit for the JSONRPC gateway; gRPC may need it
+#
+# [[a2a_card_bcs_interfaces.previous]]
+# url = "https://old-bcs.example.com/a2a/{bot_id}"
+# protocol_binding = "JSONRPC"
+# protocol_version = "1.0"
+
 [bcsfuse]
 # Switch registration and discovery together: v1 workers / v2 Cards.
 api_version = "v1"

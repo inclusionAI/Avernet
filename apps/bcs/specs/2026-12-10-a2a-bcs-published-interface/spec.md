@@ -1,6 +1,6 @@
 # AgentCard 注册时自动加入 BCS 自身的 A2A 地址
 
-- 状态：已评审，待实施。启用配置依赖后续单独实现的"BCS 作为客户端时跳过自身地址"（§7.4）。
+- 状态：已实施（公开仓库，2026-12-11）；宿主侧验证（T8）未做。启用配置依赖后续单独实现的"BCS 作为客户端时跳过自身地址"（§7.4）。
 - 日期：2026-12-10。
 - 归属：`apps/bcs`。涉及 `bcs-domain`、`bcs-service-api`、`bcs-bot`、`bcs-bot-store`、`bcs-app-a2a-bot`、`bcs-http` 和 `bootstrap/bcs`；
   需要独立组装 A2A Core 的宿主同步注入（见 §9）。
@@ -198,7 +198,7 @@ impl BcsInterfacePolicy {
 
 1. 读取 `supportedInterfaces`。它缺失或不是数组时返回 `InvalidCard`；注册校验已经保证它是非空数组。
 2. 删除 `is_bcs_url` 为真的项。
-3. 如果配置了 `active` 而剩下的项为空，返回 `InvalidCard`，字段 `agent_card.supportedInterfaces`，原因 `BUSINESS_INTERFACE_REQUIRED`。
+3. 如果剩下的项为空，并且配置了 `active` 或者本次剥离了 BCS 地址（只配置 `previous` 时也一样），返回 `InvalidCard`，字段 `agent_card.supportedInterfaces`，原因 `BUSINESS_INTERFACE_REQUIRED`。
 4. 按配置顺序，把展开后的 `active` 插到最前面。
 5. 功能关闭时（两项都为空）原样返回。
 
@@ -285,7 +285,7 @@ POST /admin/a2a/card-bcs-interfaces:reconcile
 
 - **契约**：
   - 应用层 `A2aBotManagementService::reconcile_card_bcs_interfaces(after, limit)`。
-  - Core `A2aBotCoreService::reconcile_bcs_interfaces(bot_uuid)`，返回 Rewritten / Unchanged / Conflict / Failed 之一。
+  - Core `A2aBotCoreService::card_page(after, limit)` 读一页；`A2aBotCoreService::reconcile_bcs_interfaces(record)` 处理这一页里的一条记录，直接使用页里读到的记录，不再重读。返回 Rewritten / Unchanged / Conflict / Failed 之一；绑定失效记为 Failed（`BINDING_UNAVAILABLE`）。
   - Repo `A2aBotRepoPort::cards_page(after, limit)`：与 `refreshable` 相同，只是不要求 `agent_card_url` 非空。
 - **单条处理**：
   - 规范化结果与库里不同：调用 `commit_card(record, revision)`。revision 加一，由 Core 现有的提交通知推送 BCSFuse。
@@ -332,7 +332,7 @@ POST /admin/a2a/card-bcs-interfaces:reconcile
 - **数据库**：不改表结构，不加迁移。`agent_card` 的内容多出 BCS 接口；`bot_info` 投影只从 name / description / skills 等字段派生，不受影响。
 - **service-api**：`bcs-service-api` 从 `10.0.0` 升到 `10.1.0`，全部为新增，新增的 trait 方法都带默认实现：
   - `A2aBotRepoPort::cards_page`；
-  - `A2aBotCoreService::{normalize_card, reconcile_bcs_interfaces}`；
+  - `A2aBotCoreService::{normalize_card, card_page, reconcile_bcs_interfaces}`；
   - `A2aBotManagementService::reconcile_card_bcs_interfaces`；
   - 以及对应的结果类型。
 - **对外可见的变化**：
