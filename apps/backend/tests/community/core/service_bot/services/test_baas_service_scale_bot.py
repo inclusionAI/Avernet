@@ -180,16 +180,49 @@ class TestBaasServiceScaleBot:
                     "bot_uuid": "BOT-1",
                     "publish_id": 9,
                     "target_count": 3,
-                    "sessionKey": "sess-key-plain-1",
-                    "session_key": "sess-key-plain-2",
-                    "session_id": "sess-id-plain-3",
-                    "config_key": "cfg-key-plain-4",
+                    "request_id": "req-log-1",
+                    "status": "SCALING",
+                    "devices": [{"device_uuid": "DEV-1"}, {"device_uuid": "DEV-2"}],
                     "access_token": "tok-resp-secret-val",
                     "authorization": "Bearer auth-resp-val",
                     "cookie": "sid=cook-resp-val",
                     "password": "pwd-resp-val",
                     "credential": "cred-resp-val",
                     "session_token": "stok-resp-val",
+                    "bot": {
+                        "bot_uuid": "BOT-1",
+                        "extra_config": {
+                            "after_create_cmd_hook": "echo internal-hook-secret",
+                            "outbound_rules": {
+                                "header_rules": [
+                                    {
+                                        "domains": ["model.example.test"],
+                                        "action": "set",
+                                        "header_name": "Authorization",
+                                        "value": "Bearer live-model-placeholder",
+                                    },
+                                    {
+                                        "domains": ["langfuse.example.test"],
+                                        "action": "replace",
+                                        "header_name": "Authorization",
+                                        "value": "Basic bGFuZ2Z1c2UtcGxhY2Vob2xkZXI=",
+                                    },
+                                    {
+                                        "domains": ["aix.example.test"],
+                                        "action": "set",
+                                        "header_name": "X-Internal-Token",
+                                        "value": "aix-internal-placeholder",
+                                    },
+                                    {
+                                        "domains": ["cookie.example.test"],
+                                        "action": "set",
+                                        "header_name": "Cookie",
+                                        "value": "sid=header-cookie-placeholder",
+                                    },
+                                ]
+                            },
+                        },
+                    },
                 }
             ),
         )
@@ -204,32 +237,55 @@ class TestBaasServiceScaleBot:
                 config={
                     "deploy_config": {
                         "docker_image": "registry/arca:v2",
+                        "sessionKey": "sess-key-plain-1",
+                        "session_key": "sess-key-plain-2",
+                        "session_id": "sess-id-plain-3",
                         "config_key": "deploy-cfg-key-plain",
                         "idempotency_key": "idem-key-plain-5",
                         "api_secret": "sec-cfg-secret-val",
                         "api_key": "akey-cfg-secret-val",
+                        "outbound_rules": {
+                            "header_rules": [
+                                {
+                                    "header_name": "Authorization",
+                                    "value": "Bearer cfg-outbound-placeholder",
+                                }
+                            ]
+                        },
                     }
                 },
             )
 
         assert "baas.scale_bot.request" in caplog.text
         assert "baas.scale_bot.succeeded" in caplog.text
+        assert "response_summary=" in caplog.text
+        assert "'device_count': 2" in caplog.text
         assert "req-log-1" in caplog.text
+        assert "BOT-1" in caplog.text
+        assert "baas_publish_id=9" in caplog.text
         assert "registry/arca:v2" in caplog.text
         assert "elapsed_ms=" in caplog.text
         assert "[REDACTED]" in caplog.text
-        # Non-sensitive diagnostic identifiers must stay readable in logs.
+        # Non-sensitive diagnostic identifiers in request config must stay readable.
         for preserved in (
             "sess-key-plain-1",
             "sess-key-plain-2",
             "sess-id-plain-3",
-            "cfg-key-plain-4",
             "deploy-cfg-key-plain",
             "idem-key-plain-5",
         ):
             assert preserved in caplog.text
-        # Real credential values must never appear in logs.
-        for secret in (
+        # Nested SecBaaS bot config and all credential values must never appear in logs.
+        for forbidden in (
+            "extra_config",
+            "header_rules",
+            "after_create_cmd_hook",
+            "internal-hook-secret",
+            "live-model-placeholder",
+            "bGFuZ2Z1c2UtcGxhY2Vob2xkZXI=",
+            "aix-internal-placeholder",
+            "header-cookie-placeholder",
+            "cfg-outbound-placeholder",
             "tok-resp-secret-val",
             "auth-resp-val",
             "cook-resp-val",
@@ -239,7 +295,7 @@ class TestBaasServiceScaleBot:
             "sec-cfg-secret-val",
             "akey-cfg-secret-val",
         ):
-            assert secret not in caplog.text
+            assert forbidden not in caplog.text
 
     def test_scale_bot_failure_logs_redacted_without_raw_error_body(self, caplog):
         import logging
@@ -268,29 +324,101 @@ class TestBaasServiceScaleBot:
         assert "status=502" in caplog.text
         assert "tok-upstream-err-val" not in caplog.text
 
-    def test_mask_scale_credentials_preserves_diagnostic_keys_in_nested_containers(self):
+    def test_mask_scale_credentials_preserves_diagnostic_keys_and_masks_headers(self):
         sanitized = BaasService._mask_scale_credentials(
             {
+                "docker_image": "registry/arca:v2",
+                "sessionKey": "skey-1",
+                "session_key": "skey-2",
+                "session_id": "sid-1",
+                "config_key": "ck-1",
+                "idempotency_key": "idem-1",
+                "outbound_rules": {
+                    "header_rules": [
+                        {"header_name": "Authorization", "value": "Bearer h-1"}
+                    ]
+                },
+                "header_rules": [
+                    {"header_name": "Cookie", "value": "sid=c-h-1"}
+                ],
+                "custom_rules": [
+                    {
+                        "domains": ["a.test"],
+                        "action": "set",
+                        "header_name": "Authorization",
+                        "value": "raw-auth-placeholder",
+                    },
+                    {
+                        "name": "X-Internal-Token",
+                        "value": "raw-tok-placeholder",
+                    },
+                    {
+                        "key": "LANGFUSE_AUTH",
+                        "value": "raw-lf-placeholder",
+                    },
+                    {
+                        "header_name": "X-Request-Id",
+                        "value": "req-plain-1",
+                    },
+                ],
+                "auth_strings": [
+                    "Bearer raw-bearer-placeholder",
+                    "Basic raw-basic-placeholder",
+                    "BasicConfig",
+                ],
                 "items": [
                     {
                         "cookie": "c-val",
-                        "sessionKey": "skey-1",
-                        "session_id": "sid-1",
+                        "sessionKey": "skey-nested",
+                        "session_id": "sid-nested",
                         "ok": 1,
                     }
                 ],
                 "pair": (
-                    {"password": "p-val", "api_key": "k-val", "config_key": "ck-1"},
+                    {"password": "p-val", "api_key": "k-val", "config_key": "ck-nested"},
                     "safe",
                 ),
             }
         )
         assert sanitized == {
+            "docker_image": "registry/arca:v2",
+            "sessionKey": "skey-1",
+            "session_key": "skey-2",
+            "session_id": "sid-1",
+            "config_key": "ck-1",
+            "idempotency_key": "idem-1",
+            "outbound_rules": "[REDACTED]",
+            "header_rules": "[REDACTED]",
+            "custom_rules": [
+                {
+                    "domains": ["a.test"],
+                    "action": "set",
+                    "header_name": "Authorization",
+                    "value": "[REDACTED]",
+                },
+                {
+                    "name": "X-Internal-Token",
+                    "value": "[REDACTED]",
+                },
+                {
+                    "key": "LANGFUSE_AUTH",
+                    "value": "[REDACTED]",
+                },
+                {
+                    "header_name": "X-Request-Id",
+                    "value": "req-plain-1",
+                },
+            ],
+            "auth_strings": [
+                "[REDACTED]",
+                "[REDACTED]",
+                "BasicConfig",
+            ],
             "items": [
                 {
                     "cookie": "[REDACTED]",
-                    "sessionKey": "skey-1",
-                    "session_id": "sid-1",
+                    "sessionKey": "skey-nested",
+                    "session_id": "sid-nested",
                     "ok": 1,
                 }
             ],
@@ -298,10 +426,27 @@ class TestBaasServiceScaleBot:
                 {
                     "password": "[REDACTED]",
                     "api_key": "[REDACTED]",
-                    "config_key": "ck-1",
+                    "config_key": "ck-nested",
                 },
                 "safe",
             ),
+        }
+
+    def test_summarize_scale_response_projects_only_non_sensitive_fields(self):
+        assert BaasService._summarize_scale_response("not-a-dict") == {}
+        assert BaasService._summarize_scale_response(
+            {
+                "bot_uuid": "BOT-1",
+                "publish_id": 12,
+                "target_count": 2,
+                "device_count": 2,
+                "bot": {"extra_config": {"outbound_rules": {"header_rules": []}}},
+            }
+        ) == {
+            "bot_uuid": "BOT-1",
+            "publish_id": 12,
+            "target_count": 2,
+            "device_count": 2,
         }
 
     def test_scale_bot_malformed_envelope_raises_baas_api_response_error(self):

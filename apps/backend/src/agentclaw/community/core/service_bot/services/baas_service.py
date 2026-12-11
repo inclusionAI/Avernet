@@ -1789,22 +1789,49 @@ class BaasService:  # pragma: no cover
             raise
 
         elapsed_ms = round((time.monotonic() - started) * 1000, 3)
-        baas_publish_id = (
-            result.get("publish_id") if isinstance(result, dict) else None
-        )
+        response_summary = self._summarize_scale_response(result)
+        baas_publish_id = response_summary.get("publish_id")
         logger.info(
             "baas.scale_bot.succeeded fields=%s status=200 baas_publish_id=%s "
-            "response=%s elapsed_ms=%.3f",
+            "response_summary=%s elapsed_ms=%.3f",
             log_fields,
             baas_publish_id,
-            self._mask_scale_credentials(result),
+            response_summary,
             elapsed_ms,
         )
         return result
 
+    @staticmethod
+    def _summarize_scale_response(result: Any) -> Dict[str, Any]:
+        """Project only explicit non-sensitive summary fields from BaaS /scale data.
+
+        Never dumps nested ``bot`` / ``extra_config`` / ``outbound_rules`` /
+        ``header_rules`` objects returned by SecBaaS into logs.
+        """
+        if not isinstance(result, dict):
+            return {}
+        summary: Dict[str, Any] = {}
+        for field in (
+            "bot_uuid",
+            "publish_id",
+            "target_count",
+            "request_id",
+            "status",
+        ):
+            if field in result and result[field] is not None:
+                summary[field] = result[field]
+        devices = result.get("devices")
+        if isinstance(devices, list):
+            summary["device_count"] = len(devices)
+        elif isinstance(result.get("device_count"), int) and not isinstance(
+            result.get("device_count"), bool
+        ):
+            summary["device_count"] = result["device_count"]
+        return summary
+
     @classmethod
     def _mask_scale_credentials(cls, value: Any) -> Any:
-        """Mask only explicit credential keys for scale_bot boundary logs.
+        """Mask explicit credentials, outbound/header rules, and auth values for scale_bot logs.
 
         Avoids bare ``key`` or ``session`` substrings so diagnostic identifiers
         such as ``sessionKey``, ``session_key``, ``session_id``, and
@@ -1826,18 +1853,53 @@ class BaasService:  # pragma: no cover
             "privatekey",
             "session_token",
             "session_cookie",
+            "outbound_rules",
+            "header_rules",
+        )
+        sensitive_header_parts = (
+            "authorization",
+            "proxy-authorization",
+            "cookie",
+            "set-cookie",
+            "token",
+            "api-key",
+            "api_key",
+            "apikey",
+            "secret",
+            "credential",
+            "auth",
         )
         if isinstance(value, dict):
-            return {
-                k: "[REDACTED]"
-                if any(part in str(k).lower() for part in credential_key_parts)
-                else cls._mask_scale_credentials(v)
-                for k, v in value.items()
-            }
+            header_field_value = next(
+                (
+                    value[name_key]
+                    for name_key in ("header_name", "name", "key")
+                    if isinstance(value.get(name_key), str)
+                ),
+                None,
+            )
+            redact_pair_value = header_field_value is not None and any(
+                part in header_field_value.lower() for part in sensitive_header_parts
+            )
+            masked: Dict[Any, Any] = {}
+            for k, v in value.items():
+                key_lower = str(k).lower()
+                if (
+                    (key_lower == "value" and redact_pair_value)
+                    or any(part in key_lower for part in credential_key_parts)
+                ):
+                    masked[k] = "[REDACTED]"
+                else:
+                    masked[k] = cls._mask_scale_credentials(v)
+            return masked
         if isinstance(value, list):
             return [cls._mask_scale_credentials(item) for item in value]
         if isinstance(value, tuple):
             return tuple(cls._mask_scale_credentials(item) for item in value)
+        if isinstance(value, str):
+            stripped_lower = value.lstrip().lower()
+            if stripped_lower.startswith(("bearer ", "basic ")):
+                return "[REDACTED]"
         return value
 
     def _build_personal_bot_payload(
