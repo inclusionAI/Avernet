@@ -60,7 +60,6 @@ export function TodoProductInteractionPanel({
   const sendDisabled = loading || !canSend || !canInteractWithProductTodo(todoStatus);
   // 人工介入是 todo 的状态，不是 session/stage 的状态：进入 pending_action 即切换为三操作模式。
   const manualIntervention = todoStatus === 'pending_action';
-  const reviewPendingStage = reviewStage?.status === 'pending_action' ? reviewStage : undefined;
   const manualBusy = loading || manualAction !== null || reworkSubmitting;
 
   useEffect(() => {
@@ -81,10 +80,10 @@ export function TodoProductInteractionPanel({
   };
 
   const submitApprove = async () => {
-    if (manualBusy || !reviewPendingStage) return;
+    if (manualBusy || !reviewStage) return;
     setManualAction('approve');
     try {
-      await onApproveReview(reviewPendingStage);
+      await onApproveReview(reviewStage);
     } finally {
       setManualAction(null);
     }
@@ -95,7 +94,10 @@ export function TodoProductInteractionPanel({
     if (!text || manualBusy) return;
     setReworkSubmitting(true);
     try {
-      const accepted = await onSubmit({ message: text });
+      const accepted = await onSubmit({
+        message: text,
+        ...(latestHumanInteraction ? { replyToInteractionId: latestHumanInteraction.interactionId } : {}),
+      });
       if (accepted) {
         setReworkOpen(false);
         setReworkMessage('');
@@ -155,10 +157,10 @@ export function TodoProductInteractionPanel({
             <div className="min-w-0 space-y-1">
               <div className="text-sm font-medium text-foreground">
                 当前待办等待人工介入
-                {reviewPendingStage ? `：${reviewPendingStage.name}` : ''}
+                {reviewStage ? `：${reviewStage.name}` : ''}
               </div>
               <div className="text-xs text-muted-foreground">
-                {reviewPendingStage?.outputs.at(0)?.summary || '请查看阶段产物后选择取消、通过或退回修改。'}
+                {reviewStage?.outputs.at(0)?.summary || '请查看阶段产物后选择取消、通过或退回修改。'}
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -174,8 +176,7 @@ export function TodoProductInteractionPanel({
               <Button
                 type="button"
                 loading={manualAction === 'approve'}
-                disabled={manualBusy || !reviewPendingStage}
-                title={reviewPendingStage ? undefined : '当前没有可推进的待审核阶段'}
+                disabled={manualBusy || !reviewStage}
                 onClick={() => void submitApprove()}
               >
                 通过
@@ -190,6 +191,11 @@ export function TodoProductInteractionPanel({
                 退回修改
               </Button>
             </div>
+            {!reviewStage ? (
+              <p className="m-0 text-xs text-muted-foreground">
+                当前没有可推进的待审核阶段，可通过“退回修改”补充信息后由助手继续处理。
+              </p>
+            ) : null}
             {reworkOpen ? (
               <div className="space-y-2 border-t border-warning/30 pt-3">
                 <Textarea

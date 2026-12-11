@@ -51,6 +51,29 @@ export default function TodoDetailPage() {
     return ownerName ? { ...selectedTodo, ownerName } : selectedTodo;
   }, [detail.selectedTodo, owners]);
 
+  // 人工介入由 todo.status 判定；审核动作必须落在当前 stage，而不是任意历史 pending_action stage。
+  const currentReviewStage = useMemo(() => {
+    const stages = detail.progress?.stages ?? [];
+    const currentStageCode = detail.progress?.currentStageCode;
+    const currentStage = currentStageCode
+      ? stages.find((stage) => stage.code === currentStageCode)
+      : undefined;
+    if (
+      currentStage &&
+      (currentStage.reviewRequired ||
+        currentStage.reviewStageInstanceId ||
+        currentStage.status === 'pending_action' ||
+        currentStage.status === 'reviewing')
+    ) {
+      return currentStage;
+    }
+    return (
+      stages.find((stage) => stage.reviewStageInstanceId) ??
+      stages.find((stage) => stage.status === 'reviewing') ??
+      stages.find((stage) => stage.status === 'pending_action')
+    );
+  }, [detail.progress]);
+
   useEffect(() => {
     setRejectionMode(false);
     setRejectionMessage('');
@@ -200,7 +223,7 @@ export default function TodoDetailPage() {
                       onReadArtifact={detail.readArtifactContent}
                       onRetry={() => void detail.refreshProductInteractions()}
                       onSubmit={detail.productInteract}
-                      reviewStage={detail.progress?.stages.find((stage) => stage.status === 'pending_action')}
+                      reviewStage={currentReviewStage}
                       onApproveReview={detail.approveStageReview}
                     />
                   ) : null}

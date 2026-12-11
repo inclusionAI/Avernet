@@ -374,6 +374,47 @@ describe('Todo Product interaction', () => {
     await waitFor(() => expect(mockedService.loadTodo).toHaveBeenCalledTimes(2));
   });
 
+  it('人工介入由 todo 状态驱动，reviewing 的当前 stage 仍可通过且不会被历史 pending stage 抢占', async () => {
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      currentStageCode: 'develop',
+      stages: [
+        {
+          ...productProgress.stages[0],
+          status: 'pending_action',
+          reviewRequired: true,
+          reviewStageInstanceId: 'stale-approval-stage',
+        },
+        {
+          ...productProgress.stages[1],
+          status: 'reviewing',
+          reviewRequired: true,
+          reviewStageInstanceId: 'current-approval-stage',
+        },
+      ],
+    });
+    mockedService.completeTodoStageReview.mockResolvedValue({ ...todo, status: 'in_progress' });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    const actions = within(interactionView).getByRole('region', { name: '人工介入操作' });
+    const approve = within(actions).getByRole('button', { name: '通过' });
+    expect(approve).toBeEnabled();
+    fireEvent.click(approve);
+
+    await waitFor(() =>
+      expect(mockedService.completeTodoStageReview).toHaveBeenCalledWith(
+        'todo-1',
+        'current-approval-stage',
+        expect.any(String),
+        { approved: true },
+      ),
+    );
+  });
+
   it('点击取消调用 todo 取消接口并刷新状态', async () => {
     render(<TodoDetailPage />);
     await screen.findByRole('heading', { name: 'Q3 竞品分析' });
@@ -407,6 +448,7 @@ describe('Todo Product interaction', () => {
         expect.objectContaining({
           clientRequestId: expect.any(String),
           message: '请补充价格来源',
+          replyToInteractionId: 'pi-1',
         }),
       ),
     );
