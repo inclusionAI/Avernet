@@ -1,3 +1,4 @@
+import { validateAssessmentReviewReference } from "./assessment-review.js";
 import { recoveryMaintenanceNeedsDetails, readRecoveryMaintenancePolicy } from "./task-maintenance.js";
 import { changeRecoveryTask } from "./task-mutation.js";
 import { resolveTaskControlPlaneEnvironment, type AgentControlPlaneEnvironment } from "../common/task-control-plane.js";
@@ -186,6 +187,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       if (!["message", "environment", "observe", "wait_cron", "no_recovery_needed"].includes(input.decision) || typeof input.summary !== "string" || !input.summary.trim()
         || input.summary.length > 8000 || containsSecret(input.summary) || !Array.isArray(input.evidence_ids) || !input.evidence_ids.length) this.fail(422, "初始判断需要决策、理由及已保存的证据");
       validateRecoveryEvidenceReferences(value, input.evidence_ids);
+      validateAssessmentReviewReference(value, input);
       if ((input.no_recovery_reason !== undefined || input.self_recovery_timing != null) && input.decision !== "no_recovery_needed") this.fail(422, "初评仅在 no_recovery_needed 结果中填写细分原因和恢复时段");
       const classification = validateNoRecoveryClassification(value, input.no_recovery_reason, input.evidence_ids, input.self_recovery_timing);
       if (input.decision === "no_recovery_needed") {
@@ -244,6 +246,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
         || input.decision !== "insufficient_evidence" && !input.evidence_ids.length
         || input.message !== undefined && (input.decision !== "message" || typeof input.message !== "string" || !input.message.trim() || input.message.length > 8000)
         || input.decision === "message" && !input.message?.trim() || !validateSimulationKnowledge(input.knowledge) || containsSecret(JSON.stringify(input))) this.fail(422, "仿真判断需要有效决策、依据及完整拟发送消息");
+      validateAssessmentReviewReference(value, input);
       const planning = input.decision === "environment";
       return { ...value, version: value.version + 1, status: planning ? "running" : "completed", phase: planning ? "plan" : value.phase,
         observationDeadlineAt: null, ownerDeadlineAt: null,

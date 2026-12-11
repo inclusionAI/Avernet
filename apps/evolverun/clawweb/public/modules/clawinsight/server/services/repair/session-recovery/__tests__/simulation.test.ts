@@ -232,6 +232,18 @@ it("rejects a wrapper receipt whose page or continuation exceeds the stored sess
 });
 
 
+it("validates the same review reference in simulation without any business write", async () => {
+  const task = await create(), receipt = await read(task), call = receipt.toolCallId;
+  const review = await agent.conclusion(await current(task.taskId), { sourceToolCallId: call, evidenceToolCallIds: [call], conclusionZh: "策略允许保留",
+    assessmentReview: { object: { messageId: "M100" }, basis: "non_intervention",
+      checks: [{ requirement: "按原约定保留问题", observation: "仍有问题但无需本次干预", status: "contradicted", evidenceToolCallIds: [call] }],
+      policy: { condition: "明确排除当前流程", evidenceToolCallIds: [call] } } });
+  await agent.report(await current(task.taskId), { kind: "assessment", phase: "assess", decision: "no_recovery_needed",
+    summary: "根据已核条件保留问题", evidence_ids: [receipt.evidenceId], assessment_review_id: review.reviewId });
+  expect((await current(task.taskId)).status).toBe("completed");
+  noExternalEffects();
+});
+
 it("projects NAS request bodies in tool_call_get without rewriting the stored audit", async () => {
   const task = await create();
   const evidence = { source: '/nas/prod/prod_staff_owner_openclaw_default/.openclaw/agents/main/sessions/original.jsonl',

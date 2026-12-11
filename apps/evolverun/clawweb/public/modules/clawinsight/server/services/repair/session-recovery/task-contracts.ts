@@ -51,6 +51,7 @@ export type RecoveryOwnerRequest = RecoveryOwnerRequestInput & {
   feedback?: { userId: string; text: string; atMs: number };
 };
 export type RecoveryAssessment = {
+  assessment_review_id?: string;
   decision: "message" | "environment" | "observe" | "wait_cron" | "no_recovery_needed";
   summary: string;
   evidence_ids: string[];
