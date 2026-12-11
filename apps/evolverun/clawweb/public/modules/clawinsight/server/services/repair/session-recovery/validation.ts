@@ -87,7 +87,7 @@ export function noRecoveryClassification(raw: unknown, timing?: unknown): Recove
     ? LEGACY_RECOVERY_TIMINGS[raw as keyof typeof LEGACY_RECOVERY_TIMINGS] : undefined;
   const reason = legacy ? "self_recovered" : raw;
   if (!Object.hasOwn(RECOVERY_NO_RECOVERY_REASONS, reason)) invalid("未知的无需自愈细分原因");
-  if (legacy && timing !== undefined && timing !== null && timing !== legacy) invalid("旧恢复原因与恢复时段冲突");
+  if (legacy && timing !== undefined && timing !== legacy) invalid("旧恢复原因与恢复时段冲突");
   if (reason !== "self_recovered") {
     if (timing !== undefined && timing !== null) invalid("恢复时段仅用于 self_recovered 原因");
     return { noRecoveryReason: reason as RecoveryNoRecoveryClassification["noRecoveryReason"], selfRecoveryTiming: null };

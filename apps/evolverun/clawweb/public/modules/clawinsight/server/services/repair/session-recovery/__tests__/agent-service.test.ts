@@ -568,6 +568,7 @@ it.each([
   { no_recovery_reason: "self_recovered", self_recovery_timing: 1 },
   { no_recovery_reason: "self_recovered", self_recovery_timing: null },
   { no_recovery_reason: "self_recovered_before_diagnosis", self_recovery_timing: "during_check" },
+  { no_recovery_reason: "self_recovered_before_diagnosis", self_recovery_timing: null },
 ])("rejects invalid classification combination %j atomically", async classification => {
   const { task, evidenceIds } = await noInterventionScene();
   await expect(agent.report(task, { kind: "assessment", phase: "assess", decision: "no_recovery_needed", summary: "核实现场",
