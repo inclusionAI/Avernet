@@ -1,12 +1,12 @@
 """Real source ownership regressions for ready Backend Simulator suites."""
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
 from avernet_e2e.discovery import scan_cases
 from avernet_e2e.domain_registry import COMMUNITY, DOMAINS, source_domain
-from avernet_e2e.selector import select_cases
+from avernet_e2e.selector import _shared_boundary, select_cases
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -65,13 +65,16 @@ def test_all_ready_backend_simulator_suites_have_reachable_source():
         candidates = []
         for prefix in prefixes:
             path = ROOT / COMMUNITY / prefix
-            candidates.extend(path.rglob("*.py") if path.is_dir() else [path])
+            candidates.extend(sorted(path.rglob("*.py")) if path.is_dir() else [path])
         source = next(
             (
                 p
                 for p in candidates
                 if p.is_file()
                 and p.suffix == ".py"
+                and not _shared_boundary(
+                    PurePosixPath(p.relative_to(ROOT).as_posix()), "backend"
+                )
                 and source_domain(p.relative_to(ROOT).as_posix()) == domain
             ),
             None,
