@@ -1,0 +1,63 @@
+apps/bcs/Cargo.lock
+  s_447b7b53283788::t_689442f32f8da1 340,394,603,711-726,1850-1856,1867,1892,2083,2616
+apps/bcs/Cargo.toml
+  s_447b7b53283788::t_ae8efd05559675 84,142,170,345
+apps/bcs/crates/adapters/http/bcs-api-http/CONTEXT.md
+  s_447b7b53283788::t_ea9cfb863d1ca9 216-220
+apps/bcs/crates/adapters/http/bcs-api-http/Cargo.toml
+  s_447b7b53283788::t_3f375f0b564716 14
+apps/bcs/crates/adapters/http/bcs-api-http/tests/friendship_routes/fixtures.rs
+  s_447b7b53283788::t_a96ed0a84a4e72 33
+apps/bcs/crates/adapters/http/bcs-http/Cargo.toml
+  s_447b7b53283788::t_62814caebc26e6 14
+apps/bcs/crates/adapters/http/bcs-http/src/routes/friends.rs
+  s_447b7b53283788::t_d03075744f8027 14
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/friends_actor_auth_contract.rs
+  s_447b7b53283788::t_96c1f045233f6d 30
+apps/bcs/crates/bootstrap/bcs/Cargo.toml
+  s_447b7b53283788::t_cb7dc0c9f9530f 52,260
+apps/bcs/crates/bootstrap/bcs/src/server/server_infrastructure.rs
+  s_447b7b53283788::t_4c232cae8c5326 776
+apps/bcs/crates/service-api/bcs-service-api/CONTEXT.md
+  s_447b7b53283788::t_b3f92df862d35c 3-17
+apps/bcs/crates/service-api/bcs-service-api/Cargo.toml
+  s_447b7b53283788::t_a179402a5d9172 4
+apps/bcs/crates/services/bcs-edge-permission-store/CONTEXT.md
+  s_447b7b53283788::t_1085d6459bca64 275-276,282,289-294
+apps/bcs/crates/services/bcs-edge-permission-store/Cargo.toml
+  s_447b7b53283788::t_c83d90240a7321 11
+apps/bcs/crates/services/bcs-edge-permission-store/src/edge_grants.rs
+  s_447b7b53283788::t_17146709b421fe 2-3,358-362
+apps/bcs/crates/services/bcs-edge-permission-store/src/lib.rs
+  s_447b7b53283788::t_ebd62ef78e3fab 53
+apps/bcs/crates/services/bcs-edge-permission-store/src/requests.rs
+  s_447b7b53283788::t_7d5bda2d6f09a3 233,236-238,546
+apps/bcs/crates/services/bcs-edge-permission/Cargo.toml
+  s_447b7b53283788::t_a19e1ddf29f418 21
+apps/bcs/crates/services/bcs-edge-permission/src/lib.rs
+  s_447b7b53283788::t_1ac60b68d8c3be 43
+apps/bcs/crates/test-support/bcs-test-support/src/contract/mod.rs
+  s_447b7b53283788::t_07bc171170b60d 36-37
+apps/bcs/docs/diagnostics/README.md
+  s_447b7b53283788::t_cf551e82ac26a6 23-24
+apps/bcs/scripts/ci/check-deps.sh
+  s_447b7b53283788::t_68241000b1ea23 28-32
+apps/bcs/specs/2026-12-03-directed-default-edge/spec.md
+  s_447b7b53283788::t_3e185ac3c88377 3-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bb6d1db192943f2eea33f4e586db68880b88477e",
+  "prompts": {},
+  "sessions": {
+    "s_447b7b53283788": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258d8-3995-7ec1-8b99-c92c6ea12bcf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

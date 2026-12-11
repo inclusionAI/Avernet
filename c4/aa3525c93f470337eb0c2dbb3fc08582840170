@@ -1,0 +1,27 @@
+apps/bcs/api-contracts/README.md
+  s_49c61bf075fd8d::t_78d01da1ed092a 275-280
+apps/bcs/api-contracts/edges/directed/v1/README.md
+  s_49c61bf075fd8d::t_1dd72faac9dd54 1-63
+apps/bcs/api-contracts/edges/directed/v1/directed_edge_management.proto
+  s_49c61bf075fd8d::t_023fded33ef8b3 1-115
+apps/bcs/api-contracts/edges/directed/v1/rest-fixtures.json
+  s_49c61bf075fd8d::t_4ab223f41d7196 1-200
+apps/bcs/tests/openapi/test_directed_edge_sdk_contract.py
+  s_49c61bf075fd8d::t_322902efbf87f9 1-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c4aa3525c93f470337eb0c2dbb3fc08582840170",
+  "prompts": {},
+  "sessions": {
+    "s_49c61bf075fd8d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25f13-552d-71a2-8e4b-46de1796ae9a",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}
