@@ -11,11 +11,13 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from avernet_e2e.legacy_baseline import check_baseline_change, check_legacy_coverage
+from avernet_e2e.route_scope import in_scope, normalize_route, qualified_routes
+
 VALID_LAYERS = frozenset({"service-api", "simulator"})
 VALID_STATES = frozenset({"draft", "ready", "retired"})
 HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete", "head", "options"})
 COVER_PATTERN = re.compile(r"^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|WS)\s+(/\S+)$")
-PATH_PARAM_PATTERN = re.compile(r"\{[^}]+\}")
 MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH"})
 SQL_INSERT_PATTERN = re.compile(r"\bINSERT\s+INTO\b", re.IGNORECASE)
 
@@ -51,24 +53,13 @@ class CaseLintSnapshot:
     is_pytest_discoverable: bool = True
 
 
-def normalize_route(route: str) -> str:
-    """Normalize 'METHOD /path/{param}' to 'METHOD /path/{}' for comparison."""
-    stripped = route.strip()
-    parts = stripped.split(None, 1)
-    if len(parts) != 2:
-        return stripped
-    method, raw_path = parts[0].upper(), parts[1].split("?", 1)[0]
-    norm_path = PATH_PARAM_PATTERN.sub("{}", raw_path)
-    return f"{method} {norm_path}"
-
-
 def load_openapi_routes(spec_path: Path, prefix: str = "/openapi/v1") -> set[str]:
     """Load normalized HTTP routes matching prefix from a dumped OpenAPI JSON."""
     data = json.loads(spec_path.read_text(encoding="utf-8"))
     paths = data.get("paths") or {}
     routes: set[str] = set()
     for path, methods in paths.items():
-        if not isinstance(path, str) or not path.startswith(prefix) or not isinstance(methods, dict):
+        if not isinstance(path, str) or not (not prefix or path == prefix or path.startswith(prefix + "/")) or not isinstance(methods, dict):
             continue
         for method in methods:
             if isinstance(method, str) and method.lower() in HTTP_METHODS:
@@ -351,9 +342,7 @@ def lint_e2e_cases(
     """Run Gate 1 static quality & anti-fluff checks over Code-First @e2e_case suites."""
     errors: list[str] = []
     specs = (openapi_spec,) if isinstance(openapi_spec, Path) else tuple(openapi_spec or ())
-    known_openapi_routes = set().union(
-        *(load_openapi_routes(spec, prefix="") for spec in specs)
-    )
+    known_openapi_routes = qualified_routes(specs)
     seen_ids: dict[str, str] = {}
 
     apps_dir = repo_root / "apps"
@@ -433,12 +422,12 @@ def lint_e2e_cases(
                             )
                             continue
                         path_part = m.group(2)
-                        checks_schema = path_part.startswith("/openapi/v1") or (
+                        checks_schema = (case.app == "backend" and m.group(1) != "WS" and in_scope(path_part)) or (
                             case.app == "baas" and m.group(1) != "WS"
                         )
                         if specs and checks_schema:
                             norm = normalize_route(cov)
-                            if norm not in known_openapi_routes:
+                            if (case.app, norm) not in known_openapi_routes:
                                 errors.append(
                                     f"[openapi] {case.id} ({loc}) covers unknown OpenAPI route '{cov}' (normalized: '{norm}')"
                                 )
@@ -517,17 +506,16 @@ def check_base_ground_truth(
     allow_contract_change: bool = False,
 ) -> list[str]:
     """Run Gate 2 anti-tampering check comparing HEAD against base_ref ready cases."""
+    baseline_errors = check_baseline_change(repo_root, base_ref)
     if allow_contract_change:
-        return []
+        return baseline_errors
 
     base_cases, git_error = _collect_base_snapshots(repo_root, base_ref)
     if git_error:
         return [git_error]
-    if not base_cases:
-        return []
 
     head_cases = _collect_head_snapshots(repo_root)
-    errors: list[str] = []
+    errors = baseline_errors
 
     for case_id, base in sorted(base_cases.items()):
         if base.state != "ready":
@@ -538,6 +526,9 @@ def check_base_ground_truth(
                 f"[base-truth] ready case '{case_id}' ({base.rel_file}::{base.func_name}) was deleted vs {base_ref}"
             )
             continue
+        for field in ("app", "layer", "suite"):
+            if getattr(head, field) != getattr(base, field):
+                errors.append(f"[base-truth] ready case '{case_id}' changed {field} without contract-change approval")
         if head.state != "ready":
             errors.append(
                 f"[base-truth] ready case '{case_id}' state changed from 'ready' to '{head.state}' without contract-change approval"
@@ -565,12 +556,9 @@ def check_base_ground_truth(
     return errors
 
 
-def _load_union_openapi_routes(specs: Path | Sequence[Path]) -> set[str]:
+def _load_union_openapi_routes(specs: Path | Sequence[Path]) -> set[tuple[str, str]]:
     spec_paths = [specs] if isinstance(specs, Path) else list(specs)
-    routes: set[str] = set()
-    for path in spec_paths:
-        routes.update(load_openapi_routes(path))
-    return routes
+    return qualified_routes(spec_paths)
 
 
 def check_openapi_coverage(
@@ -580,7 +568,7 @@ def check_openapi_coverage(
     exempt_file: Path,
     today: date | None = None,
 ) -> list[str]:
-    """Run Gate 3 coverage check on newly added /openapi/v1/* routes."""
+    """Run Gate 3 coverage check on new /openapi/v1/* and /api/* operations and legacy debt."""
     check_date = today or date.today()
     errors: list[str] = []
 
@@ -600,7 +588,7 @@ def check_openapi_coverage(
     if not isinstance(raw_exemptions, list):
         return [f"[openapi-coverage] '{exempt_file}' must contain an 'exemptions' list"]
 
-    valid_exempt_routes: set[str] = set()
+    valid_exempt_routes: set[tuple[str, str]] = set()
     for idx, entry in enumerate(raw_exemptions):
         if not isinstance(entry, dict):
             errors.append(f"[openapi-coverage] exemption #{idx} in {exempt_file} must be an object")
@@ -625,7 +613,9 @@ def check_openapi_coverage(
                 f"[openapi-coverage] exemption for '{route}' expired on {expires_raw}"
             )
             continue
-        norm_route = normalize_route(route)
+        norm_route = (str(entry.get("app", "backend")), normalize_route(route))
+        if norm_route in valid_exempt_routes:
+            errors.append(f"[openapi-coverage] duplicate exemption: {route}")
         if norm_route not in head_routes:
             errors.append(
                 f"[openapi-coverage] stale exemption for '{route}' not found in head OpenAPI spec"
@@ -634,17 +624,20 @@ def check_openapi_coverage(
         valid_exempt_routes.add(norm_route)
 
     head_cases = _collect_head_snapshots(repo_root)
-    covered_routes: set[str] = {
-        normalize_route(cov)
+    covered_routes: set[tuple[str, str]] = {
+        (case.app, normalize_route(cov))
         for case in head_cases.values()
-        if case.state != "retired"
+        if case.state in {"draft", "ready"} and case.is_pytest_discoverable
+        and not case.has_skip_marker
         for cov in case.covers
     }
+
+    errors.extend(check_legacy_coverage(repo_root, base_routes, head_routes, covered_routes))
 
     for route in added_routes:
         if route not in covered_routes and route not in valid_exempt_routes:
             errors.append(
-                f"[openapi-coverage] newly added OpenAPI route '{route}' has no @e2e_case and no valid exemption"
+                f"[openapi-coverage] newly added OpenAPI route '{route[1]}' (app={route[0]}) has no @e2e_case and no valid exemption"
             )
 
     return errors

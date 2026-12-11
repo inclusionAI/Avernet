@@ -75,7 +75,7 @@ Each run writes a redacted `result.json` with independent business and cleanup v
 
 ### Simulator selection and full service-api evidence
 
-The PR pipeline runs the full `service-api` suite. Use `select-cases` to decide which `ready` Simulator cases require evidence. It matches changed test files and route or suite names against the AST index, falls back to the owning app for other changes in that app, and selects across apps for shared runtime boundaries. Documentation, ordinary unit tests, and Python comment-only commits can be waived. A path-only preview has no file contents to compare. A required Simulator run with no ready cases blocks the stamp.
+The PR pipeline runs the full `service-api` suite. Use `select-cases` to decide which `ready` Simulator cases require evidence. It matches changed test files exactly and selects business suites through explicit source prefixes. Unknown source paths use app representatives with diagnostics; shared runtime boundaries use the reviewed cross-app representative set. Documentation, ordinary unit tests, and Python comment-only commits can be waived. A path-only preview has no file contents to compare. A required Simulator run with no ready cases blocks the stamp.
 
 ```bash
 python3 tests/e2e/cli.py select-cases --base-ref origin/dev --out /tmp/e2e-selection.json
@@ -97,12 +97,12 @@ The JSON includes the decision, case IDs, explanations, pytest node IDs, and the
      - **Black-box red line**: Forbids `monkeypatch`, `unittest.mock`, `MagicMock`, `AsyncMock`, `DatabasePlugin`, raw `INSERT INTO`, or `/local/sql/execute` anywhere in Code-First suites, including `apps/baas/tests/e2e/contracts/`.
      - **Metadata hygiene**: Unique non-empty `id` across the repository and well-formed `covers` (`METHOD /path`).
      - **Assertion depth**: Rejects cases with zero assertions or status-code-only checks (`HTTP 200` without business payload/state assertions or semantic wait helpers).
-     - **OpenAPI route validity**: Every `covers` entry under `/openapi/v1` and every BaaS HTTP `covers` entry must exist in the schema. Repeat `--openapi-spec` to check the union of the Backend and BaaS dumps.
+     - **OpenAPI route validity**: Every Backend HTTP `covers` entry under `/openapi/v1` or `/api` and every BaaS HTTP `covers` entry must exist in its own app schema. Repeat `--openapi-spec` to provide the Backend contract and BaaS dumps.
      - **Cleanup hook**: Cases covering mutating routes (`POST` / `PUT` / `PATCH`) must declare `sim_api` / `resource_registry` / `registry` or explicitly register/delete resources.
 2. **Gate 2 — Base-Branch Ground Truth (`check-base`)**:
-   - `python3 tests/e2e/cli.py check-base --base-ref origin/dev`: Ordinary feature PRs cannot delete, downgrade (`ready` → `draft`/`retired`), add `@pytest.mark.skip`, remove `covers` routes, or reduce assertion count on existing `state="ready"` cases. Explicit breaking contract PRs require `--allow-contract-change` (CI `contract-change` label) and human review.
-3. **Gate 3 — New `/openapi/v1/*` Route Coverage (`check-openapi-coverage`)**:
-   - `python3 tests/e2e/cli.py check-openapi-coverage --base-openapi <base.json> --head-openapi <head.json> --exempt-file docs/verify/e2e-openapi-exempt.json`: Every newly introduced `/openapi/v1/*` route must be covered by at least one active `@e2e_case` (`draft` or `ready`) or carry a non-expired entry (`route`, `reason`, `expires_at`) in `docs/verify/e2e-openapi-exempt.json`. Expired or stale exemptions fail CI.
+   - `python3 tests/e2e/cli.py check-base --base-ref origin/dev`: Ordinary feature PRs cannot delete, downgrade (`ready` → `draft`/`retired`), add `@pytest.mark.skip`, remove `covers` routes, change app/layer/suite, or reduce assertion count on existing `state="ready"` cases. Explicit breaking contract PRs require `--allow-contract-change` (CI `contract-change` label) and human review.
+3. **Gate 3 — New `/openapi/v1/*` and `/api/*` Route Coverage (`check-openapi-coverage`)**:
+   - `python3 tests/e2e/cli.py check-openapi-coverage --base-openapi <base.json> --head-openapi <head.json> --exempt-file docs/verify/e2e-openapi-exempt.json`: Every newly introduced Backend `/openapi/v1/*` or `/api/*` operation must be covered by at least one active `@e2e_case` (`draft` or `ready`) or carry a non-expired entry (`route`, `reason`, `expires_at`) in `docs/verify/e2e-openapi-exempt.json`. Expired or stale exemptions fail CI.
 
 ### Deferred Roadmap Gates (Not Enabled in v1)
 
@@ -113,3 +113,55 @@ The JSON includes the decision, case IDs, explanations, pytest node IDs, and the
 ## 6. Continuous Freshness
 
 - Background maintenance tasks diff recent OpenAPI/code changes against `FEATURE-MAP.md` and submit small, focused PRs to cover new routes or retire removed contracts.
+
+## Legacy API contracts and domain selection
+
+Legacy product calls use `/api/*`, so checking only the Gateway description
+would miss regressions. CI exports a separate Backend contract view with
+`dump_openapi.py --contract-prefixes`: `/openapi/v1` plus `/api`, including
+schema-hidden HTTP operations. The default export remains the public Gateway
+artifact. CI uses the HEAD exporter with BASE sources via `PYTHONPATH`, so the
+first dual-prefix PR also works against an older BASE CLI.
+
+Gate 1 validates covers by `(app, method, normalized_path)`; BaaS cannot satisfy
+Backend coverage. Gate 3 requires every added HTTP operation under either
+Backend prefix to have a discoverable, unskipped `draft`/`ready` case or an exact,
+unexpired exemption. Exemptions default to `app="backend"`; BaaS entries must
+specify `app="baas"`. Parameter renaming does not introduce a new operation.
+
+Historical debt lives in `e2e-legacy-api-baseline.json`. Its exact probe/private
+CI exclusions name replacement tests; business domains such as `/api/ops` and
+`/api/internal` remain in scope. Gate 2 prevents growing the debt list, shrinking
+`enforced_domains`, or changing exclusions. The contract-change escape for ready cases does not
+reset this monotonic inventory.
+Gate 3 cross-checks debt against BASE routes: a new route cannot become historical
+debt by editing JSON. The first enforced domain is `identity`; all five operations
+must have active coverage, independently of whether their Simulator cases have
+been promoted to `ready`. Ready cases also cannot silently change app, layer or
+suite. Static coverage is not live acceptance evidence.
+
+`legacy_api` returns `(status, complete_json_or_text)` over the Simulator cookie
+client. `SIM_LEGACY_BASE_URL` optionally routes `/api` through a same-origin
+frontend; it defaults to `SIM_GATEWAY_URL` and shares the login cookie jar.
+`legacy_signed_api` returns the same shape in service-api, binding LocalAuth's
+`x-user-id` to the signed actor separately from the caller-supplied query. Existing
+`api` and `signed_api` retain their envelope-unwrapping behavior.
+
+Selector ownership is an explicit complete source-prefix / route-prefix / suite
+registry in `tests/e2e/avernet_e2e/domain_registry.py`. It chooses only ready
+Simulator cases in the affected suites; `selected_suites` also reports registered
+legacy suites whose cases are still draft. It always reports the full ready
+service-api inventory. Shared response/runtime boundaries use seven reviewed
+representatives (Bot, Identity, files, Session, publication, collaboration, BaaS),
+validated for existence, layer and readiness. Unknown app source paths use that
+app's representatives and appear in `unknown_mapping_paths`; they never silently
+waive testing or select the whole repository.
+
+Legacy Identity device journeys remain `simulator/draft` until target-profile
+execution. Bot personas use disposable Bots with API deletion and 404 readback.
+Entity default-device personas have no public DELETE; the draft journey requires
+dedicated never-delete `SIM_IDENTITY_STAFF_ID`, `SIM_IDENTITY_PROJ_ID` and
+`SIM_IDENTITY_TEAM_ID` baselines with pre-existing non-empty persona files, registers LIFO restoration
+of original content,
+and checks exact public readback. This restoration does not establish deletion
+or target-runtime acceptance; confirm the baseline lifecycle before promotion.

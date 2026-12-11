@@ -338,3 +338,34 @@ def baseline(e2e_recorder):
         return value
 
     return required
+
+
+@pytest.fixture
+def legacy_api(sim_api):
+    """Return status and the complete legacy payload, including errors/text."""
+    def call(method, path, *, body=None, query=None):
+        return sim_api.request(
+            method, path, body=body,
+            query={"user_id": sim_api.staff_id, **(query or {})},
+        )
+
+    return call
+
+
+@pytest.fixture
+def legacy_signed_api(signed_api):
+    """Bind LocalAuth to the signed actor independently of spoofable queries."""
+    signed_call, owner = signed_api
+
+    def call(method, path, status=200, *, actor=owner, body=None, query=None):
+        response = signed_call(
+            method, path, status, actor=actor, body=body, query=query,
+            headers={"x-user-id": actor}, raw=True,
+        )
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = response.text
+        return response.status_code, payload
+
+    return call, owner

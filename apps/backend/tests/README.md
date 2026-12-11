@@ -54,7 +54,7 @@ Backend 单测 CI 显式选择 `tests/community`，顶层黑盒 E2E 由独立工
 
 | 要验证什么 | 放置位置 |
 | --- | --- |
-| 新黑盒 API 契约或跨步骤场景（新 `/openapi/v1/*` 接口默认入口） | `apps/backend/tests/e2e/`（严禁 `monkeypatch`/mock/raw SQL；纯 Backend 鉴权/DB/状态机优先 `layer="service-api"`，跨 Gateway/BaaS/OpenClaw 容器再选 `layer="simulator"`），用 `@e2e_case` 登记并同步 Feature Map，不再往 `community/e2e/` 堆叠 |
+| 新黑盒 API 契约或跨步骤场景（`/openapi/v1/*` 与 `/api/*` 接口默认入口） | `apps/backend/tests/e2e/`（严禁 `monkeypatch`/mock/raw SQL；纯 Backend 鉴权/DB/状态机优先 `layer="service-api"`，跨 Gateway/BaaS/OpenClaw 容器再选 `layer="simulator"`），用 `@e2e_case` 登记并同步 Feature Map，不再往 `community/e2e/` 堆叠 |
 | 新单测 | `apps/backend/tests/community/<matching-layer>/`，沿用对应源码的测试目录 |
 | 新架构约束 | `apps/backend/tests/community/architecture/` |
 | 新 Singlebox 验收 | `apps/backend/tests/community/acceptance/`，接入对应的 Singlebox 验收目标 |
@@ -71,13 +71,13 @@ uv run --project apps/backend pytest apps/backend/tests/e2e --collect-only -q
 
 Gate 1 校验生成索引与静态质量，Gate 2 保护基线分支已有的 ready 用例。
 Gate 3 在 PR 改动 Backend 源码时比较 base / head schema，要求新增
-`/openapi/v1/*` 路由有用例覆盖或有效豁免。由工作流在基线检出中生成
+`/openapi/v1/*` 与 `/api/*` operation 有用例覆盖或有效豁免。由工作流在基线检出中生成
 `/tmp/base_openapi.json`，下列命令使用相同的输入约定。
 
 ```bash
 # Gate 1
 python3 tests/e2e/cli.py check-map
-DEPLOY_PROFILE=test uv run --project apps/backend python apps/backend/scripts/dump_openapi.py /tmp/head_backend_openapi.json
+DEPLOY_PROFILE=test uv run --project apps/backend python apps/backend/scripts/dump_openapi.py /tmp/head_backend_openapi.json --contract-prefixes
 uv run --project apps/baas python apps/baas/scripts/dump_openapi.py /tmp/head_baas_openapi.json
 python3 tests/e2e/cli.py lint --openapi-spec /tmp/head_backend_openapi.json --openapi-spec /tmp/head_baas_openapi.json
 
@@ -94,3 +94,30 @@ python3 tests/e2e/cli.py check-openapi-coverage \
 - [全仓 E2E Feature Map](../../../FEATURE-MAP.md)
 - [Backend 开发指南](../README.md)
 - [知识框架规范](../../../docs/agents/knowledge-standard.md)
+
+## Legacy product API E2E
+
+The Code-First suite also covers `/api/*`. Export gate input with
+`DEPLOY_PROFILE=test uv run python scripts/dump_openapi.py /tmp/backend-contract.json --contract-prefixes`
+from `apps/backend`; the default exporter still produces only the Gateway public
+schema. Gate 1 validates app-qualified exact operations under both Backend
+prefixes. Gate 3 blocks every added operation without active coverage or a valid
+short-term exemption. Historical uncovered operations are tracked by the shrinking
+[`legacy baseline`](../../../docs/verify/e2e-legacy-api-baseline.json); Identity is
+already enforced with zero uncovered operations. Gate 2 protects ready legacy
+cases, including their suite/layer, and prevents increasing legacy debt.
+
+Use `legacy_signed_api` for local signed/LocalAuth HTTP contracts and `legacy_api`
+for Simulator cookie calls. Both return status plus the complete response payload;
+legacy `success`, `content`, `files`, `detail` and raw text are never unwrapped.
+Query spoofing stays separate from the authenticated actor. Set
+`SIM_LEGACY_BASE_URL` only when `/api` needs a frontend origin different from the
+OpenAPI gateway. Device file journeys in `e2e/legacy/test_identity.py` are draft
+until Simulator validation; local validation/authorization cases are service-api.
+
+The explicit domain registry selects related OpenAPI and legacy suites. Shared
+response/runtime edits select seven ready Simulator representatives; unknown
+source paths select app representatives and emit `unknown_mapping_paths`.
+Service-api still runs in full. See the
+[E2E standard](../../../docs/verify/e2e-standard.md#legacy-api-contracts-and-domain-selection)
+for debt, authentication, representative and entity-baseline cleanup contracts.

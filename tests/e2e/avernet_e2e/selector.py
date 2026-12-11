@@ -10,7 +10,8 @@ import subprocess
 from pathlib import Path, PurePosixPath
 from typing import TypedDict
 
-from avernet_e2e.discovery import DiscoveredCase, scan_cases
+from avernet_e2e.discovery import scan_cases
+from avernet_e2e.domain_registry import DOMAINS, representative_cases, source_domain
 
 SHARED_DIRS = {
     "simulator",
@@ -28,42 +29,12 @@ SHARED_DIRS = {
     "kubernetes",
 }
 SHARED_APPS = {
-    "baas",
     "gateway",
     "proxy",
     "bcs",
     "bcs-internal",
     "bcsfuse",
     "agentclawscs",
-}
-BOUNDARY_PARTS = {
-    "auth",
-    "authentication",
-    "authorization",
-    "authn",
-    "authz",
-    "baas",
-    "boundary",
-    "container",
-    "di",
-    "gateway",
-    "identity",
-    "middleware",
-    "passport",
-    "plugins",
-    "protocol",
-    "proxy",
-    "runtime",
-    "wiring",
-}
-BOUNDARY_FILES = {
-    "app",
-    "assembly",
-    "bootstrap",
-    "container",
-    "dependencies",
-    "main",
-    "settings",
 }
 SIMULATOR_HELPERS = {"marker.py", "plugin.py", "sim_client.py"}
 PYTHON_DIRECTIVE = re.compile(r"^(?:#!|# ///|#.*coding[:=]).*$", re.MULTILINE)
@@ -77,6 +48,8 @@ class Selection(TypedDict):
     reason_by_case: dict[str, list[str]]
     pytest_args: list[str]
     service_api_policy: str
+    unknown_mapping_paths: list[str]
+    selected_suites: list[str]
 
 
 def _git(root: Path, *args: str) -> str:
@@ -160,53 +133,22 @@ def _is_non_runtime(path: PurePosixPath) -> bool:
 
 
 def _shared_boundary(path: PurePosixPath, app: str | None) -> bool:
-    parts = set(path.parts[:-1])
-    stem = path.stem.lower()
+    rel = path.as_posix()
     return (
         app in SHARED_APPS
-        or bool(SHARED_DIRS & parts)
-        or path.name
-        in {
-            ".gitmodules",
-            "ocb-public",
-            "Dockerfile",
-            "dist-workspace.toml",
-            "justfile",
-        }
+        or bool(SHARED_DIRS & set(path.parts[:-1]))
+        or path.name in {".gitmodules", "Dockerfile", "justfile", "conftest.py"}
         or path.name.startswith(("Dockerfile.", "docker-compose", "compose."))
-        or bool(BOUNDARY_PARTS & (parts | set(stem.replace("-", "_").split("_"))))
-        or (app is not None and stem in BOUNDARY_FILES)
+        or rel.startswith("tests/e2e/avernet_e2e/")
         or (app is None and path.parts[0] in {"packages", "src", "infra", "config"})
+        or (app is not None and path.name in {"app.py", "boot.py", "dependencies.py"})
+        or (app == "backend" and path.name in {
+            "responses.py", "response_envelope.py", "response_envelopes.py", "errors.py",
+            "error_decorator.py", "app.py", "boot.py", "dependencies.py",
+        })
+        or rel.startswith("apps/backend/src/agentclaw/community/di/")
+        or rel.startswith("apps/backend/src/agentclaw/community/core/auth/")
     )
-
-
-def _domain(value: str) -> str:
-    return value.lower().replace("_", "-")
-
-
-def _domain_cases(
-    path: PurePosixPath, cases: list[DiscoveredCase]
-) -> tuple[str, list[DiscoveredCase]]:
-    # Source names often use underscores where suites and HTTP routes use hyphens.
-    by_domain: dict[str, list[DiscoveredCase]] = {}
-    for case in cases:
-        domains = {_domain(PurePosixPath(case.rel_file).stem.removeprefix("test_"))}
-        domains.add(_domain(case.suite).removeprefix(f"{case.app}-"))
-        for cover in case.covers:
-            domains.update(
-                _domain(part)
-                for part in cover.partition(" ")[2].split("/")
-                if part
-                and not part.startswith("{")
-                and part not in {"api", "openapi", "v1", "v2"}
-            )
-        for domain in domains:
-            by_domain.setdefault(domain, []).append(case)
-    for part in (path.stem, *reversed(path.parts[2:-1])):
-        domain = _domain(part)
-        if domain in by_domain:
-            return domain, by_domain[domain]
-    return "", cases
 
 
 def select_cases(
@@ -226,6 +168,8 @@ def select_cases(
     reasons: dict[str, list[str]] = {}
     pytest_args: set[str] = set()
     triggers: list[str] = []
+    unknown: list[str] = []
+    suites: set[str] = set()
     for path in changed:
         rel_file = path.as_posix()
         if rel_file not in gitlinks and _is_non_runtime(path):
@@ -235,7 +179,7 @@ def select_cases(
         in_app = [case for case in ready if case.app == app]
         direct = [case for case in in_app if case.rel_file == rel_file]
         if rel_file in gitlinks:
-            reason, matched = "Changed Git submodule revision", ready
+            reason, matched = "Changed Git submodule revision", representative_cases(discovered)
         elif direct:
             reason, matched = "Changed Simulator case file", direct
         elif rel_file in indexed_files:
@@ -246,16 +190,22 @@ def select_cases(
         ):
             reason, matched = (
                 "Shared runtime, service boundary, or Simulator fixture",
-                ready,
+                representative_cases(discovered),
             )
-        elif in_app:
-            domain, matched = _domain_cases(path, in_app)
-            reason = (
-                f"Route or suite domain {domain}" if domain else f"Affected app {app}"
-            )
+        elif app is not None:
+            domain = source_domain(rel_file)
+            if domain:
+                suites.update(DOMAINS[domain][2])
+                matched = [case for case in in_app if case.suite in DOMAINS[domain][2]]
+                reason = f"Explicit domain {domain}"
+            else:
+                unknown.append(rel_file)
+                matched = representative_cases(discovered, app)
+                reason = f"Unknown mapping for app {app}; representative smoke"
         else:
             continue
 
+        suites.update(case.suite for case in matched)
         trigger = f"{reason} ({rel_file})"
         triggers.append(trigger)
         for case in matched:
@@ -281,6 +231,8 @@ def select_cases(
         "reason_by_case": dict(sorted(reasons.items())),
         "pytest_args": sorted(pytest_args),
         "service_api_policy": "full",
+        "unknown_mapping_paths": sorted(unknown),
+        "selected_suites": sorted(suites),
     }
 
 
