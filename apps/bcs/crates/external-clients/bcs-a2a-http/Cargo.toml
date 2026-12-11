@@ -15,7 +15,6 @@ workspace = true
 dist-agent = ["dep:bcs-dist-model", "dep:serde_yaml"]
 
 [dependencies]
-bcs-app-identity-api.workspace = true
 bcs-dist-model = { workspace = true, optional = true }
 bcs-a2a-binding-api.workspace = true
 bcs-observability = { workspace = true }

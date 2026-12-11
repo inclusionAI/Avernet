@@ -1,22 +1,16 @@
 # Outbound application identity
 
-The public bootstrap optionally selects one linked `OutboundAppIdentityFactory`
-by name under `[a2a_http_identity]` in server configuration. The plugin receives
-its own options. Leaving this section absent disables the contract. An invalid,
-missing, or ambiguous factory fails initialization.
+The host assembling the chat A2A SDK adapter can select a linked
+`OutboundAppIdentityFactory` by name under `[a2a_http_identity]` in server
+configuration. The factory receives its own options. An invalid, missing or
+ambiguous factory fails initialization.
 
-Built-in A2A HTTP delivery calls `OutboundAppIdentity` with the Provider ID and
-the canonical origin of the HTTP request after the standard outbound address
-guard. The plugin can omit a credential for targets where it is optional,
-return one sensitive header, or reject the request. The header is added before
-network I/O. The adapter rejects malformed headers, conflicts with request
-headers, and reserved HTTP, A2A and tracing names. Credentials are request-local
-and excluded from the HTTP trace carrier.
+For each outbound request the adapter supplies the Provider ID and the canonical
+origin of the selected HTTP interface to `OutboundAppIdentity`. The plugin can
+omit an optional credential, supply one sensitive header, or reject the request.
+The adapter validates the header before sending it and asks the plugin for a
+fresh credential on recovery requests. Credentials remain request-local.
 
-The same contract applies independently to each REST and JSON-RPC operation,
-including SSE setup and subsequent subscriptions. Card discovery, Provider
-webhooks, and other A2A bindings use their own transports. Application identity
-verification on inbound requests can be added as a separate capability.
-
-[HTTP consumer contract tests](../../external-clients/bcs-a2a-http/src/http_client/tests.rs)
-exercise the two bindings over loopback with a recording plugin.
+The [plugin contract](src/lib.rs) defines the target and credential types. The
+[Connector HTTP bindings](../../external-clients/bcs-a2a-http/CONTEXT.md) handle
+transport and tracing for the distributed Connector.

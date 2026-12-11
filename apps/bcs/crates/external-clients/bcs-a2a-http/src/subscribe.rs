@@ -67,40 +67,17 @@ pub(super) async fn post_stream_with_rpc<T: serde::Serialize + ?Sized>(
         std::time::Duration::from_secs(15),
         http.send_observed(request, "A2A subscription connection failed", &mut guard),
     ).await.map_err(|_| A2AError::internal("A2A subscription header timeout")).and_then(|r| r);
-    let mut response = guard.observe_err(response)?;
+    let response = guard.observe_err(response)?;
     let status = response.status();
     guard.record_headers(status.as_u16());
     let mime = response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v|v.to_str().ok())
         .and_then(|v|v.split(';').next()).map(str::trim);
     let is_json = mime.is_some_and(|value| value.eq_ignore_ascii_case("application/json"));
     let is_sse = mime.is_some_and(|value| value.eq_ignore_ascii_case("text/event-stream"));
-    let content_type = match mime {
-        _ if is_json => "application/json",
-        _ if is_sse => "text/event-stream",
-        Some(value) if value.eq_ignore_ascii_case("text/plain") => "text/plain",
-        Some(value) if value.eq_ignore_ascii_case("text/html") => "text/html",
-        Some(value) if value.eq_ignore_ascii_case("application/problem+json") => "application/problem+json",
-        Some(_) => "other",
-        None => "missing",
-    };
-    let mut diagnostic = crate::test_response::Diagnostic::from_response(&mut response, content_type);
-    let preview_size = diagnostic.as_ref().map(|entry| entry.preview_budget());
     let resp_bytes = guard.resp_bytes_counter();
-    // The end marker lets the diagnostic handle chunked bodies with no Content-Length.
-    let mut chunks = response.bytes_stream()
-        .map(Some)
-        .chain(stream::iter([None]))
-        .inspect(move |item| {
-            if let Some(Ok(chunk)) = item { resp_bytes.fetch_add(chunk.len(), Ordering::Relaxed); }
-            if let Some(entry) = &mut diagnostic {
-                match item {
-                    Some(Ok(chunk)) => entry.observe(chunk),
-                    Some(Err(_)) => entry.finish("body_read_error"),
-                    None => entry.finish("complete"),
-                }
-            }
-        })
-        .filter_map(futures::future::ready);
+    let mut chunks = response.bytes_stream().inspect(move |item| {
+        if let Ok(chunk) = item { resp_bytes.fetch_add(chunk.len(), Ordering::Relaxed); }
+    });
     if !status.is_success() {
         return guard.observe_err(Err(tokio::time::timeout(std::time::Duration::from_secs(15), async {
             let mut body = Vec::new();
@@ -133,16 +110,6 @@ pub(super) async fn post_stream_with_rpc<T: serde::Serialize + ?Sized>(
         }).await.map_err(|_|A2AError::internal("RPC error response timed out")).and_then(|r| r).unwrap_or_else(|e| e)));
     }
     if !is_sse {
-        if let Some(size) = preview_size {
-            // This failure normally skips the body. Give the finite preview a short read budget.
-            let _ = tokio::time::timeout(std::time::Duration::from_millis(250), async {
-                let mut received = 0;
-                while received < size {
-                    let Some(Ok(chunk)) = chunks.next().await else { break };
-                    received += chunk.len();
-                }
-            }).await;
-        }
         return guard.observe_err(Err(A2AError::invalid_agent_response()));
     }
     Ok(stream::try_unfold((chunks, Decoder { rpc_id, ..Default::default() }, false, guard), |(mut chunks, mut decoder, mut eof, mut guard)| async move {

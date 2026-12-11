@@ -263,9 +263,6 @@ fn classify_a2a_error(
     status: u16,
     error: &a2a::A2AError,
 ) -> (&'static str, String) {
-    if crate::http_client::identity_failure(error).is_some() {
-        return (RESULT_AUTH_REJECTED, "IDENTITY_ERROR".into());
-    }
     if error.message.contains("timed out") || error.message.contains("timeout") {
         return (RESULT_TIMEOUT, "TIMEOUT".into());
     }
@@ -386,7 +383,6 @@ mod tests {
 
     #[test]
     fn classify_a2a_error_covers_identity_timeout_rpc_http_and_parse_variants() {
-        assert_eq!(classify_a2a_error(Protocol::HttpJson, false, 0, &a2a::A2AError::internal("A2A application credential unavailable")), (RESULT_AUTH_REJECTED, "IDENTITY_ERROR".into()));
         assert_eq!(classify_a2a_error(Protocol::HttpJson, false, 0, &a2a::A2AError::internal("A2A Task request timed out")), (RESULT_TIMEOUT, "TIMEOUT".into()));
         assert_eq!(classify_a2a_error(Protocol::JsonRpc, true, 401, &a2a::A2AError::new(-32001, "A2A JSON-RPC failure")), (RESULT_AUTH_REJECTED, "-32001".into()));
         assert_eq!(classify_a2a_error(Protocol::JsonRpc, true, 429, &a2a::A2AError::new(-32001, "A2A JSON-RPC failure")), (RESULT_RATE_LIMITED, "-32001".into()));

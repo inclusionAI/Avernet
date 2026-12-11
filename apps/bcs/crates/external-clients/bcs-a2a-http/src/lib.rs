@@ -16,7 +16,6 @@ pub mod card;
 pub mod projection;
 pub mod card_fetch;
 mod subscribe;
-mod test_response;
 pub const DEDUP_EXTENSION: &str = "https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/message-dedup/v1.md";
 pub mod digest;
 mod client_json;
