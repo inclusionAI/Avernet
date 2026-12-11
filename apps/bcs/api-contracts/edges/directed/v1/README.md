@@ -36,6 +36,38 @@ GET can reconcile current relationship state, not prove which request committed.
 Effective does not imply final A2A admission, liveness, or friendship. Revoke does
 not cancel running work, revoke the reverse direction, or revoke other grant kinds.
 
+## Relationship semantics and errors
+
+This delivery manages relationships only. Existing A2A/admission runtime gates
+are unchanged; converting each consumer to an explicit single-direction or
+reciprocal requirement is outside this contract. Two approved current-default
+Bot directions form friendship. Revoking one preserves the reverse grant but
+can remove friendship and affect runtime paths that require reciprocal friendship.
+A remaining non-default profile/rules grant is not revoked by this API and can
+still authorize operations under existing runtime policy.
+
+- GET and revoke select only the target's **current active default** relationship.
+  A correctly owned, same-environment inactive profile and its historical edges
+  are excluded, not errors. GET/revoke never create a profile or alter history.
+- PUT performs normal Provider and lifecycle checks and grants only the current
+  active default. It creates one if absent, atomically with the new edge, without
+  migrating historical edges or reactivating an inactive profile. An existing
+  active default's content is preserved.
+- Dangling profile references, wrong owners and cross-environment references are
+  integrity errors, even when the referenced profile is inactive. They are not
+  silently filtered or repaired.
+- Either retired endpoint still permits GET/revoke under the owning Provider;
+  PUT cannot establish/reactivate a relationship involving a retired endpoint.
+- Both endpoint records in `bcs_bots` must contain the authenticated Provider's
+  identity. Missing metadata is rejected; bindings are not a fallback. Data
+  remediation is separate from the API.
+- Missing endpoints and foreign-Provider endpoints return the same HTTP 403,
+  `forbidden` and generic message: `Endpoints are unavailable to this Provider`.
+  The same applies to missing Provider metadata. Invalid/identical IDs and invalid
+  UTF-8 path segments return a V1 JSON `invalid_request` envelope (400).
+- The Bearer scheme is case-insensitive; token bytes remain case-sensitive.
+  Duplicate or ambiguous Authorization headers are rejected (401).
+
 ## Consumer propagation and validation
 
 bcnlib mirrors the proto under

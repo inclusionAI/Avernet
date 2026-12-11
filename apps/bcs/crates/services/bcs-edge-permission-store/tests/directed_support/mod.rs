@@ -8,7 +8,7 @@ use bcs_service_api::{port::repo::directed_edge::DirectedEdgeRepoPort, types::di
 pub async fn fixture() -> (Arc<LocalSqliteDbPlugin>, DbDirectedEdgeStore) {
     let db = Arc::new(LocalSqliteDbPlugin::new().unwrap());
     for sql in [
-        "CREATE TABLE bcs_bots (bot_uuid TEXT NOT NULL, env TEXT NOT NULL, provider_id TEXT, provider_bot_ref TEXT, actor_kind TEXT NOT NULL DEFAULT 'bot', is_deleted INTEGER NOT NULL DEFAULT 0, UNIQUE(bot_uuid,env))",
+        "CREATE TABLE bcs_bots (bot_uuid TEXT NOT NULL, env TEXT NOT NULL, name TEXT, provider_id TEXT, provider_bot_ref TEXT, actor_kind TEXT NOT NULL DEFAULT 'bot', is_deleted INTEGER NOT NULL DEFAULT 0, UNIQUE(bot_uuid,env))",
         "CREATE TABLE bcs_provider_bot_bindings (bot_uuid TEXT NOT NULL, env TEXT NOT NULL, provider_id TEXT NOT NULL, provider_bot_ref TEXT NOT NULL, disabled INTEGER NOT NULL DEFAULT 0, UNIQUE(bot_uuid,env))",
         "CREATE TABLE permission_profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, bot_id TEXT NOT NULL, env TEXT NOT NULL, name TEXT NOT NULL, description TEXT, rules_template TEXT NOT NULL, revision INTEGER NOT NULL, digest TEXT NOT NULL, is_default INTEGER NOT NULL, status TEXT NOT NULL, created_by TEXT NOT NULL, updated_by TEXT, UNIQUE(bot_id,env,is_default,status))",
         "CREATE TABLE edge_grants (id INTEGER PRIMARY KEY AUTOINCREMENT, env TEXT NOT NULL, from_id TEXT NOT NULL, to_id TEXT NOT NULL, grant_kind TEXT NOT NULL, grant_ref_id INTEGER NOT NULL, rules TEXT, status TEXT NOT NULL, originator_policy_type TEXT NOT NULL, originator_policy_data TEXT, gmt_create TEXT DEFAULT CURRENT_TIMESTAMP, gmt_modified TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(from_id,to_id,env,grant_kind,grant_ref_id))",

@@ -8,6 +8,9 @@ use bcs_db_api::{DbPlugin, DbSqlFlavor, DbStatement, DbValue, DbResult, DbRow, D
 use bcs_edge_permission_store::DbDirectedEdgeStore;
 use bcs_service_api::{ServiceError, port::repo::directed_edge::DirectedEdgeRepoPort, types::directed_edge::*};
 
+#[path = "directed_management_cases.rs"]
+mod management;
+
 fn command(from: &str, to: &str) -> DirectedEdgeCommand {
     DirectedEdgeCommand { from_bot_id: from.into(), to_bot_id: to.into(), provider_id: "P".into() }
 }
@@ -118,5 +121,6 @@ pub async fn verify(db: Arc<dyn DbPlugin>) {
     for c in [&ab, &ba, &de] {
         assert_eq!(store.execute(c, DirectedEdgeAction::Get).await.unwrap().state, DirectedEdgeState::Revoked);
     }
+    management::verify(db, DbSqlFlavor::Mysql).await;
     println!("directed-mysql-gate=lifecycle completed");
 }

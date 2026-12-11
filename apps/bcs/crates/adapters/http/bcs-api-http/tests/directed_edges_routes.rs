@@ -35,6 +35,7 @@ impl DirectedEdgeService for FixtureService {
         if request.to_bot_id == "foreign" { return Err(ApplicationError::Forbidden("Provider mismatch".into())); }
         if request.to_bot_id == "broken" { return Err(ApplicationError::internal("Invalid relationship record")); }
         assert_eq!(request.from_bot_id, "A");
+        assert_eq!(request.provider_admin_token, "fixture-admin");
         let context = bcs_edge_log_context::current_edge_log_context();
         assert_ne!(context.request_id(), "missing");
         assert_eq!(context.subject, None); // Only application authentication sets the Provider.
@@ -127,4 +128,53 @@ async fn absent_ingress_trace_is_not_fabricated_and_request_id_is_preserved() {
     let calls = service.0.lock().unwrap();
     assert_eq!(calls.len(), 3);
     assert!(calls.iter().all(|(_, request_id, trace)| request_id == "request-without-trace" && trace.is_none()));
+}
+
+#[tokio::test]
+async fn bearer_scheme_is_case_insensitive_but_ambiguous_headers_are_rejected() {
+    let service = Arc::new(FixtureService::default());
+    let app = app(Some(service.clone()));
+    for method in ["GET", "PUT", "POST"] {
+        let suffix = if method == "POST" { "/revoke" } else { "" };
+        for (headers, status) in [
+            (vec!["bearer fixture-admin"], 200), (vec!["bEaReR fixture-admin"], 200),
+            (vec!["Bearer fixture-admin", "Bearer fixture-admin"], 401),
+            (vec!["Bearer fixture-admin extra"], 401), (vec!["Bearer fixture-admin,other"], 401),
+            (vec!["Bearer "], 401), (vec!["Bearer  fixture-admin"], 401),
+            (vec!["Basic fixture-admin"], 401), (vec!["Bearer\tfixture-admin"], 401),
+        ] {
+            let mut request = Request::builder().method(method)
+                .uri(format!("/api/v1/collaboration/edges/directed/A/B{suffix}"));
+            for header in headers { request = request.header("Authorization", header); }
+            let response = app.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(response.status().as_u16(), status);
+            if status == 401 {
+                let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+                assert_eq!(body["data"]["error_code"], "unauthenticated");
+            }
+        }
+    }
+    assert_eq!(service.0.lock().unwrap().len(), 6);
+}
+
+#[tokio::test]
+async fn invalid_utf8_path_uses_the_v1_error_envelope() {
+    let service = Arc::new(FixtureService::default());
+    let app = app(Some(service.clone()));
+    for method in ["GET", "PUT", "POST"] {
+        let suffix = if method == "POST" { "/revoke" } else { "" };
+        for pair in ["%FF/B", "A/%FF"] {
+            let request = Request::builder().method(method)
+                .uri(format!("/api/v1/collaboration/edges/directed/{pair}{suffix}"))
+                .header("Authorization", "Bearer fixture-admin")
+                .header("x-request-id", "bad-path").body(Body::empty()).unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), 400);
+            assert_eq!(response.headers()["content-type"], "application/json");
+            let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+            assert_eq!(body["request_id"], "bad-path");
+            assert_eq!(body["data"]["error_code"], "invalid_request");
+        }
+    }
+    assert!(service.0.lock().unwrap().is_empty());
 }

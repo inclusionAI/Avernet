@@ -46,38 +46,60 @@ impl DbDirectedEdgeStore {
     }
 
     async fn snapshot(&self, c: &DirectedEdgeCommand, action: DirectedEdgeAction) -> ServiceResult<Snapshot> {
+        // Keep the indexed prefilters and add byte-exact residuals on MySQL.
+        // A case-insensitive near-match is an unavailable endpoint, not corruption.
+        let (bot_exact, binding_exact, profile_exact, edge_exact, invalid_ref) = match self.flavor {
+            DbSqlFlavor::Mysql => (
+                " AND CAST(b.env AS BINARY) = CAST(? AS BINARY) AND CAST(b.bot_uuid AS BINARY) IN (CAST(? AS BINARY), CAST(? AS BINARY))",
+                " AND CAST(x.bot_uuid AS BINARY) = CAST(b.bot_uuid AS BINARY) AND CAST(x.env AS BINARY) = CAST(b.env AS BINARY)",
+                " AND CAST(bot_id AS BINARY) = CAST(? AS BINARY) AND CAST(env AS BINARY) = CAST(? AS BINARY)",
+                " AND CAST(g.from_id AS BINARY) = CAST(? AS BINARY) AND CAST(g.to_id AS BINARY) = CAST(? AS BINARY) AND CAST(g.env AS BINARY) = CAST(? AS BINARY)",
+                "p.id IS NULL OR CAST(p.bot_id AS BINARY) <> CAST(g.to_id AS BINARY) OR CAST(p.env AS BINARY) <> CAST(g.env AS BINARY)",
+            ),
+            DbSqlFlavor::Sqlite => ("", "", "", "", "p.id IS NULL OR p.bot_id <> g.to_id OR p.env <> g.env"),
+        };
+        let mut bot_params = vec![self.env.clone().into(), c.from_bot_id.clone().into(), c.to_bot_id.clone().into()];
+        let mut profile_params = vec![c.to_bot_id.clone().into(), self.env.clone().into()];
+        let mut edge_params = vec![c.from_bot_id.clone().into(), c.to_bot_id.clone().into(), self.env.clone().into()];
+        if self.flavor == DbSqlFlavor::Mysql {
+            bot_params.extend(bot_params.clone());
+            profile_params.extend(profile_params.clone());
+            edge_params.extend(edge_params.clone());
+        }
         // A consistent read transaction; no ensure-profile or other hidden write.
         let steps = vec![
-            Step::Query(DbStatement::with_params(
+            Step::Query(DbStatement::with_params(format!(
                 "SELECT b.bot_uuid, b.env, b.provider_id, b.provider_bot_ref, b.actor_kind, b.is_deleted, \
                     x.provider_id AS binding_provider, x.provider_bot_ref AS binding_ref, x.disabled AS binding_disabled \
-                 FROM bcs_bots b LEFT JOIN bcs_provider_bot_bindings x ON x.bot_uuid = b.bot_uuid AND x.env = b.env \
-                 WHERE b.env = ? AND b.bot_uuid IN (?, ?) ORDER BY b.bot_uuid LIMIT 3",
-                vec![self.env.clone().into(), c.from_bot_id.clone().into(), c.to_bot_id.clone().into()])),
-            Step::Query(DbStatement::with_params(
-                "SELECT * FROM permission_profiles WHERE bot_id = ? AND env = ? AND is_default = 1 AND status = 'active' LIMIT 2",
-                vec![c.to_bot_id.clone().into(), self.env.clone().into()])),
-            Step::Query(DbStatement::with_params(
+                 FROM bcs_bots b LEFT JOIN bcs_provider_bot_bindings x ON x.bot_uuid = b.bot_uuid AND x.env = b.env{binding_exact} \
+                 WHERE b.env = ? AND b.bot_uuid IN (?, ?){bot_exact} ORDER BY b.bot_uuid LIMIT 3"), bot_params)),
+            Step::Query(DbStatement::with_params(format!(
+                "SELECT * FROM permission_profiles WHERE bot_id = ? AND env = ? AND is_default = 1 AND status = 'active'{profile_exact} LIMIT 2"), profile_params)),
+            // Exclude valid inactive history, but keep broken references visible
+            // even when the referenced profile is inactive or non-default.
+            Step::Query(DbStatement::with_params(format!(
                 "SELECT g.id, g.from_id, g.to_id, g.env, g.grant_ref_id, g.status, g.rules, \
                     g.originator_policy_type, g.originator_policy_data, p.id AS profile_id, \
                     p.bot_id AS profile_bot, p.env AS profile_env, p.status AS profile_status \
                  FROM edge_grants g LEFT JOIN permission_profiles p ON p.id = g.grant_ref_id \
-                 WHERE g.from_id = ? AND g.to_id = ? AND g.env = ? AND g.grant_kind = 'permission_profile' \
-                   AND (p.id IS NULL OR p.bot_id <> g.to_id OR p.env <> g.env OR p.is_default = 1) LIMIT 2",
-                vec![c.from_bot_id.clone().into(), c.to_bot_id.clone().into(), self.env.clone().into()])),
+                 WHERE g.from_id = ? AND g.to_id = ? AND g.env = ? AND g.grant_kind = 'permission_profile'{edge_exact} \
+                   AND ({invalid_ref} OR (p.is_default = 1 AND p.status <> 'inactive')) LIMIT 2"), edge_params)),
         ];
         let results = self.db.transaction(steps).await.map_err(|e| self.db_error(c, "read", &e))?;
         let bots = rows(&results, 0)?;
-        if bots.len() != 2 { return Err(ServiceError::InvalidOperation { message: "Both endpoint Bots must exist in this environment".into(), request_id: None }); }
+        if bots.len() != 2 { return Err(endpoint_unavailable()); }
+        // Check both scopes before lifecycle/integrity details of either endpoint.
+        for b in bots {
+            if optional_string(b, "provider_id")?.as_deref() != Some(c.provider_id.as_str()) {
+                return Err(endpoint_unavailable());
+            }
+        }
         let mut endpoints = Vec::with_capacity(2);
         for b in bots {
             let id = required_string(b, "bot_uuid")?;
             if (id != c.from_bot_id && id != c.to_bot_id) || required_string(b, "env")? != self.env
                 || required_string(b, "actor_kind")? != "bot" {
                 return Err(invalid_record());
-            }
-            if optional_string(b, "provider_id")?.as_deref() != Some(c.provider_id.as_str()) {
-                return Err(ServiceError::Forbidden("Both Bots must belong to the authenticated Provider".into()));
             }
             let retired = integer(b, "is_deleted")? != 0;
             if let Some(provider) = optional_string(b, "binding_provider")? {
@@ -165,6 +187,9 @@ fn outcome(action: DirectedEdgeAction, state: DirectedEdgeState) -> (DirectedEdg
         (_, S::Revoked) => (S::Revoked, O::Unchanged),
         _ => (S::Absent, O::Absent),
     }
+}
+fn endpoint_unavailable() -> ServiceError {
+    ServiceError::Forbidden("Endpoints are unavailable to this Provider".into())
 }
 fn invalid_record() -> ServiceError { ServiceError::InternalError("Invalid directed relationship record".into()) }
 fn rows(results: &[StepResult], i: usize) -> ServiceResult<&[DbRow]> {

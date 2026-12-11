@@ -199,3 +199,24 @@ async fn directed_partial_pair_requires_new_connect_approval_and_replay_cannot_r
     fx.delete("A", "B", true).await;
     fx.effective(false, false).await;
 }
+
+#[tokio::test]
+async fn missing_and_foreign_endpoints_have_identical_http_errors() {
+    let fx = Fixture::new().await;
+    fx.db.execute(DbStatement::new("UPDATE bcs_bots SET provider_id='foreign' WHERE bot_uuid='C'")).await.unwrap();
+    for method in ["GET", "PUT", "POST"] {
+        let mut errors = Vec::new();
+        let suffix = if method == "POST" { "/revoke" } else { "" };
+        for (from, to) in [("A", "missing"), ("A", "C"), ("missing", "B"), ("C", "B")] {
+            let req = Request::builder().method(method).uri(format!("{DIRECTED}/{from}/{to}{suffix}"))
+                .header("Authorization", format!("Bearer {}", fx.admin))
+                .header("x-request-id", "scope-check").body(Body::empty()).unwrap();
+            let response = fx.a.clone().oneshot(req).await.unwrap();
+            assert_eq!(response.status(), 403);
+            errors.push(http_fixture::response_json(response).await);
+        }
+        assert!(errors.windows(2).all(|pair| pair[0] == pair[1]), "{errors:?}");
+        assert_eq!(errors[0]["data"]["error_code"], "forbidden");
+    }
+    assert_eq!(fx.db.query(DbStatement::new("SELECT COUNT(*) AS n FROM edge_grants")).await.unwrap()[0].get_i64("n").unwrap(), Some(0));
+}

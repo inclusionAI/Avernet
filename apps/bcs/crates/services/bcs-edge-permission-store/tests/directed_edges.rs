@@ -216,7 +216,6 @@ async fn malformed_references_and_policies_fail_without_repair() {
         "UPDATE edge_grants SET grant_ref_id=0",
         "UPDATE permission_profiles SET bot_id='C'",
         "UPDATE permission_profiles SET env='foreign'",
-        "UPDATE permission_profiles SET status='inactive'",
         "UPDATE edge_grants SET originator_policy_type='same_as_from'",
         "UPDATE edge_grants SET originator_policy_data='{}'",
         "UPDATE edge_grants SET status='pending'",
@@ -263,4 +262,13 @@ async fn failed_insert_with_existing_default_preserves_its_complete_record() {
     store.execute(&c, DirectedEdgeAction::Grant).await.unwrap();
     store.execute(&c, DirectedEdgeAction::Revoke).await.unwrap();
     assert_eq!(state(&store, &c).await, DirectedEdgeState::Revoked);
+}
+
+#[path = "support/directed_management_cases.rs"]
+mod management;
+
+#[tokio::test]
+async fn current_default_history_scope_and_identity_contract() {
+    let (db, _) = fixture().await;
+    management::verify(db, DbSqlFlavor::Sqlite).await;
 }
