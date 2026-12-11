@@ -72,14 +72,16 @@ def test_local_store_symlink_target_is_included_through_other_aliases(tmp_path):
 
 
 @pytest.mark.parametrize("path,ignored,expected", [
-    ("workspace", (), (4, 3)),
+    ("workspace", (), (3, 2)),
     ("workspace/skills/skills-repo", (), (0, 0)),
     ("workspace/skills/skills-repo/shared", (), (0, 0)),
     ("workspace/skills-pool/skill-center", (), (0, 0)),
     ("workspace/skills/activated-shared", (), (0, 0)),
-    ("workspace/skills/activated-local", (), (1, 1)),
+    ("workspace/skills/activated-local", (), (0, 0)),
+    ("workspace/skills/activated-local/absent", (), (0, 0)),
+    ("workspace/skills/missing", (), (0, 0)),
     ("workspace/skills-pool/skills-local", (), (1, 1)),
-    ("workspace", ("workspace/skills-pool/skills-local",), (3, 2)),
+    ("workspace", ("workspace/skills-pool/skills-local",), (2, 1)),
     ("workspace", ("workspace/skills/activated-local",), (3, 2)),
     ("workspace", ("workspace/skills",), (2, 1)),
     ("workspace", ("workspace",), (0, 0)),
@@ -131,8 +133,9 @@ def test_default_scope_does_not_filter_physical_local_store_neighbours(tmp_path)
     active.parent.mkdir()
     active.symlink_to(store, target_is_directory=True)
     progress = worker.Progress()
-    assert worker.count(str(tmp_path), ".", paths=(), local_roots=(local,), progress=progress) == 4
-    assert progress.skills_local_total == 3
+    legacy = active.parent / "skills-local"
+    assert worker.count(str(tmp_path), ".", paths=(), local_roots=(local, legacy), progress=progress) == 3
+    assert progress.skills_local_total == 2
 
 
 def test_empty_local_store_still_filters_nonlocal_skills(tmp_path):
@@ -149,7 +152,7 @@ def test_empty_local_store_still_filters_nonlocal_skills(tmp_path):
     assert progress.skills_local_total == 0
 
 
-def test_skill_filter_retains_local_origin_outward_links_and_multihop_activation(tmp_path):
+def test_skill_filter_retains_local_internal_links_but_skips_flat_activation(tmp_path):
     local = tmp_path / "workspace/skills-pool/skills-local"
     shared = tmp_path / "workspace/skills/skills-repo"
     local.mkdir(parents=True)
@@ -160,20 +163,66 @@ def test_skill_filter_retains_local_origin_outward_links_and_multihop_activation
     active.symlink_to(local, target_is_directory=True)
     (shared.parent / "second-local").symlink_to(active, target_is_directory=True)
     progress = worker.Progress()
-    assert worker.count(str(tmp_path), "workspace", paths=(), local_roots=(local, shared.parent / "skills-local"), progress=progress) == 3
-    assert progress.skills_local_total == 3
+    assert worker.count(str(tmp_path), "workspace", paths=(), local_roots=(local, shared.parent / "skills-local"), progress=progress) == 1
+    assert progress.skills_local_total == 1
 
 
-def test_abnormal_activation_links_preserve_confined_skip_reasons(tmp_path):
+def test_flat_activation_links_are_skipped_without_resolution(tmp_path, monkeypatch):
     local = tmp_path / "workspace/skills/skills-local"
     local.parent.mkdir(parents=True)
     (local.parent / "dangling").symlink_to(local.parent / "missing")
     (local.parent / "loop").symlink_to(local.parent / "loop")
     (local.parent / "outside").symlink_to(tmp_path.parent)
+    original = worker._resolve
+
+    def resolve(path, *args, **kwargs):
+        assert path.name not in {"dangling", "loop", "outside"}, "flat alias was resolved"
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(worker, "_resolve", resolve)
     (tmp_path / "workspace/ordinary.md").write_text("ordinary")
     skipped = {}
     assert worker.count(str(tmp_path), "workspace", paths=(), local_roots=(local,), skipped=skipped) == 1
-    assert skipped == {"dangling": 1, "cycle": 1, "outside": 1}
+    assert skipped == {"non_local_skills": 3}
+
+
+def test_standard_local_bridges_keep_internal_links_without_physical_deduplication(tmp_path):
+    local = tmp_path / "workspace/skills/skills-local"
+    local.mkdir(parents=True)
+    (local / "SKILL.md").write_text("local")
+    (local / "internal-link").symlink_to(local / "SKILL.md")
+    pool = tmp_path / "workspace/skills-pool/skills-local"
+    pool.parent.mkdir()
+    pool.symlink_to(local, target_is_directory=True)
+    (local.parent / "activated").symlink_to(local, target_is_directory=True)
+    progress = worker.Progress()
+    assert worker.count(str(tmp_path), "workspace", paths=(), local_roots=(local, pool), progress=progress) == 4
+    assert progress.skills_local_total == 4
+    assert worker.count(str(tmp_path), "workspace", local_roots=(local, pool)) == 6
+
+
+def test_local_bridge_to_skill_container_does_not_admit_its_flat_children(tmp_path):
+    local = tmp_path / "workspace/skills/skills-local"
+    local.parent.mkdir(parents=True)
+    local.symlink_to(local.parent, target_is_directory=True)
+    (local.parent / "shared.md").write_text("shared")
+    (tmp_path / "workspace/ordinary.md").write_text("ordinary")
+    progress = worker.Progress()
+    assert worker.count(str(tmp_path), "workspace", paths=(), local_roots=(local,), progress=progress) == 1
+    assert progress.skills_local_total == 0
+
+
+@pytest.mark.parametrize("path,error", [
+    ("workspace/skills/../invalid", "path_forbidden"),
+    ("/outside-skill-root/skills/active", "path_forbidden"),
+    ("workspace/missing", "path_not_found"),
+    ("workspace/skills/skills-local", "path_not_found"),
+])
+def test_default_skill_filter_preserves_input_and_ordinary_missing_errors(tmp_path, path, error):
+    local = tmp_path / "workspace/skills/skills-local"
+    local.parent.mkdir(parents=True)
+    with pytest.raises(worker.ScanError, match=error):
+        worker.count(str(tmp_path), path, paths=(), local_roots=(local,))
 
 
 @contextmanager

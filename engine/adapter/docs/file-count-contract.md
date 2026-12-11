@@ -94,14 +94,19 @@ Contract tests: `api/tests/test_shared_file_count.py` exercises real HTTP compos
 exactly the same authentication, FILE_LIST capability, concurrency limit,
 timeout and confined scanner as raw GET counting. Raw traversal semantics are unchanged; both modes now include explicit budget/completion fields.
 Effective scans default to local-only Skill content: within the layout-owned
-active and Pool Skill directories, nonlocal Skill subtrees are skipped before
-their contents are enumerated. Exact legacy/Pool `skills-local` stores and
-activation links resolving into those stores remain included and separately
-counted. Ordinary workspace files remain included. This default also applies to
-direct requests for a nonlocal Skill subtree, which return a completed zero
-count; malformed or unauthorized requests retain their existing errors.
-The filter is derived from the original layout roots, not the parents of
-resolved local stores, so ordinary neighbours of a relocated store are retained.
+active and Pool Skill directories, only the standard `skills-local` branches
+are included. All other children, including flat activation links into local
+stores, are skipped before resolving links or enumerating their contents.
+The standard local branch itself may be a confined bridge to its real store;
+its internal links retain the existing traversal semantics. Ordinary workspace
+paths remain included. No global inode or physical-file deduplication is applied:
+two standard local branches resolving to the same store still count separately.
+The filter uses the original layout's logical paths, not physical-store parents.
+After existing input/root validation and explicit user exclusions, direct
+requests for excluded nonstandard Skill paths return a completed zero count
+without probing them, even when they do not exist. Malformed or unauthorized
+requests retain their errors; missing ordinary or standard local paths retain
+their existing missing-path errors.
 It neither changes nor saves the supplied build-ignore snapshot. Explicit user
 rules still take precedence, including rules excluding a local store or its
 logical parent. Raw GET continues to count all Skill content.
@@ -140,7 +145,7 @@ before parsing (413 `count_policy_too_large`); invalid policy values return 422.
 This larger transport bound accommodates JSON encoding and per-rule overhead.
 
 The layout resolver supplies exact legacy local content roots, the Pool local
-content root and the local bridge in both modes. Their ordinary paths and aliases
+content root and the local bridge in both modes. Their eligible paths and aliases
 resolving into local content contribute to both file_count and
 skills_local_file_count. Local membership follows logical or physical origin;
 once traversal enters a local store, its outward links within allowed roots
@@ -162,8 +167,10 @@ Effective requests must address the canonical main engine root. Independently
 allowed extra roots (OpenClaw's `openclawExt`, or Claude Code's external cwd and
 active Skills directory) return 501 `unsupported` when requested directly;
 raw GET retains its existing ability to count them. Confined links reached from
-the main root retain raw alias semantics. Local content targets remain included
-and identified in the local subset. User rules match the logical alias path.
+the main root retain raw alias semantics when their logical paths are eligible;
+flat activation paths within Skill containers are excluded in effective mode.
+Standard local content remains included and identified in the local subset.
+User rules match the logical alias path.
 
 `rule_source` identifies the source of the user rules; it does not mean that
 user rules are the only filtering applied by the scanner.

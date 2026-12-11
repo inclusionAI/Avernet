@@ -173,12 +173,10 @@ def _entries_with_metadata(entries, logical, ignored, pool, progress):
             yield rows[future]
 
 
-def _keep_skill_content(logical, physical, skill_roots, local_roots):
-    """Retain skill containers, local stores and their aliases, never store neighbours."""
-    if not any(path.is_relative_to(root) for path in (logical, physical) for root in skill_roots):
-        return True
-    return any(path.is_relative_to(local) or local.is_relative_to(path)
-               for path in (logical, physical) for local in local_roots)
+def _keep_skill_content(logical, skill_roots):
+    """Within layout Skill containers, retain only the standard local branch."""
+    return all(not logical.is_relative_to(root) or logical == root or logical.is_relative_to(root / "skills-local")
+               for root in skill_roots)
 
 
 def _scan(
@@ -188,9 +186,6 @@ def _scan(
 ) -> int:
     logical = physical if logical is None else logical
     is_local = is_local or any(physical.is_relative_to(root) or logical.is_relative_to(root) for root in local_roots)
-    if not is_local and not _keep_skill_content(logical, physical, skill_roots, local_roots):
-        skipped["non_local_skills"] = skipped.get("non_local_skills", 0) + 1
-        return 0
     before = os.fstat(directory)
     active = active | {_identity(before)}
     total = 0
@@ -198,8 +193,7 @@ def _scan(
         for entry, metadata in _entries_with_metadata(entries, logical, ignored, pool, progress):
             logical_child = logical / entry.name
             physical_child = physical / entry.name
-            if (not is_local and not stat.S_ISLNK(metadata.st_mode)
-                    and not _keep_skill_content(logical_child, physical_child, skill_roots, local_roots)):
+            if not _keep_skill_content(logical_child, skill_roots):
                 skipped["non_local_skills"] = skipped.get("non_local_skills", 0) + 1
                 continue
             if stat.S_ISREG(metadata.st_mode):
@@ -225,9 +219,6 @@ def _scan(
                 target_regular = False
                 try:
                     with _resolve(physical_child, roots) as (child, target, resolved):
-                        if not is_local and not _keep_skill_content(logical_child, resolved, skill_roots, local_roots):
-                            _same_entry(directory, entry.name, metadata)
-                            raise SkipLink("non_local_skills")
                         if stat.S_ISREG(target.st_mode):
                             total += 1
                             target_regular = True
@@ -298,11 +289,14 @@ def count(
         ignored = frozenset(trusted / item for item in paths)
         if any(part in ignored for part in (requested, *requested.parents)):
             return 0
-    # COSEC: only layout-owned local roots identify skill containers; physical stores never grant their parent.
-    skill_roots = _local_targets(tuple(local.parent for local in local_roots if local.name == "skills-local"), roots) if paths is not None else ()
-    local_roots = _local_targets(local_roots, roots)
     if skipped is None:
         skipped = {}
+    # COSEC: default exclusions use original layout paths, before following links or probing excluded content.
+    skill_roots = tuple(local.parent for local in local_roots if local.name == "skills-local") if paths is not None else ()
+    if not _keep_skill_content(requested, skill_roots):
+        skipped["non_local_skills"] = skipped.get("non_local_skills", 0) + 1
+        return 0
+    local_roots = _local_targets(local_roots, roots)
     scanning = False
     try:
         with _resolve(requested, roots) as (directory, metadata, physical):
