@@ -301,6 +301,7 @@ export default function LabTodosPage() {
           }}
           onSelect={(todoId) => history.push(`/lab/todos/${encodeURIComponent(todoId)}${listRouteSearch}`)}
           onPageChange={todos.setPage}
+          onPageSizeChange={todos.setPageSize}
         />
       </div>
 

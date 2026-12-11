@@ -413,6 +413,43 @@ describe('LabTodosPage（产品待办工作台）', () => {
     ));
   });
 
+  it('分页区展示总条数与每页条数下拉，切换后重置到第一页并按新条数查询', async () => {
+    mockTodoListSearch = '?page=2&status=in_progress';
+
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+
+    expect(screen.getByText(/共 2 条/)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '每页条数' })).toHaveTextContent('10 条/页');
+
+    await chooseSelect('每页条数', '20 条/页');
+
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      status: 'in_progress',
+      page: 1,
+      pageSize: 20,
+    }));
+    expect(screen.getByRole('combobox', { name: '每页条数' })).toHaveTextContent('20 条/页');
+    await waitFor(() => expect(mockedHistory.replace).toHaveBeenLastCalledWith(
+      '/lab/todos?status=in_progress&page_size=20',
+    ));
+  });
+
+  it('URL 中不支持的每页条数回退为默认 10', async () => {
+    mockTodoListSearch = '?page_size=15';
+
+    render(<LabTodosPage />);
+
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      page: 1,
+      pageSize: 10,
+    }));
+    expect(screen.getByRole('combobox', { name: '每页条数' })).toHaveTextContent('10 条/页');
+    await waitFor(() => expect(mockedHistory.replace).toHaveBeenLastCalledWith('/lab/todos'));
+  });
+
   it('创建待办提交执行方和人工负责人，不在前端自动 Run', async () => {
     render(<LabTodosPage />);
     await screen.findByText('编写实施方案');
