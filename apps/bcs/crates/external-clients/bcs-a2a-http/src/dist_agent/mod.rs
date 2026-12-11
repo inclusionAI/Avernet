@@ -66,12 +66,13 @@
 mod events;
 pub mod http;
 mod send_log;
+#[cfg(feature = "test-http-binding")]
+pub mod test_http_binding;
 mod yaml_registry;
 
 pub use yaml_registry::YamlAgentResolver;
 
 use crate::binding_client::BindingClient;
-use crate::client::bind_rest_client;
 use crate::grpc_mesh::GrpcMeshConfig;
 use crate::transport_error::NOT_CONNECTED;
 use a2a::A2AError;
@@ -161,10 +162,10 @@ fn code_of(error: &A2AError) -> String {
     if error.message == NOT_CONNECTED {
         return "not_connected".to_owned();
     }
-    if let Some(status) = error.message.strip_prefix("A2A HTTP ") {
+    if let Some(status) = error.message.strip_prefix("A2A HTTP ").and_then(|v| v.parse::<u16>().ok()) {
         return format!("http_{status}");
     }
-    if let Some(code) = error.message.strip_prefix("A2A gRPC ") {
+    if let Some(code) = error.message.strip_prefix("A2A gRPC ").and_then(|v| v.parse::<i32>().ok()) {
         return format!("grpc_{code}");
     }
     if error.code != a2a::error_code::INTERNAL_ERROR {
@@ -291,24 +292,17 @@ impl A2aDistAgentClient {
                         .map_err(|_| "extensions_invalid".to_owned())?;
                     headers.insert("a2a-extensions", value);
                 }
+                let factory = self
+                    .http_binding
+                    .ok_or_else(|| "http_binding_not_configured".to_owned())?;
                 // SSRF check: resolve the host, refuse internal addresses,
                 // pin the checked addresses into the client.
                 let builder = reqwest::Client::builder().retry(reqwest::retry::never());
                 let http = crate::card_fetch::guarded_client_with_headers(&self.guard, &interface.url, headers, builder)
                     .await
                     .map_err(|_| "address_rejected".to_owned())?;
-                if let Some(factory) = self.http_binding {
-                    let target = http::HttpTarget::new(interface.clone(), http)?;
-                    BindingClient::Custom(factory(target)?)
-                } else if interface.binding == A2aBinding::JsonRpc {
-                    BindingClient::JsonRpc(crate::jsonrpc::JsonRpcClient::new(
-                        http,
-                        interface.url.clone(),
-                        interface.tenant.clone(),
-                    ))
-                } else {
-                    BindingClient::Rest(bind_rest_client(http, interface.url.clone(), interface.tenant.clone()))
-                }
+                let target = http::HttpTarget::new(interface.clone(), http)?;
+                BindingClient::Custom(factory(target)?)
             }
         };
         Ok((client, tools, interface.update_mode, route))

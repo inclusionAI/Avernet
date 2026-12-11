@@ -3,7 +3,8 @@
 use std::{sync::Arc, time::Duration};
 use a2a_e2e_sdk as a2a;
 use bcs_a2a_binding_api::{Binding, Client, Events, Registry};
-use bcs_a2a_http::client::{RestClient, bind_rest_client};
+use futures::{StreamExt, stream};
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 pub fn install(url: String) -> anyhow::Result<()> {
@@ -14,6 +15,7 @@ pub fn install(url: String) -> anyhow::Result<()> {
     let registry=Registry::new(vec![Arc::new(LocalBinding(url))]).map_err(anyhow::Error::msg)?;
     bcs_a2a_binding_api::install(registry).map_err(anyhow::Error::msg)
 }
+
 struct LocalBinding(String);
 impl Binding for LocalBinding {
     fn name(&self)->&str { "LOCAL_EXAMPLE" }
@@ -37,15 +39,65 @@ impl Binding for LocalBinding {
         if !extensions.is_empty() {headers.insert("a2a-extensions",extensions.parse().map_err(|_|"INVALID_EXTENSION")?);}
         let http=reqwest_e2e::Client::builder().no_proxy().redirect(reqwest_e2e::redirect::Policy::none())
             .default_headers(headers).timeout(timeout).build().map_err(|_|"CLIENT_UNAVAILABLE")?;
-        Ok(Arc::new(LocalClient(bind_rest_client(http,self.0.clone(),tenant.map(str::to_owned)))))
+        Ok(Arc::new(LocalClient { http, base_url: self.0.trim_end_matches('/').to_owned(), tenant: tenant.map(str::to_owned) }))
     }
 }
-struct LocalClient(RestClient);
+
+struct LocalClient {
+    http: reqwest_e2e::Client,
+    base_url: String,
+    tenant: Option<String>,
+}
+
+impl LocalClient {
+    async fn post_json<T: Serialize, R: DeserializeOwned>(&self, path: &str, body: &T) -> Result<R, a2a::A2AError> {
+        let resp = self.http.post(format!("{}{path}", self.base_url)).header("A2A-Version", "1.0").json(body).send().await
+            .map_err(|_| a2a::A2AError::internal("local A2A HTTP request failed"))?;
+        if !resp.status().is_success() {
+            return Err(a2a::A2AError::internal(format!("A2A HTTP {}", resp.status().as_u16())));
+        }
+        resp.json().await.map_err(|_| a2a::A2AError::invalid_agent_response())
+    }
+
+    async fn post_stream<T: Serialize>(&self, path: &str, body: &T) -> Result<Events, a2a::A2AError> {
+        let resp = self.http.post(format!("{}{path}", self.base_url)).header("A2A-Version", "1.0").json(body).send().await
+            .map_err(|_| a2a::A2AError::internal("local A2A HTTP stream failed"))?;
+        if !resp.status().is_success() {
+            return Err(a2a::A2AError::internal(format!("A2A HTTP {}", resp.status().as_u16())));
+        }
+        let body_text = resp.text().await.map_err(|_| a2a::A2AError::internal("local A2A stream body failed"))?;
+        let mut items = Vec::new();
+        for block in body_text.replace("\r\n", "\n").split("\n\n") {
+            let data: Vec<&str> = block.lines().filter_map(|l| l.strip_prefix("data:")).map(|l| l.strip_prefix(' ').unwrap_or(l)).collect();
+            if !data.is_empty() {
+                let parsed = serde_json::from_str::<a2a::StreamResponse>(&data.join("\n"))
+                    .map_err(|_| a2a::A2AError::invalid_agent_response());
+                items.push(parsed);
+            }
+        }
+        Ok(stream::iter(items).boxed())
+    }
+}
+
 #[async_trait::async_trait]
 impl Client for LocalClient {
-    async fn send_message(&self,r:&a2a::SendMessageRequest)->Result<a2a::SendMessageResponse,a2a::A2AError>{self.0.send_message(r).await}
-    async fn send_streaming_message(&self,r:&a2a::SendMessageRequest)->Result<Events,a2a::A2AError>{self.0.send_streaming_message(r).await}
-    async fn get_task(&self,r:&a2a::GetTaskRequest)->Result<a2a::Task,a2a::A2AError>{self.0.get_task(r).await}
-    async fn cancel_task(&self,r:&a2a::CancelTaskRequest)->Result<a2a::Task,a2a::A2AError>{self.0.cancel_task(r).await}
-    async fn subscribe_to_task(&self,r:&a2a::SubscribeToTaskRequest)->Result<Events,a2a::A2AError>{self.0.subscribe_to_task(r).await}
+    async fn send_message(&self, r: &a2a::SendMessageRequest) -> Result<a2a::SendMessageResponse, a2a::A2AError> {
+        self.post_json("/message:send", r).await
+    }
+    async fn send_streaming_message(&self, r: &a2a::SendMessageRequest) -> Result<Events, a2a::A2AError> {
+        self.post_stream("/message:stream", r).await
+    }
+    async fn get_task(&self, r: &a2a::GetTaskRequest) -> Result<a2a::Task, a2a::A2AError> {
+        let mut req = self.http.get(format!("{}/tasks/{}", self.base_url, r.id)).header("A2A-Version", "1.0");
+        if let Some(tenant) = &self.tenant { req = req.query(&[("tenant", tenant)]); }
+        let resp = req.send().await.map_err(|_| a2a::A2AError::internal("local A2A get_task failed"))?;
+        if !resp.status().is_success() { return Err(a2a::A2AError::internal(format!("A2A HTTP {}", resp.status().as_u16()))); }
+        resp.json().await.map_err(|_| a2a::A2AError::invalid_agent_response())
+    }
+    async fn cancel_task(&self, r: &a2a::CancelTaskRequest) -> Result<a2a::Task, a2a::A2AError> {
+        self.post_json(&format!("/tasks/{}:cancel", r.id), r).await
+    }
+    async fn subscribe_to_task(&self, r: &a2a::SubscribeToTaskRequest) -> Result<Events, a2a::A2AError> {
+        self.post_stream(&format!("/tasks/{}:subscribe", r.id), r).await
+    }
 }

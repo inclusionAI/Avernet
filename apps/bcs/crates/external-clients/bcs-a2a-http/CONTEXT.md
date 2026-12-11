@@ -25,24 +25,22 @@ dials a literal loopback MOSN endpoint and never falls back to direct dialing or
 REST. Frozen route fingerprints partition contexts and reject retargeting old
 Tasks. HTTP scopes omit that field to preserve existing context-key hashes.
 
-REST clients retain default headers in `ClientWithDefaults`, outside the
-underlying reqwest transport. They are merged before tracing, so stale trace
-aliases and absent baggage cannot return at send time. Card fetch stays untraced;
-DNS pinning, TLS, credentials and redirect policy are unchanged. The binding
-exposes its five explicit BCS operations; its previous unused SDK `Deref` escape
-hatch is removed so calls cannot silently bypass the controlled header path.
-`bind_rest_client` accepts the wrapper (or a default-free reqwest client).
+HTTP+JSON and JSON-RPC protocol codecs are not shipped in this open-source crate;
+hosts supply an [HTTP binding factory](src/dist_agent/http.rs) (for example backed
+by an internal A2A SDK). Each operation receives the selected interface, its
+SSRF-guarded `ClientWithDefaults` transport with credential headers, tracing and
+the HTTP digest guard. Card fetch stays untraced; DNS pinning, TLS, credentials
+and redirect policy are unchanged.
 
 The Connector uses its own registered-agent resolver, supported binding registry,
-and Task lifecycle. Hosts can install an [HTTP binding factory](src/dist_agent/http.rs)
-for HTTP+JSON and JSONRPC. Each operation receives the selected interface, its
-guarded transport with credential headers, tracing and the HTTP digest. The
-default `A2aDistAgentClient` constructor selects the built-in HTTP bindings.
-The [Singlebox host](../../bootstrap/bcs/tests/worker_runtime/direct.rs) explicitly
-supplies this client to the [public Connector bootstrap](../../bootstrap/bcs/src/dist_direct_a2a.rs).
-Both paths [record HTTP status and transport failures](src/http_client.rs)
-and feed the same [Connector event mapper](src/dist_agent/events.rs). The
-[Connector conformance tests](tests/conformance_dist_agent_client.rs) exercise the public client.
+and Task lifecycle. If an HTTP+JSON or JSONRPC target is resolved without a
+host-supplied HTTP binding factory, `A2aDistAgentClient` rejects the send as
+`NotSent` (`http_binding_not_configured`) instead of falling back to a built-in
+HTTP client. The [Singlebox host](../../bootstrap/bcs/tests/worker_runtime/direct.rs)
+and [Connector conformance tests](tests/conformance_dist_agent_client.rs) inject a
+test-only HTTP binding factory into `A2aDistAgentClient`, feeding the same
+[HTTP call digest/transport boundary](src/dist_agent/http.rs) and
+[Connector event mapper](src/dist_agent/events.rs).
 
 ## HTTP+JSON / JSON-RPC client digest log
 

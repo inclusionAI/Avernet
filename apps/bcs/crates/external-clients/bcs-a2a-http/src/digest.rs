@@ -154,6 +154,7 @@ impl DigestGuard {
 
     pub(crate) fn resp_bytes_counter(&self) -> Arc<AtomicUsize> { Arc::clone(&self.resp_bytes) }
 
+    #[cfg(test)]
     pub(crate) fn add_resp_bytes(&self, bytes: usize) {
         self.resp_bytes.fetch_add(bytes, Ordering::Relaxed);
     }
@@ -170,11 +171,6 @@ impl DigestGuard {
 
     pub(crate) fn observe<T>(&mut self, result: Result<T, a2a::A2AError>) -> Result<T, a2a::A2AError> {
         match &result { Ok(_) => self.finish_ok(), Err(error) => self.finish_a2a_error(error) }
-        result
-    }
-
-    pub(crate) fn observe_err<T>(&mut self, result: Result<T, a2a::A2AError>) -> Result<T, a2a::A2AError> {
-        if let Err(error) = &result { self.finish_a2a_error(error); }
         result
     }
 

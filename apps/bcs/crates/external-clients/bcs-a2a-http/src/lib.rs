@@ -1,6 +1,5 @@
-//! Outbound A2A adapter. SDK types stay at this delivery boundary.
-pub mod client;
-pub mod jsonrpc;
+//! Outbound A2A adapter. HTTP+JSON and JSON-RPC protocol bindings are supplied
+//! by the host via `dist_agent::http::HttpBindingFactory`.
 pub mod grpc_client;
 pub mod grpc_mesh;
 #[cfg(feature = "dist-agent")]
@@ -13,10 +12,7 @@ mod transport_error;
 pub mod dist_agent;
 pub mod card;
 pub mod card_fetch;
-mod subscribe;
 pub const DEDUP_EXTENSION: &str = "https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/message-dedup/v1.md";
 pub mod digest;
-mod client_json;
-mod http_client;
 pub mod tools;
 pub mod structured_exec;

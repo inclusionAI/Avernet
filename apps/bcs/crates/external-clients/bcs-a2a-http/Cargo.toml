@@ -13,6 +13,8 @@ workspace = true
 [features]
 # Agent resolution and invocation for the distributed Connector.
 dist-agent = ["dep:bcs-dist-model", "dep:serde_yaml"]
+# Test-only JSON-RPC HTTP binding stub; never enabled by production binaries.
+test-http-binding = ["dist-agent"]
 
 [dependencies]
 bcs-dist-model = { workspace = true, optional = true }
@@ -27,7 +29,6 @@ tonic = { version = "0.14", features = ["transport"] }
 prost = "0.14"
 prost-types = "0.14"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream", "charset", "http2", "system-proxy", "query"] }
-percent-encoding = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_yaml = { workspace = true, optional = true }
@@ -41,8 +42,8 @@ hex = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-# Its own tests always include the distributed agent client.
-bcs-a2a-http = { path = ".", features = ["dist-agent"] }
+# Its own tests always include the distributed agent client and test HTTP stub.
+bcs-a2a-http = { path = ".", features = ["dist-agent", "test-http-binding"] }
 bcs-dist-model = { workspace = true }
 bcs-test-support = { workspace = true }
 axum = { workspace = true }

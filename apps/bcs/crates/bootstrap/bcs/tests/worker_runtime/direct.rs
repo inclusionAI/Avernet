@@ -143,7 +143,8 @@ pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
             Arc::new(RegisteredAgentResolver::new(registry.clone())),
             OutboundUrlGuard::new(true, true),
             Some(mesh.clone()),
-        );
+        )
+        .with_http_binding(bcs_a2a_http::dist_agent::test_http_binding::bind);
         let connector = stores.connector(
             config,
             Arc::new(host.queue.clone()),

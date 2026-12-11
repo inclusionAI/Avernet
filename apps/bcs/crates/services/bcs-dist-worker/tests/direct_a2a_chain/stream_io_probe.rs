@@ -134,7 +134,8 @@ async fn run_probe(count: usize, lose_append: bool) {
         Arc::new(AgentRoute(format!("http://{addr}/rpc"))),
         OutboundUrlGuard::new(false, true),
         None,
-    );
+    )
+    .with_http_binding(bcs_a2a_http::dist_agent::test_http_binding::bind);
     let mut config = ConnectorConfig::new(
         Instance {
             node: "connector".into(),
