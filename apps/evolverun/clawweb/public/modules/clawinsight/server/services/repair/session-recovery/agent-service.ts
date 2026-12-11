@@ -25,7 +25,7 @@ import type { AgentLogTool } from "../common/agent-tools/log-tool.js";
 import type { AgentToolContext, AgentRuntimeInspectInput, AgentRuntimeTargetSnapshot, AgentPlanAction } from "../common/agent-tools/contracts.js";
 import { redactEvidenceValue, redactPersistableText } from "@avernet/clawweb-shared/server/services/redaction";
 import { SessionRecoveryError } from "./errors.js";
-import { parseOwnerHandoffContent } from "./validation.js";
+import { parseOwnerHandoffContent, validateCronWaitEvidence } from "./validation.js";
 import { RecoverySessionReader } from "./session-reader.js";
 import { redactSessionReadEvidence } from "./session-argument-evidence.js";
 import { bootstrapEvidence } from "./bootstrap-evidence.js";
@@ -715,6 +715,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     if (body.kind === "release") {
       await this.release(task, true);
     } else if (body.kind === "assessment") {
+      if (!task.simulation && body.decision === "wait_cron") await validateCronWaitEvidence(task, id => this.deps.audit.findToolCall(id));
       if (task.simulation) await this.deps.business().assessSimulation(task.taskId, task.version,
         { decision: body.decision, summary: body.summary, evidence_ids: body.evidence_ids, ...(body.knowledge === undefined ? {} : { knowledge: body.knowledge }), ...(body.message === undefined ? {} : { message: body.message }) } as RecoverySimulationAssessment, body.final_summary, source);
       else await this.deps.business().assess(task.taskId, task.version, { decision: body.decision as RecoveryAssessment["decision"], summary: body.summary as string, evidence_ids: body.evidence_ids as string[],
