@@ -77,6 +77,24 @@ describe('mapTodoDto Dima import mode contract', () => {
   });
 });
 
+describe('mapTodoDto Dima source URL contract', () => {
+  const base = { todo_id: 'todo-1', status: 'not_started' } as const;
+
+  it('maps a captured Dima source URL into the domain model', () => {
+    expect(mapTodoDto({
+      ...base,
+      source_type: 'dima',
+      source_url: 'https://dima.example/items/work-1',
+    }).sourceUrl).toBe('https://dima.example/items/work-1');
+  });
+
+  it('omits missing, null, and blank source URLs', () => {
+    expect(mapTodoDto({ ...base, source_type: 'dima' }).sourceUrl).toBeUndefined();
+    expect(mapTodoDto({ ...base, source_type: 'dima', source_url: null }).sourceUrl).toBeUndefined();
+    expect(mapTodoDto({ ...base, source_type: 'dima', source_url: '   ' }).sourceUrl).toBeUndefined();
+  });
+});
+
 const stage = {
   stage_instance_id: 'stage-1',
   stage: 'stage-1',

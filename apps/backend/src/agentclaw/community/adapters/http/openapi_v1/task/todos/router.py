@@ -96,6 +96,7 @@ from .schemas import (
     SubmitTodoAcceptanceRequest,
     TodoArtifactRecordResponse,
     TodoAutoImportRuleResponse,
+    TodoDetailResponse,
     TodoEventResponse,
     TodoInteractionResponse,
     TodoResponse,
@@ -580,7 +581,7 @@ async def create_todo_from_template(
     return created(TodoResponse.from_record(result), request)
 
 
-@router.get("/{todo_id}", response_model=Envelope[TodoResponse])
+@router.get("/{todo_id}", response_model=Envelope[TodoDetailResponse])
 @envelope_errors
 async def get_todo(
     todo_id: Annotated[str, Path(description="A-owned Todo identifier.")],
@@ -596,7 +597,7 @@ async def get_todo(
         todo_id=todo_id,
         actor_id=actor_id,
     )
-    return envelope(TodoResponse.from_record(result), request)
+    return envelope(TodoDetailResponse.from_record(result), request)
 
 
 @router.post("/{todo_id}/run", response_model=Envelope[TodoResponse])
