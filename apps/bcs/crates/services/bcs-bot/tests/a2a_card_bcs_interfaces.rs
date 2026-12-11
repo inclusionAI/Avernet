@@ -163,18 +163,3 @@ async fn reconcile_writes_only_the_card_and_keeps_later_visibility_and_status() 
     assert_eq!(stored.status, bcs_service_api::ActorStatus::Hidden);
     assert_ne!(stored.catalog_labels, page[0].catalog_labels);
 }
-
-#[tokio::test]
-async fn reconcile_never_rewrites_a_signed_card() {
-    let f = fixture().await;
-    let mut signed = f.record.clone();
-    signed.agent_card["signatures"] = json!([{"protected": "e30", "signature": "sig"}]);
-    f.plain.commit_card(signed.clone(), 0).await.unwrap();
-    let page = f.core.card_page(None, 100).await.unwrap();
-    let record = page[0].record.clone().unwrap();
-    assert_eq!(f.core.reconcile_bcs_interfaces(&record).await.unwrap(),
-        BcsInterfaceReconcileOutcome::Failed("SIGNED_CARD_REWRITE_UNSUPPORTED".into()));
-    assert_eq!(f.cards.get("bot-a").await.unwrap().unwrap().agent_card, signed.agent_card);
-    let error = f.core.commit_card(A2aBotRecord { revision: 2, ..record }, 1).await.unwrap_err();
-    assert!(format!("{error:?}").contains("SIGNED_CARD_REWRITE_UNSUPPORTED"), "{error:?}");
-}

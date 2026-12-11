@@ -109,8 +109,7 @@ impl BcsInterfacePolicy {
     }
 
     /// Strip recognized BCS interfaces, then prepend `active` in configured
-    /// order. Other Card fields are untouched. A signed Card is never changed:
-    /// `supportedInterfaces` is covered by the signature, and BCS cannot re-sign.
+    /// order. Other Card fields are untouched.
     pub fn normalize(&self, bot_id: &str, card: &Value) -> Result<Value, ManagementError> {
         if self.is_disabled() {
             return Ok(card.clone());
@@ -137,12 +136,6 @@ impl BcsInterfacePolicy {
         }
         let mut list: Vec<Value> = self.active.iter().map(|entry| interface_json(entry, bot_id)).collect();
         list.extend(business);
-        if list == *interfaces {
-            return Ok(card.clone());
-        }
-        if card.get("signatures").and_then(Value::as_array).is_some_and(|signatures| !signatures.is_empty()) {
-            return Err(ManagementError::new(ManagementCode::InvalidCard, "agent_card.signatures", "SIGNED_CARD_REWRITE_UNSUPPORTED"));
-        }
         let mut card = card.clone();
         if let Some(object) = card.as_object_mut() {
             object.insert("supportedInterfaces".into(), Value::Array(list));

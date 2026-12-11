@@ -82,12 +82,10 @@ Card 的其他字段保持业务提交的原样。
 | 从 BCS 或 BCSFuse 读到后修改再提交：`[BCS, 业务2]` | `[BCS, 业务2]`，不会重复 |
 | 含已下线的 BCS 地址：`[OLD, 业务2]` | `[BCS, 业务2]` |
 | 只有 BCS 地址：`[BCS]` | 拒绝，原因 `BUSINESS_INTERFACE_REQUIRED` |
-| 带 `signatures` 的已签名 Card，且需要改动接口列表 | 拒绝，原因 `SIGNED_CARD_REWRITE_UNSUPPORTED`；已经是规范化形态的已签名 Card 原样接受 |
 | URL 注册，业务修改了 URL 上的 Card | 下一轮刷新写入 `[BCS, 业务的新地址]`；URL 上的 Card 没变则不写库（§7.2） |
 
 - 业务提交的 Card 先按现有规则校验（包括大小上限），通过后再规范化入库。
 - 准入选择投递接口时跳过任何 bot 的 BCS 地址（`active` 或 `previous` 模板，`{bot_id}` 匹配一个非空路径段）。否则一个仍可访问的旧 BCS 地址就能让 Card 通过准入，剥离后却没有可投递的业务接口。注册时 `bot_uuid` 尚未生成，所以按模板匹配。
-- A2A 的签名覆盖 `supportedInterfaces`，BCS 不能重新签名。改动已签名 Card 会让原签名失效，所以只要接口列表需要变化就拒绝，对账时计入 `failed` 并保留原卡。
 - 业务接口原样保留，包括它的 `tenant`。调用方经 BCS 地址调用时，BCS 转发给业务仍按业务接口的 `tenant` 发请求。
 - 更新接口的响应、BCS 读接口和 BCSFuse 返回的都是入库后的 Card，带 BCS 地址。
 - 现有更新接口每次提交都会让 revision 加一（[`lib.rs`](../../crates/application/bcs-app-a2a-bot/src/lib.rs) `:205` 以 `skip_unchanged=false` 调用 `commit`）。
@@ -297,7 +295,7 @@ POST /admin/a2a/card-bcs-interfaces:reconcile
     不用 `commit_card`：它会把分页快照里的 `visibility`、`status`、标签一起写回，而所有者改可见性不会让 revision 加一，会被快照覆盖。成功后由 Core 通知 BCSFuse。
   - 相同：不写库，不推送。
   - 绑定或 revision 已变：计入 `conflicts`，不覆盖。
-  - `normalize` 报错（例如历史数据里只有 BCS 地址，或已签名的 Card）：计入 `failed`，不写库。
+  - `normalize` 报错（例如历史数据里只有 BCS 地址）：计入 `failed`，不写库。
   - 无法解码的存量行：计入 `failed`，这一页其余的行照常处理，`next_after` 照常返回。
 - **执行方式**：每次请求处理一页（`limit` 不超过 100），同步返回结果；运维按 `next_after` 循环，直到它为 `null`。可重复执行，可断点续跑，不需要后台任务状态。
 - **鉴权**：沿用 [`delivery_policy.rs`](../../crates/adapters/http/bcs-http/src/routes/delivery_policy.rs) 的人类管理员边界，只允许管理员本人调用。
@@ -360,7 +358,6 @@ POST /admin/a2a/card-bcs-interfaces:reconcile
 | 配置灰度期间各实例配置不同 | Card 可能来回变化；全量发布后对账收敛，旧地址保留到第二轮对账（§8.3）。 |
 | 某个宿主实例没有注入策略 | 由 §9 的宿主组装验收覆盖。 |
 | 历史数据里只有 BCS 地址 | 对账将其列入 `failed`，不写库，需要人工处理。 |
-| 已签名的 Card 需要改动接口列表 | 写入拒绝（`SIGNED_CARD_REWRITE_UNSUPPORTED`）；对账列入 `failed` 并保留原卡。业务需要自己签出带 BCS 接口的 Card。 |
 | Card 只能经旧 BCS 地址投递 | 准入时 BCS 地址不算业务路由，拒绝注册或更新。 |
 | 对账期间所有者改了可见性或状态 | 对账只写 Card 文档和 revision，不覆盖可见性、状态和标签。 |
 | 对账的权限边界 | 目前任何已登录的 Human 都能调用（与 `delivery_policy.rs` 相同）；环境管理员权限待定。 |

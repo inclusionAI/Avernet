@@ -68,11 +68,6 @@ fn known_card_failures_identify_the_field_and_correction() {
             "not a BCS address",
         ),
         (
-            "agent_card.signatures",
-            "SIGNED_CARD_REWRITE_UNSUPPORTED",
-            "cannot re-sign",
-        ),
-        (
             "agent_card.supportedInterfaces[12].url",
             "ABSOLUTE_URL_REQUIRED",
             "absolute URL",
