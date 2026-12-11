@@ -22,12 +22,33 @@ apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/source.rs
   s_15b4c797cc970c::t_2b9779aeff91c6 197-198
 apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/src/lib.rs
   s_15b4c797cc970c::t_c66860997b38c5 92-100
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_5f06d4d8b4bdd5 475,528
+simulator/scripts/up.sh
+  h_45bbed694cc8b0 123
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.7.5",
   "base_commit_sha": "1ff861e5dd71e2b290980f59c3a78f22158741ca",
   "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    },
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    },
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    },
+    "h_f4a73db4ad12be": {
+      "author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  },
   "sessions": {
     "s_15b4c797cc970c": {
       "agent_id": {
@@ -36,6 +57,22 @@ apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/src/lib.rs
         "model": "gpt-6-astra"
       },
       "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    },
+    "s_29f022152960f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23fc5-2d69-7731-af78-d96e8e7d8934",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "totalfrank <cencen.cc@antgroup.com>"
+    },
+    "s_993b3195f14daa": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "6211abfc-4e37-4152-9455-5bda2bf5d33f",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
     }
   }
 }
