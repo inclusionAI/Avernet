@@ -257,7 +257,7 @@ export default function LabTodosPage() {
     <main className="app-scrollbar h-full min-h-0 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 px-6 py-6">
         <PageHeader
-          title="待办"
+          title="我的代办"
           compact
           description="在同一空间内，让 Bot 与团队协作，与团队一起完成工作"
           onBack={() => history.push('/lab')}
