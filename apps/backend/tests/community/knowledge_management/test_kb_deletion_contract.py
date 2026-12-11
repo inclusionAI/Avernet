@@ -2,7 +2,9 @@
 
 import pytest
 from fastapi import HTTPException
-from agentclaw.community.adapters.http.auth.dependencies import get_current_user
+from agentclaw.community.adapters.http.knowledge_management.auth import (
+    get_knowledge_user as get_current_user,
+)
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
 
 from tests.community.framework.fixtures import (

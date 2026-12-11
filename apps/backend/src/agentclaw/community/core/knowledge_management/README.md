@@ -216,3 +216,12 @@ The provider owns ordering, filtering, totals and progress. The BFF does not mer
 pages, enrich items, retry via legacy lists, or schedule work. Existing `/sources`
 and `/yuque/book-imports` contracts are unchanged. Deploy provider support before
 clients switch to this additive endpoint.
+
+### Browser identity composition
+
+Space knowledge-base lifecycle, knowledge management, content and Bot-knowledge HTTP routes use
+`get_knowledge_user` with the qualified `KnowledgeAuthPlugin` binding.
+`KnowledgeManagementModule` defaults that binding to the existing `AuthPlugin`;
+ordinary deployments retain their current authentication behavior. A deployment
+may override only this qualified binding without changing other HTTP routes.
+The shared HTTP identity conversion and domain authorization checks still run.
