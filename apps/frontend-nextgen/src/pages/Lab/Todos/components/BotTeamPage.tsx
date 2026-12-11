@@ -189,11 +189,16 @@ export function BotTeamPage({ spaceId, currentUserId, bots, owners, onBack, onCh
           };
           setSaving(true);
           try {
-            const detail = editor.botTeamId
-              ? await saveBotTeam(editor.botTeamId, input)
-              : await addBotTeam({ ...input, spaceId });
-            notifySuccess(editor.botTeamId ? 'Bot 小队已更新并发布新版本' : 'Bot 小队已创建');
-            setEditor(botTeamEditorFromDetail(detail, 'view'));
+            if (editor.botTeamId) {
+              const detail = await saveBotTeam(editor.botTeamId, input);
+              notifySuccess('Bot 小队已更新并发布新版本');
+              setEditor(botTeamEditorFromDetail(detail, 'view'));
+            } else {
+              await addBotTeam({ ...input, spaceId });
+              notifySuccess('Bot 小队已创建');
+              // 创建成功后回到 Bot 小队主界面，并刷新列表让新小队立即可见。
+              setEditor(null);
+            }
             await refresh();
             onChanged?.();
           } catch (cause) {
