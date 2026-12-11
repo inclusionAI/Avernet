@@ -5,5 +5,11 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     CollaborationOptions as CollaborationOptions,
     DslProductProfile as DslProductProfile,
 )
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_mode import (
+    CollabModeHandOff as CollabModeHandOff,
+    CollabModeOpen as CollabModeOpen,
+    CollabModeReact as CollabModeReact,
+    CollabModeWorkflow as CollabModeWorkflow,
+)
 
 __all__ = ["ProductProfileServiceProtocol"]

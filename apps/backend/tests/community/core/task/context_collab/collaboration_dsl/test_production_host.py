@@ -640,8 +640,8 @@ async def test_platform_auto_recovers_selected_collet_with_native_host_without_r
         async def predict(self, content, actor):
             self.calls += 1
             return {
-                "schema": "context-collab/mode-prediction@1",
-                "template_id": "relay_central",
+                "schema": "context-collab/mode-prediction@2",
+                "mode": "CollabModeReact",
                 "parameters": {"max_rollout_num": 1},
             }
 

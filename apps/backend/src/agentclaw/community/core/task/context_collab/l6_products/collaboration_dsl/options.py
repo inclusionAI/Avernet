@@ -4,13 +4,32 @@ from dataclasses import dataclass
 from copy import deepcopy
 
 from ...errors import ContextCollabValidationError as Invalid
+from ..collaboration_mode import mode_selection
 from ...l6_products.collaboration_runtime.program import canonical
 
 
-def selection(value):
+def selection(value, *, allow_internal_template=False):
     if type(value) is not dict:
         raise Invalid("collaboration selection must be an object")
-    if value.get("kind") == "template":
+    required = {"kind", "mode", "parameters"}
+    if (
+        value.get("kind") == "standard_mode"
+        and required <= set(value)
+        and set(value) == required
+        and type(value["mode"]) is str
+        and type(value["parameters"]) is dict
+    ):
+        return mode_selection(value)
+    if value.get("kind") == "dsl":
+        if (
+            set(value) != {"kind", "language", "language_version", "source"}
+            or value["language"] != "context-collab-dsl"
+            or type(value["language_version"]) is not int
+            or value["language_version"] != 1
+            or type(value["source"]) is not str
+        ):
+            raise Invalid("invalid inline DSL selection")
+    elif allow_internal_template and value.get("kind") == "template":
         required = {"kind", "origin", "template_id", "template_version", "parameters"}
         if not required <= set(value) or set(value) - required - {
             "template_record_id",
@@ -30,17 +49,8 @@ def selection(value):
                 or value[key] == "latest"
             ):
                 raise Invalid("template requires exact nonempty identity/version")
-    elif value.get("kind") == "dsl":
-        if (
-            set(value) != {"kind", "language", "language_version", "source"}
-            or value["language"] != "context-collab-dsl"
-            or type(value["language_version"]) is not int
-            or value["language_version"] != 1
-            or type(value["source"]) is not str
-        ):
-            raise Invalid("invalid inline DSL selection")
     else:
-        raise Invalid("select exactly one template or DSL")
+        raise Invalid("select exactly one standard mode or DSL")
     canonical(value)
     return deepcopy(value)
 

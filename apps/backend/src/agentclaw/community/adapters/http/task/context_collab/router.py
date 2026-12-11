@@ -12,6 +12,9 @@ from __future__ import annotations
 from agentclaw.community.adapters.http.task.context_collab.artifact_object_files import (
     router as artifact_object_files_router,
 )
+from agentclaw.community.adapters.http.task.context_collab.collaboration_templates import (
+    router as collaboration_templates_router,
+)
 from agentclaw.community.adapters.http.task.context_collab.events import (
     router as events_router,
 )
@@ -58,6 +61,7 @@ router.include_router(products_router)
 router.include_router(profile_config_router)
 router.include_router(events_router)
 router.include_router(artifact_object_files_router)
+router.include_router(collaboration_templates_router)
 
 
 def _actor_context(user: AuthenticatedUser) -> ActorContext:

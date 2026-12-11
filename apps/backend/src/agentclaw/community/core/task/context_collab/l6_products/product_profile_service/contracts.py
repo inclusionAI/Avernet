@@ -64,9 +64,9 @@ class StageRolloutDetails:
 class ProductProfileServiceProtocol(Protocol):
     """No top-level context/request_id parameters; trusted entrypoints bind the G1 actor scope.
 
-    Optional collaboration selects config@3/template/DSL on either create method.
-    Omission preserves legacy Profile creation; Collet omission inherits the
-    Profile. Explicit Collet selection overrides this instance only. DSL results
+    Optional collaboration selects config@3 standard-mode/DSL on either create
+    method. Omission preserves legacy Profile creation; Collet omission inherits
+    the Profile. Explicit Collet selection overrides this instance only. DSL results
     are versioned branches; query False returns one head per root, True history.
     Legacy Profile creation accepts name/stages and installs interactive
     MultiRollout NEST Swarm over the static YAML workflow. Profile update is a
@@ -134,7 +134,7 @@ class ProductProfileServiceProtocol(Protocol):
         platform_auto requires it. Ordinary DSL defaults to public discovery.
         Neither task text nor assistant/DSL parameters can select this hook.
         Only Todo config@3 Profiles support this mode. Collaboration may carry a
-        stable request_id, but not caller-selected execution/bindings. Recovery
+        stable request_id, but not caller-selected mode, DSL or bindings. Recovery
         continues the persisted delegation and rechecks runtime authorization and
         the business candidate scope at admission; no product ACL is configured.
         """

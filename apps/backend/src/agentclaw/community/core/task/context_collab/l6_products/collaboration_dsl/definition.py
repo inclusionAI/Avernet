@@ -40,7 +40,7 @@ def encode_definition(product_key, selected, bindings, program, template=None):
         "schema": "product-profile/config@3",
         "execution_engine": ENGINE,
         "product_key": product_key,
-        "collaboration": selection(selected),
+        "collaboration": selection(selected, allow_internal_template=selected.get("kind") == "template"),
         "bindings": bindings,
         "resolved_definition": {"program": program.to_dict(), "template": template},
     }
@@ -74,7 +74,7 @@ def decode_definition(value):
             != data["definition_digest"]
         ):
             raise Invalid("config@3 digest mismatch")
-        selection(data["collaboration"])
+        selection(data["collaboration"], allow_internal_template=True)
         Program.from_dict(data["resolved_definition"]["program"])
         return data
     except (ValueError, TypeError, KeyError):

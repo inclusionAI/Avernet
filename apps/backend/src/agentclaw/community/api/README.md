@@ -107,6 +107,7 @@ provides:
   - EvolutionCatalogServiceProtocol
   - ProductProfileServiceProtocol
   - ProductProfileConfigAdminProtocol  # Internal login-only, cross-scope config replacement
+  - CollaborationTemplateAdminProtocol  # Internal permission-free template storage maintenance
   - ContextCollabArtifactObjectFileServiceProtocol
   - RolloutProgressServiceProtocol
   - TaskCommissionServiceProtocol  # Product use cases and binding-scoped Swarm controls
@@ -165,6 +166,8 @@ internal_dependencies:
   - agentclaw.community.core.task.todos.auto_import_service_protocol  # External-Agent Dima auto-import configuration and checkpoint Service API re-export
   - agentclaw.community.core.task.context_collab.l5_methods.rollout_progress_protocol
   - agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts
+  - agentclaw.community.core.task.context_collab.l6_products.collaboration_mode # collaboration-mode values typed by ProductProfile Service
+  - agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.template_admin # CollaborationTemplateAdminProtocol, patch and result values
   - agentclaw.community.core.task.todos.source_service_protocol  # Todo source-import Service API contract re-export
   - agentclaw.community.core.bot_management.managed_bots_protocol
   - agentclaw.community.core.task.bot_grant_reconciliation_service_protocol  # Owned-Bot secbaas grant compensation Service API re-export

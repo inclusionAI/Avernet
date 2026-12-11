@@ -52,6 +52,7 @@ from ..collaboration_dsl.definition import (
     decode_definition,
 )
 from ..collaboration_dsl.options import CollaborationOptions
+from ..collaboration_mode import standard_mode
 from ..collaboration_dsl.compiler import compile_program
 from ..persistence.product_relational_models import (
     ProductProfileRow,
@@ -154,10 +155,14 @@ class DslProductRuntime:
         bindings = self._bindings(stages, options.bindings)
         chosen = options.selection
         template_snapshot = None
-        if chosen["kind"] == "template":
+        execution_selection = chosen
+        if chosen["kind"] == "standard_mode":
+            mode = standard_mode(chosen["mode"])
+            execution_selection = mode.internal_selection(chosen["parameters"])
+        if execution_selection["kind"] == "template":
             if frozen_template is None:
                 template, template_snapshot = self.templates.select(
-                    session, chosen, options.product_key, actor
+                    session, execution_selection, options.product_key, actor
                 )
             else:
                 from ..collaboration_dsl.templates import CollaborationTemplate

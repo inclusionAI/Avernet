@@ -33,6 +33,10 @@ from agentclaw.community.core.task.context_collab.l6_products.collaboration_runt
 )
 from agentclaw.community.utils.env_utils import get_current_env
 
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.template_admin import (
+    CollaborationTemplateAdmin,
+    CollaborationTemplateAdminProtocol,
+)
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.worker import (
     CollaborationWorker,
 )
@@ -132,6 +136,13 @@ class CollaborationDslModule(Module):
                 else CandidateScopePolicy({})
             ),
         )
+
+    @singleton
+    @provider
+    def template_admin(
+        self, runtime: DslProductRuntime
+    ) -> CollaborationTemplateAdminProtocol:
+        return CollaborationTemplateAdmin(runtime.templates)
 
     @singleton
     @provider

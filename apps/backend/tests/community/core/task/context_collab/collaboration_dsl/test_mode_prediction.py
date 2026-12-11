@@ -17,6 +17,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.mode_prediction import (
     TodoModePredictor,
     SCHEMA,
+    LEGACY_SCHEMA,
     parse_prediction,
 )
 from agentclaw.community.core.task.context_collab.runtime_logging import (
@@ -52,7 +53,7 @@ async def test_predictor_queries_config_resolves_random_bot_and_requests_skill(
 ):
     raw = {
         "schema": SCHEMA,
-        "template_id": "open_discuss",
+        "mode": "CollabModeOpen",
         "parameters": {
             "discussion_mode": "group",
             "min_participants": 1,
@@ -117,6 +118,13 @@ async def test_bad_bot_run_is_not_a_valid_decision(result):
     delivery.send_and_wait_async.assert_awaited_once()
 
 
+def test_unknown_prediction_schema_fails_validation():
+    with pytest.raises(ValueError):
+        parse_prediction(
+            {"schema": "context-collab/mode-prediction@unknown", "parameters": {}}
+        )
+
+
 @pytest.mark.parametrize(
     "parameters",
     [
@@ -133,5 +141,19 @@ async def test_bad_bot_run_is_not_a_valid_decision(result):
 def test_invalid_discussion_bounds(parameters):
     with pytest.raises(ValueError):
         parse_prediction(
-            {"schema": SCHEMA, "template_id": "open_discuss", "parameters": parameters}
+            {"schema": SCHEMA, "mode": "CollabModeOpen", "parameters": parameters}
         )
+
+
+def test_legacy_pending_template_prediction_normalizes_to_mode():
+    legacy = {
+        "schema": LEGACY_SCHEMA,
+        "template_id": "relay_distributed",
+        "parameters": {},
+    }
+
+    assert parse_prediction(legacy) == {
+        "schema": SCHEMA,
+        "mode": "CollabModeHandOff",
+        "parameters": {},
+    }

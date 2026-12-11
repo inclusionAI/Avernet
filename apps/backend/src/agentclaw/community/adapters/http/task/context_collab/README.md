@@ -2,7 +2,8 @@
 
 This package provides the existing context collaboration routes, two product
 creation routes, stage rollout detail queries, Collet rollout queries, interactive
-feedback and internal product-event reporting, plus stage object-file upload and download.
+feedback, internal product-event reporting, collaboration-template maintenance,
+and stage object-file upload/download.
 The HTTP composition root mounts its exported `router` through
 [collaboration registration](../collaboration_registration.py). The former
 `task.context_collab` module import and its public handler exports remain valid.
@@ -95,8 +96,8 @@ Actor, tenant/environment and authorization facts cannot be supplied in JSON.
 
 | Method and path | JSON body | Service call |
 | --- | --- | --- |
-| `POST /api/v1/collaboration/task/context_collab/product_profiles` | `name`, `stages` | `create_product_profile(name, stages)` |
-| `POST /api/v1/collaboration/task/context_collab/collets` | `profile_id`, `content` | `create_product_collet(profile_id, content)` |
+| `POST /api/v1/collaboration/task/context_collab/product_profiles` | `name`, `stages`, optional `collaboration` | `create_product_profile(name, stages, collaboration=collaboration)` |
+| `POST /api/v1/collaboration/task/context_collab/collets` | `profile_id`, `content`, optional `collaboration` | `create_product_collet(profile_id, content, collaboration=collaboration)` |
 
 Profile example:
 
@@ -107,9 +108,32 @@ Profile example:
 }
 ```
 
-The service installs MultiRollout NEST Swarm with a static YAML workflow;
-`composition` is not a request field. The response still contains the complete
-generated composition. Use the returned Profile `id` to create a Collet:
+An explicit collaboration body must select exactly one of:
+
+```json
+{
+  "mode": "CollabModeReact",
+  "parameters": {"max_rollout_num": 1}
+}
+```
+
+or a complete custom DSL:
+
+```json
+{
+  "dsl": "single(candidates=[\"bot-a\"])"
+}
+```
+
+`mode` accepts only `CollabModeWorkflow`, `CollabModeReact`, `CollabModeHandOff`
+and `CollabModeOpen`. `parameters` is used only with a mode. Other optional
+fields are `product_key`, `bindings` and `request_id`, as required by the product
+operation. The old `template` selection is rejected before service invocation.
+
+The service installs MultiRollout NEST Swarm with a static YAML workflow unless the
+explicit branch is selected; `composition` is not a request field. The response
+still contains the complete generated composition. Use the returned Profile `id`
+to create a Collet:
 
 ```json
 {
@@ -230,6 +254,41 @@ No DDL or historical row rewrite is required.
 The dedicated [Service API](../../../../core/task/context_collab/l6_products/product_profile_service/contracts.py)
 and [real DI/SQL regression suite](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_profile_config_admin.py)
 cover the exception, metadata preservation, ordinary-scope isolation and rollback.
+
+## Permission-free collaboration-template maintenance
+
+`PATCH /api/v1/collaboration/task/context_collab/collaboration_templates/{template_record_id}`
+updates one record in `ac_context_collab_collaboration_template`. It deliberately
+has **neither login nor caller/tenant/environment authorization**. The route must
+be restricted to trusted maintenance callers at deployment ingress; an internal URL
+prefix is not network protection. It does not verify super-admin membership, row
+ownership, the current Profile owner or ordinary runtime permissions.
+
+The path identifies the positive template record ID. The strict body always needs
+the current row revision and at least one mutable field:
+
+```json
+{
+  "expected_revision": 1,
+  "name": "optional display name",
+  "description": "optional description",
+  "status": "ONLINE",
+  "dsl": "optional replacement context-collab-dsl@1 source",
+  "parameter_schema": {},
+  "required_capabilities": ["required-capability"]
+}
+```
+
+Identity namespace (`id`, origin, product, key and exact version) is immutable.
+`name`, `description`, `status`, `dsl`, `parameter_schema` and
+`required_capabilities` may be replaced; absent fields are unchanged. The service
+validates the complete replacement template schema/digest and uses an SQL revision
+CAS. Success returns only `template_record_id`, the new `revision` and
+`definition_digest`; a missing row is 404 and a stale revision conflicts. The
+write is audited with the synthetic modifier `system:collaboration-template-api`.
+An ONLINE backing row may be repaired in place, but already frozen Profile/Collet
+definitions keep their resolved DSL and digest. No DDL or historical definition
+rewrite is performed.
 
 ## Stage rollout details
 

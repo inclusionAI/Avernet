@@ -182,7 +182,7 @@ include `error_type/error_site` and the explicitly wrapped root
 | `dsl.decision.invalid_reply` / `dsl.decision.provider_failed` | Invalid structured decision or a terminal failed run; no model output is printed. |
 | `dsl.worker.preflight` / `dsl.worker.execute` / `dsl.worker.commit` | Locate the failed phase by operation ID. Preflight/HostNotReady remains releasable; attempted provider effects retain UNKNOWN as before. `dsl.worker.operation_committed` follows the durable transition only. |
 | `dsl.pump_failed` | Per-Collet isolation boundary, now including safe root cause/site; search preceding operation/Bot diagnostics rather than inferring a cause from the wrapper class alone. |
-| `mode_decision.fallback` / `mode_decision.selected` / `mode_decision.assistant_result` | Prediction failure, persisted selected template and proxy-mode assistant Bot ID. `assistant_result` contains the actual bounded reply (at most 16 KiB) for incident triage; it is not persisted. |
+| `mode_decision.fallback` / `mode_decision.selected` / `mode_decision.assistant_result` | Prediction failure, persisted selected mode and proxy-mode assistant Bot ID. `assistant_result` contains the actual bounded reply (at most 16 KiB) for incident triage; it is not persisted. |
 
 Normal entries require INFO logging. Failure/rejection reasons remain available
 at WARNING/ERROR, even when INFO is disabled. The

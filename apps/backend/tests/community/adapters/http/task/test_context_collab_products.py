@@ -34,6 +34,9 @@ from agentclaw.community.adapters.http.task.product_profiles import (
     stage_messages,
     update_profile,
 )
+from agentclaw.community.api.task.collaboration_template_admin import (
+    CollaborationTemplateAdminProtocol,
+)
 from agentclaw.community.api.task.product_profile_service import (
     ProductProfileServiceProtocol,
 )
@@ -65,6 +68,9 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile im
 from agentclaw.community.core.task.context_collab.l6_products.profile_record import (
     ProductProfileRecord,
 )
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_dsl.options import (
+    CollaborationOptions,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     InteractiveResult,
     RolloutList,
@@ -90,9 +96,13 @@ STAGES = """stages:
 @pytest.fixture
 def delivery():
     service = AsyncMock(spec=ProductProfileServiceProtocol)
+    template_service = AsyncMock(spec=CollaborationTemplateAdminProtocol)
+    template_service.update_record.return_value = (
+        agentclaw_template_update_result()
+    )
     actors = []
 
-    async def profile(name, stages):
+    async def profile(name, stages, **kwargs):
         actors.append(current_actor_context())
         return ProductProfile(7, name, default_composition(), stages)
 
@@ -153,6 +163,7 @@ def delivery():
     service.interactive.side_effect = intervene
     injector = Injector(auto_bind=False)
     injector.binder.bind(ProductProfileServiceProtocol, to=service)
+    injector.binder.bind(CollaborationTemplateAdminProtocol, to=template_service)
     app = FastAPI()
     app.add_exception_handler(DomainError, _domain_error_handler)
     mount_collaboration_routers(app)
@@ -161,7 +172,12 @@ def delivery():
     )
     attach_injector(app, injector)
     with TestClient(app) as client:
-        yield SimpleNamespace(client=client, service=service, actors=actors)
+        yield SimpleNamespace(
+            client=client,
+            service=service,
+            template_service=template_service,
+            actors=actors,
+        )
 
 
 @pytest.mark.parametrize("path", [BASE + "/product_profiles", LEGACY + "/profiles"])
@@ -181,6 +197,72 @@ def test_create_profile_delegates_to_service(delivery, path):
     assert delivery.actors == [
         ActorContext(PrincipalRef("human", "authenticated-staff"), "api")
     ]
+
+
+@pytest.mark.parametrize("path", [BASE + "/product_profiles", LEGACY + "/profiles"])
+def test_create_profile_translates_standard_collaboration_mode(delivery, path):
+    response = delivery.client.post(
+        path,
+        json={
+            "name": "coding",
+            "stages": STAGES,
+            "collaboration": {
+                "mode": "CollabModeReact",
+                "parameters": {"max_rollout_num": 2},
+                "product_key": "todo",
+                "bindings": {},
+            },
+        },
+    )
+    assert response.status_code == 200, response.text
+    expected = CollaborationOptions(
+        {
+            "kind": "standard_mode",
+            "mode": "CollabModeReact",
+            "parameters": {"max_rollout_num": 2},
+        },
+        "todo",
+        {},
+    )
+    delivery.service.create_product_profile.assert_awaited_once_with(
+        "coding", STAGES, collaboration=expected
+    )
+
+
+@pytest.mark.parametrize(
+    "collaboration",
+    [
+        {
+            "kind": "template",
+            "template_id": "relay_central",
+            "template_version": "2",
+            "parameters": {},
+        },
+        {"mode": "CollabModeReact", "dsl": 'single(candidates=["bot-a"])'},
+    ],
+)
+@pytest.mark.parametrize("path", [BASE + "/product_profiles", LEGACY + "/profiles"])
+def test_create_profile_rejects_old_or_ambiguous_collaboration(
+    delivery, path, collaboration
+):
+    response = delivery.client.post(
+        path,
+        json={
+            "name": "coding",
+            "stages": STAGES,
+            "collaboration": collaboration,
+        },
+    )
+    assert response.status_code == 422, response.text
+    delivery.service.create_product_profile.assert_not_awaited()
+
+
+def agentclaw_template_update_result():
+    from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.template_admin import (
+        CollaborationTemplateUpdateResult,
+    )
+
+    return CollaborationTemplateUpdateResult(3, 2, "digest-2")
 
 
 def test_creation_entry_logs_route_and_size_without_payload(delivery, caplog):
@@ -723,3 +805,26 @@ async def test_internal_reader_restores_actor_in_the_same_task(failed):
             with pytest.raises(StopAsyncIteration):
                 await anext(scope)
         assert current_actor_context() == ambient
+
+
+def test_collaboration_template_update_has_no_login_or_permission_gate(delivery):
+    def denied():
+        raise HTTPException(401, "must not be consulted")
+
+    delivery.client.app.dependency_overrides[get_current_user] = denied
+    response = delivery.client.patch(
+        BASE + "/collaboration_templates/3",
+        json={"expected_revision": 1, "description": "maintenance note"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"] == {
+        "template_record_id": 3,
+        "revision": 2,
+        "definition_digest": "digest-2",
+    }
+    changes = delivery.template_service.update_record.await_args.args[2]
+    from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.template_admin import (
+        CollaborationTemplatePatch,
+    )
+
+    assert changes == CollaborationTemplatePatch(description="maintenance note")

@@ -1,4 +1,3 @@
-from dataclasses import asdict
 from types import SimpleNamespace
 import json
 
@@ -30,7 +29,6 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.task_han
     SkillBinding,
     HandoffSkillBindings,
 )
-from .fixtures import inline
 
 
 @pytest.fixture
@@ -51,14 +49,18 @@ def client(runtime):
 BASE = "/api/v1/collaboration/task/products"
 
 
+def wire_dsl(source):
+    return {"dsl": source, "product_key": "todo"}
+
+
 def test_original_urls_support_dsl_defaults_overrides_and_null_heads(client, runtime):
     response = client.post(
         BASE + "/profiles",
         json={
             "name": "http-dsl",
             "stages": "",
-            "collaboration": asdict(
-                inline('multi_rollout(single(candidates=["bot-a"]),max_rollout_num=2)')
+            "collaboration": wire_dsl(
+                "multi_rollout(single(candidates=[\"bot-a\"]),max_rollout_num=2)"
             ),
         },
     )
@@ -94,7 +96,7 @@ def test_original_urls_support_dsl_defaults_overrides_and_null_heads(client, run
 
 @pytest.mark.parametrize(
     "collaboration",
-    [{}, {"engine": "legacy"}, {"selection": {"kind": "dsl", "source": "single()"}}],
+    [{}, {"engine": "legacy"}, {"mode": None, "dsl": None}],
 )
 def test_invalid_collaboration_is_rejected_at_existing_http_boundary(
     client, collaboration
@@ -171,7 +173,7 @@ def test_historical_skill_names_keep_exact_identity_conflict_validation(runtime)
 
 
 def test_dsl_profile_metadata_lifecycle_uses_existing_patch_route(client):
-    selection = asdict(inline('single(candidates=["bot-a"])'))
+    selection = wire_dsl('single(candidates=["bot-a"])')
     response = client.post(
         BASE + "/profiles",
         json={"name": "editable-metadata", "stages": "", "collaboration": selection},

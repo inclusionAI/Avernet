@@ -1,6 +1,8 @@
 """Transactional, scoped template authoring/selection. No public CRUD API."""
 
 import json
+from copy import deepcopy
+
 from ..collaboration_dsl.templates import CollaborationTemplate, system_templates
 from ...errors import (
     ContextCollabNotFoundError as Missing,
@@ -9,6 +11,47 @@ from ...errors import (
 )
 from .program import canonical
 from ..persistence.collaboration_models import CollaborationTemplateRow as Row
+
+
+def _validation_parameters(parameter_schema):
+    """Build representative parameters for validating a complete definition."""
+    schemas = parameter_schema["parameters"]
+    if type(schemas) is not dict:
+        raise Invalid("template parameters must be a mapping")
+    sample = {}
+    for name, rule in schemas.items():
+        if type(rule) is not dict:
+            raise Invalid("unsupported template parameter")
+        if "default" in rule:
+            sample[name] = deepcopy(rule["default"])
+        elif "default_from" in rule:
+            predecessor = rule["default_from"]
+            if type(predecessor) is not str or predecessor not in sample:
+                raise Invalid("template validation requires a parameter default")
+            sample[name] = deepcopy(sample[predecessor])
+        elif rule.get("type") == "integer":
+            sample[name] = max(1, rule.get("min", 1))
+        elif rule.get("type") == "modes":
+            choices = rule.get("enum")
+            if type(choices) is not list or not choices:
+                raise Invalid("template stage modes require an enum")
+            sample[name] = choices[0]
+        elif rule.get("type") == "string":
+            choices = rule.get("enum")
+            sample[name] = (
+                choices[0] if type(choices) is list and choices else "validation"
+            )
+        else:
+            raise Invalid("template validation requires a parameter default")
+    result = {}
+    for name, value in sample.items():
+        when = schemas[name].get("when", {})
+        if type(when) is not dict:
+            raise Invalid("template conditional parameter requires a mapping")
+        if any(sample.get(key) != expected for key, expected in when.items()):
+            continue
+        result[name] = value
+    return result
 
 
 class TemplateRepository:
@@ -185,6 +228,68 @@ class TemplateRepository:
             row.definition_digest = value.definition_digest
             row.revision += 1
             row.modifier = canonical(actor.actor.to_dict())
+
+    def update_record(self, identity, expected_revision, changes, modifier):
+        """Permission-free maintenance of the underlying mode-definition row.
+
+        Identity, namespace and exact version are immutable. The supplied fields
+        are validated by CollaborationTemplate before any SQL write. Existing
+        ONLINE mode definitions may be repaired in place; frozen Profiles and
+        Collets retain their original resolved DSL.
+        """
+        from dataclasses import replace
+
+        with self.storage.transaction(write=True) as session:
+            row = (
+                self.storage.query(session, Row)
+                .filter_by(id=identity)
+                .with_for_update()
+                .one_or_none()
+            )
+            if row is None:
+                raise Missing("collaboration template not found")
+            if row.revision != expected_revision:
+                raise Conflict("stale template revision")
+            current = self._read(row)
+            value = replace(
+                current,
+                dsl=(
+                    changes.dsl
+                    if changes.dsl is not None
+                    else current.dsl
+                ),
+                parameter_schema=(
+                    changes.parameter_schema
+                    if changes.parameter_schema is not None
+                    else current.parameter_schema
+                ),
+                required_capabilities=(
+                    changes.required_capabilities
+                    if changes.required_capabilities is not None
+                    else current.required_capabilities
+                ),
+            )
+            if changes.dsl is not None or changes.parameter_schema is not None:
+                value.expand(
+                    _validation_parameters(deepcopy(value.parameter_schema)),
+                    {"workflow": {"stages": []}},
+                )
+            row.name = changes.name if changes.name is not None else row.name
+            row.description = (
+                changes.description
+                if changes.description is not None
+                else row.description
+            )
+            if changes.status is not None:
+                row.status = changes.status
+            row.dsl = value.dsl
+            row.parameter_schema = canonical(value.parameter_schema)
+            row.required_capabilities = canonical(value.required_capabilities)
+            row.definition_digest = value.definition_digest
+            row.revision += 1
+            row.modifier = modifier
+            session.flush()
+            return row.id, row.revision, row.definition_digest
 
     def list_for_product(self, product_key, actor):
         self.storage.authorization.check("read", actor, actor.actor)

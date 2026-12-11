@@ -33,14 +33,19 @@ prove target-database DDL or locking.
 
 `ac_context_collab_task` is extended, not recreated. New
 `ac_context_collab_task_dispatch` rows retain immutable handoffs/instructions and
-member routes; `ac_context_collab_collaboration_template` separates `system`
-(owner `""`) and `product_custom` (nonempty owner). Template namespace keys are
-non-NULL and scoped. Management is an internal repository operation using the existing runtime authorization hook;
-no new template CRUD routes are installed. The explicit `install_system` operation is
-atomic/idempotent, never overwrites a custom row, never resurrects OFFLINE rows,
-and rejects same-version digest conflicts. Custom templates register DRAFT and
-require compiler validation plus revision CAS to publish. Changes require a new
-exact version; template content has no in-place published edit operation.
+member routes. `ac_context_collab_collaboration_template` remains the internal
+storage table behind the four standard modes (`workflow`, `relay_central`,
+`relay_distributed`, `open_discuss`) and separates `system` (owner `""`) from
+`product_custom` (nonempty owner). The table name is persistence detail, not a
+public selection concept. Standard runtime operations use the existing runtime
+authorization hook; ordinary callers cannot select a template row. The explicit
+`install_system` operation is atomic/idempotent, never overwrites a custom row,
+never resurrects OFFLINE rows, and rejects same-version digest conflicts.
+The internal template record can be repaired through
+`CollaborationTemplateAdminProtocol` with SQL revision CAS and no caller
+authorization; publication of a new custom definition still uses the existing
+register/publish operations and compiler validation. Frozen Profiles and Collets
+retain their resolved DSL and are not rewritten by a row edit.
 
 The dispatch table is named `ac_context_collab_task_dispatch`; columns, index
 names and Task/attempt identities are unchanged by this rename. Fresh installs
@@ -115,7 +120,7 @@ config values when coordinating the Backend/config rollout; unknown fields are
 rejected. Old Backend versions must not consume new name-only snapshots. The
 existing `ProductRuntimeAuthorization` hook, trusted actors, tenant/environment
 isolation, assigned-member task/attempt checks and business candidate-scope hook remain.
-`product_key` is still a definition/template namespace, never a permission grant.
+`product_key` is still a definition/mode namespace, never a permission grant.
 `install_system` remains an explicit internal operation, not automatic seeding.
 
 `limits`, when supplied, is a complete bounded mapping with the keys/defaults in
@@ -146,6 +151,10 @@ provides:
   - CollaborationStorage
   - CollaborationSettings
   - TemplateRepository
+  - CollaborationTemplateAdminProtocol
+  - CollaborationTemplateAdmin
+  - CollaborationTemplatePatch
+  - CollaborationTemplateUpdateResult
 consumes:
   - DatabasePlugin
   - ProductRuntimeAuthorization
@@ -175,7 +184,7 @@ operators must separately validate target databases and real provider capabiliti
 an ONLINE config@3 Profile in the `todo` namespace. It commits a
 `collaboration_pending_v1` Collet before scheduling Bot I/O; it returns
 `PENDING_MODE`, not proof of execution. The caller may supply only a stable
-`CollaborationOptions(request_id=...)`, not a selected template or bindings.
+`CollaborationOptions(request_id=...)`, not a selected mode, DSL or bindings.
 An empty rollout query means the decision/admission is still pending. The Todo
 facade creates a name-idempotent namespace Profile; its base inline definition
 is never run before the assistant decision.
@@ -194,25 +203,27 @@ the returned output is logged in the platform_auto diagnostic chain.
 The exact JSON response is:
 
 ```json
-{"schema":"context-collab/mode-prediction@1","template_id":"relay_central","parameters":{}}
+{"schema":"context-collab/mode-prediction@2","mode":"CollabModeReact","parameters":{}}
 ```
 
-Only `relay_central@2`, `relay_distributed@2` and `open_discuss@1` are accepted.
-Parameters use the existing system-template schema; public discussion requires
-explicit mode and participant bounds. Unknown keys, arbitrary DSL and malformed
-parameters are rejected. Invalid/failed/timed-out replies or absent/invalid
-assistant configuration select `relay_central@2` with default parameters. Only
-error **types**, the validated selection, claim fences and recovery trigger are
+Only the standard mode objects `CollabModeReact`, `CollabModeHandOff` and
+`CollabModeOpen` are accepted. Parameters use the backing mode-definition
+schema; public discussion requires explicit mode and participant bounds. Unknown
+keys, arbitrary DSL and malformed parameters are rejected. Pending historical
+`mode-prediction@1` replies with `template_id` remain readable and normalize to
+these modes. Invalid/failed/timed-out replies or absent/invalid assistant
+configuration select `CollabModeReact` with default parameters. Only error
+**types**, the validated selection, claim fences and recovery trigger are
 persisted. The proxy-mode diagnostic logger emits the actual assistant reply as
 bounded `mode_decision.assistant_result` content (at most 16 KiB) with the
 resolved Bot ID; provider exception text is still neither persisted nor logged.
 
 Mode selection and execution admission are separate. A selected mode is retained
-when ONLINE templates, authorization, platform skills or the host are unavailable;
-no legacy execution fallback or implicit template installation occurs. Once
-available, the **same** Collet is admitted and its roots/intents are atomically
-materialized by the DSL runtime. Exact template snapshots and budgets then follow
-the normal immutable DSL contract.
+when its ONLINE backing mode definition, authorization, platform skills or the
+host are unavailable; no legacy execution fallback or implicit installation occurs.
+Once available, the **same** Collet is admitted and its roots/intents are atomically
+materialized by the DSL runtime. Exact resolved definition snapshots and budgets
+then follow the normal immutable DSL contract.
 
 The Todo facade checks the initiating caller's Space access, then uses the
 persisted creator's explicit `platform_auto` delegation for both Profile and
@@ -303,7 +314,7 @@ Admission, deferred mode decisions, worker phases and reconciliation share the
 separate empty candidate scopes, rejected Bots/skills, preparation failures and
 uncertain provider effects. `dsl.pump_failed` preserves per-Collet isolation and
 WARNING severity while adding the root cause class/site; prediction fallback is
-explicitly logged before the persisted template selection. The auto chain uses
+explicitly logged before the persisted mode selection. The auto chain uses
 `CONTEXT_COLLAB_NEW， ` / `CONTEXT_COLLAB_NEW_ERROR, ` prefixes, including
 background recovery of a platform_auto snapshot; ordinary collaboration keeps
 the legacy `CONTEXT_COLLAB` prefixes. Logs never serialize DSL/task content,

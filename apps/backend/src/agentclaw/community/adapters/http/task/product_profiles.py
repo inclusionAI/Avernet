@@ -71,12 +71,80 @@ def _payload_size(value: str) -> int:
 def collaboration_options(value):
     if value is None:
         return None
-    return CollaborationOptions.from_dict(value)
+    selection = (
+        {
+            "kind": "standard_mode",
+            "mode": value.mode,
+            "parameters": value.parameters,
+        }
+        if value.mode is not None
+        else {
+            "kind": "dsl",
+            "language": "context-collab-dsl",
+            "language_version": 1,
+            "source": value.dsl,
+        }
+    )
+    return CollaborationOptions.from_dict(
+        {
+            "selection": selection,
+            "product_key": value.product_key,
+            "bindings": value.bindings,
+            "request_id": value.request_id,
+        }
+    )
+
+
+class CollaborationSelection(ProductRequest):
+    mode: Literal[
+        "CollabModeWorkflow",
+        "CollabModeReact",
+        "CollabModeHandOff",
+        "CollabModeOpen",
+    ] | None = Field(
+        default=None,
+        description="Explicit standard collaboration-mode domain object name.",
+    )
+    parameters: dict = Field(
+        default_factory=dict,
+        description="Mode parameters; defaults are supplied by the mode definition.",
+    )
+    dsl: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=32768,
+        description="Complete context-collab-dsl@1 source for a custom definition.",
+    )
+    product_key: str | None = Field(
+        default=None, description="Definition namespace; required for Profile creation."
+    )
+    bindings: dict | None = Field(
+        default=None, description="Complete typed binding document."
+    )
+    request_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description="Stable creation/retry identity for supported operations.",
+    )
+
+    @model_validator(mode="after")
+    def require_one_definition(self):
+        if (self.mode is None) == (self.dsl is None):
+            raise ValueError("select exactly one standard mode or custom DSL")
+        if self.mode is None and self.parameters:
+            raise ValueError("parameters require a standard mode")
+        if self.request_id is not None and (
+            not self.request_id.strip() or len(self.request_id.encode()) > 128
+        ):
+            raise ValueError("request_id must contain 1..128 nonblank characters")
+        return self
 
 
 class ProfileCreate(ProductRequest):
-    collaboration: dict | None = Field(
-        default=None, description="Optional template/DSL selection and typed bindings."
+    collaboration: CollaborationSelection | None = Field(
+        default=None,
+        description="Optional standard collaboration mode or custom DSL selection.",
     )
     name: str = Field(
         min_length=1,
@@ -141,8 +209,9 @@ class ProfileUpdate(ProductRequest):
 
 
 class ColletCreate(ProductRequest):
-    collaboration: dict | None = Field(
-        default=None, description="Optional per-instance template/DSL override."
+    collaboration: CollaborationSelection | None = Field(
+        default=None,
+        description="Optional per-instance standard-mode or custom-DSL override.",
     )
     profile_id: int = Field(
         gt=0, description="Exact persisted ProductProfile identity."

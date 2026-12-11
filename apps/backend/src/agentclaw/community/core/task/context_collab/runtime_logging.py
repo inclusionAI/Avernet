@@ -49,6 +49,7 @@ _ID_FIELDS = (
     "todo_id",
     "collab_context_id",
     "template_id",
+    "collaboration_mode",
     "operation_id",
     "task_id",
     "attempt_id",
