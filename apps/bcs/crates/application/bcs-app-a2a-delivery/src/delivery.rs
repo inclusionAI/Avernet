@@ -6,14 +6,16 @@ use futures::{stream::BoxStream, StreamExt};
 use bcs_protocol::{BcsFrame, MessageContent};
 use bcs_service_api::{BotAbortDeliveryCommand, BotAbortDeliveryResult, BotDeliveryCommand, BotDeliveryPort,
     BotDeliveryResult, BotDeliveryTarget, BotEventCommand, BotRunContextPort, ChatEventState,
-    ProviderCredentialRepoPort, ProviderEventIngestCommand, ProviderEventIngestService, ProviderEventSource,
+    RedactedToken, ProviderEventIngestCommand, ProviderEventIngestService, ProviderEventSource,
     ProviderRunTransport, ServiceError, ServiceResult};
 use bcs_service_api::a2a_test_user::{A2aTestUserConfig, A2aTestUserSelection};
-use bcs_service_api::port::repo::a2a_run::{A2aContextScope, A2aRunRecord, A2aRunRepoPort, A2aRunState};
+use bcs_service_api::core::a2a_delivery::{A2aDeliveryCoreService, A2aRunChange, A2aSubmission, SubmissionStatus};
+use bcs_service_api::types::a2a_delivery::{A2aContextScope, A2aRunRecord, A2aRunState};
 use bcs_service_api::types::a2a_bot::A2aBinding;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use crate::{binding_client::BindingClient, grpc_mesh::GrpcMeshConfig, projection::{Output, Projection}};
+use bcs_a2a_binding_api::{delivery::{A2aCallContext, GrpcRoutes, HttpCallTarget, HttpDeliveryPeer, NOT_CONNECTED, identity_failure, submission_failure}, structured_exec, tools};
+use crate::{binding_client::BindingClient, projection::{Output, Projection}};
 
 #[path = "delivery_driver.rs"]
 mod driver;
@@ -25,7 +27,7 @@ mod interaction;
 mod delivery_error;
 pub use interaction::InputRuntime;
 
-pub const DEDUP_EXTENSION: &str = "https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/message-dedup/v1.md";
+pub use bcs_a2a_binding_api::delivery::DEDUP_EXTENSION;
 
 #[derive(Clone)]
 struct Runtime { ingest: Weak<dyn ProviderEventIngestService>, contexts: Arc<dyn BotRunContextPort> }
@@ -38,14 +40,13 @@ struct Active {
 }
 
 struct Inner {
-    http: Option<Arc<dyn crate::delivery_http::HttpDeliveryPeer>>,
-    runs: Arc<dyn A2aRunRepoPort>,
-    credentials: Arc<dyn ProviderCredentialRepoPort>,
+    http: Option<Arc<dyn HttpDeliveryPeer>>,
+    core: Arc<dyn A2aDeliveryCoreService>,
     runtime: RwLock<Option<Runtime>>,
     active: Mutex<HashMap<String, Active>>,
     input: RwLock<Option<InputRuntime>>,
     slots: Arc<tokio::sync::Semaphore>,
-    grpc: Option<GrpcMeshConfig>,
+    grpc: Option<Arc<dyn GrpcRoutes>>,
     identity: Option<Arc<dyn bcs_app_identity_api::OutboundAppIdentity>>,
     test_user: Option<A2aTestUserConfig>,
 }
@@ -71,7 +72,7 @@ fn test_user_header(
     config: Option<&A2aTestUserConfig>,
     selection: &A2aTestUserSelection,
     target: &BotDeliveryTarget,
-) -> ServiceResult<(reqwest::header::HeaderName, reqwest::header::HeaderValue)> {
+) -> ServiceResult<(String, RedactedToken)> {
     let denied = || ServiceError::Forbidden("A2A test user destination is outside its configured scope".into());
     let config = config.ok_or_else(denied)?;
     let BotDeliveryTarget::A2a { bot_id, provider_id, interface, credential_kind, .. } = target else { return Err(denied()); };
@@ -82,15 +83,12 @@ fn test_user_header(
     {
         return Err(denied());
     }
-    let actual = reqwest::Url::parse(&interface.url).map_err(|_| denied())?;
-    let expected = reqwest::Url::parse(&config.interface_url).map_err(|_| denied())?;
+    let actual = url::Url::parse(&interface.url).map_err(|_| denied())?;
+    let expected = url::Url::parse(&config.interface_url).map_err(|_| denied())?;
     if actual != expected {
         return Err(denied());
     }
-    let name = reqwest::header::HeaderName::from_bytes(config.header_name.as_bytes()).map_err(|_| denied())?;
-    let mut value = reqwest::header::HeaderValue::from_str(selection.user_id()).map_err(|_| denied())?;
-    value.set_sensitive(true);
-    Ok((name, value))
+    Ok((config.header_name.clone(), RedactedToken::new(selection.user_id())))
 }
 
 fn rejected_input(bot_id:&str,message:&str)->BotDeliveryResult {
@@ -99,19 +97,18 @@ fn rejected_input(bot_id:&str,message:&str)->BotDeliveryResult {
 fn now_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64 }
 
 impl A2aTaskDriver {
-    pub fn new(runs: Arc<dyn A2aRunRepoPort>, credentials: Arc<dyn ProviderCredentialRepoPort>) -> Self {
-        Self { inner: Arc::new(Inner { http: None, runs, credentials, runtime: RwLock::new(None),
+    pub fn new(core: Arc<dyn A2aDeliveryCoreService>) -> Self {
+        Self { inner: Arc::new(Inner { http: None, core, runtime: RwLock::new(None),
             active: Mutex::new(HashMap::new()), input:RwLock::new(None), slots: Arc::new(tokio::sync::Semaphore::new(256)), grpc:None, identity: None, test_user: None }) }
     }
 
     /// Install the embedding host's standard HTTP operations before sharing the driver.
-    pub fn with_http_peer(mut self, peer: Arc<dyn crate::delivery_http::HttpDeliveryPeer>) -> ServiceResult<Self> {
+    pub fn with_http_peer(mut self, peer: Arc<dyn HttpDeliveryPeer>) -> ServiceResult<Self> {
         Arc::get_mut(&mut self.inner).ok_or_else(||invalid("configure HTTP peer before sharing driver"))?.http = Some(peer);
         Ok(self)
     }
 
-    pub fn with_grpc_mesh(mut self, config: GrpcMeshConfig) -> ServiceResult<Self> {
-        config.validate().map_err(|_| invalid("invalid gRPC mesh configuration"))?;
+    pub fn with_grpc_mesh(mut self, config: Arc<dyn GrpcRoutes>) -> ServiceResult<Self> {
         Arc::get_mut(&mut self.inner).ok_or_else(||invalid("configure gRPC before sharing transport"))?.grpc=Some(config);
         Ok(self)
     }
@@ -162,66 +159,38 @@ impl A2aTaskDriver {
     async fn client_with_submission_header(
         &self,
         record: &A2aRunRecord,
-        submission_header: Option<(reqwest::header::HeaderName, reqwest::header::HeaderValue)>,
+        submission_header: Option<(String, RedactedToken)>,
     ) -> ServiceResult<BindingClient> {
-        let bearer=if record.credential_kind==bcs_service_api::types::a2a_auth::ANONYMOUS {None} else {
-            let credential=self.inner.credentials.get_credential_by_kind(&record.scope.provider_id,&record.credential_kind).await?
-                .ok_or_else(||invalid("credential unavailable"))?;
-            if credential.disabled || credential.secret_value.trim().is_empty() {return Err(invalid("credential unavailable"));}
-            Some(credential.secret_value)
-        };
-        let negotiated = record.extensions.iter().filter(|uri|crate::tools::is_extension(uri.as_str())
-            || matches!(uri.as_str(), DEDUP_EXTENSION | crate::structured_exec::EXTENSION))
+        let bearer = self.inner.core.bearer(record).await?;
+        let negotiated = record.extensions.iter().filter(|uri|tools::is_extension(uri.as_str())
+            || matches!(uri.as_str(), DEDUP_EXTENSION | structured_exec::EXTENSION))
             .map(String::as_str).collect::<Vec<_>>().join(",");
         if record.interface.binding == A2aBinding::Custom {
             if record.scope.route_fingerprint != self.route_fingerprint(&record.interface)? {
                 return Err(invalid("frozen custom route changed; remote Task must not be retargeted"));
             }
             return bcs_a2a_binding_api::registry().client(&record.interface.url, record.interface.tenant.as_deref(),
-                bearer.as_deref(), &negotiated, Duration::from_millis(record.deadline_ms.saturating_sub(now_ms()).max(5_000)))
-                .map(BindingClient::Custom).map_err(|_|invalid("custom client unavailable"));
+                bearer.as_ref().map(RedactedToken::expose_secret), &negotiated, Duration::from_millis(record.deadline_ms.saturating_sub(now_ms()).max(5_000)))
+                .map(BindingClient::Binding).map_err(|_|invalid("custom client unavailable"));
         }
         if record.interface.binding == A2aBinding::Grpc {
             if record.scope.route_fingerprint!=self.route_fingerprint(&record.interface)? {
                 return Err(invalid("frozen gRPC route changed; remote Task must not be retargeted"));
             }
             let mesh=self.inner.grpc.as_ref().ok_or_else(||invalid("gRPC mesh is not configured"))?;
-            return Ok(BindingClient::Grpc(mesh.client_with_optional_bearer(&record.interface,bearer.as_deref(),&negotiated)?
-                .with_timeout(Duration::from_millis(record.deadline_ms.saturating_sub(now_ms()).max(5_000)))));
+            return mesh.client(&record.interface, bearer.as_ref().map(RedactedToken::expose_secret), &negotiated,
+                Duration::from_millis(record.deadline_ms.saturating_sub(now_ms()).max(5_000))).map(BindingClient::Binding);
         }
         let peer = self.inner.http.as_ref().ok_or_else(http_unconfigured)?;
-        let mut headers = reqwest::header::HeaderMap::new();
-        if let Some(bearer)=bearer {
-            let mut value=reqwest::header::HeaderValue::from_str(&format!("Bearer {bearer}")).map_err(|_|invalid("credential header invalid"))?;
-            value.set_sensitive(true);headers.insert(reqwest::header::AUTHORIZATION,value);
-        }
-        if !negotiated.is_empty() {
-            headers.insert("a2a-extensions", reqwest::header::HeaderValue::from_str(&negotiated)
-                .map_err(|_|invalid("extension header invalid"))?);
-        }
-        let require_identity = submission_header.is_some();
-        if let Some((name, value)) = submission_header {
-            headers.insert(name, value);
-        }
-        let target = crate::delivery_http::HttpCallTarget {
-            interface: record.interface.clone(), context: crate::digest::A2aCallContext {
+        let target = HttpCallTarget {
+            interface: record.interface.clone(), context: A2aCallContext {
                 provider_id: record.scope.provider_id.clone(), run_id: record.run_id.clone(), bot_id: record.scope.bot_id.clone(),
             },
-            deadline_ms: record.deadline_ms, headers,
-            identity: self.inner.identity.clone(), require_identity,
+            deadline_ms: record.deadline_ms, bearer, extensions: negotiated,
+            identity: self.inner.identity.clone(), test_user: submission_header,
         };
+        peer.validate_target(&target)?;
         Ok(BindingClient::Hosted(peer.clone(), Arc::new(target)))
-    }
-
-    async fn save(&self, record: &mut A2aRunRecord, state: A2aRunState) -> ServiceResult<()> {
-        let expected = record.version;
-        let mut updated = record.clone(); updated.state = state;
-        updated.version = expected.checked_add(1).ok_or_else(||invalid("correlation version exhausted"))?;
-        updated.updated_at_ms = now_ms();
-        let committed=self.inner.runs.compare_and_set(&updated, expected).await?
-            .ok_or_else(||ServiceError::Conflict("A2A run/Task correlation changed or already terminal".into()))?;
-        *record = committed;
-        Ok(())
     }
 
     async fn emit(&self, record: &A2aRunRecord, state: ChatEventState, delta: Option<String>, error: Option<&str>) -> ServiceResult<()> {
@@ -325,46 +294,38 @@ impl BotDeliveryPort for A2aTaskDriver {
             provider_bot_ref: provider_bot_ref.clone(), interface_url: interface.url.clone(), tenant: interface.tenant.clone(),
             route_fingerprint:self.route_fingerprint(interface)? };
         let digest = hex::encode(Sha256::digest(serde_json::to_vec(&parts)?));
-        if let Some(existing) = self.inner.runs.get(&cmd.run_id).await? {
-            if existing.scope != scope || existing.request_digest != digest { return Err(invalid("Run identity conflict")); }
-            if self.inner.active.lock().map_err(|_|invalid("active map lock failed"))?.contains_key(&cmd.run_id)
-                && existing.remote_task_id.is_some() {
+        if let SubmissionStatus::ExistingTask = self.inner.core.check_submission(&cmd.run_id, &scope, &digest).await? {
+            if self.inner.active.lock().map_err(|_|invalid("active map lock failed"))?.contains_key(&cmd.run_id) {
                 return Ok(BotDeliveryResult { target_bot_id: bot_id.clone(), delivered: true, error: None });
             }
             return Err(invalid("submission already exists; query outcome before retry"));
         }
-        if !self.inner.runs.active(&scope).await?.is_empty() { return Err(invalid("context already has active or unknown work")); }
         let slot = self.inner.slots.clone().try_acquire_owned().map_err(|_|ServiceError::DeliveryNotSent { code: "a2a_capacity", retryable: true })?;
-        let mut record = A2aRunRecord { run_id: cmd.run_id.clone(), scope, group_id: context.group_id,
-            interface: interface.clone(), credential_kind: credential_kind.clone(), message_id: cmd.run_id.clone(), request_digest: digest,
-            extensions: extensions.iter().filter(|declaration|declaration.uri==DEDUP_EXTENSION
-                || (interface.update_mode==bcs_service_api::types::a2a::A2aUpdateMode::Stream
-                    && (crate::tools::is_extension(&declaration.uri)
-                        || (declaration.uri==crate::structured_exec::EXTENSION
-                            && crate::structured_exec::compatible_params(&declaration.params)
-                            && self.input_runtime().is_ok()))))
-                .map(|declaration|declaration.uri.clone()).collect(),
-            remote_task_id: None, context_id: None, task_version:None, state: A2aRunState::Submitting, deadline_ms: context.deadline_ms,
-            budget:None,pending_input:None,updated_at_ms: now_ms(), version: 1 };
-        let mut initial_budget=None;
-        if record.extensions.iter().any(|uri|uri==crate::structured_exec::EXTENSION) {
-            let input=self.input_runtime()?;
-            let started=input.budgets.initialize(now_ms(),record.deadline_ms,input.limits)?;
-            // An ordinary request's existing execution deadline remains the
-            // local authority; total caps may only shorten it before submission.
-            record.budget=Some(started.state.clone());initial_budget=Some(started);
-        }
-        record.context_id = self.inner.runs.context(&record.scope).await?;
+        let negotiated: Vec<_> = extensions.iter().filter(|declaration|declaration.uri == DEDUP_EXTENSION
+            || (interface.update_mode == bcs_service_api::types::a2a::A2aUpdateMode::Stream
+                && (tools::is_extension(&declaration.uri) || (declaration.uri == structured_exec::EXTENSION
+                    && structured_exec::compatible_params(&declaration.params) && self.input_runtime().is_ok()))))
+            .map(|declaration| declaration.uri.clone()).collect();
+        let initial_budget = if negotiated.iter().any(|uri| uri == structured_exec::EXTENSION) {
+            let input = self.input_runtime()?;
+            Some(input.budgets.initialize(now_ms(), context.deadline_ms, input.limits)?)
+        } else { None };
+        let mut record = self.inner.core.prepare(A2aSubmission {
+            run_id: cmd.run_id.clone(), scope, group_id: context.group_id, interface: interface.clone(),
+            credential_kind: credential_kind.clone(), extensions: negotiated, request_digest: digest,
+            deadline_ms: context.deadline_ms, budget: initial_budget.as_ref().map(|change| change.state.clone()),
+        }).await?;
         let client = self.client_with_submission_header(&record, submission_header).await?;
-        if !self.inner.runs.create(&record).await? { return Err(invalid("submission already reserved")); }
+        self.inner.core.reserve(&record).await?;
         if !runtime.contexts.begin_provider_transport(&record.run_id, record.deadline_ms).await
             || !runtime.contexts.bind_provider_transport(&record.run_id, ProviderRunTransport::A2a { binding: record.interface.binding, update_mode: record.interface.update_mode }).await {
-            self.save(&mut record, A2aRunState::Failed).await?;
+            self.inner.core.transition(&mut record, A2aRunChange::Failed).await?;
             return Err(invalid("Run event source conflict"));
         }
         if let Some(change)=initial_budget {
             if change.deadline_ms!=record.deadline_ms {
-                self.change_budget(&mut record,bcs_service_api::types::run_budget::RunBudgetUpdate::InitialLimit(change),A2aRunState::Submitting).await?;
+                let change = self.update_budget(&record, bcs_service_api::types::run_budget::RunBudgetUpdate::InitialLimit(change)).await?;
+                self.inner.core.transition(&mut record, A2aRunChange::InitialLimit(change)).await?;
             }
         }
         let (stop, receiver) = tokio::sync::watch::channel(false);
@@ -398,7 +359,7 @@ impl BotDeliveryPort for A2aTaskDriver {
             if test_submission {
                 let (outcome, error_code) = match &first_result {
                     Ok(Ok(_)) => ("first_event_received", None),
-                    Ok(Err(error)) => (crate::test_response::submission_failure(error), Some(error.code)),
+                    Ok(Err(error)) => (submission_failure(error), Some(error.code)),
                     Err(_) => ("first_event_timeout", None),
                 };
                 tracing::info!(
@@ -414,7 +375,7 @@ impl BotDeliveryPort for A2aTaskDriver {
             match first_result {
                 Ok(Ok(value)) => { received = Some(value); break; }
                 Ok(Err(error)) => {
-                    if let Some(message) = crate::http_client::identity_failure(&error) {
+                    if let Some(message) = identity_failure(&error) {
                         if attempt == 0 {
                             let payload = json!({"state": "error", "errorKind": "a2a_application_identity",
                                 "errorCode": "A2A_APPLICATION_IDENTITY_NOT_SENT", "errorMessage": message});
@@ -423,7 +384,7 @@ impl BotDeliveryPort for A2aTaskDriver {
                         // A prior network attempt may already have reached the peer.
                         break;
                     }
-                    if matches!(client, BindingClient::Hosted(..)) && error.message == crate::transport_error::NOT_CONNECTED {
+                    if matches!(client, BindingClient::Hosted(..)) && error.message == NOT_CONNECTED {
                         if attempt == 0 {
                             let payload = json!({"state":"error", "errorKind":"a2a_transport", "errorCode":"A2A_NOT_SENT", "errorMessage":error.message});
                             return self.rejected(&mut record, payload, "request did not reach the peer").await;
@@ -440,11 +401,11 @@ impl BotDeliveryPort for A2aTaskDriver {
         }
         let (stream, event) = match received {
             Some(value) => value,
-            None => { self.save(&mut record, A2aRunState::Unknown).await?; return Err(invalid("submission outcome unknown; retry budget exhausted or dedup not negotiated")); }
+            None => { self.inner.core.transition(&mut record, A2aRunChange::Unknown).await?; return Err(invalid("submission outcome unknown; retry budget exhausted or dedup not negotiated")); }
         };
         let mut projection = Projection::default().with_tools_versions(
-            record.extensions.iter().any(|uri|uri == crate::tools::EXTENSION),
-            record.extensions.iter().any(|uri|uri == crate::tools::EXTENSION_V2),
+            record.extensions.iter().any(|uri|uri == tools::EXTENSION),
+            record.extensions.iter().any(|uri|uri == tools::EXTENSION_V2),
         );
         let finished = match self.apply(&mut record, &mut projection, event).await {
             Ok(value) => value,
@@ -453,7 +414,7 @@ impl BotDeliveryPort for A2aTaskDriver {
         if !finished {
             let transport = self.clone();
             let request_id = bcs_observability::current_request_id();
-            tokio::spawn(bcs_observability::with_request_id(request_id, bcs_network_tracing::in_current_context(async move {
+            tokio::spawn(bcs_observability::with_request_id(request_id, bcs_tracing_api::in_current_context(async move {
                 let _lease = lease;
                 let result=if record.interface.update_mode==bcs_service_api::types::a2a::A2aUpdateMode::Poll {
                     transport.drive_poll(&mut record,&mut projection,receiver).await

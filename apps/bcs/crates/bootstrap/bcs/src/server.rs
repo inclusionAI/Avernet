@@ -169,7 +169,6 @@ use secrecy::{ExposeSecret, Secret};
 
 mod channel_wiring;
 mod a2a_wiring;
-pub use a2a_wiring::{AssembleA2aDelivery, HostedA2aDelivery};
 mod catalog_wiring;
 mod auth_resources;
 mod infrastructure_helpers;
@@ -200,7 +199,7 @@ use wiring_common::*;
 use ws_dispatch::*;
 use ws_handlers::*;
 
-pub use resource_builders::resolve_config_secrets;
+pub use resource_builders::{outbound_url_guard_from_config, resolve_config_secrets};
 pub use state::{BcsServer, BcsServerExtensions, BcsServerState};
 
 

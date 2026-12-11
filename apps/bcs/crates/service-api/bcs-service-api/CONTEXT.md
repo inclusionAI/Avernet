@@ -1,5 +1,9 @@
 # bcs-service-api Context
 
+## Version 10.2.0 — outbound A2A delivery correlation
+
+[A2aDeliveryCoreService](src/core/a2a_delivery.rs) provides submission admission, current credential selection, Run and Task state transitions, and scoped cancellation to the monolithic delivery application. The [shared correlation types](src/types/a2a_delivery.rs) remain available at `port::repo::a2a_run` for existing stores and callers. The [message-flow implementation](../../services/bcs-message-flow/src/a2a_delivery.rs) uses the existing repository methods and version fences. The public and embedding workspaces rebuild their bootstrap composition with this additive core API.
+
 ## Version 10.1.0 — directed relationship contracts
 
 Add `DirectedEdgeService`, `DirectedEdgeCoreService`, `DirectedEdgeRepoPort` and

@@ -1,7 +1,8 @@
 //! Listening Rust SDK -> MOSN -> Harness smoke, distinct from full BCS E2E.
 //! Deployment routes and credentials are environment-only, never logged.
 use std::{error::Error,time::Duration};
-use bcs_a2a_http::{grpc_mesh::GrpcMeshConfig,card::select_card_with_bindings,projection::{Output,Projection}};
+use bcs_a2a_http::{grpc_mesh::GrpcMeshConfig,card::select_card_with_bindings};
+use bcs_app_a2a_delivery::projection::{Output,Projection};
 use bcs_service_api::types::a2a_bot::{A2aBinding,A2aInterface,A2aUpdateMode};
 use futures::StreamExt;
 use serde_json::json;

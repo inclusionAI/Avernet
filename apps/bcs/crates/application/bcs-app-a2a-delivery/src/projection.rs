@@ -30,7 +30,7 @@ pub struct Projection {
     identity: Option<(String, String)>,
     artifacts: HashMap<String, ArtifactText>,
     terminal: Option<TaskState>,
-    tools: crate::tools::Tools,
+    tools: bcs_a2a_binding_api::tools::Tools,
     state_recoveries: u8,
 }
 
@@ -52,11 +52,11 @@ impl Projection {
     }
 
     pub fn with_tools(mut self, enabled: bool) -> Self {
-        self.tools = crate::tools::Tools::new(enabled); self
+        self.tools = bcs_a2a_binding_api::tools::Tools::new(enabled); self
     }
 
     pub fn with_tools_versions(mut self, v1_enabled: bool, v2_enabled: bool) -> Self {
-        self.tools = crate::tools::Tools::with_versions(v1_enabled, v2_enabled); self
+        self.tools = bcs_a2a_binding_api::tools::Tools::with_versions(v1_enabled, v2_enabled); self
     }
 
     fn message(&mut self, message: a2a::Message, out: &mut Vec<Output>) -> Result<(), ProjectionError> {

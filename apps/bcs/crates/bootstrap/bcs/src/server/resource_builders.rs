@@ -200,7 +200,7 @@ pub(super) fn create_provider_stream_gray_list(config: &BcsConfig) -> Arc<Provid
     }
 }
 
-pub(super) fn outbound_url_guard_from_config(config: &BcsConfig) -> OutboundUrlGuard {
+pub fn outbound_url_guard_from_config(config: &BcsConfig) -> OutboundUrlGuard {
     let policy = &config.security.outbound_url;
     OutboundUrlGuard::new(policy.block_private_networks, policy.allow_loopback)
 }
@@ -638,9 +638,9 @@ pub(super) fn build_openapi_v1_state(
         .with_registry(registry.clone())
         .with_provider_registration(provider_registration)
         .with_a2a_cards(Arc::new(bcs_a2a_http::card_fetch::HttpA2aCardFetcher::new(
-            outbound_url_guard_from_config(config), vec![bcs_a2a_http::tools::EXTENSION.into(),
-                bcs_a2a_http::tools::EXTENSION_V2.into(),
-                bcs_a2a_http::delivery::DEDUP_EXTENSION.into()],
+            outbound_url_guard_from_config(config), vec![bcs_a2a_binding_api::tools::EXTENSION.into(),
+                bcs_a2a_binding_api::tools::EXTENSION_V2.into(),
+                bcs_a2a_binding_api::delivery::DEDUP_EXTENSION.into()],
         ).with_bcs_interfaces(bcs_interfaces))));
     let collaboration_template_service: Arc<
         dyn bcs_service_api::application::v1::CollaborationTemplateService,

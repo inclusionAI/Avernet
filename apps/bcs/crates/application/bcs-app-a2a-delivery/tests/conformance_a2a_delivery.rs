@@ -3,7 +3,7 @@ use std::{collections::HashMap, convert::Infallible, sync::{Arc, Mutex, atomic::
 use async_trait::async_trait;
 use axum::{Json, Router, extract::{Path, State}, http::{HeaderMap, StatusCode}, response::{IntoResponse, Response, sse::{Event, Sse}}, routing::{get, post}};
 use futures::{stream, StreamExt};
-use bcs_a2a_http::delivery::A2aTaskDriver;
+use bcs_app_a2a_delivery::delivery::A2aTaskDriver;
 use bcs_bot_store::MemoryProviderStore;
 use bcs_chat_run_store::a2a::DbA2aRunStore;
 use bcs_db_api::{DbPlugin, DbSqlFlavor, DbStatement};
@@ -64,7 +64,7 @@ async fn send(State(agent): State<Arc<Agent>>, headers: HeaderMap, Json(body): J
     } else if let Mode::Terminal(state)=agent.mode {
         events.push(json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{"state":state}}}));
     } else if matches!(agent.mode,Mode::DedupRetry) {
-        assert_eq!(headers["a2a-extensions"],bcs_a2a_http::delivery::DEDUP_EXTENSION);
+        assert_eq!(headers["a2a-extensions"],bcs_a2a_binding_api::delivery::DEDUP_EXTENSION);
         events = if sequence==1 { vec![] } else { vec![json!({"task":final_task})] };
     } else if matches!(agent.mode,Mode::MissingInitialTask) {
         events = vec![json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{"state":"TASK_STATE_WORKING"}}})];
@@ -72,7 +72,7 @@ async fn send(State(agent): State<Arc<Agent>>, headers: HeaderMap, Json(body): J
         events.push(json!({"artifactUpdate":{"taskId":id,"contextId":"remote-context","artifact":{"artifactId":"answer","parts":[{"text":"你好"}]},"append":false}}));
         if headers.contains_key("a2a-extensions") {
             let ext = headers["a2a-extensions"].to_str().unwrap();
-            if ext == bcs_a2a_http::tools::EXTENSION_V2 {
+            if ext == bcs_a2a_binding_api::tools::EXTENSION_V2 {
                 for record in [
                     json!({"phase":"start","toolCallId":"call","name":"query_order"}),
                     json!({"phase":"result","toolCallId":"call","name":"query_order","isError":false,
@@ -80,11 +80,11 @@ async fn send(State(agent): State<Arc<Agent>>, headers: HeaderMap, Json(body): J
                 ] {
                     let event=json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{
                         "state":"TASK_STATE_WORKING","message":{"messageId":"observation","role":"ROLE_AGENT",
-                        "extensions":[bcs_a2a_http::tools::EXTENSION_V2],"parts":[{"data":record}]}}}});
+                        "extensions":[bcs_a2a_binding_api::tools::EXTENSION_V2],"parts":[{"data":record}]}}}});
                     events.push(event.clone()); events.push(event);
                 }
             } else {
-                assert_eq!(ext, bcs_a2a_http::tools::EXTENSION);
+                assert_eq!(ext, bcs_a2a_binding_api::tools::EXTENSION);
                 for record in [
                     json!({"phase":"start","toolCallId":"call","name":"query_order","args":{"id":"1"}}),
                     json!({"phase":"result","toolCallId":"call","name":"query_order","isError":false,
@@ -92,7 +92,7 @@ async fn send(State(agent): State<Arc<Agent>>, headers: HeaderMap, Json(body): J
                 ] {
                     let event=json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{
                         "state":"TASK_STATE_WORKING","message":{"messageId":"observation","role":"ROLE_AGENT",
-                        "metadata":{bcs_a2a_http::tools::EXTENSION:{"version":"1"}},"parts":[{"data":record}]}}}});
+                        "metadata":{bcs_a2a_binding_api::tools::EXTENSION:{"version":"1"}},"parts":[{"data":record}]}}}});
                     events.push(event.clone()); events.push(event);
                 }
             }
@@ -167,12 +167,13 @@ struct Fixture {
 impl Drop for Fixture { fn drop(&mut self) { self.server.abort(); } }
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64 }
 async fn fixture(mode: Mode) -> Fixture {
-    fixture_with_identity(mode, None).await
+    fixture_with_auth(mode, None, "test-a2a-bearer").await
 }
 
-async fn fixture_with_identity(
+async fn fixture_with_auth(
     mode: Mode,
     identity: Option<Arc<dyn bcs_app_identity_api::OutboundAppIdentity>>,
+    bearer: &str,
 ) -> Fixture {
     let agent = Arc::new(Agent { mode, sequence: AtomicUsize::new(0), requests: Mutex::new(vec![]), tasks: Mutex::new(HashMap::new()), cancels: Mutex::new(vec![]), queries:AtomicUsize::new(0), subscriptions:AtomicUsize::new(0) });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -189,8 +190,8 @@ async fn fixture_with_identity(
     let runs = Arc::new(DbA2aRunStore::new(db.clone(), "test".into(), DbSqlFlavor::Sqlite));
     let credentials = Arc::new(MemoryProviderStore::new());
     credentials.insert_credential(ProviderCredential { provider_id:"provider".into(), credential_kind:"downlink_bcs_to_provider".into(),
-        secret_value:"test-a2a-bearer".into(), disabled:false, created_at:1, updated_at:1 }).await.unwrap();
-    let transport = A2aTaskDriver::new(runs.clone(), credentials).with_http_peer(Arc::new(bcs_a2a_http::reference_http::ReferenceHttp(OutboundUrlGuard::new(true,true)))).unwrap();
+        secret_value:bearer.into(), disabled:false, created_at:1, updated_at:1 }).await.unwrap();
+    let transport = A2aTaskDriver::new(Arc::new(bcs_message_flow::a2a_delivery::A2aDeliveryCoreServiceImpl::new(runs.clone(), credentials))).with_http_peer(Arc::new(bcs_a2a_http::reference_http::ReferenceHttp(OutboundUrlGuard::new(true,true)))).unwrap();
     let transport = match identity {
         Some(plugin) => transport.with_app_identity(plugin).unwrap(),
         None => transport,
@@ -216,6 +217,16 @@ async fn completed(f: &Fixture, run: &str) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }).await.unwrap();
+}
+
+#[tokio::test]
+async fn invalid_provider_header_fails_before_run_reservation() {
+    let f = fixture_with_auth(Mode::Complete, None, "test-private\ninvalid").await;
+    let error = f.transport.deliver(command(&f, "invalid-header").await).await.unwrap_err();
+    assert!(!error.to_string().contains("test-private"));
+    assert!(f.runs.get("invalid-header").await.unwrap().is_none());
+    assert!(f.ingest.events.lock().unwrap().is_empty());
+    assert!(f.agent.requests.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -359,10 +370,10 @@ async fn identity_failure_leaves_prior_uncertainty_but_fails_a_request_that_neve
 
     for sent in [0, 1] {
         let plugin = Arc::new(Identity { remaining: AtomicUsize::new(sent) });
-        let mut f = fixture_with_identity(Mode::HttpError(503), Some(plugin)).await;
+        let mut f = fixture_with_auth(Mode::HttpError(503), Some(plugin), "test-a2a-bearer").await;
         if let BotDeliveryTarget::A2a { extensions, .. } = &mut f.target {
             extensions.push(A2aExtensionDeclaration {
-                uri: bcs_a2a_http::delivery::DEDUP_EXTENSION.into(), required: None, params: Value::Null,
+                uri: bcs_a2a_binding_api::delivery::DEDUP_EXTENSION.into(), required: None, params: Value::Null,
             });
         }
         let result = f.transport.deliver(command(&f, "credential-failure").await).await;
@@ -389,7 +400,7 @@ async fn initial_http_rejection_preserves_safe_error_fields_but_server_errors_re
         let rejected=matches!(status,400 | 401 | 403);
         let mut f=fixture(Mode::HttpError(status)).await;
         if let BotDeliveryTarget::A2a {extensions,..}=&mut f.target {
-            extensions.push(A2aExtensionDeclaration {uri:bcs_a2a_http::delivery::DEDUP_EXTENSION.into(),required:None,params:Value::Null});
+            extensions.push(A2aExtensionDeclaration {uri:bcs_a2a_binding_api::delivery::DEDUP_EXTENSION.into(),required:None,params:Value::Null});
         }
         let result=f.transport.deliver(command(&f,"http-error").await).await;
         let row=f.runs.get("http-error").await.unwrap().unwrap();
@@ -471,11 +482,11 @@ async fn negotiates_tools_and_ingests_each_observation_once_between_text_deltas(
     let mut f=fixture(Mode::Complete).await;
     if let BotDeliveryTarget::A2a { extensions, .. }=&mut f.target {
         extensions.push(bcs_service_api::types::a2a_bot::A2aExtensionDeclaration {
-            uri:bcs_a2a_http::tools::EXTENSION.into(),required:Some(false),params:Value::Null });
+            uri:bcs_a2a_binding_api::tools::EXTENSION.into(),required:Some(false),params:Value::Null });
     }
     f.transport.deliver(command(&f,"tool-run").await).await.unwrap();
     completed(&f,"tool-run").await;
-    assert_eq!(f.runs.get("tool-run").await.unwrap().unwrap().extensions,vec![bcs_a2a_http::tools::EXTENSION]);
+    assert_eq!(f.runs.get("tool-run").await.unwrap().unwrap().extensions,vec![bcs_a2a_binding_api::tools::EXTENSION]);
     let events=f.ingest.events.lock().unwrap();
     assert_eq!(events.iter().map(|event|event.state.clone()).collect::<Vec<_>>(),vec![
         ChatEventState::Delta,ChatEventState::ToolCallStart,ChatEventState::ToolCallEnd,ChatEventState::Delta,ChatEventState::Final]);
@@ -492,11 +503,11 @@ async fn negotiates_tools_v2_and_ingests_each_observation_once_between_text_delt
     let mut f=fixture(Mode::Complete).await;
     if let BotDeliveryTarget::A2a { extensions, .. }=&mut f.target {
         extensions.push(bcs_service_api::types::a2a_bot::A2aExtensionDeclaration {
-            uri:bcs_a2a_http::tools::EXTENSION_V2.into(),required:Some(false),params:Value::Null });
+            uri:bcs_a2a_binding_api::tools::EXTENSION_V2.into(),required:Some(false),params:Value::Null });
     }
     f.transport.deliver(command(&f,"tool-v2-run").await).await.unwrap();
     completed(&f,"tool-v2-run").await;
-    assert_eq!(f.runs.get("tool-v2-run").await.unwrap().unwrap().extensions,vec![bcs_a2a_http::tools::EXTENSION_V2]);
+    assert_eq!(f.runs.get("tool-v2-run").await.unwrap().unwrap().extensions,vec![bcs_a2a_binding_api::tools::EXTENSION_V2]);
     let events=f.ingest.events.lock().unwrap();
     assert_eq!(events.iter().map(|event|event.state.clone()).collect::<Vec<_>>(),vec![
         ChatEventState::Delta,ChatEventState::ToolCallStart,ChatEventState::ToolCallEnd,ChatEventState::Delta,ChatEventState::Final]);
@@ -535,7 +546,7 @@ async fn first_task_loss_retries_identical_submission_only_with_negotiated_dedup
     let mut f=fixture(Mode::DedupRetry).await;
     if let BotDeliveryTarget::A2a { extensions, .. }=&mut f.target {
         extensions.push(bcs_service_api::types::a2a_bot::A2aExtensionDeclaration {
-            uri:bcs_a2a_http::delivery::DEDUP_EXTENSION.into(),required:Some(false),params:Value::Null });
+            uri:bcs_a2a_binding_api::delivery::DEDUP_EXTENSION.into(),required:Some(false),params:Value::Null });
     }
     assert!(f.transport.deliver(command(&f,"retry-run").await).await.unwrap().delivered);
     completed(&f,"retry-run").await;

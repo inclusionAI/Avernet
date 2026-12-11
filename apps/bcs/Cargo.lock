@@ -332,6 +332,7 @@ dependencies = [
  "bcs-a2a-http",
  "bcs-api-http",
  "bcs-app-a2a-bot",
+ "bcs-app-a2a-delivery",
  "bcs-app-auth",
  "bcs-app-bot",
  "bcs-app-collaboration-definition",
@@ -500,9 +501,29 @@ version = "0.1.4-beta.3"
 dependencies = [
  "a2a-lf",
  "async-trait",
+ "bcs-app-identity-api",
+ "bcs-service-api",
  "futures",
  "hex",
  "serde_json",
+]
+
+[[package]]
+name = "bcs-a2a-client-support"
+version = "0.1.4-beta.3"
+dependencies = [
+ "a2a-lf",
+ "bcs-a2a-binding-api",
+ "bcs-app-identity-api",
+ "bcs-observability",
+ "bcs-service-api",
+ "bcs-tracing-api",
+ "chrono",
+ "http",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+ "url",
 ]
 
 [[package]]
@@ -514,25 +535,17 @@ dependencies = [
  "async-trait",
  "axum",
  "bcs-a2a-binding-api",
+ "bcs-a2a-client-support",
  "bcs-a2a-http",
+ "bcs-app-a2a-delivery",
  "bcs-app-identity-api",
- "bcs-bot-store",
- "bcs-chat-run-store",
- "bcs-db-api",
- "bcs-db-local",
  "bcs-dist-model",
- "bcs-domain",
- "bcs-interaction",
- "bcs-message-flow",
- "bcs-message-store",
  "bcs-network-tracing",
  "bcs-observability",
- "bcs-protocol",
  "bcs-route-security",
  "bcs-service-api",
  "bcs-test-support",
  "bcs-tracing-api",
- "chrono",
  "futures",
  "hex",
  "percent-encoding",
@@ -644,6 +657,40 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "bcs-app-a2a-delivery"
+version = "0.1.4-beta.3"
+dependencies = [
+ "a2a-lf",
+ "async-trait",
+ "axum",
+ "bcs-a2a-binding-api",
+ "bcs-a2a-http",
+ "bcs-app-identity-api",
+ "bcs-bot-store",
+ "bcs-chat-run-store",
+ "bcs-db-api",
+ "bcs-db-local",
+ "bcs-domain",
+ "bcs-interaction",
+ "bcs-message-flow",
+ "bcs-message-store",
+ "bcs-observability",
+ "bcs-protocol",
+ "bcs-route-security",
+ "bcs-service-api",
+ "bcs-test-support",
+ "bcs-tracing-api",
+ "futures",
+ "hex",
+ "reqwest 0.13.5",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tracing",
+ "url",
 ]
 
 [[package]]
@@ -2615,7 +2662,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-service-api"
-version = "10.1.0"
+version = "10.2.0"
 dependencies = [
  "async-trait",
  "bcs-config-api",

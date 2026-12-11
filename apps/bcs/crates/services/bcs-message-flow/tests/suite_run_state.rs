@@ -1,3 +1,5 @@
+#[path = "cases/conformance_a2a_delivery_core.rs"]
+mod conformance_a2a_delivery_core;
 #[path = "cases/conformance_run_budget.rs"]
 mod conformance_run_budget;
 #[path = "cases/conformance_run_deadline.rs"]

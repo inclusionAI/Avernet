@@ -1,0 +1,27 @@
+[package]
+name = "bcs-a2a-client-support"
+description = "Shared request identity and diagnostics for A2A client adapters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+a2a = { package = "a2a-lf", version = "=0.4.2" }
+bcs-a2a-binding-api.workspace = true
+bcs-app-identity-api.workspace = true
+bcs-service-api.workspace = true
+bcs-observability.workspace = true
+bcs-tracing-api.workspace = true
+chrono.workspace = true
+http = "1"
+serde_json.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tracing-subscriber.workspace = true

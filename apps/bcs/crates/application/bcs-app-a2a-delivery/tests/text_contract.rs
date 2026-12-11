@@ -1,4 +1,4 @@
-use bcs_a2a_http::text::{ArtifactText, TextProjectionError as Error};
+use bcs_app_a2a_delivery::text::{ArtifactText, TextProjectionError as Error};
 
 #[test]
 fn text_tool_text_and_final_snapshot_do_not_duplicate_prefix() {

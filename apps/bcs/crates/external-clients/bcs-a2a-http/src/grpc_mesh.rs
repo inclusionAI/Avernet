@@ -94,3 +94,12 @@ impl GrpcMeshConfig {
         Ok(GrpcClient::new(channel, headers, interface.tenant.clone()))
     }
 }
+
+impl bcs_a2a_binding_api::delivery::GrpcRoutes for GrpcMeshConfig {
+    fn supports(&self, url: &str) -> bool { self.supports(url) }
+    fn fingerprint(&self, url: &str) -> ServiceResult<String> { self.fingerprint(url) }
+    fn client(&self, interface: &A2aInterface, bearer: Option<&str>, extensions: &str, timeout: std::time::Duration)
+        -> ServiceResult<std::sync::Arc<dyn bcs_a2a_binding_api::Client>> {
+        Ok(std::sync::Arc::new(self.client_with_optional_bearer(interface, bearer, extensions)?.with_timeout(timeout)))
+    }
+}

@@ -1,5 +1,7 @@
 //! A2A composition: official SDK/network adapters stay outside Bot core.
 use std::sync::Arc;
+use bcs_app_a2a_delivery::delivery::{A2aTaskDriver, InputRuntime};
+use bcs_message_flow::a2a_delivery::A2aDeliveryCoreServiceImpl;
 use bcs_a2a_http::card_fetch::HttpA2aCardFetcher;
 use bcs_app_a2a_bot::A2aBotManagement;
 use bcs_bot::core::a2a_bot::A2aBotCore;
@@ -29,9 +31,9 @@ pub(super) fn build_card_management(
         .with_catalog_changes(catalog_changes.clone()).with_bcs_interfaces(bcs_interfaces.clone()));
     let core = Arc::new(A2aBotCore::new(cards.clone(), bots).with_catalog_changes(catalog_changes)
         .with_bcs_interfaces(bcs_interfaces.clone()));
-    let mut fetcher = HttpA2aCardFetcher::new(guard, vec![bcs_a2a_http::tools::EXTENSION.into(),
-        bcs_a2a_http::tools::EXTENSION_V2.into(),
-        bcs_a2a_http::delivery::DEDUP_EXTENSION.into(),bcs_a2a_http::structured_exec::EXTENSION.into()]);
+    let mut fetcher = HttpA2aCardFetcher::new(guard, vec![bcs_a2a_binding_api::tools::EXTENSION.into(),
+        bcs_a2a_binding_api::tools::EXTENSION_V2.into(),
+        bcs_a2a_binding_api::delivery::DEDUP_EXTENSION.into(),bcs_a2a_binding_api::structured_exec::EXTENSION.into()]);
     fetcher=fetcher.with_bcs_interfaces(bcs_interfaces.clone());
     if let Some(grpc)=grpc {fetcher=fetcher.with_grpc_mesh(grpc.clone())?;}
     Ok((
@@ -41,29 +43,18 @@ pub(super) fn build_card_management(
     ))
 }
 
-/// Ports and late-bound services needed by a hosted monolithic A2A task driver.
-pub trait HostedA2aDelivery: bcs_service_api::BotDeliveryPort + bcs_service_api::InteractionProviderPort {
-    fn bind_input(&self, input: bcs_a2a_http::delivery::InputRuntime) -> bcs_service_api::ServiceResult<()>;
-    fn bind_events(&self, ingest: Arc<dyn bcs_service_api::ProviderEventIngestService>, contexts: Arc<dyn bcs_service_api::BotRunContextPort>) -> bcs_service_api::ServiceResult<()>;
-}
-
-impl HostedA2aDelivery for bcs_a2a_http::delivery::A2aTaskDriver {
-    fn bind_input(&self, input: bcs_a2a_http::delivery::InputRuntime) -> bcs_service_api::ServiceResult<()> { self.set_input_runtime(input) }
-    fn bind_events(&self, ingest: Arc<dyn bcs_service_api::ProviderEventIngestService>, contexts: Arc<dyn bcs_service_api::BotRunContextPort>) -> bcs_service_api::ServiceResult<()> { self.set_ingest(ingest, contexts) }
-}
-
-/// Invoked once at startup with the run store, routing and credential policies already wired.
-pub type AssembleA2aDelivery = fn(bcs_a2a_http::delivery::A2aTaskDriver, OutboundUrlGuard) -> crate::Result<Arc<dyn HostedA2aDelivery>>;
-
 pub(super) fn build_delivery(
     db: Arc<dyn DbPlugin>, flavor: bcs_db_api::DbSqlFlavor,
-    credentials: Arc<dyn bcs_service_api::ProviderCredentialRepoPort>, guard: OutboundUrlGuard, config: &crate::BcsConfig,
-    assemble: Option<AssembleA2aDelivery>,
-) -> crate::Result<Arc<dyn HostedA2aDelivery>> {
+    credentials: Arc<dyn bcs_service_api::ProviderCredentialRepoPort>, config: &crate::BcsConfig,
+    http: Option<Arc<dyn bcs_a2a_binding_api::delivery::HttpDeliveryPeer>>,
+) -> crate::Result<Arc<A2aTaskDriver>> {
     let runs = Arc::new(bcs_chat_run_store::a2a::DbA2aRunStore::new(db, crate::env::resolve_env(), flavor));
-    let mut transport=bcs_a2a_http::delivery::A2aTaskDriver::new(runs, credentials);
-    if let Some(grpc)=&config.a2a_grpc {transport=transport.with_grpc_mesh(grpc.clone())?;}
-    let Some(assemble) = assemble else { return Ok(Arc::new(transport)); };
+    let mut transport = A2aTaskDriver::new(Arc::new(A2aDeliveryCoreServiceImpl::new(runs, credentials)));
+    if let Some(grpc) = &config.a2a_grpc {
+        grpc.validate().map_err(crate::BcsError::InvalidConfig)?;
+        transport = transport.with_grpc_mesh(Arc::new(grpc.clone()))?;
+    }
+    let Some(http) = http else { return Ok(Arc::new(transport)); };
     if let Some(identity) = &config.a2a_http_identity {
         let plugin = bcs_app_identity_api::build_outbound_app_identity(identity)
             .map_err(|error| crate::BcsError::InvalidConfig(error.to_string()))?;
@@ -75,17 +66,17 @@ pub(super) fn build_delivery(
         }
         transport = transport.with_test_user(test_user.clone())?;
     }
-    assemble(transport, guard)
+    Ok(Arc::new(transport.with_http_peer(http)?))
 }
 
 pub(super) fn bind_input(
-    transport:&dyn HostedA2aDelivery,service:Arc<dyn bcs_service_api::InteractionService>,
+    transport:&A2aTaskDriver,service:Arc<dyn bcs_service_api::InteractionService>,
     deliveries:Arc<dyn bcs_service_api::ManagedMessageDeliveryService>,contexts:Arc<dyn bcs_service_api::BotRunContextPort>,config:&crate::BcsConfig,
 ) -> crate::Result<()> {
     config.a2a_input.validate().map_err(crate::BcsError::InvalidConfig)?;
     let budgets=Arc::new(bcs_message_flow::run_budget_management::RunBudgetManagement::new(
         Arc::new(bcs_message_flow::run_budget::RunBudgetCore),deliveries.clone(),contexts));
-    transport.bind_input(bcs_a2a_http::delivery::InputRuntime::new(service,deliveries,
+    transport.set_input_runtime(InputRuntime::new(service,deliveries,
         budgets,bcs_service_api::types::run_budget::RunBudgetLimits {
             input_wait_ms:config.a2a_input.wait_timeout_ms,total_run_ms:config.a2a_input.total_timeout_ms,
         }))?;Ok(())

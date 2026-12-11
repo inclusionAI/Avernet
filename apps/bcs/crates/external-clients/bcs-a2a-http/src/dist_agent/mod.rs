@@ -543,7 +543,7 @@ impl DistAgentClientPort for A2aDistAgentClient {
     async fn capabilities(&self, target: &AgentId) -> Result<DownstreamCapabilities, AgentReadError> {
         let agent = self.resolver.resolve(target).await.map_err(|code| AgentReadError { code })?;
         Ok(DownstreamCapabilities {
-            idempotent_start: agent.extensions.iter().any(|uri| uri == crate::delivery::DEDUP_EXTENSION),
+            idempotent_start: agent.extensions.iter().any(|uri| uri == bcs_a2a_binding_api::delivery::DEDUP_EXTENSION),
             idempotent_input: false,
             query_by_request: false,
             query_by_task: true,

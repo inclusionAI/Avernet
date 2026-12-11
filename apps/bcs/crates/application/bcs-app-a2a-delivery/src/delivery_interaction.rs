@@ -4,8 +4,8 @@ use bcs_service_api::{InteractionKind,InteractionProviderAck,InteractionProvider
     InteractionRequestedOutcome,InteractionService,ManagedMessageDeliveryService,ProviderInteractionRequestedCommand,
     ProviderInteractionResolvedCommand,BotRunScope};
 use bcs_service_api::RunBudgetService;
-use bcs_service_api::types::run_budget::{RunBudgetLimits,RunBudgetTarget,RunBudgetUpdate};
-use crate::structured_exec::{Decision,ExecInput,EXTENSION};
+use bcs_service_api::types::run_budget::{RunBudgetChange,RunBudgetLimits,RunBudgetTarget,RunBudgetUpdate};
+use bcs_a2a_binding_api::structured_exec::{Decision,ExecInput,EXTENSION};
 
 #[derive(Clone)]
 pub struct InputRuntime {
@@ -81,10 +81,8 @@ impl A2aTaskDriver {
         }
         Ok(())
     }
-    pub(super) async fn change_budget(&self,record:&mut A2aRunRecord,update:RunBudgetUpdate,state:A2aRunState)->ServiceResult<()> {
-        let change=self.input_runtime()?.budgets.update_deadline(budget_target(record),update,now_ms()).await?;
-        let mut next=record.clone();next.budget=Some(change.state);next.deadline_ms=change.deadline_ms;
-        self.save(&mut next,state).await?;*record=next;Ok(())
+    pub(super) async fn update_budget(&self, record: &A2aRunRecord, update: RunBudgetUpdate) -> ServiceResult<RunBudgetChange> {
+        self.input_runtime()?.budgets.update_deadline(budget_target(record), update, now_ms()).await
     }
     pub(super) async fn request_input(&self,record:&mut A2aRunRecord,message:a2a::Message)->ServiceResult<()> {
         if !record.extensions.iter().any(|uri|uri==EXTENSION) {return Err(invalid("unnegotiated Structured Input"));}
@@ -110,8 +108,9 @@ impl A2aTaskDriver {
         let input=self.input_runtime()?;
         let budget=record.budget.as_ref().ok_or_else(||invalid("input budget missing"))?;
         let update=RunBudgetUpdate::Pause {state:budget.clone(),input_expires_at_ms:next.expires_at_ms};
-        let mut updated=record.clone();updated.pending_input=Some(serde_json::to_value(next.message(task,context).map_err(invalid)?)?);
-        self.change_budget(&mut updated,update,A2aRunState::InputRequired).await?;*record=updated;
+        let message = serde_json::to_value(next.message(task,context).map_err(invalid)?)?;
+        let budget = self.update_budget(record, update).await?;
+        self.inner.core.transition(record, A2aRunChange::AwaitInput { budget, message }).await?;
         let target=self.inner.active.lock().map_err(|_|invalid("active map lock failed"))?.get(&record.run_id)
             .map(|active|active.target.clone()).ok_or_else(||invalid("input owner missing"))?;
         let task=record.remote_task_id.clone().ok_or_else(||invalid("input Task missing"))?;
@@ -140,7 +139,8 @@ impl A2aTaskDriver {
         let complete=input.accepted.len()+usize::from(!input.accepted.contains_key(&tool))==input.tools.len();
         if complete {
             let state=record.budget.clone().ok_or_else(||invalid("input budget missing"))?;
-            self.change_budget(record,RunBudgetUpdate::Resume {state},A2aRunState::Running).await?;
+            let budget = self.update_budget(record, RunBudgetUpdate::Resume {state}).await?;
+            self.inner.core.transition(record, A2aRunChange::Resume(budget)).await?;
         }
         let (task,context)=identity(record)?;
         let message_id=format!("a2a-resolution-{}",hex::encode(Sha256::digest(json!([record.run_id,input.id,tool,command.idempotency_key]).to_string().as_bytes())));
@@ -162,8 +162,8 @@ impl A2aTaskDriver {
         }
         if !confirmed || now_ms()>=record.deadline_ms {return Err(invalid("input receipt unconfirmed or execution expired"));}
         let accepted=input.with_receipt(&tool,decision.clone()).map_err(invalid)?;
-        record.pending_input=Some(serde_json::to_value(accepted.message(task,context).map_err(invalid)?)?);
-        self.save(record,record.state).await?;
+        let receipt = serde_json::to_value(accepted.message(task,context).map_err(invalid)?)?;
+        self.inner.core.transition(record, A2aRunChange::InputReceipt(receipt)).await?;
         // Resolve before allowing a fast Task terminal to invalidate still
         // pending local cards. Existing management supports this callback racing
         // its acceptance commit. This is decision acceptance, not tool success.
@@ -212,9 +212,9 @@ impl A2aTaskDriver {
 #[async_trait]
 impl InteractionProviderPort for A2aTaskDriver {
     async fn resolve_interaction(&self,command:InteractionProviderCommand)->ServiceResult<InteractionProviderAck> {
-        let record=self.inner.runs.get(&command.bcs_run_id).await?.ok_or_else(||invalid("input Run missing"))?;
+        let record=self.inner.core.waiting_input(&command.bcs_run_id).await?;
         let BotDeliveryTarget::A2a {bot_id,provider_id,provider_bot_ref,interface,..}=&command.target else {return Err(invalid("input target mismatch"));};
-        if record.state!=A2aRunState::InputRequired || command.bot_id!=record.scope.bot_id || *bot_id!=record.scope.bot_id
+        if command.bot_id!=record.scope.bot_id || *bot_id!=record.scope.bot_id
             || command.group_id!=record.group_id || command.bcs_session_id!=record.scope.session_id
             || *provider_id!=record.scope.provider_id || *provider_bot_ref!=record.scope.provider_bot_ref
             || interface.url!=record.interface.url || interface.tenant!=record.interface.tenant
