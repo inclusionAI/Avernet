@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -52,7 +53,9 @@ class _Todos:
     def cancel_todo(self, *, todo_id: str, reason: str | None = None) -> TodoRecord:
         self.cancel_calls.append({"todo_id": todo_id, "reason": reason})
         if self.todo.status in {TodoStatus.COMPLETED, TodoStatus.CANCELLED}:
-            raise TodoStateConflictError("Completed or cancelled Todos cannot be cancelled")
+            raise TodoStateConflictError(
+                "Completed or cancelled Todos cannot be cancelled"
+            )
         return _todo(status=TodoStatus.CANCELLED)
 
 
@@ -88,17 +91,21 @@ def _service(todo: TodoRecord, role: SpaceRole | None):
 def test_owner_can_cancel_own_todo() -> None:
     service, todos, _ = _service(_todo(owner_id="owner_1"), SpaceRole.MEMBER)
 
-    result = service.cancel(todo_id="todo_1", actor_id="owner_1", reason="duplicate")
+    result = asyncio.run(
+        service.cancel(todo_id="todo_1", actor_id="owner_1", reason="duplicate")
+    )
 
     assert result.status is TodoStatus.CANCELLED
     assert todos.cancel_calls == [{"todo_id": "todo_1", "reason": "duplicate"}]
 
 
-@pytest.mark.parametrize("role", [SpaceRole.ADMIN, SpaceRole.OWNER, SpaceRole.ADMINISTRATOR])
+@pytest.mark.parametrize(
+    "role", [SpaceRole.ADMIN, SpaceRole.OWNER, SpaceRole.ADMINISTRATOR]
+)
 def test_space_administrator_can_cancel_someone_elses_todo(role: SpaceRole) -> None:
     service, todos, _ = _service(_todo(owner_id="owner_1"), role)
 
-    result = service.cancel(todo_id="todo_1", actor_id="admin_1")
+    result = asyncio.run(service.cancel(todo_id="todo_1", actor_id="admin_1"))
 
     assert result.status is TodoStatus.CANCELLED
     assert todos.cancel_calls == [{"todo_id": "todo_1", "reason": None}]
@@ -110,7 +117,7 @@ def test_creator_who_is_not_owner_is_forbidden() -> None:
     )
 
     with pytest.raises(TodoCancelForbiddenError):
-        service.cancel(todo_id="todo_1", actor_id="creator_1")
+        asyncio.run(service.cancel(todo_id="todo_1", actor_id="creator_1"))
 
     assert todos.cancel_calls == []
 
@@ -119,7 +126,7 @@ def test_plain_member_is_forbidden() -> None:
     service, todos, _ = _service(_todo(owner_id="owner_1"), SpaceRole.MEMBER)
 
     with pytest.raises(TodoCancelForbiddenError):
-        service.cancel(todo_id="todo_1", actor_id="someone_else")
+        asyncio.run(service.cancel(todo_id="todo_1", actor_id="someone_else"))
 
     assert todos.cancel_calls == []
 
@@ -128,18 +135,30 @@ def test_non_member_cannot_cancel() -> None:
     service, todos, spaces = _service(_todo(owner_id="owner_1"), None)
 
     with pytest.raises(Forbidden):
-        service.cancel(todo_id="todo_1", actor_id="outsider")
+        asyncio.run(service.cancel(todo_id="todo_1", actor_id="outsider"))
 
     assert spaces.member_calls == [{"space_id": 7, "user_id": "outsider", "env": None}]
     assert todos.cancel_calls == []
 
 
-@pytest.mark.parametrize("status", [TodoStatus.COMPLETED, TodoStatus.CANCELLED])
-def test_terminal_todo_cancel_is_conflict_and_does_not_mutate(status: TodoStatus) -> None:
-    service, todos, _ = _service(_todo(status=status, owner_id="owner_1"), SpaceRole.MEMBER)
+def test_completed_todo_cancel_is_conflict_and_does_not_mutate() -> None:
+    service, todos, _ = _service(
+        _todo(status=TodoStatus.COMPLETED, owner_id="owner_1"), SpaceRole.MEMBER
+    )
 
     with pytest.raises(TodoStateConflictError):
-        service.cancel(todo_id="todo_1", actor_id="owner_1")
+        asyncio.run(service.cancel(todo_id="todo_1", actor_id="owner_1"))
 
-    assert todos.cancel_calls == [{"todo_id": "todo_1", "reason": None}]
-    assert todos.todo.status is status
+    assert todos.cancel_calls == []
+    assert todos.todo.status is TodoStatus.COMPLETED
+
+
+def test_cancelled_todo_cancel_is_idempotent_success() -> None:
+    service, todos, _ = _service(
+        _todo(status=TodoStatus.CANCELLED, owner_id="owner_1"), SpaceRole.MEMBER
+    )
+
+    result = asyncio.run(service.cancel(todo_id="todo_1", actor_id="owner_1"))
+
+    assert result.status is TodoStatus.CANCELLED
+    assert todos.cancel_calls == []

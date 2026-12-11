@@ -870,9 +870,8 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         self, interaction: TodoProductInteraction, actor_id: str
     ) -> None:
         await asyncio.to_thread(
-            self._stages.cancel,
+            self._stages.mark_cancelled,
             todo_id=interaction.todo_id,
-            actor_id=actor_id,
             reason="Product runtime confirmed shutdown",
         )
 

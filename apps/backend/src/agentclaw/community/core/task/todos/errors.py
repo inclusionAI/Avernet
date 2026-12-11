@@ -183,3 +183,7 @@ class TodoProductInvalidRuntimeBindingError(Conflict):
 
 class TodoProductRuntimeUnavailableError(InternalError):
     """The Product runtime could not prepare this Todo for execution."""
+
+
+class TodoProductRuntimeStopError(InternalError):
+    """The Product runtime could not be asked to stop this Todo's execution."""

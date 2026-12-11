@@ -22,6 +22,7 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.acceptan
     AcceptanceResult,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    AdjustTypeEnum,
     EventTypeEnum,
     StatusEnum,
 )
@@ -38,10 +39,16 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     ProductProfileServiceProtocol,
 )
 from agentclaw.community.core.task.todos.errors import (
+from agentclaw.community.core.task.todos.errors import (
     TodoCancelForbiddenError,
+    TodoProductRuntimeStopError,
     TodoStateConflictError,
 )
-from agentclaw.community.core.task.todos.models import TodoRecord
+from agentclaw.community.core.task.todos.models import (
+    TodoMode,
+    TodoRecord,
+    TodoStatus,
+)
 from agentclaw.community.core.task.todos.stage_models import (
     TodoStageRecord,
     TodoStageStatus,
@@ -226,7 +233,7 @@ class TodoStageService(TodoStageServiceProtocol):
         self._require_operator(todo, actor_id=actor_id, env=env)
         return self._repository.resume_todo(todo_id=todo_id)
 
-    def cancel(
+    async def cancel(
         self,
         *,
         todo_id: str,
@@ -234,8 +241,19 @@ class TodoStageService(TodoStageServiceProtocol):
         reason: str | None = None,
         env: str | None = None,
     ) -> TodoRecord:
+        """Cancel a Todo, stopping a bound Product runtime before persisting."""
         todo = self._repository.get_todo(todo_id=todo_id)
         self._require_cancel_operator(todo, actor_id=actor_id, env=env)
+        if todo.status is TodoStatus.COMPLETED:
+            raise TodoStateConflictError("Completed Todos cannot be cancelled")
+        if todo.status is TodoStatus.CANCELLED:
+            # A repeated cancel is an idempotent read of the terminal state.
+            return todo
+        if todo.product_collet_id is not None:
+            if not await self._stop_product_runtime(todo=todo, actor_id=actor_id):
+                raise TodoStateConflictError(
+                    "Product runtime did not confirm shutdown"
+                )
         return self._repository.cancel_todo(todo_id=todo_id, reason=reason)
 
     def _require_cancel_operator(
@@ -255,6 +273,88 @@ class TodoStageService(TodoStageServiceProtocol):
             raise TodoCancelForbiddenError(
                 "Todo cancellation requires its owner or a Space admin"
             )
+
+    def mark_cancelled(
+        self,
+        *,
+        todo_id: str,
+        reason: str | None = None,
+        env: str | None = None,
+    ) -> TodoRecord:
+        """Persist a cancellation already confirmed by the Product runtime."""
+        del env
+        return self._repository.cancel_todo(todo_id=todo_id, reason=reason)
+
+    async def _stop_product_runtime(
+        self, *, todo: TodoRecord, actor_id: str
+    ) -> bool:
+        """Ask the bound Product runtime to stop; never mutates local state.
+
+        The stable request id makes repeated cancellation idempotent at the
+        protocol layer. Only an authoritative ``SHUTDOWN`` result (or an
+        already stopped runtime) authorizes the caller to persist ``cancelled``.
+        """
+        collet_id = int(todo.product_collet_id)  # type: ignore[arg-type]
+        request_id = f"todo_cancel:{todo.todo_id}:v1"
+        context = ActorContext(
+            actor=PrincipalRef("human", actor_id),
+            source="todo_cancel",
+        )
+        try:
+            with actor_context_scope(context):
+                raw_rollouts = await self._product_profiles.query_collet_rollout(
+                    collet_id, False
+                )
+        except Exception as exc:  # noqa: BLE001 - runtime boundary
+            raise TodoProductRuntimeStopError(
+                "Product runtime state is unavailable"
+            ) from exc
+
+        if getattr(raw_rollouts, "stopped", False):
+            return True
+
+        if todo.mode is TodoMode.PLATFORM_AUTO:
+            rollout_id = self._dsl_rollout_id(raw_rollouts)
+            instruction = '{"kind":"stop"}'
+        else:
+            try:
+                snapshot = parse_product_rollouts(raw_rollouts)
+            except Exception as exc:  # noqa: BLE001 - malformed runtime payload
+                raise TodoProductRuntimeStopError(
+                    "Product runtime returned an invalid rollout snapshot"
+                ) from exc
+            rollout_id = snapshot.current_rollout_id
+            instruction = "请停止当前待办执行。"
+
+        if rollout_id is None:
+            # No live rollout exists, so there is no runtime work to stop.
+            return True
+
+        try:
+            with actor_context_scope(context):
+                result = await self._product_profiles.interactive(
+                    rollout_id, request_id, instruction
+                )
+        except Exception as exc:  # noqa: BLE001 - runtime boundary
+            raise TodoProductRuntimeStopError(
+                "Product runtime stop request failed"
+            ) from exc
+        try:
+            return AdjustTypeEnum(result.type) is AdjustTypeEnum.SHUTDOWN
+        except (TypeError, ValueError):
+            return False
+
+    @staticmethod
+    def _dsl_rollout_id(raw_rollouts: Any) -> int | None:
+        from agentclaw.community.core.task.todos.services.todo_dsl_projection import (
+            dsl_heads,
+        )
+
+        heads = dsl_heads(raw_rollouts)
+        if not heads:
+            return None
+        head_id = heads[0].get("id")
+        return head_id if type(head_id) is int and head_id > 0 else None
 
     def _find_stage(self, *, todo_id: str, stage_instance_id: str):
         for stage in self._repository.list_stages(todo_id=todo_id):
