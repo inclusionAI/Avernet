@@ -179,8 +179,9 @@ class SpaceMemberService(SpaceMemberServiceProtocol):
         The caller must have resolved ``space_id`` from a persisted platform
         binding and ``user_id`` from the imported source record. This method is
         never exposed through the member-administration HTTP routes. It only
-        creates a missing ``MEMBER`` row and never updates an existing role, so
-        automation cannot promote anyone to administrator.
+        creates a missing ``MEMBER`` row, leaves an existing ACTIVE row
+        untouched, and resets a reactivated INACTIVE row to ``MEMBER``. It can
+        therefore never create or restore an administrator.
         """
         space = self._access.require_space(space_id=space_id)
         if space.space_type is SpaceType.PERSONAL:

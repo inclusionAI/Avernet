@@ -547,8 +547,9 @@ class SpaceRepository(SpaceRepositoryProtocol):
         """Idempotently ensure one ACTIVE member row.
 
         A new row is inserted with the requested role. An existing ACTIVE row is
-        returned untouched. An INACTIVE row is reactivated without changing its
-        historical role, so automation never promotes or demotes anyone.
+        returned untouched. An INACTIVE row is reactivated and reset to the
+        requested role, matching the manual ``add_members`` reactivation
+        semantics, so automation can never restore a historical elevated role.
         """
         try:
             with self._db.transactional_orm_session() as db:
@@ -581,6 +582,7 @@ class SpaceRepository(SpaceRepositoryProtocol):
                     return row.to_record()
                 if row.status != "ACTIVE":
                     row.status = "ACTIVE"
+                    row.role = self._stored_role(role)
                     row.removed_at = None
                     row.removed_by = None
                     if user_name and not row.user_name:
