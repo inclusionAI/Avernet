@@ -148,3 +148,14 @@ it("preserves complete output definitions and self references", async () => {
   const f = await fixture({ tools: [{ ...readTool, outputSchema }] });
   expect(await f.runtime.inspect(context, f.request)).toMatchObject({ status: "success", tool: { ...readTool, outputSchema }, readCoverage: { complete: true } });
 });
+
+it.each([
+  ["https://json-schema.org/draft/2020-12/schema", "with:colon", false],
+  ["https://json-schema.org/draft/2019-09/schema", "_underscore", false],
+  ["https://json-schema.org/draft/2019-09/schema", "with:colon", true],
+  ["https://json-schema.org/draft/2020-12/schema", "_underscore", true],
+])("uses the declared dialect's anchor grammar (%#)", async ($schema, $anchor, complete) => {
+  const inputSchema = { $schema, $anchor, $ref: "#" + $anchor };
+  const f = await fixture({ tools: [{ ...readTool, inputSchema }] });
+  expect((await f.runtime.inspect(context, f.request)).readCoverage).toMatchObject({ complete });
+});

@@ -43,6 +43,7 @@ function checkReferences(root) {
   if (typeof root !== 'boolean' && (!root || typeof root !== 'object' || Array.isArray(root))) fail('mcp_schema_missing');
   const locations = new Map(), anchors = new Set(), references = [];
   const legacyDraft = objectSchema => /^https?:\/\/json-schema\.org\/draft-0[467]\/schema#?$/.test(objectSchema?.$schema);
+  const anchorPattern = /draft\/2019-09\/schema#?$/.test(root?.$schema) ? /^[A-Za-z][A-Za-z0-9._:-]*$/ : /^[A-Za-z_][A-Za-z0-9._-]*$/;
   const escape = token => token.replace(/~/g, '~0').replace(/\//g, '~1');
   const object = value => value && typeof value === 'object' && !Array.isArray(value);
   function visit(value, pointer) {
@@ -57,7 +58,7 @@ function checkReferences(root) {
     if (Object.hasOwn(value, '$anchor')) {
       if (legacyDraft(root)) fail('mcp_schema_reference_unsupported');
       const anchor = value.$anchor;
-      if (typeof anchor !== 'string' || !/^[A-Za-z_][A-Za-z0-9._:-]*$/.test(anchor) || anchors.has(anchor)) fail('mcp_schema_reference_unresolved');
+      if (typeof anchor !== 'string' || !anchorPattern.test(anchor) || anchors.has(anchor)) fail('mcp_schema_reference_unresolved');
       anchors.add(anchor);
     }
     if (Object.hasOwn(value, '$ref')) references.push(value.$ref);
