@@ -178,13 +178,14 @@ export function TrialPublishFileCheckModal({
       <ModalContent size="md" className="gap-4">
         <div className="space-y-1.5">
           <h2 className="text-base font-semibold">发布文件数检查</h2>
-          <p className="text-sm text-muted-foreground">
-            {state.status === 'checking'
-              ? `正在统计「${bot.name}」工作区（workspace）目录的文件数量…`
-              : outcome?.kind === 'direct-publish'
-              ? '文件数量检查通过'
-              : `统计目标：${bot.name} 的工作区（workspace）目录`}
-          </p>
+          {/* 统计中不渲染副标题：统计提示只保留加载图标旁那一条（需求 2026121100121480672） */}
+          {state.status !== 'checking' ? (
+            <p className="text-sm text-muted-foreground">
+              {outcome?.kind === 'direct-publish'
+                ? '文件数量检查通过'
+                : `统计目标：${bot.name} 的工作区（workspace）目录`}
+            </p>
+          ) : null}
         </div>
 
         {state.status === 'checking' ? (

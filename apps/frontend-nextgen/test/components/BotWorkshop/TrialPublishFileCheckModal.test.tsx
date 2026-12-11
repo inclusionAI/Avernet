@@ -169,6 +169,17 @@ describe('TrialPublishFileCheckModal — 失败态', () => {
   });
 });
 
+describe('TrialPublishFileCheckModal — 统计中', () => {
+  it('统计提示只出现一次（加载图标旁），标题下方不重复渲染', () => {
+    // 需求 2026121100121480672：checking 阶段弹窗内「正在统计…」仅保留加载行那一条
+    setup({ status: 'checking' });
+    expect(
+      screen.getAllByText(/正在统计「测试 Bot」工作区（workspace）目录的文件数量/),
+    ).toHaveLength(1);
+    expect(screen.getByText('发布文件数检查')).toBeInTheDocument();
+  });
+});
+
 describe('TrialPublishFileCheckModal — 数量合理确认弹窗', () => {
   it('direct-publish 不静默直发：展示数量合理文案，点「确认提交试运行」才提交且带确认埋点', async () => {
     const { onProceed } = setup({
