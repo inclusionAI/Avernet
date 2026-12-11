@@ -536,7 +536,11 @@ class TestUpstreamDegradation:
         assert factory.creates == 1
         assert result["agent_id"] == agent_id
         assert result["status"] is dm.AgentStatus.FAILED
-        assert result["error"] == "upstream_breaker_open"
+        # The shed error names the cause that opened the breaker, not just the
+        # breaker: _RaisingSubagent fails with RuntimeError("gateway 503"), and
+        # an operator reading the run must be able to see that without
+        # replaying the logs.
+        assert result["error"] == "upstream_breaker_open: gateway 503"
 
 #: The Bot every submit in this suite names as its identity source. The
 #: service refuses a submit without one, so the value is fixed here rather
