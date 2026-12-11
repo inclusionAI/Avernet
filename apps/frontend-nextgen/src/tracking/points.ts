@@ -116,7 +116,7 @@ export const Points = {
     publishOnline: 'Bot管理-发布上线',
     /** params: bot_id — 提交试运行文件数预检提醒弹窗曝光（direct-publish/降级不曝光） */
     publishFileCheckReveal: 'Bot管理-试运行发布文件预检提醒曝光',
-    /** params: bot_id — 提醒态点击「忽略，提交试运行发布」 */
+    /** params: bot_id — 提醒态/失败态点击忽略继续提交（「忽略，提交试运行发布」「忽略，继续提交试运行」） */
     publishFileCheckIgnore: 'Bot管理-试运行发布文件预检忽略提交',
     /** params: bot_id — 数量合理态点击「确认提交试运行」 */
     publishFileCheckConfirm: 'Bot管理-试运行发布文件预检确认提交',
