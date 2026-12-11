@@ -24,7 +24,7 @@ router = APIRouter(prefix="/context", tags=["task-context-collab"])
 
 class TaskIdentity(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    collet_id: int = Field(gt=0)
+    collet_id: int | None = Field(default=None, gt=0)
     bot_id: str = Field(min_length=1, max_length=256)
     task_id: str = Field(min_length=1, max_length=128)
     attempt_id: str = Field(min_length=1, max_length=128)

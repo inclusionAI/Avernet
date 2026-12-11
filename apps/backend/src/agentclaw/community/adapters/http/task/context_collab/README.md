@@ -622,8 +622,9 @@ adds `POST /api/v1/collaboration/task/context/commands` and `/context/artifacts`
 this same collaboration router. They deliberately require no login, Cookie,
 Bearer token or Gateway-signed principal. They are not public product-management
 routes, and they are not embedded in Worker task text or Host TaskConfig.
-Deployment capability routing maps the six-argument task-command skill contract to
-this bridge and supplies the attributed frozen member internally.
+Deployment capability routing maps the task-command skill contract to this bridge; the
+server resolves the Collet scope for identity-only bootstrapping and supplies the
+attributed frozen member internally.
 
 **Deployment ingress must restrict these read/write APIs to trusted callers.**
 No application-level network ACL is implemented. `bot_id` is task-member
@@ -633,20 +634,22 @@ Tenant/environment are server-owned, not selected from body or signature headers
 The service uses a fixed system actor for the scoped read, then checks exact
 frozen membership and binds that member for task commands, never the owner.
 
-Both bodies require positive `collet_id`, nonempty `bot_id` (at most 256 characters),
-exact `task_id`, `attempt_id` and stable `request_id` (at most 128 characters).
-Commands add `event` and structured `payload`. Events are `read_dependencies`,
-`report_final`, `report_error`, `propose_next`, `propose_finish`; existing relay
-permissions, coordinator rules, task/attempt fences, receipts and independent
-acceptance verification remain. Artifacts add `name` and nonempty UTF-8 `content`
-(32 KiB), returning immutable `artifact_id`/`content_hash`. Final reports reference
-those actual IDs; the service checks scoped provenance, not worker success claims.
-For groups, each worker uses its own frozen `bot_id`; only the coordinator may
-report aggregate completion/failure. This is structural validation, not auth.
+Both bodies require nonempty `bot_id`, exact `task_id`, `attempt_id` and stable
+`request_id` (at most 128 characters). `collet_id` is optional: when omitted, the bridge
+resolves the server-owned Collet scope from the exact frozen task attempt. A supplied value
+remains accepted and must resolve to the same scope. Commands add `event` and structured
+`payload`. Events are `read_dependencies`, `report_final`, `report_error`, `propose_next`,
+`propose_finish`; existing relay permissions, coordinator rules, task/attempt fences,
+receipts and independent acceptance verification remain. `read_dependencies` additionally
+returns a validated task-context bundle containing the frozen handoff, current Stage
+Rollout, predecessor Stage Rollouts and current/root Collet Rollouts. Artifacts add `name`
+and nonempty UTF-8 `content` (32 KiB), returning immutable `artifact_id`/`content_hash`.
+Final reports reference those actual IDs; the service checks scoped provenance, not worker
+success claims. For groups, each worker uses its own frozen `bot_id`; only the coordinator
+may report aggregate completion/failure. This is structural validation, not auth.
 
 ```json
 {
-  "collet_id": 123,
   "bot_id": "exact-dispatched-bot-reference",
   "task_id": "actual-task-id",
   "attempt_id": "actual-attempt-id",

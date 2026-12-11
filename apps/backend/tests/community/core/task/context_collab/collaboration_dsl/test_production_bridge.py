@@ -89,6 +89,44 @@ async def test_no_auth_artifact_report_and_replay(production, internal_client):
 
 
 @pytest.mark.asyncio
+async def test_task_context_reverse_lookup_returns_stage_and_rollouts(
+    production, internal_client
+):
+    h, client = production, internal_client
+    collet = await create(h, inline('single(candidates=["bot-a"])'))
+    d = active(h, collet)
+    body = {
+        **identity(collet, d),
+        "event": "read_dependencies",
+        "payload": {},
+    }
+    response = client.post(
+        "/context/commands", json={k: v for k, v in body.items() if k != "collet_id"}
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()["data"]
+    state = h.storage.read(collet.id, h.actor)
+    stage = next(value for value in state.stages if value["id"] == d["stage_id"])
+    rollout = next(
+        value for value in state.rollouts if value["id"] == stage["rollout_id"]
+    )
+    context = result["task_context"]
+    assert context["handoff"] == d["payload"]
+    assert context["stage_rollout"] == stage
+    assert context["collet_rollout"] == rollout
+    assert (
+        context["root_collet_rollout"]["id"] == d["payload"]["trace"]["root_rollout_id"]
+    )
+    assert context["predecessor_stage_rollouts"] == []
+    assert result["dependencies"] == d["payload"]["predecessor_tasks"]
+
+    # The explicitly supplied Collet ID remains accepted for existing callers.
+    response = client.post("/context/commands", json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["task_context"]["handoff"] == d["payload"]
+
+
+@pytest.mark.asyncio
 async def test_internal_ingress_preserves_identity_fences_and_bounds(
     production, internal_client
 ):

@@ -149,6 +149,23 @@ class CollaborationStorage:
                 raise Missing("rollout not found")
             return rollout.collet_id
 
+    def locate_task(self, task_id, attempt_id):
+        """Resolve the Collet scope from an exact frozen task attempt."""
+
+        with self.transaction() as session:
+            dispatch = (
+                self.query(session, CollaborationDispatchRow)
+                .filter_by(dispatch_id=attempt_id)
+                .one_or_none()
+            )
+            if (
+                dispatch is None
+                or dispatch.task_id != task_id
+                or dispatch.execution_engine != ENGINE
+            ):
+                raise Missing("Task attempt not found in this scope")
+            return dispatch.collet_id
+
     def _root(self, session, collet_id, actor, action, *, lock=False):
         query = self.query(session, ColletRow).filter_by(id=collet_id)
         row = (query.with_for_update() if lock else query).one_or_none()

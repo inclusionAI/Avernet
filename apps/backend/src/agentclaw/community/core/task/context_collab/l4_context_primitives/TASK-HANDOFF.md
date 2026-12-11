@@ -12,10 +12,18 @@ uses the payload's bindings, never hard-coded skill names. The renderer
 presents the task objective, acceptance criteria, constraints and manual-review
 flag as concise Chinese task text, while frozen predecessor and execution
 metadata remain in the structured payload rather than duplicated JSON prompt
-blocks. The production Host appends the overall Collet background and the
-base64 handoff consumed by the task-skill CLIs. Both the structured payload and
-its deterministic instruction text are persisted in the dispatch; identities,
-digest and rendering are checked on reads.
+blocks. The production Host appends the overall Collet
+background and directs the Worker to bootstrap complete context through the frozen
+`read_dependencies` capability. The dispatch message contains no base64 handoff and no
+transport envelope. Both the structured payload and its deterministic instruction text are
+persisted in the dispatch; identities, digest and rendering are checked on reads.
+
+The trusted task bridge resolves scope from the exact `task_id` and `attempt_id`,
+validates the assigned frozen Bot, and returns the frozen handoff plus the current
+Stage Rollout, predecessor Stage Rollouts, current Collet Rollout and root Collet
+Rollout to the task-context skill. Report and relay skills consume that server-fetched
+frozen handoff; they never reconstruct it from Worker text. `payload_digest` remains an
+integrity checksum, not authentication or authorization.
 
 New skill bindings contain `operation`, `skill_name` and the fixed
 `protocol_ref=context-collab/task-commands@1`. Platform configuration supplies
@@ -34,9 +42,10 @@ changed by this contract.
 
 ## Trusted bridge (host responsibility)
 
-A configured skill invokes the internal runtime's
-`task_command(collet_id, request_id, task_id, attempt_id, event, payload)` under
-an authenticated G1 **Bot** actor context. Caller-supplied Bot/owner/session or
+A configured skill invokes the internal runtime under an authenticated G1 **Bot** actor context.
+The Host bridge resolves the server-owned `collet_id` for identity-only `read_dependencies`
+bootstrapping; the internal runtime API remains
+`task_command(collet_id, request_id, task_id, attempt_id, event, payload)`. Caller-supplied Bot/owner/session or
 product strings are never authentication. The host's `task_commands` capability
 must assert that this bridge actually exists. The concrete tool, adapter and its
 transport are deployment-provided and are never encoded in the Worker handoff
@@ -45,7 +54,7 @@ Bot impersonation. No additional public product API is added.
 
 | Configured skill operation | Command event | Payload |
 | --- | --- | --- |
-| read_dependencies | read_dependencies | `{}`; returns the frozen predecessor references |
+| read_dependencies | read_dependencies | `{}`; returns the frozen predecessor references and task-context bundle |
 | report_final | report_final | `artifacts` containing exact artifact IDs recorded by the Host |
 | report_error | report_error | bounded `error_type` identifying a confirmed execution failure |
 | plan_next | propose_next | objective, nonempty acceptance, mode single/open, and a single participant or search candidates (single only) |
