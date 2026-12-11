@@ -83,26 +83,6 @@ Content-Type: application/json
 都成功后才算完成；HTTP 503 或其他失败必须如实报告，不能用一条文本说明伪装成
 文件已上传。
 
-## 读取当前 Todo 产物
-
-Agent 需要检查本 Todo 已持久化的产物时，使用当前执行代次凭证访问 Backend；不需要
-登录 Cookie，也不传 `user_id`：
-
-```text
-GET {backend_url}/api/v1/collaboration/tasks/todos/{todo_id}/artifacts?todo_execution_id={todo_execution_id}&include_history=false
-X-Todo-Execution-Token: {todo_execution_token}
-```
-
-下载文件产物时使用列表返回的 `artifact_id`：
-
-```text
-GET {backend_url}/api/v1/collaboration/tasks/todos/{todo_id}/artifacts/{artifact_id}/content?todo_execution_id={todo_execution_id}
-X-Todo-Execution-Token: {todo_execution_token}
-```
-
-两个凭证值必须同时提供，并且只允许读取 URL 中当前 Todo 的产物。凭证失效、Todo 不
-匹配或文件不属于该 Todo 时停止，不得改用浏览器身份或猜测其他执行代次。
-
 ## 安全与幂等
 
 - token 只用于运行时指定 Todo 上报接口的请求头。
