@@ -45,7 +45,10 @@ mod mapper;
 mod permission;
 use mapper::{CcMap, CcTurnMapper};
 use permission::handle_control_request;
-use super::claude_completion::{Completion, CompletionMode, trace_line, CAPABILITY, UNAVAILABLE};
+use super::cfuse_engine::{self, Probe};
+use super::claude_completion::{
+    Completion, CompletionMode, NON_JSON_STDOUT, TIMEOUT, UNAVAILABLE, redact_stdout, trace_line,
+};
 
 /// Claude Code (stream-json) 引擎驱动。
 pub struct ClaudeCode {
@@ -110,6 +113,10 @@ impl crate::engine::EngineFactory for ClaudeCodeFactory {
 /// per-turn `req.idle_timeout` override still wins when set.
 const IDLE_WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
 
+/// Bound on the init handshake: a peer that never answers must fail the turn
+/// instead of parking it. A per-turn `req.idle_timeout` can only shorten it.
+const HANDSHAKE_WINDOW: std::time::Duration = std::time::Duration::from_secs(30);
+
 #[async_trait::async_trait]
 impl Engine for ClaudeCode {
     async fn run_turn(
@@ -119,6 +126,22 @@ impl Engine for ClaudeCode {
         abort: tokio_util::sync::CancellationToken,
     ) -> Result<TurnOutcome, TurnError> {
         let mut args = self.prefix_args.clone();
+        if self.completion_mode != CompletionMode::Legacy {
+            // Resolve the build the launcher will actually run before spawning.
+            // A launcher whose pinned build is missing writes install progress
+            // instead of protocol frames, which used to surface only as a 30 s
+            // handshake timeout. `Skip` keeps the pre-probe behavior.
+            match cfuse_engine::probe(&self.bin, &req.env).await {
+                Ok(Probe::Skip) => {}
+                Ok(Probe::Use { version, pin_on_argv }) => {
+                    if pin_on_argv {
+                        args.push("--engine-version".into());
+                        args.push(version);
+                    }
+                }
+                Err(error) => return Err(TurnError::Protocol(error)),
+            }
+        }
         args.extend([
             "--output-format".into(),
             "stream-json".into(),
@@ -156,28 +179,40 @@ impl Engine for ClaudeCode {
             // these control frames before the generic raw trace sees them.
             cli.disable_raw_trace();
             cli.limit_stdout_line(2 * 1024 * 1024);
+            let window = req.idle_timeout.unwrap_or(HANDSHAKE_WINDOW).min(HANDSHAKE_WINDOW);
             let handshake = async {
                 cli.write_line(&evidence.initialize().to_string()).await.map_err(TurnError::Io)?;
                 loop {
-                    let line = cli.next_line().await.map_err(TurnError::Io)?
-                        .ok_or_else(|| TurnError::Protocol(CAPABILITY.into()))?;
+                    let Some(line) = cli.next_line().await.map_err(TurnError::Io)? else {
+                        return Err(protocol_error(NON_JSON_STDOUT, "engine stdout closed before the init response"));
+                    };
                     if let Some(trace) = &req.trace { trace.record_raw(&trace_line(&line)); }
-                    let v: Value = serde_json::from_str(&line).map_err(|_| TurnError::Protocol(CAPABILITY.into()))?;
-                    if evidence.initialized(&v).map_err(|e| TurnError::Protocol(e.into()))? { return Ok::<(), TurnError>(()); }
+                    let v: Value = serde_json::from_str(&line).map_err(|error| protocol_error(
+                        NON_JSON_STDOUT,
+                        format!("first stdout line is not JSON ({error}): {}", redact_stdout(&line)),
+                    ))?;
+                    // Non-init frames may precede the response; only a rejected
+                    // response fails the handshake.
+                    match evidence.initialized(&v) {
+                        Ok(true) => return Ok::<(), TurnError>(()),
+                        Ok(false) => {}
+                        Err(reason) => return Err(protocol_error(reason,
+                            format!("init response rejected: {}", redact_stdout(&line)))),
+                    }
                 }
             };
             let initialized = tokio::select! {
                 biased;
                 _ = abort.cancelled() => return Err(TurnError::Aborted),
-                r = tokio::time::timeout(req.idle_timeout.unwrap_or(std::time::Duration::from_secs(30)).min(std::time::Duration::from_secs(30)), handshake) => {
-                    r.map_err(|_| TurnError::Protocol(CAPABILITY.into())).and_then(|r| r)
+                r = tokio::time::timeout(window, handshake) => {
+                    r.map_err(|_| protocol_error(TIMEOUT, format!("no init response within {window:?}"))).and_then(|r| r)
                 }
             };
             if let Err(error) = initialized {
                 if self.completion_mode == CompletionMode::HookIdle { return Err(error); }
                 // No business input has been sent. Restart without observation
                 // if the peer cannot initialize it; never replay a user prompt.
-                tracing::warn!(target:"bcs_bridge_core::engine", reason=CAPABILITY, "observation unavailable before prompt; restarting legacy process");
+                tracing::warn!(target:"bcs_bridge_core::engine", error = %error, "observation unavailable before prompt; restarting legacy process");
                 cli.kill().await;
                 if abort.is_cancelled() { return Err(TurnError::Aborted); }
                 cli = CliSession::spawn(&self.bin, &args, &req.cwd, &req.env, req.trace.clone()).await.map_err(TurnError::Spawn)?;
@@ -354,6 +389,13 @@ impl Engine for ClaudeCode {
     }
 }
 
+
+/// Failure with a stable reason code as its message prefix, so a log line or a
+/// terminal error frame alone identifies the class (see `claude_completion`'s
+/// reason constants).
+fn protocol_error(code: &str, detail: impl std::fmt::Display) -> TurnError {
+    TurnError::Protocol(format!("{code}: {detail}"))
+}
 
 async fn write_completion_reply(cli: &mut CliSession, abort: &tokio_util::sync::CancellationToken, reply: &Value) -> Result<(), TurnError> {
     let line = reply.to_string();

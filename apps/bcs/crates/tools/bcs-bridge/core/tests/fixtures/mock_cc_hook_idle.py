@@ -23,6 +23,18 @@ if case == "legacy":
     emit("system", subtype="init")
     emit("result", subtype="success", is_error=False, result="DONE")
     sys.exit(0)
+if case == "init_non_json":
+    # A launcher with a missing engine build writes installer progress instead
+    # of protocol frames. Nothing here is a JSON frame.
+    print("Downloading engine build 2.1.199 ... 12%", flush=True)
+    time.sleep(60)
+    sys.exit(0)
+if case == "init_non_json_token":
+    # Same shape, but the banner echoes a credential-shaped value that must be
+    # masked before it reaches the error text.
+    print("engine install failed: sk-ant-secret-value-that-must-not-leak", flush=True)
+    time.sleep(60)
+    sys.exit(0)
 if case in ("observe_init_failure", "observe_init_timeout"):
     if init["type"] == "user":
         emit("system", subtype="init")

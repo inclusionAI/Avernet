@@ -375,6 +375,37 @@ terminal error. Unknown failures retain the native result subtype or the
 The existing `state: error` and `errorKind: runtime_error` wire contract is
 unchanged for Gateway SSE and Plugin WebSocket V2/V3.
 
+### Launcher engine resolution and init-failure codes
+
+Before spawning a `hook_idle`/`observe` turn, a launcher binary (`cfuse`) is
+asked which Claude Code build it ships with (`builtin-engine-versions --json`)
+and which builds are installed under its engine tree. The pinned build is used
+when installed; otherwise the newest installed build at or above the protocol
+gate (Claude Code 2.1.199) is selected and pinned with `--engine-version`. When
+no usable build exists the turn fails immediately with
+`engine_unavailable: missing Claude Code <pinned> …; installed: …` instead of
+waiting out the init handshake. A launcher that cannot report its versions is
+not probed and keeps the previous behavior; the outcome is cached per process
+keyed by the launcher path, its mtime and `CFUSE_CC_VERSION`, so a per-turn
+spawn does not repeat the probe.
+
+Init failures now carry the cause as their code prefix, and the offending first
+stdout line is included as a bounded (512-byte) excerpt with ANSI styling
+stripped and token-shaped runs masked:
+
+- `version_too_low` — the peer reported a Claude Code version below 2.1.199, or
+  none at all.
+- `init_rejected` — the peer answered, but not with `control_response` /
+  `subtype: success` for this initialize request.
+- `non_json_stdout` — the first line is not a JSON frame, typically an
+  installer or launcher banner (stdout closed before init also lands here).
+- `timeout` — no init response inside the 30-second handshake window.
+
+`completion_evidence_unavailable` and `completion_evidence_conflict` are
+unchanged. Every terminal engine failure is now also logged at `error` level in
+`bridge.log` with the run ID, BCS session, bot, reason code and message, so a
+failed run can be diagnosed without a trace directory.
+
 ## Event retention and delivery guarantees
 
 Plugin mode retains events that have not yet been locally consumed. After a
