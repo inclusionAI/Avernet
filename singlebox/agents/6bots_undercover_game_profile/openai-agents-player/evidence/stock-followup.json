@@ -1,0 +1,460 @@
+{
+  "verified_on": "2026-12-11",
+  "stock_referee_base": "86252c1e98d812f18166f930d9f7c2ceafd06f46",
+  "opening_observation": {
+    "declared_at": "2026-12-11T08:52:07Z",
+    "release": "e1480f7d934817f731f5deabaa278f8f2a42a55e",
+    "session_suffix": "daf3d13d",
+    "referee_gave_visible_opening": true,
+    "admission_label": "A",
+    "human_starts": 0,
+    "workflows": 0,
+    "opening_window_seconds": 360,
+    "reason": "Observer required explicit wording and completion of the model turn; it withheld the start despite a visible opening.",
+    "all_six_original_rules_intact": true,
+    "original_seat_restored": true
+  },
+  "series": [
+    {
+      "release": "e1480f7d934817f731f5deabaa278f8f2a42a55e",
+      "model": "avernet-2611-qwen35:stock-greedy",
+      "weights_sha256": "02d45dc1cf451ba2475ac33b301c2dd8f985abe4c182ce04a1f2f5bf0260278d",
+      "model_parameters": {
+        "temperature": 0,
+        "seed": 371,
+        "num_ctx": 65536,
+        "presence_penalty": 1.5,
+        "top_k": 20,
+        "top_p": 0.95,
+        "thinking": false
+      },
+      "worker_sha256": {
+        "main.py": "068d2924ac830e60d05da83fc2bb7928cfe0bd2f5cca40597402cd5d8f252642",
+        "bcn.py": "4ab0f4b2ac649fe6955ada997d623e639274073da9fa96db8c0e6715153f9d92",
+        "player.py": "c84315bdf30a82589b0e3c5c818d0f8fbfba467727c12b421f5c9bc8107833ee",
+        "requirements.txt": "177ad92fc6adb24f18e02fea4d5beda58c69453f307e5e095285bb11bb321b22",
+        "constraints.txt": "ac8a616ea04ccdc3196f483500475220c7614334d760dacf22c3657fce203c92",
+        "ballot.py": "3c0185a4208a85022fc659cbadd35db351d03027bbc0e4aabe63c78512b45e22"
+      },
+      "original_rule_sha256": {
+        "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+        "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+        "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+        "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+        "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+        "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+      },
+      "protocol": {
+        "planned_rooms": 3,
+        "ordered_labels": [
+          "B",
+          "C",
+          "D"
+        ],
+        "declared_on_pr_at": "2026-12-11T08:57:56Z",
+        "one_room_per_clean_table": true,
+        "ignored_failures": 0,
+        "practice_sessions_on_formal_tables": 0,
+        "openclaw_roles": 5,
+        "sdk_transport": "chat-completions",
+        "openclaw_transport": "ollama",
+        "opening_seconds": 360,
+        "idle_seconds": 720,
+        "no_first_workflow_seconds": 720,
+        "maximum_seconds_after_start": 2400,
+        "stop_on_changed_rule_bytes": true,
+        "human_input": "one start after visible referee opening; no particular wording or model-internal terminal required; normal assigned HumanInput only",
+        "game_specific_model_gateway": false
+      },
+      "sessions": [
+        {
+          "number": 1,
+          "session_suffix": "c971705a",
+          "status": "running",
+          "phase": null,
+          "reason": "no_original_workflow_in_720_seconds",
+          "seconds_after_start": 737.1,
+          "starts": 1,
+          "normal_human_actions": 0,
+          "recovery": 0,
+          "seat": null,
+          "actions": {
+            "speeches": 0,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "ballots": [],
+          "graphs": [],
+          "vote_evidence": [],
+          "fully_closed": false,
+          "all_graphs_completed": false,
+          "pk_speech_workflow": false,
+          "sdk_speech_deliveries": [],
+          "result_receipt": null,
+          "same_result_on_reread": false,
+          "opening": {},
+          "rule_checks": {
+            "samples": 254,
+            "first": {
+              "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+              "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+              "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+              "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+              "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+              "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+            },
+            "last": {
+              "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+              "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+              "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+              "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+              "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+              "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+            },
+            "changed_during_observation": false
+          },
+          "registered_label": "B",
+          "session_created_at_ms": 1796979604000,
+          "human_start_at_ms": [
+            1796979629371
+          ],
+          "original_seat_restored": true,
+          "referee_tool_observations": {
+            "routed_manager_session": true,
+            "subcommands": [],
+            "tool_output_codes_or_errors": {}
+          }
+        },
+        {
+          "number": 2,
+          "session_suffix": "2e0c59ef",
+          "status": "running",
+          "phase": null,
+          "reason": "no_original_workflow_in_720_seconds",
+          "seconds_after_start": 740.1,
+          "starts": 1,
+          "normal_human_actions": 0,
+          "recovery": 0,
+          "seat": null,
+          "actions": {
+            "speeches": 0,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "ballots": [],
+          "graphs": [],
+          "vote_evidence": [],
+          "fully_closed": false,
+          "all_graphs_completed": false,
+          "pk_speech_workflow": false,
+          "sdk_speech_deliveries": [],
+          "result_receipt": null,
+          "same_result_on_reread": false,
+          "opening": {},
+          "rule_checks": {
+            "samples": 255,
+            "first": {
+              "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+              "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+              "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+              "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+              "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+              "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+            },
+            "last": {
+              "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+              "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+              "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+              "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+              "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+              "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+            },
+            "changed_during_observation": false
+          },
+          "registered_label": "C",
+          "session_created_at_ms": 1796980420000,
+          "human_start_at_ms": [
+            1796980447819
+          ],
+          "original_seat_restored": true,
+          "referee_tool_observations": {
+            "routed_manager_session": true,
+            "subcommands": [
+              "begin",
+              "--help",
+              "begin",
+              "init",
+              "status",
+              "begin",
+              "render-speak-run",
+              "mask",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status",
+              "status"
+            ],
+            "tool_output_codes_or_errors": {
+              "BAD_ARGS": 4,
+              "missing --referee-uuid": 2,
+              "missing --human, --referee-uuid": 1,
+              "NO_GAME": 79,
+              "missing --seat, --text": 1
+            }
+          },
+          "manager_activation_snapshot": {
+            "manager_input_and_response_counts": {
+              "group_context": 1,
+              "assistant_turn": 88
+            },
+            "tool_counts": {
+              "exec": 88
+            },
+            "manager_actions_after_first_start": []
+          },
+          "offline_native_repeat_guard_replay": {
+            "session_suffix": "2e0c59ef",
+            "source": "unmodified manager transcript; tools were read, no recorded command was executed",
+            "openclaw_version": "2026.6.1",
+            "assistant_turns": 78,
+            "activations": 1,
+            "tool_calls": 78,
+            "most_repeated_exact_calls": [
+              {
+                "operation": "status",
+                "times": 69
+              },
+              {
+                "operation": "begin",
+                "times": 2
+              },
+              {
+                "operation": "--help",
+                "times": 1
+              },
+              {
+                "operation": "init",
+                "times": 1
+              }
+            ],
+            "replay_settings": {
+              "enabled": true,
+              "warningThreshold": 3,
+              "criticalThreshold": 5,
+              "globalCircuitBreakerThreshold": 9
+            },
+            "first_signals": {
+              "warning": {
+                "call_number": 3,
+                "operation": "begin",
+                "detector": "ping_pong",
+                "repeat_count": 3
+              },
+              "critical": {
+                "call_number": 15,
+                "operation": "status",
+                "detector": "generic_repeat",
+                "repeat_count": 5
+              }
+            }
+          }
+        },
+        {
+          "number": 3,
+          "registered_label": "D",
+          "session_suffix": "154f4a4b",
+          "session_created_at_ms": 1796981246000,
+          "human_start_at_ms": [
+            1796981275589
+          ],
+          "status": "running",
+          "phase": "SPEAK_RUNNING",
+          "reason": "observation_interrupted_while_workflow_running",
+          "seconds_after_start": 712.8,
+          "starts": 1,
+          "normal_human_actions": 0,
+          "recovery": 0,
+          "seat": 1,
+          "actions": {
+            "speeches": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0,
+            "speech_violations": 0
+          },
+          "ballots": [],
+          "graphs": [
+            {
+              "run": "sm-ebe1b5d0-5217-4844-a3bd-633e2c32d94e",
+              "round": 1,
+              "kind": "speak",
+              "phase_label": "",
+              "status": "running",
+              "node_ids": [
+                "collect",
+                "speak_1",
+                "speak_2",
+                "speak_3",
+                "speak_4",
+                "speak_5",
+                "speak_6"
+              ],
+              "nodes": {
+                "pending": 4,
+                "completed": 2,
+                "running": 1
+              }
+            }
+          ],
+          "vote_evidence": [],
+          "fully_closed": false,
+          "all_graphs_completed": false,
+          "pk_speech_workflow": false,
+          "sdk_speech_deliveries": [
+            {
+              "run": "sm-ebe1b5d0-5217-4844-a3bd-633e2c32d94e",
+              "node": "speak_1",
+              "round": 1,
+              "stage": "regular",
+              "sdk_final_matches_bcs_delivery": true,
+              "sdk_chars": 21,
+              "sdk_text_sha256": "82343f610f99087b4d9d06cb810eb4702a5ee5516114f9a1053668b44607ffbb",
+              "source_violation": false,
+              "recorded": false,
+              "referee_chars": null,
+              "recorded_violation": null,
+              "same_raw": null
+            }
+          ],
+          "result_receipt": null,
+          "same_result_on_reread": false,
+          "opening": {
+            "seconds_from_human_start_to_first_graph": 629.622,
+            "card_between_start_and_first_graph": false
+          },
+          "rule_checks": {
+            "samples": 249,
+            "first": {
+              "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+              "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+              "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+              "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+              "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+              "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+            },
+            "last": {
+              "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+              "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+              "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+              "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+              "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+              "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+            },
+            "changed_during_observation": false
+          },
+          "original_seat_restored": null,
+          "interruption": {
+            "last_observed_at": "2026-12-11T09:39:48.409+00:00",
+            "stored_bcs_and_referee_state_verified_read_only": true,
+            "automatic_seat_restoration_observed": false,
+            "completion_unobserved": true,
+            "sdk_delivery_log_sequence": [
+              "accepted",
+              "final"
+            ]
+          }
+        }
+      ],
+      "totals_finished_only": {
+        "games": 0,
+        "completed_nodes": 0,
+        "worker": {},
+        "recovery_messages": 0
+      },
+      "totals_all_attempts": {
+        "sessions": 3,
+        "first_workflows": 1,
+        "normal_human_actions": 0,
+        "recovery_messages": 0,
+        "worker": {}
+      }
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "release": "e1480f7d934817f731f5deabaa278f8f2a42a55e",
+  "operator": "independent Codex simulated newcomer; fresh chat; first use of the submitted instructions",
+  "model": "avernet-2611-qwen35:stock-greedy",
+  "free_local_model": true,
+  "stock_openclaw_roles_before": 6,
+  "environment": "manual Singlebox configuration; clean terminal without exported SDK model credentials",
+  "entry": "join_table.sh --group",
+  "operator_attempts": 1,
+  "operator_model_overrides": false,
+  "same_receipt_on_separate_terminal_reread": true,
+  "actual_receipt": {
+    "run": "sm-e45bfbac-b97b-4b6f-a159-1e3bc27d481e",
+    "sdk_finals": 2,
+    "speech_chars": 20,
+    "speech_violations": 0,
+    "vote": "我投2号",
+    "timing": {
+      "session_created_at_ms": 1796978124000,
+      "run_created_at_ms": 1796978162911,
+      "run_completed_at_ms": 1796978165133,
+      "elapsed_seconds": 41.133,
+      "within_30_minutes": true
+    }
+  },
+  "wall_clock": {
+    "time_zone": "Asia/Shanghai",
+    "day": "2026-12-11",
+    "first_read": "16:33:35",
+    "initial_read_complete": "16:33:43",
+    "table_owner_ready": "16:34:41.297",
+    "first_newcomer_clock_after_handoff": "16:35:23",
+    "command_start": "16:35:23.709",
+    "first_receipt_after_restore": "16:36:11.035",
+    "independent_readback_and_six_statuses": "16:36:44.704",
+    "seconds_command_to_restoration_and_receipt": 47.326,
+    "seconds_command_to_final_check": 80.995,
+    "approx_seconds_reading_to_first_receipt_including_setup_wait": 156,
+    "handoff_seen_to_command_note": "owner ready timestamp and operator receiving timestamp use separate clocks; exact sending timestamp not captured"
+  },
+  "exit_records": {
+    "join_command": 0,
+    "outer_windows_to_wsl_wrapper": 1,
+    "separate_readback": 0,
+    "stock_status_check": 0,
+    "explanation": "The Windows wrapper appended a carriage return to its last exit shell line after the product returned success. No second onboarding run was made."
+  },
+  "host_confirmed": {
+    "same_identity": true,
+    "other_five_same_pid": true,
+    "original_xiaoman_restarted": true,
+    "original_credential_restored": true,
+    "model_fields_match": true,
+    "all_six_active": true,
+    "original_rules_match_before_and_after": true,
+    "rules_checked": 6
+  },
+  "practice_bcs_observation": {
+    "session_suffix": "1c934ceb",
+    "activation_count": 1,
+    "manager_chat": 3,
+    "manager_tool_calls": 0,
+    "manager_chat_errors": 0,
+    "state_machine_runs": 1
+  },
+  "starting_conditions": {
+    "registered_six": true,
+    "model_already_available": true,
+    "dependency_wheels_cached": 39,
+    "example_virtualenv_before_first_command": false
+  },
+  "receipt_export": {
+    "file": "cold-onboarding-receipts.jsonl",
+    "sources": [
+      "first terminal, join_table.sh --group",
+      "second terminal, check_join.py --run"
+    ],
+    "method": "Each original terminal kept a tool transcript. The operator independently extracted the JSON line from each transcript after the table was closed. Line endings are excluded from the hash.",
+    "line_bytes": [
+      313,
+      313
+    ],
+    "line_sha256": [
+      "768b1140c777232322a8f71c4767dd2aebb6271b79516fade9f70e502c1f43a5",
+      "768b1140c777232322a8f71c4767dd2aebb6271b79516fade9f70e502c1f43a5"
+    ]
+  }
+}

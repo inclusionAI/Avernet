@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
@@ -96,6 +97,21 @@ def verify_stock(data, parse_vote):
     planned = data.get("protocol", {}).get("planned_rooms")
     if planned is not None and [g["number"] for g in sessions] != list(range(1, planned + 1)):
         raise ValueError("Stock rooms differ from the registered sequence")
+    protocol = data.get("protocol", {})
+    if "ordered_labels" in protocol:
+        labels = protocol["ordered_labels"]
+        if len(set(labels)) != planned or [g["registered_label"] for g in sessions] != labels:
+            raise ValueError("Stock room identities differ from the preregistered order")
+        declared = datetime.fromisoformat(protocol["declared_on_pr_at"].replace("Z", "+00:00"))
+        if declared.tzinfo is None:
+            raise ValueError("Preregistration needs an absolute timestamp")
+        previous = int(declared.timestamp() * 1000)
+        for game in sessions:
+            created, starts = game["session_created_at_ms"], game["human_start_at_ms"]
+            if (type(created) is not int or created <= previous or len(starts) != game["starts"]
+                    or len(starts) > 1 or any(type(stamp) is not int or stamp < created for stamp in starts)):
+                raise ValueError("Recorded room creation or start does not follow preregistration")
+            previous = created
     expected_rules = data.get("original_rule_sha256")
     if expected_rules is None and any("rule_checks" in game for game in sessions):
         raise ValueError("Recorded rule checks require the original rule fingerprints")
@@ -159,6 +175,38 @@ def verify_stock(data, parse_vote):
                 or all_attempts["normal_human_actions"] != sum(g["normal_human_actions"] for g in sessions)):
             raise ValueError("Stock attempts differ from the published all-room summary")
     return completed, totals
+
+
+def verify_first_use(record, transcript):
+    """Recompute the two receipt fingerprints and the server and operator timings."""
+    lines = transcript.splitlines()
+    export = record["receipt_export"]
+    if (len(lines) != 2 or lines[0] != lines[1] or not record["same_receipt_on_separate_terminal_reread"]
+            or [len(line) for line in lines] != export["line_bytes"]
+            or [hashlib.sha256(line).hexdigest() for line in lines] != export["line_sha256"]):
+        raise ValueError("The two independently captured receipt lines do not match the export")
+    receipt = json.loads(lines[0])
+    if receipt != record["actual_receipt"]:
+        raise ValueError("The published onboarding summary differs from the captured receipt")
+    timing = receipt["timing"]
+    start, sent, end = (timing[key] for key in ("session_created_at_ms", "run_created_at_ms", "run_completed_at_ms"))
+    if (any(type(value) is not int for value in (start, sent, end)) or not 0 < start <= sent <= end
+            or timing["elapsed_seconds"] != (end - start) / 1000
+            or timing["within_30_minutes"] is not (end - start <= 1800000)):
+        raise ValueError("BCS timestamps disagree with the reported onboarding time")
+    clock = record["wall_clock"]
+
+    def local_time(key):
+        return datetime.fromisoformat(f"{clock['day']}T{clock[key]}")
+
+    started = local_time("command_start")
+    received = local_time("first_receipt_after_restore")
+    checked = local_time("independent_readback_and_six_statuses")
+    if (not started <= received <= checked
+            or (received - started).total_seconds() != clock["seconds_command_to_restoration_and_receipt"]
+            or (checked - started).total_seconds() != clock["seconds_command_to_final_check"]):
+        raise ValueError("Operator timestamps disagree with the reported time to receipt and verification")
+    return receipt
 
 
 def seats_in(nodes, prefix, controls):
@@ -228,6 +276,15 @@ if __name__ == "__main__":
         december = json.loads((HERE / "stock-dec11.json").read_text(encoding="utf-8"))
         release = december["clean_tables"]
         series.append((release, release["release"][:8] + " with one fresh table per room"))
+        followup = json.loads((HERE / "stock-followup.json").read_text(encoding="utf-8"))
+        for registered in followup["series"]:
+            series.append((registered, f"{registered['release'][:8]} {registered['model']} "
+                                      f"({', '.join(registered['protocol']['ordered_labels'])})"))
+        cold = json.loads((HERE / "cold-onboarding.json").read_text(encoding="utf-8"))
+        first_use = verify_first_use(cold, (HERE / "cold-onboarding-receipts.jsonl").read_bytes())
+        print(f"Simulated first use: {first_use['run']}, two identical receipts, "
+              f"{first_use['timing']['elapsed_seconds']:.3f}s on BCS, "
+              f"{cold['wall_clock']['seconds_command_to_final_check']:.3f}s through independent verification.")
         for data, label in series:
             completed, counts = verify_stock(data, parse_vote)
             vote_unit = "vote" if counts["valid_votes"] == 1 else "votes"
@@ -239,6 +296,11 @@ if __name__ == "__main__":
                       f"{counts['speech_violations']} recorded speech violations, {counts['completed_nodes']} completed nodes, "
                       f"{counts['recovery_messages']} recovery messages.")
             print("Completed rooms: " + (", ".join(completed) or "none"))
+            if "ordered_labels" in data.get("protocol", {}):
+                unaided = sum(game["fully_closed"] and game["starts"] == 1 and game["recovery"] == 0
+                              for game in data["sessions"])
+                print(f"Preregistered rooms completed after one start with zero recovery messages: "
+                      f"{unaided}/{len(data['sessions'])}.")
             if "totals_all_attempts" in data:
                 all_rooms = data["totals_all_attempts"]
                 votes = all_rooms["worker"]

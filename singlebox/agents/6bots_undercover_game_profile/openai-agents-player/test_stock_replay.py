@@ -5,7 +5,7 @@ from pathlib import Path
 import runpy
 import unittest
 
-from evidence.verify_free_table import REFEREE, verify_stock
+from evidence.verify_free_table import REFEREE, verify_first_use, verify_stock
 
 
 class StockReplayTest(unittest.TestCase):
@@ -14,6 +14,35 @@ class StockReplayTest(unittest.TestCase):
         path = Path(__file__).parent / "evidence/grounded-games.json"
         cls.sample = json.loads(path.read_text(encoding="utf-8"))
         cls.parse_vote = staticmethod(runpy.run_path(str(REFEREE))["parse_vote"])
+
+    def test_first_use_binds_both_terminal_records_and_both_clocks(self):
+        folder = Path(__file__).parent / "evidence"
+        record = json.loads((folder / "cold-onboarding.json").read_text(encoding="utf-8"))
+        transcript = (folder / "cold-onboarding-receipts.jsonl").read_bytes()
+        receipt = verify_first_use(record, transcript)
+        self.assertEqual(receipt["sdk_finals"], 2)
+        for changed in (transcript.splitlines()[0], transcript.replace(b'"sdk_finals": 2', b'"sdk_finals": 1', 1)):
+            with self.assertRaises(ValueError):
+                verify_first_use(record, changed)
+        changed = copy.deepcopy(record)
+        changed["actual_receipt"]["timing"]["elapsed_seconds"] = 1
+        with self.assertRaises(ValueError):
+            verify_first_use(changed, transcript)
+        record["wall_clock"]["seconds_command_to_final_check"] += 1
+        with self.assertRaises(ValueError):
+            verify_first_use(record, transcript)
+
+    def test_followup_rejects_older_rooms_and_out_of_order_labels(self):
+        path = Path(__file__).parent / "evidence/stock-followup.json"
+        series = json.loads(path.read_text(encoding="utf-8"))["series"][0]
+        verify_stock(series, self.parse_vote)
+        for key, value in (("registered_label", "unexpected"), ("session_created_at_ms", 1),
+                           ("human_start_at_ms", [1, 2])):
+            with self.subTest(changed=key):
+                changed = copy.deepcopy(series)
+                changed["sessions"][0][key] = value
+                with self.assertRaises(ValueError):
+                    verify_stock(changed, self.parse_vote)
 
     def test_completed_games_and_pk_use_recorded_workflows(self):
         rooms, counts = verify_stock(self.sample, self.parse_vote)
