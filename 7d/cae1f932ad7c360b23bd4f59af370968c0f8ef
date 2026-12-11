@@ -1,0 +1,26 @@
+simulator/modules/ecb/README.md
+  s_aab7ba168b66ee::t_42b442e891ee03 141-147
+docs/runbooks/simulator-daily-usage.md
+  s_aab7ba168b66ee::t_42b442e891ee03 3,8-9,65,179,251,260
+simulator/scripts/tests/test-cluster-scripts.sh
+  s_aab7ba168b66ee::t_42b442e891ee03 2069
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7dcae1f932ad7c360b23bd4f59af370968c0f8ef",
+  "prompts": {},
+  "sessions": {
+    "s_aab7ba168b66ee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ecd-4c88-7b40-9647-697aa8b6d717",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_42b442e891ee03": 9
+  }
+}

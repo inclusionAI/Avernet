@@ -1,0 +1,29 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/schemas_inventory.py
+  s_95c0a6421e5284::t_596b06fab54c79 94-100
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/converter_inventory.py
+  s_95c0a6421e5284::t_6fcc849d1fa935 45-46
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/schemas.py
+  s_95c0a6421e5284::t_98401ba813bd03 131-137
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/converter_bot.py
+  s_95c0a6421e5284::t_ab21e9e616df0b 90-92
+apps/backend/src/agentclaw/community/core/bot_inventory/types.py
+  s_95c0a6421e5284::t_b6e38c996c2d28 126-128
+apps/backend/src/agentclaw/community/core/bot_inventory/services/bot_inventory_service.py
+  s_95c0a6421e5284::t_9ac8f7f478efb1 496-499
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "213ff4953a43f49eb15e5bd85fb9a0433ac1873e",
+  "prompts": {},
+  "sessions": {
+    "s_95c0a6421e5284": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "b1580228-ea03-4bbe-9da6-5b168d9a696f",
+        "model": "codefuse_official_channel/GLM-5.3"
+      },
+      "human_author": "fengtai <fengtai.xmy@antgroup.com>"
+    }
+  }
+}

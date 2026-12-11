@@ -1,0 +1,16 @@
+apps/agentclawscs/docker/ocbcn/scripts/admin/bin/start.sh
+  h_17d626b26a0ddc 19
+apps/agentclawscs/docker/ocbcn/tests/test_lifecycle.py
+  h_17d626b26a0ddc 18-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "09165ec7d5ad2af9d1bc9787387e3e271ec3fe64",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}
