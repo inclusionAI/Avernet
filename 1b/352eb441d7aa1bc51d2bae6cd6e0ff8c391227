@@ -1,0 +1,20 @@
+simulator/docs/bcs-e2e.md
+  h_61281d7158529e 129-133
+simulator/scripts/bcs-e2e-run.sh
+  h_61281d7158529e 718,749
+simulator/scripts/bcs_e2e_doctor.py
+  h_61281d7158529e 8-9,150-166,172,174
+simulator/scripts/tests/test_bcs_e2e_prepare.py
+  h_61281d7158529e 71-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1b352eb441d7aa1bc51d2bae6cd6e0ff8c391227",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

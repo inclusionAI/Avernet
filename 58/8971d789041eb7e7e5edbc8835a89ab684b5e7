@@ -1,0 +1,18 @@
+engine/docker/arca-openclaw/Dockerfile
+  h_61281d7158529e 247
+engine/docker/arca-openclaw/README.md
+  h_61281d7158529e 64-65
+simulator/scripts/tests/test_arca_private_checkout.py
+  h_61281d7158529e 26-27,36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "588971d789041eb7e7e5edbc8835a89ab684b5e7",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}
