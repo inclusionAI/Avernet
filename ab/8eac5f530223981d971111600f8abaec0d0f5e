@@ -42,7 +42,26 @@ apps/frontend-nextgen/test/components/BotWorkshop/DebugChatPanel.identity.test.t
     }
   },
   "trace_turns": {
+    "t_027e405e1ee754": 24,
+    "t_05bb7b9dd4e6f3": 25,
     "t_17074e6bbef228": 4,
-    "t_4e7bf1eaf8b8ce": 3
+    "t_17ff96479d5abb": 29,
+    "t_21ffdcb59ac3f7": 25,
+    "t_32bca952774c5e": 24,
+    "t_3859ff1770f89f": 25,
+    "t_414f611e4777b1": 25,
+    "t_466475805a2df6": 25,
+    "t_4e7bf1eaf8b8ce": 3,
+    "t_50451841f09d19": 24,
+    "t_622b61b566faf9": 4,
+    "t_7be695e5cdf0e1": 29,
+    "t_854f810820bb68": 24,
+    "t_8ea093213f9af3": 25,
+    "t_9605c2d0fd67ea": 29,
+    "t_adccdfea30ca36": 26,
+    "t_aec32ed1b2735e": 4,
+    "t_c2ac9cb8430e1d": 25,
+    "t_e0f152e986d0ee": 26,
+    "t_ee41bad16ad5a2": 29
   }
 }
