@@ -33,6 +33,7 @@ impl HttpClient {
         Self { transport, identity: None, require_identity: false }
     }
 
+    #[cfg(test)]
     pub(super) fn with_identity(
         mut self,
         policy: Arc<dyn OutboundAppIdentity>,
@@ -42,6 +43,7 @@ impl HttpClient {
         self
     }
 
+    #[cfg(test)]
     pub(super) fn require_identity(mut self) -> Self {
         self.require_identity = true;
         self

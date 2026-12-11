@@ -61,7 +61,7 @@ pub use chat_run::{
     ChatRunCleanupPort, ChatRunEventPort, ProviderRunTransport,
 };
 pub use cli_chat_a2a_gray::{
-    CliChatA2aGrayPolicyPort, DirectChatA2aGrayDelivery, DirectChatA2aGrayDispatchCommand,
+    CliChatA2aGrayPolicyPort, DirectChatA2aGrayDispatchCommand,
     DirectChatA2aGrayPort, DirectChatA2aGrayTarget,
 };
 pub use delivery::{

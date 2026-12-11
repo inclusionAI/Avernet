@@ -33,7 +33,7 @@ pub(crate) async fn publish(
         let mut offline_names = Vec::new();
         let mut delivery_failed = false;
         for row in failed {
-            let is_online = match flow.registry.resolve_delivery_target(&row.target_bot_id).await {
+            let is_online = match flow.registry.resolve_delivery_target_for_scene(&row.target_bot_id, crate::delivery_scene::queued_scene(row, source.content.get("attachments").and_then(|v| v.as_array()).is_some_and(|a| !a.is_empty()))).await {
                 Ok(target) => flow.bot_delivery.is_available(&target).await,
                 Err(_) => false,
             };

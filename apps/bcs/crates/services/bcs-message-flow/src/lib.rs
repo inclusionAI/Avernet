@@ -33,6 +33,7 @@ pub mod delivery_runtime;
 pub mod delivery_policy;
 pub mod delivery_notifications;
 mod delivery_failure_notice;
+mod delivery_scene;
 mod delivery_control;
 pub use delivery_control::CallerExecutionControl;
 mod delivery_abort;

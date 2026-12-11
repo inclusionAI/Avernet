@@ -321,6 +321,7 @@ impl RoutingCoreService for FakeRoutingCoreService {
 
 #[derive(Default)]
 pub struct FakeRegistryService {
+    scene_targets: RwLock<HashMap<String, (bcs_service_api::A2aGrayScene, BotDeliveryTarget)>>,
     bots: RwLock<HashMap<String, RegisteredBot>>,
     protocol_versions: RwLock<HashMap<String, u32>>,
     delivery_targets: RwLock<HashMap<String, BotDeliveryTarget>>,
@@ -375,6 +376,10 @@ impl FakeRegistryService {
             .insert(bot_id.to_string(), version);
     }
 
+    pub async fn set_scene_target(&self, id: &str, scene: bcs_service_api::A2aGrayScene, target: BotDeliveryTarget) {
+        self.scene_targets.write().await.insert(id.into(), (scene, target));
+    }
+
     pub async fn set_delivery_target(&self, bot_id: &str, target: BotDeliveryTarget) {
         self.delivery_targets
             .write()
@@ -396,6 +401,17 @@ impl FakeRegistryService {
             .get(bot_id)
             .copied()
             .unwrap_or_default()
+    }
+
+    pub fn sdk_target(bot_id: &str) -> BotDeliveryTarget {
+        BotDeliveryTarget::A2aSdk {
+            bot_id: bot_id.into(), provider_id: "sdk-provider".into(), provider_bot_ref: bot_id.into(), card_revision: 1,
+            bearer: RedactedToken::new(""),
+            target: bcs_service_api::DirectChatA2aGrayTarget {
+                selected_url: "https://gateway.example.test/a2a".into(), protocol_binding: "JSONRPC".into(),
+                filtered_card_json: "{}".into(),
+            },
+        }
     }
 
     pub fn provider_target(bot_id: &str) -> BotDeliveryTarget {
@@ -577,6 +593,17 @@ impl BotRegistryCoreService for FakeRegistryService {
 
     async fn register_http_connection(&self, _bot_id: String, token: String) -> String {
         token
+    }
+
+    async fn resolve_test_user_target(&self, bot_id: &str, _: &bcs_service_api::a2a_test_user::A2aTestUserSelection) -> ServiceResult<BotDeliveryTarget> {
+        self.resolve_delivery_target(bot_id).await
+    }
+
+    async fn resolve_delivery_target_for_scene(&self, bot_id: &str, scene: Option<bcs_service_api::A2aGrayScene>) -> ServiceResult<BotDeliveryTarget> {
+        if let Some((configured, target)) = self.scene_targets.read().await.get(bot_id) {
+            if scene == Some(*configured) { return Ok(target.clone()); }
+        }
+        self.resolve_delivery_target(bot_id).await
     }
 
     async fn resolve_delivery_target(&self, bot_id: &str) -> ServiceResult<BotDeliveryTarget> {

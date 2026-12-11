@@ -120,18 +120,15 @@ fn caller() -> CallerContext { CallerContext::Bot(BotActor { bot_uuid: "bot-driv
 #[tokio::test]
 async fn test_user_dispatches_without_persisting_a_queue_row() {
     use bcs_service_api::a2a_test_user::A2aTestUserSelection;
-    use bcs_service_api::types::a2a_bot::{A2aBinding, A2aInterface, A2aUpdateMode};
-
     for sql in [false, true] {
         let h = Harness::new(sql).await;
-        let target = BotDeliveryTarget::A2a {
+        let target = BotDeliveryTarget::A2aSdk {
             bot_id: "bot-observer".into(), provider_id: "provider".into(), provider_bot_ref: "weather".into(),
-            interface: A2aInterface {
-                protocol_version: "1.0".into(), url: "https://gateway.example.test/weather".into(), tenant: None,
-                binding: A2aBinding::JsonRpc, update_mode: A2aUpdateMode::Stream,
+            bearer: RedactedToken::new(""), card_revision: 1,
+            target: DirectChatA2aGrayTarget {
+                selected_url: "https://gateway.example.test/weather".into(),
+                protocol_binding: "JSONRPC".into(), filtered_card_json: "{}".into(),
             },
-            credential_kind: "downlink_bcs_to_provider".into(),
-            bearer: RedactedToken::new("fixture-token"), card_revision: 1, extensions: vec![],
         };
         h.support.registry.set_delivery_target("bot-observer", target).await;
         let selection = A2aTestUserSelection::new("bot-driver".into(), "12345678".into()).unwrap();

@@ -87,7 +87,7 @@ impl BotDeliveryPort for RecordingIo {
 
 #[async_trait]
 impl bcs_service_api::ManagedDeliveryPreparationService for RecordingIo {
-    async fn is_available(&self, _bot_id: &str) -> bool {
+    async fn is_available(&self, _: &PersistedMessageDelivery, _: Option<&BotDeliveryTarget>) -> bool {
         true
     }
     /// Real dispatch context (review P1-5): production resolves the row's
@@ -146,7 +146,6 @@ impl bcs_service_api::ManagedDeliveryPreparationService for RecordingIo {
                 provider_bypass_headers: Vec::new(),
             },
             transport_context_json: json!({"provider_route_headers": []}),
-            cli_chat_a2a_gray: None,
         })
     }
     async fn prepare_abort(

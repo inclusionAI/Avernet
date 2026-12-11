@@ -99,7 +99,7 @@ pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
             card_revision: 1,
             // A retry would normally be permitted after a lost reply, but not after expiry.
             extensions: vec![A2aExtensionDeclaration {
-                uri: bcs_a2a_http::delivery::DEDUP_EXTENSION.into(), required: None, params: serde_json::Value::Null,
+                uri: bcs_a2a_http::DEDUP_EXTENSION.into(), required: None, params: serde_json::Value::Null,
             }],
         }).await;
         authorized.push(AgentId(name.into()));

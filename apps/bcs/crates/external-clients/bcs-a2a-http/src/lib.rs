@@ -4,6 +4,7 @@ pub mod client;
 pub mod jsonrpc;
 pub mod grpc_client;
 pub mod grpc_mesh;
+#[cfg(feature = "dist-agent")]
 mod binding_client;
 /// Keeps "no connection was established" (= certainly not sent) in errors.
 mod transport_error;
@@ -16,7 +17,7 @@ pub mod projection;
 pub mod card_fetch;
 mod subscribe;
 mod test_response;
-pub mod delivery;
+pub const DEDUP_EXTENSION: &str = "https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/message-dedup/v1.md";
 pub mod digest;
 mod client_json;
 mod http_client;

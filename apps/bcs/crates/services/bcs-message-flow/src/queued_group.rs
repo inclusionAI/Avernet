@@ -1,5 +1,6 @@
 //! Versioned group intent and send-time reconstruction. No wire frames, message
 //! bodies, attachment URLs or credentials are stored in a delivery projection.
+use crate::delivery_scene::{frame_has_attachments, queued_scene, receives_recipient_tags};
 use crate::BcsMessageFlow;
 use crate::group_flow::{
     ContextProjection, apply_outbound_interceptors, apply_session_participant_scope,
@@ -39,7 +40,7 @@ enum TextProjection {
 }
 
 #[allow(dead_code)]
-fn is_false(value: &bool) -> bool {
+pub(crate) fn is_false(value: &bool) -> bool {
     !*value
 }
 
@@ -133,6 +134,9 @@ pub struct QueuedGroupProjection {
     /// Internal transport metadata; never part of model context or history.
     #[serde(default)]
     provider_route_headers: Vec<(String, String)>,
+    /// An SDK send discarded headers that durable HTTP dispatch would have required.
+    #[serde(default, skip_serializing_if = "is_false")]
+    provider_headers_omitted: bool,
     #[serde(skip)]
     pub(crate) admission_rejection: Option<bcs_service_api::port::repo::message_delivery::DeliveryAdmissionRejection>,
 }
@@ -170,36 +174,23 @@ pub struct QueuedGroupPreparation {
 
 #[async_trait::async_trait]
 impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
-    async fn still_valid(&self, prepared: &PreparedManagedDelivery) -> bool {
-        if prepared.cli_chat_a2a_gray.is_some() {
-            return true;
-        }
+    async fn still_valid(&self, row: &PersistedMessageDelivery, prepared: &PreparedManagedDelivery) -> bool {
         let Some(flow) = self.flow.upgrade() else { return false; };
-        let Ok(target) = flow.registry.resolve_delivery_target(prepared.command.target_bot_id()).await else { return false; };
+        let Ok(target) = flow.registry.resolve_delivery_target_for_scene(&row.target_bot_id, queued_scene(row, frame_has_attachments(&prepared.command.frame))).await else { return false; };
         if target != prepared.command.target || !flow.bot_delivery.is_available(&target).await { return false; }
         match prepared.transport_context_json.get("connection_id").and_then(|v| v.as_str()) {
             Some(id) => flow.bot_delivery.connection_identity(&target).await.as_deref() == Some(id),
             None => target.is_gateway(),
         }
     }
-    async fn is_available(&self, bot_id: &str) -> bool {
-        let Some(flow) = self.flow.upgrade() else {
-            return false;
-        };
-        match flow.registry.resolve_delivery_target(bot_id).await {
+
+    async fn is_available(&self, row: &PersistedMessageDelivery, prepared: Option<&BotDeliveryTarget>) -> bool {
+        let Some(flow) = self.flow.upgrade() else { return false; };
+        if let Some(target) = prepared { return flow.bot_delivery.is_available(target).await; }
+        match flow.registry.resolve_delivery_target_for_scene(&row.target_bot_id, queued_scene(row, false)).await {
             Ok(target) => flow.bot_delivery.is_available(&target).await,
             Err(_) => false,
         }
-    }
-
-    async fn can_deliver_cli_chat_a2a_gray(&self, bot_id: &str) -> bool {
-        let Some(flow) = self.flow.upgrade() else {
-            return false;
-        };
-        let Some(direct_chat) = &flow.direct_chat else {
-            return false;
-        };
-        direct_chat.can_deliver_cli_chat_a2a_gray(bot_id).await
     }
 
     /// Real protected-dispatch resolution (review P1-5): the caller row's
@@ -380,23 +371,10 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         {
             return Err(invalid("queue send-start scope mismatch"));
         }
-        if !transport.cli_chat_a2a_gray {
-            let matches_owner = transport.owner == BotRunTransportOwner::from_target(&command.target)
-                && transport.connection_id.is_some() == matches!(&command.target, BotDeliveryTarget::WebSocket { .. });
-            if !matches_owner || command.provider_bypass_headers != transport.provider_route_headers {
-                return Err(invalid("queue original transport owner mismatch"));
-            }
-            // Preparation may outlive a Provider mutation or WS reconnect. Resolve
-            // through the invalidation-aware store immediately before transport I/O.
-            let current_target = flow.registry.resolve_delivery_target(&delivery.target_bot_id).await?;
-            if current_target != command.target || !flow.bot_delivery.is_available(&current_target).await {
-                return Err(invalid("queue delivery target changed during preparation"));
-            }
-            if let Some(original_connection) = &transport.connection_id {
-                if flow.bot_delivery.connection_identity(&current_target).await.as_ref() != Some(original_connection) {
-                    return Err(invalid("queue connection changed during preparation"));
-                }
-            }
+        let matches_owner = transport.owner == BotRunTransportOwner::from_target(&command.target)
+            && transport.connection_id.is_some() == matches!(&command.target, BotDeliveryTarget::WebSocket { .. });
+        if !matches_owner || command.provider_bypass_headers != transport.provider_route_headers {
+            return Err(invalid("queue original transport owner mismatch"));
         }
         let nonce = delivery
             .request_id
@@ -476,6 +454,16 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
                 .await;
         }
         crate::queued_task::restore(&flow, delivery).await?;
+        // Policy, card revision, Provider binding, or WS identity can change during preparation.
+        let current = flow.registry.resolve_delivery_target_for_scene(&delivery.target_bot_id, queued_scene(delivery, frame_has_attachments(&command.frame))).await?;
+        if current != command.target || !flow.bot_delivery.is_available(&current).await {
+            return Err(invalid("queue delivery target changed during preparation"));
+        }
+        if let Some(connection) = &transport.connection_id {
+            if flow.bot_delivery.connection_identity(&current).await.as_ref() != Some(connection) {
+                return Err(invalid("queue connection changed during preparation"));
+            }
+        }
         Ok(())
     }
 
@@ -497,10 +485,12 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         if metadata.version != 1 {
             return Err(invalid("unsupported queue transport version"));
         }
-        let target = flow
-            .registry
-            .resolve_abort_target(&delivery.target_bot_id)
-            .await?;
+        let target = if metadata.cli_chat_a2a_gray {
+            // Rows written by the previous direct-only rollout recorded the fallback owner.
+            let sdk = flow.registry.resolve_delivery_target_for_scene(&delivery.target_bot_id, Some(bcs_service_api::A2aGrayScene::DirectA2a)).await?;
+            if !matches!(sdk, BotDeliveryTarget::A2aSdk { .. }) { return Err(invalid("original SDK run is unavailable")); }
+            sdk
+        } else { flow.registry.resolve_abort_target_for_owner(&delivery.target_bot_id, &metadata.owner).await? };
         let run_id = delivery
             .run_id
             .as_ref()
@@ -523,6 +513,7 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         }
         if let BotRunTransportOwner::A2a { provider_id, provider_bot_ref } = &metadata.owner {
             if !matches!(&target, BotDeliveryTarget::A2a { provider_id: current_id, provider_bot_ref: current_ref, .. }
+                | BotDeliveryTarget::A2aSdk { provider_id: current_id, provider_bot_ref: current_ref, .. }
                 if current_id == provider_id && current_ref == provider_bot_ref) {
                 return Err(invalid("queue original A2A owner changed"));
             }
@@ -769,8 +760,11 @@ async fn prepare_queued_group_bounded(
         .map_err(|_| invalid("queue outbound policy rejected delivery"))?;
     let delivery_target = flow
         .registry
-        .resolve_delivery_target(&row.target_bot_id)
+        .resolve_delivery_target_for_scene(&row.target_bot_id, queued_scene(row, !payload.attachments.is_empty()))
         .await?;
+    if delivery_target.is_http_provider() && projection.provider_headers_omitted {
+        return Err(invalid("delivery_provider_headers_unsupported"));
+    }
     let relay_route_headers = bcs_config_api::queued_provider_headers::snapshot(&projection.provider_route_headers, &flow.queue_persistable_headers)
         .map_err(invalid)?;
     let provider_route_headers = if delivery_target.is_http_provider() { relay_route_headers.clone() } else { Vec::new() };
@@ -779,9 +773,9 @@ async fn prepare_queued_group_bounded(
             flow.bot_delivery
                 .connection_identity(&delivery_target)
                 .await
-                .ok_or_else(|| invalid("queue transport cannot pin current Bot connection"))?,
+                .ok_or_else(|| ServiceError::BotNotConnected(row.target_bot_id.clone()))?,
         ),
-        BotDeliveryTarget::HttpProvider { .. } | BotDeliveryTarget::A2a { .. } => None,
+        BotDeliveryTarget::HttpProvider { .. } | BotDeliveryTarget::A2a { .. } | BotDeliveryTarget::A2aSdk { .. } => None,
     };
     let protocol_version = frame_protocol_version(
         flow.registry.get_protocol_version(&row.target_bot_id).await,
@@ -789,7 +783,7 @@ async fn prepare_queued_group_bounded(
     );
     let attachments = (!payload.attachments.is_empty())
         .then(|| payload.attachments.into_iter().map(Into::into).collect());
-    let tags = if delivery_target.is_http_provider() {
+    let tags = if receives_recipient_tags(&delivery_target) {
         if projection.task.as_ref().is_some_and(|task| task.leg == crate::queued_task::TaskLeg::Result) {
             group.participants.iter().find(|p| p.bot_uuid == row.target_bot_id)
                 .map(|p| p.tags.as_slice()).unwrap_or_default()
@@ -977,7 +971,6 @@ async fn prepare_queued_group_bounded(
             provider_bypass_headers: provider_route_headers,
         },
         transport_context_json: transport_json,
-        cli_chat_a2a_gray: None,
     })
 }
 

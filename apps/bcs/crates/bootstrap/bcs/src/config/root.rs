@@ -395,8 +395,8 @@ pub struct BcsConfig {
     #[serde(default)]
     pub provider_stream_gray_created_by: Vec<String>,
 
-    /// Rollout configuration for routing `bcs-cli chat` direct chats over A2A.
-    /// Global `mode` is static config; gray `bot_uuids` may be hot-updated via shared cache.
+    /// Rollout configuration for direct and group A2A delivery. Each mode is static,
+    /// with runtime bot allowlist overrides in the shared cache.
     #[serde(default)]
     pub cli_chat_a2a_gray: bcs_config_api::CliChatA2aGrayConfig,
 }

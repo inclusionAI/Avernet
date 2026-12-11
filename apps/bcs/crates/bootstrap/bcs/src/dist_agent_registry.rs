@@ -20,7 +20,7 @@ impl RegisteredAgentResolver {
 impl DistAgentResolver for RegisteredAgentResolver {
     async fn resolve(&self, target: &AgentId) -> Result<ResolvedAgent, String> {
         let route = self.registry
-            .resolve_delivery_target(&target.0)
+            .resolve_distributed_agent_target(&target.0)
             .await
             .map_err(|_| "agent_route_unavailable".to_owned())?;
         let BotDeliveryTarget::A2a { interface, bearer, extensions, .. } = route else {
@@ -30,7 +30,7 @@ impl DistAgentResolver for RegisteredAgentResolver {
         let extensions = extensions.into_iter()
             .map(|extension| extension.uri)
             .filter(|uri| {
-                uri == bcs_a2a_http::delivery::DEDUP_EXTENSION
+                uri == bcs_a2a_http::DEDUP_EXTENSION
                     || (streaming && bcs_a2a_http::tools::is_extension(uri))
             })
             .collect();

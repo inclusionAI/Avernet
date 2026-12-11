@@ -9,6 +9,7 @@ const DIAGNOSTIC_FIELDS: &[&str] = &[
     "resultCode", "resultMsg", "traceId", "requestId",
 ];
 
+#[cfg(test)]
 pub(super) fn submission_failure(error: &a2a::A2AError) -> &'static str {
     if crate::http_client::identity_failure(error).is_some() {
         return "identity_not_sent";

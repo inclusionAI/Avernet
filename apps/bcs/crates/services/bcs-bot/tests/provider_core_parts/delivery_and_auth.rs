@@ -37,7 +37,7 @@ async fn resolve_delivery_target_returns_http_provider_for_enabled_binding() {
             assert_eq!(provider_bot_ref, "reviewer-v2");
             assert_eq!(webhook_url, "https://provider.example.com/bcs/webhook");
         }
-        BotDeliveryTarget::WebSocket { .. } | BotDeliveryTarget::A2a { .. } => panic!("expected http provider target"),
+        _ => panic!("expected http provider target"),
     }
 }
 

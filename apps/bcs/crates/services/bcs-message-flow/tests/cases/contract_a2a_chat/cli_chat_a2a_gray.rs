@@ -1,13 +1,9 @@
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex as StdMutex};
 
 use async_trait::async_trait;
-use bcs_cache_local::InMemoryCachePlugin;
-use bcs_config_api::{CliChatA2aGrayConfig, CliChatA2aGrayMode};
-use bcs_message_flow::{CacheCliChatA2aGrayPolicy, CliChatA2aGrayDeliveryDecorator};
-use bcs_service_api::port::repo::a2a_bot::{A2aBotAvailability, A2aBotRecord, A2aBotRepoPort};
+use bcs_message_flow::CliChatA2aGrayDeliveryDecorator;
 use bcs_service_api::{
-    A2aChatService, BotEventOutcome, CliChatA2aGrayPolicyPort, DirectChatA2aGrayDispatchCommand,
+    A2aChatService, BotEventOutcome, A2aGrayScene, DirectChatA2aGrayDispatchCommand,
     DirectChatA2aGrayPort, DirectChatA2aGrayTarget, ProviderEventIngestCommand,
     ProviderEventIngestService, ServiceError, ServiceResult,
 };
@@ -16,85 +12,11 @@ use serde_json::{Value, json};
 use super::*;
 
 #[derive(Default)]
-struct MemoryCardRepo {
-    cards: StdMutex<HashMap<String, Value>>,
-}
-
-impl MemoryCardRepo {
-    fn insert(&self, bot_uuid: &str, card: Value) {
-        self.cards
-            .lock()
-            .unwrap()
-            .insert(bot_uuid.to_string(), card);
-    }
-}
-
-#[async_trait]
-impl A2aBotRepoPort for MemoryCardRepo {
-    async fn discovery_cards(
-        &self,
-        _: &[String],
-        _: Option<&str>,
-        _: &[String],
-    ) -> ServiceResult<BTreeMap<String, Option<Value>>> {
-        Ok(BTreeMap::new())
-    }
-    async fn cards_for_bots(&self, _: &[String]) -> ServiceResult<BTreeMap<String, Value>> {
-        Ok(BTreeMap::new())
-    }
-    async fn availability_many(&self, _: &[String]) -> ServiceResult<Vec<A2aBotAvailability>> {
-        Ok(Vec::new())
-    }
-    async fn get(&self, bot_uuid: &str) -> ServiceResult<Option<A2aBotRecord>> {
-        Ok(self.cards.lock().unwrap().get(bot_uuid).cloned().map(|card| {
-            A2aBotRecord {
-                bot_uuid: bot_uuid.to_string(),
-                provider_id: "prv-test".to_string(),
-                provider_bot_ref: bot_uuid.to_string(),
-                agent_card_url: None,
-                agent_card: card,
-                revision: 1,
-                catalog_labels: Default::default(),
-                visibility: Default::default(),
-                status: ActorStatus::default(),
-                user_visibility: Default::default(),
-                agent_id: None,
-            }
-        }))
-    }
-    async fn compare_and_set(&self, _: &A2aBotRecord, _: u64) -> ServiceResult<bool> {
-        Ok(false)
-    }
-    async fn compare_and_set_with_visibility(
-        &self,
-        _: &A2aBotRecord,
-        _: u64,
-        _: Option<bcs_service_api::types::a2a_bot::A2aRegistrationVisibility>,
-    ) -> ServiceResult<bool> {
-        Ok(false)
-    }
-    async fn replace(&self, record: &A2aBotRecord) -> ServiceResult<A2aBotRecord> {
-        Ok(record.clone())
-    }
-    async fn synchronize_card_projection(&self, _: &A2aBotRecord) -> ServiceResult<()> {
-        Ok(())
-    }
-    async fn get_by_name(&self, _: &str, _: &str) -> ServiceResult<Option<A2aBotRecord>> {
-        Ok(None)
-    }
-    async fn get_by_provider_ref(&self, _: &str, _: &str) -> ServiceResult<Option<A2aBotRecord>> {
-        Ok(None)
-    }
-    async fn refreshable(&self, _: Option<&str>, _: u32) -> ServiceResult<Vec<A2aBotRecord>> {
-        Ok(Vec::new())
-    }
-}
-
-#[derive(Default)]
 struct FakeA2aGrayInvoker {
     dispatched: StdMutex<Vec<(String, String, String, String)>>,
     active: StdMutex<HashSet<String>>,
     cancelled: StdMutex<Vec<String>>,
+    cancel_events: StdMutex<std::sync::Weak<A2aChat>>,
     reject_reason: Option<String>,
 }
 
@@ -120,6 +42,9 @@ impl DirectChatA2aGrayPort for FakeA2aGrayInvoker {
     }
 
     async fn dispatch(&self, cmd: DirectChatA2aGrayDispatchCommand) -> ServiceResult<()> {
+        assert_eq!(cmd.text_parts, ["hello"]);
+        assert_eq!(cmd.to_bot_tags, ["release", "release", "beta"]);
+        assert!(cmd.group_id.is_empty());
         self.active.lock().unwrap().insert(cmd.run_id.clone());
         self.dispatched.lock().unwrap().push((
             cmd.run_id,
@@ -130,13 +55,18 @@ impl DirectChatA2aGrayPort for FakeA2aGrayInvoker {
         Ok(())
     }
 
-    async fn is_active(&self, run_id: &str) -> bool {
-        self.active.lock().unwrap().contains(run_id)
-    }
-
-    async fn cancel(&self, run_id: &str) {
-        self.active.lock().unwrap().remove(run_id);
+    async fn cancel_scoped(&self, run_id: &str, scope: &bcs_service_api::BotRunScope) -> bool {
+        assert_eq!(scope.bot_id, "bot-target");
+        assert_eq!(scope.session_id, "session-1");
+        assert!(scope.group_id.is_empty());
+        assert!(self.active.lock().unwrap().remove(run_id));
         self.cancelled.lock().unwrap().push(run_id.to_string());
+        let events = self.cancel_events.lock().unwrap().upgrade();
+        if let Some(events) = events {
+            let aborted = json!({"type":"event", "event":"chat.event", "payload":{"state":"aborted"}});
+            events.record_run_event(run_id, &aborted.to_string()).await.unwrap();
+        }
+        true
     }
 }
 
@@ -161,19 +91,6 @@ impl ProviderEventIngestService for NoopIngest {
     }
 }
 
-fn bcn_card() -> Value {
-    json!({
-        "name": "target-bot",
-        "version": "1.0",
-        "capabilities": { "streaming": true, "extensions": [] },
-        "supportedInterfaces": [{
-            "url": "https://gateway.example.test/a2a/agents/bot-target",
-            "protocolBinding": "JSONRPC",
-            "protocolVersion": "1.0"
-        }]
-    })
-}
-
 fn cli_chat_command(target_bot_id: &str) -> A2aChatCommand {
     A2aChatCommand {
         client: Some("bcs-cli/1.0.0".to_string()),
@@ -186,10 +103,11 @@ async fn cli_chat_hitting_gray_routes_to_a2a_even_when_ws_disconnected_and_cance
     let inner_delivery = Arc::new(RecordingDelivery::new(false));
     let invoker = Arc::new(FakeA2aGrayInvoker::default());
     let ingest: Arc<dyn ProviderEventIngestService> = Arc::new(NoopIngest);
+    let contexts = Arc::new(bcs_message_flow::MemoryBotRunContextStore::new());
     let decorator = Arc::new(CliChatA2aGrayDeliveryDecorator::new(
         inner_delivery.clone(),
         invoker.clone(),
-        None,
+        Some(contexts.clone()),
     ));
     decorator.set_provider_event_ingest(&ingest);
 
@@ -198,21 +116,9 @@ async fn cli_chat_hitting_gray_routes_to_a2a_even_when_ws_disconnected_and_cance
         .insert("bot-source", "public", Some("owner-1"))
         .await;
     registry.insert("bot-target", "public", None).await;
-    let cards = Arc::new(MemoryCardRepo::default());
-    cards.insert("bot-target", bcn_card());
-    let cache = Arc::new(InMemoryCachePlugin::new());
-    let policy: Arc<dyn CliChatA2aGrayPolicyPort> = Arc::new(CacheCliChatA2aGrayPolicy::new(
-        &CliChatA2aGrayConfig {
-            mode: CliChatA2aGrayMode::Gray,
-            bot_uuids: vec!["bot-target".into()],
-            ..Default::default()
-        },
-        cache,
-        "bcs:",
-        "pre",
-    ));
+    registry.direct_targets.write().await.insert("bot-target".into(), support::FakeRegistryService::sdk_target("bot-target"));
 
-    let service = A2aChat::new(
+    let service = Arc::new(A2aChat::new(
         decorator.clone(),
         Arc::new(ChatRunStore::new()),
         30_000,
@@ -220,11 +126,14 @@ async fn cli_chat_hitting_gray_routes_to_a2a_even_when_ws_disconnected_and_cance
         friend_edge_store(vec![]).await,
         "dev".to_string(),
     )
+    .with_bot_run_context(contexts)
     .with_bot_authority_hook(Some(staff_authority_default()))
-    .with_cli_chat_a2a_gray(policy, Some(invoker.clone()), Some(cards));
+    .with_a2a_sdk_invoker(Some(invoker.clone())));
+    *invoker.cancel_events.lock().unwrap() = Arc::downgrade(&service);
 
     let outcome = service
-        .chat(cli_chat_command("bot-target"))
+        .chat(A2aChatCommand { tags: vec!["release".into(), "release".into(), "beta".into()],
+            caller_wait_mode: Some("detach".into()), ..cli_chat_command("bot-target") })
         .await
         .expect("gray A2A should succeed without WS connection");
     assert_eq!(outcome.run_id, "run-1");
@@ -242,9 +151,16 @@ async fn cli_chat_hitting_gray_routes_to_a2a_even_when_ws_disconnected_and_cance
     let caller = CallerContext::Bot(BotActor {
         bot_uuid: "bot-source".to_string(),
     });
-    A2aChatService::cancel_run(&service, caller, "run-1")
-        .await
-        .unwrap();
+    let other_replica = A2aChat::new(
+        inner_delivery.clone(), service.run_store(), 30_000, Arc::new(MemoryRegistry::default()),
+        friend_edge_store(vec![]).await, "dev".into(),
+    );
+    let foreign = A2aChatService::cancel_run(&other_replica, caller.clone(), "run-1").await.unwrap();
+    assert_eq!(foreign.response.as_ref().unwrap()["cancelled"], false);
+    assert_eq!(foreign.response.as_ref().unwrap()["state"], "running");
+    let stopped = A2aChatService::cancel_run(service.as_ref(), caller, "run-1").await.unwrap();
+    assert_eq!(stopped.response.as_ref().unwrap()["cancelled"], true);
+    assert_eq!(stopped.status, "cancelled");
     assert_eq!(invoker.cancelled.lock().unwrap().as_slice(), ["run-1"]);
 
     // Verify decorator holds Weak<ProviderEventIngestService> (no strong cycle)
@@ -252,71 +168,16 @@ async fn cli_chat_hitting_gray_routes_to_a2a_even_when_ws_disconnected_and_cance
 }
 
 #[tokio::test]
-async fn cli_chat_falls_back_to_legacy_when_agent_card_missing_or_no_bcn_url() {
-    for (label, card_opt) in [
-        ("missing_card", None),
-        (
-            "non_bcn_card",
-            Some(json!({
-                "name": "direct-bot",
-                "version": "1.0",
-                "supportedInterfaces": [{
-                    "url": "https://direct-only.example.com/a2a",
-                    "protocolBinding": "HTTP+JSON",
-                    "protocolVersion": "1.0"
-                }]
-            })),
-        ),
-    ] {
-        let inner_delivery = Arc::new(RecordingDelivery::new(true));
-        let invoker = Arc::new(FakeA2aGrayInvoker::default());
-        let ingest: Arc<dyn ProviderEventIngestService> = Arc::new(NoopIngest);
-        let decorator = Arc::new(CliChatA2aGrayDeliveryDecorator::new(
-            inner_delivery.clone(),
-            invoker.clone(),
-            None,
-        ));
-        decorator.set_provider_event_ingest(&ingest);
-
-        let registry = Arc::new(MemoryRegistry::default());
-        registry
-            .insert("bot-source", "public", Some("owner-1"))
-            .await;
-        registry.insert("bot-target", "public", None).await;
-        let cards = Arc::new(MemoryCardRepo::default());
-        if let Some(card) = card_opt {
-            cards.insert("bot-target", card);
-        }
-        let cache = Arc::new(InMemoryCachePlugin::new());
-        let policy: Arc<dyn CliChatA2aGrayPolicyPort> = Arc::new(CacheCliChatA2aGrayPolicy::new(
-            &CliChatA2aGrayConfig {
-                mode: CliChatA2aGrayMode::All,
-                bot_uuids: vec![],
-                ..Default::default()
-            },
-            cache,
-            "bcs:",
-            "pre",
-        ));
-        let service = A2aChat::new(
-            decorator,
-            Arc::new(ChatRunStore::new()),
-            30_000,
-            registry,
-            friend_edge_store(vec![]).await,
-            "dev".to_string(),
-        )
-        .with_bot_authority_hook(Some(staff_authority_default()))
-        .with_cli_chat_a2a_gray(policy, Some(invoker.clone()), Some(cards));
-
-        let outcome = service
-            .chat(cli_chat_command("bot-target"))
-            .await
-            .unwrap_or_else(|e| panic!("{label}: fallback should succeed: {e}"));
-        assert_eq!(outcome.status, "running", "{label}");
-        assert!(invoker.dispatched.lock().unwrap().is_empty(), "{label}");
-        assert_eq!(inner_delivery.frames.read().await.len(), 1, "{label}");
-    }
+async fn cli_chat_uses_resolved_fallback_target() {
+    let delivery = Arc::new(RecordingDelivery::new(true));
+    let registry = Arc::new(MemoryRegistry::default());
+    registry.insert("bot-source", "public", Some("owner-1")).await;
+    registry.insert("bot-target", "public", None).await;
+    let service = A2aChat::new(delivery.clone(), Arc::new(ChatRunStore::new()), 30_000,
+        registry, friend_edge_store(vec![]).await, "dev".into())
+        .with_bot_authority_hook(Some(staff_authority_default()));
+    assert_eq!(service.chat(cli_chat_command("bot-target")).await.unwrap().status, "running");
+    assert_eq!(delivery.frames.read().await.len(), 1);
 }
 
 #[tokio::test]
@@ -336,18 +197,7 @@ async fn non_cli_client_never_hits_a2a_gray_and_auth_runs_before_gray() {
         .insert("bot-source", "public", Some("owner-1"))
         .await;
     registry.insert("bot-target", "private", None).await;
-    let cards = Arc::new(MemoryCardRepo::default());
-    cards.insert("bot-target", bcn_card());
-    let policy: Arc<dyn CliChatA2aGrayPolicyPort> = Arc::new(CacheCliChatA2aGrayPolicy::new(
-        &CliChatA2aGrayConfig {
-            mode: CliChatA2aGrayMode::All,
-            bot_uuids: vec![],
-            ..Default::default()
-        },
-        Arc::new(InMemoryCachePlugin::new()),
-        "bcs:",
-        "pre",
-    ));
+    registry.direct_targets.write().await.insert("bot-target".into(), support::FakeRegistryService::sdk_target("bot-target"));
     let service = A2aChat::new(
         decorator,
         Arc::new(ChatRunStore::new()),
@@ -357,7 +207,7 @@ async fn non_cli_client_never_hits_a2a_gray_and_auth_runs_before_gray() {
         "dev".to_string(),
     )
     .with_bot_authority_hook(Some(staff_authority_default()))
-    .with_cli_chat_a2a_gray(policy, Some(invoker.clone()), Some(cards));
+    .with_a2a_sdk_invoker(Some(invoker.clone()));
 
     // Unauthorized private bot (no friendship) MUST fail before A2A gray runs
     let err = service
@@ -382,18 +232,7 @@ async fn non_cli_client_never_hits_a2a_gray_and_auth_runs_before_gray() {
         .insert("bot-source", "public", Some("owner-1"))
         .await;
     pub_registry.insert("bot-target", "public", None).await;
-    let cards2 = Arc::new(MemoryCardRepo::default());
-    cards2.insert("bot-target", bcn_card());
-    let policy2: Arc<dyn CliChatA2aGrayPolicyPort> = Arc::new(CacheCliChatA2aGrayPolicy::new(
-        &CliChatA2aGrayConfig {
-            mode: CliChatA2aGrayMode::All,
-            bot_uuids: vec![],
-            ..Default::default()
-        },
-        Arc::new(InMemoryCachePlugin::new()),
-        "bcs:",
-        "pre",
-    ));
+    pub_registry.direct_targets.write().await.insert("bot-target".into(), support::FakeRegistryService::sdk_target("bot-target"));
     let pub_service = A2aChat::new(
         pub_decorator,
         Arc::new(ChatRunStore::new()),
@@ -403,7 +242,7 @@ async fn non_cli_client_never_hits_a2a_gray_and_auth_runs_before_gray() {
         "dev".to_string(),
     )
     .with_bot_authority_hook(Some(staff_authority_default()))
-    .with_cli_chat_a2a_gray(policy2, Some(pub_invoker.clone()), Some(cards2));
+    .with_a2a_sdk_invoker(Some(pub_invoker.clone()));
 
     let _ = pub_service.chat(chat_command("bot-target")).await.unwrap();
     assert!(pub_invoker.dispatched.lock().unwrap().is_empty());
@@ -530,7 +369,7 @@ impl DirectChatA2aGrayPort for StreamingFakeA2aGrayInvoker {
                     event: bcs_service_api::BotEventCommand {
                         bot_id: cmd.target_bot_id.clone(),
                         run_id: cmd.run_id.clone(),
-                        group_id: String::new(),
+                        group_id: cmd.group_id.clone(),
                         event_type: event_type.to_string(),
                         state,
                         event_payload: payload,
@@ -613,7 +452,6 @@ impl DirectChatA2aGrayPort for StreamingFakeA2aGrayInvoker {
         Ok(())
     }
 
-    async fn cancel(&self, _run_id: &str) {}
 }
 
 #[tokio::test]
@@ -647,18 +485,7 @@ async fn cli_chat_a2a_gray_non_queued_end_to_end_flows_through_message_flow_to_c
             Some(contexts.clone()),
         ));
 
-        let cards = Arc::new(MemoryCardRepo::default());
-        cards.insert("bot-observer", bcn_card());
-        let policy: Arc<dyn CliChatA2aGrayPolicyPort> = Arc::new(CacheCliChatA2aGrayPolicy::new(
-            &CliChatA2aGrayConfig {
-                mode: CliChatA2aGrayMode::Gray,
-                bot_uuids: vec!["bot-observer".into()],
-                ..Default::default()
-            },
-            Arc::new(InMemoryCachePlugin::new()),
-            "bcs:",
-            "pre",
-        ));
+        support.registry.set_scene_target("bot-observer", A2aGrayScene::DirectA2a, support::FakeRegistryService::sdk_target("bot-observer")).await;
 
         let run_store = Arc::new(ChatRunStore::new());
         let service = Arc::new(
@@ -673,7 +500,7 @@ async fn cli_chat_a2a_gray_non_queued_end_to_end_flows_through_message_flow_to_c
                 run_bridge.clone(),
             )
             .with_bot_run_context(contexts.clone())
-            .with_cli_chat_a2a_gray(policy, Some(invoker.clone()), Some(cards)),
+            .with_a2a_sdk_invoker(Some(invoker.clone())),
         );
         let flow = Arc::new(
             bcs_message_flow::BcsMessageFlow::new(
@@ -745,7 +572,7 @@ async fn cli_chat_a2a_gray_non_queued_end_to_end_flows_through_message_flow_to_c
 }
 
 #[tokio::test]
-async fn cli_chat_a2a_gray_queued_mode_dispatches_via_runtime_guards_drain_and_keeps_group_isolated()
+async fn cli_chat_a2a_gray_queued_mode_dispatches_via_runtime_and_guards_drain()
 {
     use bcs_domain::message_delivery::MessageDeliveryStatus;
     use bcs_message_flow::delivery_policy::LiveDeliveryPolicy;
@@ -796,18 +623,7 @@ async fn cli_chat_a2a_gray_queued_mode_dispatches_via_runtime_guards_drain_and_k
         Some(contexts.clone()),
     ));
 
-    let cards = Arc::new(MemoryCardRepo::default());
-    cards.insert("bot-observer", bcn_card());
-    let gray_policy: Arc<dyn CliChatA2aGrayPolicyPort> = Arc::new(CacheCliChatA2aGrayPolicy::new(
-        &CliChatA2aGrayConfig {
-            mode: CliChatA2aGrayMode::Gray,
-            bot_uuids: vec!["bot-observer".into()],
-            ..Default::default()
-        },
-        Arc::new(InMemoryCachePlugin::new()),
-        "bcs:",
-        "pre",
-    ));
+    support.registry.set_scene_target("bot-observer", A2aGrayScene::DirectA2a, support::FakeRegistryService::sdk_target("bot-observer")).await;
 
     let run_bridge = Arc::new(RunChannelFrontendBridge::default());
     let runs = Arc::new(bcs_chat_run_store::MemoryChatRunRepo::new());
@@ -824,7 +640,7 @@ async fn cli_chat_a2a_gray_queued_mode_dispatches_via_runtime_guards_drain_and_k
         )
         .with_bot_run_context(contexts.clone())
         .with_session_management(session_service.clone())
-        .with_cli_chat_a2a_gray(gray_policy, Some(invoker.clone()), Some(cards)),
+        .with_a2a_sdk_invoker(Some(invoker.clone())),
     );
     let mut flow = bcs_message_flow::BcsMessageFlow::new(
         support.group.clone(),
@@ -966,18 +782,13 @@ async fn cli_chat_a2a_gray_queued_mode_dispatches_via_runtime_guards_drain_and_k
         .unwrap()
         .remove(0);
     assert_eq!(row.state.status, MessageDeliveryStatus::Completed);
-    assert_eq!(
-        row.transport_context_json
-            .as_ref()
-            .and_then(|v| v.get("cli_chat_a2a_gray"))
-            .and_then(Value::as_bool),
-        Some(true)
-    );
+    assert_eq!(row.transport_context_json.as_ref().unwrap()["owner"], json!({
+        "kind": "a2a", "provider_id": "sdk-provider", "provider_bot_ref": "bot-observer"
+    }));
     assert_eq!(invoker.dispatched.lock().unwrap().as_slice(), ["queued-gray-1"]);
     assert!(inner_delivery.frames.read().await.is_empty());
 
-    // 4. Group chat isolation: decorator's standard BotDeliveryPort::is_available /
-    //    deliver go strictly to inner_delivery (WS offline -> false) and NEVER hit A2A gray.
+    // Ordinary WS targets keep their own availability.
     let ws_target = BotDeliveryTarget::WebSocket {
         bot_id: "bot-observer".into(),
     };

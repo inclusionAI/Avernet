@@ -22,6 +22,10 @@ impl BcsServer {
     ) -> crate::Result<Self> {
         use bcs_service_api::BotRegistryCoreService;
         crate::api_auth_wiring::required_api_auth(&config)?;
+        crate::config::validate_test_user_route(&config, crate::config_loader::Environment::resolve())?;
+        if config.a2a_test_user.is_some() && extensions.cli_chat_a2a_gray.is_none() {
+            return Err(crate::BcsError::InvalidConfig("A2A test user requires an SDK transport".into()));
+        }
         let card_changes = super::catalog_wiring::select_card_changes(&config, extensions.card_changes.clone())?;
         let GatewayPrincipalAuthResources {
             group_session_secret_access,
@@ -77,8 +81,16 @@ impl BcsServer {
         ));
         let control_plane_repo: Arc<dyn BotControlPlaneRepoPort> = bot_repo.clone();
         let bot_metrics_snapshot: Arc<dyn BotMetricsSnapshotPort> = bot_repo.clone();
+        let cli_chat_a2a_gray_policy: Arc<dyn bcs_service_api::CliChatA2aGrayPolicyPort> =
+            Arc::new(bcs_message_flow::CacheCliChatA2aGrayPolicy::new(
+                &config.cli_chat_a2a_gray,
+                cache_plugin.clone(),
+                &cache_key_prefix,
+                &crate::env::resolve_env(),
+            ));
         let bot_core_arc=super::a2a_wiring::build_bot_core(
             bot_repo.clone(),&provider_repos,db_plugin.clone(),db_flavor,&config,outbound_url_guard.clone(),
+            cli_chat_a2a_gray_policy.clone(), extensions.cli_chat_a2a_gray.clone(),
             card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>));
         let bot_registry: Arc<dyn BotRegistryCoreService> = bot_core_arc.clone();
 
@@ -333,13 +345,26 @@ impl BcsServer {
                 .with_caller_token_diagnostic_environment(&crate::env::resolve_env())
                 .with_chat_run_timeout_ms(config.provider_chat_run_timeout_ms),
         );
-        let a2a_transport = super::a2a_wiring::build_delivery(db_plugin.clone(), db_flavor,
-            provider_repos.provider_credentials.clone(), outbound_url_guard.clone(), &config)?;
         let provider_stream_gray_list = create_provider_stream_gray_list(&config);
         let raw_bot_delivery: Arc<dyn BotDeliveryPort> = Arc::new(
-            bcs_provider_http::BotTransportMux::new(ws_bot_delivery, provider_transport.clone()).with_a2a(a2a_transport.clone()),
+            bcs_provider_http::BotTransportMux::new(ws_bot_delivery, provider_transport.clone()),
         );
-        let bot_delivery = maybe_wrap_bot_delivery(&config, raw_bot_delivery);
+        let tracked_run_context = create_configured_run_context(
+            &config, infrastructure_plugins.cache_kind(), cache_plugin.clone(), cache_key_prefix.clone(),
+        )?;
+        let bot_run_context: Arc<dyn BotRunContextPort> = tracked_run_context.clone();
+        let (bot_delivery, cli_chat_a2a_gray_delivery) = match extensions.cli_chat_a2a_gray.clone() {
+            Some(invoker) => {
+                let decorator = Arc::new(bcs_message_flow::CliChatA2aGrayDeliveryDecorator::new(
+                    raw_bot_delivery,
+                    invoker,
+                    Some(bot_run_context.clone()),
+                ));
+                (decorator.clone() as Arc<dyn BotDeliveryPort>, Some(decorator))
+            }
+            None => (raw_bot_delivery, None),
+        };
+        let bot_delivery = maybe_wrap_bot_delivery(&config, bot_delivery);
         let bot_delivery: Arc<dyn BotDeliveryPort> =
             Arc::new(bcs_bot::application::CallerConfigurationDeliveryGate::new(
                 bot_delivery,
@@ -405,21 +430,6 @@ impl BcsServer {
                 session_repo as Arc<dyn GroupSessionMetricsSnapshotPort>,
                 message_repo,
             )
-        };
-        let tracked_run_context = create_configured_run_context(
-            &config, infrastructure_plugins.cache_kind(), cache_plugin.clone(), cache_key_prefix.clone(),
-        )?;
-        let bot_run_context: Arc<dyn BotRunContextPort> = tracked_run_context.clone();
-        let (bot_delivery, cli_chat_a2a_gray_delivery) = match extensions.cli_chat_a2a_gray.clone() {
-            Some(invoker) => {
-                let decorator = Arc::new(bcs_message_flow::CliChatA2aGrayDeliveryDecorator::new(
-                    bot_delivery,
-                    invoker,
-                    Some(bot_run_context.clone()),
-                ));
-                (decorator.clone() as Arc<dyn BotDeliveryPort>, Some(decorator))
-            }
-            None => (bot_delivery, None),
         };
         let session_file_service = build_session_files_service(
             &config,
@@ -541,13 +551,6 @@ impl BcsServer {
             run_channels: run_channels.clone(),
         });
         let metrics = crate::metrics::MetricsRuntime::install(&config)?;
-        let cli_chat_a2a_gray_policy: Arc<dyn bcs_service_api::CliChatA2aGrayPolicyPort> =
-            Arc::new(bcs_message_flow::CacheCliChatA2aGrayPolicy::new(
-                &config.cli_chat_a2a_gray,
-                cache_plugin.clone(),
-                &cache_key_prefix,
-                &crate::env::resolve_env(),
-            ));
         let cli_chat_a2a_gray_admin: Arc<dyn bcs_service_api::CliChatA2aGrayAdminService> =
             Arc::new(bcs_message_flow::CliChatA2aGrayAdmin::new(
                 cli_chat_a2a_gray_policy.clone(),
@@ -570,11 +573,7 @@ impl BcsServer {
             .with_run_lifecycle_hook(direct_chat_run_lifecycle_hook(metrics.as_ref()))
             .with_bot_run_context(bot_run_context.clone())
             .with_bot_authority_hook(Some(bot_authority.hook.clone()))
-            .with_cli_chat_a2a_gray(
-                cli_chat_a2a_gray_policy.clone(),
-                extensions.cli_chat_a2a_gray.clone(),
-                Some(a2a_cards),
-            ),
+            .with_a2a_sdk_invoker(extensions.cli_chat_a2a_gray.clone()),
         );
         let a2a_chat: Arc<dyn A2aChatService> = a2a_chat_impl.clone();
         let a2a_chat_runs: Arc<dyn A2aChatRunService> = a2a_chat_impl.clone();
@@ -624,7 +623,6 @@ impl BcsServer {
                 ),
             ) as std::sync::Arc<dyn bcs_service_api::port::CallerRelayRedeemerPort>
         });
-        let a2a_deliveries = wired_message_flow.managed_deliveries.clone().ok_or_else(|| crate::BcsError::InvalidConfig("A2A delivery budgets unavailable".into()))?;
         let message_flow: Arc<dyn MessageFlowService> = wired_message_flow;
         let speaking_leases = Some(lease_store);
         let mut delivery_startup_guard = crate::message_delivery_wiring::StartupGuard(Some(message_flow.clone()));
@@ -799,15 +797,13 @@ impl BcsServer {
 
         // Build services bundle
         let message_flow = maybe_wrap_message_flow(&config, message_flow);
-        let interactions = create_interaction_service_with_a2a(
+        let interactions = create_interaction_service(
             provider_transport.clone(),
             bot_connections.clone(),
             use_cases.interaction_authorization.clone(),
             frontend_delivery.clone(),
             config.async_chat_run_retention_ms,
-            Some(a2a_transport.clone()),
         );
-        super::a2a_wiring::bind_input(&a2a_transport,interactions.clone(),a2a_deliveries,bot_run_context.clone(),&config)?;
         interaction_terminal_observer.set_service(interactions.clone());
         let channel_repos = if channel_bridge_enabled(&config) {
             channel_repos_with_storage(&infrastructure_plugins).await?
@@ -858,7 +854,6 @@ impl BcsServer {
         if let Some(decorator) = &cli_chat_a2a_gray_delivery {
             decorator.set_provider_event_ingest(&provider_event_ingest);
         }
-        a2a_transport.set_ingest(provider_event_ingest.clone(), bot_run_context.clone())?;
         provider_transport.set_ingest(provider_event_ingest, bot_run_context.clone());
         let group_context_service = super::infrastructure_helpers::group_context_service(
             db_kind.clone(), db_plugin.clone(), sessions.clone(), session_repo.clone(),

@@ -1,19 +1,25 @@
-//! Human-only management endpoints for `bcs-cli chat` A2A gray `bot_uuid` list.
+//! Human-only management endpoints for direct and group A2A rollout lists.
 //!
-//! Global rollout `mode` (`disable` / `gray` / `all`) is read-only from static
+//! Per-scene rollout `mode` (`disable` / `gray` / `all`) is read-only from static
 //! configuration files. Only the gray `bot_uuid` allowlist is hot-updatable
 //! via the configured shared cache backend.
 
 use axum::{
     Json,
-    extract::State,
+    extract::{Path, State},
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
-use bcs_service_api::{CallerContext, HumanActor, ServiceError};
+use bcs_service_api::{A2aGrayScene, CallerContext, HumanActor, ServiceError};
 use serde::Deserialize;
 
 use crate::state::HttpAppState;
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PolicyPath {
+    scene: A2aGrayScene,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -97,6 +103,7 @@ fn map_error(error: ServiceError) -> Response {
 
 pub async fn get_policy(
     State(state): State<HttpAppState>,
+    Path(PolicyPath { scene }): Path<PolicyPath>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
@@ -111,7 +118,7 @@ pub async fn get_policy(
         )
             .into_response();
     };
-    match admin.get_policy(CallerContext::Human(human)).await {
+    match admin.get_policy(CallerContext::Human(human), scene).await {
         Ok(view) => Json(view).into_response(),
         Err(error) => map_error(error),
     }
@@ -119,6 +126,7 @@ pub async fn get_policy(
 
 pub async fn put_bots(
     State(state): State<HttpAppState>,
+    Path(PolicyPath { scene }): Path<PolicyPath>,
     headers: HeaderMap,
     uri: Uri,
     body: Result<Json<ReplaceGrayBotsRequest>, axum::extract::rejection::JsonRejection>,
@@ -127,6 +135,7 @@ pub async fn put_bots(
         Ok(human) => human,
         Err(status) => {
             tracing::warn!(
+                scene = scene.as_str(),
                 actor_id = "non_human_or_unauthenticated",
                 outcome = "authentication_denied",
                 status = status.as_u16(),
@@ -139,6 +148,7 @@ pub async fn put_bots(
         Ok(body) => body,
         Err(error) => {
             tracing::warn!(
+                scene = scene.as_str(),
                 actor_id = %human.actor_id,
                 outcome = "invalid_payload",
                 "cli_chat_a2a_gray bots update audited"
@@ -155,11 +165,12 @@ pub async fn put_bots(
     };
     let actor_id = human.actor_id.clone();
     match admin
-        .replace_gray_bots(CallerContext::Human(human), req.bot_uuids)
+        .replace_gray_bots(CallerContext::Human(human), scene, req.bot_uuids)
         .await
     {
         Ok(view) => {
             tracing::info!(
+                scene = scene.as_str(),
                 actor_id = %actor_id,
                 mode = view.mode.as_str(),
                 bot_count = view.bot_uuids.len(),
@@ -174,6 +185,7 @@ pub async fn put_bots(
 
 pub async fn delete_bots(
     State(state): State<HttpAppState>,
+    Path(PolicyPath { scene }): Path<PolicyPath>,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
@@ -181,6 +193,7 @@ pub async fn delete_bots(
         Ok(human) => human,
         Err(status) => {
             tracing::warn!(
+                scene = scene.as_str(),
                 actor_id = "non_human_or_unauthenticated",
                 outcome = "authentication_denied",
                 status = status.as_u16(),
@@ -198,11 +211,12 @@ pub async fn delete_bots(
     };
     let actor_id = human.actor_id.clone();
     match admin
-        .clear_gray_bots_override(CallerContext::Human(human))
+        .clear_gray_bots_override(CallerContext::Human(human), scene)
         .await
     {
         Ok(view) => {
             tracing::info!(
+                scene = scene.as_str(),
                 actor_id = %actor_id,
                 mode = view.mode.as_str(),
                 bot_count = view.bot_uuids.len(),

@@ -74,7 +74,7 @@ struct MockIo {
 }
 #[async_trait]
 impl ManagedDeliveryPreparationService for MockIo {
-    async fn is_available(&self, bot: &str) -> bool { !(self.offline && bot == "bot000") }
+    async fn is_available(&self, row: &PersistedMessageDelivery, _: Option<&BotDeliveryTarget>) -> bool { !(self.offline && row.target_bot_id == "bot000") }
     async fn prepare(&self, row: &PersistedMessageDelivery) -> ServiceResult<PreparedManagedDelivery> {
         Ok(PreparedManagedDelivery {
             command: BotDeliveryCommand {
@@ -86,7 +86,6 @@ impl ManagedDeliveryPreparationService for MockIo {
                 provider_bypass_headers: vec![],
             },
             transport_context_json: serde_json::json!({"version":1,"kind":"websocket"}),
-            cli_chat_a2a_gray: None,
         })
     }
     async fn before_send(&self, _: &PersistedMessageDelivery, _: &BotDeliveryCommand) -> ServiceResult<()> { Ok(()) }

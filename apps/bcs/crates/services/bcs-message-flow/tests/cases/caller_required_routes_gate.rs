@@ -47,7 +47,7 @@ impl BotDeliveryPort for RecordingIo {
 
 #[async_trait]
 impl ManagedDeliveryPreparationService for RecordingIo {
-    async fn is_available(&self, _bot_id: &str) -> bool {
+    async fn is_available(&self, _: &PersistedMessageDelivery, _: Option<&BotDeliveryTarget>) -> bool {
         true
     }
     async fn before_send(
@@ -76,7 +76,6 @@ impl ManagedDeliveryPreparationService for RecordingIo {
                 provider_bypass_headers: Vec::new(),
             },
             transport_context_json: serde_json::json!({"provider_route_headers": []}),
-            cli_chat_a2a_gray: None,
         })
     }
     async fn prepare_abort(

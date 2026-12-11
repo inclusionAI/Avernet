@@ -104,7 +104,7 @@ struct ReplyMock {
 
 #[async_trait]
 impl ManagedDeliveryPreparationService for ReplyMock {
-    async fn is_available(&self, bot: &str) -> bool { ManagedDeliveryPreparationService::is_available(&self.base, bot).await }
+    async fn is_available(&self, row: &PersistedMessageDelivery, target: Option<&BotDeliveryTarget>) -> bool { ManagedDeliveryPreparationService::is_available(&self.base, row, target).await }
     async fn prepare(&self, row: &PersistedMessageDelivery) -> ServiceResult<PreparedManagedDelivery> {
         // Keep input preparation identical to the original worker baseline.
         self.base.prepare(row).await

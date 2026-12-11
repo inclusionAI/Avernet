@@ -153,10 +153,10 @@ impl DeliveryRuntime {
     async fn get(&self, id: &str) -> Result<Option<PersistedMessageDelivery>, ManagedDeliveryError> {
         Ok(self.service.lookup(DeliveryLookup::Id(id.into())).await?.into_iter().next())
     }
-    async fn bot_available(&self, bot_id: &str) -> bool {
+    async fn delivery_available(&self, row: &PersistedMessageDelivery, target: Option<&bcs_domain::BotDeliveryTarget>) -> bool {
         tokio::time::timeout(
             self.config.io_timeout,
-            self.preparation.is_available(bot_id),
+            self.preparation.is_available(row, target),
         )
         .await
         .unwrap_or(false)
@@ -461,40 +461,10 @@ impl DeliveryRuntime {
                         // (e.g. as an Expire action) over healthy sessions.
                         entries.retain(|entry| !isolation.blocked(&entry.delivery_id));
                         if entries.is_empty() { continue; }
-                        let rate_ready = epoch.elapsed().as_millis() as u64 >= last_send.get(&bot).copied().unwrap_or(0).saturating_add(policy.min_send_interval_ms);
-                        let transport_ready = !paused && active < policy.max_running && rate_ready;
-                        let mut online = if transport_ready { self.bot_available(&bot).await } else { true };
-                        if transport_ready
-                            && !online
-                            && tokio::time::timeout(
-                                self.config.io_timeout,
-                                self.preparation.can_deliver_cli_chat_a2a_gray(&bot),
-                            )
-                            .await
-                            .unwrap_or(false)
-                        {
-                            let mut gray_entries = Vec::new();
-                            for entry in &entries {
-                                if let Some(row) = row_get!(&entry.delivery_id) {
-                                    let is_cli_direct = row.flow_kind
-                                        == bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a
-                                        && row
-                                            .semantic_projection_json
-                                            .get("client")
-                                            .and_then(serde_json::Value::as_str)
-                                            .is_some_and(|client| client.starts_with("bcs-cli"));
-                                    if is_cli_direct {
-                                        gray_entries.push(entry.clone());
-                                    }
-                                }
-                            }
-                            if !gray_entries.is_empty() {
-                                entries = gray_entries;
-                                online = true;
-                            }
-                        }
+                        // Pick one eligible lane before reading its persisted scene. Readiness is
+                        // per delivery: direct and group work for one Bot can use different targets.
                         let selected = match MessageDeliveryCore.select(DeliveryScheduleSnapshot {
-                            entries: &entries, max_running: policy.max_running.saturating_sub(active).max(1), bot_online: online,
+                            entries: &entries, max_running: policy.max_running.saturating_sub(active).max(1), bot_online: true,
                             paused, now_ms: now_ms(), monotonic_now_ms: epoch.elapsed().as_millis() as u64,
                             next_send_tick_ms: last_send.get(&bot).copied().unwrap_or(0).saturating_add(policy.min_send_interval_ms), after_session_id: None,
                             preparing_delivery_ids: &preparing,
@@ -513,32 +483,6 @@ impl DeliveryRuntime {
                             storage!(self.service.update_wait_reasons(entries.iter().map(|d| (d.delivery_id.clone(), bcs_domain::message_delivery::DeliveryWaitReason::BotCapacity)).collect(), now_ms()));
                             continue;
                         }
-                        if selected.action.is_none()
-                            && transport_ready
-                            && !online
-                            && epoch.elapsed() >= self.config.startup_recovery_grace
-                        {
-                            let offline_ids: BTreeSet<_> = selected.waiting.iter()
-                                .filter(|(_, reason)| *reason == bcs_domain::message_delivery::DeliveryWaitReason::BotOffline)
-                                .map(|(id, _)| id.clone())
-                                .collect();
-                            let waiting: Vec<_> = selected.waiting.iter()
-                                .filter(|(id, _)| !offline_ids.contains(id))
-                                .cloned()
-                                .collect();
-                            storage!(self.service.update_wait_reasons(waiting.clone(), now_ms()));
-                            for delivery_id in offline_ids {
-                                let Some(row) = row_get!(&delivery_id) else { continue; };
-                                tracing::warn!(
-                                    delivery_id = %row.delivery_id,
-                                    bot_id = %row.target_bot_id,
-                                    startup_recovery_grace_ms = self.config.startup_recovery_grace.as_millis() as u64,
-                                    "delivery target remained offline after startup recovery grace; marking failed"
-                                );
-                                row_transition!(event(&row, Event::PreparationFailed));
-                            }
-                            continue;
-                        }
                         storage!(self.service.update_wait_reasons(selected.waiting.clone(), now_ms()));
                         match selected.action {
                             Some(DeliveryScheduleAction::Expire { delivery_id, .. }) => {
@@ -547,6 +491,20 @@ impl DeliveryRuntime {
                             Some(DeliveryScheduleAction::Prepare { delivery_id, .. }) => {
                                 if isolation.blocked(&delivery_id) { continue; }
                                 let Some(row) = row_get!(&delivery_id) else { continue; };
+                                // Group preparation reconstructs attachments from both the carrier and bound
+                                // history. Its actual target is the first authoritative readiness check.
+                                let prepare_first = row.flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::Group
+                                    && row.semantic_projection_json.get("caller_required").is_none();
+                                if !prepare_first && !self.delivery_available(&row, None).await {
+                                    // Rotate past an offline lane so another scene on the same Bot can run.
+                                    cursors.insert(bot.clone(), row.session_id.clone());
+                                    if epoch.elapsed() >= self.config.startup_recovery_grace {
+                                        row_transition!(event(&row, Event::PreparationFailed));
+                                    } else {
+                                        storage!(self.service.update_wait_reasons(vec![(delivery_id.clone(), bcs_domain::message_delivery::DeliveryWaitReason::BotOffline)], now_ms()));
+                                    }
+                                    continue;
+                                }
                                 // Caller anti-downgrade guard (spec §7.5.1): the
                                 // key's presence alone decides for the ordinary
                                 // path — anomalous false/null reject too. With
@@ -645,6 +603,11 @@ impl DeliveryRuntime {
                             if row.state.state_version != prepared_row.state.state_version || row.state.status != Status::Queued { continue; }
                             let mut prepared = match result {
                                 Ok(prepared) => prepared,
+                                Err(bcs_service_api::ServiceError::BotNotConnected(_)) if epoch.elapsed() < self.config.startup_recovery_grace => {
+                                    cursors.insert(row.target_bot_id.clone(), row.session_id.clone());
+                                    storage!(self.service.update_wait_reasons(vec![(row.delivery_id.clone(), bcs_domain::message_delivery::DeliveryWaitReason::BotOffline)], now_ms()));
+                                    continue;
+                                }
                                 Err(_) => { row_transition!(event(row, Event::PreparationFailed)); continue; }
                             };
                             let bot = &row.target_bot_id;
@@ -656,13 +619,7 @@ impl DeliveryRuntime {
                             let excluded = entries.iter().filter(|e| e.delivery_id != row.delivery_id).map(|e| e.delivery_id.clone()).collect();
                             let rate_ready = epoch.elapsed().as_millis() as u64 >= last_send.get(bot).copied().unwrap_or(0).saturating_add(policy.min_send_interval_ms);
                             let transport_ready = !paused && rate_ready;
-                            let online = if prepared.cli_chat_a2a_gray.is_some() {
-                                true
-                            } else if transport_ready {
-                                self.bot_available(bot).await
-                            } else {
-                                true
-                            };
+                            let online = !transport_ready || self.delivery_available(row, Some(&prepared.command.target)).await;
                             let selected = match MessageDeliveryCore.select(DeliveryScheduleSnapshot {
                                 entries: &entries, max_running: policy.max_running, bot_online: online,
                                 paused, now_ms: now_ms(), monotonic_now_ms: epoch.elapsed().as_millis() as u64,
@@ -681,22 +638,17 @@ impl DeliveryRuntime {
                                 row_transition!(event(row, Event::QueueExpired));
                                 continue;
                             }
-                            if selected.action.is_none()
-                                && transport_ready
-                                && !online
-                                && epoch.elapsed() >= self.config.startup_recovery_grace
-                            {
-                                tracing::warn!(
-                                    delivery_id = %row.delivery_id,
-                                    bot_id = %row.target_bot_id,
-                                    startup_recovery_grace_ms = self.config.startup_recovery_grace.as_millis() as u64,
-                                    "prepared delivery target disconnected after startup recovery grace; marking failed"
-                                );
-                                row_transition!(event(row, Event::PreparationFailed));
+                            if selected.action.is_none() && transport_ready && !online {
+                                cursors.insert(bot.clone(), row.session_id.clone());
+                                if epoch.elapsed() >= self.config.startup_recovery_grace {
+                                    row_transition!(event(row, Event::PreparationFailed));
+                                } else {
+                                    storage!(self.service.update_wait_reasons(selected.waiting.clone(), now_ms()));
+                                }
                                 continue;
                             }
                             if !matches!(selected.action, Some(DeliveryScheduleAction::Prepare { ref delivery_id, .. }) if delivery_id == &row.delivery_id) { continue; }
-                            if !tokio::time::timeout(self.config.io_timeout, self.preparation.still_valid(&prepared)).await.unwrap_or(false) { continue; }
+                            if !tokio::time::timeout(self.config.io_timeout, self.preparation.still_valid(row, &prepared)).await.unwrap_or(false) { continue; }
                             if prepared.command.target_bot_id() != bot || prepared.command.run_id.as_str() != row.run_id.as_deref().unwrap_or("")
                                 || prepared.transport_context_json.get("provider_route_headers").cloned().unwrap_or_else(|| serde_json::json!([]))
                                     != serde_json::json!(prepared.command.provider_bypass_headers) {
@@ -772,14 +724,12 @@ impl DeliveryRuntime {
                             let timeout = self.config.io_timeout;
                             let connection_id = started.transport_context_json.as_ref()
                                 .and_then(|v| v.get("connection_id")).and_then(|v| v.as_str()).map(str::to_owned);
-                            let cli_chat_a2a_gray = prepared.cli_chat_a2a_gray;
                             work.spawn(async move {
                                 // A panic is an unknown outcome (None): never resent.
                                 let result = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(tokio::time::timeout(timeout, async {
-                                    match (cli_chat_a2a_gray, connection_id) {
-                                        (Some(gray), _) => io.deliver_cli_chat_a2a_gray(gray).await,
-                                        (None, Some(id)) => io.deliver_on_connection(prepared.command, &id).await,
-                                        (None, None) => io.deliver(prepared.command).await,
+                                    match connection_id {
+                                        Some(id) => io.deliver_on_connection(prepared.command, &id).await,
+                                        None => io.deliver(prepared.command).await,
                                     }
                                 }))).await.ok().and_then(Result::ok);
                                 WorkResult::Sent(started.delivery_id, request_id, result)

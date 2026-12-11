@@ -36,7 +36,8 @@ impl BotRunTransportOwner {
             bcs_domain::BotDeliveryTarget::WebSocket { .. } => Self::WebSocket,
             bcs_domain::BotDeliveryTarget::HttpProvider { provider_id, provider_bot_ref, .. } =>
                 Self::HttpProvider { provider_id: provider_id.clone(), provider_bot_ref: provider_bot_ref.clone() },
-            bcs_domain::BotDeliveryTarget::A2a { provider_id, provider_bot_ref, .. } =>
+            bcs_domain::BotDeliveryTarget::A2a { provider_id, provider_bot_ref, .. } |
+            bcs_domain::BotDeliveryTarget::A2aSdk { provider_id, provider_bot_ref, .. } =>
                 Self::A2a { provider_id: provider_id.clone(), provider_bot_ref: provider_bot_ref.clone() },
         }
     }

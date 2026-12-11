@@ -413,6 +413,7 @@ fn parse_response_mode(value: &str) -> ChatResponseMode {
 fn completion_policy_str(policy: ChatRunCompletionPolicy) -> &'static str {
     match policy {
         ChatRunCompletionPolicy::WaitForFinal => "wait_for_final",
+        ChatRunCompletionPolicy::WaitForSdkFinal => "wait_for_sdk_final",
         ChatRunCompletionPolicy::DetachDeliveryAck => "detach_delivery_ack",
     }
 }
@@ -420,6 +421,7 @@ fn completion_policy_str(policy: ChatRunCompletionPolicy) -> &'static str {
 fn parse_completion_policy(value: &str) -> ChatRunCompletionPolicy {
     match value {
         "detach_delivery_ack" => ChatRunCompletionPolicy::DetachDeliveryAck,
+        "wait_for_sdk_final" => ChatRunCompletionPolicy::WaitForSdkFinal,
         _ => ChatRunCompletionPolicy::WaitForFinal,
     }
 }

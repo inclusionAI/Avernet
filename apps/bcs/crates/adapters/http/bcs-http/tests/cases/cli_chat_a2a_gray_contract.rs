@@ -1,99 +1,38 @@
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
+use bcs_cache_local::InMemoryCachePlugin;
 use bcs_config_api::{
-    CliChatA2aGrayBotsSource, CliChatA2aGrayMode, CliChatA2aGrayPolicyView,
-    normalize_gray_bot_uuids,
+    A2aGrayScene, CliChatA2aGrayBotsSource, CliChatA2aGrayConfig, CliChatA2aGrayMode,
+    CliChatA2aGrayPolicyView, CliChatA2aGraySceneConfig,
 };
 use bcs_http::{
     router::build_router,
     service_key::{ApiKeyEntry, ApiKeyRegistry, sha256_hex},
     state::HttpAppState,
 };
-use bcs_service_api::{CliChatA2aGrayPolicyPort, ServiceResult};
-use bcs_message_flow::CliChatA2aGrayAdmin;
+use bcs_service_api::CliChatA2aGrayPolicyPort;
+use bcs_message_flow::{CacheCliChatA2aGrayPolicy, CliChatA2aGrayAdmin};
 use bcs_services_container::Services;
 use tower::ServiceExt;
 
-struct FakeGrayPolicy {
-    mode: CliChatA2aGrayMode,
-    defaults: Vec<String>,
-    override_state: Mutex<Option<(Vec<String>, String, i64)>>,
-}
-
-impl FakeGrayPolicy {
-    fn new(mode: CliChatA2aGrayMode, defaults: Vec<String>) -> Self {
-        Self {
-            mode,
-            defaults: normalize_gray_bot_uuids(defaults),
-            override_state: Mutex::new(None),
-        }
-    }
-
-    fn current_view(&self) -> CliChatA2aGrayPolicyView {
-        let guard = self.override_state.lock().unwrap();
-        match guard.as_ref() {
-            Some((bots, by, at)) => CliChatA2aGrayPolicyView {
-                mode: self.mode,
-                bot_uuids: bots.clone(),
-                source: CliChatA2aGrayBotsSource::Cache,
-                updated_by: Some(by.clone()),
-                updated_at_ms: Some(*at),
+fn test_policy() -> Arc<CacheCliChatA2aGrayPolicy> {
+    Arc::new(CacheCliChatA2aGrayPolicy::new(
+        &CliChatA2aGrayConfig {
+            mode: CliChatA2aGrayMode::Gray,
+            bot_uuids: vec!["bot-default".into()],
+            group: CliChatA2aGraySceneConfig {
+                mode: CliChatA2aGrayMode::All,
+                bot_uuids: vec!["group-default".into()],
             },
-            None => CliChatA2aGrayPolicyView {
-                mode: self.mode,
-                bot_uuids: self.defaults.clone(),
-                source: CliChatA2aGrayBotsSource::Config,
-                updated_by: None,
-                updated_at_ms: None,
-            },
-        }
-    }
-}
-
-#[async_trait]
-impl CliChatA2aGrayPolicyPort for FakeGrayPolicy {
-    fn mode(&self) -> CliChatA2aGrayMode {
-        self.mode
-    }
-
-    async fn matches_bot(&self, target_bot_id: &str) -> bool {
-        match self.mode {
-            CliChatA2aGrayMode::Disable => false,
-            CliChatA2aGrayMode::All => true,
-            CliChatA2aGrayMode::Gray => self
-                .current_view()
-                .bot_uuids
-                .iter()
-                .any(|id| id == target_bot_id),
-        }
-    }
-
-    async fn get_policy(&self) -> ServiceResult<CliChatA2aGrayPolicyView> {
-        Ok(self.current_view())
-    }
-
-    async fn replace_gray_bots(
-        &self,
-        bot_uuids: Vec<String>,
-        updated_by: String,
-    ) -> ServiceResult<CliChatA2aGrayPolicyView> {
-        let normalized = normalize_gray_bot_uuids(bot_uuids);
-        *self.override_state.lock().unwrap() = Some((normalized, updated_by, 12345));
-        Ok(self.current_view())
-    }
-
-    async fn clear_gray_bots_override(
-        &self,
-        _cleared_by: String,
-    ) -> ServiceResult<CliChatA2aGrayPolicyView> {
-        *self.override_state.lock().unwrap() = None;
-        Ok(self.current_view())
-    }
+            ..Default::default()
+        },
+        Arc::new(InMemoryCachePlugin::new()), "test:", "local",
+    ))
 }
 
 struct ContractAuth;
@@ -132,7 +71,7 @@ impl bcs_auth_api::AuthPlugin for ContractAuth {
     }
 }
 
-fn router_with_policy(policy: Arc<FakeGrayPolicy>) -> axum::Router {
+fn router_with_policy(policy: Arc<CacheCliChatA2aGrayPolicy>) -> axum::Router {
     let admin: Arc<dyn bcs_service_api::CliChatA2aGrayAdminService> =
         Arc::new(CliChatA2aGrayAdmin::new(policy, ["operator".to_owned()].into()));
     build_router(
@@ -153,11 +92,26 @@ fn router_with_policy(policy: Arc<FakeGrayPolicy>) -> axum::Router {
 }
 
 #[tokio::test]
+async fn invalid_scene_cannot_modify_the_legacy_direct_policy() {
+    let policy = test_policy();
+    let before = policy.get_policy(A2aGrayScene::DirectA2a).await.unwrap();
+    for method in ["PUT", "DELETE"] {
+        let resp = router_with_policy(policy.clone()).oneshot(
+            Request::builder()
+                .method(method)
+                .uri("/admin/cli-chat-a2a-gray/unknown/bots")
+                .header("Cookie", "session=human-ok")
+                .header("Content-Type", "application/json")
+                .body(Body::from(r#"{"bot_uuids":[]}"#)).unwrap(),
+        ).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(policy.get_policy(A2aGrayScene::DirectA2a).await.unwrap(), before);
+    }
+}
+
+#[tokio::test]
 async fn admin_endpoints_enforce_human_auth_and_update_only_gray_bots() {
-    let policy = Arc::new(FakeGrayPolicy::new(
-        CliChatA2aGrayMode::Gray,
-        vec!["bot-default".into()],
-    ));
+    let policy = test_policy();
 
     // Only the authenticated Human identity is relevant to these routes.
     for (headers, expected) in [
@@ -247,6 +201,18 @@ async fn admin_endpoints_enforce_human_auth_and_update_only_gray_bots() {
     assert_eq!(updated.bot_uuids, vec!["bot-1", "bot-2"]);
     assert_eq!(updated.updated_by.as_deref(), Some("human_operator"));
 
+    let explicit = router_with_policy(policy.clone()).oneshot(
+        Request::builder()
+            .uri("/admin/cli-chat-a2a-gray/direct_a2a/policy")
+            .header("Cookie", "session=viewer")
+            .body(Body::empty()).unwrap(),
+    ).await.unwrap();
+    assert_eq!(explicit.status(), StatusCode::OK);
+    let explicit_view: CliChatA2aGrayPolicyView = serde_json::from_slice(
+        &to_bytes(explicit.into_body(), 10240).await.unwrap(),
+    ).unwrap();
+    assert_eq!(explicit_view, updated);
+
     for method in ["PUT", "DELETE"] {
         let resp = router_with_policy(policy.clone())
             .oneshot(
@@ -261,7 +227,7 @@ async fn admin_endpoints_enforce_human_auth_and_update_only_gray_bots() {
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{method}");
-        assert_eq!(policy.current_view(), updated);
+        assert_eq!(policy.get_policy(A2aGrayScene::DirectA2a).await.unwrap(), updated);
     }
 
     // DELETE clears cache override and reverts to config default
@@ -281,4 +247,41 @@ async fn admin_endpoints_enforce_human_auth_and_update_only_gray_bots() {
         serde_json::from_slice(&to_bytes(resp.into_body(), 10240).await.unwrap()).unwrap();
     assert_eq!(reverted.source, CliChatA2aGrayBotsSource::Config);
     assert_eq!(reverted.bot_uuids, vec!["bot-default"]);
+}
+
+#[tokio::test]
+async fn group_admin_requests_use_the_group_policy_and_operator_allowlist() {
+    let policy = test_policy();
+    let app = router_with_policy(policy.clone());
+    let direct = policy.get_policy(A2aGrayScene::DirectA2a).await.unwrap();
+    for (method, route, cookie, expected) in [
+        ("GET", "policy", "session=viewer", StatusCode::OK),
+        ("PUT", "bots", "session=viewer", StatusCode::FORBIDDEN),
+        ("PUT", "bots", "session=human-ok", StatusCode::OK),
+        ("DELETE", "bots", "session=viewer", StatusCode::FORBIDDEN),
+        ("DELETE", "bots", "session=human-ok", StatusCode::OK),
+    ] {
+        let resp = app.clone().oneshot(
+            Request::builder().method(method)
+                .uri(format!("/admin/cli-chat-a2a-gray/group/{route}"))
+                .header("Cookie", cookie)
+                .header("Content-Type", "application/json")
+                .body(Body::from(r#"{"bot_uuids":["group-hot"]}"#)).unwrap(),
+        ).await.unwrap();
+        assert_eq!(resp.status(), expected, "{method} {cookie}");
+        assert_eq!(policy.get_policy(A2aGrayScene::DirectA2a).await.unwrap(), direct);
+        if expected == StatusCode::OK {
+            let view: CliChatA2aGrayPolicyView = serde_json::from_slice(
+                &to_bytes(resp.into_body(), 10240).await.unwrap(),
+            ).unwrap();
+            assert_eq!(view.mode, CliChatA2aGrayMode::All);
+            if method == "PUT" {
+                assert_eq!(view.bot_uuids, ["group-hot"]);
+                assert_eq!(view.updated_by.as_deref(), Some("human_operator"));
+            } else {
+                assert_eq!(view.bot_uuids, ["group-default"]);
+                assert_eq!(view.source, CliChatA2aGrayBotsSource::Config);
+            }
+        }
+    }
 }

@@ -130,19 +130,6 @@ pub trait BotDeliveryPort: Send + Sync {
         })
     }
 
-    /// Deliver a `bcs-cli chat` request that matched the A2A gray rollout policy.
-    ///
-    /// Group chats, system messages, tasks, and non-gray direct chats NEVER call
-    /// this method and continue using [`Self::deliver`].
-    async fn deliver_cli_chat_a2a_gray(
-        &self,
-        cmd: crate::port::DirectChatA2aGrayDelivery,
-    ) -> ServiceResult<BotDeliveryResult> {
-        Err(ServiceError::InvalidOperation {
-            message: "cli chat A2A gray delivery is not supported by this transport".to_string(),
-            request_id: Some(cmd.run_id),
-        })
-    }
 }
 
 #[derive(Debug, Clone)]

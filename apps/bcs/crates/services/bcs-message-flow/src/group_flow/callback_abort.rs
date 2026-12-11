@@ -372,7 +372,10 @@ pub async fn handle_chat_abort(
             .iter()
             .map(|context| context.transport_owner.clone())
             .collect();
-        let current_target = flow.registry.resolve_abort_target(&cmd.bot_id).await;
+        let current_target = match owners.iter().next() {
+            Some(owner) => flow.registry.resolve_abort_target_for_owner(&cmd.bot_id, owner).await,
+            None => Err(ServiceError::InvalidOperation { message: "missing run transport owner".into(), request_id: cmd.run_id.clone() }),
+        };
         let delivery = match (provider_headers_match, owners.len(), current_target) {
             (false, _, _) => Err(ServiceError::InvalidOperation {
                 message: "active Provider runs have conflicting routing headers".to_string(),
@@ -384,7 +387,7 @@ pub async fn handle_chat_abort(
                     &target,
                 ) =>
             {
-                let a2a_run = if matches!(&target, BotDeliveryTarget::A2a { .. }) {
+                let a2a_run = if matches!(&target, BotDeliveryTarget::A2a { .. } | BotDeliveryTarget::A2aSdk { .. }) {
                     if provider_runs.len() != 1 {
                         return Err(ServiceError::InvalidOperation {
                             message: "A2A cancellation requires one unambiguous active Run".into(), request_id: cmd.run_id.clone() });

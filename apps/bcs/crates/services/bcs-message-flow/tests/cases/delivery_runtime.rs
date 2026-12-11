@@ -44,7 +44,7 @@ struct AvailabilityPreparation {
 
 #[async_trait]
 impl ManagedDeliveryPreparationService for AvailabilityPreparation {
-    async fn is_available(&self, _: &str) -> bool {
+    async fn is_available(&self, _: &PersistedMessageDelivery, _: Option<&BotDeliveryTarget>) -> bool {
         self.available.load(std::sync::atomic::Ordering::SeqCst)
     }
 
@@ -77,7 +77,7 @@ impl ManagedDeliveryPreparationService for AvailabilityPreparation {
 
 #[async_trait]
 impl ManagedDeliveryPreparationService for RecordingIo {
-    async fn is_available(&self, _: &str) -> bool {
+    async fn is_available(&self, _: &PersistedMessageDelivery, _: Option<&BotDeliveryTarget>) -> bool {
         true
     }
     async fn prepare(
@@ -100,7 +100,6 @@ impl ManagedDeliveryPreparationService for RecordingIo {
                 provider_bypass_headers: Vec::new(),
             },
             transport_context_json: serde_json::json!({"version":1, "kind":"websocket", "policy_version":0}),
-            cli_chat_a2a_gray: None,
         })
     }
     async fn before_send(

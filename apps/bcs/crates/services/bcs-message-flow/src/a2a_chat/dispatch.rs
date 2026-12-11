@@ -68,37 +68,16 @@ impl A2aChat {
             return self.admit_direct(&cmd, &from_bot_id, &run_id, &session_key, expires_at_ms).await;
         }
         self.guard_legacy(&cmd.target_bot_id, &session_key).await?;
-        let is_bcs_cli = cmd
-            .client
-            .as_deref()
-            .is_some_and(|client| client.starts_with("bcs-cli"));
-        if is_bcs_cli && cmd.a2a_test_user.is_none() {
-            if let Some(target) = self
-                .try_prepare_cli_chat_a2a_gray(&cmd.target_bot_id, &run_id)
-                .await
-            {
-                return self
-                    .dispatch_cli_chat_a2a_gray(
-                        &cmd,
-                        &from_bot_id,
-                        run_id,
-                        session_key,
-                        now_ms,
-                        expires_at_ms,
-                        timeout_ms,
-                        client_kind,
-                        target,
-                    )
-                    .await;
+        let delivery_target = bcs_observability::observe_result("chat.delivery.resolve", async {
+            match &cmd.a2a_test_user {
+                Some(selection) => self.registry.resolve_test_user_target(&cmd.target_bot_id, selection).await,
+                None => self.registry.resolve_delivery_target_for_scene(&cmd.target_bot_id, direct_scene(cmd.client.as_deref())).await,
             }
+        }).await?;
+        if cmd.a2a_test_user.is_some() && !matches!(&delivery_target, BotDeliveryTarget::A2aSdk { bearer, .. } if bearer.expose_secret().is_empty()) {
+            return Err(ServiceError::Forbidden("A2A test user destination is outside its configured scope".into()));
         }
-        let delivery_target = bcs_observability::observe_result("chat.delivery.resolve", self
-            .registry
-            .resolve_delivery_target(&cmd.target_bot_id)).await?;
-        if cmd.a2a_test_user.is_some() && !matches!(delivery_target, BotDeliveryTarget::A2a { .. }) {
-            return Err(ServiceError::Forbidden("A2A test user requires an A2A target".into()));
-        }
-        let target_is_gateway = delivery_target.is_gateway();
+        let sdk = matches!(delivery_target, BotDeliveryTarget::A2aSdk { .. });
         if !bcs_observability::observe_value("chat.delivery.available", self.bot_delivery.is_available(&delivery_target)).await {
             self.emit_run_lifecycle(
                 DirectChatRunEvent::Failed,
@@ -112,10 +91,12 @@ impl A2aChat {
 
         let submit_on_provider_ack =
             cmd.async_mode
-                && target_is_gateway
+                && delivery_target.is_gateway() && !sdk
                 && is_detached_wait_mode(cmd.caller_wait_mode.as_deref());
         let completion_policy = if submit_on_provider_ack {
             ChatRunCompletionPolicy::DetachDeliveryAck
+        } else if sdk {
+            ChatRunCompletionPolicy::WaitForSdkFinal
         } else {
             ChatRunCompletionPolicy::WaitForFinal
         };
@@ -131,6 +112,7 @@ impl A2aChat {
             &cmd.message,
             &cmd.tags,
             cmd.caller_wait_mode.as_deref(),
+            if sdk { timeout_ms } else { A2A_DOWNSTREAM_EXECUTION_TIMEOUT_MS },
         )?;
         // Audit snapshot of the request actually sent to the target bot: the
         // whole `chat.send` frame serialized as {"method","params"}. Written
@@ -179,6 +161,9 @@ impl A2aChat {
         self.run_outbound_interceptors(&cmd, &from_bot_id, &run_id, client_kind)
             .await?;
 
+        if sdk && selected_queue_mode.is_none() {
+            self.register_bot_run_context(&run_id, &cmd.target_bot_id, &session_key, timeout_ms).await;
+        }
         let delivery = match bcs_observability::observe_result("chat.delivery.send", self
             .bot_delivery
             .deliver(BotDeliveryCommand {
@@ -262,248 +247,6 @@ impl A2aChat {
                 "started"
             }
             .to_string(),
-            response: None,
-        })
-    }
-
-    pub(crate) async fn can_deliver_cli_chat_a2a_gray(&self, target_bot_id: &str) -> bool {
-        let Some(policy) = &self.cli_chat_a2a_gray_policy else {
-            return false;
-        };
-        if !policy.matches_bot(target_bot_id).await {
-            return false;
-        }
-        let (Some(invoker), Some(cards)) =
-            (self.cli_chat_a2a_gray_invoker.as_ref(), self.a2a_cards.as_ref())
-        else {
-            return false;
-        };
-        let Ok(Some(record)) = cards.get(target_bot_id).await else {
-            return false;
-        };
-        let Ok(card_json) = serde_json::to_string(&record.agent_card) else {
-            return false;
-        };
-        invoker.prepare_target(&card_json).is_ok()
-    }
-
-    pub(crate) async fn try_prepare_cli_chat_a2a_gray(
-        &self,
-        target_bot_id: &str,
-        run_id: &str,
-    ) -> Option<DirectChatA2aGrayTarget> {
-        let policy = self.cli_chat_a2a_gray_policy.as_ref()?;
-        if !policy.matches_bot(target_bot_id).await {
-            return None;
-        }
-        let Some(invoker) = self.cli_chat_a2a_gray_invoker.as_ref() else {
-            tracing::warn!(
-                target_bot_id = %target_bot_id,
-                run_id = %run_id,
-                mode = policy.mode().as_str(),
-                "bcs-cli chat A2A gray fallback: A2A gray invoker is not configured"
-            );
-            return None;
-        };
-        let Some(cards) = self.a2a_cards.as_ref() else {
-            tracing::warn!(
-                target_bot_id = %target_bot_id,
-                run_id = %run_id,
-                mode = policy.mode().as_str(),
-                "bcs-cli chat A2A gray fallback: AgentCard repository is not configured"
-            );
-            return None;
-        };
-        let record = match cards.get(target_bot_id).await {
-            Ok(Some(record)) => record,
-            Ok(None) => {
-                tracing::warn!(
-                    target_bot_id = %target_bot_id,
-                    run_id = %run_id,
-                    mode = policy.mode().as_str(),
-                    "bcs-cli chat A2A gray fallback: target bot has no AgentCard"
-                );
-                return None;
-            }
-            Err(error) => {
-                tracing::warn!(
-                    target_bot_id = %target_bot_id,
-                    run_id = %run_id,
-                    mode = policy.mode().as_str(),
-                    %error,
-                    "bcs-cli chat A2A gray fallback: failed to load target AgentCard"
-                );
-                return None;
-            }
-        };
-        let card_json = match serde_json::to_string(&record.agent_card) {
-            Ok(json) => json,
-            Err(error) => {
-                tracing::warn!(
-                    target_bot_id = %target_bot_id,
-                    run_id = %run_id,
-                    %error,
-                    "bcs-cli chat A2A gray fallback: failed to serialize AgentCard"
-                );
-                return None;
-            }
-        };
-        match invoker.prepare_target(&card_json) {
-            Ok(target) => {
-                let sanitized_url = sanitize_url_for_log(&target.selected_url);
-                tracing::info!(
-                    target_bot_id = %target_bot_id,
-                    run_id = %run_id,
-                    mode = policy.mode().as_str(),
-                    protocol_binding = %target.protocol_binding,
-                    selected_url = %sanitized_url,
-                    "bcs-cli chat matched A2A gray policy; routing via A2A HTTP invoker"
-                );
-                Some(target)
-            }
-            Err(reason) => {
-                tracing::warn!(
-                    target_bot_id = %target_bot_id,
-                    run_id = %run_id,
-                    mode = policy.mode().as_str(),
-                    reason = %reason,
-                    "bcs-cli chat A2A gray fallback: no eligible gateway HTTP A2A interface in AgentCard"
-                );
-                None
-            }
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn dispatch_cli_chat_a2a_gray(
-        &self,
-        cmd: &A2aChatCommand,
-        from_bot_id: &str,
-        run_id: String,
-        session_key: String,
-        now_ms: u64,
-        expires_at_ms: u64,
-        timeout_ms: u64,
-        client_kind: DirectChatClientKind,
-        target: DirectChatA2aGrayTarget,
-    ) -> ServiceResult<A2aChatOutcome> {
-        let sanitized_url = sanitize_url_for_log(&target.selected_url);
-        let original_request = serde_json::to_string(&serde_json::json!({
-            "transport": "cli_chat_a2a_gray",
-            "selected_url": sanitized_url,
-            "protocol_binding": target.protocol_binding,
-            "from_bot_id": from_bot_id,
-            "target_bot_id": cmd.target_bot_id,
-            "session_key": session_key,
-        }))
-        .unwrap_or_default();
-        let mut record = ChatRunRecord::new(
-            run_id.clone(),
-            cmd.target_bot_id.clone(),
-            from_bot_id.to_string(),
-            session_key.clone(),
-            now_ms,
-            expires_at_ms,
-            cmd.client.clone(),
-            cmd.response_mode,
-            ChatRunCompletionPolicy::WaitForFinal,
-        );
-        record.original_request = original_request;
-        if let Err(err) =
-            bcs_observability::observe_result("chat.run.create", self.run_store.create(record))
-                .await
-        {
-            let reason = err.direct_chat_reason();
-            let event = if reason == DirectChatRunReason::StoreCapacity {
-                DirectChatRunEvent::CapacityRejected
-            } else {
-                DirectChatRunEvent::Failed
-            };
-            self.emit_run_lifecycle(event, MetricsResult::Error, client_kind, reason)
-                .await;
-            return Err(ServiceError::InternalError(format!(
-                "cannot accept run: {err}"
-            )));
-        }
-        self.emit_run_lifecycle(
-            DirectChatRunEvent::Created,
-            MetricsResult::Success,
-            client_kind,
-            DirectChatRunReason::None,
-        )
-        .await;
-
-        self.run_outbound_interceptors(cmd, from_bot_id, &run_id, client_kind)
-            .await?;
-
-        let delivery = match bcs_observability::observe_result(
-            "chat.delivery.a2a_gray",
-            self.bot_delivery
-                .deliver_cli_chat_a2a_gray(DirectChatA2aGrayDelivery {
-                    run_id: run_id.clone(),
-                    session_key,
-                    from_bot_id: from_bot_id.to_string(),
-                    target_bot_id: cmd.target_bot_id.clone(),
-                    message: cmd.message.clone(),
-                    timeout_ms,
-                    target,
-                }),
-        )
-        .await
-        {
-            Ok(delivery) => delivery,
-            Err(error) => {
-                let reason = direct_chat_service_error_reason(&error);
-                if self.run_store.mark_failed(&run_id, error.to_string()).await {
-                    self.emit_run_lifecycle(
-                        DirectChatRunEvent::Failed,
-                        MetricsResult::Error,
-                        client_kind,
-                        reason,
-                    )
-                    .await;
-                }
-                return Err(error);
-            }
-        };
-
-        if !delivery.delivered {
-            if self
-                .run_store
-                .mark_failed(&run_id, "a2a_gray_not_delivered")
-                .await
-            {
-                self.emit_run_lifecycle(
-                    DirectChatRunEvent::Failed,
-                    MetricsResult::Error,
-                    client_kind,
-                    DirectChatRunReason::InternalError,
-                )
-                .await;
-            }
-            return Err(ServiceError::InternalError(
-                "cli chat A2A gray delivery was not accepted".to_string(),
-            ));
-        }
-
-        if bcs_observability::observe_value(
-            "chat.run.mark_running",
-            self.run_store.mark_running(&run_id),
-        )
-        .await
-        {
-            self.emit_run_lifecycle(
-                DirectChatRunEvent::Running,
-                MetricsResult::Success,
-                client_kind,
-                DirectChatRunReason::None,
-            )
-            .await;
-        }
-
-        Ok(A2aChatOutcome {
-            run_id,
-            status: if cmd.async_mode { "running" } else { "started" }.to_string(),
             response: None,
         })
     }
@@ -629,10 +372,4 @@ pub(super) fn validate_message(message: &str) -> ServiceResult<()> {
         });
     }
     Ok(())
-}
-
-/// Strip query string and fragment before logging or storing an endpoint URL.
-pub(super) fn sanitize_url_for_log(raw: &str) -> &str {
-    let without_fragment = raw.split('#').next().unwrap_or(raw);
-    without_fragment.split('?').next().unwrap_or(without_fragment)
 }

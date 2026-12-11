@@ -18,6 +18,8 @@ fn a2a_test_user_fixture_requires_pre_release_and_a_scoped_header() {
         interface_url = "https://agent.example.test/weather"
         header_name = "x-example-agent-user"
     "#).unwrap());
+    assert!(validate_loaded_config_for_environment(&config, Environment::Pre).is_err());
+    config.a2a_http_identity = Some(toml::from_str(r#"plugin = "test-identity""#).unwrap());
     assert!(validate_loaded_config_for_environment(&config, Environment::Pre).is_ok());
     assert!(validate_loaded_config_for_environment(&config, Environment::Prod).is_err());
     config.provider_http.bypass_headers.push("x-example-agent-user".into());

@@ -1,7 +1,6 @@
 use super::*;
 
 pub struct BotTransportMux {
-    a2a: Option<Arc<dyn BotDeliveryPort>>,
     websocket: Arc<dyn BotDeliveryPort>,
     provider: Arc<HttpProviderTransport>,
 }
@@ -11,19 +10,14 @@ impl BotTransportMux {
         Self {
             websocket,
             provider,
-            a2a: None,
         }
     }
 
-    pub fn with_a2a(mut self, a2a: Arc<dyn BotDeliveryPort>) -> Self {
-        self.a2a = Some(a2a);
-        self
-    }
 
-    fn a2a(&self) -> ServiceResult<&Arc<dyn BotDeliveryPort>> {
-        self.a2a.as_ref().ok_or_else(|| ServiceError::InvalidOperation {
-            message: "A2A transport is not configured".into(), request_id: None })
-    }
+}
+
+fn missing_sdk() -> ServiceError {
+    ServiceError::InvalidOperation { message: "A2A SDK transport unavailable".into(), request_id: None }
 }
 
 #[async_trait]
@@ -32,7 +26,7 @@ impl BotDeliveryPort for BotTransportMux {
         match target {
             BotDeliveryTarget::WebSocket { .. } => self.websocket.connection_identity(target).await,
             BotDeliveryTarget::HttpProvider { .. } => self.provider.connection_identity(target).await,
-            BotDeliveryTarget::A2a { .. } => None,
+            BotDeliveryTarget::A2a { .. } | BotDeliveryTarget::A2aSdk { .. } => None,
         }
     }
 
@@ -44,7 +38,7 @@ impl BotDeliveryPort for BotTransportMux {
         match &cmd.target {
             BotDeliveryTarget::WebSocket { .. } => self.websocket.deliver_on_connection(cmd, connection_id).await,
             BotDeliveryTarget::HttpProvider { .. } => self.provider.deliver_on_connection(cmd, connection_id).await,
-            BotDeliveryTarget::A2a { .. } => self.a2a()?.deliver_on_connection(cmd, connection_id).await,
+            BotDeliveryTarget::A2a { .. } | BotDeliveryTarget::A2aSdk { .. } => Err(missing_sdk()),
         }
     }
 
@@ -56,7 +50,7 @@ impl BotDeliveryPort for BotTransportMux {
         match &cmd.target {
             BotDeliveryTarget::WebSocket { .. } => self.websocket.abort_on_connection(cmd, connection_id).await,
             BotDeliveryTarget::HttpProvider { .. } => self.provider.abort_on_connection(cmd, connection_id).await,
-            BotDeliveryTarget::A2a { .. } => self.a2a()?.abort_on_connection(cmd, connection_id).await,
+            BotDeliveryTarget::A2a { .. } | BotDeliveryTarget::A2aSdk { .. } => Err(missing_sdk()),
         }
     }
 
@@ -64,7 +58,7 @@ impl BotDeliveryPort for BotTransportMux {
         match target {
             BotDeliveryTarget::WebSocket { .. } => self.websocket.is_available(target).await,
             BotDeliveryTarget::HttpProvider { .. } => self.provider.is_available(target).await,
-            BotDeliveryTarget::A2a { .. } => match &self.a2a { Some(port) => port.is_available(target).await, None => false },
+            BotDeliveryTarget::A2a { .. } | BotDeliveryTarget::A2aSdk { .. } => false,
         }
     }
 
@@ -72,7 +66,7 @@ impl BotDeliveryPort for BotTransportMux {
         match &cmd.target {
             BotDeliveryTarget::WebSocket { .. } => self.websocket.deliver(cmd).await,
             BotDeliveryTarget::HttpProvider { .. } => self.provider.deliver(cmd).await,
-            BotDeliveryTarget::A2a { .. } => self.a2a()?.deliver(cmd).await,
+            BotDeliveryTarget::A2a { .. } | BotDeliveryTarget::A2aSdk { .. } => Err(missing_sdk()),
         }
     }
 
@@ -80,7 +74,7 @@ impl BotDeliveryPort for BotTransportMux {
         match &cmd.target {
             BotDeliveryTarget::WebSocket { .. } => self.websocket.abort(cmd).await,
             BotDeliveryTarget::HttpProvider { .. } => self.provider.abort(cmd).await,
-            BotDeliveryTarget::A2a { .. } => self.a2a()?.abort(cmd).await,
+            BotDeliveryTarget::A2a { .. } | BotDeliveryTarget::A2aSdk { .. } => Err(missing_sdk()),
         }
     }
 }
@@ -111,7 +105,7 @@ impl GroupHistoryBotRequestPort for HistoryRequestMux {
         params: Value,
         timeout_ms: u64,
     ) -> Result<Value, String> {
-        if matches!(&target, BotDeliveryTarget::A2a { .. }) {
+        if matches!(&target, BotDeliveryTarget::A2a { .. } | BotDeliveryTarget::A2aSdk { .. }) {
             return Err("chat.history is deprecated and unsupported for A2A".into());
         }
         if target.is_http_provider() {
@@ -129,7 +123,6 @@ impl GroupHistoryBotRequestPort for HistoryRequestMux {
 pub struct InteractionProviderMux {
     websocket: Arc<dyn InteractionProviderPort>,
     provider: Arc<HttpProviderTransport>,
-    a2a:Option<Arc<dyn InteractionProviderPort>>,
 }
 
 impl InteractionProviderMux {
@@ -140,11 +133,9 @@ impl InteractionProviderMux {
         Self {
             websocket,
             provider,
-            a2a:None,
         }
     }
 
-    pub fn with_a2a(mut self,a2a:Arc<dyn InteractionProviderPort>)->Self {self.a2a=Some(a2a);self}
 }
 
 #[async_trait]
@@ -154,8 +145,8 @@ impl InteractionProviderPort for InteractionProviderMux {
         command: InteractionProviderCommand,
     ) -> ServiceResult<InteractionProviderAck> {
         match &command.target {
-            BotDeliveryTarget::A2a { .. } => self.a2a.as_ref().ok_or_else(||ServiceError::InvalidOperation {
-                message: "A2A Structured Input is not configured".into(), request_id: None })?.resolve_interaction(command).await,
+            BotDeliveryTarget::A2a { .. } | BotDeliveryTarget::A2aSdk { .. } => Err(ServiceError::InvalidOperation {
+                message: "A2A Structured Input is not configured".into(), request_id: None }),
             BotDeliveryTarget::WebSocket { .. } => self.websocket.resolve_interaction(command).await,
             BotDeliveryTarget::HttpProvider { .. } => {
                 self.provider.resolve_interaction(command).await

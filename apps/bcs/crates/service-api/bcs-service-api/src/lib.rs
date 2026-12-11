@@ -9,7 +9,7 @@
 
 pub mod actors;
 pub mod application;
-pub use bcs_config_api::a2a_test_user;
+pub use bcs_config_api::{a2a_test_user, A2aGrayScene};
 pub mod bot_runtime_use_cases;
 pub mod bot_use_cases;
 pub mod core;
@@ -227,7 +227,7 @@ pub use port::{
     ChatRunCleanupPort,
     ChatRunEventPort, ChatRunMetricCount, CliChatA2aGrayPolicyPort, DeliveryBlockContext,
     DeliveryBlockReason, DeliveryBlockSurface, DeliveryMetricKind, DeliveryMetricTarget,
-    DeliveryPolicyBlockInstrumentationHook, DirectChatA2aGrayDelivery,
+    DeliveryPolicyBlockInstrumentationHook,
     DirectChatA2aGrayDispatchCommand, DirectChatA2aGrayPort,
     DirectChatA2aGrayTarget, DirectChatClientKind, DirectChatRunEvent,
     DirectChatRunLifecycleHook, DirectChatRunReason, DirectChatRunSnapshotPort, DirectChatRunState,

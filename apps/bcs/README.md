@@ -14,7 +14,7 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 
 - [Local rules](AGENTS.md)
 - [API contracts](api-contracts/README.md)
-- [CLI chat A2A gray policy permissions](crates/adapters/http/bcs-http/CONTEXT.md#cli-chat-a2a-gray-policy)
+- [Direct and group A2A rollout configuration and operator permissions](crates/adapters/http/bcs-http/CONTEXT.md#cli-chat-a2a-gray-policy)
 - [Configured catalog labels](docs/catalog-labels.md): policy, Agent/Group omission, persistence, full publication and compatibility gates.
 - [Distributed coordination contracts](crates/service-api/bcs-service-api/src/port/repo/distributed/README.md) — portable contracts and provider status
 - [Retained membership amendment](specs/2026-11-20-retained-membership-lease/spec.md) — CAS termination, client clocks and 30-day storage retention

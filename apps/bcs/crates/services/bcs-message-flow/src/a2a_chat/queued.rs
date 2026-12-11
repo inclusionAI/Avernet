@@ -19,6 +19,8 @@ pub(crate) struct DirectProjection {
     pub client: Option<String>,
     pub expires_at_ms: u64,
     pub provider_route_headers: Vec<(String, String)>,
+    #[serde(default, skip_serializing_if = "crate::queued_group::is_false")]
+    pub provider_headers_omitted: bool,
     pub policy_version: u64,
 }
 
@@ -63,13 +65,14 @@ impl A2aChat {
         }
         let message_id = uuid::Uuid::new_v4().to_string();
         let now = now_ms();
-        let target = self.registry.resolve_delivery_target(&cmd.target_bot_id).await?;
+        let target = self.registry.resolve_delivery_target_for_scene(&cmd.target_bot_id, direct_scene(cmd.client.as_deref())).await?;
         let headers: Vec<_> = cmd.provider_bypass_headers.iter().filter(|(name, _)| target.is_http_provider()
             || flow.queue_persistable_headers.iter().any(|allowed| allowed.eq_ignore_ascii_case(name))).cloned().collect();
         let snapshot = bcs_config_api::queued_provider_headers::snapshot(&headers, &flow.queue_persistable_headers);
         let rejection = snapshot.as_ref().err().map(|_| bcs_service_api::port::repo::message_delivery::DeliveryAdmissionRejection::ProviderHeadersUnsupported);
         let projection = DirectProjection {
             version: 1,
+            provider_headers_omitted: matches!(target, bcs_service_api::BotDeliveryTarget::A2aSdk { .. }) && headers.len() < cmd.provider_bypass_headers.len(),
             from_bot_id: from.into(), from_actor_id: cmd.from_actor_id.clone().unwrap_or_else(|| from.into()),
             sender_name: self.sender_display_name(from).await, target_tags: cmd.tags.clone(),
             caller_wait_mode: cmd.caller_wait_mode.clone(), organization_code: cmd.organization_code.clone(),

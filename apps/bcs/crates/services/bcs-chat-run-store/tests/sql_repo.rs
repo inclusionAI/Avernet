@@ -280,6 +280,15 @@ async fn create_and_get_roundtrip() {
 }
 
 #[tokio::test]
+async fn sdk_completion_policy_survives_cache_loss() {
+    let repo = repo_failing_cache();
+    let mut sdk = record("sdk", 1);
+    sdk.completion_policy = ChatRunCompletionPolicy::WaitForSdkFinal;
+    repo.create(sdk).await.unwrap();
+    assert_eq!(repo.get("sdk").await.unwrap().unwrap().completion_policy, ChatRunCompletionPolicy::WaitForSdkFinal);
+}
+
+#[tokio::test]
 async fn create_duplicate_rejected() {
     let repo = repo();
     repo.create(record("dup", 1)).await.unwrap();

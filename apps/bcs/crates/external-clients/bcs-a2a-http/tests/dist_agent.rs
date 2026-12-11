@@ -246,7 +246,7 @@ async fn a_start_is_sent_once_with_a_stable_message_id_and_mapped_to_events() {
 
 #[tokio::test]
 async fn a_direct_message_answer_completes_the_call() {
-    let dedup = bcs_a2a_http::delivery::DEDUP_EXTENSION;
+    let dedup = bcs_a2a_http::DEDUP_EXTENSION;
     let (client, agent) = fixture_with(vec![dedup.into()]).await;
     let caps = client.capabilities(&target()).await.unwrap();
     assert!(caps.idempotent_start && caps.subscribe);

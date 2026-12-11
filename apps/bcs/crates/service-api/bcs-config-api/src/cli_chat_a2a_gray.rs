@@ -1,6 +1,6 @@
-//! Configuration and runtime policy DTOs for `bcs-cli chat` A2A gray release.
+//! Configuration and runtime policy DTOs for direct and group A2A rollout.
 //!
-//! Global mode (`disable` / `gray` / `all`) is owned strictly by static
+//! Each scene’s mode (`disable` / `gray` / `all`) is owned strictly by static
 //! configuration files. When `mode = "gray"`, the target `bot_uuid` allowlist
 //! may be hot-updated at runtime and stored in the configured shared cache
 //! backend (e.g. Redis-compatible cache in production, in-memory in local/dev).
@@ -9,18 +9,18 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-/// Global rollout switch for routing `bcs-cli chat` requests through A2A.
+/// Rollout switch for sending messages through A2A in one scene.
 ///
 /// Controlled exclusively via configuration files (not mutable over HTTP).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CliChatA2aGrayMode {
-    /// Disabled: all `bcs-cli chat` requests use the legacy WebSocket / HTTP Provider flow.
+    /// Use the existing delivery path.
     #[default]
     Disable,
     /// Gray release: only target `bot_uuid` values in the active allowlist use A2A.
     Gray,
-    /// Full rollout: all `bcs-cli chat` requests attempt A2A (falling back on missing eligible Card).
+    /// Attempt A2A for all targets with an eligible Card.
     All,
 }
 
@@ -34,11 +34,36 @@ impl CliChatA2aGrayMode {
     }
 }
 
+/// Independent rollout scopes. Omitted scene selectors address the existing direct policy.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum A2aGrayScene {
+    #[default]
+    DirectA2a,
+    Group,
+}
+
+impl A2aGrayScene {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::DirectA2a => "direct_a2a",
+            Self::Group => "group",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CliChatA2aGraySceneConfig {
+    pub mode: CliChatA2aGrayMode,
+    pub bot_uuids: Vec<String>,
+}
+
 /// Static configuration section `[cli_chat_a2a_gray]` in `bcs-config*.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CliChatA2aGrayConfig {
-    /// Global rollout switch (`disable` | `gray` | `all`). Defaults to `disable`.
+    /// Legacy direct rollout switch when `direct_a2a` is omitted.
     #[serde(default)]
     pub mode: CliChatA2aGrayMode,
 
@@ -47,10 +72,31 @@ pub struct CliChatA2aGrayConfig {
     #[serde(default)]
     pub bot_uuids: Vec<String>,
 
+    /// The complete direct policy, superseding the legacy flat settings when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_a2a: Option<CliChatA2aGraySceneConfig>,
+
+    /// Group recipient rollout. Omission leaves group delivery disabled.
+    #[serde(default)]
+    pub group: CliChatA2aGraySceneConfig,
+
     /// Authenticated staff numbers allowed to replace or clear the gray bot list.
     /// An empty set makes the policy read-only over HTTP.
     #[serde(default)]
     pub operator_staff_nos: BTreeSet<String>,
+}
+
+impl CliChatA2aGrayConfig {
+    pub fn settings(&self, scene: A2aGrayScene) -> (CliChatA2aGrayMode, &[String]) {
+        let config = match scene {
+            A2aGrayScene::DirectA2a => self.direct_a2a.as_ref(),
+            A2aGrayScene::Group => Some(&self.group),
+        };
+        match config {
+            Some(config) => (config.mode, &config.bot_uuids),
+            None => (self.mode, &self.bot_uuids),
+        }
+    }
 }
 
 /// Where the active gray `bot_uuid` allowlist came from.
@@ -59,7 +105,7 @@ pub struct CliChatA2aGrayConfig {
 pub enum CliChatA2aGrayBotsSource {
     /// Loaded from the shared runtime cache (e.g. Redis-compatible cache).
     Cache,
-    /// Fallback to static TOML configuration (`[cli_chat_a2a_gray].bot_uuids`).
+    /// Fallback to the selected scene’s static TOML configuration.
     Config,
 }
 
@@ -74,7 +120,7 @@ pub struct CliChatA2aGrayBotsSnapshot {
 /// Operator-facing view returned by the admin HTTP endpoint.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CliChatA2aGrayPolicyView {
-    /// Global switch from config file (read-only over HTTP).
+    /// Selected scene’s switch from config (read-only over HTTP).
     pub mode: CliChatA2aGrayMode,
     /// Active gray `bot_uuid` allowlist (deduplicated, sorted).
     pub bot_uuids: Vec<String>,
@@ -122,6 +168,27 @@ mod tests {
         assert!(gray.operator_staff_nos.is_empty());
         let all: CliChatA2aGrayConfig = toml::from_str(r#"mode = "all""#).unwrap();
         assert_eq!(all.mode, CliChatA2aGrayMode::All);
+    }
+
+    #[test]
+    fn nested_scene_tables_accept_independent_rollout_settings() {
+        let cfg = toml::from_str::<CliChatA2aGrayConfig>(r#"
+            mode = "disable"
+            bot_uuids = ["legacy"]
+            operator_staff_nos = ["00123"]
+            [direct_a2a]
+            mode = "all"
+            [group]
+            mode = "gray"
+            bot_uuids = ["group-only"]
+        "#).unwrap();
+        assert!(cfg.operator_staff_nos.contains("00123"));
+        let (direct_mode, direct_bots) = cfg.settings(A2aGrayScene::DirectA2a);
+        assert_eq!(direct_mode, CliChatA2aGrayMode::All);
+        assert!(direct_bots.is_empty());
+        let (group_mode, group_bots) = cfg.settings(A2aGrayScene::Group);
+        assert_eq!(group_mode, CliChatA2aGrayMode::Gray);
+        assert_eq!(group_bots, ["group-only"]);
     }
 
     #[test]

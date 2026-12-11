@@ -74,7 +74,7 @@ impl BotDeliveryPort for OrdinaryIo {
 
 #[async_trait]
 impl bcs_service_api::ManagedDeliveryPreparationService for OrdinaryIo {
-    async fn is_available(&self, _bot_id: &str) -> bool { true }
+    async fn is_available(&self, _: &PersistedMessageDelivery, _: Option<&BotDeliveryTarget>) -> bool { true }
     async fn prepare(&self, _row: &PersistedMessageDelivery) -> ServiceResult<bcs_service_api::PreparedManagedDelivery> {
         let frame = bcs_protocol::BcsFrame::Request(bcs_protocol::RequestFrame::new("frame", "chat.send", None));
         // The runtime asserts the prepared command matches the row's minted
@@ -92,7 +92,6 @@ impl bcs_service_api::ManagedDeliveryPreparationService for OrdinaryIo {
                 provider_bypass_headers: Vec::new(),
             },
             transport_context_json: json!({"provider_route_headers": []}),
-            cli_chat_a2a_gray: None,
         })
     }
     /// Real-context shape for the protected branch (review P1-5): the row's

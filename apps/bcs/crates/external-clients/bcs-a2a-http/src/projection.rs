@@ -31,7 +31,6 @@ pub struct Projection {
     artifacts: HashMap<String, ArtifactText>,
     terminal: Option<TaskState>,
     tools: crate::tools::Tools,
-    state_recoveries: u8,
 }
 
 fn text(parts: &[Part]) -> Result<String, ProjectionError> {
@@ -46,11 +45,6 @@ fn text(parts: &[Part]) -> Result<String, ProjectionError> {
 }
 
 impl Projection {
-    pub(crate) fn begin_state_recovery(&mut self)->bool {
-        if self.state_recoveries>=3 {return false;}
-        self.state_recoveries+=1;true
-    }
-
     pub fn with_tools(mut self, enabled: bool) -> Self {
         self.tools = crate::tools::Tools::new(enabled); self
     }
