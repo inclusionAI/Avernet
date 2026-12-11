@@ -153,6 +153,31 @@ describe('ConversationSidebar', () => {
     expect(sessions.toggleBot).toHaveBeenCalledWith('bot-team:2088', 'team');
   });
 
+  it('renders the same Bot in both 我协作的 Bot and 好友 Bot and routes each row by its own section (AC-3)', () => {
+    const sharedFriend = botOf('shared:2088', '共享 Bot', true);
+    const sharedTeam = { ...botOf('shared:2088', '共享 Bot'), section: 'team' as const };
+    const sessions = sessionsModel();
+    render(
+      <ConversationSidebar
+        {...sidebarProps({
+          managedBots: [],
+          teamBots: [sharedTeam],
+          friendBots: [sharedFriend],
+          sessions,
+          directory: directoryModel({ managedBots: [], teamBots: [sharedTeam], friendBots: [sharedFriend] }),
+        })}
+      />,
+    );
+    // 同一 Bot 在「我协作的 Bot」「好友 Bot」两组各渲染一行。
+    expect(screen.getAllByRole('button', { name: '共享 Bot' })).toHaveLength(2);
+    const teamGroup = screen.getByRole('group', { name: '我协作的 Bot' });
+    fireEvent.click(within(teamGroup).getByRole('button', { name: '共享 Bot' }));
+    expect(sessions.toggleBot).toHaveBeenCalledWith('shared:2088', 'team');
+    const friendGroup = screen.getByRole('group', { name: '好友 Bot' });
+    fireEvent.click(within(friendGroup).getByRole('button', { name: '共享 Bot' }));
+    expect(sessions.toggleBot).toHaveBeenCalledWith('shared:2088', 'friend');
+  });
+
   it('filters both Bot groups by search and shows a search-empty state', () => {
     render(<ConversationSidebar {...sidebarProps({ managedBots: [managedBotA, managedBotB] })} />);
     const search = screen.getByRole('textbox', { name: '搜索 Bot' });

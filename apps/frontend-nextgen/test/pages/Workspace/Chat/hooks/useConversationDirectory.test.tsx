@@ -98,6 +98,42 @@ describe('useConversationDirectory', () => {
     expect(result.current.friendError).toBeNull();
   });
 
+  it('shows a Bot in both 好友 Bot and 我协作的 Bot when it is friend and team collaborator (AC-1)', async () => {
+    const sharedTeamBot = {
+      botId: 'friend-bot:777',
+      realBotId: 'friend-bot',
+      ownerId: '777',
+      displayName: '皮皮虾',
+      online: true,
+      chatable: true,
+    };
+    listOwnedBotsWithMeta.mockResolvedValue(okOwned);
+    listFriends.mockResolvedValue(okFriends);
+    listTeam.mockResolvedValue({ ok: true, data: [sharedTeamBot] });
+
+    const { result } = renderHook(() => useConversationDirectory('327325'));
+    await waitFor(() => expect(result.current.teamBots).toHaveLength(1));
+    await waitFor(() => expect(result.current.friendBots).toHaveLength(1));
+
+    expect(result.current.teamBots[0]?.bot.botId).toBe('friend-bot:777');
+    expect(result.current.friendBots[0]?.bot.botId).toBe('friend-bot:777');
+  });
+
+  it('keeps 好友 Bot deduped against 我管理的 Bot (AC-2)', async () => {
+    const managedAndFriend = { ...friendSource, id: 'bot-a' };
+    listOwnedBotsWithMeta.mockResolvedValue(okOwned);
+    listFriends.mockResolvedValue({
+      ok: true,
+      data: { items: [managedAndFriend], total: 1, offset: 0, limit: 100, hasMore: false },
+    });
+
+    const { result } = renderHook(() => useConversationDirectory('327325'));
+    await waitFor(() => expect(result.current.managedBots).toHaveLength(1));
+
+    expect(result.current.managedBots[0]?.bot.botId).toBe('bot-a');
+    expect(result.current.friendBots).toEqual([]);
+  });
+
   it('surfaces managed failure and retries the directory', async () => {
     listOwnedBotsWithMeta
       .mockResolvedValueOnce({
