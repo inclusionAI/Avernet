@@ -1,0 +1,14 @@
+apps/bcs/migrations/README.md
+  h_61281d7158529e 303-304,317-321,329-343
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "13dae2c54394afeadad3c6a1e9f55575da6b4864",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

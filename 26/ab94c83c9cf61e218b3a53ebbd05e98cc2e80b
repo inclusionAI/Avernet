@@ -1,0 +1,119 @@
+apps/bcs/crates/plugin-api/bcs-auth-api/src/chain.rs
+  s_178d917498defc::t_c71a0d3ad740c7 38-74
+apps/bcs/crates/service-api/bcs-service-api/src/lib.rs
+  s_178d917498defc::t_3a3e1301f8130f 228
+  s_178d917498defc::t_d643dce54803f2 12
+  s_178d917498defc::t_c252a5db5a63a1 195
+apps/bcs/crates/adapters/http/bcs-http/Cargo.toml
+  s_178d917498defc::t_999d4c50cf8363 59
+apps/bcs/crates/service-api/bcs-service-api/src/port/chat_a2a_gray.rs
+  s_178d917498defc::t_32fa778265f5c6 1-51
+apps/bcs/crates/service-api/bcs-service-api/src/port/mod.rs
+  s_178d917498defc::t_8958cf466dc964 63
+  s_178d917498defc::t_d40bc0d7072ed6 13
+apps/bcs/crates/services/bcs-message-flow/src/chat_a2a_gray_policy.rs
+  s_178d917498defc::t_8ff968e9816112 1-609
+apps/bcs/crates/adapters/http/bcs-http/src/state.rs
+  s_178d917498defc::t_dd8f160a0c8398 533,586,770-774
+  s_178d917498defc::t_a5fbad48a66028 775-777
+apps/bcs/crates/bootstrap/bcs/src/config_loader/tests.rs
+  s_178d917498defc::t_7c5108ce4b0046 837-850
+apps/bcs/crates/plugins/bcs-auth-local/tests/chain_integration.rs
+  s_178d917498defc::t_a4f93d25f7123c 68-90
+apps/bcs/crates/service-api/bcs-config-api/src/lib.rs
+  s_178d917498defc::t_fc15667466ad46 17,22-25
+apps/bcs/crates/service-api/bcs-config-api/src/chat_a2a_gray.rs
+  s_178d917498defc::t_8ff968e9816112 1-213
+apps/bcs/crates/bootstrap/bcs/src/config/root.rs
+  s_178d917498defc::t_378e64286eceac 400-404
+  s_178d917498defc::t_c555b57680f06f 559
+apps/bcs/crates/bootstrap/bcs/src/server/state.rs
+  s_178d917498defc::t_e593a8803acd80 61-63,165
+apps/bcs/crates/bootstrap/bcs/src/config_loader.rs
+  s_178d917498defc::t_e492ca980e43a0 446-456
+apps/bcs/README.md
+  s_178d917498defc::t_03d85be724a3d5 17
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/chat_a2a_gray_contract.rs
+  s_178d917498defc::t_8ff968e9816112 1-297
+apps/bcs/crates/adapters/http/bcs-http/tests/suite_routes.rs
+  s_178d917498defc::t_ba1553153b138f 1-2
+apps/bcs/crates/bootstrap/bcs/src/server/server_infrastructure.rs
+  s_178d917498defc::t_a34218cf6dd1bb 80-86
+  s_178d917498defc::t_a6048b0879e198 541-545
+  s_178d917498defc::t_9b4a16e772e155 915
+apps/bcs/crates/bootstrap/bcs/src/http_adapter.rs
+  s_178d917498defc::t_338ab2b8270f1e 784
+  s_178d917498defc::t_24f8562989441b 150
+apps/bcs/crates/service-api/bcs-service-api/src/application/chat_a2a_gray.rs
+  s_178d917498defc::t_8ff968e9816112 1-32
+apps/bcs/crates/bootstrap/bcs/src/server/server_construct.rs
+  s_178d917498defc::t_2aee7e4882ee5a 735
+apps/bcs/crates/adapters/http/bcs-http/src/router.rs
+  s_178d917498defc::t_11a57c3bd743be 434-435
+  s_178d917498defc::t_5b94a83dd7a0c4 62-74
+apps/bcs/crates/adapters/http/bcs-http/src/routes/chat_a2a_gray.rs
+  s_178d917498defc::t_8ff968e9816112 1-191
+apps/bcs/crates/service-api/bcs-service-api/src/application/mod.rs
+  s_178d917498defc::t_9a8072a141e960 14
+  s_178d917498defc::t_f101017b760fe1 47
+apps/bcs/crates/services/bcs-message-flow/src/lib.rs
+  s_178d917498defc::t_53a8d80b392c0f 3
+  s_178d917498defc::t_24a7b6c00b7332 113
+apps/bcs/crates/adapters/http/bcs-http/CONTEXT.md
+  s_178d917498defc::t_ae34f2ea6ee32b 224-248
+apps/bcs/crates/adapters/http/bcs-http/src/routes/mod.rs
+  s_178d917498defc::t_d590aba4332009 12
+apps/bcs/Cargo.lock
+  s_178d917498defc::t_566b188429eed9 2044
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "26ab94c83c9cf61e218b3a53ebbd05e98cc2e80b",
+  "prompts": {},
+  "sessions": {
+    "s_178d917498defc": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "c91f58b9-3a72-4db8-80f1-e2f29e91f177",
+        "model": "glink/GLM-5.3:glink_domestic"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_03d85be724a3d5": 3,
+    "t_11a57c3bd743be": 3,
+    "t_24a7b6c00b7332": 3,
+    "t_24f8562989441b": 3,
+    "t_2aee7e4882ee5a": 3,
+    "t_32fa778265f5c6": 3,
+    "t_338ab2b8270f1e": 3,
+    "t_378e64286eceac": 3,
+    "t_3a3e1301f8130f": 3,
+    "t_53a8d80b392c0f": 3,
+    "t_5b94a83dd7a0c4": 3,
+    "t_7c5108ce4b0046": 3,
+    "t_8958cf466dc964": 3,
+    "t_8ff968e9816112": 3,
+    "t_999d4c50cf8363": 3,
+    "t_9a8072a141e960": 3,
+    "t_9b4a16e772e155": 3,
+    "t_a34218cf6dd1bb": 3,
+    "t_a4f93d25f7123c": 3,
+    "t_a6048b0879e198": 3,
+    "t_ae34f2ea6ee32b": 3,
+    "t_ba1553153b138f": 3,
+    "t_c252a5db5a63a1": 3,
+    "t_c555b57680f06f": 3,
+    "t_c71a0d3ad740c7": 3,
+    "t_d40bc0d7072ed6": 3,
+    "t_d590aba4332009": 3,
+    "t_d643dce54803f2": 3,
+    "t_dd8f160a0c8398": 3,
+    "t_e492ca980e43a0": 3,
+    "t_e593a8803acd80": 3,
+    "t_f101017b760fe1": 3,
+    "t_fc15667466ad46": 3
+  }
+}
