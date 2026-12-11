@@ -56,8 +56,11 @@ def local_package(skill_bot, sim_api, legacy_api, legacy_binary_api, resource_re
 
     def remove():
         data(legacy_api("DELETE", "/api/skills/" + sid, query=locator))
-        status, _ = legacy_api("GET", "/api/skills/" + sid, query=locator)
-        assert status == 500
+        status, missing = legacy_api("GET", "/api/skills/" + sid, query=locator)
+        assert status in (404, 500)
+        assert "not found" in str(missing).lower()
+        remaining = data(legacy_api("GET", "/api/skills/user/my-skills", query=locator))
+        assert sid not in [str(row["id"]) for row in remaining]
 
     resource_registry.register("local skill", sid, remove)
     replacement = text.replace("P2A marker", "P2A replacement marker")

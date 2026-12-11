@@ -47,13 +47,20 @@ def track_personal_baas(client, registry, recorder):
 
     def cleanup():
         try:
-            response = baas.get("/api/v1/bots", params={"page_size": 100})
-            assert response.status_code == 200
-            rows = response.json()["data"]["items"]
-            handles = {
-                row["bot_uuid"] for row in rows
-                if row["name"] in bot_ids or client.run_id in row["name"]
-            }
+            handles: set[str] = set()
+            page = 1
+            while True:
+                response = baas.get("/api/v1/bots", params={"page": page, "page_size": 100})
+                assert response.status_code == 200
+                page_data = response.json()["data"]
+                rows = page_data["items"]
+                handles.update(
+                    row["bot_uuid"] for row in rows
+                    if row["name"] in bot_ids or client.run_id in row["name"]
+                )
+                if not rows or page * 100 >= page_data.get("total", 0):
+                    break
+                page += 1
 
             def absent():
                 pending = 0

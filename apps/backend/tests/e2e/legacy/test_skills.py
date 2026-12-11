@@ -489,6 +489,16 @@ def test_parameters(local_package, legacy_api, resource_registry, e2e_recorder):
 def test_git_sync(legacy_api, baseline, e2e_recorder, resource_registry):
     # Environment-wide writers require a dedicated source and restoration baseline.
     baseline("SIM_TEST_ISOLATED_SKILL_SYNC")
+    _, before = legacy_api("GET", S + "/market/sync-status")
+
+    def reconcile():
+        status, after = legacy_api("GET", S + "/market/sync-status")
+        assert status == 200 and after["success"] is True
+        if after["data"].get("status") != before.get("data", {}).get("status"):
+            resync_status, resync = legacy_api("POST", S + "/market/sync")
+            assert resync_status == 200 and resync["success"] is True
+
+    resource_registry.register("isolated skill sync baseline", "market-sync", reconcile)
     _, first = legacy_api("POST", S + "/sync-from-git")
     assert first["success"] is True
     _, result = legacy_api("POST", S + "/market/sync")
@@ -518,6 +528,14 @@ def test_git_sync(legacy_api, baseline, e2e_recorder, resource_registry):
 def test_publication(legacy_api, baseline, e2e_recorder, resource_registry):
     sid = baseline("SIM_TEST_DISPOSABLE_CENTER_SKILL_ID")
     path = S + "/" + sid
+
+    def cleanup_disposable_skill():
+        del_status, del_payload = legacy_api("DELETE", path)
+        assert del_status == 200 and del_payload["success"] is True
+        read_status, missing = legacy_api("GET", path)
+        assert read_status in (404, 500) and "not found" in str(missing).lower()
+
+    resource_registry.register("disposable center skill", sid, cleanup_disposable_skill)
     for suffix in ("/publish", "/publish/upgrade"):
         status, result = legacy_api("POST", path + suffix)
         assert status == 200 and result["success"] is True

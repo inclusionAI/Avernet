@@ -250,6 +250,18 @@ def test_center_distribution(legacy_api, baseline, e2e_recorder, resource_regist
     bot = baseline("SIM_TEST_DISPOSABLE_CENTER_BOT_ID")
     uuid = baseline("SIM_TEST_MATERIALIZED_SKILL_UUID")
     owner = baseline("SIM_STAFF_ID")
+
+    def restore_bot_activation():
+        sync_status, sync_payload = legacy_api(
+            "POST", T + "/sync-skills", query={"bot_id": bot, "user_id": owner}
+        )
+        assert sync_status == 200 and sync_payload["success"] is True
+        verify_status, report = legacy_api(
+            "GET", H + "/verify-symlinks", query={"bot_id": bot, "owner_id": owner}
+        )
+        assert verify_status == 200 and report["failed"] == 0
+
+    resource_registry.register("center bot distribution", bot, restore_bot_activation)
     status, result = legacy_api(
         "POST",
         S + "/market/activate-batch",
