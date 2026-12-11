@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { noRecoveryReadFacts, validateNoRecoveryEvidence } from "../no-recovery-evidence.js";
-import type { RecoveryNoRecoveryReason, RecoveryStoredTask } from "../task-contracts.js";
+import { noRecoveryClassification } from "../validation.js";
+import type { RecoveryStoredTask } from "../task-contracts.js";
 
 type Call = Parameters<typeof noRecoveryReadFacts>[0][number];
 function record(at: number, role: string, content: unknown) {
@@ -14,7 +15,10 @@ function task(calls: Call[]): RecoveryStoredTask {
   return { request: { target: { engine: "CC" }, session_key: "agent:main:session:original:user:owner", session_id: "original", diagnosed_at_ms: 200 },
     noRecoveryReadFacts: noRecoveryReadFacts(calls) } as RecoveryStoredTask;
 }
-const validate = (calls: Call[], reason: RecoveryNoRecoveryReason, ...ids: string[]) => validateNoRecoveryEvidence(task(calls), reason, new Set(ids));
+const validate = (calls: Call[], reason: string, ...ids: string[]) => {
+  const classification = noRecoveryClassification(reason)!;
+  return validateNoRecoveryEvidence(task(calls), classification.noRecoveryReason, new Set(ids), classification.selfRecoveryTiming);
+};
 const receipt = (content: unknown, failed = false) => ({ type: "tool_result", tool_use_id: "original-call", content, is_error: failed });
 
 describe("original-session output evidence across CC and OC message encodings", () => {
@@ -42,20 +46,20 @@ describe("original-session output evidence across CC and OC message encodings", 
     const value = task([call]); value.request.fault_at_ms = 180;
     expect(noRecoveryReadFacts([call])[0]).toMatchObject({ failedOutput: true, failureTimesMs: [180] });
     expect(() => validateNoRecoveryEvidence(value, "diagnosis_unfounded", new Set(["failed"]))).toThrow("明确失败");
-    expect(() => validate([call], "self_recovered_before_diagnosis", "failed")).toThrow("原始事件时间");
+    expect(() => validate([call], "self_recovered_before_diagnosis", "failed")).toThrow("实际执行输出");
   });
   it.each([undefined, null, "", "  ", [], [{ type: "text", text: "" }], [{ type: "text", text: "  " }]].map(content => ({ content })))(
     "does not use empty content $content as an output timestamp", ({ content }) => {
       for (const [role, body] of [["assistant", content], ["toolResult", content], ["user", [receipt(content)]]] as const) {
         const call = read("empty", 300, [record(180, role, body)]);
         expect(noRecoveryReadFacts([call])[0]).toMatchObject({ hasOutput: false });
-        expect(() => validate([call], "self_recovered_before_diagnosis", "empty")).toThrow("原始事件时间");
+        expect(() => validate([call], "self_recovered_before_diagnosis", "empty")).toThrow("实际执行输出");
       }
     });
   it.each(["tool_use", "toolCall", "thinking", "redacted_thinking"])("does not use assistant %s blocks as output", type => {
     const call = read("input", 300, [record(180, "assistant", [{ type, input: { action: "read" }, thinking: "internal", data: "internal" }])]);
     expect(noRecoveryReadFacts([call])[0]).toMatchObject({ hasOutput: false });
-    expect(() => validate([call], "self_recovered_before_diagnosis", "input")).toThrow("原始事件时间");
+    expect(() => validate([call], "self_recovered_before_diagnosis", "input")).toThrow("实际执行输出");
   });
   it("retains nonempty structured and zero-result text receipts", () => {
     for (const content of ["[]", "0", [{ type: "image", source: { type: "base64", data: "sample" } }]]) {
