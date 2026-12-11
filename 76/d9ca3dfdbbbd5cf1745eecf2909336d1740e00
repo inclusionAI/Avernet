@@ -1,0 +1,14 @@
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  h_61281d7158529e 342-344,346
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "76d9ca3dfdbbbd5cf1745eecf2909336d1740e00",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

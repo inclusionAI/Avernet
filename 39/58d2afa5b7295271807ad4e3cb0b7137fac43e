@@ -1,0 +1,41 @@
+engine/bootloader/bootstrapping/bootstrap_device_auth.sh
+  s_489ffb93584e4d::t_cc91d3b202c1d9 121,132-145
+engine/bootloader/bootstrapping/configure_managed_cli_path.py
+  s_489ffb93584e4d::t_3e50afdee3cb5b 50-57,68-69,74-84,127
+engine/bootloader/bootstrapping/restore_market_clis.py
+  s_489ffb93584e4d::t_330be0af860922 1-297
+engine/bootloader/bootstrapping/start_service.sh
+  s_c6b7401ab24252::t_fcdd049f8ea025 712,725-732,1262,1297-1298,1315-1346,1350-1359
+engine/bootloader/tests/test_managed_cli_startup.py
+  s_c6b7401ab24252::t_de5ac3d7b97adc 36-43,87,315,327-430
+engine/bootloader/tests/test_market_cli_restore.py
+  s_489ffb93584e4d::t_5fbe92201f01d9 1-338
+engine/bootloader/tests/test_service_bot_consumer_startup_order.py
+  s_489ffb93584e4d::t_553545d1e928df 105
+engine/bootloader/tests/test_start_service_model_policy_integration.py
+  s_c6b7401ab24252::t_207df59e3725e8 79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3958d2afa5b7295271807ad4e3cb0b7137fac43e",
+  "prompts": {},
+  "sessions": {
+    "s_489ffb93584e4d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f54-5735-7360-afc1-9ed8d739f530",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_c6b7401ab24252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f5c-b9e1-7961-8b83-34418677a32b",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

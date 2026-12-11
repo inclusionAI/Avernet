@@ -1,0 +1,27 @@
+apps/backend/tests/corp/di/test_corp_cli_bootstrap_wiring.py
+  s_008c6877f21d86::t_49c9a5250a1b92 12,76,80-90,126-130
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/devices.py
+  s_008c6877f21d86::t_15b6de4b8c6fed 35
+  s_008c6877f21d86::t_49c9a5250a1b92 16,261,387-393,405
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6ccd3a713a5346266173a723c7797b865516fd02",
+  "prompts": {},
+  "sessions": {
+    "s_008c6877f21d86": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f82-a604-7952-97a1-26d4b46102a7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_15b6de4b8c6fed": 1,
+    "t_3196f3808e1180": 1,
+    "t_49c9a5250a1b92": 1
+  }
+}

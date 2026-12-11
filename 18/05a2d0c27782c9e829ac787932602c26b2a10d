@@ -1,0 +1,22 @@
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/pack-operation-migration.test.ts
+  s_3e04f02a5d3148::t_0fc71d75e7c93e 84-85,91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1805a2d0c27782c9e829ac787932602c26b2a10d",
+  "prompts": {},
+  "sessions": {
+    "s_3e04f02a5d3148": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25efd-32dc-7771-88b7-d09c1dccf74e",
+        "model": "GLM-5.3"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0fc71d75e7c93e": 36
+  }
+}

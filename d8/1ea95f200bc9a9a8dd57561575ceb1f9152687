@@ -1,0 +1,18 @@
+apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/health.sh
+  h_45bbed694cc8b0 2-14
+apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/start.sh
+  h_45bbed694cc8b0 4-5,43-44,49,51-52
+apps/agentclawscs/docker/bcnruntime/tests/test_lifecycle.py
+  h_45bbed694cc8b0 221-229
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d81ea95f200bc9a9a8dd57561575ceb1f9152687",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

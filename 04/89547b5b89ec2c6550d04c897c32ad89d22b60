@@ -1,0 +1,47 @@
+apps/bcs/api-contracts/README.md
+  s_447b7b53283788::t_57eedaa6096fe1 94-98
+apps/bcs/api-contracts/edges/directed/v1/README.md
+  s_447b7b53283788::t_45f5464ceed5fe 39-70
+apps/bcs/api-contracts/v1/internal/directed-edges.yaml
+  s_447b7b53283788::t_ba84e6ef3ea1ef 14-18,40-43,71-73,128,140-146
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/common/bearer.rs
+  s_447b7b53283788::t_15804ff7a93250 1-20
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/common/mod.rs
+  s_447b7b53283788::t_9400b4ea1af02e 2,14
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/directed_edges.rs
+  s_447b7b53283788::t_44e881e0ba458f 3,9,30,34-35,55,60,65
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/internal/routes/bot_self.rs
+  s_447b7b53283788::t_85fb328e0c2a27 51,80
+apps/bcs/crates/adapters/http/bcs-api-http/tests/directed_edges_routes.rs
+  s_447b7b53283788::t_5076ec225d2ace 38,132-180
+apps/bcs/crates/bootstrap/bcs/tests/directed_friend_interop.rs
+  s_447b7b53283788::t_e2049da9ebe447 202-222
+apps/bcs/crates/services/bcs-edge-permission-store/CONTEXT.md
+  s_447b7b53283788::t_38a4debbb90dff 264-273,281-288
+apps/bcs/crates/services/bcs-edge-permission-store/src/directed/mod.rs
+  s_447b7b53283788::t_216ded09ea13c5 49-68,71,74-80,85-86,90-96,191-193
+apps/bcs/crates/services/bcs-edge-permission-store/tests/directed_edges.rs
+  s_447b7b53283788::t_ad42f283c73c80 266-274
+apps/bcs/crates/services/bcs-edge-permission-store/tests/directed_support/mod.rs
+  s_447b7b53283788::t_7aa7a949599b8a 11
+apps/bcs/crates/services/bcs-edge-permission-store/tests/support/directed_management_cases.rs
+  s_447b7b53283788::t_d26e293990c7ae 1-130
+apps/bcs/crates/services/bcs-edge-permission-store/tests/support/directed_mysql_cases.rs
+  s_447b7b53283788::t_38e71b48193dae 11-13,124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0489547b5b89ec2c6550d04c897c32ad89d22b60",
+  "prompts": {},
+  "sessions": {
+    "s_447b7b53283788": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258d8-3995-7ec1-8b99-c92c6ea12bcf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}
