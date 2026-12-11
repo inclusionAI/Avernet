@@ -1,0 +1,50 @@
+simulator/kustomization.yaml
+  h_a129abc57ede46 58-61,67-68,72-73,76
+simulator/modules/baas/kustomization.yaml
+  h_a129abc57ede46 8,10
+simulator/modules/baas/sql/seed.sql
+  h_a129abc57ede46 3
+simulator/modules/backend/kustomization.yaml
+  h_a129abc57ede46 9,12
+simulator/modules/backend/manifest/pod.yaml
+  h_a129abc57ede46 44-45
+simulator/modules/backend/sql/seed.sql
+  h_a129abc57ede46 3
+simulator/modules/bcs/kustomization.yaml
+  h_a129abc57ede46 12-13
+simulator/modules/bcs/manifest/pod.yaml
+  h_a129abc57ede46 3
+simulator/modules/bcs/sql/seed.sql
+  h_a129abc57ede46 15,20-21
+simulator/modules/db-init/kustomization.yaml
+  h_a129abc57ede46 1-4
+simulator/modules/db-init/manifest/job.yaml
+  h_a129abc57ede46 1-5,9,37-39,44,48,53,58,60-62,64-69
+simulator/modules/storage/manifest/schema-init-job.yaml
+  h_a129abc57ede46 65,125
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 993-995,1568
+simulator/scripts/generate-bcs-seed-configmap.sh
+  h_a129abc57ede46 3-4,60,62
+simulator/scripts/start-service.sh
+  h_a129abc57ede46 14-16,86-92
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 673,1960,2684,3268
+simulator/scripts/tests/test-storage-bcs-seed.sh
+  h_a129abc57ede46 19,31,56-60,63
+simulator/scripts/tests/test_db_provider.py
+  h_a129abc57ede46 129-132,139,146-149,157-159,173-174,184,189-193
+simulator/scripts/up.sh
+  h_a129abc57ede46 76-88,135-167,184-186,188-189,195,198-203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4bcbbf44bcfddbb8b7da5f2e6e1b81fbdbd265ef",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+apps/evolverun/clawweb/docs/diagnostics/request-logging-and-health.md
+  s_e967dfcdbf4acc::t_9ca2041fd47204 147-156
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/recovery-owner-callback.test.ts
+  s_e967dfcdbf4acc::t_ca965da142671f 1-5,8,127-148
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/recovery-owner-callback.ts
+  s_e967dfcdbf4acc::t_ae05269516bed5 2,19-22,30-31,33-34,37,46,49-50,53,56-59,62-63,72-76,82-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "18dcc636935fbaf31f17a5b1499590a7e6ca8af4",
+  "prompts": {},
+  "sessions": {
+    "s_e967dfcdbf4acc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23592-2976-7c72-b3e0-ce677c5e4a0f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

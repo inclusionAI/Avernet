@@ -1,0 +1,21 @@
+apps/frontend-nextgen/config/config.ts
+  s_5be27fc7f389a0::t_9de5f9bf14596b 136-140
+apps/frontend-nextgen/postcss.config.js
+  s_5be27fc7f389a0::t_6944920086dee3 1-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "26c83b8ce4fdf081ada3557cea65c95cef1cdd7a",
+  "prompts": {},
+  "sessions": {
+    "s_5be27fc7f389a0": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "6c3edfd8-560c-48fe-a0ad-fbf66187cf3d",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+apps/bcs-internal/specs/2026-12-04-cell-failover/verification.md
+  s_15b4c797cc970c::t_a52a7efe183b39 97-98
+  s_15b4c797cc970c::t_64b704586529d9 101,106
+  s_15b4c797cc970c::t_31eb7934151b67 75
+  s_15b4c797cc970c::t_2c1dc9418146f6 92-93
+  s_15b4c797cc970c::t_4ef1acc0a4cd56 76
+  s_15b4c797cc970c::t_c39d4ea726dc30 67-73,77,100,107
+  s_15b4c797cc970c::t_1bf4ddbec2e275 94,99,102
+  s_15b4c797cc970c::t_3822519811747f 74
+  s_15b4c797cc970c::t_8121bdb34f55a7 95-96
+  s_15b4c797cc970c::t_588f31847fa45c 103-105
+  s_15b4c797cc970c::t_fed4081b560af7 89-91
+  s_15b4c797cc970c::t_ef6486a5d19799 78-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ac2921e7708ab9a89c0f2ad44047abf408b47809",
+  "prompts": {},
+  "sessions": {
+    "s_15b4c797cc970c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23cf3-1c8a-7493-8190-a030c87dee85",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,66 @@
+apps/backend/src/agentclaw/community/adapters/http/service_bot/router_file_count.py
+  h_3141242c39a938 2,28-29,31-42
+apps/backend/src/agentclaw/community/core/service_bot/services/file_count_service.py
+  h_3141242c39a938 8,10-25,33-43,46-47,53-64,67-74,79-82,86-101,115,131-175
+apps/backend/src/agentclaw/community/di/modules/service_bot_module.py
+  h_3141242c39a938 278-279
+apps/backend/src/agentclaw/community/kernel/file_count.py
+  h_3141242c39a938 5-6,15-16,34-58
+apps/backend/src/agentclaw/community/plugin_api/file_count_runtime.py
+  h_3141242c39a938 3-7,15-21
+apps/backend/src/agentclaw/community/plugins/community/file_count_runtime.py
+  h_3141242c39a938 7-11,22,42-49,69-77,79-80,83-97,107-128,130-145,149-157,159-167,182-184,186
+apps/backend/tests/community/api/test_file_count_router.py
+  h_3141242c39a938 35-80
+apps/backend/tests/community/contracts/test_file_count_runtime.py
+  h_3141242c39a938 162-429
+apps/backend/tests/community/core/service_bot/test_file_count_engine_contract.py
+  h_3141242c39a938 52,54,56-62,71,74-79,108-110,174-304
+apps/backend/tests/community/core/service_bot/test_file_count_runtime.py
+  h_3141242c39a938 144-327
+apps/backend/tests/community/endpoints/test_file_count.py
+  h_3141242c39a938 2-7,22-31
+apps/backend/tests/community/factories/file_count.py
+  h_3141242c39a938 2-5,18-53,65-86
+engine/adapter/docs/file-count-contract.md
+  h_3141242c39a938 3,5,9-11,13-22,49
+engine/adapter/src/engine/community/api/file/router.py
+  h_3141242c39a938 22,31-36,43-46,50-57,63-73,80-102,126-150
+engine/adapter/src/engine/community/api/file/schemas.py
+  h_3141242c39a938 4-11,32
+engine/adapter/src/engine/community/api/tests/test_file_router.py
+  h_3141242c39a938 189-274
+engine/adapter/src/engine/community/api/tests/test_shared_file_count.py
+  h_3141242c39a938 175-263
+engine/adapter/src/engine/community/config.py
+  h_3141242c39a938 580-591
+engine/adapter/src/engine/community/core/file/count_protocol.py
+  h_3141242c39a938 8-14
+engine/adapter/src/engine/community/core/file/models.py
+  h_3141242c39a938 20-22
+engine/adapter/src/engine/community/kernel/file_count.py
+  h_3141242c39a938 5,29-56
+engine/adapter/src/engine/community/manager.py
+  h_3141242c39a938 379,382-385
+engine/adapter/src/engine/community/plugins/file_count.py
+  h_3141242c39a938 12-16,21,43-49,55-71,79-96,98-100,109,111-112,114-115,117-118,120
+engine/adapter/src/engine/community/plugins/file_count_worker.py
+  h_3141242c39a938 8-9,16-19,29-40,45-142,219-228,232,236-237,239-243,246-251,260-262,267-271,273-274,276-283,285-300,312-315,317-320,322,325-326,338-345,351-352,358-362,364,379-406,409-425,427-438,441-442
+engine/adapter/src/engine/community/plugins/local_file_count.py
+  h_3141242c39a938 5,10-16,19,21-44
+engine/adapter/src/engine/community/plugins/tests/test_file_count.py
+  h_3141242c39a938 408-673
+engine/adapter/src/engine/community/plugins/tests/test_file_count_symlinks.py
+  h_3141242c39a938 211-308
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bcb7b1e84423dd81e8e1be8eed2dafbcf157fe9a",
+  "prompts": {},
+  "humans": {
+    "h_3141242c39a938": {
+      "author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

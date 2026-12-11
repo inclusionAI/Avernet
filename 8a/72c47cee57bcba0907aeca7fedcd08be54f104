@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  h_109ba21d0fda5e 12
+apps/backend/tests/corp/di/test_managed_cli_integration.py
+  h_109ba21d0fda5e 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8a72c47cee57bcba0907aeca7fedcd08be54f104",
+  "prompts": {},
+  "humans": {
+    "h_109ba21d0fda5e": {
+      "author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_29e62a223df41f": 2,
+    "t_391191c0c5fabc": 2,
+    "t_84afa7f0afeb7a": 2
+  }
+}

@@ -1,0 +1,20 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bdf885dd7850cdc5f829fb8390b8d51d4bc121d1",
+  "prompts": {},
+  "sessions": {
+    "s_c6b7401ab24252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f5c-b9e1-7961-8b83-34418677a32b",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_acd682cd582047": 1
+  }
+}

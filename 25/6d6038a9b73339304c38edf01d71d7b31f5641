@@ -1,0 +1,55 @@
+apps/backend/tests/community/core/acli_clis/test_cli_bundle_packer.py
+  s_2652d82e77634c::t_e3f6e6ff5a8b42 153-155
+  s_2652d82e77634c::t_2dc245bdcd7a0d 2-17,21,32,34-57,148,168,227,282,285
+  s_2652d82e77634c::t_f824d16a502058 1,18-20,22-31,33,58-147,149-152,156-167,169-226,228-281,283-284,286
+apps/backend/src/agentclaw/community/core/acli_clis/bundle_packer.py
+  s_2652d82e77634c::t_5236e0dbfc5845 1-42
+  s_2652d82e77634c::t_ef7459e540db3a 43-45
+apps/backend/tests/community/core/acli_clis/test_cli_bundle_repository.py
+  s_2652d82e77634c::t_5236e0dbfc5845 1-11,13-47,50-54,65,85,89,94
+  s_2652d82e77634c::t_8e51a2a9a0ef88 12
+  s_2652d82e77634c::t_8848e0dddcd31c 48-49
+  s_2652d82e77634c::t_97016f36106a6d 55-57,62-64
+  s_2652d82e77634c::t_c0aa3ea7f7917f 66-68,82-84
+  s_2652d82e77634c::t_cd70e4f5d09ab2 86-88
+  s_2652d82e77634c::t_a30aabecd364b3 90-93
+apps/backend/src/agentclaw/community/core/acli_clis/bundle_commands.py
+  s_2652d82e77634c::t_61f5226d6b2cdc 1-146
+apps/backend/src/agentclaw/community/core/schema.py
+  s_2652d82e77634c::t_63eb4925aa9fe8 67
+apps/backend/src/agentclaw/community/core/skill_center/sql/2026_12_07_managed_cli_bundle.sql
+  s_2652d82e77634c::t_a2afc6f07a06ec 1-18
+apps/backend/src/agentclaw/community/plugin_api/README.md
+  s_c6b7401ab24252::t_d579d15824cff5 189-196
+apps/backend/tests/community/contracts/test_object_storage.py
+  s_c6b7401ab24252::t_6ebcf587e5ae0d 186-222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "256d6038a9b73339304c38edf01d71d7b31f5641",
+  "prompts": {},
+  "sessions": {
+    "s_2652d82e77634c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f54-5ce9-7983-ad74-0f9385b766b3",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_c6b7401ab24252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f5c-b9e1-7961-8b83-34418677a32b",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2dc245bdcd7a0d": 1,
+    "t_5236e0dbfc5845": 1,
+    "t_e3f6e6ff5a8b42": 1
+  }
+}

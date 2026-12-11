@@ -1,0 +1,32 @@
+apps/backend/src/agentclaw/community/core/desktop_bot/README.md
+  s_b0bd2ff80885c9::t_bd54864961a7bb 15,36,50-53
+apps/backend/src/agentclaw/community/di/modules/desktop_bot_module.py
+  s_b0bd2ff80885c9::t_bd54864961a7bb 3,26,46,60
+apps/backend/tests/community/core/desktop_bot/services/test_desktop_bot_service.py
+  s_b0bd2ff80885c9::t_bd54864961a7bb 966,2571,2597,2612
+  s_b0bd2ff80885c9::t_2c7a3f366436ee 4,8,2959-2988
+apps/backend/src/agentclaw/community/core/desktop_bot/services/desktop_bot_service.py
+  s_b0bd2ff80885c9::t_bd54864961a7bb 68,119,132,1911,1913-1916,1918-1926,1928
+apps/backend/src/agentclaw/community/core/desktop_bot/lifecycle.py
+  s_b0bd2ff80885c9::t_b494ecd6c68e0b 36-37,39-40,339-358,368-397,472,481-483,536-538,545,566-568,583,597-598,604-606
+apps/backend/tests/community/core/desktop_bot/test_lifecycle_periodic.py
+  s_b0bd2ff80885c9::t_c4aadf7d2a7ab6 4,804,921-989
+apps/backend/tests/community/core/desktop_bot/test_scan_starvation_guard.py
+  s_b0bd2ff80885c9::t_3cbda429ca1b13 61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2efb4f1e3aa414ed77486331a0e304190d514424",
+  "prompts": {},
+  "sessions": {
+    "s_b0bd2ff80885c9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a235a4-e89a-7d81-adb9-b82a80c37a54",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,37 @@
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/tests/cli.rs
+  s_15b4c797cc970c::t_0d571e59d8d037 96
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/tests/dev_process.rs
+  s_15b4c797cc970c::t_03bb77874ae3d7 6
+apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/README.md
+  s_15b4c797cc970c::t_c5e8b048213f9e 37-39
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/cell_tests.rs
+  s_15b4c797cc970c::t_abc5c2ded926ec 19
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/tests/dev_process.rs
+  s_15b4c797cc970c::t_4a6460d97297bc 7
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/cli.rs
+  s_15b4c797cc970c::t_89a1d0befbc479 89
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process.rs
+  s_15b4c797cc970c::t_64f59067a1ef46 9,61
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/shutdown_hook.rs
+  s_15b4c797cc970c::t_431dda2fb06411 5
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/tbase_config.rs
+  s_15b4c797cc970c::t_63aba8e14aa1ed 7
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/loopback/mod.rs
+  s_15b4c797cc970c::t_63b16f3777fefc 6,20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a9c67def984235896af5a736960003228776a0b9",
+  "prompts": {},
+  "sessions": {
+    "s_15b4c797cc970c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23cf3-1c8a-7493-8190-a030c87dee85",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

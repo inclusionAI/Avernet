@@ -1,0 +1,28 @@
+apps/backend/specs/2026-11-27-bot-knowledge-lifecycle/spec.md
+  s_b660e1f6e78323::t_28b64817a72d4b 6-8,25-27,31-39
+  s_b660e1f6e78323::t_99173a48645fbc 40-42
+apps/backend/specs/2026-11-27-bot-knowledge-lifecycle/verification.md
+  s_b660e1f6e78323::t_28b64817a72d4b 102-113
+apps/backend/specs/2026-11-27-bot-knowledge-lifecycle/plan.md
+  s_b660e1f6e78323::t_28b64817a72d4b 3-5,39-89
+  s_b660e1f6e78323::t_d098b51e5dbb66 90-92
+apps/backend/specs/2026-11-27-bot-knowledge-lifecycle/tasks.md
+  s_b660e1f6e78323::t_28b64817a72d4b 3-5,29-55
+  s_b660e1f6e78323::t_a5879178a196e5 56-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "48fa7176acd1ab221860929ac08dc8148a3a659b",
+  "prompts": {},
+  "sessions": {
+    "s_b660e1f6e78323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b74-2b1a-7db2-ba27-c69db6d8656c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,97 @@
+apps/backend/docs/openapi-v1/README.md
+  s_cba17d39409d68::t_fa43e604ca484a 1846-1847,1856-1861
+  s_cba17d39409d68::t_8ef315b8a59051 1836
+  s_cba17d39409d68::t_4377f52feed14b 1862
+apps/backend/README.md
+  s_cba17d39409d68::t_8ef315b8a59051 132
+apps/backend/src/agentclaw/community/api/README.md
+  s_cba17d39409d68::t_8ef315b8a59051 184
+apps/backend/src/agentclaw/community/plugins/community/cli_center.py
+  s_cba17d39409d68::t_f5a3d69913310f 1-87
+apps/backend/src/agentclaw/community/plugin_api/cli_center.py
+  s_cba17d39409d68::t_f5a3d69913310f 1-39
+apps/backend/src/agentclaw/community/core/acli_clis/market.py
+  s_cba17d39409d68::t_f5a3d69913310f 47-56,87
+apps/backend/src/agentclaw/community/di/modules/infrastructure/community/cli_center.py
+  s_cba17d39409d68::t_f5a3d69913310f 1-37
+apps/backend/src/agentclaw/community/utils/cli_catalog.py
+  s_cba17d39409d68::t_f5a3d69913310f 1-35
+apps/backend/src/agentclaw/community/di/modules/testing_cli_center_module.py
+  s_cba17d39409d68::t_f5a3d69913310f 1-28
+apps/backend/src/agentclaw/community/core/acli_clis/README.md
+  s_cba17d39409d68::t_fa43e604ca484a 20-25,35-36,51,55
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/market/acli_clis.py
+  s_cba17d39409d68::t_8ef315b8a59051 14,34,67-70
+  s_cba17d39409d68::t_f5a3d69913310f 1,20,45-47,50-53,56,79
+  s_cba17d39409d68::t_ce758b6ad8c9f1 6,10,22,64-66,71-78,80-85
+apps/backend/src/agentclaw/community/di/modules/acli_clis_module.py
+  s_cba17d39409d68::t_f5a3d69913310f 10,12,48,116-120
+  s_cba17d39409d68::t_fd81402b0f1000 121
+apps/backend/src/agentclaw/community/plugins/local/cli_center.py
+  s_cba17d39409d68::t_f5a3d69913310f 1-28
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  s_cba17d39409d68::t_fa43e604ca484a 861,868
+  s_cba17d39409d68::t_94195e9209066a 401,674-676,876,878
+apps/backend/docs/openapi-v1/README.zh-CN.md
+  s_cba17d39409d68::t_fa43e604ca484a 969-970,979-982
+  s_cba17d39409d68::t_8ef315b8a59051 961
+  s_cba17d39409d68::t_e1eb379b0b3123 983
+apps/backend/src/agentclaw/community/di/acli_market_config.py
+  s_cba17d39409d68::t_fa43e604ca484a 11-12
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/schemas_acli_clis.py
+  s_cba17d39409d68::t_f5a3d69913310f 92,96-100
+  s_cba17d39409d68::t_bf72ae26d35133 101-107,160
+apps/backend/src/agentclaw/community/core/acli_clis/market_service.py
+  s_cba17d39409d68::t_f5a3d69913310f 1-7,13-88
+  s_cba17d39409d68::t_7335d5018c9cc6 8-12
+apps/backend/src/agentclaw/community/api/cli_market_service.py
+  s_cba17d39409d68::t_f5a3d69913310f 1,3-12,14
+  s_cba17d39409d68::t_ffd011a0663779 2,13
+apps/backend/src/agentclaw/community/adapters/http/acli_cli_status.py
+  s_cba17d39409d68::t_07c309f0930e7e 27,42
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_cba17d39409d68::t_97564405ad041a 775
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules_catalog.py
+  s_cba17d39409d68::t_aaf2b5ff8cc8cf 14
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/responses.py
+  s_cba17d39409d68::t_2d54cd9ecfcfb6 195,426
+apps/backend/src/agentclaw/community/core/acli_clis/errors.py
+  s_cba17d39409d68::t_50414c222a7df3 123-126,151
+apps/backend/src/agentclaw/community/core/acli_clis/protocols.py
+  s_cba17d39409d68::t_28aec7e8103289 29,141-179,204-207
+apps/backend/src/agentclaw/community/di/container.py
+  s_cba17d39409d68::t_4ae0aabba4c26e 30-32,296
+apps/backend/src/agentclaw/community/di/profile_modules.py
+  s_cba17d39409d68::t_49622db6eec6d8 191-194,196
+apps/backend/src/agentclaw/community/plugins/local/README.md
+  s_cba17d39409d68::t_bcb7ba6fb9b1df 97
+apps/backend/tests/community/adapters/http/openapi_v1/test_acli_clis_endpoints.py
+  s_cba17d39409d68::t_136518db677ae7 57,172-176,181,183-185,188,190,194
+apps/backend/tests/community/architecture/test_service_api_conformance.py
+  s_cba17d39409d68::t_c895be511698b7 47-49,425
+apps/backend/tests/community/contracts/test_cli_center.py
+  s_cba17d39409d68::t_98452316b1e927 1-66
+apps/backend/tests/community/endpoints/test_acli_clis_router.py
+  s_cba17d39409d68::t_4cb296f38cc95c 242,245-246,249-250,472-630
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8765c1832790fb6594f8af85019c3ec518c3e07c",
+  "prompts": {},
+  "sessions": {
+    "s_cba17d39409d68": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24b8a-d7c6-7b33-8ad7-6217efec9aba",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8ef315b8a59051": 1,
+    "t_f5a3d69913310f": 1,
+    "t_fa43e604ca484a": 1
+  }
+}

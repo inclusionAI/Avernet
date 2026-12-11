@@ -1,0 +1,27 @@
+apps/evolverun/clawweb/README.md
+  s_7817e7ce626858::t_7843893bd0724e 27-47
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/recovery-bot-scope.test.ts
+  s_7817e7ce626858::t_ada46fc1715c1c 1-109
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  s_7817e7ce626858::t_57d5a0ddb7825f 740-741
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/services/monitoring-space-settings.ts
+  s_7817e7ce626858::t_92507eba11cfba 12,44
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/services/teamclaw-bots.ts
+  s_7817e7ce626858::t_ee8c0de9e6ecd8 17,22-41,55-56,60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "1decfc6b220123ee64694d4f76971c76b29dce69",
+  "prompts": {},
+  "sessions": {
+    "s_7817e7ce626858": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21c09-19ea-7de3-88a1-05f45af15f0f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

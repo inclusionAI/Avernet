@@ -1,0 +1,24 @@
+apps/agentclawscs/docs/agents/existing-knowledge.md
+  s_32e4bedc4cdf2c::t_a1fe9a071e5547 121-132
+  s_32e4bedc4cdf2c::t_9dcb06496a14a1 33,36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b80e658ed7a6380b8daca14efc305ce02c55930f",
+  "prompts": {},
+  "sessions": {
+    "s_32e4bedc4cdf2c": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "e275d62c-8f1e-4fd3-857d-2ad18beea297",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_9dcb06496a14a1": 1,
+    "t_a1fe9a071e5547": 1
+  }
+}
