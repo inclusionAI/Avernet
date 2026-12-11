@@ -67,7 +67,7 @@ def _identity(metadata):
 
 
 @contextmanager
-def _resolve(path: Path, roots: tuple[Path, ...], hops=0, terminal_stat_only=False):
+def _resolve(path: Path, roots: tuple[Path, ...], hops=0, terminal_stat_only=False, directory_request=False):
     """Retain and verify all opened ancestors, including across link expansion."""
     descriptors = [os.open("/", os.O_RDONLY | os.O_DIRECTORY)]
     ancestors = []
@@ -80,6 +80,11 @@ def _resolve(path: Path, roots: tuple[Path, ...], hops=0, terminal_stat_only=Fal
             if not any(next_path.is_relative_to(root) or root.is_relative_to(next_path) for root in roots):
                 raise SkipLink("outside")
             metadata = os.stat(component, dir_fd=parent, follow_symlinks=False)
+            # Root-owned scan entries are excluded before opening; infrastructure ancestors remain traversable.
+            if (metadata.st_uid == 0 and any(next_path.is_relative_to(root) for root in roots)
+                    and not (directory_request and index == len(path.parts) - 2
+                             and not stat.S_ISDIR(metadata.st_mode) and not stat.S_ISLNK(metadata.st_mode))):
+                raise SkipLink("root_owned")
             if stat.S_ISLNK(metadata.st_mode):
                 if hops >= 40:
                     raise SkipLink("cycle")
@@ -92,7 +97,7 @@ def _resolve(path: Path, roots: tuple[Path, ...], hops=0, terminal_stat_only=Fal
                 destination = destination.joinpath(*path.parts[index + 2:])
                 resolved_target = False
                 try:
-                    with _resolve(destination, roots, hops + 1, terminal_stat_only) as resolved:
+                    with _resolve(destination, roots, hops + 1, terminal_stat_only, directory_request) as resolved:
                         resolved_target = True
                         yield resolved
                 except (FileNotFoundError, NotADirectoryError):
@@ -202,6 +207,9 @@ def _scan(
                     and not _keep_skill_content(logical_child, physical_child, skill_roots, local_roots)):
                 skipped["non_local_skills"] = skipped.get("non_local_skills", 0) + 1
                 continue
+            if metadata.st_uid == 0:
+                skipped["root_owned"] = skipped.get("root_owned", 0) + 1
+                continue
             if stat.S_ISREG(metadata.st_mode):
                 total += 1
                 if progress is not None:
@@ -305,7 +313,7 @@ def count(
         skipped = {}
     scanning = False
     try:
-        with _resolve(requested, roots) as (directory, metadata, physical):
+        with _resolve(requested, roots, directory_request=True) as (directory, metadata, physical):
             if directory is None:
                 raise ScanError("not_directory")
             scanning = True
@@ -355,6 +363,8 @@ def main() -> None:
                   "skills_local_file_count": progress.skills_local_total}
         if non_local_skills := skipped.pop("non_local_skills", 0):
             result["skipped_non_local_skills"] = non_local_skills
+        if root_owned := skipped.pop("root_owned", 0):
+            result["skipped_root_owned"] = root_owned
         if skipped:
             result["skipped_links"] = skipped
     except ScanError as error:
