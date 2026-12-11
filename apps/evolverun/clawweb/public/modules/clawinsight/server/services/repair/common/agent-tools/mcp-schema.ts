@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import { agentToolValidation } from "./errors.js";
 import type { AgentRuntimeInspectInput } from "./contracts.js";
 
@@ -10,7 +11,7 @@ const outputLimit = 16 * 1024;
 const reader = String.raw`
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
-const input = JSON.parse(process.argv[1]);
+const input = JSON.parse(require('node:zlib').gunzipSync(Buffer.from(process.argv[1], 'base64')).toString('utf8'));
 function fail(code) { process.stdout.write(JSON.stringify({ ok: false, error_code: code })); process.exit(0); }
 let path, config;
 try {
@@ -150,7 +151,11 @@ export function buildMcpSchemaCommand(request: SchemaRequest): string {
     agentToolValidation("invalid_mcp_tool_name", "需要实际注册的 MCP 服务名和精确工具名");
   }
   const quote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
-  return `node -e ${quote(reader)} ${quote(JSON.stringify({ path: request.path, serverName: request.serverName, toolName: request.toolName }))}`;
+  const input = gzipSync(Buffer.from(JSON.stringify({ path: request.path, serverName: request.serverName, toolName: request.toolName }))).toString("base64");
+  // Like the session reader, compress the fixed program before host user wrapping.
+  // Quoting the full reference walker at every Shell layer exceeds command limits.
+  const loader = `eval(require("node:zlib").gunzipSync(Buffer.from("${gzipSync(reader).toString("base64")}","base64")).toString("utf8"))`;
+  return `node -e ${quote(loader)} ${quote(input)}`;
 }
 
 export function mcpSchemaResult(request: SchemaRequest, runtime: Record<string, unknown>): Record<string, unknown> {
