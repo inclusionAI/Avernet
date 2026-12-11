@@ -1,0 +1,56 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-recovery-transport.ts
+  s_d7ab770ee6918c::t_4c75ccaab7901e 4,8,17,153-154,204,206-209,320-321,323-324
+  s_d7ab770ee6918c::t_26d28af9c7702b 189,192-193
+  s_d7ab770ee6918c::t_5c94ad19b42afc 152,156,203,205,322
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-recovery-device-proof.ts
+  s_d7ab770ee6918c::t_4c75ccaab7901e 5,76,89-90,102,211-212,214-219,229
+  s_d7ab770ee6918c::t_2435ae4c8a0b16 95,220-228
+apps/evolverun/clawweb/docs/run-recovery.md
+  s_d7ab770ee6918c::t_be558ba08330d4 103-104,116,146,149-169,175-185,188-196,206-207,220-228
+  s_d7ab770ee6918c::t_2f62a3a2abb7fd 87-88,99-100,102,115,147-148,170-174,186-187,197-205,208-219
+  s_d7ab770ee6918c::t_824cec31391310 229
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-arca-transport.test.ts
+  s_d7ab770ee6918c::t_2df8892cfc188d 9
+  s_d7ab770ee6918c::t_ad0d171633b27b 1-2,4-8,11-42,44-93,95-174,181-200,202-210,212-361
+  s_d7ab770ee6918c::t_5f8f26efd5789c 3,10,43,94,175-180,201,211
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  s_d7ab770ee6918c::t_eff0a851ae3662 487
+apps/evolverun/clawweb/internal/adapters/server/repositories/bot-directory.ts
+  s_d7ab770ee6918c::t_4c75ccaab7901e 235,255,259,262,265-269,271-276,303,313,317,330
+  s_d7ab770ee6918c::t_3637070088ffd9 226,232-234,263-264,270,286-302,304-312,314-316,318-329,331-335
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-recovery-runtime.ts
+  s_d7ab770ee6918c::t_4c75ccaab7901e 74
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-recovery-arca.ts
+  s_d7ab770ee6918c::t_4c75ccaab7901e 1-5,8-15,17,19-20,23-30,34,36-42,44-51,68,70,72,97,103,106,108
+  s_d7ab770ee6918c::t_f89085a20fc80e 6-7,16,18,21-22,31-33,35,43,52-67,69,71,73-96,98-102,104-105,107
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-launch-evidence-wiring.test.ts
+  s_d7ab770ee6918c::t_ad0d171633b27b 34
+apps/evolverun/clawweb/internal/adapters/server/__tests__/bot-runtime-target.test.ts
+  s_d7ab770ee6918c::t_ad0d171633b27b 180-197,210
+  s_d7ab770ee6918c::t_08b712f4f4875a 198-209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6f9385ee26a7d47888eb0001124be2557651e88a",
+  "prompts": {},
+  "sessions": {
+    "s_d7ab770ee6918c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26447-429c-71f2-a6fe-16fe3cb9eb3f",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_26d28af9c7702b": 18,
+    "t_2df8892cfc188d": 19,
+    "t_2f62a3a2abb7fd": 11,
+    "t_4c75ccaab7901e": 6,
+    "t_ad0d171633b27b": 5,
+    "t_be558ba08330d4": 14,
+    "t_eff0a851ae3662": 23
+  }
+}
