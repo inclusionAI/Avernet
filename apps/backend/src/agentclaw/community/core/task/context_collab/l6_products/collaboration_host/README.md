@@ -89,7 +89,7 @@ URLs and IDs here are **examples**, not deployable credentials or installed asse
 ```json
 {
   "host": {
-    "command_base_url": "http://backend.example:8080/api/v1/collaboration/task/dsl",
+    "command_base_url": "http://backend.example:8080/api/v1/collaboration/task/context",
     "planner_bots": ["planner-bot-id"],
     "group_sender_bot": "platform-sender-id"
   }
@@ -122,7 +122,7 @@ Production enablement order:
    transport credentials.
 3. Configure real L1 OpenAPI delivery/API grants, BCS client/participant sender
    credential, planning Bots and the reachable Backend bridge URL. Backend
-   serves `/api/v1/collaboration/task/dsl`; it defines no `/backend` prefix. Restrict
+   serves `/api/v1/collaboration/task/context`; it defines no `/backend` prefix. Restrict
    bridge access at deployment ingress; no Gateway signing key or worker inbound
    credential is required for these two routes. Outbound L1/BCS credentials remain
    necessary. Do not put secrets into TaskConfig, DSL or this repo.

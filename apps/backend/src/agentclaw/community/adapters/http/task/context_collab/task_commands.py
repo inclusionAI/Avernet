@@ -19,7 +19,7 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
 )
 from agentclaw.community.di import Injected
 
-router = APIRouter(prefix="/dsl", tags=["task-context-collab"])
+router = APIRouter(prefix="/context", tags=["task-context-collab"])
 
 
 class TaskIdentity(BaseModel):
