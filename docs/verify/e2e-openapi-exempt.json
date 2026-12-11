@@ -4,6 +4,11 @@
       "route": "POST /openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/rollback",
       "reason": "Success-regret rollback re-deploys the predecessor version's artifact to the live in-place sandbox (atomic rollback_flip + execute_rollback + progress poll). A faithful e2e needs a two-version SUCCESS chain (v1 release -> upgrade -> v2 release) then a real rollback re-deploy, which is heavy and flaky on the simulator; tracked as a follow-up under Dima 2026120400121211306. The route's read-only companion GET /can-rollback is covered by BACKEND-PUBLISH-003 (initial draft ineligible).",
       "expires_at": "2027-03-08"
+    },
+    {
+      "route": "POST /openapi/v1/bots/{bot_id}/containers/scale",
+      "reason": "Delta-scale requires a Bot Owner, a live online service Bot, and an AntProcess approval round-trip before any BaaS scale; the simulator has no real AntProcess/BaaS approval flow, so a faithful e2e would be heavy and flaky. The route's validation, authorization, target computation, approval persistence and idempotent AGREE/DISAGREE paths are covered by focused backend tests (test_container_endpoints, test_publish_approval_service, test_service_publication_facade). Real approval/BaaS verification is tracked as S-layer under Dima 2026101200119700084 and PR review/merge.",
+      "expires_at": "2027-03-09"
     }
   ]
 }
