@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md
+  s_e7e574027234a7::t_d11c30ac0dded1 64-71
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/EXECUTION.md
+  s_e7e574027234a7::t_d11c30ac0dded1 40-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "84b7c13ae4b6cde88e7327acd40599a284f9019e",
+  "prompts": {},
+  "sessions": {
+    "s_e7e574027234a7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8a79fe6a-d2f8-46f2-94e2-a487db7ba6b6",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_d11c30ac0dded1": 3
+  }
+}
