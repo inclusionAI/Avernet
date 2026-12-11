@@ -391,5 +391,14 @@
     "allowed_profiles": []
   },
   "provider_stream_gray_enabled": false,
-  "provider_stream_gray_created_by": []
+  "provider_stream_gray_created_by": [],
+  "chat_a2a_gray": {
+    "mode": "disable",
+    "bot_uuids": [],
+    "group": {
+      "mode": "disable",
+      "bot_uuids": []
+    },
+    "operator_staff_nos": []
+  }
 }

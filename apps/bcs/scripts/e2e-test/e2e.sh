@@ -137,6 +137,16 @@ story_provider_operator_manages_subbots() {
 
 E2E_TESTS_STORIES+=("story_provider_operator_manages_subbots")
 
+story_chat_a2a_gray_policy() {
+    info "Story: operators hot-update and clear the chat A2A gray rollout lists"
+    local result=0
+    python3 "$SCRIPT_DIR/chat_a2a_gray_policy_story.py" \
+        --base-url "$BCS_API_BASE_URL" --human "$BCS_MOCK_USER_ID" || result=$?
+    assert_eq "chat A2A gray policy operator journey" "$result" "0"
+}
+
+E2E_TESTS_STORIES+=(story_chat_a2a_gray_policy)
+
 # Keep isolated Worker coverage in the BCS story phase, so both split and
 # standalone coverage runs finish this producer before aggregating profiles.
 if [[ "${BCS_E2E_WORKER_COVERAGE:-0}" == 1 ]]; then
