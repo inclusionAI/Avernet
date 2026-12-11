@@ -120,3 +120,57 @@ async fn configured_local_mock_does_not_upgrade_machine_credentials() {
         }
     }
 }
+
+// The BCS interface reconcile endpoint shares the same Human-only boundary.
+struct Reconcile;
+#[async_trait]
+impl bcs_service_api::application::a2a_bot::A2aBotManagementService for Reconcile {
+    async fn get(&self, _: &str, _: &str, _: &str) -> ServiceResult<Option<bcs_service_api::port::repo::a2a_bot::A2aBotRecord>> { unreachable!() }
+    async fn configure(&self, _: bcs_service_api::application::a2a_bot::ConfigureA2aBotCommand) -> ServiceResult<bcs_service_api::port::repo::a2a_bot::A2aBotRecord> { unreachable!() }
+    async fn refresh(&self, _: &str, _: &str, _: &str, _: i64) -> ServiceResult<bcs_service_api::port::repo::a2a_bot::A2aBotRecord> { unreachable!() }
+    async fn refresh_due(&self, _: i64) -> ServiceResult<usize> { unreachable!() }
+    async fn reconcile_card_bcs_interfaces(&self, caller: CallerContext, after: Option<String>, limit: u32)
+        -> ServiceResult<bcs_service_api::types::a2a_bot::BcsInterfaceReconcilePage> {
+        let CallerContext::Human(human) = caller else { panic!("untrusted caller reached application") };
+        assert_eq!(human.actor_id, "human_operator");
+        Ok(bcs_service_api::types::a2a_bot::BcsInterfaceReconcilePage { processed: limit, next_after: after, ..Default::default() })
+    }
+}
+fn reconcile_app() -> axum::Router {
+    let mut services = Services::noop();
+    services.a2a_bot_management = Some(Arc::new(Reconcile));
+    build_router(HttpAppState::new(services)
+        .with_auth_chain(Arc::new(bcs_auth_api::AuthPluginChain::new(vec![Box::new(Credentials)])), Default::default())
+        .with_bot_runtime_token_resolver(Arc::new(ProviderCredentials))
+        .with_service_api_keys(Arc::new(ApiKeyRegistry::new(vec![
+            ApiKeyEntry { name: "service-admin".into(), sha256: sha256_hex("service-key"), bound_groups: vec![] },
+        ]))))
+}
+async fn reconcile(headers: &[(&str, &str)], body: Option<&str>) -> axum::response::Response {
+    let mut request = Request::builder().uri("/admin/a2a/card-bcs-interfaces:reconcile").method("POST");
+    for (key, value) in headers { request = request.header(*key, *value); }
+    let request = match body {
+        Some(body) => request.header("content-type", "application/json").body(Body::from(body.to_owned())),
+        None => request.body(Body::empty()),
+    };
+    reconcile_app().oneshot(request.unwrap()).await.unwrap()
+}
+#[tokio::test]
+async fn card_bcs_interface_reconcile_is_human_only_and_pages() {
+    for (headers, expected) in [
+        (vec![], StatusCode::UNAUTHORIZED),
+        (vec![("Authorization", "Bearer bot-token")], StatusCode::FORBIDDEN),
+        (vec![("Authorization", "Bearer provider-token")], StatusCode::FORBIDDEN),
+        (vec![("X-BCS-Service-Key", "service-key")], StatusCode::FORBIDDEN),
+    ] {
+        assert_eq!(reconcile(&headers, Some("{}")).await.status(), expected, "{headers:?}");
+    }
+    let human = [("Cookie", "contract_session=valid")];
+    let page: serde_json::Value = serde_json::from_slice(&to_bytes(
+        reconcile(&human, Some(r#"{"after":"bot-a","limit":7}"#)).await.into_body(), 10240).await.unwrap()).unwrap();
+    assert_eq!((page["processed"].as_u64(), page["next_after"].as_str()), (Some(7), Some("bot-a")));
+    let page: serde_json::Value = serde_json::from_slice(&to_bytes(
+        reconcile(&human, None).await.into_body(), 10240).await.unwrap()).unwrap();
+    assert_eq!((page["processed"].as_u64(), page["next_after"].as_str()), (Some(100), None));
+    assert_eq!(reconcile(&human, Some(r#"{"unknown":1}"#)).await.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}

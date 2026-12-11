@@ -63,6 +63,11 @@ fn known_card_failures_identify_the_field_and_correction() {
             "non-empty array",
         ),
         (
+            "agent_card.supportedInterfaces",
+            "BUSINESS_INTERFACE_REQUIRED",
+            "not a BCS address",
+        ),
+        (
             "agent_card.supportedInterfaces[12].url",
             "ABSOLUTE_URL_REQUIRED",
             "absolute URL",

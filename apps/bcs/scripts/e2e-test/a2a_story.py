@@ -394,6 +394,9 @@ class A2aStory(Story):
                 assert found["bots"][0]["agent_card"] == inline
         assert not self.peer.requests, "Card administration must not submit work"
 
+        # This server configures no BCS interfaces, so reconcile leaves every Card alone.
+        reconciled = self.request("POST", "/admin/a2a/card-bcs-interfaces:reconcile", {"limit": 100})
+        assert reconciled["rewritten"] == 0 and reconciled["conflicts"] == 0, reconciled
         policy = self.request("GET", "/admin/message-delivery/policy")
         self.original_policy = copy.deepcopy(policy["policy"])
         updated = copy.deepcopy(self.original_policy)

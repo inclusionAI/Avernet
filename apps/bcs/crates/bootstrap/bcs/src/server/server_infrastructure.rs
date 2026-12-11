@@ -165,6 +165,7 @@ impl BcsServer {
             db_plugin.clone(), db_flavor, provider_repos.bot_providers.clone(),
             provider_core.clone(), bot_registry.clone(), bot_repo.clone(), config.catalog_label_policy.clone(), outbound_url_guard.clone(), config.a2a_grpc.as_ref(),
             card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>),
+            &config.a2a_card_bcs_interfaces,
         )?;
         register_late_lifecycles(&lifecycle, fuse_client.as_ref(), card_changes.clone(),
             control_plane_repo.clone(), Some(a2a_cards), sessions.clone(), &config);
