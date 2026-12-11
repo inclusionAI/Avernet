@@ -4,12 +4,15 @@
 
 `create_product_profile(name, stages, *, collaboration=None)` and
 `create_product_collet(profile_id, content, *, collaboration=None, mode="manual", candidate_scope_binding=None)` accept
-[CollaborationOptions](../collaboration_dsl/README.md). All other product methods
-and URLs remain the same. The legacy description below applies when the final
-definition is config@1/@2; it is not a restriction on the explicit config@3 branch.
-[The internal adapter](../collaboration_runtime/README.md) owns frozen template/DSL
-selection, Collet override/receipt rules, platform skill bindings and independent
-SQL storage. Query, interactive, review and Stage messages route by the actual
+[CollaborationOptions](../collaboration_dsl/README.md). The value is either one
+of the four explicit standard mode domain objects owned by [Collaboration modes](../collaboration_mode/README.md) (`CollabModeWorkflow`,
+`CollabModeReact`, `CollabModeHandOff`, `CollabModeOpen`) with parameters, or
+complete inline DSL. The old collaboration-template selection is not a public
+input. All other product methods and URLs remain the same. The legacy description
+below applies when the final definition is config@1/@2; it is not a restriction
+on the explicit config@3 branch. [The internal adapter](../collaboration_runtime/README.md)
+owns frozen standard-mode/DSL expansion, Collet override/receipt rules, platform
+skill bindings and independent SQL storage. Query, interactive, review and Stage messages route by the actual
 Collet engine. DSL rollout lists have one current head per root and a null single
 current pointer; they never pretend to be legacy MultiRolloutControl.
 

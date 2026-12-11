@@ -24,6 +24,10 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.task_han
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.worker import (
     CollaborationWorker,
 )
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.template_admin import (
+    CollaborationTemplateAdmin,
+    CollaborationTemplatePatch,
+)
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_dsl.options import (
     CollaborationOptions,
 )
@@ -413,58 +417,78 @@ async def test_lineage_corruption_is_not_read_repaired(runtime):
 
 
 @pytest.mark.asyncio
-async def test_custom_template_exact_namespace_publication_and_immutability(runtime):
+async def test_template_record_update_has_no_permission_gate(runtime):
     h = runtime
-    custom = CollaborationTemplate(
-        "relay_central",
-        "1",
-        "product_custom",
-        "todo",
-        'single(candidates=["bot-a"])',
-        {"parameters": {}},
-    )
-    identity = h.dsl.templates.register(custom, h.actor)
-    select = {
-        "kind": "template",
-        "origin": "product_custom",
-        "template_id": "relay_central",
-        "template_version": "1",
-        "parameters": {},
-    }
-    from agentclaw.community.core.task.context_collab.errors import (
-        ContextCollabNotFoundError,
-    )
-
-    with pytest.raises(ContextCollabNotFoundError):
-        await h.facade.create_product_profile(
-            "draft", "", collaboration=CollaborationOptions(select, "todo")
-        )
-    h.dsl.templates.set_status(
-        identity, 1, "ONLINE", h.actor, sample_parameters={}, sample_bindings={}
-    )
-    profile = await h.facade.create_product_profile(
-        "custom", "", collaboration=CollaborationOptions(select, "todo")
-    )
-    assert (
-        len(
-            h.storage.read(
-                (await h.facade.create_product_collet(profile.id, "goal")).id, h.actor
-            ).rollouts
-        )
-        == 1
-    )
-    assert h.dsl.templates.register(custom, h.actor) == identity
-    with pytest.raises(Conflict):
-        h.dsl.templates.register(replace(custom, dsl="single()"), h.actor)
-    other_actor = ActorContext(PrincipalRef("human", "another-user"), "signed")
-    with actor_context_scope(other_actor):
-        assert h.dsl.templates.register(replace(custom, version="2"), other_actor) > 0
-    h.dsl.templates.install_system(h.actor)
+    admin = CollaborationTemplateAdmin(h.dsl.templates)
     with h.storage.transaction() as session:
-        assert (
-            session.query(CollaborationTemplateRow).filter_by(id=identity).one().status
-            == "ONLINE"
+        row = (
+            h.storage.query(session, CollaborationTemplateRow)
+            .order_by(CollaborationTemplateRow.id)
+            .first()
         )
+        assert row is not None and row.status == "ONLINE"
+        record_id, revision = row.id, row.revision
+    result = await admin.update_record(
+        record_id,
+        revision,
+        CollaborationTemplatePatch(description="maintenance note"),
+    )
+    assert (result.template_record_id, result.revision) == (record_id, revision + 1)
+    with h.storage.transaction() as session:
+        updated = session.get(CollaborationTemplateRow, record_id)
+        assert updated.description == "maintenance note"
+        assert updated.revision == revision + 1
+        assert updated.modifier == "system:collaboration-template-api"
+        before_dsl = updated.dsl
+        before_digest = updated.definition_digest
+    with pytest.raises(Conflict):
+        await admin.update_record(
+            record_id,
+            revision,
+            CollaborationTemplatePatch(description="stale write"),
+        )
+    with pytest.raises(Invalid):
+        await admin.update_record(
+            record_id,
+            revision + 1,
+            CollaborationTemplatePatch(dsl="not-context-collab-dsl"),
+        )
+    with h.storage.transaction() as session:
+        unchanged = session.get(CollaborationTemplateRow, record_id)
+        assert unchanged.revision == revision + 1
+        assert unchanged.dsl == before_dsl
+        assert unchanged.definition_digest == before_digest
+
+
+@pytest.mark.asyncio
+async def test_public_selection_accepts_modes_not_templates(runtime):
+    h = runtime
+    for selected in (
+        {
+            "kind": "template",
+            "origin": "product_custom",
+            "template_id": "relay_central",
+            "template_version": "1",
+            "parameters": {},
+        },
+        {
+            "kind": "template",
+            "origin": "system",
+            "template_id": "workflow",
+            "template_version": "2",
+            "parameters": {},
+        },
+    ):
+        with pytest.raises(Invalid, match="standard mode or DSL"):
+            CollaborationOptions(selected, "todo")
+    profile = await h.facade.create_product_profile(
+        "standard-react", "", collaboration=options("relay_central", {"max_rollout_num": 1})
+    )
+    state = h.storage.read(
+        (await h.facade.create_product_collet(profile.id, "goal")).id, h.actor
+    )
+    assert state.snapshot["definition"]["collaboration"]["mode"] == "CollabModeReact"
+
 
 
 @pytest.mark.asyncio

@@ -404,9 +404,13 @@ _No dependents in the boundary-significant set._
 
 _No dependents in the boundary-significant set._
 
+## `agentclaw.community.core.task.context_collab.l6_products.collaboration_mode`
+
+- `agentclaw.community.api`
+
 ## `agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime`
 
-_No dependents in the boundary-significant set._
+- `agentclaw.community.api`
 
 ## `agentclaw.community.core.task.context_collab.l6_products.product_profile_service`
 
