@@ -12,7 +12,6 @@ use bcs_service_api::{
 };
 use serde_json::Value;
 use bcs_edge_log_context::{EdgeLogContext, EdgeLogSubject, with_edge_log_context};
-use bcs_api_http::v1::common::RequestId;
 use bcs_network_tracing::HttpServerTraceId;
 
 use crate::state::HttpAppState;
@@ -349,8 +348,21 @@ struct ResolvedFriendCaller {
 }
 
 fn request_log_context(headers: &HeaderMap, trace: Option<Extension<HttpServerTraceId>>, subject: EdgeLogSubject) -> EdgeLogContext {
-    EdgeLogContext { request_id: Some(RequestId::from_headers(headers).0),
+    EdgeLogContext { request_id: Some(request_id_for_log(headers)),
         trace_id: trace.map(|Extension(id)| id.0).filter(|id| !id.is_empty()), subject: Some(subject) }
+}
+
+/// Reuse the request ID the gateway trace layer installed (and returns in the
+/// response header). Minting a fresh ULID here would make `edge-grants.log`
+/// uncorrelatable, so an absent header is logged as `missing` instead.
+fn request_id_for_log(headers: &HeaderMap) -> String {
+    headers
+        .get("x-request-id")
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| "missing".to_string())
 }
 
 async fn resolve_caller(
