@@ -339,9 +339,11 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         retire_chain_contract::verify_predecessor_upgrade_interrupt_and_mirroring_gap(migrated_db.clone(), global).await?;
         retire_chain_contract::verify_mysql_decision_fencing(migrated_db.clone()).await?;
         retire_chain_contract::verify_retained_collation_friend_exactness(migrated_db.clone()).await?;
-        etl_views_contract::verify_cleanup(db, bcs_db_api::DbSqlFlavor::Mysql, 1, async {
+        // The retirement predecessor stops at 050, so this apply records both
+        // the 051 ETL cleanup and the later 052 checkpoint version.
+        etl_views_contract::verify_cleanup(db, bcs_db_api::DbSqlFlavor::Mysql, 2, async {
             let report = apply_mysql_migrations(&args, global).await?;
-            assert!(report.contains("applied_versions=1\npending_versions=0"), "{report}");
+            assert!(report.contains("applied_versions=2\npending_versions=0"), "{report}");
             Ok(())
         }).await?;
         assert!(apply_mysql_migrations(&args, global).await?.contains("applied_versions=0\npending_versions=0"));
