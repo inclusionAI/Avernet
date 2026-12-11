@@ -59,6 +59,7 @@ def open_workbench(base, owner, group, session):
                 if result is not None and result.get("id") == method:
                     assert result.get("ok"), (
                         f"Workbench rejected {method}: code={result.get('error', {}).get('code')}; "
+                        f"message={result.get('error', {}).get('message')}; "
                         f"failures={[failure.get('code') for failure in (result.get('error', {}).get('details') or {}).get('failures', [])]}"
                     )
                     return result
