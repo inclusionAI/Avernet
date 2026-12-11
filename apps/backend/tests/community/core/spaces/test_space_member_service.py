@@ -162,6 +162,87 @@ def test_add_member_resolves_nickname_and_propagates_requested_role() -> None:
     )
 
 
+def test_ensure_member_adds_plain_member_with_supplied_name() -> None:
+    service, repository, access, staff_dept, _ = _service()
+    access.require_space.return_value = _space()
+    repository.get_member.return_value = None
+    repository.ensure_member.return_value = _member(
+        user_id="owner-2", user_name="Owner Two"
+    )
+
+    record = service.ensure_member(
+        space_id=7,
+        actor_id="owner-1",
+        user_id=" owner-2 ",
+        user_name="  Owner Two  ",
+    )
+
+    assert record.role is SpaceRole.MEMBER
+    access.require_space.assert_called_once_with(space_id=7)
+    staff_dept.get_profile_by_work_no.assert_not_called()
+    repository.ensure_member.assert_called_once_with(
+        space_id=7,
+        user_id="owner-2",
+        user_name="Owner Two",
+        role=SpaceRole.MEMBER,
+        creator_id="owner-1",
+        env="dev",
+    )
+
+
+def test_ensure_member_is_idempotent_and_keeps_existing_role() -> None:
+    service, repository, access, staff_dept, _ = _service()
+    access.require_space.return_value = _space()
+    existing = _member(user_id="owner-2", role=SpaceRole.ADMIN)
+    repository.get_member.return_value = existing
+
+    record = service.ensure_member(
+        space_id=7,
+        actor_id="owner-1",
+        user_id="owner-2",
+        user_name="Owner Two",
+    )
+
+    assert record is existing
+    assert record.role is SpaceRole.ADMIN
+    repository.ensure_member.assert_not_called()
+    staff_dept.get_profile_by_work_no.assert_not_called()
+
+
+def test_ensure_member_treats_concurrent_duplicate_insert_as_success() -> None:
+    service, repository, access, _, _ = _service()
+    access.require_space.return_value = _space()
+    existing = _member(user_id="owner-2")
+    repository.get_member.side_effect = [None, existing]
+    repository.ensure_member.side_effect = SpaceMemberAlreadyExistsError(
+        "space member already exists"
+    )
+
+    record = service.ensure_member(
+        space_id=7,
+        actor_id="owner-1",
+        user_id="owner-2",
+        user_name="Owner Two",
+    )
+
+    assert record is existing
+
+
+def test_ensure_member_rejects_personal_space() -> None:
+    service, repository, access, _, _ = _service()
+    access.require_space.return_value = _space(space_type=SpaceType.PERSONAL)
+
+    with pytest.raises(PersonalSpaceInvariantError):
+        service.ensure_member(
+            space_id=7,
+            actor_id="owner-1",
+            user_id="owner-2",
+            user_name="Owner Two",
+        )
+
+    repository.get_member.assert_not_called()
+
+
 @pytest.mark.parametrize("nickname", [None, "", "   "])
 def test_add_member_falls_back_to_user_id_when_nickname_is_missing(
     nickname: str | None,
@@ -234,9 +315,7 @@ def test_add_member_rejects_blank_user_id(user_id: str) -> None:
 
 
 def test_add_member_rejects_personal_space() -> None:
-    service, _, _, staff_dept, _ = _service(
-        space=_space(space_type=SpaceType.PERSONAL)
-    )
+    service, _, _, staff_dept, _ = _service(space=_space(space_type=SpaceType.PERSONAL))
 
     with pytest.raises(PersonalSpaceInvariantError, match="cannot add members"):
         service.add_member(
@@ -304,7 +383,9 @@ def test_delete_member_does_not_notify_when_target_is_missing() -> None:
 def test_delete_member_propagates_notification_failure() -> None:
     service, repository, _, _, work_orders = _service()
     repository.delete_member.return_value = True
-    work_orders.create_work_order_event.side_effect = RuntimeError("notification failed")
+    work_orders.create_work_order_event.side_effect = RuntimeError(
+        "notification failed"
+    )
 
     with pytest.raises(RuntimeError, match="notification failed"):
         service.delete_member(space_id=7, actor_id="owner-1", user_id="member-1")
