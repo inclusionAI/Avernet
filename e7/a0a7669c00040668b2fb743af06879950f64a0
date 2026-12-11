@@ -1,0 +1,42 @@
+apps/backend/tests/corp/core/test_quality_bot_admin_correction_scope.py
+  s_e23b1aff6b7ee5::t_2f1149e3bfda97 343
+apps/backend/tests/corp/di/test_corp_binding_parity.py
+  s_e23b1aff6b7ee5::t_1a95f8d996589b 221-223
+  s_e23b1aff6b7ee5::t_b5359054deaabb 224-232,242-243
+  s_e23b1aff6b7ee5::t_ccd531d9f8a05a 244-246,255
+  s_e23b1aff6b7ee5::t_1b09bd9b20edb0 233-241
+  s_e23b1aff6b7ee5::t_bd74eef7ffa0b2 218-220
+  s_e23b1aff6b7ee5::t_93b2187ddd49da 247-249,252-254
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/admin_bot_service_module.py
+  s_e23b1aff6b7ee5::t_2965ee85a9435a 30-32
+  s_e23b1aff6b7ee5::t_17e0f455281e4c 146
+  s_e23b1aff6b7ee5::t_5c2b58753e8b6c 183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e7a0a7669c00040668b2fb743af06879950f64a0",
+  "prompts": {},
+  "sessions": {
+    "s_d23d2dd74fff18": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a13a79-4a70-7a40-84da-33a34fa4f69f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    },
+    "s_e23b1aff6b7ee5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4fa07d13-6143-4f98-aaab-310acd482634",
+        "model": "glink/Kimi-K3.1-Pro:glink_domestic"
+      },
+      "human_author": "chunk.cj <chunk.cj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_51d20c7533a78a": 5,
+    "t_afe6453028e454": 5
+  }
+}

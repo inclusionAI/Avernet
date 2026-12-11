@@ -1,0 +1,28 @@
+src/ecb/ecb/infrastructure/task_benchmark/online_dashboard/zdas_source.py
+  s_1640b7149dd56c::t_a3f9e78a733b9d 137-147
+src/ecb/tests/infrastructure/task_benchmark/online_dashboard/test_zdas_source.py
+  s_1640b7149dd56c::t_db30b950d3a4d4 213-220
+  s_1640b7149dd56c::t_a3f9e78a733b9d 212,221-233,237-239
+  s_1640b7149dd56c::t_bbe98ababa44e2 234-236
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "96c7810979c2c645db90a68b1aed7306fd28d93d",
+  "prompts": {},
+  "sessions": {
+    "s_1640b7149dd56c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25e24-55fe-7c51-8496-0819acc55886",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_a3f9e78a733b9d": 8,
+    "t_bbe98ababa44e2": 8,
+    "t_db30b950d3a4d4": 8
+  }
+}

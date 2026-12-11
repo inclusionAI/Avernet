@@ -1,0 +1,16 @@
+engine/plugins/packages/openclaw-channel-bcn-internal/README.md
+  h_10f6235a5d078a 17-18
+engine/plugins/packages/openclaw-channel-bcn-internal/package.json
+  h_10f6235a5d078a 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c15f448ab3f1f1c86c12ffb8dd97abc84e6f6862",
+  "prompts": {},
+  "humans": {
+    "h_10f6235a5d078a": {
+      "author": "卓人 <hx410025@antgroup.com>"
+    }
+  }
+}

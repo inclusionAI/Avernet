@@ -1,0 +1,21 @@
+.aci/zbcsfuse/zbcsfuse-dev-ci.aci.yml
+  s_eee8d55fd2c2cc::t_e877fa3e38e043 84
+apps/bcsfuse/conf/docker/Dockerfile.zbcsfuse-gray-overlay
+  s_eee8d55fd2c2cc::t_e2f8649ce72882 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "1b55fe77acc4e767aa053d25544a5be3dd842e48",
+  "prompts": {},
+  "sessions": {
+    "s_eee8d55fd2c2cc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2180f-a1cb-71d3-87b6-475a7c1305c2",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}
