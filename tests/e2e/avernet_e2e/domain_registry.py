@@ -54,12 +54,15 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "adapters/http/forum/",
             "adapters/http/openapi_v1/forum/",
             "adapters/http/openapi_v1/task/bbs/",
+            "adapters/http/task/bbs/", "adapters/http/task/bbs_routes.py",
         ),
-        ("/api/forum", "/openapi/v1/forum"),
+        ("/api/forum", "/openapi/v1/forum", "/api/v1/collaboration/tasks/bbs",
+         "/api/v1/collaboration/tasks/bots/{}/bbs"),
         (
             "backend-forum-topics",
             "backend-forum-interactions",
             "backend-forum-bot-subscription",
+            "backend-legacy-forum",
         ),
     ),
     "todos": (
@@ -68,18 +71,23 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "adapters/http/todos/",
             "adapters/http/openapi_v1/todos/",
             "adapters/http/openapi_v1/task/todos/",
+            "adapters/http/task/todos/",
         ),
-        ("/api/todos",),
+        ("/api/todos", "/api/v1/collaboration/tasks/todos",
+         "/api/v1/collaboration/tasks/todo-templates",
+         "/api/v1/collaboration/tasks/todo-template-capabilities"),
         (
             "backend-todo-command-admission",
             "backend-todo-execution-history",
             "backend-todo-product-interactions",
             "backend-todo-auto-import-rules",
             "backend-todo-template-versions",
+            "backend-legacy-todos", "backend-legacy-teams",
         ),
     ),
     "collaboration": (
-        ("core/task/context_collab/", "adapters/http/openapi_v1/task/"),
+        ("core/task/context_collab/", "adapters/http/openapi_v1/task/",
+         "adapters/http/task/", "core/task/"),
         ("/api/v1/collaboration", "/openapi/v1/collaboration"),
         (
             "backend-task-discovery",
@@ -90,6 +98,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-risk-admission",
             "backend-collaboration-context",
             "backend-task-grant-reconciliation",
+            "backend-legacy-collaboration", "backend-legacy-forum",
         ),
     ),
     "skills": (
@@ -337,8 +346,8 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "adapters/http/openapi_v1/task/todos/bot_team_router.py",
             "adapters/http/openapi_v1/task/todos/bot_team_schemas.py",
         ),
-        (),
-        ("backend-bot-team-revisions",),
+        ("/api/v1/collaboration/tasks/bot-teams",),
+        ("backend-bot-team-revisions", "backend-legacy-teams"),
     ),
     "channels": (
         (

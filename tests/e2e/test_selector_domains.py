@@ -130,3 +130,40 @@ def test_p2bc_domain_ownership(source, domain):
     selection = select_cases(ROOT, base_ref="origin/dev", paths=[path])
     assert set(DOMAINS[domain][2]) <= set(selection["selected_suites"])
     assert not selection["unknown_mapping_paths"]
+
+
+@pytest.mark.parametrize(
+    ("source", "domain"),
+    [
+        ("adapters/http/task/router.py", "collaboration"),
+        ("core/task/task_center/task_service.py", "collaboration"),
+        ("adapters/http/task/bbs/router.py", "forum"),
+        ("adapters/http/task/bbs_routes.py", "forum"),
+        ("adapters/http/task/todos/internal_router.py", "todos"),
+        ("adapters/http/openapi_v1/task/todos/bot_team_router.py", "teams"),
+    ],
+)
+def test_p3a_source_ownership(source, domain):
+    path = COMMUNITY + source
+    assert source_domain(path) == domain
+    selection = select_cases(ROOT, base_ref="origin/dev", paths=[path])
+    assert set(DOMAINS[domain][2]) <= set(selection["selected_suites"])
+    assert not selection["unknown_mapping_paths"]
+
+
+@pytest.mark.parametrize(
+    ("route", "domain"),
+    [
+        ("/api/v1/collaboration/tasks/list", "collaboration"),
+        ("/api/v1/collaboration/tasks/bbs/topics", "forum"),
+        ("/api/v1/collaboration/tasks/bots/{bot_id}/bbs/feed", "forum"),
+        ("/api/v1/collaboration/tasks/todos/{todo_id}", "todos"),
+        ("/api/v1/collaboration/tasks/todo-templates", "todos"),
+        ("/api/v1/collaboration/tasks/todo-template-capabilities", "todos"),
+        ("/api/v1/collaboration/tasks/bot-teams/{bot_team_id}", "teams"),
+    ],
+)
+def test_p3a_route_ownership(route, domain):
+    from avernet_e2e.domain_registry import legacy_domain
+
+    assert legacy_domain(route) == domain

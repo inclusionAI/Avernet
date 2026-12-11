@@ -65,6 +65,8 @@ def completed_collaboration(signed_api, projection_snapshot, e2e_recorder):
 
     def absent():
         # These reads query the restored store. The case's injector owns the dashboard cache.
+        assert call("GET", "/api/v1/collaboration/tasks/artifacts", query={"task_id": task_id}) == []
+        assert call("GET", "/api/v1/collaboration/tasks/list", query={"task_ids": task_id}) == []
         assert call("GET", TASKS + "/list", query={"task_ids": task_id}) == []
         assert (
             call("GET", TASKS + "/by_session", query={"session_id": session_id})[

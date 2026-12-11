@@ -390,7 +390,7 @@ def legacy_signed_api(signed_api):
 
     def call(
         method, path, status=200, *, actor=owner, body=None, query=None,
-        data=None, files=None, headers=None, raw=False,
+        data=None, files=None, headers=None, raw=False, include_user_id=None,
     ):
         actor_headers = {
             key: value for key, value in (headers or {}).items()
@@ -399,7 +399,11 @@ def legacy_signed_api(signed_api):
         response = signed_call(
             method, path, status, actor=actor, body=body, query=query,
             headers={**actor_headers, "x-user-id": actor},
-            data=data, files=files, raw=True, include_user_id=not path.startswith("/api/spaces"),
+            data=data, files=files, raw=True,
+            include_user_id=(
+                not path.startswith("/api/spaces")
+                if include_user_id is None else include_user_id
+            ),
         )
         if raw:
             return response
