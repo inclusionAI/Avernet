@@ -300,8 +300,8 @@ new disposable database. MySQL evidence does not certify OceanBase behavior.
 
 | Version | File | Purpose |
 | --- | --- | --- |
-| 052 | `mysql/052_collaboration_checkpoint_progress_version.sql` | Add the terminal IM progress CAS version |
-| 049 | `sqlite/049_collaboration_checkpoint_progress_version.sql` | Add the terminal IM progress CAS version |
+| 052 | `mysql/052_collaboration_checkpoint_progress_version.sql` | Add the checkpoint progress CAS version |
+| 049 | `sqlite/049_collaboration_checkpoint_progress_version.sql` | Add the checkpoint progress CAS version |
 
 `bcs_collaboration_delivery_checkpoints.progress_version` is an additive
 `BIGINT NOT NULL DEFAULT 0` (SQLite `INTEGER NOT NULL DEFAULT 0`) used by the
@@ -314,12 +314,32 @@ checkpoint by primary key, compares the immutable payload in Rust, then
 confirms by status while fencing on `progress_version` and incrementing it.
 Old history rows use the same payload and need no schema change.
 
+The MariaDB e2e VM runs the MySQL flavor but does not provide MySQL's native
+JSON comparison semantics for `CAST(... AS JSON)`. These two paths therefore
+must not compare `payload_json` or `progress_json` in SQL; the integer version
+CAS avoids that dialect difference.
+
 Apply the remote DDL before the new binaries, with a short drain that stops
 older terminal IM writers and recovery tasks first; then start the new version.
 Recovery keeps the original deadline and the Sending/failed-is-unknown rules.
 There is no dual write, backfill job or old-SQL fallback branch. Frozen
 migration numbers, names and checksums stay unchanged; SQLite startup applies
 049 automatically after 048.
+
+**Pre-applied column reconciliation.** If `progress_version` was added manually
+before this migration (for example in the MariaDB e2e environment), do not run
+052 again: the plain `ADD COLUMN` fails when the column already exists. Verify
+the column type, nullability and default, then record the migration with the
+exact file checksum, for example using the checksum printed by
+`bcs-admin db migrate --dialect mysql --emit-sql`:
+
+```sql
+INSERT INTO bcs_schema_migrations (version, name, dialect, checksum)
+VALUES (52, 'collaboration_checkpoint_progress_version', 'mysql', '<checksum>');
+```
+
+Do not edit 052 or reuse its version for a different body. A fresh database
+applies 052 normally.
 
 Verification: the collaboration store contract suite covers stale-version
 rejection, version increment, lease takeover, Session re-activation, invalid
