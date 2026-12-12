@@ -1,0 +1,23 @@
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/delivery.rs
+  s_cdcc309dbdc567::t_174ed2aad7e890 366
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/CONTEXT.md
+  s_cdcc309dbdc567::t_0fd6440312bea9 5-6
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/src/test_response.rs
+  s_cdcc309dbdc567::t_7324d2720a98ab 68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "524d3e50912a3050d0be495795f9676c4b0ccfc1",
+  "prompts": {},
+  "sessions": {
+    "s_cdcc309dbdc567": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26481-7c66-7043-a8a3-85112c96b213",
+        "model": "lingyuan/gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+apps/bcs/crates/tools/bcs-admin/src/migrate_connect_creation_contract.rs
+  s_d0f149fcb5c36e::t_3ce461a942b559 1,5-7,9,12-13,35-43,70,77,127,138-139,141,145,152
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  s_d0f149fcb5c36e::t_b554a64e8b48ca 188-198,215,335
+apps/bcs/crates/tools/bcs-admin/src/migrate_retire_chain_contract.rs
+  s_d0f149fcb5c36e::t_9cf7bf6ec640bc 1-5,14,39-48,73-75,78-83,91-92,94,97,99,101,106-109,275,334-376,385-386,413,430,436,438-439,441,446-447,458,462-464,468-469,471-472,475-480,486,489,504,513,521,528-529,555,561,582,603,629,640,645,656,668,687-693,784-786,790,800
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "590c67c11b2983a77ee45becce786728e2179e99",
+  "prompts": {},
+  "sessions": {
+    "s_d0f149fcb5c36e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fd0-1716-7a00-b2f2-6200d6c70636",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

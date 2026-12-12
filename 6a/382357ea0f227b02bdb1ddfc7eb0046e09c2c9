@@ -1,0 +1,39 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/session-recovery-api.md
+  s_7817e7ce626858::t_3bb4020d272713 391-419,439
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/__tests__/session-recovery-trigger.test.ts
+  s_7817e7ce626858::t_e2702e7dddf0ff 211-220
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/__tests__/http-logging.test.ts
+  s_7817e7ce626858::t_13bcc5bb166cc0 1-37
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/__tests__/logging.test.ts
+  s_7817e7ce626858::t_211df2323dade5 129-146
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/quota.test.ts
+  s_a6cf0b4901b3a8::t_bd68ef204e0845 1-185
+apps/evolverun/clawweb/public/shared/README.md
+  s_7817e7ce626858::t_6ed50c519f9c2f 52-57,85-88,100-108
+apps/evolverun/clawweb/public/shared/server/db/__tests__/mysql-database.test.ts
+  s_7817e7ce626858::t_1b225ba74adc90 1-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6a382357ea0f227b02bdb1ddfc7eb0046e09c2c9",
+  "prompts": {},
+  "sessions": {
+    "s_7817e7ce626858": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21c09-19ea-7de3-88a1-05f45af15f0f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    },
+    "s_a6cf0b4901b3a8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a211d3-b312-7363-b8f8-a812788340a7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

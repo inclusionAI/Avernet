@@ -1,0 +1,21 @@
+apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/tests/ob_archive.rs
+  s_5acef21790c935::t_e808c8986aa584 145
+submodules/avernet
+  s_5acef21790c935::t_7b8fa9230ff641 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "b03330032b147526b1959e40c7558128fbb2aed5",
+  "prompts": {},
+  "sessions": {
+    "s_5acef21790c935": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d41-7dc0-7da2-9188-cd5935391447",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

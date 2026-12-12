@@ -1,0 +1,55 @@
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/loopback/mod.rs
+  s_793615f3207b4e::t_d6c94693227c61 20,50
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config/profile.rs
+  s_793615f3207b4e::t_d5cd37aa54fa23 31,33
+apps/bcs-internal/specs/2026-12-04-cell-failover/simulator-plan.md
+  s_793615f3207b4e::t_c6316c42a453f1 114
+  s_793615f3207b4e::t_35697662d16fd3 18
+apps/bcs-internal/crates/bootstrap/runtime_namespace.rs
+  s_793615f3207b4e::t_d5cd37aa54fa23 3
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/source.rs
+  s_793615f3207b4e::t_d5cd37aa54fa23 9,71-97,123,144,150,166,240-267
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/loopback/routing_env.rs
+  s_793615f3207b4e::t_d6c94693227c61 3
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/lib.rs
+  s_793615f3207b4e::t_d5cd37aa54fa23 13
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/cli.rs
+  s_793615f3207b4e::t_d6c94693227c61 52
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/tests/cli.rs
+  s_793615f3207b4e::t_d6c94693227c61 81
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/tests/dev_process.rs
+  s_793615f3207b4e::t_d6c94693227c61 25
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process.rs
+  s_793615f3207b4e::t_dac7667457bbb3 238-239
+  s_793615f3207b4e::t_d6c94693227c61 9,212,223
+simulator/modules/bcs-distributed/test_cells.py
+  s_793615f3207b4e::t_d6c94693227c61 89-90
+apps/bcs-internal/scripts/package-worker.sh
+  s_793615f3207b4e::t_c7e522031dcfb6 16
+simulator/modules/bcs-distributed/cells.py
+  s_793615f3207b4e::t_4e8138807b9afe 47,51,220
+simulator/modules/bcs-distributed/single_cell.py
+  s_793615f3207b4e::t_25708b1c74f110 49,51-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3ea5cd195c00dcf3ae7310691fe2a17e3e8b7a24",
+  "prompts": {},
+  "sessions": {
+    "s_793615f3207b4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24933-28dc-7840-8c78-5334a4f54d64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c6316c42a453f1": 10,
+    "t_d5cd37aa54fa23": 5,
+    "t_d6c94693227c61": 5,
+    "t_dac7667457bbb3": 5
+  }
+}

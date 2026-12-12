@@ -1,0 +1,16 @@
+apps/bcs-internal/dist-configs/dist-config.toml
+  h_45bbed694cc8b0 64,74
+apps/bcs-internal/specs/2026-12-09-unify-dist-config/spec.md
+  h_45bbed694cc8b0 265,285
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d1d08d3863645caa3061ca9285b0bfd5197b40eb",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

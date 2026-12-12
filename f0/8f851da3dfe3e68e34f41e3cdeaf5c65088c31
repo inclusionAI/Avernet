@@ -1,0 +1,30 @@
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/model.py
+  s_73c590a6e2b373::t_d994b31ca7d3bd 22-23
+  s_73c590a6e2b373::t_3f15a57d7951a0 21
+apps/baas/tests/unit/adapters/web/open_api/test_run_validation_http.py
+  s_73c590a6e2b373::t_d4b9bb660a60fb 10,32
+  s_73c590a6e2b373::t_3fc2fedad975de 22-24,105,123,129,133-138,143,146-204
+  s_73c590a6e2b373::t_60de1865afa2ec 25-31,33-100
+  s_73c590a6e2b373::t_0593ffeb1643b8 1-9,11-21,101-104,106-122,124-128,130-132,139-142,144-145
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/run_router.py
+  s_73c590a6e2b373::t_64e82c8a80f4b3 78-83,85
+apps/baas/tests/unit/adapters/web/open_api/test_run_router.py
+  s_73c590a6e2b373::t_bcde74ea8054bf 156-161,168-171
+  s_73c590a6e2b373::t_60de1865afa2ec 162-167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f08f851da3dfe3e68e34f41e3cdeaf5c65088c31",
+  "prompts": {},
+  "sessions": {
+    "s_73c590a6e2b373": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e2ec-d8da-7eb1-bb71-002e21ee5dff",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}

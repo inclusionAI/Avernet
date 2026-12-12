@@ -1,0 +1,39 @@
+apps/backend/src/agentclaw/community/core/skill_center/AGENTS.md
+  s_4e8364ac73e794::t_a97886ba577298 329
+apps/backend/src/agentclaw/community/core/skill_center/services/git_sync_storage.py
+  s_4e8364ac73e794::t_c3562eb99ab2fd 19-27,214-216,255,273-277,290,293-297,318
+  s_4e8364ac73e794::t_85e0fe17939b9f 279-283,285-289,309-316
+  s_4e8364ac73e794::t_c6940fdb073b8f 284
+  s_4e8364ac73e794::t_8aa4915a400ce9 256,278,291,321,335-337
+apps/backend/tests/community/core/skill_center/services/test_git_sync_config.py
+  s_4e8364ac73e794::t_179e6224b98c2a 225-227
+apps/backend/src/agentclaw/community/core/skill_center/services/git_sync.py
+  s_4e8364ac73e794::t_c3562eb99ab2fd 588,609,650,685-687,691-693,699-703
+apps/backend/tests/community/core/skill_center/services/test_skill_service.py
+  s_4e8364ac73e794::t_9e64cc299c0afa 111-112,116
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_service.py
+  s_4e8364ac73e794::t_c3562eb99ab2fd 2351-2352,2361,2419-2420
+apps/backend/tests/community/core/skill_center/services/test_git_sync_oss_rsync.py
+  s_4e8364ac73e794::t_281429eb622e0d 93
+  s_4e8364ac73e794::t_f1ec0a7dfffde9 2,48,58,69-70,103-107,110,133,138-139,143
+  s_4e8364ac73e794::t_f9d06cc59711ab 37,43-44,46-47,49,51,56-57,59-60,63-65,116
+  s_4e8364ac73e794::t_c6940fdb073b8f 45,50,52-55,61-62,71-72,82,90-92,108-109,121-124
+apps/backend/tests/community/core/skill_center/services/test_git_sync_renames.py
+  s_4e8364ac73e794::t_f1ec0a7dfffde9 98,106,129,194,236,297-298,303
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b5307bfef8c0c33e5e1bb9580e52e9ad6a0aaf4a",
+  "prompts": {},
+  "sessions": {
+    "s_4e8364ac73e794": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c2d-1844-77d0-a6b3-cb16a7db4764",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  }
+}

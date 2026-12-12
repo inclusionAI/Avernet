@@ -1,0 +1,77 @@
+FEATURE-MAP.md
+  s_9177b2fa81b821::t_c6f2be23142ff5 35
+tests/e2e/avernet_e2e/selector.py
+  s_9177b2fa81b821::t_1c68f9acaff2ec 13-14,51-52,136,139-140,142,144-150,171-172,182,193,195-204,208,234
+  s_9177b2fa81b821::t_10479355132b4b 235
+tests/e2e/avernet_e2e/legacy_baseline.py
+  s_9177b2fa81b821::t_76eb1b64dd7af9 1-9,11-24,37,46-57,59-90,99-103,105-108,110-148
+  s_9177b2fa81b821::t_58543550915830 10,25-36,38-45,58,91-98,104,109
+tests/e2e/avernet_e2e/sim_client.py
+  s_9177b2fa81b821::t_7ed79fac77f0e2 55,62,91,119,141-142
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_9177b2fa81b821::t_a8ecd7ba986019 63
+  s_9177b2fa81b821::t_c6f2be23142ff5 58-62
+  s_9177b2fa81b821::t_7daebdc54e86b9 64
+apps/backend/tests/community/endpoints/test_http_health.py
+  s_9177b2fa81b821::t_b4b6ce51dd8c01 1-13
+tests/e2e/avernet_e2e/cli.py
+  s_9177b2fa81b821::t_e358d3f272e92b 134,261
+tests/e2e/avernet_e2e/route_scope.py
+  s_9177b2fa81b821::t_76eb1b64dd7af9 1-24,27-57
+  s_9177b2fa81b821::t_9f74b05e3c2269 25-26
+.github/workflows/e2e-gates.yml
+  s_9177b2fa81b821::t_1940bff5966be3 57,65,67,91,104,113,116
+tests/e2e/avernet_e2e/gates.py
+  s_9177b2fa81b821::t_76eb1b64dd7af9 14,16,62,345,430,517,528-530,558,560,570,590,615-617,626-627,629-630,634
+  s_9177b2fa81b821::t_b6bd0f5e6d00b0 15,425,635,639
+tests/e2e/avernet_e2e/domain_registry.py
+  s_9177b2fa81b821::t_1c68f9acaff2ec 1-8,14-22,24-29,33-34,38-44,46-53,56-60,63-69,72-83,86-91,93-106,109-117,120-123,125-128,130-133,135-138,140-155,157-158,160-180,182-202
+  s_9177b2fa81b821::t_08c5a6db981635 9,23,30-32,35-37,45,54-55,61-62,70-71,84-85,92,107-108,118-119,124,129,134,139,156,159,181
+  s_9177b2fa81b821::t_8351d56cd05688 10-13
+apps/backend/tests/README.md
+  s_9177b2fa81b821::t_c6f2be23142ff5 97-123
+  s_9177b2fa81b821::t_20fde9fed1aba3 57,74,80
+tests/e2e/test_selector_self.py
+  s_9177b2fa81b821::t_04d7aa9965c4b6 1-34,36-52,54-63,65-68,70-71,73-78,80-82,84-85,87-88,90-108,110-112,114-137,139-165,167-170,172-175,177-180,182-185,187-190,192,194-217,219-251,263,267,271,283
+  s_9177b2fa81b821::t_9698ddff1be09a 35,53,64,69,72,79,83,86,89,109,113,138,166,171,176,181,186,191,193,218,252-262,264-266,268-270,272-282,284
+tests/e2e/test_legacy_gates_self.py
+  s_9177b2fa81b821::t_1c434516355821 1-312
+docs/verify/e2e-legacy-api-baseline.json
+  s_9177b2fa81b821::t_04d7aa9965c4b6 1-7,9-12,14-17,19-800
+  s_9177b2fa81b821::t_63a3c5af5f9d8a 8,13,18
+apps/backend/tests/e2e/conftest.py
+  s_9177b2fa81b821::t_65d0c949ea4474 341-371
+docs/verify/e2e-standard.md
+  s_9177b2fa81b821::t_714f0c07146ebd 78,100,103-105,151-152
+  s_9177b2fa81b821::t_c6f2be23142ff5 116-150,153-166
+apps/backend/scripts/dump_openapi.py
+  s_9177b2fa81b821::t_9d64c0610361f0 49-83,159-162,164-170
+apps/backend/tests/e2e/legacy/test_identity.py
+  s_9177b2fa81b821::t_04d7aa9965c4b6 6,8,13,16,30,32,37,40,50-51,53,61,63,66-69,71,84,86,88,92,94-97,102,104,126-194,196,199,201,204,207,209,228,230,233-235,238,240,243
+  s_9177b2fa81b821::t_ab8b3250509003 1-5,7,9-12,14-15,17-29,31,33-36,38-39,41-49,52,54-60,62,64-65,70,72-83,85,87,89-91,93,98-101,103,105-125,195,197-198,200,202-203,205-206,208,210-225,231-232,236-237,242
+  s_9177b2fa81b821::t_aaf4361fc82a06 226-227,229,239,241,244-260
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6bb58785cec88017749050cf37ca34afc0615f3f",
+  "prompts": {},
+  "sessions": {
+    "s_9177b2fa81b821": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2632e-f464-7342-a8a8-d2045db8e0be",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_04d7aa9965c4b6": 1,
+    "t_1c68f9acaff2ec": 1,
+    "t_76eb1b64dd7af9": 1,
+    "t_7daebdc54e86b9": 1,
+    "t_8351d56cd05688": 1,
+    "t_c6f2be23142ff5": 1
+  }
+}

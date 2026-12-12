@@ -1,0 +1,51 @@
+scripts/check_adr_docs.py
+  s_05709dd2775f15::t_39fdac9414b903 1-20,22-23,25-26,51,67,69-80,94-95,97-105,107-109,112,118,120-124,126-137,139-142,144-149,154-156,159-163
+  s_05709dd2775f15::t_4c15fa9cdbd088 81-82,96,106,110,119
+  s_05709dd2775f15::t_e30f87f8668fb1 33,35-36
+  s_05709dd2775f15::t_93908ee3893b33 21,46-48,52-66,68,83-93,111,113-117,125,138,143,150-153,157-158
+  s_05709dd2775f15::t_5718b8f78de61c 24,27-32,34,37-45,49-50
+.github/workflows/e2e-gates.yml
+  s_05709dd2775f15::t_9ea88397b42474 40
+  s_05709dd2775f15::t_085ace51df2dec 44-45
+scripts/test_check_adr_docs.py
+  s_05709dd2775f15::t_5f23ee7c9a5ee7 173-232
+  s_05709dd2775f15::t_936c205ff64ef7 163-172,233
+  s_05709dd2775f15::t_a1e6e5dd406595 1-82,84-121,123-162,234-236
+  s_05709dd2775f15::t_b4e6690b70c6ab 122
+  s_05709dd2775f15::t_fcf93986989c81 83
+apps/baas/docs/adr/README.md
+  s_05709dd2775f15::t_f50fbdc13c9b96 55-56,61,69
+  s_05709dd2775f15::t_68d4d0984a5034 52-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "18f8cbf4eb518723682794540e54b9d4859f32e1",
+  "prompts": {},
+  "sessions": {
+    "s_05709dd2775f15": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a8e2f3a9-44af-458f-a352-a49725fd8e73",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_085ace51df2dec": 1,
+    "t_39fdac9414b903": 1,
+    "t_4c15fa9cdbd088": 1,
+    "t_5718b8f78de61c": 1,
+    "t_5f23ee7c9a5ee7": 1,
+    "t_68d4d0984a5034": 1,
+    "t_936c205ff64ef7": 1,
+    "t_93908ee3893b33": 1,
+    "t_9ea88397b42474": 1,
+    "t_a1e6e5dd406595": 1,
+    "t_b4e6690b70c6ab": 1,
+    "t_e30f87f8668fb1": 1,
+    "t_f50fbdc13c9b96": 1,
+    "t_fcf93986989c81": 1
+  }
+}

@@ -1,0 +1,58 @@
+apps/backend/src/agentclaw/corp/configs/application-sim.yaml
+  s_e2bdbdaac94f51::t_cfd767d44e4650 3
+apps/backend/src/agentclaw/corp/configs/application-dev.yaml
+  s_e2bdbdaac94f51::t_cfd767d44e4650 18
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  s_e2bdbdaac94f51::t_cfd767d44e4650 12
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  s_e2bdbdaac94f51::t_cfd767d44e4650 12
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_e2bdbdaac94f51::t_cfd767d44e4650 22
+apps/backend/tests/corp/di/test_managed_cli_integration.py
+  s_e2bdbdaac94f51::t_498562fca84e3b 26
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/README.md
+  h_109ba21d0fda5e 6,35-38
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  h_109ba21d0fda5e 13
+apps/backend/pyproject.toml
+  s_1e4080583dacd6::t_4cb289dc10640d 166,167
+  s_1e4080583dacd6::t_17f260346c713f 169
+apps/backend/scripts/ci_test.sh
+  s_1e4080583dacd6::t_4cb289dc10640d 99-108
+simulator/build-inputs.json
+  s_1e4080583dacd6::t_4cb289dc10640d 57
+apps/backend/uv.lock
+  s_1e4080583dacd6::t_d2b1da676e5ce4 27-28,78-79,451-493,1629,1911
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ad6811514f49e6233b7344eda28824da6fd8f9ad",
+  "prompts": {},
+  "humans": {
+    "h_109ba21d0fda5e": {
+      "author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_1e4080583dacd6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a255c7-ef3f-7c23-897f-4d23b26c81c0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_e2bdbdaac94f51": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25374-b6bd-7891-b873-cb4a0554f319",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_cfd767d44e4650": 1
+  }
+}
