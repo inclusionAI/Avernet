@@ -413,12 +413,21 @@ class TaskTodoBindings(Module):
         _reject_unknown(
             source,
             where="todo.dima_source",
-            allowed=frozenset({"gateway_referer"}),
+            allowed=frozenset({"gateway_referer", "endpoint_env"}),
         )
         referer = source.get("gateway_referer", default.gateway_referer)
         if not isinstance(referer, str):
             raise ValueError("todo.dima_source.gateway_referer must be a string")
-        return TodoDimaSourceConfig(gateway_referer=referer.strip())
+        endpoint_env = source.get("endpoint_env", default.endpoint_env)
+        if not isinstance(endpoint_env, str):
+            raise ValueError("todo.dima_source.endpoint_env must be a string")
+        endpoint_env = endpoint_env.strip()
+        if endpoint_env not in ("PROD", "PRE"):
+            raise ValueError("todo.dima_source.endpoint_env must be PROD or PRE")
+        return TodoDimaSourceConfig(
+            gateway_referer=referer.strip(),
+            endpoint_env=endpoint_env,
+        )
 
     @singleton
     @provider

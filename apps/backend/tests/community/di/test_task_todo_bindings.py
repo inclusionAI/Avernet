@@ -134,8 +134,59 @@ def test_task_todo_bindings_parse_dima_source_config(
     )
 
     assert TaskTodoBindings().todo_dima_source_config() == TodoDimaSourceConfig(
-        gateway_referer="https://console.example/"
+        gateway_referer="https://console.example/",
+        endpoint_env="PROD",
     )
+
+
+@pytest.mark.parametrize(
+    "endpoint_env",
+    ["PROD", "PRE"],
+)
+def test_task_todo_bindings_parse_dima_source_endpoint_env(
+    monkeypatch: pytest.MonkeyPatch,
+    endpoint_env: str,
+) -> None:
+    _patch_block(
+        monkeypatch,
+        {"dima_source": {"endpoint_env": endpoint_env}},
+    )
+
+    assert TaskTodoBindings().todo_dima_source_config().endpoint_env == endpoint_env
+
+
+@pytest.mark.parametrize(
+    "endpoint_env",
+    ["prod", "", "GRAY"],
+)
+def test_task_todo_bindings_reject_invalid_dima_source_endpoint_env(
+    monkeypatch: pytest.MonkeyPatch,
+    endpoint_env: Any,
+) -> None:
+    _patch_block(
+        monkeypatch,
+        {"dima_source": {"endpoint_env": endpoint_env}},
+    )
+
+    with pytest.raises(ValueError, match="endpoint_env must be PROD or PRE"):
+        TaskTodoBindings().todo_dima_source_config()
+
+
+@pytest.mark.parametrize(
+    "endpoint_env",
+    [1, None, ["PROD"]],
+)
+def test_task_todo_bindings_reject_non_string_dima_source_endpoint_env(
+    monkeypatch: pytest.MonkeyPatch,
+    endpoint_env: Any,
+) -> None:
+    _patch_block(
+        monkeypatch,
+        {"dima_source": {"endpoint_env": endpoint_env}},
+    )
+
+    with pytest.raises(ValueError, match="endpoint_env must be a string"):
+        TaskTodoBindings().todo_dima_source_config()
 
 
 def test_task_todo_bindings_parse_scheduler_config(monkeypatch: pytest.MonkeyPatch):

@@ -76,9 +76,7 @@ class DimaSourceClient(TodoSourceClientProtocol):
     ) -> object:
         token = self._iam_token(actor_id, auth_request)
         endpoint = self._endpoint()
-        headers = _gateway_headers(
-            token, referer=self._config.gateway_referer
-        )
+        headers = _gateway_headers(token, referer=self._config.gateway_referer)
 
         initialize = self._post(
             endpoint,
@@ -146,8 +144,7 @@ class DimaSourceClient(TodoSourceClientProtocol):
             raise TodoSourceUnavailableError("Dima MCP call failed")
         if "result" not in envelope or envelope["result"] is None:
             _logger.error(
-                "[todo][dima-source] tools/call returned no result "
-                "tool=%s envelope=%s",
+                "[todo][dima-source] tools/call returned no result tool=%s envelope=%s",
                 tool_name,
                 tuple(envelope),
             )
@@ -175,7 +172,7 @@ class DimaSourceClient(TodoSourceClientProtocol):
             raise TodoSourceUnavailableError(
                 "Dima MCP metadata is unavailable"
             ) from exc
-        endpoint = _select_endpoint(detail)
+        endpoint = _select_endpoint(detail, self._config.endpoint_env)
         if endpoint is None:
             raise TodoSourceUnavailableError("Dima MCP metadata is unavailable")
         return endpoint
@@ -202,7 +199,7 @@ class DimaSourceClient(TodoSourceClientProtocol):
         return response
 
 
-def _select_endpoint(detail: object) -> str | None:
+def _select_endpoint(detail: object, endpoint_env: str) -> str | None:
     if not isinstance(detail, dict):
         return None
     raw_endpoints = detail.get("endpoints", [])
@@ -213,6 +210,7 @@ def _select_endpoint(detail: object) -> str | None:
             return None
     if not isinstance(raw_endpoints, list):
         return None
+    candidates: list[tuple[str, object]] = []
     for endpoint in raw_endpoints:
         if not isinstance(endpoint, dict):
             continue
@@ -222,8 +220,22 @@ def _select_endpoint(detail: object) -> str | None:
             continue
         url = endpoint.get("url")
         if isinstance(url, str) and url.strip():
-            return url.strip()
-    return None
+            candidates.append((url.strip(), endpoint.get("env")))
+    if not candidates:
+        return None
+    # Prefer the endpoint registered for this deployment's environment so a
+    # PROD deployment never rides on a PRE gateway merely because the registry
+    # lists it first (online 2026-12-10); without a matching entry keep the
+    # legacy first-candidate behavior.
+    matching = [url for url, env in candidates if env == endpoint_env]
+    selected = matching[0] if matching else candidates[0][0]
+    _logger.info(
+        "[todo][dima-source] Selected %s endpoint for %s: %s",
+        endpoint_env or "any",
+        _DIMA_SERVER_CODE,
+        selected,
+    )
+    return selected
 
 
 def _session_id(response: _HttpResponse) -> str | None:

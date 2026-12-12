@@ -7,9 +7,14 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class TodoDimaSourceConfig:
-    """Deployment-owned headers for the Dima MCP gateway."""
+    """Deployment-owned headers and endpoint preference for the Dima MCP gateway."""
 
     gateway_referer: str = ""
+    # Same ``endpoint_env`` semantics as the device MCP delivery path
+    # (``convert_to_device_format``): prefer registry endpoints whose ``env``
+    # matches the deployment environment, falling back to the first allowed
+    # endpoint when no registry entry carries a matching ``env``.
+    endpoint_env: str = "PROD"
 
 
 @dataclass(frozen=True)
