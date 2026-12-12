@@ -27,6 +27,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.task_han
     SkillBinding,
     TaskHandoffPayload,
 )
+from agentclaw.community.core.task.context_collab.l6_products.persistence.collaboration_models import (
+    CollaborationDispatchRow,
+)
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.worker import (
     CollaborationWorker,
 )
@@ -165,6 +168,30 @@ async def test_historical_exact_handoff_survives_new_config_and_restart(runtime)
     assert persisted["payload"] == original
     assert persisted["instruction"] == dispatch["instruction"]
     assert TaskHandoffPayload.from_dict(original).to_dict() == original
+
+
+@pytest.mark.asyncio
+async def test_historical_dispatch_prompt_survives_render_evolution(runtime):
+    h = runtime
+    profile = await h.facade.create_product_profile(
+        "historical-prompt", "", collaboration=inline('single(candidates=["bot-a"])')
+    )
+    collet = await h.facade.create_product_collet(profile.id, "goal")
+    new_text = "当你需要获取任务执行最新上下文、前序依赖节点及其产物信息的时候"
+    old_text = "当你需要查看任务前序依赖节点及产物信息的时候"
+    with h.storage.transaction(write=True) as session:
+        row = h.storage.query(session, CollaborationDispatchRow).one()
+        frozen = row.rendered_instruction
+        assert new_text in frozen and old_text not in frozen
+        row.rendered_instruction = frozen.replace(new_text, old_text)
+
+    state = h.storage.read(collet.id, h.actor)
+    dispatch = next(iter(state.dispatches.values()))
+    assert old_text in dispatch["instruction"]
+    assert (
+        TaskHandoffPayload.from_dict(dispatch["payload"]).attempt_id
+        == (dispatch["dispatch_id"])
+    )
 
 
 @pytest.mark.parametrize(
