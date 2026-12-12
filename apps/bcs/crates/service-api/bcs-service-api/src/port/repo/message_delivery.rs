@@ -149,6 +149,13 @@ pub struct DeliveryCompareAndSet {
 pub enum MessageDeliveryRepoError {
     #[error("task history exceeds the lookup budget")]
     TaskHistoryLimit,
+    /// A transient compare-and-set race (for example the Session sequence CAS
+    /// losing to a concurrent admission). The transaction was rejected
+    /// atomically, so the same admission may re-read state and be retried a
+    /// bounded number of times. Distinct from [`Conflict`], which is a
+    /// semantic rejection that repeats on every attempt.
+    #[error("delivery state contention")]
+    Contention,
     #[error("delivery state changed")]
     Conflict,
     #[error("invalid delivery operation: {0}")]

@@ -43,8 +43,11 @@ pub(super) async fn admit_queued_dispatch(
     let admitted = match service.admit(command).await {
         Ok(admitted) => admitted,
         Err(error) => {
+            // Contention is a rolled-back CAS race: the fresh Run identity was
+            // never committed, so release it like an explicit rejection.
             if matches!(error, ManagedDeliveryError::Conflict | ManagedDeliveryError::Repository(
-                MessageDeliveryRepoError::Conflict | MessageDeliveryRepoError::Invalid(_))) {
+                MessageDeliveryRepoError::Conflict | MessageDeliveryRepoError::Invalid(_)
+                    | MessageDeliveryRepoError::Contention)) {
                 flow.release_output_runs(&operation, &[run]).await;
             }
             return Err(crate::queued_task::error(&format!("task queue admission failed: {error}")));

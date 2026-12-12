@@ -390,6 +390,7 @@ impl MySqlMessageStore {
         &self,
         mut changes: Vec<DeliveryCompareAndSet>,
         admission: Vec<AdmitMessageDeliveries>,
+        admission_condition_is_contention: bool,
     ) -> Result<Vec<DeliveryAdmissionResult>, MessageDeliveryRepoError> {
         if admission.windows(2).any(|w| w[0].message.session_id != w[1].message.session_id || (w[0].flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a) != (w[1].flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a)) { return Err(MessageDeliveryRepoError::Invalid("batch must share a session".into())); }
         let waiting = WriterTimer::new("repository.writer_wait");
@@ -570,6 +571,13 @@ impl MySqlMessageStore {
         }.in_current_span()).await.map_err(storage)?;
         transaction
             .map_err(|error| match error {
+                // Admission-only commits lose the Session sequence CAS to a
+                // concurrent writer; that is a retryable race, not a semantic
+                // rejection. Transitions keep the conservative Conflict
+                // classification because their CAS may encode a stale caller
+                // version that must surface, not loop.
+                DbError::ConditionFailed { .. } if admission_condition_is_contention =>
+                    MessageDeliveryRepoError::Contention,
                 DbError::ConditionFailed { .. } => MessageDeliveryRepoError::Conflict,
                 other => transaction_error(other),
             })?;
@@ -802,7 +810,7 @@ impl MessageDeliveryRepoPort for MySqlMessageStore {
             .ok_or_else(|| storage("missing admission result"))
     }
     async fn admit_batch(&self, commands: Vec<AdmitMessageDeliveries>) -> Result<Vec<DeliveryAdmissionResult>, MessageDeliveryRepoError> {
-        self.delivery_transaction(Vec::new(), commands).await
+        self.delivery_transaction(Vec::new(), commands, true).await
     }
     async fn list_deliveries(
         &self,
@@ -831,7 +839,7 @@ impl MessageDeliveryRepoPort for MySqlMessageStore {
         changes: Vec<DeliveryCompareAndSet>,
         reply: Option<AdmitMessageDeliveries>,
     ) -> Result<Option<DeliveryAdmissionResult>, MessageDeliveryRepoError> {
-        Ok(self.delivery_transaction(changes, reply.into_iter().collect()).await?.pop())
+        Ok(self.delivery_transaction(changes, reply.into_iter().collect(), false).await?.pop())
     }
 }
 
