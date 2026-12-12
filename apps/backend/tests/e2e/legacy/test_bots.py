@@ -93,14 +93,16 @@ def test_missing_bot(legacy_signed_api, resource_registry, e2e_recorder):
     summary="Disposable legacy Bot metadata CRUD preserves outsider isolation and projections",
 )
 def test_live_metadata(sim_api, legacy_api, resource_registry, e2e_recorder):
-    baas_ids = track_personal_baas(sim_api, resource_registry, e2e_recorder)
-    # A default personal Bot makes this the non-first legacy creation branch.
+    import pytest
+
+    # A pre-existing personal Bot is required so the disposable Bot is deletable
+    # without hitting BotService.validate_delete_bot() first-Bot protection.
     owned = checked(legacy_api("GET", B + "/by-owner"))["items"]
     if not any(row["bot_type"] == "personal" for row in owned):
-        status, _, first_id = sim_api.create_bot_with_manifest(name_prefix="p1c-first")
-        baas_ids.add(first_id)
-        e2e_recorder.expect("first personal Bot accepted", status, 202)
-        e2e_recorder.expect("first personal Bot ready", sim_api.wait_bot_terminal(first_id), "READY")
+        reason = "A pre-existing personal owner Bot is required so the disposable Bot is deletable"
+        e2e_recorder.mark_blocked(reason)
+        pytest.fail(reason)
+    baas_ids = track_personal_baas(sim_api, resource_registry, e2e_recorder)
     name = "p1c-" + sim_api.run_id
     status, envelope = legacy_api("POST", B, body={"bot_name": name, "bot_desc": "P1C original", "engine_type": "openclaw"})
     data = envelope.get("data") or {}
