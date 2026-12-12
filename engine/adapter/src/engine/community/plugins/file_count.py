@@ -186,6 +186,7 @@ async def count_files(
             "skipped_links": result.get("skipped_links", {}),
             "default_skill_filter": "local_only" if policy is not None else "none",
             "skipped_non_local_skills": result.get("skipped_non_local_skills", 0),
+            "skipped_root_owned": result.get("skipped_root_owned", 0),
             "scan_workers": EFFECTIVE_SCAN_WORKERS if policy is not None else 1,
             "root_symlink_policy": "follow_configured_targets",
             **(policy.metadata() if policy is not None else {}),
