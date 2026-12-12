@@ -602,10 +602,11 @@ async def test_group_dispatch_keeps_one_mention_and_omits_base64_handoff(product
     assert "TASK_HANDOFF_BASE64=" not in instruction
     assert "payload_digest" not in instruction
     assert "完整受信任务交接" not in instruction
+    assert "本次消息不携带完整结构化 handoff 或 base64" not in instruction
     assert "read_dependencies" in instruction
     assert instruction.count("@") == 1
-    assert instruction.index("本次任务信息如下：") < instruction.rfind(
-        "read_dependencies"
+    assert instruction.rfind("read_dependencies") < instruction.index(
+        "本次任务信息如下："
     )
 
 

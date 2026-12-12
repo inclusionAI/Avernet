@@ -235,7 +235,7 @@ class TaskHandoffPayload:
     def render(self):
         operations = {v.operation: v for v in self.operations}
         labels = {
-            "read_dependencies": "查看任务前序依赖节点及产物信息",
+            "read_dependencies": "获取任务执行最新上下文、前序依赖节点及其产物信息",
             "report_final": "上报最终产物",
             "report_error": "上报执行异常",
             "plan_next": "规划下一棒接力任务",
