@@ -1,0 +1,19 @@
+autocoding/skills/teamclaw-verifier/references/vm-funnel.md
+  s_d71ae403f21f41::t_62ceb9724ea4cd 14,55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6e8f1c4ac45e8aee7461611ba06aa84d28403669",
+  "prompts": {},
+  "sessions": {
+    "s_d71ae403f21f41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26615-845c-7563-9c10-4aa284f5788c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

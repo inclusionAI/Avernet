@@ -1,0 +1,21 @@
+autocoding/skills/teamclaw-implement/SKILL.md
+  s_a22192bd39cfb2::t_035fb8edcd62e1 46,49
+autocoding/skills/teamclaw-implement/references/delivery.md
+  s_a22192bd39cfb2::t_5fceec68777789 75,81,84,140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "76fb564aa0e04fec18b3c597cdc80e977261480a",
+  "prompts": {},
+  "sessions": {
+    "s_a22192bd39cfb2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ffb-923b-7eb3-b6ce-60d5de6df0e4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "菜籽 <caizi.xz@antgroup.com>"
+    }
+  }
+}
