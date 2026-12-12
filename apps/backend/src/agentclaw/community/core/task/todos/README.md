@@ -233,7 +233,13 @@ ordered stage instances are the product workflow:
   wrapper. The route never applies a local Todo stage outcome for hidden approval
   stages.
 - Explicit cancel enters `cancelled`; completed and cancelled Todos cannot be
-  resumed.
+  resumed. For a Todo bound to a Product Collet, cancel first requests a real
+  runtime shutdown through the Product interactive seam. The request uses the
+  stable id `todo_cancel:{todo_id}:v1`: the legacy runtime receives an explicit
+  stop request, while DSL collaboration receives `{"kind":"stop"}`. Only an
+  already-stopped Collet or a protocol `SHUTDOWN` response permits the local
+  `cancelled` projection; other runtime outcomes or propagation errors leave
+  the Todo active.
 
 `not_started` is only the never-dispatched initial state. Once the first stage
 has started, a Bot-to-Bot transition never regresses the Todo to `not_started`.
@@ -266,6 +272,16 @@ The Todo Events endpoint stays compact and event-centric: it returns normalized 
 The Interactions endpoint is actor/content-centric and richer: it includes the Human objective in `task.created`, Human messages and rejection instructions, selected rejection floors from the full payload, and `artifact.reported` payloads. The client resolves each artifact event by its stable `artifact_id`, displays complete text and complete file/link/code details at the event's exact position, and uses the reporting Bot as the actor. It also returns file artifact rows from every Product rollout so an older execution observation can be previewed or downloaded without mutating the latest Product inventory.
 
 The Artifacts endpoint remains the runtime-owned inventory and content source. Legacy Context Todos read their separately persisted rows. Product Collet Todos flatten the focused latest rollout returned by `ProductProfileServiceProtocol.query_collet_rollout(collet_id, all_rollout=False)` by default; `include_history=true` flattens every rollout instead. Public rows carry `stage_code` so clients group latest artifacts by stage without inferring ownership from execution IDs. The content route dispatches to the runtime that owns the Todo: Context Todos read their persisted Todo artifact row, while Product Collet Todos validate stage membership against all historical rollouts before delegating to the stage-only Object-file Protocol. Product file rows use their uploaded `artifact_id` when the Protocol reports it; file bytes still go through the same content route rather than being flattened into list payloads.
+
+The `/api/v1/collaboration/tasks/todos/{todo_id}/artifacts` inventory read and
+its `/{artifact_id}/content` file read support the active Agent execution
+credential directly. An Agent sends `todo_execution_id` as a query parameter
+and `X-Todo-Execution-Token` as a header; no browser Cookie, Gateway principal,
+or `user_id` is required. Both values are mandatory together, and the active
+execution must belong to the Todo in the URL. The `/openapi/v1` Human reads
+retain their verified-principal and named-user checks. For browser compatibility,
+the `/api/v1` routes still accept the existing logged-in `user_id` path when no
+execution credential is supplied.
 
 An interaction may persist `reply_to_event_id` and structured `mentions` in the
 same `user_interaction.posted` event payload. The reply ID must identify a
@@ -320,8 +336,11 @@ of falling back to the rule creator.
 Internal runtime compensation reads the Todo's already-pinned Bot-team revision
 directly. The Product Collet and gate-failure schedulers therefore do not call the
 Human-facing Space-member Bot-team view: a Dima owner outside the target Space can
-start and advance the runtime while remaining the Human owner. They are added to
-the target Space only when Human access is required.
+start and advance the runtime while remaining the Human owner. After an automatic
+import creates the Todo, Backend best-effort adds that owner as a plain Space
+member through the existing Space member service. An already-active member is
+left unchanged, and membership failure is logged without changing the successful
+Todo import or its checkpoint.
 
 Todo and source binding are inserted in one database transaction. A friendly
 pre-check returns the existing Todo ID for ordinary retries, while the database

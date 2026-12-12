@@ -1,6 +1,6 @@
 import { Button, Card, Empty, Spin } from '@/components/ui';
 import type { TodoAcceptanceTarget } from '@/domain/todos/models';
-import { canInteractWithTodo, isTerminalTodoStatus } from '@/domain/todos/status';
+import { canInteractWithTodo } from '@/domain/todos/status';
 import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import { useSpaceContext } from '@/hooks/useSpaceContext';
 import { useTodoDetail } from '@/hooks/useTodoDetail';
@@ -30,7 +30,6 @@ export default function TodoDetailPage() {
   const { todoId } = useParams<{ todoId: string }>();
   const location = useLocation();
   const currentSpace = useSpaceContext((state) => state.currentSpace);
-  const spaces = useSpaceContext((state) => state.spaces);
   const { identity: humanIdentity } = useHumanIdentity();
   const [view, setView] = useState<DetailView>('progress');
   const [rejectionMode, setRejectionMode] = useState(false);
@@ -52,18 +51,6 @@ export default function TodoDetailPage() {
     return ownerName ? { ...selectedTodo, ownerName } : selectedTodo;
   }, [detail.selectedTodo, owners]);
 
-  const currentUserId = humanIdentity?.userId?.trim();
-  // 空间上下文可能停留在别的空间（深链/切换后），按 Todo 自身 space 取角色。
-  const todoSpaceRole = useMemo(() => {
-    if (!todo) return undefined;
-    const matched = spaces?.find((space) => space.spaceId === todo.spaceId);
-    if (matched) return matched.currentUserRole;
-    return currentSpace?.spaceId === todo.spaceId ? currentSpace.currentUserRole : undefined;
-  }, [currentSpace, spaces, todo]);
-  const canCancel = useMemo(() => {
-    if (!todo || !currentUserId || isTerminalTodoStatus(todo.status)) return false;
-    return todo.ownerId === currentUserId || todoSpaceRole === 'ADMIN';
-  }, [currentUserId, todo, todoSpaceRole]);
   // 人工介入由 todo.status 判定；审核动作必须落在当前 stage，而不是任意历史 pending_action stage。
   const currentReviewStage = useMemo(() => {
     const stages = detail.progress?.stages ?? [];
@@ -86,6 +73,8 @@ export default function TodoDetailPage() {
       stages.find((stage) => stage.status === 'pending_action')
     );
   }, [detail.progress]);
+
+  const canCancel = Boolean(todo?.canCancel);
 
   useEffect(() => {
     setRejectionMode(false);
@@ -234,10 +223,10 @@ export default function TodoDetailPage() {
                       canSend={detail.productInteractionPage?.canSend ?? false}
                       blockingInteractionId={detail.productInteractionPage?.blockingInteractionId}
                       todoStatus={todo.status}
-                      canCancel={canCancel}
                       loading={detail.mutationLoading}
                       error={detail.productInteractionError}
                       timeline={detail.productInteractionPage?.timeline}
+                      canStop={canCancel}
                       onCancel={detail.productStopInteraction}
                       onCancelTodo={detail.cancelTodo}
                       onReadArtifact={detail.readArtifactContent}

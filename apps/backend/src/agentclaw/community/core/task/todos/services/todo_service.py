@@ -297,8 +297,8 @@ class TodoService(TodoServiceProtocol):
             todo,
             source_type=source_type,
             source_import_mode=source.import_mode if source is not None else None,
-            source_url=source.url if source is not None else None,
             source_metadata=source.metadata if source is not None else {},
+            source_url=(source.url or None) if source is not None else None,
             completed_at=completed_at,
         )
 

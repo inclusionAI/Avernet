@@ -2,7 +2,6 @@ import { Badge } from '@/components/ui';
 import type { TodoRecord } from '@/domain/todos/models';
 import { TODO_STATUS_CLASS, todoStatusLabel } from '@/domain/todos/status';
 import { cn } from '@/utils/cn';
-import { ExternalLink } from 'lucide-react';
 import { TodoDetailItem } from './TodoDetailPrimitives';
 
 interface TodoDetailSidebarProps {
@@ -21,11 +20,17 @@ function sourceName(todo: TodoRecord): string {
   return todo.sourceImportMode === 'automatic' ? 'Dima 自动导入' : 'Dima 手动导入';
 }
 
-/** Only http(s) links are rendered; historical rows without a usable URL stay hidden. */
-function dimaSourceUrl(todo: TodoRecord): string | undefined {
+function sourceWorkItemUrl(todo: TodoRecord): string | undefined {
   if (todo.sourceType !== 'dima') return undefined;
-  const url = todo.sourceUrl?.trim();
-  return url && /^https?:\/\//i.test(url) ? url : undefined;
+  const raw = todo.sourceUrl?.trim();
+  if (!raw) return undefined;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+    return raw;
+  } catch {
+    return undefined;
+  }
 }
 
 function sourceParticipantNames(todo: TodoRecord): string[] {
@@ -54,7 +59,7 @@ export function TodoDetailSidebar({ todo, currentSpaceName }: TodoDetailSidebarP
     ? todo.templateName || todo.templateId
     : todo.botName || todo.botId;
   const participantNames = sourceParticipantNames(todo);
-  const dimaSource = dimaSourceUrl(todo);
+  const workItemUrl = sourceWorkItemUrl(todo);
 
   return (
     <aside className="w-full shrink-0 lg:w-64" aria-label="待办详情">
@@ -76,18 +81,17 @@ export function TodoDetailSidebar({ todo, currentSpaceName }: TodoDetailSidebarP
           ) : null}
           <TodoDetailItem label="当前空间" value={currentSpaceName || `空间 ${todo.spaceId}`} />
           <TodoDetailItem label="创建方式" value={sourceName(todo)} />
-          {dimaSource ? (
+          {workItemUrl ? (
             <TodoDetailItem
-              label="Dima 来源"
+              label="原始工作项"
               value={
                 <a
-                  href={dimaSource}
+                  href={workItemUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-primary underline underline-offset-2 hover:no-underline"
+                  className="text-primary hover:underline"
                 >
                   查看 Dima 工作项
-                  <ExternalLink className="size-3" aria-hidden />
                 </a>
               }
             />

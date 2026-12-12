@@ -706,6 +706,48 @@ def test_list_and_get_project_dima_source_and_completion_time():
     assert page.items == (result,)
 
 
+def test_get_todo_projects_saved_dima_source_url():
+    todo = _todo(todo_id="todo_with_url")
+    service, repository, _, _, _, _ = _service(todos=(todo,))
+    repository.source_bindings["todo_with_url"] = TodoSourceInput(
+        source_type="dima",
+        container_id="P1",
+        item_id="work_1",
+        url="https://dima.example/items/work_1",
+    )
+
+    result = service.get_todo(todo_id="todo_with_url", actor_id="user_1")
+
+    assert result.source_type == "dima"
+    assert result.source_url == "https://dima.example/items/work_1"
+
+
+def test_get_todo_manual_source_url_is_none():
+    todo = _todo(todo_id="todo_manual")
+    service, _, _, _, _, _ = _service(todos=(todo,))
+
+    result = service.get_todo(todo_id="todo_manual", actor_id="user_1")
+
+    assert result.source_type == "manual"
+    assert result.source_url is None
+
+
+def test_get_todo_historical_dima_without_saved_source_url_is_none():
+    todo = _todo(todo_id="todo_legacy_dima")
+    service, repository, _, _, _, _ = _service(todos=(todo,))
+    repository.source_bindings["todo_legacy_dima"] = TodoSourceInput(
+        source_type="dima",
+        container_id="P1",
+        item_id="work_legacy",
+        url=None,
+    )
+
+    result = service.get_todo(todo_id="todo_legacy_dima", actor_id="user_1")
+
+    assert result.source_type == "dima"
+    assert result.source_url is None
+
+
 def test_list_keeps_completed_time_empty_while_a_todo_is_running():
     todo = _todo(todo_id="todo_3", status=TodoStatus.IN_PROGRESS)
     service, repository, _, _, _, _ = _service(todos=(todo,))

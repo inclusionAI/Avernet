@@ -56,6 +56,28 @@ describe('mapTodoArtifactDto stage ownership contract', () => {
   });
 });
 
+describe('mapTodoDto cancellation permission contract', () => {
+  it('maps caller-specific can_cancel', () => {
+    expect(mapTodoDto({
+      todo_id: 'todo-1',
+      status: 'in_progress',
+      can_cancel: true,
+    }).canCancel).toBe(true);
+    expect(mapTodoDto({
+      todo_id: 'todo-1',
+      status: 'in_progress',
+      can_cancel: false,
+    }).canCancel).toBe(false);
+  });
+
+  it('keeps list payloads without can_cancel compatible', () => {
+    expect(mapTodoDto({
+      todo_id: 'todo-1',
+      status: 'in_progress',
+    }).canCancel).toBeUndefined();
+  });
+});
+
 describe('mapTodoDto Dima import mode contract', () => {
   const base = { todo_id: 'todo-1', status: 'not_started' } as const;
 
@@ -77,21 +99,21 @@ describe('mapTodoDto Dima import mode contract', () => {
   });
 });
 
-describe('mapTodoDto Dima source url contract', () => {
+describe('mapTodoDto Dima source URL contract', () => {
   const base = { todo_id: 'todo-1', status: 'not_started' } as const;
 
-  it('maps the original work-item URL for Dima Todos', () => {
+  it('maps a captured Dima source URL into the domain model', () => {
     expect(mapTodoDto({
       ...base,
       source_type: 'dima',
-      source_url: 'https://dima.example/workitem/1',
-    }).sourceUrl).toBe('https://dima.example/workitem/1');
+      source_url: 'https://dima.example/items/work-1',
+    }).sourceUrl).toBe('https://dima.example/items/work-1');
   });
 
-  it('degrades to undefined when the source URL is absent or blank', () => {
+  it('omits missing, null, and blank source URLs', () => {
     expect(mapTodoDto({ ...base, source_type: 'dima' }).sourceUrl).toBeUndefined();
-    expect(mapTodoDto({ ...base, source_type: 'dima', source_url: '   ' }).sourceUrl).toBeUndefined();
     expect(mapTodoDto({ ...base, source_type: 'dima', source_url: null }).sourceUrl).toBeUndefined();
+    expect(mapTodoDto({ ...base, source_type: 'dima', source_url: '   ' }).sourceUrl).toBeUndefined();
   });
 });
 

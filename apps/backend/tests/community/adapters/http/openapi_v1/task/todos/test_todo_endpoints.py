@@ -242,6 +242,16 @@ class _RecordedService:
         return _todo(status=status)
 
 
+class _RecordedStageService:
+    def __init__(self, *, can_cancel: bool = True) -> None:
+        self.can_cancel_result = can_cancel
+        self.calls: list[dict[str, Any]] = []
+
+    def can_cancel(self, **kwargs: Any) -> bool:
+        self.calls.append(kwargs)
+        return self.can_cancel_result
+
+
 class _RecordedProductCreationService:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
@@ -1014,6 +1024,7 @@ def test_auto_import_cursor_conflict_maps_to_409():
 @pytest.mark.asyncio
 async def test_get_and_run_use_authenticated_actor():
     service = _RecordedService()
+    stage_service = _RecordedStageService()
     product_service = _RecordedProductCreationService()
 
     detail = await get_todo(
@@ -1022,6 +1033,7 @@ async def test_get_and_run_use_authenticated_actor():
         principal={"user_id": "human_1"},
         user_id="human_1",
         service=service,
+        stage_service=stage_service,
     )
     started = await run_todo(
         todo_id="todo_1",
@@ -1032,11 +1044,43 @@ async def test_get_and_run_use_authenticated_actor():
     )
 
     assert detail.data.todo_id == "todo_1"
+    assert detail.data.can_cancel is True
     assert started.data.status == TodoStatus.IN_PROGRESS
     assert service.calls == [
         {"op": "get_todo", "todo_id": "todo_1", "actor_id": "human_1"},
     ]
+    assert stage_service.calls == [
+        {"todo_id": "todo_1", "actor_id": "human_1"},
+    ]
     assert product_service.runtime_calls == [
+        {"todo_id": "todo_1", "actor_id": "human_1"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_get_todo_returns_captured_source_url():
+    class _SourceUrlService(_RecordedService):
+        def get_todo(self, **kwargs: Any):
+            self._record("get_todo", **kwargs)
+            return _todo(
+                source_type="dima",
+                source_url="https://dima.example/items/work_1",
+            )
+
+    stage_service = _RecordedStageService(can_cancel=False)
+    detail = await get_todo(
+        todo_id="todo_1",
+        request=_request("GET", "/openapi/v1/collaboration/tasks/todos/todo_1"),
+        principal={"user_id": "human_1"},
+        user_id="human_1",
+        service=_SourceUrlService(),
+        stage_service=stage_service,
+    )
+
+    assert detail.data.source_type == "dima"
+    assert detail.data.source_url == "https://dima.example/items/work_1"
+    assert detail.data.can_cancel is False
+    assert stage_service.calls == [
         {"todo_id": "todo_1", "actor_id": "human_1"},
     ]
 

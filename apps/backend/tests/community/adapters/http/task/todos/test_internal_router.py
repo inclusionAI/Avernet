@@ -32,6 +32,9 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.template_router imp
     router as public_template_router,
 )
 from agentclaw.community.adapters.http.task.router import router as task_router
+from agentclaw.community.adapters.http.task.todos.artifact_routes import (
+    router as artifact_router,
+)
 from agentclaw.community.adapters.http.task.todos.internal_router import router
 from agentclaw.community.api.task.todo_template_capability_service import (
     TodoTemplateCapabilityServiceProtocol,
@@ -64,6 +67,16 @@ _PUBLIC_ROUTERS = (
     public_todo_router,
     public_todo_state_sync_router,
 )
+_EXECUTION_CREDENTIAL_READS = {
+    (
+        "/api/v1/collaboration/tasks/todos/{todo_id}/artifacts",
+        frozenset({"GET"}),
+    ),
+    (
+        "/api/v1/collaboration/tasks/todos/{todo_id}/artifacts/{artifact_id}/content",
+        frozenset({"GET"}),
+    ),
+}
 _NOW = datetime(2026, 11, 27, 8, 0, tzinfo=timezone.utc)
 
 
@@ -99,9 +112,7 @@ class _RecordingProductCreationService:
         self.create_calls.append(kwargs)
         return _todo()
 
-    async def ensure_product_collet(
-        self, **_kwargs: Any
-    ) -> EnsureProductColletResult:
+    async def ensure_product_collet(self, **_kwargs: Any) -> EnsureProductColletResult:
         return EnsureProductColletResult(
             status=TodoProductColletStatus.NOT_APPLICABLE,
             todo=_todo(),
@@ -130,10 +141,11 @@ def _ordered_routes(routes, prefix: str = ""):
         if isinstance(route, _IncludedRouter):
             nested_prefix = prefix + route.include_context.prefix
             yield from _ordered_routes(route.original_router.routes, nested_prefix)
-            yield from _ordered_routes(route.original_router._low_priority_routes, nested_prefix)
+            yield from _ordered_routes(
+                route.original_router._low_priority_routes, nested_prefix
+            )
         elif isinstance(route, APIRoute):
             yield prefix + route.path, route
-
 
 
 def test_internal_routes_have_method_and_path_parity_with_public_todo_routes():
@@ -144,7 +156,7 @@ def test_internal_routes_have_method_and_path_parity_with_public_todo_routes():
         )
         for source in _PUBLIC_ROUTERS
         for route in _routes(source)
-    }
+    } - _EXECUTION_CREDENTIAL_READS
     actual = {
         (_INTERNAL_PREFIX + route.path, frozenset(route.methods or ()))
         for route in _routes(router)
@@ -156,6 +168,20 @@ def test_internal_routes_have_method_and_path_parity_with_public_todo_routes():
         "/api/v1/collaboration/tasks/bot-teams",
         frozenset({"POST"}),
     ) in actual
+
+
+def test_execution_credential_artifact_reads_are_not_login_mirrors():
+    login_mirror_routes = {
+        (_INTERNAL_PREFIX + route.path, frozenset(route.methods or ()))
+        for route in _routes(router)
+    }
+    artifact_routes = {
+        (route.path, frozenset(route.methods or ()))
+        for route in _routes(artifact_router)
+    }
+
+    assert _EXECUTION_CREDENTIAL_READS.isdisjoint(login_mirror_routes)
+    assert _EXECUTION_CREDENTIAL_READS <= artifact_routes
 
 
 def test_internal_support_routes_cover_todo_dependencies_outside_task_openapi():

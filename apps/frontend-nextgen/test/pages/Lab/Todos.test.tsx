@@ -349,6 +349,118 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(mockedHistory.push).toHaveBeenCalledWith('/lab');
   });
 
+  it('负责人下拉把当前登录用户排在首位、去重且保持其他负责人顺序', async () => {
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: 'u-2', userName: '其他成员' },
+      { userId: 'u-1', userName: '测试用户' },
+      { userId: 'u-3', userName: '成员三' },
+      { userId: 'u-1', userName: '重复的测试用户' },
+    ]);
+
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+    await waitFor(() => expect(mockedService.loadTodoOwners).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('combobox', { name: '负责人' }));
+    const options = await screen.findAllByRole('option');
+
+    expect(options.map((option) => option.textContent)).toEqual([
+      '测试用户',
+      '其他成员',
+      '成员三',
+      '全部负责人',
+    ]);
+  });
+
+  it('负责人下拉内搜索只展示匹配项，当前用户匹配时仍排第一', async () => {
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: 'u-2', userName: '其他成员' },
+      { userId: 'u-1', userName: '测试用户' },
+      { userId: 'u-3', userName: '成员三' },
+    ]);
+
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+    await waitFor(() => expect(mockedService.loadTodoOwners).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('combobox', { name: '负责人' }));
+    const searchInput = await screen.findByRole('textbox', { name: '搜索负责人' });
+
+    fireEvent.change(searchInput, { target: { value: '成员' } });
+    await waitFor(() => {
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['其他成员', '成员三']);
+    });
+    expect(screen.queryByRole('option', { name: '测试用户' })).not.toBeInTheDocument();
+
+    fireEvent.change(searchInput, { target: { value: '测试' } });
+    await waitFor(() => {
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['测试用户']);
+    });
+  });
+
+  it('已选中非当前负责人后仍保持选中值，重新打开时当前用户仍排第一', async () => {
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+
+    await chooseSelect('负责人', '其他成员');
+    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('其他成员');
+
+    fireEvent.click(screen.getByRole('combobox', { name: '负责人' }));
+    const options = await screen.findAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual(['测试用户', '其他成员', '全部负责人']);
+  });
+
+  it('当前用户不在权限候选人列表时不强行插入', async () => {
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: 'u-2', userName: '其他成员' },
+      { userId: 'u-3', userName: '成员三' },
+    ]);
+
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+    await waitFor(() => expect(mockedService.loadTodoOwners).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('combobox', { name: '负责人' }));
+    const options = await screen.findAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual(['其他成员', '成员三', '全部负责人']);
+    expect(screen.queryByRole('option', { name: '测试用户' })).not.toBeInTheDocument();
+  });
+
+  it('选择当前登录用户作为负责人后按其身份查询待办', async () => {
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+
+    await chooseSelect('负责人', '测试用户');
+    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('测试用户');
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      ownerId: 'u-1',
+      page: 1,
+      pageSize: 10,
+    }));
+  });
+
+  it('清除负责人筛选后不携带 ownerId 查询', async () => {
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+
+    await chooseSelect('负责人', '其他成员');
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      ownerId: 'u-2',
+      page: 1,
+      pageSize: 10,
+    }));
+
+    await chooseSelect('负责人', '全部负责人');
+    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('全部负责人');
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      page: 1,
+      pageSize: 10,
+    }));
+  });
+
   it('长标题截断后悬浮仍展示完整标题', async () => {
     const longTitle =
       '这是一个用于验证列表截断展示的超长待办标题，悬浮时必须能完整读取';

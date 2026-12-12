@@ -344,6 +344,11 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             actor_id=normalized_actor,
         )
         self._require_product_runtime(todo, normalized_actor)
+        await asyncio.to_thread(
+            self._stages.require_cancel_permission,
+            todo_id=normalized_todo,
+            actor_id=normalized_actor,
+        )
         stop_id = build_stop_request_id(normalized_interaction)
         interaction = await asyncio.to_thread(
             self._repository.request_cancel_and_create_stop,

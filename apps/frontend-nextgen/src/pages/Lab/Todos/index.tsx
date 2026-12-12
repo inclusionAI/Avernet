@@ -1,4 +1,5 @@
 import { PageHeader } from '@/components/Common/PageHeader';
+import { personalizeTodoOwners } from '@/domain/todos/ownerFilter';
 import type { BotTeamRecord, TodoBotOption, TodoExecutorOption, TodoOwner } from '@/domain/todos/models';
 import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import { initSpaceContext, useSpaceContext } from '@/hooks/useSpaceContext';
@@ -157,6 +158,11 @@ export default function LabTodosPage() {
     [currentUserId, currentUserName],
   );
 
+  const ownerFilterOptions = useMemo(
+    () => personalizeTodoOwners(owners, currentOwner),
+    [currentOwner, owners],
+  );
+
   const ownerNameMap = useMemo(() => {
     const result = new Map<string, string>();
     owners.forEach((owner) => {
@@ -265,7 +271,7 @@ export default function LabTodosPage() {
 
         <TodoToolbar
           executors={executorOptions}
-          owners={owners}
+          owners={ownerFilterOptions}
           keyword={todos.keyword}
           status={todos.status}
           executorFilter={executorFilter}
@@ -309,6 +315,7 @@ export default function LabTodosPage() {
         open={createOpen}
         executorOptions={executorOptions}
         owners={owners}
+        currentOwner={currentOwner}
         loading={todos.mutationLoading}
         onOpenChange={setCreateOpen}
         onSubmit={async (input) => Boolean(await todos.create(input))}

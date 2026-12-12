@@ -11,6 +11,7 @@ from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabVersionConflict,
 )
 from agentclaw.community.core.task.todos.errors import (
+    TodoCancelForbiddenError,
     TodoProductInvalidRuntimeBindingError,
     TodoProductRuntimeNotReadyError,
 )
@@ -577,8 +578,16 @@ class _Projection:
 
 
 class _Stages:
-    def __init__(self) -> None:
+    def __init__(self, permission_error: Exception | None = None) -> None:
         self.calls: list[dict[str, Any]] = []
+        self.permission_calls: list[dict[str, Any]] = []
+        self.permission_error = permission_error
+
+    def require_cancel_permission(self, **kwargs: Any) -> TodoRecord:
+        self.permission_calls.append(kwargs)
+        if self.permission_error is not None:
+            raise self.permission_error
+        return _todo()
 
     def cancel(self, **kwargs: Any) -> TodoRecord:
         self.calls.append(kwargs)
@@ -1436,8 +1445,8 @@ def test_cancel_only_projects_cancelled_after_protocol_shutdown() -> None:
 
         stop = await service.cancel_interaction(
             todo_id="todo_1",
-            actor_id="human_1",
-            actor_name="Human One",
+            actor_id="owner_1",
+            actor_name="Owner One",
             interaction_id="int_1",
         )
         assert stop.delivery_state is TodoProductInteractionDeliveryState.SENDING
@@ -1449,7 +1458,51 @@ def test_cancel_only_projects_cancelled_after_protocol_shutdown() -> None:
         assert repository.rows["int_1"].delivery_state is (
             TodoProductInteractionDeliveryState.CANCELLED
         )
+        assert stages.permission_calls == [{"todo_id": "todo_1", "actor_id": "owner_1"}]
         assert stages.calls[0]["todo_id"] == "todo_1"
+
+    asyncio.run(scenario())
+
+
+def test_cancel_rejects_unauthorized_actor_before_creating_or_delivering_stop() -> None:
+    async def scenario() -> None:
+        products = _ProductProfiles(
+            result=InteractiveResult(type="SHUTDOWN", message="已停止")
+        )
+        stages = _Stages(
+            permission_error=TodoCancelForbiddenError(
+                "Todo cancellation requires its owner or a Space admin"
+            )
+        )
+        service, repository, _products, _stages, _projection = _service(
+            product=products, stages=stages
+        )
+        repository.create_interaction_single_flight(
+            todo_id="todo_1",
+            interaction_id="int_1",
+            client_request_id="int_1",
+            kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+            actor_id="human_1",
+            actor_name=None,
+            message="请继续",
+            product_collet_id=22,
+        )
+
+        with pytest.raises(TodoCancelForbiddenError):
+            await service.cancel_interaction(
+                todo_id="todo_1",
+                actor_id="human_1",
+                actor_name="Human One",
+                interaction_id="int_1",
+            )
+
+        assert stages.permission_calls == [{"todo_id": "todo_1", "actor_id": "human_1"}]
+        assert set(repository.rows) == {"int_1"}
+        assert repository.rows["int_1"].delivery_state is (
+            TodoProductInteractionDeliveryState.SENDING
+        )
+        assert products.calls == []
+        assert service._delivery_tasks == set()
 
     asyncio.run(scenario())
 

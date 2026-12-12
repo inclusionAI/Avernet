@@ -4,7 +4,10 @@ import asyncio
 from datetime import datetime, timezone
 from typing import Any
 
+import pytest
+
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    AdjustTypeEnum,
     StatusEnum,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
@@ -13,10 +16,14 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.progress
 from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
     ColletRollout,
 )
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.views import (
+    CollaborationRollout,
+)
 from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
     StageRollout,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
+    InteractiveResult,
     RolloutList,
 )
 from agentclaw.community.core.task.todos.errors import TodoStateConflictError
@@ -91,6 +98,7 @@ class _Todos:
         self.todo = todo
         self.stage = _stage()
         self.outcome_calls: list[dict[str, Any]] = []
+        self.cancel_calls: list[dict[str, Any]] = []
 
     def get_todo(self, **_: Any) -> TodoRecord:
         return self.todo
@@ -100,6 +108,10 @@ class _Todos:
 
     def apply_stage_outcome(self, **outcome: Any) -> TodoRecord:
         self.outcome_calls.append(outcome)
+        return self.todo
+
+    def cancel_todo(self, **kwargs: Any) -> TodoRecord:
+        self.cancel_calls.append(kwargs)
         return self.todo
 
 
@@ -127,9 +139,37 @@ class _Progress:
 
 
 class _Products:
-    def __init__(self, status: StatusEnum = StatusEnum.RUN_FINISHED) -> None:
+    def __init__(
+        self,
+        status: StatusEnum = StatusEnum.RUN_FINISHED,
+        *,
+        stopped: bool = False,
+        interaction_type: AdjustTypeEnum = AdjustTypeEnum.SHUTDOWN,
+        dsl: bool = False,
+        missing_rollout: bool = False,
+    ) -> None:
         self.status = status
+        self.stopped = stopped
+        self.dsl = dsl
+        self.missing_rollout = missing_rollout
+        self.interaction_type = interaction_type
         self.calls: list[dict[str, Any]] = []
+
+    async def interactive(
+        self,
+        collet_rollout_id: int,
+        interactive_uuid: str,
+        interactive_context: str,
+    ) -> InteractiveResult:
+        self.calls.append(
+            {
+                "op": "interactive",
+                "collet_rollout_id": collet_rollout_id,
+                "interactive_uuid": interactive_uuid,
+                "interactive_context": interactive_context,
+            }
+        )
+        return InteractiveResult(self.interaction_type, "已停止")
 
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
@@ -141,6 +181,16 @@ class _Products:
                 "all_rollout": all_rollout,
             }
         )
+        if self.missing_rollout:
+            return RolloutList([], 4, None, self.stopped)
+        if self.dsl:
+            return RolloutList(
+                [CollaborationRollout('{"id": 601, "status": "RUNNING"}')],
+                4,
+                None,
+                self.stopped,
+            )
+
         return RolloutList(
             [
                 ColletRollout(
@@ -166,7 +216,7 @@ class _Products:
             ],
             4,
             501,
-            False,
+            self.stopped,
         )
 
 
@@ -194,7 +244,7 @@ def _service(
 def test_hidden_manual_review_reports_acceptance_to_protocol_event() -> None:
     products = _Products()
     service, todos, _products, progress = _service(
-        _todo(product_collet_id=22), products
+        _todo(product_collet_id=22, owner_id="owner_1"), products
     )
 
     result = asyncio.run(
@@ -243,7 +293,7 @@ def test_hidden_manual_review_reports_acceptance_to_protocol_event() -> None:
 def test_hidden_manual_review_requires_run_finished_runtime_stage() -> None:
     products = _Products(StatusEnum.RUNNING)
     service, _todos, _products, progress = _service(
-        _todo(product_collet_id=22), products
+        _todo(product_collet_id=22, owner_id="owner_1"), products
     )
 
     try:
@@ -259,7 +309,9 @@ def test_hidden_manual_review_requires_run_finished_runtime_stage() -> None:
     except TodoStateConflictError as exc:
         assert str(exc) == "Product stage is not waiting for review"
     else:
-        raise AssertionError("a stage that has not finished running must not be approved")
+        raise AssertionError(
+            "a stage that has not finished running must not be approved"
+        )
     assert len(products.calls) == 1
     assert progress.calls == []
 
@@ -268,7 +320,7 @@ def test_manual_review_rejection_reports_failure_event() -> None:
     products = _Products(StatusEnum.RUN_FINISHED)
     progress = _Progress()
     service, _todos, _products, progress = _service(
-        _todo(product_collet_id=22), products, progress=progress
+        _todo(product_collet_id=22, owner_id="owner_1"), products, progress=progress
     )
 
     result = asyncio.run(
@@ -302,3 +354,91 @@ def test_manual_review_rejection_reports_failure_event() -> None:
             },
         }
     ]
+
+
+def test_product_cancel_sends_shutdown_and_cancels_todo() -> None:
+    products = _Products(StatusEnum.RUNNING)
+    service, todos, _products, _progress = _service(
+        _todo(product_collet_id=22, owner_id="owner_1"), products
+    )
+
+    result = asyncio.run(
+        service.cancel_runtime(
+            todo_id="todo_1",
+            actor_id="owner_1",
+            reason="No longer needed",
+        )
+    )
+
+    assert result.todo_id == "todo_1"
+    assert products.calls[-1] == {
+        "op": "interactive",
+        "collet_rollout_id": 501,
+        "interactive_uuid": "todo_cancel:todo_1:v1",
+        "interactive_context": "请停止当前待办执行。",
+    }
+    assert todos.cancel_calls == [{"todo_id": "todo_1", "reason": "No longer needed"}]
+
+
+def test_product_cancel_rejects_todo_without_runtime_shutdown() -> None:
+    products = _Products(StatusEnum.RUNNING, interaction_type=AdjustTypeEnum.DO_NOTHING)
+    service, todos, _products, _progress = _service(
+        _todo(product_collet_id=22, owner_id="owner_1"), products
+    )
+
+    with pytest.raises(TodoStateConflictError):
+        asyncio.run(
+            service.cancel_runtime(
+                todo_id="todo_1",
+                actor_id="owner_1",
+            )
+        )
+
+    assert todos.cancel_calls == []
+
+
+def test_product_cancel_rejects_when_runtime_rollout_cannot_be_located() -> None:
+    products = _Products(StatusEnum.RUNNING, missing_rollout=True)
+    service, todos, _products, _progress = _service(
+        _todo(product_collet_id=22, owner_id="owner_1"), products
+    )
+
+    with pytest.raises(
+        TodoStateConflictError,
+        match="Product runtime rollout for Todo cancellation was not found",
+    ):
+        asyncio.run(service.cancel_runtime(todo_id="todo_1", actor_id="owner_1"))
+
+    assert todos.cancel_calls == []
+    assert all(call["op"] != "interactive" for call in products.calls)
+
+
+def test_stopped_product_cancel_skips_shutdown() -> None:
+    products = _Products(StatusEnum.RUNNING, stopped=True)
+    service, todos, _products, _progress = _service(
+        _todo(product_collet_id=22, owner_id="owner_1"), products
+    )
+
+    result = asyncio.run(service.cancel_runtime(todo_id="todo_1", actor_id="owner_1"))
+
+    assert result.todo_id == "todo_1"
+    assert len(todos.cancel_calls) == 1
+    assert all(call["op"] != "interactive" for call in products.calls)
+
+
+def test_dsl_product_cancel_sends_typed_stop_command() -> None:
+    products = _Products(StatusEnum.RUNNING, dsl=True)
+    service, todos, _products, _progress = _service(
+        _todo(product_collet_id=22, owner_id="owner_1"), products
+    )
+
+    result = asyncio.run(service.cancel_runtime(todo_id="todo_1", actor_id="owner_1"))
+
+    assert result.todo_id == "todo_1"
+    assert products.calls[-1] == {
+        "op": "interactive",
+        "collet_rollout_id": 601,
+        "interactive_uuid": "todo_cancel:todo_1:v1",
+        "interactive_context": '{"kind":"stop"}',
+    }
+    assert len(todos.cancel_calls) == 1

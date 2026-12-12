@@ -27,8 +27,6 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
     created,
     envelope,
     envelope_errors,
-)
-from agentclaw.community.adapters.http.openapi_v1.responses import (
     page as page_envelope,
 )
 from agentclaw.community.api.task.todo_artifact_query_service import (
@@ -82,10 +80,8 @@ from .product_interaction_schemas import (
     TodoProductInteractionPageResponse,
     TodoProductInteractionResponseSchema,
 )
-from .dima_import_schemas import (
-    ImportDimaTodosRequest,
-    ImportDimaTodosResponse,
-)
+from .detail_schemas import TodoDetailResponse
+from .dima_import_schemas import ImportDimaTodosRequest, ImportDimaTodosResponse
 from .schemas import (
     CancelTodoRequest,
     CompleteTodoStageRequest,
@@ -109,6 +105,7 @@ from .schemas import (
 
 OwnersDep = Annotated[str, Query(min_length=1, description=USER_ID_DESCRIPTION)]
 
+
 def _auth_request(request: Request, principal: Principal) -> AuthRequestContext:
     return AuthRequestContext(
         cookies=dict(request.cookies),
@@ -117,6 +114,7 @@ def _auth_request(request: Request, principal: Principal) -> AuthRequestContext:
         base_url=str(request.base_url),
         verified_actor_user_id=caller_owner_id(principal),
     )
+
 
 router = APIRouter(
     prefix="/openapi/v1/collaboration/tasks/todos",
@@ -141,9 +139,7 @@ async def list_todos(
     keyword: str | None = Query(
         default=None,
         max_length=MAX_TITLE_LENGTH,
-        description=(
-            "Case-insensitive text matched against the Todo title."
-        ),
+        description=("Case-insensitive text matched against the Todo title."),
     ),
     status: TodoStatusSchema | None = Query(
         default=None,
@@ -580,7 +576,7 @@ async def create_todo_from_template(
     return created(TodoResponse.from_record(result), request)
 
 
-@router.get("/{todo_id}", response_model=Envelope[TodoResponse])
+@router.get("/{todo_id}", response_model=Envelope[TodoDetailResponse])
 @envelope_errors
 async def get_todo(
     todo_id: Annotated[str, Path(description="A-owned Todo identifier.")],
@@ -588,15 +584,18 @@ async def get_todo(
     principal: PrincipalDep,
     user_id: str = Query(min_length=1, description=USER_ID_DESCRIPTION),
     service: TodoServiceProtocol = Injected(TodoServiceProtocol),
-) -> Envelope[TodoResponse]:
+    stage_service: TodoStageServiceProtocol = Injected(TodoStageServiceProtocol),
+) -> Envelope[TodoDetailResponse]:
     """Return one Todo visible to the authenticated Human."""
     actor_id = call_user(user_id=user_id, principal=principal)
     result = await run_in_threadpool(  # allow-run-in-threadpool
-        service.get_todo,
-        todo_id=todo_id,
-        actor_id=actor_id,
+        service.get_todo, todo_id=todo_id, actor_id=actor_id
     )
-    return envelope(TodoResponse.from_record(result), request)
+    can_cancel = await run_in_threadpool(  # allow-run-in-threadpool
+        stage_service.can_cancel, todo_id=todo_id, actor_id=actor_id
+    )
+    detail = TodoDetailResponse.from_record(result, can_cancel=can_cancel)
+    return envelope(detail, request)
 
 
 @router.post("/{todo_id}/run", response_model=Envelope[TodoResponse])
@@ -822,8 +821,8 @@ async def cancel_todo(
 ) -> Envelope[TodoResponse]:
     """Cancel a Todo explicitly as its owner or a Space admin."""
     actor_id = call_user(user_id=user_id, principal=principal)
-    result = await run_in_threadpool(  # allow-run-in-threadpool: TodoStageServiceProtocol method is synchronous.
-        service.cancel, todo_id=todo_id, actor_id=actor_id, reason=body.reason
+    result = await service.cancel_runtime(
+        todo_id=todo_id, actor_id=actor_id, reason=body.reason
     )
     return envelope(TodoResponse.from_record(result), request)
 
