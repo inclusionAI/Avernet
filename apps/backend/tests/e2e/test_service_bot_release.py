@@ -92,7 +92,7 @@ def test_version_rollback(release_journey, resource_registry):
     live_v2 = journey.release(v2, live_before=v1["version"])
     journey.healthy(1, live_v2)
     path = f"/{v2['publication_id']}"
-    allowed = journey.owner("GET", path + "/can-rollback", authenticated=True)
+    allowed = journey.owner("GET", path + "/can-rollback")
     journey.expect(
         "rollback target",
         (
@@ -102,7 +102,7 @@ def test_version_rollback(release_journey, resource_registry):
         ),
         (True, v1["publication_id"], v1["version"]),
     )
-    rollback = journey.owner("POST", path + "/rollback", authenticated=True)
+    rollback = journey.owner("POST", path + "/rollback")
     journey.expect(
         "rollback acknowledgement identifies source and target",
         (
@@ -119,9 +119,7 @@ def test_version_rollback(release_journey, resource_registry):
         (restored["version"], current["live_version"]),
         (v1["version"], v1["version"]),
     )
-    guard = journey.owner(
-        "GET", f"/{v1['publication_id']}/can-rollback", authenticated=True
-    )
+    guard = journey.owner("GET", f"/{v1['publication_id']}/can-rollback")
     journey.expect(
         "restored version cannot roll back again", guard["can_rollback"], False
     )
