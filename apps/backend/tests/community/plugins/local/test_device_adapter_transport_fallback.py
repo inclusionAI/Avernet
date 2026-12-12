@@ -140,6 +140,91 @@ async def test_singlebox_transport_provider_enables_runtime_proxy(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_binding_routed_cron_delegates_to_binding_transport_when_url_absent():
+    """Opted-in cron paths routed by bind_id without url/target must delegate
+    to the binding transport instead of falling through to empty memory."""
+    delegated: list[tuple[dict, str, str, dict | None, dict | None, float | None]] = []
+
+    class FakeBindingTransport:
+        async def invoke(
+            self, conn_info, method, path, body=None, params=None, *, timeout=None
+        ):
+            delegated.append((conn_info, method, path, body, params, timeout))
+            return {"success": True, "data": [{"id": "job-1"}]}
+
+    transport = InMemoryDeviceAdapterTransport(
+        proxy_cron=True,
+        binding_transport=FakeBindingTransport(),  # type: ignore[arg-type]
+    )
+    conn_info = {"bind_id": 42, "type": "baas", "engine_port": 20003}
+    result = await transport.invoke(
+        conn_info, "GET", "/api/cron", params={"x": "1"}, timeout=10.0
+    )
+    assert result == {"success": True, "data": [{"id": "job-1"}]}
+    assert delegated == [(conn_info, "GET", "/api/cron", None, {"x": "1"}, 10.0)]
+
+
+@pytest.mark.asyncio
+async def test_binding_transport_not_used_for_bool_or_invalid_binding_id_or_disabled_proxy():
+    """Invalid/bool bind_id or proxy_cron=False must stay in memory."""
+    called = False
+
+    class FakeBindingTransport:
+        async def invoke(self, *args, **kwargs):
+            nonlocal called
+            called = True
+            return {"success": True, "data": [{"id": "should-not-hit"}]}
+
+    fake = FakeBindingTransport()
+    # Invalid / boolean / missing binding ids stay in memory even with proxy_cron=True.
+    t_enabled = InMemoryDeviceAdapterTransport(proxy_cron=True, binding_transport=fake)  # type: ignore[arg-type]
+    for bad_conn in ({"bind_id": True}, {"bind_id": "not-an-int"}, {"bind_id": 0}, {}):
+        res = await t_enabled.invoke(bad_conn, "GET", "/api/cron")
+        assert res["data"] == []
+    # proxy_cron=False stays in memory even with valid bind_id.
+    t_disabled = InMemoryDeviceAdapterTransport(proxy_cron=False, binding_transport=fake)  # type: ignore[arg-type]
+    res2 = await t_disabled.invoke({"bind_id": 7}, "GET", "/api/cron")
+    assert res2["data"] == []
+    assert called is False
+
+
+@pytest.mark.asyncio
+async def test_singlebox_transport_provider_wires_baas_binding_transport(monkeypatch):
+    """When DI supplies BaasService, SingleboxDevicesModule wires
+    CommunityDeviceAdapterTransport so bind_id-routed cron calls hit invoke_http."""
+    from types import SimpleNamespace
+    from agentclaw.community.di.modules.infrastructure.singlebox.devices import (
+        SingleboxDevicesModule,
+    )
+
+    monkeypatch.setenv("SINGLEBOX_ENGINE_ADAPTER_URL", "")
+    captured_kwargs: list[dict] = []
+
+    class FakeBaasService:
+        def invoke_http(self, **kwargs):
+            captured_kwargs.append(kwargs)
+            return SimpleNamespace(
+                raise_for_status=lambda: None,
+                json=lambda: {"success": True, "data": [{"name": "singlebox-cron"}]},
+            )
+
+    transport = SingleboxDevicesModule().device_adapter_transport(
+        baas_service=FakeBaasService(),  # type: ignore[arg-type]
+    )
+    result = await transport.invoke(
+        {"bind_id": 99, "engine_port": 20003, "device_affinity": "u1"},
+        "GET",
+        "/api/cron",
+        timeout=10.0,
+    )
+    assert result == {"success": True, "data": [{"name": "singlebox-cron"}]}
+    assert len(captured_kwargs) == 1
+    assert captured_kwargs[0]["bind_id"] == 99
+    assert captured_kwargs[0]["path"] == "/api/cron"
+    assert captured_kwargs[0]["method"] == "GET"
+
+
+@pytest.mark.asyncio
 async def test_opted_in_multipart_skill_package_forwards_to_adapter(
     monkeypatch: MonkeyPatch,
 ):

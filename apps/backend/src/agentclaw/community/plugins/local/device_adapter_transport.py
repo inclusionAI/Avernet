@@ -82,6 +82,7 @@ class InMemoryDeviceAdapterTransport(MockSeam, DeviceAdapterTransport):
         default_adapter_url: str | None = None,
         proxy_cron: bool = False,
         proxy_skills: bool = False,
+        binding_transport: DeviceAdapterTransport | None = None,
     ) -> None:
         self._default_adapter_url = (
             default_adapter_url.rstrip("/") if default_adapter_url else None
@@ -90,6 +91,7 @@ class InMemoryDeviceAdapterTransport(MockSeam, DeviceAdapterTransport):
         # original in-memory behavior used by contract and injection tests.
         self._proxy_cron = bool(proxy_cron)
         self._proxy_skills = bool(proxy_skills)
+        self._binding_transport = binding_transport
         # device_key -> {cron_id -> cron item}
         self._crons: dict[str, dict[str, dict[str, Any]]] = {}
         self._materialized_contents: dict[str, tuple[bytes, str, str]] = {}
@@ -242,11 +244,8 @@ class InMemoryDeviceAdapterTransport(MockSeam, DeviceAdapterTransport):
 
     # ── transport ────────────────────────────────────────────────────────
 
-    def _proxied_adapter_url(
-        self, conn_info: dict[str, Any], path: str
-    ) -> str | None:
-        """Resolve an adapter URL for an opted-in runtime-state path."""
-        should_proxy = (
+    def _should_proxy(self, path: str) -> bool:
+        return (
             (self._proxy_cron and path.startswith("/api/cron"))
             or (
                 self._proxy_skills
@@ -254,7 +253,22 @@ class InMemoryDeviceAdapterTransport(MockSeam, DeviceAdapterTransport):
                 in {"/api/skills/mappings/apply", "/api/skills/layout/probe"}
             )
         )
-        return self._resolve_adapter_url(conn_info) if should_proxy else None
+
+    @staticmethod
+    def _has_binding_id(conn_info: dict[str, Any]) -> bool:
+        raw = conn_info.get("binding_id", conn_info.get("bind_id"))
+        if isinstance(raw, bool):
+            return False
+        try:
+            return int(raw) > 0
+        except (TypeError, ValueError):
+            return False
+
+    def _proxied_adapter_url(
+        self, conn_info: dict[str, Any], path: str
+    ) -> str | None:
+        """Resolve an adapter URL for an opted-in runtime-state path."""
+        return self._resolve_adapter_url(conn_info) if self._should_proxy(path) else None
 
     def _resolve_adapter_url(self, conn_info: dict[str, Any]) -> str | None:
         """Per-device adapter base URL for unmatched paths.
@@ -350,6 +364,19 @@ class InMemoryDeviceAdapterTransport(MockSeam, DeviceAdapterTransport):
                 body,
                 params,
                 timeout,
+            )
+        if (
+            self._binding_transport is not None
+            and self._should_proxy(path)
+            and self._has_binding_id(conn_info)
+        ):
+            return await self._binding_transport.invoke(
+                conn_info,
+                method,
+                path,
+                body,
+                params,
+                timeout=timeout,
             )
 
         if path == "/health":

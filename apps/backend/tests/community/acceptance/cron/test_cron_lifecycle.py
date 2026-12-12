@@ -127,6 +127,21 @@ def test_cron_crud_and_published_baas_runtime_live(live_backend, acceptance_fs_r
             binding_id=int(bot["binding_id"]),
         )
 
+        list_all_response = client.get(
+            "/api/cron",
+            params={"bot_id": "all"},
+        )
+        assert list_all_response.status_code == 200, list_all_response.text
+        list_all_body = list_all_response.json()
+        assert list_all_body["success"] is True, list_all_body
+        assert list_all_body.get("failed_targets", []) == [], list_all_body
+        published_stages = {
+            item.get("runtime_stage")
+            for item in list_all_body.get("data", [])
+            if item.get("bot_id") == bot["bot_id"] and item.get("id") == task_id
+        }
+        assert {"draft", "verify", "online"}.issubset(published_stages), list_all_body
+
         verify_response = client.get(
             f"/api/cron/{task_id}",
             params={"bot_id": bot["bot_id"], "runtime_stage": "verify"},
