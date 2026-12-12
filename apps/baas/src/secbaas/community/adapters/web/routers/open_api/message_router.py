@@ -16,6 +16,7 @@ from secbaas.community.adapters.web.rate_limit import (
 from secbaas.community.adapters.web.routers.open_api.dependencies import (
     get_bot_chat_context,
     normalize_bot_id,
+    prepare_caller_identity_metadata,
     validate_api_key,
     validate_policy,
 )
@@ -120,10 +121,9 @@ async def deliver_message(
         )
 
     bot_id = normalize_bot_id(request.bot_id)
-
     bot_id = validate_policy(api_key_record, bot_id)
 
-    metadata = request.metadata or {}
+    metadata = prepare_caller_identity_metadata(request.metadata, context)
     callback = None
 
     # 注入 eval 路由 Header 到 metadata — 委托 EvalSessionLogProtocol Plugin
@@ -259,7 +259,7 @@ async def deliver_message_stream(
 
     bot_id = validate_policy(api_key_record, bot_id)
 
-    metadata = request.metadata or {}
+    metadata = prepare_caller_identity_metadata(request.metadata, context)
     metadata["stream"] = "true"
 
     # 注入 eval 路由 Header 到 metadata — 委托 EvalSessionLogProtocol Plugin

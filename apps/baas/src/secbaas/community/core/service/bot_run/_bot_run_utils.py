@@ -80,15 +80,12 @@ def resolve_user_id(
     context: "BotChatContext | None",
     bot_id: str,
 ) -> str:
-    """从 metadata 中解析 user_id
+    """从 metadata 中解析 user_id。
 
-    优先级：
-    1. 个人 bot（bot_type == "personal"）直接使用 entity_id
-    2. metadata.sender_options.from = owner 时，取 binding_info.entity_id
-    3. metadata.sender_options.from 为自定义值（非 owner 的非空字符串）时，直接作为 user_id
-    4. context.app_type == 'bot' 时，从 context.app_id（格式 bot_id:entity_id）解析 entity_id
-    5. 否则取 context.app_id
-    6. 最后 fallback 到 bot_id
+    优先级：caller 身份（``CALLER_METADATA_USER_ID_KEY``）> sender_options.from >
+    个人 bot owner entity > context.app_id / bot_id。caller 身份存在时跳过个人
+    bot 短路——caller 模式把 binding 重建成 personal，否则真实使用者会被 bot
+    owner 覆盖，会话落不到其「我的互动」。
 
     Args:
         metadata: 会话元数据
@@ -99,8 +96,10 @@ def resolve_user_id(
     Returns:
         str: 解析出的 user_id
     """
-    # 1. 个人 bot 直接使用 entity_id
-    if binding_info and binding_info.bot_type == "personal":
+    caller_user_id = _normalized_caller_user_id(metadata)
+
+    # 1. 个人 bot 直接使用 entity_id（显式 caller 身份存在时跳过）
+    if binding_info and binding_info.bot_type == "personal" and not caller_user_id:
         return binding_info.entity_id
 
     # 2. 检查 sender_options
@@ -112,8 +111,12 @@ def resolve_user_id(
         if from_field and from_field != "owner":
             return from_field
 
-    # 3. 当 app_type == 'bot' 时，app_id 格式为 bot_id:entity_id，取 entity_id 部分
-    # 4. 否则取 context.app_id
+    # 4. caller 身份：外部平台代发消息时声明的真实使用者
+    if caller_user_id:
+        return caller_user_id
+
+    # 5. 当 app_type == 'bot' 时，app_id 格式为 bot_id:entity_id，取 entity_id 部分
+    # 6. 否则取 context.app_id
     if context:
         if context.app_type == "bot" and context.app_id:
             parts = context.app_id.split(":", 1)
@@ -122,8 +125,17 @@ def resolve_user_id(
         if context.app_id:
             return context.app_id
 
-    # 5. 最后 fallback 到 bot_id
+    # 7. 最后 fallback 到 bot_id
     return bot_id
+
+
+def _normalized_caller_user_id(metadata: dict[str, Any]) -> str | None:
+    """返回规范化后的 caller 使用者标识；未声明或为空时返回 None。"""
+    caller_user_id = metadata.get(CALLER_METADATA_USER_ID_KEY)
+    if caller_user_id is None:
+        return None
+    normalized_caller_user_id = str(caller_user_id).strip()
+    return normalized_caller_user_id or None
 
 
 def parse_bot_id(bot_id: str) -> tuple[str, str]:
@@ -317,11 +329,15 @@ def build_caller_binding(
     bot_id: str,
     sandbox_id: str,
     engine_type: str | None = None,
+    bot_type: str | None = None,
 ) -> BotBindingInfo:
     """用指定的 caller 容器 sandbox_id 构造 binding（``device_provider="caller"``）。
 
     engine_type 显式传入时覆盖默认值——caller 模式下 executor 重建 binding
     不经过真实 resolver，丢了 engine_type 会导致 WS path 落到 openclaw 默认值。
+
+    bot_type 同理：caller 模式重建 session binding 时必须保留真实 bot_type，
+    否则默认成 personal 会让 resolve_user_id 的 owner 短路覆盖 caller 身份。
     """
     real_bot_id, entity_id = parse_bot_id(bot_id)
     return BotBindingInfo(
@@ -331,6 +347,7 @@ def build_caller_binding(
         device_id=sandbox_id,
         device_provider=CALLER_DEVICE_PROVIDER,
         engine_type=engine_type or "openclaw",
+        bot_type=bot_type or "personal",
     )
 
 

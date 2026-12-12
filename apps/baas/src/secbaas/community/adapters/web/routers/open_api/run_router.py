@@ -4,12 +4,14 @@ Provides Open API endpoints for single-turn conversations.
 """
 
 import time
+from typing import Any
 
 from dependency_injector.wiring import Provide, inject
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from secbaas.community.adapters.web.routers.open_api.dependencies import (
     get_bot_chat_context,
+    prepare_caller_identity_metadata,
     validate_api_key,
 )
 from secbaas.community.adapters.web.routers.open_api.model import (
@@ -41,6 +43,34 @@ from secbaas.community.logger import get_logger
 logger = get_logger("router-open-api")
 
 router = APIRouter(prefix="/openapi/v1", tags=["runs"])
+
+
+async def _execute_run_chat(
+    *,
+    request: RunRequest,
+    api_key_record: APIKeyRecord,
+    context: BotChatContext,
+    bot_runner: BotRunner,
+    metadata: dict[str, Any],
+) -> RunResponse:
+    """Run one single-turn conversation and build the success response."""
+    logger.info(
+        f"run_chat: bot_id={api_key_record.app_id}, "
+        f"api_key_prefix={api_key_record.api_key_prefix}"
+    )
+    t_start = time.monotonic()
+    run_id = await bot_runner.chat(
+        bot_id=api_key_record.app_id,
+        message=request.message,
+        context=context,
+        metadata=metadata,
+    )
+    elapsed_ms = (time.monotonic() - t_start) * 1000
+    logger.info(
+        f"run_chat success: bot_id={api_key_record.app_id}, run_id={run_id}, "
+        f"elapsed={elapsed_ms:.1f}ms"
+    )
+    return RunResponse(code=0, message="success", data=RunResponseData(run_id=run_id))
 
 
 @router.post(
@@ -75,31 +105,17 @@ async def run_chat(
     Returns:
         RunResponse: Conversation response
     """
+    # Gate the acting-user identity before the catch-all: its HTTPException
+    # (400/403) is a client contract error, never a 500.
+    metadata = prepare_caller_identity_metadata(request.metadata, context)
+
     try:
-        metadata = request.metadata or {}
-
-        logger.info(
-            f"run_chat: bot_id={api_key_record.app_id}, "
-            f"api_key_prefix={api_key_record.api_key_prefix}"
-        )
-
-        t_start = time.monotonic()
-        run_id = await bot_runner.chat(
-            bot_id=api_key_record.app_id,
-            message=request.message,
+        return await _execute_run_chat(
+            request=request,
+            api_key_record=api_key_record,
             context=context,
+            bot_runner=bot_runner,
             metadata=metadata,
-        )
-        elapsed_ms = (time.monotonic() - t_start) * 1000
-
-        logger.info(
-            f"run_chat success: bot_id={api_key_record.app_id}, run_id={run_id}, "
-            f"elapsed={elapsed_ms:.1f}ms"
-        )
-
-        # 3. Build response
-        return RunResponse(
-            code=0, message="success", data=RunResponseData(run_id=run_id)
         )
 
     except BotBindingNotFoundError as e:
@@ -142,6 +158,10 @@ async def run_chat(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"code": OpenAPICode.BUSINESS_ERROR, "message": str(e)},
         )
+    except HTTPException:
+        # Preserve contract-level 400/403 raised inside the try (for example by
+        # bot_runner validation) instead of masking them as 500.
+        raise
     except Exception as e:
         logger.error(
             f"run_chat unexpected error: bot_id={api_key_record.app_id}, error={e}",

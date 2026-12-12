@@ -1037,19 +1037,16 @@ class BotRunner:
     ) -> None:
         """caller 模式：session 规划改用 caller binding 语义（就地改写 route）。
 
-        caller_mode 由入口判定（is_caller_mode + log）后传入。
-        与既有 caller 链路语义一致：user_id 走 personal 短路取 entity_id、
-        route_bot_id 为 bot_id（``build_caller_binding`` 的默认字段）；唯一升级
-        是 engine_type 采用正常解析的真实值——teclaw 走物化，其余复用显式
-        session_id。dispatch 用的真实 caller binding（带 sandbox）在拉起后
-        另行组装，不经过本方法。
+        session binding 保留真实 engine_type / bot_type：前者让 teclaw 走物化、
+        其余复用显式 session_id；后者避免 bot_type 落回 personal 后覆盖 caller
+        身份。dispatch 用的真实 caller binding（带 sandbox）在拉起后另行组装。
         """
         if not caller_mode:
             return
-        session_binding = build_caller_binding(bot_id, "")
-        session_binding.engine_type = route.binding_info.engine_type
-        route.binding_info = session_binding
-        route.route_bot_id = session_binding.bot_id
+        route.binding_info = build_caller_binding(
+            bot_id, "", route.binding_info.engine_type, route.binding_info.bot_type
+        )
+        route.route_bot_id = route.binding_info.bot_id
 
     async def _caller_stream(
         self,
