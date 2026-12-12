@@ -3,7 +3,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
 import { resolveBotAvatarUrl } from '@/domain/botAvatar';
 import type { TaskListItem } from '@/domain/tasks/models';
-import { formatDateTime, formatDuration } from '../userTaskUtils';
+import { formatDateTime, formatDuration, getUserTaskSessionSource } from '../userTaskUtils';
 import { UserTaskGoalMeta } from './UserTaskGoalMeta';
 
 export function UserTaskPrimaryContent({ record, title, lab }: { record: TaskListItem; title: string; lab: boolean }) {
@@ -91,5 +91,26 @@ export function UserTaskOwnerBotCell({ name, botId, avatarUrl }: { name: string;
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * 任务发起会话/群标识：让历史任务行无需翻群聊天记录也能定位发起处。
+ * 名称缺失时退回群 ID，二者都没有时显式展示占位。
+ */
+export function UserTaskSessionSource({ record }: { record: TaskListItem }) {
+  const { isGroup, label } = getUserTaskSessionSource(record);
+  return (
+    <TooltipProvider delayDuration={300}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <div className="flex min-w-0 items-center gap-1 text-xs leading-5 text-muted-foreground">
+            <span className="shrink-0">{isGroup ? '发起群' : '发起会话'}：</span>
+            <span className="min-w-0 truncate">{label}</span>
+          </div>
+        </TooltipTrigger>
+        <TooltipContent className="max-w-sm whitespace-normal break-words">{label}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }

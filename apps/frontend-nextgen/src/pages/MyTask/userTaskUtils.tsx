@@ -192,3 +192,46 @@ export function getUserTaskAcceptanceText(record: any): string {
     .filter(Boolean)
     .join('；');
 }
+
+export interface UserTaskSessionSource {
+  sessionId: string;
+  sessionName: string;
+  /** 协作群 ID：execution_config.source_group_id 优先，缺失时从 bcs_grp_<uuid>:<round> 会话 ID 截取。 */
+  groupId: string;
+  isGroup: boolean;
+  /** 任务行展示标识：main_session_name 优先，其次 source_group_id，最后兜底占位。 */
+  label: string;
+}
+
+function readTeamclawContext(record: any): Record<string, any> {
+  const context = record?.task_spec?.context?.extend_props?.teamclaw_context;
+  return context && typeof context === 'object' ? context : {};
+}
+
+/**
+ * 解析任务发起会话/群标识。新记录读扁平 execution_config，历史记录回退 task_spec 内联
+ * teamclaw_context（后端列表接口也会只读归一，两处口径保持一致）。
+ */
+export function getUserTaskSessionSource(record: any): UserTaskSessionSource {
+  const executionConfig = record?.execution_config ?? {};
+  const teamclawContext = readTeamclawContext(record);
+  const sessionId = String(executionConfig.main_session_id ?? teamclawContext.main_session_id ?? '').trim();
+  const sessionName = String(executionConfig.main_session_name ?? teamclawContext.main_session_name ?? '').trim();
+  const configuredGroupId = String(executionConfig.source_group_id ?? teamclawContext.source_group_id ?? '').trim();
+  const groupIdFromSession = sessionId.startsWith('bcs_grp_')
+    ? sessionId.lastIndexOf(':') > 0
+      ? sessionId.slice(0, sessionId.lastIndexOf(':'))
+      : sessionId
+    : '';
+  const groupId = configuredGroupId || groupIdFromSession;
+  // 群判定必须覆盖仅残留 source_group_id 的历史行：这类记录没有 bcs_grp 会话，
+  // 若不把 configuredGroupId 纳入判定，标识会展示「发起群」但跳转走单 Bot 分支。
+  const isGroup = record?.source_type === 'coop_group' || Boolean(groupId);
+  return {
+    sessionId,
+    sessionName,
+    groupId,
+    isGroup,
+    label: sessionName || groupId || '无会话记录',
+  };
+}

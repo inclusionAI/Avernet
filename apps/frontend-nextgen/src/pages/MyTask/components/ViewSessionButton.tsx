@@ -5,11 +5,13 @@ import { useTaskSidePanelStore } from '@/stores/taskSidePanelStore';
 import { getCollaborationBotConversationUrl, getCollaborationGroupConversationUrl } from '@/utils/collaborationSquare';
 import { history } from '@umijs/max';
 import { MessageCircle } from 'lucide-react';
+import { getUserTaskSessionSource } from '../userTaskUtils';
 
 /**
  * 查看会话：按 session 形态 / 任务来源分流跳转路由。
  * - 协作群(source_type=coop_group 或 session 以 bcs_grp_ 开头) → 协作群页(/workspace/collaboration)，
  *   groupId 优先取 source_group_id，缺失时从 bcs_grp session 截取前缀(协作群页亦可异步反查)。
+ *   仅历史行残留 source_group_id、没有会话 ID 时仍按群打开，覆盖「只记得发起群」的场景。
  * - 单 bot → 对话页(/workspace/chat)，按 owner_bot_id 从已管理 Bot 目录解析实际 owner user id，
  *   再拼成 bot_id:owner_user_id；任务 owner_user_id 实际是创建人，不参与路由。
  */
@@ -26,29 +28,15 @@ export function ViewSessionButton({
   displayVariant = 'default',
   ownerBotUserIdMap,
 }: ViewSessionButtonProps) {
-  const sessionId =
-    record.execution_config?.main_session_id?.trim() ||
-    record.task_spec?.context?.extend_props?.teamclaw_context?.main_session_id?.trim();
-  if (!sessionId) return null;
-
-  // bcs_grp_<uuid>:<round> 形态 → 截取冒号前缀即 group_id。
-  const groupIdFromSession = sessionId.startsWith('bcs_grp_')
-    ? sessionId.lastIndexOf(':') > 0
-      ? sessionId.slice(0, sessionId.lastIndexOf(':'))
-      : sessionId
-    : null;
-  const groupId =
-    record.execution_config?.source_group_id?.trim() ||
-    record.task_spec?.context?.extend_props?.teamclaw_context?.source_group_id?.trim() ||
-    groupIdFromSession;
-
-  const isGroupTask = record.source_type === 'coop_group' || sessionId.startsWith('bcs_grp_');
+  const { sessionId, groupId, isGroup: isGroupTask } = getUserTaskSessionSource(record);
   const singleBotTarget = isGroupTask
     ? null
     : resolveSingleConversationBotTarget(record.owner_bot_id, ownerBotUserIdMap);
   const conversationUrl = isGroupTask
-    ? getCollaborationGroupConversationUrl(groupId, sessionId)
-    : singleBotTarget
+    ? groupId || sessionId
+      ? getCollaborationGroupConversationUrl(groupId || null, sessionId)
+      : null
+    : sessionId && singleBotTarget
     ? getCollaborationBotConversationUrl(`${singleBotTarget.botId}:${singleBotTarget.ownerId}`, sessionId)
     : null;
   if (!conversationUrl) return null;
