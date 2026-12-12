@@ -12,12 +12,17 @@ export { isEnvelopeFailure } from '@/services/backendApi/types';
 export { dashboardTask } from '@/services/backendApi/tasks/taskController';
 export { getTaskBySession } from '@/services/backendApi/tasks/taskController';
 
+/** 我的任务列表排序方式：发起时间倒序（默认）/ 完成时间倒序（未完成置底）。 */
+export type MyTaskSortBy = 'create_time' | 'finish_time';
+
 /** 我的任务列表查询参数（对齐 GET /openapi/v1/collaboration/tasks/list）。 */
 export interface ListMyTaskParams {
   user_id: string;
   status?: string;
   /** 服务端关键字搜索；空白由服务端归一化为不过滤。 */
   keyword?: string;
+  /** 服务端排序；缺省为发起时间倒序。 */
+  sort_by?: MyTaskSortBy;
   /** 服务端分页页码(1-based)；与 page_size 同时传 → 走服务端分页。 */
   page?: number;
   /** 每页条数(1-100)；与 page 同时传。 */
@@ -77,18 +82,51 @@ function clampTaskPageItems(items: TaskListItem[], page: number, pageSize: numbe
   return items.slice(start, end);
 }
 
+/**
+ * 任务完成时间：产品态 DONE 表示执行结束（后端 DONE/SUCCESS 均映射为 DONE），
+ * 只有已完成任务才有完成时间；其余任务为 null（排序时置底）。
+ */
+export function resolveTaskFinishTime(
+  record: Pick<TaskListItem, 'status' | 'gmt_modified'>,
+): string | null {
+  if (record.status !== 'DONE') return null;
+  return record.gmt_modified || null;
+}
+
+function toSortableTimestamp(value: string | null): number | null {
+  if (!value) return null;
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+/** 完成时间降序，完成时间为空（未完成/不可解析）置底，其余保持原有相对顺序。 */
+export function sortTaskItemsByFinishTime(items: TaskListItem[]): TaskListItem[] {
+  return items
+    .map((item, index) => ({ item, index, finishedAt: toSortableTimestamp(resolveTaskFinishTime(item)) }))
+    .sort((left, right) => {
+      if (left.finishedAt === null && right.finishedAt === null) return left.index - right.index;
+      if (left.finishedAt === null) return 1;
+      if (right.finishedAt === null) return -1;
+      if (left.finishedAt === right.finishedAt) return left.index - right.index;
+      return right.finishedAt - left.finishedAt;
+    })
+    .map((entry) => entry.item);
+}
+
 export function normalizeMyTaskPage(
   data?: ListMyTaskData | null,
   fallbackPage = 1,
   fallbackPageSize = 10,
+  sortBy: MyTaskSortBy = 'create_time',
 ): NormalizedMyTaskPage {
   const page = fallbackPage > 0 ? fallbackPage : 1;
   const pageSize = fallbackPageSize > 0 ? fallbackPageSize : 10;
 
   if (Array.isArray(data)) {
+    const ordered = sortBy === 'finish_time' ? sortTaskItemsByFinishTime(data) : data;
     return {
-      items: clampTaskPageItems(data, page, pageSize),
-      total: data.length,
+      items: clampTaskPageItems(ordered, page, pageSize),
+      total: ordered.length,
       page,
       pageSize,
     };

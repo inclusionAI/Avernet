@@ -5,6 +5,7 @@ import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import { useConversationTeamDirectory } from '@/pages/Workspace/Chat/hooks/useConversationTeamDirectory';
 import { useWorkIdentityAccess } from '@/hooks/useWorkIdentityAccess';
 import { useOwnedBots } from '@/pages/Workspace/hooks/useOwnedBots';
+import type { MyTaskSortBy } from '@/services/myTask';
 import { useEffect, useMemo, useState } from 'react';
 import { MyTaskDrawers } from './components/MyTaskDrawers';
 import { RoutineTaskTab } from './components/RoutineTaskTab';
@@ -41,6 +42,7 @@ export default function MyTaskPage() {
   const [userTaskPage, setUserTaskPage] = useState(DEFAULT_PAGE);
   const [userTaskPageSize, setUserTaskPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [userTaskStatusFilter, setUserTaskStatusFilter] = useState<UserTaskStatusFilter>('all');
+  const [userTaskSortBy, setUserTaskSortBy] = useState<MyTaskSortBy>('create_time');
   const [routinePage, setRoutinePage] = useState(DEFAULT_PAGE);
   const [routinePageSize, setRoutinePageSize] = useState(DEFAULT_PAGE_SIZE);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -60,6 +62,7 @@ export default function MyTaskPage() {
     userTaskStatusFilter,
     isUserIdentity && Boolean(ownerUserId),
     userTaskKeyword,
+    userTaskSortBy,
   );
   const { chatBots, isLoading: ownedBotsLoading } = useOwnedBots(
     ownerUserId || null,
@@ -126,6 +129,7 @@ export default function MyTaskPage() {
   useEffect(() => {
     setUserTaskPage(DEFAULT_PAGE);
     setUserTaskStatusFilter('all');
+    setUserTaskSortBy('create_time');
     setRoutinePage(DEFAULT_PAGE);
     setSelectedTaskId(null);
     setSelectedRoutineKey(null);
@@ -157,10 +161,15 @@ export default function MyTaskPage() {
               loading={humanIdentityStatus === 'loading' || ownedBotsLoading || teamBotsLoading || userLoading}
               error={userError}
               statusFilter={userTaskStatusFilter}
+              sortBy={userTaskSortBy}
               keyword={userTaskKeyword}
               onKeywordChange={setUserTaskKeyword}
               onStatusFilterChange={(status) => {
                 setUserTaskStatusFilter(status);
+                setUserTaskPage(DEFAULT_PAGE);
+              }}
+              onSortByChange={(sortBy) => {
+                setUserTaskSortBy(sortBy);
                 setUserTaskPage(DEFAULT_PAGE);
               }}
               onRetry={() => void refreshUserTasks()}

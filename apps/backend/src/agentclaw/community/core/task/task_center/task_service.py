@@ -25,6 +25,9 @@ from agentclaw.community.core.repository.protocols.task import (
     TaskNodeRepositoryProtocol,
     TaskNodeRunInfoRepositoryProtocol,
 )
+from agentclaw.community.core.repository.protocols.task.core import (
+    DEFAULT_TASK_LIST_SORT,
+)
 from agentclaw.community.core.task.domain.models import (
     AcceptanceResult,
     NodeOpResult,
@@ -847,9 +850,15 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         *,
         keyword: str | None = None,
         task_ids: Sequence[str] | None = None,
+        sort_by: str = DEFAULT_TASK_LIST_SORT,
     ) -> list[TaskInfoRecord]:
         return task_service_queries.list_tasks(
-            self, status, owner_user_id, keyword=keyword, task_ids=task_ids
+            self,
+            status,
+            owner_user_id,
+            keyword=keyword,
+            task_ids=task_ids,
+            sort_by=sort_by,
         )
 
     def list_tasks_page(
@@ -861,6 +870,7 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         *,
         keyword: str | None = None,
         task_ids: Sequence[str] | None = None,
+        sort_by: str = DEFAULT_TASK_LIST_SORT,
     ) -> tuple[list[TaskInfoRecord], int]:
         return task_service_queries.list_tasks_page(
             self,
@@ -870,6 +880,7 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
             page_size,
             keyword=keyword,
             task_ids=task_ids,
+            sort_by=sort_by,
         )
 
     def list_bbs_tasks(

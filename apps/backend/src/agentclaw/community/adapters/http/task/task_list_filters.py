@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from fastapi import HTTPException
 
+from agentclaw.community.core.repository.protocols.task.core import (
+    DEFAULT_TASK_LIST_SORT,
+    TASK_LIST_SORT_OPTIONS,
+)
+
 MAX_TASK_ID_FILTER_COUNT = 50
 
 
@@ -36,3 +41,21 @@ def parse_task_ids_filter(task_ids: str | None) -> list[str] | None:
             detail=f"task_ids accepts at most {MAX_TASK_ID_FILTER_COUNT} unique ids",
         )
     return parsed
+
+
+def parse_task_sort_by(sort_by: str | None) -> str:
+    """Normalize the optional ``sort_by`` query parameter.
+
+    Blank input keeps the historical default (creation time, newest first).
+    Unknown values are rejected with 400 instead of silently falling back, so a
+    client typo cannot masquerade as the default ordering.
+    """
+    normalized = (sort_by or "").strip().lower()
+    if not normalized:
+        return DEFAULT_TASK_LIST_SORT
+    if normalized not in TASK_LIST_SORT_OPTIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"invalid sort_by: {sort_by}",
+        )
+    return normalized

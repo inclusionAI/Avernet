@@ -84,6 +84,7 @@ class _MemoryTaskInfoRepository:
         owner_user_id: str | None = None,
         keyword: str | None = None,
         task_ids: Sequence[str] | None = None,
+        sort_by: str = "create_time",
     ) -> list[TaskInfoRecord]:
         records = list(self._records.values())
         if status:
@@ -97,7 +98,16 @@ class _MemoryTaskInfoRepository:
             required_ids = set(task_ids)
             records = [record for record in records if record.task_id in required_ids]
         records = [record for record in records if self._keyword_matches(record, keyword)]
-        return sorted(records, key=lambda record: record.id, reverse=True)
+        return self._sort_records(records, sort_by)
+
+    @staticmethod
+    def _sort_records(records: list[TaskInfoRecord], sort_by: str) -> list[TaskInfoRecord]:
+        if sort_by == "finish_time":
+            completed = [record for record in records if record.status in (Status.DONE, Status.SUCCESS)]
+            unfinished = [record for record in records if record.status not in (Status.DONE, Status.SUCCESS)]
+            completed.sort(key=lambda record: record.gmt_modified or datetime.min, reverse=True)
+            return completed + unfinished
+        return sorted(records, key=lambda record: (record.gmt_create or datetime.min, record.id), reverse=True)
 
     def list_records_page(
         self,
@@ -106,11 +116,16 @@ class _MemoryTaskInfoRepository:
         owner_user_id: str | None = None,
         keyword: str | None = None,
         task_ids: Sequence[str] | None = None,
+        sort_by: str = "create_time",
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[TaskInfoRecord], int]:
         records = self.list_records(
-            status, owner_user_id=owner_user_id, keyword=keyword, task_ids=task_ids
+            status,
+            owner_user_id=owner_user_id,
+            keyword=keyword,
+            task_ids=task_ids,
+            sort_by=sort_by,
         )
         total = len(records)
         start = (page - 1) * page_size
@@ -677,6 +692,88 @@ class TestTaskList:
         assert isinstance(body, dict)
         assert body["total"] >= 3
         assert len(body["items"]) == 2
+
+    def test_list_sorts_by_finish_time_with_unfinished_last(self, client):
+        c, inj = client
+        repo = inj.get(TaskInfoRepositoryProtocol)
+        for tid, status in (
+            ("sort-done-old", Status.DONE),
+            ("sort-success-new", Status.SUCCESS),
+            ("sort-running", Status.RUNNING),
+            ("sort-pending", Status.PENDING),
+        ):
+            repo.insert(TaskInfoRecord(
+                id=0,
+                task_id=tid,
+                source_type="bot",
+                owner_user_id="owner_user",
+                owner_bot_id="owner_bot",
+                execution_config={},
+                task_spec={"context": {"title": tid}},
+                status=status,
+            ))
+        base = datetime(2026, 8, 22, 10, 0, 0)
+        repo._records["sort-done-old"] = replace(
+            repo._records["sort-done-old"], gmt_create=base, gmt_modified=base
+        )
+        repo._records["sort-success-new"] = replace(
+            repo._records["sort-success-new"], gmt_create=base, gmt_modified=base.replace(hour=12)
+        )
+        repo._records["sort-running"] = replace(
+            repo._records["sort-running"], gmt_create=base.replace(hour=11), gmt_modified=base.replace(hour=11)
+        )
+        repo._records["sort-pending"] = replace(
+            repo._records["sort-pending"], gmt_create=base.replace(hour=9), gmt_modified=base.replace(hour=9)
+        )
+
+        r = c.get(
+            "/openapi/v1/collaboration/tasks/list",
+            params={"user_id": "owner_user", "sort_by": "finish_time", "page": 1, "page_size": 10},
+        )
+
+        assert r.status_code == 200, r.text
+        ids = [item["task_id"] for item in r.json()["data"]["items"]]
+        assert ids[:2] == ["sort-success-new", "sort-done-old"]
+        assert set(ids[2:]) == {"sort-running", "sort-pending"}
+
+    def test_list_defaults_to_create_time_order(self, client):
+        c, inj = client
+        repo = inj.get(TaskInfoRepositoryProtocol)
+        for tid in ("create-new", "create-old"):
+            repo.insert(TaskInfoRecord(
+                id=0,
+                task_id=tid,
+                source_type="bot",
+                owner_user_id="owner_user",
+                owner_bot_id="owner_bot",
+                execution_config={},
+                task_spec={"context": {"title": tid}},
+                status=Status.PENDING,
+            ))
+        base = datetime(2026, 8, 22, 10, 0, 0)
+        repo._records["create-old"] = replace(
+            repo._records["create-old"], gmt_create=base
+        )
+        repo._records["create-new"] = replace(
+            repo._records["create-new"], gmt_create=base.replace(hour=11)
+        )
+
+        r = c.get(
+            "/openapi/v1/collaboration/tasks/list",
+            params={"user_id": "owner_user", "page": 1, "page_size": 10},
+        )
+
+        assert r.status_code == 200, r.text
+        ids = [item["task_id"] for item in r.json()["data"]["items"]]
+        assert ids.index("create-new") < ids.index("create-old")
+
+    def test_list_rejects_unknown_sort_by(self, client):
+        c, _ = client
+        r = c.get(
+            "/openapi/v1/collaboration/tasks/list",
+            params={"user_id": "owner_user", "sort_by": "updated_at"},
+        )
+        assert r.status_code == 400, r.text
 
     def test_list_rejects_partial_page_params(self, client):
         c, _ = client

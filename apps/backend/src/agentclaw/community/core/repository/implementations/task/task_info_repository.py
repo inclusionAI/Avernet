@@ -6,10 +6,14 @@ from datetime import datetime
 from typing import Optional, Sequence
 
 from injector import inject
-from sqlalchemy import func, or_
+from sqlalchemy import case, func, or_
 
 from agentclaw.community.core.repository.json_expression import JsonText, SafeJsonDocument
 from agentclaw.community.core.repository.protocols.task import TaskInfoRepositoryProtocol
+from agentclaw.community.core.repository.protocols.task.core import (
+    DEFAULT_TASK_LIST_SORT,
+    TASK_LIST_SORT_FINISH_TIME,
+)
 from agentclaw.community.core.task.domain.errors import TaskStateError
 from agentclaw.community.core.task.domain.models import Status
 from agentclaw.community.core.task.repository.models import TaskInfoModel
@@ -150,6 +154,33 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
             )
         )
 
+    @staticmethod
+    def _list_order_by(sort_by: str):
+        """Ordering for the task-list read paths.
+
+        ``create_time`` is the documented default (initiated newest first).
+        ``finish_time`` puts completed tasks first, ordered by their completion
+        timestamp (newest first), and leaves unfinished tasks at the bottom.
+        The explicit rank keeps the unfinished group last on both SQLite and
+        OceanBase instead of relying on database-specific NULL ordering.
+        """
+        if sort_by == TASK_LIST_SORT_FINISH_TIME:
+            completed = TaskInfoModel.status.in_(
+                [Status.DONE.value, Status.SUCCESS.value]
+            )
+            return (
+                case((completed, 0), else_=1).asc(),
+                case(
+                    (completed, TaskInfoModel.gmt_modified),
+                    else_=None,
+                ).desc(),
+                TaskInfoModel.id.desc(),
+            )
+        return (
+            TaskInfoModel.gmt_create.desc(),
+            TaskInfoModel.id.desc(),
+        )
+
     def list_records(
         self,
         status: Optional[Sequence[Status]] = None,
@@ -157,6 +188,7 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
         owner_user_id: Optional[str] = None,
         keyword: Optional[str] = None,
         task_ids: Optional[Sequence[str]] = None,
+        sort_by: str = DEFAULT_TASK_LIST_SORT,
     ) -> list[TaskInfoRecord]:
         with self._db.orm_session() as db:
             keyword_filter = self._keyword_filter(keyword)
@@ -172,10 +204,7 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
                 q = q.filter(self._model.task_id.in_(task_ids))
             if keyword_filter is not None:
                 q = q.filter(keyword_filter)
-            rows = q.order_by(
-                self._model.gmt_modified.desc(),
-                self._model.id.desc(),
-            ).all()
+            rows = q.order_by(*self._list_order_by(sort_by)).all()
             return [row.to_record() for row in rows]
 
     def list_records_page(
@@ -185,6 +214,7 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
         owner_user_id: Optional[str] = None,
         keyword: Optional[str] = None,
         task_ids: Optional[Sequence[str]] = None,
+        sort_by: str = DEFAULT_TASK_LIST_SORT,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[TaskInfoRecord], int]:
@@ -204,10 +234,7 @@ class TaskInfoRepository(TaskInfoRepositoryProtocol):
                 q = q.filter(keyword_filter)
             total = q.count()
             rows = (
-                q.order_by(
-                    self._model.gmt_modified.desc(),
-                    self._model.id.desc(),
-                )
+                q.order_by(*self._list_order_by(sort_by))
                 .offset((page - 1) * page_size)
                 .limit(page_size)
                 .all()
