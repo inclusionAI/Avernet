@@ -140,6 +140,43 @@ describe('agentCodingTemplateService', () => {
     });
   });
 
+  it('创建请求修复历史模板里的 default_model 数组', () => {
+    const template = {
+      key: 'generalCC',
+      versionId: '3000001',
+      name: '通用 Coding Bot',
+      engine: 'claude_code',
+      templateType: 'generalCC',
+      source: 'official' as const,
+      fields: [
+        {
+          field_key: 'default_model',
+          field_name: '默认模型',
+          field_type: 'string',
+        },
+      ],
+      config: {
+        default_model: [],
+        model: 'GLM-5.2',
+        runtime: 'codefuse-codex',
+        support_engines: ['claude-code', 'codefuse-codex'],
+      },
+      raw: {},
+      capabilityTags: [],
+    };
+
+    expect(agentCodingTemplateService.getInitialValues(template).default_model).toEqual({
+      model: 'GLM-5.2',
+      runtime: 'codefuse-codex',
+    });
+    const result = agentCodingTemplateService.toCreateFields(template, {});
+    const templateConfig = result.engine_properties.template_config as Record<string, unknown>;
+    expect(templateConfig.default_model).toEqual({
+      model: 'GLM-5.2',
+      runtime: 'codefuse-codex',
+    });
+  });
+
   it('兼容模板工厂将服务能力放在 template_config.capabilities 下', () => {
     expect(
       supportsServiceBot({

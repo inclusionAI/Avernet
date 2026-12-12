@@ -1,11 +1,12 @@
-import { applicationFormDefaults } from './applicationFormDefaults';
-import { recordUserConfigChanges } from './configUserOverrides';
 import {
   listAgentCodingTemplates,
   type BotTemplateDto,
   type BotTemplateField,
 } from '@/services/backendApi/bots/botTemplateController';
 import { buildAgentConfigEnvConfig } from './agentConfigEnv';
+import { applicationFormDefaults } from './applicationFormDefaults';
+import { recordUserConfigChanges } from './configUserOverrides';
+import { normalizeDefaultModelConfig } from './defaultModelConfig';
 export type { BotTemplateField } from '@/services/backendApi/bots/botTemplateController';
 
 export interface AgentCodingTemplate {
@@ -48,6 +49,8 @@ function sanitizeTemplateValues(fields: BotTemplateField[], values: Record<strin
     const type = asFieldType(field);
     const rawValue = next[key];
     if (isModelTemplateField(field)) {
+      // An absent form value must not overwrite a normalized template default.
+      if (rawValue === undefined) return;
       const config =
         rawValue && typeof rawValue === 'object' && !Array.isArray(rawValue)
           ? { ...rawValue }
@@ -365,7 +368,7 @@ export const agentCodingTemplateService = {
     );
   },
   getInitialValues(template: AgentCodingTemplate): Record<string, unknown> {
-    const context = template.config;
+    const context = normalizeDefaultModelConfig(template.config);
     return template.fields.reduce<Record<string, unknown>>((values, field) => {
       const type = asFieldType(field);
       const key = String(field.field_key);
@@ -428,7 +431,7 @@ export const agentCodingTemplateService = {
   },
   toCreateFields(template: AgentCodingTemplate, values: Record<string, unknown>, botName?: string) {
     const sanitizedValues = sanitizeTemplateValues(template.fields, values);
-    const templateConfig = {
+    const templateConfig = normalizeDefaultModelConfig({
       ...template.config,
       ...sanitizedValues,
       // 详情页和后续编辑依赖模板快照中的字段定义，不能丢失该元信息。
@@ -436,7 +439,7 @@ export const agentCodingTemplateService = {
       ...buildAgentConfigEnvConfig(template.config.envs, sanitizedValues, botName),
       template_key: template.key,
       template_version_id: template.versionId,
-    };
+    });
     return {
       engine_properties: {
         template_type: template.templateType,
