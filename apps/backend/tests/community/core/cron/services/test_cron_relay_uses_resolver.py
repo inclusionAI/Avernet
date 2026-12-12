@@ -20,7 +20,7 @@ import asyncio
 import threading
 import time
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock
 
 import pytest
 
@@ -690,7 +690,7 @@ class TestListServiceBotRuntimeStages:
             binding_id=10, bot_id="service-bot", user_id="owner-1"
         )
         resolver.resolve_for_binding_invoke.side_effect = (
-            lambda binding_id, operator_id, *, bot_id, device_uuid=None: _make_ctx(
+            lambda binding_id, operator_id, *, bot_id, device_uuid=None, **_kwargs: _make_ctx(
                 binding_id=binding_id,
                 bot_id=bot_id,
                 user_id=operator_id,
@@ -779,7 +779,7 @@ class TestListServiceBotRuntimeStages:
             binding_id=10, bot_id="service-bot", user_id="owner-1"
         )
         resolver.resolve_for_binding_invoke.side_effect = (
-            lambda binding_id, operator_id, *, bot_id: _make_ctx(
+            lambda binding_id, operator_id, *, bot_id, **_kwargs: _make_ctx(
                 binding_id=binding_id,
                 bot_id=bot_id,
                 user_id=operator_id,
@@ -1414,7 +1414,7 @@ class TestListRunningCronsOwnerId:
             binding_id=10, bot_id="service-bot", user_id="owner-1"
         )
         resolver.resolve_for_binding_invoke.side_effect = (
-            lambda binding_id, operator_id, *, bot_id, device_uuid=None: _make_ctx(
+            lambda binding_id, operator_id, *, bot_id, device_uuid=None, **_kwargs: _make_ctx(
                 binding_id=binding_id,
                 bot_id=bot_id,
                 user_id=operator_id,
@@ -1504,7 +1504,7 @@ class TestListRunningCronsOwnerId:
 
         resolver = MagicMock()
         resolver.resolve_for_binding_invoke.side_effect = (
-            lambda binding_id, operator_id, *, bot_id, device_uuid=None: _make_ctx(
+            lambda binding_id, operator_id, *, bot_id, device_uuid=None, **_kwargs: _make_ctx(
                 binding_id=binding_id,
                 bot_id=bot_id,
                 user_id=operator_id,
@@ -1550,10 +1550,10 @@ class TestListRunningCronsOwnerId:
             "DEVICE-002",
         }
         resolver.resolve_for_binding_invoke.assert_any_call(
-            30, "owner-1", bot_id="service-bot", device_uuid="DEVICE-001"
+            30, "owner-1", bot_id="service-bot", device_uuid="DEVICE-001", binding=ANY
         )
         resolver.resolve_for_binding_invoke.assert_any_call(
-            30, "owner-1", bot_id="service-bot", device_uuid="DEVICE-002"
+            30, "owner-1", bot_id="service-bot", device_uuid="DEVICE-002", binding=ANY
         )
         resolver.resolve_for_bot.assert_not_called()
         device_provider.get_device.assert_any_call(binding_id=30)
@@ -1591,7 +1591,7 @@ class TestListRunningCronsOwnerId:
 
         resolver = MagicMock()
         resolver.resolve_for_binding_invoke.side_effect = (
-            lambda binding_id, operator_id, *, bot_id, device_uuid=None: _make_ctx(
+            lambda binding_id, operator_id, *, bot_id, device_uuid=None, **_kwargs: _make_ctx(
                 binding_id=binding_id,
                 bot_id=bot_id,
                 user_id=operator_id,
@@ -1624,7 +1624,7 @@ class TestListRunningCronsOwnerId:
         assert len(result["data"]) == 1
         assert result["data"][0]["device_uuid"] == "DEVICE-002"
         resolver.resolve_for_binding_invoke.assert_called_once_with(
-            30, "owner-1", bot_id="service-bot", device_uuid="DEVICE-002"
+            30, "owner-1", bot_id="service-bot", device_uuid="DEVICE-002", binding=ANY
         )
         transport.invoke.assert_awaited_once()
 

@@ -16,6 +16,8 @@ import httpx
 from injector import inject
 
 from agentclaw.community.core.service_bot.services.baas_service import (
+    BaasBotNotFoundError,
+    BaasNoActiveDevicesError,
     BaasService,
     BaasServiceError,
 )
@@ -27,6 +29,7 @@ from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterTimeoutError,
     DeviceAdapterTransport,
 )
+from agentclaw.community.utils.runtime_list_timing import timed_thread
 
 logger = get_logger()
 
@@ -109,7 +112,8 @@ class CommunityDeviceAdapterTransport(DeviceAdapterTransport):
         timeout: float | None = None,
     ) -> dict[str, Any]:
         try:
-            response = await asyncio.to_thread(
+            response = await timed_thread(
+                "transport",
                 self._baas_service.invoke_http,
                 **self._invoke_kwargs(conn_info, method, path, body, params, timeout),
             )
@@ -126,6 +130,8 @@ class CommunityDeviceAdapterTransport(DeviceAdapterTransport):
                     f"Adapter request timed out: {method} {path}"
                 ) from exc
             raise ValueError(f"Failed to connect to adapter: {exc}") from exc
+        except (BaasNoActiveDevicesError, BaasBotNotFoundError):
+            raise
         except BaasServiceError as exc:
             raise ValueError(f"Failed to resolve adapter connection: {exc}") from exc
 

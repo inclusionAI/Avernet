@@ -537,8 +537,8 @@ async def test_default_listing_merges_shared_and_callers_existing_instances():
         "status": "ACTIVE", "device_provider": "baas" if binding_id == 99 else "local"
     }
     svc._resolver.resolve_for_bot.return_value = SimpleNamespace(conn_info={"binding": 2})
-    svc._resolver.resolve_for_binding.side_effect = lambda binding, actor, **kw: SimpleNamespace(
-        conn_info={"binding": binding, "actor": actor, "device": kw.get("device_uuid")}
+    svc._resolver.resolve_for_binding_invoke.side_effect = lambda binding_id, actor, **kw: SimpleNamespace(
+        conn_info={"binding": binding_id, "actor": actor, "device": kw.get("device_uuid")}
     )
     svc._transport.invoke.side_effect = lambda conn, *args, **kw: {
         "success": True, "data": [{"id": "same-id", "source": conn["binding"]}],
@@ -552,7 +552,8 @@ async def test_default_listing_merges_shared_and_callers_existing_instances():
     caller_rows = [row for row in result["data"] if row["source"] == 99]
     assert {row["device_uuid"] for row in caller_rows} == {"instance-a", "instance-b"}
     assert {row["operator_id"] for row in caller_rows} == {"viewer"}
-    assert {call.args[1] for call in svc._resolver.resolve_for_binding.call_args_list} == {"viewer"}
+    assert {call.args[1] for call in svc._resolver.resolve_for_binding_invoke.call_args_list} == {"viewer"}
+    svc._resolver.resolve_for_binding.assert_not_called()
     assert result["total"] == 3
     svc._runtime_bindings.resolve.assert_called_once()
     svc._device_provider.list_devices_by_runtime_binding.assert_called_once_with(
@@ -951,8 +952,8 @@ async def test_teclaw_caller_lists_service_stage_bindings(bot_filter, stage_filt
         )
     )
     svc._resolver.resolve_for_bot.return_value = SimpleNamespace(conn_info={"binding": 1})
-    svc._resolver.resolve_for_binding.side_effect = lambda binding, *args, **kwargs: SimpleNamespace(
-        conn_info={"binding": binding}
+    svc._resolver.resolve_for_binding.side_effect = lambda binding_id, *args, **kwargs: SimpleNamespace(
+        conn_info={"binding": binding_id}
     )
     svc._resolver.resolve_for_binding_invoke.side_effect = svc._resolver.resolve_for_binding.side_effect
     svc._transport.invoke.side_effect = lambda conn, *args, **kwargs: {

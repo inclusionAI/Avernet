@@ -5,6 +5,7 @@ caller 用 (bot_id, user_id) 入参,resolver 查 binding.device_provider 拿 pro
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from agentclaw.community.core.repository.protocols.bot import BotRepository
@@ -177,35 +178,57 @@ class DeviceContextResolver:
         *,
         bot_id: str,
         device_uuid: str | None = None,
+        binding: Any | None = None,
+        bot: Mapping[str, Any] | None = None,
     ) -> DeviceContext:
         """构造按 binding 调用 adapter 的连接上下文。
 
         BaaS/Teclaw 的实际地址和令牌由 transport 在调用时按 binding 获取，
         因此这里只提供调用所需的路由字段。Desktop 和其他 provider 仍使用
         完整连接解析。
+
+        可选传入已预取的 ``binding`` / ``bot`` 跳过重复查库；``binding`` 必须
+        满足 ``binding.id == binding_id`` 才会复用，且始终执行
+        ``verify_runtime_binding`` 校验。
         """
-        binding = self._binding_repository.get_by_id(binding_id)
-        if binding is None:
+        if (
+            binding is not None
+            and getattr(binding, "id", None) == binding_id
+            and hasattr(binding, "device_provider")
+            and hasattr(binding, "device_id")
+        ):
+            resolved_binding = binding
+        else:
+            resolved_binding = self._binding_repository.get_by_id(binding_id)
+        if resolved_binding is None:
             raise DeviceNotBoundError(
                 f"DeviceContextResolver: binding_id={binding_id} not found"
             )
         verify_runtime_binding(
-            bot_id=bot_id, user_id=operator_id, binding_id=binding.id, device_id=binding.device_id,
+            bot_id=bot_id,
+            user_id=operator_id,
+            binding_id=resolved_binding.id,
+            device_id=resolved_binding.device_id,
         )
 
-        provider = binding.device_provider
+        provider = resolved_binding.device_provider
         if provider not in self._builders:
             raise UnknownProviderError(
                 f"DeviceContextResolver: unknown provider={provider!r} "
                 f"for binding_id={binding_id}"
             )
 
-        # 发布态 service binding 不挂在 Bot 主记录上，按业务 Bot 和 owner
-        # 获取 bot_type 与 active_engine。
-        bot = self._bot_repository.get_by_id_and_owner(bot_id, operator_id)
-        if bot is None:
-            bot = self._bot_repository.get_by_id_and_entity(bot_id, operator_id)
-        bot_type = (bot or {}).get("bot_type") or ""
+        if bot is not None:
+            resolved_bot: Mapping[str, Any] | None = bot
+        else:
+            # 发布态 service binding 不挂在 Bot 主记录上，按业务 Bot 和 owner
+            # 获取 bot_type 与 active_engine。
+            resolved_bot = self._bot_repository.get_by_id_and_owner(bot_id, operator_id)
+            if resolved_bot is None:
+                resolved_bot = self._bot_repository.get_by_id_and_entity(
+                    bot_id, operator_id
+                )
+        bot_type = (resolved_bot or {}).get("bot_type") or ""
 
         # Desktop 需要完整代理地址；Arca/local 也由各自 builder 生成连接信息。
         if provider not in _BINDING_ROUTED_PROVIDERS or bot_type == "desktop":
@@ -219,13 +242,13 @@ class DeviceContextResolver:
         # Transport 使用 binding_id 调 /http-info，以下字段用于选择端口、
         # 引擎协议和运行实例，不需要预先获取实际地址或令牌。
         conn_info: dict[str, Any] = {
-            "bind_id": binding.id,
-            "bot_uuid": binding.device_id,
+            "bind_id": resolved_binding.id,
+            "bot_uuid": resolved_binding.device_id,
             "engine_port": _DEFAULT_ENGINE_PORT,
             "engine_type": (
                 "teclaw"
                 if provider == "teclaw"
-                else (bot or {}).get("active_engine") or _DEFAULT_ENGINE_TYPE
+                else (resolved_bot or {}).get("active_engine") or _DEFAULT_ENGINE_TYPE
             ),
             "bot_type": bot_type,
             "type": "baas",
@@ -239,8 +262,8 @@ class DeviceContextResolver:
         return DeviceContext(
             provider=provider,
             conn_info=self._normalize_schema(conn_info, provider),
-            binding_id=binding.id,
-            device_id=binding.device_id,
+            binding_id=resolved_binding.id,
+            device_id=resolved_binding.device_id,
             bot_id=bot_id,
             user_id=operator_id,
             bot_type=bot_type,

@@ -32,6 +32,7 @@ internal_dependencies:
   - agentclaw.community.log
   - agentclaw.community.plugin_api.device_adapter_transport
   - agentclaw.community.utils.env_utils
+  - agentclaw.community.utils.io_executor
 ```
 
 ### Change impact
@@ -83,6 +84,19 @@ the existing targeted-list contract requiring a specific Bot and runtime_stage.
 Auto-selected Caller reads reuse its transport and request/response/failure
 diagnostics after binding resolution and instance enumeration establish
 authorization and device membership.
+
+Instance expansion and query preparation offload synchronous repository and
+provider reads to the dedicated bounded ``cron`` I/O executor pool under
+per-stage concurrency limits, releasing the query-preparation permit before
+awaiting remote HTTP transport (which runs on the separate ``transport`` pool).
+``list_all_crons`` batches publish-record and device-binding reads per request
+in ``CronListRequestContext``, resolves non-Teclaw Caller bindings with bounded
+concurrency, and pipelines per-target instance expansion directly into Cron
+fetches without waiting for unrelated Bots to finish expanding. Preparation
+diagnostics (``cron.prepare.*``) and request summaries (``cron.list.summary``)
+record identifiers, outcome, queue time, and elapsed time without logging
+connection credentials. Cancelling an await does not stop synchronous provider
+work that is already running.
 
 ### Owner handoff and resource addressing
 

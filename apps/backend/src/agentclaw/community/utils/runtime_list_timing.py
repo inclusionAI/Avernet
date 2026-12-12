@@ -11,6 +11,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from time import perf_counter
 
+from agentclaw.community.utils.io_executor import run_in_io_executor
+
 
 @dataclass
 class Timeline:
@@ -30,7 +32,10 @@ def mark(name: str) -> None:
 
 
 async def timed_thread(label, fn, /, *args, **kwargs):
+    use_transport_pool = label == "transport"
     if current.get() is None:
+        if use_transport_pool:
+            return await run_in_io_executor("transport", fn, *args, **kwargs)
         return await asyncio.to_thread(fn, *args, **kwargs)
 
     def run():
@@ -42,6 +47,8 @@ async def timed_thread(label, fn, /, *args, **kwargs):
 
     mark(label + ".submit")
     try:
+        if use_transport_pool:
+            return await run_in_io_executor("transport", run)
         return await asyncio.to_thread(run)
     finally:
         mark(label + ".resume")

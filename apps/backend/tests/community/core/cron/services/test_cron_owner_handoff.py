@@ -64,8 +64,8 @@ async def test_list_keeps_all_published_targets_after_handoff(owner, provider, a
     assert result["failed_targets"] == []
     assert transport.invoke.await_count == len(expected)
     publishes.get_latest_by_source_bot_id_and_owner_and_status.assert_not_called()
-    # Same bounded number of indexed reads as before; no per-task publication queries.
-    assert publishes.get_latest_by_source_bot_and_status.call_count == 3
+    # Draft-only queries skip publication reads; other stages eliminate duplicate SUCCESS reads.
+    assert publishes.get_latest_by_source_bot_and_status.call_count == (0 if stage == "draft" else 2)
 
 
 @pytest.mark.parametrize("stage,validating,binding", [

@@ -9,7 +9,10 @@ import httpx
 import pytest
 
 from agentclaw.community.core.service_bot.services.baas_service import (
+    BaasBotNotFoundError,
+    BaasNoActiveDevicesError,
     BaasServiceError,
+    BaasTransientServiceError,
     HttpConnectionInfo,
 )
 from agentclaw.community.plugin_api.device_adapter_transport import (
@@ -208,6 +211,75 @@ def test_invoke_maps_baas_resolution_error():
                 conn_info={"binding_id": 1}, method="GET", path="/api/test"
             )
         )
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        BaasNoActiveDevicesError(status_code=503),
+        BaasBotNotFoundError("BaaS bot not found: bot-1"),
+    ],
+)
+def test_invoke_preserves_structured_baas_offline_errors(exc):
+    transport, baas = _transport()
+    baas.invoke_http.side_effect = exc
+
+    with pytest.raises(type(exc)):
+        asyncio.run(
+            transport.invoke(
+                conn_info={"binding_id": 1}, method="GET", path="/api/cron"
+            )
+        )
+
+
+def test_invoke_maps_baas_transient_error_to_value_error():
+    transport, baas = _transport()
+    baas.invoke_http.side_effect = BaasTransientServiceError("502 bad gateway")
+
+    with pytest.raises(ValueError, match="resolve adapter connection"):
+        asyncio.run(
+            transport.invoke(
+                conn_info={"binding_id": 1}, method="GET", path="/api/cron"
+            )
+        )
+
+
+def test_invoke_runs_in_adapter_io_pool_via_timed_thread():
+    import threading
+    from time import perf_counter
+
+    from agentclaw.community.utils import runtime_list_timing as timing
+
+    observed_threads: list[str] = []
+    transport, baas = _transport()
+
+    def invoke_http(**kwargs):
+        observed_threads.append(threading.current_thread().name)
+        return _response(200, {"success": True, "data": []})
+
+    baas.invoke_http.side_effect = invoke_http
+
+    async def exercise():
+        timeline = timing.Timeline(started=perf_counter())
+        token = timing.current.set(timeline)
+        try:
+            res = await transport.invoke(
+                conn_info={"binding_id": 1}, method="GET", path="/api/cron"
+            )
+            return res, timeline.points
+        finally:
+            timing.current.reset(token)
+
+    result, points = asyncio.run(exercise())
+    assert result == {"success": True, "data": []}
+    assert len(observed_threads) == 1
+    assert observed_threads[0].startswith("adapter-io")
+    assert [p.split(":", 1)[0] for p in points] == [
+        "transport.submit",
+        "transport.start",
+        "transport.done",
+        "transport.resume",
+    ]
 
 
 @pytest.mark.parametrize("timeout", [None, 1.0])

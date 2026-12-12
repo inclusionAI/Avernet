@@ -63,6 +63,8 @@ from agentclaw.community.core.repository.implementations.publishing.release_audi
 
 logger = get_logger()
 
+_BATCH_SOURCE_BOT_CHUNK_SIZE = 200
+
 
 class BotPublishRepository(
     BotPublishRepositoryProtocol,
@@ -306,6 +308,48 @@ class BotPublishRepository(
             )
             record = row.to_record() if row else None
         return self._resolve_record(record)
+
+    def get_latest_by_source_bots_and_statuses(
+        self,
+        source_bot_pks: Sequence[int],
+        statuses: Sequence[str],
+        env: str,
+        *,
+        resolve_artifacts: bool = False,
+    ) -> Dict[tuple[int, str], BotPublishRecord]:
+        unique_pks = list(
+            dict.fromkeys(int(pk) for pk in source_bot_pks if pk is not None)
+        )
+        unique_statuses = list(dict.fromkeys(str(s) for s in statuses if s))
+        if not unique_pks or not unique_statuses:
+            return {}
+
+        latest: Dict[tuple[int, str], BotPublishRecord] = {}
+        with self._db.orm_session() as db:
+            for start in range(0, len(unique_pks), _BATCH_SOURCE_BOT_CHUNK_SIZE):
+                chunk = unique_pks[start:start + _BATCH_SOURCE_BOT_CHUNK_SIZE]
+                rows = (
+                    db.query(self.Model)
+                    .filter(
+                        self.Model.env == env,
+                        self.Model.source_bot_pk.in_(chunk),
+                        self.Model.status.in_(unique_statuses),
+                    )
+                    .order_by(self.Model.version.desc(), self.Model.id.desc())
+                    .all()
+                )
+                for row in rows:
+                    key = (int(row.source_bot_pk), str(row.status))
+                    if key not in latest:
+                        latest[key] = row.to_record()
+
+        if not resolve_artifacts:
+            return latest
+        return {
+            key: resolved
+            for key, record in latest.items()
+            if (resolved := self._resolve_record(record)) is not None
+        }
 
     def list_by_source_bots(
         self,
