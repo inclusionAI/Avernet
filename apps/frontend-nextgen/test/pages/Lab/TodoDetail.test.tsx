@@ -714,6 +714,66 @@ describe('TodoDetailPage', () => {
     expect(mockedHistory.push).toHaveBeenCalledWith('/lab/todos');
   });
 
+  it('互动页文件产物提供站内浏览器预览入口并保留默认下载', async () => {
+    const createObjectURL = jest.fn(() => 'blob:todo-interaction-preview');
+    const revokeObjectURL = jest.fn();
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL });
+    const clickSpy = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const previewableArtifact: TodoArtifact = {
+      artifactId: 'artifact-file-previewable',
+      todoId: 'todo-1',
+      executionId: 'execution-1',
+      artifactName: '需求摘要',
+      kind: 'file',
+      content: {
+        fileName: '需求摘要.md',
+        fileType: 'text/markdown',
+        size: 128,
+        isFinalArtifact: true,
+      },
+      createdAt: '2026-11-08T06:15:00Z',
+    };
+    mockedService.loadTodoArtifacts.mockResolvedValue([previewableArtifact]);
+    mockedService.loadTodoInteractions.mockResolvedValue([
+      event(1, { eventType: 'task.created', actorType: 'human', content: '整理三款产品的定价与功能矩阵' }),
+      artifactEvent(3, previewableArtifact, '产出文件：需求摘要.md'),
+    ]);
+    mockedService.downloadTodoArtifactContent.mockResolvedValue(
+      new Blob(['# 需求摘要\n\n浏览器内预览正文。\n'], { type: 'text/markdown' }),
+    );
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: '待办互动' });
+    fireEvent.click(within(interactionView).getByRole('button', { name: '预览产物 需求摘要.md' }));
+
+    await waitFor(() =>
+      expect(mockedService.downloadTodoArtifactContent).toHaveBeenCalledWith(
+        'todo-1',
+        'artifact-file-previewable',
+        'inline',
+      ),
+    );
+    expect(await screen.findByRole('heading', { name: '需求摘要' })).toBeInTheDocument();
+    expect(screen.getByText('浏览器内预览正文。')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /关闭文件预览/ }));
+    fireEvent.click(within(interactionView).getByRole('button', { name: '下载产物 需求摘要.md' }));
+    await waitFor(() =>
+      expect(mockedService.downloadTodoArtifactContent).toHaveBeenCalledWith(
+        'todo-1',
+        'artifact-file-previewable',
+        'attachment',
+      ),
+    );
+    expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
+    expect(clickSpy).toHaveBeenCalled();
+    clickSpy.mockRestore();
+  });
+
   it('返回列表时恢复进入详情前的筛选条件', async () => {
     (globalThis as { __todoFocusQuery?: string }).__todoFocusQuery =
       '?status=in_progress&executor=bot_team%3Atodo_tpl_1&owner_id=u-2&page=2&focus=interaction';

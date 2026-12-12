@@ -143,7 +143,8 @@ interface TodoInteractionStreamProps {
   replyEnabled: boolean;
   onToggleTarget: (target: TodoAcceptanceTarget) => void;
   onReply: (target: InteractionReplyReference) => void;
-  onOpenFile: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void;
+  onPreviewFile: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void;
+  onDownloadFile: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void;
 }
 
 export function TodoInteractionStream({
@@ -160,7 +161,8 @@ export function TodoInteractionStream({
   replyEnabled,
   onToggleTarget,
   onReply,
-  onOpenFile,
+  onPreviewFile,
+  onDownloadFile,
 }: TodoInteractionStreamProps) {
   if (entries.length === 0) {
     return <p className="m-0 py-8 text-center text-sm text-muted-foreground">暂无互动记录。</p>;
@@ -247,7 +249,8 @@ export function TodoInteractionStream({
                   humanName={humanName}
                   humanAvatarUrl={humanAvatarUrl}
                   busy={busyArtifactId === entry.artifact.artifactId}
-                  onOpenFile={onOpenFile}
+                  onPreviewFile={onPreviewFile}
+                  onDownloadFile={onDownloadFile}
                 />
                 {replyReference ? (
                   <div className="pl-[52px]">

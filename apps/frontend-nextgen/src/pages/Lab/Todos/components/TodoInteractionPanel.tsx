@@ -11,6 +11,8 @@ import { MessageSquarePlus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { TodoInteractionComposer } from './TodoInteractionComposer';
 import { TodoInteractionStream } from './TodoInteractionStream';
+import { TodoFilePreviewModal } from './TodoFilePreviewModal';
+import type { TodoFileArtifact } from './useTodoFilePreview';
 import {
   buildInteractionEntries,
   indexEntriesByTarget,
@@ -19,6 +21,17 @@ import {
   targetKey,
   type InteractionReplyReference,
 } from './todoInteractionModel';
+
+function triggerBlobDownload(blob: Blob, fileName: string) {
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(objectUrl);
+}
 
 interface TodoInteractionPanelProps {
   interactions: TodoEvent[];
@@ -70,6 +83,7 @@ export function TodoInteractionPanel({
   const [replyTarget, setReplyTarget] = useState<InteractionReplyReference | null>(null);
   const [busyArtifactId, setBusyArtifactId] = useState<string | null>(null);
   const [artifactError, setArtifactError] = useState<string | null>(null);
+  const [previewArtifact, setPreviewArtifact] = useState<TodoFileArtifact | null>(null);
   const resolvedBotName = botName?.trim() || botId || 'Bot';
   const entries = useMemo(
     () => buildInteractionEntries(interactions, events, artifacts, resolvedBotName),
@@ -85,20 +99,12 @@ export function TodoInteractionPanel({
     [entries, humanName, resolvedBotName],
   );
   const floors = selectedFloors(selectedTargets);
-  const openFileArtifact = async (artifact: Extract<TodoArtifact, { kind: 'file' }>) => {
+  const downloadFileArtifact = async (artifact: TodoFileArtifact) => {
     setBusyArtifactId(artifact.artifactId);
     setArtifactError(null);
     try {
-      const blob = await onReadArtifact(artifact.artifactId, 'inline');
-      const objectUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = objectUrl;
-      anchor.target = '_blank';
-      anchor.rel = 'noreferrer';
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+      const blob = await onReadArtifact(artifact.artifactId, 'attachment');
+      triggerBlobDownload(blob, artifact.content.fileName || artifact.artifactName);
     } catch (cause) {
       setArtifactError(cause instanceof Error ? cause.message : '产物文件读取失败');
     } finally {
@@ -129,7 +135,8 @@ export function TodoInteractionPanel({
         replyEnabled={enabled && !rejectionMode}
         onToggleTarget={onToggleTarget}
         onReply={setReplyTarget}
-        onOpenFile={(artifact) => void openFileArtifact(artifact)}
+        onPreviewFile={setPreviewArtifact}
+        onDownloadFile={(artifact) => void downloadFileArtifact(artifact)}
       />
 
       {artifactError ? (
@@ -185,6 +192,13 @@ export function TodoInteractionPanel({
           <p className="m-0 rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">仅待验收状态可以互动。</p>
         )}
       </div>
+
+      <TodoFilePreviewModal
+        artifact={previewArtifact}
+        onOpenChange={setPreviewArtifact}
+        onDownload={(artifact) => void downloadFileArtifact(artifact)}
+        readArtifact={onReadArtifact}
+      />
     </section>
   );
 }
