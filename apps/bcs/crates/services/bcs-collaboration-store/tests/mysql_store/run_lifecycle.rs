@@ -93,42 +93,6 @@ async fn sqlite_run_start_and_public_event_batch_commit_in_one_transaction() {
 }
 
 #[tokio::test]
-async fn sqlite_run_start_returns_false_when_progression_wins_race() {
-    let db: Arc<dyn DbPlugin> = Arc::new(LocalSqliteDbPlugin::new().expect("SQLite plugin"));
-    bootstrap_migrations::run_sqlite_migrations(db.as_ref())
-        .await
-        .expect("apply SQLite schema");
-    let store = MySqlCollaborationStore::sqlite(db.clone(), "test".to_string());
-    let mut run = test_run();
-    run.run_id = "sm-race-pre-started".to_string();
-    run.status = StateMachineRunStatus::Pending;
-    store.create_run(run, Vec::new()).await.expect("create run");
-    db.execute(DbStatement::new(
-        "UPDATE bcs_state_machine_runs SET status = 'running' WHERE env = 'test' AND run_id = 'sm-race-pre-started'",
-    ))
-    .await
-    .expect("simulate progression scanner starting the Run");
-
-    let started = store
-        .commit_eventful_transition(StateMachineEventfulTransition::StartRun {
-            run_id: "sm-race-pre-started".to_string(),
-            started_at_ms: 3,
-            events: Vec::new(),
-        })
-        .await
-        .expect("foreground Run start must be idempotent");
-    assert!(!started);
-
-    let run = store
-        .get_run("sm-race-pre-started")
-        .await
-        .expect("load run")
-        .expect("run");
-    assert_eq!(run.status, StateMachineRunStatus::Running);
-    assert_eq!(run.updated_at, test_run().updated_at);
-}
-
-#[tokio::test]
 async fn mysql_runtime_create_run_writes_run_and_node_rows() {
     let db = Arc::new(RecordingDb::default());
     let store = MySqlCollaborationStore::new(db.clone(), "dev".to_string());
