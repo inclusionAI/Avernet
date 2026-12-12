@@ -4098,6 +4098,21 @@ class BaasService:  # pragma: no cover
         except httpx.HTTPStatusError as e:
             if _is_no_active_devices_response(e.response) or _is_no_devices_response(e.response):
                 raise BaasNoActiveDevicesError(status_code=e.response.status_code) from e
+            if _is_bot_not_found_response(e.response):
+                logger.info(
+                    "[BaasService.get_http_info] bot not found "
+                    "(released/expired/unpublished): status=%s bind_id=%s "
+                    "device_id=%s tenant=%s device_affinity=%s device_uuid=%s",
+                    e.response.status_code,
+                    bind_id,
+                    device_id,
+                    effective_tenant,
+                    device_affinity,
+                    device_uuid,
+                )
+                raise BaasBotNotFoundError(
+                    f"BaaS bot not found: {device_id}"
+                ) from e
             if e.response.status_code >= 500:
                 raise BaasTransientServiceError(
                     f"BaaS HTTP connection resolution unavailable: {e.response.status_code}"

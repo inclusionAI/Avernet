@@ -16,7 +16,7 @@ import json
 import secrets
 import threading
 import uuid
-from typing import Callable, Literal, Optional, TYPE_CHECKING, TypeVar, Any
+from typing import Callable, Literal, Optional, Sequence, TYPE_CHECKING, TypeVar, Any
 
 if TYPE_CHECKING:
     from agentclaw.community.core.bot_management.services.data_init_service import DataInitService
@@ -1005,6 +1005,24 @@ class DeviceService:
         if item is None:
             raise DeviceNotFoundError(f"binding {binding_id} not found")
         return item
+
+    def get_devices_by_ids(
+        self,
+        *,
+        binding_ids: Sequence[int],
+    ) -> dict[int, DeviceBindingRecord]:
+        """Batch get device bindings by binding IDs in a single repository query per chunk."""
+        unique_ids = list(
+            dict.fromkeys(int(binding_id) for binding_id in binding_ids if binding_id is not None)
+        )
+        if not unique_ids:
+            return {}
+        result: dict[int, DeviceBindingRecord] = {}
+        for start in range(0, len(unique_ids), 200):
+            chunk = unique_ids[start:start + 200]
+            for record in self._repo.get_by_ids(chunk):
+                result[record.id] = record
+        return result
 
     def get_device_by_device_id(self, *, device_id: str) -> DeviceBindingRecord:
         """Get device by device ID."""

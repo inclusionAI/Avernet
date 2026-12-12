@@ -22,6 +22,7 @@ from agentclaw.community.core.service_bot.services.baas_service import (
     HttpConnectionInfo,
 )
 from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasBotNotFoundError,
     BaasNoActiveDevicesError,
     BaasTransientServiceError,
 )
@@ -152,6 +153,21 @@ def test_get_http_info_structured_offline_is_typed(baas_service, http, error_cod
     http.set_response("get", _err_resp(404, {"detail": {"error": error_code}}))
     with pytest.raises(BaasNoActiveDevicesError):
         baas_service.get_http_info(bind_id=42, port=20010, path="/x")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"detail": {"error": "BOT_NOT_FOUND"}},
+        {"detail": {"error_code": "BOT_NOT_FOUND"}},
+    ],
+)
+def test_get_http_info_bot_not_found_is_typed(baas_service, http, payload, caplog):
+    http.set_response("get", _err_resp(404, payload))
+    with caplog.at_level("INFO"):
+        with pytest.raises(BaasBotNotFoundError, match="BaaS bot not found"):
+            baas_service.get_http_info(bind_id=42, port=20010, path="/x")
+    assert "[BaasService.get_http_info] bot not found" in caplog.text
 
 
 def test_get_http_info_service_failure_is_transient(baas_service, http):
