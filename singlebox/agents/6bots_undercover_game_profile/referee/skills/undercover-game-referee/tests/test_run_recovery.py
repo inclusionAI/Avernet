@@ -136,6 +136,28 @@ class RunRecoveryTest(unittest.TestCase):
                 self.assertEqual(after["phase"], state["phase"])
                 self.assertEqual(uc.current_stage(after)["speeches" if kind == "speak" else "votes"], {})
 
+    def test_rejected_old_votes_leave_current_attempt_accepting_valid_votes(self):
+        self.prepare("vote")
+        self.assertTrue(self.invoke("vote", "old-run")["submitted"])
+        state = uc.load_state(self.session)
+        current_attempt = state["recovery"]["current"]["attempt"]
+        votes = {str(seat): "我弃权" for seat in uc.current_round(state)["order"]}
+        args = argparse.Namespace(session=self.session, round=state["round"],
+            stage="regular", attempt=current_attempt - 1, json=json.dumps(votes))
+        before = uc.state_path(self.session).read_bytes()
+        with self.assertRaises(SystemExit):
+            uc.cmd_votes_set(args)
+        self.assertEqual(uc.state_path(self.session).read_bytes(), before)
+        args.attempt = current_attempt
+        with patch.object(uc, "emit"):
+            uc.cmd_votes_set(args)
+        after = uc.load_state(self.session)
+        self.assertEqual(set(uc.current_stage(after)["votes"]), set(votes))
+        self.assertTrue(all(vote["note"] == "弃权"
+                            for vote in uc.current_stage(after)["votes"].values()))
+        self.assertEqual(after["recovery"]["current"]["run_id"],
+                         state["recovery"]["current"]["run_id"])
+
     def test_lost_response_is_reconciled_by_nonce_without_blind_resubmission(self):
         self.prepare("speak")
         def lost(session, yaml, input_path, *other):
