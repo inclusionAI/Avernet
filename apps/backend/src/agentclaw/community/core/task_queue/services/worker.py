@@ -61,6 +61,16 @@ from agentclaw.community.utils.env_utils import get_current_env
 
 logger = get_logger()
 
+#: An unregistered ``task_type`` on a claimed task is rolling-deploy skew far
+#: more often than wiring rot: claim is scoped by env and app only, so a pod
+#: that predates a type shares the queue table with pods that carry it. Within
+#: this many claims the task is released back to the queue (after the delay
+#: below) so a pod that has the handler runs it once the rollout converges;
+#: past it, the original fail-closed stand is kept so a permanently unknown
+#: type still ends as a loud FAILED row.
+_UNKNOWN_TYPE_RELEASE_ATTEMPTS = 8
+_UNKNOWN_TYPE_RELEASE_SECONDS = 120.0
+
 
 def _make_worker_id() -> str:
     """A per-process identity: host:pid:rand. Stored in ``claimed_by`` so a
@@ -304,6 +314,22 @@ class TaskWorker(LifecycleBase):
         # at claim time, so a task we receive is always still within deadline.
         handler = self._registry.get(task.task_type)
         if handler is None:
+            if task.attempts <= _UNKNOWN_TYPE_RELEASE_ATTEMPTS:
+                logger.warning(
+                    "[TaskWorker] no handler registered for task_type=%s (id=%s, "
+                    "attempt %d/%d) — releasing for a worker that has it",
+                    task.task_type,
+                    task.id,
+                    task.attempts,
+                    _UNKNOWN_TYPE_RELEASE_ATTEMPTS,
+                )
+                await self._write_outcome(
+                    self._repo.reschedule,
+                    task_id=task.id,
+                    worker_id=self._worker_id,
+                    delay_seconds=_UNKNOWN_TYPE_RELEASE_SECONDS,
+                )
+                return
             logger.error(
                 "[TaskWorker] no handler registered for task_type=%s (id=%s) — failing",
                 task.task_type,
