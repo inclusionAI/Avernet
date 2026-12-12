@@ -287,7 +287,7 @@ def test_loads_editable_draft_and_strips_basic_html() -> None:
 
     assert draft.category == "bug"
     assert draft.title == "登录缺陷"
-    assert draft.description == "第一行\n第二行"
+    assert draft.description == "第一行\n\n第二行"
     assert draft.source_url == "https://dima.example/work-item/3"
     assert draft.source_updated_at == "2026-11-20T12:00:00Z"
     assert draft.metadata == {
@@ -299,6 +299,31 @@ def test_loads_editable_draft_and_strips_basic_html() -> None:
         ),
     }
     assert client.calls[0]["arguments"] == {"workItemId": "2026112000000000003"}
+
+
+def test_loads_editable_draft_normalizes_structured_content() -> None:
+    service, _, _ = _service(
+        {
+            "queryWorkItemDetail": _mcp_text(
+                {
+                    "workitemId": "2026112000000000004",
+                    "subject": "结构化需求",
+                    "content": {
+                        "description": "# 标题\n\n**重点**\n\n- 第一项\n- 第二项"
+                    },
+                }
+            )
+        }
+    )
+
+    draft = service.load_work_item_draft(
+        actor_id="149844",
+        auth_request=_request(),
+        project_id="P00000000001",
+        work_item_id="2026112000000000004",
+    )
+
+    assert draft.description == "标题\n\n重点\n\n- 第一项\n- 第二项"
 
 
 def test_loads_editable_draft_bounds_participant_snapshot() -> None:

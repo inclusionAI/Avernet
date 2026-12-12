@@ -285,6 +285,25 @@ def test_single_bot_executor_delegates_with_owner_and_source() -> None:
     assert templates.calls == []
 
 
+def test_bot_team_executor_stores_a_clean_description() -> None:
+    service, _todos, _bot_teams, templates = _service()
+
+    service.create_todo(
+        space_id=7,
+        actor_id="creator_1",
+        title="Implement feature",
+        description='{"description":"# 标题\\n\\n**重点**"}',
+        executor=TodoExecutorSelection(
+            type=TodoExecutorKind.BOT_TEAM,
+            id="todo_tpl_1",
+            revision_id="todo_tplv_1",
+        ),
+        owner=TodoOwnerInput(user_id="owner_1", user_name="Owner One"),
+    )
+
+    assert templates.calls[0]["description"] == "标题\n\n重点"
+
+
 def test_bot_team_executor_maps_product_ids_to_existing_template_creation() -> None:
     service, todos, bot_teams, templates = _service()
 

@@ -26,7 +26,7 @@ its explicit schema/configuration/skill/provider prerequisites remain required.
 ## Product runtime v2 (2026-11-26)
 
 The new [ProductProfileService](l6_products/product_profile_service/README.md)
-provides the seven-method product API, canonical integer-ID objects, YAML-owned
+provides the eight-method product API, canonical integer-ID objects, YAML-owned
 stages and durable rollouts. That guide owns its authority, DDL, worker/report
 integration, real session routing and finite v1 compatibility boundary. A separate
 [login-only config replacement operation](l6_products/product_profile_service/README.md#exceptional-config-administration)

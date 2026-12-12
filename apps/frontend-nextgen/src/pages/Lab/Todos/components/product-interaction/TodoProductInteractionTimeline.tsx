@@ -1,5 +1,10 @@
 import { Button, Card } from '@/components/ui';
-import type { TodoArtifact, TodoProductInteraction, TodoProductInteractionTimeline } from '@/domain/todos/models';
+import type {
+  TodoArtifact,
+  TodoProductInteraction,
+  TodoProductInteractionTimeline,
+  TodoStageProgress,
+} from '@/domain/todos/models';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -26,6 +31,8 @@ interface TodoProductInteractionTimelineViewProps {
   blockingInteractionId?: string;
   canStop?: boolean;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
+  activeStage?: TodoStageProgress;
+  renderActiveStageFooter?: ReactNode;
   renderReply?: (interaction?: TodoProductInteraction) => ReactNode;
 }
 
@@ -37,6 +44,8 @@ export function TodoProductInteractionTimelineView({
   blockingInteractionId,
   canStop = false,
   onCancel,
+  activeStage,
+  renderActiveStageFooter,
   renderReply,
 }: TodoProductInteractionTimelineViewProps) {
   const sessions = useMemo(() => buildProductInteractionSessionViews(timeline, interactions), [timeline, interactions]);
@@ -54,12 +63,76 @@ export function TodoProductInteractionTimelineView({
       }),
     [sessions],
   );
+  const matchedActiveStage = useMemo(() => {
+    if (!activeStage) return undefined;
+    let matched: { blockId: string; sessionId: string } | undefined;
+    sessionViews.forEach((view) => {
+      view.content.forEach((block) => {
+        if (block.kind !== 'stage') return;
+        const codeMatches =
+          Boolean(block.stage.stageCode) && block.stage.stageCode?.trim() === activeStage.code.trim();
+        const nameMatches = block.stage.stageName.trim() === activeStage.name.trim();
+        if (codeMatches || nameMatches) {
+          matched = { blockId: block.stage.id, sessionId: view.session.sessionId };
+        }
+      });
+    });
+    return matched;
+  }, [activeStage, sessionViews]);
+  const syntheticActiveStageSessionId = useMemo(() => {
+    if (!activeStage || matchedActiveStage) return undefined;
+    const stageSession = activeStage.sessionId
+      ? sessionViews.find((view) => view.session.sessionId === activeStage.sessionId)
+      : undefined;
+    return (
+      stageSession?.session.sessionId ??
+      sessionViews.findLast((view) => view.session.speaker === 'todo_assistant')?.session.sessionId ??
+      sessionViews.at(-1)?.session.sessionId
+    );
+  }, [activeStage, matchedActiveStage, sessionViews]);
+  const syntheticActiveStageId =
+    activeStage && syntheticActiveStageSessionId
+      ? `${syntheticActiveStageSessionId}:stage:active:${activeStage.code}`
+      : undefined;
+  const activeStageBlockId = matchedActiveStage?.blockId ?? syntheticActiveStageId;
+  const activeStageSessionId = matchedActiveStage?.sessionId ?? syntheticActiveStageSessionId;
+  const renderedSessionViews = useMemo(
+    () =>
+      sessionViews.map((view) => {
+        if (
+          !activeStage ||
+          !syntheticActiveStageId ||
+          view.session.sessionId !== syntheticActiveStageSessionId
+        ) {
+          return view;
+        }
+        return {
+          ...view,
+          content: [
+            ...view.content,
+            {
+              kind: 'stage' as const,
+              stage: {
+                id: syntheticActiveStageId,
+                stageCode: activeStage.code,
+                stageName: activeStage.name,
+                events: [],
+              },
+            },
+          ],
+        };
+      }),
+    [activeStage, sessionViews, syntheticActiveStageId, syntheticActiveStageSessionId],
+  );
   const stageIds = useMemo(
     () =>
-      sessionViews.flatMap((view) => view.content.flatMap((block) => (block.kind === 'stage' ? [block.stage.id] : []))),
-    [sessionViews],
+      renderedSessionViews.flatMap((view) =>
+        view.content.flatMap((block) => (block.kind === 'stage' ? [block.stage.id] : [])),
+      ),
+    [renderedSessionViews],
   );
   const latestStageId = stageIds.at(-1);
+  const preferredExpandedStageId = activeStageBlockId ?? latestStageId;
   const manuallyToggled = useRef(new Set<string>());
   const [expandedStages, setExpandedStages] = useState<Record<string, boolean>>({});
   const [collapsedAssistantSessions, setCollapsedAssistantSessions] = useState<Record<string, boolean>>({});
@@ -69,6 +142,13 @@ export function TodoProductInteractionTimelineView({
     () => new Map(artifacts.map((artifact) => [artifact.artifactId, artifact])),
     [artifacts],
   );
+
+  useEffect(() => {
+    if (!activeStageSessionId) return;
+    setCollapsedAssistantSessions((current) =>
+      current[activeStageSessionId] ? { ...current, [activeStageSessionId]: false } : current,
+    );
+  }, [activeStageSessionId]);
 
   const downloadArtifact = async (artifact: TodoFileArtifact) => {
     if (!onReadArtifact) return;
@@ -96,20 +176,20 @@ export function TodoProductInteractionTimelineView({
       stageIds.forEach((stageId) => {
         const shouldExpand = manuallyToggled.current.has(stageId)
           ? Boolean(current[stageId])
-          : stageId === latestStageId;
+          : stageId === preferredExpandedStageId;
         next[stageId] = shouldExpand;
         if (current[stageId] !== shouldExpand) changed = true;
       });
 
       return changed ? next : current;
     });
-  }, [latestStageId, stageIds]);
+  }, [preferredExpandedStageId, stageIds]);
 
   if (!sessions.length) return null;
 
   return (
     <ol className="m-0 list-none space-y-3 p-0" aria-label={`${TODO_ASSISTANT_NAME}互动会话`}>
-      {sessionViews.map(({ session, intro, content }, sessionIndex) => {
+      {renderedSessionViews.map(({ session, intro, content }, sessionIndex) => {
         const latestInteraction = session.interactions.at(-1);
         const hasVisibleContent = session.speaker === 'todo_assistant' || content.length > 0;
         const sessionContentId = `todo-product-session-${session.sessionId}-content`;
@@ -166,7 +246,8 @@ export function TodoProductInteractionTimelineView({
                         );
                       }
 
-                      const isExpanded = expandedStages[block.stage.id] ?? block.stage.id === latestStageId;
+                      const isExpanded =
+                        expandedStages[block.stage.id] ?? block.stage.id === preferredExpandedStageId;
                       return (
                         <StageExecutionSection
                           key={block.stage.id}
@@ -176,6 +257,7 @@ export function TodoProductInteractionTimelineView({
                           onDownloadFile={(artifact) => void downloadArtifact(artifact)}
                           previewArtifactId={previewArtifact?.artifactId ?? null}
                           busyAction={downloadingArtifactId ? `${downloadingArtifactId}:attachment` : null}
+                          footer={block.stage.id === activeStageBlockId ? renderActiveStageFooter : undefined}
                           expanded={isExpanded}
                           onToggle={() => {
                             manuallyToggled.current.add(block.stage.id);
@@ -191,7 +273,7 @@ export function TodoProductInteractionTimelineView({
                     {timeline.errorCode && session.speaker === 'todo_assistant' ? (
                       <p className="m-0 text-xs text-warning">部分运行历史暂不可用，已展示待办本地事实。</p>
                     ) : null}
-                    {sessionIndex === sessionViews.length - 1 && renderReply ? renderReply(latestInteraction) : null}
+                    {sessionIndex === renderedSessionViews.length - 1 && renderReply ? renderReply(latestInteraction) : null}
                   </div>
                 ) : null}
               </div>

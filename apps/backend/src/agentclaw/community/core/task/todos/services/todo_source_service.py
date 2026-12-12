@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import html
 import json
-import re
 from dataclasses import replace
 from typing import Any, Iterable
 
@@ -41,11 +39,9 @@ from agentclaw.community.core.task.todos.source_client_protocol import (
 from agentclaw.community.core.task.todos.source_service_protocol import (
     TodoSourceServiceProtocol,
 )
+from agentclaw.community.core.task.todos.todo_content import normalize_todo_description
 from agentclaw.community.plugin_api.auth import AuthRequestContext
 
-_TAG_RE = re.compile(r"<[^>]+>")
-_BREAK_RE = re.compile(r"<(?:br\s*/?|/p|/div|/li)>|<(?:p|div|li)(?:\s[^>]*)?>", re.I)
-_SPACE_RE = re.compile(r"[ \t]+")
 
 
 class TodoSourceService(TodoSourceServiceProtocol):
@@ -443,15 +439,7 @@ def _select_work_item_detail(
 
 
 def _plain_text(value: object) -> str:
-    if isinstance(value, str):
-        text = _BREAK_RE.sub("\n", value)
-        text = _TAG_RE.sub("", text)
-        text = html.unescape(text)
-        lines = [_SPACE_RE.sub(" ", line).strip() for line in text.splitlines()]
-        return "\n".join(line for line in lines if line).strip()
-    if isinstance(value, (dict, list)):
-        return json.dumps(value, ensure_ascii=False, indent=2)
-    return str(value).strip() if value is not None else ""
+    return normalize_todo_description(value)
 
 
 def _processor_metadata(detail: dict[str, Any]) -> dict[str, str]:

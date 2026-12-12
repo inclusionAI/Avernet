@@ -23,6 +23,7 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     build_gate_failure_interaction_id,
     build_product_interaction_id,
     build_stop_request_id,
+    build_todo_stop_request_id,
 )
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
@@ -147,6 +148,57 @@ def test_cancel_uses_one_deterministic_stop_request_and_is_idempotent(
             product_collet_id=22,
         )
     assert exc_info.value.interaction_id == target_id
+
+
+def test_todo_stop_request_is_durable_idempotent_and_due(db, repository) -> None:
+    todo_id = _todo_id(db, "todo_stop")
+    interaction_id = build_todo_stop_request_id(todo_id)
+
+    created = repository.get_or_create_todo_stop_request(
+        todo_id=todo_id,
+        interaction_id=interaction_id,
+        actor_id="owner_1",
+        actor_name="Owner One",
+        message="请停止当前待办执行。",
+        product_collet_id=22,
+    )
+    repeated = repository.get_or_create_todo_stop_request(
+        todo_id=todo_id,
+        interaction_id=interaction_id,
+        actor_id="owner_1",
+        actor_name="Owner One",
+        message="请停止当前待办执行。",
+        product_collet_id=22,
+    )
+
+    assert created.interaction_id == interaction_id
+    assert created.kind is TodoProductInteractionKind.STOP_REQUEST
+    assert created.target_interaction_id is None
+    assert created.delivery_state is TodoProductInteractionDeliveryState.SENDING
+    assert repeated.interaction_id == interaction_id
+    now = datetime.now(timezone.utc)
+    due = repository.list_todo_stop_requests(now=now, limit=10)
+    assert tuple(row.interaction_id for row in due) == (interaction_id,)
+
+
+def test_todo_stop_request_is_not_expired_by_interaction_watchdog(db, repository) -> None:
+    todo_id = _todo_id(db, "todo_stop_watchdog")
+    interaction_id = build_todo_stop_request_id(todo_id)
+    repository.get_or_create_todo_stop_request(
+        todo_id=todo_id,
+        interaction_id=interaction_id,
+        actor_id="owner_1",
+        actor_name="Owner One",
+        message="请停止当前待办执行。",
+        product_collet_id=22,
+    )
+    now = datetime.now(timezone.utc) + timedelta(minutes=10)
+
+    stale = repository.list_stale_interactions(
+        now=now, unclaimed_before=now, limit=10
+    )
+
+    assert tuple(row.interaction_id for row in stale) == ()
 
 
 def test_state_transitions_fail_closed_after_terminal_state(db, repository) -> None:
