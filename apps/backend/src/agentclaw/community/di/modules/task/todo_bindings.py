@@ -121,6 +121,9 @@ from agentclaw.community.core.task.todos.product_cancellation_service import (
 from agentclaw.community.core.task.todos.notification_publisher_protocol import (
     TodoNotificationPublisherProtocol,
 )
+from agentclaw.community.core.task.todos.platform_auto_progress_projection_service import (
+    TodoPlatformAutoProgressProjectionService,
+)
 from agentclaw.community.core.task.todos.progress_projection_scheduler import (
     TodoProgressProjectionScheduler,
 )
@@ -678,13 +681,32 @@ class TaskTodoBindings(Module):
 
     @singleton
     @provider
+    def todo_platform_auto_progress_projection_service(
+        self,
+        todos: TodoRepositoryProtocol,
+        product_profiles: ProductProfileServiceProtocol,
+        projection: TodoProgressProjectionRepositoryProtocol,
+        llm: TodoProgressLLMProtocol,
+    ) -> TodoPlatformAutoProgressProjectionService:
+        return TodoPlatformAutoProgressProjectionService(
+            todos=todos,
+            product_profiles=product_profiles,
+            projection=projection,
+            llm=llm,
+        )
+
+    @singleton
+    @provider
     def todo_progress_projection_scheduler(
         self,
         projection: TodoProgressProjectionService,
+        platform_auto_projection: TodoPlatformAutoProgressProjectionService,
         cache: CachePlugin,
         config: TodoProgressProjectionConfig,
     ) -> TodoProgressProjectionScheduler:
-        return TodoProgressProjectionScheduler(projection, cache, config)
+        return TodoProgressProjectionScheduler(
+            projection, platform_auto_projection, cache, config
+        )
 
     @singleton
     @provider
