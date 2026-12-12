@@ -190,6 +190,9 @@ from agentclaw.community.core.devices.services.device_context import (
     DeviceOfflineError,
     UnknownProviderError,
 )
+from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasNoActiveDevicesError,
+)
 from agentclaw.community.core.cron.errors import (
     CronApiTimeoutError,
     CronRelayError,
@@ -617,6 +620,13 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     # The provider confirms the downstream device is offline. Keep the
     # upstream-dependency 502 while distinguishing this lifecycle state.
     DeviceOfflineError: (502, "Bot device is offline"),
+    # BaaS itself answered NO_ACTIVE_DEVICES (404/503) for this bot: the same
+    # upstream lifecycle state DeviceOfflineError captures on the builder leg
+    # (``BaasConnInfoBuilder`` translates it there), arriving raw from a
+    # surface that resolves through ``BaasService`` directly instead of a
+    # ConnInfoBuilder. Still 502 (upstream dependency), distinct message so
+    # callers can tell the raw BaaS answer from the builder-translated one.
+    BaasNoActiveDevicesError: (502, "Bot has no active device on BaaS"),
     # A transient provider connection failure where the device state is
     # unknown. Still 502 (upstream dependency), but with a distinct message
     # so callers can tell it apart from a permanent configuration error.
