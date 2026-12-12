@@ -24,6 +24,8 @@ apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow_serv
 apps/backend/tests/community/core/service_bot/services/publish_flow/test_publish_failure_flow.py
   s_beef723794b1b1::t_a48b2a8c39ec67 1-4,8-60,62,72-73,82,84
   s_beef723794b1b1::t_bdfc78a7494754 61,63-71,74-81,83,85-87
+  s_beef723794b1b1::t_421601fd7b8608 5,7,88-116
+  s_beef723794b1b1::t_15b8fc2ec430fc 6
 apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/retry_ops_mixin.py
   s_beef723794b1b1::t_87c8defd5518ea 159
 apps/backend/src/agentclaw/community/core/service_bot/schemas/publish_schemas.py
@@ -54,7 +56,9 @@ apps/backend/src/agentclaw/community/api/README.md
     }
   },
   "trace_turns": {
+    "t_15b8fc2ec430fc": 17,
     "t_1f42f64b8d4bcb": 7,
+    "t_421601fd7b8608": 17,
     "t_9e99925083629d": 7,
     "t_9eda57ced20bc8": 7,
     "t_a48b2a8c39ec67": 7,
