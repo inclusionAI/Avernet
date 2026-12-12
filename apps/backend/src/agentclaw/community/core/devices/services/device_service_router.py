@@ -812,6 +812,7 @@ class DeviceServiceRouter(DeviceProviderRouterMixin, DeviceService):
         port: int | None = None,
         ttl: int | None = None,
         device_uuid: str | None = None,
+        session_id: str | None = None,
         ws_conn_mode: str | None = None,
         default_tag: str | None = None,
     ):
@@ -836,10 +837,13 @@ class DeviceServiceRouter(DeviceProviderRouterMixin, DeviceService):
                 bot_id=bot_id, default_tag=default_tag,
             )
         else:
-            # Pass the caller identity so a lossless release can keep each caller
-            # on one version during a staged percentage rollout.
+            # Pass the conversation identity so a lossless release can keep each
+            # session on one version during a staged percentage rollout.  The
+            # caller identity is only the fallback for callers that do not have a
+            # session yet (administrative or legacy clients).
             binding_id = self._instance_service()._resolve_binding_id_by_bot_id(
-                bot_id, traffic_key=getattr(operator, "staff_id", None)
+                bot_id,
+                traffic_key=session_id or getattr(operator, "staff_id", None),
             )
         return self.get_device_connection(
             binding_id=binding_id,

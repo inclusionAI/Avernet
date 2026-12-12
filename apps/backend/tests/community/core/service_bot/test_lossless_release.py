@@ -16,9 +16,15 @@ from agentclaw.community.core.service_bot.services.lossless_release_routing impo
     STATE_ROLLED_BACK,
     STATE_SWITCHED,
     STATE_SWITCHING,
+    TRAFFIC_SIDE_NEW,
+    TRAFFIC_SIDE_OLD,
     build_lossless_state,
     normalize_stages,
+    persist_session_affinity,
+    pin_session_affinity,
     select_routed_binding,
+    side_for_percent,
+    traffic_bucket,
 )
 from agentclaw.community.core.service_bot.services.publish_flow.errors import (
     PublishFlowServiceError,
@@ -344,6 +350,83 @@ def test_select_routed_binding_is_sticky_percentage():
     assert select_routed_binding({}) is None
 
 
+def test_session_affinity_keeps_one_session_on_one_version():
+    state = _active_state(state=STATE_SWITCHING, traffic_percent=30)
+    ext = {LOSSLESS_RELEASE_KEY: state}
+    old_key = next(
+        key
+        for key in (f"session-{i}" for i in range(500))
+        if traffic_bucket(key, state["canary_id"]) >= 30
+    )
+    new_key = next(
+        key
+        for key in (f"session-{i}" for i in range(500))
+        if traffic_bucket(key, state["canary_id"]) < 30
+    )
+    assert select_routed_binding(ext, traffic_key=old_key) == 11
+    assert select_routed_binding(ext, traffic_key=new_key) == 22
+    assert pin_session_affinity(state, old_key) is True
+    assert pin_session_affinity(state, new_key) is True
+
+    # A later stage must not re-bucket a session that already connected.
+    state["traffic_percent"] = 90
+    assert select_routed_binding(ext, traffic_key=old_key) == 11
+    assert select_routed_binding(ext, traffic_key=new_key) == 22
+    assert state["session_affinity"][old_key] == TRAFFIC_SIDE_OLD
+    assert state["session_affinity"][new_key] == TRAFFIC_SIDE_NEW
+
+
+def test_session_affinity_only_applies_while_switching():
+    state = _active_state(state=STATE_SWITCHING, traffic_percent=50)
+    key = "session-1"
+    assert pin_session_affinity(state, key) is True
+
+    # A full cut-over is a global answer: pinned old sessions still drain to new.
+    state["state"] = STATE_SWITCHED
+    state["traffic_percent"] = 100
+    assert select_routed_binding({LOSSLESS_RELEASE_KEY: state}, traffic_key=key) == 22
+
+    # Ready / switched never pin: the whole population is on one side anyway.
+    ready = _active_state(state=STATE_READY, traffic_percent=30)
+    assert pin_session_affinity(ready, key) is False
+    assert ready.get("session_affinity") == {}
+
+
+class _CasPublishRepo:
+    """Minimal publish repo with the CAS surface the affinity pin needs."""
+
+    def __init__(self, record) -> None:
+        self.record = record
+        self.writes = 0
+
+    def get_by_id(self, publish_id: int):
+        return self.record if publish_id == self.record.id else None
+
+    def get_latest_success_by_source_bot_id(self, bot_id: str, env: str):
+        return self.record
+
+    def compare_and_set_ext(self, *, publish_id: int, expected_ext, ext):
+        if publish_id != self.record.id or self.record.ext != expected_ext:
+            return None
+        self.record.ext = ext
+        self.writes += 1
+        return self.record
+
+
+def test_persist_session_affinity_writes_once_and_is_idempotent():
+    state = _active_state(state=STATE_SWITCHING, traffic_percent=50)
+    record = SimpleNamespace(id=42, ext={LOSSLESS_RELEASE_KEY: state})
+    repo = _CasPublishRepo(record)
+
+    assert persist_session_affinity(repo, 42, "session-1") is True
+    assert repo.writes == 1
+    assert record.ext[LOSSLESS_RELEASE_KEY]["session_affinity"]["session-1"] == (
+        side_for_percent(state, "session-1")
+    )
+    assert persist_session_affinity(repo, 42, "session-1") is False
+    assert repo.writes == 1
+
+
 def test_advance_requires_health_gate():
     facade = _FakeFacade(
         state=_active_state(),
@@ -574,6 +657,70 @@ def test_device_connection_resolver_uses_canary_state():
     assert first in (11, 22)
     assert service._resolve_binding_id_by_bot_id("bot-1", traffic_key="u1") == first
     assert service._resolve_binding_id_by_bot_id("bot-1") == 22
+
+
+def test_device_connection_resolver_pins_session_affinity():
+    state = _active_state(state=STATE_SWITCHING, traffic_percent=50)
+    record = SimpleNamespace(
+        id=42,
+        ext={"binding": {"online": 22}, LOSSLESS_RELEASE_KEY: state},
+    )
+    repo = _CasPublishRepo(record)
+    service = object.__new__(DeviceInstanceService)
+    service._publish_repo = repo
+
+    first = service._resolve_binding_id_by_bot_id("bot-1", traffic_key="session-1")
+    assert record.ext[LOSSLESS_RELEASE_KEY]["session_affinity"]["session-1"] in (
+        TRAFFIC_SIDE_OLD,
+        TRAFFIC_SIDE_NEW,
+    )
+    # The next stage must keep this session on the version it first connected to.
+    record.ext[LOSSLESS_RELEASE_KEY]["traffic_percent"] = 90
+    assert service._resolve_binding_id_by_bot_id("bot-1", traffic_key="session-1") == first
+
+
+def test_stage_resolution_routes_online_through_lossless_state():
+    from agentclaw.community.core.devices.models import DeviceBindingStatus
+    from agentclaw.community.core.engine_runtime.stage import (
+        resolve_stage_bind_id,
+    )
+
+    state = _active_state(state=STATE_SWITCHING, traffic_percent=0)
+    record = SimpleNamespace(
+        id=7,
+        status=PublishStatus.SUCCESS.value,
+        ext={"binding": {"online": 22}, LOSSLESS_RELEASE_KEY: state},
+    )
+
+    class _PubRepo:
+        def list_by_source_bot(self, source_bot_pk, env):
+            return [record]
+
+        def get_by_id(self, publish_id):
+            return record if publish_id == record.id else None
+
+        def compare_and_set_ext(self, *, publish_id, expected_ext, ext):
+            if publish_id != record.id or record.ext != expected_ext:
+                return None
+            record.ext = ext
+            return record
+
+    class _BindingRepo:
+        def get_by_id(self, binding_id):
+            return SimpleNamespace(status=DeviceBindingStatus.ACTIVE)
+
+    assert (
+        resolve_stage_bind_id(
+            _PubRepo(),
+            _BindingRepo(),
+            bot_pk=100,
+            bot_id="bot-1",
+            stage="online",
+            env="test",
+            traffic_key="session-1",
+        )
+        == 11
+    )
 
 
 def test_get_lossless_release_reports_state_and_health():

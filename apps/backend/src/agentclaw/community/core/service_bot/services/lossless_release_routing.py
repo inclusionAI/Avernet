@@ -25,6 +25,7 @@ State machine (``ext["lossless_release"]["state"]``)::
 from __future__ import annotations
 
 import hashlib
+import copy
 from datetime import datetime, timezone
 from typing import Any, Iterable
 
@@ -54,6 +55,22 @@ TERMINAL_LOSSLESS_STATES_FOR_SUCCESSOR: frozenset[str] = frozenset(
 #: leaves the exact ratios to the design phase; this is the implementation
 #: default and callers may override it on the upgrade request.
 DEFAULT_TRAFFIC_STAGES: tuple[int, ...] = (10, 50, 100)
+
+#: Sides a caller can be pinned to while a release is mid cut-over.  The pin is
+#: the *version affinity* contract: a session that has connected during a
+#: ``switching`` release keeps that version when its credential expires and it
+#: reconnects, instead of being re-bucketed against the newer percentage.
+#: Pins are consulted only in :data:`STATE_SWITCHING`; the terminal states are
+#: global answers (``switched``/``retired`` → new, ``rolled_back`` → old) so a
+#: full cut-over still drains every session onto the new version.
+TRAFFIC_SIDE_OLD = "old"
+TRAFFIC_SIDE_NEW = "new"
+
+#: Upper bound for the per-release affinity map stored in the publish record's
+#: ``ext``.  The map is a bounded cache, not a ledger: once a release has been
+#: finalized the pins are meaningless, and a busy release must not grow the
+#: row without limit.  Oldest entries are evicted first.
+MAX_SESSION_AFFINITY_ENTRIES = 4096
 
 
 def utc_now_iso() -> str:
@@ -152,6 +169,9 @@ def build_lossless_state(
         "new_bot_uuid": None,
         "device_count": int(device_count),
         "canary_id": canary_id,
+        #: ``{traffic_key: "old"|"new"}`` pinned on first connection while the
+        #: release is switching.  Empty until the first caller is routed.
+        "session_affinity": {},
         "created_at": utc_now_iso(),
         "updated_at": utc_now_iso(),
     }
@@ -167,6 +187,83 @@ def traffic_bucket(traffic_key: str, canary_id: str) -> int:
     """
     digest = hashlib.sha1(f"{canary_id}:{traffic_key}".encode("utf-8")).hexdigest()
     return int(digest, 16) % 100
+
+
+def _clamped_percent(state: dict[str, Any]) -> int:
+    try:
+        percent = int(state.get("traffic_percent") or 0)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(100, percent))
+
+
+def side_for_percent(state: dict[str, Any], traffic_key: str) -> str:
+    """The deterministic side for one caller at the state's current percent."""
+    percent = _clamped_percent(state)
+    if percent <= 0:
+        return TRAFFIC_SIDE_OLD
+    if percent >= 100:
+        return TRAFFIC_SIDE_NEW
+    canary_id = str(state.get("canary_id") or "")
+    bucket = traffic_bucket(str(traffic_key), canary_id)
+    return TRAFFIC_SIDE_NEW if bucket < percent else TRAFFIC_SIDE_OLD
+
+
+def pinned_side(state: dict[str, Any] | None, traffic_key: str | None) -> str | None:
+    """The recorded version affinity for ``traffic_key``, if any."""
+    if not traffic_key or not isinstance(state, dict):
+        return None
+    affinity = state.get("session_affinity")
+    if not isinstance(affinity, dict):
+        return None
+    side = affinity.get(str(traffic_key))
+    if side in (TRAFFIC_SIDE_OLD, TRAFFIC_SIDE_NEW):
+        return str(side)
+    return None
+
+
+def pin_session_affinity(
+    state: dict[str, Any], traffic_key: str, *, max_entries: int = MAX_SESSION_AFFINITY_ENTRIES
+) -> bool:
+    """Pin ``traffic_key`` to its current side, returning whether it changed.
+
+    Only a ``switching`` release pins.  Before the first stage the whole
+    population is on the old version and after 100% it is on the new one, so a
+    pin there would freeze a caller on a version the release is about to
+    retire.  The map is bounded: the oldest inserted key is evicted once it
+    grows past ``max_entries``.
+    """
+    if state.get("state") != STATE_SWITCHING:
+        return False
+    key = str(traffic_key)
+    affinity = state.get("session_affinity")
+    if not isinstance(affinity, dict):
+        affinity = {}
+        state["session_affinity"] = affinity
+    if key in affinity:
+        return False
+    affinity[key] = side_for_percent(state, key)
+    if len(affinity) > max_entries:
+        for stale in list(affinity.keys())[: len(affinity) - max_entries]:
+            affinity.pop(stale, None)
+    return True
+
+
+def needs_session_pin(ext: dict[str, Any] | None, traffic_key: str | None) -> bool:
+    """Whether a read should persist a pin for ``traffic_key``.
+
+    Cheap guard ahead of the CAS write: only a switching release pins, and only
+    the first time a session is seen.  Every later reconnect is answered from
+    the stored map without another row read.
+    """
+    if not traffic_key:
+        return False
+    state = (ext or {}).get(LOSSLESS_RELEASE_KEY)
+    if not isinstance(state, dict) or not state.get("enabled"):
+        return False
+    if state.get("state") != STATE_SWITCHING:
+        return False
+    return pinned_side(state, traffic_key) is None
 
 
 def select_routed_binding(
@@ -210,10 +307,66 @@ def select_routed_binding(
     if traffic_key is None:
         return int(new_binding_id)
 
-    canary_id = str(state.get("canary_id") or "")
-    if traffic_bucket(str(traffic_key), canary_id) < percent:
+    # Version affinity: once a session has been routed during the cut-over it
+    # keeps that side until the release reaches a terminal stage.  Without this
+    # a reconnect re-buckets against the current percent and an established
+    # session can jump versions mid-conversation.
+    side = (
+        pinned_side(state, str(traffic_key))
+        if lifecycle == STATE_SWITCHING
+        else None
+    )
+    if side is None:
+        side = side_for_percent(state, str(traffic_key))
+    if side == TRAFFIC_SIDE_NEW:
         return int(new_binding_id)
     return int(old_binding_id)
+
+
+def persist_session_affinity(
+    publish_repo: Any,
+    publish_id: int,
+    traffic_key: str | None,
+    *,
+    max_attempts: int = 3,
+    max_entries: int = MAX_SESSION_AFFINITY_ENTRIES,
+) -> bool:
+    """Best-effort CAS write of the caller's version affinity.
+
+    Routing is a read path, so the pin is written only when a connection first
+    resolves during a ``switching`` release.  Concurrent writes are retried
+    against the fresh row; a lost race simply means another writer already
+    recorded a pin, which the next read will use.  Failures are swallowed by
+    the caller (the routing answer is still correct for this request) and never
+    turn a connection into an error.
+    """
+    if not traffic_key:
+        return False
+    for _attempt in range(max_attempts):
+        record = publish_repo.get_by_id(publish_id)
+        if record is None:
+            return False
+        current_ext = record.ext or {}
+        if isinstance(current_ext, str):
+            return False
+        state = current_ext.get(LOSSLESS_RELEASE_KEY)
+        if not isinstance(state, dict):
+            return False
+        expected_ext = copy.deepcopy(current_ext)
+        updated_ext = copy.deepcopy(current_ext)
+        updated_state = updated_ext.get(LOSSLESS_RELEASE_KEY)
+        if not pin_session_affinity(
+            updated_state, traffic_key, max_entries=max_entries
+        ):
+            return False
+        updated_state["updated_at"] = utc_now_iso()
+        if publish_repo.compare_and_set_ext(
+            publish_id=publish_id,
+            expected_ext=expected_ext,
+            ext=updated_ext,
+        ):
+            return True
+    return False
 
 
 def public_state(ext: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -232,6 +385,7 @@ def public_state(ext: dict[str, Any] | None) -> dict[str, Any] | None:
         "old_binding_id": state.get("old_binding_id"),
         "new_binding_id": state.get("new_binding_id"),
         "canary_id": state.get("canary_id"),
+        "pinned_sessions": len(state.get("session_affinity") or {}),
         "created_at": state.get("created_at"),
         "updated_at": state.get("updated_at"),
         "rolled_back_at": state.get("rolled_back_at"),

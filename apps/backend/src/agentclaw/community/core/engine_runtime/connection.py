@@ -198,7 +198,7 @@ class EngineConnectionService(EngineConnectionServiceProtocol):
 
     def build(
         self, *, bot_id: str, owner_id: str, caller_id: str, stage: str,
-        device_uuid: str | None = None,
+        device_uuid: str | None = None, session_id: str | None = None,
     ) -> ConnectionResult:
         """Return the addressed bot's usable sockets for one stage.
 
@@ -206,6 +206,11 @@ class EngineConnectionService(EngineConnectionServiceProtocol):
         legacy locator (permanent entity or current Owner). The scoped Bot is
         resolved first, then the shared operator
         adjudication decides whether the caller may hold the channel.
+        ``session_id`` is the conversation identity used as the lossless-release
+        traffic key: it is stable for the life of a session, so a staged
+        percentage rollout can pin one session to one version across reconnects.
+        When it is absent the resolver falls back to the caller identity.
+
         ``DeviceService.get_device_connection`` applies a permission model of
         its own — one that also admits any caller to a *public* bot — and
         adjudicating first with the stricter rule means that model can never
@@ -240,7 +245,11 @@ class EngineConnectionService(EngineConnectionServiceProtocol):
         engine = facts.active_engine
 
         binding_id = self._stage_binding_id(
-            bot_pk=bot_pk, bot_id=resolved_id, owner_id=resolved_owner, stage=stage
+            bot_pk=bot_pk,
+            bot_id=resolved_id,
+            owner_id=resolved_owner,
+            stage=stage,
+            traffic_key=session_id or caller_id,
         )
         mark("connection.binding_resolved")
         if device_uuid is not None:
@@ -381,7 +390,8 @@ class EngineConnectionService(EngineConnectionServiceProtocol):
         )
 
     def _stage_binding_id(
-        self, *, bot_pk: int, bot_id: str, owner_id: str, stage: str
+        self, *, bot_pk: int, bot_id: str, owner_id: str, stage: str,
+        traffic_key: str | None = None,
     ) -> int:
         """The binding id of the runtime ``stage`` names — and *only* the id.
 
@@ -403,6 +413,7 @@ class EngineConnectionService(EngineConnectionServiceProtocol):
             bot_id=bot_id,
             stage=stage,
             env=get_current_env(),
+            traffic_key=traffic_key,
         )
 
     def _active_binding_id(self, bot_id: str, owner_id: str) -> int:
