@@ -11,6 +11,7 @@ collaborators), so the bodies stay interceptable by tests.
 from __future__ import annotations
 
 import copy
+from agentclaw.community.core.service_bot.services.publish_flow.publish_failure import from_progress, project_failure
 from typing import Dict, Literal
 
 from agentclaw.community.core.bot_management.engines.registry import (
@@ -108,6 +109,7 @@ class ProgressSyncMixin:
         # together with ext under the optimistic lock (a separate status-then-ext
         # write would be a TOCTOU race against a concurrent transition).
         ext.pop("retry", None)
+        ext.pop("failure", None)
         # Clear restart in-progress marker
         restart_ext = ext.get("restart")
         if isinstance(restart_ext, dict):
@@ -367,6 +369,7 @@ class ProgressSyncMixin:
             failed_devices = progress.get("failed_devices", [])
             error_message = f"BaaS publish failed: {len(failed_devices)} device(s) failed"
 
+        failure = from_progress(progress, current_status.value, ext, baas_publish_id)
         expected_ext = copy.deepcopy(ext)
 
         # Outcome correction, before the record's FAILED write: the op's steps
@@ -384,6 +387,8 @@ class ProgressSyncMixin:
         if isinstance(restart_ext, dict):
             restart_ext.pop("restarting", None)
         ext["error_message"] = error_message
+        ext["failure"] = failure.model_dump(mode="json")
+        logger.info("publish.failure.captured publication_id=%s workflow_id=%s code=%s stage=%s failed_count=%s", publish_id, baas_publish_id, failure.code, failure.stage, failure.failed_count)
         ext["source_status"] = current_status.value
         try:
             self._update_publish_status(
@@ -435,6 +440,7 @@ class ProgressSyncMixin:
             return PublishFlowResult(
                 publish_id=publish_id,
                 status=reconciled_status,
+                failure=project_failure(reconciled),
                 message=(
                     "BaaS failure already reconciled by a concurrent writer: "
                     f"publish_id={publish_id}, current status: {reconciled_status.value}"
@@ -447,7 +453,8 @@ class ProgressSyncMixin:
         return PublishFlowResult(
             publish_id=publish_id,
             status=PublishStatus.FAILED,
-            message=error_message,
+            failure=failure,
+            message=failure.message,
             data=progress,
         )
 
@@ -685,6 +692,10 @@ class ProgressSyncMixin:
         current_status = PublishStatus(publish_record.status)
         engine_result = resolve_published_restart_result(publish_record)
         if engine_result is not None:
+            engine_result.failure = project_failure(publish_record)
+            if engine_result.failure is not None:
+                engine_result.message = engine_result.failure.message
+                engine_result.ext = resolve_published_status_ext(publish_record, public=True)
             return engine_result
 
         # Step 2: Determine the restart stage based on the status

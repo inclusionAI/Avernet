@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any, Protocol, runtime_checkable
 
+from agentclaw.community.core.service_bot.schemas.publish_failure import PublishFailure as PublishFailure
+
 from agentclaw.community.core.service_bot.repository.models import (
     BotPublishRecord,
 )

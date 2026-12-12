@@ -9,6 +9,8 @@ service.  That relation check is the IDOR boundary for publication identifiers.
 
 from __future__ import annotations
 
+from agentclaw.community.core.service_bot.services.publish_flow.publish_failure import project_failure
+
 import copy
 import json
 from collections.abc import Iterable
@@ -269,17 +271,13 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
             action, target = "restart_publish", "running"
         else:
             action, target = "publish_staging", "prestable"
+        failure = project_failure(record)
         return {
             "action": action,
             "target": target,
             "status": "failed" if status == PublishStatus.FAILED.value else "running",
-            # Raw BaaS/device failures may contain credentials, internal hosts or
-            # stack traces. Public callers get a stable message and use logs for detail.
-            "error_message": (
-                "Deployment failed; inspect Bot logs for details."
-                if status == PublishStatus.FAILED.value
-                else None
-            ),
+            "error_message": failure.message if failure else None,
+            "failure": failure.model_dump(mode="json") if failure else None,
             "started_at": record.gmt_modified,
             "finished_at": (
                 record.gmt_modified if status == PublishStatus.FAILED.value else None
