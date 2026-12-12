@@ -12,6 +12,7 @@ Flow:
 from __future__ import annotations
 
 import threading
+from typing import Callable
 
 from injector import inject
 
@@ -28,6 +29,11 @@ from agentclaw.community.utils.avernet_tenant import bind_current_avernet_tenant
 
 
 logger = get_logger()
+
+# ``(terminal_result, error)`` callback fired once the reactivation reaches a
+# terminal state. ``error`` is populated only when the background task rolled
+# back to ``RECYCLED``.
+ActivateCompletionCallback = Callable[[BotLifecycleResult, "str | None"], None]
 
 
 def validate_activation(bot, is_teclaw):
@@ -65,12 +71,20 @@ class ActivateBotService:
         bot_id: str,
         owner_id: str,
         owner_name: str | None = None,
+        on_complete: ActivateCompletionCallback | None = None,
     ) -> BotLifecycleResult:
         """Activate a RECYCLED bot.
 
         Returns the current lifecycle state and whether this call changed it.
         Raises ``BotNotFoundError`` if the bot does not exist and
         ``BotInvalidLifecycleStateError`` for unsupported current states.
+
+        ``on_complete`` is optional and only observed for calls that actually
+        dispatch the background task: it is invoked exactly once when the
+        async reactivation reaches a terminal state (``ACTIVE`` on success,
+        ``RECYCLED`` plus an error summary after a rollback). Synchronous
+        idempotent no-ops are reported through the returned ``changed=False``
+        result instead.
         """
         bot = self._bot_service.get_bot(bot_id=bot_id, user_id=owner_id)
         if not bot:
@@ -121,7 +135,7 @@ class ActivateBotService:
         try:
             thread = threading.Thread(
                 target=bind_current_avernet_tenant(self._reactivate_async),
-                args=(bot_id, owner_id, owner_name or owner_id),
+                args=(bot_id, owner_id, owner_name or owner_id, on_complete),
                 daemon=True,
             )
             thread.start()
@@ -139,8 +153,19 @@ class ActivateBotService:
             changed=True,
         )
 
-    def _reactivate_async(self, bot_id: str, user_id: str, nick_name: str) -> None:
-        """Background task: unfreeze passport then start the bot."""
+    def _reactivate_async(
+        self,
+        bot_id: str,
+        user_id: str,
+        nick_name: str,
+        on_complete: ActivateCompletionCallback | None = None,
+    ) -> None:
+        """Background task: unfreeze passport then start the bot.
+
+        Notifies ``on_complete`` with the terminal lifecycle result so callers
+        (e.g. auto-reactivation) can audit success or the real async failure
+        instead of optimistically recording the dispatch as success.
+        """
         try:
             logger.info(
                 "[activate] passport unfreeze start bot_id=%s user_id=%s",
@@ -160,6 +185,16 @@ class ActivateBotService:
                 "[activate] passport unfreeze failed bot_id=%s: %s", bot_id, e
             )
             self._rollback(bot_id, user_id, freeze=False)
+            self._notify_complete(
+                on_complete,
+                BotLifecycleResult(
+                    bot_id=bot_id,
+                    owner_id=user_id,
+                    status="RECYCLED",
+                    changed=True,
+                ),
+                str(e),
+            )
             return
 
         try:
@@ -196,6 +231,43 @@ class ActivateBotService:
                 "[activate] start_bot failed bot_id=%s: %s", bot_id, e
             )
             self._rollback(bot_id, user_id, freeze=True)
+            self._notify_complete(
+                on_complete,
+                BotLifecycleResult(
+                    bot_id=bot_id,
+                    owner_id=user_id,
+                    status="RECYCLED",
+                    changed=True,
+                ),
+                str(e),
+            )
+            return
+        self._notify_complete(
+            on_complete,
+            BotLifecycleResult(
+                bot_id=bot_id,
+                owner_id=user_id,
+                status="ACTIVE",
+                changed=True,
+            ),
+            None,
+        )
+
+    @staticmethod
+    def _notify_complete(
+        on_complete: ActivateCompletionCallback | None,
+        result: BotLifecycleResult,
+        error: str | None,
+    ) -> None:
+        """Invoke the optional completion callback; never break rollback on it."""
+        if on_complete is None:
+            return
+        try:
+            on_complete(result, error)
+        except Exception:
+            logger.exception(
+                "[activate] completion callback failed bot_id=%s", result.bot_id
+            )
 
     def _rollback(self, bot_id, user_id, *, freeze):
         from contextlib import nullcontext
