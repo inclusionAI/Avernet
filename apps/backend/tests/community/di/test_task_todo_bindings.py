@@ -12,6 +12,7 @@ from agentclaw.community.core.repository.implementations.task.todos import (
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
 )
+from agentclaw.community.kernel.lifecycle import discover_lifecycle_participants
 from agentclaw.community.core.repository.protocols.task.todo_templates import (
     TodoTemplateRepositoryProtocol,
 )
@@ -428,6 +429,30 @@ def test_task_todo_bindings_wire_in_process_collaboration_adapter():
     assert adapter._runtime._service is context_collab
     assert adapter._runtime._repository is repository
     assert adapter._runtime._executor is executor
+
+
+def test_task_todo_bindings_expose_product_cancellation_scheduler_to_lifecycle():
+    injector = Injector(
+        [
+            TaskTodoBindings(),
+            _InstanceModule(
+                {
+                    TodoProductCancellationServiceProtocol: object(),
+                    CachePlugin: object(),
+                    TodoProductCancellationSchedulerConfig: (
+                        TodoProductCancellationSchedulerConfig()
+                    ),
+                }
+            ),
+        ]
+    )
+
+    participants = discover_lifecycle_participants(injector)
+
+    assert any(
+        isinstance(participant, TodoProductCancellationScheduler)
+        for participant in participants
+    )
 
 
 def test_task_todo_bindings_resolve_template_repository_and_service():
