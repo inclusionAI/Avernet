@@ -110,9 +110,12 @@ export function useConversationDirectory(userId: string | null): ConversationDir
     return team.teamBots.filter((view) => !managedIds.has(view.bot.botId));
   }, [state.managedBots, team.teamBots]);
   const friendBots = useMemo(() => {
-    const primaryIds = new Set([...state.managedBots, ...teamBots].map((view) => view.bot.botId));
-    return state.friendBots.filter((view) => !primaryIds.has(view.bot.botId));
-  }, [state.managedBots, state.friendBots, teamBots]);
+    // 好友关系与团队协作关系相互独立：同一 Bot 既是好友又加入团队时，好友组与「我协作的 Bot」
+    // 组需同时可见（线上反馈：加入项目后好友组中消失）。这里只保留与「我管理的 Bot」的既有互斥，
+    // 不再用团队组做去重；管理组与好友组仍互不重复展示同一 Bot。
+    const managedIds = new Set(state.managedBots.map((view) => view.bot.botId));
+    return state.friendBots.filter((view) => !managedIds.has(view.bot.botId));
+  }, [state.managedBots, state.friendBots]);
 
   return {
     ...team,
