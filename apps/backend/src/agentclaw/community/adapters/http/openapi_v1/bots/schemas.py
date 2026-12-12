@@ -681,6 +681,14 @@ class ConfigManifest(BaseModel):
     )
 
 
+class BuildIgnoreWrite(BaseModel):
+    """Add or remove one exclusion for the Bot's next build."""
+
+    model_config = _STRICT
+    operation: Literal["add", "remove"] = Field(description="'add' saves the exclusion; 'remove' deletes it.")
+    path: str = Field(min_length=1, max_length=4096, description="Literal artifact-relative path.")
+
+
 class DataInitRequest(BaseModel):
     """Options for starting a bot's cold-start data initialization."""
 

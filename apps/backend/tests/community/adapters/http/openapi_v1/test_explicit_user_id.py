@@ -473,7 +473,8 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # RSI and scoped Genome operations, including Owner review: path 247 -> 261.
 # BCN channel bindings add three Bot-addressed operations: path 261 -> 264.
 # File count adds one Bot-addressed operation: path 264 -> 265.
-_BOT_ID_PLACEMENT = {"path": 265, "query": 2, "none": 204}
+# Build-ignore adds one Bot-addressed operation: path 265 -> 266.
+_BOT_ID_PLACEMENT = {"path": 266, "query": 2, "none": 204}
 
 
 def _schema() -> dict:

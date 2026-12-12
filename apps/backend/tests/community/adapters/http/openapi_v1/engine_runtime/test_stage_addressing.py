@@ -117,6 +117,8 @@ _REQUIRED_OWNER_OPERATIONS = {
 _OWNER_ADDRESSED_ELSEWHERE = {
     # File count uses the same addressed-Bot locator as the access seam.
     ("get", "/openapi/v1/bots/{bot_id}/file-count"),
+    # Next-build rules address the same Bot without selecting a live runtime.
+    ("post", "/openapi/v1/bots/{bot_id}/build-ignore"),
     # BCN bindings belong to (owner, bot_id), independently of runtime stage.
     ("get", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"),
     ("post", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"),

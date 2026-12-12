@@ -92,16 +92,17 @@ async def test_real_filesystem_count_across_provider_and_stage(file_count_contra
 
     ctx = file_count_contract
     path = str(ctx.directory) if absolute else "workspace/test_ignore"
+    # Full-result contracts allow startup time; the partial-worker test owns deadline behavior.
     result = await ctx.runtime.query(
         ctx.binding(provider), "replica-a",
-        FileCountQuery("bot", "entity", stage, path, "contract-request"), "manager",
+        FileCountQuery("bot", "entity", stage, path, "contract-request", timeout_seconds=10.0), "manager",
     )
     assert result["status"] == "success", result
     assert result["file_count"] == 4
     assert result["skills_local_file_count"] == 0
     assert result["path"] == path
     assert result["elapsed_ms"] >= 0
-    assert result["timeout_seconds"] == 2.0
+    assert result["timeout_seconds"] == 10.0
     assert result["complete"] is True
     assert result["timed_out"] is False
     assert ctx.captured[0]["path"] == path
@@ -121,7 +122,7 @@ async def test_engine_failure_is_not_zero(file_count_contract, provider, path, c
     ctx = file_count_contract
     result = await ctx.runtime.query(
         ctx.binding(provider), "replica-a",
-        FileCountQuery("bot", "entity", "draft", path, "contract-error"), "manager",
+        FileCountQuery("bot", "entity", "draft", path, "contract-error", timeout_seconds=10.0), "manager",
     )
     assert result["status"] == "failed"
     assert result["file_count"] is None
@@ -146,7 +147,7 @@ async def test_external_workspace_link_and_abnormal_links_are_counted_safely(fil
     (ctx.root / "workspace" / "clawmind").symlink_to(extension, target_is_directory=True)
     result = await ctx.runtime.query(
         ctx.binding(provider), "replica-a",
-        FileCountQuery("bot", "entity", "draft", "workspace/clawmind", "contract-links"), "manager",
+        FileCountQuery("bot", "entity", "draft", "workspace/clawmind", "contract-links", timeout_seconds=10.0), "manager",
     )
     assert result["status"] == "success"
     assert result["file_count"] == 3
@@ -166,7 +167,7 @@ async def test_abnormal_requested_link_returns_success_zero(file_count_contract,
     link.symlink_to(target, target_is_directory=True)
     result = await ctx.runtime.query(
         ctx.binding(provider), "replica-a",
-        FileCountQuery("bot", "entity", "draft", "workspace/abnormal", "contract-skip"), "manager",
+        FileCountQuery("bot", "entity", "draft", "workspace/abnormal", "contract-skip", timeout_seconds=10.0), "manager",
     )
     assert result["status"] == "success"
     assert result["file_count"] == 0
@@ -196,7 +197,7 @@ async def test_effective_backend_to_real_engine_worker(file_count_contract, prov
         paths += ("workspace/test_ignore/local-alias",)
     result = await ctx.runtime.query(
         ctx.binding(provider), "replica-a",
-        FileCountQuery("bot", "entity", "draft", "workspace/test_ignore", "effective-worker", mode),
+        FileCountQuery("bot", "entity", "draft", "workspace/test_ignore", "effective-worker", mode, timeout_seconds=10.0),
         "manager", FileCountPolicy(paths, 7) if mode == "effective" else None,
     )
     assert result["status"] == "success", result
@@ -209,7 +210,7 @@ async def test_effective_backend_to_real_engine_worker(file_count_contract, prov
         assert ctx.captured[0]["paths"] == list(paths)
     assert result["complete"] is True
     assert result["timed_out"] is False
-    assert result["timeout_seconds"] == 2.0
+    assert result["timeout_seconds"] == 10.0
 
 
 @pytest.mark.asyncio
