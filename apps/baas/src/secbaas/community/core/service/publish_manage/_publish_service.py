@@ -82,6 +82,11 @@ from ._publish_retry_orchestrator import (
     _retry_field,
     is_cleanup_record,
 )
+from ._update_drain_guard import (
+    drain_or_defer_update,
+    mark_device_updating,
+    unknown_drain_result,
+)
 
 logger = get_logger("core-service")
 
@@ -4004,17 +4009,25 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 continue
 
             image_config_ready = False
+            # Capture before UPDATING so a deferred update can restore it.
+            prev_status = getattr(device_record, "status", DeviceStatus.ACTIVE.value)
             try:
-                logger.info(
-                    f"Setting device {device_record.id} (uuid={device_record.device_uuid}, "
-                    f"publish_id={publish_record.id}) to UPDATING"
-                )
-                device_repo.update_status_by_device_uuid(
-                    device_uuid=device_record.device_uuid,
+                mark_device_updating(device_repo, tenant, env, device_record)
+                reason = await drain_or_defer_update(
+                    drain=self._drain_device,
                     tenant=tenant,
                     env=env,
-                    status=DeviceStatus.UPDATING.value,
+                    device_record=device_record,
+                    record=record,
+                    device_repo=device_repo,
+                    record_repo=record_repo,
+                    drain_timeout=drain_timeout,
+                    operator=operator,
+                    previous_status=prev_status,
                 )
+                if reason is not None:
+                    failed += 1
+                    continue
 
                 new_device_extra_config = DeviceConfig(
                     template_uuid=target_bot_record.template_uuid
@@ -4048,18 +4061,6 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 logger.info(
                     f"Device {device_record.id} config updated to new BotConfig"
                 )
-
-                drain_result = await self._drain_device(
-                    tenant=tenant,
-                    device_id=device_record.id,
-                    timeout_seconds=drain_timeout,
-                )
-
-                if not drain_result.success:
-                    logger.warning(
-                        f"Device {device_record.id} drain timed out with "
-                        f"{drain_result.sessions_remaining} sessions remaining"
-                    )
 
                 logger.info(f"Updating device {device_record.device_uuid} in-place")
                 update_result = await self._device_service.update_device(
@@ -4952,21 +4953,13 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         timeout_seconds: int,
         check_interval: float = 1.0,
     ) -> DrainResult:
-        """
-        Wait for device sessions to complete (graceful drain).
+        """Wait for device sessions to complete (graceful drain).
 
-        Per D-03: Exclude device from load balancing before drain
-        Per D-04: Timeout after specified seconds (default 30s)
-        Per D-09: No session migration - existing sessions complete or timeout
+        Per D-03/D-04/D-09: exclude from load balancing, time out after
+        ``timeout_seconds``, and never migrate live sessions.
 
-        Args:
-            tenant: Tenant name for isolation
-            device_id: Device to drain
-            timeout_seconds: Maximum time to wait (default 30s)
-            check_interval: Seconds between session checks
-
-        Returns:
-            DrainResult with success flag and session count at completion
+        Args: tenant, device_id, timeout_seconds, check_interval.
+        Returns: DrainResult with the success flag and remaining sessions.
         """
         start_time = datetime.now()
         check_count = 0
@@ -4986,10 +4979,12 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             )
 
         while True:
-            # Check for active sessions on this device
+            # Unreadable session state is not evidence that the device is idle.
             active_sessions = await self._get_active_sessions(
                 tenant=tenant, device_id=device_id
             )
+            if active_sessions is None:
+                return unknown_drain_result(start_time)
 
             if active_sessions == 0:
                 duration = (datetime.now() - start_time).total_seconds()
@@ -5021,18 +5016,22 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             check_count += 1
             await asyncio.sleep(check_interval)
 
-    async def _get_active_sessions(self, tenant: str, device_id: int) -> int:
+    async def _get_active_sessions(self, tenant: str, device_id: int) -> int | None:
         """Get count of active sessions (PENDING, RUNNING) on a device.
 
         Queries the bot session repository for sessions in PENDING or RUNNING
-        status associated with the given device.
+        status associated with the given device. Returns ``None`` when the
+        device or session store cannot be read; callers must treat that as
+        unknown and fail closed rather than assuming the device is idle.
 
         Args:
             tenant: Tenant name for multi-tenant isolation
             device_id: Device internal ID (used to look up device_uuid)
 
         Returns:
-            Count of active sessions, or 0 on error (graceful degradation)
+            Count of active sessions, or ``None`` when the device or session
+            store cannot be read. Callers must fail closed and must not treat
+            ``None`` as an idle device.
         """
         try:
             # Import here to avoid circular imports
@@ -5044,10 +5043,10 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
 
             if device is None:
                 logger.warning(
-                    f"[get_active_sessions] Device {device_id} not found, "
-                    "assuming no active sessions"
+                    f"[get_active_sessions] Device {device_id} not found; "
+                    "session state is unknown"
                 )
-                return 0
+                return None
 
             # Count active sessions by device_uuid
             session_repo = self._session_repo
@@ -5059,15 +5058,15 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 f"[get_active_sessions] device_id={device_id}, "
                 f"device_uuid={device.device_uuid}, active_sessions={count}"
             )
-            return count
+            return int(count)
 
         except Exception as e:
             logger.warning(
                 f"[get_active_sessions] Error querying sessions for device {device_id}: {e}"
             )
-            # Graceful degradation: return 0 to allow drain to proceed
-            # This matches the original placeholder behavior on error
-            return 0
+            # Do not let an unreadable session store authorize a destructive
+            # update. The caller turns this into a failed drain.
+            return None
 
     async def handle_device_callback(
         self,
