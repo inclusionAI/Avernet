@@ -69,6 +69,7 @@ pub(super) fn checkpoint(
     Ok(StateMachineHistoryCheckpoint {
         operation_key: key(env, &identity(&payload)?)?,
         payload,
+        progress_version: 0,
         delivered_at_ms: None,
     })
 }
@@ -197,6 +198,7 @@ pub(super) fn accept_memory(
         StateMachineHistoryCheckpoint {
             operation_key: k,
             payload: c.payload.clone(),
+            progress_version: 0,
             delivered_at_ms: None,
         },
     );
@@ -362,7 +364,13 @@ impl MemoryCollaborationStore {
         if c.operation_key != k || !same(&saved.payload, &c.payload)? {
             return Err(invalid("confirmation mismatch"));
         }
-        saved.delivered_at_ms.get_or_insert(at);
+        if saved.delivered_at_ms.is_none() {
+            saved.progress_version = saved
+                .progress_version
+                .checked_add(1)
+                .ok_or_else(|| invalid("progress version overflow"))?;
+            saved.delivered_at_ms = Some(at);
+        }
         Ok(())
     }
     pub(super) async fn history_page(
@@ -406,7 +414,7 @@ impl MemoryCollaborationStore {
     }
 }
 
-const COLUMNS: &str = "operation_key, aggregate_id, node_id, aggregate_attempt, payload_json, status, created_at_ms, delivered_at_ms";
+const COLUMNS: &str = "operation_key, aggregate_id, node_id, aggregate_attempt, payload_json, progress_version, status, created_at_ms, delivered_at_ms";
 fn decode(env: &str, row: &DbRow) -> ServiceResult<StateMachineHistoryCheckpoint> {
     let payload: StateMachineHistoryPayload =
         serde_json::from_str(&db_get_column::<String>(row, "payload_json").map_err(invalid)?)
@@ -424,6 +432,10 @@ fn decode(env: &str, row: &DbRow) -> ServiceResult<StateMachineHistoryCheckpoint
     {
         return Err(invalid("corrupt identity or status"));
     }
+    let progress_version = db_get_column::<i64>(row, "progress_version").map_err(invalid)?;
+    if progress_version < 0 {
+        return Err(invalid("invalid progress version"));
+    }
     let delivered_at_ms = db_get_column_opt(row, "delivered_at_ms").map_err(invalid)?;
     if (status == "delivered") != delivered_at_ms.is_some() {
         return Err(invalid("inconsistent delivery status"));
@@ -431,6 +443,7 @@ fn decode(env: &str, row: &DbRow) -> ServiceResult<StateMachineHistoryCheckpoint
     Ok(StateMachineHistoryCheckpoint {
         operation_key,
         payload,
+        progress_version,
         delivered_at_ms,
     })
 }
@@ -451,15 +464,29 @@ impl MySqlCollaborationStore {
         if c.operation_key != key(&self.env, &id)? {
             return Err(invalid("confirmation identity mismatch"));
         }
-        // Native MySQL JSON canonicalizes whitespace and object key order.
-        // Compare JSON values, not the textual serialization of that column.
-        let payload_match = if self.flavor == DbSqlFlavor::Mysql {
-            "payload_json = CAST(? AS JSON)"
-        } else {
-            "payload_json = ?"
-        };
-        let changed = self.db.execute(DbStatement::with_params(format!("UPDATE bcs_collaboration_delivery_checkpoints SET status = 'delivered', delivered_at_ms = ? WHERE env = ? AND operation_key = ? AND operation_kind = 'history_message' AND status = 'pending' AND delivered_at_ms IS NULL AND {payload_match}"), vec![at.into(),self.env.as_str().into(),c.operation_key.as_str().into(),serde_json::to_string(&c.payload).map_err(invalid)?.into()])).await.map_err(invalid)?;
+        // The payload is immutable after acceptance, so compare the saved fact
+        // in Rust instead of asking the database to compare JSON.
+        let saved = self
+            .history_get(&id)
+            .await?
+            .ok_or_else(|| invalid("checkpoint missing"))?;
+        if saved.operation_key != c.operation_key || !same(&saved.payload, &c.payload)? {
+            return Err(invalid("confirmation payload mismatch"));
+        }
+        if saved.delivered_at_ms.is_some() {
+            // Preserve the first confirmation time on replay.
+            return Ok(());
+        }
+        if saved.progress_version == i64::MAX {
+            return Err(invalid("progress version overflow"));
+        }
+        let changed = self.db.execute(DbStatement::with_params(
+            "UPDATE bcs_collaboration_delivery_checkpoints SET status = 'delivered', delivered_at_ms = ?, progress_version = progress_version + 1 \
+             WHERE env = ? AND operation_key = ? AND operation_kind = 'history_message' AND status = 'pending' AND delivered_at_ms IS NULL AND progress_version = ?",
+            vec![at.into(), self.env.as_str().into(), c.operation_key.as_str().into(), saved.progress_version.into()])).await.map_err(invalid)?;
         if changed.affected_rows == 0 {
+            // A concurrent confirmation may have won. Accept only the same
+            // immutable payload in its Delivered state.
             let saved = self
                 .history_get(&id)
                 .await?

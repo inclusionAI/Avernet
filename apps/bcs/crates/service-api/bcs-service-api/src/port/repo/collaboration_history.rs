@@ -25,6 +25,9 @@ pub struct StateMachineHistoryPayload {
 pub struct StateMachineHistoryCheckpoint {
     pub operation_key: String,
     pub payload: StateMachineHistoryPayload,
+    /// Monotonic confirmation counter for this checkpoint. Confirmation reads
+    /// it by primary key, fences its status update on it and increments it.
+    pub progress_version: i64,
     pub delivered_at_ms: Option<u64>,
 }
 
