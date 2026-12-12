@@ -27,9 +27,19 @@ async fn disconnect_does_not_fail_unsent_or_future_attempts() {
     let run = h.store.list_running_runs(None, 1).await.unwrap().remove(0);
     let node = h.store.list_node_runs(&run.run_id).await.unwrap().into_iter().find(|n| n.status == StateMachineNodeStatus::Running).unwrap();
     let bot = node.assignee_bot_id.as_deref().unwrap();
+    assert!(h.delivery.commands.lock().await.is_empty());
     h.runtime.bot_websocket_disconnected(bot, node.started_at.unwrap().saturating_sub(1)).await.unwrap();
     h.runtime.bot_websocket_disconnected(bot, bcs_protocol::now_ms()).await.unwrap();
     assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Running);
+    recover(&h).await;
+    let first_request = h.delivery.commands.lock().await[0].run_id.clone();
+    assert_eq!(Some(first_request), node.delivery_request_id);
+    h.finish(0, &run, "first iteration").await;
+    h.finish(1, &run, "second iteration").await;
+    let finished = h.finish(2, &run, "published").await.view.unwrap();
+    assert_eq!(finished.run.run_id, run.run_id);
+    assert_eq!(finished.run.status, StateMachineRunStatus::Completed);
+    assert_eq!(h.delivery.commands.lock().await.len(), 3);
 }
 
 #[tokio::test]
