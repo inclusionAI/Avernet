@@ -20,6 +20,7 @@ from sqlalchemy import and_, func, literal, select, text, update
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
+import secbaas.community.core.repository.caller_instance as caller_instance
 from secbaas.community.core.repository import OrmConnectionMixin, with_orm_session
 from secbaas.community.core.repository.device import DeviceModel
 from secbaas.community.core.repository.device_binding import DeviceBindingModel
@@ -94,16 +95,10 @@ class OrmTtlRenewalScheduleRepository(OrmConnectionMixin, TtlRenewalScheduleRepo
         *,
         cold_status: str | None = None,
     ) -> int:
-        """Count hot-table ACTIVE ARCA rows for one side joined to a
-        matching cold schedule row.
-
-        The INNER JOIN expresses the covered predicate: a hot row with no
-        matching cold row falls out of the join. ``uk_source`` guarantees
-        at most one cold row per (env, source_table, source_id) hot row,
-        so no fan-out can inflate the count (the same reasoning the
-        anti-join null-test relies on). ``cold_status`` restricts the
-        covering cold row's status (the suppressed-terminal variant);
-        None means any-status coverage.
+        """Count hot-table ACTIVE ARCA rows for one side joined to a matching
+        cold schedule row. The INNER JOIN is the covered predicate; ``uk_source``
+        guarantees at most one cold row per hot row. ``cold_status`` restricts
+        the covering cold row's status; None means any-status coverage.
         """
         if hot_side == "baas_device":
             join_cond = and_(
@@ -126,6 +121,7 @@ class OrmTtlRenewalScheduleRepository(OrmConnectionMixin, TtlRenewalScheduleRepo
                     DeviceModel.is_deleted == 0,
                     DeviceModel.env == env,
                     DeviceModel.provider_device_id.isnot(None),
+                    ~caller_instance.device_exists(),
                 )
             )
         elif hot_side == "ac_entity_device_binding":
@@ -153,6 +149,7 @@ class OrmTtlRenewalScheduleRepository(OrmConnectionMixin, TtlRenewalScheduleRepo
                     self._json_unquote(
                         DeviceBindingModel.device_props, "$.sandbox_id"
                     ).isnot(None),
+                    caller_instance.binding_allowed(),
                 )
             )
         else:
@@ -286,21 +283,15 @@ class OrmTtlRenewalScheduleRepository(OrmConnectionMixin, TtlRenewalScheduleRepo
         time-zone independent of the DB server clock (SQLite CURRENT_TIMESTAMP
         is UTC; MySQL NOW() follows the server time zone).
 
-        LEFT JOINs the corresponding hot table to verify the container
-        still exists and provide device_props for TTL extraction.
-        Returns hot_id so the application layer can detect orphans
-        (hot_id IS NULL).
+        LEFT JOINs the hot table (device_props + hot_id for orphan detection).
 
         The JOIN is env-guarded (hot.env = :env in the ON clause), so a
         cold row matching a hot row from ANOTHER environment reports
         hot_id IS NULL and is treated as an orphan instead of being
         renewed cross-env.
 
-        Two hot-table variants based on source_table:
-          - "baas_device" -> LEFT JOIN baas_device (ON additionally requires
-            is_deleted = 0, so a soft-deleted device reads as orphan)
-          - "ac_entity_device_binding" -> LEFT JOIN ac_entity_device_binding
-            (no is_deleted filter — production table has no such column, D-16')
+        "baas_device" joins the device table with is_deleted = 0 in the ON
+        clause; "ac_entity_device_binding" makes no is_deleted filter (D-16').
 
         The cold side is restricted to the requested source_table
         (design doc §7.4: the scheduler issues two per-source_table
@@ -339,6 +330,7 @@ class OrmTtlRenewalScheduleRepository(OrmConnectionMixin, TtlRenewalScheduleRepo
         else:
             raise ValueError(f"Unsupported source_table: {source_table}")
 
+        caller_exclusion = caller_instance.exclusion_for(source_table)
         stmt = (
             select(
                 TtlRenewalScheduleModel.id,
@@ -357,6 +349,7 @@ class OrmTtlRenewalScheduleRepository(OrmConnectionMixin, TtlRenewalScheduleRepo
                 TtlRenewalScheduleModel.source_table == source_table,
                 TtlRenewalScheduleModel.env == env,
                 TtlRenewalScheduleModel.next_renew_at < now,
+                caller_exclusion,
             )
             .order_by(TtlRenewalScheduleModel.next_renew_at.asc())
             .limit(limit)
@@ -508,10 +501,8 @@ class OrmTtlRenewalScheduleRepository(OrmConnectionMixin, TtlRenewalScheduleRepo
         the schedule table (anti-join).
 
         Used by the discovery scan when gap detection finds hot > cold.
-        Two variants based on side:
-          - "baas_device" -> anti-join against baas_device
-          - "ac_entity_device_binding" -> anti-join against
-            ac_entity_device_binding
+        Two variants based on side: "baas_device" -> anti-join against
+        baas_device; "ac_entity_device_binding" -> anti-join against bindings.
 
         The ON clause deliberately omits cold-table status (existence
         semantics per D-85-AJ1): any cold-table row — ACTIVE or STOPPED —
@@ -530,9 +521,7 @@ class OrmTtlRenewalScheduleRepository(OrmConnectionMixin, TtlRenewalScheduleRepo
         destroy+create swap) does NOT suppress the hot row. Both sides are
         env-scoped.
 
-        Note: the binding side carries no is_deleted filter — production
-        ac_entity_device_binding has no such column (D-16'). The device
-        side keeps baas_device.is_deleted = 0.
+        Note: the binding side carries no is_deleted filter (D-16').
 
         TTL projection is dual-key (WR-02): rows written before the
         field-pair release persisted only the legacy integer-ms
@@ -585,6 +574,7 @@ class OrmTtlRenewalScheduleRepository(OrmConnectionMixin, TtlRenewalScheduleRepo
                     DeviceModel.is_deleted == 0,
                     DeviceModel.env == env,
                     DeviceModel.provider_device_id.isnot(None),
+                    ~caller_instance.device_exists(),
                     TtlRenewalScheduleModel.id.is_(None),
                 )
                 .order_by(DeviceModel.id.asc())
@@ -629,6 +619,7 @@ class OrmTtlRenewalScheduleRepository(OrmConnectionMixin, TtlRenewalScheduleRepo
                     self._json_unquote(
                         DeviceBindingModel.device_props, "$.sandbox_id"
                     ).isnot(None),
+                    caller_instance.binding_allowed(),
                     TtlRenewalScheduleModel.id.is_(None),
                 )
                 .order_by(DeviceBindingModel.id.asc())
@@ -704,6 +695,7 @@ class OrmTtlRenewalScheduleRepository(OrmConnectionMixin, TtlRenewalScheduleRepo
                 DeviceModel.is_deleted == 0,
                 DeviceModel.env == env,
                 DeviceModel.provider_device_id.isnot(None),
+                ~caller_instance.device_exists(),
             )
         )
         result = self._session.execute(stmt).scalar()
@@ -731,6 +723,7 @@ class OrmTtlRenewalScheduleRepository(OrmConnectionMixin, TtlRenewalScheduleRepo
                 self._json_unquote(
                     DeviceBindingModel.device_props, "$.sandbox_id"
                 ).isnot(None),
+                caller_instance.binding_allowed(),
             )
         )
         result = self._session.execute(stmt).scalar()
