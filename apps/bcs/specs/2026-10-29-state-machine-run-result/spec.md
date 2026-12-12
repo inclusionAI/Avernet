@@ -52,3 +52,18 @@ Send 完成只能证明投递链路完成，不能证明主持人处理了结果
 连接断开无法区分进程退出与暂时性网络故障；对符合条件的在途任务，这一策略选择立即失败并允许主持人恢复，即便原进程稍后重新连接。迟到回调受到原有 attempt 和终态约束，但不能保证外部副作用恰好一次。数据库失败会传播并记录，既有恢复扫描继续提供兜底；该路径没有实现额外的持久断连事件队列。
 
 数据库开销：每次断连至少执行一次按 `(env, assignee_bot_id, status)` 索引筛选的查询，按 `(run_id, node_id)` 游标每页最多 64 条；每个候选额外读取派发，符合条件者再读取 run、执行节点失败事务和已有终态事务。实际工作量与该 Bot 的并发在途节点数成正比，写事务不跨网络 I/O；对极高并发断连未做负载压测。处理期间旧连接占用不释放，以防新连接与旧断连混淆；长时间数据库故障可能延迟重连。
+
+## 维护者评审入口
+
+按下面四个行为分别评审；代码入口均相对仓库根目录。父 PR #3366 提供实现，
+#3389 提供独立增量测试与工具；组合分支实跑的门禁只计一次。
+
+| 行为 | 实现入口 | 关键验证 | 限制与判断 |
+| --- | --- | --- | --- |
+| 断线时哪些节点失败 | `bcs-collaboration-runtime/src/runtime_disconnect.rs` | `disconnect_recovery` 验证匹配的 WebSocket 在途 attempt、未发送派发和 HTTP Provider | 立即失败适用于匹配的在途派发；未派发玩家可以在轮到自己之前重连。短暂断网也可能终结在途工作。 |
+| 首次终态共同提交哪些记录 | `bcs-collaboration-store/src/terminal_result.rs` | `terminal_result_contract` 覆盖 CAS 竞争、重放、失败回滚、节点快照 fencing | run、派发作废、结果、canonical 消息、Send 与事件使用同一事务。真实 MySQL 需要显式执行隔离数据库用例。 |
+| 谁能收到结果 | `bcs-message-flow/src/queued_run_result.rs` | 私有 Send、创建者查询权限、会话/群失效、队列开关的 HTTP E2E | 只准入原创建者；容量拒绝和激活失败仍可能使主持人无法处理。Send completed 是投递层状态。 |
+| 主持人为何重开、何时停止 | `referee/skills/undercover-game-referee/scripts/recovery.py` | `test_run_recovery.py` 验证服务端事实、旧阶段、nonce、并发重复、两次额度与第三次停止 | status 只给建议，open 命令持锁重验；处理回执与补偿见前文后续方案。 |
+
+上表 Rust 路径分别位于 `apps/bcs/crates/services/`；主持人路径位于
+`singlebox/agents/6bots_undercover_game_profile/`。完整文件与测试用例可据文件名定位。
