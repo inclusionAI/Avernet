@@ -111,6 +111,28 @@ def verify_public_speeches(game):
         seen.add((delivery["run"], node))
 
 
+def verify_role_admissions(data):
+    """Rebuild the shipped role fingerprints and check which native and SDK seats each model served."""
+    profile = HERE.parents[1]
+    bots = json.loads((profile / "bots.json").read_text(encoding="utf-8"))["bots"]
+    files, native = {}, {}
+    for bot in bots:
+        source, role = bot["source"], bot["profile"]
+        folder = profile / source
+        skills = [p for p in (folder / "skills").rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+        for path in [folder / "AGENTS.md", *skills]:
+            files[path.relative_to(profile).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+        if role != "undercover-player-xiaoman":
+            native[role] = data["model"] if role == "undercover-referee" else data["player_model"]
+    digest = hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    role_inputs = {"roles": len(bots), "files": len(files), "sha256": digest, "before_session": True}
+    for room in data["sessions"]:
+        admission = room.get("admission") or {}
+        if (admission.get("openclaw_role_models") != native or admission.get("sdk_model") != data["player_model"]
+                or admission.get("original_role_inputs") != role_inputs):
+            raise ValueError(f"{room['session_suffix']}: admitted role files or seat models differ from the recorded setup")
+
+
 def verify_stock(data, parse_vote):
     """Reconcile finished rooms, and all counted votes when the series includes unfinished-room node IDs."""
     completed = []
@@ -142,6 +164,10 @@ def verify_stock(data, parse_vote):
             admission = game.get("admission") or {}
             if admission.get("release") != data["release"] or admission.get("sdk_files_sha256") != expected:
                 raise ValueError("A room was admitted with different SDK files or a different player release")
+    if "player_model" in data:
+        verify_role_admissions(data)
+    elif any("openclaw_role_models" in (game.get("admission") or {}) for game in sessions):
+        raise ValueError("Seat-specific admission requires a recorded player model")
     expected_rules = data.get("original_rule_sha256")
     if expected_rules is None and any("rule_checks" in game for game in sessions):
         raise ValueError("Recorded rule checks require the original rule fingerprints")
@@ -158,6 +184,15 @@ def verify_stock(data, parse_vote):
         closed = game["phase"] == "FINISHED" and game["status"] == "completed"
         if "ordered_labels" in protocol:
             verify_public_speeches(game)
+            opening = game.get("opening_observation")
+            if opening is not None:
+                lengths = opening["public_host_reply_chars"]
+                ack = opening.get("verified_public_acknowledgment")
+                if (opening["session_suffix"] != sid or opening["public_host_messages"] != len(lengths)
+                        or not 0 <= opening["public_no_reply_markers"] <= lengths.count(len("NO_REPLY"))
+                        or (ack and (ack["session_suffix"] != sid or ack["timestamp_ms"] < game["session_created_at_ms"]
+                                     or len(ack["public_text"]) not in lengths))):
+                    raise ValueError(f"{sid}: the opening observation differs from its public room")
             if "native_loop_guard" in protocol:
                 observation = game.get("native_tool_observation") or {}
                 if (game.get("native_loop_guard_verified_before_session") is not True

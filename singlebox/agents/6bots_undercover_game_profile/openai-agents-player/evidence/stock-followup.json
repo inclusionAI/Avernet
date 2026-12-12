@@ -1,5 +1,5 @@
 {
-  "verified_on": "2026-12-11",
+  "verified_on": "2026-12-12",
   "stock_referee_base": "86252c1e98d812f18166f930d9f7c2ceafd06f46",
   "opening_observation": {
     "declared_at": "2026-12-11T08:52:07Z",
@@ -1142,6 +1142,477 @@
         "normal_human_actions": 0,
         "recovery_messages": 0,
         "worker": {}
+      }
+    },
+    {
+      "release": "122dc62e2d13c7264e80bb10e2a5440eaa69e55d",
+      "model": "avernet-2611-gptoss:harmony-call-stop",
+      "weights_sha256": "c27536640e410032865dc68781d80a08b98f8db5e93575919af8ccc0568aeb4f",
+      "model_parameters": {
+        "temperature": 1,
+        "seed": 371,
+        "num_ctx": 32768,
+        "thinking": "medium",
+        "stop": [
+          "<|call|>"
+        ]
+      },
+      "worker_sha256": {
+        "main.py": "068d2924ac830e60d05da83fc2bb7928cfe0bd2f5cca40597402cd5d8f252642",
+        "bcn.py": "4ab0f4b2ac649fe6955ada997d623e639274073da9fa96db8c0e6715153f9d92",
+        "player.py": "c84315bdf30a82589b0e3c5c818d0f8fbfba467727c12b421f5c9bc8107833ee",
+        "requirements.txt": "177ad92fc6adb24f18e02fea4d5beda58c69453f307e5e095285bb11bb321b22",
+        "constraints.txt": "ac8a616ea04ccdc3196f483500475220c7614334d760dacf22c3657fce203c92",
+        "ballot.py": "3c0185a4208a85022fc659cbadd35db351d03027bbc0e4aabe63c78512b45e22"
+      },
+      "original_rule_sha256": {
+        "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+        "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+        "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+        "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+        "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+        "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+      },
+      "protocol": {
+        "planned_rooms": 3,
+        "ordered_labels": [
+          "H",
+          "I",
+          "J"
+        ],
+        "declared_on_pr_at": "2026-12-12T14:53:10Z",
+        "one_room_per_clean_table": true,
+        "ignored_failures": 0,
+        "practice_sessions_on_formal_tables": 0,
+        "openclaw_roles": 5,
+        "sdk_transport": "chat-completions",
+        "openclaw_transport": "ollama",
+        "opening_seconds": 360,
+        "idle_seconds": 720,
+        "no_first_workflow_seconds": 720,
+        "maximum_seconds_after_start": 2400,
+        "stop_on_changed_rule_bytes": true,
+        "human_input": "one start after visible opening; only assigned HumanInput; zero recovery messages",
+        "game_specific_model_gateway": false
+      },
+      "sessions": [
+        {
+          "number": 1,
+          "session_suffix": "0bfd59cc",
+          "status": "running",
+          "phase": null,
+          "reason": "no_original_opening_within_window",
+          "seconds_after_start": null,
+          "starts": 0,
+          "normal_human_actions": 0,
+          "recovery": 0,
+          "seat": null,
+          "actions": {
+            "speeches": 0,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "ballots": [],
+          "graphs": [],
+          "vote_evidence": [],
+          "fully_closed": false,
+          "all_graphs_completed": false,
+          "pk_speech_workflow": false,
+          "sdk_speech_deliveries": [],
+          "result_receipt": null,
+          "same_result_on_reread": false,
+          "opening": {},
+          "rule_checks": {
+            "samples": 179,
+            "first": {
+              "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+              "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+              "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+              "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+              "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+              "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+            },
+            "last": {
+              "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+              "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+              "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+              "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+              "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+              "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+            },
+            "changed_during_observation": false
+          },
+          "registered_label": "H",
+          "session_created_at_ms": 1797087277000,
+          "human_start_at_ms": [],
+          "original_seat_restored": true,
+          "referee_tool_observations": {
+            "routed_manager_session": true,
+            "subcommands": [],
+            "tool_output_codes_or_errors": {}
+          },
+          "manager_activation_snapshot": {
+            "manager_input_and_response_counts": {
+              "group_context": 1,
+              "assistant_turn": 1
+            },
+            "tool_counts": {},
+            "manager_actions_after_first_start": []
+          },
+          "native_tool_observation": {
+            "session_suffix": "0bfd59cc",
+            "runtime": "OpenClaw 2026.6.1",
+            "original_tool_policy_matches_direct_control": true,
+            "tool_policy_without_loop_guard_sha256": "4a951ea2fd2c5b617e5535fe07546bf489c4301366a6445bedc993b1edc572b7",
+            "loop_guard": null,
+            "record_source": "main session tool results at last sample; repeated argument counts cover the same transcript",
+            "manager_user_records": 1,
+            "tool_calls": 0,
+            "most_common_exact_calls": [],
+            "native_guard_messages_in_tool_results": {}
+          },
+          "admission": {
+            "release": "122dc62e2d13c7264e80bb10e2a5440eaa69e55d",
+            "sdk_files_sha256": "7f4c38da13d7163d444ff1abf0513e41384a5e3fbd514eef6a0d07929674fb7e",
+            "openclaw_role_models": {
+              "undercover-referee": "avernet-2611-gptoss:harmony-call-stop",
+              "undercover-player-laochen": "avernet-2611-qwen35:stock-greedy",
+              "undercover-player-hehe": "avernet-2611-qwen35:stock-greedy",
+              "undercover-player-luoji": "avernet-2611-qwen35:stock-greedy",
+              "undercover-player-xijing": "avernet-2611-qwen35:stock-greedy"
+            },
+            "sdk_model": "avernet-2611-qwen35:stock-greedy",
+            "original_role_inputs": {
+              "before_session": true,
+              "roles": 6,
+              "files": 28,
+              "sha256": "9c055961e7dea5cfc45e279ce6faa5365c7d2daf033dc09d9cd8b27ee34f2b85"
+            }
+          }
+        },
+        {
+          "number": 2,
+          "session_suffix": "a80f04d7",
+          "status": "running",
+          "phase": null,
+          "reason": "no_original_opening_within_window",
+          "seconds_after_start": null,
+          "starts": 0,
+          "normal_human_actions": 0,
+          "recovery": 0,
+          "seat": null,
+          "actions": {
+            "speeches": 0,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "ballots": [],
+          "graphs": [],
+          "vote_evidence": [],
+          "fully_closed": false,
+          "all_graphs_completed": false,
+          "pk_speech_workflow": false,
+          "sdk_speech_deliveries": [],
+          "result_receipt": null,
+          "same_result_on_reread": false,
+          "opening": {},
+          "rule_checks": {
+            "samples": 179,
+            "first": {
+              "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+              "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+              "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+              "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+              "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+              "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+            },
+            "last": {
+              "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+              "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+              "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+              "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+              "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+              "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+            },
+            "changed_during_observation": false
+          },
+          "registered_label": "I",
+          "session_created_at_ms": 1797087707000,
+          "human_start_at_ms": [],
+          "original_seat_restored": true,
+          "referee_tool_observations": {
+            "routed_manager_session": true,
+            "subcommands": [],
+            "tool_output_codes_or_errors": {}
+          },
+          "manager_activation_snapshot": {
+            "manager_input_and_response_counts": {
+              "group_context": 1,
+              "assistant_turn": 1
+            },
+            "tool_counts": {},
+            "manager_actions_after_first_start": []
+          },
+          "native_tool_observation": {
+            "session_suffix": "a80f04d7",
+            "runtime": "OpenClaw 2026.6.1",
+            "original_tool_policy_matches_direct_control": true,
+            "tool_policy_without_loop_guard_sha256": "4a951ea2fd2c5b617e5535fe07546bf489c4301366a6445bedc993b1edc572b7",
+            "loop_guard": null,
+            "record_source": "main session tool results at last sample; repeated argument counts cover the same transcript",
+            "manager_user_records": 1,
+            "tool_calls": 0,
+            "most_common_exact_calls": [],
+            "native_guard_messages_in_tool_results": {}
+          },
+          "opening_observation": {
+            "session_suffix": "a80f04d7",
+            "agents_md_injected": true,
+            "referee_skill_listed": true,
+            "available_tools": 28,
+            "source": "OpenClaw system prompt report and public BCS messages; last sample before cleanup",
+            "public_host_messages": 1,
+            "public_host_reply_chars": [
+              8
+            ],
+            "public_no_reply_markers": 1,
+            "public_host_replies_matching_generic_ack": 0
+          },
+          "admission": {
+            "release": "122dc62e2d13c7264e80bb10e2a5440eaa69e55d",
+            "sdk_files_sha256": "7f4c38da13d7163d444ff1abf0513e41384a5e3fbd514eef6a0d07929674fb7e",
+            "openclaw_role_models": {
+              "undercover-referee": "avernet-2611-gptoss:harmony-call-stop",
+              "undercover-player-laochen": "avernet-2611-qwen35:stock-greedy",
+              "undercover-player-hehe": "avernet-2611-qwen35:stock-greedy",
+              "undercover-player-luoji": "avernet-2611-qwen35:stock-greedy",
+              "undercover-player-xijing": "avernet-2611-qwen35:stock-greedy"
+            },
+            "sdk_model": "avernet-2611-qwen35:stock-greedy",
+            "original_role_inputs": {
+              "before_session": true,
+              "roles": 6,
+              "files": 28,
+              "sha256": "9c055961e7dea5cfc45e279ce6faa5365c7d2daf033dc09d9cd8b27ee34f2b85"
+            }
+          }
+        },
+        {
+          "number": 3,
+          "session_suffix": "723c40be",
+          "status": "running",
+          "phase": null,
+          "reason": "no_original_opening_within_window",
+          "seconds_after_start": null,
+          "starts": 0,
+          "normal_human_actions": 0,
+          "recovery": 0,
+          "seat": null,
+          "actions": {
+            "speeches": 0,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "ballots": [],
+          "graphs": [],
+          "vote_evidence": [],
+          "fully_closed": false,
+          "all_graphs_completed": false,
+          "pk_speech_workflow": false,
+          "sdk_speech_deliveries": [],
+          "result_receipt": null,
+          "same_result_on_reread": false,
+          "opening": {},
+          "rule_checks": {
+            "samples": 179,
+            "first": {
+              "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+              "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+              "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+              "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+              "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+              "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+            },
+            "last": {
+              "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+              "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+              "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+              "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+              "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+              "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+            },
+            "changed_during_observation": false
+          },
+          "registered_label": "J",
+          "session_created_at_ms": 1797088126000,
+          "human_start_at_ms": [],
+          "original_seat_restored": true,
+          "referee_tool_observations": {
+            "routed_manager_session": true,
+            "subcommands": [],
+            "tool_output_codes_or_errors": {}
+          },
+          "manager_activation_snapshot": {
+            "manager_input_and_response_counts": {
+              "group_context": 1,
+              "assistant_turn": 1
+            },
+            "tool_counts": {},
+            "manager_actions_after_first_start": []
+          },
+          "native_tool_observation": {
+            "session_suffix": "723c40be",
+            "runtime": "OpenClaw 2026.6.1",
+            "original_tool_policy_matches_direct_control": true,
+            "tool_policy_without_loop_guard_sha256": "4a951ea2fd2c5b617e5535fe07546bf489c4301366a6445bedc993b1edc572b7",
+            "loop_guard": null,
+            "record_source": "main session tool results at last sample; repeated argument counts cover the same transcript",
+            "manager_user_records": 1,
+            "tool_calls": 0,
+            "most_common_exact_calls": [],
+            "native_guard_messages_in_tool_results": {}
+          },
+          "opening_observation": {
+            "session_suffix": "723c40be",
+            "agents_md_injected": true,
+            "referee_skill_listed": true,
+            "available_tools": 28,
+            "source": "OpenClaw system prompt report and public BCS messages; last sample before cleanup",
+            "public_host_messages": 1,
+            "public_host_reply_chars": [
+              24
+            ],
+            "public_no_reply_markers": 0,
+            "public_host_replies_matching_generic_ack": 0,
+            "verified_public_acknowledgment": {
+              "session_suffix": "723c40be",
+              "timestamp_ms": 1797088159096,
+              "public_text": "好的，我是主 Bot，已收到群聊信息，准备继续。"
+            }
+          },
+          "admission": {
+            "release": "122dc62e2d13c7264e80bb10e2a5440eaa69e55d",
+            "sdk_files_sha256": "7f4c38da13d7163d444ff1abf0513e41384a5e3fbd514eef6a0d07929674fb7e",
+            "openclaw_role_models": {
+              "undercover-referee": "avernet-2611-gptoss:harmony-call-stop",
+              "undercover-player-laochen": "avernet-2611-qwen35:stock-greedy",
+              "undercover-player-hehe": "avernet-2611-qwen35:stock-greedy",
+              "undercover-player-luoji": "avernet-2611-qwen35:stock-greedy",
+              "undercover-player-xijing": "avernet-2611-qwen35:stock-greedy"
+            },
+            "sdk_model": "avernet-2611-qwen35:stock-greedy",
+            "original_role_inputs": {
+              "before_session": true,
+              "roles": 6,
+              "files": 28,
+              "sha256": "9c055961e7dea5cfc45e279ce6faa5365c7d2daf033dc09d9cd8b27ee34f2b85"
+            }
+          }
+        }
+      ],
+      "totals_finished_only": {
+        "games": 0,
+        "completed_nodes": 0,
+        "worker": {},
+        "recovery_messages": 0
+      },
+      "totals_all_attempts": {
+        "sessions": 3,
+        "first_workflows": 0,
+        "normal_human_actions": 0,
+        "recovery_messages": 0,
+        "worker": {}
+      },
+      "player_model": "avernet-2611-qwen35:stock-greedy",
+      "player_model_parameters": {
+        "temperature": 0,
+        "seed": 371,
+        "num_ctx": 65536,
+        "presence_penalty": 1.5,
+        "top_k": 20,
+        "top_p": 0.95,
+        "thinking": false
+      },
+      "player_weights_sha256": "02d45dc1cf451ba2475ac33b301c2dd8f985abe4c182ce04a1f2f5bf0260278d",
+      "template_sha256": "fa6710a93d78da62641e192361344be7a8c0a1c3737f139cf89f20ce1626b99c",
+      "profile_git_tree": "66299bb8ea70c60d39f7b4d23bad26663291d890",
+      "profile_checked_files": 176,
+      "offline_host_transport": {
+        "source": "Four recorded stock OpenClaw requests replayed before registration; no live room or player turn.",
+        "cases": {
+          "original_low": [
+            {
+              "requested": "init",
+              "http": 500,
+              "expected_action": false
+            },
+            {
+              "requested": "open-round",
+              "http": 200,
+              "expected_action": false
+            },
+            {
+              "requested": "invite",
+              "http": 500,
+              "expected_action": false
+            },
+            {
+              "requested": "open-vote",
+              "http": 500,
+              "expected_action": false
+            }
+          ],
+          "call_stop_low": [
+            {
+              "requested": "init",
+              "http": 200,
+              "expected_action": true
+            },
+            {
+              "requested": "open-round",
+              "http": 200,
+              "expected_action": false
+            },
+            {
+              "requested": "invite",
+              "http": 200,
+              "expected_action": false
+            },
+            {
+              "requested": "open-vote",
+              "http": 200,
+              "expected_action": false
+            }
+          ],
+          "call_stop_medium": [
+            {
+              "requested": "init",
+              "http": 200,
+              "expected_action": false
+            },
+            {
+              "requested": "open-round",
+              "http": 200,
+              "expected_action": false
+            },
+            {
+              "requested": "invite",
+              "http": 200,
+              "expected_action": true
+            },
+            {
+              "requested": "open-vote",
+              "http": 200,
+              "expected_action": true
+            }
+          ]
+        }
       }
     }
   ]

@@ -19,7 +19,7 @@ bash "$example/join_table.sh" --play
 
 `--table-model` 从小满的 OpenClaw 配置读取模型 ID、服务地址和接口类型，支持原生 Ollama、OpenAI Responses 和 Chat Completions。对于回环地址上的 Chat Completions 服务，入口会在桌上关闭思考时向本机 Ollama 查询模型能力，查询只携带模型名。支持思考的本机模型会沿用桌上的关闭设置，显式设置的 SDK 发言、投票档位优先。入口在子进程中按 Singlebox 的方式载入本机 `singlebox/.env.local`，适用于原版教程的 manual 配置。如果该文件以 `OPENAI_API_KEY` 指代外部凭据，请先在当前终端导出它。已经单独配置 SDK 模型时，可直接运行 `python3 "$example/practice_join.py" --play`。要测量首次换席耗时并取得练习回执，使用下方的专用会话。[30 分钟接入计时](#30-分钟接入计时)
 
-同一发布版 `e1480f7d` 的原版主持整局复验均在开桌前登记。每桌只发一次「开始」，只回应分配给真人的节点，以原裁判和 BCS 双方结算为准。Qwen3.5 9B，温度 0（0/3 桌确认结算，其中一桌观测中断），Qwen3.5 9B，非思考采样，开启 OpenClaw 重复调用检测（0/3 桌确认结算）。12 月 7 日另一次原版直连实测有 1/3 桌结算。[逐桌回执](evidence/stock-followup.json) · [各桌停止位置](VALIDATION.zh-CN.md#同一发布版的原版主持复验)
+历史发布版 `0ee1e97f` 在七张原版桌中打完三局，共 69 个完成节点，小满 5 张票均有效、4 次发言零违规。12 月 7 日另一组打完 1/3 桌。随后按发布版预登记连续三桌，检验能否在一次开始、零救场的条件下结算。固定 `e1480f7d` 的 Qwen3.5 9B 温度 0 组为 0/3（含一桌观测中断），调整采样并启用重复检测后为 0/3。固定 `122dc62e`，原主持改用本机 gpt-oss 20B 后为 0/3。[历史七桌](evidence/grounded-games.json) · [预登记逐桌回执](evidence/stock-followup.json) · [各桌停止位置](VALIDATION.zh-CN.md#同一发布版的原版主持复验)
 
 ```bash
 python3 singlebox/agents/6bots_undercover_game_profile/openai-agents-player/evidence/verify_free_table.py --stock-referee

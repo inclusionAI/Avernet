@@ -78,6 +78,32 @@ class StockReplayTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify_stock(record, self.parse_vote)
 
+    def test_split_model_tables_bind_each_seat_and_the_original_game_files(self):
+        path = Path(__file__).parent / "evidence/stock-followup.json"
+        series = next(s for s in json.loads(path.read_text(encoding="utf-8"))["series"] if "player_model" in s)
+        verify_stock(series, self.parse_vote)
+        for changed in ("host", "stock_player", "sdk", "role_files", "missing_player_model"):
+            with self.subTest(changed=changed):
+                data = copy.deepcopy(series)
+                admission = data["sessions"][0]["admission"]
+                if changed == "host":
+                    admission["openclaw_role_models"]["undercover-referee"] = data["player_model"]
+                elif changed == "stock_player":
+                    admission["openclaw_role_models"]["undercover-player-hehe"] = data["model"]
+                elif changed == "sdk":
+                    admission["sdk_model"] = data["model"]
+                elif changed == "role_files":
+                    admission["original_role_inputs"]["sha256"] = "0" * 64
+                else:
+                    del data["player_model"]
+                with self.assertRaises(ValueError):
+                    verify_stock(data, self.parse_vote)
+
+        observed = next(g for g in series["sessions"] if "opening_observation" in g)
+        observed["opening_observation"]["session_suffix"] = "other-room"
+        with self.assertRaises(ValueError):
+            verify_stock(series, self.parse_vote)
+
     def test_owner_first_use_keeps_failed_attempts_separate_from_repeat_runs(self):
         folder = Path(__file__).parent / "evidence"
         owner = json.loads((folder / "cold-onboarding.json").read_text(encoding="utf-8"))["self_provisioned"]
