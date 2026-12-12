@@ -202,8 +202,8 @@ class TestFetchStartProgressEndpoint:
         assert resp.json()["detail"]["error"] == "BOT_NOT_FOUND"
 
     @pytest.mark.asyncio
-    async def test_fetch_start_progress_no_devices_found_503(self, mock_dispatcher):
-        """NoDevicesFoundError returns 503 with Retry-After header (D-01)."""
+    async def test_fetch_start_progress_no_devices_found_4xx(self, mock_dispatcher):
+        """NoDevicesFoundError returns 404 (D-01): BaaS never answers 503."""
         from secbaas.community.api.bot_runtime import NoDevicesFoundError
 
         mock_dispatcher.dispatch_bot_fetch_start_progress.side_effect = (
@@ -216,14 +216,14 @@ class TestFetchStartProgressEndpoint:
                 "/api/v1/bots/bot-uuid-001/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 503
+        assert resp.status_code == 404
         assert resp.json()["detail"]["error"] == "NO_DEVICES_FOUND"
-        assert "Retry-After" in resp.headers
-        assert resp.headers["Retry-After"] == "5"
+        assert "Retry-After" not in resp.headers
 
     @pytest.mark.asyncio
-    async def test_fetch_start_progress_no_active_devices_503(self, mock_dispatcher):
-        """NoActiveDevicesError returns 503."""
+    async def test_fetch_start_progress_no_active_devices_404(self, mock_dispatcher):
+        """NoActiveDevicesError returns 404: the bot exists but has no usable
+        device, which is not a retryable server-unavailable condition."""
         from secbaas.community.api.bot_runtime import NoActiveDevicesError
 
         mock_dispatcher.dispatch_bot_fetch_start_progress.side_effect = (
@@ -236,7 +236,7 @@ class TestFetchStartProgressEndpoint:
                 "/api/v1/bots/bot-uuid-001/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 503
+        assert resp.status_code == 404
         assert resp.json()["detail"]["error"] == "NO_ACTIVE_DEVICES"
 
     @pytest.mark.asyncio
@@ -348,10 +348,10 @@ class TestFetchStartProgressEndpoint:
         assert detail["bot_uuid"] == "failed-bot"
 
     @pytest.mark.asyncio
-    async def test_fetch_start_progress_retry_after_header_on_no_devices(
+    async def test_fetch_start_progress_no_retry_after_on_no_devices(
         self, mock_dispatcher
     ):
-        """NoDevicesFoundError includes Retry-After: 5 header."""
+        """NoDevicesFoundError must not advertise Retry-After (never 503)."""
         from secbaas.community.api.bot_runtime import NoDevicesFoundError
 
         mock_dispatcher.dispatch_bot_fetch_start_progress.side_effect = (
@@ -364,14 +364,21 @@ class TestFetchStartProgressEndpoint:
                 "/api/v1/bots/bot-uuid-001/start-progress?tenant=test_tenant",
             )
 
-        assert "Retry-After" in resp.headers
-        assert resp.headers["Retry-After"] == "5"
+        assert resp.status_code == 404
+        assert "Retry-After" not in resp.headers
 
     @pytest.mark.asyncio
-    async def test_fetch_start_progress_no_active_devices_retry_after(
+    async def test_fetch_start_progress_no_active_devices_no_retry_after(
         self, mock_dispatcher
     ):
-        """NoActiveDevicesError includes Retry-After: 5 header."""
+        (
+            """NoActiveDevicesError must not advertise Retry-After.
+
+        A bot with no usable device is a client-visible 404, not a transient
+        server condition, so telling the caller to retry would be wrong.
+        """
+            ""
+        )
         from secbaas.community.api.bot_runtime import NoActiveDevicesError
 
         mock_dispatcher.dispatch_bot_fetch_start_progress.side_effect = (
@@ -384,8 +391,8 @@ class TestFetchStartProgressEndpoint:
                 "/api/v1/bots/bot-uuid-001/start-progress?tenant=test_tenant",
             )
 
-        assert "Retry-After" in resp.headers
-        assert resp.headers["Retry-After"] == "5"
+        assert "Retry-After" not in resp.headers
+        assert resp.status_code == 404
 
     # ============ NEW TESTS: D-03 lookup table ============
 

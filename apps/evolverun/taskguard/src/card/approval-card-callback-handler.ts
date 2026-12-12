@@ -125,6 +125,7 @@ export async function handleApprovalCardCallback(
       record.flowId,
       record.nodeId,
       resultPayload,
+      { approvalCardId: record.approvalCardId },
     );
 
     // Mark the card as resolved in the registry

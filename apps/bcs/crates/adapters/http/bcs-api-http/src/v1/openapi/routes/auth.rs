@@ -23,6 +23,7 @@
 //! name and flags; every flow response carries `Cache-Control: no-store`.
 
 use axum::{
+    extract::rejection::QueryRejection,
     extract::{Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
     response::IntoResponse,
@@ -147,10 +148,20 @@ async fn login_urls(
 async fn callback(
     State(state): State<ApiState>,
     Path(provider): Path<String>,
-    Query(params): Query<CallbackParams>,
+    query: Result<Query<CallbackParams>, QueryRejection>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, ErrorResponse> {
     let request_id = RequestId::from_headers(&headers);
+    let Ok(Query(params)) = query else {
+        return Ok((
+            [("cache-control", "no-store")],
+            envelope_error(
+                &request_id,
+                ApplicationError::invalid("invalid_state", "invalid OAuth callback query"),
+            ),
+        )
+            .into_response());
+    };
     let auth_service = auth_service(&state, &request_id)?;
 
     // The one-time state plus the REQUIRED nonce cookie binding protects
@@ -201,11 +212,10 @@ async fn current_user(
 ) -> Result<impl IntoResponse, ErrorResponse> {
     let request_id = RequestId::from_headers(&headers);
 
-    // Bootstrap selects the compat current-user chain or the explicit V1
-    // chain before this call. Exactly one verifier runs, with no fallback
-    // on failure; protected APIs always retain their own verifier.
-    let verifier = state.auth_user_verifier.as_ref().unwrap_or(&state.principal_verifier);
-    let verified = match verifier
+    // Exactly one verifier runs: the final V1 composite assembled from the
+    // explicit `[api.auth]` chain, with no fallback on failure.
+    let verified = match state
+        .principal_verifier
         .verify(&headers)
         .await
     {

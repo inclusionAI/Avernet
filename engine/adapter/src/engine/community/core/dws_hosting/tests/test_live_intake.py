@@ -1,6 +1,7 @@
 """Live hints must neither wait for, nor reopen, the global recovery barrier."""
 
 import asyncio
+import json
 import sqlite3
 
 import pytest
@@ -9,12 +10,36 @@ from engine.community.kernel.dws_connection import DwsError, HistoryResult
 from engine.community.core.dws_hosting.execution import invocation_for
 from engine.community.plugins.dws_hosting.executions import SqliteHostingExecutionStore
 from .test_intake import setup as intake_setup
+from .test_connection_wire import IDENTITY, history_payload, untyped_row
+from engine.community.plugins.dws_hosting import wire
 from .test_recovery_contract import hint, window
 from .test_state_contract import message
 from .test_delivery import case as delivery_case, enqueue, worker
 
 setup = intake_setup
 case = delivery_case
+
+
+async def test_bodyless_live_hint_clears_and_next_message_is_claimable(setup):
+    state, recovery, client, intake = setup
+    assert recovery.complete_recovery(window(recovery, 5000))
+    rows = [untyped_row(messageId="empty", createTime=2, text=None)]
+
+    async def history(cid, start, end):
+        raw = json.dumps(history_payload(rows, contractVersion="im.message-list.v1"))
+        return wire.history(raw, cid, start, end, IDENTITY, "UTC")
+
+    client.history = history
+    recovery.record_hint("binding", hint("empty", created=2000))
+    await intake.hints_once()
+    assert not recovery.pending_hints("binding", now_ms=5000)
+    assert state.claim_ready("binding", now_ms=10000) is None
+
+    rows.append(untyped_row(messageId="next", createTime=3))
+    recovery.record_hint("binding", hint("next", created=3000))
+    await intake.hints_once()
+    turn = state.claim_ready("binding", now_ms=10000)
+    assert [m.message_id for m in turn.messages] == ["next"]
 
 
 async def test_slow_background_scan_does_not_hold_live_conversation(setup):

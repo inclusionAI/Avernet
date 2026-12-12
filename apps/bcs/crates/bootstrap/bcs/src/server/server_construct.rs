@@ -1,49 +1,40 @@
 //! Extracted verbatim from `server.rs`: BcsServer constructors.
 use super::*;
 
+/// Panic with the INNER required-auth text at a test-utils constructor
+/// boundary. `BcsError::InvalidConfig`'s Display prefixes "Invalid session
+/// configuration:", which would both duplicate the reason and misattribute
+/// a deployment/auth-chain error to session configuration.
+#[cfg(any(test, feature = "test-utils"))]
+fn expect_required_api_auth(config: &BcsConfig) {
+    match crate::api_auth_wiring::required_api_auth(config) {
+        Ok(_) => {}
+        Err(crate::BcsError::InvalidConfig(message)) => panic!("{message}"),
+        Err(other) => panic!("{other}"),
+    }
+}
+
 impl BcsServer {
     /// Create a new BCS server.
     #[cfg(any(test, feature = "test-utils"))]
     pub fn new(config: BcsConfig) -> Self {
+        expect_required_api_auth(&config);
         let outbound_url_guard = outbound_url_guard_from_config(&config);
         let group_session_secret_access = build_secret_access_blocking(&config)
             .expect("Secret provider configuration must be valid");
-        // N4: an explicit [api.auth] chain that does not select `gateway`
-        // must never read the legacy signing key, so the compat verifier is
-        // only requested (and its secret only resolved) outside that mode.
-        let gateway_principal_verifier = if config.api.auth.is_some() {
-            None
-        } else {
-            Some(
-                std::thread::scope(|scope| {
-                    scope
-                        .spawn(|| {
-                            tokio::runtime::Runtime::new()
-                                .expect("temp runtime for Gateway Principal verifier build")
-                                .block_on(build_gateway_principal_verifier_from_secret_access(
-                                    &config.gateway_principal,
-                                    group_session_secret_access.clone(),
-                                ))
-                        })
-                        .join()
-                        .expect("Gateway Principal verifier build thread panicked")
-                })
-                .expect("Gateway Principal verifier configuration must be valid"),
-            )
-        };
         Self::new_with_outbound_url_guards(
             config,
             outbound_url_guard.clone(),
             outbound_url_guard.clone(),
             outbound_url_guard,
             group_session_secret_access,
-            gateway_principal_verifier,
             local_eventing_endpoints_allowed(),
         )
     }
 
     #[cfg(any(test, feature = "test-utils"))]
     pub fn new_allowing_private_outbound_for_tests(config: BcsConfig) -> Self {
+        expect_required_api_auth(&config);
         let group_session_secret_access = group_session_test_secret_access(&config);
         Self::new_with_outbound_url_guards(
             config,
@@ -51,7 +42,31 @@ impl BcsServer {
             OutboundUrlGuard::allowing_private_networks_for_tests(),
             OutboundUrlGuard::allowing_private_networks_for_tests(),
             group_session_secret_access,
-            Some(gateway_principal_verifier_for_tests()),
+            true,
+        )
+    }
+
+    /// Build an in-memory test server whose secret material comes from an
+    /// explicit [`SecretAccessPort`] instead of the fixed test key map.
+    ///
+    /// OAuth fixtures install their own session/client secrets here (the
+    /// access port is shared by the legacy group-session token port and the
+    /// explicit `[api.auth]` assembly). The caller still owns `config.api.auth`:
+    /// this constructor never fills in or replaces the section.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn new_with_secret_access_for_tests(
+        config: BcsConfig,
+        access: Arc<dyn SecretAccessPort>,
+    ) -> Self {
+        let _ = crate::api_auth_wiring::required_api_auth(&config).unwrap_or_else(|_| {
+            panic!("api.auth is required for test server startup")
+        });
+        Self::new_with_outbound_url_guards(
+            config,
+            OutboundUrlGuard::allowing_private_networks_for_tests(),
+            OutboundUrlGuard::allowing_private_networks_for_tests(),
+            OutboundUrlGuard::allowing_private_networks_for_tests(),
+            access,
             true,
         )
     }
@@ -63,9 +78,9 @@ impl BcsServer {
         provider_request_url_guard: OutboundUrlGuard,
         callback_url_guard: OutboundUrlGuard,
         group_session_secret_access: Arc<dyn SecretAccessPort>,
-        gateway_principal_verifier: Option<Arc<dyn PrincipalVerifier>>,
         allow_local_eventing_endpoints: bool,
     ) -> Self {
+        expect_required_api_auth(&config);
         let invite_token_secret = resolve_invite_token_secret(&config);
         let admin_invocation_runs = Arc::new(AdminInvocationStore::default());
         // Create service implementations (synchronous, in-memory mode)
@@ -96,15 +111,13 @@ impl BcsServer {
             dyn bcs_service_api::port::repo::PermissionProfileRepoPort,
         > = bot_repo.clone();
         let bot_core_arc: Arc<BotCore> = Arc::new(BotCore::with_provider_repos(
-            bot_repo,
+            bot_repo.clone(),
             provider_repos.provider_repo.clone(),
             provider_repos.provider_credentials.clone(),
             provider_repos.provider_bindings.clone(),
         ).with_bot_provider_repo(provider_repos.bot_providers.clone()).with_catalog_changes(card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>)));
         let bot_registry: Arc<dyn BotRegistryCoreService> = bot_core_arc.clone();
-        // Local single-node mode uses an in-memory relation graph.
-        // F.1/F.2 dual-write wiring: relation store must be created BEFORE
-        // friend_store and provider_management so it can be injected into both.
+        // Local single-node relation graph for owner/subscription facts.
         let relation_store: Arc<RelationCore> = Arc::new(RelationCore::memory());
         let user_directory = create_user_directory_plugin(&config)
             .expect("user directory config is valid for in-memory server");
@@ -150,50 +163,30 @@ impl BcsServer {
             GroupCore::with_repo(group_repo).with_catalog_changes(card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>)).with_collaboration_registry(bot_registry.clone()).with_policy_gate(provider_repos.memory_store.as_ref().expect("memory Provider store").policy_gate()).with_event_record_factory(group_event_factory.clone()),
         );
         let router = Arc::new(MessageRouter::new());
-        let friend_repo = Arc::new(MemoryFriendRepo::with_data_dir(
-            config.bots_base_dir.clone(),
-        ));
-        let friend_store: Arc<FriendCore> =
-            Arc::new(FriendCore::with_repo(friend_repo.clone()).with_relation(
-                relation_store.clone() as Arc<dyn bcs_service_api::RelationCoreService>
-            ));
         // Edge-permission stores for the in-memory path. The in-memory server
         // runs the same `DbConnectService` as the durable paths, over
         // process-local repo ports, so the legacy `/friends/*` facade and the
-        // edge connect endpoints share one source of truth. These stores are
-        // intentionally not file-backed (see `bcs_edge_permission_store::memory`).
-        //
-        // TODO(dima-2026110600120400669): this path holds TWO independent
-        // permission-profile sources — onboarding/runtime reads the shared
-        // `memory_profile_port` (`bot_repo`) while connect reads the separate
-        // `MemoryPermissionProfileStore` below. They drift as soon as a profile
-        // is written through one of them; unify them on a single store before
-        // the connect profile writes become authoritative.
-        let edge_profiles = Arc::new(
-            bcs_edge_permission_store::memory::MemoryPermissionProfileStore::new(),
-        );
+        // edge connect endpoints share one source of truth. Grant and profile
+        // reads both use the registration-side shared memory profile state.
         let edge_grants = Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(
-            edge_profiles.clone(),
+            Arc::new(bcs_bot_store::WeakMemoryPermissionProfileRepo::new(&bot_repo)),
         ));
+        // Discovery and Connect share this store; a weak profile view avoids a
+        // BotRepo → edge store → BotRepo ownership cycle.
+        bot_repo.set_edge_grants(edge_grants.clone());
         let permission_requests =
-            Arc::new(bcs_edge_permission_store::memory::MemoryPermissionRequestStore::new());
+            Arc::new(bcs_edge_permission_store::memory::MemoryPermissionRequestStore::for_connect(edge_grants.clone()));
         let bot_actor_config = Arc::new(
             bcs_edge_permission_store::memory::MemoryBotActorConfigStore::new(
                 bot_registry.clone(),
             ),
         );
-        // Edge→legacy reverse sync (coexistence): mirrors edge connect
-        // friendships into `bcs_friendships` because the collaboration group
-        // gate still reads the legacy store, exactly as the durable path does.
-        let friendship_writeback: Arc<dyn bcs_service_api::port::FriendshipWritebackPort> =
-            Arc::new(bcs_friend::FriendshipWritebackService::new(
-                friend_repo.clone(),
-                relation_store.clone() as Arc<dyn bcs_service_api::RelationCoreService>,
-            ));
+        // Connect owns the only friendship write chain: live edge grants and
+        // permission requests, with no legacy mirror or forward sync.
         let connect_service: Arc<dyn bcs_service_api::application::ConnectService> = Arc::new(
             bcs_edge_permission::DbConnectService::new(
-                edge_grants,
-                edge_profiles,
+                edge_grants.clone(),
+                memory_profile_port.clone(),
                 permission_requests,
                 bot_actor_config,
                 user_directory.clone(),
@@ -203,7 +196,6 @@ impl BcsServer {
                 // (`RegisteredBot.env`, defaulting to `resolve_env()`).
                 crate::env::resolve_env(),
             )
-            .with_friendship_writeback(Some(friendship_writeback))
             // Friend-request notifications follow the CURRENT authority
             // owner, not the historical `created_by` fact.
             .with_bot_authority_port(Some(bot_authority_repo.clone()))
@@ -223,7 +215,7 @@ impl BcsServer {
 
         let (fusion, fuse_client) = create_fusion_service(&config);
         let bot_connections = Arc::new(BotConnectionRegistry::new());
-        let bot_use_cases = Bot::new_with_friend(bot_registry.clone(), friend_store.clone())
+        let bot_use_cases = Bot::new(bot_registry.clone(), edge_grants.clone())
             .with_uplink_config(config.uplink.clone())
             .with_legacy_created_by_fallback(
                 config.bot_authority.legacy_created_by_fallback,
@@ -406,7 +398,8 @@ impl BcsServer {
                 a2a_run_store,
                 config.async_chat_run_timeout_ms,
                 bot_registry.clone(),
-                friend_store.clone(),
+                edge_grants.clone(),
+                crate::env::resolve_env(),
                 a2a_run_port.clone(),
                 a2a_run_port.clone(),
             )
@@ -430,10 +423,9 @@ impl BcsServer {
             organization_core.clone(),
             bot_connections.clone() as Arc<dyn bcs_service_api::BotConnectionControlPort>,
             sessions.clone(),
-            friend_store.clone(),
             relation_store.clone(),
             provider_control_plane.clone(),
-            None,
+            edge_grants.clone(),
             fuse_client.clone(),
             fusion.clone(),
             bot_delivery.clone(),
@@ -446,7 +438,7 @@ impl BcsServer {
             user_directory.clone(),
             Some(message_repo.clone()),
             provider_stream_gray_list.clone(),
-            memory_profile_port,
+            memory_profile_port.clone(),
             connect_service.clone(),
             bot_authority.hook.clone(),
             session_authorization_core.clone(),
@@ -541,10 +533,10 @@ impl BcsServer {
         )
         .expect("Eventing configuration must initialize");
         // Authentication selection (V1 API auth plan, Task 12): the legacy
-        // chain feeds the native Human router; an explicit [api.auth]
-        // replaces the V1 selection through the same assembly the durable
-        // path uses (N4 applies — the legacy gateway key is only consumed
-        // by the compat path that actually mounts it).
+        // chain feeds the native Human router; the explicit [api.auth] chain
+        // assembles the V1 selection through the same assembly the durable
+        // path uses. An absent section cannot reach this point (the
+        // required-auth check above already failed).
         let auth_config = crate::auth_wiring::resolve_auth_config(
             &config.auth,
             crate::config_loader::Environment::resolve().as_str(),
@@ -555,13 +547,9 @@ impl BcsServer {
             Some(identity_ports.auth_session_identity.clone()),
             group_session_secret_access.clone(),
         )
-        .expect("explicit [api.auth], when configured, must assemble at startup");
+        .expect("explicit [api.auth] must assemble at startup");
         let (principal_verifier, v1_origins, explicit_api_auth) =
-            super::auth_resources::resolve_v1_selection(
-                v1_selection,
-                gateway_principal_verifier.clone(),
-            )
-            .expect("in-memory server keeps a constructible authentication selection");
+            super::auth_resources::resolve_v1_selection(v1_selection);
         let user_identity_port = Some(identity_ports.user_identity.clone());
         let auth_session_identity = Some(identity_ports.auth_session_identity.clone());
         let auth_chain = Arc::new(crate::auth_wiring::build_auth_chain(
@@ -578,9 +566,7 @@ impl BcsServer {
             &provider_repos,
             bot_registry.clone(),
             sessions.clone(),
-            friend_store.clone(),
             use_cases.candidate_search.clone(),
-            use_cases.friend_use_cases.clone(),
             relation_store.clone(),
             session_management.clone(),
             session_launch.clone(),
@@ -596,9 +582,9 @@ impl BcsServer {
             config.invite.invite_code_gate_enabled,
             config.invite.public_claim_enabled,
             principal_verifier.clone(),
-            // The V1 friendship surface shares the in-memory connect store with
-            // the legacy `/friends/*` routes: an unfriend here must revoke the
-            // same edges those routes and `GET .../friendships` read.
+            // The retained friend-connection surface shares the in-memory
+            // connect store with the legacy `/friends/*` routes: an unfriend
+            // here must revoke the same edges those routes create and list.
             connect_service.clone(),
             frontend_connections.clone(),
             eventing_runtime.service.clone(),
@@ -606,6 +592,7 @@ impl BcsServer {
             bot_authority.service.clone(),
             bot_authority.hook.clone(),
             bot_authority.core.clone(),
+            edge_grants.clone(),
         );
 
         // Build services bundle
@@ -679,7 +666,6 @@ impl BcsServer {
             .group(sessions.clone())
             .routing(router)
             .fusion(fusion)
-            .friend(friend_store)
             .relation(relation_store)
             .bot_delivery(bot_delivery)
             .bot_run_context(bot_run_context)
@@ -746,6 +732,7 @@ impl BcsServer {
             fuse_client,
             provider_credentials: provider_repos.provider_credentials.clone(),
             provider_stream_gray_list,
+            chat_a2a_gray_admin: None,
             channel_http_ingress: channel_runtime.http_ingress.clone(),
             group_metrics_snapshot,
             group_session_metrics_snapshot,
@@ -766,10 +753,12 @@ impl BcsServer {
             outbound_url_guard: callback_url_guard,
             admin_invocation_runs,
             connect_service,
+            permission_profiles: memory_profile_port,
+            edge_grants,
             admission_service: Arc::new(bcs_test_support::NoopAdmissionService),
         });
 
-        Self { config, state }
+        Self { config, state, v1_tracer: None }
     }
 
 }

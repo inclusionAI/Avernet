@@ -9,7 +9,7 @@
 //! owner notifications, status transitions and reverse Bot↔Bot rows as the
 //! new routes.
 //!
-//! Semantics mirror the retired `bcs_friend::application::Friend`:
+//! Semantics preserve the legacy compatibility facade:
 //! - target visibility gate → `BotNotFound` (legacy `ensure_target_actor_not_private`),
 //! - duplicate pending → `PendingRequestExists` (legacy 409),
 //! - receiver-only accept/reject with the legacy wording,

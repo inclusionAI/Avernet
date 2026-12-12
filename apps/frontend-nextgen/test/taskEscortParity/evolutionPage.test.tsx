@@ -76,6 +76,7 @@ beforeEach(() => {
     counts: {},
     page: { page: 1, pageSize: 20, total: 0, totalPages: 1 },
     facets: { nodes: [], failureModes: [] },
+    limits: { maxItems: 10, maxRequestBytes: 16_384 },
     canEdit: true,
     activeSnapshot: null,
     includeHistorical: false,

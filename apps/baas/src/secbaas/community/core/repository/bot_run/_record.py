@@ -3,7 +3,7 @@
 表示一次 Bot 对话运行的完整状态。
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from typing import Any
@@ -18,6 +18,7 @@ class RunStatus(Enum):
     FAILED = "FAILED"
     TIME_OUT = "TIME_OUT"
     ABORTED = "ABORTED"
+    RATE_LIMIT = "RATE_LIMIT"
 
 
 TERMINAL_STATUSES: frozenset[str] = frozenset(
@@ -26,6 +27,7 @@ TERMINAL_STATUSES: frozenset[str] = frozenset(
         RunStatus.FAILED.value,
         RunStatus.TIME_OUT.value,
         RunStatus.ABORTED.value,
+        RunStatus.RATE_LIMIT.value,
     }
 )
 
@@ -52,3 +54,4 @@ class BotRunRecord:
     result_extra: dict[str, Any] | None
     error: str | None
     completed_at: datetime | None
+    error_code: str | None = field(default=None, repr=False)

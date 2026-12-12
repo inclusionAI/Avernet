@@ -31,6 +31,10 @@ import { workflowAiDraftMigrations } from './schema-workflow-ai-draft.js';
 import { flowRunMarkersMigrations } from './schema-flow-run-markers.js';
 import { flowRunLineageMigrations } from './schema-flow-run-lineage.js';
 import { botDiagnosisRecoveryMigrations } from './schema-bot-diagnosis-recovery.js';
+import { retryAuditMigrations } from './schema-retry-audit.js';
+import { retryAuditProducerMigrations } from './schema-retry-audit-producers.js';
+import { recoveryScheduleMigrations } from './schema-session-recovery-schedule.js';
+import { auditedRetryNodeMigrations } from './schema-audited-retry-node.js';
 
 /**
  * Trigger DDL for auto-updating gmt_modified on SQLite.
@@ -115,4 +119,8 @@ export const migrations: readonly Migration[] = [
   ...workflowAiDraftMigrations,
   ...botDiagnosisRecoveryMigrations,
   ...flowRunLineageMigrations,
+  ...retryAuditMigrations,
+  ...retryAuditProducerMigrations,
+  ...auditedRetryNodeMigrations,
+  ...recoveryScheduleMigrations,
 ];

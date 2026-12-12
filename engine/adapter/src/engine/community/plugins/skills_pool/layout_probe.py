@@ -30,6 +30,10 @@ from engine.community.plugins.skills_pool.active_marker_validation import (
 from engine.community.plugins.skills_pool.active_marker_validation import (
     active_marker_valid as _active_marker_valid,
 )
+from engine.community.plugins.skills_pool.active_marker_validation import (
+    lexical_symlink_target,
+    prepared_managed_entries_valid,
+)
 from engine.community.plugins.skills_pool.center_mount import (
     CenterMountInspection,
     CenterMountStatus,
@@ -42,7 +46,6 @@ from engine.community.plugins.skills_pool.inspection_types import (
 from engine.community.plugins.skills_pool.steady_layout import (
     inspect_openclaw_steady_active,
 )
-
 
 def _ready_evidence(
     *,
@@ -162,13 +165,6 @@ def _valid_timestamp(value: object) -> bool:
     return parsed.tzinfo is not None
 
 
-def _lexical_symlink_target(path: Path) -> Path:
-    target = path.readlink()
-    if not target.is_absolute():
-        target = path.parent / target
-    return Path(os.path.abspath(target))
-
-
 def _hermes_repo_bridge_status(layout: _FilesystemPoolLayout) -> str:
     """Describe the obsolete external bridge without mutating or gating Pool."""
 
@@ -181,7 +177,7 @@ def _hermes_repo_bridge_status(layout: _FilesystemPoolLayout) -> str:
     if not stat.S_ISLNK(entry_stat.st_mode):
         return "retained_object"
     try:
-        target = _lexical_symlink_target(layout.repo_bridge)
+        target = lexical_symlink_target(layout.repo_bridge)
     except OSError:
         return "retained_unreadable"
     if target == Path(os.path.abspath(layout.pool_repo)):
@@ -311,73 +307,6 @@ def _marker_contract_valid(
     return bridges_valid
 
 
-def _managed_entry_record(
-    entry: Path, layout: _FilesystemPoolLayout
-) -> dict[str, Any] | None:
-    try:
-        entry_stat = entry.lstat()
-    except FileNotFoundError:
-        return None
-    if not stat.S_ISLNK(entry_stat.st_mode):
-        return None
-    target = _lexical_symlink_target(entry)
-    source = ""
-    pool_target: Path | None = None
-    for source_root, source_name, pool_root in (
-        (layout.legacy_local, "local", layout.pool_local),
-        (layout.local_bridge, "local", layout.pool_local),
-        (layout.legacy_repo, "repo", layout.pool_repo),
-        (layout.repo_bridge, "repo", layout.pool_repo),
-    ):
-        try:
-            relative = target.relative_to(source_root)
-        except ValueError:
-            continue
-        source = source_name
-        pool_target = pool_root / relative
-        break
-    if pool_target is None:
-        return None
-    try:
-        entry.stat()
-        valid = True
-    except (FileNotFoundError, NotADirectoryError):
-        valid = False
-    return {
-        "path": str(entry),
-        "source": source,
-        "legacy_target": str(target),
-        "pool_target": str(pool_target),
-        # The marker is a structural capability proof, not a content checksum.
-        # Skills created after preparation are copied by the final-sync task.
-        "valid": valid,
-    }
-
-
-def _managed_entries_valid(
-    marker: dict[str, Any],
-    layout: _FilesystemPoolLayout,
-) -> bool:
-    entries = layout.active_root.iterdir()
-    for entry in entries:
-        if entry in (layout.local_bridge, layout.repo_bridge):
-            continue
-        record = _managed_entry_record(entry, layout)
-        if record is not None and record["valid"] is not True:
-            return False
-
-    declared = marker["validation_summary"]["managed_active_entries"]
-    return not any(
-        not isinstance(record, dict)
-        or record.get("source") not in {"local", "repo"}
-        or not isinstance(record.get("path"), str)
-        or not isinstance(record.get("legacy_target"), str)
-        or not isinstance(record.get("pool_target"), str)
-        or record.get("valid") is not True
-        for record in declared
-    )
-
-
 def inspect_runtime_layout(
     *,
     engine: str,
@@ -388,6 +317,7 @@ def inspect_runtime_layout(
     repo_is_mounted: Callable[[Path], bool] = os.path.ismount,
     center_is_mounted: Callable[[Path], bool] | None = None,
     repo_delivery: RepoDelivery | None = None,
+    for_service_build: bool = False,
 ) -> RuntimeLayoutInspection:
     """Inspect local runtime facts; this function never mutates the filesystem."""
     if engine == "teclaw":
@@ -700,7 +630,7 @@ def inspect_runtime_layout(
                 try:
                     repo_bridge_valid = (
                         layout.repo_bridge.is_symlink()
-                        and _lexical_symlink_target(layout.repo_bridge)
+                        and lexical_symlink_target(layout.repo_bridge)
                         == layout.pool_repo
                     )
                 except OSError as error:
@@ -869,7 +799,7 @@ def inspect_runtime_layout(
         bridge_target = None
         if bridge_stat is not None and stat.S_ISLNK(bridge_stat.st_mode):
             try:
-                bridge_target = _lexical_symlink_target(bridge_path)
+                bridge_target = lexical_symlink_target(bridge_path)
             except OSError as error:
                 return _transient(
                     engine=engine,
@@ -892,7 +822,11 @@ def inspect_runtime_layout(
                 preparation_id=preparation_id,
             )
     try:
-        managed_entries_valid = _managed_entries_valid(marker, layout)
+        managed_entries_valid = prepared_managed_entries_valid(
+            marker,
+            layout,
+            allow_missing_local_skill_targets=engine == "openclaw" and for_service_build,
+        )
     except PermissionError:
         managed_entries_valid = False
     except OSError as error:
@@ -922,6 +856,7 @@ def inspect_runtime_layout(
             else "pool_repo_downloaded"
         ): True,
         "pool_repo_readable": True,
+        # Valid under the requested probe policy, which can allow missing local targets.
         "managed_active_entries_valid": True,
     }
     if center_mount.status is CenterMountStatus.READY:

@@ -88,6 +88,14 @@ declarations remain no-ops. Set replacement tracks resolved prior supply and
 recorded Set-owned installations separately from historical raw membership keys,
 so cleanup cannot retire an unrelated Direct or unknown-source installation.
 
+Deferred manifests resolve current Direct Skill names from a fresh Skill-only
+snapshot, revoke them under one Bot/binding fence, and append the combined
+Skill/MCP release scope after commit. Collaborator audit rows share one insert
+and each actual revocation emits its source transition. Workspace clear uses
+one addressed device filesystem for its fresh listing and the deletes; known
+files go directly to the file-delete operation. Protected roots are excluded
+before any descendant is listed.
+
 An MCP entry carries a configuration action separately from its supply:
 Manifest treats an absent `config` and an explicit `{}` as clearing the
 saved Bot override. A nonempty object replaces it. Resolve validates the
@@ -195,6 +203,7 @@ consumed_by:
   - "di/modules/apply_engine_module, bot_management_module — binds ports, strategies, compilers and the run service"
   - "plugins/community/agentswarm — reads a bot's last apply"
 internal_dependencies:
+  - agentclaw.community.core.acli_clis.service
   - agentclaw.community.core.base
   - agentclaw.community.core.bot_management.engines.registry  # the runtime-engine routing policy the resources materialiser addresses workspaces through
   - agentclaw.community.core.bot_management.render_screen_service_protocol  # the render-screen service the bot_config render_screen handler converges a copy's screens through
@@ -204,6 +213,7 @@ internal_dependencies:
   - agentclaw.community.core.config_compose.protocols  # ManagedFilesReader + PlatformOwnershipReader, the compose seams the managed-files reader inherits
   - agentclaw.community.core.content_store
   - agentclaw.community.core.devices.services.device_context
+  - agentclaw.community.core.devices.services.device_filesystem
   - agentclaw.community.core.mcp
   - agentclaw.community.core.ports
   - agentclaw.community.core.repository

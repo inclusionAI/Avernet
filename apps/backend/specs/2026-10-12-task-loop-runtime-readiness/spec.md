@@ -5,7 +5,7 @@
 - 参与模块：Backend Task、Skill Center、Devices，BaaS/BCS 执行入口，Engine adapter、AICoding Relay、Teclaw
 - 本地代码：merge_to_dev，HEAD 275c4cb7524afd26f324cf12acc2e1a48d1ea0a9，包含用户已有未提交任务链路变更
 - 输入：Desktop/2026-10-12-default-skill-on-demand-loading-handoff.md
-- 约束：AGENTS.md、CONTEXT-MAP.md、CONTEXT.md、docs/arch/ 四份强制文档、Skill Center/AGENTS.md
+- 约束：AGENTS.md、CONTEXT-MAP.md、CONTEXT.md、docs/arch/ 四份强制文档、[Skill Center 边界](../../src/agentclaw/community/core/skill_center/README.md#context-boundary)
 - 关联决定：ADR 0002（Track Latest 不修改已发布 Artifact）、ADR 0015 event-driven-desktop-skill-recovery
 - 验证状态：本地只读源码核对；无运行时、线上、Corp DI、Relay 或 Teclaw 服务端验证
 
@@ -207,7 +207,7 @@ readiness 幂等不等于业务执行幂等。single Bot 的 message_id 已有�
 ## 11. 实施切片与责任
 
 1. Task+Skill+Engine 共同现场验证三个未重启测试 Bot，冻结 engine build、runtime kind、stage、绑定、内容版本、会话刷新与源挂载证据。确定 task-loop 的生产身份和协议要求。
-2. Skill 团队实现统一 readiness Service API、probe 分类、精确依赖读取、target-bound 投影；复用锁、reader、resolver、delivery。更新 Skill Center README/AGENTS 和 conformance tests。
+2. Skill 团队实现统一 readiness Service API、probe 分类、精确依赖读取、target-bound 投影；复用锁、reader、resolver、delivery。更新 Skill Center README 和 conformance tests。
 3. Runtime/BaaS/BCS/Relay/Teclaw 团队补实际启动准入：路由实例、会话 snapshot/readiness evidence、幂等与异步 apply receipt；先交付可验证路径，不虚构统一 reload endpoint。
 4. Task 团队按结构化依赖接入规划/搜推/单 Bot/群/BBS/Relay，修复拒绝被 fallback 绕过、启动前 RUNNING/SLA、readrive 无界重试问题。保持结果回收合同。
 5. 增加按环境/引擎/精确 Bot 的 validated rollout config，observe-only 先测，不视为保障已开启；小流量 enforce 后扩展。gate 关闭回旧行为只是回退机制，不再承诺 readiness。

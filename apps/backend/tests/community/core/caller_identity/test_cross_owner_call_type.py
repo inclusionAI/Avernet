@@ -68,9 +68,13 @@ def _assert_actor_and_address(world, resource, mode, owner="owner"):
         assert payload["entity_id"] == "entity"
     else:
         world.passport.query_agent_passport.assert_called_with("bot", owner)
-        payload = world.passport.update_passport.call_args.kwargs
-        assert payload["user_id"] == owner
-        cli = next(item for item in payload["resource_scope"]["cli_items"] if item["cli_code"] == "custom-cli")
+        write = world.passport.update_cli_identity_to_agent_principal.call_args
+        if mode is McpCallType.OWNER:
+            assert write.kwargs["user_id"] == owner
+        cli = next(
+            item for item in world.passport.query_agent_passport.return_value["clis"]
+            if item["cli_code"] == "custom-cli"
+        )
         assert cli["identity_mode"] == mode.value
 
 
@@ -159,7 +163,7 @@ async def test_admin_edit_sync_failure_compensates_under_target_entity_lock(cros
         cross_world.mcp_sync.sync_mcp_identity_to_agent_principal.return_value = {"success": False}
         error = CallerMcpSyncError
     else:
-        cross_world.passport.update_passport.side_effect = RuntimeError("synthetic-secret")
+        cross_world.passport.update_cli_identity_to_agent_principal.side_effect = RuntimeError("synthetic-secret")
         error = CallerCliSyncError
     with caplog.at_level(logging.INFO), pytest.raises(error):
         await _update(cross_world, resource, actor_id="admin", lock_epoch=epoch)
@@ -235,7 +239,7 @@ async def test_admin_cannot_edit_a_resource_not_in_target_bot(cross_world, resou
     from agentclaw.community.core.caller_identity.contracts import CallerCliNotFoundError, CallerMcpNotFoundError
 
     cross_world.service._mcp_provider.collect_bot_active_mcps.return_value = []
-    cross_world.passport.query_agent_passport.return_value = {"clis": [], "mcps": []}
+    cross_world.cli_capabilities.list_managed_cli_codes.return_value = set()
     error = CallerMcpNotFoundError if resource == "mcp" else CallerCliNotFoundError
     with pytest.raises(error):
         await _update(cross_world, resource, actor_id="admin")
@@ -244,10 +248,10 @@ async def test_admin_cannot_edit_a_resource_not_in_target_bot(cross_world, resou
 
 @pytest.mark.asyncio
 async def test_admin_cannot_edit_an_unsupported_cli_profile(cross_world):
-    from agentclaw.community.core.caller_identity.contracts import CallerIdentityReadOnlyError
+    from agentclaw.community.core.caller_identity.contracts import CallerCliNotFoundError
 
     cross_world.bot["active_engine"] = "unsupported-engine"
-    with pytest.raises(CallerIdentityReadOnlyError):
+    with pytest.raises(CallerCliNotFoundError):
         await _update(cross_world, "cli", actor_id="admin")
     cross_world.passport.query_agent_passport.assert_not_called()
     assert _persisted(cross_world) == ("caller", 0)

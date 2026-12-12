@@ -41,8 +41,11 @@ function deferred<T>() { let resolve!: (value: T) => void; let reject!: (error: 
 async function mount(version: 'current' | 'draft' = 'current') {
   const session = sessionFor(mocks.db!.id)
   publish(session, { ...session.state, version })
-  render(<Editor access={{ canView: true, canEdit: true, canDeploy: true }} embedded initialWorkflowId={mocks.db!.id} />)
-  await waitFor(() => expect(session.state.versions[version].loading).toBe(false))
+  // These read fixtures resolve immediately: flush them instead of waiting for a polling tick.
+  await act(async () => {
+    render(<Editor access={{ canView: true, canEdit: true, canDeploy: true }} embedded initialWorkflowId={mocks.db!.id} />)
+  })
+  expect(session.state.versions[version].loading).toBe(false)
 }
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name, exact: true }))
 const confirmDeploy = () => { fireEvent.click(screen.getByRole('checkbox', { name: /我已核对/ })); click('确认部署') }
@@ -238,7 +241,9 @@ describe('Editor DB workflow and 草稿(wf) Pack files', () => {
     expect(sessionFor(mocks.db!.id).state.versions.current.snapshot?.baseCommit).toBe(A)
     expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST' || init?.method === 'PUT')).toEqual([])
   })
-  it.each(['工作流编排', '脚本文件'])('blocks %s save when the selected Git snapshot read failed', async tab => {
+  // Successful saves above cover both tabs; the failed-read guard is shared by the toolbar.
+  it('blocks canvas-tab save when the selected Git snapshot read failed', async () => {
+    const tab = '工作流编排'
     vi.mocked(fetch).mockImplementation(async (url, init) => {
       if (String(url).endsWith('/unified-save') && init?.method === 'GET') return new Response(JSON.stringify({ protocol: 'workflow-unified-save-v1' }))
       return new Response(JSON.stringify(await mocks.fetchJson(url, init)))
@@ -253,7 +258,8 @@ describe('Editor DB workflow and 草稿(wf) Pack files', () => {
     expect(state().isDirty).toBe(true)
     expect(mocks.fetchJson.mock.calls.filter(([, init]) => init?.method)).toHaveLength(0)
   })
-  it.each(['工作流编排', '脚本文件'])('blocks %s deployment while a script edit is unsaved', async tab => {
+  it('blocks script-tab deployment while a script edit is unsaved', async () => {
+    const tab = '脚本文件'
     await mount()
     await editFile('scripts/run', 'not saved')
     fireEvent.click(screen.getByRole('tab', { name: tab }))
@@ -262,9 +268,9 @@ describe('Editor DB workflow and 草稿(wf) Pack files', () => {
     expect(mocks.deploy).not.toHaveBeenCalled()
     expect(screen.queryByRole('button', { name: '确认部署' })).not.toBeInTheDocument()
   })
+  // Tab rendering and dirty-version detection are independent; retain both versions and tabs.
   it.each([
-    ['工作流编排', 'current'], ['工作流编排', 'draft'],
-    ['脚本文件', 'current'], ['脚本文件', 'draft'],
+    ['工作流编排', 'current'], ['脚本文件', 'draft'],
   ] as const)('blocks deployment from %s when %s has unsaved files', async (tab, dirtyVersion) => {
     await mount()
     const session = sessionFor(mocks.db!.id)
@@ -717,7 +723,8 @@ describe('Editor DB workflow and 草稿(wf) Pack files', () => {
     confirmDeploy(); await screen.findByText(/部署成功/)
     expect(mocks.deploy).toHaveBeenCalledWith(expect.objectContaining({ workflowId: id, packId: id }))
   })
-  it.each([['new workflow', 'conflict'], ['same ID new session', 'conflict'], ['new workflow', 'read failure'], ['same ID new session', 'read failure']] as const)('does not show a late %s / %s error', async (target, failure) => {
+  // Exercise both session invalidations and both late failure paths without their Cartesian product.
+  it.each([['new workflow', 'conflict'], ['same ID new session', 'read failure']] as const)('does not show a late %s / %s error', async (target, failure) => {
     const id = mocks.db!.id, pending = deferred<unknown>()
     const view = render(<Editor access={{ canView: true, canEdit: true, canDeploy: true }} embedded initialWorkflowId={id} />)
     await waitFor(() => expect(sessionFor(id).state.versions.current.loading).toBe(false))

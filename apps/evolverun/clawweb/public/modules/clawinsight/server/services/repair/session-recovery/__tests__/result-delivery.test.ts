@@ -77,6 +77,8 @@ it("backs off for 1, 5 and 15 minutes, then stops after four attempts with the o
   expect(failures[0]).toMatchObject({ taskId, eventId: "case", stateVersion: result.result_version, attempt: 1,
     failureKind: "http", httpStatus: 404, upstreamCode: "MONITORING_RESULT_TARGET_NOT_FOUND", elapsedMs: expect.any(Number), retryAtMs: expect.any(Number) });
   expect(failures[3]).not.toHaveProperty("retryAtMs");
+  expect(logRepairEvent).toHaveBeenCalledWith("session-recovery", "session_recovery_reporting", "callback_exhausted",
+    expect.objectContaining({ taskId, stateVersion: result.result_version, attempt: 4, outcome: "failed" }));
   expect(agent.start).toHaveBeenCalledOnce();
 });
 it("stops retrying after success and records the successful attempt", async () => {
@@ -115,6 +117,8 @@ it("cancels backoff on shutdown and does not replay results after restart", asyn
   reporter.report.mockRejectedValue(new Error("offline"));
   await service.executionFailure(taskId, "failed"); await flush();
   await service.dispose();
+  expect(logRepairEvent).toHaveBeenCalledWith("session-recovery", "session_recovery_reporting", "callback_canceled",
+    expect.objectContaining({ taskId, attempt: 1, reason: "shutdown" }));
   service = worker();
   await service.maintenance(); await vi.advanceTimersByTimeAsync(86400000); await flush();
   expect(reporter.report).toHaveBeenCalledOnce();

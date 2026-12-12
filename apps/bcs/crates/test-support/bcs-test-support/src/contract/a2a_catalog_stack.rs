@@ -19,6 +19,7 @@ use bcs_config::resolve_env_str;
 use bcs_fuse_client::{BcsFuseConfig, FuseClient};
 use bcs_fusion::{CardChangeQueue, FuseCardSyncLifecycle};
 use bcs_service_api::port::{repo::a2a_bot::A2aBotRepoPort, a2a_card::A2aCardPort};
+use bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy;
 
 use crate::NoopGroupCoreService;
 use crate::contract::bot_registration_chain::RegistrationChain;
@@ -39,6 +40,17 @@ pub fn build_a2a_catalog_stack(
     credentials: Arc<MemoryProviderStore>,
     fetcher: Arc<dyn A2aCardPort>,
 ) -> A2aCatalogStack {
+    build_a2a_catalog_stack_with_bcs_interfaces(chain, credentials, fetcher, Arc::default())
+}
+
+/// The same stack with BCS interfaces added to Cards, as bootstrap injects
+/// one policy instance into both the registration and Card cores.
+pub fn build_a2a_catalog_stack_with_bcs_interfaces(
+    chain: &RegistrationChain,
+    credentials: Arc<MemoryProviderStore>,
+    fetcher: Arc<dyn A2aCardPort>,
+    bcs_interfaces: Arc<BcsInterfacePolicy>,
+) -> A2aCatalogStack {
     let queue = Arc::new(CardChangeQueue::default());
     let providers = Arc::new(
         ProviderCore::new(
@@ -54,11 +66,13 @@ pub fn build_a2a_catalog_stack(
     );
     let core = Arc::new(
         A2aBotCore::new(cards.clone(), chain.provider_repo.clone())
-            .with_catalog_changes(Some(queue.clone())),
+            .with_catalog_changes(Some(queue.clone()))
+            .with_bcs_interfaces(bcs_interfaces.clone()),
     );
     let registration = Arc::new(
         A2aProviderRegistrationCore::new(providers.clone(), chain.provider_repo.clone())
-            .with_catalog_changes(Some(queue.clone())),
+            .with_catalog_changes(Some(queue.clone()))
+            .with_bcs_interfaces(bcs_interfaces),
     );
     let management = Arc::new(
         A2aBotManagement::new(providers, core, fetcher)

@@ -1,0 +1,138 @@
+"""Minimal skill handoffs and strictly validated per-stage plan decisions."""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from agentclaw.community.core.task.domain.json_extract import extract_json
+
+from ..errors import ContextCollabValidationError as Invalid
+from ..l4_context_primitives.product_status import AdjustTypeEnum as A
+from ..l4_context_primitives.product_values import text
+from .feedback_shutdown import require_shutdown_request
+from .multi_rollout_contracts import AdjustmentProposal, StageAdjustment, StagePatch
+from .rollout_contracts import RuntimeSnapshot
+
+SCHEMA = "todo-replan@1"
+Action = Literal["DO_NOTHING", "OPTIMIZE", "RE_DO", "SHUTDOWN"]
+ACTION_PRIORITY = (A.DO_NOTHING, A.RE_DO, A.OPTIMIZE, A.SHUTDOWN)
+
+
+class _StageDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    stage: str
+    action: Action
+    adjustment: str
+
+
+class _ReplanDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    schema_version: Literal["todo-replan@1"]
+    action: Action
+    reason: str
+    adjustment: str
+    stages: list[_StageDecision]
+
+
+def render_replanning_request(snapshot: RuntimeSnapshot, feedback: str) -> str:
+    """Render the first planner handoff without embedding runtime history."""
+    return (
+        "用户针对当前任务有如下互动反馈，请决策并回复用户：\n"
+        f"任务信息：collet_id={snapshot.collet.id}，任务描述={snapshot.collet.content}\n"
+        f"用户互动信息: {feedback}"
+    )
+
+
+def parse_replanning_result(
+    run: dict, snapshot: RuntimeSnapshot, *, feedback: str
+) -> AdjustmentProposal:
+    """Validate the whole decision before promoting any Bot output to plan edits."""
+    if type(run) is not dict:
+        raise Invalid("replanning Bot returned an invalid run result")
+    if run.get("status") and str(run["status"]).upper() != "COMPLETED":
+        raise Invalid("replanning Bot run did not complete successfully")
+    result = run.get("result")
+    content = result.get("content") if isinstance(result, dict) else result
+    try:
+        decision = _ReplanDecision.model_validate(extract_json(content))
+    except (TypeError, ValueError, ValidationError):
+        raise Invalid(
+            "replanning Bot did not return a valid todo-replan@1 decision"
+        ) from None
+    text(decision.reason, maximum=8192)
+    action = A(decision.action)
+    _validate_adjustment(action, decision.adjustment)
+    by_name = {
+        item.stage: StageAdjustment(item.stage, A(item.action), item.adjustment)
+        for item in decision.stages
+    }
+    if len(by_name) != len(decision.stages) or set(by_name) != {
+        spec.name for spec in snapshot.specs
+    }:
+        raise Invalid(
+            "replanning decision must cover every existing stage exactly once"
+        )
+    stages = tuple(by_name[spec.name] for spec in snapshot.specs)
+    require_shutdown_request(action, stages, feedback=feedback)
+    validate_stage_adjustments(snapshot, action, stages)
+    conclusion = {
+        A.DO_NOTHING: "无需调整，保持当前方案。",
+        A.OPTIMIZE: "需要调整，将优化现有方案。",
+        A.RE_DO: "需要调整，将重新执行。",
+        A.SHUTDOWN: "停止任务。",
+    }[action]
+    plan = " ".join(decision.adjustment.split()) or "保持当前方案。"
+    reason = " ".join(decision.reason.split())
+    message = (
+        "我已经收到你的互动反馈，针对当前任务，作出如下决策:\n"
+        f"结论：{conclusion}\n方案：{plan}\n原因：{reason}"
+    )
+    text(message, maximum=8192)
+    # SHUTDOWN dominates the entire frozen workflow: never submit its lower-
+    # priority suggestions as executable edits or start a successor.
+    patches, rerun = (), ()
+    if action in {A.OPTIMIZE, A.RE_DO}:
+        patches = tuple(
+            StagePatch(stage.stage, stage.adjustment)
+            for stage in stages
+            if stage.type is A.OPTIMIZE
+        )
+        rerun = tuple(
+            stage.stage for stage in stages if stage.type in {A.OPTIMIZE, A.RE_DO}
+        )
+    return AdjustmentProposal(action, message, patches, rerun, stage_adjustments=stages)
+
+
+def _validate_adjustment(action: A, instruction: str) -> None:
+    text(instruction, empty=action is A.DO_NOTHING, maximum=8192)
+    if action is A.DO_NOTHING and instruction:
+        raise Invalid("a DO_NOTHING decision must have an empty adjustment")
+
+
+def validate_stage_adjustments(
+    snapshot: RuntimeSnapshot, action: A, stages: tuple[StageAdjustment, ...]
+) -> None:
+    """Validate complete four-way intent before committing runtime side effects."""
+    if type(stages) is not tuple or any(
+        type(stage) is not StageAdjustment
+        or type(stage.stage) is not str
+        or type(stage.type) is not A
+        for stage in stages
+    ):
+        raise Invalid("immutable typed stage adjustments required")
+    names = [stage.stage for stage in stages]
+    if len(set(names)) != len(names) or set(names) != {
+        spec.name for spec in snapshot.specs
+    }:
+        raise Invalid(
+            "replanning decision must cover every existing stage exactly once"
+        )
+    for stage in stages:
+        _validate_adjustment(stage.type, stage.adjustment)
+    expected = next(
+        a for a in reversed(ACTION_PRIORITY) if any(s.type is a for s in stages)
+    )
+    if action is not expected:
+        raise Invalid("overall and per-stage replanning actions disagree")

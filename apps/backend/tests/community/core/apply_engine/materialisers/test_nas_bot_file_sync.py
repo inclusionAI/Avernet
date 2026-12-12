@@ -186,6 +186,60 @@ def test_a_sync_builds_the_rsync_argv_at_the_engine_root(tmp_path):
     assert argv[-1].endswith("/.openclaw/")
 
 
+def test_a_sync_excludes_bcs_dir_copy_only(tmp_path):
+    """``.bcs/`` (BCS session/token registration) is instance-bound: cloning it
+    onto a fresh bot would alias the source's BCS identity. The copy port drops
+    it as an un-anchored exclude — the engine-root ``.bcs/`` and any nested one
+    both match. This exclude is copy-only: it lives in the port, not on the
+    shared ``EngineBuildPlan.rsync_excludes`` publish reads, so publish keeps
+    its current behaviour."""
+    seen = []
+    port = _port(tmp_path, _recording_runner(seen))
+    storage_id_dir = tmp_path / "dev_staff_owner_openclaw_src_1"
+    (storage_id_dir / ".openclaw").mkdir(parents=True)
+
+    _ok(port, excludes=())
+
+    (argv,) = seen
+    assert "--exclude=.bcs/" in argv
+    # Un-anchored (no leading ``/``) so it matches ``.bcs/`` at the engine root,
+    # not only deeper — same shape as the build-plan ``.git/`` / ``memory/`` rules.
+    assert "--exclude=/.bcs/" not in argv
+
+
+def test_the_bcs_dir_at_engine_root_is_actually_excluded_in_copy(tmp_path):
+    """Real-rsync regression: a ``.bcs/`` directory at the openclaw engine root
+    (where the BCS runtime writes ``session.json``) must not reach the target
+    bot. Replays only the port's exclude rules + ``--delete-excluded`` against a
+    real source tree; the BSD rsync on CI runners does not understand the GNU
+    ``--no-devices`` / ``--chown`` flags, so they are stripped here."""
+    src_root = tmp_path / "src" / ".openclaw"
+    (src_root / "workspace").mkdir(parents=True)
+    (src_root / "workspace" / "keep.pdf").write_bytes(b"keep")
+    (src_root / ".bcs").mkdir()
+    (src_root / ".bcs" / "session.json").write_bytes(b"instance-bound")
+    dst_root = tmp_path / "dst" / ".openclaw"
+    dst_root.mkdir(parents=True)
+
+    seen = []
+    port = _port(tmp_path, _recording_runner(seen))
+    _ok(port, excludes=())
+
+    (argv,) = seen
+    rsync_argv = [
+        "rsync", "-a", "--delete", "--delete-excluded",
+        "--exclude=.bcs/",
+        f"{src_root}/", f"{dst_root}/",
+    ]
+    cp = subprocess.run(rsync_argv, capture_output=True, text=True)
+    assert cp.returncode == 0, cp.stderr
+
+    # The sibling keep-file is copied…
+    assert (dst_root / "workspace" / "keep.pdf").read_bytes() == b"keep"
+    # …but the instance-bound ``.bcs/`` dir is gone.
+    assert not (dst_root / ".bcs").exists()
+
+
 def test_a_sync_with_no_caller_excludes_omits_the_anchored_excludes(tmp_path):
     seen = []
     port = _port(tmp_path, _recording_runner(seen))

@@ -11,7 +11,7 @@
 //! ```text
 //! key:   bcn:v1:c01:main:s0042:disp:s0042.7f3a9c.b21e.n2.a1
 //! value: {"spec": {"schema_version": 1, "did": "s0042.7f3a9c.b21e.n2.a1",
-//!                  "capabilities": {"subscribe": true, ...}, ...},
+//!                  "agent": "agent-analyst", "downstream_context": "s0042.7f3a9c:0", ...},
 //!         "control": {"cancel": null, "pending_input": [{"seq": 1, ...}]},
 //!         "execution": {"holder": {"instance": {"node": "conn-03",
 //!                       "incarnation": "1794370950"}, "epoch": 1},
@@ -41,7 +41,6 @@
 use bcs_dist_model::{
     DispatchControlState, DispatchExecution, DispatchSpec, DispatchView, InputSeq,
 };
-use bcs_dist_store::codec::SCHEMA_VERSION;
 use bcs_service_api::port::repo::distributed::common::StoreError;
 use bcs_store_api::json::JsonMutation;
 use bcs_store_api::{Version, Versioned};
@@ -79,7 +78,7 @@ pub struct DispatchDoc {
     /// creates an empty one when it is missing.
     pub has_connector: bool,
     /// The store version of this read. Holder writes go to `version + 1`
-    /// (same epoch band); a claim jumps to the next band.
+    /// (same band); a takeover jumps to the next band.
     pub version: Version,
 }
 
@@ -106,7 +105,7 @@ pub fn decode(stored: Versioned<Value>) -> Result<DispatchDoc, StoreError> {
         .and_then(Value::as_u64)
         .and_then(|v| u32::try_from(v).ok())
         .ok_or_else(|| invalid("disp_schema_version"))?;
-    if format != SCHEMA_VERSION {
+    if format != bcs_dist_model::DISPATCH_SCHEMA_VERSION {
         return Err(StoreError::UnsupportedFormat { format });
     }
     let doc: Stored = serde_json::from_value(stored.value).map_err(|_| invalid("disp_decode"))?;
@@ -187,17 +186,17 @@ pub fn connector_write(
 }
 
 /// Builds the merge patch of a claim: `execution.holder` only (plus
-/// `phase: claimed` on the first claim, and an empty `connector` object when
+/// the initial phase (`claimed` or `sending`), and an empty `connector` object when
 /// the document has none yet).
 ///
 /// A higher-generation claim may race intervening writes: never send a snapshot.
-/// The claim is written at `epoch x 10^9`, a version higher than any write of
+/// The takeover is written at `epoch x 10^9`, a version higher than any write of
 /// the former holder, so it does not require the version it read; a full copy
 /// of the read document could overwrite a Worker or former-holder write made
 /// in between. Phase, remote task and watermarks therefore stay as stored.
 pub fn claim_write(
     holder: &bcs_dist_model::Holder,
-    first_claim: bool,
+    initial_phase: Option<bcs_dist_model::DispatchPhase>,
     create_connector: bool,
 ) -> Result<JsonMutation, StoreError> {
     let mut execution = serde_json::Map::new();
@@ -205,8 +204,8 @@ pub fn claim_write(
         "holder".into(),
         serde_json::to_value(holder).map_err(|_| invalid("disp_encode"))?,
     );
-    if first_claim {
-        execution.insert("phase".into(), Value::String("claimed".into()));
+    if let Some(phase) = initial_phase {
+        execution.insert("phase".into(), serde_json::to_value(phase).map_err(|_| invalid("disp_encode"))?);
     }
     let mut patch = serde_json::Map::new();
     patch.insert("execution".into(), Value::Object(execution));

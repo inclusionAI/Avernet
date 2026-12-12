@@ -2,6 +2,16 @@ RequestId:
   type: string
   minLength: 1
 
+TraceId:
+  type: string
+  minLength: 1
+  description: >-
+    Server trace identifier, present when the request has a reportable trace.
+    Deployments with SOFA tracing report the SOFA trace ID. Otherwise, a
+    sampled OpenTelemetry server trace may supply the value.
+  examples:
+    - "4bf92f3577b34da6a3ce929d0e0e4736"
+
 Error:
   type: object
   additionalProperties: false
@@ -30,6 +40,7 @@ ErrorEnvelope:
       type: string
     data:
       $ref: "#/Error"
+    traceId: {$ref: '#/TraceId'}
     request_id:
       $ref: "#/RequestId"
 
@@ -78,14 +89,6 @@ ActingBotIdQuery:
     type: string
     minLength: 1
 
-BotUuidPath:
-  name: bot_uuid
-  in: path
-  required: true
-  schema:
-    type: string
-    minLength: 1
-
 BotIdPath:
   name: bot_id
   in: path
@@ -112,14 +115,6 @@ SessionIdPath:
 
 ActorIdPath:
   name: actor_id
-  in: path
-  required: true
-  schema:
-    type: string
-    minLength: 1
-
-FriendBotUuidPath:
-  name: friend_bot_uuid
   in: path
   required: true
   schema:

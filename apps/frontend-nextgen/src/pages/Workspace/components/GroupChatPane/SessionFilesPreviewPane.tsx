@@ -1,5 +1,5 @@
 import { SafeHtml } from '@/components/Common/RichContent';
-import { Badge, Button } from '@/components/ui';
+import { Badge, Button, IconButton } from '@/components/ui';
 import type { SessionFilePreviewState } from '@/pages/Workspace/hooks/useSessionFilePreview';
 import { formatFileSize } from '@/services/workspace/sessionFileUtils';
 import { ArrowLeft, Download, FileText, FolderOpen, Reply, Share2 } from 'lucide-react';
@@ -187,40 +187,44 @@ export function PreviewPane({
                 </Button>
               ) : null}
               <div className="ml-auto flex shrink-0 items-center gap-2">
+                {/* 行操作同款 IconButton（2026-12-04 验收）：原 secondary 文字按钮与外侧
+                    资源列表的悬停行操作视觉不一致，统一为 ghost 小图标 + Tooltip。 */}
                 {onReference ? (
-                  <Button
+                  <IconButton
+                    label="引用"
+                    icon={<Reply className="h-3.5 w-3.5" aria-hidden />}
                     size="sm"
-                    variant="secondary"
-                    leftIcon={<Reply className="h-3.5 w-3.5" aria-hidden />}
                     onClick={() => void onReference()}
-                  >
-                    引用
-                  </Button>
+                    className="h-5 w-5 text-muted-foreground hover:text-foreground"
+                  />
                 ) : null}
                 {onShare ? (
-                  <Button
+                  <IconButton
+                    label="分享"
+                    icon={<Share2 className="h-3.5 w-3.5" aria-hidden />}
                     size="sm"
-                    variant="secondary"
-                    leftIcon={<Share2 className="h-3.5 w-3.5" aria-hidden />}
                     onClick={() => void onShare()}
-                  >
-                    分享
-                  </Button>
+                    className="h-5 w-5 text-muted-foreground hover:text-foreground"
+                  />
                 ) : null}
-                <Button
+                <IconButton
+                  label="下载"
+                  icon={<Download className="h-3.5 w-3.5" aria-hidden />}
                   size="sm"
-                  variant="secondary"
-                  leftIcon={<Download className="h-3.5 w-3.5" aria-hidden />}
                   onClick={onDownload}
-                >
-                  下载
-                </Button>
+                  className="h-5 w-5 text-muted-foreground hover:text-foreground"
+                />
               </div>
             </div>
             <div className="flex min-w-0 items-center gap-2">
               <h3 className="m-0 truncate text-sm font-semibold text-foreground">{file.name}</h3>
               {preview.kind !== 'other' && (
-                <Badge tone={KIND_META[preview.kind].tone}>{KIND_META[preview.kind].label}</Badge>
+                /* shrink-0 + nowrap（2026-12-04 验收修复）：badge 缺省可压缩，默认副屏宽度下
+                   「文本」等两字标签会被挤成逐字换行撑高，破坏 meta 行单行展示——锁自然宽度，
+                   溢出收敛由文件名 truncate 承担（与右侧大小文本 shrink-0 同口径）。 */
+                <Badge tone={KIND_META[preview.kind].tone} className="shrink-0 whitespace-nowrap">
+                  {KIND_META[preview.kind].label}
+                </Badge>
               )}
               <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatFileSize(file.size)}</span>
             </div>

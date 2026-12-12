@@ -53,7 +53,19 @@
 
 - Versioned `/openapi/v1/collaboration/**` and `/api/v1/collaboration/**` HTTP delivery
   boundaries.
+- [Message delivery queries, cancellation and resolution](src/v1/openapi/routes/message_deliveries.rs)
+  return raw success JSON and traced v1 error envelopes. Bootstrap injects
+  `MessageFlowService` and the existing group-chat Bot-token/Human caller resolver.
+  These routes share v1 tracing but are not behind the generic Principal/invite-code gate;
+  Session and message access checks remain in the application service. The
+  [V1 delivery operations](../../../service-api/bcs-service-api/src/application/v1/message_delivery.rs)
+  separate the public application error from its log-only reason; the adapter
+  serializes only the public error and logs the reason with the request ID.
 - Request/response DTO translation and the common response envelope.
+- Request-scoped `traceId` on standard V1 JSON envelopes. The host's HTTP
+  tracing layer supplies the server ID before authentication. The separately
+  mounted session-token and native Human browser routers share the same
+  envelope behavior, including early browser-context and authentication errors.
 - The ten-operation Event Subscription and Delivery management surface,
   including write-only Webhook credentials, cursor pagination, optimistic
   revisions, synchronous test, DLQ replay, and audited skip adaptation.
@@ -83,6 +95,7 @@
 
 - `service-api/*`
 - HTTP and serialization utility crates
+- `bcs-network-tracing` for the resolved HTTP server trace ID extension
 
 ## Forbidden dependencies
 
@@ -161,13 +174,13 @@ the existing strict-session snapshot, and `/openapi/v1/auth/user` forwards it
 without another credential-chain run or database query. Sources constructed
 with `pin` keep a null avatar unless they explicitly supply one.
 
-## Compatibility current-user selection
+## Current-user selection
 
-Bootstrap may inject `ApiState.auth_user_verifier` for the legacy-configured
-OAuth facade when `[api.auth]` is absent. Only `GET /openapi/v1/auth/user`
-uses it; protected V1 routes retain `principal_verifier`. The adapter selects
-one verifier before authentication, never retries another source on failure.
-Explicit chains do not install this override.
+`GET /openapi/v1/auth/user` uses the single unified V1 verifier built from the
+explicit `[api.auth]` chain, exactly like the protected V1 routes. There is no
+separate compatibility verifier and no `ApiState.auth_user_verifier` field.
+The legacy native router (`/collaboration/user/**`) keeps its own independent
+legacy chain and is never switched to this V1 verifier.
 
 ## Invite-code issuance
 
@@ -186,3 +199,26 @@ Card fields) are retained after credential redaction, not reconstructed from
 normalized application commands. Invalid JSON is explicitly omitted; successful
 requests emit no payload. The existing response envelope and admission behavior
 are unchanged. See `docs/observability/request-operation-logging.md` in BCS.
+
+
+## Provider-admin directed relationship routes
+
+GET/PUT `/api/v1/collaboration/edges/directed/{from_bot_id}/{to_bot_id}` and POST
+its `/revoke` action use the injected `DirectedEdgeService`. These bodyless
+Provider-admin routes do not require a Gateway Principal or Human invite code;
+they authenticate through the application, never through anonymous fallback.
+They share the strict Bearer parser with Bot-self routes: scheme matching is
+case-insensitive, token bytes are preserved, and ambiguous headers are rejected.
+Path extraction failures use the same V1 JSON error envelope as application errors.
+Environment is server-owned. GET exposes only effectiveness, PUT/revoke expose
+status/outcome, and no response exposes database IDs. The adapter consumes the
+existing `HttpServerTraceId` selected by shared ingress; it never generates a
+replacement. Without that extension the response omits traceId, while request_id
+remains available. A missing service fails closed (500); the SQL
+bootstrap mounts the real service, while legacy memory-only assembly does not
+pretend to support an atomic SQL relationship store.
+
+Relationship request/trace snapshots are scoped using the independent
+`bcs-edge-log-context` crate, not fields in directed application/Core commands.
+The existing friend-connections route scopes verified caller attribution after
+principal verification. Removed friendship routes are not restored.

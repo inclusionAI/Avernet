@@ -9,7 +9,7 @@
 # scoping validates the same deployment name when Relay rows are written/read.
 app_name: "agentclaw"
 enable_sidecar: true
-workers: 6
+workers: 4
 
 # Sidecar配置
 sidecar_config:

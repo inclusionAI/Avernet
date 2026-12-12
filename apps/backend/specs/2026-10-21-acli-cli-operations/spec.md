@@ -142,8 +142,10 @@ Then:
   becomes `interrupted`, and its process group is killed if still alive.
 - Uninstall lists once to find the tool by name or command (acli
   uninstalls by name, and a market name may be recorded under its command),
-  then uninstalls it. acli's exit status is trusted: there is no second list
-  to confirm, and so no "ran but could not be confirmed" outcome.
+  then uninstalls it. The operation trusts acli's exit status without
+  listing again to verify removal. The OpenClaw Adapter publishes the
+  snapshot when a Draft mount is available, including for an already
+  absent tool.
 
 ## Backend contract
 
@@ -180,7 +182,10 @@ remove and cancel need the owner and the edit lock.
 - Handler:
   - **add**: grant `cli_code` if not granted (read back) → find or submit
     the engine install (below) → `Reschedule(2 s)` until it ends.
-  - **remove**: the same with the uninstall. No revoke (D9).
+  - **remove**: submit through standard `POST /uninstall`. For managed
+    delivery, check the tool list for the exact market name before
+    submitting. If it is absent, complete without submitting, including
+    on retry. No revoke (D9).
   - **Find or submit.** The handler reads the task's `ac_acli_operation`
     row. With an `engine_operation_id`, it polls
     `GET /operations/{engine_operation_id}`. Without one, it submits with
@@ -275,3 +280,9 @@ Against `REL20261021`:
    tasks, async flag,
    operation status by id and live list, list from the engine, on both APIs.
 3. Docs: API docs (EN/ZH), acli spec/plan, teclaw engine contract page.
+
+[PR #4874](https://github.com/inclusionAI/Avernet/pull/4874) keeps the six
+standard ACLI routes. Local verification covered managed delivery, transport
+and architecture contracts, the Adapter route set, and snapshot recovery.
+The restore round trip passed with the Bootloader script committed on the
+local OCB feature branch. OCB deployment and live runtimes were not tested.

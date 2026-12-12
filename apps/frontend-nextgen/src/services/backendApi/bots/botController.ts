@@ -153,6 +153,9 @@ export const BOT_ENDPOINTS = {
   upgradeService: (bot_id: string) => `/openapi/v1/bots/${bot_id}/lifecycle/upgrade`,
   lifecycle: (bot_id: string) => `/openapi/v1/bots/${bot_id}/lifecycle`,
   local: (bot_id: string) => `/openapi/v1/bots/${bot_id}/local`,
+  /** 导出一个 Bot 的配置清单；只读，不创建任何东西。 */
+  exportManifest: (bot_id: string) =>
+    `/openapi/v1/bots/${encodeURIComponent(bot_id)}/config-manifest/export`,
   restartLocal: (bot_id: string) => `/openapi/v1/bots/${bot_id}/local/restart`,
   space: (bot_id: string) => `/openapi/v1/bots/${bot_id}/space`,
   authStatus: (bot_id: string) => `/openapi/v1/bots/${bot_id}/auth-status`,
@@ -371,5 +374,30 @@ export function updateBotExt(bot_id: string, body: BackendUnknownRecord) {
       operation: 'agent-coding-after-create',
       target: 'legacy-agentclaw',
     },
+  );
+}
+
+/** `POST /openapi/v1/bots/{bot_id}/config-manifest/export` 响应体。 */
+export interface BotManifestExportDto {
+  bot_id: string;
+  document: string;
+  /** 文档未包含的内容，逐项说明 —— 文档本身按构造就缺这些段。 */
+  warnings: string[];
+}
+
+/**
+ * 导出一个 Bot 的配置清单（只读）。
+ *
+ * 不作为模板保存，也不创建任何东西：调用方拿到文档后自行决定用途。用作
+ * Agent 依据时，网关会在提交那一刻再导出一次并快照到运行上。
+ */
+export function exportBotManifest(
+  botId: string,
+  params?: BackendUnknownRecord,
+  signal?: AbortSignal,
+) {
+  return backendRequest<BackendApiEnvelope<BotManifestExportDto>>(
+    BOT_ENDPOINTS.exportManifest(botId),
+    { method: 'POST', params: userScopedParams(params), data: {}, signal },
   );
 }

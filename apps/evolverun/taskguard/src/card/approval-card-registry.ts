@@ -43,6 +43,8 @@ export type ApprovalCardRecord = {
   createdAt: number;
   /** Timestamp when the approval was resolved (undefined while pending) */
   resolvedAt?: number;
+  /** Trusted runtime card ID, when this tracked card is the card-web delivery card */
+  approvalCardId?: number;
   /** Current status */
   status: ApprovalCardStatus;
 };

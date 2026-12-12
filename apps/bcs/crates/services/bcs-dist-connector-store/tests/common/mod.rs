@@ -12,10 +12,8 @@
 use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_dist_store::inbox::Clock;
-use bcs_dist_connector_store::membership::PendingMembership;
 use bcs_dist_connector_store::{DispatchBoardConfig, StoreDispatchQueue};
 use bcs_dist_store::command::{CommandStreams, DID_FIELD};
-use bcs_dist_store::error::need_contract;
 use bcs_dist_store::layout::KeyLayout;
 use bcs_dist_store::version;
 use bcs_service_api::port::repo::distributed::common::{
@@ -24,7 +22,8 @@ use bcs_service_api::port::repo::distributed::common::{
 };
 use bcs_service_api::port::repo::distributed::dispatch::*;
 use bcs_service_api::port::repo::distributed::ownership::{
-    Liveness, MembershipLease, MembershipPort, Renewal, RuntimeRole,
+    ClaimShard, HandoffOutcome, HandoffRequest, LeaseClaim, Liveness, MembershipLease, MembershipPort, Renewal,
+    RuntimeRole, ShardClaim, ShardHandoff, ShardLeasePort, ShardRecord,
 };
 use std::sync::Arc;
 use bcs_store_api::json::*;
@@ -54,6 +53,7 @@ pub struct Recorder {
     fail_get: Mutex<Option<usize>>,
     before_mutate: Mutex<Option<(String, WriteCondition, JsonMutation)>>,
     deny: Mutex<Option<StoreCapability>>,
+    missing_group_on_read: std::sync::atomic::AtomicBool,
 }
 
 impl Recorder {
@@ -62,6 +62,9 @@ impl Recorder {
             model,
             ..Self::default()
         }
+    }
+    pub fn lose_group_on_next_read(&self) {
+        self.missing_group_on_read.store(true, std::sync::atomic::Ordering::SeqCst);
     }
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
@@ -319,6 +322,7 @@ impl StreamStorePlugin for Recorder {
         run!(self.write("stream.trim", key), self.model.trim(key, policy).await)
     }
     async fn create_group(&self, key: &str, group: &str, start: GroupStart) -> StoreResult<GroupCreateOutcome> {
+        self.read("stream.create_group", key);
         self.model.create_group(key, group, start).await
     }
     async fn read_group(
@@ -329,6 +333,9 @@ impl StreamStorePlugin for Recorder {
         options: ReadOptions,
     ) -> StoreResult<Vec<StreamEntry>> {
         self.read("stream.read_group", key);
+        if self.missing_group_on_read.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            return Err(StoreError::GroupMissing);
+        }
         self.model.read_group(key, group, consumer, options).await
     }
     async fn ack(&self, key: &str, group: &str, ids: &[StreamId]) -> StoreResult<u64> {
@@ -386,23 +393,11 @@ pub fn dispatch_spec(did: &Did) -> DispatchSpec {
         sid: Sid("s0042.7f3a9c".into()),
         tid: Tid("s0042.7f3a9c.b21e".into()),
         did: did.clone(),
-        node: NodeId("n2".into()),
+        source: CorrelationKey("n2".into()),
         attempt: 1,
-        target: AgentBinding {
-            agent: AgentId("agent-analyst".into()),
-            binding_version: BindingVersion("3".into()),
-            credential_ref: CredentialRef("cred://agent-analyst/v3".into()),
-        },
+        agent: AgentId("agent-analyst".into()),
         pool: pool(),
-        capabilities: DownstreamCapabilities {
-            idempotent_start: false,
-            idempotent_input: false,
-            query_by_request: false,
-            query_by_task: true,
-            subscribe: true,
-            resume_events: false,
-            cancel: true,
-        },
+        downstream_context: None,
         request: Payload::Inline(serde_json::json!({"parts": [{"text": "compare"}]})),
         deadline: TimestampMillis(NOW + 300_000),
     }
@@ -494,11 +489,21 @@ pub fn queue_with(
     membership: Arc<dyn MembershipPort>,
     config: DispatchBoardConfig,
 ) -> StoreDispatchQueue {
+    queue_owned(store, membership, Arc::new(MemoryOwners::default()), config)
+}
+
+pub fn queue_owned(
+    store: &Arc<Recorder>,
+    membership: Arc<dyn MembershipPort>,
+    partitions: Arc<dyn ShardLeasePort>,
+    config: DispatchBoardConfig,
+) -> StoreDispatchQueue {
     StoreDispatchQueue::new(
         store.clone(),
         store.clone(),
         store.clone(),
         membership,
+        partitions,
         layout(),
         Arc::new(FixedClock(NOW)),
         config,
@@ -506,9 +511,14 @@ pub fn queue_with(
     .unwrap()
 }
 
-/// A queue with the pending membership stub, as it runs today.
+/// A queue whose membership cannot prove any holder dead (`Unknown`).
 pub fn queue(store: &Arc<Recorder>) -> StoreDispatchQueue {
-    queue_with(store, Arc::new(PendingMembership), config(1))
+    queue_with(store, Arc::new(FixedLiveness(Liveness::Unknown)), config(1))
+}
+
+/// Answer of a test Worker method no test calls.
+fn unused() -> PortError {
+    PortError::NotApplied { code: "not_used_in_tests".into() }
 }
 
 pub fn claim_request(me: &Instance) -> DispatchClaimRequest {
@@ -516,6 +526,7 @@ pub fn claim_request(me: &Instance) -> DispatchClaimRequest {
         did: did(),
         me: me.clone(),
         request_id: RequestId("claim-1".into()),
+        partition: None,
     }
 }
 
@@ -533,6 +544,7 @@ pub fn outcome_name(outcome: &ClaimOutcome) -> &'static str {
         ClaimOutcome::HeldByOther(_) => "held_by_other",
         ClaimOutcome::Ended => "ended",
         ClaimOutcome::NotFound => "not_found",
+        ClaimOutcome::NotOwner => "not_owner",
     }
 }
 
@@ -542,14 +554,15 @@ pub async fn stored(store: &Recorder) -> (Value, u64) {
     (doc.value, doc.version.0)
 }
 
-pub async fn held_members(store: &Recorder, me: &Instance) -> Vec<String> {
+/// The dispatch ids listed in the fixture dispatch's partition.
+pub async fn held_members(store: &Recorder) -> Vec<String> {
     let range = ZSetRange {
         min: Bound::Unbounded,
         max: Bound::Unbounded,
         after: None,
         limit: NonZeroU32::new(100).unwrap(),
     };
-    ZSetStorePlugin::range(&store.model, &layout().held(me).unwrap(), &range)
+    ZSetStorePlugin::range(&store.model, &layout().partition_held(&pool(), 0).unwrap(), &range)
         .await
         .unwrap()
         .into_iter()
@@ -677,6 +690,7 @@ impl WorkerFixture {
 fn source() -> EffectSource {
     let sid = Sid("s0042.7f3a9c".into());
     EffectSource {
+        control_revision: None,
         commit: CommitReceipt {
             sid: sid.clone(),
             owner: ShardOwner { instance: instance("worker-07"), epoch: WorkerEpoch(13) },
@@ -723,12 +737,127 @@ impl DispatchControlPort for WorkerFixture {
         Ok(())
     }
     async fn get(&self, _: &Did) -> Result<Option<DispatchRecord>, PortError> {
-        Err(need_contract())
+        Err(unused())
     }
     async fn scan_due(&self, _: ShardId, _: TimestampMillis, _: PageRequest) -> Result<Page<Did>, PortError> {
-        Err(need_contract())
+        Err(unused())
     }
     async fn reschedule(&self, _: &Did, _: Revision, _: TimestampMillis) -> Result<RecheckOutcome, PortError> {
-        Err(need_contract())
+        Err(unused())
+    }
+}
+
+/// Partition owner records in memory, with the transitions of
+/// `ShardLeasePort` but no liveness checks: a claim needs the expected epoch,
+/// a handoff the exact source claim and no open handoff. Shared by clones.
+#[derive(Default, Clone)]
+pub struct MemoryOwners {
+    pub records: Arc<Mutex<BTreeMap<u32, ShardRecord>>>,
+}
+
+impl MemoryOwners {
+    /// Makes `owner` the owner of `partition` at `epoch`; returns the proof.
+    pub fn set(&self, partition: u32, owner: &Instance, epoch: u64) -> ShardClaim {
+        let claim = ShardClaim {
+            shard: ShardId(partition),
+            owner: ShardOwner {
+                instance: owner.clone(),
+                epoch: WorkerEpoch(epoch),
+            },
+        };
+        self.records.lock().unwrap().insert(
+            partition,
+            ShardRecord {
+                claim: claim.clone(),
+                handoff: None,
+            },
+        );
+        claim
+    }
+    pub fn owner(&self, partition: u32) -> Option<Instance> {
+        self.records.lock().unwrap().get(&partition).map(|r| r.claim.owner.instance.clone())
+    }
+}
+
+#[async_trait]
+impl ShardLeasePort for MemoryOwners {
+    async fn claim(&self, request: ClaimShard) -> Result<LeaseClaim, PortError> {
+        let mut records = self.records.lock().unwrap();
+        let current = records.get(&request.shard.0).map(|r| r.claim.owner.epoch);
+        if current != request.expected_epoch {
+            return Ok(LeaseClaim::Conflict);
+        }
+        let claim = ShardClaim {
+            shard: request.shard,
+            owner: ShardOwner {
+                instance: request.me,
+                epoch: WorkerEpoch(current.map_or(1, |e| e.0 + 1)),
+            },
+        };
+        records.insert(
+            request.shard.0,
+            ShardRecord {
+                claim: claim.clone(),
+                handoff: None,
+            },
+        );
+        Ok(LeaseClaim::Claimed(claim))
+    }
+    async fn current(&self, shard: ShardId) -> Result<Option<ShardRecord>, PortError> {
+        Ok(self.records.lock().unwrap().get(&shard.0).cloned())
+    }
+    async fn handoff(&self, request: HandoffRequest) -> Result<HandoffOutcome, PortError> {
+        let mut records = self.records.lock().unwrap();
+        let Some(record) = records.get(&request.from.shard.0).cloned() else {
+            return Ok(HandoffOutcome::Fenced);
+        };
+        if record.handoff.as_ref().is_some_and(|h| h.request_id == request.request_id) {
+            return Ok(HandoffOutcome::Accepted(record));
+        }
+        if record.claim != request.from {
+            return Ok(HandoffOutcome::Fenced);
+        }
+        if record.handoff.is_some() {
+            return Ok(HandoffOutcome::Rejected);
+        }
+        let next = ShardRecord {
+            claim: ShardClaim {
+                shard: request.from.shard,
+                owner: ShardOwner {
+                    instance: request.target.clone(),
+                    epoch: WorkerEpoch(request.from.owner.epoch.0 + 1),
+                },
+            },
+            handoff: Some(ShardHandoff {
+                request_id: request.request_id.clone(),
+                from: request.from.clone(),
+                deadline: TimestampMillis(0),
+                source_done: false,
+            }),
+        };
+        records.insert(request.from.shard.0, next.clone());
+        Ok(HandoffOutcome::Accepted(next))
+    }
+    async fn source_done(&self, target: &ShardClaim, id: &RequestId) -> Result<bool, PortError> {
+        let mut records = self.records.lock().unwrap();
+        match records.get_mut(&target.shard.0) {
+            Some(r) if r.claim == *target && r.handoff.as_ref().is_some_and(|h| h.request_id == *id) => {
+                if let Some(h) = r.handoff.as_mut() {
+                    h.source_done = true;
+                }
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+    async fn clear_handoff(&self, target: &ShardClaim, id: &RequestId) -> Result<bool, PortError> {
+        let mut records = self.records.lock().unwrap();
+        match records.get_mut(&target.shard.0) {
+            Some(r) if r.claim == *target && r.handoff.as_ref().is_some_and(|h| h.request_id == *id) => {
+                r.handoff = None;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
     }
 }

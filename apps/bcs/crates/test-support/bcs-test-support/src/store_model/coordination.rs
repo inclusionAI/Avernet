@@ -79,6 +79,7 @@ impl LeaseStorePlugin for Model {
         value: &[u8],
         ttl: Duration,
     ) -> StoreResult<LeaseRegistration> {
+        self.probe_call("w","coordination.register_lease",key);
         let mut state = self.state.lock().unwrap();
         let now = self.time();
         collect_lease(&mut state, key, now);
@@ -104,6 +105,7 @@ impl LeaseStorePlugin for Model {
         })
     }
     async fn read_lease(&self, key: &str) -> StoreResult<LeaseState> {
+        self.probe_call("r","coordination.read_lease",key);
         let mut state = self.state.lock().unwrap();
         let now = self.time();
         collect_lease(&mut state, key, now);
@@ -129,6 +131,7 @@ impl LeaseStorePlugin for Model {
         value: &[u8],
         ttl: Option<Duration>,
     ) -> StoreResult<LeaseWrite> {
+        self.probe_call("w","coordination.update_lease",key);
         let mut state = self.state.lock().unwrap();
         let now = self.time();
         collect_lease(&mut state, key, now);
@@ -157,6 +160,7 @@ impl LeaseStorePlugin for Model {
         self.finish(LeaseWrite::Applied(record.snapshot(now)))
     }
     async fn retire_lease(&self, key: &str) -> StoreResult<()> {
+        self.probe_call("w","coordination.retire_lease",key);
         let mut state = self.state.lock().unwrap();
         let now = self.time();
         collect_lease(&mut state, key, now);

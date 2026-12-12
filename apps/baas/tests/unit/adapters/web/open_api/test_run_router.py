@@ -194,8 +194,8 @@ class TestRunChat:
         assert exc.value.detail["code"] == 60001
 
     @pytest.mark.asyncio
-    async def test_bot_not_available_returns_503(self):
-        """BotNotAvailableError → 503."""
+    async def test_bot_not_available_returns_4xx(self):
+        """BotNotAvailableError → 409."""
         api_key = _make_api_key_record()
         ctx = _make_context()
         req = _make_run_request()
@@ -213,7 +213,7 @@ class TestRunChat:
                 bot_runner=mock_runner,
             )
 
-        assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert exc.value.status_code == status.HTTP_409_CONFLICT
         assert exc.value.detail["code"] == 60001
 
     @pytest.mark.asyncio

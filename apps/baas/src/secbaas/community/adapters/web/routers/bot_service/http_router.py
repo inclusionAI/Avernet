@@ -98,7 +98,7 @@ async def invoke_http_in_bot(
 
     Raises:
         HTTPException 404: Bot not found or no devices found
-        HTTPException 503: No active devices available
+        HTTPException 404: No active devices available
         HTTPException 500: Internal error or PaaS error
     """
     method = request.method
@@ -170,7 +170,7 @@ async def invoke_http_in_bot(
     except NoActiveDevicesError as e:
         logger.warning(f"No active devices for bot: {bot_uuid}")
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "error": "NO_ACTIVE_DEVICES",
                 "message": str(e),

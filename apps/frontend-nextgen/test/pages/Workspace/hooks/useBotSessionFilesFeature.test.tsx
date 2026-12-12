@@ -2,24 +2,28 @@
 import { useBotSessionFiles } from '@/pages/Workspace/hooks/useBotSessionFiles';
 import { useBotSessionFilesFeature } from '@/pages/Workspace/hooks/useBotSessionFilesFeature';
 import { useBotSessionFileUpload } from '@/pages/Workspace/hooks/useBotSessionFileUpload';
+import { useBotSessionBotResources } from '@/pages/Workspace/hooks/useBotSessionBotResources';
 import { useBotSessionFilePreview } from '@/pages/Workspace/hooks/useBotSessionFilePreview';
 import { useBotSkills } from '@/pages/Workspace/hooks/useBotSkills';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
 import { beforeEach, expect, it, jest } from '@jest/globals';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { toast } from 'sonner';
 
 // 资源面板跳转入口引入 history：jsdom 下真实 @umijs/max 会拉起 esbuild 触发
 // Buffer invariant 失败，按项目既有惯例用轻量桩替换（见 appRuntime.test.ts 等）。
 jest.mock('@umijs/max', () => ({ history: { push: () => undefined, replace: () => undefined } }));
 jest.mock('@/pages/Workspace/hooks/useBotSessionFiles');
 jest.mock('@/pages/Workspace/hooks/useBotSessionFileUpload');
+jest.mock('@/pages/Workspace/hooks/useBotSessionBotResources');
 jest.mock('@/pages/Workspace/hooks/useBotSkills');
 jest.mock('sonner');
 jest.mock('@/pages/Workspace/hooks/useBotSessionFilePreview');
 
 const mockedUseBotSessionFiles = useBotSessionFiles as jest.Mock;
 const mockedUseBotSessionFileUpload = useBotSessionFileUpload as jest.Mock;
+const mockedUseBotSessionBotResources = useBotSessionBotResources as jest.Mock;
 const mockedUseBotSkills = useBotSkills as jest.Mock;
 
 const bot: ChatBotView = {
@@ -41,6 +45,21 @@ const session: BotChatSessionView = {
 
 beforeEach(() => {
   jest.mocked(useBotSessionFilePreview).mockReturnValue({ kind: 'other', status: 'unsupported', contentUrl: null, text: null, truncated: false, errorMessage: null });
+  // 「Bot 资源目录」Tab 数据源默认空目录：tabEnabled 判定（hidden:false）走真实路径，
+  // 各用例只关心自己注入的形状；具体引用用例用 mockReturnValueOnce 覆盖。
+  mockedUseBotSessionBotResources.mockReturnValue({
+    resources: [],
+    loadingPaths: [] as string[],
+    loadedPaths: [''],
+    errors: {} as Record<string, string>,
+    rootReady: true,
+    hidden: false,
+    loadDirectory: jest.fn().mockResolvedValue(undefined),
+    retry: jest.fn().mockResolvedValue(undefined),
+    preview: jest.fn().mockResolvedValue({ kind: 'text' as const, content: '# hi', contentType: 'text/markdown' }),
+    download: jest.fn().mockResolvedValue(undefined),
+    copyPath: jest.fn().mockResolvedValue(undefined),
+  });
   mockedUseBotSessionFiles.mockReturnValue({
     readyFiles: [],
     isLoadingList: false,
@@ -162,6 +181,47 @@ it('对话资源面板点击外部收起，入口再次点击不会先关闭又�
   expect(drawer).toHaveStyle({ width: '380px' });
   fireEvent.pointerDown(screen.getByText('聊天消息'));
   expect(drawer).toHaveStyle({ width: '0px' });
+});
+
+it('资源目录文件「引用」：路径文本直插输入框收件位并收抽屉提示（替代 复制→关面板→粘贴）', () => {
+  // mockReturnValue 而非 Once：开抽屉/切 Tab 触发多次重渲染，Once 会在第二次调用后
+  // 回落到 beforeEach 的空目录默认值，目录树渲染成「工作区为空」。
+  mockedUseBotSessionBotResources.mockReturnValue({
+    resources: [{ path: 'AGENTS.md', parentPath: '', name: 'AGENTS.md', type: 'file' }],
+    loadingPaths: [] as string[],
+    loadedPaths: [''],
+    errors: {} as Record<string, string>,
+    rootReady: true,
+    hidden: false,
+    loadDirectory: jest.fn().mockResolvedValue(undefined),
+    retry: jest.fn().mockResolvedValue(undefined),
+    preview: jest.fn().mockResolvedValue({ kind: 'text' as const, content: '# hi', contentType: 'text/markdown' }),
+    download: jest.fn().mockResolvedValue(undefined),
+    copyPath: jest.fn().mockResolvedValue(undefined),
+  });
+  const sender = { insert: jest.fn(), focus: jest.fn() };
+  function Fixture() {
+    const feature = useBotSessionFilesFeature(bot, session, 'human_900003', jest.fn());
+    // senderRef 对外是只读 RefObject（React.RefObject.current readonly）：运行时本就可写，测试注入桩需脱掉只读外壳。
+    (feature.senderRef as { current: typeof sender | null }).current = sender;
+    return (
+      <>
+        <button type="button" onClick={() => feature.openFileDrawer()}>资源入口</button>
+        {feature.featureNode}
+      </>
+    );
+  }
+  render(<Fixture />);
+  fireEvent.click(screen.getByText('资源入口'));
+  fireEvent.click(screen.getByRole('tab', { name: 'Bot 资源目录' }));
+  fireEvent.click(screen.getByRole('button', { name: '引用AGENTS.md' }));
+  // 路径文本入收件位（无 resource_id 不转 chip）、焦点回输入框
+  expect(sender.insert).toHaveBeenCalledWith('AGENTS.md', 'end');
+  expect(sender.focus).toHaveBeenCalled();
+  expect(toast.success).toHaveBeenCalledWith('已引用「AGENTS.md」');
+  // 抽屉收起（内联副屏宽度表达）
+  const drawer = screen.getByLabelText('资源管理面板');
+  expect(drawer).toHaveClass('opacity-0', 'pointer-events-none');
 });
 
 it.each([

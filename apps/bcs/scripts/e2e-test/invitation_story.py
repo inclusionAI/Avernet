@@ -11,11 +11,16 @@ import argparse
 import http.client
 import json
 import os
+import sys
 import time
 import urllib.parse
 import uuid
+from pathlib import Path
 
-from group_session_ws_probe import _gateway_principal_token
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from group_session_ws_probe import _gateway_principal_token  # noqa: E402
+from local_principal_env import resolve_local_signing_key  # noqa: E402
 
 
 PREFIX = "/openapi/v1/collaboration"
@@ -28,10 +33,7 @@ def segment(value: str) -> str:
 class Story:
     def __init__(self, base_url: str) -> None:
         self.base = urllib.parse.urlsplit(base_url.rstrip("/"))
-        self.signing_key = os.environ.get(
-            "AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE",
-            "avernet-dev-signing-key-NOT-FOR-PROD",
-        )
+        self.signing_key = resolve_local_signing_key(os.environ)
         suffix = uuid.uuid4().hex
         self.manager = "invitemanager" + suffix
         self.viewer = "inviteviewer" + suffix

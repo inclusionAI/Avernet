@@ -34,7 +34,8 @@
       "target_bot",
       "message",
       "response_mode?",
-      "timeout_s?"
+      "timeout_s?",
+      "session_id?"
     ],
     "bcs_task_status": [
       "task_refs"

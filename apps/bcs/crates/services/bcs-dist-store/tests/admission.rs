@@ -38,7 +38,6 @@ fn producer(store: &Arc<Recorder>) -> StoreInboxProducer {
         store.clone(),
         store.clone(),
         store.clone(),
-        store.clone(),
         KeyLayout::new("c01", "main").unwrap(),
         Arc::new(FixedClock(NOW)),
         InboxProducerConfig::new(BackendId("tbase".into())),
@@ -124,7 +123,7 @@ async fn writes_happen_in_the_fixed_order_without_a_journal_root() {
     .await
     .unwrap();
     assert_eq!(active.len(), 1);
-    assert_eq!(active[0].member, SID);
+    assert_eq!(serde_json::from_str::<(String, u64)>(&active[0].member).unwrap(), (SID.into(), 1));
     assert_eq!(active[0].score, NOW as f64);
     let admission_key = KeyLayout::new("c01", "main")
         .unwrap()
@@ -154,7 +153,8 @@ async fn same_input_twice_is_one_success() {
     };
     assert_eq!(second, AdmitOutcome::Duplicate(receipt));
     assert!(store.calls().len() <= 6);
-    assert!(store.calls().iter().all(|c| c.starts_with("document.read")));
+    assert!(store.calls().iter().all(|c| c.starts_with("document.read")),
+        "a confirmed publication must not be recreated on Duplicate");
     assert_eq!(inbox_len(&store).await, 1);
 }
 
@@ -227,7 +227,7 @@ async fn repeated_creation_preserves_the_first_spec_and_task() {
     let mut retry = new_task_request("adm-2", "again");
     // Rebuilding a request from newer configuration cannot change a frozen
     // session, nor reset the task under the same identity.
-    retry.create_session.as_mut().unwrap().workflow.revision = "4".into();
+    retry.create_session.as_mut().unwrap().mode_envelope.revision = "4".into();
     assert!(matches!(
         p.admit(retry).await.unwrap(),
         AdmitOutcome::Accepted(_)
@@ -292,7 +292,6 @@ fn admission_requires_document_cas() {
         store.clone(),
         store.clone(),
         store.clone(),
-        store.clone(),
         KeyLayout::new("c01", "main").unwrap(),
         Arc::new(FixedClock(NOW)),
         InboxProducerConfig::new(BackendId("tbase".into())),
@@ -336,27 +335,12 @@ async fn ids_that_disagree_are_rejected_before_any_read() {
 }
 
 #[tokio::test]
-async fn a_missing_capability_stops_construction() {
-    let mut model = Model::default();
-    model.ordinary_disabled = true;
-    let store = Arc::new(Recorder::with_model(model));
-    let built = StoreInboxProducer::new(
-        Arc::new(
-            bcs_dist_store::budget::SharedScanBudget::new(
-                bcs_dist_store::budget::ScanBudgetConfig::default(),
-            )
-            .unwrap(),
-        ),
-        Arc::new(bcs_dist_projection::OutputProjectionService),
-        store.clone(),
-        store.clone(),
-        store.clone(),
-        store.clone(),
-        KeyLayout::new("c01", "main").unwrap(),
-        Arc::new(FixedClock(NOW)),
-        InboxProducerConfig::new(BackendId("tbase".into())),
-    );
-    assert!(matches!(built, Err(StoreError::NotApplied { ref code }) if code.contains("Kv")));
+async fn oversized_input_is_rejected_before_provider_io() {
+    let store = Arc::new(Recorder::default());
+    let request = new_task_request("large-input", &"x".repeat(64 * 1024));
+    let outcome = producer(&store).admit(request).await;
+    assert!(matches!(outcome, Err(StoreError::Invalid { ref code }) if code == "input_byte_budget"));
+    assert!(store.calls().is_empty());
 }
 
 #[tokio::test]
@@ -525,16 +509,16 @@ async fn an_existing_task_of_another_scope_is_a_conflict() {
 
 #[tokio::test]
 async fn documents_of_an_unsupported_version_are_never_written() {
-    for which in ["spec", "task"] {
+    for (which, format) in [("spec", 2), ("task", 2)] {
         let store = Arc::new(Recorder::default());
         let mut request = new_task_request("adm-9c41e7", "hello");
         match which {
-            "spec" => request.create_session.as_mut().unwrap().schema_version = 2,
-            _ => request.create_task.as_mut().unwrap().schema_version = 2,
+            "spec" => request.create_session.as_mut().unwrap().schema_version = format,
+            _ => request.create_task.as_mut().unwrap().schema_version = format,
         }
         assert_eq!(
             producer(&store).admit(request).await,
-            Err(StoreError::UnsupportedFormat { format: 2 }),
+            Err(StoreError::UnsupportedFormat { format }),
             "{which}"
         );
         assert!(store.calls().is_empty(), "{which}: nothing read or written");

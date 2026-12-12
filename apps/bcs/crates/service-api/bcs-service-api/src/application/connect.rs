@@ -91,7 +91,7 @@ pub trait ConnectService: Send + Sync {
     /// Caller withdraws a pending request.
     async fn cancel(&self, request_id: &str) -> ServiceResult<()>;
 
-    /// Fetch a request by id for delivery-layer authorization checks.
+    /// Fetch a Connect request by ID for delivery-layer authorization checks. Other request kinds are not found.
     async fn get_request(&self, request_id: &str) -> ServiceResult<PermissionRequest>;
 
     /// Unfriend: revoke friend edge(s) only (human→bot 1 / bot↔bot 2). Other edges untouched.
@@ -121,7 +121,7 @@ pub trait ConnectService: Send + Sync {
         self.revoke_friend(first, second, request_auth).await
     }
 
-    /// Friend list (any direction, default-profile edge), enriched.
+    /// Friend list (reciprocal Bot edges or a directed Human→Bot edge), enriched.
     async fn list_friends(&self, actor: &str) -> ServiceResult<Vec<FriendListEntry>>;
 
     /// Bounded friend list with the same directional semantics as list_friends.
@@ -143,7 +143,7 @@ pub trait ConnectService: Send + Sync {
     }
 
     /// Owner inbox / sent list (`GET /friends/requests`). Paginated.
-    /// Generated reverse Connect mirrors are excluded before totals and pagination.
+    /// Other request kinds and generated reverse Connect mirrors are excluded before totals and pagination.
     async fn list_requests(
         &self,
         actor: &str,

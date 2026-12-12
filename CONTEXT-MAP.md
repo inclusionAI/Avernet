@@ -17,6 +17,7 @@ Read only the sources relevant to the boundary being changed.
 | Area | Read before changing it |
 | --- | --- |
 | Backend | [Backend guide](apps/backend/README.md), its domain index and diagnostic routes; read the affected domain boundary before its task-specific spec. |
+| Backend tests | [Test guide](apps/backend/tests/README.md) for suite boundaries, placement and CI; [E2E Feature Map](apps/backend/tests/e2e/FEATURE-MAP.md) for public black-box coverage. |
 | Backend MCP configuration | [`apps/backend/src/agentclaw/community/core/mcp/CONTEXT.md`](apps/backend/src/agentclaw/community/core/mcp/CONTEXT.md), [ADR 0015](docs/adr/0015-merge-user-and-bot-mcp-headers-per-key.md), and [ADR 0016](docs/adr/0016-mcp-url-and-explicit-headers-are-independent.md) |
 | Backend apply engine, Bot Config Manifest and Bot Genome | [`core/apply_engine/README.md`](apps/backend/src/agentclaw/community/core/apply_engine/README.md) (the engine and its typed desired state), [`core/bot_config_manifest/README.md`](apps/backend/src/agentclaw/community/core/bot_config_manifest/README.md) and [`core/bot_genome/README.md`](apps/backend/src/agentclaw/community/core/bot_genome/README.md) (the two compilers; the genome also subscribes to its applies' ends to settle promotions, RSI-04), [ADR 0019](docs/adr/0019-bot-genome-is-the-unit-of-evolution.md), [ADR 0020](docs/adr/0020-promotion-is-platform-owned.md), and [ADR 0022](docs/adr/0022-apply-engine-desired-state-and-observed-drift.md) |
 | BaaS | [BaaS guide](apps/baas/README.md), its flow and diagnostic navigation, and the affected contract |
@@ -27,6 +28,7 @@ Read only the sources relevant to the boundary being changed.
 | Gateway | [Gateway guide](apps/gateway/README.md) — teamclawgw community edition, open-source gateway skeleton (DI/SPI plugin pattern). |
 | Proxy | [Proxy guide](apps/proxy/README.md) — sandboxproxy-community, standalone reverse proxy delegating client traffic to Aliyun ACK pods. |
 | Frontend nextgen | [Nextgen README](apps/frontend-nextgen/README.md) and [CLAUDE.md](apps/frontend-nextgen/CLAUDE.md) — open-core export from TeamClaw; boundary rules in root `CLAUDE.md`. |
+| Evolution RSI control plane | [Offline runs](apps/backend/src/agentclaw/community/core/evolution_runs/README.md), [pre-release CI and smoke](docs/specs/2026-12-03-evolution-backend-control/preflight.md), [Bot binding drafts](apps/backend/src/agentclaw/community/core/evolution_bindings/README.md), [Backend release catalog](apps/backend/src/agentclaw/community/core/evolution_catalog/README.md), [Evolution guide](apps/evolution/README.md), [shared Genome contracts](packages/genome-contracts/README.md), [ADR 0029](docs/adr/0029-backend-control-isolated-evolution-execution.md); [Backend release gates](docs/specs/2026-12-03-evolution-backend-control/spec.md). |
 | Evolverun / AgentEvolve | [Evolverun README](apps/evolverun/README.md) and [Agent evolve doc](docs/agent-evolve.md) — historical `clawweb-*` names retained in paths; `apps/evolverun` has no `AGENTS.md` yet. |
 
 Add a module-level `CONTEXT.md` only when that module has stable vocabulary

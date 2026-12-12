@@ -144,6 +144,7 @@ def _reader(
 _EXPECTED_FLUSH = {
     "bot_id": "bot-1",
     "owner_id": "entity-1",
+    "staff_id": "owner",
     "env": "pre",
     "engine_type": "openclaw",
     "default_engine_types": ("openclaw",),
@@ -232,6 +233,7 @@ def test_member_skill_ids_reads_the_set_membership_without_materializing():
     assert repository.member_reads == [{
         "bot_id": "bot-1",
         "owner_id": "entity-1",
+        "staff_id": "owner",
         "engine_type": "openclaw",
         "default_engine_types": ("openclaw",),
     }]

@@ -17,6 +17,7 @@ CurrentUserPath:
               properties:
                 code: {type: integer, const: 20000}
                 message: {type: string}
+                traceId: {$ref: '../shared.yaml#/TraceId'}
                 request_id: {$ref: '../shared.yaml#/RequestId'}
                 data:
                   type: object

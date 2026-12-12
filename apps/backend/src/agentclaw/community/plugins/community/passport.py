@@ -18,6 +18,7 @@ from typing import Any, Optional
 
 from injector import inject
 
+from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.passport import (
     CliItem,
@@ -49,6 +50,7 @@ class SelfIssuedPassportPlugin(PassportPlugin):
         # with no repository; without it an inheriting Bot cannot be told
         # apart from an ordinary one.
         self._bots = bots
+        self._cli_scopes: dict[tuple[str, str, str], list[CliItem]] = {}
 
     def _subject_id(self, bot_id: str, owner_workno: str) -> str:
         """The id whose passport this Bot presents.
@@ -92,6 +94,16 @@ class SelfIssuedPassportPlugin(PassportPlugin):
         mcp_items: list[McpScopeItem],
     ) -> None:
         self._validate_mcp_identity_items(mcp_items)
+
+    def update_cli_identity_to_agent_principal(
+        self,
+        *,
+        bot_id: str,
+        user_id: str,
+        cli_items: list[CliItem],
+    ) -> None:
+        _, normalized = unpack_resource_scope({"cli_items": cli_items, "cli_only": True})
+        self._cli_scopes[get_current_avernet_tenant(), bot_id, user_id] = normalized
 
     def apply_first_agent_passport(
         self,
@@ -189,8 +201,7 @@ class SelfIssuedPassportPlugin(PassportPlugin):
         )
 
     def destroy_passport(self, bot_id: str, owner_workno: str) -> None:
-        # Nothing to revoke — credentials are derived, not stored externally.
-        return None
+        self._cli_scopes.pop((get_current_avernet_tenant(), bot_id, owner_workno), None)
 
     def query_auth_status(
         self,
@@ -230,7 +241,9 @@ class SelfIssuedPassportPlugin(PassportPlugin):
             "status": "ISSUED",
             "access_mode": None,
             "mcps": [],
-            "clis": [],
+            "clis": [
+                dict(item) for item in self._cli_scopes.get((get_current_avernet_tenant(), bot_id, owner_workno), ())
+            ],
         }
 
     def query_passport_clis(

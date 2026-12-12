@@ -6,6 +6,7 @@ Start with [Session Deletion](session-deletion.md). Use these existing contracts
 - [Channel chat session membership and creation](../channel-group-sessions.md)
 - [Public authentication contract](../../api-contracts/v1/authentication/contract.md)
 - [Gateway principal contract](../../api-contracts/v1/gateway-principal/contract.md)
+- [Distributed Inbox writes and replay](../../crates/services/bcs-dist-store/src/inbox/README.md#explicit-inbox-ids)
 
 For cross-app flows start at the [repository flow index](../../../../docs/flows/README.md). Add app-local flow pages here only when existing documents do not cover the needed boundary.
 
@@ -16,3 +17,4 @@ Record trigger, participants, state ownership, failure branches and evidence. Ke
 For the wider inventory of existing app documentation and domain context, see the [existing knowledge catalog](../agents/existing-knowledge.md). Check each entry's status and target version.
 
 - [Request-scoped caller execution](../caller-execution.md): credential delivery and deployment-owned request header policy.
+- [Coordination task assignment identity](../native-task-caller.md#coordination-tool-result-assignment): ordinary Owner Worker versus protected Caller Worker delivery.

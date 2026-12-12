@@ -3,7 +3,6 @@ import type { IdentityReachability, IdentityStatus } from '@/domain/collaboratio
 import { resolveOpenApiUserId } from '@/domain/userIdentity';
 import { listBotMetadata, type BotMetadataDto } from '@/services/backendApi/bots/botController';
 import {
-  createBotFriendRequest,
   listBotCandidates,
   listMyBots,
   queryCollaborationBots,
@@ -323,19 +322,6 @@ export const collaborationCandidateService = {
       return {
         ok: false,
         error: toDomainError('COLLABORATION_DISCOVERY_LOAD_FAILED', '加载 Bot 广场失败，请稍后重试。'),
-      };
-    }
-  },
-
-  /** 发送好友申请：POST /openapi/v1/collaboration/bots/{actorId}/friend-requests。 */
-  async sendFriendRequest(actorId: string, toBotUuid: string): Promise<DomainResult<null>> {
-    try {
-      await createBotFriendRequest(actorId, { to_bot_uuid: toBotUuid });
-      return { ok: true, data: null };
-    } catch {
-      return {
-        ok: false,
-        error: toDomainError('FRIEND_REQUEST_FAILED', '发送好友申请失败，请稍后重试。'),
       };
     }
   },

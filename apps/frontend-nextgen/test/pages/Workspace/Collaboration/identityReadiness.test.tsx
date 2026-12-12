@@ -28,8 +28,10 @@ it('bounds missing-Human hydration and provides explicit refresh/return recovery
   expect(screen.getByText('无法打开指定协作区')).toBeInTheDocument();
   expect(screen.queryByText('工作区内容')).not.toBeInTheDocument();
   expect(window.location.search).toContain('current=human_missing');
-  expect(screen.getByRole('button', { name: '刷新页面' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '刷新页面' }).closest('[data-collaboration-workspace]')).not.toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '返回协作区' }));
   page.rerender(<CollaborationPage />);
-  expect(screen.getByText('工作区内容')).toBeInTheDocument();
+  expect(screen.getByText('工作区内容').closest('[data-collaboration-workspace]')).not.toBeNull();
+  page.unmount();
+  expect(document.querySelector('[data-collaboration-workspace]')).toBeNull();
 });

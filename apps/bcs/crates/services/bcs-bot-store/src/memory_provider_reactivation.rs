@@ -117,6 +117,7 @@ impl MemoryBotRepo {
         let now = super::unix_millis();
         let stored = super::profile::StoredBotProfile {
             record: PersistedCapabilities {
+                registration_env: Some(env.clone()),
                 bot_id: bot_id.clone(),
                 name: capabilities.name.clone(),
                 summary: capabilities.summary.clone(),

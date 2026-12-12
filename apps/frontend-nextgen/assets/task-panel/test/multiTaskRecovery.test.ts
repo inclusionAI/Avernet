@@ -34,6 +34,18 @@ describe('conversation multi-task recovery', () => {
     expect(vi.mocked(h.present).mock.calls.map(([value]) => value.params.taskId)).toContain('old');
     c.dispose();
   });
+  it('fetches only the associated task records after by_session discovery', async () => {
+    const h = makeHost();
+    h.transport.requestJson = vi.fn(async path => ({ data: { items: path.includes('by_session')
+      ? [{ task_id: 'old' }, { task_id: 'new' }]
+      : [{ task_id: 'new' }, { task_id: 'old' }] } }));
+    const c = createTaskPanelController(h);
+    await c.enterConversation({ sessionId: 's1', kind: 'bot' });
+    const paths = vi.mocked(h.transport.requestJson).mock.calls.map(([path]) => path);
+    expect(paths.some(path => path.endsWith('/list?user_id=viewer&task_ids=old%2Cnew'))).toBe(true);
+    c.dispose();
+  });
+
   it('orders tabs by creation time independently of update order and default focus', async () => {
     const h = makeHost();
     h.transport.requestJson = vi.fn(async path => ({ data: { items: path.includes('by_session')

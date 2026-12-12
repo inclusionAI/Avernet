@@ -46,7 +46,7 @@ fn fixture() -> Fixture {
     ));
     let registry = Arc::new(BotCore::with_repo(bot_repo.clone()));
     let authority = bcs_test_support::lazy_authority_chain().hook;
-    let service = Bot::new(registry.clone() as Arc<dyn BotRegistryCoreService>)
+    let service = Bot::new(registry.clone() as Arc<dyn BotRegistryCoreService>, Arc::new(bcs_test_support::NoopEdgeGrantRepo))
         .with_bot_authority(authority.clone());
     Fixture {
         registry,
@@ -172,7 +172,8 @@ async fn failing_authority_read_is_internal_never_a_deny() {
     let fixture = fixture();
     fixture.register_bot("bot-1", "protected").await;
     let failing = Bot::new(
-        fixture.registry.clone() as Arc<dyn BotRegistryCoreService>
+        fixture.registry.clone() as Arc<dyn BotRegistryCoreService>,
+        Arc::new(bcs_test_support::NoopEdgeGrantRepo),
     )
     .with_bot_authority(bcs_test_support::failing_authority_hook());
 

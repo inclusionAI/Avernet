@@ -74,7 +74,7 @@ async def proxy_oss(
         )
     except SessionFileTransferProxyUnavailableError as e:
         raise HTTPException(
-            status_code=503,
+            status_code=502,
             detail={
                 "error_code": e.error_code,
                 "message": str(e),

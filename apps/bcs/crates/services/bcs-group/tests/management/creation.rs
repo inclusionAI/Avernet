@@ -213,7 +213,7 @@ async fn create_group_maps_participant_roles_and_reachability() {
         .with_bot("driver", "Driver", "public", None)
         .with_bot("friend", "Friend", "protected", None)
         .with_bot("stranger", "Stranger", "protected", None)
-        .with_friendship("driver", "friend");
+        .with_friendship("driver", "friend").await;
     let service = fixture.service_with_limits(5, 10, 10);
 
     let detail = service
@@ -257,7 +257,7 @@ async fn create_group_allows_private_friend_participant() {
     let fixture = Fixture::new()
         .with_bot("driver", "Driver", "public", None)
         .with_bot("private-friend", "Private Friend", "private", None)
-        .with_friendship("driver", "private-friend");
+        .with_friendship("driver", "private-friend").await;
     let service = fixture.service_with_limits(5, 10, 10);
 
     let detail = service
@@ -286,7 +286,7 @@ async fn create_group_writes_subscription_edge_for_public_participants_only() {
         .with_bot("driver", "Driver", "public", None)
         .with_bot("public-helper", "Public Helper", "public", None)
         .with_bot("protected-helper", "Protected Helper", "protected", None)
-        .with_friendship("driver", "protected-helper");
+        .with_friendship("driver", "protected-helper").await;
     let service = fixture.service_with_limits(5, 10, 10);
 
     service

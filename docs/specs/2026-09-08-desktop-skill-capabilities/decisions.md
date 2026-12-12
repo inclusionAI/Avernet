@@ -190,7 +190,7 @@ Task outcome/监控使用稳定原因分类，如 `DEVICE_OFFLINE_WAITING_FOR_RE
 
 ### R20. 文档落点与ADR边界
 
-更新正式Spec D8/D9/Testing、本文决策账本、统一验收Issue #2105，并在实现PR同步Skill Center AGENTS/README的已实现行为。当前不新建ADR：这是既有Desktop Recovery合同的现场修订，Spec与决策账本已经是权威记录；避免产生第三份重复事实源。
+更新正式Spec D8/D9/Testing、本文决策账本、统一验收Issue #2105，并在实现PR同步Skill Center README 和当时的维护说明的已实现行为。当前不新建ADR：这是既有Desktop Recovery合同的现场修订，Spec与决策账本已经是权威记录；避免产生第三份重复事实源。
 
 ### R21. 一个Avernet修复PR，OCB只做集成gitlink
 

@@ -363,6 +363,20 @@ _避免使用_: 版本序号、展示版本、latest
 
 **English:** An immutable string used by Skill Center or Skill Repo to address a published version, such as `1.0.0`. It connects through External Skill Mapping to an OCB Skill Version; it neither orders OCB versions nor serves as their identity. Avoid: Version Ordinal, displayed version, latest.
 
+## Managed CLI capabilities
+
+**CLI 标识（CLI Code）**:
+平台对受管市场 CLI 工具使用的稳定规范标识，取裸包名。带前缀的外部目录编码和容器内可执行命令名（`command`）各有独立含义。
+_避免使用_: 目录编码、命令名
+
+**English:** The stable, canonical identity of a managed market CLI on the platform, expressed as its bare package name. Prefixed external catalog codes and runtime command names have separate meanings. Avoid: catalog code, command name.
+
+**CLI Passport 授权（CLI Passport Grant）**:
+授予 Bot 调用某个 CLI 后端能力的权限记录。授权与该 CLI 的安装和生效状态彼此独立，停用或移除 CLI 时授权继续保留。
+_避免使用_: CLI 安装、生效 CLI
+
+**English:** A record granting a Bot permission to call a CLI's backend capability. The grant is independent of installation and effectiveness and persists when the CLI is deactivated or removed. Avoid: CLI installation, Effective CLI.
+
 ## Manifest MCP configuration
 
 **Bot MCP 覆盖配置（Bot MCP Override）**:

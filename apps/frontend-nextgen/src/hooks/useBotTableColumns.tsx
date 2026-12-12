@@ -1,7 +1,7 @@
 import { BotContainerInfo } from '@/components/BotWorkshop/BotCard/BotContainerInfo';
 import { BotCopyActionsCell } from '@/components/BotWorkshop/BotCard/BotCopyActionsCell';
 import BotDescriptionCell from '@/components/BotWorkshop/BotCard/BotDescriptionCell';
-import BotInfoCell from '@/components/BotWorkshop/BotCard/BotInfoCell';
+import { renderBotInfoCell } from '@/components/BotWorkshop/BotCard/BotInfoCell';
 import { BotManagementMenu } from '@/components/BotWorkshop/BotCard/BotManagementMenu';
 import BotPrimaryActionsCell from '@/components/BotWorkshop/BotCard/BotPrimaryActionsCell';
 import BotStatusCell from '@/components/BotWorkshop/BotCard/BotStatusCell';
@@ -33,13 +33,11 @@ export function useBotTableColumns(options: BotTableColumnOptions): DataTableCol
     onOpenTaskInstances,
     canOpenTaskInstances,
     onOpenContainers, canViewContainers,
-    onHealthCheck,
     onChangeSpace,
     onAuthorize,
-    onPublicationChanged, onPublicationGateBlocked, onOpenEvaluation, onOpenEvalHistory,
+    onPublicationChanged, onPublicationGateBlocked, onViewPublishProgress, onOpenEvaluation, onOpenEvalHistory,
     onAction, onClaimLock, onReleaseLock,
     getInventoryActions,
-    getHealthCheckAvailability,
     getLogAction,
     getCollaborationMode,
     getGeneralConfigAvailability,
@@ -57,15 +55,13 @@ export function useBotTableColumns(options: BotTableColumnOptions): DataTableCol
         id: 'info',
         header: 'Bot信息',
         width: 'w-[clamp(192px,16vw,240px)]',
-        cell: (bot) => (
-          <BotInfoCell
-            bot={bot}
-            onClaimLock={onClaimLock}
-            onReleaseLock={onReleaseLock}
-            engineVersionState={engineVersionStates[botTableEngineVersionKey(bot)]}
-            onOpenEngineUpdate={onUpdateEngineVersion}
-          />
-        ),
+        cell: (bot) => renderBotInfoCell(bot, {
+          onClaimLock,
+          onReleaseLock,
+          currentUserId,
+          engineVersionStates,
+          onOpenEngineUpdate: onUpdateEngineVersion,
+        }),
       },
       {
         id: 'description',
@@ -84,6 +80,7 @@ export function useBotTableColumns(options: BotTableColumnOptions): DataTableCol
             onToggleProgress={() => toggleProgress(bot.id)}
             onPublicationChanged={onAction ? onPublicationChanged : undefined}
             onPublicationGateBlocked={onPublicationGateBlocked}
+            onViewPublishProgress={onViewPublishProgress}
           />
         ),
       },
@@ -184,8 +181,6 @@ export function useBotTableColumns(options: BotTableColumnOptions): DataTableCol
                 collaborationMode={getCollaborationMode?.(bot)}
                 lockedByOther={bot.lock?.status === 'other'}
                 onAction={onAction}
-                onHealthCheck={onHealthCheck}
-                healthCheckAvailability={getHealthCheckAvailability?.(bot)}
                 onOpenTaskInstances={onOpenTaskInstances}
                 canOpenTaskInstances={canOpenTaskInstances?.(bot)}
                 onChangeSpace={onChangeSpace}
@@ -219,18 +214,17 @@ export function useBotTableColumns(options: BotTableColumnOptions): DataTableCol
       canViewContainers,
       containerUserId,
       currentUserId,
-      onHealthCheck,
       onChangeSpace,
       onAuthorize,
       onPublicationChanged,
       onPublicationGateBlocked,
+      onViewPublishProgress,
       onOpenEvaluation,
       onOpenEvalHistory,
       onAction,
       onClaimLock,
       onReleaseLock,
       getInventoryActions,
-      getHealthCheckAvailability,
       getLogAction,
       getCollaborationMode,
       openMenuKey,

@@ -14,10 +14,15 @@ use serde::{Deserialize, Serialize};
 
 pub mod a2a_test_user;
 pub mod bcsfuse;
+pub mod chat_a2a_gray;
 pub mod fixed_loop;
 pub mod message_delivery;
 pub mod queued_provider_headers;
 pub mod mysql;
+pub use chat_a2a_gray::{
+    A2aGrayScene, ChatA2aGrayBotsSnapshot, ChatA2aGrayBotsSource, ChatA2aGrayConfig,
+    ChatA2aGrayMode, ChatA2aGrayPolicyView, ChatA2aGraySceneConfig, normalize_gray_bot_uuids,
+};
 pub mod redis;
 pub mod redis_route_type;
 pub mod uplink;

@@ -94,6 +94,37 @@ describe('collaboration square store', () => {
       'none',
     ]);
   });
+
+  test('updateBotRelationship 按状态写入/清除申请单号（重新申请重试链单号刷新）', () => {
+    const store = useCollaborationSquareStore.getState();
+    store.setBots([
+      {
+        id: 'bot-a',
+        name: 'Bot A',
+        ownerName: 'Owner A',
+        description: '',
+        capabilities: [],
+        relationshipStatus: 'applying',
+        pendingFriendRequestId: 'req-old',
+      },
+    ]);
+
+    // applying 且有新单号 → 写入/更新（每次重试刷新本地单号）。
+    store.updateBotRelationship('bot-a', 'applying', 'req-new-1');
+    expect(useCollaborationSquareStore.getState().bots[0].pendingFriendRequestId).toBe('req-new-1');
+
+    // applying 且无新单号（老后端无 request_ids）→ 保留既有单号，等页面刷新回填兜底。
+    store.updateBotRelationship('bot-a', 'applying');
+    expect(useCollaborationSquareStore.getState().bots[0].pendingFriendRequestId).toBe('req-new-1');
+
+    // 非 applying → 彻底清除，防旧单号残留让下一次重试取消错单。
+    store.updateBotRelationship('bot-a', 'friend');
+    expect(useCollaborationSquareStore.getState().bots[0]).not.toHaveProperty('pendingFriendRequestId');
+
+    // 清除后 applying 且无新单号 → 不复活旧单号。
+    store.updateBotRelationship('bot-a', 'applying');
+    expect(useCollaborationSquareStore.getState().bots[0]).not.toHaveProperty('pendingFriendRequestId');
+  });
 });
 
 describe('collaboration square store task slice', () => {

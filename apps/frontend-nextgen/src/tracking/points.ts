@@ -83,6 +83,7 @@ export const Points = {
   lab: {
     openTasks: '实验室-进入任务',
     openCommunity: '实验室-进入社区',
+    openAgentCompute: '实验室-进入计算任务',
     cardsExpo: '实验室-功能卡曝光',
   },
   // —— 智能进化（/evolution-factory/*）——
@@ -113,12 +114,16 @@ export const Points = {
     publishPre: 'Bot管理-发布预发',
     /** params: bot_id */
     publishOnline: 'Bot管理-发布上线',
+    /** params: bot_id — 提交试运行文件数预检提醒弹窗曝光（direct-publish/降级不曝光） */
+    publishFileCheckReveal: 'Bot管理-试运行发布文件预检提醒曝光',
+    /** params: bot_id — 提醒态/失败态点击忽略继续提交（「忽略，提交试运行发布」「忽略，继续提交试运行」） */
+    publishFileCheckIgnore: 'Bot管理-试运行发布文件预检忽略提交',
+    /** params: bot_id — 数量合理态点击「确认提交试运行」 */
+    publishFileCheckConfirm: 'Bot管理-试运行发布文件预检确认提交',
     /** params: bot_id */
     viewLogs: 'Bot管理-查看日志',
     /** params: bot_id */
     viewTaskInstance: 'Bot管理-查看任务实例',
-    /** params: bot_id */
-    runHealthCheck: 'Bot管理-运行健康检查',
   },
   // —— 空间管理（/space-admin）——
   spaceAdmin: {

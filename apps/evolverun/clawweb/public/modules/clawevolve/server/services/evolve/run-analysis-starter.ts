@@ -101,30 +101,6 @@ export function createRunAnalysisStarter(input: {
       const workflowId = await repo.getWorkflowIdByFlowId(flowId);
       if (!workflowId) throw new RunAnalysisStartError(404, "FLOW_NOT_FOUND", "未找到该 flow 对应的工作流");
 
-      const existingTask = await repo.findRunningRunAnalysisTask(flowId);
-      const runAnalysisTimeoutMs = 30 * 60 * 1000;
-      const dispatchedStallMs = 5 * 60 * 1000;
-      if (existingTask) {
-        const createdAt = typeof existingTask.gmt_create === "number"
-          ? existingTask.gmt_create * 1000
-          : new Date(existingTask.gmt_create).getTime();
-        const stuckMs = Date.now() - createdAt;
-        const inFlightStatuses = ["created", "dispatching", "pending", "running", "analyzing"];
-        if (existingTask.status === "dispatched" && stuckMs < dispatchedStallMs) {
-          return { ok: true, flowId, taskId: existingTask.task_id, stepId: existingTask.step_id, status: existingTask.status, duplicate: true };
-        }
-        if (inFlightStatuses.includes(existingTask.status) && stuckMs < runAnalysisTimeoutMs) {
-          return { ok: true, flowId, taskId: existingTask.task_id, stepId: existingTask.step_id, status: existingTask.status, duplicate: true };
-        }
-        await repo.updateStepStatus(existingTask.step_id, {
-          status: "failed",
-          errorCode: "RUN_ANALYSIS_TIMEOUT",
-          errorMessage: stuckMs >= runAnalysisTimeoutMs
-            ? "Analysis task timed out; user re-triggered"
-            : "User re-triggered analysis; previous dispatched task canceled",
-        });
-      }
-
       const run = await repo.getFlowRun(flowId);
       const originBotId = run?.origin_bot_id ? String(run.origin_bot_id).split(":")[0].trim() : null;
       let botId = request.botId?.trim() ?? "";
@@ -157,6 +133,30 @@ export function createRunAnalysisStarter(input: {
       if (runtime.activeEngine && runtime.activeEngine.toLowerCase() !== "openclaw") {
         throw new RunAnalysisStartError(422, "EVOLVE_ENGINE_UNSUPPORTED", `当前分析任务仅支持 OpenClaw 引擎，所选 Bot 为 ${runtime.activeEngine}`, {
           activeEngine: runtime.activeEngine,
+        });
+      }
+
+      const existingTask = await repo.findRunningRunAnalysisTask(flowId);
+      const runAnalysisTimeoutMs = 30 * 60 * 1000;
+      const dispatchedStallMs = 5 * 60 * 1000;
+      if (existingTask) {
+        const createdAt = typeof existingTask.gmt_create === "number"
+          ? existingTask.gmt_create * 1000
+          : new Date(existingTask.gmt_create).getTime();
+        const stuckMs = Date.now() - createdAt;
+        const inFlightStatuses = ["created", "dispatching", "pending", "running", "analyzing"];
+        if (existingTask.status === "dispatched" && stuckMs < dispatchedStallMs) {
+          return { ok: true, flowId, taskId: existingTask.task_id, stepId: existingTask.step_id, status: existingTask.status, duplicate: true };
+        }
+        if (inFlightStatuses.includes(existingTask.status) && stuckMs < runAnalysisTimeoutMs) {
+          return { ok: true, flowId, taskId: existingTask.task_id, stepId: existingTask.step_id, status: existingTask.status, duplicate: true };
+        }
+        await repo.updateStepStatus(existingTask.step_id, {
+          status: "failed",
+          errorCode: "RUN_ANALYSIS_TIMEOUT",
+          errorMessage: stuckMs >= runAnalysisTimeoutMs
+            ? "Analysis task timed out; user re-triggered"
+            : "User re-triggered analysis; previous dispatched task canceled",
         });
       }
 

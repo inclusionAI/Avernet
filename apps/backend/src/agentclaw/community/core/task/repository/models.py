@@ -90,6 +90,7 @@ class TaskInfoModel(Base):
     graph_extend_props = Column(Text, nullable=True)
     graph_version = Column(BigInteger, nullable=False, default=0)
     lease_owner = Column(String(256), nullable=True)
+    harness_owner = Column(String(256), nullable=True)
     lease_until = Column(BigInteger, nullable=True)
     heartbeat_at = Column(BigInteger, nullable=True)
     gmt_create = Column(DateTime, default=func.now(), nullable=False)
@@ -124,6 +125,7 @@ class TaskInfoModel(Base):
             graph_extend_props=_loads(self.graph_extend_props),
             graph_version=self.graph_version,
             lease_owner=self.lease_owner,
+            harness_owner=self.harness_owner,
             lease_until=self.lease_until,
             heartbeat_at=self.heartbeat_at,
             gmt_create=self.gmt_create,

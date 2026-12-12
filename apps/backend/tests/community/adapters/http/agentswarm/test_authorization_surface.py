@@ -511,3 +511,189 @@ class TestStreamEmitsGateDeltas:
                   if name == "agent" and "bot_state" in data["data"]]
         assert len(deltas) == 1
         assert deltas[0]["authorization"]["deadline"] == DEADLINE
+
+# ── run-detail provenance name resolution ──────────────────────────────────
+#
+# The DTO carries resolved names because the snapshot keeps only ids. The
+# projection is pinned in test_provenance_names.py; these cases drive the two
+# resolvers the route builds, which is the half that reaches the repositories.
+
+class _BotRepo:
+    def __init__(self, rows):
+        self._rows = rows
+        self.reads: list[tuple[str, str]] = []
+
+    def get_by_id_and_owner(self, bot_id, owner_id):
+        self.reads.append((bot_id, owner_id))
+        return self._rows.get((bot_id, owner_id))
+
+
+class _Definition:
+    def __init__(self, name):
+        self.name = name
+
+
+class _DefinitionStub(StubAgentSwarmService):
+    """Adds the definition read the name resolver calls."""
+
+    def __init__(self, definitions):
+        super().__init__()
+        self._definitions = definitions
+        self.definition_reads: list[tuple[str, str, str]] = []
+
+    def get_definition(self, definition_id, tenant, owner_id):
+        self.definition_reads.append((str(definition_id), tenant, owner_id))
+        return self._definitions.get(str(definition_id))
+
+
+def _provenance_detail() -> RunDetail:
+    """One Bot-sourced entry and one definition-sourced entry."""
+    from agentclaw.community.core.agentswarm.domain.models import (
+        AgentDefinitionId, RunAgentBotRef, RunAgentRef,
+    )
+    return RunDetail(
+        run_id="run-1", tenant=TENANT, goal="g",
+        status="COMPLETED", termination_reason="finish",
+        provider="stub", final_answer="ok", error=None,
+        started_at=1, ended_at=2,
+        agent_catalog=(
+            dm.AgentSpec(name="from_bot", role="r", kind=dm.AgentKind.BOT),
+            dm.AgentSpec(name="from_def", role="r", kind=dm.AgentKind.BOT),
+        ),
+        agents=(),
+        rounds=(),
+        guards=(),
+        bot_refs={
+            "from_bot": RunAgentBotRef(
+                run_id=dm.RunId("run-1"), tenant=dm.TenantId(TENANT),
+                catalog_name="from_bot", source_bot_id="bot_1",
+                source_owner_id="owner-1",
+            ),
+        },
+        agent_refs={
+            "from_def": RunAgentRef(
+                run_id=dm.RunId("run-1"), tenant=dm.TenantId(TENANT),
+                catalog_name="from_def",
+                definition_id=AgentDefinitionId("def-1"),
+                definition_row_id=3,
+            ),
+        },
+    )
+
+
+def _provenance_client(stub, bot_repo) -> TestClient:
+    app = FastAPI()
+    app.include_router(router)
+    register_exception_handlers(app)
+    inj = injector.Injector()
+    inj.binder.bind(AgentSwarmServiceProtocol, to=stub)
+    inj.binder.bind(AuthPlugin, to=StubAuthPlugin())
+    inj.binder.bind(AgentSwarmAuditWriter, to=RecordingAuditWriter())
+    from agentclaw.community.core.repository.protocols.bot import BotRepository
+    inj.binder.bind(BotRepository, to=bot_repo)
+    app.state.injector = inj
+    return TestClient(app)
+
+
+def test_run_detail_resolves_a_bot_and_definition_name():
+    stub = _DefinitionStub({"def-1": _Definition("alpha_writer")})
+    stub.detail = _provenance_detail()
+    bots = _BotRepo({("bot_1", "owner-1"): {"bot_name": "test1"}})
+    client = _provenance_client(stub, bots)
+
+    resp = client.get(f"/openapi/v1/agentswarm/runs/run-1/detail",
+                      params={"tenant": TENANT})
+
+    assert resp.status_code == 200, resp.text
+    by_name = {entry["name"]: entry for entry in resp.json()["agent_catalog"]}
+    assert by_name["from_bot"]["source_bot_name"] == "test1"
+    assert by_name["from_def"]["definition_name"] == "alpha_writer"
+    # The id is reported beside the name: it is the stable address.
+    assert by_name["from_bot"]["source_bot_id"] == "bot_1"
+    assert by_name["from_def"]["definition_id"] == "def-1"
+    # The Bot is read by (id, owner): a bot_id alone is not unique.
+    assert bots.reads == [("bot_1", "owner-1")]
+    # The definition read is scoped to the caller.
+    assert stub.definition_reads == [("def-1", TENANT, STAFF_ID)]
+
+
+def test_run_detail_reports_only_ids_when_sources_are_gone():
+    """A deleted source must not fail the read, and must not invent a name."""
+    stub = _DefinitionStub({})
+    stub.detail = _provenance_detail()
+    bots = _BotRepo({})
+    client = _provenance_client(stub, bots)
+
+    resp = client.get(f"/openapi/v1/agentswarm/runs/run-1/detail",
+                      params={"tenant": TENANT})
+
+    assert resp.status_code == 200, resp.text
+    by_name = {entry["name"]: entry for entry in resp.json()["agent_catalog"]}
+    assert by_name["from_bot"]["source_bot_name"] is None
+    assert by_name["from_def"]["definition_name"] is None
+    assert by_name["from_bot"]["source_bot_id"] == "bot_1"
+    assert by_name["from_def"]["definition_id"] == "def-1"
+
+
+def test_run_detail_survives_a_repository_failure():
+    """A name is best-effort: a failing lookup degrades, never 500s."""
+
+    class Exploding:
+        def get_by_id_and_owner(self, bot_id, owner_id):
+            raise RuntimeError("bot repo unavailable")
+
+    class ExplodingDefinitions(_DefinitionStub):
+        def get_definition(self, definition_id, tenant, owner_id):
+            raise RuntimeError("definition repo unavailable")
+
+    stub = ExplodingDefinitions({})
+    stub.detail = _provenance_detail()
+    client = _provenance_client(stub, Exploding())
+
+    resp = client.get("/openapi/v1/agentswarm/runs/run-1/detail",
+                      params={"tenant": TENANT})
+
+    assert resp.status_code == 200, resp.text
+    by_name = {entry["name"]: entry for entry in resp.json()["agent_catalog"]}
+    assert by_name["from_bot"]["source_bot_name"] is None
+    assert by_name["from_def"]["definition_name"] is None
+
+
+def test_run_detail_without_a_bot_binding_still_renders():
+    """A deployment that never bound the Bot repository reports ids only."""
+    stub = _DefinitionStub({})
+    stub.detail = _provenance_detail()
+    app = FastAPI()
+    app.include_router(router)
+    register_exception_handlers(app)
+    inj = injector.Injector()
+    inj.binder.bind(AgentSwarmServiceProtocol, to=stub)
+    inj.binder.bind(AuthPlugin, to=StubAuthPlugin())
+    inj.binder.bind(AgentSwarmAuditWriter, to=RecordingAuditWriter())
+    app.state.injector = inj
+
+    resp = TestClient(app).get(
+        "/openapi/v1/agentswarm/runs/run-1/detail", params={"tenant": TENANT},
+    )
+
+    assert resp.status_code == 200, resp.text
+    by_name = {entry["name"]: entry for entry in resp.json()["agent_catalog"]}
+    assert by_name["from_bot"]["source_bot_name"] is None
+    assert by_name["from_bot"]["source_bot_id"] == "bot_1"
+
+def test_the_bot_name_resolver_degrades_without_an_injector():
+    """No injector (a bare app state) means ids only, never a failure.
+
+    Driven directly: the route cannot exercise this branch because its own
+    service dependency needs the injector too.
+    """
+    from types import SimpleNamespace
+
+    from agentclaw.community.adapters.http.agentswarm.router import (
+        _bot_name_resolver,
+    )
+
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+    resolve = _bot_name_resolver(request, STAFF_ID)
+
+    assert resolve("bot_1", "owner-1") is None

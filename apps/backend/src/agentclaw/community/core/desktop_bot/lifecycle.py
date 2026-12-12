@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import datetime, timedelta
+from threading import Event
 
 from injector import inject
 
@@ -33,20 +36,11 @@ _SCAN_INTERVAL_MINUTES = 2
 _SCAN_BATCH_SIZE = 50
 _SCAN_SKIP_IF_CHECKED_WITHIN_SECONDS = 240  # 4min — less than scan interval
 
-# Bounded concurrency for per-round BaaS queries. The single-instance lock
-# still ensures only one worker scans; this caps how many device-status
-# queries that worker fires at once (= BaaS instantaneous load ceiling).
-# 5000 bots / 20 ≈ 250 batches × ~0.6s ≈ 2.5min per round.
-_SCAN_CONCURRENCY = 20
-
-# Single-instance guard: only one worker runs each scan round.
-# TTL must be >= the worst-case single-round duration so a long scan
-# does not let its lock expire and get stolen by another worker mid-scan.
-# Round worst-case ≈ bot_count × (_SCAN_THROTTLE_SECONDS + BaaS RTT).
-# 5× the scan interval (= 600s) gives ample headroom for current scale;
-# revisit if bot count grows enough that a round approaches this value.
+# Shared by all environments. The scan lease coordinates workers per environment.
+_SCAN_CONCURRENCY = 5
 _SCAN_LOCK_KEY = "desktop_bot_periodic_scan"
-_SCAN_LOCK_TTL_SECONDS = _SCAN_INTERVAL_MINUTES * 60 * 5  # 600s
+_SCAN_LOCK_TTL_SECONDS = _SCAN_INTERVAL_MINUTES * 60 * 5
+_SCAN_LOCK_RENEW_INTERVAL_SECONDS = _SCAN_LOCK_TTL_SECONDS // 3
 
 # Cross-worker throttle: persisted timestamp of the last completed scan.
 # Workers hold staggered sleep timers, so without this the lock would just
@@ -345,9 +339,26 @@ class DesktopBotLifecycle(LifecycleBase):
                         scan_ts_raw,
                     )
                     return
-            await self._scan_all_bots()
-            self._stamp_scan_ts()
-            self._consecutive_throttle_skips = 0
+            stop_checks = Event()
+            scan = asyncio.create_task(self._scan_all_bots(stop_checks))
+            scan_done = asyncio.Event()
+            heartbeat = asyncio.create_task(
+                self._renew_scan_lock(token, scan_done, stop_checks)
+            )
+            try:
+                await asyncio.shield(scan)
+            except asyncio.CancelledError:
+                # Cancelling to_thread does not stop its synchronous work.
+                # Keep the lease renewed until in-flight queries/writes drain.
+                stop_checks.set()
+                await scan
+                raise
+            finally:
+                scan_done.set()
+                await heartbeat
+            if not stop_checks.is_set():
+                self._stamp_scan_ts()
+                self._consecutive_throttle_skips = 0
         finally:
             try:
                 self._cache.release_lock(self._scan_lock_key, token)
@@ -356,6 +367,43 @@ class DesktopBotLifecycle(LifecycleBase):
                     "[periodic-scan] release_lock failed "
                     "(lock will expire via TTL): %s", e,
                 )
+
+    async def _renew_scan_lock(
+        self, token: str, scan_done: asyncio.Event, stop_checks: Event,
+    ) -> None:
+        # Slow BaaS requests can occupy every default executor thread.
+        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="desktop-scan-lease")
+        try:
+            while not scan_done.is_set():
+                try:
+                    await asyncio.wait_for(
+                        scan_done.wait(), timeout=_SCAN_LOCK_RENEW_INTERVAL_SECONDS,
+                    )
+                    return
+                except TimeoutError:
+                    pass
+
+                try:
+                    # Leave one interval of headroom if the cache stops responding.
+                    async with asyncio.timeout(_SCAN_LOCK_RENEW_INTERVAL_SECONDS):
+                        renewed = await asyncio.get_running_loop().run_in_executor(
+                            executor,
+                            copy_context().run,
+                            self._cache.renew_lock_strict,
+                            self._scan_lock_key,
+                            token,
+                            _SCAN_LOCK_TTL_SECONDS,
+                        )
+                except Exception as exc:
+                    stop_checks.set()
+                    logger.warning("[periodic-scan] scan lease renewal failed: %s", type(exc).__name__)
+                    return
+                if not renewed:
+                    stop_checks.set()
+                    logger.warning("[periodic-scan] lost scan lease")
+                    return
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
 
     def _read_scan_ts_raw(self) -> str | None:
         """Read the raw last-scan timestamp from cache (None on miss/error).
@@ -431,73 +479,87 @@ class DesktopBotLifecycle(LifecycleBase):
         now: datetime,
         whitelist: frozenset[str],
         global_dry: bool,
+        stop_checks: Event,
     ) -> str:
-        """处理单个 bot:查 BaaS → 决策 → PENDING超时兜底 → 应用。
-
-        返回 tally tag: 'applied' | 'log_only' | 'failed',供 _scan_all_bots 汇总。
-        同步 IO(BaaS 查询、DB 写)用 to_thread 丢线程池;Semaphore 限并发。
-        DB 连接 thread-local,并发写天然隔离。
-        """
         async with sem:
-            bot_id = bot.get("bot_id", "")
-            owner_id = bot.get("owner_id", "")
-            device_id = bot.get("device_id", "")
-            binding_id = bot.get("binding_id")
-            status = bot.get("status", "")
-            ext = bot.get("ext") or {}
-            log_only = _should_log_only(owner_id, whitelist, global_dry)
-
-            try:
-                baas_response = await asyncio.to_thread(
-                    self._svc.query_device_status, device_id,
-                )
-                confirmed_orphan = False
-            except DesktopBotOrphanError:
-                baas_response = None
-                confirmed_orphan = True
-            except DesktopBotServiceError as e:
-                logger.warning(
-                    "[periodic-scan] query failed bot=%s: %s", bot_id, e,
-                )
-                return "failed"
-
-            decision = map_baas_to_local(
-                baas_response=baas_response,
-                current_local_status=status,
-                confirmed_orphan=confirmed_orphan,
+            if stop_checks.is_set():
+                return "skipped"
+            return await asyncio.to_thread(
+                self._query_and_apply, bot, now, whitelist, global_dry, stop_checks,
             )
 
-            # PENDING 超时兜底(逻辑与串行版一致):重启过渡保护(decision 保持
-            # PENDING)只在合理窗内有效。pending_since 超 _PENDING_TIMEOUT 仍离线
-            # → 判 OFFLINE,避免永久卡 PENDING。
-            if (
-                status == "PENDING"
-                and decision.target_status is None
-                and decision.log_context.get("pending_transition") == "true"
-                and self._pending_since_timeout(ext, now)
-            ):
-                decision = StatusDecision(
-                    target_status="OFFLINE",
-                    log_context={"reason": "pending_transition_timeout"},
-                )
+    def _query_and_apply(
+        self,
+        bot: dict,
+        now: datetime,
+        whitelist: frozenset[str],
+        global_dry: bool,
+        stop_checks: Event,
+    ) -> str:
+        """Query and reconcile one Bot, checking the lease state inside the worker."""
+        if stop_checks.is_set():
+            return "skipped"
 
-            if log_only:
-                if decision.target_status and decision.target_status != status:
-                    logger.info(
-                        "[periodic-scan][LOG_ONLY] would change "
-                        "bot=%s owner=%s %s → %s ctx=%s",
-                        bot_id, owner_id, status, decision.target_status,
-                        decision.log_context,
-                    )
-                return "log_only"
+        bot_id = bot.get("bot_id", "")
+        owner_id = bot.get("owner_id", "")
+        device_id = bot.get("device_id", "")
+        binding_id = bot.get("binding_id")
+        status = bot.get("status", "")
+        ext = bot.get("ext") or {}
+        log_only = _should_log_only(owner_id, whitelist, global_dry)
 
-            await asyncio.to_thread(
-                self._svc._apply_decision,
-                bot_id, owner_id, binding_id, status, decision,
+        try:
+            baas_response = self._svc.query_device_status(device_id)
+            confirmed_orphan = False
+        except DesktopBotOrphanError:
+            baas_response = None
+            confirmed_orphan = True
+        except DesktopBotServiceError as e:
+            logger.warning(
+                "[periodic-scan] query failed bot=%s: %s", bot_id, e,
             )
-            return "applied"
+            return "failed"
 
-    async def _scan_all_bots(self) -> None:
+        if stop_checks.is_set():
+            return "skipped"
+
+        decision = map_baas_to_local(
+            baas_response=baas_response,
+            current_local_status=status,
+            confirmed_orphan=confirmed_orphan,
+        )
+
+        # PENDING 超时兜底(逻辑与串行版一致):重启过渡保护(decision 保持
+        # PENDING)只在合理窗内有效。pending_since 超 _PENDING_TIMEOUT 仍离线
+        # → 判 OFFLINE,避免永久卡 PENDING。
+        if (
+            status == "PENDING"
+            and decision.target_status is None
+            and decision.log_context.get("pending_transition") == "true"
+            and self._pending_since_timeout(ext, now)
+        ):
+            decision = StatusDecision(
+                target_status="OFFLINE",
+                log_context={"reason": "pending_transition_timeout"},
+            )
+
+        if log_only:
+            if decision.target_status and decision.target_status != status:
+                logger.info(
+                    "[periodic-scan][LOG_ONLY] would change "
+                    "bot=%s owner=%s %s → %s ctx=%s",
+                    bot_id, owner_id, status, decision.target_status,
+                    decision.log_context,
+                )
+            return "log_only"
+
+        if stop_checks.is_set():
+            return "skipped"
+
+        self._svc._apply_decision(bot_id, owner_id, binding_id, status, decision)
+        return "applied"
+
+    async def _scan_all_bots(self, stop_checks: Event) -> None:
         """Paginated, bounded-concurrency scan of all non-terminal desktop bots.
 
         Per page: filter synchronously (_needs_check), then fan out the
@@ -518,8 +580,9 @@ class DesktopBotLifecycle(LifecycleBase):
         total_log_only = 0
         total_failed = 0
 
-        while True:
-            _, bots = self._bot_repo.search_bots(
+        while not stop_checks.is_set():
+            _, bots = await asyncio.to_thread(
+                self._bot_repo.search_bots,
                 bot_type="desktop",
                 bot_status=None,
                 page=page,
@@ -534,10 +597,13 @@ class DesktopBotLifecycle(LifecycleBase):
 
             # 有界并发处理本页存活 bot
             tasks = [
-                self._check_one_bot(bot, sem, now, whitelist, global_dry)
+                self._check_one_bot(bot, sem, now, whitelist, global_dry, stop_checks)
                 for bot in to_check
             ]
             results = await asyncio.gather(*tasks, return_exceptions=True)
+
+            if stop_checks.is_set():
+                return
 
             for r in results:
                 if isinstance(r, Exception):
@@ -552,6 +618,9 @@ class DesktopBotLifecycle(LifecycleBase):
             if len(bots) < _SCAN_BATCH_SIZE:
                 break
             page += 1
+
+        if stop_checks.is_set():
+            return
 
         if whitelist & _APPLY_ALL_TOKENS:
             wl_repr = "ALL"

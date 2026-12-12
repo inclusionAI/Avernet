@@ -93,6 +93,12 @@ from agentclaw.community.core.task.context_collab.l5_methods.operations.swarm.st
 )
 
 
+from agentclaw.community.log import get_logger
+from ...runtime_logging import runtime_logged
+
+logger = get_logger()
+
+
 class SwarmMethodService(SwarmStageOpsMixin, SwarmPlanOpsMixin):
     """Authoritative Method operations; external computation stays in the Driver."""
 
@@ -232,7 +238,7 @@ class SwarmExecutionOperations(
             payload=payload,
             internal_execution=True,
         )
-        return self.writer.append_event(
+        event = self.writer.append_event(
             collet_id,
             AppendEventRecordRequest(
                 record.collet.version,
@@ -244,6 +250,15 @@ class SwarmExecutionOperations(
                 payload,
             ),
         ).event
+        logger.info(
+            "CONTEXT_COLLAB， swarm.control.event_committed collet_id=%r binding_id=%r request_id=%r event_kind=%s revision=%d",
+            collet_id,
+            payload.get("binding_id"),
+            payload.get("request_id"),
+            kind,
+            event.context_version_after,
+        )
+        return event
 
     @staticmethod
     def _version(record, command):
@@ -292,6 +307,7 @@ class SwarmExecutionOperations(
                 "retry the outstanding Swarm request before another mutation"
             )
 
+    @runtime_logged
     def step(
         self, collet_id: str, binding_id: str, command: StepCommand, actor: ActorContext
     ) -> dict:
@@ -300,6 +316,12 @@ class SwarmExecutionOperations(
             events = self._events(record, binding_id, command.request_id)
             self._replay(events, command, actor)
             if events and events[-1].event_kind == "swarm.step.completed":
+                logger.info(
+                    "CONTEXT_COLLAB， swarm.control.step_replayed collet_id=%r binding_id=%r request_id=%r",
+                    collet_id,
+                    binding_id,
+                    command.request_id,
+                )
                 return {
                     **events[-1].payload["result"],
                     "event_ref": events[-1].event_id,
@@ -394,6 +416,7 @@ class SwarmExecutionOperations(
             )
             return {**result, "event_ref": event.event_id}
 
+    @runtime_logged
     def interact(
         self,
         collet_id: str,

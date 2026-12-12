@@ -168,3 +168,20 @@ fn project_participant_preserves_human_present_mode() {
         Some("https://cdn.example.com/face.png")
     );
 }
+
+#[test]
+fn missing_launch_bot_keeps_its_not_found_category() {
+    for cause in [
+        ServiceError::BotNotFound("lead".into()),
+        ServiceError::BotNotRegistered("lead".into()),
+    ] {
+        let error = map_launch_error(SessionLaunchError::Runtime(cause.into()));
+        assert!(matches!(error, ApplicationError::NotFound { .. }));
+        assert_eq!(error.code(), "bot_not_found");
+    }
+    let cause = ServiceError::InternalError("registry unavailable".into());
+    assert_eq!(
+        map_launch_error(SessionLaunchError::Runtime(cause.into())).code(),
+        "internal_error"
+    );
+}

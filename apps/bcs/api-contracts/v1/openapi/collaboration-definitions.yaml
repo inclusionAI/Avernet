@@ -315,6 +315,7 @@ CollaborationDefinitionValidationEnvelope:
       type: string
     data:
       $ref: "#/CollaborationDefinitionValidationOutcome"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 

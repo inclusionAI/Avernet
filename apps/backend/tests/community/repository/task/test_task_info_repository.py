@@ -79,6 +79,36 @@ def test_list_records_returns_full_records_and_filters(db):
     assert {record.task_id for record in two} == {"T-1", "T-2"}
 
 
+def test_list_records_filters_exact_task_ids(db):
+    repo = TaskInfoRepository(db)
+    repo.insert(_record("T-1"))
+    repo.insert(_record("T-2"))
+    repo.insert(_record("T-3", status=Status.RUNNING))
+    repo.insert(
+        TaskInfoRecord(
+            id=0,
+            task_id="other-owner-T-2",
+            source_type="bot",
+            owner_user_id="U-2",
+            owner_bot_id="B-1",
+            execution_config={},
+            task_spec={},
+            status=Status.PENDING,
+        )
+    )
+
+    records = repo.list_records(owner_user_id="U-1", task_ids=["T-3", "missing", "T-1"])
+
+    assert [record.task_id for record in records] == ["T-3", "T-1"]
+    assert repo.list_records(owner_user_id="U-1", task_ids=[]) == repo.list_records(owner_user_id="U-1")
+    records, total = repo.list_records_page(
+        owner_user_id="U-1", task_ids=["T-1", "T-2"], page=1, page_size=10
+    )
+
+    assert total == 2
+    assert {record.task_id for record in records} == {"T-1", "T-2"}
+
+
 def test_list_records_keyword_filters_search_fields(db):
     repo = TaskInfoRepository(db)
     repo.insert(
@@ -210,3 +240,63 @@ def test_list_records_page_filters_and_returns_total(db):
 
     assert total == 1
     assert [record.task_id for record in records] == ["T-2"]
+
+
+def test_list_running_relay_filters_scope_and_creation_window(
+    db, monkeypatch
+) -> None:
+    from datetime import datetime, timedelta
+
+    from agentclaw.community.core.repository.implementations.task import task_info_repository
+    from agentclaw.community.core.task.repository.models import TaskInfoModel
+
+    monkeypatch.setattr(task_info_repository, "get_current_env", lambda: "pre")
+    monkeypatch.setattr(
+        task_info_repository, "get_current_executor_app", lambda: "agentclawengine"
+    )
+    repo = TaskInfoRepository(db)
+    now = datetime.now()
+
+    repo.insert(replace(
+        _record("T-RELAY-OLD", Status.RUNNING),
+        execution_config={"orchestration_mode": "relay"},
+        env="pre",
+        executor_app="agentclawengine",
+    ))
+    repo.insert(replace(
+        _record("T-RELAY-NEW", Status.RUNNING),
+        execution_config={"orchestration_mode": "relay"},
+        env="pre",
+        executor_app="agentclawengine",
+    ))
+    repo.insert(replace(
+        _record("T-CENTRALIZED", Status.RUNNING),
+        execution_config={"orchestration_mode": "centralized"},
+        env="pre",
+        executor_app="agentclawengine",
+    ))
+    repo.insert(replace(
+        _record("T-PENDING-RELAY", Status.PENDING),
+        execution_config={"orchestration_mode": "relay"},
+        env="pre",
+        executor_app="agentclawengine",
+    ))
+    repo.insert(replace(
+        _record("T-OTHER-ENV", Status.RUNNING),
+        execution_config={"orchestration_mode": "relay"},
+        env="prod",
+        executor_app="agentclawengine",
+    ))
+    repo.insert(replace(
+        _record("T-OTHER-APP", Status.RUNNING),
+        execution_config={"orchestration_mode": "relay"},
+        env="pre",
+        executor_app="agentclaw",
+    ))
+
+    with db.orm_session() as session:
+        old = session.query(TaskInfoModel).filter_by(task_id="T-RELAY-OLD").one()
+        old.gmt_create = now - timedelta(days=31)
+    records = repo.list_running_relay(created_since=now - timedelta(days=30))
+
+    assert [record.task_id for record in records] == ["T-RELAY-NEW"]

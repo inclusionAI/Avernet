@@ -8,4 +8,5 @@ pub use v1::common::{
     VerifiedRequestIdentity,
 };
 pub use v1::group_session_connection_router;
+pub use v1::openapi::routes::message_deliveries::{MessageDeliveryCallerResolver, message_delivery_router};
 pub use v1::router;

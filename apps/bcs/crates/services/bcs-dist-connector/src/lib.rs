@@ -25,6 +25,11 @@
 //!   they name, and acks the hint once the claim decision is made (B2). A
 //!   claim that wins makes this process the **holder** of the call and starts
 //!   one **actor** for it.
+//! - Each command **partition** has one owner Connector (`engine::partitions`):
+//!   the engine reads only the partitions it owns, and its claims carry the
+//!   ownership as proof, which lets it take a call over from any former
+//!   holder. On drain, calls stop at a safe point and each partition is
+//!   handed to a peer.
 //! - The **actor** (`Call`, private module `call`) owns that one call for one
 //!   holder generation: it sends the start, follows the remote task, reports
 //!   events, forwards human replies and carries out cancels until the call
@@ -34,9 +39,29 @@
 //!   engine asking a live actor to tick now, because a hint for its call
 //!   arrived.
 //!
+//! When an entire runtime is retired, [`ConnectorEngine::quiesce_and_retire`]
+//! stops claims and actors and retires membership without a peer handoff. A
+//! host that loses store access can cancel a scoped drain and call
+//! [`ConnectorEngine::abort`] to stop local tasks without issuing store I/O.
+//! [`ConnectorConfig::with_conservative_recovery`] opts into resolving a
+//! previously held `Claimed` dispatch as potentially sent. It uses the same
+//! request identity and capability checks as `Sending`. A recovered start
+//! that cannot be safely resolved admits a terminal error with the configured
+//! reason before marking the dispatch failed.
+//!
+//! The command feed recreates a missing consumer group from the start of the
+//! retained stream. Earlier hints remain safe to replay because each claim
+//! checks the durable dispatch. Stream retention bounds replay.
+//!
+//! Renewal ticks skip missed intervals rather than bursting after slow IO.
+//! Controlled `membership_latency` tests cover slow reads, slow hint batches,
+//! transient renewal errors and an in-flight claim during drain. They measure
+//! scheduling, not provider outage timing or pool capacity.
+//!
 //! # Where to start reading
 //!
-//! 1. [`engine`]: the main loop (receive → claim → ack), drain and snapshot.
+//! 1. [`engine`]: the main loop (receive → claim → ack), drain and snapshot;
+//!    `engine/partitions.rs`: partition ownership and handoff.
 //! 2. `call.rs`: the actor's life (`run`, `drive`, `follow`, `tick`).
 //! 3. `send.rs` (start, resolve an uncertain start, re-attach),
 //!    `control.rs` (replies and cancels), `report.rs` (events to the inbox).
@@ -47,7 +72,6 @@
 //! - [`identity`]: stable request, input and interaction ids (re-exported
 //!   from `bcs_dist_encoding::connector`).
 //! - [`config`]: settings and ports.
-//! - [`delayed`]: the explicit stub of a contract that is not final (D2).
 //!
 //! The per-call actor lives in the private modules `call`, `send`, `control`
 //! and `report`; they all add methods to the one `Call` type.
@@ -58,7 +82,6 @@ mod report;
 mod send;
 
 pub mod config;
-pub mod delayed;
 pub mod engine;
 pub mod identity;
 pub mod rules;

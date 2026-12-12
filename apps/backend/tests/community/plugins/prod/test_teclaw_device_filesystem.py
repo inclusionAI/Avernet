@@ -23,7 +23,11 @@ from agentclaw.community.core.devices.services.baas_invoke_transport import (
 from agentclaw.community.core.devices.services.device_filesystem_resolver import (
     DefaultDeviceFileSystemResolver,
 )
-from agentclaw.community.core.devices.services.teclaw_device_filesystem import TeclawDeviceFileSystem
+from agentclaw.community.core.devices.services.teclaw_device_filesystem import (
+    TeclawDeviceFileSystem,
+    _TECLAW_DOWNLOAD_SIZE_LIMIT,
+)
+from agentclaw.community.core.devices.services.device_filesystem import FileTooLargeError
 
 _DEVICE_PATH = (
     "/aidesktop/aidesktop_prod/bolt_data/staff_u1/bot7/teclaw/workspace/data/foo.csv"
@@ -196,6 +200,82 @@ async def test_read_file_returns_none_on_404():
     assert await fs.read_file(_DEVICE_PATH) is None
 
 
+# ── download size guard & engine-413 mapping ──────────────────────────
+@pytest.mark.asyncio
+async def test_download_precheck_rejects_oversized_file_without_reading():
+    fs, baas = _fs()
+    baas.invoke_http.return_value = _FakeResponse(
+        json_data={
+            "data": {
+                "files": [
+                    {"name": "foo.csv", "is_dir": False,
+                     "size": _TECLAW_DOWNLOAD_SIZE_LIMIT + 1},
+                ]
+            }
+        }
+    )
+    with pytest.raises(FileTooLargeError, match="too large for download"):
+        await fs.read_file(_DEVICE_PATH, enforce_download_limit=True)
+    # only the listing happened — no read was attempted
+    assert baas.invoke_http.call_count == 1
+    assert baas.invoke_http.call_args.kwargs["path"] == "/api/v1/file/list"
+
+
+@pytest.mark.asyncio
+async def test_download_precheck_passes_files_within_the_cap():
+    fs, baas = _fs()
+    baas.invoke_http.side_effect = [
+        _FakeResponse(
+            json_data={"data": {"files": [{"name": "foo.csv", "is_dir": False, "size": 3}]}}
+        ),
+        _FakeResponse(content=b"file-bytes"),
+    ]
+    assert await fs.read_file(_DEVICE_PATH, enforce_download_limit=True) == b"file-bytes"
+    assert [c.kwargs["path"] for c in baas.invoke_http.call_args_list] == [
+        "/api/v1/file/list", "/api/v1/file/read",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_download_precheck_tolerates_a_listing_without_size():
+    fs, baas = _fs()
+    baas.invoke_http.side_effect = [
+        _FakeResponse(json_data={"data": {"files": [{"name": "foo.csv", "is_dir": False}]}}),
+        _FakeResponse(content=b"file-bytes"),
+    ]
+    assert await fs.read_file(_DEVICE_PATH, enforce_download_limit=True) == b"file-bytes"
+
+
+@pytest.mark.asyncio
+async def test_download_precheck_tolerates_a_failed_listing():
+    fs, baas = _fs()
+    baas.invoke_http.side_effect = [
+        httpx.ConnectError("listing down"),
+        _FakeResponse(content=b"file-bytes"),
+    ]
+    assert await fs.read_file(_DEVICE_PATH, enforce_download_limit=True) == b"file-bytes"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("preserve_read_errors", [False, True])
+async def test_engine_413_maps_to_file_too_large(preserve_read_errors):
+    fs, baas = _fs()
+    baas.invoke_http.return_value = _FakeResponse(status_code=413)
+    with pytest.raises(FileTooLargeError, match="HTTP 413"):
+        await fs.read_file(
+            _DEVICE_PATH, enforce_download_limit=False,
+            preserve_read_errors=preserve_read_errors,
+        )
+
+
+@pytest.mark.asyncio
+async def test_checked_read_maps_engine_413_to_file_too_large():
+    fs, baas = _fs()
+    baas.invoke_http.return_value = _FakeResponse(status_code=413)
+    with pytest.raises(FileTooLargeError, match="HTTP 413"):
+        await fs.read_file_checked(_DEVICE_PATH, enforce_download_limit=True)
+
+
 @pytest.mark.asyncio
 async def test_list_dir_returns_engine_files():
     fs, baas = _fs()
@@ -219,6 +299,14 @@ async def test_list_dir_returns_none_on_error():
 async def test_exists_true_when_read_succeeds():
     fs, baas = _fs()
     baas.invoke_http.return_value = _FakeResponse(content=b"x")
+    assert await fs.exists(_DEVICE_PATH) is True
+
+
+@pytest.mark.asyncio
+async def test_exists_true_when_read_says_too_large():
+    # HTTP 413 proves the file is there — it is only too large to read whole.
+    fs, baas = _fs()
+    baas.invoke_http.return_value = _FakeResponse(status_code=413)
     assert await fs.exists(_DEVICE_PATH) is True
 
 

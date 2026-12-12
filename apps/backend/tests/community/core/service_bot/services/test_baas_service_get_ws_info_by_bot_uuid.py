@@ -17,6 +17,7 @@ from tests.community.core.service_bot.services.deploy._noop_storage_policy impor
     NoopStoragePolicy,
 )
 from agentclaw.community.core.service_bot.services.baas_service import (
+    BaasBotNotFoundError,
     BaasService,
     BaasServiceError,
     BotWsConnectionInfoResponse,
@@ -384,8 +385,9 @@ class TestGetWsInfoByBotUuid:
         with pytest.raises(BaasServiceError, match="Bot not found"):
             service.get_ws_info_by_bot_uuid(bot_uuid="BOT-xyz")
 
-    def test_404_logs_warning_not_error(self):
-        """404 HTTP error logs at WARNING, not ERROR."""
+    def test_404_bot_not_found_logs_info_not_error(self):
+        """Structured 404 BOT_NOT_FOUND (bot released/expired/unpublished) is
+        an expected business state: raises BaasBotNotFoundError at INFO."""
         body = (
             '{"detail":{"error":"BOT_NOT_FOUND",'
             '"message":"Bot not found","bot_uuid":"BOT-xyz"}}'
@@ -394,10 +396,12 @@ class TestGetWsInfoByBotUuid:
         with patch(
             "agentclaw.community.core.service_bot.services.baas_service.logger"
         ) as spy:
-            with pytest.raises(BaasServiceError):
+            with pytest.raises(BaasBotNotFoundError) as raised:
                 service.get_ws_info_by_bot_uuid(bot_uuid="BOT-xyz")
 
-        assert _ws_info_by_bot_uuid_logged_calls(spy, "warning"), "404 should log at WARNING"
+        assert "BOT-xyz" in str(raised.value)
+        assert _ws_info_by_bot_uuid_logged_calls(spy, "info"), "404 should log at INFO"
+        assert not _ws_info_by_bot_uuid_logged_calls(spy, "warning")
         assert not _ws_info_by_bot_uuid_logged_calls(spy, "error"), "404 must NOT log at ERROR"
 
     def test_503_no_active_devices_logs_info_not_warning_or_error(self):

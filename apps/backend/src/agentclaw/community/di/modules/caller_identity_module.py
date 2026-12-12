@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from injector import Binder, Module, inject, provider, singleton
+from injector import Binder, Injector, Module, inject, provider, singleton
 from agentclaw.community.core.caller_identity.expiry_correction import CallerExpiryCorrectionService
 from agentclaw.community.core.caller_identity.protocols import CallerExpiryCorrectionServiceProtocol
 
@@ -51,11 +51,13 @@ from agentclaw.community.core.caller_identity.iam_token_service import (
 )
 from agentclaw.community.core.runtime_binding.service import RuntimeBindingResolutionService
 from agentclaw.community.core.service_bot.services.baas_service import BaasService
+from agentclaw.community.core.mcp.services.cli_passport_scope import CliPassportScopeReconciler
+from agentclaw.community.core.repository.protocols.capability_desired_state import CapabilityDesiredStateRepositoryProtocol
+from agentclaw.community.core.skill_center.services.skill_set_clis import BotCliCollector
 from agentclaw.community.core.mcp.services.repositories import BotMCPProvider
 from agentclaw.community.core.repository.implementations.identity.caller_identity import CallerIdentityRepository
 from agentclaw.community.core.token_exchange import NoopTokenPluginPipeline, TokenExchangeOrchestrator, TokenPluginPipeline
 from agentclaw.community.plugin_api.auth import AuthPlugin
-from agentclaw.community.plugin_api.passport import PassportPlugin
 
 
 class BcnBackedCallerConfigSync:
@@ -171,13 +173,15 @@ class CallerIdentityModule(Module):
     @inject
     def caller_identity_service(
         self,
+        injector: Injector,
         bot_repository: BotRepository,
         collaborator_repository: CollaboratorRepositoryProtocol,
         lock_repository: BotCollabLockRepositoryProtocol,
         mcp_provider: BotMCPProvider,
         repository: CallerIdentityRepositoryProtocol,
         mcp_sync_service: MCPSyncServiceProtocol,
-        passport_plugin: PassportPlugin,
+        cli_scope_reconciler: CliPassportScopeReconciler,
+        capabilities: CapabilityDesiredStateRepositoryProtocol,
         collaborator_service: CoreCollaboratorServiceProtocol,
         session_validator: CallerSessionValidator,
         bcs_caller_sync: BcsCallerConfigSyncProtocol,
@@ -190,7 +194,8 @@ class CallerIdentityModule(Module):
             mcp_provider=mcp_provider,
             repository=repository,
             mcp_sync_service=mcp_sync_service,
-            passport_plugin=passport_plugin,
+            cli_scope_reconciler=cli_scope_reconciler,
+            cli_collector=BotCliCollector(capabilities),
             collaborator_service=collaborator_service,
             session_validator=session_validator,
             bcs_caller_sync=bcs_caller_sync,

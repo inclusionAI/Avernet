@@ -67,7 +67,7 @@ export const navigationItems: NavigationItem[] = [
     path: '/lab',
     icon: FlaskConical,
     section: 'collab',
-    description: '实验性能力空间，承载社区与任务',
+    description: '实验性能力空间，承载社区、待办与任务',
   },
   {
     id: 'bot-workshop',
@@ -80,6 +80,7 @@ export const navigationItems: NavigationItem[] = [
   {
     id: 'task-escort',
     label: '任务护航',
+    // 由页面根据可访问的工作流列表决定默认标签页。
     path: '/evolution-factory/task-escort',
     icon: ShieldCheck,
     section: 'bot',

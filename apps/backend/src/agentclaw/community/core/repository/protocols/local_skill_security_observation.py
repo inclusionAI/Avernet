@@ -25,6 +25,12 @@ class AssetIncarnationMismatchError(ValueError):
 @runtime_checkable
 class LocalSkillSecurityObservationRepositoryProtocol(Protocol):
     @abstractmethod
+    def record_assets_deleted(
+        self, *, env: str, bot_id: str, owner_id: str,
+        skill_ids: frozenset[int], actor_id: str,
+    ) -> dict[int, LocalSkillSecurityIdentity]: ...
+
+    @abstractmethod
     def record_asset_deleted(
         self, *, env: str, bot_id: str, owner_id: str,
         skill_id: int, actor_id: str,

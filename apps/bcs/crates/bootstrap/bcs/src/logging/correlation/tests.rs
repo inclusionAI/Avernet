@@ -5,7 +5,7 @@ use tracing_subscriber::prelude::*;
 #[derive(Clone)]
 struct FixedTime;
 impl FormatTime for FixedTime {
-    fn format_time(&self, writer: &mut Writer<'_>) -> fmt::Result { writer.write_str("2026-11-12 12:00:00.123") }
+    fn format_time(&self, writer: &mut Writer<'_>) -> fmt::Result { writer.write_str("2026-11-12 12:00:00,123") }
 }
 #[derive(Clone, Default)]
 struct Buffer(Arc<Mutex<Vec<u8>>>);
@@ -121,7 +121,7 @@ fn text_clears_partial_lines_after_formatting_errors_and_panics() {
         output.0.lock().unwrap().clear();
         tracing::info!(target: "business", log_class = "business_key", "recovered");
     }));
-    assert_eq!(output.text(), "2026-11-12 12:00:00.123  INFO business: recovered log_class=\"business_key\" network_trace=trace-42 network_span=0.7\n");
+    assert_eq!(output.text(), "2026-11-12 12:00:00,123  INFO business: recovered log_class=\"business_key\" network_trace=trace-42 network_span=0.7\n");
 }
 
 #[test]

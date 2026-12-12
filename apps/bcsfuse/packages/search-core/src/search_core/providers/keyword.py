@@ -11,9 +11,11 @@ from uuid import NAMESPACE_URL, uuid5
 from qdrant_client import models
 from whoosh.analysis import LowercaseFilter, NgramFilter, RegexTokenizer
 
+from search_core.api.models import PeerVisibilityFilter
 from search_core.config.qdrant import LOCAL_QDRANT, QdrantConnection
 from search_core.plugin_api.vector_point import VectorPoint
 from search_core.plugin_api.vector_search_hit import VectorSearchHit
+from search_core.providers.qdrant_filters import filter_conditions
 from search_core.providers.qdrant_server import remote_client
 
 _FIELDS = ("_bm25_name", "_bm25_text", "_bm25_name_grams")
@@ -171,23 +173,11 @@ class QdrantKeywordIndex:
                 wait=True,
             )
 
-    @staticmethod
-    def _filter_conditions(filters):
-        return [
-            models.FieldCondition(
-                key=key,
-                match=models.MatchAny(any=value)
-                if isinstance(value, list)
-                else models.MatchValue(value=value),
-            )
-            for key, value in (filters or {}).items()
-        ]
-
     def filtered_source_ids(self, filters, limit, **options):
         self._ensure_client()
         points, _ = self._client.scroll(
             self.collection_name,
-            scroll_filter=models.Filter(must=self._filter_conditions(filters)),
+            scroll_filter=models.Filter(must=filter_conditions(filters)),
             limit=limit,
             with_payload=["source_id"],
             with_vectors=False,
@@ -205,14 +195,14 @@ class QdrantKeywordIndex:
         self,
         query: str,
         top_k: int,
-        filters: dict | None,
+        filters: dict | PeerVisibilityFilter | None,
         *,
         timeout: int | None = None,
     ) -> list[VectorSearchHit]:
         if not query.strip() or top_k <= 0:
             return []
         self._ensure_client()
-        conditions = self._filter_conditions(filters)
+        conditions = filter_conditions(filters)
         exact = []
         if self._exact_match_field is not None:
             # Exact IDs are retrieved separately, still subject to every caller filter.

@@ -1,10 +1,10 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import express from 'express';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as gitExecution from '@avernet/clawweb-shared/server/services/git-execution';
@@ -24,7 +24,7 @@ import {
 import { restorePreparedGitBundle, createPreparedGitBundle, readPreparedPackMetadata, MAX_PREPARED_BUNDLE_BYTES } from '../pack-git-prepared.js';
 
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
-let root: string, remote: string, seed: string, current: string;
+let fixtureRoot: string, fixtureCommit: string, root: string, remote: string, seed: string, current: string;
 const author = { name: 'Fixture', email: 'fixture@example.invalid' };
 const content = '# Preserve comments and formatting\nid: flow\ntitle: "Saved S"\n';
 const binary = Buffer.from([0, 0xff, 0x80, 13, 10, 1]);
@@ -56,16 +56,24 @@ function newerWf() {
   git(seed, 'push', '--force', remote, `${next}:refs/heads/wf/flow`);
   return next;
 }
-beforeEach(() => {
-  root = mkdtempSync(path.join(tmpdir(), 'prepared-pack-'));
-  remote = createLocalRemote(root); seed = path.join(root, 'seed');
+beforeAll(() => {
+  fixtureRoot = mkdtempSync(path.join(tmpdir(), 'prepared-pack-template-'));
+  const remote = createLocalRemote(fixtureRoot), seed = path.join(fixtureRoot, 'seed');
   mkdirSync(path.join(seed, 'workflows')); mkdirSync(path.join(seed, 'scripts'));
   writeFileSync(path.join(seed, 'workflow.pack.yaml'), 'id: pack\nworkflows: [flow]\n');
   writeFileSync(path.join(seed, 'workflows/flow.yaml'), 'id: flow\ntitle: Current\n');
-  git(seed, 'add', '.'); git(seed, 'commit', '-m', 'current'); current = git(seed, 'rev-parse', 'HEAD');
-  git(seed, 'push', remote, `${current}:refs/heads/wf/flow`);
+  git(seed, 'add', '.'); git(seed, 'commit', '-m', 'current'); fixtureCommit = git(seed, 'rev-parse', 'HEAD');
+  git(seed, 'push', remote, `${fixtureCommit}:refs/heads/wf/flow`);
+});
+beforeEach(() => {
+  // Copy, never clone/borrow, the immutable template so mutable refs, index and
+  // object files stay independent even in the concurrency and corruption cases.
+  root = mkdtempSync(path.join(tmpdir(), 'prepared-pack-'));
+  cpSync(fixtureRoot, root, { recursive: true });
+  remote = path.join(root, 'remote.git'); seed = path.join(root, 'seed'); current = fixtureCommit;
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
+afterAll(() => rmSync(fixtureRoot, { recursive: true, force: true }));
 
 describe('prepared save primitives with a real bare remote', () => {
   it('reads the root Pack and preserves nested packs manifests as ordinary files', async () => {
@@ -440,12 +448,12 @@ describe('exact prepared replay and recovery', () => {
     expect(remoteGit('tag', '-l')).toBe('deploy/flow/#7');
   });
 
-  it.each(['tag only', 'different tag', 'newer branch'])('reconciles deployment tag state: %s', async state => {
+  // The original-release replay above already covers an absent tag plus newer wf.
+  it.each(['tag only', 'different tag'])('reconciles deployment tag state: %s', async state => {
     const saved = await save(); const dir = await clone();
     const prepared = await prepareDeployCandidate(dir, 'flow', saved.commit, current, 1, 1, author);
     if (state === 'tag only') git(dir, 'push', 'origin', `${prepared.tagObject}:refs/tags/${prepared.tagName}`);
     if (state === 'different tag') git(dir, 'push', 'origin', `${current}:refs/tags/${prepared.tagName}`);
-    if (state === 'newer branch') newerWf();
     const before = refs(); const execute = vi.spyOn(gitExecution, 'executeGit');
     if (state === 'different tag') {
       await expect(resumePreparedDeployment(prepared, input().config)).rejects.toBeInstanceOf(DeploymentConflictError);
@@ -455,7 +463,7 @@ describe('exact prepared replay and recovery', () => {
       expect(ref(`refs/tags/${prepared.tagName}^{commit}`)).toBe(saved.commit);
       if (state === 'tag only') expect(refs()).toBe(before);
     }
-    expect(execute.mock.calls.filter(([args]) => args[0] === 'push')).toHaveLength(state === 'newer branch' ? 1 : 0);
+    expect(execute.mock.calls.filter(([args]) => args[0] === 'push')).toHaveLength(0);
   });
 
   it('allows two concurrent resumptions of the same save to converge without new objects', async () => {
@@ -498,6 +506,22 @@ describe('exact prepared replay and recovery', () => {
 
 describe('prepared object validation boundaries', () => {
   it('rejects full-history bundles exceeding the limit before callback registration', async () => {
+    // Keep the real random 33 MiB history and production 32 MiB limit. Only
+    // these disposable repositories disable compression to avoid repeatedly
+    // deflating incompressible data during add, push, fetch and bundle creation.
+    const disableCompression = (dir: string) => {
+      git(dir, 'config', 'core.compression', '0'); git(dir, 'config', 'pack.compression', '0');
+    };
+    disableCompression(seed); disableCompression(remote);
+    const execute = gitExecution.executeGit;
+    vi.spyOn(gitExecution, 'executeGit').mockImplementation(async (args, options) => {
+      const result = await execute(args, options);
+      if (args[0] === 'init') {
+        if (typeof options?.cwd !== 'string') throw new Error('Expected temporary candidate repository');
+        disableCompression(options.cwd);
+      }
+      return result;
+    });
     mkdirSync(path.join(seed, 'packs/pack'), { recursive: true });
     git(seed, 'mv', 'workflow.pack.yaml', 'workflows', 'packs/pack/');
     writeFileSync(path.join(seed, 'large-unrelated-history.bin'), randomBytes(MAX_PREPARED_BUNDLE_BYTES + 1024 * 1024));
@@ -585,7 +609,7 @@ describe('configured temporary parent for prepared objects', () => {
     return parent;
   };
 
-  it('creates deploy-tag staging under the configured parent', async () => {
+  it('stages deploy tags under the configured parent and rejects a missing parent', async () => {
     const parent = configuredParent();
     const saved = await save(); const dir = await clone();
     let tagFile = '';
@@ -597,17 +621,14 @@ describe('configured temporary parent for prepared objects', () => {
     await prepareDeployCandidate(dir, 'flow', saved.commit, current, 1, 2, author);
     expect(tagFile.startsWith(path.join(parent, 'cw-prepared-tag-'))).toBe(true);
     expect(readdirSync(parent)).toEqual([]);
-  });
-
-  it('fails deploy-tag preparation when the configured parent is missing', async () => {
-    const parent = configuredParent();
-    const saved = await save(); const dir = await clone();
+    // Parent validation precedes tag writes; reuse the candidate/clone instead
+    // of preparing another identical saved Pack solely for this failure path.
     vi.stubEnv('CLAWWEB_TEMP_DIR', path.join(parent, 'missing'));
     await expect(prepareDeployCandidate(dir, 'flow', saved.commit, current, 1, 2, author))
       .rejects.toThrow('临时目录不可用或配置无效');
   });
 
-  it('creates bundle staging under the configured parent', async () => {
+  it('stages restored bundles under the configured parent and rejects a missing parent', async () => {
     const parent = configuredParent();
     const prepared = await withPreparedPackCandidate(input(), async candidate => candidate);
     const recovered = path.join(root, 'empty-bundle'); mkdirSync(recovered); git(recovered, 'init');
@@ -621,13 +642,6 @@ describe('configured temporary parent for prepared objects', () => {
     await restorePreparedGitBundle(recovered, prepared.bundleBase64);
     expect(path.dirname(bundleFile).startsWith(path.join(parent, 'cw-prepared-bundle-'))).toBe(true);
     expect(readdirSync(parent)).toEqual([]);
-  });
-
-  it('fails bundle restoration when the configured parent is missing', async () => {
-    const parent = configuredParent();
-    const prepared = await withPreparedPackCandidate(input(), async candidate => candidate);
-    const recovered = path.join(root, 'missing-bundle-parent'); mkdirSync(recovered); git(recovered, 'init');
-    git(recovered, 'remote', 'add', 'origin', remote);
     vi.stubEnv('CLAWWEB_TEMP_DIR', path.join(parent, 'missing'));
     await expect(restorePreparedGitBundle(recovered, prepared.bundleBase64))
       .rejects.toThrow('临时目录不可用或配置无效');

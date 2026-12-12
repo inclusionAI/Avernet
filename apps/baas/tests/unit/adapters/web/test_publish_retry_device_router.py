@@ -136,6 +136,42 @@ class TestRetryDeviceValidation:
         assert resp.status_code == 422
         svc.retry_device.assert_not_awaited()
 
+    @pytest.mark.parametrize("budget", [0, -1])
+    def test_budget_below_floor_is_rejected(self, client, svc, budget):
+        """ge=1: a zero or negative budget would silently retry zero times."""
+        resp = client.post(
+            _url(),
+            params={"tenant": "team_claw"},
+            json=_body(max_manual_retries=budget),
+        )
+
+        assert resp.status_code == 422
+        svc.retry_device.assert_not_awaited()
+
+    def test_budget_above_ceiling_is_rejected(self, client, svc):
+        """le=10 caps per-device re-provisioning churn on one request."""
+        resp = client.post(
+            _url(),
+            params={"tenant": "team_claw"},
+            json=_body(max_manual_retries=11),
+        )
+
+        assert resp.status_code == 422
+        svc.retry_device.assert_not_awaited()
+
+    @pytest.mark.parametrize("budget", [1, 10])
+    def test_budget_bounds_are_inclusive(self, client, svc, budget):
+        svc.retry_device.return_value = {"result_status": "PROCESSING"}
+
+        resp = client.post(
+            _url(),
+            params={"tenant": "team_claw"},
+            json=_body(max_manual_retries=budget),
+        )
+
+        assert resp.status_code == 200
+        assert svc.retry_device.call_args.kwargs["max_manual_retries"] == budget
+
     def test_unmapped_value_error_is_not_swallowed(self, client, svc):
         """An unknown error code must not be misreported as a client error."""
         svc.retry_device.side_effect = ValueError("SOMETHING_ELSE: exploded")

@@ -13,7 +13,7 @@ serde.workspace = true
 [dev-dependencies]
 async-trait.workspace = true
 reqwest.workspace = true
-bcs-dist-worker-client.workspace = true
+bcs-dist-peer-client.workspace = true
 tokio.workspace = true
 [lints]
 workspace = true

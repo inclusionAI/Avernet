@@ -1,3 +1,4 @@
+import { usesLocalCodingSessionSearch } from '@/domain/conversation/codingSessionSearch';
 import { getCapabilities } from '@/capabilities';
 import type {
   CodingBotSessionArchiveItem,
@@ -123,9 +124,12 @@ export function ManagedItem({ view, props }: { view: ConversationBotView; props:
       }
       onScopeChange={(next) => store.setManagedBotScope(botId, next)}
       onSearchSession={(nextKey) => {
-        // 提交只落该 Bot 的过滤并展开其列表(mine/others 均按新条件重拉);不制造主舞台选中。
-        store.setSessionKeyFilter(botId, nextKey);
-        store.setExpandedBot(botId, true);
+        if (usesLocalCodingSessionSearch(view, scope)) {
+          store.setCodingSessionKeyFilter(botId, nextKey);
+        } else {
+          store.setSessionKeyFilter(botId, nextKey);
+          store.setExpandedBot(botId, true);
+        }
       }}
       createSessionPending={sessions.isCreatingSession(botId)}
       onCreateSession={() => void sessions.createSession(botId)}

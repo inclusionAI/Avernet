@@ -168,7 +168,7 @@ def report_changed_lines(args):
             "status": "unavailable", "reason": str(e), "base_ref": args.base_ref})
         return not gated
     result = changed_line_cov.measure(changed, coverage, args.ignore_filename_regex,
-                                      args.changed_skip_regex)
+                                      args.changed_skip_regex, repo_root=repo_root)
 
     rate = result.rate
     ok = True
@@ -211,6 +211,9 @@ def report_changed_lines(args):
            % (len(result.skip_overridden), ", ".join(result.skip_overridden[:10])))
     if result.test_code:
         gh("    %d changed test-only file(s) (not counted)" % len(result.test_code))
+    if result.test_cfg:
+        gh("    %d changed cfg-gated test-only item block(s) (not counted): %s"
+           % (len(result.test_cfg), ", ".join(result.test_cfg[:10])))
     if result.unmapped:
         # Absent from the report means no executable lines (build.rs, type-only
         # files); a broken path mapping is caught by the check above instead.

@@ -6,6 +6,17 @@ from .evidence import collect_member, archived_tool_calls
 from core.transcript import build_transcript
 
 
+def create_runtime(config, source, output):
+    """Select the native execution adapter at the local composition boundary."""
+    if config.get('strategy') == 'a2a':
+        from .direct_runtime import DirectRuntime
+        return DirectRuntime(config, source, output)
+    if config.get('strategy') == 'solo':
+        from .solo import SoloRuntime
+        return SoloRuntime(config, source, output)
+    return LocalRuntime(config, source, output)
+
+
 class LocalRuntime:
     def __init__(self, config, source, output):
         self.config, self.source, self.output = config, source, output
@@ -13,7 +24,8 @@ class LocalRuntime:
         self.team = self.client = None
         self.gid = self.sid = None
         self.session = {}
-        self.metadata = {'mode': 'local', 'model_id': config.get('model_id'),
+        self.metadata = {'mode': 'local', 'strategy': config.get('strategy', 'manager-worker').replace('-', '_'),
+                         'model_id': config.get('model_id'),
                          'answer_isolation': 'Prompt only; same-host filesystem is not a security boundary'}
         self.stopped = False
         self.group_terminated = None
@@ -33,7 +45,7 @@ class LocalRuntime:
         self.output.progress('被测团队已启动；建群并一次性提交协作目标')
         self.metadata['submission_status'] = 'uncertain'
         self.gid, self.sid = self.client.create(self.metadata['members'], prompt,
-                                               self.output.run_id, entry_member)
+                                               self.output.run_id, entry_member, self.config.get('strategy', 'manager-worker'))
         self.metadata.update(group_id=self.gid, session_id=self.sid, entry_member=entry_member, submission_status='confirmed')
         return {'group_id': self.gid, 'session_id': self.sid}
 
@@ -48,6 +60,9 @@ class LocalRuntime:
         if status not in ('running', 'completed'):
             status = 'failed'
         output = state.get('output')
+        if isinstance(output, dict) and output:
+            import json
+            output = json.dumps(output, ensure_ascii=False)
         if status == 'completed' and (state.get('error_message') or not isinstance(output, str) or not output.strip()):
             status = 'failed'
         return {'status': status, 'output': output if status == 'completed' else '', 'session': state}
@@ -90,7 +105,8 @@ class LocalRuntime:
             except Exception:
                 item = {'evidence_complete': False, 'total_tokens': None, 'missing': ['collection failed']}
             try:
-                tool_events.extend(archived_tool_calls(item.get('files', []), self.metadata['members'][alias], self.sid))
+                tool_events.extend(archived_tool_calls(item.get('files', []), self.metadata['members'][alias], self.sid,
+                                                       include_receipts=self.metadata['strategy'] == 'peer_to_peer'))
             except (OSError, ValueError):
                 item['evidence_complete'] = False
                 item.setdefault('missing', []).append('tool call evidence could not be read')

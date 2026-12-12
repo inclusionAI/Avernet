@@ -73,12 +73,9 @@ impl StoreInboxProducer {
         if let Some(spec) = &r.create_session {
             encode_json(spec)?;
         }
-        let stored = self
-            .load::<SessionSpec>(&self.inner.layout.spec(&i.sid)?)
-            .await?;
+        let stored = self.frozen_spec(&i.sid).await?;
         let spec = stored
-            .as_ref()
-            .map(|(_, s)| s)
+            .as_deref()
             .or(r.create_session.as_ref())
             .ok_or_else(|| StoreError::NotApplied {
                 code: "session_not_found".into(),
@@ -86,8 +83,8 @@ impl StoreInboxProducer {
         if spec.scope != r.scope {
             return Err(invalid("frozen_spec_conflict"));
         }
-        if let (Some((_, stored)), Some(proposed)) = (&stored, &r.create_session)
-            && stored.group != proposed.group
+        if let (Some(stored), Some(proposed)) = (&stored, &r.create_session)
+            && stored.target != proposed.target
         {
             return Err(invalid("frozen_spec_conflict"));
         }
@@ -126,6 +123,15 @@ impl StoreInboxProducer {
             if t.content.snapshot != Payload::Inline(empty) {
                 return Err(invalid("initial_snapshot_not_empty"));
             }
+        }
+        if let Some(task) = &mut r.create_task {
+            let at = i64::try_from(spec.limits.task_timeout_millis).ok()
+                .and_then(|ms| task.created_at.0.checked_add(ms)).map(TimestampMillis)
+                .ok_or_else(|| invalid("task_deadline_range"))?;
+            if task.deadline.is_some_and(|deadline| deadline != at) {
+                return Err(invalid("task_deadline_conflict"));
+            }
+            task.deadline = Some(at);
         }
         r.input.business_digest = request_digest(r, connector)?;
         let mut fields = crate::codec::encode_inbox_entry(&r.input)?;
@@ -195,6 +201,11 @@ pub(super) fn request_digest(
         return Ok(connector::key_digest(&event.did, key, &id.state));
     }
     let mut identity = encode_json(r)?;
+    // Derived exclusively from the frozen receipt and immutable Session limits.
+    // Preserve v1 retry digests (including in-progress legacy admissions).
+    if let Some(task) = identity.get_mut("create_task").and_then(|v| v.as_object_mut()) {
+        task.remove("deadline");
+    }
     identity["input"]
         .as_object_mut()
         .ok_or_else(|| invalid("request_encoding"))?

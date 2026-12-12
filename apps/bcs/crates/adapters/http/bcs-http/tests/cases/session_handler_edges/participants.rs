@@ -89,6 +89,23 @@ async fn add_member_propagates_session_store_failure() {
 }
 
 #[tokio::test]
+async fn repeated_add_returns_conflict_without_a_second_join_notification() {
+    let notifier = std::sync::Arc::new(super::FailingSystemMessages::new());
+    let env = builder(GroupStrategy::Chat, None)
+        .await
+        .system_message(notifier.clone())
+        .build();
+    let add = || json_as("POST", MEMBERS, "driver-token", json!({"bot_uuid": "extra-bot"}));
+
+    assert_eq!(call(&env.app, add()).await.0, StatusCode::OK);
+    assert_eq!(notifier.calls(), 1);
+    let (status, body) = call(&env.app, add()).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"], "participant_already_exists");
+    assert_eq!(notifier.calls(), 1);
+}
+
+#[tokio::test]
 async fn add_member_defaults_consultant_role_for_chat_groups() {
     let env = env(GroupStrategy::Chat, None).await;
 

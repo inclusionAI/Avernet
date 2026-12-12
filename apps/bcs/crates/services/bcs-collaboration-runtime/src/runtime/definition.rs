@@ -110,6 +110,12 @@ async fn ensure_candidate_definition_slot_is_compatible(
                 source: ResolvedDefinitionSource::Stored,
             });
         }
+        self.configured_definition(group_binding).await
+    }
+
+    pub(super) async fn configured_definition(
+        &self, group_binding: Option<&GroupRuntimeBinding>,
+    ) -> Result<ResolvedDefinition, CollaborationRuntimeError> {
         if let Some(binding) = group_binding {
             if let Some(definition_ref) = &binding.default_definition {
                 let definition = self

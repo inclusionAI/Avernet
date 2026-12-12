@@ -124,7 +124,7 @@ describe('RunSummaryHeader grouped layout', () => {
   it('retains a plugin version even when the origin Bot is unavailable', () => {
     const summary = renderSummary({ ...legacyRun, plugin_version: '1.2.3' })
     expect(valueOf(summary, '发起 Bot')).toHaveTextContent('—plugin_version · 1.2.3')
-    expect(summary.queryByTitle('重跑：重新发送原始命令到 Bot')).not.toBeInTheDocument()
+    expect(summary.queryByRole('button', { name: '🔄 重跑' })).not.toBeInTheDocument()
   })
 
   it.each([

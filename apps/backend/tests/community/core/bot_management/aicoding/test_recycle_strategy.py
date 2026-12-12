@@ -306,14 +306,28 @@ def test_shared_recycle_guard_does_not_hide_non_syntax_decode_errors(monkeypatch
 
 
 @pytest.mark.parametrize("engine", ["openclaw", "claude_code"])
-@pytest.mark.parametrize("bot_type", ["service", "desktop"])
-def test_non_personal_release_does_not_acquire_recycle_lock(engine, bot_type):
+def test_desktop_release_does_not_acquire_bot_restart_lock(engine):
     service = Service()
-    service.bot.update(active_engine=engine, bot_type=bot_type)
+    service.bot.update(active_engine=engine, bot_type="desktop")
     service.release("b", "u")
     service.effect.assert_called_once()
     service._try_acquire_restart_lock.assert_not_called()
     service._restart_lock_repo.release.assert_not_called()
+
+
+@pytest.mark.parametrize("engine", ["openclaw", "claude_code"])
+def test_service_draft_release_uses_the_same_lock_as_restart(engine):
+    service = Service()
+    service.bot.update(active_engine=engine, bot_type="service")
+    service.release("b", "u")
+    service.effect.assert_called_once()
+    service._try_acquire_restart_lock.assert_called_once()
+    service._restart_lock_repo.release.assert_called_once()
+
+    service._try_acquire_restart_lock.return_value = None
+    with pytest.raises(BotInvalidLifecycleStateError):
+        service.release("b", "u")
+    service.effect.assert_called_once()
 
 
 @pytest.mark.parametrize("engine", ["openclaw", "claude_code"])

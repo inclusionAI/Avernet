@@ -137,3 +137,91 @@ async fn excluded_routes_and_preflights_suppress_the_entire_trace_scope() {
     })).await;
     assert_eq!(*spy.0.lock().unwrap(), vec![Outcome::Http(403), Outcome::Http(200)]);
 }
+
+#[tokio::test]
+async fn http_server_omits_trace_id_when_provider_lacks_log_correlation() {
+    let spy = Arc::new(Spy::default());
+    let router = Router::new()
+        .route("/v1/ping", get(|request: axum::extract::Request| async move {
+            assert!(request.extensions().get::<bcs_network_tracing::HttpServerTraceId>().is_none());
+            StatusCode::OK
+        }))
+        .layer(middleware::from_fn_with_state(bcs_network_tracing::HttpServerFilter::default(), bcs_network_tracing::http_server));
+    with_provider(Some(Arc::new(Provider(spy.clone()))), async {
+        let response = router.oneshot(Request::builder().uri("/v1/ping").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }).await;
+    assert_eq!(*spy.0.lock().unwrap(), vec![Outcome::Http(200)]);
+}
+
+#[tokio::test]
+async fn http_server_trace_id_is_call_owned_and_isolated_across_concurrent_requests() {
+    use bcs_tracing_api::{Context, LogCorrelation, in_current_log_context, with_context};
+
+    struct NoopCompletion;
+    impl Record for NoopCompletion {
+        fn finish(self: Box<Self>, _: Outcome, _: Option<u64>) {}
+    }
+    struct CorrelatedProvider;
+    impl NetworkTracer for CorrelatedProvider {
+        fn start(&self, _: &RequestInfo<'_>, incoming: &Carrier, _: bcs_tracing_api::ParentContext<'_>) -> StartedTrace {
+            let trace = incoming.iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("x-test-trace"))
+                .map(|(_, value)| value.as_str())
+                .unwrap_or("generated");
+            let correlation = LogCorrelation::new("test_trace", trace, "test_span", "0").unwrap();
+            StartedTrace {
+                remove_headers: vec![],
+                context: Arc::new(correlation),
+                headers: vec![],
+                record: Box::new(NoopCompletion),
+            }
+        }
+        fn log_correlation(&self, context: &Context) -> Option<LogCorrelation> {
+            context.downcast_ref::<LogCorrelation>().cloned()
+        }
+    }
+
+    let filter = bcs_network_tracing::HttpServerFilter::new(["/health".to_owned()]);
+    let router = Router::new()
+        .route("/v1/echo", get(|request: axum::extract::Request| async move {
+            let ext_id = request.extensions().get::<bcs_network_tracing::HttpServerTraceId>().map(|id| id.0.clone());
+            tokio::task::yield_now().await;
+            let current_id = bcs_tracing_api::current_log_correlation().map(|c| c.trace_id().to_owned());
+            assert_eq!(ext_id, current_id);
+            ext_id.unwrap_or_default()
+        }))
+        .route("/health", get(|request: axum::extract::Request| async move {
+            assert!(request.extensions().get::<bcs_network_tracing::HttpServerTraceId>().is_none());
+            "ok"
+        }))
+        .layer(middleware::from_fn_with_state(filter, bcs_network_tracing::http_server));
+
+    let provider: Arc<dyn NetworkTracer> = Arc::new(CorrelatedProvider);
+    let ambient = Arc::new(LogCorrelation::new("test_trace", "ambient-outer", "test_span", "9").unwrap()) as Context;
+    with_provider(Some(provider.clone()), with_context(Some(ambient.clone()), async {
+        in_current_log_context(async {
+            with_provider(Some(provider), with_context(Some(ambient), async {
+                let excluded = router.clone().oneshot(
+                    Request::builder().uri("/health").header("x-test-trace", "ignored").body(Body::empty()).unwrap()
+                ).await.unwrap();
+                assert_eq!(excluded.status(), StatusCode::OK);
+
+                let call = |id: &'static str| {
+                    let router = router.clone();
+                    async move {
+                        let response = router.oneshot(
+                            Request::builder().uri("/v1/echo").header("x-test-trace", id).body(Body::empty()).unwrap()
+                        ).await.unwrap();
+                        assert_eq!(response.status(), StatusCode::OK);
+                        String::from_utf8(axum::body::to_bytes(response.into_body(), 128).await.unwrap().to_vec()).unwrap()
+                    }
+                };
+                let (a, b, c) = tokio::join!(call("trace-alpha"), call("trace-beta"), call("trace-gamma"));
+                assert_eq!(a, "trace-alpha");
+                assert_eq!(b, "trace-beta");
+                assert_eq!(c, "trace-gamma");
+            })).await;
+        }).await;
+    })).await;
+}

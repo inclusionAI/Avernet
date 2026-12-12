@@ -43,7 +43,7 @@ impl BotRepoPort for MemoryBotRepo {
     async fn create_registration_if_absent(
         &self, bot_id: String, capabilities: BotCapabilities, created_by: &str, token: &str,
     ) -> ServiceResult<bool> {
-        self.create_registration_once(bot_id, capabilities, created_by, token).await
+        self.create_registration_once(bot_id, capabilities, created_by, token, None).await
     }
 
     async fn create_registration_if_absent_with_ownership(
@@ -149,6 +149,14 @@ impl BotRepoPort for MemoryBotRepo {
             debug!(bot_id = %bot_id, "Bot not found for status update");
             false
         }
+    }
+
+    async fn try_get_for_delivery(&self, id: &str) -> ServiceResult<Option<RegisteredBot>> {
+        self.registered_bot_for_routing(id).await
+    }
+
+    async fn registered_bot_ids(&self, ids: &[String]) -> ServiceResult<HashSet<String>> {
+        self.registered_ids_for_routing(ids).await
     }
 
     async fn get(&self, bot_id: &str) -> Option<RegisteredBot> {
@@ -263,53 +271,50 @@ impl BotRepoPort for MemoryBotRepo {
         name: &str,
         bot_uuid: &str,
         cooperatable_only: bool,
-        friend_uuids: &HashSet<String>,
         offset: usize,
         limit: usize,
-    ) -> (Vec<(RegisteredBot, bool)>, usize) {
-        let bots = self.bots.read().await;
+    ) -> ServiceResult<(Vec<(RegisteredBot, bool)>, usize)> {
         let name_lower = name.to_lowercase();
-
-        let filtered: Vec<(RegisteredBot, bool)> = bots
+        let candidates: Vec<RegisteredBot> = self
+            .bots
+            .read()
+            .await
             .values()
             .map(|b| b.to_registered_bot())
             .filter(|b| b.bot_uuid != bot_uuid)
             .filter(|b| b.actor_kind != bcs_service_api::ActorKind::Human)
             .filter(|b| {
-                if !name.is_empty() {
-                    b.capabilities
+                name.is_empty()
+                    || b.capabilities
                         .name
                         .as_ref()
-                        .map(|n| n.to_lowercase().contains(&name_lower))
-                        .unwrap_or(false)
-                } else {
-                    true
-                }
+                        .is_some_and(|n| n.to_lowercase().contains(&name_lower))
             })
-            .filter_map(|b| {
-                let is_friend = friend_uuids.contains(&b.bot_uuid);
-                let vis = b.capabilities.visibility.as_str();
+            .collect();
+        let candidate_ids: Vec<String> = candidates
+            .iter()
+            .map(|bot| bot.bot_uuid.clone())
+            .collect();
+        let friend_uuids = self
+            .edge_grants()
+            .find_friend_peers(bot_uuid, &resolve_env(), &candidate_ids)
+            .await?;
+
+        let filtered: Vec<(RegisteredBot, bool)> = candidates
+            .into_iter()
+            .filter_map(|bot| {
+                let is_friend = friend_uuids.contains(&bot.bot_uuid);
+                let visibility = bot.capabilities.visibility.as_str();
                 if cooperatable_only {
-                    if vis == "public" || is_friend {
-                        Some((b, is_friend))
-                    } else {
-                        None
-                    }
+                    (visibility == "public" || is_friend).then_some((bot, is_friend))
                 } else {
-                    if vis == "public" || vis == "protected" {
-                        Some((b, is_friend))
-                    } else {
-                        None
-                    }
+                    matches!(visibility, "public" | "protected").then_some((bot, is_friend))
                 }
             })
             .collect();
-
         let total = filtered.len();
-        let page: Vec<(RegisteredBot, bool)> =
-            filtered.into_iter().skip(offset).take(limit).collect();
-
-        (page, total)
+        let page = filtered.into_iter().skip(offset).take(limit).collect();
+        Ok((page, total))
     }
 
     async fn list_bots_by_creator(&self, created_by: &str) -> Vec<RegisteredBot> {
@@ -452,18 +457,19 @@ impl BotRepoPort for MemoryBotRepo {
 
     async fn soft_delete(&self, bot_id: &str) -> bool {
         let _write_guard = self.record_write_lock.lock().await;
-        self.deleted_bot_ids.write().await.insert(bot_id.to_string());
         let mut bots = self.bots.write().await;
+        let mut tokens = self.token_to_bot.write().await;
+        let mut deleted = self.deleted_bot_ids.write().await;
+        let mut bindings = self.binding_channel_index.write().await;
+        if let Err(error) = self.revoke_disk_registration(bot_id).await {
+            warn!(bot_id, %error, "Bot retirement could not revoke persisted registration");
+            return false;
+        }
+        // No await after durable revocation: publish all local indexes together.
+        deleted.insert(bot_id.to_string());
         let memory_removed = bots.remove(bot_id).is_some();
-        drop(bots);
-
-        let mut token_to_bot = self.token_to_bot.write().await;
-        token_to_bot.retain(|_, value| value != bot_id);
-        drop(token_to_bot);
-
-        let mut binding_index = self.binding_channel_index.write().await;
-        binding_index.retain(|_, value| value != bot_id);
-
+        tokens.retain(|_, value| value != bot_id);
+        bindings.retain(|_, value| value != bot_id);
         memory_removed || self.bot_info_path(bot_id).exists()
     }
 

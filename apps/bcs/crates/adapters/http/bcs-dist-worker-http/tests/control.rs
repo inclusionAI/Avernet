@@ -6,12 +6,12 @@
 use async_trait::async_trait;
 use axum::Extension;
 use bcs_dist_model::*;
-use bcs_dist_worker_client::HttpWorkerPeer;
+use bcs_dist_peer_client::HttpWorkerPeer;
 use bcs_dist_worker_http::*;
 use bcs_service_api::{
     application::dist_runtime::*,
     port::{
-        dist_runtime::DistWorkerPeerPort,
+        dist_runtime::{DistPeerPort, DistWorkerPeerPort},
         repo::distributed::{common::ShardOwner, ownership::*},
     },
 };

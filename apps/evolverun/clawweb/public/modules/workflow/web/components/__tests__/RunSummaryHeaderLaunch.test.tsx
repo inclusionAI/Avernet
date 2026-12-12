@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useNavigate, useParams } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import RunSummaryHeader from '../RunSummaryHeader'
 
 const mutations = vi.hoisted(() => ({
@@ -10,6 +10,9 @@ const mutations = vi.hoisted(() => ({
   abort: { mutate: vi.fn(), isPending: false },
 }))
 
+vi.mock('../../hooks/useSingleRunRecovery', () => ({ useSingleRunRecovery: () => ({
+  send: mutations.rerun.mutate, locked: mutations.rerun.isPending, pendingMode: mutations.rerun.isPending ? 'rerun' : null,
+}) }))
 vi.mock('@avernet/clawweb-shared/web/api/hooks', () => ({
   useDeleteFlowRun: () => mutations.delete,
   useRerunFlowRun: () => mutations.rerun,
@@ -39,6 +42,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   for (const mutation of Object.values(mutations)) mutation.isPending = false
 })
+
+afterEach(() => vi.unstubAllGlobals())
 
 describe('RunSummaryHeader launch details integration', () => {
   it('shows independent launch data and lineage alongside grouped metadata, progress and token usage', () => {
@@ -89,12 +94,13 @@ describe('RunSummaryHeader launch details integration', () => {
   })
 
   it('retains rerun, repair, approval and confirmed abort actions', async () => {
+    vi.stubGlobal('confirm', vi.fn(() => true))
     const user = userEvent.setup()
     const onAutoHeal = vi.fn()
     const onApproval = vi.fn()
     renderHeader({ onAutoHeal, onApproval, pendingApprovalCount: 2 })
     await user.click(screen.getByRole('button', { name: '🔄 重跑' }))
-    expect(mutations.rerun.mutate).toHaveBeenCalledExactlyOnceWith('current-run')
+    expect(mutations.rerun.mutate).toHaveBeenCalledExactlyOnceWith({ mode: 'rerun' })
     await user.click(screen.getByRole('button', { name: '🩹 修复' }))
     expect(onAutoHeal).toHaveBeenCalledExactlyOnceWith(run)
     await user.click(screen.getByRole('button', { name: /审批/ }))
@@ -175,7 +181,7 @@ describe('RunSummaryHeader action contract', () => {
     await user.click(screen.getByRole('button', { name: '🗑 删除' }))
     for (const mutation of Object.values(mutations)) mutation.isPending = true
     view.rerender(<MemoryRouter><RunSummaryHeader run={run} nodeCount={4} /></MemoryRouter>)
-    expect(screen.getByTitle('重跑：重新发送原始命令到 Bot')).toBeDisabled()
+    expect(screen.getByRole('button', { name: '发送重跑命令中…' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '中止中…' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '删除中…' })).toBeDisabled()
     for (const mutation of Object.values(mutations)) expect(mutation.mutate).not.toHaveBeenCalled()

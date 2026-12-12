@@ -75,6 +75,7 @@ fn merge(target: &mut Value, patch: Value) {
 #[async_trait]
 impl JsonStorePlugin for Model {
     async fn get_json(&self, key: &str) -> StoreResult<Option<Versioned<Value>>> {
+        self.probe_call("r","json.get_json",key);
         let mut s = self.state.lock().unwrap();
         s.expire_values(key, self.time());
         s.kind(key, "json")?;
@@ -99,6 +100,7 @@ impl JsonStorePlugin for Model {
         m: JsonMutation,
         e: Expiry,
     ) -> StoreResult<WriteOutcome> {
+        self.probe_call("w","json.mutate_json",key);
         expiry(None, e, self.time())?;
         if let JsonMutation::Patch(edits) = &m {
             if edits.is_empty() {

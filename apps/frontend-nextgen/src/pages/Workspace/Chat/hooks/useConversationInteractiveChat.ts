@@ -16,7 +16,8 @@ import {
 } from '@/pages/Workspace/hooks/useBotSessionFilesFeature';
 import type { TaskComposerContext } from '@/services/tasks/taskMapper';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
-import { resolveUserId } from '@/services/workspace/botSessionService';
+import { resolveUserId, splitBotId } from '@/services/workspace/botSessionService';
+import { useExternalAuthStore } from '@/stores/externalAuthStore';
 import { chatBridge } from '@/services/workspace/chatBridge';
 import type { ConversationTarget } from '@/services/workspace/workspaceModel';
 import type { ChatBridge, PanelAction, PanelHandle, ResourceReference } from '@tc-chat/core';
@@ -117,19 +118,29 @@ export function useConversationInteractiveChat(
 
   // 真实用户 Bot 单聊:任务发起上下文(owner/session)。会话文件/模型接口沿用请求身份 ID。
   const taskOwnerUserId = options.requesterIdentityId ? resolveUserId(options.requesterIdentityId) : '';
+  const externalAuthEpoch = useExternalAuthStore((state) => state.authEpoch);
   const taskComposerContext = useMemo<TaskComposerContext | null>(() => {
     if (!presentation.taskComposer || viewer?.kind === 'bot') return null;
     const ownerBotId = selectedSession?.botId ?? target?.id;
-    if (!ownerBotId || !options.requesterIdentityId || !taskOwnerUserId) return null;
+    const sessionKey = selectedSession?.sessionId;
+    if (!ownerBotId || !sessionKey || !options.requesterIdentityId || !taskOwnerUserId) return null;
+    const identity = splitBotId(ownerBotId);
+    const workflowBotRef = `${identity.realBotId}:${identity.ownerId ?? selectedChatBot?.ownerId ?? taskOwnerUserId}`;
     return {
       sourceType: 'bot',
       ownerUserId: taskOwnerUserId,
       ownerBotId,
-      mainSessionId: selectedSession?.sessionId,
+      mainSessionId: sessionKey,
       mainSessionName: selectedSession?.title,
       parentTaskId: null,
+      workflowScope: {
+        userId: taskOwnerUserId,
+        botRef: workflowBotRef,
+        sessionKey,
+        authEpoch: externalAuthEpoch,
+      },
     };
-  }, [presentation.taskComposer, viewer?.kind, target?.id, options.requesterIdentityId, selectedSession, taskOwnerUserId]);
+  }, [presentation.taskComposer, viewer?.kind, target?.id, options.requesterIdentityId, selectedSession, selectedChatBot?.ownerId, taskOwnerUserId, externalAuthEpoch]);
 
   const submitPanelMessage = useCallback(
     (content: string) => {

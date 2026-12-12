@@ -15,7 +15,7 @@ from agentclaw.community.core.devices.models import DeviceBindingStatus
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.env_utils import get_current_env
 
-from .restart_state import RestartSuperseded, current_restart, journal
+from .restart_state import RestartSuperseded, current_restart, is_guarded_target_active, journal
 
 logger = get_logger()
 
@@ -147,16 +147,29 @@ class AicodingBaasRestart:
             or _field(binding, "device_provider") != "baas"
         ):
             raise RestartBackupError("target_changed", "当前设备绑定已变化，禁止替换")
+        if execution.required_active_binding_id is not None and (
+            execution.payload["binding_id"] != execution.required_active_binding_id
+            or _field(binding, "status") != "ACTIVE"
+        ):
+            raise RestartBackupError("target_changed", "当前设备绑定状态已变化，禁止替换")
         return binding
 
     def execute(self, bot, execution):
+        from .restart_backup import RestartBackupError
         from .restart_request import BaasRestartInProgress
 
         from ..registry import resolve_restart_strategy
 
         service = self.service
         state = execution.state
+        required_binding_id = execution.required_active_binding_id
         self._validate_binding(bot)
+        if not is_guarded_target_active(
+            bot,
+            required_binding_id=required_binding_id,
+            binding=bot.get("device_binding"),
+        ):
+            raise RestartBackupError("target_changed", "当前 Bot 或绑定状态已变化，禁止替换")
         ctx, strategy = resolve_restart_strategy(bot)
         execution.check_target(ctx, bot["binding_id"])
         self._check_current_binding(execution)
@@ -176,6 +189,7 @@ class AicodingBaasRestart:
         try:
             verify()
             execution.check_target(ctx, bot["binding_id"])
+            self._check_current_binding(execution)
             if bot.get("bot_type") == "service":
                 bot = service._mark_service_bot_default_image(bot)
             prepared = self.preparation.prepare(
@@ -190,6 +204,8 @@ class AicodingBaasRestart:
                 from .restart_backup import RestartBackupError
 
                 raise RestartBackupError("target_changed", "提交目标已变化，禁止替换")
+            execution.check_target(ctx, bot["binding_id"])
+            self._check_current_binding(execution)
             # All local request construction has completed. Persist observer
             # intent before POST, but do not mark mutation as submitted yet.
             return self._submit(prepared, ctx, strategy, execution)

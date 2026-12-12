@@ -142,11 +142,18 @@ pass "BCS built"
 # Start BCS
 # ------------------------------------------------------------------
 step "Starting BCS on port $BCS_PORT..."
+# The server requires the paired Principal key aliases (now mandatory at
+# startup); resolve them from the caller's env before any child process sees
+# the environment so only-new-alias and default flows both launch in one go.
+source "$BCS_ROOT/scripts/local_principal_env.sh"
+bcs_resolve_local_principal_env || exit $?
 BCS_DATA_DIR="$BCS_DATA_DIR" \
 SERVER_ENV=local \
 RUST_LOG=info \
 BCS_AUTH_MOCK=1 \
 BCS_MOCK_USER_ID="$MOCK_USER_ID" \
+AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="$AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE" \
+BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY="$BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY" \
 nohup "$BCS_ROOT/target/debug/bcs" >> "$BCS_LOG" 2>&1 &
 BCS_PID=$!
 

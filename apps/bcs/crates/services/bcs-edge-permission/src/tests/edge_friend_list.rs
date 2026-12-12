@@ -12,7 +12,7 @@ async fn friend_list_uses_edges_without_legacy_mirrors_for_bots_and_humans() {
             "legacy-only list entries must not leak into edge-backed reads");
         let pending = fx.facade.create_friend_request(create(caller, "botB")).await.unwrap();
         fx.facade.accept_friend_request(decision("botB", &pending.id)).await.unwrap();
-        // Fixture's writeback only records calls: there are no legacy mirrors.
+        // The fixture has no legacy mirror writes or reads.
         let friends = fx.facade.list_friends(friends_command(caller, caller)).await.unwrap();
         assert_eq!(friends.len(), 1);
         assert_eq!(friends[0].bot_uuid, "botB");

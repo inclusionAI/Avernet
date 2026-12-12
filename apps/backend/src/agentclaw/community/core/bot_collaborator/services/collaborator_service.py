@@ -57,7 +57,7 @@ from agentclaw.community.core.bot_collaborator.collaborator_service_protocol imp
 if TYPE_CHECKING:
     from agentclaw.community.plugins.passport import PassportPlugin
     from agentclaw.community.core.bot_collaborator.services.credentials_admins_writer import (
-        DeviceCredentialsAdminsWriter,
+        DeviceCredentialsAdminsWriter as DeviceCredentialsAdminsWriter,
     )
 
 logger = get_logger()

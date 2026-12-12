@@ -1,6 +1,6 @@
 import { applyTaskStatuses, type TaskStatusSnapshot } from '@/domain/groupTasks/statusProjection';
 import type { ParticipantView } from '@/domain/collaboration';
-import { isTerminalTask, projectGroupTasks, taskIdentity, completeIntentId, type GroupTask } from '@/domain/groupTasks/projection';
+import { isTerminalTask, projectGroupTasks, taskIdentity, completeIntentId, completeTaskId, taskHandle, type GroupTask } from '@/domain/groupTasks/projection';
 import { queryTaskDeliveries, queryWorkerTasks, cancelWorkerTask } from '@/services/workspace/messageDeliveryService';
 import { useMessageDeliveryStore } from '@/stores/messageDeliveryStore';
 import type { ChatMessage } from '@tc-chat/core';
@@ -32,7 +32,7 @@ export function useManagerWorkerTasks(sessionId: string, messages: ChatMessage[]
   const [statusState, setStatusState] = useState<{ sessionId: string; rows: Record<string, TaskStatusSnapshot> }>({ sessionId, rows: {} });
   const tasks = useMemo(() => applyTaskStatuses(baseTasks, statusState.sessionId === sessionId ? statusState.rows : {}), [baseTasks, statusState, sessionId]);
   // Query at most 100 loaded assignments, newest first; do not poll arbitrary historical refs.
-  const taskRefs = JSON.stringify(tasks.filter((task) => task.intentId && !isTerminalTask(task.status)).slice(0, 100).map((task) => task.intentId));
+  const taskRefs = JSON.stringify(tasks.filter((task) => taskHandle(task) && !isTerminalTask(task.status)).slice(0, 100).map(taskHandle));
   useEffect(() => {
     if (!connected || taskRefs === '[]') return;
     let disposed = false;
@@ -102,7 +102,7 @@ export function useManagerWorkerTasks(sessionId: string, messages: ChatMessage[]
       const ids = [...new Set([...historical, ...activeSources])];
       try {
         if (ids.length) {
-          const rows = (await queryTaskDeliveries(sessionId, ids)).filter((row) => started > (cancellationBarrier.current.get(completeIntentId(row.task?.intent_id) ?? `delivery:${row.delivery_id}`) ?? -1));
+          const rows = (await queryTaskDeliveries(sessionId, ids)).filter((row) => started > (cancellationBarrier.current.get(completeIntentId(row.task?.intent_id) ?? completeTaskId(row.task?.task_id) ?? `delivery:${row.delivery_id}`) ?? -1));
           if (!disposed) {
             for (const id of historical) recoveredSources.current.add(id);
             setError((previous) => previous === '任务状态更新失败，正在重试' ? undefined : previous);
@@ -114,10 +114,11 @@ export function useManagerWorkerTasks(sessionId: string, messages: ChatMessage[]
               if (previous.sessionId !== sessionId) return previous;
               const next = { ...previous.rows };
               for (const task of currentTasks.current) {
-                const snapshot = task.intentId ? next[task.intentId] : undefined;
-                if (task.intentId && confirmed.includes(taskIdentity(task)) && snapshot && snapshot.observedAt <= startedAt &&
+                const handle = taskHandle(task);
+                const snapshot = handle ? next[handle] : undefined;
+                if (handle && confirmed.includes(taskIdentity(task)) && snapshot && snapshot.observedAt <= startedAt &&
                     ['unknown', 'not_found', 'ambiguous', 'already_finished', 'cancel_failed'].includes(snapshot.row.status)) {
-                  delete next[task.intentId];
+                  delete next[handle];
                 }
               }
               return Object.keys(next).length === Object.keys(previous.rows).length ? previous : { sessionId, rows: next };
@@ -158,13 +159,14 @@ export function useManagerWorkerTasks(sessionId: string, messages: ChatMessage[]
       ...Object.fromEntries(displayed.filter((t) => isTerminalTask(t.status)).map((t) => [taskIdentity(t), signature(t)])),
     }));
   const cancelTask = async (task: GroupTask) => {
-    if (!task.intentId || isTerminalTask(task.status) || pendingRef.current.has(taskIdentity(task))) return;
+    const handle = taskHandle(task);
+    if (!handle || isTerminalTask(task.status) || pendingRef.current.has(taskIdentity(task))) return;
     cancellationBarrier.current.set(taskIdentity(task), Infinity);
     pendingRef.current.add(taskIdentity(task));
     setPending(new Set(pendingRef.current));
     setUncertain((previous) => ({ ...previous, [taskIdentity(task)]: Infinity }));
     try {
-      const row = await cancelWorkerTask(task.intentId);
+      const row = await cancelWorkerTask(handle);
       const observedAt = Date.now();
       setStatusState((previous) => ({ sessionId, rows: { ...(previous.sessionId === sessionId ? previous.rows : {}), [row.ref]: { row, observedAt } } }));
       if (['queued', 'running', 'completed', 'failed', 'cancelled', 'timed_out'].includes(row.status)) {

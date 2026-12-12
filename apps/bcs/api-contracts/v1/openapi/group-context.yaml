@@ -82,6 +82,7 @@ SharedInfoPath:
                         $ref: '#/SharedItem'
                   required:
                   - items
+                traceId: {$ref: '../shared.yaml#/TraceId'}
                 request_id: *id001
               required:
               - code
@@ -182,6 +183,7 @@ ListPresetsPath:
                         $ref: '#/Preset'
                   required:
                   - presets
+                traceId: {$ref: '../shared.yaml#/TraceId'}
                 request_id: *id001
               required:
               - code
@@ -279,6 +281,7 @@ ListManagedPresetsPath:
                   required:
                   - presets
                   - can_manage
+                traceId: {$ref: '../shared.yaml#/TraceId'}
                 request_id: *id001
               required:
               - code
@@ -379,6 +382,7 @@ AddPresetPath:
                   type: object
                   additionalProperties: false
                   properties: {}
+                traceId: {$ref: '../shared.yaml#/TraceId'}
                 request_id: *id001
               required:
               - code
@@ -488,6 +492,7 @@ UpdatePresetPath:
                   type: object
                   additionalProperties: false
                   properties: {}
+                traceId: {$ref: '../shared.yaml#/TraceId'}
                 request_id: *id001
               required:
               - code
@@ -595,6 +600,7 @@ DeletePresetPath:
                   type: object
                   additionalProperties: false
                   properties: {}
+                traceId: {$ref: '../shared.yaml#/TraceId'}
                 request_id: *id001
               required:
               - code

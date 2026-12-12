@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "name": "团队晚餐订单协同",
+  "entry_member": "shopping_assistant",
+  "port_start": 32001,
+  "port_step": 10,
+  "scopes": "production",
+  "bots": [
+    {
+      "source": "shopping_assistant",
+      "profile": "shopping_assistant",
+      "name": "晚餐购物助理",
+      "summary": "处理团体晚餐的选品、预算核对与订单安排。",
+      "domains": "personal-assistance",
+      "skills": "authorization,order-management",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}

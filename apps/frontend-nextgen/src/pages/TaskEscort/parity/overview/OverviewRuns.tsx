@@ -7,18 +7,19 @@ import {
 } from '@/domain/taskEscortParity/overview';
 import type {
   OverviewReadState,
+  OverviewRun,
   OverviewRunFilters,
   OverviewRuns as RunsData,
 } from '@/domain/taskEscortParity/overviewTypes';
 import React from 'react';
+import type { RunActionKind } from '@/hooks/taskEscortParity/useRunActions';
+import { RunActionsBar } from './RunActionsBar';
 import {
   Button,
   Empty,
   OverviewSelect,
   OverviewStatus,
   ReadFeedback,
-  UnavailableActions,
-  writeUnavailable,
 } from './OverviewShared';
 
 export function OverviewRuns({
@@ -30,6 +31,7 @@ export function OverviewRuns({
   onSubmit,
   onOpen,
   runRefs,
+  onAction,
 }: {
   state: OverviewReadState<RunsData>;
   filters: OverviewRunFilters;
@@ -38,6 +40,7 @@ export function OverviewRuns({
   onFilters: (value: OverviewRunFilters) => void;
   onSubmit: () => void;
   onOpen: (id: string) => void;
+  onAction: (kind: RunActionKind, run: OverviewRun) => void;
   runRefs: React.MutableRefObject<Map<string, HTMLButtonElement>>;
 }) {
   const pages = Math.max(1, Math.ceil((state.data?.total ?? 0) / 20));
@@ -152,7 +155,7 @@ export function OverviewRuns({
                     <td>{overviewTime(run.startedAt)}</td>
                     <td>{overviewDuration(run.durationMs)}</td>
                     <td>
-                      <UnavailableActions runId={run.id} compact />
+                      <RunActionsBar run={run} compact onOpen={onAction} />
                     </td>
                   </tr>
                 ))}
@@ -189,7 +192,7 @@ export function OverviewRuns({
           </Button>
         </div>
       </div>
-      <p className="border-t border-border px-4 py-2 text-[11px] text-muted-foreground">{writeUnavailable}</p>
+      <p className="border-t border-border px-4 py-2 text-[11px] text-muted-foreground">操作需先核验当前会话权限，再明确确认；打开操作面板不会执行写入。</p>
     </>
   );
 }

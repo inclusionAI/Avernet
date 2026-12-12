@@ -22,7 +22,7 @@ use bcs_service_api::port::repo::{
     BotActorConfigRepoPort, BotAuthorityRepoPort, EdgeGrantRepoPort, PermissionProfileRepoPort,
     PermissionRequestRepoPort,
 };
-use bcs_service_api::{EdgePermissionFriendSyncService, ServiceError, ServiceResult};
+use bcs_service_api::{ServiceError, ServiceResult};
 use bcs_user_directory_api::{UserDirectoryLookupContext, UserDirectoryPlugin};
     use super::*;
 
@@ -36,8 +36,6 @@ use bcs_user_directory_api::{UserDirectoryLookupContext, UserDirectoryPlugin};
     mod dept_scope;
     use bcs_db_api::{DbPlugin, DbStatement, DbValue};
     use bcs_db_local::LocalSqliteDbPlugin;
-    use bcs_service_api::FriendRepoPort;
-    use bcs_service_api::port::FriendshipWritebackPort;
 
     #[path = "../../tests/support/sqlite_fixture.rs"]
     mod sqlite_fixture;
@@ -220,64 +218,6 @@ use bcs_user_directory_api::{UserDirectoryLookupContext, UserDirectoryPlugin};
         }
     }
 
-    #[derive(Default)]
-    struct RecordingWriteback {
-        calls: std::sync::Mutex<Vec<String>>,
-    }
-
-    impl RecordingWriteback {
-        fn calls(&self) -> Vec<String> {
-            self.calls.lock().expect("calls lock").clone()
-        }
-    }
-
-    #[async_trait]
-    impl FriendshipWritebackPort for RecordingWriteback {
-        async fn add_friendship(&self, caller: &str, target: &str) -> ServiceResult<()> {
-            self.calls
-                .lock()
-                .expect("calls lock")
-                .push(format!("add:{caller}:{target}"));
-            Ok(())
-        }
-
-        async fn remove_friendship(&self, caller: &str, target: &str) -> ServiceResult<bool> {
-            self.calls
-                .lock()
-                .expect("calls lock")
-                .push(format!("remove:{caller}:{target}"));
-            Ok(true)
-        }
-    }
-
-    struct FailingWriteback;
-
-    #[async_trait]
-    impl FriendshipWritebackPort for FailingWriteback {
-        async fn add_friendship(&self, _caller: &str, _target: &str) -> ServiceResult<()> {
-            Err(ServiceError::InternalError(
-                "friendship writeback unavailable".to_string(),
-            ))
-        }
-
-        async fn remove_friendship(&self, _caller: &str, _target: &str) -> ServiceResult<bool> {
-            Err(ServiceError::InternalError(
-                "friendship writeback unavailable".to_string(),
-            ))
-        }
-    }
-
-    fn service_with_writeback(
-        edge_grants: &Arc<dyn EdgeGrantRepoPort>,
-        profiles: &Arc<dyn PermissionProfileRepoPort>,
-        requests: &Arc<dyn PermissionRequestRepoPort>,
-        bot_config: &Arc<dyn BotActorConfigRepoPort>,
-        writeback: Arc<dyn FriendshipWritebackPort>,
-    ) -> DbConnectService {
-        service(edge_grants, profiles, requests, bot_config)
-            .with_friendship_writeback(Some(writeback))
-    }
-
     fn service_with_notification(
         edge_grants: &Arc<dyn EdgeGrantRepoPort>,
         profiles: &Arc<dyn PermissionProfileRepoPort>,
@@ -379,10 +319,12 @@ mod notifications;
 
 mod connect_lifecycle;
 
+mod atomic_lifecycle;
+
+mod request_failure_taxonomy;
+
 mod connect_friend_service;
 
 mod admission;
 
 mod request_pagination;
-
-mod friendship_writeback;

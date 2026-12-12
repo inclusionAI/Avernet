@@ -51,18 +51,23 @@ describe('cross-group association keys under parent CAS', () => {
     expect(outcomes.filter(r => r.status === 'rejected')).toMatchObject([{ reason: { statusCode: 409 } }]);
     expect(Object.keys(parentState().subworkflowFanouts)).toHaveLength(1);
   });
-  it('rechecks collisions after a CAS miss caused by a concurrent group', async () => {
+  it('rechecks collisions after a same-transaction state change forces a CAS miss', async () => {
     const competitor = g('two', 'shared'); const pending = g('one', 'shared'); let raced = false;
-    const actual = f.db.exec.bind(f.db);
-    vi.spyOn(f.db, 'exec').mockImplementation(async (sql, params) => {
-      if (!raced && sql.startsWith('UPDATE flow_runs SET state_json = ?')) {
-        raced = true;
-        f.raw.prepare("UPDATE flow_runs SET state_json=? WHERE flow_id='parent'")
-          .run(JSON.stringify({ subworkflowFanouts: { two: competitor } }));
-      }
-      return actual(sql, params);
+    // The write lock rules out another transaction; simulate a competing state
+    // change on the same connection to keep exercising the CAS/reload path.
+    await f.db.transaction(async tx => {
+      const actual = tx.exec.bind(tx);
+      vi.spyOn(tx, 'exec').mockImplementation(async (sql, params) => {
+        if (!raced && sql.startsWith('UPDATE flow_runs SET state_json = ?')) {
+          raced = true;
+          f.raw.prepare("UPDATE flow_runs SET state_json=? WHERE flow_id='parent'")
+            .run(JSON.stringify({ subworkflowFanouts: { two: competitor } }));
+        }
+        return actual(sql, params);
+      });
+      await expect(new FanoutStateRepository(tx).saveGroup('parent', 'one', { group: pending, expectedRevision: null }))
+        .rejects.toMatchObject({ statusCode: 409 });
     });
-    await expect(save(pending)).rejects.toMatchObject({ statusCode: 409 });
     expect(raced).toBe(true);
     expect(Object.keys(parentState().subworkflowFanouts)).toEqual(['two']);
   });

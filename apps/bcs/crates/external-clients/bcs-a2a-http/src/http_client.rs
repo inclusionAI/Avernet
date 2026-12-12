@@ -3,24 +3,9 @@
 use std::sync::Arc;
 
 use a2a::A2AError;
-use bcs_app_identity_api::{CredentialError, OutboundAppIdentity, OutboundTarget, SensitiveHeader};
+use bcs_app_identity_api::OutboundAppIdentity;
+use bcs_a2a_client_support::apply_identity;
 use bcs_network_tracing::{ClientWithDefaults, RequestWithDefaults};
-use reqwest::header::{HeaderName, HeaderValue};
-
-const DESTINATION_REJECTED: &str = "A2A application identity destination rejected";
-const CREDENTIAL_UNAVAILABLE: &str = "A2A application credential unavailable";
-const INVALID_CREDENTIAL: &str = "A2A application credential header invalid";
-
-pub(super) fn identity_failure(error: &A2AError) -> Option<&'static str> {
-    // Only the local HTTP adapter emits these messages. Remote decoders
-    // replace peer messages with fixed diagnostics.
-    match error.message.as_str() {
-        DESTINATION_REJECTED => Some(DESTINATION_REJECTED),
-        CREDENTIAL_UNAVAILABLE => Some(CREDENTIAL_UNAVAILABLE),
-        INVALID_CREDENTIAL => Some(INVALID_CREDENTIAL),
-        _ => None,
-    }
-}
 
 pub(super) struct HttpClient {
     pub(super) transport: ClientWithDefaults<reqwest::Client>,
@@ -33,6 +18,7 @@ impl HttpClient {
         Self { transport, identity: None, require_identity: false }
     }
 
+    #[cfg(any(test, feature = "e2e-http"))]
     pub(super) fn with_identity(
         mut self,
         policy: Arc<dyn OutboundAppIdentity>,
@@ -42,6 +28,7 @@ impl HttpClient {
         self
     }
 
+    #[cfg(any(test, feature = "e2e-http"))]
     pub(super) fn require_identity(mut self) -> Self {
         self.require_identity = true;
         self
@@ -65,23 +52,8 @@ impl HttpClient {
     ) -> Result<reqwest::Response, A2AError> {
         let mut request = request.build().map_err(|_| A2AError::internal(connection_error))?;
         guard.set_req_bytes(request.body().and_then(|body| body.as_bytes()).map_or(0, |b| b.len()));
-        if let Some((identity, provider_id)) = &self.identity {
-            let origin = request.url().origin().ascii_serialization();
-            let target = OutboundTarget { provider_id, origin: &origin };
-            let credential = identity.credential_for(&target).map_err(|error| {
-                A2AError::internal(match error {
-                    CredentialError::DestinationRejected => DESTINATION_REJECTED,
-                    _ => CREDENTIAL_UNAVAILABLE,
-                })
-            })?;
-            match credential {
-                Some(credential) => apply(&mut request, credential)?,
-                None if self.require_identity => return Err(A2AError::internal(CREDENTIAL_UNAVAILABLE)),
-                None => {}
-            }
-        } else if self.require_identity {
-            return Err(A2AError::internal(CREDENTIAL_UNAVAILABLE));
-        }
+        let origin = request.url().origin().ascii_serialization();
+        apply_identity(request.headers_mut(), self.identity.as_ref().map(|(p, id)| (p.as_ref(), id.as_str())), &origin, self.require_identity)?;
         // A required identity is scoped to the pre-release test submission.
         let diagnostic = self.require_identity
             .then(|| crate::test_response::SensitiveRequestValues::from_headers(request.headers()));
@@ -100,31 +72,6 @@ impl HttpClient {
         }
         Ok(response)
     }
-}
-
-fn apply(request: &mut reqwest::Request, credential: SensitiveHeader) -> Result<(), A2AError> {
-    let invalid = || A2AError::internal(INVALID_CREDENTIAL);
-    let name = HeaderName::try_from(credential.name).map_err(|_| invalid())?;
-    let header = name.as_str();
-    if request.headers().contains_key(&name)
-        || header.starts_with("a2a-")
-        || header.starts_with("x-b3-")
-        || matches!(header,
-            "authorization" | "proxy-authorization" | "host" | "cookie"
-            | "accept" | "content-type" | "content-length" | "transfer-encoding" | "connection"
-            | "upgrade" | "te" | "trailer" | "expect" | "traceparent" | "tracestate"
-            | "baggage" | "b3" | "x-trace-id" | "x-request-id")
-    {
-        return Err(invalid());
-    }
-    let value = credential.value.expose_secret();
-    if value.trim().is_empty() {
-        return Err(invalid());
-    }
-    let mut value = HeaderValue::from_str(value).map_err(|_| invalid())?;
-    value.set_sensitive(true);
-    request.headers_mut().insert(name, value);
-    Ok(())
 }
 
 #[cfg(test)]

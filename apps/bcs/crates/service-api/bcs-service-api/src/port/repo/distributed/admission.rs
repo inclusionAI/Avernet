@@ -1,4 +1,4 @@
-//! Durable admission maintenance and gate controls. These are Worker repository
+//! Durable admission gate controls and closure evidence. These are Worker repository
 //! ports, never a second business submission API.
 use super::{common::*, inbox::AdmitRequest};
 use async_trait::async_trait;
@@ -10,9 +10,6 @@ pub struct AdmissionClosure {
     pub sid: Sid,
     pub generation: u64,
     pub operation_id: RequestId,
-    /// Compatibility field retained for wire stability. The MVP has no
-    /// shard-wide admission journal, so this is always zero.
-    pub journal_cut: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -29,29 +26,6 @@ pub enum GateCloseOutcome {
     Closed(AdmissionClosure),
     Fenced,
     Conflict,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct AdmissionMaintenance {
-    pub examined: u32,
-    pub completed: u32,
-    pub pending: u32,
-    pub activated: u32,
-    pub round_complete: bool,
-    /// Continuous completion prefix, independent of the forward scan cursor.
-    pub completed_through: u64,
-}
-
-#[async_trait]
-pub trait AdmissionMaintenancePort: Send + Sync {
-    /// Compatibility maintenance hook. The MVP does not promise recovery for
-    /// an admission document that was never created; callers retry the same
-    /// scoped InputId instead.
-    async fn repair(&self, shard: ShardId) -> Result<AdmissionMaintenance, StoreError>;
-    /// Compatibility maintenance hook for worker health reporting. Session
-    /// discovery comes from the durable active index and schedule/checkpoint
-    /// state, not from an admission journal.
-    async fn discover(&self, shard: ShardId) -> Result<AdmissionMaintenance, StoreError>;
 }
 
 #[async_trait]
@@ -72,12 +46,12 @@ pub trait AdmissionControlPort: Send + Sync {
     ) -> Result<Page<AdmissionObligation>, StoreError>;
 }
 
-/// Created by a complete fixed-cut closure scan, after every relevant task's
-/// immutable archive and terminal publication have been independently verified.
+/// Created after closure verifies the Session checkpoint and closed-generation
+/// accepted Starts through a fixed Session Inbox tail. Evidence includes the
+/// verified immutable archive and terminal publication.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClosureCertificate {
     pub closure: AdmissionClosure,
-    pub completed_through: u64,
     pub terminal_tasks: u64,
     pub evidence_digest: Digest,
 }
@@ -120,7 +94,6 @@ pub trait TerminalTaskEvidencePort: Send + Sync {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClosureWork {
     pub closure: AdmissionClosure,
-    pub completed_through: u64,
     pub obligation: Option<AdmissionObligation>,
     pub certificate: Option<ClosureCertificate>,
 }
@@ -134,8 +107,9 @@ pub enum GateReopenOutcome {
 }
 #[async_trait]
 pub trait AdmissionClosurePort: AdmissionControlPort {
-    /// Advances provider-owned Session-local closure coverage. A pending Start
-    /// remains pending until TerminalTaskEvidencePort verifies actual evidence.
+    /// Advances provider-owned Session-local closure coverage. An accepted Start
+    /// requiring terminalization stays pending until the provider verifies its
+    /// terminal evidence.
     async fn advance_closure(
         &self,
         owner: &SessionOwnership,

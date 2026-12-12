@@ -331,7 +331,7 @@ export async function executeAction(
     case "resume":
       return handleResume(deps, action.flowId, action.revision);
     case "bcs-callback":
-      return handleBcsCallback(deps, action.flowId, action.nodeId, action.result);
+      return handleBcsCallback(deps, action.flowId, action.nodeId, action.result, { approvalCardId: action.approvalCardId });
     case "async-callback":
       return handleAsyncCallback(deps, action.flowId, action.nodeId, action.callbackToken, action.result, action.userId);
     case "schedule": {

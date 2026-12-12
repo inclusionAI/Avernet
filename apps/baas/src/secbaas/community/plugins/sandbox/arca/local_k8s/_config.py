@@ -58,6 +58,7 @@ ENV_MEMORY_LIMIT = "LOCAL_K8S_MEMORY_LIMIT"
 ENV_IMAGE_PULL_POLICY = "LOCAL_K8S_IMAGE_PULL_POLICY"
 ENV_NODE_PORT = "LOCAL_K8S_NODE_PORT"
 ENV_EXTRA_ENVS = "LOCAL_K8S_EXTRA_ENVS"
+ENV_TRUSTED_CA_CONFIGMAP = "LOCAL_K8S_TRUSTED_CA_CONFIGMAP"
 ENV_OUTBOUND_RULE = "LOCAL_K8S_OUTBOUND_RULE"
 ENV_SHARED_PVC_NAME = "LOCAL_K8S_SHARED_PVC_NAME"
 ENV_SHARED_PVC_SIZE = "LOCAL_K8S_SHARED_PVC_SIZE"
@@ -116,6 +117,10 @@ def _build_deployment_name(template_id: str) -> str:
     uid = uuid.uuid4().hex[:12]
     base = _sanitize_name(template_id)[:30]
     return f"{base}-{uid}"
+
+
+def _build_header_rules_configmap_name(deployment_name: str) -> str:
+    return f"envoy-header-rules-{deployment_name}"
 
 
 def _build_service_name(deployment_name: str) -> str:

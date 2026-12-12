@@ -1,0 +1,7 @@
+{
+  "sdk": 1,
+  "id": "examples/persona-heading",
+  "version": "1.0.0",
+  "entrypoint": "persona_heading:build",
+  "gene": "persona"
+}

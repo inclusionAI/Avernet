@@ -233,10 +233,25 @@ also fit.
 
 `apply/` holds the engine: an orchestrator, an ordering table, a materialiser
 registry, and five registered materialisers: `script`, `identity`, `resources`,
-`capabilities` and `cli_tools`. `capabilities` owns Direct Skills, SkillSets/Default
-and MCP together; historical Skills/MCP classes are not registered separately.
-A valid Manifest declares their complete target (omitted lists become empty),
-while the legacy Genome producer leaves SkillSets/Default nonparticipating.
+`capabilities` and `cli_tools`. `capabilities` plans Direct Skills, SkillSets/Default,
+MCP, and market CLIs together. A Manifest capability target treats omitted
+`clis` lists as empty. The legacy Genome producer leaves SkillSets/Default and
+market CLIs nonparticipating.
+
+Schema v1 accepts `manifest.capabilities.clis` for Direct market CLIs and
+`clis` on each ordinary `skill_sets` entry. Each member is a mapping with a
+bare `cli_code`. An ordinary Set, including an inactive Set, must release
+its CLI in a separate operation before a Manifest can claim it as Direct.
+The `default` reference uses the platform policy. In the aggregate declaration,
+its optional `exclude_clis` list uses the same `{cli_code}` entries to suppress
+individual policy CLIs. An omitted list means no explicit CLI exclusions.
+Export and Copy carry those exclusions alongside the Default reference so a
+CLI moved into an ordinary Set leaves the other Default capabilities enabled.
+Export and Copy emit this reference alongside ordinary sets when the platform
+policy supplies Default capabilities before a Default row has been created.
+A Direct declaration of a Default CLI keeps an exclusion for that source.
+After the Bot transaction commits, the managed worker reconciles effective
+CLI additions and removals. The `cli_tools` category carries uploaded binaries.
 
 **The ordering table is complete; the registry is sparse.** `APPLY_ORDER` names
 every construct the vocabulary defines, including the ones nothing can act on
@@ -623,6 +638,7 @@ internal_dependencies:
   - agentclaw.community.plugin_api.passport  # the creation job reads its own authorization status; the Plugin API type, not the service graph behind it
   - agentclaw.community.utils.avernet_tenant
   - agentclaw.community.utils.avernet_tenant_guard
+  - agentclaw.community.utils.cli_catalog
   - agentclaw.community.utils.env_utils
 ```
 

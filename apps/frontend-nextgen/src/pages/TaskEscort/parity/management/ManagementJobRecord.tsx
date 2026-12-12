@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/Button';
 import {
   managementJobKinds,
   managementJobLink,
@@ -6,18 +7,35 @@ import {
   managementTime,
 } from '@/domain/taskEscortParity/management';
 import type { ManagementJob } from '@/domain/taskEscortParity/managementTypes';
-import { DisabledWrite, Fields, yesNo } from './ManagementPrimitives';
+import { Fields, yesNo } from './ManagementPrimitives';
+
+export function automationRetryLabel(job: ManagementJob): string | null {
+  if (job.status !== 'blocked' || !job.id.trim() || job.id.length > 128) return null;
+  switch (job.kind) {
+    case 'auto_run':
+      return '重试分析';
+    case 'auto_draft':
+      return '重试生成';
+    case 'auto_notice':
+      return '重发通知';
+    default:
+      return null;
+  }
+}
 
 export function ManagementJobRecord({
   workflowId,
   job,
-  retryable,
+  retryDisabled,
+  onRetry,
 }: {
   workflowId: string;
   job: ManagementJob;
-  retryable: boolean;
+  retryDisabled?: boolean;
+  onRetry?: (job: ManagementJob) => void;
 }) {
   const link = managementJobLink(workflowId, job);
+  const retryLabel = automationRetryLabel(job);
   return (
     <>
       <p>
@@ -30,10 +48,10 @@ export function ManagementJobRecord({
           {job.flowId ? '查看分析' : '查看原优化任务'}
         </a>
       )}
-      {retryable && job.status === 'blocked' && (
-        <DisabledWrite>
-          {job.kind === 'auto_run' ? '重试分析' : job.kind === 'auto_draft' ? '重试生成' : '重发通知'}
-        </DisabledWrite>
+      {onRetry && retryLabel && (
+        <Button variant="outline" size="sm" disabled={retryDisabled} onClick={() => onRetry(job)}>
+          {retryLabel}
+        </Button>
       )}
       <details>
         <summary className="cursor-pointer text-primary">查看详情</summary>

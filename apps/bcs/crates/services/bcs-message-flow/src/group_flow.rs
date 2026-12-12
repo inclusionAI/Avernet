@@ -768,6 +768,11 @@ impl MessageFlowService for BcsMessageFlow {
         })
     }
 
+    async fn dispatch_session_task(&self, cmd: bcs_service_api::DirectTaskDispatchCommand)
+        -> ServiceResult<bcs_service_api::DirectTaskDispatchOutcome> {
+        crate::task_flow::dispatch_session_task(self, cmd).await
+    }
+
     async fn handle_task_dispatch(
         &self,
         cmd: TaskDispatchCommand,

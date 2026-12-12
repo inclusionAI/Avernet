@@ -616,7 +616,7 @@ describe('ConversationBotItem 「Bot 管理」前置直达（#2990 还原,2026-1
     );
   });
 
-  it('origin=others 只读视角不渲染「跳转至 Bot 管理」入口', () => {
+  it('origin=others 只读视角仍渲染「跳转至 Bot 管理」入口(管理动作不随只读隐藏)', () => {
     render(
       <ConversationBotItem
         bot={{ ...bot, spaceId: '101' }}
@@ -638,8 +638,9 @@ describe('ConversationBotItem 「Bot 管理」前置直达（#2990 还原,2026-1
         onOpenBotManagement={noop}
       />,
     );
-    // 只读视角检索/筛选保留,「跳转至 Bot 管理」不渲染。
-    expect(screen.queryByRole('button', { name: '跳转至 Bot 管理' })).not.toBeInTheDocument();
+    // 只读视角新建会话不渲染;「跳转至 Bot 管理」是管理动作,owner 直达保留。
+    expect(screen.queryByRole('button', { name: '新建会话' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '跳转至 Bot 管理' })).toBeInTheDocument();
   });
 });
 
@@ -667,14 +668,21 @@ describe('ConversationBotItem 行徽标', () => {
     );
   };
 
-  it('AgentCoding 缺模板名但保留模板分类时展示分类而不是 AgentCoding', () => {
-    renderBadgeRow({ isAgentCodingBot: true, chatable: false, templateType: 'generalCC' });
-    expect(screen.getByText('generalCC')).toBeInTheDocument();
-    expect(screen.queryByText('AgentCoding')).not.toBeInTheDocument();
+  it.each([
+    { engine: 'aicoding', templateName: '架构 Bot', templateType: 'generalCC' },
+    { engine: 'aicoding', templateType: 'generalCC' },
+    { engine: 'aicoding' },
+    { engine: 'applicationCoding', templateName: '应用 Bot' },
+    { engine: 'claude_code', templateName: 'Coding Bot', templateType: 'generalCC' },
+  ])('AgentCoding 不论模板信息如何均展示统一标签：%j', (metadata) => {
+    renderBadgeRow({ isAgentCodingBot: true, chatable: false, ...metadata });
+    expect(screen.getByText('AgentCoding')).toBeInTheDocument();
+    expect(screen.queryByText(metadata.templateName ?? 'Unspecified template name')).not.toBeInTheDocument();
+    expect(screen.queryByText(metadata.templateType ?? 'Unspecified template type')).not.toBeInTheDocument();
   });
 
   it('普通 CC Bot 展示引擎标签而不是 AgentCoding', () => {
-    renderBadgeRow({ engine: 'claude_code' });
+    renderBadgeRow({ engine: 'claude_code', isAgentCodingBot: false, templateType: 'normalCC' });
     expect(screen.getByText('ClaudeCode')).toBeInTheDocument();
     expect(screen.queryByText('AgentCoding')).not.toBeInTheDocument();
   });
@@ -686,7 +694,7 @@ describe('ConversationBotItem 行徽标', () => {
       chatable: false,
       templateName: '架构 Bot【快速】【异步持久化】',
     });
-    const label = screen.getByText('架构 Bot【快速】【异步持久化】');
+    const label = screen.getByText('AgentCoding');
     expect(label).toHaveClass('min-w-0', 'max-w-full', 'shrink-[4]', 'truncate');
     expect(label).not.toHaveClass('max-w-[min(100%,max(5rem,35%))]', 'shrink-0');
     expect(label.closest('[data-state="tooltip"]')).toBeNull();
@@ -760,7 +768,7 @@ describe('ConversationBotItem 行徽标', () => {
     const title = Array.from(container.querySelectorAll('span')).find((el) =>
       el.className.includes('min-w-12'),
     ) as HTMLElement;
-    const tag = screen.getByText('ClaudeCode');
+    const tag = screen.getByText('AgentCoding');
     // 静态布局契约:container query 以扣除 4 按钮让位(pr-[112px])后的内容盒为宽度,
     // 不足时 tag 降级,不再用 80px 下限挤压 Bot 名称。
     expect(title).toHaveClass('min-w-12', 'truncate');
@@ -771,10 +779,10 @@ describe('ConversationBotItem 行徽标', () => {
     expect(tag).not.toHaveClass('hidden');
   });
 
-  it('AgentCoding 模板徽章保持模板名标签，色彩同样取默认中性底', () => {
+  it('AgentCoding 统一类型标签，色彩仍取默认中性底', () => {
     renderBadgeRow({ isAgentCodingBot: true, chatable: false, engine: 'claude_code', templateName: 'Coding Bot' });
-    // 标签口径不变（模板名优先），颜色与 Bot 管理「标签」列同源。
-    expect(screen.getByText('Coding Bot')).toHaveClass('bg-muted', 'text-muted-foreground');
+    // 对话页使用统一类型名称，颜色仍与 Bot 管理「标签」列同源。
+    expect(screen.getByText('AgentCoding')).toHaveClass('bg-muted', 'text-muted-foreground');
   });
 
   it('未知引擎徽章同为中性色（不给未识别 Bot 涂装误导色）', () => {

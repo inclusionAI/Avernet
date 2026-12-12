@@ -1,4 +1,17 @@
 use super::*;
+fn bot_assignee(
+    node_id: &str,
+    node: &bcs_domain::StateMachineNodeDefinition,
+    bindings: &BTreeMap<String, ResolvedParticipantBinding>,
+) -> Result<String, CollaborationRuntimeError> {
+    let Some(StateMachineAssignee::BotBinding { binding }) = &node.assignee else {
+        return Err(CollaborationRuntimeError::InvalidDefinition(format!("node {node_id} assignee is not supported")));
+    };
+    bindings.get(binding).and_then(|binding| binding.bot_ids.first()).cloned().ok_or_else(|| {
+        CollaborationRuntimeError::InvalidParticipantBinding(format!("node {node_id} assignee binding {binding} has no resolved bot_id"))
+    })
+}
+
 pub(super) fn build_node_runs(
     compiled: &CompiledStateMachine,
     run: &StateMachineRun,
@@ -18,23 +31,7 @@ pub(super) fn build_node_runs(
     for (node_id, node) in &state_machine.nodes {
         let (assignee_bot_id, node_timeout_ms, max_attempts) = match node.kind {
             StateMachineNodeKind::BotTask => {
-                let assignee_bot_id = match &node.assignee {
-                    Some(StateMachineAssignee::BotBinding { binding }) => {
-                        resolved_participant_bindings
-                            .get(binding)
-                            .and_then(|binding| binding.bot_ids.first().cloned())
-                            .ok_or_else(|| {
-                                CollaborationRuntimeError::InvalidParticipantBinding(format!(
-                                    "node {node_id} assignee binding {binding} has no resolved bot_id"
-                                ))
-                            })?
-                    }
-                    _ => {
-                        return Err(CollaborationRuntimeError::InvalidDefinition(format!(
-                            "node {node_id} assignee is not supported"
-                        )))
-                    }
-                };
+                let assignee_bot_id = bot_assignee(node_id, node, resolved_participant_bindings)?;
                 (
                     Some(assignee_bot_id),
                     node.node_timeout_ms
@@ -74,7 +71,26 @@ pub(super) fn build_node_runs(
         });
     }
     Ok(nodes)
-}impl CollaborationRuntime {
+}
+
+impl CollaborationRuntime {
+    pub(super) async fn configured_initial_bot_ids_impl(&self, group: &Group) -> Result<Vec<String>, CollaborationRuntimeError> {
+        let binding = self.bindings.get(&group.id).await?;
+        let definition = self.configured_definition(binding.as_ref()).await?;
+        let compiled = self.compile_for_execution(definition.definition)?.execution;
+        let resolved = resolve_participant_bindings(group, &compiled, binding.as_ref())?;
+        let CollaborationRuntimeDefinition::StateMachine(machine) = &compiled.definition.runtime else {
+            return Err(CollaborationRuntimeError::InvalidDefinition("runtime.kind must be state_machine".into()));
+        };
+        let mut bots = BTreeSet::new();
+        for id in &compiled.initial_nodes {
+            let node = machine.nodes.get(id).ok_or_else(|| CollaborationRuntimeError::InvalidDefinition(format!("missing initial node: {id}")))?;
+            if node.kind == StateMachineNodeKind::BotTask {
+                bots.insert(bot_assignee(id, node, &resolved)?);
+            }
+        }
+        Ok(bots.into_iter().collect())
+    }
 
     pub(super) async fn start_state_machine_run_impl(
         &self,

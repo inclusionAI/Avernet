@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/Button';
 import type { TaskListItem } from '@/domain/tasks/models';
+import { resolveSingleConversationBotTarget } from '@/pages/internal/taskTodoSessionNavigation';
 import { useTaskSidePanelStore } from '@/stores/taskSidePanelStore';
 import { getCollaborationBotConversationUrl, getCollaborationGroupConversationUrl } from '@/utils/collaborationSquare';
 import { history } from '@umijs/max';
@@ -17,29 +18,6 @@ interface ViewSessionButtonProps {
   label?: string;
   displayVariant?: 'default' | 'lab';
   ownerBotUserIdMap: Record<string, string>;
-}
-
-function resolveSingleConversationBotTarget(
-  ownerBotId: string,
-  ownerBotUserIdMap: Record<string, string>,
-): { botId: string; ownerId: string } | null {
-  const rawBotId = ownerBotId.trim();
-  if (!rawBotId) return null;
-
-  const colonIndex = rawBotId.indexOf(':');
-  const botId = colonIndex >= 0 ? rawBotId.slice(0, colonIndex).trim() : rawBotId;
-  const embeddedOwnerId = colonIndex >= 0 ? rawBotId.slice(colonIndex + 1).trim() : '';
-  const normalizedBotId = botId.toLowerCase();
-  const normalizedFullBotId = rawBotId.toLowerCase();
-  // Bot 目录优先；目录缺失时使用复合 owner_bot_id 内嵌的实际 owner（botId:ownerId）。
-  const ownerId =
-    ownerBotUserIdMap[normalizedFullBotId] ??
-    (normalizedBotId ? ownerBotUserIdMap[normalizedBotId] : undefined) ??
-    embeddedOwnerId;
-
-  if (!botId || !ownerId?.trim()) return null;
-
-  return { botId, ownerId: ownerId.trim() };
 }
 
 export function ViewSessionButton({

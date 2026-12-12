@@ -60,6 +60,7 @@ def to_inventory_item(item: CoreItem) -> BotInventoryItem:
         live_version=item.live_version,
         internal_status=item.internal_status,
         owner_entity_id=item.owner_entity_id,
+        entity_id=item.entity_id,
         space=space,
         template_type=item.template_type,
         template_config=dict(item.template_config) if item.template_config else None,

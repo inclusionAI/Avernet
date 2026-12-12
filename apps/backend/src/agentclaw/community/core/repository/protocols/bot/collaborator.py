@@ -225,6 +225,9 @@ class BotCollabLogRepositoryProtocol(Protocol):
     # ========================================================================
 
     @abstractmethod
+    def insert_batch(self, entries: list[dict[str, Any]]) -> None: ...
+
+    @abstractmethod
     def insert(self, data: Dict[str, Any]) -> BotCollabLogRecord:
         """创建协作操作日志记录。
 

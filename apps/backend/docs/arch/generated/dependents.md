@@ -20,11 +20,15 @@ modules that import it. Built from the actual import graph.
 - `agentclaw.community.core.cron`
 - `agentclaw.community.core.devices`
 - `agentclaw.community.core.repository`
+- `agentclaw.community.core.service_bot`
 - `agentclaw.community.core.skill_center`
 
 ## `agentclaw.community.core.acli_clis`
 
 - `agentclaw.community.api`
+- `agentclaw.community.core.apply_engine`
+- `agentclaw.community.core.repository`
+- `agentclaw.community.core.skill_center`
 
 ## `agentclaw.community.core.agentswarm`
 
@@ -94,6 +98,7 @@ _No dependents in the boundary-significant set._
 ## `agentclaw.community.core.bot_genome`
 
 - `agentclaw.community.api`
+- `agentclaw.community.core.evolution_runs`
 - `agentclaw.community.core.repository`
 
 ## `agentclaw.community.core.bot_knowledge`
@@ -125,6 +130,7 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.repository`
 - `agentclaw.community.core.service_bot`
 - `agentclaw.community.core.skill_center`
+- `agentclaw.community.core.task.context_collab.l6_products.collaboration_host`
 - `agentclaw.community.core.tc_file_upload_integrations`
 - `agentclaw.community.core.workspace`
 - `agentclaw.community.plugins.local`
@@ -142,6 +148,7 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.api`
 - `agentclaw.community.core.approval`
 - `agentclaw.community.core.repository`
+- `agentclaw.community.core.task.context_collab.l6_products.collaboration_host`
 
 ## `agentclaw.community.core.bot_startup_script`
 
@@ -172,6 +179,7 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.apply_engine`
 - `agentclaw.community.core.bot_config_manifest`
 - `agentclaw.community.core.bot_genome`
+- `agentclaw.community.core.evolution_runs`
 - `agentclaw.community.core.repository`
 
 ## `agentclaw.community.core.cron`
@@ -208,6 +216,7 @@ _No dependents in the boundary-significant set._
 ## `agentclaw.community.core.engine_runtime`
 
 - `agentclaw.community.api`
+- `agentclaw.community.core.aicoding`
 - `agentclaw.community.core.bot_management`
 - `agentclaw.community.core.bot_overview`
 - `agentclaw.community.core.cron`
@@ -222,6 +231,22 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.desktop_bot`
 - `agentclaw.community.core.devices`
 - `agentclaw.community.core.skill_center`
+
+## `agentclaw.community.core.evolution_bindings`
+
+- `agentclaw.community.api`
+- `agentclaw.community.core.repository`
+
+## `agentclaw.community.core.evolution_catalog`
+
+- `agentclaw.community.api`
+- `agentclaw.community.core.evolution_bindings`
+- `agentclaw.community.core.repository`
+
+## `agentclaw.community.core.evolution_runs`
+
+- `agentclaw.community.api`
+- `agentclaw.community.core.repository`
 
 ## `agentclaw.community.core.expert_chat`
 
@@ -297,6 +322,9 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.desktop_bot`
 - `agentclaw.community.core.devices`
 - `agentclaw.community.core.engine_runtime`
+- `agentclaw.community.core.evolution_bindings`
+- `agentclaw.community.core.evolution_catalog`
+- `agentclaw.community.core.evolution_runs`
 - `agentclaw.community.core.expert_chat`
 - `agentclaw.community.core.expert_market`
 - `agentclaw.community.core.grt_chat`
@@ -350,6 +378,7 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.mcp`
 - `agentclaw.community.core.repository`
 - `agentclaw.community.core.service_bot`
+- `agentclaw.community.core.task.context_collab.l6_products.collaboration_host`
 - `agentclaw.community.plugins.local`
 
 ## `agentclaw.community.core.storage`
@@ -362,6 +391,26 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.devices`
 - `agentclaw.community.core.repository`
 - `agentclaw.community.core.service_bot`
+
+## `agentclaw.community.core.task.context_collab.g2_keep_reliable_live.harness`
+
+_No dependents in the boundary-significant set._
+
+## `agentclaw.community.core.task.context_collab.l6_products.collaboration_dsl`
+
+_No dependents in the boundary-significant set._
+
+## `agentclaw.community.core.task.context_collab.l6_products.collaboration_host`
+
+_No dependents in the boundary-significant set._
+
+## `agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime`
+
+_No dependents in the boundary-significant set._
+
+## `agentclaw.community.core.task.context_collab.l6_products.product_profile_service`
+
+- `agentclaw.community.api`
 
 ## `agentclaw.community.core.task_queue`
 
@@ -391,10 +440,12 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.desktop_bot`
 - `agentclaw.community.core.devices`
 - `agentclaw.community.core.harness`
+- `agentclaw.community.core.mcp`
 - `agentclaw.community.core.repository`
 - `agentclaw.community.core.resources`
 - `agentclaw.community.core.service_bot`
 - `agentclaw.community.core.skill_center`
+- `agentclaw.community.core.task.context_collab.l6_products.collaboration_host`
 - `agentclaw.community.plugin_api`
 - `agentclaw.community.plugins.local`
 
@@ -432,6 +483,7 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.service_bot`
 - `agentclaw.community.core.skill_center`
 - `agentclaw.community.core.system_config`
+- `agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime`
 - `agentclaw.community.core.task_queue`
 - `agentclaw.community.core.tc_file_upload_integrations`
 - `agentclaw.community.core.workspace`

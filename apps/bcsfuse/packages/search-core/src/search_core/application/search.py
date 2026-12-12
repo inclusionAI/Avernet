@@ -11,6 +11,7 @@ from search_core.api.errors import UnsupportedSearchOption
 from search_core.api.models import (
     EffectiveRetrieval,
     EffectiveSearch,
+    PeerVisibilityFilter,
     RetrievalRequest,
     SearchCommand,
     SearchResult,
@@ -47,6 +48,7 @@ def _log_filters(filters, allowed):
 @dataclass(frozen=True)
 class CatalogSearchCommand(SearchCommand):
     retrieval: dict[str, bool] = field(default_factory=dict)
+    peer_ids: tuple[str, ...] | None = None
 
 
 class CatalogSearchApplication:
@@ -154,9 +156,12 @@ class CatalogSearchApplication:
                         elapsed_ms=round((time.monotonic() - started) * 1000, 2),
                     )
                     raise
+                # Request-specific denials must never be stored in the shared result cache.
+                denials = snapshot.emergency_reasons if snapshot is not None else ()
+                reasons = result.reasons + denials
                 failures = tuple(
                     reason
-                    for reason in result.reasons
+                    for reason in reasons
                     if reason
                     not in {
                         "keyword_disabled",
@@ -166,9 +171,11 @@ class CatalogSearchApplication:
                     }
                 )
                 outcome = result.status
-                if result.status == "degraded" and result.reasons and not failures:
+                if denials:
+                    outcome = "degraded"
+                elif outcome == "degraded" and reasons and not failures:
                     outcome = "ok"
-                if result.status == "degraded":
+                if outcome == "degraded":
                     for reason in failures:
                         # Detail codes explain the same failure, not another event.
                         if (
@@ -186,7 +193,7 @@ class CatalogSearchApplication:
                 timing.update(
                     outcome=outcome,
                     result_count=len(result.items),
-                    reasons=result.reasons,
+                    reasons=reasons,
                 )
                 if logger.isEnabledFor(logging.INFO):
                     timing["results"] = [
@@ -207,6 +214,8 @@ class CatalogSearchApplication:
                 # Enabled switches describe policy, not model execution or success.
                 return replace(
                     result,
+                    status=outcome,
+                    reasons=reasons,
                     effective=EffectiveSearch(
                         limit=command.limit,
                         retrieval=(
@@ -239,7 +248,16 @@ class CatalogSearchApplication:
         return await self._execute(command)
 
     async def _execute(self, command):
-        request = RetrievalRequest(command.query, command.limit, dict(command.filters))
+        peers = command.peer_ids if isinstance(command, CatalogSearchCommand) else None
+        request = RetrievalRequest(
+            command.query,
+            command.limit,
+            dict(command.filters),
+            frozenset(peers) if peers is not None else None,
+        )
+        constraints = request.index_filters
+        if isinstance(constraints, PeerVisibilityFilter) and constraints.matches_nothing:
+            return SearchResult()
         result = await self._retrieval.retrieve(request)
         if (
             command.operation == "search"

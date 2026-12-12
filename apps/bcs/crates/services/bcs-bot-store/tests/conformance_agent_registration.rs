@@ -215,3 +215,26 @@ async fn pending_ws_token_lookup_has_bounded_reads_and_no_writes() {
     assert!(repo.lookup_bot_token(&token, None).await.unwrap().is_some());
     assert_eq!(count.queries.load(Ordering::SeqCst), 5);
 }
+
+#[tokio::test]
+async fn registered_bot_ids_are_environment_scoped_and_batched() {
+    let (db, count, repo) = fixture().await;
+    let env = bcs_config::resolve_env_str();
+    insert(db.as_ref(), "offline", "a", &env).await;
+    insert(db.as_ref(), "elsewhere", "b", &format!("{env}-other")).await;
+    insert(db.as_ref(), "person", "c", &env).await;
+    db.execute(DbStatement::new(
+        "UPDATE bcs_bots SET actor_kind='human' WHERE bot_uuid='person'",
+    ))
+    .await
+    .unwrap();
+    let mut ids = vec!["elsewhere".into(), "person".into(), "offline".into()];
+    ids.extend((0..98).map(|i| format!("missing-{i}")));
+    assert!(repo.registered_bot_ids(&[]).await.unwrap().is_empty());
+    assert_eq!(
+        repo.registered_bot_ids(&ids).await.unwrap(),
+        ["offline".to_string()].into()
+    );
+    assert_eq!(count.queries.load(Ordering::SeqCst), 2);
+    assert_eq!(count.rows.load(Ordering::SeqCst), 1);
+}

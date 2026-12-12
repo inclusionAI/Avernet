@@ -179,5 +179,28 @@ except Exception: print("1")')"
     fi
     TESTS_TOTAL=$((TESTS_TOTAL + 1))
 
+    # 10. Cleanup readback: the file must be gone from metadata and list views.
+    local _gone
+    _gone="$(mktemp -t bcs_sf_gone.XXXXXX)"
+    code="$(curl -s -o "$_gone" -w '%{http_code}' \
+        -H "Authorization: Bearer $BCS_CLI_TOKEN" \
+        "${BCS_API_BASE_URL}/sessions/${SID}/files/${FID}")" || code="000"
+    assert_eq "GET deleted /sessions/{sid}/files/{file_id} -> 404" "$code" "404"
+    rm -f "$_gone"
+
+    if bcs_cli PM session file list --session "$SID" >/dev/null 2>&1; then
+        assert_not_contains "deleted file is absent from the session file list" "$BCS_CLI_STDOUT" "$FID"
+    else
+        fail "session file list after delete failed (exit $BCS_CLI_EXIT)"
+        TESTS_FAILED=$((TESTS_FAILED + 1))
+        TESTS_TOTAL=$((TESTS_TOTAL + 1))
+    fi
+
     _sf_cleanup
+
+    # 11. The enclosing fixture must also be independently unreachable.
+    bot_get "/sessions/${SID}" PM
+    require_status "session file workspace session is removed from service" "404" || return
+    api_get "/groups/${SF_GID}"
+    require_status "session file workspace group is removed from service" "404" || return
 }

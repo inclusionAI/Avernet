@@ -225,6 +225,7 @@ EventSubscriptionEnvelope:
     message: {type: string}
     data:
       $ref: "#/EventSubscription"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -237,6 +238,7 @@ CreatedEventSubscriptionEnvelope:
     message: {type: string}
     data:
       $ref: "#/EventSubscription"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -257,6 +259,7 @@ EventSubscriptionPageEnvelope:
           items:
             $ref: "#/EventSubscription"
         next_cursor: {type: string}
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -277,6 +280,7 @@ EventDeliveryPageEnvelope:
           items:
             $ref: "#/EventDeliverySummary"
         next_cursor: {type: string}
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -310,6 +314,7 @@ EventDeliveryDetailEnvelope:
               error_category: {type: string}
         replay_of_delivery_id: {type: string}
         resolved_by_delivery_id: {type: string}
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -330,6 +335,7 @@ EventSubscriptionTestEnvelope:
         http_status: {type: integer}
         error_category: {type: string}
         completed_at: {type: string, format: date-time}
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -348,6 +354,7 @@ ReplayEventDeliveryEnvelope:
         original_delivery_id: {type: string}
         replacement:
           $ref: "#/EventDeliverySummary"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -366,6 +373,7 @@ SkipEventDeliveryEnvelope:
         delivery_id: {type: string}
         status: {type: string, const: skipped}
         skipped_at: {type: string, format: date-time}
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 

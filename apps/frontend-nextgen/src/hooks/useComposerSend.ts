@@ -8,7 +8,7 @@
  */
 import { buildTaskInstructions } from '@/services/tasks/taskMapper';
 import type { SubmitContext } from '@tc-chat/ui/es/Sender';
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { UseTaskExecutionResult } from './useTaskExecution';
 
 export interface ComposerSendDeps {
@@ -19,17 +19,32 @@ export interface ComposerSendDeps {
   clearDraft: () => void;
 }
 
+function scopeKey(scope: UseTaskExecutionResult['workflowScope']): string | null {
+  if (!scope) return null;
+  return JSON.stringify([scope.userId, scope.authEpoch, scope.botRef, scope.sessionKey]);
+}
+
 export function useComposerSend(taskExecution: UseTaskExecutionResult, deps: ComposerSendDeps) {
-  const { selections, clearSelection } = taskExecution;
+  const { selections, clearSelection, workflowScope } = taskExecution;
   const { beforeSend, sendMessage, clearDraft } = deps;
+  const scopeRef = useRef(scopeKey(workflowScope));
+
+  useEffect(() => {
+    scopeRef.current = scopeKey(workflowScope);
+  }, [workflowScope]);
+
   return useCallback(
     async (content: string, context?: SubmitContext): Promise<void> => {
       if (!content.trim()) return;
+      const sentWorkflowSelections = selections.some((selection) => selection.kind === 'workflow');
+      const scopeAtSend = scopeRef.current;
       try {
         await beforeSend?.(content);
       } catch {
         // 自动命名等非关键前置操作失败时，保留用户的主发送动作。
       }
+      // beforeSend 可能让页面在等待期间切换会话/登录代次；工作流发送必须按最新 scope 复核。
+      if (sentWorkflowSelections && scopeAtSend !== scopeRef.current) return;
       if (selections.length > 0) {
         // 任务指令不带文件附件；一个任务只能绑一个 workflow_id，逐胶囊发送格式化指令（正文共用）。
         for (const instruction of buildTaskInstructions(content, selections)) {

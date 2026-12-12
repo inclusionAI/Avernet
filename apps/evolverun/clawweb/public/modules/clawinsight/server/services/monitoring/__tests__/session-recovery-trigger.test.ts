@@ -38,6 +38,7 @@ describe("monitoring automatic recovery", () => {
         stage: "online", deviceUuid: runtimeIdentity.CLIENT_ID, version: "V16",
       } } : {}) },
       session_key: event.sessionKey, session_id: event.sessionId, delivery_key: expect.any(String),
+      diagnosed_at_ms: Date.parse(event.diagnosedAt),
       diagnosis: `业务诊断：${event.businessDiagnosis}\n系统诊断：${event.systemDiagnosis}`,
     });
     expect(actor).toEqual({ userId: "001234", isAdmin: false });
@@ -51,7 +52,7 @@ describe("monitoring automatic recovery", () => {
     await trigger.trigger({ ...event, engine: "TE", traceId: "failing-turn", occurredAt });
     expect(service.create).toHaveBeenCalledWith(expect.objectContaining({
       trace_id: "failing-turn", session_key: event.sessionKey, session_id: event.sessionId,
-      fault_at_ms: Date.parse(occurredAt),
+      fault_at_ms: Date.parse(occurredAt), diagnosed_at_ms: Date.parse(event.diagnosedAt),
     }), expect.any(Object));
   });
 
@@ -138,7 +139,7 @@ describe("monitoring automatic recovery", () => {
     const { service, trigger } = setup();
     await trigger.trigger({ ...event, sessionKey: null, traceId: "trace" });
     expect(service.create).not.toHaveBeenCalled();
-    expect(warning).toHaveBeenCalledWith("[monitoring] recovery skipped", expect.objectContaining({ eventId: event.eventId, reason: "invalid_recovery_input" }));
+    expect(logRepairEvent).toHaveBeenCalledWith("session-recovery", "session_recovery_trigger", "skipped", expect.objectContaining({ eventId: event.eventId, reason: "invalid_recovery_input" }));
   });
 
   it("preserves v4 diagnostics without a physical Session ID", async () => {
@@ -154,7 +155,7 @@ describe("monitoring automatic recovery", () => {
     await expect(trigger.trigger(event)).rejects.toMatchObject({ code: "NOT_READY" });
     const events = output.mock.calls.map(([_scope, job, event, fields]) => ({ job, event, ...fields }));
     expect(events.filter(event => event.event === "CREATE_FAILED")).toEqual([expect.objectContaining({
-      eventId: event.eventId, botId: "default", errorCode: "recovery_not_ready", count: 1 })]);
+      eventId: event.eventId, botId: "default", ownerId: event.entityId, pool: "unknown", errorCode: "recovery_not_ready", count: 1 })]);
   });
 });
 
@@ -182,7 +183,9 @@ it("does not downgrade missing or mismatched v4 identity to old recovery", async
     await trigger.trigger({ ...event, schemaVersion: DIAGNOSIS_V4_VERSION, runtimeIdentity: identity });
   }
   expect(service.create).not.toHaveBeenCalled();
-  expect(warning).toHaveBeenCalledTimes(3);
+  expect(vi.mocked(logRepairEvent).mock.calls.filter(([, job, name, fields]) => job === "session_recovery_trigger"
+    && name === "skipped" && fields?.reason === "runtime_identity_unavailable_or_mismatched")).toHaveLength(3);
+  expect(warning).not.toHaveBeenCalled();
 });
 
 it.each([{}, { STAGE: "" }])("creates recovery for a v4 personal Bot without a service stage: %j", async fields => {
@@ -206,5 +209,24 @@ it("preserves the physical Cron session ID and defers inconsistent locators to r
   expect(service.create.mock.calls[0][0]).toMatchObject({ session_key: cron.sessionKey, session_id: cron.sessionId });
   await trigger.trigger({ ...cron, sessionId: "different-run" });
   expect(service.create).toHaveBeenCalledTimes(1);
-  expect(warning).toHaveBeenCalledWith("[monitoring] recovery skipped", expect.objectContaining({ reason: "invalid_recovery_input" }));
+  expect(logRepairEvent).toHaveBeenCalledWith("session-recovery", "session_recovery_trigger", "skipped", expect.objectContaining({ reason: "invalid_recovery_input" }));
+});
+
+it.each([
+  [429, 'recovery_quota_exceeded', 'RECOVERY_QUOTA_EXCEEDED'],
+  [503, 'recovery_quota_busy', 'RECOVERY_BUSY'],
+])('preserves quota rejection semantics (%s) instead of reporting invalid diagnostics', async (status, code, expected) => {
+  const { service, trigger } = setup();
+  service.create.mockRejectedValue(new SessionRecoveryError(status as number, code as string, 'capacity unavailable'));
+  await expect(trigger.trigger(event)).rejects.toMatchObject({ code: expected });
+  expect(service.create).toHaveBeenCalledOnce();
+});
+
+
+it('passes the original request cancellation signal to recovery creation', async () => {
+  const { service, trigger } = setup(), controller = new AbortController();
+  await trigger.trigger(event, controller.signal);
+  expect(service.create.mock.calls[0][2]).toBe(controller.signal);
+  controller.abort();
+  expect(service.create.mock.calls[0][2].aborted).toBe(true);
 });

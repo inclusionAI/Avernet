@@ -1,4 +1,5 @@
 import type { FanoutConfig, FanoutState, FanoutChildRequest } from "./executors/subworkflow-fanout-types.js";
+import type { RetryCommandOptions } from "./recovery/retry-request.js";
 
 // ── YAML Workflow Spec Types ──
 
@@ -1289,6 +1290,8 @@ export type NodeState = {
    *  for storage in `node_executions.error_text`. */
   warnings?: ExecutionWarning[];
   waitKind?: string;
+  /** Exact persisted card-web approval round; never inferred from delivery order. */
+  approvalCardId?: number;
   /** @deprecated Executor-level flow control removed. Kept for backward compatibility with persisted state. */
   fcSlotPreAcquired?: boolean;
   waitPrompt?: string;
@@ -1301,6 +1304,8 @@ export type NodeState = {
    *  single-use — consumed on first successful callback or expired by the
    *  timeout poller. */
   callbackToken?: string;
+  /** An interrupted card-web callback claim must be reconciled, not replayed. */
+  approvalCallbackClaim?: "applying";
   childSessionKey?: string | null;
   progressMessageIds?: string[];
   postActions?: Record<string, ActionState>;
@@ -1564,6 +1569,14 @@ export type SubworkflowFlowMeta = {
 export const MAX_SUBWORKFLOW_DEPTH = 3;
 
 export type FlowState = {
+  /** Frozen at new/child startup; 0 disables this run's timeout. Absent only on historical runs. */
+  effectiveFlowTimeoutMinutes?: number;
+  /** Attempt captured before execution; never replace it with a later row's epoch at closeout. */
+  retryEpoch?: number;
+  /** Wall-clock anchor frozen in the admitted manual-retry checkpoint; shared started_at is unchanged. */
+  retryStartedAtMs?: number;
+  /** Imported Mind execution alias; not the local clock epoch. Both fields must agree. */
+  recoveryEpoch?: number;
   workflowId: string;
   workflowVersion: number;
   params: Record<string, string>;
@@ -1716,7 +1729,7 @@ export type ExecutionWarning = {
 export type ExecutorResult = {
   status: "succeeded" | "waiting" | "failed";
   result?: Record<string, unknown>;
-  waitConfig?: { prompt: string; hint?: string; waitKind?: string };
+  waitConfig?: { prompt: string; hint?: string; waitKind?: string; approvalCardId?: number };
   error?: string;
   /** Raw Error object preserved for complete stack trace logging in JSONL. */
   rawError?: unknown;
@@ -1866,14 +1879,14 @@ export type ControllerAction =
   | { action: "packValidate"; packId: string }
   | { action: "cutoverCheck"; workflowId: string }
   | { action: "confirm"; note?: string; flowId?: string }
-  | { action: "retry"; nodeId?: string; flowId?: string; reason?: string; useCurrentDef?: boolean; debug?: boolean; inputOverrides?: Record<string, string> }
+  | ({ action: "retry" } & RetryCommandOptions)
   | { action: "submit"; nodeId: string; flowId?: string; resultJson?: string; text?: string }
   | { action: "skip"; nodeId: string; reason: string; flowId?: string; resultJson?: string; runHooks: boolean }
   | { action: "revise"; note: string; nodeId?: string; flowId?: string }
   | { action: "reject"; note?: string; flowId?: string }
   | { action: "reopen"; workflowId: string; params: Record<string, string> }
   | { action: "resume"; flowId: string; revision: number }
-  | { action: "bcs-callback"; flowId: string; nodeId: string; result: Record<string, unknown> }
+  | { action: "bcs-callback"; flowId: string; nodeId: string; result: Record<string, unknown>; approvalCardId?: number }
   | { action: "async-callback"; flowId: string; nodeId: string; callbackToken: string; result: Record<string, unknown>; userId?: string }
   | { action: "inspect"; flowId?: string; analyze?: boolean; full?: boolean }
   | { action: "debug"; flowId?: string; full?: boolean }

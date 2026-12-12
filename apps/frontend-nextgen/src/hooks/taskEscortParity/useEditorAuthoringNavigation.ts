@@ -1,8 +1,9 @@
-import { history } from '@umijs/max';
+import { useTaskEscortHistory } from '@/contexts/TaskEscortNavigationContext';
+import type { Location } from 'history';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /** Focus/period changes stay inside this editor; identity/workflow/page changes do not. */
-function sameEditor(current: typeof history.location, next: typeof history.location) {
+function sameEditor(current: Location, next: Location) {
   if (current.pathname !== next.pathname || current.hash !== next.hash) return false;
   const from = new URLSearchParams(current.search),
     to = new URLSearchParams(next.search);
@@ -18,6 +19,7 @@ function sameEditor(current: typeof history.location, next: typeof history.locat
 }
 
 export function useEditorAuthoringNavigation(dirty: boolean) {
+  const history = useTaskEscortHistory();
   const [leave, setLeave] = useState<(() => void) | null>(null);
   const unblock = useRef<(() => void) | null>(null);
   const pending = useRef<(() => void) | null>(null);
@@ -65,7 +67,7 @@ export function useEditorAuthoringNavigation(dirty: boolean) {
       unblock.current = null;
       window.removeEventListener('beforeunload', unload);
     };
-  }, [dirty, requestLeave]);
+  }, [history, dirty, requestLeave]);
   const cancelLeave = useCallback(() => {
     pending.current = null;
     setLeave(null);

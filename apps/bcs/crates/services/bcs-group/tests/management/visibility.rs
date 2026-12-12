@@ -26,7 +26,7 @@ async fn create_public_group_rejects_non_public_bot() {
     let fixture = Fixture::new()
         .with_bot("bot_a", "Bot A", "public", None)
         .with_bot("bot_private", "Private Bot", "protected", None)
-        .with_friendship("bot_a", "bot_private");
+        .with_friendship("bot_a", "bot_private").await;
     let service = fixture.service_with_limits(5, 10, 10);
 
     let mut cmd = create_cmd(Some("bot_a"), "bot_a", vec![
@@ -89,7 +89,7 @@ async fn update_visibility_to_public_rejects_non_public_bot() {
     let fixture = Fixture::new()
         .with_bot("bot_a", "Bot A", "public", None)
         .with_bot("bot_private", "Private Bot", "protected", None)
-        .with_friendship("bot_a", "bot_private");
+        .with_friendship("bot_a", "bot_private").await;
     let service = fixture.service_with_limits(5, 10, 10);
 
     let cmd = create_cmd(Some("bot_a"), "bot_a", vec![
@@ -165,7 +165,7 @@ async fn add_non_public_bot_to_public_group_rejected() {
         .with_bot("bot_a", "Bot A", "public", None)
         .with_bot("bot_b", "Bot B", "public", None)
         .with_bot("bot_private", "Private Bot", "protected", None)
-        .with_friendship("bot_a", "bot_private");
+        .with_friendship("bot_a", "bot_private").await;
     let service = fixture.service_with_limits(5, 10, 10);
 
     let mut cmd = create_cmd(Some("bot_a"), "bot_a", vec![

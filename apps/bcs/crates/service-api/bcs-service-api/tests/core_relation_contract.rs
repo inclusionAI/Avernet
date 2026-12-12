@@ -34,27 +34,15 @@ async fn noop_relation_queries_are_empty_and_mutations_are_benign() {
         .await
         .unwrap();
     service
-        .add_friend_edges("bot-1", "bot-2", "dev")
-        .await
-        .unwrap();
-    service
-        .remove_friend_edges("bot-1", "bot-2", "dev")
-        .await
-        .unwrap();
-    service
-        .remove_all_friend_edges("bot-1", "dev")
-        .await
-        .unwrap();
-    service
         .add_relation_edge("bot-1", "bot-3", "dev")
         .await
         .unwrap();
     assert!(
         service
-            .list_friends_via_relation("bot-1", "dev")
+            .get_edge("bot-1", "bot-3", "dev")
             .await
             .unwrap()
-            .is_empty()
+            .is_none()
     );
 }
 

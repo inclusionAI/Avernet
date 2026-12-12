@@ -14,11 +14,17 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from local_principal_env import resolve_local_signing_key  # noqa: E402
 
 from group_session_ws_probe import _gateway_principal_token
 
@@ -34,10 +40,7 @@ class Story:
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url.rstrip("/")
         self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        self.signing_key = os.environ.get(
-            "AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE",
-            "avernet-dev-signing-key-NOT-FOR-PROD",
-        )
+        self.signing_key = resolve_local_signing_key(os.environ)
         suffix = uuid.uuid4().hex
         self.manager = "activitymanager" + suffix
         self.bots: list[str] = []

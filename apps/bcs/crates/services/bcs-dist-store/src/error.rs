@@ -7,17 +7,6 @@
 use bcs_service_api::port::repo::distributed::common::StoreError;
 use bcs_store_api::StoreError as PluginError;
 
-/// Code of a method whose cross-component contract is not final yet
-/// (walkthrough §16). It always fails with this code, never panics.
-pub const NEED_CONTRACT: &str = "need_contract_not_implemented";
-
-/// The error a delayed-contract stub returns.
-pub fn need_contract() -> StoreError {
-    StoreError::NotApplied {
-        code: NEED_CONTRACT.to_owned(),
-    }
-}
-
 /// Maps an error of a write. `operation_id` names the logical operation (e.g.
 /// the input id) so a caller can resolve an unknown outcome by identity.
 pub fn from_write(error: &PluginError, operation_id: &str) -> StoreError {

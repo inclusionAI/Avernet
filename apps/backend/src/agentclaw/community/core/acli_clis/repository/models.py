@@ -31,6 +31,7 @@ class AcliOperationRecord:
     """One ``ac_acli_operation`` row."""
 
     operation_id: str
+    #: Zero until a managed delivery is dispatched to its operation task.
     task_id: int
     kind: OperationKind
     action: AcliAction

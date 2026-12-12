@@ -10,6 +10,7 @@ const ALL_NOTIFY_EVENTS: { value: NotifyEvent; label: string }[] = [
   { value: 'node_skipped', label: '节点跳过' },
   { value: 'workflow_succeeded', label: '工作流成功' },
   { value: 'workflow_failed', label: '工作流失败' },
+  { value: 'workflow_cancelled', label: '工作流中止／取消' },
 ]
 
 /**
@@ -274,6 +275,7 @@ export default function HttpCallbackPanel({ workflowId, isPlatform = false }: Ht
                 key={ev.value}
                 type="button"
                 onClick={() => toggleNotifyOn(ev.value)}
+                aria-pressed={form.notifyOn.includes(ev.value)}
                 className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
                   form.notifyOn.includes(ev.value)
                     ? 'border-indigo-400 bg-indigo-50 text-indigo-700'
@@ -412,7 +414,7 @@ export default function HttpCallbackPanel({ workflowId, isPlatform = false }: Ht
                       key={ev}
                       className="inline-flex items-center rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] text-indigo-600"
                     >
-                      {ev.replace(/_/g, ' ')}
+                      {ev === 'workflow_cancelled' ? '工作流中止／取消' : ev.replace(/_/g, ' ')}
                     </span>
                   ))}
                 </div>

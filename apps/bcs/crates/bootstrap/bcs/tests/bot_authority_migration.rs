@@ -272,9 +272,13 @@ async fn bot_authority_upgrade_preserves_legacy_rows_and_extends_runtime() {
         .find(|row| row.get("version") == Some(&DbValue::I64(46)))
         .expect("configured_catalog_labels present");
     assert_eq!(catalog_labels.get("name"), Some(&DbValue::String("configured_catalog_labels".into())));
+    let dist_immutable = history.iter()
+        .find(|row| row.get("version") == Some(&DbValue::I64(47)))
+        .expect("dist_immutable_objects present");
+    assert_eq!(dist_immutable.get("name"), Some(&DbValue::String("dist_immutable_objects".into())));
     let tail = history.last().expect("chain tail present");
-    assert_eq!(tail.get("version"), Some(&DbValue::I64(47)));
-    assert_eq!(tail.get("name"), Some(&DbValue::String("dist_immutable_objects".into())));
+    assert_eq!(tail.get("version"), Some(&DbValue::I64(48)));
+    assert_eq!(tail.get("name"), Some(&DbValue::String("retire_legacy_friendship".into())));
     assert!(history.iter().any(|row| row.get("name") == Some(&DbValue::String("auth_session_version".into()))), "session version migration recorded");
     assert!(history.iter().any(|row| row.get("name") == Some(&DbValue::String("group_agent_cards".into()))), "Group Card migration recorded");
     assert!(history.iter().any(|row| row.get("name") == Some(&DbValue::String("bot_avatar".into()))), "avatar migration recorded");
@@ -456,10 +460,13 @@ async fn bot_authority_upgrade_preserves_legacy_rows_and_extends_runtime() {
     // edges — `has_friend_edge` still keys on the default profile
     // ref, and the human's friend list does not change shape.
     assert!(
-        store.has_friend_edge(HUMAN, BOT, ENV).await,
+        store
+            .has_friend_edge(HUMAN, BOT, ENV)
+            .await
+            .expect("friend-edge read succeeds"),
         "legacy friend edge still resolves"
     );
-    let friends = store.list_friends(HUMAN, ENV).await;
+    let friends = store.list_friends(HUMAN, ENV).await.expect("friend list read succeeds");
     assert!(
         friends.contains(&BOT.to_string()),
         "legacy friend rows still list: {friends:?}"

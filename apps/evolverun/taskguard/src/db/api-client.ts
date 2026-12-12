@@ -253,13 +253,13 @@ export class ApiClient implements IApiClient {
    * Parse server response envelope: { success, data, error, message }
    * Maps to our ApiResponse: { ok, data, status, error }
    */
-  private parseResponse<T>(response: { status: number; data: any }): ApiResponse<T> {
+  private parseResponse<T>(response: { status: number; data: any }, requireExplicitSuccess = false): ApiResponse<T> {
     const status = response.status;
     const body = response.data;
 
     if (typeof body === "object" && body !== null && "success" in body) {
       return {
-        ok: body.success === true,
+        ok: body.success === true && (!requireExplicitSuccess || (status >= 200 && status < 300)),
         data: body.data as T,
         status,
         error: body.error ?? body.message ?? undefined,
@@ -268,10 +268,10 @@ export class ApiClient implements IApiClient {
 
     // Fallback: treat as success if status is 2xx
     return {
-      ok: status >= 200 && status < 300,
+      ok: !requireExplicitSuccess && status >= 200 && status < 300,
       data: body as T,
       status,
-      error: status >= 400 ? `HTTP ${status}` : undefined,
+      error: status >= 400 ? `HTTP ${status}` : requireExplicitSuccess ? "Missing explicit success acknowledgement" : undefined,
     };
   }
 
@@ -293,10 +293,18 @@ export class ApiClient implements IApiClient {
   }
 
   async put<T = any>(path: string, body?: any): Promise<ApiResponse<T>> {
+    return this.sendPut<T>(path, body, false);
+  }
+
+  async putWithExplicitSuccess<T = unknown>(path: string, body: unknown): Promise<ApiResponse<T>> {
+    return this.sendPut<T>(path, body, true);
+  }
+
+  private async sendPut<T>(path: string, body: unknown, requireExplicitSuccess: boolean): Promise<ApiResponse<T>> {
     const url = new URL(path, this.baseUrl);
     const headers = await this.buildHeaders("PUT", body);
     const response = await sendWithRetry("PUT", url.toString(), headers, body, this.timeout, this.maxRetries);
-    return this.parseResponse<T>(response);
+    return this.parseResponse<T>(response, requireExplicitSuccess);
   }
 
   async delete<T = any>(path: string): Promise<ApiResponse<T>> {

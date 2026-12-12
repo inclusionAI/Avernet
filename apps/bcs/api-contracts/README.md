@@ -45,6 +45,28 @@ replace Human authentication. Native responses use no-store.
 collaboration API. Domain models and resource path items live in separate YAML
 fragments so a domain can evolve without creating one monolithic file.
 
+Standard V1 JSON success and error envelopes include a top-level `traceId`
+when a service-side trace is available. The selected network tracer owns the
+ID when installed. Other deployments with an active OTLP exporter return the
+sampled V1 HTTP server span's OpenTelemetry ID (this fallback covers V1 HTTP
+spans and responses only and does not enrich `business_key` logs via
+`current_log_correlation()`). When no eligible ID exists, the property is
+omitted. `request_id` still identifies one HTTP request; `traceId` uses
+camelCase to match existing frontend and distributed-tracing troubleshooting
+conventions while retaining the established snake_case `request_id` for V1
+envelope compatibility. Embedded hosts using `BcsServer::with_v1_tracer` extract
+W3C Trace Context without process-wide setup. Hosts using B3 or another
+process-wide propagator configure it and call
+`BcsServer::with_v1_tracer_and_global_propagator`. This selects the global
+propagator exclusively. The host owns the provider's lifetime. Native Human
+browser endpoints use the same trace ID selection, including rejections by the
+browser boundary. Message delivery query, cancel and resolve operations return
+raw success payloads and the standard V1 error envelope on failure.
+Delivery POSTs return HTTP 400 with `data.error_code = invalid_request` for
+a missing or unsupported JSON Content-Type (previously 415) and for JSON that
+fails request deserialization (previously 422). Oversized JSON bodies retain
+HTTP 413.
+
 `GET /api/v1/collaboration/providers/by-slug/{slug}` is defined in
 `v1/internal/provider-discovery.yaml`. It is a credential-free alias of the
 legacy Provider discovery route: success returns only public Provider metadata,
@@ -63,13 +85,38 @@ registration. Every response carries `Cache-Control: no-store`. See the
 [implementation spec](../specs/2026-09-22-bot-self-lookup/spec.md) for isolation,
 legacy nullable fields, error handling, and database cost.
 
-The current public OpenAPI contract contains 74 operations: 69
+Provider-admin directed relationship GET/PUT and POST revoke are defined in
+`v1/internal/directed-edges.yaml` under `/api/v1/collaboration/edges/directed`.
+They authenticate the Provider directly rather than requiring a Gateway Principal,
+accept no body or client env, and return the standard V1 envelope. GET returns
+only relationship effectiveness (not final admission), while PUT/revoke describe
+the current-direction mutation. Retired Bots may be queried/revoked but not
+granted/reactivated. Only the current active default relationship is managed;
+valid deleted history is ignored, while broken profile references remain errors.
+Bot Provider metadata is mandatory (no binding fallback). Missing and foreign
+endpoints share one generic 403 response. Existing runtime admission and A2A gates
+are unchanged; this API does not promise callability. These routes inherit the real ingress traceId and propagate it to
+service and DAL logs; without a tracing identity, the response omits traceId
+and request_id remains available for correlation.
+See [directed SDK model and REST mapping](edges/directed/v1/README.md).
+
+The current public OpenAPI contract contains 75 operations: 70
 collaboration operations below `/openapi/v1/collaboration/**` and 5 auth
 operations below `/openapi/v1/auth/**`. Collaboration operations span Bot,
 Group, GroupParticipant, Session, SessionParticipant, Invitation, Invite Code,
-Friendship, FriendRequest, Message Delivery, Event Subscription, Event
+Friend Connection, Message Delivery, Event Subscription, Event
 Delivery, and session-bound WebSocket resources. These are the exact endpoints
 served externally by BCN.
+
+The six legacy V1 friendship operations (`/bots/{bot_uuid}/friendships`,
+`/bots/{bot_uuid}/friend-requests`, `/friend-requests/{request_id}/accept` and
+`.../reject` plus their list/DELETE variants) were retired in the 2026-12
+edge-only friendship cutover. Their replacements are the seven
+`/openapi/v1/collaboration/friend-connections[...]` operations; callers manage
+request lifecycle, connection listing and owner-initiated removal there.
+Friendship authorization is sourced exclusively from approved edge grants;
+the removed operations' compatibility facade and its legacy friend tables no
+longer exist.
 
 The Human control-plane Bot batch contains exactly six public operations:
 
@@ -230,3 +277,9 @@ and `apps/gateway/configs/schemas/bcn.internal.openapi.json` must be regenerated
 from these contracts when Gateway consumers need updated BCN API JSON. The
 candidate YAML is reviewed before implementation;
 compatibility checks compare later revisions against an approved baseline.
+
+## Directed edge Java SDK model
+
+[`edges/directed/v1/README.md`](edges/directed/v1/README.md) defines the additive
+SDK proto and its mapping to the existing bodyless directed REST operations.
+The bcnlib facade/client consume that model; no Triple server is published.

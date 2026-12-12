@@ -2,8 +2,8 @@
 //! Credentials are environment-only; this is not the full BCS delivery E2E.
 use std::{error::Error, time::Duration};
 use futures::StreamExt;
-use bcs_a2a_http::{card::select_card, client::bind_rest_client,
-    projection::{Output, Projection}};
+use bcs_a2a_http::{card::select_card, client::bind_rest_client};
+use bcs_app_a2a_delivery::projection::{Output, Projection};
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 use serde_json::json;
 

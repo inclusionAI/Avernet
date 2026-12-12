@@ -158,7 +158,7 @@ class TestOpenFolderEndpoint:
         assert resp.json()["detail"]["error"] == "NO_DEVICES_FOUND"
 
     @pytest.mark.asyncio
-    async def test_open_folder_no_active_devices_503(self, mock_dispatcher):
+    async def test_open_folder_no_active_devices_404(self, mock_dispatcher):
         """NoActiveDevicesError returns 503."""
         from secbaas.community.api.bot_runtime import NoActiveDevicesError
 
@@ -173,7 +173,7 @@ class TestOpenFolderEndpoint:
                 json={"folder_path": "/tmp"},
             )
 
-        assert resp.status_code == 503
+        assert resp.status_code == 404
         assert resp.json()["detail"]["error"] == "NO_ACTIVE_DEVICES"
 
     @pytest.mark.asyncio

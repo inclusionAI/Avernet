@@ -140,6 +140,26 @@ class PublishRecordRepository(Protocol):
         """
         ...
 
+    def try_mark_skipped(
+        self,
+        *,
+        record_id: int,
+        tenant: str,
+        env: str,
+        result_message: str,
+        skip_reason: str,
+        skip_operator: str,
+        skip_at: str,
+        modifier: str | None = None,
+    ) -> bool:
+        """Move a FAILED record to SKIPPED (compare-and-set on FAILED).
+
+        Returns True when this caller performed the transition, False when the
+        record was not FAILED (already skipped, or never failed). The device
+        row is not touched: a skipped device stays FAILED.
+        """
+        ...
+
     def get_retry_state(
         self, record_id: int, tenant: str, env: str
     ) -> PublishRecordExtraConfig | None:

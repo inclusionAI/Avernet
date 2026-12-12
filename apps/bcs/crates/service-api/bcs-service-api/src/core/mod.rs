@@ -1,11 +1,11 @@
 pub mod actor;
 pub mod a2a_bot;
+pub mod a2a_delivery;
 pub mod collaboration_draft;
 pub mod bot_authority;
 pub mod bot_control_plane;
 pub mod candidate_search;
 pub mod error;
-pub mod friend;
 pub mod fusion;
 pub mod group;
 pub mod interaction;
@@ -25,7 +25,6 @@ pub use bot_authority::*;
 pub use bot_control_plane::*;
 pub use candidate_search::*;
 pub use error::*;
-pub use friend::*;
 pub use fusion::*;
 pub use group::*;
 pub use interaction::*;
@@ -45,3 +44,5 @@ pub mod dist_runner;
 pub mod dist_projection;
 
 pub mod dist_admission;
+
+pub mod directed_edge;

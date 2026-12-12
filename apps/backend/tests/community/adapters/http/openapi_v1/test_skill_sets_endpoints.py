@@ -61,7 +61,7 @@ class _ControlPlane:
     def update_set(self, **_kwargs):
         return self.get_set()
 
-    def delete_set(self, **_kwargs):
+    async def delete_set(self, **_kwargs):
         return None
 
     def list_skills(self, **_kwargs):

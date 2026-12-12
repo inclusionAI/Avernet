@@ -31,7 +31,7 @@
 //! `seq` in `/control/pending_input`; a *key event* is one the session must
 //! see exactly once (final, error, input/auth required), an *intermediate
 //! event* is everything else (deltas, thinking, tools, snapshots).
-//! `DownstreamCapabilities` is written by the Worker in `/spec/capabilities`
+//! The Connector resolves `DownstreamCapabilities` for the dispatch’s logical agent
 //! and decides how an unknown send is resolved and how a task is followed.
 use crate::port::repo::distributed::inbox::{AppendAgentEvent, ConnectorAdmission};
 use bcs_dist_model::*;
@@ -49,6 +49,10 @@ use bcs_dist_model::*;
 /// `uncertain_input` = `Resend` the actor sends again under the same request
 /// id, otherwise it blocks the input as uncertain.
 pub const INPUT_MAYBE_SENT: &str = "input_maybe_sent";
+
+/// A Start permit was refused on the holder's fenced read at/after its deadline.
+/// Resolve the durable phase; this code alone does not prove that no earlier send happened.
+pub const START_DEADLINE_EXPIRED: &str = "start_deadline_expired";
 
 /// Report position of one held call. A new cursor is made after every claim.
 ///

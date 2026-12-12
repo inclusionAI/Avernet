@@ -185,6 +185,34 @@ def test_running_backup_polls_until_success_without_rechecking(target):
     s.runtime.assert_not_called()
 
 
+@pytest.mark.parametrize("bad_status", ["STOPPED", "PENDING", "FAILED"])
+def test_bound_arca_executor_require_active_rejects_non_active_binding(target, bad_status):
+    s = target
+    s.record.status = bad_status
+    with pytest.raises(RestartBackupTargetChanged):
+        BoundArcaRestartExecutor(
+            bindings=s.router,
+            transport=ArcaRestartTransport(s.provider._exec_shell_new),
+            binding_id=42,
+            device_id=s.record.device_id,
+            sandbox_id="old-sandbox@8",
+            require_active=True,
+        )
+
+    s.record.status = "ACTIVE"
+    executor = BoundArcaRestartExecutor(
+        bindings=s.router,
+        transport=ArcaRestartTransport(s.provider._exec_shell_new),
+        binding_id=42,
+        device_id=s.record.device_id,
+        sandbox_id="old-sandbox@8",
+        require_active=True,
+    )
+    s.record.status = bad_status
+    with pytest.raises(RestartBackupTargetChanged):
+        executor.verify()
+
+
 @pytest.fixture(autouse=True)
 def nonblocking_fastdisk_scope(monkeypatch):
     """Exercise confirmed-fastdisk backup with blocking disabled; detection has its own suite."""

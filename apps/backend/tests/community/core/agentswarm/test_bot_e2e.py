@@ -773,17 +773,18 @@ class TestBotKindEndToEnd:
 
         # The chat leg: one round per leg — the reset of the engine-served
         # session first, then the message the orchestrator spawned, on the
-        # same key, to the run's owner. The swarm passes no session key,
-        # so both frames address the engine-served default conversation,
-        # and the reset is what makes each leg fresh.
+        # same key, to the run's owner. The swarm names this attempt's
+        # conversation so an eval retry can address the same one, and the
+        # reset is what makes each first leg fresh regardless of the name.
         assert [f["method"] for f in ws.sent_frames] == [
             "sessions.reset", "chat.send",
         ]
         reset_frame, chat_frame = ws.sent_frames
         assert "survey the incident" in chat_frame["params"]["message"]
         assert endpoints == [(expected_id, OWNER)]
-        assert reset_frame["params"]["key"] == "agent:main:default"
-        assert chat_frame["params"]["sessionKey"] == "agent:main:default"
+        session_key = reset_frame["params"]["key"]
+        assert session_key.startswith("agentswarm:")
+        assert chat_frame["params"]["sessionKey"] == session_key
         assert ws.closed
 #: The Bot every submit in this suite names as its identity source. The
 #: service refuses a submit without one, so the value is fixed here rather

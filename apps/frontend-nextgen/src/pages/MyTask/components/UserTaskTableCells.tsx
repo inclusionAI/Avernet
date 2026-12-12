@@ -1,3 +1,4 @@
+import { CopyableBotId } from '@/components/Common/CopyableBotId';
 import { Avatar } from '@/components/ui/Avatar';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
 import { resolveBotAvatarUrl } from '@/domain/botAvatar';
@@ -82,7 +83,12 @@ export function UserTaskOwnerBotCell({ name, botId, avatarUrl }: { name: string;
       <Avatar name={name} src={resolveBotAvatarUrl(avatarUrl, botId)} size={32} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-[13px] font-medium leading-5 text-foreground">{name}</div>
-        <div className="truncate text-xs leading-5 text-muted-foreground">{botId}</div>
+        <div className="flex min-w-0 items-center gap-1">
+          <CopyableBotId
+            text={botId}
+            textClassName="min-w-0 truncate text-xs leading-5 text-muted-foreground"
+          />
+        </div>
       </div>
     </div>
   );

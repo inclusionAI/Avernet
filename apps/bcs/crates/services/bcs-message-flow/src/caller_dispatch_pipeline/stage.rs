@@ -6,7 +6,8 @@ use std::future::Future;
 use std::time::Duration;
 
 /// Composition default, mirroring `DeliveryRuntimeConfig.io_timeout`
-/// (30s in production wiring). Only tests shrink it.
+/// (30s). Production wiring overrides to 90s — strictly above the ensure
+/// adapter's 60s self-limit. Only tests shrink it.
 pub(super) const DEFAULT_STAGE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Await `future` under the stage's liveness `budget`. `None` means the

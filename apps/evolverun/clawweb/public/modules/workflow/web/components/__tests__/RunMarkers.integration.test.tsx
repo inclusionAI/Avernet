@@ -20,15 +20,15 @@ const mocks = vi.hoisted(() => {
       useAnalysisProgress: () => ({ data: null }),
       useAnalyzeRun: () => mutation,
       useDeleteFlowRun: () => mutation,
-      useRerunFlowRun: () => mutation,
     },
   }
 })
 vi.mock('@avernet/workflow/web/api/hooks', () => mocks.hooks)
 vi.mock('../../api/hooks', () => mocks.hooks)
+vi.mock('../../hooks/callback-compensation/useCallbackCompensationIdentity', () => ({ useCallbackCompensationIdentity: () => null }))
+vi.mock('../../hooks/useSingleRunRecovery', () => ({ useSingleRunRecovery: () => ({ send: mocks.mutation.mutate, locked: false }) }))
 vi.mock('@avernet/clawweb-shared/web/api/hooks', () => ({
   useDeleteFlowRun: () => mocks.mutation,
-  useRerunFlowRun: () => mocks.mutation,
   useAbortFlowRun: () => mocks.mutation,
   useFlowApprovals: () => ({ data: { items: [] }, isLoading: false }),
 }))

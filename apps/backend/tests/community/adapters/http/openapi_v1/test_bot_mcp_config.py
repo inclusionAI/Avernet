@@ -233,7 +233,7 @@ def test_denials_cannot_mutate_or_project(mcp, denial):
 @pytest.mark.parametrize(
     "payload",
     [
-        {"headers": None},
+        {"headers": []},
         {"bots": []},
         {"url": ""},
         {"url": "file:///tmp/mcp"},
@@ -243,6 +243,13 @@ def test_denials_cannot_mutate_or_project(mcp, denial):
 def test_invalid_patch_never_reaches_storage(mcp, payload):
     response = mcp.client.put(PATH, json=payload)
     assert response.status_code in {400, 422}, response.json()
+    mcp.commands.patch_bot.assert_not_called()
+
+
+@pytest.mark.parametrize("payload", [{"headers": None}, {"headers": None, "url": None}])
+def test_null_headers_are_rejected_before_any_write(mcp, payload):
+    response = mcp.client.put(PATH, json=payload)
+    assert response.status_code == 422
     mcp.commands.patch_bot.assert_not_called()
 
 

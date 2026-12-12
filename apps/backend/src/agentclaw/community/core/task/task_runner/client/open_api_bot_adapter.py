@@ -266,6 +266,14 @@ class OpenApiBotAdapter(
         )
         if r.status_code in (401, 403):
             raise OpenApiAuthError(f"revoke {r.status_code} {r.text}")
+        if r.status_code == 404:
+            try:
+                payload = r.json()
+            except ValueError:
+                payload = None
+            # BaaS uses a separate 404 for a missing API key.
+            if isinstance(payload, dict) and payload.get("detail") == "bot_id 不在 allowed_bots 中":
+                return
         _map_status(r)
 
     async def send_message(

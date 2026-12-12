@@ -131,6 +131,26 @@ class TodoTemplateDefinitionCodec:
                             for gate in stage.completion_gate.required_artifacts
                         ]
                     },
+                    **(
+                        {
+                            "executor_candidates": [
+                                cls._to_reference(candidate)
+                                for candidate in stage.executor_candidates
+                            ]
+                        }
+                        if stage.executor_candidates
+                        else {}
+                    ),
+                    **(
+                        {"completion_condition": stage.completion_condition}
+                        if stage.completion_condition
+                        else {}
+                    ),
+                    **(
+                        {"gate_failure_action": stage.gate_failure_action}
+                        if stage.gate_failure_action != "human_intervention"
+                        else {}
+                    ),
                 }
                 for stage in definition.stages
             ],
@@ -203,7 +223,12 @@ class TodoTemplateDefinitionCodec:
                 "executor_ref",
                 "completion_gate",
             },
-            optional={"owner_ref"},
+            optional={
+                "owner_ref",
+                "executor_candidates",
+                "completion_condition",
+                "gate_failure_action",
+            },
             label=label,
         )
         completion = cls._mapping(item["completion_gate"], f"{label}.completion_gate")
@@ -236,7 +261,36 @@ class TodoTemplateDefinitionCodec:
                     for artifact_index, artifact in enumerate(artifacts)
                 )
             ),
+            executor_candidates=tuple(
+                cls._reference(
+                    candidate, f"{label}.executor_candidates[{candidate_index}]"
+                )
+                for candidate_index, candidate in enumerate(
+                    cls._list(
+                        item.get("executor_candidates", []),
+                        f"{label}.executor_candidates",
+                    )
+                )
+            ),
+            completion_condition=cls._string(
+                item.get("completion_condition", ""),
+                f"{label}.completion_condition",
+                allow_empty=True,
+            ),
+            gate_failure_action=cls._gate_failure_action(
+                item.get("gate_failure_action", "human_intervention"),
+                f"{label}.gate_failure_action",
+            ),
         )
+
+    @classmethod
+    def _gate_failure_action(cls, value: Any, label: str) -> str:
+        action = cls._string(value, label)
+        if action not in {"human_intervention", "automated_replan"}:
+            raise TodoTemplateValidationError(
+                f"{label} has unsupported value {action!r}"
+            )
+        return action
 
     @classmethod
     def _reference(cls, value: Any, label: str) -> TodoParticipantReference:
@@ -321,7 +375,8 @@ class TodoTemplateDefinitionCodec:
             )
 
     @staticmethod
-    def _string(value: Any, label: str) -> str:
+    def _string(value: Any, label: str, *, allow_empty: bool = False) -> str:
+        del allow_empty
         if not isinstance(value, str):
             raise TodoTemplateValidationError(f"{label} must be text")
         return value

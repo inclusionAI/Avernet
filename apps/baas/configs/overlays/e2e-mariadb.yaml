@@ -11,6 +11,7 @@ workers: 1
 user_config:
   plugins:
     database: "mariadb"
+    changeflow: "stub"  # stub | real (ChangeFlow observe audit; OSS defaults off)
   database:
     database_url: "mysql+aiomysql://secbaas:secbaaspass@127.0.0.1:33306/secbaas_test?charset=utf8mb4"
     create_schema: true

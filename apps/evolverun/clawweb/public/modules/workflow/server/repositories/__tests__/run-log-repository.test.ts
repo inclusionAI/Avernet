@@ -155,3 +155,71 @@ describe("RunLogRepository message guard", () => {
     }
   });
 });
+
+describe("RunLogRepository ordinary cleanup", () => {
+  const flowId = "target";
+  async function withLogs(test: (db: IDatabase) => Promise<void>) {
+    const raw = new Database(":memory:");
+    const db = new SqliteDatabase(raw);
+    try {
+      raw.exec(`CREATE TABLE run_logs (flow_id TEXT NOT NULL, message TEXT NOT NULL);
+        INSERT INTO run_logs VALUES ('target', 'plain 1'), ('target', 'plain 2'), ('other', 'plain 3');`);
+      await test(db);
+    } finally { await db.close(); }
+  }
+
+  it("deletes legacy ordinary rows in a database that has not added retry_id", async () => {
+    await withLogs(async db => {
+      expect(await new RunLogRepository(db).deleteByFlowId(flowId)).toBe(2);
+      expect(await db.query("SELECT * FROM run_logs")).toEqual([{ flow_id: "other", message: "plain 3" }]);
+    });
+  });
+
+  it("preserves structured audit rows including malformed non-NULL retry markers", async () => {
+    await withLogs(async db => {
+      await db.exec(`ALTER TABLE run_logs ADD COLUMN retry_id CHAR(36) DEFAULT NULL;
+        INSERT INTO run_logs VALUES ('target', 'retry', 'retry-id'), ('target', 'invalid audit', '');`);
+      expect(await new RunLogRepository(db).deleteByFlowId(flowId)).toBe(2);
+      expect(await db.query("SELECT message FROM run_logs ORDER BY rowid")).toEqual([
+        { message: "plain 3" }, { message: "retry" }, { message: "invalid audit" },
+      ]);
+    });
+  });
+
+  it("does not delete audit rows if the missing column is added just before fallback", async () => {
+    await withLogs(async db => {
+      const original = db.exec.bind(db);
+      vi.spyOn(db, "exec").mockImplementation(async (sql, params) => {
+        try { return await original(sql, params); }
+        catch (error) {
+          await original(`ALTER TABLE run_logs ADD COLUMN retry_id CHAR(36) DEFAULT NULL;
+            INSERT INTO run_logs VALUES ('target', 'retry', 'retry-id');`);
+          throw error;
+        }
+      });
+      expect(await new RunLogRepository(db).deleteByFlowId(flowId)).toBe(0);
+      expect(await db.query("SELECT message FROM run_logs WHERE flow_id = ? ORDER BY rowid", [flowId])).toEqual([
+        { message: "plain 1" }, { message: "plain 2" }, { message: "retry" },
+      ]);
+    });
+  });
+
+  it.each([
+    Object.assign(new Error("database is locked"), { code: "SQLITE_BUSY" }),
+    Object.assign(new Error("no such column: trigger_flag"), { code: "SQLITE_ERROR" }),
+    Object.assign(new Error("Unknown column 'other' in 'where clause'"), { code: "ER_BAD_FIELD_ERROR", errno: 1054 }),
+    Object.assign(new Error("DELETE command denied"), { code: "ER_TABLEACCESS_DENIED_ERROR", errno: 1142 }),
+  ])("propagates unrelated database errors without retrying an unfiltered delete", async error => {
+    const { db, exec } = createMockDatabase(0);
+    exec.mockRejectedValueOnce(error);
+    await expect(new RunLogRepository(db).deleteByFlowId(flowId)).rejects.toBe(error);
+    expect(exec).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("AND retry_id IS NULL"), [flowId]);
+  });
+
+  it.each(["mysql", "zdas"] as const)("only falls back for a confirmed missing retry_id on %s", async dbType => {
+    const { db, exec } = createMockDatabase(2);
+    exec.mockRejectedValueOnce(Object.assign(new Error("Unknown column 'retry_id' in 'where clause'"), { errno: 1054 }));
+    expect(await new RunLogRepository({ ...db, dbType }).deleteByFlowId(flowId)).toBe(2);
+    expect(exec).toHaveBeenNthCalledWith(2, expect.stringMatching(/NOT EXISTS \(SELECT 1 FROM information_schema\.COLUMNS/), [flowId]);
+  });
+});

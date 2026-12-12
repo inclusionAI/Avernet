@@ -120,3 +120,17 @@ it('forwards host admission config and exposes CAPACITY_BUSY without creating th
   expect(await request('/limited/parent/fanout-children/child-fanout', childInput()))
     .toMatchObject({ status: 200, body: { data: { created: false } } });
 });
+
+it('returns an ownership conflict instead of acknowledging a replay against a v2-owned parent', async () => {
+  expect(await save()).toMatchObject({ status: 200 });
+  f.raw.exec(`CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT);
+    INSERT INTO flow_retry_requests VALUES ('parent', 'v2_managed')`);
+  const before = f.raw.prepare('SELECT * FROM flow_runs').all();
+  const rejected = { status: 409, body: { success: false, code: 'AUDITED_RETRY_OWNS_RUN' } };
+  expect(await save()).toMatchObject(rejected);
+  expect(await request(childUrl, childInput())).toMatchObject(rejected);
+  expect(await request(groupUrl)).toMatchObject({ status: 200, body: { data: { group: { revision: 0 } } } });
+  expect(await request(childUrl)).toMatchObject({ status: 404 });
+  expect(f.raw.prepare('SELECT * FROM flow_runs').all()).toEqual(before);
+  expect(f.raw.prepare('SELECT * FROM flow_run_links').all()).toEqual([]);
+});

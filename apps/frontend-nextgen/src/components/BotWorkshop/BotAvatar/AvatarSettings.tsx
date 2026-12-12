@@ -45,7 +45,9 @@ export function AvatarSettings({
         )}
       </PopoverTrigger>
       <PopoverContent
-        className="w-80 space-y-3"
+        // 宽度须装下候选面板单行(11 个 48 槽 + 间距/内边距 ≈ 656px),故取 42rem;
+        // 视口过窄时按碰撞边距收窄,收窄后候选行由编辑器 flex-wrap 折行兜底。
+        className="w-[42rem] max-w-[calc(100vw-16px)] space-y-3"
         onInteractOutside={(event) => {
           if (overlayOpen) event.preventDefault();
         }}

@@ -1,6 +1,7 @@
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/components/ui/Drawer';
 import { overviewDuration, overviewTime } from '@/domain/taskEscortParity/overview';
 import type { OverviewNodeExecution } from '@/domain/taskEscortParity/overviewTypes';
+import { latestRunNodes } from '@/domain/taskEscortParity/runProgress';
 import { useMemo, useRef, useState } from 'react';
 import {
   Button,
@@ -32,8 +33,9 @@ function NodeDetail({
   onReturnFocus: () => void;
 }) {
   const sorted = [...nodes].sort((a, b) => (b.attempt ?? 0) - (a.attempt ?? 0));
-  const [id, setId] = useState(sorted[0]?.id);
-  const node = sorted.find((node) => node.id === id) ?? sorted[0];
+  // Follow the current persisted row on refresh until the user chooses a historical attempt.
+  const [selectedId, setId] = useState<string>();
+  const node = (selectedId && sorted.find((entry) => entry.id === selectedId)) || latestRunNodes(nodes)[0];
   if (!node) return null;
   return (
     <Drawer
@@ -62,7 +64,7 @@ function NodeDetail({
             <OverviewStatus status={node.status} />
             <OverviewSelect
               label="执行尝试"
-              value={id}
+              value={node.id}
               onChange={setId}
               options={sorted.map((node) => [node.id, `第 ${node.attempt ?? '未知'} 次尝试`])}
             />
@@ -102,13 +104,7 @@ function NodeDetail({
 export function NodeExecutionList({ nodes }: { nodes: OverviewNodeExecution[] }) {
   const [selected, setSelected] = useState<string | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
-  const latest = useMemo(() => {
-    const map = new Map<string, OverviewNodeExecution>();
-    for (const node of nodes)
-      if (!map.has(node.nodeId) || (node.attempt ?? 0) > (map.get(node.nodeId)?.attempt ?? 0))
-        map.set(node.nodeId, node);
-    return [...map.values()];
-  }, [nodes]);
+  const latest = useMemo(() => latestRunNodes(nodes), [nodes]);
   if (nodes.length === 0)
     return <Empty compact title="暂无节点执行记录" description="未根据工作流规格推测执行结果。" />;
   return (

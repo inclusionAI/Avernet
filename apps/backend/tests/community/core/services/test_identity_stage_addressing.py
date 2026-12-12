@@ -202,6 +202,33 @@ async def test_listing_resolves_the_runtime_once_for_all_sixteen_files():
 
 
 @pytest.mark.asyncio
+async def test_device_apply_reuses_file_bodies_within_each_plan():
+    from agentclaw.community.core.apply_engine.identity_files import DeviceIdentity
+    from agentclaw.community.core.apply_engine.materialisers.identity import IdentityMaterialiser
+    from agentclaw.community.core.apply_engine.registry import Intent
+    from tests.community.core.apply_engine._fakes import FakeManifestContent, make_context
+
+    svc, resolver, dispatcher, fs = _service()
+    names = ("SOUL.md", "RULES.md", "OKR.md")
+    bodies = {f"identity/{name}": name.encode() for name in names}
+    fs.read_file.side_effect = lambda path: bodies.get(path, b"")
+    materialiser = IdentityMaterialiser(DeviceIdentity(svc), FakeManifestContent())
+    ctx = make_context(bot_id=BOT, owner_id=OWNER, entity_id=OWNER, engine_type="openclaw")
+    intents = [Intent(name, name) for name in names]
+    plan = await materialiser.plan(ctx, intents)
+    await materialiser.write(ctx, plan)
+    assert [entry.outcome for entry in plan.entries] == ["unchanged"] * 3
+    assert fs.read_file.await_count == 16
+    assert dispatcher.dispatch_addressed.call_count == resolver.resolve_for_bot.call_count == 1
+    fs.write_file.assert_not_awaited()
+
+    bodies["identity/SOUL.md"] = b"changed externally"
+    next_plan = await materialiser.plan(ctx, intents)
+    assert next_plan.entries[0].outcome == "updated"
+    assert fs.read_file.await_count == 32
+
+
+@pytest.mark.asyncio
 async def test_listing_reports_every_file_from_the_one_addressed_runtime():
     """Every read goes through the *same* filesystem object.
 

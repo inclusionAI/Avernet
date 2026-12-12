@@ -31,17 +31,17 @@ pub(super) fn spec() -> SessionSpec {
             tenant: TenantId("tenant".into()),
             principal: PrincipalId("principal".into()),
         },
-        kind: SessionKind::FsmGroup,
-        group: GroupId("group".into()),
-        workflow: WorkflowRef {
-            definition_id: "wf".into(),
+        target: SessionTarget::Group { group: GroupId("group".into()) },
+        mode_envelope: ModeConfigEnvelope {
+            mode: CollaborationMode::StateMachine,
+            mode_version: 1,
             revision: "1".into(),
             digest: Digest("digest".into()),
+            payload: Payload::Inline(serde_json::json!({})),
         },
-        participants: vec![],
+        authorized_agents: vec![],
         limits: SessionLimits {
             max_queued_tasks: 32,
-            max_task_steps: 100,
             task_timeout_millis: 60000,
             max_inline_bytes: 65536,
         },
@@ -62,7 +62,7 @@ fn decision(actions: Vec<ActionIntent>) -> Decision {
 fn show(text: String) -> ActionIntent {
     ActionIntent::Show {
         tid: task().tid,
-        node: NodeId("node".into()),
+        source: CorrelationKey("source".into()),
         artifact_id: ArtifactId("answer".into()),
         class: OutputClass::Output,
         update: ArtifactUpdate::Upsert {
@@ -82,6 +82,7 @@ fn check(decision: Decision) -> Result<ValidatedDecision, DecisionFailure> {
             dispatches: &BTreeMap::new(),
             registered_deadlines: &[],
             deadline_history: &BTreeMap::new(),
+            dispatch_pool: &PoolId("pool".into()),
         },
         decision,
         &OutputProjectionService,
@@ -112,7 +113,7 @@ fn large_output_is_accepted_while_private_runner_state_remains_bounded() {
     candidate.next_state.value = serde_json::json!("x".repeat(65_536));
     assert!(matches!(
         check(candidate),
-        Err(DecisionFailure::UnsafeState("runner_state_bound"))
+        Err(DecisionFailure::Invalid("runner_state_bound"))
     ));
 }
 
@@ -149,6 +150,8 @@ fn sealed_commit_digest_covers_checkpoint_and_rejects_corrupted_late_effects() {
         commit_seq: CommitSeq(1),
         consumed: None,
         tasks: VecDeque::from([task()]),
+        downstream_generation: 0,
+        pending_cancel_did: None,
         runner_state: None,
         dispatch_seq: BTreeMap::new(),
         deadlines: vec![],
@@ -237,6 +240,8 @@ fn initial() -> Checkpoint {
         commit_seq: CommitSeq(0),
         consumed: None,
         tasks: std::collections::VecDeque::from([task()]),
+        downstream_generation: 0,
+        pending_cancel_did: None,
         runner_state: None,
         dispatch_seq: BTreeMap::new(),
         deadlines: vec![],
@@ -248,6 +253,7 @@ fn initial() -> Checkpoint {
 }
 fn metadata(status: TaskStatus) -> TaskSnapshot {
     TaskSnapshot {
+        deadline: None,
         schema_version: 1,
         scope: spec().scope,
         sid: spec().sid,
@@ -274,6 +280,25 @@ fn completed(checkpoint: &Checkpoint) -> super::effects::CompletedEffects {
         digest: batch.content_digest.clone(),
         saved: BTreeMap::new(),
     }
+}
+
+#[test]
+fn independent_finalization_only_cancels_unfinished_dispatches() {
+    let mut checkpoint = initial();
+    for (id, terminal_seen) in [("finished", true), ("running", false)] {
+        checkpoint.dispatch_seq.insert(Did(id.into()), DispatchSequence {
+            tid: task().tid, holder_epoch: HolderEpoch(1), sequence: InputSeq(1), terminal_seen,
+        });
+    }
+    let result = super::lifecycle::finalize_independently(
+        &checkpoint, &metadata(TaskStatus::Working), TerminalStatus::Failed,
+        "OutputQuotaExceeded", TimestampMillis(10), None,
+    ).unwrap();
+    let canceled: Vec<_> = result.outbox.unwrap().effects.into_iter().filter_map(|effect| match effect.kind {
+        EffectKind::RequestCancel { did, .. } => Some(did.0),
+        _ => None,
+    }).collect();
+    assert_eq!(canceled, ["running"]);
 }
 
 #[test]
@@ -317,6 +342,11 @@ fn finish_requires_archive_confirmation_and_a_separate_terminal_commit() {
             digest: Digest("archive-digest".into()),
         },
     );
+    let mut mismatched = first.clone();
+    mismatched.tasks[0].finalization.as_mut().unwrap().record.result =
+        Payload::Inline(serde_json::json!("other result"));
+    assert!(archive_confirmed(&mismatched, &metadata, TimestampMillis(11), &proof).is_err(),
+        "the archive receipt must match the frozen record, not just its tid");
     let second = archive_confirmed(&first, &metadata, TimestampMillis(11), &proof).unwrap();
     assert_eq!(second.commit_seq, CommitSeq(2));
     assert_eq!(second.tasks[0].phase, TaskPhase::Done);
@@ -332,6 +362,15 @@ fn finish_requires_archive_confirmation_and_a_separate_terminal_commit() {
             .terminal_published
     );
     assert!(next_checkpoint(&second, None).is_err());
+    for missing in 0..2 {
+        let mut partial = second.clone();
+        partial.outbox.as_mut().unwrap().effects.remove(missing);
+        assert!(super::lifecycle::business_base(&partial, Some(&completed(&partial))).is_err(),
+            "both terminal append and snapshot publication must be proven");
+    }
+    let clean = super::lifecycle::business_base(&second, Some(&completed(&second))).unwrap();
+    assert!(clean.tasks.is_empty());
+    assert_eq!(clean.commit_seq, second.commit_seq, "planning cleanup is not a CAS");
 }
 
 #[test]
@@ -377,6 +416,7 @@ fn a_persisted_snapshot_deadline_flushes_the_last_small_delta_without_new_output
             dispatches: &BTreeMap::new(),
             registered_deadlines: &[],
             deadline_history: &BTreeMap::new(),
+            dispatch_pool: &PoolId("pool".into()),
         },
         decision(vec![]),
         &OutputProjectionService,
@@ -466,7 +506,8 @@ fn nested_task_ids_do_not_steal_another_tasks_dispatch_obligations() {
     before.dispatch_seq.insert(
         did.clone(),
         DispatchSequence {
-            tid: child.clone(),
+            terminal_seen: false,
+                    tid: child.clone(),
             holder_epoch: HolderEpoch(1),
             sequence: InputSeq(0),
         },
@@ -576,4 +617,143 @@ fn repeated_status_actions_are_rejected_before_building_unbounded_status_events(
     };
     assert!(matches!(check(decision(vec![status.clone(), status])),
         Err(DecisionFailure::Invalid("multiple_status_actions"))));
+}
+
+#[test]
+fn encoded_interaction_metadata_at_the_limit_fits_and_one_more_byte_fails_the_task() {
+    let did = Did(format!("{}.agent.1", task().tid.0));
+    let mut interactions = vec![Interaction {
+        id: InteractionId("question".into()),
+        origin: InteractionOrigin::Dispatch { did: did.clone() },
+        kind: InteractionKind::HumanInput,
+        prompt: Some(String::new()),
+    }];
+    let budget = MAX_INTERACTION_METADATA_BYTES - serde_json::to_vec(&interactions).unwrap().len();
+    interactions[0].prompt = Some("a".repeat(budget));
+    let dispatches = BTreeMap::from([(
+        did.clone(),
+        DispatchSpec {
+            schema_version: DISPATCH_SCHEMA_VERSION,
+            did,
+            sid: spec().sid,
+            tid: task().tid,
+            source: CorrelationKey("agent".into()),
+            agent: AgentId("bot".into()),
+            pool: PoolId("pool".into()),
+            attempt: 1,
+            downstream_context: None,
+            request: Payload::Inline(serde_json::Value::Null),
+            deadline: TimestampMillis(1000),
+        },
+    )]);
+    let ask = |interactions| {
+        validate_decision(
+            DecisionContext {
+                spec: &spec(),
+                task: &task(),
+                display: &DisplaySnapshot {
+                    format_version: 1,
+                    units: vec![],
+                },
+                dispatches: &dispatches,
+                registered_deadlines: &[],
+                deadline_history: &BTreeMap::new(),
+                dispatch_pool: &PoolId("pool".into()),
+            },
+            decision(vec![ActionIntent::SetStatus {
+                tid: task().tid,
+                status: TaskStatus::InputRequired,
+                interactions,
+            }]),
+            &OutputProjectionService,
+        )
+    };
+    assert!(ask(interactions.clone()).is_ok());
+    interactions[0].prompt.as_mut().unwrap().push('b');
+    assert!(matches!(
+        ask(interactions),
+        Err(DecisionFailure::OutputQuota)
+    ));
+}
+
+fn start_request(agent: &str) -> ActionIntent {
+    ActionIntent::StartDispatch(DispatchRequest {
+        schema_version: DISPATCH_SCHEMA_VERSION,
+        sid: spec().sid,
+        tid: task().tid,
+        did: Did(format!("{}.dispatch", task().tid.0)),
+        source: CorrelationKey("answer".into()),
+        attempt: 1,
+        agent: AgentId(agent.into()),
+        downstream_context: None,
+        request: Payload::Inline(serde_json::json!("request")),
+        deadline: TimestampMillis(1000),
+    })
+}
+fn check_dispatch(agent: &str, pool: &str) -> Result<ValidatedDecision, DecisionFailure> {
+    let mut session = spec();
+    session.authorized_agents = vec![AuthorizedAgent { agent: AgentId("agent-a".into()) }];
+    validate_decision(
+        DecisionContext {
+            spec: &session,
+            task: &task(),
+            display: &DisplaySnapshot { format_version: 1, units: vec![] },
+            dispatches: &BTreeMap::new(),
+            registered_deadlines: &[Deadline { id: super::lifecycle::task_timeout_id(&task().tid), at: TimestampMillis(750),
+                kind: DeadlineKind::Task { tid: task().tid } }],
+            deadline_history: &BTreeMap::new(),
+            dispatch_pool: &PoolId(pool.into()),
+        },
+        decision(vec![start_request(agent)]),
+        &OutputProjectionService,
+    )
+}
+
+#[test]
+fn a_dispatch_to_an_unauthorized_agent_is_rejected() {
+    assert_eq!(
+        check_dispatch("agent-b", "pool-x").err(),
+        Some(DecisionFailure::Invalid("dispatch_binding"))
+    );
+}
+
+#[test]
+fn the_worker_fixes_the_pool_of_each_new_dispatch_from_its_own_configuration() {
+    for pool in ["pool-x", "pool-y"] {
+        let validated = check_dispatch("agent-a", pool).unwrap();
+        let [EffectKind::CreateDispatch { spec }] = &validated.effects[..] else {
+            panic!("expected one CreateDispatch effect")
+        };
+        assert_eq!(spec.pool, PoolId(pool.into()));
+        assert_eq!(spec.deadline, TimestampMillis(750));
+        assert_eq!(spec.agent, AgentId("agent-a".into()));
+    }
+}
+
+#[test]
+fn an_unusable_worker_pool_fails_the_decision_instead_of_committing_a_dispatch() {
+    assert_eq!(
+        check_dispatch("agent-a", "").err(),
+        Some(DecisionFailure::Invalid("action_identity"))
+    );
+}
+
+#[test]
+fn first_working_is_one_covered_effect_but_a_later_round_keeps_the_prior_head() {
+    let make = |base: &Checkpoint| super::transitions::apply_decision(
+        base, &metadata(TaskStatus::Submitted), check(decision(vec![])).unwrap(),
+        TimestampMillis(10), None,
+    ).unwrap();
+    let first = make(&initial());
+    let effects = first.outbox.unwrap().effects;
+    assert_eq!(effects.len(), 1);
+    let body = serde_json::to_value(&effects[0].kind).unwrap();
+    assert_eq!(body["kind"], "publish_working");
+    assert_eq!(body["event"]["id"], body["snapshot"]["snapshot_event_id"]);
+    let mut later = initial();
+    later.commit_seq = CommitSeq(4);
+    later.last_event_id = Some(EventId { commit: CommitSeq(3), index: std::num::NonZeroU32::MIN });
+    let effects = make(&later).outbox.unwrap().effects;
+    assert!(matches!(&effects[..], [Effect { kind: EffectKind::PublishWorking { previous, event, snapshot }, .. }]
+        if *previous == later.last_event_id && snapshot.snapshot_event_id == Some(event.id)));
 }

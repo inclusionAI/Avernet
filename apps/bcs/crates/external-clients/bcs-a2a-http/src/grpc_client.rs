@@ -112,6 +112,25 @@ impl GrpcClient {
     }
 }
 
+#[async_trait::async_trait]
+impl bcs_a2a_binding_api::Client for GrpcClient {
+    async fn send_message(&self, request: &a2a::SendMessageRequest) -> Result<a2a::SendMessageResponse, A2AError> {
+        self.send_message(request).await
+    }
+    async fn send_streaming_message(&self, request: &a2a::SendMessageRequest) -> Result<bcs_a2a_binding_api::Events, A2AError> {
+        self.send_streaming_message(request).await
+    }
+    async fn get_task(&self, request: &a2a::GetTaskRequest) -> Result<a2a::Task, A2AError> {
+        self.get_task(request).await
+    }
+    async fn cancel_task(&self, request: &a2a::CancelTaskRequest) -> Result<a2a::Task, A2AError> {
+        self.cancel_task(request).await
+    }
+    async fn subscribe_to_task(&self, request: &a2a::SubscribeToTaskRequest) -> Result<bcs_a2a_binding_api::Events, A2AError> {
+        self.subscribe_to_task(request).await
+    }
+}
+
 fn events(stream: tonic::Streaming<a2a_pb::proto::StreamResponse>, call: Option<bcs_tracing_api::Call>)
     -> BoxStream<'static, Result<a2a::StreamResponse, A2AError>> {
     let scope = call.as_ref().map(bcs_tracing_api::Call::scope)

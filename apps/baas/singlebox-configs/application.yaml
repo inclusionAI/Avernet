@@ -24,6 +24,7 @@ user_config:
     # Session file URL projection selector: stub (identity) | aliyun_ack (proxy to BaaS domain)
     session_file_url_projector: "stub"
     eval_env: "stub"      # stub（社区默认）| real（由企业层注入）
+    changeflow: "stub"  # stub | real (ChangeFlow observe audit; OSS defaults off)
 
     database: "sqlite"
     sandbox:

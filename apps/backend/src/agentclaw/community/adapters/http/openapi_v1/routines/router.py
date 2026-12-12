@@ -144,6 +144,10 @@ async def create_routine(
     }
     if body.model:
         adapter_body["model"] = body.model
+    if body.runtime:
+        adapter_body["runtime"] = body.runtime
+    if body.engine_properties is not None:
+        adapter_body["engine_properties"] = body.engine_properties.model_dump(exclude_none=True)
     result = await call_cron(factory.create_cron, request=request, actor=actor,
         bot_id=bot_id,
         user_id=owner_id,
@@ -183,6 +187,7 @@ async def get_routine(
     # addressed one (OwnerIdDep); the cron relay still attributes the job to
     # that owner's identity. Missing/non-dict data collapses to 404.
     result = await call_cron(factory.get_cron_detail, request=request, actor=actor,
+        missing_resource_detail="Routine not found",
         bot_id=bot_id, user_id=owner_id, nick_name=owner_id, task_id=routine_id,
         **target_parameters(runtime_stage, device_uuid, operator_id, actor=actor, user_id=user_id, default_stage="draft"),
     )
@@ -232,6 +237,10 @@ async def update_routine(
     # every other partial-update field here.
     if body.model:
         update_body["model"] = body.model
+    if body.runtime:
+        update_body["runtime"] = body.runtime
+    if body.engine_properties is not None:
+        update_body["engine_properties"] = body.engine_properties.model_dump(exclude_none=True)
     if body.timeout_secs is not None:
         update_body["timeout_secs"] = body.timeout_secs
     if body.trigger is not None:

@@ -7,15 +7,27 @@ ManifestCompiler → apply engine). No ``CopyCompiler``, no ``state_ref`` — th
 dst becomes a manifest-managed bot, and ``create_job`` / ``creation.py`` /
 ``apply_engine`` core are untouched (zero regression risk).
 
-**v1 scope (script only).** ``identity`` / ``resources`` are file-based and
-deferred to a later **sync** stage (``BotFileSyncPort``); ``skills`` / ``mcp``
-are deferred to a later **能力集** stage. So the serialized manifest carries
-only ``script`` (read from source via ``BotStartupScriptServiceProtocol``).
-When sync + 能力集 stages land, the serializer emits the extra sections.
+**What the serialized document carries.** The startup script
+(``BotStartupScriptServiceProtocol``), the render-screen set
+(``RenderScreenService``) as ``bot_config.render_screen``, the capability-set
+snapshot (``SkillSetManagementServiceProtocol.read_apply_snapshot``) as
+``manifest.skill_sets`` with each member's origin, and a ``protocol: bot``
+named source plus a ``resources`` entry that sync the source's workspace through
+``BotFileSyncPort``. ``identity``, resource files and local skill packages ride
+that workspace sync rather than being listed here, because they live inside the
+tree it moves.
 
-**Route mounting deferred to Task 7** (DI wiring): the router + handler are
-defined here but not yet included in ``openapi_v1/__init__.py``. Handler-unit
-tests pass deps by keyword.
+**What it deliberately does not carry.** ``mcp`` (a passport grant, not only a
+config row), ``engine_config`` (no materialiser, so a document declaring it is
+refused) and ``cli_tools`` (platform-installed per-bot rows) are not serialized.
+A caller that needs a description of a bot rather than a duplicate of it — one
+that names these gaps — uses ``POST …/config-manifest/export`` instead, which
+reads the same rows through the same emitter.
+
+``bot_config.task_nav`` is emitted here and only here: a copy's destination is a
+clone under the same operator, so it converges the destination's
+workflow-permission grants from the source. The emitter takes that as a
+parameter (``core.bot_copy.manifest_document``) and export passes it off.
 """
 
 from __future__ import annotations
@@ -25,7 +37,6 @@ import string
 from datetime import datetime
 from typing import Annotated, Any, Optional, TYPE_CHECKING
 
-import yaml
 from fastapi import APIRouter, HTTPException, Path, Request
 from fastapi_injector import Injected
 from pydantic import BaseModel, Field
@@ -58,6 +69,12 @@ from agentclaw.community.core.bot_management.create_flow import (
     BotCreateSpec,
     BotCreateTemplateValidationMode,
     creation_spec_to_payload,
+)
+from agentclaw.community.core.bot_copy.manifest_document import (
+    FILE_SYNC_PATH,
+    build_manifest_document,
+    derive_direct_cli_codes,
+    derive_skill_sets_from_snapshot,
 )
 from agentclaw.community.core.bot_copy.repository.protocol import (
     BotCopyRepositoryProtocol,
@@ -179,12 +196,9 @@ def _generate_operation_id() -> str:
 
 
 #: The literal ``path`` the copy serializer writes on the file-sync resources
-#: entry. It is a constant, not resolved from the source or dst bot: a
-#: per-engine sync strategy builds the real source/target workspace paths at
-#: sync time, and the manifest's job is to declare *that a workspace sync
-#: happens* and *which source bot to read from*, not where the bytes live on
-#: any host. The trailing slash marks it a directory tree.
-_FILE_SYNC_PATH = "workspace/"
+#: entry. Re-exported from the shared emitter so the two cannot drift: the
+#: constant and the code that writes it now live together.
+_FILE_SYNC_PATH = FILE_SYNC_PATH
 
 
 def _serialize_skill_sets(
@@ -193,142 +207,16 @@ def _serialize_skill_sets(
 ) -> list[dict[str, Any]] | None:
     """Serialize the source's capability-set state into a manifest ``skill_sets`` segment.
 
-    Returns the list to write under ``manifest.skill_sets``, or ``None`` when the
-    segment is omitted (the dst reads as a brand-new bot: default enabled, no
-    ordinary sets — Spec §0 "省略段" invariant). The segment is derived solely
-    from the source's ``SkillSetApplySnapshot`` — the apply-engine source of
-    truth that carries every Set's members by origin (Spec §6).
-
-    Default-enabled is decided by whether the snapshot carries a default set.
-    Each ordinary Set's members are serialized by origin from the snapshot's
-    ``skills`` catalog: center → ``{name, origin: center, skill_uuid}``,
-    repo → ``{name, origin: repo, repo_path}``, local → ``{name, origin:
-    local, from: from_bot}``, and MCP members become ``{server_code}`` rows
-    (Spec §0). Local members reference the top-level ``sources.from_bot``
-    named source — wave-1 opened the ``(SKILLS, BOT)`` ``support_matrix`` cell
-    and wave-2's ``BotSyncedLocalSkill`` resolve reverse-looks-up the source
-    bot's ``ac_skill`` row and registers the dst row without uploading (the
-    physical package rides the copy's ``resources: workspace/`` file-sync).
-    ``None`` is returned when the snapshot has no sets at all — the source is a
-    brand-new bot and the dst inherits the same baseline.
-
-    The function is pure: it neither reads nor writes any store. Its output is
-    fed back into ``validate_capabilities`` (``skill_sets.py``) and the
-    ``ManifestCompiler`` by the S1 unit tests.
+    Delegates to the shared emitter in ``core.bot_copy.manifest_document``, so
+    copy and export derive the segment with one implementation. ``None`` means
+    omit the segment: the destination reads as a brand-new bot.
     """
-    return _derive_skill_sets_from_snapshot(snapshot)
+    return derive_skill_sets_from_snapshot(snapshot)
 
 
-
-def _derive_skill_sets_from_snapshot(
-    snapshot: "SkillSetApplySnapshot | None",
-) -> list[dict[str, Any]] | None:
-    """Branch B: derive the ``skill_sets`` segment from a snapshot.
-
-    The snapshot is the legacy Genome flow's source-of-truth. Its ``sets``
-    tuple carries the ordinary sets and (optionally) one default set row. The
-    default switch is the default set's presence in ``snapshot.sets``: present
-    → enabled (emit ``{name: default}``), absent → disabled. Skill members are
-    serialized by origin from the snapshot's ``skills`` catalog — center →
-    ``{name, origin: center, skill_uuid}``, repo → ``{name, origin: repo,
-    repo_path}``, local → ``{name, origin: local, from: from_bot}``, MCP →
-    ``{server_code}``. Local members reference the top-level ``sources.from_bot``
-    named source that ``_build_manifest_document`` emits for the file-sync
-    entry — wave-1 opened the ``(SKILLS, BOT)`` ``support_matrix`` cell so
-    ``validate_document`` accepts that declaration, and wave-2's
-    ``BotSyncedLocalSkill`` resolve reverse-looks-up the source bot's
-    ``ac_skill`` row and registers the dst row without uploading (the
-    physical package rides the copy's ``resources: workspace/`` file-sync).
-
-    ``None`` is returned when the snapshot has no sets at all — the source is
-    a brand-new bot and the dst inherits the same baseline (Spec §0).
-    """
-    if snapshot is None or not snapshot.sets:
-        return None
-    catalog = {int(item["id"]): item for item in snapshot.skills}
-    by_uuid = {
-        item["skill_uuid"]: item
-        for item in snapshot.skills
-        if item.get("skill_uuid")
-    }
-    default_present = any(item.is_default for item in snapshot.sets)
-    result: list[dict[str, Any]] = []
-    if default_present:
-        # Spec §0 — the default entry carries only ``{name}``. Its presence is
-        # the dst's default switch; listing its members would be rejected by
-        # ``validate_capabilities`` (``unknown_field``).
-        result.append({"name": "default"})
-    for group in snapshot.sets:
-        if group.is_default:
-            continue
-        skills: list[dict[str, Any]] = []
-        references = dict(group.skill_references)
-        for raw_id in group.skill_ids:
-            uuid = references.get(raw_id)
-            asset = by_uuid.get(uuid) if uuid else catalog.get(raw_id)
-            if asset is None:
-                # The snapshot is the live source of truth; a member id with no
-                # backing asset is a legacy row no longer resolvable. Skipping
-                # keeps the copy from failing on a stale reference the source
-                # itself no longer resolves — the dst's apply will report a
-                # ``ResolveFailure`` when center/repo is re-resolved.
-                continue
-            skill_entry: dict[str, Any] = {"name": asset.get("name")}
-            git_path = str(asset.get("git_path", "") or "")
-            if git_path.startswith("center://"):
-                skill_entry["origin"] = "center"
-                skill_entry["skill_uuid"] = asset.get("skill_uuid")
-            elif git_path.startswith("local://"):
-                # Spec §1.4 — local skill members reference the top-level
-                # ``sources.from_bot`` named source that ``_build_manifest_document``
-                # emits for the file-sync entry. Wave-1 opened
-                # ``support_matrix._VERDICTS`` ``(SKILLS, BOT)`` (and
-                # ``(CAPABILITIES, BOT)``) so ``validate_skill_entry``'s
-                # ``resolve_source`` accepts the declaration; wave-2's
-                # ``BotSyncedLocalSkill`` resolve reverse-looks-up the source
-                # bot's ``ac_skill`` row (name/description/digest) and
-                # recomputes the dst git_path without uploading — the package
-                # arrives via the ``resources: workspace/`` file-sync. Name is
-                # taken verbatim from the snapshot asset row (the same field
-                # the source declared), and ``from: from_bot`` is the literal
-                # named-source key the document carries.
-                skill_entry["origin"] = "local"
-                skill_entry["from"] = "from_bot"
-            else:
-                # Git-sourced skills store their location as ``git://<scope>/<path>``
-                # (e.g. ``git://infra/todo-runner``): a logical path the platform's
-                # registry resolves, not a fetchable URL. The manifest's
-                # ``repo_path`` is that bare path — ``RepoSkillPath`` accepts only
-                # the ``[A-Za-z0-9._/-]`` vocabulary — so the ``git://`` scheme
-                # prefix is stripped here. The scope (``business``/``infra``/
-                # ``third-party``) stays as the leading path segment. The dst's
-                # resolve closes the loop symmetrically: ``find_repo_skill`` re-prefices
-                # ``git://`` onto ``path`` before the ``get_by_git_path`` lookup
-                # (``skill_query_service.py``), so the bare path round-trips back to
-                # the same registry row. The pre-strip behaviour was a double fault:
-                # ``invalid_path`` at schema validation on the ``:``, and a
-                # ``git://git://...`` double prefix at dst resolve.
-                skill_entry["origin"] = "repo"
-                skill_entry["repo_path"] = (
-                    git_path[len("git://"):] if git_path.startswith("git://") else git_path
-                )
-            skills.append(skill_entry)
-        mcp_entries = [{"server_code": code} for code in group.mcp_codes]
-        row: dict[str, Any] = {
-            "name": group.name,
-            "is_active": bool(group.is_active),
-            "skills": skills,
-            "mcp": mcp_entries,
-        }
-        if group.description:
-            row["description"] = group.description
-        result.append(row)
-    # Spec §0 Q1 row "default 关闭且无普通 Set" — the snapshot carried no
-    # default set and no ordinary set; unreachable here (``not snapshot.sets``
-    # returns ``None`` above), but the branch-B fallback does not by itself
-    # express "explicit empty", so the dst reads as brand-new on a truly empty
-    # snapshot. That matches Spec §2 Q1's brand-new-source row.
-    return result
+# Kept as a module-private name for callers that imported it directly. It is the
+# shared derivation, not a second implementation.
+_derive_skill_sets_from_snapshot = derive_skill_sets_from_snapshot
 
 
 def _build_manifest_document(
@@ -339,76 +227,24 @@ def _build_manifest_document(
     excludes: tuple[str, ...] = (),
     render_screen_rows: tuple[dict[str, str], ...] = (),
     skill_sets: list[dict[str, Any]] | None = None,
+    direct_cli_codes: tuple[str, ...] | None = None,
 ) -> str:
-    """Serialize source's config into a manifest config document.
+    """Serialize the source's config into a manifest document.
 
-    The document is what ``manifest_seam.persist`` stores under the dst bot's
-    key and what ManifestCompiler compiles. v1 carried ``script`` only; this
-    adds the file-sync section: a top-level ``sources.from_bot`` declaring
-    ``protocol: bot`` + the source bot's addressing (``bot_id`` and
-    ``owner_id`` — a ``bot_id`` is not globally unique, so ``owner_id``
-    disambiguates the source row the sync reads), and one ``resources`` entry
-    that uses it with the literal ``workspace/`` path. ``excludes`` is the
-    same list the caller sent under ``request_detail`` — written into the
-    manifest entry so the compiler and a future sync materialiser read one
-    source of truth rather than reaching back across modules for the
-    operation ledger.
-
-    ``render_screen_rows`` carries the source bot's render-screen set as the
-    v1 ``bot_config.render_screen`` kind. Each row is the ``(name, cdn_url)``
-    pair the RenderScreenService writes, serialised verbatim — an empty tuple
-    omits the ``render_screen`` key, so a source with no screens leaves that
-    kind undeclared (untouched) rather than as an overwrite-to-empty.
-
-    ``bot_config.task_nav`` is **always emitted** (one entry, ``type: "bot"``
-    referencing the source bot) so every copy converges the destination's
-    workflow-permission grants from the source — the clawweb clone endpoint
-    handles a source with no grants gracefully (``no_source_grants``), so
-    always-emit needs no probe; the handler is fire-and-log and never aborts
-    the copy on the clone outcome.
-
-    ``skill_sets`` is the S1 payload (Spec §6): either the list to write as
-    ``manifest.skill_sets`` or ``None`` to omit the segment (the dst reads as
-    a brand-new bot per Spec §0). Branch A (source has a manifest) passes the
-    source segment through verbatim; branch B (legacy Genome bot) derives it
-    from a ``SkillSetApplySnapshot``. The handler computes the list via
-    ``_serialize_skill_sets`` and passes it in here; the serializer itself
-    never reads the source's stores, so this function stays pure and testable.
+    Delegates to the shared emitter with ``task_nav`` on: a copy's destination
+    is a clone under the same operator, so it converges the destination's
+    workflow-permission grants from the source. The export surface calls the
+    same emitter with ``task_nav=False``.
     """
-    resources_entry: dict[str, Any] = {"path": _FILE_SYNC_PATH, "from": "from_bot"}
-    if excludes:
-        resources_entry["excludes"] = list(excludes)
-    bot_config: dict[str, Any] = {
-        "task_nav": [
-            {
-                "type": "bot",
-                "source_bot_id": source_bot_id,
-                "source_owner_id": source_owner_id,
-            }
-        ],
-    }
-    if render_screen_rows:
-        bot_config["render_screen"] = [dict(row) for row in render_screen_rows]
-    manifest: dict[str, Any] = {
-        "resources": [resources_entry],
-        "bot_config": bot_config,
-    }
-    if skill_sets is not None:
-        manifest["skill_sets"] = skill_sets
-    sources: dict[str, Any] = {
-        "from_bot": {
-            "protocol": "bot",
-            "bot_id": source_bot_id,
-            "owner_id": source_owner_id,
-        },
-    }
-    document: dict[str, Any] = {
-        "schema_version": 1,
-        "script": {"body": script_body},
-        "sources": sources,
-        "manifest": manifest,
-    }
-    return yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
+    return build_manifest_document(
+        script_body=script_body,
+        source_bot_id=source_bot_id,
+        source_owner_id=source_owner_id,
+        excludes=excludes,
+        render_screen_rows=render_screen_rows,
+        skill_sets=skill_sets,
+        direct_cli_codes=direct_cli_codes,
+    )
 
 
 def submit_copy(
@@ -484,6 +320,7 @@ def submit_copy(
     # composition.
     from agentclaw.community.core.bot_management.services.bot_service import (
         generate_bot_id,
+        validate_bot_name,
     )
 
     dst_bot_id = generate_bot_id(owner_id, bot_repo)
@@ -512,6 +349,16 @@ def submit_copy(
     )
     space_id = getattr(current_space, "numeric_id", None)
 
+    # Validate the dst name up front — the same ``validate_bot_name`` plain
+    # create runs ahead of Passport (``create_authorization``). Copy otherwise
+    # reaches the manifest async flow whose ``submit_copy`` had no name check:
+    # an invalid name was accepted here, persisted the manifest and applied
+    # AgentPassport, then the async ``create_bot`` task failed its
+    # ``validate_bot_name`` deep inside, retried to the deadline, ended
+    # TIMED_OUT, and the dst ``ac_bots`` row was never written — the FE's detail
+    # poll 404ed forever (pre-prod: 20261126_6nn8w1xw / ko1k9i2y / ibrhyqz9).
+    # ``BotCopyRequest.bot_name`` is required, so it is never None here.
+    validated_bot_name = validate_bot_name(body.bot_name)
     # Pre-flight platform validation (quota / reserved-engine / name) before
     # Passport or any manifest is spent — the same call ordinary creation makes
     # ahead of its passport step. Copy reuses the manifest-creation flow, whose
@@ -526,7 +373,7 @@ def submit_copy(
         user_id=owner_id,
         bot_id=dst_bot_id,
         engine_type=engine,
-        bot_name=body.bot_name,
+        bot_name=validated_bot_name,
         space_id=space_id,
         space_quota=True,
     )
@@ -579,6 +426,7 @@ def submit_copy(
         excludes=request_excludes,
         render_screen_rows=source_render_screens,
         skill_sets=skill_sets,
+        direct_cli_codes=derive_direct_cli_codes(source_snapshot),
     )
 
     # Validate the document before anything is spent (manifest-creation's rule:

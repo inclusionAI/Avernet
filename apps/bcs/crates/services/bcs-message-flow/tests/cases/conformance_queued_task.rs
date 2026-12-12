@@ -869,3 +869,48 @@ async fn a_foreign_worker_claim_on_a_delegated_task_is_dropped_not_settled() {
         "a foreign claim never marks the delegated task replied"
     );
 }
+
+#[tokio::test]
+async fn direct_owner_dispatch_needs_no_event_and_returns_a_usable_handle() {
+    let fixture = Fixture::new().await;
+    let cmd = bcs_service_api::DirectTaskDispatchCommand { session_id: SESSION.into(), target_bot: "bot-observer".into(),
+        message:"direct".into(), response_mode:Some("full".into()), timeout_s:Some(60), caller_actor_id:None };
+    let outcome = fixture.flow.dispatch_session_task(cmd).await.unwrap();
+    assert_eq!(outcome.status, "queued");
+    assert_eq!(outcome.task_ref, format!("T-{}", &outcome.task_id[..8]));
+    assert!(bcs_protocol::CoordinationCall::from_stdout(&serde_json::to_string(&outcome).unwrap()).is_none());
+    let rows = fixture.rows().await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].delivery_id, format!("task:{}", outcome.task_id));
+    let restarted = Fixture::make_flow(&fixture.support, &fixture.service, &fixture.repo, &fixture.live).await;
+    let refs = vec![outcome.task_ref.clone(), outcome.task_id.clone(), outcome.task_id.clone()];
+    let statuses = restarted.task_status(refs.clone()).await.unwrap();
+    assert_eq!(statuses.iter().map(|s| s.task_ref.clone()).collect::<Vec<_>>(), refs);
+    assert!(statuses.iter().all(|s| s.status == bcs_service_api::TaskHandleStatus::Queued));
+    assert_eq!(restarted.cancel_task(outcome.task_id, "test".into()).await.unwrap().status, bcs_service_api::TaskHandleStatus::Cancelled);
+}
+
+#[tokio::test]
+async fn session_dispatch_delivers_worker_reply_back_to_the_manager() {
+    let f = Fixture::new().await;
+    let outcome = f.flow.dispatch_session_task(bcs_service_api::DirectTaskDispatchCommand {
+        session_id: SESSION.into(), target_bot: "bot-observer".into(), message: "DIRECT_ASSIGNMENT".into(),
+        response_mode: Some("full".into()), timeout_s: None, caller_actor_id: None,
+    }).await.unwrap();
+    let row = f.rows().await.pop().unwrap();
+    let started = f.start(&row).await;
+    let first = serde_json::to_value(&f.support.bot_delivery.frames().await[0]).unwrap();
+    assert_eq!(first["params"]["task_id"], outcome.task_id);
+    assert!(first["params"]["message"].to_string().contains("DIRECT_ASSIGNMENT"));
+    // Only the Worker's final reply enters via the event channel.
+    f.flow.handle_bot_event(final_event(&started)).await.unwrap();
+    let rows = f.rows().await;
+    let result = rows.iter().find(|r| r.semantic_projection_json["task"]["leg"] == "result").unwrap();
+    assert_eq!(result.session_id, SESSION);
+    assert_eq!(result.semantic_projection_json["task"]["task_id"], outcome.task_id);
+    f.start(result).await;
+    let targets = f.support.bot_delivery.targets().await;
+    assert_eq!(targets.iter().map(|t| t.bot_id()).collect::<Vec<_>>(), ["bot-observer","bot-driver"]);
+    let reply = serde_json::to_value(&f.support.bot_delivery.frames().await[1]).unwrap();
+    assert!(reply["params"]["message"].to_string().contains("WORKER_RESULT"));
+}

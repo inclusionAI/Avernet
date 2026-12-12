@@ -12,9 +12,12 @@ will be visible to the endpoint when the framework issues the request.
 """
 from __future__ import annotations
 
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
 
 from injector import Injector
+
+if TYPE_CHECKING:
+    from agentclaw.community.plugin_api.database import DatabasePlugin
 
 
 T = TypeVar("T")
@@ -38,6 +41,13 @@ class World:
         is observable by the endpoint.
         """
         return self._injector.get(cls)
+
+    @property
+    def database(self) -> DatabasePlugin:
+        """Resolve the function-scoped test database for fixture setup and cleanup."""
+        from agentclaw.community.plugin_api.database import DatabasePlugin
+
+        return self.get(DatabasePlugin)
 
     @property
     def injector(self) -> Injector:

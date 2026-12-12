@@ -16,6 +16,7 @@ pub fn router(state: ApiState) -> Router {
         .layer(middleware::from_fn_with_state(state.clone(), enforce_invite_code_gate::<ApiState>))
         .layer(middleware::from_fn_with_state(state.clone(), verify_principal::<ApiState>))
         .layer(middleware::from_fn(browser_boundary))
+        .route_layer(middleware::from_fn(super::common::with_response_trace_id))
         .with_state(state)
 }
 

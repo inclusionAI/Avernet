@@ -1,6 +1,6 @@
 """DesktopBotModule — production bindings for desktop_bot."""
 
-from typing import Callable
+from typing import Annotated, Callable
 
 from injector import Binder, Module, inject, provider, singleton
 
@@ -23,6 +23,7 @@ from agentclaw.community.core.skills_pool.native_creation import (
     SkillsPoolNativeCreationPolicy,
 )
 from agentclaw.community.di.config import BaasConfig
+from agentclaw.community.plugin_api.http_client import HttpClient, QUALIFIER_BAAS
 from agentclaw.community.plugin_api.passport import PassportPlugin
 
 
@@ -42,6 +43,7 @@ class DesktopBotModule(Module):
     def desktop_bot_service(
         self,
         baas_service: BaasService,
+        baas_http: Annotated[HttpClient, QUALIFIER_BAAS],
         passport_plugin: PassportPlugin,
         device_binding_repo: DeviceBindingRepository,
         bot_repository: BotRepository,
@@ -55,6 +57,7 @@ class DesktopBotModule(Module):
     ) -> DesktopBotService:
         return DesktopBotService(
             baas_service=baas_service,
+            baas_http=baas_http,
             passport_plugin=passport_plugin,
             device_binding_repo=device_binding_repo,
             bot_repository=bot_repository,

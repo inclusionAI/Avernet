@@ -391,12 +391,13 @@ def test_notify_reuses_existing_relay_bbs_node_for_dynamic_selection():
     assert relay_node.run_info.extend_props["run_id"] == "r_A"
 
     relay_msg = bot.sent_messages[0][1]
-    assert "【分布式接力执行 S1-S6】" in relay_msg
+    assert relay_msg.startswith("[task-execute]")
     assert "backend_url=http://x" in relay_msg
-    assert "task_id=t-relay; node_id=relay-bbs-1" in relay_msg
-    assert "event_type=EXECUTION_RESULT" in relay_msg
-    assert "PLAN_RESULT" in relay_msg and "DISPATCH_RESULT" not in relay_msg
-    assert "/api/v1/collaboration/tasks/t-relay/nodes/relay-bbs-1/context" in relay_msg
+    assert "task_id=t-relay" in relay_msg
+    assert "node_id=relay-bbs-1" in relay_msg
+    assert "读取最新 task-loop/SKILL.md" in relay_msg
+    assert "S1" not in relay_msg and "S4" not in relay_msg and "S6" not in relay_msg
+    assert "/api/v1/collaboration/tasks" not in relay_msg
     assert '"status": "SUCCESS"' not in relay_msg
     assert "执行步骤：1、执行任务 2、通过post接口上报结果" not in relay_msg
 

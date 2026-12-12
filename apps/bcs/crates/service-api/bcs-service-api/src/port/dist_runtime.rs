@@ -40,17 +40,25 @@ pub trait DistRuntimeControlPort: Send + Sync {
     async fn drain(&self, grace: Duration) -> Result<DrainOutcome, RuntimeError>;
 }
 
-/// Replaceable outbound peer transport. Credentials and HTTP details stay outside
-/// the engine. Implementations bind the caller's exact instance using peer
-/// authentication or a deployment channel restricted to mutually trusted Workers.
-/// Target addresses come from current member records, never arbitrary user input.
+/// Replaceable outbound peer transport, shared by Workers and Connectors: a
+/// draining owner offers one shard or partition to a peer of its own role.
+/// Credentials and HTTP details stay outside the engine. Implementations bind
+/// the caller's exact instance using peer authentication or a deployment
+/// channel restricted to mutually trusted peers of the same role. Target
+/// addresses come from current member records, never arbitrary user input.
 #[async_trait]
-pub trait DistWorkerPeerPort: Send + Sync {
+pub trait DistPeerPort: Send + Sync {
     async fn handoff(
         &self,
         target: &MemberRecord,
         request: HandoffRequest,
     ) -> Result<HandoffOutcome, RuntimeError>;
+}
+
+/// The Worker's peer transport: [`DistPeerPort`] plus the Worker's second
+/// handoff step, telling the target that the source has finished the shard.
+#[async_trait]
+pub trait DistWorkerPeerPort: DistPeerPort {
     async fn source_done(
         &self,
         target: &MemberRecord,

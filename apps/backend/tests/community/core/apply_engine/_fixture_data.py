@@ -457,6 +457,14 @@ class FakeIdentityService:
         self.listed += 1
         return [(ft, bool(self.files.get(ft))) for ft in VALID_IDENTITY_FILES]
 
+    async def read_bot_file_contents(
+        self, entity_type, entity_id, bot_id, owner_id, *, engine_type=None, stage="draft"
+    ) -> dict[str, str]:
+        from agentclaw.community.core.services.identity import VALID_IDENTITY_FILES
+
+        self.listed += 1
+        return {name: self.files.get(name, "") for name in VALID_IDENTITY_FILES}
+
     async def read_identity_file(
         self,
         entity_type: str,

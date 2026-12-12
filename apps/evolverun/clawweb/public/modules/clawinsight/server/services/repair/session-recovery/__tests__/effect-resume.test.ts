@@ -10,6 +10,10 @@ import { AgentToolCallRepository } from "../../../../repositories/repair/agent-t
 import { SessionRecoveryAgentService } from "../agent-service.js";
 import type { RecoveryStoredTask } from "../task-contracts.js";
 
+import { logRepairEvent } from "../../common/logging.js";
+vi.mock("../../common/logging.js", async original => ({
+  ...await original<typeof import("../../common/logging.js")>(), logRepairEvent: vi.fn(),
+}));
 const hour = 3600000;
 const unknown = { delivery: "confirmed", response: "acted", effect: "unknown", summary: "尚无业务结果", evidence_ids: [] } as const;
 let db: SqliteDatabase, tasks: SessionRecoveryTaskRepository, repo: EvolveRepository, now: number;
@@ -17,6 +21,7 @@ let service: SessionRecoveryTaskService, deps: ConstructorParameters<typeof Sess
 let start: ReturnType<typeof vi.fn<(task: RecoveryStoredTask) => Promise<void>>>, getObject: ReturnType<typeof vi.fn>;
 
 beforeEach(async () => {
+  vi.mocked(logRepairEvent).mockClear();
   db = new SqliteDatabase(new Database(":memory:"));
   await runMigrations(db, "sqlite");
   repo = new EvolveRepository(db);
@@ -264,4 +269,82 @@ it("uses only status predicates for every maintenance candidate page", async () 
     expect(sql).not.toMatch(/LIKE|JSON_EXTRACT|\bOR\b/);
     expect(params).toEqual(["", 200]);
   }
+});
+
+it.each([
+  [3, 24, "window_expired"],
+  [4, 1, "resume_limit_reached"],
+  [3, 1, null],
+] as const)("classifies an undispatched reserved round: resumes=%s age=%sh", async (resumes, ageHours, reason) => {
+  await enable(1);
+  await seed("reserved-round", { status: "running", requiresFreshObservation: true,
+    executionNo: 2, effectResumeSlot: { firstExecutionNo: 3 },
+    effectWait: { firstAt: now - ageHours * hour, sinceAt: now - hour, resumes } });
+  await service.maintenance();
+  if (reason) {
+    await vi.waitFor(async () => expect(await current("reserved-round")).toMatchObject({ status: "completed", judgment: { effect: "unknown" } }));
+    expect(start).not.toHaveBeenCalled();
+    expect(logRepairEvent).toHaveBeenCalledWith("session-recovery", "session_recovery_effect_resume", "closed",
+      expect.objectContaining({ taskId: "reserved-round", resumes, reason }));
+  } else {
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect((await current("reserved-round")).status).toBe("running");
+    expect(vi.mocked(logRepairEvent).mock.calls.filter(([, , event]) => event === "closed")).toEqual([]);
+  }
+});
+
+it("keeps the committed closeout reason when the clock advances before logging", async () => {
+  await new AppConfigRepository(db).create({ config_key: "session_recovery_effect_resume_pre",
+    config_json: '{"concurrency":1,"intervalSeconds":600,"windowSeconds":1200,"maxResumes":3}' });
+  await seed("next-outside-window", { effectWait: { firstAt: now - 600000, sinceAt: now, resumes: 0 } });
+  const update = tasks.update.bind(tasks);
+  vi.spyOn(tasks, "update").mockImplementation(async (...args) => {
+    const saved = await update(...args);
+    if (saved?.taskId === "next-outside-window" && saved.status === "completed") now += hour;
+    return saved;
+  });
+  // The next interval lies exactly at the window boundary; the window has not expired yet.
+  await service.maintenance();
+  expect((await current("next-outside-window")).status).toBe("completed");
+  expect(logRepairEvent).toHaveBeenCalledWith("session-recovery", "session_recovery_effect_resume", "closed",
+    expect.objectContaining({ taskId: "next-outside-window", reason: "next_resume_outside_window" }));
+});
+
+it("scans idle Owner waits and live executions using only compact task state", async () => {
+  const execution = new AgentExecutionService({ leaseSeconds: 120, nowSeconds: () => now / 1000 }).issue("live", "live-step").execution;
+  for (let i = 0; i < 8; i++) await seed(`owner-${i}`, { status: "waiting_owner", ownerRequest: {
+    reason: "permission", summary: "等待配合", instructions: "处理权限", evidence_ids: [],
+    requestId: `owner-${i}`, revision: 1, status: "pending", resumePhase: "assess", createdAtMs: now,
+  } });
+  await seed("live", { status: "running", phase: "assess", execution, effectWait: undefined });
+  const find = vi.spyOn(tasks, "find"); getObject.mockClear();
+  expect((await tasks.listForMaintenance(200, "", "pre")).every(task => "compact" in task)).toBe(true);
+  await service.maintenance();
+  expect(find).not.toHaveBeenCalled(); expect(getObject).not.toHaveBeenCalled(); expect(start).not.toHaveBeenCalled();
+});
+
+it("reconstructs legacy effect waits with no compact deadline before automatic resumption", async () => {
+  await enable();
+  await seed("legacy-owner-wait", { effectWait: undefined, observationDeadlineAt: null,
+    ownerRequest: { reason: "permission", summary: "已核实", instructions: "权限", evidence_ids: [],
+      requestId: "owner", revision: 1, status: "confirmed", resumePhase: "observe", createdAtMs: now - 2 * hour },
+    timeline: [{ event_id: "old-wait", at_ms: now - 2 * hour, kind: "observation", actor: "agent", summary: "等待效果", payload: { judgment: unknown } }],
+  });
+  await service.maintenance();
+  await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+  expect(start.mock.calls[0][0]).toMatchObject({ taskId: "legacy-owner-wait", effectWait: { sinceAt: now - 2 * hour, resumes: 1 } });
+});
+
+it.each(["running", "legacy-wait"])("does not act after losing the maintenance lease while hydrating %s", async kind => {
+  if (kind === "legacy-wait") await enable();
+  await seed("lease-task", kind === "running" ? { status: "running", phase: "assess", effectWait: undefined } : {
+    effectWait: undefined, observationDeadlineAt: null,
+    timeline: [{ event_id: "old-wait", at_ms: now - 2 * hour, kind: "observation", actor: "agent", summary: "等待效果", payload: { judgment: unknown } }],
+  });
+  let held = true;
+  const find = tasks.find.bind(tasks);
+  vi.spyOn(tasks, "find").mockImplementation(async (...args) => { const task = await find(...args); held = false; return task; });
+  await expect(service.maintenance(() => { if (!held) throw new Error("lease lost"); })).rejects.toThrow("lease lost");
+  expect(start).not.toHaveBeenCalled();
+  expect((await find("lease-task"))!.status).toBe(kind === "running" ? "running" : "waiting_effect");
 });

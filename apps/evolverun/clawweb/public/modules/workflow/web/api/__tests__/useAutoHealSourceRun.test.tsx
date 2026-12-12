@@ -46,6 +46,7 @@ describe('useAutoHealSourceRun', () => {
     expect(init?.method).toBe('POST')
     expect(JSON.parse(String(init?.body))).toEqual({ ...request, params: { limit: 3 } })
     expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json')
+    expect(new Headers(init?.headers).get('X-Run-Action-CSRF')).toBe('1')
     expect(init?.cache).toBe('no-store')
     expect(invalidate).toHaveBeenCalledTimes(2)
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['runs'] })

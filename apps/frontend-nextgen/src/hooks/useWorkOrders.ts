@@ -74,32 +74,35 @@ export function useWorkOrders() {
     void fetchList();
   }, [fetchList]);
 
+  // 返回 boolean：成功 true / 失败 false，详情抽屉据此决定是否关闭（失败时留在详情页）。
   const approve = useCallback(
-    async (workOrderId: number | string) => {
+    async (workOrderId: number | string): Promise<boolean> => {
       const r = await workOrderService.approve(workOrderId);
       if (r.error) {
         toast.error(r.error.message);
         void fetchList(); // 竞态：可能已被他人处理，刷新以同步按钮显隐
-        return;
+        return false;
       }
       toast.success('已同意');
       removeItem(workOrderId);
       void refreshUnreadCount();
+      return true;
     },
     [removeItem, refreshUnreadCount, fetchList],
   );
 
   const reject = useCallback(
-    async (workOrderId: number | string, remark: string) => {
+    async (workOrderId: number | string, remark: string): Promise<boolean> => {
       const r = await workOrderService.reject(workOrderId, remark);
       if (r.error) {
         toast.error(r.error.message);
         void fetchList(); // 竞态：可能已被他人处理，刷新以同步按钮显隐
-        return;
+        return false;
       }
       toast.success('已驳回');
       removeItem(workOrderId);
       void refreshUnreadCount();
+      return true;
     },
     [removeItem, refreshUnreadCount, fetchList],
   );

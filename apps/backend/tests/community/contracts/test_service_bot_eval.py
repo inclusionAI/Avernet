@@ -34,7 +34,7 @@ async def test_local_eval_gate_fails_open_and_hides_actions(world) -> None:
     detail = await plugin.detail(context)
     tabs = detail["tabs"]
     assert tabs["simple_cert_submit"]["visible"] is False
-    assert tabs["restart_eval"]["visible"] is False
+    assert tabs["restart_eval"]["visible"] is True
     assert tabs["eval_history"]["visible"] is True
 
     submission = await plugin.submit(
@@ -69,7 +69,7 @@ async def test_community_eval_gate_preserves_the_same_no_op_contract(
     detail = await plugin.detail(context)
     assert detail["bot_id"] == context.bot_id
     assert detail["tabs"]["simple_cert_submit"]["visible"] is False
-    assert detail["tabs"]["restart_eval"]["visible"] is False
+    assert detail["tabs"]["restart_eval"]["visible"] is True
     assert detail["tabs"]["eval_history"]["visible"] is True
 
     submission = await plugin.submit(context, files=[], trigger_source="manual")

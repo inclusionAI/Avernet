@@ -88,6 +88,7 @@ class ServicePublication(ExtensibleResponse):
             "upgrade",
             "offline",
             "retry",
+            "reset_to_draft",
             "delete",
         ]
     ] = Field(description="Commands currently valid for the caller and state.")
@@ -156,6 +157,14 @@ class LifecycleAdvanceRequest(BaseModel):
         description="Advance draft to prestable or prestable to online. "
         "The legacy value 'staging' is accepted as an alias for 'prestable'."
     )
+
+
+class LifecycleResetToDraftRequest(BaseModel):
+    """Exact failed publication version to restore to draft."""
+
+    model_config = _STRICT
+
+    version: int = Field(ge=1, strict=True, description="Service-Bot publication version to reset.")
 
 
 class LifecycleRestartRequest(BaseModel):

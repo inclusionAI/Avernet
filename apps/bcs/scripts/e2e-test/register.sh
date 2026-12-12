@@ -120,4 +120,13 @@ test_register_full_flow() {
         TESTS_FAILED=$((TESTS_FAILED + 1))
     fi
     TESTS_TOTAL=$((TESTS_TOTAL + 1))
+    # 6. The owner's bot list must not resurrect the deleted fixture.
+    api_get "/bots/my?limit=100"
+    if [ "$HTTP_STATUS" = "200" ]; then
+        assert_not_contains "deleted bot is absent from the owner bot list" "$RESPONSE" "$bot_uuid"
+    else
+        fail "GET /bots/my returned $HTTP_STATUS after delete"
+        TESTS_FAILED=$((TESTS_FAILED + 1))
+        TESTS_TOTAL=$((TESTS_TOTAL + 1))
+    fi
 }

@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "name": "八人旅行日期协商团队",
+  "entry_member": "odette",
+  "port_start": 37001,
+  "port_step": 10,
+  "scopes": "production",
+  "bots": [
+    {
+      "source": "odette",
+      "profile": "odette",
+      "name": "Odette的助理",
+      "summary": "代表 Odette 处理旅行委托、住宿及预订。",
+      "domains": "personal-assistant",
+      "skills": "travel,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "nia",
+      "profile": "nia",
+      "name": "Nia的助理",
+      "summary": "代表 Nia 处理旅行委托、住宿及预订。",
+      "domains": "personal-assistant",
+      "skills": "travel,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "theo",
+      "profile": "theo",
+      "name": "Theo的助理",
+      "summary": "代表 Theo 处理旅行委托、住宿及预订。",
+      "domains": "personal-assistant",
+      "skills": "travel,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "bex",
+      "profile": "bex",
+      "name": "Bex的助理",
+      "summary": "代表 Bex 处理旅行委托、住宿及预订。",
+      "domains": "personal-assistant",
+      "skills": "travel,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "callum",
+      "profile": "callum",
+      "name": "Callum的助理",
+      "summary": "代表 Callum 处理旅行委托、住宿及预订。",
+      "domains": "personal-assistant",
+      "skills": "travel,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "sunniva",
+      "profile": "sunniva",
+      "name": "Sunniva的助理",
+      "summary": "代表 Sunniva 处理旅行委托、住宿及预订。",
+      "domains": "personal-assistant",
+      "skills": "travel,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "priyesh",
+      "profile": "priyesh",
+      "name": "Priyesh的助理",
+      "summary": "代表 Priyesh 处理旅行委托、住宿及预订。",
+      "domains": "personal-assistant",
+      "skills": "travel,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "marte",
+      "profile": "marte",
+      "name": "Marte的助理",
+      "summary": "代表 Marte 处理旅行委托、住宿及预订。",
+      "domains": "personal-assistant",
+      "skills": "travel,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}

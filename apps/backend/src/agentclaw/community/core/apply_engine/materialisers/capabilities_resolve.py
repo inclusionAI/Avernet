@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 
 from agentclaw.community.core.apply_engine.desired_state import DefaultSkillSetRef
 from agentclaw.community.core.skill_center.skill_set_apply import DefaultExclusionChange
@@ -22,7 +24,7 @@ from .capabilities_types import (
 )
 
 
-def resolve_supply(target, snapshot, direct, groups, mcp):
+def resolve_supply(target, snapshot, direct, groups, mcp, cli_change=DefaultExclusionChange()):
     """Compute the target closure and compare both current and target ownership."""
     failures = []
     enabled = target.skill_sets is None or any(
@@ -36,6 +38,7 @@ def resolve_supply(target, snapshot, direct, groups, mcp):
         )
     except ValueError as exc:
         return None, (ResolveFailure("skill_sets/default", str(exc)),)
+    change = replace(change, add_clis=cli_change.add_clis, remove_clis=cli_change.remove_clis)
     catalog = assets(snapshot)
     current_direct = direct_ids(snapshot)
     current_set_ids, current_set_codes = effective_sets(snapshot)

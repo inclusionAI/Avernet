@@ -1,5 +1,6 @@
 """Capability target grammar, sharing the existing entry and source validators."""
 
+import re
 from typing import Any
 from agentclaw.community.core.apply_engine.capabilities import Category
 from agentclaw.community.core.bot_config_manifest.schema._support import (
@@ -15,7 +16,10 @@ from agentclaw.community.core.bot_config_manifest.schema.limits import (
     MAX_ENTRIES_PER_CATEGORY,
 )
 
+from agentclaw.community.utils.cli_catalog import CLI_CODE_MAX_LENGTH, CLI_CODE_PATTERN
+
 CAPABILITY_KEYS = frozenset({"skills", "skill_sets", "mcp"})
+_CLI_CODE = re.compile(CLI_CODE_PATTERN)
 
 
 def capability_input(manifest: dict[str, Any]) -> dict[str, Any]:
@@ -25,11 +29,11 @@ def capability_input(manifest: dict[str, Any]) -> dict[str, Any]:
 
 def validate_capabilities(ctx: Context, manifest: dict[str, Any]) -> None:
     if "capabilities" in manifest:
-        if CAPABILITY_KEYS.intersection(manifest):
+        if (CAPABILITY_KEYS | {"clis"}).intersection(manifest):
             ctx.add(
                 "manifest.capabilities",
                 "mixed_capabilities",
-                "capabilities cannot be mixed with flat skills, skill_sets or mcp",
+                "capabilities cannot be mixed with flat capability fields",
             )
         target = manifest["capabilities"]
         if not isinstance(target, dict):
@@ -39,7 +43,7 @@ def validate_capabilities(ctx: Context, manifest: dict[str, Any]) -> None:
                 "capabilities must be a mapping",
             )
             return
-        for key in target.keys() - CAPABILITY_KEYS:
+        for key in target.keys() - CAPABILITY_KEYS - {"clis"}:
             ctx.add(
                 f"manifest.capabilities.{key}",
                 "unknown_field",
@@ -60,6 +64,7 @@ def validate_capabilities(ctx: Context, manifest: dict[str, Any]) -> None:
         )
     skills = _members(ctx, f"{base}.skills", target.get("skills", []), skills=True)
     mcps = _members(ctx, f"{base}.mcp", target.get("mcp", []), skills=False)
+    clis = _cli_members(ctx, f"{base}.clis", target.get("clis", []))
     sets = target.get("skill_sets", [])
     if not isinstance(sets, list):
         ctx.add(f"{base}.skill_sets", "invalid_category", "skill_sets must be a list")
@@ -77,10 +82,21 @@ def validate_capabilities(ctx: Context, manifest: dict[str, Any]) -> None:
         else:
             names.append(name)
         if name == "default":
-            _keys(ctx, at, entry, {"name"})
+            allowed = {"name"}
+            if "capabilities" in manifest:
+                allowed.add("exclude_clis")
+                location = f"{at}.exclude_clis"
+                excluded = _cli_members(ctx, location, entry.get("exclude_clis", []))
+                if excluded > MAX_ENTRIES_PER_CATEGORY:
+                    ctx.add(
+                        location,
+                        "too_many_entries",
+                        f"{excluded} exclusions exceed the {MAX_ENTRIES_PER_CATEGORY}-entry limit",
+                    )
+            _keys(ctx, at, entry, allowed)
             continue
         ordinary += 1
-        _keys(ctx, at, entry, {"name", "description", "is_active", "skills", "mcp"})
+        _keys(ctx, at, entry, {"name", "description", "is_active", "skills", "mcp", "clis"})
         for key in ("name", "is_active", "skills", "mcp"):
             if key not in entry:
                 ctx.add(
@@ -96,17 +112,39 @@ def validate_capabilities(ctx: Context, manifest: dict[str, Any]) -> None:
             )
         skills += _members(ctx, f"{at}.skills", entry.get("skills"), skills=True)
         mcps += _members(ctx, f"{at}.mcp", entry.get("mcp"), skills=False, member=True)
+        clis += _cli_members(ctx, f"{at}.clis", entry.get("clis", []))
     for name in duplicates(names):
         ctx.add(
             f"{base}.skill_sets", "duplicate_name", f"duplicate SkillSet name {name!r}"
         )
-    for label, count in (("skill_sets", ordinary), ("skills", skills), ("mcp", mcps)):
+    for label, count in (("skill_sets", ordinary), ("skills", skills), ("mcp", mcps), ("clis", clis)):
         if count > MAX_ENTRIES_PER_CATEGORY:
             ctx.add(
                 f"{base}.{label}",
                 "too_many_entries",
                 f"{count} declarations exceed the shared {MAX_ENTRIES_PER_CATEGORY}-entry limit",
             )
+
+
+def _cli_members(ctx: Context, at: str, entries: Any) -> int:
+    if not isinstance(entries, list):
+        ctx.add(at, "invalid_category", "members must be a list")
+        return 0
+    codes = []
+    for index, entry in enumerate(entries):
+        location = f"{at}[{index}]"
+        if not isinstance(entry, dict):
+            ctx.add(location, "invalid_entry", "a CLI member must be a mapping")
+            continue
+        _keys(ctx, location, entry, {"cli_code"})
+        code = entry.get("cli_code")
+        if not isinstance(code, str) or len(code) > CLI_CODE_MAX_LENGTH or not _CLI_CODE.fullmatch(code):
+            ctx.add(f"{location}.cli_code", "invalid_cli_code", "cli_code must be a bare package name")
+        else:
+            codes.append(code)
+    for code in duplicates(codes):
+        ctx.add(at, "duplicate_cli_code", f"duplicate CLI member {code!r}")
+    return len(entries)
 
 
 def _keys(ctx: Context, at: str, entry: dict[str, Any], allowed: set[str]) -> None:

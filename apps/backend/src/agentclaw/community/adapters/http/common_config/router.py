@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from agentclaw.community.adapters.http.auth.dependencies import get_current_user, require_operator
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
@@ -18,6 +18,7 @@ from agentclaw.community.adapters.http.common_config.schemas import (
     UpdateCommonConfigRequest,
 )
 from agentclaw.community.api.common_config_service import CommonConfigServiceProtocol
+from agentclaw.community.core.common_config.models import is_default_skill_allowlist_key
 from agentclaw.community.di import Injected
 from agentclaw.community.utils import env_utils
 
@@ -54,6 +55,8 @@ async def get_common_config(
     service: CommonConfigServiceProtocol = Injected(CommonConfigServiceProtocol),
 ):
     """按 business_code + param_code 查询配置详情。"""
+    if is_default_skill_allowlist_key(req.business_code, req.param_code):
+        raise HTTPException(status_code=403, detail="Use the Default Skill allowlist operator API")
     data = service.get_config(
         business_code=req.business_code,
         param_code=req.param_code,
@@ -72,6 +75,8 @@ async def get_common_config_value(
     service: CommonConfigServiceProtocol = Injected(CommonConfigServiceProtocol),
 ):
     """读取配置值，默认只返回启用配置。"""
+    if is_default_skill_allowlist_key(req.business_code, req.param_code):
+        raise HTTPException(status_code=403, detail="Use the Default Skill allowlist operator API")
     value = service.get_value(
         business_code=req.business_code,
         param_code=req.param_code,

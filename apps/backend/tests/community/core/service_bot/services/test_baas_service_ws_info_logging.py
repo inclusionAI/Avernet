@@ -17,6 +17,7 @@ import httpx
 import pytest
 
 from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasBotNotFoundError,
     BaasNoActiveDevicesError,
     BaasServiceError,
     BaasTransientServiceError,
@@ -90,7 +91,11 @@ def _ws_info_logged_calls(spy: MagicMock, level: str) -> list:
 
 @pytest.mark.unit
 class TestGetWsInfoErrorLogging:
-    def test_404_bot_not_found_logs_warning_not_error(self):
+    def test_404_bot_not_found_structured_is_expected_state_logs_info(self):
+        """Structured BOT_NOT_FOUND (bot released/expired/unpublished) is an
+        expected, self-healing business state: classified as
+        BaasBotNotFoundError and logged at INFO, never ERROR.
+        """
         body = (
             '{"detail":{"error":"BOT_NOT_FOUND",'
             '"message":"Bot not found","bot_uuid":"BOT-xyz"}}'
@@ -99,11 +104,34 @@ class TestGetWsInfoErrorLogging:
         with patch(
             "agentclaw.community.core.service_bot.services.baas_service.logger"
         ) as spy:
-            with pytest.raises(BaasServiceError):
+            with pytest.raises(BaasBotNotFoundError) as raised:
                 service.get_ws_info(bind_id=1)
 
-        assert _ws_info_logged_calls(spy, "warning"), "404 should log at WARNING"
+        assert "BOT-xyz" in str(raised.value)
+        assert _ws_info_logged_calls(spy, "info"), "404 BOT_NOT_FOUND logs at INFO"
+        assert not _ws_info_logged_calls(spy, "warning")
         assert not _ws_info_logged_calls(spy, "error"), "404 must NOT log at ERROR"
+
+    def test_404_bot_not_found_error_code_variant_is_still_bot_not_found(self):
+        """The management/destroy endpoints report the same state with
+        ``detail.error_code``; recognize both spellings of the BaaS contract.
+        """
+        body = '{"detail":{"error_code":"BOT_NOT_FOUND","message":"gone"}}'
+        service = _make_service_raising(404, body)
+        with pytest.raises(BaasBotNotFoundError):
+            service.get_ws_info(bind_id=1)
+
+    @pytest.mark.parametrize("status_code", [401, 403, 503])
+    def test_bot_not_found_contract_requires_404(self, status_code: int) -> None:
+        body = (
+            '{"detail":{"error":"BOT_NOT_FOUND",'
+            '"message":"Bot not found","bot_uuid":"BOT-xyz"}}'
+        )
+        service = _make_service_raising(status_code, body)
+        with pytest.raises(BaasServiceError) as raised:
+            service.get_ws_info(bind_id=1)
+
+        assert not isinstance(raised.value, BaasBotNotFoundError)
 
     @pytest.mark.parametrize("status_code", [404, 503])
     def test_no_active_devices_is_structured_and_logs_info(
@@ -129,7 +157,9 @@ class TestGetWsInfoErrorLogging:
     @pytest.mark.parametrize(
         ("status_code", "body"),
         [
-            (404, '{"detail":{"error":"BOT_NOT_FOUND"}}'),
+            (404, '{"detail":{"error":"SOME_OTHER_STRUCTURED_ERROR"}}'),
+            (404, '{"detail":{"error_code":"SOME_OTHER_ERROR"}}'),
+            (404, 'plain text not found'),
             (401, '{"detail":{"error":"NO_ACTIVE_DEVICES"}}'),
             (403, '{"detail":{"error":"NO_ACTIVE_DEVICES"}}'),
             (500, '{"detail":{"error":"NO_ACTIVE_DEVICES"}}'),
@@ -146,6 +176,7 @@ class TestGetWsInfoErrorLogging:
             service.get_ws_info(bind_id=1)
 
         assert not isinstance(raised.value, BaasNoActiveDevicesError)
+        assert not isinstance(raised.value, BaasBotNotFoundError)
 
     def test_still_raises_baas_service_error(self):
         """Behavior unchanged: the HTTP error is still surfaced to callers."""

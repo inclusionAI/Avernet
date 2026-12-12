@@ -147,7 +147,9 @@ def test_openapi_bot_provider_reads_api_key_secret_prod_from_block(monkeypatch):
         "api_key_secret_prod": "prod-key",
         "api_key_prefix": "pref",
     }
-    monkeypatch.setattr(module, "_block", lambda name: block if name == "openapi_bot" else {})
+    from agentclaw.community.di.modules import config_module
+
+    monkeypatch.setattr(config_module, "read_user_config", lambda: {"openapi_bot": block})
     cfg = module.TaskRunnerIntegrationModule().openapi_bot()
     assert cfg.api_key_secret == "pre-key"
     assert cfg.api_key_secret_prod == "prod-key"

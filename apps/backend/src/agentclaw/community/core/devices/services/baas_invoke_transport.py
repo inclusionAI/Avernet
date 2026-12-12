@@ -68,6 +68,14 @@ _STALE_TOKEN_STATUS = 401
 # the endpoint path or HTTP verb.
 _GATEWAY_UNAVAILABLE_STATUS = frozenset({502, 503, 504})
 
+# The proxypass gateway authenticates cloud BaaS container requests with this
+# header (the same gateway serves teclaw/arca).  ``BaasService.invoke_http``
+# forwards the value unchanged into the proxied request; the name is set here
+# as a module constant rather than exposed as configuration because it is a
+# fixed contract of the proxypass gateway — changing it without a coordinated
+# gateway deploy would reject every request.
+_PROXYPASS_AUTH_HEADER = "x-proxypass-token"
+
 
 def _paas_device_id_from_target(target: str) -> str | None:
     """``{TYPE}_{paas_device_id}:{port}`` → ``paas_device_id``.
@@ -387,7 +395,7 @@ class BaasInvokeTransport(BaasTransport):
             # ``x-proxypass-token`` 鉴权（与 teclaw/arca 同一网关）；不传则默认
             # ``openclawToken``，proxypass 网关会 401。``info.token`` 即网关 token，
             # 仅 header 名不同。
-            auth_header="x-proxypass-token",
+            auth_header=_PROXYPASS_AUTH_HEADER,
             device_uuid=self._device_uuid,
             **kwargs,
         )

@@ -190,6 +190,8 @@ class MeasureTest(unittest.TestCase):
         # authority entries instead of a fragile raw count.
         for expected in ("bcs-bot-store/src/memory.rs",
                          "bcs-bot-store/src/memory_authority.rs",
+                         "bcs-bot-store/src/memory_authority_managers.rs",
+                         "bcs-bot-store/src/memory_authority_transfers.rs",
                          "bcs-bot-store/src/memory_ownerships_batch.rs",
                          "bcs-bot-store/src/memory_ownership_sync.rs"):
             self.assertIn(expected, listed)
@@ -215,6 +217,20 @@ class MeasureTest(unittest.TestCase):
                                           {path: {1: 0} for path in paths}, IGNORE, skip)
         self.assertEqual(result.skipped, [])
         self.assertEqual((result.covered, result.instrumentable), (0, 2))
+
+        # An untouched Memory write spine is skipped, but even one runtime hit
+        # restores the *whole* file to the denominator. Other Bot store paths
+        # (including the reachable cold-registration helper) remain in scope.
+        store = "crates/services/bcs-bot-store/src/"
+        managers = store + "memory_authority_managers.rs"
+        transfers = store + "memory_authority_transfers.rs"
+        cold = store + "memory_agent_bots.rs"
+        sql = store + "persistent_repo/registry_storage.rs"
+        result = changed_line_cov.measure({p: {1, 2} for p in (managers, transfers, cold, sql)},
+            {p: {1: int(p == transfers), 2: 0} for p in (managers, transfers, cold, sql)}, IGNORE, skip)
+        self.assertEqual(result.skipped, [managers])
+        self.assertEqual(result.skip_overridden, [transfers])
+        self.assertEqual((result.covered, result.instrumentable), (1, 6))
 
     def test_rate_is_none_without_instrumentable_lines(self):
         result = changed_line_cov.measure({"crates/tools/bcs-bridge/src/x.rs": {1}}, {}, IGNORE)
@@ -378,6 +394,148 @@ class GateIsReportOnlyTest(unittest.TestCase):
         proc = self.run_gate()
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertIn("E2E line coverage 40.00% is below the required 41.00%", proc.stdout)
+
+
+class CfgTestLinesTest(unittest.TestCase):
+    def test_gated_items_and_bodies_are_classified(self):
+        source = "\n".join([
+            "pub fn production() {}",
+            "#[cfg(any(test, feature = \"test-utils\"))]",
+            "pub fn fixture() -> ApiAuthConfig {",
+            "    toml::from_str(&format!(",
+            "        r#\"",
+            "chain = [\"gateway\"]",
+            "",
+            "[gateway]",
+            "signing_key_secret = \"{KEY}\"",
+            "\"#",
+            "    ))",
+            "    .expect(\"parses\")",
+            "}",
+            "",
+            "#[cfg(test)]",
+            "const OTHER: u8 = 1;",
+            "",
+            "#[cfg_attr(feature = \"x\", allow(dead_code))]",
+            "pub fn not_gated_cfg_attr() {}",
+            "",
+            "#[cfg(feature = \"other\")]",
+            "pub fn also_not_gated() {}",
+            "",
+        ])
+        gated = changed_line_cov.cfg_test_lines(source)
+        self.assertEqual(gated, set(range(2, 14)) | {15, 16})
+
+    def test_declaration_items_end_at_semicolon(self):
+        source = "\n".join([
+            "#[cfg(test)]",
+            "pub(crate) const KEY: &str = \"abc\";",
+            "",
+            "pub fn production() {}",
+        ])
+        self.assertEqual(changed_line_cov.cfg_test_lines(source), {1, 2})
+
+    def test_not_cfg_is_ignored(self):
+        source = "\n".join([
+            "#[cfg(not(test))]",
+            "pub fn kept() {}",
+        ])
+        self.assertEqual(changed_line_cov.cfg_test_lines(source), set())
+
+    def test_production_cfg_alternatives_stay_measured(self):
+        for condition in ('any(test, unix)', 'all(unix, not(test))',
+                          'any(all(test, unix), feature = "metrics")',
+                          'feature = "test-mode"'):
+            with self.subTest(condition=condition):
+                source = f'#[cfg({condition})]\nfn production() {{}}'
+                self.assertEqual(changed_line_cov.cfg_test_lines(source), set())
+
+    def test_multiline_test_cfg_with_nested_predicates(self):
+        source = '''#[cfg(all(
+    unix,
+    any(feature = "test-utils", test,),
+))]
+// Fixture for the companion.
+#[allow(dead_code)]
+pub fn fixture() {}
+fn production() {}'''
+        self.assertEqual(changed_line_cov.cfg_test_lines(source), set(range(1, 8)))
+
+    def test_escaped_backslash_does_not_swallow_next_function(self):
+        source = r'''#[cfg(test)]
+fn fixture() {
+    let _ = "\\";
+}
+fn production() {}'''
+        self.assertEqual(changed_line_cov.cfg_test_lines(source), {1, 2, 3, 4})
+
+    def test_examples_in_literals_and_comments_are_not_attributes(self):
+        example = '\n#[cfg(test)]\nfn example() {}\n'
+        for wrapper in ('/* nested /* comment */%s*/', 'const DOC: &str = r###"%s"###;'):
+            with self.subTest(wrapper=wrapper):
+                source = wrapper % example + '\nfn production() {}'
+                self.assertEqual(changed_line_cov.cfg_test_lines(source), set())
+
+    def test_uncertain_or_shared_item_end_keeps_production_lines(self):
+        for end in ('fn unfinished() {', 'fn fixture() {} fn production() {}'):
+            with self.subTest(end=end):
+                self.assertNotIn(2, changed_line_cov.cfg_test_lines('#[cfg(test)]\n' + end))
+
+    def test_const_function_ends_before_next_declaration(self):
+        source = '#[cfg(test)]\nconst unsafe fn fixture() {}\nfn production() {}\nconst PROD: u8 = 1;'
+        self.assertEqual(changed_line_cov.cfg_test_lines(source), {1, 2})
+
+    def test_cfg_on_const_generic_is_not_an_item_boundary(self):
+        for preceding in ('', '#[cfg(not(test))] const LIMIT: usize,'):
+            with self.subTest(preceding=preceding):
+                source = '\n'.join([
+                    '#![allow(dead_code)]', '#[cfg(test)]', 'const FIXTURE: usize = 0;',
+                    'pub fn prod<', preceding, '#[cfg(test)] const LIMIT: usize,',
+                    '>() -> usize {', '    1', '}', 'const AFTER: usize = 0;',
+                ])
+                self.assertEqual(changed_line_cov.cfg_test_lines(source), {2, 3})
+
+    def test_measure_uses_llvm_line_numbers_with_lone_cr(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory, 'apps', 'bcs', 'src', 'lib.rs')
+            target.parent.mkdir(parents=True)
+            target.write_bytes(b'/* a\rb */\r\n#[cfg(test)]\nfn fixture() {}\r\nfn prod() {}\n')
+            path = 'src/lib.rs'
+            result = changed_line_cov.measure({path: {3, 4}}, {path: {3: 1, 4: 0}},
+                                              repo_root=directory)
+            self.assertEqual((result.instrumentable, result.covered), (1, 0))
+
+    def test_measure_excludes_gated_lines_from_denominator(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "apps" / "bcs" / "crates" / "a" / "src"
+            target.mkdir(parents=True)
+            (target / "lib.rs").write_text("\n".join([
+                "pub fn production() {}",
+                "#[cfg(any(test, feature = \"test-utils\"))]",
+                "pub fn fixture() {",
+                "    let value = 1;",
+                "    debug_assert_eq!(value, 1);",
+                "}",
+                "pub fn production_two() {}",
+                "",
+            ]))
+            changed = {"crates/a/src/lib.rs": {3, 4, 5, 6, 7}}
+            coverage = {"crates/a/src/lib.rs": {3: 0, 4: 0, 5: 0, 6: 0, 7: 1}}
+            result = changed_line_cov.measure(changed, coverage, repo_root=str(root))
+            self.assertEqual(len(result.files), 1)
+            self.assertEqual(result.instrumentable, 1)   # only line 7 remains
+            self.assertEqual(result.covered, 1)          # and it is hit
+            self.assertEqual(result.test_cfg, ["crates/a/src/lib.rs (4 lines)"])
+            self.assertEqual(result.rate, 100.0)
+
+    def test_measure_without_repo_root_keeps_legacy_behavior(self):
+        changed = {"crates/a/src/lib.rs": {3}}
+        coverage = {"crates/a/src/lib.rs": {3: 0}}
+        result = changed_line_cov.measure(changed, coverage)
+        self.assertEqual(result.instrumentable, 1)
+        self.assertEqual(result.covered, 0)
+        self.assertEqual(result.test_cfg, [])
 
 
 if __name__ == "__main__":

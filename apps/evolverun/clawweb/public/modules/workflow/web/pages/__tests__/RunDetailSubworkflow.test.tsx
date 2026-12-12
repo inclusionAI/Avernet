@@ -52,7 +52,7 @@ describe('RunDetail child drawer', () => {
     expect(mocks.analysis).toHaveBeenCalledWith('parent', 'parent-analysis')
     expect(mocks.analysis).toHaveBeenCalledWith('child', undefined)
     const childNavigation = within(drawer).getByRole('navigation', { name: '运行详情视图' })
-    expect(within(childNavigation).getAllByRole('button').map(button => button.textContent)).toEqual(['节点', '运行档案'])
+    expect(within(childNavigation).getAllByRole('button').map(button => button.textContent)).toEqual(['节点', '钉钉通知', '运行档案'])
     expect(within(childNavigation).queryByRole('button', { name: '日志' })).not.toBeInTheDocument()
     fireEvent.click(within(childNavigation).getByRole('button', { name: '运行档案' }))
     expect(within(childNavigation).getByRole('button', { name: '运行档案' })).toHaveAttribute('aria-current', 'page')

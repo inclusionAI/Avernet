@@ -54,6 +54,7 @@ class BotRepository(Protocol):
         *,
         execution_options: dict | None = None,
         env: str | None = None,
+        include_tenant: bool = False,
     ) -> Optional[Dict[str, Any]]:
         """Get bot by bot_id and its current owner_id.
 
@@ -70,6 +71,7 @@ class BotRepository(Protocol):
 
         ``env`` optionally overrides the runtime data environment for admin
         cross-env corrections; ``None`` keeps the current-env scoping.
+        ``include_tenant`` adds the private tenant locator only for a unique match.
         """
         ...
 
@@ -186,6 +188,16 @@ class BotRepository(Protocol):
         now".
         """
         ...
+
+    @abstractmethod
+    def get_live_bots_by_pks(self, bot_pks: list[int]) -> list[dict[str, Any]]:
+        """Read all live Bots for exact primary keys in one query.
+
+        Primary keys are immutable row identities and avoid the shared-``bot_id``
+        ambiguity. The query remains environment/tenant scoped, soft-deleted rows
+        are excluded, and the result retains the full projection callers need.
+        An empty input returns an empty list without a database read.
+        """
 
     @abstractmethod
     def page_live_bots_by_pks(
@@ -412,6 +424,19 @@ class BotRepository(Protocol):
     @abstractmethod
     def soft_delete_by_owner(self, bot_id: str, owner_id: str) -> bool:
         """Soft delete a bot by bot_id and owner_id."""
+        ...
+
+    @abstractmethod
+    def get_by_id_including_soft_deleted(self, bot_id: str) -> Optional[Dict[str, Any]]:
+        """Read one Bot row regardless of ``is_delete`` (teardown/reconcile only).
+
+        The ordinary lookups all filter ``is_delete == 0``, so post-soft-delete
+        readers (accs retire revision — soft delete bumps the row's
+        ``gmt_modified`` to the delete moment, and that value must stay
+        re-readable for retries/reconcile) would read ``None``. Returns the
+        row dict, or ``None`` when no such bot_id exists in this env. Never
+        used for user-facing reads: a deleted row must not be treated as live.
+        """
         ...
 
     @abstractmethod

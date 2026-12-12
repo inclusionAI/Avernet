@@ -11,9 +11,11 @@
 //   单聊空态插 '/file' 唤起命令面板为同一机制（mentionConfig 仅 user 视角装配，
 //   未装配即不渲染）；Bot 视角无输入框，不渲染行动区，主文案也改述现状——
 //   「发送一条消息」对 Bot 是误导，Bot 发言由协作面板按发言模式控制。
-import { Avatar, Button } from '@/components/ui';
-import type { GroupView, SessionView } from '@/domain/collaboration';
+import { Button } from '@/components/ui';
+import type { GroupView, ParticipantSummaryView, SessionView } from '@/domain/collaboration';
+import { getDisplayParticipants, getParticipantDisplayCount } from '@/domain/collaboration/participantPresentation';
 import { AtSign } from 'lucide-react';
+import { GroupParticipantAvatar } from '../GroupParticipantAvatar';
 
 /** 头像簇最多展示的成员数，其余并入「+n」。 */
 const CLUSTER_MAX = 3;
@@ -30,7 +32,7 @@ interface GroupChatEmptyStateProps {
 }
 
 /** 头像簇取材：Bot 排前（Bot 是群内响应者），human 靠后；组内保持 participants 原有顺序。 */
-function pickClusterParticipants(participants: SessionView['participants']) {
+function pickClusterParticipants(participants: ParticipantSummaryView[]) {
   const bots = participants.filter((participant) => participant.kind === 'bot');
   const humans = participants.filter((participant) => participant.kind !== 'bot');
   return [...bots, ...humans].slice(0, CLUSTER_MAX);
@@ -52,9 +54,9 @@ function describeGroup(group: GroupView, participants: SessionView['participants
 
 export function GroupChatEmptyState({ group, session, viewerKind, canMention, onInsertDraft }: GroupChatEmptyStateProps) {
   const isBotViewer = viewerKind === 'bot';
-  const participants = session.participants ?? [];
+  const participants = getDisplayParticipants(session);
   const cluster = pickClusterParticipants(participants);
-  const total = session.participantCount ?? participants.length;
+  const total = getParticipantDisplayCount(session.participantCount, participants);
   const extra = Math.max(total - cluster.length, 0);
   const showMentionOpener = !isBotViewer && !!canMention && !!onInsertDraft;
 
@@ -67,7 +69,7 @@ export function GroupChatEmptyState({ group, session, viewerKind, canMention, on
               key={participant.actorId}
               className="flex size-10 shrink-0 items-center justify-center rounded-full ring-4 ring-background"
             >
-              <Avatar name={participant.name} src={participant.avatarUrl} size={40} />
+              <GroupParticipantAvatar participant={participant} size={40} />
             </span>
           ))}
           {extra > 0 ? (
@@ -81,7 +83,7 @@ export function GroupChatEmptyState({ group, session, viewerKind, canMention, on
         {isBotViewer ? '协作群对话尚未开始' : '发送一条消息开始协作群对话'}
       </p>
       <p className="m-0 max-w-sm text-[13px] leading-6 text-muted-foreground">
-        {isBotViewer ? '群内出现相关消息后，Bot 将按各自的发言模式参与回应' : describeGroup(group, participants)}
+        {isBotViewer ? '群内出现相关消息后，Bot 将按各自的发言模式参与回应' : describeGroup(group, session.participants)}
       </p>
       {showMentionOpener && onInsertDraft ? (
         <div className="mt-6 flex w-full max-w-sm flex-col gap-2">

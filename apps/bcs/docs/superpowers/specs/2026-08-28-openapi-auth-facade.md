@@ -8,6 +8,13 @@
 > `api-contracts/v1/authentication/contract.md` (with the machine-checked
 > YAML). The sections below are reconciled in place: the removed claims are
 > marked, not silently retained.
+>
+> **2026-11-11 configuration cutover.** An explicit `[api.auth]` is now
+> REQUIRED for V1 server startup; an absent section is not a compatibility
+> deployment and the compat current-user verifier is removed. Any remaining
+> "compatibility assembly" wording below is version-bound history for
+> pre-cutover binaries, not current behavior. No historical verification is
+> claimed for this later cutover here.
 
 ## Problem
 
@@ -21,8 +28,9 @@ The HTTP adapter depends only on the `AuthService` trait. Concrete provider cons
 
 For OpenAPI protected business routes, the request boundary is the
 configurable source chain of
-[`api.auth`](../../../api-contracts/v1/authentication/contract.md) (or,
-with `[api.auth]` absent, the compatibility assembly): the chain verifies
+[`api.auth`](../../../api-contracts/v1/authentication/contract.md). *(2026-11-11:
+the former "or, with `[api.auth]` absent, the compatibility assembly" is
+removed; the explicit chain is required.)* The chain verifies
 sources strictly in configured order — an `x-avernet-principal` accepted by
 a chained gateway source resolves the caller; a `bcs_session` cookie
 resolves ONLY through a chained OAuth source's strict session verification.
@@ -116,16 +124,16 @@ Renews a bound `bcs_session` cookie.
 
 Protected `/openapi/v1/collaboration/*` routes authenticate through the
 configured source chain (see
-`api-contracts/v1/authentication/contract.md`): in the compatibility
-assembly the signed internal principal header is the boundary, exactly as
-before the 2026-11 upgrade; with `[api.auth]` configured the ordered chain
+`api-contracts/v1/authentication/contract.md`): the ordered chain
 (short-circuit on first success, no fallback on any failure class)
-resolves the caller. *(Removed 2026-11: the original "the adapter may fall
-back to the configured OpenAPI auth service and resolve the caller from
-`bcs_session`" description — a `bcs_session` cookie is accepted only via
-a chained OAuth source under strict, provider-allowlisted session
-verification, never as a blanket fallback behind a missing gateway
-header.)*
+resolves the caller. *(2026-11-11: the pre-cutover compatibility assembly
+used the signed internal principal header as the boundary; that mode is
+gone and an explicit `[api.auth]` is required.)* *(Removed 2026-11: the
+original "the adapter may fall back to the configured OpenAPI auth service
+and resolve the caller from `bcs_session`" description — a `bcs_session`
+cookie is accepted only via a chained OAuth source under strict,
+provider-allowlisted session verification, never as a blanket fallback
+behind a missing gateway header.)*
 
 ### `POST /openapi/v1/auth/logout`
 
@@ -154,8 +162,9 @@ The contract is covered by bootstrap integration tests in `crates/bootstrap/bcs/
 - `/logout` returns a success envelope and clears the cookie.
 - `/callback/{provider}` returns V1 errors for invalid state and provider/state mismatch.
 - Protected business routes resolve the caller through the configured
-  source chain; in the compatibility assembly that is the signed
-  `x-avernet-principal` boundary. *(Removed 2026-11: the original
+  source chain. *(2026-11-11: the former compatibility assembly used the
+  signed `x-avernet-principal` boundary; that mode is removed and the
+  explicit chain is required.)* *(Removed 2026-11: the original
   "fall back to the configured OpenAPI auth service + `bcs_session` when
   the gateway header is absent" — see the Protected OpenAPI business
   routes section above for the reconciled chain semantics.)*

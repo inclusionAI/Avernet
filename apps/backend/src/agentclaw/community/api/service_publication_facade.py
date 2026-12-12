@@ -31,6 +31,53 @@ class ServicePublicationFacadeProtocol(Protocol):
         owner_id: str,
     ) -> dict[str, Any]: ...
 
+    def get_publish_progress(
+        self,
+        bot_id: str,
+        publication_id: int,
+        *,
+        actor_id: str,
+        owner_id: str,
+    ) -> dict[str, Any]:
+        """Read-only BaaS batched publish progress for one publication."""
+        ...
+
+    def can_rollback(
+        self,
+        bot_id: str,
+        publication_id: int,
+        *,
+        actor_id: str,
+        owner_id: str,
+    ) -> dict[str, Any]:
+        """Check whether a SUCCESS publication can roll back to the previous version.
+
+        ADMIN-gated. Returns ``{can_rollback, target_publish_id?, target_version?, reason?}``.
+        ``can_rollback`` is true only when domain ``PublishRollbackMixin.can_rollback``'s
+        six conditions all hold (SUCCESS / has predecessor / no rollback_restored_from
+        marker / version chain not extended / predecessor UPGRADED / predecessor has
+        build artifact).
+        """
+        ...
+
+    async def rollback_publish(
+        self,
+        bot_id: str,
+        publication_id: int,
+        *,
+        actor_id: str,
+        owner_id: str,
+    ) -> dict[str, Any]:
+        """Roll back a SUCCESS publication to the previous formal version.
+
+        ADMIN-gated. Atomically flips current SUCCESS→DRAFT (recording ``ext.rollback``)
+        and previous UPGRADED→SUCCESS (marking ``rollback_restored_from``), then
+        re-deploys the target version's artifact to the live in-place sandbox and
+        enqueues progress poll to drive ONLINE_PUB→SUCCESS. Returns the rollback
+        result (rolled_back/target publish ids + deploy status).
+        """
+        ...
+
     def get_service_config(
         self, bot_id: str, *, actor_id: str, owner_id: str
     ) -> dict[str, Any]: ...
@@ -86,6 +133,12 @@ class ServicePublicationFacadeProtocol(Protocol):
         owner_id: str,
     ) -> dict[str, Any]: ...
 
+    def reset_failed_to_draft(
+        self, bot_id: str, version: int, *, actor_id: str, entity_id: str
+    ) -> dict[str, Any]:
+        """Reset the exact entity/version from failed to draft with optimistic locking."""
+        ...
+
     def delete_initial_draft(
         self,
         bot_id: str,
@@ -103,7 +156,8 @@ class ServicePublicationFacadeProtocol(Protocol):
     def get_lock(self, bot_id: str, *, actor_id: str, owner_id: str) -> Any: ...
 
     def list_containers(
-        self, bot_id: str, *, actor_id: str, owner_id: str
+        self, bot_id: str, *, actor_id: str, owner_id: str,
+        allow_unpublished: bool = False,
     ) -> dict[str, Any]: ...
 
     def restart_container(

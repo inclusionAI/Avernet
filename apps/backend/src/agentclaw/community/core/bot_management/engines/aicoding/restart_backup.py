@@ -864,11 +864,19 @@ class AicodingRestartBackupMixin:
                 raise RestartBackupError('missing_device', '无法定位当前旧实例，禁止跳过重启备份')
             from .restart_state import current_restart
             execution = current_restart.get()
+            required_binding_id = (
+                execution.payload.get('require_active_binding_id')
+                if execution is not None and isinstance(getattr(execution, 'payload', None), dict)
+                else None
+            )
+            require_active = required_binding_id is not None
             if execution is not None and (
                 target != execution.payload['device_id']
                 or _field(binding, 'device_provider') != execution.payload['provider']
             ):
                 raise RestartBackupError('target_changed', '目标容器已变化，禁止替换')
+            if require_active and _field(binding, 'status') != 'ACTIVE':
+                raise RestartBackupError('target_changed', '当前设备绑定状态已变化，禁止替换')
             log_target = target
             provider = _field(binding, 'device_provider')
             if provider == 'baas':
@@ -905,6 +913,7 @@ class AicodingRestartBackupMixin:
                         bindings=device_service, transport=transport,
                         binding_id=binding_id,
                         device_id=target, sandbox_id=sandbox_id,
+                        require_active=require_active,
                     )
                     receipt_check = _attempt_backup(
                         execute=executor.execute, operation_id=operation_id,
@@ -934,20 +943,30 @@ class AicodingRestartBackupMixin:
                 )
 
             def verify():
+                from .restart_state import is_guarded_target_active
+
                 current = bot_repository.get_by_id_and_owner(ctx.bot_id, ctx.owner_id)
                 if not isinstance(current, dict) or current.get('binding_id') != binding_id:
                     logger.warning("event=aicoding_restart_probe phase=verify status=blocked "
                                  "reason=binding_changed bot_id=%s binding_id=%s operation_type=%s", ctx.bot_id, binding_id, backup_operation_type())
                     raise RestartBackupError('binding_changed', '备份后绑定已变化，禁止替换其他容器')
-                if provider == 'arca' and check is None:
+                if not is_guarded_target_active(current, required_binding_id=required_binding_id):
+                    raise RestartBackupError('target_changed', '备份后 Bot 状态已变化，禁止替换')
+                if provider == 'arca':
+                    if check is None:
+                        current_binding = device_service.get_device(binding_id=binding_id)
+                        allowed_statuses = {'ACTIVE'} if require_active else {'ACTIVE', 'PENDING', 'FAILED', 'STOPPED'}
+                        if (
+                            _field(current_binding, 'device_id') != target
+                            or _field(current_binding, 'device_provider') != provider
+                            or _field(current_binding, 'status') not in allowed_statuses
+                            or (_field(current_binding, 'device_props') or {}).get('sandbox_id') != sandbox_id
+                        ):
+                            raise RestartBackupTargetChanged('Arca restart target changed')
+                elif require_active:
                     current_binding = device_service.get_device(binding_id=binding_id)
-                    if (
-                        _field(current_binding, 'device_id') != target
-                        or _field(current_binding, 'device_provider') != provider
-                        or _field(current_binding, 'status') not in {'ACTIVE', 'PENDING', 'FAILED', 'STOPPED'}
-                        or (_field(current_binding, 'device_props') or {}).get('sandbox_id') != sandbox_id
-                    ):
-                        raise RestartBackupTargetChanged('Arca restart target changed')
+                    if _field(current_binding, 'status') != 'ACTIVE':
+                        raise RestartBackupError('target_changed', '备份后设备绑定状态已变化，禁止替换')
                 if check is not None:
                     check()
             return verify

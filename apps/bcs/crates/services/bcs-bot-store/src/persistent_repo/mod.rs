@@ -617,10 +617,8 @@ impl PersistentBotRepo {
         }
     }
 
-    /// Query bots from the configured database by name with pagination.
-    /// Uses a CTE to resolve friendships and applies cooperatability filtering in SQL.
-    ///
-    /// Returns `(Vec<(RegisteredBot, bool)>, usize)` where bool = is_friend.
+    /// Query bots by name with edge-owned friendship filtering and pagination.
+    /// Page and count execute the same predicate in exactly two DB reads.
     async fn list_bots_by_name_and_cooperatable_with_impl(
         &self,
         name: &str,
@@ -628,125 +626,96 @@ impl PersistentBotRepo {
         cooperatable_only: bool,
         offset: usize,
         limit: usize,
-    ) -> (Vec<(RegisteredBot, bool)>, usize) {
+    ) -> ServiceResult<(Vec<(RegisteredBot, bool)>, usize)> {
         let env = resolve_env();
         let like = if name.is_empty() {
             "%".to_string()
         } else {
             format!("%{}%", name.replace('%', r"\%").replace('_', r"\_"))
         };
-
         let coop_flag: i64 = if cooperatable_only { 1 } else { 0 };
-
-        let visibility_filter = self.flavor.iif(
-            "?",
-            "b.visibility = 'public' OR f.bot_uuid IS NOT NULL",
-            "b.visibility IN ('public', 'protected')",
+        let (friend_cte, friend_params) = bcs_edge_permission_store::friend_peers_cte(
+            self.flavor,
+            bot_uuid,
+            &env,
+            None,
+        );
+        let friend_join = match self.flavor {
+            DbSqlFlavor::Mysql => {
+                "LEFT JOIN friend_ids f ON CAST(f.peer_id AS BINARY) = CAST(b.bot_uuid AS BINARY)"
+            }
+            DbSqlFlavor::Sqlite => {
+                "LEFT JOIN friend_ids f ON f.peer_id COLLATE BINARY = b.bot_uuid COLLATE BINARY"
+            }
+        };
+        let self_not_equal = match self.flavor {
+            DbSqlFlavor::Mysql => "CAST(b.bot_uuid AS BINARY) != CAST(? AS BINARY)",
+            DbSqlFlavor::Sqlite => "b.bot_uuid != ? COLLATE BINARY",
+        };
+        // CASE has the same semantics as the former IIF and is supported by the
+        // oldest SQLite versions supported by the existing local store.
+        let visibility_filter =
+            "CASE ? WHEN 1 THEN b.visibility = 'public' OR f.peer_id IS NOT NULL \
+             ELSE b.visibility IN ('public', 'protected') END";
+        let predicates = format!(
+            "WHERE b.env = ? \
+               AND COALESCE(b.is_deleted, 0) = 0 \
+               AND b.name LIKE ? \
+               AND {self_not_equal} \
+               AND (b.actor_kind IS NULL OR b.actor_kind != 'human') \
+               AND {visibility_filter}"
         );
 
         let page_sql = format!(
-            "WITH friend_uuids AS (\
-                SELECT right_bot AS bot_uuid FROM bcs_friendships \
-                WHERE left_bot = ? AND env = ? \
-                UNION \
-                SELECT left_bot AS bot_uuid FROM bcs_friendships \
-                WHERE right_bot = ? AND env = ? \
-            ) \
+            "{friend_cte} \
             SELECT b.bot_uuid, b.name, b.bot_info, b.visibility, b.env, b.created_by, \
-                   b.actor_kind, b.status, \
-                   f.bot_uuid IS NOT NULL as is_friend \
-            FROM bcs_bots b \
-            LEFT JOIN friend_uuids f ON b.bot_uuid = f.bot_uuid \
-            WHERE b.env = ? \
-              AND COALESCE(b.is_deleted, 0) = 0 \
-              AND b.name LIKE ? \
-              AND b.bot_uuid != ? \
-              AND (b.actor_kind IS NULL OR b.actor_kind != 'human') \
-              AND {} \
-            ORDER BY b.id DESC \
-            LIMIT ? OFFSET ?",
-            visibility_filter
+                   b.actor_kind, b.status, f.peer_id IS NOT NULL AS is_friend \
+            FROM bcs_bots b {friend_join} {predicates} \
+            ORDER BY b.id DESC LIMIT ? OFFSET ?"
         );
-
-        let page_rows = match self
-            .db_query(
-                &page_sql,
-                vec![
-                    Value::from(bot_uuid),
-                    Value::from(env.as_str()),
-                    Value::from(bot_uuid),
-                    Value::from(env.as_str()),
-                    Value::from(env.as_str()),
-                    Value::from(like.as_str()),
-                    Value::from(bot_uuid),
-                    Value::from(coop_flag),
-                    Value::from(limit as i64),
-                    Value::from(offset as i64),
-                ],
-            )
-            .await
-        {
-            Ok(r) => r,
-            Err(e) => {
-                warn!(request_id = %bcs_observability::CurrentRequestId, error = %e, "list_bots_by_name_and_cooperatable_with_impl (page): failed");
-                return (Vec::new(), 0);
-            }
-        };
+        let mut page_params = friend_params.clone();
+        page_params.extend([
+            Value::from(env.as_str()),
+            Value::from(like.as_str()),
+            Value::from(bot_uuid),
+            Value::from(coop_flag),
+            Value::from(limit as i64),
+            Value::from(offset as i64),
+        ]);
+        let page_rows = self.db_query(&page_sql, page_params).await.map_err(|error| {
+            warn!(request_id = %bcs_observability::CurrentRequestId, error = %error, "list_bots_by_name_and_cooperatable_with_impl (page): failed");
+            ServiceError::InternalError(error.to_string())
+        })?;
 
         let count_sql = format!(
-            "WITH friend_uuids AS (\
-                SELECT right_bot AS bot_uuid FROM bcs_friendships \
-                WHERE left_bot = ? AND env = ? \
-                UNION \
-                SELECT left_bot AS bot_uuid FROM bcs_friendships \
-                WHERE right_bot = ? AND env = ? \
-            ) \
-            SELECT count(*) AS total \
-            FROM bcs_bots b \
-            LEFT JOIN friend_uuids f ON b.bot_uuid = f.bot_uuid \
-            WHERE b.env = ? \
-              AND COALESCE(b.is_deleted, 0) = 0 \
-              AND b.name LIKE ? \
-              AND b.bot_uuid != ? \
-              AND (b.actor_kind IS NULL OR b.actor_kind != 'human') \
-              AND {}",
-            visibility_filter
+            "{friend_cte} SELECT count(*) AS total \
+             FROM bcs_bots b {friend_join} {predicates}"
         );
-
-        let total: usize = match self
-            .db_query(
-                &count_sql,
-                vec![
-                    Value::from(bot_uuid),
-                    Value::from(env.as_str()),
-                    Value::from(bot_uuid),
-                    Value::from(env.as_str()),
-                    Value::from(env.as_str()),
-                    Value::from(like.as_str()),
-                    Value::from(bot_uuid),
-                    Value::from(coop_flag),
-                ],
-            )
-            .await
-        {
-            Ok(rows) => rows
-                .first()
-                .and_then(|row| db_get_column_opt::<i64>(row, "total").ok().flatten())
-                .map(|v| v as usize)
-                .unwrap_or(0),
-            Err(e) => {
-                warn!(request_id = %bcs_observability::CurrentRequestId, error = %e, "list_bots_by_name_and_cooperatable_with_impl (count): failed");
-                0
-            }
-        };
+        let mut count_params = friend_params;
+        count_params.extend([
+            Value::from(env.as_str()),
+            Value::from(like.as_str()),
+            Value::from(bot_uuid),
+            Value::from(coop_flag),
+        ]);
+        let count_rows = self.db_query(&count_sql, count_params).await.map_err(|error| {
+            warn!(request_id = %bcs_observability::CurrentRequestId, error = %error, "list_bots_by_name_and_cooperatable_with_impl (count): failed");
+            ServiceError::InternalError(error.to_string())
+        })?;
+        let count_row = count_rows.first().ok_or_else(|| {
+            ServiceError::InternalError("Bot discovery count returned no row".into())
+        })?;
+        let total = db_get_column_opt::<i64>(count_row, "total")
+            .map_err(|error| ServiceError::InternalError(error.to_string()))?
+            .ok_or_else(|| ServiceError::InternalError("Bot discovery count is NULL".into()))?;
+        let total = usize::try_from(total).map_err(|error| {
+            ServiceError::InternalError(format!("Bot discovery count is invalid: {error}"))
+        })?;
 
         let mut results = Vec::new();
         for row in &page_rows {
-            let bot_uuid: String = match db_get_column_opt::<String>(row, "bot_uuid").ok().flatten()
-            {
-                Some(v) => v,
-                None => continue,
-            };
+            let bot_uuid = db_get_column::<String>(row, "bot_uuid")
+                .map_err(|error| ServiceError::InternalError(error.to_string()))?;
             let name: Option<String> = db_get_column_opt(row, "name").ok().flatten();
             let env: Option<String> = db_get_column_opt(row, "env").ok().flatten();
             let visibility: String = db_get_column_opt(row, "visibility")
@@ -764,7 +733,6 @@ impl PersistentBotRepo {
                 .flatten()
                 .map(|v| v != 0)
                 .unwrap_or(false);
-
             // Human Actor V1: propagate persisted actor_kind / status so this
             // batch-by-ids path matches the single-row load (`load_bot_capabilities`
             // / `to_registered_bot`); otherwise downstream `O.5` / `P.3` / `F.3`
@@ -787,7 +755,6 @@ impl PersistentBotRepo {
                 "hidden" => bcs_service_api::ActorStatus::Hidden,
                 _ => bcs_service_api::ActorStatus::Online,
             };
-
             let bot = RegisteredBot {
                 bot_uuid,
                 capabilities: BotCapabilities {
@@ -811,7 +778,7 @@ impl PersistentBotRepo {
             results.push((bot, is_friend));
         }
 
-        (results, total)
+        Ok((results, total))
     }
 }
 

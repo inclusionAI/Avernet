@@ -30,7 +30,7 @@ test.each(['mine', 'other'] as const)('%s lock stays below the name and does not
   expect(await screen.findByRole('tooltip')).toHaveTextContent(bot.name);
   await user.unhover(name);
   expect(within(name.parentElement!).queryByRole('button')).not.toBeInTheDocument();
-  const entityKey = screen.getByText(bot.entityKey);
+  const entityKey = screen.getByText(bot.id);
   expect(entityKey).not.toHaveAttribute('title');
   const metadataRow = entityKey.parentElement!;
   const lockButton = within(metadataRow).getByRole('button', {
@@ -53,6 +53,7 @@ test('BotId 旁提供复制按钮，点击写入剪贴板并中断冒泡，不�
       bot_type: 'service',
       engine: 'openclaw',
       display_state: 'service_draft',
+      entity_id: '447147',
     }).item,
     spaceKind: 'personal' as const,
   };
@@ -62,9 +63,33 @@ test('BotId 旁提供复制按钮，点击写入剪贴板并中断冒泡，不�
       <BotInfoCell bot={bot} />
     </div>,
   );
-  const copyButton = screen.getByRole('button', { name: `复制 BotId：${bot.entityKey}` });
+  // 展示=复制=全站唯一口径 {bot_id}:{entity_id}，card_id（entityKey）退居行键不进文案。
+  const expectedId = `mine-bot:447147`;
+  const copyButton = screen.getByRole('button', { name: `复制 BotId：${expectedId}` });
   fireEvent.click(copyButton);
-  expect(writeText).toHaveBeenCalledWith(bot.entityKey);
+  expect(writeText).toHaveBeenCalledWith(expectedId);
   expect(await screen.findByRole('button', { name: 'BotId 已复制' })).toBeInTheDocument();
   expect(onRowClick).not.toHaveBeenCalled();
+});
+
+test('default Bot 展示与复制统一为 default:<创建锚点>，避免 per-owner 字面量无法定位', async () => {
+  const writeText = jest.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  const bot = {
+    ...mapBotDto({
+      bot_id: 'default',
+      bot_name: '默认 Bot',
+      bot_type: 'personal',
+      engine: 'openclaw',
+      // 尾巴取创建锚点 entity_id（不可变），不是可能转交的 owner。
+      entity_id: '123456',
+      owner_entity_id: '999999',
+    }).item,
+    spaceKind: 'personal' as const,
+  };
+  render(<BotInfoCell bot={bot} />);
+  expect(screen.getByText('default:123456')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '复制 BotId：default:123456' }));
+  expect(writeText).toHaveBeenCalledWith('default:123456');
+  expect(await screen.findByRole('button', { name: 'BotId 已复制' })).toBeInTheDocument();
 });

@@ -33,7 +33,7 @@ class AliyunAckSessionFileUrlProjector(SessionFileUrlProjector):
       unchanged — main-site misconfiguration must never alter
       main-site behavior.
     - ``deploy_tenant == "aliyun"`` with an empty ``proxy_base_url``
-      → ``SessionFileTransferProxyUnavailableError`` (503): a bare OSS
+      → ``SessionFileTransferProxyUnavailableError`` (502): a bare OSS
       URL is never handed out in that tenant.  There is no escape hatch —
       serving bare URLs requires fixing the config and restarting.
     - ``deploy_tenant == "aliyun"`` with a *malformed non-empty*
@@ -53,7 +53,7 @@ class AliyunAckSessionFileUrlProjector(SessionFileUrlProjector):
     def _validate_proxy_base_url(self) -> None:
         """Fail closed at construction on malformed aliyun proxy bases.
 
-        An empty base is legal (D-06 request-time 503) and a non-aliyun
+        An empty base is legal (D-06 request-time 502) and a non-aliyun
         tenant never reads the base (D-01 passthrough) — both rows are
         left untouched.
         """

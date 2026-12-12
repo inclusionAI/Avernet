@@ -44,6 +44,9 @@ its Protocol is given real signatures.
 from __future__ import annotations
 
 import inspect
+
+from agentclaw.community.api.cli_market_service import CliMarketServiceProtocol
+from agentclaw.community.core.acli_clis.market_service import CliMarketService
 from agentclaw.community.api.bot_knowledge_service import (
     BotKnowledgePublicationSelectionProtocol,
     BotKnowledgeServiceProtocol,
@@ -68,6 +71,12 @@ from agentclaw.community.api.file_count_service import FileCountServiceProtocol
 from agentclaw.community.api.engine_session_files import EngineSessionFilesProtocol
 from agentclaw.community.core.session_resources.engine_files import (
     EngineSessionFilesService,
+)
+from agentclaw.community.api.work_items_service import (
+    AICodingWorkItemsServiceProtocol,
+)
+from agentclaw.community.core.aicoding.services.work_items_service import (
+    AICodingWorkItemsService,
 )
 from agentclaw.community.api.mcp_scoped_config_service import (
     MCPScopedConfigServiceProtocol,
@@ -414,6 +423,33 @@ from agentclaw.community.core.bot_overview.service import BotOverviewService
 from agentclaw.community.api.task.todo_template_service import (
     TodoTemplateManagementServiceProtocol,
 )
+from agentclaw.community.api.task.todo_bot_team_service import (
+    TodoBotTeamServiceProtocol,
+)
+from agentclaw.community.core.task.todos.bot_team_template_lifecycle_protocol import (
+    TodoBotTeamTemplateLifecycleProtocol,
+)
+from agentclaw.community.api.task.todo_product_creation_service import (
+    TodoProductCreationServiceProtocol,
+)
+from agentclaw.community.api.task.todo_product_state_sync_service import (
+    TodoProductStateSyncServiceProtocol,
+)
+from agentclaw.community.api.task.todo_artifact_query_service import (
+    TodoArtifactQueryServiceProtocol,
+)
+from agentclaw.community.core.task.todos.services.todo_bot_team_service import (
+    TodoBotTeamService,
+)
+from agentclaw.community.core.task.todos.services.todo_product_creation_service import (
+    TodoProductCreationService,
+)
+from agentclaw.community.core.task.todos.product_state_sync_service import (
+    TodoProductStateSyncService,
+)
+from agentclaw.community.core.task.todos.services.todo_artifact_query_service import (
+    TodoArtifactQueryService,
+)
 from agentclaw.community.core.task.todos.services.todo_template_service import (
     TodoTemplateService,
 )
@@ -421,10 +457,55 @@ from agentclaw.community.core.task.todos.services.todo_template_service import (
 from agentclaw.community.api.task.task_commission_service import TaskCommissionServiceProtocol
 from agentclaw.community.core.task.context_collab.products.task_commission.service import TaskCommissionService
 
+from agentclaw.community.api.task.product_profile_config_admin import ProductProfileConfigAdminProtocol
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.config_admin import ProductProfileConfigAdmin
+from agentclaw.community.api.task.product_profile_service import ProductProfileServiceProtocol
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.service import ProductProfileService
+
+from agentclaw.community.api.task.rollout_progress_service import RolloutProgressServiceProtocol
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_engine import RolloutEngine
+
+from agentclaw.community.api.task.context_collab_artifact_object_file_service import (
+    ContextCollabArtifactObjectFileServiceProtocol,
+)
+from agentclaw.community.core.task.context_collab.l6_products.artifact_object_file_service import (
+    ContextCollabArtifactObjectFileService,
+)
+
+
+from agentclaw.community.api.bot_retirement import BotRetirementProtocol
+from agentclaw.community.core.service_bot.services.bot_retirement import BotRetirementService
+from agentclaw.community.api.evolution_binding_service import EvolutionBindingServiceProtocol
+from agentclaw.community.core.evolution_bindings.service import EvolutionBindingService
+from agentclaw.community.api.evolution_catalog_service import EvolutionCatalogServiceProtocol
+from agentclaw.community.core.evolution_catalog.service import EvolutionCatalogService
+
+
+from agentclaw.community.api.evolution_run_service import EvolutionRunServiceProtocol
+from agentclaw.community.core.evolution_runs.service import OfflineRuns
+from agentclaw.community.api.bcn_channel_service import BcnChannelServiceProtocol
+from agentclaw.community.core.channel.services.bcn_channel_service import BcnChannelService
+
 _PAIRS = [
+    (BcnChannelServiceProtocol, BcnChannelService),
+    (BotRetirementProtocol, BotRetirementService),
+    (EvolutionRunServiceProtocol, OfflineRuns),
+    (EvolutionBindingServiceProtocol, EvolutionBindingService),
+    (EvolutionCatalogServiceProtocol, EvolutionCatalogService),
+    (ContextCollabArtifactObjectFileServiceProtocol, ContextCollabArtifactObjectFileService),
+    (RolloutProgressServiceProtocol, RolloutEngine),
+    (TodoArtifactQueryServiceProtocol, TodoArtifactQueryService),
+    (ProductProfileServiceProtocol, ProductProfileService),
+    (ProductProfileConfigAdminProtocol, ProductProfileConfigAdmin),
+    (TodoProductCreationServiceProtocol, TodoProductCreationService),
+    (TodoProductStateSyncServiceProtocol, TodoProductStateSyncService),
+    (TodoBotTeamServiceProtocol, TodoBotTeamService),
+    (TodoBotTeamTemplateLifecycleProtocol, TodoTemplateService),
+    (CliMarketServiceProtocol, CliMarketService),
     (TodoTemplateManagementServiceProtocol, TodoTemplateService),
     (TaskCommissionServiceProtocol, TaskCommissionService),
     (EngineSessionFilesProtocol, EngineSessionFilesService),
+    (AICodingWorkItemsServiceProtocol, AICodingWorkItemsService),
     (BotOverviewServiceProtocol, BotOverviewService),
     (ConversationKnowledgeServiceProtocol, ConversationKnowledgeService),
     (BotKnowledgeServiceProtocol, BotKnowledgeService),

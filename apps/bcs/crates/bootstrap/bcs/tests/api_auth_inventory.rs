@@ -19,7 +19,9 @@ use bcs::api_auth_registry::{
     ApiAuthBuildContext, ApiAuthCapabilities, ApiAuthSourceRegistration,
     ApiAuthSourceRegistrationFactory,
 };
-use bcs::api_auth_wiring::{ApiAuthSelection, production_registrations, select_v1_authentication};
+use bcs::api_auth_wiring::{
+    production_registrations, select_v1_authentication,
+};
 use bcs::identity_wiring::memory_identity_ports;
 use bcs_api_http::{
     CredentialKind, PrincipalVerificationError, PrincipalVerifier, VerifiedRequestIdentity,
@@ -148,7 +150,7 @@ async fn inventory_submitted_source_flows_through_production_selection() {
     let bots_dir = tempfile::TempDir::new().expect("bots dir");
     let mut config = helpers::create_test_config(&bots_dir.path().to_path_buf());
     config.api.auth = Some(toml::from_str(OVERLAY_CHAIN_BODY).expect("overlay chain parses"));
-    let selection = select_v1_authentication(
+    let built = select_v1_authentication(
         &config,
         Some(memory_identity_ports().auth_session_identity),
         Arc::new(InMemorySecretAccess::with_entries(
@@ -157,9 +159,6 @@ async fn inventory_submitted_source_flows_through_production_selection() {
     )
     .await
     .expect("production selection assembles the chained overlay source");
-    let ApiAuthSelection::Explicit(built) = selection else {
-        panic!("[api.auth] present => explicit selection");
-    };
 
     // Validated and built exactly once, both pinned to the source's own
     // table/name.

@@ -22,8 +22,10 @@ from collections.abc import Sequence
 from typing import Any
 
 from agentclaw.community.core.ports.skill_package_upload_port import (
+    BatchLocalSkillDeletePort,
     BatchSkillPackageUploadPort,
     LocalSkillPackageWriteResult,
+    LocalSkillDeletionBatch,
 )
 from agentclaw.community.core.skill_center.local_skill_upload_service_protocol import (
     LocalSkillUploadServiceProtocol,
@@ -33,7 +35,7 @@ from agentclaw.community.core.skill_center.local_skill_delete_service_protocol i
 )
 
 
-class DeviceSkillPackageUpload(BatchSkillPackageUploadPort):
+class DeviceSkillPackageUpload(BatchSkillPackageUploadPort, BatchLocalSkillDeletePort):
     """The ARCA upload road: package files onto the bot's device.
 
     The complete-package write looks like::
@@ -71,6 +73,13 @@ class DeviceSkillPackageUpload(BatchSkillPackageUploadPort):
     ) -> tuple[LocalSkillPackageWriteResult, ...]:
         return await self._inner.upload_local_skill_batch(
             bot_id=bot_id, owner_id=owner_id, actor_id=actor_id, packages=packages,
+        )
+
+    async def delete_local_skills_batch(
+        self, *, skill_ids: frozenset[int], bot_id: str, owner_id: str, actor_id: str,
+    ) -> LocalSkillDeletionBatch:
+        return await self._delete.delete_local_skills_batch(
+            bot_id=bot_id, owner_id=owner_id, user_id=actor_id, skill_ids=skill_ids,
         )
 
     async def delete_local_skill(

@@ -294,7 +294,7 @@ describe('conversationService.listManagedSessions', () => {
       const otherSession = sessionDto('user:200:session:other:agent:bot-a');
       mocked.listBotSessions.mockResolvedValue(rawSessionsEnvelope([mineSession, otherSession]));
 
-      const result = await conversationService.listManagedSessions(codingBot, '100', 'all', 1, 10);
+      const result = await conversationService.listManagedSessions(codingBot, '100', 'all', 1, 10, 'not-loaded');
 
       expect(mocked.listBotSessions).toHaveBeenNthCalledWith(
         1,
@@ -302,8 +302,31 @@ describe('conversationService.listManagedSessions', () => {
         expect.objectContaining({ page: 1, page_size: 100, user_id: '100' }),
       );
       expect(mocked.listBotSessions.mock.calls[0][1]).not.toHaveProperty('source');
+      expect(mocked.listBotSessions.mock.calls[0][1]).not.toHaveProperty('session_key');
       expect(mocked.listBotSessions.mock.calls[0][1]).not.toHaveProperty('f_user_id');
       expect(mocked.listBotSessions).toHaveBeenCalledTimes(1);
+      expect(result).toMatchObject({
+        ok: true,
+        data: { items: [{ sessionId: 'user:100:session:mine:agent:bot-a' }], total: 1 },
+      });
+    });
+
+    it('keeps service Coding Bot scans on the online runtime stage', async () => {
+      const serviceCodingBot: ChatBotView = {
+        ...codingBot,
+        botType: 'service',
+        runtimeStage: 'online',
+      };
+      mocked.listBotSessions.mockResolvedValue(rawSessionsEnvelope([sessionDto('user:100:session:mine:agent:bot-a')]));
+
+      const result = await conversationService.listManagedSessions(serviceCodingBot, '100', 'all', 1, 10);
+
+      expect(mocked.listBotSessions).toHaveBeenCalledWith(
+        'bot-a',
+        expect.objectContaining({ user_id: '100', page: 1, page_size: 100, stage: 'online' }),
+      );
+      expect(mocked.listBotSessions.mock.calls[0][1]).not.toHaveProperty('source');
+      expect(mocked.listBotSessions.mock.calls[0][1]).not.toHaveProperty('f_user_id');
       expect(result).toMatchObject({
         ok: true,
         data: { items: [{ sessionId: 'user:100:session:mine:agent:bot-a' }], total: 1 },
@@ -419,14 +442,16 @@ describe('conversationService.listManagedSessions', () => {
       expect(result).toMatchObject({ ok: true, data: { items: [{ sessionId: 'session-1' }] } });
     });
 
-    it('keeps unrecognized legacy session ids in mine for backward compatibility', async () => {
+    it('moves unknown Coding creators from mine to others', async () => {
       mocked.listBotSessions.mockResolvedValue(rawSessionsEnvelope([sessionDto('legacy-session-id')]));
 
       const result = await conversationService.listManagedSessions(codingBot, '100', 'all');
 
-      expect(result).toMatchObject({
+      expect(result).toMatchObject({ ok: true, data: { items: [], total: 0 } });
+      const others = await conversationService.listManagedSessions(codingBot, '100', 'all', 1, 10, '', undefined, 'others');
+      expect(others).toMatchObject({
         ok: true,
-        data: { items: [{ sessionId: 'legacy-session-id' }] },
+        data: { items: [{ sessionId: 'legacy-session-id' }], total: 1 },
       });
     });
   });

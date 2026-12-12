@@ -1,7 +1,7 @@
 """The device-backed ``IdentityFilePort``: identity files on the container.
 
 ``IdentityService`` writes a bot's identity files into its live container. This
-is the apply engine's view of it — the three methods the ``identity``
+is the apply engine's view of it — the file operations the ``identity``
 materialiser calls, and not the other twelve.
 
 **The narrowing is the job.** The service exposes entity files as well as bot
@@ -30,16 +30,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from agentclaw.community.core.ports.identity_file_port import IdentityFilePort
+from agentclaw.community.core.ports.identity_file_port import IdentityFileSnapshotPort
 
 if TYPE_CHECKING:  # pragma: no cover — see the module docstring
     from agentclaw.community.core.services.identity import IdentityService
 
 
-class DeviceIdentity(IdentityFilePort):
+class DeviceIdentity(IdentityFileSnapshotPort):
     """The ARCA identity road: files onto the bot's live container.
 
-    Three methods, each forwarded verbatim, and the only one in this package
+    Its methods are forwarded verbatim, and the only one in this package
     whose arguments are **positional**. What a call looks like from the
     ``identity`` materialiser::
 
@@ -88,6 +88,21 @@ class DeviceIdentity(IdentityFilePort):
         stage: str = "draft",
     ) -> list[tuple[str, bool]]:
         return await self._inner.list_bot_files(
+            entity_type, entity_id, bot_id, owner_id,
+            engine_type=engine_type, stage=stage,
+        )
+
+    async def read_bot_file_contents(
+        self,
+        entity_type: str,
+        entity_id: str,
+        bot_id: str,
+        owner_id: str,
+        *,
+        engine_type: str | None = None,
+        stage: str = "draft",
+    ) -> dict[str, str]:
+        return await self._inner.read_bot_file_contents(
             entity_type, entity_id, bot_id, owner_id,
             engine_type=engine_type, stage=stage,
         )

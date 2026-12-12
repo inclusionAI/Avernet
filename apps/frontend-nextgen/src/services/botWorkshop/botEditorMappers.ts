@@ -53,6 +53,8 @@ export const mapPublication = (item: ServicePublicationDto): ServicePublication 
         target: String(item.deployment.target ?? ''),
         status: item.deployment.status === 'failed' ? 'failed' : 'running',
         errorMessage: typeof item.deployment.error_message === 'string' ? item.deployment.error_message : undefined,
+        startedAt: typeof item.deployment.started_at === 'string' ? item.deployment.started_at : undefined,
+        finishedAt: typeof item.deployment.finished_at === 'string' ? item.deployment.finished_at : undefined,
       }
     : undefined,
   approval: item.approval

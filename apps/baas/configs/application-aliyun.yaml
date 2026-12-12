@@ -18,6 +18,7 @@ user_config:
   plugins:
     file_transfer: "real"
     session_file_url_projector: "aliyun_ack"
+    changeflow: "stub"  # stub | real (ChangeFlow observe audit; OSS defaults off)
 
   file_transfer_oss_aliyun:
     endpoint: "${FT_OSS_ENDPOINT}"

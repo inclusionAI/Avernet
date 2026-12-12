@@ -183,6 +183,10 @@ impl BotRepoPort for PersistentBotRepo {
         results
     }
 
+    async fn registered_bot_ids(&self, ids: &[String]) -> ServiceResult<std::collections::HashSet<String>> {
+        self.load_registered_bot_ids(ids).await
+    }
+
     async fn get(&self, bot_id: &str) -> Option<RegisteredBot> {
         match bcs_observability::observe_result("bot.load", self.try_get(bot_id)).await {
             Ok(value) => value,
@@ -619,10 +623,9 @@ impl BotRepoPort for PersistentBotRepo {
         name: &str,
         bot_uuid: &str,
         cooperatable_only: bool,
-        _friend_uuids: &std::collections::HashSet<String>,
         offset: usize,
         limit: usize,
-    ) -> (Vec<(RegisteredBot, bool)>, usize) {
+    ) -> ServiceResult<(Vec<(RegisteredBot, bool)>, usize)> {
         self.list_bots_by_name_and_cooperatable_with_impl(
             name,
             bot_uuid,

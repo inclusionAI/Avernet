@@ -100,5 +100,6 @@ class BotEngineAdapter(Protocol):
 
         Raises:
             BotNotAvailableError: 引擎侧不可用（如 hermes 持久化超时）。
+            BotRateLimitError: 引擎侧限流拒绝（如 teclaw Active session 容量已满或 fail-closed）。
         """
         ...

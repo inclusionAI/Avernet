@@ -150,18 +150,14 @@ Delivery recovery supports at most eight IDs in a single lookup.
 
 ## Task-handle lookup
 
-Task dispatch, server rejection and unresolved intent markers use three additive task-only indexes
-(SQLite 038/MySQL 038). `TaskPrefixes` combines <=20 normalized selectors in one
-bound-parameter query; each index/selector yields <=2 distinct identities before
-fetching one latest row each. A single task's duplicate deliveries do not create
-ambiguity. No canonical bodies are loaded. Confirmed terminal retention is 24h;
-uncertain Worker expiry is not stop proof. Rejection retention uses notice
-creation time, not the delivery outcome. Persisted Result intents suppress obsolete
-unknown markers without becoming cancellable task identities. Up to 256 known
-legacy intents are bound once through a CTE and excluded before the candidate
-limit; over-budget lookups fail closed. Memory uses one snapshot per batch.
-A maximum 20-selector batch with 256 suppressions uses 696 bound parameters;
-output is bounded but matching index-range scan cost is data dependent.
+New task dispatches without an assignment intent use a UUID-derived delivery key. Full UUID reads
+use the existing `(env, delivery_id)` index. Short references and historical random-key deliveries
+use a projection query against task and system rows in the same environment. A batch of up to
+20 distinct prefixes and 256 legacy suppressions uses at most 301 bound parameters. Rows are
+deduplicated by task identity before limiting candidates. The probe reads up to 257 keys from the existing environment and delivery ID index.
+More than 256 keys returns a typed incomplete-history result before reading projections. Confirmed terminal retention is 24 hours. Rejections expire from
+creation, and expired assignments and persisted results still suppress superseded uncertainty.
+Memory resolves a batch against one snapshot.
 
 ## Cancelled queued-message history
 

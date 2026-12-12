@@ -15,9 +15,11 @@ internal router does.
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from time import monotonic
+from typing import Annotated, Any, Literal
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from agentclaw.community.adapters.http.openapi_v1.contracts import (
     STARTUP_SCRIPT_WRITE_RESPONSES,
@@ -42,6 +44,14 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope,
     envelope_errors,
 )
+from agentclaw.community.api.file_count_service import FileCountServiceProtocol
+from agentclaw.community.kernel.file_count import FileCountError, FileCountQuery
+from agentclaw.community.core.bot_management.addressing import ResolvedBotContext
+from agentclaw.community.adapters.http.openapi_v1.bot_access import resolve_legacy_bot
+from agentclaw.community.adapters.http.openapi_v1.engine_runtime.enums import RuntimeStage
+from agentclaw.community.adapters.http.openapi_v1.engine_runtime.params import StageQuery
+from agentclaw.community.adapters.http.openapi_v1.log_safe import for_log
+from agentclaw.community.adapters.http.openapi_v1.response_envelope import error_response_for, trace_id
 from agentclaw.community.api.bot_service import BotServiceProtocol
 from agentclaw.community.core.bot_management.services.bot_service import (
     BotNotFoundError,
@@ -329,3 +339,69 @@ async def trigger_bot_data_init(
         ),
         request,
     )
+
+
+@router.get(
+    "/{bot_id}/file-count",
+    response_model=Envelope[dict[str, Any]],
+    responses=USER_SCOPED_403,
+    dependencies=_GRANT_CHECKED_ADDRESSED_BOT,
+)
+async def get_bot_file_count(
+    bot_id: BotIdPath,
+    request: Request,
+    user_id: UserIdDep,
+    bot: Annotated[ResolvedBotContext, Depends(resolve_legacy_bot)],
+    path: Annotated[str, Query(min_length=1, max_length=4096, pattern="^[^\\x00]+$",
+                               description="Directory path in the selected Bot runtime.")],
+    service: FileCountServiceProtocol = Injected(FileCountServiceProtocol),
+    stage: StageQuery = RuntimeStage.DRAFT,
+    count_mode: Annotated[Literal["raw", "effective"], Query(
+        description="Raw counts all files; effective applies saved build exclusions.",
+    )] = "raw",
+    timeout_seconds: Annotated[float, Query(
+        gt=0, le=120, allow_inf_nan=False,
+        description="Per-instance scan budget in seconds. Expiry returns partial counts.",
+    )] = 2.0,
+) -> Envelope[dict[str, Any]]:
+    """Count current service-Bot files, including the local Skills subset.
+
+    Raw ignores saved build exclusions; effective applies their snapshot.
+    A scan budget expiry is a successful partial result. Multiple instances
+    remain separate; data.success=false retains failed and successful rows.
+    """
+    started = monotonic()
+    query = FileCountQuery(bot_id, bot.entity_id, stage.value, path,
+                           trace_id(request) or str(uuid4()), count_mode, timeout_seconds)
+    fields = {"system": "backend", "direction": "inbound", "operation": "file_count",
+              "method": "GET", "route": "/openapi/v1/bots/{bot_id}/file-count",
+              "request_id": query.request_id, "bot_id": for_log(bot_id),
+              "entity_id": for_log(bot.entity_id), "operator_id": for_log(user_id),
+              "stage": stage.value, "path": for_log(path), "count_mode": count_mode,
+              "timeout_seconds": timeout_seconds}
+    logger.info("openapi.file_count.request %s", {**fields, "status": "received"})
+    try:
+        # COSEC: use the authorized stable entity and retain the service ADMIN check.
+        result = await service.query(query, user_id, is_admin=False)
+    except FileCountError as exc:
+        statuses = {"permission_denied": 403, "bot_not_found": 404, "not_service_bot": 409,
+                    "stage_not_bound": 409, "binding_conflict": 409, "unsupported_provider": 501,
+                    "no_current_instances": 409, "invalid_device_snapshot": 409}
+        code = exc.code if exc.code in statuses else "file_count_unavailable"
+        status = statuses.get(code, 409)
+        logger.warning("openapi.file_count.failure %s", {
+            **fields, "status": "failed", "error_code": code, "status_code": status,
+            "error_type": type(exc).__name__, "elapsed_ms": int((monotonic() - started) * 1000),
+        })
+        return error_response_for(status, code, request)
+    except Exception as exc:
+        logger.warning("openapi.file_count.failure %s", {
+            **fields, "status": "failed", "error_code": "file_count_failed", "status_code": 500,
+            "error_type": type(exc).__name__, "elapsed_ms": int((monotonic() - started) * 1000),
+        })
+        return error_response_for(500, "File count failed", request)
+    logger.info("openapi.file_count.response %s", {
+        **fields, "status": "succeeded", "result": result,
+        "elapsed_ms": int((monotonic() - started) * 1000),
+    })
+    return envelope(result, request)

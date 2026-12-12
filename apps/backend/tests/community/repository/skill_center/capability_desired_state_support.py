@@ -19,6 +19,8 @@ from agentclaw.community.core.models.mcp import (
     SkillSetMCPServer,
 )
 from agentclaw.community.core.models.space_skill import SkillVersion
+from agentclaw.community.core.models.skill_installation_source import SkillInstallationSourceKind
+from agentclaw.community.core.repository.implementations.skill_center.tables import skill_installations
 from agentclaw.community.core.repository.implementations.skill_center.capability_desired_state import (
     CapabilityDesiredStateRepository,
 )
@@ -264,14 +266,15 @@ def _seed_default_with_member(db):
                     skill_set_id=default.id, server_code="mcp.member",
                     name="member", env="dev",
                 ),
-                BotSkillInstallation(
-                    bot_id="bot", owner_id="owner", skill_id=skill.id, env="dev"
-                ),
                 BotMCPInstallation(
                     bot_id="bot", owner_id="owner", server_code="mcp.member",
                     env="dev",
                 ),
             ]
+        )
+        skill_installations.install(
+            session, bot_id="bot", owner_id="owner", skill_id=int(skill.id), env="dev",
+            source_kind=SkillInstallationSourceKind.DEFAULT, source_set_id=int(default.id),
         )
     return default, skill
 

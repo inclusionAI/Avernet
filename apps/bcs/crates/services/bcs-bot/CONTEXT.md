@@ -2,6 +2,16 @@
 
 ## Provides
 
+- Delivery and abort do not infer WebSocket from a missing local Provider binding.
+  A retained affiliation marker needs current, nondeleted Plugin metadata to select
+  WebSocket. A missing Gateway route or missing metadata is an explicit error until
+  the Provider configuration is restored. Ordinary Bot routing is unchanged; SQL
+  has no local marker and pays no extra query for this check.
+- Ordinary retirement uses a registration read independent of heartbeat, then the
+  existing current-role, TC-origin and Provider guards. Identifying an offline Bot
+  does not authorize the historical creator to remove it.
+
+
 - Optional post-commit catalog change notifications for Bot registration, descriptors, visibility and deletion.
 
 ProviderCore validates optional slugs and returns a credential-free
@@ -31,6 +41,10 @@ Provider admin and Human owner checks. Corrupt discovery config remains an error
   closed until composition wiring injects the control plane. Genuinely missing
   registry ids are skipped even when the entire semantic subset vanishes,
   returning an empty `Semantic` result without triggering name fallback.
+- In `/bots/discover`, exclude the requester and candidates outside the requested
+  visibility before checking friendship. The SQL store reads at most 100 remaining
+  IDs per batch (no query for zero IDs). Friendship-dependent filtering still runs
+  on the resulting live edges.
 - Bot onboarding, discovery, status, connectivity, and binding metadata behavior.
 - Application-facing orchestration around registry reads and writes.
 - Admin onboard (`BotOnboarding`) applies an optional `AvatarChange`

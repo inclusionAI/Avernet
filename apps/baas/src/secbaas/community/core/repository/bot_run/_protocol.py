@@ -73,12 +73,19 @@ class BotRunRepository(Protocol):
         """
         ...
 
-    def update_error(self, run_id: str, error: str) -> None:
-        """更新失败信息
+    def update_error(
+        self,
+        run_id: str,
+        error: str,
+        *,
+        error_code: str | None = None,
+    ) -> None:
+        """Record a failure and its optional original code in one update.
 
-        Args:
-            run_id: 运行ID
-            error: 错误信息
+        Only a trusted caller that has associated the code with this attempt
+        may supply it. A nonblank UTF-8 string of at most 65,535 bytes is
+        stored verbatim; missing or unrepresentable codes are stored as NULL.
+        The existing status/text winner is unchanged.
         """
         ...
 
@@ -97,6 +104,19 @@ class BotRunRepository(Protocol):
         Args:
             run_id: 运行ID
             error: 超时错误信息
+        """
+        ...
+
+    def update_rate_limit(
+        self,
+        run_id: str,
+        error: str,
+        *,
+        error_code: str | None = None,
+    ) -> None:
+        """更新限流终态（标记为 RATE_LIMIT 状态）。
+
+        幂等：仅当记录处于 PENDING / RUNNING 时生效；已终态时 no-op。
         """
         ...
 

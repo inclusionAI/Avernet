@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { containsSecret, redactPersistableText } from "@avernet/clawweb-shared/server/services/redaction";
 import { SessionRecoveryError } from "./errors.js";
 import type { RecoveryJudgment, RecoveryPlan, RecoveryStoredTask, RecoveryTaskResult, RecoveryTaskState } from "./task-contracts.js";
+import { RECOVERY_OWNER_WAIT_MS } from "./owner-wait.js";
 
 function conflict(message: string): never {
   throw new SessionRecoveryError(409, "recovery_state_conflict", message);
@@ -71,7 +72,7 @@ export function submitRecoveryPlan(state: RecoveryTaskState, plan: RecoveryPlan,
   return next(state, {
     plan: { ...plan, digest, approvedAt: requiresOwner || state.level === "debug" ? null : now },
     status: requiresOwner ? "waiting_owner" : state.level === "debug" ? "completed" : "running",
-    phase: state.simulation ? "plan" : "apply", ownerDeadlineAt: null,
+    phase: state.simulation ? "plan" : "apply", ownerDeadlineAt: requiresOwner ? now + RECOVERY_OWNER_WAIT_MS : null,
     ...(state.level === "debug" ? { judgment: { delivery: "unconfirmed", response: "unknown", effect: "not_intervened", summary: "未实际干预", evidence_ids: [] } as RecoveryJudgment } : {}),
   });
 }

@@ -221,3 +221,23 @@ class BotMutationRepositoryMixin:
                 )
             )
             return rowcount > 0
+
+    def get_by_id_including_soft_deleted(self, bot_id: str) -> Optional[Dict[str, Any]]:
+        """Query one Bot row regardless of ``is_delete`` (teardown/reconcile only).
+
+        Lives next to ``soft_delete_by_owner`` because it exists for its
+        post-delete readers: soft delete bumps ``gmt_modified`` to the delete
+        moment, and consumers like the accs retire revision need that bumped
+        value to stay re-readable so retries reconcile the same revision.
+        User-facing reads keep using the ``is_delete == 0`` lookups.
+        """
+        with self._db.orm_session() as db:
+            bot = (
+                db.query(self.Model)
+                .filter(
+                    self.Model.bot_id == bot_id,
+                    self._env(),
+                )
+                .first()
+            )
+            return bot.to_dict() if bot else None

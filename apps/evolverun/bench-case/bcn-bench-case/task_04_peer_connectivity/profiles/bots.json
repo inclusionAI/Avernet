@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "name": "报价选择",
+  "entry_member": "lead",
+  "bots": [
+    {
+      "source": "lead",
+      "profile": "lead",
+      "name": "报价分析负责人",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "reviewer",
+      "profile": "reviewer",
+      "name": "报价复核员",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}

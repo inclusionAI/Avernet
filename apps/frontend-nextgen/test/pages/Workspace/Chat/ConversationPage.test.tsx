@@ -374,6 +374,7 @@ describe('ConversationPage(Task 8 组合页)', () => {
       expect.anything(),
       undefined,
       '101',
+      expect.objectContaining({ perfAction: 'send_msg' }),
     );
     // 主舞台 wrapper 是侧栏右侧的横向 flex item，必须允许收缩；否则普通会话的
     // 固有宽度会把 ChatLayout 连同 420px TaskPanel 推出可视区，初次只剩窄条可见。
@@ -430,6 +431,7 @@ describe('ConversationPage(Task 8 组合页)', () => {
       expect.anything(),
       undefined,
       '101',
+      expect.objectContaining({ perfAction: 'send_msg' }),
     );
   });
 
@@ -988,7 +990,14 @@ it('deep-linking into a Bot with no sessions replaces the chat stage with its cr
   });
   expect(await screen.findByText('管理 Bot 暂无会话')).toBeInTheDocument();
   expect(screen.queryByTestId('interactive-stage')).not.toBeInTheDocument();
-  expect(mockUseBotChat).toHaveBeenLastCalledWith(null, null, expect.anything(), undefined, '101');
+  expect(mockUseBotChat).toHaveBeenLastCalledWith(
+    null,
+    null,
+    expect.anything(),
+    undefined,
+    '101',
+    expect.objectContaining({ perfAction: 'send_msg' }),
+  );
   const service = require('@/services/workspace/botSessionService').botSessionService as { createSession: jest.Mock };
   service.createSession.mockResolvedValueOnce({
     ok: true,

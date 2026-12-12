@@ -119,6 +119,8 @@ class TaskRecord:
     trace_carrier: Optional[dict] = None
     gmt_create: Optional[datetime] = None
     gmt_modified: Optional[datetime] = None
+    #: Mutable business progress, separate from the original enqueue payload.
+    business_ext: dict | None = None
 
 
 class EnqueueResult(NamedTuple):
@@ -147,6 +149,9 @@ class EnqueueResult(NamedTuple):
 class Complete:
     """The work is done. The worker marks the task ``SUCCEEDED`` (terminal)."""
 
+    # A coalescing producer may have signalled new work during this run.
+    if_payload_unchanged: bool = False
+
 
 @dataclass(frozen=True)
 class Reschedule:
@@ -154,10 +159,12 @@ class Reschedule:
     non-error path, e.g. a poller that hasn't reached a terminal state).
 
     Leaves ``last_error`` untouched. The caller specifies the delay because it
-    knows the polling cadence.
+    knows the polling cadence. ``business_ext=None`` preserves the current checkpoint;
+    a supplied mapping replaces it atomically, including ``{}`` to clear it.
     """
 
     delay_seconds: float
+    business_ext: dict | None = None
 
 
 @dataclass(frozen=True)

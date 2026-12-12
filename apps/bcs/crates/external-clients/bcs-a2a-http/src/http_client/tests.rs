@@ -14,6 +14,9 @@ use bcs_service_api::RedactedToken;
 use serde_json::{Value, json};
 
 use super::*;
+use bcs_app_identity_api::{CredentialError, OutboundTarget, SensitiveHeader};
+use bcs_a2a_binding_api::delivery::{identity_failure, CREDENTIAL_UNAVAILABLE, DESTINATION_REJECTED, INVALID_CREDENTIAL};
+use reqwest::header::HeaderValue;
 use crate::{client::rest_client, jsonrpc::JsonRpcClient};
 
 type Calls = Arc<Mutex<Vec<Option<String>>>>;
@@ -239,7 +242,7 @@ async fn identity_and_user_id_are_sent_without_authorization_on_streaming_reques
     let rpc = JsonRpcClient::with_http(scoped(), format!("{origin}/incomplete-sse"), None);
     let mut stream = rpc.send_streaming_message(&send).await.unwrap();
     let error = stream.next().await.unwrap().unwrap_err();
-    assert_eq!(crate::test_response::submission_failure(&error), "incomplete_sse_event");
+    assert_eq!(bcs_a2a_binding_api::delivery::submission_failure(&error), "incomplete_sse_event");
 
     let captured = logs.0.lock().unwrap();
     assert_eq!(captured.len(), 5);

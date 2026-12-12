@@ -197,3 +197,54 @@ was cancelled while waiting for an artifact lock held by a separate Cargo build.
 It is not counted as a passing final-tree rerun. Whole-workspace coverage,
 Singlebox E2E, real MySQL/Redis load and deployed SDK/private-provider validation
 were not run. These results do not establish deployment readiness by themselves.
+
+## Coordination tool-result assignment
+
+The BCS message-flow task admission also classifies a `bcs_assign_task` echo
+independently of its Manager's identity. The matched tool result or claimed
+stored intent carries the assignment, not authority to choose the Worker's
+execution mode. After resolving the canonical Worker and checking its Session
+membership and role, BCS reads that Bot's Caller configuration in the current
+environment:
+
+- **Unconfigured or disabled:** use the existing ordinary task path (Managed
+  TaskDispatch/TaskResult when enabled). A live Human lineage on the Manager
+  does not reserve an invocation, redeem a session capture or grant lineage to
+  this Owner Worker. The outbound message has no Caller context or execution
+  token, and BCS does not request a Caller container. This ends inherited
+  Caller authority at this assignment; it is not an Owner middle hop in an
+  approved multi-hop Caller chain.
+- **Enabled:** require trusted parent identity and mark a Managed execution
+  dispatch. Missing or refused identity is not retried over ordinary transport.
+- **Unreadable:** refuse the assignment, without deriving identity or admitting
+  a Worker delivery. The ordinary dispatch-time gate is unchanged and still
+  checks configuration before delivery, subject to its existing cache policy.
+
+This changes new tool-result assignments, not persisted attempts, routed group
+replies, native requests or orchestration nodes. The result-name compatibility
+contract and normal claim/dedup, task result, wire and storage schemas are
+unchanged. There is no replay or migration of already marked rows.
+
+Admission makes one existing cache-backed lookup per eligible assignment, not
+per group member: a hit is zero SQL, a miss is one projected Bot query returning
+at most one row. Protected assignments reuse this decision in their projection.
+Owner assignments skip the additional delegation Run-alias lookup and lineage
+context reads, and do not reserve or publish a Caller handoff. This does not
+remove the ordinary queue's existing checks or writes. Positive/negative cache
+TTLs, invalidation, and the dispatch-time gate remain unchanged; there is no new
+retry loop, scan, lock across I/O, or database transaction. This is based on the
+store implementation, not a production load measurement.
+
+The [coordination assignment regression](../crates/services/bcs-message-flow/tests/support/native_owner_task.rs)
+drives the authenticated result entry, Managed scheduler and ordinary frame
+preparation with recording transports and an execution-only issuer. It checks
+Owner send/result delivery without Caller issuance, Caller Worker protected
+execution, and refusal without spending Caller allowance on a configuration
+read failure. The private identity provider and deployed BaaS are not exercised
+by this local suite.
+
+Local verification for this change: the Owner Worker regression reached
+`Failed` with the previous signing path and now reaches `Running` and delivers
+its TaskResult. The message-flow unit and integration suites passed (931 tests),
+including the nameless BaaS result fixture; all six Caller delivery-gate tests
+passed. No deployment or production database load test was performed.

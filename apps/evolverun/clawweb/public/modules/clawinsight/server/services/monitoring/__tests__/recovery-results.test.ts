@@ -33,7 +33,7 @@ describe("recovery callback durable append contract", () => {
     expect(await repo.appendRecoveryResult(result)).toBe(true);
     expect(await history()).toEqual([result]);
     const after = await read();
-    for (const key of Object.keys(before).filter(k => !["self_healing_results", "gmt_modified"].includes(k))) expect(after[key]).toEqual(before[key]);
+    for (const key of Object.keys(before).filter(k => !["self_healing_results", "latest_recovery_effect", "gmt_modified"].includes(k))) expect(after[key]).toEqual(before[key]);
     expect(await repo.insertDiagnosis(resolved(parseDiagnosis(event, event.eventId)), 999)).toBe(false);
     expect(await history()).toEqual([result]);
   });
@@ -47,17 +47,34 @@ describe("recovery callback durable append contract", () => {
     const otherDb = database(join(dir, "db.sqlite3"));
     try {
       const other = new MonitoringRepository(otherDb);
-      await Promise.all([repo.appendRecoveryResult(result), other.appendRecoveryResult({ ...result, result_version: 5 })]);
+      await Promise.all([repo.appendRecoveryResult(result), other.appendRecoveryResult({ ...result, result_version: 5, effect: "recovered" })]);
+      expect((await read()).latest_recovery_effect).toBe("recovered");
       await other.appendRecoveryResult({ ...result, result_version: 1 });
+      expect((await read()).latest_recovery_effect).toBe("recovered");
       await repo.appendRecoveryResult({ ...result, task_id: "SR-another" });
+      expect((await read()).latest_recovery_effect).toBe("unknown");
       const rows = await history();
       expect(rows).toHaveLength(4);
       expect(rows.map((r: typeof result) => `${r.task_id}:${r.result_version}`).sort()).toEqual(["SR-another:3", "SR-test:1", "SR-test:3", "SR-test:5"]);
     } finally { await otherDb.close(); }
   });
+  it("keeps one diagnosis effect across tasks without comparing their version numbers", async () => {
+    await repo.appendRecoveryResult({ ...result, result_version: 12, effect: "recovered" });
+    await repo.appendRecoveryResult({ ...result, task_id: "SR-other", result_version: 1, effect: "not_recovered" });
+    expect((await read()).latest_recovery_effect).toBe("not_recovered");
+    await repo.appendRecoveryResult({ ...result, result_version: 2, effect: "unknown" });
+    expect((await read()).latest_recovery_effect).toBe("not_recovered");
+    expect(await repo.appendRecoveryResult({ ...result, result_version: 12, effect: "recovered" })).toBe(false);
+    expect((await read()).latest_recovery_effect).toBe("not_recovered");
+    await repo.appendRecoveryResult({ ...result, result_version: 13, effect: "not_intervened" });
+    expect((await read()).latest_recovery_effect).toBe("not_intervened");
+    await repo.appendRecoveryResult({ ...result, task_id: "sr-test", result_version: 1, effect: "recovered" });
+    expect((await read()).latest_recovery_effect).toBe("recovered");
+    expect(await history()).toHaveLength(5);
+  });
   it("does not fabricate a diagnosis when event_id is missing", async () => {
     await expect(repo.appendRecoveryResult({ ...result, event_id: "missing" })).rejects.toMatchObject({ code: "RESULT_TARGET_NOT_FOUND" });
-    expect((await read()).self_healing_results).toBeNull();
+    expect(await read()).toMatchObject({ self_healing_results: null, latest_recovery_effect: null });
   });
   it.each(['not-json', '{}', '["json-string"]', '[{}]'])("preserves corrupt stored history: %s", async text => {
     await db.exec("UPDATE insight_monitoring_diagnose SET self_healing_results = ?", [text]);
@@ -70,7 +87,7 @@ describe("recovery callback durable append contract", () => {
     exec.mockResolvedValue({ affectedRows: 0 });
     await expect(repo.appendRecoveryResult(result)).rejects.toMatchObject({ code: "NOT_READY" });
     expect(exec).toHaveBeenCalledTimes(9);
-    expect((await read()).self_healing_results).toBeNull();
+    expect(await read()).toMatchObject({ self_healing_results: null, latest_recovery_effect: null });
   });
   it("uses binary comparison for non-null MySQL history and parameterized event ids", async () => {
     const old = JSON.stringify([{ ...result, result_version: 1 }]);
@@ -78,7 +95,7 @@ describe("recovery callback durable append contract", () => {
     const exec = vi.fn().mockResolvedValue({ affectedRows: 1 });
     await appendRecoveryResult({ dbType: "mysql", query, exec } as unknown as IDatabase, result);
     expect(exec.mock.calls[0][0]).toContain("CAST(self_healing_results AS BINARY) = CAST(? AS BINARY)");
-    expect(exec.mock.calls[0][1]).toEqual([JSON.stringify([{ ...result, result_version: 1 }, result]), result.event_id, old]);
+    expect(exec.mock.calls[0][1]).toEqual([JSON.stringify([{ ...result, result_version: 1 }, result]), result.effect, result.event_id, old]);
   });
 });
 

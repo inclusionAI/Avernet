@@ -44,7 +44,7 @@ use bcs_service_api::{
     WorkerRecommendCommand, WorkerRecommendResult, WorkerRecommendation,
 };
 use bcs_service_api::core::WorkerProfileCoreService;
-use bcs_test_support::{authority_hook_for, grant_owner_edge, NoopFriendCoreService};
+use bcs_test_support::{authority_hook_for, grant_owner_edge};
 
 pub const ACTING_BOT: &str = "acting";
 pub const ACTOR_HUMAN: &str = "staff-1";
@@ -54,7 +54,7 @@ pub const DRIFT_TOTAL: usize = 1;
 pub const MISSING_PAGE: usize = 2;
 pub const DUPLICATE_ID: usize = 3;
 pub const MALFORMED_ROW: usize = 4;
-pub const FRIEND_PAGE_SQL_PREFIX: &str = "WITH friend_ids AS";
+pub const FRIEND_PAGE_SQL_PREFIX: &str = "WITH friend_ids(peer_id) AS";
 
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Reads {
@@ -777,6 +777,12 @@ pub async fn harness_with(
 
     let mut candidates = Vec::new();
     for seed in seeds {
+        let acting_profile = profile_store.ensure_default_profile(ACTING_BOT, &seed.env).await.unwrap();
+        if seed.kind == ActorKind::Human {
+            insert_edge(&db, &seed.id, ACTING_BOT, &seed.env, acting_profile, seed.edge_status).await;
+            continue;
+        }
+        insert_edge(&db, &seed.id, ACTING_BOT, &seed.env, acting_profile, "approved").await;
         let profile_id = profile_store
             .ensure_default_profile(&seed.id, &seed.env)
             .await
@@ -799,9 +805,7 @@ pub async fn harness_with(
             seed.edge_status,
         )
         .await;
-        if seed.kind == ActorKind::Bot {
-            candidates.push(record(&seed.id, ActorKind::Bot, &env));
-        }
+        candidates.push(record(&seed.id, ActorKind::Bot, &env));
     }
 
     let connect = Arc::new(DbConnectService::new(
@@ -845,7 +849,7 @@ pub async fn harness_with(
         Arc::new(
             BotCandidateSearchCore::new(
                 registry.clone(),
-                Arc::new(NoopFriendCoreService),
+                Arc::new(bcs_test_support::NoopEdgeGrantRepo),
                 worker_profiles,
                 0.0,
             )
@@ -857,7 +861,6 @@ pub async fn harness_with(
     let service = BotServiceImpl::new(
         candidate.clone(),
         registry.clone(),
-        Arc::new(NoopFriendCoreService),
         connect,
         search,
         BotServiceConfig { env: env.clone() },

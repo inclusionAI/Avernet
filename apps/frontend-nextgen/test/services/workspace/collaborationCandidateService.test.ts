@@ -120,7 +120,6 @@ describe('collaborationCandidateService', () => {
       actor_type: 'bot',
       actor_id: 'actor-1:900003',
     });
-    expect(bc.listBotFriendships).not.toHaveBeenCalled();
     expect(bots.listBotMetadata).toHaveBeenCalledWith(
       { user_id: '900003', page: 1, page_size: 2 },
       {
@@ -223,7 +222,6 @@ describe('collaborationCandidateService', () => {
       actor_type: 'human',
       actor_id: '900003',
     });
-    expect(bc.listBotFriendships).not.toHaveBeenCalled();
     expect(bots.listBotMetadata).toHaveBeenCalledWith(
       { user_id: '900003', page: 1, page_size: 1 },
       { bots: [{ bot_id: 'b1', owner_id: '900003' }] },

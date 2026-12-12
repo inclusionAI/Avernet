@@ -17,6 +17,9 @@ from agentclaw.community.adapters.http.common_config.schemas import (
     ToggleCommonConfigRequest,
     UpdateCommonConfigRequest,
 )
+from agentclaw.community.core.common_config import CommonConfigService
+from agentclaw.community.core.common_config.models import CommonConfigRecord
+from agentclaw.community.core.repository.protocols.config import CommonConfigRepositoryProtocol
 
 
 _USER = AuthenticatedUser(id="owner-1", staffId="owner-1", operatorName="owner-1")
@@ -459,3 +462,52 @@ def test_disable_common_config_returns_business_error_when_protected():
     assert resp.message == "skills_pool layout rollout must use its operator API"
     assert resp.error_code == 40001
     assert resp.data is None
+
+
+def test_generic_routes_protect_allowlist_returned_by_database_collation(monkeypatch):
+    repository = MagicMock(spec=CommonConfigRepositoryProtocol)
+    row = CommonConfigRecord(
+        id=1,
+        business_code="SKILL_INSTALLATION",
+        param_code="Default_Skill_Owner_Allowlist",
+        param_name="rollout",
+        param_value='"private"',
+        business_name=None,
+        ext_info=None,
+        enable="1",
+        env="pre",
+        gmt_create=None,
+        gmt_modified=None,
+    )
+
+    # A case- and accent-insensitive collation can match a key that casefold does not.
+    key = {"business_code": "skill_installation", "param_code": "défault_skill_owner_allowlist"}
+
+    def lookup(*, business_code: str, param_code: str, env: str) -> CommonConfigRecord:
+        assert (business_code, param_code, env) == (key["business_code"], key["param_code"], "pre")
+        return row
+
+    monkeypatch.setattr(repository, "get_by_biz_param", lookup)
+    service = CommonConfigService(repository)
+
+    detail = _run(router.get_common_config(GetCommonConfigRequest(**key), _USER, service))
+    assert (detail.success, detail.error_code, detail.data) == (False, 40401, None)
+
+    value_request = GetCommonConfigValueRequest(**key, default="missing")
+    value = _run(router.get_common_config_value(value_request, _USER, service))
+    assert value.success is True
+    assert value.data == {**key, "value": "missing"}
+
+    write_request = CreateCommonConfigRequest(**key, param_name="rollout", param_value="overwrite")
+    for handler, request in (
+        (router.create_common_config, write_request),
+        (router.upsert_common_config, write_request),
+        (router.delete_common_config, DeleteCommonConfigRequest(**key)),
+    ):
+        response = _run(handler(request, _USER, service))
+        assert (response.success, response.error_code, response.data) == (False, 40001, None)
+        assert "operator API" in response.message
+
+    repository.create_config.assert_not_called()
+    repository.upsert_config.assert_not_called()
+    repository.delete_by_biz_param.assert_not_called()

@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import type { GroupView, ParticipantView, SessionView } from '@/domain/collaboration';
 import { GroupChatEmptyState } from '@/pages/Workspace/components/GroupChatPane/GroupChatEmptyState';
+import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
 import { describe, expect, it, jest } from '@jest/globals';
 import '@testing-library/jest-dom/jest-globals';
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -60,6 +61,24 @@ describe('GroupChatEmptyState', () => {
     // 会话 5 人（4 Bot + 1 human）：展示 3 枚 Bot 头像 + 「+2」计数 chip（头像簇 aria-hidden，按文本断言）。
     expect(screen.getByText('+2')).toBeInTheDocument();
     expect(screen.queryByText('+3')).not.toBeInTheDocument();
+  });
+
+  it('头像使用会话成员的图片，无可用图片的 Bot 使用群列表同款默认头像', () => {
+    const sessionWithAvatars: SessionView = {
+      ...session,
+      participants: [],
+      participantCount: 3,
+      participantSummaries: [
+        { actorId: 'human-1', kind: 'human', name: '拓界', avatarUrl: ' /human.png ' },
+        { actorId: 'driver', kind: 'bot', name: '掌舵', avatarUrl: '/driver.png' },
+        { actorId: 'bot-2', kind: 'bot', name: '雄兵', avatarUrl: '🤖' },
+      ],
+    };
+    render(<GroupChatEmptyState group={group('free_chat')} session={sessionWithAvatars} />);
+
+    expect(screen.getByAltText('掌舵')).toHaveAttribute('src', '/driver.png');
+    expect(screen.getByAltText('雄兵')).toHaveAttribute('src', generateBotAvatar('bot-2'));
+    expect(screen.getByAltText('拓界')).toHaveAttribute('src', '/human.png');
   });
 
   it('Bot 视角不引导发送：主文案述现状，副文案说明按发言模式参与', () => {

@@ -89,6 +89,7 @@ describe("GET /api/runs/:flowId/execution-record", () => {
         embedded_session_key TEXT, started_at INTEGER, completed_at INTEGER, gmt_create INTEGER,
         gmt_modified INTEGER, resolved_prompt TEXT, version INTEGER
       );
+      CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT, retry_state TEXT);
       CREATE TABLE bot_workflow_permissions (
         id INTEGER PRIMARY KEY, bot_id TEXT, bot_owner_id TEXT, workflow_id TEXT, env TEXT,
         can_view INTEGER, can_execute INTEGER, can_edit INTEGER, gmt_create INTEGER, gmt_modified INTEGER
@@ -113,7 +114,7 @@ describe("GET /api/runs/:flowId/execution-record", () => {
 
   beforeEach(() => {
     directory.listBots.mockReset().mockResolvedValue([]);
-    raw.exec("DELETE FROM flow_runs; DELETE FROM node_executions; DELETE FROM bot_workflow_permissions;");
+    raw.exec("DELETE FROM flow_runs; DELETE FROM node_executions; DELETE FROM flow_retry_requests; DELETE FROM bot_workflow_permissions;");
     insert("flow_runs", {
       ...flow, credentials_json: JSON.stringify({ token: secret }), state_json: secret, engine: "private-engine",
       workflow_version: null, workflow_deploy_number: null,
@@ -363,6 +364,25 @@ describe("GET /api/runs/:flowId/execution-record", () => {
     expect(Object.keys(body).sort()).toEqual(["availableInterventions", "nodes", "run"]);
     expect(body.run).toMatchObject({ flow_id: "fixture-flow", status: "succeeded", hasCredentials: true, total_duration_ms: 2000 });
     expect(body.run).not.toHaveProperty("credentials_json");
+    expect(body.nodes.map((row: { id: number }) => row.id)).toEqual([12, 13]);
+  });
+
+  it("uses execution chronology for the failed-node picker without changing the detail envelope", async () => {
+    raw.prepare("UPDATE flow_runs SET status = 'failed' WHERE flow_id = 'fixture-flow'").run();
+    const response = await fetch(`${baseUrl}/api/runs/fixture-flow`);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(Object.keys(body).sort()).toEqual(["availableInterventions", "nodes", "run"]);
+    expect(body.run.status).toBe("failed");
+    expect(body.nodes.map((row: { id: number }) => row.id)).toEqual([13, 11]);
+  });
+
+  it("retains the latest persisted attempt in detail for an audited v2 run", async () => {
+    raw.exec(`UPDATE flow_runs SET status = 'failed' WHERE flow_id = 'fixture-flow';
+      INSERT INTO flow_retry_requests VALUES ('fixture-flow', 'v2_managed', 'failed');`);
+    const response = await fetch(`${baseUrl}/api/runs/fixture-flow`);
+    expect(response.status).toBe(200);
+    const body = await response.json();
     expect(body.nodes.map((row: { id: number }) => row.id)).toEqual([12, 13]);
   });
 });

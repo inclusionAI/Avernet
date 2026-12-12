@@ -11,7 +11,8 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::Extension;
 use axum::http::{Request, StatusCode};
-use bcs_app_dist_gateway::{Clock, DistGateway, DistGatewayConfig};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use bcs_app_dist_gateway::{DistGateway, DistGatewayConfig};
 use bcs_dist_gateway::DistGatewayCore;
 use bcs_dist_gateway_http::{GatewayCaller, GatewayHttpConfig, cursor, router};
 use bcs_dist_model::*;
@@ -30,38 +31,30 @@ use tower::ServiceExt;
 
 struct Groups;
 #[async_trait]
-impl DistGroupDirectoryPort for Groups {
-    async fn resolve(&self, _scope: &TaskScope, group: &GroupId) -> Result<FrozenGroupDefinition, GroupDirectoryError> {
-        Ok(FrozenGroupDefinition {
-            group: group.clone(),
-            workflow: WorkflowRef {
-                definition_id: "wf-research".into(),
+impl DistSessionDirectoryPort for Groups {
+    async fn authorize(&self, _: &TaskScope, _: &SessionTarget) -> Result<(), DirectoryError> {
+        Ok(())
+    }
+
+    async fn resolve(&self, _scope: &TaskScope, target: &SessionTarget) -> Result<FrozenSessionProposal, DirectoryError> {
+        Ok(FrozenSessionProposal {
+            target: target.clone(),
+            mode_envelope: ModeConfigEnvelope {
+                mode: CollaborationMode::StateMachine,
+                mode_version: 1,
+                payload: Payload::Inline(serde_json::json!({})),
                 revision: "7".into(),
                 digest: Digest("sha256:ab12".into()),
             },
-            participants: vec![],
+            authorized_agents: vec![],
             limits: SessionLimits {
                 max_queued_tasks: 16,
-                max_task_steps: 200,
                 task_timeout_millis: 1_800_000,
                 max_inline_bytes: 65_536,
             },
         })
     }
-    async fn load_workflow(
-        &self,
-        _scope: &TaskScope,
-        _reference: &WorkflowRef,
-    ) -> Result<bcs_domain::collaboration::StateMachineDefinition, GroupDirectoryError> {
-        Err(GroupDirectoryError::Unavailable)
-    }
-}
 
-struct TestClock;
-impl Clock for TestClock {
-    fn now(&self) -> TimestampMillis {
-        TimestampMillis(common::NOW)
-    }
 }
 
 fn caller() -> GatewayCaller {
@@ -85,7 +78,7 @@ fn app(p: &Ports) -> Router {
     let mut config = DistGatewayConfig::new(64);
     config.snapshot_cover_retry = Duration::from_millis(10);
     config.snapshot_cover_limit = Duration::from_millis(300);
-    let gateway = DistGateway::new(Arc::new(core), Arc::new(Groups), Arc::new(TestClock), config).unwrap();
+    let gateway = DistGateway::new(Arc::new(core), Arc::new(Groups), config).unwrap();
     app_over(Arc::new(gateway))
 }
 
@@ -195,7 +188,7 @@ fn artifact_event(tid: &str, id: EventId, text: &str) -> OutputEvent {
         id,
         tid: Tid(tid.into()),
         body: OutputBody::Artifact {
-            node: NodeId("n1".into()),
+            source: CorrelationKey("n1".into()),
             artifact_id: ArtifactId("a-1".into()),
             class: OutputClass::Output,
             update: ArtifactUpdate::AppendText { delta: Payload::Inline(json!(text)) },
@@ -272,8 +265,8 @@ async fn neutral_worker_output_reaches_get_task_and_sse_with_matching_ids() {
     task.sid = Sid(tid.rsplit_once('.').unwrap().0.to_owned());
     task.scope = TaskScope { tenant: TenantId("t-ant".into()), principal: PrincipalId("bot:pa-001".into()) };
     task.content.snapshot = Payload::Inline(json!({ "format_version": 1, "units": [
-        { "node": "n1", "artifact_id": "a-1", "class": "output", "content": "Hello" },
-        { "node": "n2", "artifact_id": "a-1", "class": "tool", "content": { "answer": 42 } }
+        { "source": "n1", "artifact_id": "a-1", "class": "output", "content_format": "json", "content": "Hello" },
+        { "source": "n2", "artifact_id": "a-1", "class": "tool", "content_format": "json", "content": { "answer": 42 } }
     ] }));
     p.worker.publish(&task).await;
     let got = json_of(&app, rpc("GetTask", json!({ "id": tid }))).await;
@@ -352,7 +345,7 @@ async fn a_streaming_send_sends_the_task_first_then_events_with_cursor_ids() {
         .iter()
         .map(|frame| {
             let id = frame.id.as_ref().expect("event frames carry an id");
-            assert!(id.starts_with("1."));
+            assert!(id.starts_with("2."));
             let decoded = cursor::decode(id).unwrap();
             assert_eq!(decoded.tid.0, tid);
             decoded.token.value
@@ -389,7 +382,8 @@ async fn last_event_id_resumes_without_a_snapshot_and_a_bad_one_gets_the_task_fi
     assert_eq!(frames[0].data["result"]["statusUpdate"]["status"]["state"], "TASK_STATE_INPUT_REQUIRED");
 
     // No usable id: the stored task first, then the events after its coverage.
-    for header in [None, Some("garbage")] {
+    let retired_id = format!("1.{}", URL_SAFE_NO_PAD.encode(format!("{tid}:2-1")));
+    for header in [None, Some("garbage"), Some(retired_id.as_str())] {
         let headers: Vec<(&str, &str)> = header.map(|h| ("last-event-id", h)).into_iter().collect();
         let request = rpc_with("SubscribeToTask", json!({ "id": tid }), &headers);
         let frames = read_frames(app.clone().oneshot(request).await.unwrap(), 10).await;
@@ -398,6 +392,85 @@ async fn last_event_id_resumes_without_a_snapshot_and_a_bad_one_gets_the_task_fi
         assert_eq!(cursor::decode(frames[0].id.as_ref().unwrap()).unwrap().token.value, "1-1");
         assert!(frames[1].data["result"]["artifactUpdate"].is_object());
     }
+}
+
+#[tokio::test]
+async fn the_task_feed_cursor_round_trips_through_sse_and_resumes_after_the_last_event() {
+    use bcs_dist_store::task_feed::{StoreTaskFeed, TaskFeedStores};
+    use bcs_store_api::stream::{AppendId, StreamId};
+    use std::collections::BTreeMap;
+
+    let p = ports();
+    let layout = common::layout();
+    let feed = Arc::new(StoreTaskFeed::new(
+        TaskFeedStores {
+            documents: p.model.clone(),
+            streams: p.stream.clone(),
+            index: p.model.clone(),
+            blobs: p.blobs.clone(),
+            results: p.results.clone(),
+        },
+        Arc::new(bcs_dist_projection::OutputProjectionService),
+        layout.clone(),
+        Default::default(),
+    ).unwrap());
+    let core = DistGatewayCore::new(
+        Arc::new(bcs_dist_worker::WorkerTaskAdmission::new(
+            p.inbox.clone(), Arc::new(|| TimestampMillis(common::NOW)),
+        )),
+        Arc::new(bcs_dist_worker::WorkerOutputReader::new(
+            feed, p.blobs.clone(), Arc::new(bcs_dist_a2a_output::A2aOutputAdapter),
+        )),
+        p.sessions.clone(),
+    );
+    let gateway = DistGateway::new(
+        Arc::new(core), Arc::new(Groups), DistGatewayConfig::new(64).with_session_id_prefix("test-a"),
+    ).unwrap();
+    let app = app_over(Arc::new(gateway));
+
+    let sent = json_of(&app, send("msg-1", "hello", None, None, true)).await;
+    let tid = sent["result"]["task"]["id"].as_str().unwrap();
+    let sid = Sid(sent["result"]["task"]["contextId"].as_str().unwrap().into());
+    let stream = layout.ev(&sid).unwrap();
+    let append = async |event: OutputEvent| {
+        let id = StreamId { major: event.id.commit.0, minor: event.id.index.get().into() };
+        let effect = EffectId { sid: sid.clone(), commit: event.id.commit, index: event.id.index };
+        let fields = BTreeMap::from([
+            ("event".into(), serde_json::to_vec(&event).unwrap()),
+            ("effect".into(), serde_json::to_vec(&effect).unwrap()),
+        ]);
+        p.model.append(&stream, AppendId::Explicit(id), &fields).await.unwrap();
+    };
+
+    let response = app.clone().oneshot(rpc(
+        "SendStreamingMessage", json!({ "message": user_message("msg-1", "hello", None, None) }),
+    )).await.unwrap();
+    append(artifact_event(tid, eid(1, 1), "first")).await;
+    let frames = read_frames(response, 2).await;
+    assert!(frames[0].data["result"]["task"].is_object());
+    assert!(frames[0].id.as_deref().is_some_and(|id| id.starts_with("2.")), "snapshot has a cursor");
+    assert!(frames[1].data["result"]["artifactUpdate"].is_object());
+    let last = frames[1].id.as_deref().expect("artifact has a cursor");
+    let decoded = cursor::decode(last).unwrap();
+    assert_eq!(decoded.sid, sid);
+    assert_eq!(decoded.tid.0, tid);
+    assert_eq!(decoded.token.backend.0, "bcs-task-feed-v1");
+    let token: Value = serde_json::from_str(&decoded.token.value).unwrap();
+    assert_eq!(token["after"], serde_json::to_value(eid(1, 1)).unwrap());
+
+    append(artifact_event(tid, eid(2, 1), "second")).await;
+    append(status_event(tid, eid(3, 1), TaskStatus::InputRequired)).await;
+    let request = rpc_with("SubscribeToTask", json!({ "id": tid }), &[("last-event-id", last)]);
+    let frames = read_frames(app.clone().oneshot(request).await.unwrap(), 3).await;
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0].data["result"]["artifactUpdate"]["artifact"]["parts"], json!([{ "text": "second" }]));
+    assert_eq!(frames[1].data["result"]["statusUpdate"]["status"]["state"], "TASK_STATE_INPUT_REQUIRED");
+
+    let other = json_of(&app, send("msg-2", "another task", None, None, true)).await;
+    let tid = &other["result"]["task"]["id"];
+    let request = rpc_with("SubscribeToTask", json!({ "id": tid }), &[("last-event-id", last)]);
+    let frames = read_frames(app.oneshot(request).await.unwrap(), 1).await;
+    assert_eq!(&frames[0].data["result"]["task"]["id"], tid);
 }
 
 #[tokio::test]
@@ -516,10 +589,38 @@ async fn protocol_errors_are_reported_as_json_rpc_errors() {
 
     // Without a resolved caller the request is refused.
     let core = gateway_core(&p);
-    let gateway = DistGateway::new(Arc::new(core), Arc::new(Groups), Arc::new(TestClock), DistGatewayConfig::new(64)).unwrap();
+    let gateway = DistGateway::new(Arc::new(core), Arc::new(Groups), DistGatewayConfig::new(64)).unwrap();
     let bare = router(Arc::new(gateway), GatewayHttpConfig::new("https://gw.example"));
-    let response = bare.oneshot(rpc("GetTask", json!({ "id": "x" }))).await.unwrap();
+    let response = bare.oneshot(rpc("GetTask", json!({ "id": 7 }))).await.unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn methods_accept_only_their_named_a2a_arguments_and_keep_the_rpc_id() {
+    let app = app_over(Arc::new(Failing(GatewayError::NotFound)));
+    for (method, params) in [
+        ("SendMessage", json!({ "id": "s0001.abc.def" })),
+        ("SendStreamingMessage", json!({ "message": false })),
+        ("GetTask", json!(["s0001.abc.def"])),
+        ("SubscribeToTask", json!({ "id": 7 })),
+        ("CancelTask", Value::Null),
+        ("ListTasks", json!({ "pageSize": "five" })),
+    ] {
+        let response = json_of(&app, rpc(method, params)).await;
+        assert_eq!(response["id"], "r1");
+        assert_eq!(error_code(&response), -32602, "{method}");
+    }
+    let raw = |json| Request::post("/a2a/grp-research-01")
+        .header("content-type", "application/json")
+        .body(Body::from(json)).unwrap();
+    let missing = json_of(&app, raw(r#"{"id":17,"jsonrpc":"2.0","method":"GetTask"}"#)).await;
+    assert_eq!(missing["id"], 17);
+    assert_eq!(error_code(&missing), -32602);
+
+    // JSON field order does not affect dispatch. Valid params reach the service.
+    let ordered = json_of(&app, raw(r#"{"params":{"id":"s0001.abc.def"},"method":"GetTask","id":17,"jsonrpc":"2.0"}"#)).await;
+    assert_eq!(ordered["id"], 17);
+    assert_eq!(error_code(&ordered), -32001);
 }
 
 /// A Gateway whose every use case fails with one error.
@@ -529,7 +630,7 @@ impl DistGatewayService for Failing {
     async fn submit(&self, _: &GatewayCaller, _: SubmitInput) -> Result<AdmissionReceipt, GatewayError> {
         Err(self.0.clone())
     }
-    async fn get_task(&self, _: &GatewayCaller, _: &GroupId, _: &Tid) -> Result<TaskView, GatewayError> {
+    async fn get_task(&self, _: &GatewayCaller, _: &SessionTarget, _: &Tid) -> Result<TaskView, GatewayError> {
         Err(self.0.clone())
     }
     async fn subscribe(&self, _: &GatewayCaller, _: SubscribeTask) -> Result<TaskSubscription, GatewayError> {
@@ -585,20 +686,60 @@ fn a_cursor_round_trips_and_other_formats_are_rejected() {
         },
     };
     let id = cursor::encode(&at).unwrap();
-    // The example of the decisions page: base64url of "s0042.7f3a9c.b21e:12-1".
-    assert_eq!(id, "1.czAwNDIuN2YzYTljLmIyMWU6MTItMQ");
+    assert!(id.starts_with("2."));
     assert_eq!(cursor::decode(&id), Some(at.clone()));
 
-    for bad in ["", "12-1", "2.czAwNDIuN2YzYTljLmIyMWU6MTItMQ", "1.!!!", "1.czAwNDI"] {
+    for bad in [
+        "",
+        "12-1",
+        "1.czAwNDIuN2YzYTljLmIyMWU6MTItMQ",
+        "2.czAwNDIuN2YzYTljLmIyMWU6MTItMQ",
+        "2.!!!",
+    ] {
         assert_eq!(cursor::decode(bad), None, "{bad}");
     }
-    // Another backend or generation has no format-1 id.
     let mut other = at.clone();
     other.token.backend = BackendId("other".into());
-    assert_eq!(cursor::encode(&other), None);
-    let mut rebuilt = at;
+    other.token.value = "opaque\nUTF-8: 你好".into();
+    let mut rebuilt = at.clone();
     rebuilt.token.generation = LogGeneration("2".into());
-    assert_eq!(cursor::encode(&rebuilt), None);
+    let mut opaque = at;
+    opaque.token.value = "opaque offset".into();
+    for cursor in [other, rebuilt, opaque] {
+        let wire = cursor::encode(&cursor).unwrap();
+        assert!(wire.starts_with("2."));
+        assert_eq!(cursor::decode(&wire), Some(cursor));
+    }
+}
+
+#[test]
+fn version_two_requires_well_formed_fields_and_a_bounded_task_binding() {
+    let encode_wire = |json: &str| format!("2.{}", URL_SAFE_NO_PAD.encode(json));
+    let valid = r#"{"tid":"s0001.test-a_a.b","backend":"provider","generation":"gen-1","value":"p"}"#;
+    let wire = encode_wire(valid);
+    let original = cursor::decode(&wire).unwrap();
+    assert_eq!(original.sid.0, "s0001.test-a_a");
+    assert_eq!(cursor::encode(&original).as_deref(), Some(wire.as_str()));
+    for invalid in [
+        valid.replace("s0001.test-a_a.b", "s0001..b"),
+        valid.replace("s0001.test-a_a.b", "s0001.test-a_a.b.c"),
+        valid.replace("provider", ""),
+        valid.replace("gen-1", ""),
+        valid.replace(r#""value":"p""#, r#""value":1"#),
+        valid.replace(r#""value":"p""#, r#""value":"p","value":"another""#),
+        valid.replace(r#""value":"p""#, r#""value":"p","extra":false"#),
+        valid.replace(r#","value":"p""#, ""),
+        valid.replace(r#""p""#, &format!(r#""{}""#, "z".repeat(1024))),
+    ] {
+        assert!(cursor::decode(&encode_wire(&invalid)).is_none(), "{invalid}");
+    }
+
+    let mut wrong_session = original.clone();
+    wrong_session.sid = Sid("s0001.other".into());
+    assert!(cursor::encode(&wrong_session).is_none());
+    let mut oversized = original;
+    oversized.token.value = "z".repeat(1024);
+    assert!(cursor::encode(&oversized).is_none());
 }
 
 #[tokio::test]
@@ -718,4 +859,23 @@ async fn a_question_that_arrives_in_a_resent_snapshot_ends_the_stream() {
     let frames = parse_frames(&text);
     assert_eq!(frames.len(), 2, "{frames:?}");
     assert_eq!(frames[1].data["result"]["task"]["status"]["state"], "TASK_STATE_INPUT_REQUIRED");
+}
+
+#[tokio::test]
+async fn direct_agent_and_group_with_the_same_name_have_separate_routes_and_sessions() {
+    let p = ports();
+    let app = app(&p);
+    let direct_url = "/a2a/agents/grp-research-01";
+    let card = Request::get(format!("{direct_url}/.well-known/agent-card.json")).body(Body::empty()).unwrap();
+    assert_eq!(json_of(&app, card).await["supportedInterfaces"][0]["url"],
+        format!("https://gw.example{direct_url}"));
+    let group = json_of(&app, send("first", "hello", None, None, true)).await;
+    let mut direct = send("first", "hello", None, None, true);
+    *direct.uri_mut() = direct_url.parse().unwrap();
+    let direct = json_of(&app, direct).await;
+    let direct_task = &direct["result"]["task"];
+    assert!(direct_task["id"].is_string(), "{direct}");
+    assert_ne!(direct_task["contextId"], group["result"]["task"]["contextId"]);
+    let read_via_group = rpc("GetTask", json!({ "id": direct_task["id"] }));
+    assert_eq!(error_code(&json_of(&app, read_via_group).await), -32001);
 }

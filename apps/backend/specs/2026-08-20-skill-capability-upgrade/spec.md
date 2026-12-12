@@ -474,7 +474,7 @@ Repo 唯一内容源是 `security_release/aiworkbench` master。用户不能通�
 | GET | `/openapi/v1/bots/skills/repository/{skill_id}` | path | Repo 资产详情；Phase 2 additive 支持 Consumable Space Skill |
 | POST | `/openapi/v1/bots/skills/repository/sync` | 无 Bot/Entity/Engine/Git URL | 同步 aiworkbench master |
 
-Sync 同步执行、环境级互斥；并发返回 `409 SYNC_IN_PROGRESS`。一次完成 fetch、extract、DB scan、cache refresh，不提供新的 `sync-status` 或异步 Operation。
+Sync 在环境级锁内执行 fetch、extract、DB scan、cache refresh 和已配置的共享仓库发布。并发返回 `409 SYNC_IN_PROGRESS`，扫描或发布失败返回 `502`。成功结果中的 `data.synced` 表示同步完成。Git 源缺失但仍被引用的 Skill 保留记录和已有发布包，并继续同步其他路径。成功响应在存在保留项时带 `data.blocked` 数量，省略时表示没有保留项。旧入口 `/api/skills/market/sync` 通过 `data.synced`、`data.status` 和 `data.db_sync` 返回实际业务结果。
 
 | 旧入口 | Canonical 行为 |
 | --- | --- |

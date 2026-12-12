@@ -58,7 +58,7 @@ def _make_lifecycle_with_wedged_throttle():
     )
     scan_calls = [0]
 
-    async def _fake_scan_all() -> None:
+    async def _fake_scan_all(_stop_checks) -> None:
         scan_calls[0] += 1
 
     lc._scan_all_bots = _fake_scan_all  # type: ignore[assignment]

@@ -88,6 +88,30 @@ it.each([
   expect(props.onClose).not.toHaveBeenCalled();
 });
 
+it('管理面板切换到非群成员时关闭分享气泡，置灰按钮并提供悬停提示', async () => {
+  const user = userEvent.setup();
+  const props = panelProps();
+  const { rerender } = render(<GroupManagePanel {...props} />);
+
+  await user.click(screen.getByRole('button', { name: /分享协作群/ }));
+  expect(screen.getByRole('button', { name: '生成链接' })).toBeVisible();
+
+  const visitor: IdentityView = { id: 'other', kind: 'bot', displayName: '访客', online: true };
+  rerender(<GroupManagePanel {...props} activeIdentity={visitor} />);
+  expect(screen.queryByRole('button', { name: '生成链接' })).not.toBeInTheDocument();
+  const shareButton = screen.getByRole('button', { name: /分享协作群/ });
+  expect(shareButton).toBeDisabled();
+  await user.hover(shareButton.parentElement!);
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('当前角色不是协作群成员');
+  fireEvent.click(shareButton);
+  expect(screen.queryByRole('button', { name: '生成链接' })).not.toBeInTheDocument();
+  expect(props.onShare).not.toHaveBeenCalled();
+
+  rerender(<GroupManagePanel {...props} />);
+  expect(screen.getByRole('button', { name: /分享协作群/ })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: '生成链接' })).not.toBeInTheDocument();
+});
+
 it('基础信息卡渲染「@Human 通知来源」标签与三个选项，当前值受控自群详情', async () => {
   const user = userEvent.setup();
   render(

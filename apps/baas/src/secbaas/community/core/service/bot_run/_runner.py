@@ -60,6 +60,7 @@ from ._bot_run_utils import (
 from ._bot_service_selector import BotServiceSelector
 from ._engine_adapter_registry import BotEngineAdapterRegistry
 from ._internal_protocols import BotService, MessageDispatcher
+from ._run_outcome import record_deliver_failure
 
 if TYPE_CHECKING:
     from secbaas.community.api.config_manage import SystemConfigManageService
@@ -153,13 +154,15 @@ class BotRunner:
         metadata: dict[str, Any],
         message_id: str,
         attachments: list[Any] | None = None,
-    ) -> tuple[str, str]:
+    ) -> tuple[str, str | None]:
         """异步注入消息（不触发推理）
 
         DB-First：先入 DB，再创建 session，最后委托 dispatcher 异步注入。
 
         Returns:
-            Tuple of (message_id, session_id)
+            Tuple of (message_id, session_id | None)。幂等命中既有 run 但该
+            记录无可用 session（例如创建 session 前已失败）时返回 None，
+            不伪造空 session 的成功应答；由调用方按"未建立会话"处理。
         """
         metadata = normalize_caller_identity_metadata(metadata)
 
@@ -176,12 +179,18 @@ class BotRunner:
         existing_run = self._check_idempotency(run_id=message_id)
         if existing_run is not None:
             actual_session_id = extract_session_id_from_record(existing_run)
-            if actual_session_id is None:
-                actual_session_id = ""
-                logger.warning(
-                    "[runner.inject_message] actual session id is None, return empty"
-                )
-            return message_id, actual_session_id
+            if isinstance(actual_session_id, str) and actual_session_id.strip():
+                return message_id, actual_session_id
+            # The stored run carries no usable session (for example it failed
+            # before one was created). Report the miss instead of fabricating
+            # an empty-session success; callers treat None as "no session".
+            logger.warning(
+                "[runner.inject_message] existing run has no usable session: "
+                "run_id=%s status=%s",
+                message_id,
+                getattr(existing_run, "status", None),
+            )
+            return message_id, None
 
         # 2. DB-first: 入库（统一 caller token 剥离，原 metadata 只留内存链路）
         self._insert_run(
@@ -290,14 +299,16 @@ class BotRunner:
         message_id: str | None = None,
         callback: Any = None,
         attachments: list[Any] | None = None,
-    ) -> tuple[str, str]:
+    ) -> tuple[str, str | None]:
         """异步投递消息
 
         DB-First 流程：先入 DB（PENDING），再创建 session，
         最后委托 dispatcher 异步发送。
 
         Returns:
-            Tuple of (message_id, session_id)
+            Tuple of (message_id, session_id | None)。幂等命中既有 run 但该
+            记录无可用 session（例如创建 session 前已失败）时返回 None，
+            不伪造空 session 的成功应答；由调用方按"未建立会话"处理。
         """
         metadata = normalize_caller_identity_metadata(metadata)
 
@@ -322,12 +333,18 @@ class BotRunner:
         existing_run = self._check_idempotency(run_id=message_id)
         if existing_run is not None:
             actual_session_id = extract_session_id_from_record(existing_run)
-            if actual_session_id is None:
-                actual_session_id = ""
-                logger.warning(
-                    "[runner.deliver_message] actual session id is None, return  empty"
-                )
-            return message_id, actual_session_id
+            if isinstance(actual_session_id, str) and actual_session_id.strip():
+                return message_id, actual_session_id
+            # The stored run carries no usable session (for example it failed
+            # before one was created). Report the miss instead of fabricating
+            # an empty-session success; routers map None to a business error.
+            logger.warning(
+                "[runner.deliver_message] existing run has no usable session: "
+                "run_id=%s status=%s",
+                message_id,
+                getattr(existing_run, "status", None),
+            )
+            return message_id, None
 
         # 2. DB-first: 入库（统一 caller token 剥离，原 metadata 只留内存链路）
         self._insert_run(
@@ -1273,16 +1290,9 @@ class BotRunner:
         return self._run_repository.get_by_run_id(run_id=run_id)
 
     def _mark_run_failed(self, run_id: str, error: BaseException) -> None:
-        """将 run 记录标记为 FAILED 并写入错误信息，便于排查。
-
-        用于 DB-first 流程中「入库之后、dispatch 之前」抛出的异常，避免记录
-        一直停留在 PENDING。update_error 幂等（已终态时 no-op）。
-        """
-        error_msg = f"{type(error).__name__}: {error}"
         try:
-            self._run_repository.update_error(run_id=run_id, error=error_msg)
+            record_deliver_failure(self._run_repository, run_id, error)
         except Exception:
-            # 标记失败本身不能再掩盖原始异常
             logger.exception("[runner] failed to mark run as FAILED: run_id=%s", run_id)
 
     def _insert_run(

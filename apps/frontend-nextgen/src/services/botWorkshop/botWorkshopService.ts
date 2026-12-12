@@ -1,6 +1,5 @@
 import { getCapabilities } from '@/capabilities';
 import type { LocalBotAuthorizationRequest } from '@/domain/botWorkshop';
-import { restartPublishStageOf } from '@/domain/botWorkshop';
 import {
   copyBot,
   createBot,
@@ -22,11 +21,11 @@ import type { BotCopyRetryResult } from '@/services/backendApi/bots/botControlle
 import { BackendRequestError } from '@/services/backendApi/httpClient';
 import type { BackendUnknownRecord } from '@/services/backendApi/types';
 import { isSameHumanIdentity } from '@/domain/userIdentity';
+import { BOT_NAME_MAX_LEN } from '@/utils/botName';
 import { runAfterCreateActions } from './agentCodingAfterCreateService';
 import { agentCodingTemplateService, type AgentCodingTemplate } from './agentCodingTemplateService';
 import { botAvatarService } from './botAvatarService';
 import { personalCreateSpace, toBotCreateRequest, validateBotCreate } from './botCreatePolicy';
-import { botEditorService } from './botEditorService';
 import { mapBotDto, mapBotList } from './botMapper';
 import type { BotRestartResponse } from './botRestartTracking';
 import { localBotService } from './localBotService';
@@ -280,7 +279,7 @@ export const botWorkshopService = {
     const name = input.name.trim();
     if (!name) throw new Error('请输入 Bot 名称');
     if (name.includes('@')) throw new Error('Bot 名称不能包含 @');
-    if (name.length > 40) throw new Error('Bot 名称不能超过 40 个字符');
+    if (name.length > BOT_NAME_MAX_LEN) throw new Error(`Bot 名称不能超过 ${BOT_NAME_MAX_LEN} 个字符`);
     const description = input.description.trim();
     // 后端 extra="forbid":excludes 必须进 request_detail,avatar_url 不进 body。
     const request_detail = input.excludes.length ? { excludes: input.excludes } : undefined;
@@ -375,16 +374,8 @@ export const botWorkshopService = {
   async refetchEngine(id: string) {
     await refetchBotEngine(id);
   },
-  /**
-   * 重启发布的服务 runtime（`POST /bots/{id}/lifecycle/restart`，复用 botEditorService 既有封装）。
-   * 动作名即路由键：`restart_publish` 只在服务预发/上线卡由后端授权，stage 推导收敛在
-   * `restartPublishStageOf`（domain 单一事实源，确认弹窗文案同源消费）。
-   */
-  async restartPublish(bot: BotDomain) {
-    const stage = restartPublishStageOf(bot.lifecycle);
-    if (!stage) throw new Error('当前发布状态不支持重启发布');
-    await botEditorService.restartLifecycle(bot.id, stage, bot.ownerId);
-  },
+  // restart_publish 已从 BotCard 管理动作迁出；发布单 per-record 菜单（useBotPublicationMenu）
+  // 直接调 botEditorService.restartLifecycle，本服务不再封装 restartPublish。
   async enableService(id: string) {
     await upgradeBotToService(id);
   },

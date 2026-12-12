@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parentRelationFixture } from './parent-relation-fixture.js';
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -83,6 +83,43 @@ describe.each([false, true])('ordinary registration with verified parent relatio
     expect(results.every(r => JSON.stringify(r.body.data.parent_relation) === JSON.stringify(f.relation))).toBe(true);
     expect(f.links()).toEqual([expectedLink]);
   });
+});
+
+it.each([false, true])('rejects parent-related registration under an audited owner (fanout: %s)', async fanout => {
+  const f = await fixture(fanout);
+  const transaction = f.db.transaction.bind(f.db);
+  // Ownership wins after request validation, just before registration takes its parent lock.
+  const entering = vi.spyOn(f.db, 'transaction').mockImplementationOnce(write => {
+    f.raw.exec("INSERT INTO flow_retry_requests (request_id,flow_id,status) VALUES ('retry','parent','v2_managed')");
+    return transaction(write);
+  });
+  const parentState = () => f.raw.prepare("SELECT state_json FROM flow_runs WHERE flow_id='parent'").get();
+  const before = parentState();
+
+  expect(await f.post()).toEqual({ status: 409, body: { success: false, error: 'Conflict' } });
+  expect(entering).toHaveBeenCalledOnce();
+  expect(f.child()).toBeUndefined();
+  expect(f.links()).toEqual([]);
+  expect(parentState()).toEqual(before);
+  expect(f.raw.prepare('SELECT status FROM flow_retry_requests').all()).toEqual([{ status: 'v2_managed' }]);
+
+  await f.db.exec("UPDATE flow_retry_requests SET status='v2_rejected' WHERE request_id='retry'");
+  expect((await f.post()).status).toBe(201);
+  const saved = { parent: parentState(), child: f.child() };
+  await f.db.exec("UPDATE flow_retry_requests SET status='v2_managed' WHERE request_id='retry'");
+  expect((await f.post()).status).toBe(409);
+  expect({ parent: parentState(), child: f.child() }).toEqual(saved);
+  expect(f.links()).toEqual([expectedLink]);
+});
+
+it('still binds a fanout dispatch claim on an old schema without the retry mailbox', async () => {
+  const f = await fixture(true);
+  f.raw.exec('DROP TABLE flow_retry_requests');
+  expect((await f.post()).status).toBe(201);
+  expect((await f.post()).status).toBe(200);
+  expect(f.links()).toEqual([expectedLink]);
+  const parent = await f.repo.findFullByFlowId('parent');
+  expect(JSON.parse(parent!.state_json!).subworkflowFanouts.call.children[0].nativeFlowId).toBe('native-child');
 });
 
 it('accepts composite fanout item IDs and keeps percent escapes distinct', async () => {

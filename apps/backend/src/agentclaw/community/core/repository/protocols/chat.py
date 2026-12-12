@@ -183,6 +183,11 @@ class ExpertChatInstanceRepository(Protocol):
         ...
 
     @abstractmethod
+    def list_runtime_instances(self, *, bot_id: str, owner_id: str) -> list[dict[str, Any]]:
+        """Read active and starting Caller runtimes for this Bot in the current environment."""
+        ...
+
+    @abstractmethod
     def upsert_instance(
         self,
         user_id: str,
@@ -229,7 +234,7 @@ class ExpertChatInstanceRepository(Protocol):
 
     @abstractmethod
     def list_caller_token_refresh_candidates(
-        self, *, expires_before: datetime, after_id: int = 0, limit: int = 100,
+        self, *, expires_before: datetime, after_id: int = 0, limit: int = 50,
     ) -> list[dict[str, Any]]:
         """Page current-environment serving instances with unknown/due expiry.
 

@@ -82,6 +82,27 @@ export function allowsRuntimeMetadataFromStoredState(stateJson: string | null): 
   }
 }
 
+const childRecoveryMarkers = ["subworkflowMeta", "fanoutOrigin", "subworkflowFanouts", "_fanoutIdentity", "_fanoutRevision"];
+
+/** Recovery diagnostics are only for standalone runs, including on legacy mounts. */
+export function allowsRetrySourceFromStoredState(run: {
+  parent_flow_id?: unknown; root_flow_id?: unknown; state_json: string | null; params_json?: unknown;
+}): boolean {
+  if (run.parent_flow_id != null || run.root_flow_id != null) return false;
+  try {
+    const hasMarkers = (value: unknown) => {
+      const state = object(typeof value === "string" ? JSON.parse(value) : value);
+      return childRecoveryMarkers.some(key => Object.hasOwn(state, key));
+    };
+    if (run.state_json && hasMarkers(run.state_json)) return false;
+    if (run.params_json == null) return true;
+    const params = object(typeof run.params_json === "string" ? JSON.parse(run.params_json) : run.params_json);
+    return !Object.hasOwn(params, "_clawmind_state") || !hasMarkers(params._clawmind_state);
+  } catch {
+    return false;
+  }
+}
+
 export function readRunRuntimeMetadata(credentialsJson: unknown): RunRuntimeMetadata {
   let parsed: unknown;
   if (typeof credentialsJson === "string" && credentialsJson !== "") {

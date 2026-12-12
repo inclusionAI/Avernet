@@ -10,6 +10,7 @@ import type { HumanIdentityStatus } from '@/hooks/useHumanIdentity';
 import { collaborationSquareBotService, collaborationSquareGroupService } from '@/services/collaborationSquare';
 import { useCollaborationSquareStore } from '@/stores/collaborationSquareStore';
 import { getCollaborationSquareErrorMessage } from '@/utils/collaborationSquare';
+import { markRequestReady } from '@/tracking/perf';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCollaborationSquarePagination } from './useCollaborationSquarePagination';
 
@@ -78,12 +79,14 @@ export function useCollaborationSquareList({
         setSearchResultMode('empty_query');
         setLoading(false);
         setError(null);
+        markRequestReady('square/bot-list'); // 空智能词即成功空态：page_ready 也须回执
         return;
       }
       if (resource === 'bot' && !humanBotContext) {
         applyHasMore(false);
         setLoading(humanIdentityStatus === 'loading');
         setError(humanIdentityStatus === 'loading' ? null : '当前工作身份不可用，请刷新后重试');
+        if (humanIdentityStatus !== 'loading') markRequestReady('square/bot-list'); // 不可恢复终态也回执
         return;
       }
       setLoading(true);
@@ -140,7 +143,10 @@ export function useCollaborationSquareList({
           setError(getCollaborationSquareErrorMessage(error));
         }
       } finally {
-        if (requestId === latestListRequest.current) setLoading(false);
+        if (requestId === latestListRequest.current) {
+          setLoading(false);
+          markRequestReady('square/bot-list'); // 成败均回执：可观测的请求终态而非永远 pending
+        }
       }
     },
     [gateSmartEmpty, humanBotContext, humanIdentityStatus, resource, setBots, setError, setGroups, setLoading, viewerFields],

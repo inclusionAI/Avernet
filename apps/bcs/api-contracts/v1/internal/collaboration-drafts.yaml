@@ -47,6 +47,7 @@ ValidatePath:
               properties:
                 code: {type: integer, const: 20000}
                 message: {type: string}
+                traceId: {$ref: '../shared.yaml#/TraceId'}
                 request_id: {$ref: '../shared.yaml#/RequestId'}
                 data:
                   $ref: '../../collaboration-drafts/v1.yaml#/paths/~1collaboration~1drafts~1{draftId}~1revisions~1{revision}~1validate/post/responses/200/content/application~1json/schema'
@@ -61,6 +62,7 @@ RevisionEnvelope:
   properties:
     code: {type: integer, const: 20000}
     message: {type: string}
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id: {$ref: '../shared.yaml#/RequestId'}
     data: {$ref: '../../collaboration-drafts/v1.yaml#/components/schemas/StoredRevision'}
 

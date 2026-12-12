@@ -11,6 +11,8 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bcs-edge-log-context = { workspace = true }
+bcs-api-http.workspace = true
 bcs-tracing-api.workspace = true
 bcs-network-tracing.workspace = true
 bcs-domain      = { workspace = true }
@@ -55,6 +57,7 @@ reqwest         = { workspace = true }
 bcs-test-support = { workspace = true }
 
 [dev-dependencies]
+bcs-cache-local = { workspace = true }
 bcs-network-tracing = { workspace = true, features = ["blocking", "reqwest13"] }
 bcs-provider-http = { workspace = true }
 bcs-collaboration-draft = { workspace = true }
@@ -73,7 +76,7 @@ bcs-config = { workspace = true }
 bcs-bot = { workspace = true }
 bcs-bot-store = { workspace = true }
 bcs-cli = { workspace = true }
-bcs-friend = { workspace = true }
+bcs-edge-permission-store = { workspace = true }
 bcs-group-store = { workspace = true }
 bcs-session = { workspace = true }
 bcs-session-store = { workspace = true }

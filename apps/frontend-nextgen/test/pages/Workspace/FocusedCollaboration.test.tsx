@@ -45,7 +45,7 @@ it('only page reuses the full collaboration area and returns with selection', ()
   mockSearch = '';
   useWorkspaceStore.setState({ selectedGroupId: 'g', selectedSessionId: 'g:s' });
   render(<FocusedCollaborationPage />);
-  expect(screen.getByText('完整协作区域内容')).toBeInTheDocument();
+  expect(screen.getByText('完整协作区域内容').closest('[data-collaboration-workspace]')).not.toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '返回完整协作区' }));
   expect(mockPush).toHaveBeenCalledWith(
     expect.stringContaining('/workspace/collaboration?current=human_test&group=g&session=g%3As'),
@@ -64,7 +64,8 @@ it.each(['group', 'session'])('%s mode passes validated scope and the matching p
   mockPath = `/workspace/collaboration/${mode}`;
   mockSearch = '?current=human_test&group=g&session=g%3As';
   render(<FocusedCollaborationPage />);
-  await screen.findByText('受限协作区域内容');
+  const content = await screen.findByText('受限协作区域内容');
+  expect(content.closest('[data-collaboration-workspace]')).not.toBeNull();
   expect(mockArea).toHaveBeenLastCalledWith(
     expect.objectContaining({
       sessionOnly: mode === 'session',

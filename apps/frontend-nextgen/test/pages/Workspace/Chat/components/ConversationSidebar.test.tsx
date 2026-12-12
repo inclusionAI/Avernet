@@ -484,7 +484,7 @@ describe('ConversationSidebar', () => {
     expect(screen.queryByText('暂无他人发起的会话')).not.toBeInTheDocument();
   });
 
-  it('shows AgentCoding Bots in the managed list and uses the normal session toggle', () => {
+  it('shows the AgentCoding badge instead of the template name and keeps the normal session toggle', () => {
     const sessions = sessionsModel();
     const agentCodingBot: ConversationBotView = {
       bot: {
@@ -514,7 +514,8 @@ describe('ConversationSidebar', () => {
       />,
     );
     expect(screen.getByText('AgentCoding Bot')).toBeInTheDocument();
-    expect(screen.getByText('应用 Bot')).toBeInTheDocument();
+    expect(screen.getByText('AgentCoding')).toBeInTheDocument();
+    expect(screen.queryByText('应用 Bot')).not.toBeInTheDocument();
     expect(screen.queryByText('AgentCoding Bot 请前往')).not.toBeInTheDocument();
     const agentCodingRow = screen.getByRole('button', { name: 'AgentCoding Bot' }).closest('div');
     expect(within(agentCodingRow as HTMLElement).getByRole('button', { name: '新建会话' })).toBeInTheDocument();

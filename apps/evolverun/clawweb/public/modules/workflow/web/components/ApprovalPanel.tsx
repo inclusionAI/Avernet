@@ -1,6 +1,7 @@
 import { useFlowApprovals } from '@avernet/clawweb-shared/web/api/hooks'
-import type { ApprovalCardSummary } from '@avernet/clawweb-shared/web/api/client'
+import type { ApprovalCardWithNotifications } from '../api/approval-notification'
 import { Link } from 'react-router-dom'
+import ApprovalNotificationPeople from './ApprovalNotificationPeople'
 
 const STATUS_CFG: Record<string, { label: string; cls: string; dot: string }> = {
   pending: { label: '待审批', cls: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-400' },
@@ -21,7 +22,7 @@ function formatTime(ts: number | null): string {
   return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-function ApprovalCard({ card, readOnly }: { card: ApprovalCardSummary; readOnly: boolean }) {
+function ApprovalCard({ card, readOnly }: { card: ApprovalCardWithNotifications; readOnly: boolean }) {
   const cfg = STATUS_CFG[card.status] ?? STATUS_CFG.pending
   const approverNames = card.approverNames.length > 0 ? card.approverNames : card.approverIds
 
@@ -73,6 +74,11 @@ function ApprovalCard({ card, readOnly }: { card: ApprovalCardSummary; readOnly:
               )
             })}
           </div>
+        </div>
+
+        <div className="flex items-baseline gap-2">
+          <span className="shrink-0 text-xs text-muted-foreground">通知人:</span>
+          <ApprovalNotificationPeople notificationIds={card.notificationIds} notificationNames={card.notificationNames} />
         </div>
 
         {/* Footer */}

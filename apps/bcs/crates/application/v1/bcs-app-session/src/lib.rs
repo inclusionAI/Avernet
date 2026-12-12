@@ -11,6 +11,7 @@
 
 mod connection;
 mod delivery_admission;
+mod launch_errors;
 mod file;
 mod group_context_access;
 mod authorization;
@@ -47,13 +48,13 @@ use bcs_service_api::application::v1::{
 };
 use bcs_service_api::core::SessionAuthorizationCoreService;
 use bcs_service_api::port::bot_authority::BotAuthorityPort;
-use bcs_service_api::port::repo::SessionRepoPort;
+use bcs_service_api::port::repo::{EdgeGrantRepoPort, SessionRepoPort};
 use bcs_service_api::port::{NoopParticipantViewBindingPort, ParticipantViewBindingPort};
 use bcs_service_api::types::bot_profile::BotAvatarMap;
 use bcs_service_api::types::{HumanMessageView, MessageViewScope};
 use bcs_service_api::{
     ActorKind, ActorStatus, BotRegistryCoreService, CallerContext, CollaborationRuntimeError,
-    CollaborationRuntimeService, CreateSessionLaunch, FriendCoreService, Group as DomainGroup,
+    CollaborationRuntimeService, CreateSessionLaunch, Group as DomainGroup,
     GroupCoreService, GroupMessage, GroupMessageHistoryService, GroupStrategy, GroupUseCaseError,
     HumanActor, MessageHistoryOptions, Participant, ParticipantMode, ParticipantRole,
     RegisteredBot, RequestedSessionRole, ServiceError, Session,
@@ -63,6 +64,7 @@ use bcs_service_api::{
     SystemMessageEvent, backfill_participant_names,
 };
 
+use launch_errors::{map_launch_error, map_runtime_error};
 use projections::{
     map_status_to_domain, project_participant, project_status, project_summary,
 };
@@ -77,7 +79,12 @@ pub struct SessionServiceImpl {
     sessions: Arc<dyn SessionManagementService>,
     groups: Arc<dyn GroupCoreService>,
     registry: Arc<dyn BotRegistryCoreService>,
-    friends: Arc<dyn FriendCoreService>,
+    /// The ONLY friendship predicate for add-participant sponsorship: a
+    /// live active-default-profile edge in `env`, read fallibly.
+    edge_grants: Arc<dyn EdgeGrantRepoPort>,
+    /// The environment the grants above are scoped to, fixed at
+    /// construction by the composition root.
+    env: String,
     session_repo: Arc<dyn SessionRepoPort>,
     history: Arc<dyn GroupMessageHistoryService>,
     collaboration_runtime: Arc<dyn CollaborationRuntimeService>,
@@ -102,7 +109,8 @@ impl SessionServiceImpl {
         sessions: Arc<dyn SessionManagementService>,
         groups: Arc<dyn GroupCoreService>,
         registry: Arc<dyn BotRegistryCoreService>,
-        friends: Arc<dyn FriendCoreService>,
+        edge_grants: Arc<dyn EdgeGrantRepoPort>,
+        env: String,
         session_repo: Arc<dyn SessionRepoPort>,
         history: Arc<dyn GroupMessageHistoryService>,
         collaboration_runtime: Arc<dyn CollaborationRuntimeService>,
@@ -113,7 +121,8 @@ impl SessionServiceImpl {
             sessions,
             groups,
             registry,
-            friends,
+            edge_grants,
+            env,
             session_repo,
             history,
             collaboration_runtime,
@@ -908,8 +917,6 @@ fn merge_participant_state_machine_snapshot(
     )
 }
 
-// ── error mappers ─────────────────────────────────────────────────────
-
 fn saturating_usize(value: u64) -> usize {
     usize::try_from(value).unwrap_or(usize::MAX)
 }
@@ -925,29 +932,6 @@ fn map_session_error(error: SessionUseCaseError) -> ApplicationError {
         }
         SessionUseCaseError::Conflict(message) => ApplicationError::conflict("conflict", message),
         SessionUseCaseError::Internal(service_error) => map_service_error(service_error),
-    }
-}
-
-fn map_launch_error(error: SessionLaunchError) -> ApplicationError {
-    match error {
-        SessionLaunchError::GroupNotFound(group_id) => ApplicationError::not_found(
-            "group_not_found",
-            format!("Group '{group_id}' was not found"),
-        ),
-        SessionLaunchError::SessionNotFound(session_id) => ApplicationError::not_found(
-            "session_not_found",
-            format!("Session '{session_id}' was not found"),
-        ),
-        SessionLaunchError::Forbidden(message) => ApplicationError::forbidden(message),
-        SessionLaunchError::InvalidRole(message) => {
-            ApplicationError::invalid("invalid_participant", message)
-        }
-        SessionLaunchError::InvalidRequest(message) => {
-            ApplicationError::invalid("invalid_request", message)
-        }
-        SessionLaunchError::Conflict(message) => ApplicationError::conflict("conflict", message),
-        SessionLaunchError::Runtime(error) => map_runtime_error(error),
-        SessionLaunchError::Internal(error) => map_service_error(error),
     }
 }
 
@@ -986,22 +970,6 @@ fn map_service_error(error: ServiceError) -> ApplicationError {
         ServiceError::SessionInvalidParams(message)
         | ServiceError::InvalidOperation { message, .. } => {
             ApplicationError::invalid("invalid_request", message)
-        }
-        other => ApplicationError::internal(other.to_string()),
-    }
-}
-
-fn map_runtime_error(error: CollaborationRuntimeError) -> ApplicationError {
-    match error {
-        CollaborationRuntimeError::Unauthenticated => ApplicationError::Unauthenticated,
-        CollaborationRuntimeError::Forbidden(message) => ApplicationError::forbidden(message),
-        CollaborationRuntimeError::InvalidDefinition(message)
-        | CollaborationRuntimeError::InvalidParticipantBinding(message)
-        | CollaborationRuntimeError::InvalidRequest(message) => {
-            ApplicationError::invalid("invalid_request", message)
-        }
-        CollaborationRuntimeError::Conflict(message) => {
-            ApplicationError::conflict("conflict", message)
         }
         other => ApplicationError::internal(other.to_string()),
     }

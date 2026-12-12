@@ -3,7 +3,6 @@ import type { Issue, PageId, TaskEscortWorkspaceController } from '@/domain/task
 import { getWorkspaceSupport } from '@/domain/taskEscortWorkspace/workspace';
 import { Experiences } from '@/pages/TaskEscort/Experiences';
 import { Issues } from '@/pages/TaskEscort/Issues';
-import { GuardSidebar, pages } from '@/pages/TaskEscort/Navigation';
 import { Runs } from '@/pages/TaskEscort/Runs';
 import { Settings } from '@/pages/TaskEscort/Settings';
 import { Workbench } from '@/pages/TaskEscort/Workbench';
@@ -181,25 +180,10 @@ function Harness({
     settings: Settings,
   };
   const View = views[view];
-  return (
-    <>
-      <GuardSidebar page={view === 'workbench' ? 'issues' : view} navigate={onNavigate} />
-      <View demo={demo} />
-    </>
-  );
+  return <View demo={demo} />;
 }
 
 beforeEach(() => jest.clearAllMocks());
-
-test('exports exactly six reference navigation entries without changing the global menus', () => {
-  expect(pages.map((entry) => entry.id)).toEqual(['dashboard', 'runs', 'issues', 'experiences', 'editor', 'settings']);
-  render(<Harness view="workbench" />);
-  expect(screen.getByRole('navigation', { name: '任务护航导航' })).toBeInTheDocument();
-  expect(within(screen.getByRole('navigation', { name: '任务护航导航' })).getAllByRole('button')).toHaveLength(6);
-  expect(screen.queryByText('研发效能')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '数据大盘' }));
-  expect(onNavigate).toHaveBeenCalledWith('dashboard');
-});
 
 test('issues search combines with state filters and clearing recovers empty results', async () => {
   const user = userEvent.setup();
@@ -237,11 +221,11 @@ test('confirmation requires acknowledgement, changes only the requested lifecycl
   await waitFor(() => expect(opener).toHaveFocus());
 });
 
-test('workbench retains its prototype history while the shared sidebar marks pending count unknown', async () => {
+test('isolated prototype workbench retains its history without adding workspace navigation', async () => {
   const user = userEvent.setup();
   render(<Harness view="workbench" />);
   expect(screen.getAllByTestId('triage-row')).toHaveLength(1);
-  expect(screen.queryByRole('button', { name: '工作台' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('tablist', { name: '任务护航导航' })).not.toBeInTheDocument();
   await user.click(screen.getByRole('tab', { name: /已完成/ }));
   expect(screen.getByTestId('triage-row')).toHaveTextContent('完成记录');
   await user.click(screen.getByRole('button', { name: '查看采集工作流的运行' }));
@@ -368,8 +352,8 @@ test('detail close focuses the view fallback when its filtered opener disappears
   await waitFor(() => expect(screen.getByTestId('issues-view')).toHaveFocus());
 });
 
-test('live sidebar marks unsupported pending counts unknown instead of presenting synthetic zero totals', () => {
+test('live leaf cannot add synthetic workspace navigation or pending totals', () => {
   render(<Harness mode="live" />);
-  expect(screen.queryByRole('button', { name: '工作台' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('tablist', { name: '任务护航导航' })).not.toBeInTheDocument();
   expect(screen.queryByText(/样本工作流|只读观察|模拟护航/)).not.toBeInTheDocument();
 });

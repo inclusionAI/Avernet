@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
@@ -97,10 +98,55 @@ class SearchResult:
 
 
 @dataclass(frozen=True)
+class PeerVisibilityFilter:
+    """Index predicate built only from a trusted caller's resolved peer IDs."""
+
+    common: dict[str, tuple[str, ...]]
+    public: tuple[str, ...]
+    restricted: tuple[str, ...]
+    peer_ids: frozenset[str]
+
+    @property
+    def matches_nothing(self) -> bool:
+        return not self.public and not (self.restricted and self.peer_ids)
+
+    def filters_for(self, source_id: str) -> dict[str, tuple[str, ...]]:
+        visibility = self.public
+        if source_id in self.peer_ids:
+            visibility += self.restricted
+        return {**self.common, "labels.visibility": visibility}
+
+
+@dataclass(frozen=True)
 class RetrievalRequest:
     query: str
     limit: int
     filters: dict[str, tuple[str, ...]]
+    peer_ids: frozenset[str] | None = None
+
+    @cached_property
+    def index_filters(self) -> dict[str, tuple[str, ...]] | PeerVisibilityFilter:
+        if self.peer_ids is None:
+            return self.filters
+        requested = self.filters.get("labels.visibility", ())
+        return PeerVisibilityFilter(
+            {k: v for k, v in self.filters.items() if k != "labels.visibility"},
+            ("public",) if "public" in requested else (),
+            tuple(value for value in ("protected", "private") if value in requested),
+            self.peer_ids,
+        )
+
+    def filters_for(self, source_id: str) -> dict[str, tuple[str, ...]]:
+        constraints = self.index_filters
+        if isinstance(constraints, PeerVisibilityFilter):
+            return constraints.filters_for(source_id)
+        return constraints
+
+    def cache_scope(self):
+        return [
+            {key: sorted(values) for key, values in self.filters.items()},
+            sorted(self.peer_ids) if self.peer_ids is not None else None,
+        ]
 
 
 @dataclass(frozen=True)

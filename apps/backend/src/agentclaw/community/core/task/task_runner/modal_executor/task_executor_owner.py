@@ -5,6 +5,10 @@ from __future__ import annotations
 import logging
 
 from agentclaw.community.core.task.task_dispatch.strategies import GroupFormation
+from agentclaw.community.core.task.task_dispatch.task_settings import (
+    DEFAULT_RELAY_GROUP_VIEWER_USER_IDS, RELAY_GROUP_VIEWER_USER_IDS,
+)
+from agentclaw.community.utils.env_utils import get_current_env
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +49,26 @@ class TaskExecutorOwnerMixin:
         logger.info("[task][task_executor] resolve_graph_owner_user_id task=%s owner=%s", task_id, owner)
         return str(owner) if owner else None
 
+    def _relay_group_viewer_user_ids(self) -> list[str]:
+        default_user_ids = DEFAULT_RELAY_GROUP_VIEWER_USER_IDS.split(",")
+        task_settings = getattr(self, "_task_settings", None)
+        if task_settings is None:
+            return default_user_ids
+        try:
+            raw = task_settings.get_value(
+                setting_type=RELAY_GROUP_VIEWER_USER_IDS, env=get_current_env()
+            )
+        except Exception as exc:  # noqa: BLE001 config read cannot break group creation
+            logger.warning(
+                "[task][task-executor] relay_group_viewer 读取失败 → 默认=%s: %s",
+                DEFAULT_RELAY_GROUP_VIEWER_USER_IDS, exc,
+            )
+            return default_user_ids
+        user_ids = [
+            item.strip() for item in str(raw).split(",") if item.strip()
+        ]
+        return user_ids or default_user_ids
+
     def _resolve_owner_user_id(self, gf: GroupFormation) -> str | None:
         """Explicit Human owner first, then derive from the task graph."""
         explicit = gf.extend_props.get("owner_user_id")
@@ -61,6 +85,19 @@ class TaskExecutorOwnerMixin:
         owner = self._resolve_graph_owner_user_id(task_id)
         if owner is None:
             logger.info(
-                "[task][task_executor] resolve_owner_user_id 无来源(owner_user_id/loop_task_id/task_id 均无或 graph 无 owner)→ 不拉人类观察者"
+                "[task][task_executor] resolve_owner_user_id 无来源(owner_user_id/loop_task_id/task_id 均无或 graph 无 owner)→ 不拉任务提交者"
             )
         return owner
+
+    def _human_observer_user_ids(self, gf: GroupFormation) -> list[str]:
+        owner = self._resolve_owner_user_id(gf)
+        viewer_ids = (
+            self._relay_group_viewer_user_ids()
+            if bool(gf.extend_props.get("relay_execution"))
+            else []
+        )
+        user_ids: list[str] = []
+        for user_id in [owner, *viewer_ids]:
+            if user_id and user_id not in user_ids:
+                user_ids.append(user_id)
+        return user_ids

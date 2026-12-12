@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Query, Request
+from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import JSONResponse
 
 from agentclaw.community.adapters.http.openapi_v1.authorization import PublicAPIRoute
@@ -29,6 +29,10 @@ from agentclaw.community.adapters.http.openapi_v1.contracts import (
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.enums import RuntimeStage
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.params import OwnerIdDep
 from agentclaw.community.adapters.http.openapi_v1.errors_payloads import acli_operation_payload
+from agentclaw.community.adapters.http.openapi_v1.managed_cli_visibility import (
+    MANAGED_CLI_FORBIDDEN,
+    require_bot_cli_visible,
+)
 from agentclaw.community.adapters.http.openapi_v1.principal import UserIdDep
 from agentclaw.community.adapters.http.openapi_v1.responses import (
     accepted,
@@ -80,6 +84,7 @@ AsyncParam = Annotated[
 ]
 _ACCEPTED = {202: {"model": Envelope[AcliCliOperation],
                    "description": "Still running; poll `…/cli-operations/{operation_id}`."}}
+_MARKET_CLI = [Depends(require_bot_cli_visible)]
 
 
 async def _lock_epoch(
@@ -114,7 +119,10 @@ def _stage(stage: RuntimeStage | None) -> str | None:
     return stage.value if stage is not None else None
 
 
-@router.get("", response_model=Envelope[list[BotCliItem]])
+@router.get(
+    "", response_model=Envelope[list[BotCliItem]],
+    dependencies=_MARKET_CLI, responses=MANAGED_CLI_FORBIDDEN,
+)
 @envelope_errors
 async def list_bot_clis(
     bot_id: BotIdPath,
@@ -124,8 +132,7 @@ async def list_bot_clis(
     stage: StageParam = None,
     service: AcliCliServiceProtocol = Injected(AcliCliServiceProtocol),
 ) -> Envelope[list[BotCliItem]]:
-    """The CLIs installed in the runtime, as its container reports them, plus the
-    bot's defaults. `409` when the runtime has no running container."""
+    """List Default and managed desired CLIs with delivery and installation state."""
     entity_id = await resolve_bot_entity(request, bot_id=bot_id, locator=owner_id)
     items = await service.list_bot_clis(
         bot_id=bot_id, entity_id=entity_id, actor_id=user_id, stage=_stage(stage)
@@ -138,6 +145,12 @@ async def list_bot_clis(
                 cli_desc=item.cli_desc,
                 identity_mode=item.identity_mode,
                 default=item.default,
+                desired=item.desired,
+                installed=item.installed,
+                legacy_runtime=item.legacy_runtime,
+                delivery_status=item.delivery_status,
+                last_error=item.last_error,
+                last_operation_id=item.last_operation_id,
             )
             for item in items
         ],
@@ -145,7 +158,10 @@ async def list_bot_clis(
     )
 
 
-@router.post("", response_model=Envelope[AddedBotCli], responses=_ACCEPTED)
+@router.post(
+    "", response_model=Envelope[AddedBotCli],
+    dependencies=_MARKET_CLI, responses={**_ACCEPTED, **MANAGED_CLI_FORBIDDEN},
+)
 @envelope_errors
 async def add_bot_cli(
     bot_id: BotIdPath,
@@ -158,11 +174,7 @@ async def add_bot_cli(
     service: AcliCliServiceProtocol = Injected(AcliCliServiceProtocol),
     locks: CollaboratorLockServiceProtocol = Injected(CollaboratorLockServiceProtocol),
 ) -> Envelope[AddedBotCli] | JSONResponse:
-    """Grant an acli market tool, then install it in the runtime.
-
-    `409` with the operation in progress when another add or remove is running
-    in this runtime.
-    """
+    """Queue a managed draft install. Verify and online run a low-level operation."""
     entity_id = await resolve_bot_entity(request, bot_id=bot_id, locator=owner_id)
     outcome = await service.add(
         bot_id=bot_id,
@@ -183,7 +195,10 @@ async def add_bot_cli(
     )
 
 
-@router.delete("/{cli_code}", response_model=Envelope[Deleted], responses=_ACCEPTED)
+@router.delete(
+    "/{cli_code}", response_model=Envelope[Deleted],
+    dependencies=_MARKET_CLI, responses={**_ACCEPTED, **MANAGED_CLI_FORBIDDEN},
+)
 @envelope_errors
 async def remove_bot_cli(
     bot_id: BotIdPath,
@@ -196,7 +211,7 @@ async def remove_bot_cli(
     service: AcliCliServiceProtocol = Injected(AcliCliServiceProtocol),
     locks: CollaboratorLockServiceProtocol = Injected(CollaboratorLockServiceProtocol),
 ) -> Envelope[Deleted] | JSONResponse:
-    """Uninstall the CLI from the runtime. Its grant is kept. Default CLIs cannot be removed."""
+    """Uninstall a Direct or legacy runtime CLI and keep its Passport grant."""
     entity_id = await resolve_bot_entity(request, bot_id=bot_id, locator=owner_id)
     outcome = await service.remove(
         bot_id=bot_id,
@@ -210,6 +225,31 @@ async def remove_bot_cli(
     if outcome.operation.running:
         return _still_running(outcome.operation, request)
     return deleted(request)
+
+
+@router.post(
+    "/{cli_code}/retry", status_code=202, response_model=Envelope[AcliCliOperation],
+    dependencies=_MARKET_CLI, responses=MANAGED_CLI_FORBIDDEN,
+)
+@envelope_errors
+async def retry_bot_cli(
+    bot_id: BotIdPath,
+    cli_code: CliCodePath,
+    request: Request,
+    user_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    stage: StageParam = None,
+    service: AcliCliServiceProtocol = Injected(AcliCliServiceProtocol),
+    locks: CollaboratorLockServiceProtocol = Injected(CollaboratorLockServiceProtocol),
+) -> Envelope[AcliCliOperation]:
+    """Requeue a failed or cancelled managed CLI delivery."""
+    entity_id = await resolve_bot_entity(request, bot_id=bot_id, locator=owner_id)
+    outcome = await service.retry(
+        bot_id=bot_id, entity_id=entity_id, actor_id=user_id, cli_code=cli_code,
+        lock_epoch=await _lock_epoch(locks, bot_id=bot_id, owner_id=owner_id, user_id=user_id),
+        stage=_stage(stage),
+    )
+    return accepted(_operation(outcome.operation), request)
 
 
 async def _cancel(
@@ -248,7 +288,7 @@ async def cancel_bot_cli_install(
     service: AcliCliServiceProtocol = Injected(AcliCliServiceProtocol),
     locks: CollaboratorLockServiceProtocol = Injected(CollaboratorLockServiceProtocol),
 ) -> Envelope[AcliCliOperation] | JSONResponse:
-    """Cancel the running add of the CLI; whatever it installed is removed. The grant stays."""
+    """Cancel a running install while keeping managed desired state and Passport grants."""
     return await _cancel(
         AcliAction.INSTALL, bot_id=bot_id, cli_code=cli_code, request=request, user_id=user_id,
         owner_id=owner_id, stage=stage, run_async=run_async, service=service, locks=locks,
@@ -270,7 +310,7 @@ async def cancel_bot_cli_uninstall(
     service: AcliCliServiceProtocol = Injected(AcliCliServiceProtocol),
     locks: CollaboratorLockServiceProtocol = Injected(CollaboratorLockServiceProtocol),
 ) -> Envelope[AcliCliOperation] | JSONResponse:
-    """Cancel the running remove of the CLI; it is reinstalled if it was already removed."""
+    """Cancel a running uninstall while keeping managed desired state and Passport grants."""
     return await _cancel(
         AcliAction.UNINSTALL, bot_id=bot_id, cli_code=cli_code, request=request, user_id=user_id,
         owner_id=owner_id, stage=stage, run_async=run_async, service=service, locks=locks,

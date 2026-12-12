@@ -109,7 +109,7 @@ async def open_folder_on_bot(
     Raises:
         HTTPException 404: Bot not found or no devices found
         HTTPException 501: Operation not supported for this platform
-        HTTPException 503: No active devices available
+        HTTPException 404: No active devices available
         HTTPException 500: Internal error or PaaS error
     """
     folder_path = request.folder_path if request else None
@@ -163,7 +163,7 @@ async def open_folder_on_bot(
     except NoActiveDevicesError as e:
         logger.warning(f"No active devices for bot in open_folder: {bot_uuid}")
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "error": "NO_ACTIVE_DEVICES",
                 "message": str(e),

@@ -541,10 +541,10 @@ test_session_invite_join() {
 
 # Full session lifecycle as a self-contained flow: session is a group's
 # instantiated run. Create group -> create session -> PATCH title ->
-# add member (ENG) -> set member mode -> session chat -> get messages ->
+# reject a duplicate member (ENG) -> set member mode -> session chat -> get messages ->
 # remove member -> delete session -> verify gone.
 test_session_lifecycle() {
-    info "Session: create -> patch -> add member -> mode -> chat -> messages -> remove -> delete"
+    info "Session: create -> patch -> reject duplicate member -> mode -> chat -> messages -> remove -> delete"
     ensure_cli_token PM || { skip_case "no PM token"; TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
     local gid; gid="$(_cli_create_group)"
     [[ -z "$gid" ]] && { fail "setup create-group failed"; TESTS_FAILED=$((TESTS_FAILED+1)); TESTS_TOTAL=$((TESTS_TOTAL+1)); return; }
@@ -566,15 +566,10 @@ test_session_lifecycle() {
     fi
     TESTS_TOTAL=$((TESTS_TOTAL+1))
 
-    # POST /sessions/{sid}/members — add ENG to the session (default consultant role).
+    # ENG was inherited from the group when the session was created.
     bot_post "/sessions/${sid}/members" PM "{\"bot_uuid\":\"${BOT_ENG_UUID}\"}"
-    if [[ "$HTTP_STATUS" = "200" ]]; then
-        pass "POST /sessions/{sid}/members added ENG"
-        TESTS_PASSED=$((TESTS_PASSED+1))
-    else
-        fail "add member returned $HTTP_STATUS: $(printf '%s' "$RESPONSE" | head -c 120)"; TESTS_FAILED=$((TESTS_FAILED+1))
-    fi
-    TESTS_TOTAL=$((TESTS_TOTAL+1))
+    assert_eq "adding an existing session member returns conflict" "$HTTP_STATUS" "409"
+    assert_json_eq "duplicate session member error" "$RESPONSE" "error" "participant_already_exists"
 
     # PATCH /sessions/{sid}/members/{bot_uuid} — set ENG's mode to muted.
     bot_patch "/sessions/${sid}/members/${BOT_ENG_UUID}" PM '{"mode":"muted"}'

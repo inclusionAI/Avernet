@@ -47,6 +47,12 @@ The guard adds no DB reads/writes or configuration. Existing Runs are not replay
 or changed. Generic message blocks and attachment-capable entry points are not
 part of this rule.
 
+## Outbound A2A Run correlation
+
+[A2aDeliveryCoreServiceImpl](src/a2a_delivery.rs) owns durable submission identity, context reuse, Task binding and state transitions for the [A2A delivery application](../../application/bcs-app-a2a-delivery/CONTEXT.md). It resolves the frozen provider credential kind for each client operation and returns redacted credentials. Anonymous bindings skip the credential repository.
+
+Delivery admission reads the Run, checks up to two active records in the scope, then looks up the saved context before reserving the new Run. The managed Bot/Session queue supplies serialization across this sequence. State changes use the existing Run and shared Task revision checks. A terminal race during cancellation requires re-reading the durable winner. A Run that shares a Task with another active Run cannot cancel it. There are no correlation writes for text deltas. The [core conformance suite](tests/cases/conformance_a2a_delivery_core.rs) exercises these transitions against SQLite.
+
 ## Provides
 
 The shared human-mention notify helper owns the per-Group external-notify
@@ -353,8 +359,8 @@ persist separate task metadata for Bot rendering. These changes add no remote
 reads, repository operations, timers or retry policy. See
 `apps/bcs/docs/task-presentation.md` for the display contract.
 
-Task-handle controls additionally use indexed bounded-output repository reads;
-20 selectors share one SQL batch with request-level deduplication. Cancellation
+Full UUIDs from new managed dispatches use the existing delivery index. Historical and
+short references share a compatibility query over task and system projections. Cancellation
 uses post-commit notifications with a 1s lookup fallback and retains legacy abort
 confirmation processing beyond HTTP wait expiry. Task deadlines add no soft
 reminders. See `apps/bcs/docs/task-presentation.md` for retention, legacy Provider
@@ -482,12 +488,23 @@ an authenticated Bot request, then validates exact parent Run/attempt material
 before admitting a Caller Worker. Owner parents use existing delegation-only
 Human-origin lineage, never a synthetic execution token. Caller parents require
 their exact ParentExecutionTokenRef. Native dispatch cannot redeem the latest
-session capture. Ordinary targets and legacy coordination keep their delivery
-paths. Correlation/receipts are bounded owner-local memory, not durable exactly-once
+session capture. Ordinary targets do not require native Caller correlation.
+Correlation/receipts are bounded owner-local memory, not durable exactly-once
 semantics; missing, reordered or ambiguous starts fail closed. Incremental parent
 reads use canonical scoped LIMIT 2 and existing Run-context/config caches, with no
 new queue scan or schema. See `docs/native-task-caller.md` for costs, retention,
 SDK-ordering prerequisites and conformance coverage.
+
+## Coordination assignment identity
+
+An authenticated `bcs_assign_task` result uses the resolved Worker's Caller
+configuration before deriving identity. An Owner Worker runs the normal task
+path even when the Manager has live Caller lineage, with no Caller invocation
+reservation, session capture redemption, child lineage or execution credential.
+A Caller-enabled Worker still requires trusted parent identity and protected
+Managed dispatch. Config read failures do not select Owner. Matching tool starts,
+intent claims and Manager/Worker membership/role checks are unchanged. See
+[coordination tool-result assignment](../../../docs/native-task-caller.md#coordination-tool-result-assignment).
 
 ## Queued group target failure isolation
 

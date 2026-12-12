@@ -66,8 +66,8 @@ impl A2aBotCoreService for RacingCore {
     async fn replace_card(&self,r:A2aBotRecord)->ServiceResult<A2aBotRecord>{self.inner.replace_card(r).await}
     async fn synchronize_card_projection(&self,_:&A2aBotRecord)->ServiceResult<()>{panic!("unused")}
     async fn commit_card(&self,r:A2aBotRecord,e:u64)->ServiceResult<A2aBotRecord>{self.race(&r).await?;self.inner.commit_card(r,e).await}
-    async fn commit_card_with_visibility(&self,r:A2aBotRecord,e:u64,v:Option<A2aRegistrationVisibility>)->ServiceResult<A2aBotRecord>{
-        self.race(&r).await?;self.inner.commit_card_with_visibility(r,e,v).await
+    async fn commit_card_with_metadata(&self,r:A2aBotRecord,e:u64,v:Option<A2aRegistrationVisibility>)->ServiceResult<A2aBotRecord>{
+        self.race(&r).await?;self.inner.commit_card_with_metadata(r,e,v).await
     }
 }
 

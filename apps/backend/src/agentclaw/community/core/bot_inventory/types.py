@@ -112,6 +112,11 @@ class BotInventoryItem:
     display_state: DisplayState
     status: str
     owner_entity_id: str
+    # Immutable creation anchor (ac_bots.entity_id), raw row value with no
+    # normalization and no owner fallback. Together with bot_id it forms the
+    # product-level unique bot id "{bot_id}:{entity_id}"; empty when the
+    # underlying row cannot supply it (the FE then degrades to bare bot_id).
+    entity_id: str
     space: BusinessSpaceRef | None
     expert_name: str | None = None
     avatar_url: str | None = None

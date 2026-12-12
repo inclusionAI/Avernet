@@ -6,6 +6,15 @@ from engine.community.kernel.dws_hosting import Turn
 
 
 def retire_revoked(db, binding_id: str) -> None:
+    db.execute(
+        """DELETE FROM deferred_inbox WHERE binding_id = ? AND EXISTS (
+        SELECT 1 FROM bindings s JOIN conversations c ON c.binding_id = s.binding_id
+        WHERE s.binding_id = deferred_inbox.binding_id
+        AND c.conversation_id = deferred_inbox.conversation_id
+        AND (s.enabled = 0 OR s.epoch != deferred_inbox.binding_epoch
+             OR c.taken_over = 1 OR c.epoch != deferred_inbox.conversation_epoch))""",
+        (binding_id,),
+    )
     rows = db.execute(
         """SELECT b.batch_id, b.snapshot_json, c.session_id, e.state AS execution_state
         FROM batches b JOIN bindings s ON s.binding_id = b.binding_id

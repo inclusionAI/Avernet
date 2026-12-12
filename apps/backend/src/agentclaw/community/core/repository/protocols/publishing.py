@@ -171,6 +171,17 @@ class BotPublishRepositoryProtocol(Protocol):
         ...
 
     @abstractmethod
+    def list_retirement_candidates(
+        self, source_bot_pk: int, env: str,
+    ) -> List[BotPublishRecord]:
+        """Read at most 101 exact-source records, without hydrating build artifacts.
+
+        Administrative retirement refuses histories over 100; the sentinel row
+        prevents a partial history from being mistaken for the complete one.
+        """
+        ...
+
+    @abstractmethod
     def get_by_source_bot_and_version(
         self, source_bot_pk: int, version: int, env: str
     ) -> Optional[BotPublishRecord]:
@@ -347,6 +358,8 @@ class BotPublishRepositoryProtocol(Protocol):
         publish_id: int,
         target_status: str,
         source_status: Optional[str] = None,
+        *,
+        audit_operator_id: Optional[str] = None,
     ) -> Optional[BotPublishRecord]:
         """Update the publish status.
 
@@ -368,6 +381,8 @@ class BotPublishRepositoryProtocol(Protocol):
         target_status: str,
         ext: Dict[str, Any],
         source_status: Optional[str] = None,
+        *,
+        audit_operator_id: Optional[str] = None,
     ) -> Optional[BotPublishRecord]:
         """Update the publish status and ext field (optimistic lock).
 
@@ -407,6 +422,7 @@ class BotPublishRepositoryProtocol(Protocol):
         target_status: str,
         expected_ext: Optional[Dict[str, Any]],
         ext: Dict[str, Any],
+        audit_operator_id: Optional[str] = None,
     ) -> Optional[BotPublishRecord]:
         """Atomically replace status and ext when both snapshots still match."""
         ...

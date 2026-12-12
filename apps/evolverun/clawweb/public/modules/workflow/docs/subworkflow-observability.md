@@ -147,6 +147,19 @@ labels the result accordingly and does not include runtime-injected nodes.
 A cross-component execution digest contract and integration test are required
 before claiming this is the exact executed DAG.
 
+## Audited retry ownership and legacy fanout writes
+
+A retry mailbox row with `status = 'v2_managed'` gives the audited retry
+exclusive ownership for legacy fanout writes. Internal group saves, managed
+child start-or-get requests, and managed child checkpoints return HTTP 409 with
+`code: 'AUDITED_RETRY_OWNS_RUN'` rather than writing or acknowledging a replay
+against an owned run. The owner check runs in the same transaction as the write,
+under the parent lock and, for managed child operations, the child lock. It applies
+before retry admission advances the epoch. Read-only GETs remain available;
+ordinary runs, including deployments without a retry mailbox, keep their
+normal revision, capacity, and deadline checks. This fence does not enable
+any audited retry or cancellation path.
+
 ## Fanout group save conflict diagnostics
 
 `PUT /api/internal/runs/:flowId/fanouts/:nodeId` records every storage 409 in

@@ -83,6 +83,38 @@ def test_canonical_codec_round_trips_and_uses_documented_gate_keys() -> None:
     assert gate == {"min_count": 1, "state": "created", "type": "pull_request"}
 
 
+def test_gate_failure_action_defaults_to_human_and_persists_only_when_automated() -> (
+    None
+):
+    codec = TodoTemplateDefinitionCodec()
+    default_definition = _definition()
+
+    default_primitive = json.loads(codec.encode(default_definition).definition_json)
+    assert "gate_failure_action" not in default_primitive["stages"][0]
+    assert codec.decode(json.dumps(default_primitive)).stages[
+        0
+    ].gate_failure_action == ("human_intervention")
+
+    automated = replace(
+        default_definition,
+        stages=(
+            replace(
+                default_definition.stages[0],
+                gate_failure_action="automated_replan",
+            ),
+        ),
+    )
+    automated_primitive = json.loads(codec.encode(automated).definition_json)
+    assert automated_primitive["stages"][0]["gate_failure_action"] == (
+        "automated_replan"
+    )
+    assert codec.decode(json.dumps(automated_primitive)) == automated
+
+    automated_primitive["stages"][0]["gate_failure_action"] = "retry_forever"
+    with pytest.raises(TodoTemplateValidationError, match="unsupported value"):
+        codec.decode(json.dumps(automated_primitive))
+
+
 def test_hash_is_stable_for_mapping_key_order_but_stage_order_is_semantic() -> None:
     codec = TodoTemplateDefinitionCodec()
     definition = _definition()

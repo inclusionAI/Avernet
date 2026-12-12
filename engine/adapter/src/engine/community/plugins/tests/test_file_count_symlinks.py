@@ -163,8 +163,7 @@ def test_requested_directory_replaced_before_open_is_detected(tmp_path, monkeypa
         count(str(tmp_path), 'child')
 
 
-def test_link_to_shared_parent_is_outside_and_extra_root_must_be_real(tmp_path):
-    from engine.community.plugins.file_count_worker import ScanError
+def test_link_to_shared_parent_is_outside_and_extra_root_may_be_an_alias(tmp_path):
     root = tmp_path / 'root'
     root.mkdir()
     (root / 'parent').symlink_to('..')
@@ -172,8 +171,7 @@ def test_link_to_shared_parent_is_outside_and_extra_root_must_be_real(tmp_path):
     assert count(str(root), 'parent', skipped) == 0
     assert skipped == {'outside': 1}
     (tmp_path / 'openclawExt').symlink_to(root)
-    with pytest.raises(ScanError, match='path_forbidden'):
-        count(str(root), str(tmp_path / 'openclawExt'))
+    assert count(str(root), str(tmp_path / 'openclawExt')) == 0
 
 
 @pytest.mark.asyncio
@@ -188,14 +186,14 @@ async def test_scan_budget_and_bounded_skip_logs(tmp_path, monkeypatch, caplog):
     (root / 'private-target-must-not-be-logged').symlink_to('/secret-do-not-log')
     (root / 'dangling').symlink_to('missing')
     (root / 'cycle').symlink_to('cycle')
-    original_timeout = asyncio.timeout
+    original_timeout = asyncio.timeout_at
     budgets = []
 
     def timeout(delay):
-        budgets.append(delay)
+        budgets.append(delay - asyncio.get_running_loop().time())
         return original_timeout(delay)
 
-    monkeypatch.setattr(scanner.asyncio, 'timeout', timeout)
+    monkeypatch.setattr(scanner.asyncio, 'timeout_at', timeout)
     request_context = file_count_request_id.set('skip-test')
     try:
         with caplog.at_level(logging.INFO, logger='engine.file_count'):
@@ -203,7 +201,7 @@ async def test_scan_budget_and_bounded_skip_logs(tmp_path, monkeypatch, caplog):
     finally:
         file_count_request_id.reset(request_context)
     assert result['file_count'] == 0
-    assert 120 in budgets
+    assert len(budgets) == 1 and 0 < budgets[0] <= 2.0
     event = next(r for r in caplog.records if r.msg == 'engine.file_count.scan_completed')
     assert event.skipped_links == {'outside': 1, 'dangling': 1, 'cycle': 1}
     assert event.request_id == 'skip-test'

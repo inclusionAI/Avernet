@@ -76,6 +76,8 @@ export interface TaskListItem {
   source_type: TaskSourceType;
   owner_user_id: string;
   owner_bot_id: string;
+  /** 归属 Bot 的创建锚点（ac_bots.entity_id 原文）；与 owner_bot_id 组成唯一性展示 id。null=关联 Bot 行不可解析。 */
+  owner_bot_entity_id?: string | null;
   execution_config: {
     task_type: TaskType;
     main_session_id?: string;

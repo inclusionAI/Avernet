@@ -83,7 +83,7 @@ pub trait BotCandidateSearchCoreService: Send + Sync {
     async fn search_candidates(
         &self,
         query: BotCandidateSearchQuery,
-    ) -> BotCandidateSearchCoreResult;
+    ) -> ServiceResult<BotCandidateSearchCoreResult>;
 
     /// Search candidates for the legacy actor-directory compatibility view.
     ///
@@ -93,7 +93,7 @@ pub trait BotCandidateSearchCoreService: Send + Sync {
     async fn search_candidates_for_legacy(
         &self,
         query: BotCandidateSearchQuery,
-    ) -> LegacyBotCandidateSearchCoreResult;
+    ) -> ServiceResult<LegacyBotCandidateSearchCoreResult>;
 
     /// Search candidates for an authorized OpenAPI V1 viewer perspective.
     ///

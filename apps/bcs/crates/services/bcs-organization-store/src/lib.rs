@@ -384,6 +384,7 @@ impl OrganizationRepoPort for DbOrganizationStore {
         Ok(Some(
             rows.into_iter()
                 .map(row_to_discovery_bot)
+                .filter_map(Result::transpose)
                 .collect::<ServiceResult<Vec<_>>>()?,
         ))
     }
@@ -478,14 +479,36 @@ fn row_to_member(row: DbRow) -> ServiceResult<OrganizationMember> {
     })
 }
 
-fn row_to_discovery_bot(row: DbRow) -> ServiceResult<OrganizationDiscoveryBot> {
+fn decode_discovery_capabilities(bot_info: &str) -> serde_json::Result<Option<BotCapabilities>> {
+    use serde_json::Value;
+
+    if bot_info.trim_start().starts_with('{') {
+        return serde_json::from_str(bot_info).map(Some);
+    }
+
+    // Some legacy rows wrap the capabilities object in one layer of JSON string encoding.
+    let Value::String(inner) = serde_json::from_str(bot_info)? else {
+        return Ok(None);
+    };
+    serde_json::from_str::<Value>(&inner)
+        .ok()
+        .filter(Value::is_object)
+        .map(serde_json::from_value)
+        .transpose()
+}
+
+fn row_to_discovery_bot(row: DbRow) -> ServiceResult<Option<OrganizationDiscoveryBot>> {
     let bot_uuid = required_string(&row, "bot_uuid")?;
     let mut capabilities = match optional_string(&row, "bot_info")? {
-        Some(bot_info) => serde_json::from_str::<BotCapabilities>(&bot_info).map_err(|error| {
+        Some(bot_info) => match decode_discovery_capabilities(&bot_info).map_err(|error| {
             ServiceError::InternalError(format!(
                 "organization db bot_info: invalid capabilities JSON: {error}"
             ))
-        })?,
+        })? {
+            Some(capabilities) => capabilities,
+            // Ignore unsupported roots rather than inventing capabilities for this member.
+            None => return Ok(None),
+        },
         None => BotCapabilities::default(),
     };
     capabilities.name = optional_string(&row, "bot_name")?;
@@ -498,12 +521,12 @@ fn row_to_discovery_bot(row: DbRow) -> ServiceResult<OrganizationDiscoveryBot> {
         Some("human") => ActorKind::Human,
         _ => ActorKind::Bot,
     };
-    Ok(OrganizationDiscoveryBot {
+    Ok(Some(OrganizationDiscoveryBot {
         bot_uuid,
         role: optional_string(&row, "role")?,
         capabilities,
         actor_kind,
-    })
+    }))
 }
 
 fn required_string(row: &DbRow, column: &'static str) -> ServiceResult<String> {
@@ -658,9 +681,9 @@ mod tests {
         DbRow::new(BTreeMap::from([("total".to_string(), DbValue::from(total))]))
     }
 
-    fn discovery_row(bot_info: DbValue) -> DbRow {
+    fn discovery_row(bot_uuid: &str, bot_info: DbValue) -> DbRow {
         DbRow::new(BTreeMap::from([
-            ("bot_uuid".to_string(), DbValue::from("bot-a")),
+            ("bot_uuid".to_string(), DbValue::from(bot_uuid)),
             ("role".to_string(), DbValue::from("planner")),
             ("bot_name".to_string(), DbValue::from("Bot A")),
             ("bot_info".to_string(), bot_info),
@@ -744,20 +767,58 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn discovery_bot_rejects_malformed_capabilities_json() {
-        let db = Arc::new(RecordingDbPlugin::with_rows(vec![discovery_row(
-            DbValue::from("{not-json"),
-        )]));
-        let result = DbOrganizationStore::sqlite(db)
+    async fn discovery_bots_decode_wrapped_objects_and_skip_other_non_objects() {
+        let wrapped = serde_json::to_string(
+            r#"{"summary":"Traffic \"planner\"","skills":["traffic"],"visibility":"public"}"#,
+        )
+        .expect("encode capabilities as a JSON string");
+        let mut rows = vec![
+            discovery_row("bot-normal", DbValue::from(r#"{"summary":"Normal"}"#)),
+            discovery_row("bot-wrapped", DbValue::from(wrapped)),
+        ];
+        rows.extend([r#""not an object""#, "[]", "null", "42", "true"].map(|value| {
+            discovery_row("bot-unsupported", DbValue::from(value))
+        }));
+        let db = Arc::new(RecordingDbPlugin::with_rows(rows));
+        let bots = DbOrganizationStore::mysql(db)
             .list_discovery_bots("contract", "promo-2026", None)
-            .await;
+            .await
+            .expect("list organization discovery bots")
+            .expect("database-backed discovery results");
 
-        assert!(matches!(
-            result,
-            Err(ServiceError::InternalError(message))
-                if message.contains("organization db bot_info")
-                    && message.contains("invalid capabilities JSON")
-        ));
+        assert_eq!(bots.len(), 2);
+        assert_eq!(bots[0].bot_uuid, "bot-normal");
+        assert_eq!(bots[0].capabilities.summary.as_deref(), Some("Normal"));
+        assert_eq!(bots[1].bot_uuid, "bot-wrapped");
+        assert_eq!(bots[1].role.as_deref(), Some("planner"));
+        assert_eq!(
+            bots[1].capabilities.summary.as_deref(),
+            Some("Traffic \"planner\"")
+        );
+        assert_eq!(bots[1].capabilities.skills[0].name, "traffic");
+        assert_eq!(bots[1].capabilities.visibility, "protected");
+    }
+
+    #[tokio::test]
+    async fn discovery_bot_rejects_malformed_capabilities_json() {
+        let invalid_object = serde_json::to_string(r#"{"summary":42}"#)
+            .expect("encode invalid capabilities as a JSON string");
+        for bot_info in ["{not-json", invalid_object.as_str()] {
+            let db = Arc::new(RecordingDbPlugin::with_rows(vec![discovery_row(
+                "bot-a",
+                DbValue::from(bot_info),
+            )]));
+            let result = DbOrganizationStore::sqlite(db)
+                .list_discovery_bots("contract", "promo-2026", None)
+                .await;
+
+            assert!(matches!(
+                result,
+                Err(ServiceError::InternalError(message))
+                    if message.contains("organization db bot_info")
+                        && message.contains("invalid capabilities JSON")
+            ));
+        }
     }
 
     #[tokio::test]

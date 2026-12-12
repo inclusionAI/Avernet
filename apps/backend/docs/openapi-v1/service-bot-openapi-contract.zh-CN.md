@@ -27,6 +27,7 @@
 | POST | `/{bot_id}/lifecycle/cancel-staging` | 销毁预发并退回草稿 |
 | POST | `/{bot_id}/lifecycle/offline` | 下线线上版本 |
 | POST | `/{bot_id}/lifecycle/retry` | 重试最新失败发布 |
+| POST | `/{bot_id}/lifecycle/reset-to-draft` | 按 entity 和版本将失败发布退回草稿 |
 | GET | `/{bot_id}/edit-lock` | 查询编辑锁 |
 | POST | `/{bot_id}/edit-lock` | 获取编辑锁 |
 | DELETE | `/{bot_id}/edit-lock` | 释放自己的编辑锁 |
@@ -198,3 +199,19 @@ Content-Type: application/json
 | 422 | 请求模型校验失败 |
 | 423 | 协作草稿推进预发时未持锁 |
 | 500 | 内部错误 |
+
+
+### 按版本退回草稿
+
+```http
+POST /openapi/v1/bots/example-bot/lifecycle/reset-to-draft?user_id=example-user&entity_id=example-entity
+Content-Type: application/json
+
+{"version": 3}
+```
+
+`entity_id` 必填；`version` 必须是大于零的整数。接口精确解析该服务 Bot 的版本对应的发布单 ID，复用通用状态/ext 乐观锁服务执行 `failed → draft`，并将 `ext.source_status` 设为空字符串，保留其余扩展信息。返回 HTTP 200 和现有 `ServicePublication` 卡片（含 `publication_id`、`version` 和 `draft` 状态）。不触发构建、重启或发布。
+
+沿用 MEMBER、应用授权和协作编辑锁检查；不存在或无权访问返回 404，非服务 Bot 返回 501，非失败态或并发修改返回 409，未持有所需编辑锁返回 423。重复退回已处于草稿的版本返回 409。源和目标状态不可由请求覆盖。
+
+兼容边界：公共权限及协作锁沿用既有 Owner/entity 地址校验；若同一 Bot ID 的 entity 恰与另一记录的 Owner 重名导致地址歧义，请求会被拒绝且不修改发布单。本接口不迁移通用权限或锁服务。

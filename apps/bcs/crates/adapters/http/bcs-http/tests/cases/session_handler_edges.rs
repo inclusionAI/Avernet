@@ -413,6 +413,8 @@ pub(super) struct ScriptedLaunch {
 
 #[derive(Clone, Copy)]
 pub(super) enum LaunchFailure {
+    MissingBot,
+    RuntimeMissingBot,
     GroupNotFound,
     SessionNotFound,
     Forbidden,
@@ -455,6 +457,10 @@ impl SessionLaunchService for ScriptedLaunch {
     ) -> Result<SessionLaunchOutcome, SessionLaunchError> {
         self.create_calls.lock().await.push(command.clone());
         match self.configured_failure().await {
+            Some(LaunchFailure::MissingBot) => Err(bcs_service_api::ServiceError::BotNotFound("lead".into()).into()),
+            Some(LaunchFailure::RuntimeMissingBot) => Err(SessionLaunchError::Runtime(
+                bcs_service_api::ServiceError::BotNotRegistered("lead".into()).into(),
+            )),
             Some(LaunchFailure::GroupNotFound) => Err(SessionLaunchError::GroupNotFound(
                 command.request.group_id.clone(),
             )),

@@ -14,6 +14,7 @@ import type {
 } from '@/services/botWorkshop';
 import { useExcludeFileTree } from '@/hooks/useExcludeFileTree';
 import { Spin } from '@/components/ui/Spin';
+import { BOT_NAME_MAX_LEN } from '@/utils/botName';
 import { cn } from '@/utils/cn';
 import { Check, Copy as CopyIcon } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
@@ -45,7 +46,7 @@ const STEP_LABELS: Array<{ key: Step; label: string }> = [
 const initialValues = (bot: BotDomain): BotCopyInput => ({
   sourceBotId: bot.id,
   sourceOwnerId: bot.ownerId,
-  name: `${bot.name} 副本`.slice(0, 40),
+  name: `${bot.name} 副本`.slice(0, BOT_NAME_MAX_LEN),
   description: bot.description ?? '',
   engine: bot.runtime?.engine,
   spaceId: bot.spaceId,
@@ -136,8 +137,8 @@ const CopyBotModal: React.FC<CopyBotModalProps> = ({
       setError('Bot 名称不能包含 @');
       return;
     }
-    if (name.length > 40) {
-      setError('Bot 名称不能超过 40 个字符');
+    if (name.length > BOT_NAME_MAX_LEN) {
+      setError(`Bot 名称不能超过 ${BOT_NAME_MAX_LEN} 个字符`);
       return;
     }
     setError(undefined);

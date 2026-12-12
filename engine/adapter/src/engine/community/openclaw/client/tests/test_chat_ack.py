@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from engine.community.openclaw.client import gateway_client as module
+from engine.community.openclaw.client import chat_stream as module
 from engine.community.openclaw.client.tests.test_gateway_client import (
     _fire_compaction_end, _fire_event, _fire_lifecycle_end, _fire_text_chat, _make_client,
 )

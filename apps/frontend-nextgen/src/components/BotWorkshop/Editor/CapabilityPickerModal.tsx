@@ -6,11 +6,12 @@ import { Modal, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalT
 import { Segmented } from '@/components/ui/Segmented';
 import type { BotEditorMcp, BotEditorSkill } from '@/domain/botEditor';
 import { useSkillCenterPicker } from '@/hooks/useSkillCenterPicker';
-import { useLocalSkillFolderUpload } from './useLocalSkillFolderUpload';
 import { Search } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { CapabilityPickerItemCard, pickerItemId } from './CapabilityPickerItemCard';
 import { CapabilityPickerLocalSkills } from './CapabilityPickerLocalSkills';
+import { CliMarketPicker } from './CliMarketPicker';
+import { useLocalSkillFolderUpload } from './useLocalSkillFolderUpload';
 import { useMcpPickerSources } from './useMcpPickerSources';
 
 type Source = 'mine' | 'market' | 'workshop';
@@ -21,6 +22,7 @@ type PickerItem = BotEditorSkill | BotEditorMcp;
 interface CapabilityPickerModalProps {
   kind: 'skill' | 'mcp';
   open: boolean;
+  kindSelector?: ReactNode;
   marketItems: PickerItem[];
   skillCenterItems: BotEditorSkill[];
   workshopItems: PickerItem[];
@@ -38,8 +40,9 @@ interface CapabilityPickerModalProps {
   editable?: boolean;
 }
 
-export function CapabilityPickerModal({
+function SkillMcpPicker({
   kind,
+  kindSelector,
   open,
   marketItems,
   workshopItems,
@@ -144,6 +147,7 @@ export function CapabilityPickerModal({
               : '从市场或能力工坊选择，可一次添加多个能力。'}
           </ModalDescription>
         </ModalHeader>
+        {kindSelector}
         <div className="app-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto">
           {/* 来源切换器：仅多来源时渲染——单来源（MCP 恒为市场；Open Core Skill 仅「我的」）
               保留一个永远选中的孤悬选项无切换意义，弹窗描述与搜索 placeholder 已交代范围。 */}
@@ -204,7 +208,9 @@ export function CapabilityPickerModal({
             onLocalUpload={onLocalUpload}
           />
           {kind === 'skill' && source === 'mine' && uploadError.message ? (
-            <p role="alert" className="text-sm text-destructive">{uploadError.message}</p>
+            <p role="alert" className="text-sm text-destructive">
+              {uploadError.message}
+            </p>
           ) : null}
           <div className="relative">
             <Search aria-hidden className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -281,4 +287,10 @@ export function CapabilityPickerModal({
       </ModalContent>
     </Modal>
   );
+}
+
+type CliPickerProps = { kind: 'cli' } & ComponentProps<typeof CliMarketPicker>;
+
+export function CapabilityPickerModal(props: CapabilityPickerModalProps | CliPickerProps) {
+  return props.kind === 'cli' ? <CliMarketPicker {...props} /> : <SkillMcpPicker {...props} />;
 }

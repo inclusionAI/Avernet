@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import type { IdentityView } from '@/domain/collaboration';
 import * as sessionController from '@/services/backendApi/collaboration/sessionController';
+import { BackendRequestError } from '@/services/backendApi/httpClient';
 import { sessionService } from '@/services/workspace/sessionService';
 import { useErrorNotifyStore } from '@/stores/errorNotifyStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
@@ -370,6 +371,51 @@ it('addMember POSTs participant and returns refreshed session', async () => {
   ]);
 });
 
+describe('addMember conflict recovery', () => {
+  function rejectAdd(code: string, status = 409) {
+    sc.addSessionParticipant.mockRejectedValue(new BackendRequestError('POST failed', {
+      status, apiPath: '/openapi/v1/collaboration/sessions/s1/participants',
+      data: { code: status * 100, data: { error_code: code } }, toastKey: 'add-conflict',
+    }));
+  }
+
+  it('uses the refreshed roster without a failure notification when the member is confirmed', async () => {
+    rejectAdd('participant_already_exists');
+    useErrorNotifyStore.getState().enqueue({ toastKey: 'add-conflict', message: 'POST failed' });
+    sc.getSession.mockResolvedValue({ data: memberDetail });
+
+    const result = await sessionService.addMember('s1', 'b1');
+
+    expect(result.ok && result.data.participants.map(p => p.actorId)).toEqual(['b1', 'human_1']);
+    expect(sc.getSession).toHaveBeenCalledWith('s1');
+    expect(sc.addSessionParticipant).toHaveBeenCalledTimes(1);
+    expect(useErrorNotifyStore.getState().drain()).toContainEqual(
+      expect.objectContaining({ toastKey: 'add-conflict', cancelled: true }),
+    );
+  });
+
+  it('keeps the conflict when the target is missing from the refreshed roster', async () => {
+    rejectAdd('participant_already_exists');
+    sc.getSession.mockResolvedValue({ data: memberDetail });
+    expect(await sessionService.addMember('s1', 'missing')).toMatchObject({ ok: false, error: { code: 'SESSION_CONFLICT' } });
+    expect(sc.getSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the read error when membership cannot be verified', async () => {
+    rejectAdd('participant_already_exists');
+    sc.getSession.mockRejectedValue(new Error('offline'));
+    expect(await sessionService.addMember('s1', 'b1')).toMatchObject({ ok: false, error: { code: 'SESSION_DETAIL_FAILED' } });
+  });
+
+  it.each([[409, 'state_conflict'], [403, 'participant_already_exists']] as const)(
+    'does not reconcile HTTP %i with code %s', async (status, code) => {
+      rejectAdd(code, status);
+      expect((await sessionService.addMember('s1', 'b1')).ok).toBe(false);
+      expect(sc.getSession).not.toHaveBeenCalled();
+    },
+  );
+});
+
 // round-7 静默错误呈现族:错误语义不可再压平为「请稍后重试」,按状态透传语义化文案。
 it('addMember maps 403 to permission-denied semantics instead of generic retry copy', async () => {
   sc.addSessionParticipant.mockRejectedValue({ status: 403 });
@@ -409,6 +455,32 @@ it('removeMember DELETEs participant and returns refreshed session', async () =>
   expect(sc.deleteSessionParticipant).toHaveBeenCalledWith('s1', 'bot-2');
   expect(sc.getSession).toHaveBeenCalledWith('s1');
   expect(res.ok).toBe(true);
+});
+
+it('leaveSession succeeds after DELETE without requesting the departed session detail', async () => {
+  sc.deleteSessionParticipant.mockResolvedValue({ code: 20000, data: { deleted: true } });
+  // 当前 Bot 已退出，详情请求必然无权限；退出成功不能依赖详情读取。
+  sc.getSession.mockRejectedValue({ status: 403 });
+
+  const res = await sessionService.leaveSession('s1', 'bot-self');
+
+  expect(sc.deleteSessionParticipant).toHaveBeenCalledWith('s1', 'bot-self');
+  expect(sc.getSession).not.toHaveBeenCalled();
+  expect(res).toEqual({ ok: true, data: null });
+});
+
+it.each([
+  [403, '当前账号暂无权限执行该操作'],
+  [404, '访问的资源不存在或已被移除'],
+  [undefined, '退出会话失败，请稍后重试。'],
+])('leaveSession preserves DELETE failure semantics (status %s)', async (status, message) => {
+  sc.deleteSessionParticipant.mockRejectedValue({ status });
+
+  const res = await sessionService.leaveSession('s1', 'bot-self');
+
+  expect(res.ok).toBe(false);
+  expect(!res.ok && res.error.friendlyMessage).toBe(message);
+  expect(sc.getSession).not.toHaveBeenCalled();
 });
 
 it('leaveSession maps 409 to friendly conflict', async () => {

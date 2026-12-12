@@ -386,7 +386,7 @@ export const mysqlDialect: Dialect = {
     // because steps 1-4 match the SQLite-specific `(unixepoch())` token which
     // step 7 would otherwise destroy. Similarly, step 9 must run after step 1
     // because it matches the `BIGINT ... AUTO_INCREMENT` produced by step 1.
-    return sql
+    return (sql
       // 1. INTEGER PK AUTOINCREMENT → BIGINT PK AUTO_INCREMENT
       .replace(/INTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT/gi, "BIGINT PRIMARY KEY AUTO_INCREMENT")
       // 2. INTEGER PK AUTO_INCREMENT (canonical variant) → BIGINT PK AUTO_INCREMENT
@@ -441,7 +441,7 @@ export const mysqlDialect: Dialect = {
       )
       // 12. Remaining INTEGER → BIGINT (SQLite INTEGER is 64-bit; MySQL INT is 32-bit).
       //     Must run after all preceding steps so PK/FK types match.
-      .replace(/\bINTEGER\b/gi, "BIGINT");
+      .replace(/\bINTEGER\b/gi, "BIGINT"));
   },
 };
 

@@ -768,7 +768,7 @@ a rule engine or configuration table. They do not need to implement this tool.
 ## 8. Reference Implementation
 
 The OpenClaw integration reference implementation is
-[openclaw-channel-bcn](../src/bcs/crates/plugins/openclaw-channel-bcn/README.md).
+[openclaw-channel-bcn](../apps/bcs/crates/plugins/openclaw-channel-bcn/README.md).
 
 
 ## Manager–Worker task handles

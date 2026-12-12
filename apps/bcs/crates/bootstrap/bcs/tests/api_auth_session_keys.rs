@@ -1,13 +1,13 @@
 //! Production selection must reject incompatible shared-cookie signing keys.
 use std::sync::Arc;
-use bcs::api_auth_wiring::{select_v1_authentication, ApiAuthSelection};
+use bcs::api_auth_wiring::{select_v1_authentication, BuiltApiAuth};
 use bcs::identity_wiring::memory_identity_ports;
 use bcs_secret_local::InMemorySecretAccess;
 use serde_json::json;
 
 const KEY: &str = "session-key-test-material";
 
-async fn select(legacy: serde_json::Value, explicit_oauth: bool) -> bcs::Result<ApiAuthSelection> {
+async fn select(legacy: serde_json::Value, explicit_oauth: bool) -> bcs::Result<BuiltApiAuth> {
     let mut config = bcs::BcsConfig::default();
     config.auth = serde_json::from_value(legacy).unwrap();
     config.api.auth = Some(serde_json::from_value(if explicit_oauth {

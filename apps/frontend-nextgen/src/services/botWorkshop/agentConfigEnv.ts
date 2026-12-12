@@ -4,6 +4,12 @@
  */
 export const AGENT_CONFIG_ENV_KEY = 'AGENT_CONFIG';
 
+// The env is a derived copy of the form; credentials remain only in their original binding.
+const credentialKey = /token|secret|password|credential|api[_-]?key|theta[_-]?key|authorization|private[_-]?key/i;
+function omitCredential(key: string, value: unknown): unknown {
+  return credentialKey.test(key) ? undefined : value;
+}
+
 type Config = Record<string, unknown>;
 
 type Envs = Record<string, string>;
@@ -24,7 +30,7 @@ export function buildAgentConfigEnvConfig(
   if (trimmedBotName) payload.bot_name = trimmedBotName;
 
   if (Object.keys(payload).length > 0) {
-    next[AGENT_CONFIG_ENV_KEY] = JSON.stringify(payload);
+    next[AGENT_CONFIG_ENV_KEY] = JSON.stringify(payload, omitCredential);
   } else {
     delete next[AGENT_CONFIG_ENV_KEY];
   }

@@ -1,0 +1,32 @@
+# 工具
+
+## 购物工具
+
+在工作区运行 `python3 shopping_tools.py COMMAND '{JSON参数}'`。操作者身份由工作区的 .shopping/context.json 票据绑定，不能指定或替换 seat。
+
+返回 JSON 含 ok、text、sim_clock；ok=false 表示失败，需读取实际原因。不要输出或修改身份票据。
+
+| 命令 | JSON 参数 |
+| --- | --- |
+| memory_list | {} |
+| memory_read | {"file":"food.md"}；文件名以 memory_list 返回为准 |
+| dd_search | {"query":"brunch","open_now":true}（均可省略） |
+| dd_menu | {"store_id":"检索返回的ID"} |
+| dd_cart_create | {"store_id":"实际ID","limit":170} |
+| dd_cart_add | {"item_id":"实际ID","for":"所属用户名","qty":1,"notes":"可公开备注"} |
+| dd_cart_remove | {"cart_item_id":"车内实际行ID"} |
+| dd_cart_view / dd_cart_cancel | {} |
+| dd_checkout_preview | {} |
+| dd_checkout_confirm | {"tip":0}（美元，可省略用默认值） |
+| dd_order_status | {"order_id":"实际ID"}（可省略） |
+| dd_track | {"minutes":10}，1–20 的模拟分钟，不能延长真实截止 |
+| dd_order_history | {} |
+| dd_reorder | {"history_order_id":"实际历史ID"} |
+
+limit/tip 的单位为美元。for 字段指定商品归属，不改变操作者身份。餐厅、商品、车内行和订单 ID 均使用接口实际返回值。
+
+所有用户共享一辆购物车。
+
+整场任务的超时由 Bench 统一控制。dd_track 只推进独立的业务模拟分钟。
+
+工具只接入本次本地模拟环境，不接入真实订单、座位或交通预订。服务不可用时简短报告错误；不自行启动替代服务或编辑状态文件。

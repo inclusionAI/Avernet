@@ -6,8 +6,7 @@ use bcs_service_api::port::{CallerContainerDescriptor, CallerContainerGatewayPor
     CallerExecutionSendPort, EnsureCallerContainer};
 use bcs_caller_identity_api::CallerIdentityPlugin;
 use bcs_service_api::{BotAbortDeliveryCommand, BotAbortDeliveryResult, BotDeliveryCommand,
-    BotDeliveryKind, BotDeliveryPort, BotDeliveryResult, ServiceResult};
-use serde_json::json;
+    BotDeliveryPort, BotDeliveryResult, ServiceResult};
 
 use super::now_ms;
 
@@ -15,7 +14,8 @@ use super::now_ms;
 /// transport a caller row.
 #[derive(Default)]
 pub(super) struct RecordingIo {
-    pub(super) sent: tokio::sync::Mutex<Vec<String>>,
+    pub(super) flow: std::sync::Weak<bcs_message_flow::BcsMessageFlow>,
+    pub(super) sent: tokio::sync::Mutex<Vec<BotDeliveryCommand>>,
     pub(super) prepared: std::sync::atomic::AtomicUsize,
     /// When set, `resolve_caller_dispatch` refuses — the fail-closed
     /// target-resolution guard (review P1-5) without a Provider container.
@@ -29,15 +29,17 @@ impl BotDeliveryPort for RecordingIo {
         true
     }
     async fn deliver(&self, cmd: BotDeliveryCommand) -> ServiceResult<BotDeliveryResult> {
-        self.sent
-            .lock()
-            .await
-            .push(cmd.target_bot_id().to_string());
+        let target_bot_id = cmd.target_bot_id().to_string();
+        self.sent.lock().await.push(cmd);
         Ok(BotDeliveryResult {
-            target_bot_id: cmd.target_bot_id().to_string(),
+            target_bot_id,
             delivered: true,
             error: None,
         })
+    }
+    async fn deliver_on_connection(&self, cmd: BotDeliveryCommand, connection_id: &str) -> ServiceResult<BotDeliveryResult> {
+        assert_eq!(connection_id, format!("test-connection-{}", cmd.target_bot_id()));
+        self.deliver(cmd).await
     }
     async fn abort(&self, cmd: BotAbortDeliveryCommand) -> ServiceResult<BotAbortDeliveryResult> {
         Ok(BotAbortDeliveryResult {
@@ -86,21 +88,8 @@ impl bcs_service_api::ManagedDeliveryPreparationService for RecordingIo {
     ) -> ServiceResult<bcs_service_api::PreparedManagedDelivery> {
         self.prepared
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let frame = bcs_protocol::BcsFrame::Request(bcs_protocol::RequestFrame::new(
-            "frame", "chat.send", None,
-        ));
-        Ok(bcs_service_api::PreparedManagedDelivery {
-            command: BotDeliveryCommand {
-                a2a_test_user: None,
-                target: BotDeliveryTarget::WebSocket { bot_id: row.target_bot_id.clone() },
-                run_id: row.run_id.clone().unwrap(),
-                frame,
-                delivery_kind: BotDeliveryKind::Send,
-                provider_transport: Default::default(),
-                provider_bypass_headers: Vec::new(),
-            },
-            transport_context_json: json!({"provider_route_headers": []}),
-        })
+        let flow = self.flow.upgrade().expect("message flow is live");
+        bcs_message_flow::queued_group::prepare_queued_group(&flow, row, &[]).await
     }
     async fn prepare_abort(
         &self,
@@ -197,6 +186,10 @@ impl CallerIdentityPlugin for StubIdentity {
             _ => panic!("new dispatches must use the exact parent token reference"),
         };
         self.issued.lock().unwrap().push(source);
+        // Model the execution-only identity relay contract, not a permissive signer.
+        if input.purpose != bcs_caller_identity_api::CallerExecutionPurpose::Execution {
+            return Err(bcs_caller_identity_api::CallerIdentityError::PurposeMismatch);
+        }
         CallerExecutionToken::new(
             CallerProofFormat::Jwt,
             format!("<test-proof-{}>", input.run.run_id),

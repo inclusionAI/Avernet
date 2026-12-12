@@ -76,15 +76,16 @@ def run(h, checks):
     sid, tid = 's0001.stream', 's0001.stream.task'
     did = tid + '.dispatch'
     h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': 'stream'})
+    submitted_cursor = h.call('restore', tid=tid)['cursor']
     h.status(tid, 'working')
     view = call('claim_send', did=did, accepted=False)
     assert view['execution']['phase'] == 'sending'
     restored = h.call('restore', tid=tid)
     assert restored['kind'] == 'live'
-    old_cursor = restored['cursor']
-    assert call('validate_cursor', cursor=old_cursor) == 'Valid'
-    call('validate_cursor', cursor=old_cursor, wrong_scope=True, error='task_scope')
-    cursor = old_cursor
+    cursor = restored['cursor']
+    assert call('validate_cursor', cursor=cursor) == 'Valid'
+    call('validate_cursor', cursor=cursor, wrong_scope=True, error='task_scope')
+    deltas = []
     for seq, delta in [(1, 'a' * 33_000), (2, 'b' * 33_000)]:
         call('agent', tid=tid, seq=seq, payload=delta)
         h.until(lambda: checkpoint(sid)['dispatch_seq'].get(did, {}).get('sequence') == seq,
@@ -96,20 +97,31 @@ def run(h, checks):
             delivered = call('follow', cursor=cursor)
             return delivered['kind'] == 'events'
         h.until(next_events, f'live follow did not deliver delta {seq}')
-        assert any(event['body'].get('update', {}).get('delta') ==
-                   {'kind': 'inline', 'value': delta} for event in delivered['items']), delivered
+        matching = [event for event in delivered['items']
+                    if event['body'].get('update', {}).get('delta') == {'kind': 'inline', 'value': delta}]
+        assert len(matching) == 1, delivered
+        deltas.append((cursor, matching[0]))
         cursor = delivered['next']
     h.until(lambda: h.call('snapshot', tid=tid)['snapshot_event_id'] == checkpoint(sid)['last_event_id'],
             'full snapshot did not cover the latest appended delta')
     snapshot = h.call('snapshot', tid=tid)
     assert snapshot['content']['snapshot']['kind'] == 'ref'
     expected = {'format_version': 1, 'units': [
-        {'node': 'answer', 'artifact_id': 'answer', 'class': 'output',
-         'content': 'seed' + 'a' * 33_000 + 'b' * 33_000}]}
+        {'source': 'answer', 'artifact_id': 'answer', 'class': 'output',
+         'content_format': 'json', 'content': 'seed' + 'a' * 33_000 + 'b' * 33_000}]}
     assert h.call('restore', tid=tid)['view']['content']['snapshot'] == {'kind': 'inline', 'value': expected}
-    assert call('trim', sid=sid, keep_from=snapshot['snapshot_event_id']) in ('Trimmed', 'AlreadyTrimmed')
-    assert call('validate_cursor', cursor=old_cursor) == 'Gap'
-    assert call('follow', cursor=old_cursor) == {'kind': 'gap'}
+    # The Start batch (Working + seed) has a separate durable receipt.
+    _, first_delta = deltas[0]
+    assert call('trim', sid=sid, keep_from=first_delta['id']) == 'Trimmed'
+    assert call('validate_cursor', cursor=submitted_cursor) == 'Gap'
+    assert call('follow', cursor=submitted_cursor) == {'kind': 'gap'}
+
+    # Each text Delta still carries its own replay proof in its stream row.
+    assert call('trim', sid=sid, keep_from=snapshot['snapshot_event_id']) == 'NotCovered'
+    for before, event in deltas:
+        assert call('validate_cursor', cursor=before) == 'Valid'
+        replay = call('follow', cursor=before)
+        assert replay['kind'] == 'events' and event in replay['items'], replay
     assert call('validate_cursor', cursor=cursor) == 'Valid'
     assert h.call('restore', tid=tid)['view']['content']['snapshot'] == {'kind': 'inline', 'value': expected}
     checks.append('live_follow_snapshot_trim_gap_restore')

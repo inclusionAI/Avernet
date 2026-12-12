@@ -1,4 +1,4 @@
-// 工单行：审批类（可审批=同意 primary / 驳回 destructive+弹窗收集理由；已处理=显示已通过/已驳回状态文字）
+// 工单行：审批类（可审批=同意 primary 实心 / 驳回 outline 线框+弹窗收集理由，主次按钮视觉分明；已处理=显示已通过/已驳回状态文字）
 // / 通知类（未读显示查看，已读直接显示已查看；查看进入 Drawer 详情）。
 // 通知类未读提供查看入口；审批类通过操作按钮或状态文字表达当前状态，详情仍可通过整行点击进入。
 // 视觉对齐 admin 视觉交互指南 §7.3：无外框列表行，底分割线 border-border，hover bg-muted/50，次行 content+内联时间。
@@ -16,8 +16,8 @@ import { WorkOrderCategoryTag } from '../WorkOrderCategoryTag';
 
 export interface WorkOrderCardProps {
   workOrder: WorkOrder;
-  // 返回 Promise 供本组件跟踪 in-flight 态（按钮 loading 防抖）；同步 void 兼容旧调用方。
-  onApprove?: (workOrderId: number | string) => void | Promise<void>;
+  // 返回 Promise<boolean>（成功 true）供本组件跟踪 in-flight 态（按钮 loading 防抖）；同步 void 兼容旧调用方。
+  onApprove?: (workOrderId: number | string) => void | Promise<boolean | void>;
   onReject?: (workOrderId: number | string, remark: string) => void | Promise<void>;
   onView?: (workOrder: WorkOrder) => void;
   canAct?: boolean; // 通知中心容器决定是否可操作（缺 identity 时只读）
@@ -126,7 +126,7 @@ export function WorkOrderCard({ workOrder: wo, onApprove, onReject, onView, canA
               <div className="flex items-center gap-2">
                 <Button
                   size="sm"
-                  variant="outline"
+                  variant="primary"
                   className="rounded-full font-normal"
                   disabled={!canAct}
                   loading={submitting}

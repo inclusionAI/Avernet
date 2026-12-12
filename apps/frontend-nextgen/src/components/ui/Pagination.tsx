@@ -5,6 +5,8 @@ import { Input } from './Input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './Select';
 
 export interface PaginationProps {
+  /** 是否展示总条数；隐藏时仍用 total 计算翻页边界。 */
+  showTotal?: boolean;
   /** 当前页码（1-based） */
   current: number;
   /** 每页条数 */
@@ -17,6 +19,8 @@ export interface PaginationProps {
   onPageSizeChange?: (pageSize: number) => void;
   /** 每页条数可选项 */
   pageSizeOptions?: number[];
+  /** 每页条数选择器的无障碍名称 */
+  pageSizeAriaLabel?: string;
   /** 是否显示「跳至 X 页」输入框（Enter 或 Go 触发，越界钳制到末页） */
   showQuickJumper?: boolean;
   /** 布局：end = 总数与控件整体靠右（历史默认）；between = 总数靠左、控件靠右（dmore 分页稿） */
@@ -47,12 +51,14 @@ function pageSequence(current: number, totalPages: number): number[] {
 
 /** 简单分页器：数字页码 + 上一页/下一页，可选每页条数选择与跳页输入 */
 export function Pagination({
+  showTotal = true,
   current,
   pageSize,
   total,
   onChange,
   onPageSizeChange,
   pageSizeOptions = [10, 20, 50],
+  pageSizeAriaLabel,
   showQuickJumper = false,
   layout = 'end',
   showPageInfo = false,
@@ -83,9 +89,11 @@ export function Pagination({
         className,
       )}
     >
-      <span className="tabular-nums">
-        共 {total} 条{showPageInfo ? ` · 第 ${current}/${totalPages} 页` : ''}
-      </span>
+      {showTotal && (
+        <span className="tabular-nums">
+          共 {total} 条{showPageInfo ? ` · 第 ${current}/${totalPages} 页` : ''}
+        </span>
+      )}
       <div className={cn('flex flex-wrap items-center gap-3', layout === 'between' ? '' : 'ml-auto')}>
         {showPageSizePicker ? (
           <Select
@@ -99,7 +107,7 @@ export function Pagination({
               }
             }}
           >
-            <SelectTrigger className="h-[26px] w-[6.5rem] rounded-md text-xs">
+            <SelectTrigger aria-label={pageSizeAriaLabel} className="h-[26px] w-[6.5rem] rounded-md text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

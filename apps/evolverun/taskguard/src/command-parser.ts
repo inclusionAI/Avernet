@@ -1,6 +1,7 @@
 import type { ControllerAction } from "./types.js";
 import type { ResolvedWorkflowFacade } from "./facades/registry.js";
 import type { InjectLevel } from "./inject-level.js";
+import { parseRecoveryRetryArgs, type RetryCommandOptions } from "./recovery/retry-request.js";
 import path from "node:path";
 
 const FACADE_DEFAULT_WORKFLOW_ACTIONS = new Set([
@@ -303,16 +304,8 @@ function parseSubmitCommandArgs(parts: string[]): SubmitCommandArgs {
   };
 }
 
-type RetryCommandArgs = {
-  nodeId?: string;
-  flowId?: string;
-  reason?: string;
-  useCurrentDef?: boolean;
-  debug?: boolean;
-  inputOverrides?: Record<string, string>;
-};
-
-function parseRetryCommandArgs(parts: string[]): RetryCommandArgs {
+function parseRetryCommandArgs(parts: string[]): RetryCommandOptions {
+  if (parts.includes("--recovery-epoch")) return parseRecoveryRetryArgs(parts);
   // Dedicated loop (not parseParams): parseParams can't express boolean flags
   // (--use-current-def / --debug take no value) nor repeatable --set (a repeated
   // key would be overwritten). Mirrors parseRunCommandArgs' *_BOOLEAN_FLAGS idiom.
@@ -320,7 +313,7 @@ function parseRetryCommandArgs(parts: string[]): RetryCommandArgs {
   const RETRY_VALUE_FLAGS = new Set(["node", "flowId", "reason"]);
   const RESERVED_KEYS = new Set(["node", "flowId", "reason", "use-current-def", "debug", "set"]);
 
-  const out: RetryCommandArgs = {};
+  const out: RetryCommandOptions = {};
   const inputOverrides: Record<string, string> = {};
   let i = 0;
 

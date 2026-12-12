@@ -1,4 +1,4 @@
-"""Collet, Task and Event storage matches baseline plus Task migration DDL.
+"""L4 storage matches the deployed Collet plus Task/business-column migrations.
 
 Build real SQLite tables and verify columns, indexes and tenant registration.
 """
@@ -32,14 +32,16 @@ def test_collet_columns_match_ddl(engine):
         "env",
         "collab_context_id",
         "actor_ref",
-        "scope",
-        "collet_metadata",
-        "resources",
-        "creation_facts",
+        "context_spec",
         "current_snapshot",
-        "root_task_ref",
         "current_event_id",
         "context_version",
+        "content",
+        "status",
+        "product_profile_id",
+        "current_rollout_id",
+        "execution_engine",
+        "execution_snapshot",
         "gmt_create",
         "gmt_modified",
     }
@@ -67,8 +69,8 @@ def test_event_columns_match_ddl(engine):
         "env",
         "collab_context_id",
         "event_id",
-        "task_ref",
-        "task_version_after",
+        "collet_rollout_id",
+        "collet_stage_rollout_id",
         "parent_event",
         "event_kind",
         "primitive_type",
@@ -127,6 +129,11 @@ def test_task_columns_match_ddl(engine):
         "parent_task_ref",
         "task_version",
         "task_data",
+        "execution_engine",
+        "collet_id",
+        "collet_rollout_id",
+        "stage_rollout_id",
+        "predecessor_task_id",
         "gmt_create",
         "gmt_modified",
     }
@@ -158,3 +165,18 @@ def test_models_registered_in_tenant_guard():
     assert ContextCollabColletModel in _GUARDED_MODELS
     assert ContextCollabEventModel in _GUARDED_MODELS
     assert ContextCollabTaskModel in _GUARDED_MODELS
+
+
+def test_dsl_additive_columns_are_nullable_for_legacy_rows(engine):
+    for table, names in {
+        "ac_context_collab_collet": {"execution_engine", "execution_snapshot"},
+        "ac_context_collab_task": {
+            "execution_engine",
+            "collet_id",
+            "collet_rollout_id",
+            "stage_rollout_id",
+            "predecessor_task_id",
+        },
+    }.items():
+        columns = {c["name"]: c for c in inspect(engine).get_columns(table)}
+        assert all(columns[name]["nullable"] for name in names)

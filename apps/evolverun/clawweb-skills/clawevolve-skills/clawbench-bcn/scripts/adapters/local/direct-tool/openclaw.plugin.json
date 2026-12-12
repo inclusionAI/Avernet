@@ -1,0 +1,17 @@
+{
+  "id": "bench-direct",
+  "name": "Bench direct consultation",
+  "activation": {"onStartup": true},
+  "contracts": {"tools": ["bench_consult"]},
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "directory": {"type": "string"},
+      "python": {"type": "string"},
+      "helper": {"type": "string"},
+      "profile": {"type": "string"}
+    },
+    "required": ["directory", "python", "helper", "profile"],
+    "additionalProperties": false
+  }
+}

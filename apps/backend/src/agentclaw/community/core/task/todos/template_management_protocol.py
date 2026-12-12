@@ -42,6 +42,7 @@ class TodoTemplateManagementServiceProtocol(Protocol):
         page: int,
         page_size: int,
         env: str | None = None,
+        published_only: bool = False,
     ) -> TodoTemplatePage: ...
 
     @abstractmethod
@@ -99,6 +100,17 @@ class TodoTemplateManagementServiceProtocol(Protocol):
         *,
         template_id: str,
         template_version_id: str,
+        actor_id: str,
+        env: str | None = None,
+    ) -> TodoTemplateVersionRecord: ...
+
+    @abstractmethod
+    def publish_product_version(
+        self,
+        *,
+        template_id: str,
+        template_version_id: str,
+        product_profile_id: int,
         actor_id: str,
         env: str | None = None,
     ) -> TodoTemplateVersionRecord: ...

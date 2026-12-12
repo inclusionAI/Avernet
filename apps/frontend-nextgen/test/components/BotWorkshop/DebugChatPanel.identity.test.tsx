@@ -81,7 +81,7 @@ it.each(['bot_03e6abae', 'tc-bot:888888', 'human_888888'])(
     expect(useBotSessionFileUpload).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '新建会话' }));
     await waitFor(() => expect(create).toHaveBeenCalledWith(
-      expect.any(Object), '197262', 'Bot 工坊调试', { subjectScoped: false },
+      expect.any(Object), '197262', '新对话', { subjectScoped: false },
     ));
     expect(await screen.findByTestId('composer')).toHaveAttribute('data-user-id', '197262');
     expect(jest.mocked(useBotCapabilitySets)).toHaveBeenCalledWith(expect.any(Object), '197262');

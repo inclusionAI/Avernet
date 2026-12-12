@@ -98,7 +98,7 @@ class TestSigmaOutboundRule:
                 ]
             },
         )
-        assert resp.status_code in (404, 500, 501, 503)
+        assert resp.status_code in (404, 500, 501, 502)
 
 
 class TestSigmaInvokeHttp:

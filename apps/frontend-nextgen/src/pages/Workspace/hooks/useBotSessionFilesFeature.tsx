@@ -5,6 +5,7 @@ import { supportsBotSessionFiles } from '@/domain/botSessionFileCapability';
 import type { ComposerCapabilitySetsState } from '@/components/Workspace/CapabilitySetViewer/types';
 import { BotSessionFileOverlays } from '@/pages/Workspace/components/BotSessionFiles/BotSessionFileOverlays';
 import { useBotResourceJump } from '@/pages/Workspace/hooks/useBotResourceJump';
+import { useBotSessionBotResources, type UseBotSessionBotResourcesResult } from '@/pages/Workspace/hooks/useBotSessionBotResources';
 import { useBotSessionCommands } from '@/pages/Workspace/hooks/useBotSessionCommands';
 import { useBotCapabilitySets } from '@/pages/Workspace/hooks/useBotCapabilitySets';
 import { useBotSessionFileUpload } from '@/pages/Workspace/hooks/useBotSessionFileUpload';
@@ -38,6 +39,10 @@ export interface UseBotSessionFilesFeatureResult {
   /** 「通用协作能力」能力集只读查看装配（我的/团队空间 Bot 非空；好友 Bot 为 null，
    *  「通用协作能力」文案区随之不渲染，规格见 add-composer-capability-set-viewer）。 */
   capabilitySets: ComposerCapabilitySetsState | null;
+  /** 「Bot 资源目录」只读 Tab 的数据源（openspec add-chat-drawer-bot-resource-tab）。 */
+  botResources: UseBotSessionBotResourcesResult;
+  /** Tab 露出裁决：好友 Bot 不露出，首拉 404（masked）后收起。 */
+  botResourceTabEnabled: boolean;
 }
 
 interface BotSessionFilesFeatureOptions {
@@ -119,6 +124,16 @@ export function useBotSessionFilesFeature(
     [insertChips],
   );
 
+  // 资源目录文件引用（遗留问题：复制路径→关面板→粘贴 动线过长）：无会话 resource_id、不转
+  // chip，引用形态=路径文本直插输入框收件位（与「复制路径即引用」同口径，Bot 按相对路径自读），
+  // 点击即完成 复制+粘贴+收抽屉 三步。
+  const handleReferenceResourcePath = useCallback((path: string) => {
+    senderRef.current?.insert(path, 'end');
+    senderRef.current?.focus?.();
+    setDrawerOpen(false);
+    toast.success(`已引用「${path}」`);
+  }, []);
+
   const addReadyUploadsToSession = useCallback(() => {
     const readyTasks = upload.tasks.filter((task) => task.phase === 'ready' && task.resourceId);
     if (readyTasks.length === 0) {
@@ -175,6 +190,19 @@ export function useBotSessionFilesFeature(
   // 资源管理面板 → Bot 完整资源目录：露出/置灰/跨空间切换由独立 Hook 承担。
   const resourceJump = useBotResourceJump(bot, stage);
 
+  // 「Bot 资源目录」只读 Tab（openspec add-chat-drawer-bot-resource-tab）：可见性与跳转图标
+  // 同口径（好友 Bot 不露出）；寻址对齐当前会话（stage/deviceUuid 同源）；首拉 404 的
+  // masked 回答由数据源给出 hidden 信号，整 Tab 收起（真实防线在后端，隐藏只是不诱导）。
+  const botResourceTabVisible = filesSupported && !bot?.isFriendBot;
+  const botResources = useBotSessionBotResources({
+    botId,
+    ownerId,
+    stage,
+    deviceUuid,
+    enabled: botResourceTabVisible && drawerOpen,
+  });
+  const botResourceTabEnabled = botResourceTabVisible && !botResources.hidden;
+
   const featureNode = filesSupported ? (
     <BotSessionFileOverlays
       botId={botId}
@@ -193,7 +221,10 @@ export function useBotSessionFilesFeature(
       onOpenUpload={openUpload}
       onAddToSession={addReadyUploadsToSession}
       onReference={handleReference}
+      onReferenceResource={handleReferenceResourcePath}
       resourceJump={resourceJump}
+      botResources={botResources}
+      botResourceTabEnabled={botResourceTabEnabled}
     />
   ) : null;
 
@@ -210,5 +241,7 @@ export function useBotSessionFilesFeature(
     openUpload,
     cancelUploads: upload.cancelAll,
     capabilitySets,
+    botResources,
+    botResourceTabEnabled,
   };
 }

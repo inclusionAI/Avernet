@@ -32,7 +32,7 @@ use bcs_service_api::{
     TaskRunAliasRegistration, WebSendCommand, WebSendOutcome,
 };
 use bcs_services_container::Services;
-use bcs_test_support::NoopFriendCoreService;
+use bcs_test_support::NoopEdgeGrantRepo;
 use serde_json::Value;
 use std::sync::Arc;
 use tempfile::TempDir;
@@ -388,6 +388,8 @@ struct RecordingMessageFlow {
     persistent_sends: Mutex<Vec<PersistentGroupSendCommand>>,
     callbacks: Mutex<Vec<GroupCallbackCommand>>,
     system_notifications: Mutex<Vec<SystemMessageEvent>>,
+    delivery_callers: Mutex<Vec<CallerContext>>,
+    next_delivery_error: Mutex<Option<ServiceError>>,
     next_group_chat_error: Mutex<Option<ServiceError>>,
     next_persistent_error: Mutex<Option<ServiceError>>,
 }
@@ -396,9 +398,22 @@ struct RecordingMessageFlow {
 impl MessageFlowService for RecordingMessageFlow {
     async fn query_message_deliveries(
         &self,
-        _query: bcs_service_api::application::message_delivery::DeliveryStatusQuery,
+        query: bcs_service_api::application::message_delivery::DeliveryStatusQuery,
     ) -> ServiceResult<Vec<bcs_service_api::application::message_delivery::DeliveryStatusView>> {
-        Ok(Vec::new())
+        self.delivery_callers.lock().await.push(query.caller);
+        match self.next_delivery_error.lock().await.take() {
+            Some(error) => Err(error),
+            None => Ok(Vec::new()),
+        }
+    }
+    async fn cancel_message_deliveries(
+        &self,
+        _: bcs_service_api::application::message_delivery::CancelMessageDeliveryCommand,
+    ) -> ServiceResult<Vec<bcs_service_api::application::message_delivery::CancelMessageDeliveryResult>> {
+        match self.next_delivery_error.lock().await.take() {
+            Some(error) => Err(error),
+            None => Ok(Vec::new()),
+        }
     }
     async fn handle_web_send(&self, cmd: WebSendCommand) -> ServiceResult<WebSendOutcome> {
         self.web_sends.lock().await.push(cmd);
@@ -835,10 +850,10 @@ async fn build_group_app_with_identity_and_session_status(
     let group_use_cases = Arc::new(GroupManagement::with_defaults(
         group_store.clone(),
         registry.clone(),
-        Arc::new(NoopFriendCoreService),
+        Arc::new(NoopEdgeGrantRepo),
     ));
     let services = Services::builder()
-        .bot_query(Arc::new(bcs_bot::Bot::new(registry.clone())))
+        .bot_query(Arc::new(bcs_bot::Bot::new(registry.clone(), Arc::new(NoopEdgeGrantRepo))))
         .registry(registry)
         .group(group_store.clone())
         .routing(routing.clone())

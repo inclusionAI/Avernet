@@ -17,10 +17,33 @@ a handler that reschedules itself until done, bounded by a wall-clock deadline.
 - `repository/models.py` — `ac_task_queue` ORM table.
 - `repository/protocol.py` — `TaskQueueRepositoryProtocol` (claim CAS + holder-guarded transitions). Impl: `plugins/task_queue_repository.py` (unified, runs on SQLite + OceanBase). **The DB owns all timing** — callers pass durations; the repo computes `run_at`/`lease`/`deadline` and every comparison with the DB clock (`now()`), so pod clock skew can't affect coordination.
 - `types.py` — `TaskRecord`, the `TaskStatus` enum (`PENDING`/`RUNNING`/`SUCCEEDED`/`FAILED`/`TIMED_OUT`), and the handler outcomes `Complete` / `Reschedule` / `Retry` / `Fail`.
-- `services/registry.py` — `TaskHandler` Protocol + `HandlerRegistry`.
+- `services/registry.py` — `TaskHandler`, optional `HandlesTaskRecord` capability, and `HandlerRegistry`.
 - `services/task_queue_service.py` — `TaskQueueService.enqueue(...)`, the entry point adopters call.
 - `services/worker.py` — `TaskWorker`, the Lifecycle that polls, claims, runs handlers, and applies outcomes. It also re-establishes each task's enqueuing trace around its execution (see "Request correlation").
 - `examples.py` — `NoopTaskHandler` + `PollUntilTerminalExampleHandler` (not wired in prod).
+
+## Durable batch progress
+
+A short-batch handler may return
+`Reschedule(delay_seconds=2, business_ext=checkpoint)`. The mapping replaces the
+nullable JSON-text `business_ext` column in the same holder/deadline-guarded
+update that re-pends the task and releases its claim. `business_ext=None`
+preserves progress; `business_ext={}` explicitly clears it. The original enqueue
+`payload` is never changed by rescheduling. Failed ownership, serialization or
+transaction commit cannot partially advance progress; deadline retirement does
+not update it.
+
+Handlers that need progress additionally implement the optional runtime-checkable
+`HandlesTaskRecord` capability, `handle_task(task: TaskRecord) -> TaskOutcome`,
+and read `task.business_ext`. Registration still uses `TaskHandler` and requires
+`handle(payload)`. The worker dispatches `handle_task` for opted-in handlers and
+keeps `handle(payload)` unchanged for every existing handler. A nullable old row
+starts with no checkpoint; no progress is copied from its input payload.
+
+Persist only business progress, never credentials. Checkpoint diagnostics log
+task/worker identities and an update-request flag, not payload or progress
+contents. An update-request log is emitted before the enclosing transaction
+commits and does not establish commit success.
 
 ## App scoping
 
@@ -350,6 +373,14 @@ inconsistent row, not a repair — see its docstring.
 
 ## Provisioning
 
+For existing installations, apply
+[`sql/2026_12_01_task_queue_business_ext.sql`](sql/2026_12_01_task_queue_business_ext.sql)
+once **before deploying** code that maps `business_ext`. It adds one nullable
+TEXT column without rewriting `payload` or backfilling progress. Old workers
+can continue inserting NULL while versions overlap. The fresh CREATE reference
+already includes the column; do not run the additive ALTER on a fresh schema.
+There is no runtime fallback for a missing column.
+
 **`repository/models.py` is the source of truth for the schema.** Read the ORM
 model — column types, nullability, collations, and the indexes are all declared
 there with the reasoning inline.
@@ -454,6 +485,7 @@ provides:
   - "TaskQueueService (enqueue)"
   - "TaskWorker (in-process claim/run lifecycle)"
   - "HandlerRegistry + TaskHandler protocol"
+  - HandlesTaskRecord
   - "TaskQueueRepositoryProtocol"
 consumes:
   - "DatabasePlugin (via the repository impl in plugins/)"

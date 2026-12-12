@@ -108,7 +108,7 @@ Layer rules:
 - `bcs_service_api::port` contains outbound business ports such as
   `BotDeliveryPort`, implemented by WS adapters or external clients, and
   persistence repo ports under `port::repo` such as `BotRepo`, `GroupRepo`,
-  `FriendRepo`, `FriendRequestRepo`, and `RelationRepo`.
+  `EdgeGrantRepoPort`, `PermissionRequestRepoPort`, and `RelationRepo`.
 - Infrastructure plugin APIs such as `plugin-api/bcs-cache-api` and
   `plugin-api/bcs-db-api` stay as independent crates below store
   implementations.
@@ -128,7 +128,7 @@ Application/core/port rules:
   `services/*` may depend on `port::repo::*Repo` persistence ports, injected as
   traits, and must not depend on DB/cache plugin APIs directly.
 - Store crates such as `services/bcs-bot-store`, `services/bcs-group-store`,
-  `services/bcs-friend-store`, and `services/bcs-relation-store` implement `port::repo::*Repo`; they own
+  `services/bcs-edge-permission-store`, and `services/bcs-relation-store` implement `port::repo::*Repo`; they own
   SQL/table mapping, cache keys, file layout, memory maps, and DB/cache plugin
   access.
 - `application::*Service` must not be a re-export or thin alias of
@@ -261,7 +261,6 @@ crates/
 │   └── bcs-service-api/        - Service trait definitions
 ├── services/
 │   ├── bcs-config/             - (placeholder, BcsConfig loader pending follow-up)
-│   ├── bcs-friend/             - Friendship + friend request
 │   ├── bcs-bot/                - Bot application/core service implementations
 │   ├── bcs-bot-store/          - BotRepo implementations (memory, plugin DB/cache-backed)
 │   ├── bcs-group/              - Group application/core service implementations
@@ -324,7 +323,8 @@ delivery or run-channel integration.
 Repo/store placement:
 
 - Repo traits are contracts in `bcs_service_api::port::repo`, for example
-  `BotRepo`, `GroupRepo`, `FriendRepo`, `FriendRequestRepo`, and `RelationRepo`.
+  `BotRepo`, `GroupRepo`, `EdgeGrantRepoPort`, `PermissionRequestRepoPort`,
+  and `RelationRepo`.
 - `BotRepo` is a transitional registry-state port: it still includes
   process-local connection/session primitives from the legacy registry. Do not
   copy that breadth to new repo APIs; split runtime state into a separate port
@@ -332,7 +332,7 @@ Repo/store placement:
 - Core implementations hold `Arc<dyn *Repo>` and do not depend on concrete
   store types except local constructors such as `memory()` for tests/dev.
 - Store crates such as `bcs-bot-store`, `bcs-group-store`, and
-  `bcs-friend-store` implement repo traits and may depend on DB/cache/file/memory
+  `bcs-edge-permission-store` implement repo traits and may depend on DB/cache/file/memory
   infrastructure.
 - Store crates may re-export repo traits only as temporary compatibility
   shims; new code should import repo traits from `bcs_service_api::port::repo`.
@@ -597,9 +597,14 @@ When creating a group, BCS checks each participant (excluding the driver):
 - **Strategy B** (Target ID in URL): Used for accept/reject/visibility endpoints. Optional token validation — if token present, verifies caller matches target; if absent, allows through (security risk documented)
 
 ### Storage
-- **In-memory mode** (local dev): JSON files in `$BCS_DATA_DIR/` (`friendships.json`, `friend_requests.json`)
-- **Local mode**: SQLite via `bcs-db-local` — `bcs_friendships` and `bcs_friend_requests` tables
-- `env` column is tag-only (written on INSERT, not used for query isolation)
+Two distinct Bots are friends only when `edge_grants` contains both approved
+directions in the same environment, each referencing the target Bot's active
+default profile. A Human→Bot friendship needs only the Human's outgoing grant.
+The in-memory store uses the same rules. `permission_requests` holds request/decision state. The legacy
+`bcs_friendships` / `bcs_friend_requests` tables and the
+`friendships.json` / `friend_requests.json` files are retired (SQLite 048 /
+MySQL 050; see `migrations/README.md`) and must not be reintroduced as a read
+source, mirror or fallback.
 
 ### Configuration
 ```toml
@@ -611,9 +616,9 @@ require_friendship_for_groups = true
 ```
 
 ### Service Traits
-- Application `FriendService`: `create_friend_request`, `list_friend_requests`, `accept_friend_request`, `reject_friend_request`, `friend_request_receiver`, `list_friends`
-- Core `FriendCoreService`: `list_friends`, `are_friends`, `are_all_friends`, `add_friendship`, `remove_all_friendships`
-- Core `FriendRequestCoreService`: `create_request`, `accept_request`, `reject_request`, `get_request`, `list_requests`, `cancel_pending_requests`
+- Application `FriendService` (non-V1 `/friends/*` facade): `create_friend_request`, `list_friend_requests`, `accept_friend_request`, `reject_friend_request`, `friend_request_receiver`, `list_friends`
+- Application `FriendConnectionService` (V1 `/openapi/v1/collaboration/friend-connections*`): `create_friend_connection_request`, `list_friend_connection_requests`, `accept_friend_connection_request`, `reject_friend_connection_request`, `cancel_friend_connection_request`, `list_friend_connections`, `delete_friend_connection`
+- `ConnectService` (edge-permission) owns the friend lifecycle: create/approve/reject/cancel requests, revocation (caller-side and owner-initiated), friend list pages and friend predicates. Group/Session/A2A admission and discovery read the same edge grant ports; there is no dedicated friend core service or friend repo.
 
 ### Error Types
 - `CannotAddSelf` → 400: Cannot send friend request to yourself

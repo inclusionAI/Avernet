@@ -51,11 +51,21 @@ class HostingStateStore(Protocol):
         *,
         now_ms: int,
     ) -> IntakeResult:
-        """Deduplicate then persist; old, disabled and owner messages are not queued."""
+        """Deduplicate then persist; old, disabled and owner messages are not queued.
+
+        Queued messages may wait durably for a batch slot. Backpressure must not
+        discard eligible messages or prevent history reconciliation; storage bounds
+        still apply. Messages expire five minutes after their source timestamp,
+        not receipt/retry time; expired inputs retain deduplication but never queue.
+        """
         ...
 
     def claim_ready(self, binding_id: str, *, now_ms: int) -> Turn | None:
-        """Claim one due batch with current rule; serialize each conversation."""
+        """Claim one due batch with current rule and only unexpired messages.
+
+        Retire expired unsent backlog, including deferred work; preserve history.
+        Frozen turns use their earliest message deadline and cannot be extended.
+        """
         ...
 
     def get_turn(self, binding_id: str, turn_id: str) -> Turn:

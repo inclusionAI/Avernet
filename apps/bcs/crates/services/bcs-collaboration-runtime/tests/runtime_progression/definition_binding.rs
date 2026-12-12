@@ -669,3 +669,50 @@ async fn start_run_rejects_multi_bot_slot_with_current_single_assignee_runtime()
 
     assert!(error.to_string().contains("exactly one bot"));
 }
+
+#[tokio::test]
+async fn launch_preflight_uses_initial_node_binding_overrides_only() {
+    let group = super::session_collaboration_group(super::GroupStrategy::StateMachine);
+    let groups = Arc::new(GroupStore::new());
+    groups.upsert(group.clone()).await.unwrap();
+    let store = Arc::new(MemoryCollaborationStore::new());
+    let runtime = test_runtime!(
+        store.clone(),
+        store.clone(),
+        store.clone(),
+        store,
+        groups,
+        test_sessions(),
+        Arc::new(RecordingDelivery::default()),
+        noop_judge()
+    );
+    // Later branches still run as driver-bot. Only the root's binding is overridden.
+    let yaml = super::join_yaml()
+        .replace(
+            "participants:\n",
+            "participants:\n  first:\n    bot_id: driver-bot\n",
+        )
+        .replacen("binding: driver", "binding: first", 1);
+    runtime
+        .configure_group_runtime(ConfigureGroupRuntimeCommand {
+            group_id: group.id.clone(),
+            definition_yaml: Some(yaml),
+            definition: None,
+            definition_ref: None,
+            participant_bindings: BTreeMap::from([(
+                "first".into(),
+                RuntimeParticipantBinding {
+                    source: "manual".into(),
+                    bot_ids: vec!["worker-bot".into()],
+                    extensions: Default::default(),
+                },
+            )]),
+            auto_start_on_service_invocation: true,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        runtime.configured_initial_bot_ids(&group).await.unwrap(),
+        ["worker-bot"]
+    );
+}

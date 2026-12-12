@@ -209,9 +209,9 @@ pub struct CallerDispatchPipeline {
     #[allow(dead_code)]
     container_ttl_ms: i64,
     /// Per-stage liveness budget shared by every bounded stage (spec
-    /// 2026-11-03). The composition root passes the same 30s the ordinary
-    /// runtime uses as `io_timeout`; tests shrink it to assert the
-    /// stage-timeout convergence.
+    /// 2026-11-03). Production wiring passes 90s — strictly above the ensure
+    /// adapter's 60s self-limit so the adapter stays the precision
+    /// instrument; tests shrink it to assert the stage-timeout convergence.
     stage_timeout: std::time::Duration,
     /// §6.8 same-dispatch barrier redrive (review-V B3.2): the backfill
     /// port + the parked inputs + the backoff ladder. The parks carry
@@ -602,7 +602,7 @@ impl CallerDispatchPipeline {
         tracing::debug!(dispatch_id = %facts.dispatch_id, stage = "container_prepare", "caller protected dispatch stage");
         // Stage liveness (spec 2026-11-03, 计划期修订): the ordinary path
         // wraps its network deliver in `io_timeout`; the ensure adapter
-        // self-limits (10s) but the outer stage budget still bounds the
+        // self-limits (60s) but the outer stage budget still bounds the
         // wait so a wedged port converges, never hangs the lane forever.
         let prepared = match stage_bound(self.stage_timeout, "container_ensure", self.preparation.prepare(target, provider_auth, ensure, now_ms)).await {
             Some(Ok(PrepareOutcome::Prepared { descriptor, effective_deadline_ms: _ })) => {

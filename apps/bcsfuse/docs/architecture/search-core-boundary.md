@@ -50,7 +50,7 @@ search-core 可独立安装；Card 模型/存储使用 cards 可选依赖，HTTP
 - [Provider 契约](../../packages/search-core/docs/provider-contracts.md)：Service API 和 Plugin API 分开定义；业务构建器选择正文和标签。
 - [TC 组装契约](composition-contract.md)：保留应用上下文、诊断、旧流程及扩展入口的行为。
 
-可信授权范围只能由身份适配提供；None 表示明确不限制，空集合表示无权访问。
+宿主从可信关系源解析 peer ID，通过内部命令传给检索。只有请求包含公开可见性时，空 peer 集合才能返回公开结果。受保护和私有结果还要求源 ID 属于该集合。未传 peer 范围的宿主沿用原有字段过滤。
 请求中的业务过滤不能授予权限，过滤在 top-k 前生效，返回前检查补充校验当前状态。
 通用检索失败传播 SearchUnavailable；各业务决定降级策略，不能把旧 TC 的空结果语义默认为公共规则。
 

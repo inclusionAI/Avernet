@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ApprovalCardSummary } from '@avernet/clawweb-shared/web/api/client'
+import type { ApprovalCardWithNotifications } from '../../api/approval-notification'
 import ApprovalNodeDetails from '../ApprovalNodeDetails'
 import { formatTime } from '../../utils/time'
 
@@ -12,13 +12,13 @@ const NODE_ID = 'review'
 const CREATED_AT = 1_795_500_000
 const RESOLVED_AT = CREATED_AT + 600
 
-type ApprovalDetail = ApprovalCardSummary & {
+type ApprovalDetail = ApprovalCardWithNotifications & {
   comment?: string | null
   note?: string | null
   detail?: Record<string, unknown>
 }
 
-function card(overrides: Partial<ApprovalCardSummary> = {}): ApprovalCardSummary {
+function card(overrides: Partial<ApprovalCardWithNotifications> = {}): ApprovalCardWithNotifications {
   return {
     id: 101,
     flowId: FLOW_ID,
@@ -55,13 +55,13 @@ function deferredResponse() {
   return { promise, resolve }
 }
 
-let listCards: ApprovalCardSummary[]
+let listCards: ApprovalCardWithNotifications[]
 let listReply: (flowId: string) => Promise<Response>
 let detailReplies: Map<number, () => Promise<Response>>
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>
 const clients: QueryClient[] = []
 
-function serve(...records: ApprovalCardSummary[]) {
+function serve(...records: ApprovalCardWithNotifications[]) {
   listCards = records
   for (const record of records) {
     detailReplies.set(record.id, async () => json(record))
@@ -156,6 +156,18 @@ describe('ApprovalNodeDetails', () => {
     expect(field(101, '审批状态')).toHaveTextContent('已拒绝')
     expect(field(101, '审批意见').textContent).toBe(comment)
     expect(detailRequestPaths()).toEqual(['/api/approval/101'])
+  })
+
+  it('shows each approval record’s saved recipients separately from its approvers', async () => {
+    serve(card(), card({ id: 102, notificationIds: [] }), card({ id: 103, notificationIds: null }))
+    detailReply(101, { notificationIds: ['10001', '10002'], notificationNames: ['赵六'] })
+    renderDetails()
+
+    await Promise.all([101, 102, 103].map(expectDetailLoaded))
+    expect(within(field(101, '通知人')).getAllByRole('listitem').map(item => item.textContent)).toEqual(['赵六 (10001)', '10002'])
+    expect(field(101, '通知人')).not.toHaveTextContent('张三')
+    expect(field(102, '通知人')).toHaveTextContent('—')
+    expect(field(103, '通知人')).toHaveTextContent('—')
   })
 
   it.each([

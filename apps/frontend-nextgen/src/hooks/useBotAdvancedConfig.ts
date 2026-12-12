@@ -1,7 +1,7 @@
 import type { BotChannel, BotChannelInput, BotIdentityFile } from '@/domain/botAdvancedConfig';
 import type { BotRuntimeStage } from '@/domain/botWorkshop';
 import { botAdvancedConfigService } from '@/services/botWorkshop/botAdvancedConfigService';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 export function useBotAdvancedConfig(
@@ -15,19 +15,30 @@ export function useBotAdvancedConfig(
   const [files, setFiles] = useState<BotIdentityFile[]>([]);
   const [channels, setChannels] = useState<BotChannel[]>([]);
   const [loading, setLoading] = useState(false);
+  const [channelError, setChannelError] = useState('');
+  const generation = useRef(0);
   const load = useCallback(async () => {
     if (!botId || !enabled) return;
+    const current = ++generation.current;
     setLoading(true);
+    setChannelError('');
     const [fileResult, channelResult] = await Promise.allSettled([
       markdown ? botAdvancedConfigService.listIdentityFiles(botId, ownerId, runtimeStage) : Promise.resolve([]),
       channelsEnabled ? botAdvancedConfigService.listChannels(botId, ownerId) : Promise.resolve([]),
     ]);
+    if (current !== generation.current) return;
     setFiles(fileResult.status === 'fulfilled' ? fileResult.value : []);
     setChannels(channelResult.status === 'fulfilled' ? channelResult.value : []);
+    if (channelResult.status === 'rejected') {
+      setChannelError(channelResult.reason instanceof Error ? channelResult.reason.message : '获取渠道失败');
+    }
     setLoading(false);
   }, [botId, enabled, ownerId, markdown, channelsEnabled, runtimeStage]);
   useEffect(() => {
     void load();
+    return () => {
+      generation.current += 1;
+    };
   }, [load]);
   const act = useCallback(
     async (work: () => Promise<unknown>, message: string) => {
@@ -58,6 +69,8 @@ export function useBotAdvancedConfig(
     files,
     channels,
     loading,
+    channelError,
+    reload: load,
     getFile,
     saveFile,
     createChannel: (input: BotChannelInput) =>

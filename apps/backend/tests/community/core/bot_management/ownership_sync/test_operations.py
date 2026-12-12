@@ -57,7 +57,7 @@ def test_scoped_admission_is_not_confirmation(ops, caplog):
 @pytest.mark.parametrize(
     "patch,code",
     [
-        ({"bot_type": "personal"}, "SERVICE_BOT_REQUIRED"),
+        ({"bot_type": "desktop"}, "SERVICE_BOT_REQUIRED"),
         ({"bot_id": "default"}, "SERVICE_BOT_REQUIRED"),
         ({"env": "prod"}, "BOT_NOT_FOUND"),
         ({"is_delete": 1}, "BOT_NOT_FOUND"),
@@ -87,3 +87,12 @@ def test_invalid_address_cannot_enqueue(ops):
     with pytest.raises(OwnershipRepairError, match="INVALID_BCN_ADDRESS"):
         service.request_repair(bot_pk=7, actor_id="ops")
     repair.request_bot.assert_not_called()
+
+
+def test_personal_repair_uses_stable_entity(ops):
+    service, bots, repair = ops
+    bots.get_by_pk.return_value["bot_type"] = "personal"
+    result = service.request_repair(bot_pk=7, actor_id="ops")
+    assert result["bcn_bot_id"] == "bot:A"
+    assert result["delivery_confirmed"] is False
+    repair.request_bot.assert_called_once()

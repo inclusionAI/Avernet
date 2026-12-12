@@ -29,7 +29,7 @@ from agentclaw.community.core.task_queue.services.registry import HandlerRegistr
 from agentclaw.community.core.task_queue.services.task_queue_service import TaskQueueService
 from agentclaw.community.core.task_queue.services.wakeup import WorkerWakeup
 from agentclaw.community.core.task_queue.services.worker import TaskWorker
-from agentclaw.community.core.task_queue.types import DEFAULT_APP, Complete, TaskStatus
+from agentclaw.community.core.task_queue.types import DEFAULT_APP, Complete, Reschedule, Retry, TaskStatus
 from agentclaw.community.di.config import TaskQueueConfig, TaskQueueWorkerConfig
 from agentclaw.community.core.repository.implementations.platform.task_queue import TaskQueueRepository
 from agentclaw.community.plugins.local.tracer import NoopTracer
@@ -596,3 +596,147 @@ def test_risk_advance_and_replay_are_dispatched_by_real_queue_worker():
     assert world.status_of(first.id) == TaskStatus.SUCCEEDED
     assert world.status_of(second.id) == TaskStatus.SUCCEEDED
     assert seen == [("example", "dev", "risk-a")]
+
+
+def test_reschedule_checkpoint_is_installed_before_another_worker_continues(caplog):
+    world = _world()
+    seen = []
+    original = {"job": "original", "token": "test-token"}
+
+    class PageHandler:
+        task_type = "checkpoint_page"
+
+        def handle(self, payload):
+            raise AssertionError("record-aware handler must receive the task")
+
+        def handle_task(self, task):
+            seen.append((task.payload, task.business_ext))
+            if len(seen) == 1:
+                return Reschedule(0, business_ext={"cursor": 5})
+            if len(seen) == 2:
+                return Reschedule(0, business_ext={})
+            return Complete()
+
+    world.registry.register(PageHandler())
+    record = world.enqueue("checkpoint_page", original)
+    with world.repo._db.orm_session() as db:
+        original_json = db.get(TaskQueueModel, record.id).payload
+    assert record.business_ext is None
+    with caplog.at_level("INFO"):
+        assert asyncio.run(world.worker.run_once()) == 1
+    checkpoint = world.repo.get_by_id(record.id)
+    assert checkpoint.business_ext == {"cursor": 5}
+    assert checkpoint.status is TaskStatus.PENDING
+    assert checkpoint.claimed_by is None and checkpoint.lease_expires_at is None
+    replacement = TaskWorker(world.repo, world.registry, world.config, world.wakeup,
+                             world.queue_config, world.tracer)
+    assert asyncio.run(replacement.run_once()) == 1
+    assert world.repo.get_by_id(record.id).business_ext == {}
+    assert asyncio.run(world.worker.run_once()) == 1
+    assert seen == [(original, None), (original, {"cursor": 5}), (original, {})]
+    assert world.status_of(record.id) is TaskStatus.SUCCEEDED
+    with world.repo._db.orm_session() as db:
+        assert db.get(TaskQueueModel, record.id).payload == original_json
+    assert "task_queue.checkpoint" in caplog.text
+    assert "test-token" not in caplog.text
+
+
+def _checkpoint_world(initial='{"cursor": 7}'):
+    world = _world()
+    record = world.enqueue("checkpoint", {"job": "original"})
+    with world.repo._db.orm_session() as db:
+        db.get(TaskQueueModel, record.id).business_ext = initial
+    return world, record
+
+
+@pytest.mark.parametrize("initial, replacement, expected", [
+    ('{"cursor": 7}', None, {"cursor": 7}), ('{"cursor": 7}', {}, {}),
+    ('{"cursor": 7}', {"cursor": 9}, {"cursor": 9}), (None, None, None),
+])
+def test_repository_reschedule_checkpoint_replaces_or_preserves_business_ext(initial, replacement, expected):
+    world, record = _checkpoint_world(initial)
+    world.repo.claim_batch(worker_id="owner", env=ENV, app=APP, limit=1, lease_seconds=60)
+    assert world.repo.reschedule(task_id=record.id, worker_id="owner", delay_seconds=0,
+                                 business_ext=replacement)
+    stored = world.repo.get_by_id(record.id)
+    assert stored.business_ext == expected
+    assert stored.payload == record.payload
+
+
+def test_failed_holder_cannot_advance_checkpoint():
+    world, record = _checkpoint_world()
+    world.repo.claim_batch(worker_id="new-owner", env=ENV, app=APP, limit=1, lease_seconds=60)
+    assert not world.repo.reschedule(task_id=record.id, worker_id="old-owner", delay_seconds=0,
+                                     business_ext={"cursor": 9})
+    stored = world.repo.get_by_id(record.id)
+    assert stored.business_ext == {"cursor": 7}
+    assert stored.payload == record.payload
+    assert stored.status is TaskStatus.RUNNING and stored.claimed_by == "new-owner"
+
+
+def test_deadline_retirement_does_not_advance_checkpoint():
+    world, record = _checkpoint_world()
+    world.repo.claim_batch(worker_id="owner", env=ENV, app=APP, limit=1, lease_seconds=60)
+    assert world.repo.reschedule(task_id=record.id, worker_id="owner", delay_seconds=7200,
+                                 business_ext={"cursor": 9})
+    stored = world.repo.get_by_id(record.id)
+    assert stored.business_ext == {"cursor": 7}
+    assert stored.payload == record.payload
+    assert stored.status is TaskStatus.TIMED_OUT and stored.claimed_by is None
+
+
+def test_nonserializable_checkpoint_leaves_claim_and_payload_unchanged():
+    world, record = _checkpoint_world()
+    world.repo.claim_batch(worker_id="owner", env=ENV, app=APP, limit=1, lease_seconds=60)
+    with pytest.raises(TypeError):
+        world.repo.reschedule(task_id=record.id, worker_id="owner", delay_seconds=0,
+                              business_ext={"cursor": object()})
+    stored = world.repo.get_by_id(record.id)
+    assert stored.business_ext == {"cursor": 7}
+    assert stored.payload == record.payload
+    assert stored.status is TaskStatus.RUNNING and stored.claimed_by == "owner"
+
+
+@pytest.mark.parametrize("outcome", [Reschedule(0), Retry("transient")])
+def test_legacy_reschedule_and_retry_do_not_pass_new_business_ext_argument(outcome):
+    world, record = _checkpoint_world()
+    seen = []
+
+    class LegacyHandler:
+        task_type = "checkpoint"
+
+        def handle(self, payload):
+            seen.append(payload)
+            return outcome
+
+    world.registry.register(LegacyHandler())
+    world.repo.reschedule = MagicMock(wraps=world.repo.reschedule)
+    assert asyncio.run(world.worker.run_once()) == 1
+    assert "business_ext" not in world.repo.reschedule.call_args.kwargs
+    assert seen == [record.payload]
+    stored = world.repo.get_by_id(record.id)
+    assert stored.payload == record.payload
+    assert stored.business_ext == {"cursor": 7}
+
+
+def test_checkpoint_commit_failure_rolls_back_progress_and_claim():
+    from sqlalchemy import event
+
+    world, record = _checkpoint_world()
+    world.repo.claim_batch(worker_id="owner", env=ENV, app=APP, limit=1, lease_seconds=60)
+
+    def fail_commit(session):
+        raise RuntimeError("commit failed")
+
+    factory = world.repo._db._session_factory
+    event.listen(factory, "before_commit", fail_commit)
+    try:
+        with pytest.raises(RuntimeError, match="commit failed"):
+            world.repo.reschedule(task_id=record.id, worker_id="owner", delay_seconds=0,
+                                  business_ext={"cursor": 9})
+    finally:
+        event.remove(factory, "before_commit", fail_commit)
+    stored = world.repo.get_by_id(record.id)
+    assert stored.business_ext == {"cursor": 7}
+    assert stored.payload == record.payload
+    assert stored.status is TaskStatus.RUNNING and stored.claimed_by == "owner"

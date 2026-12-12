@@ -23,7 +23,7 @@ export function OwnerCooperation({ task, busy, onReload }: { task: SessionRecove
   if (request?.reason !== 'permission') return null;
   const terminal = ['completed', 'failed', 'canceled'].includes(task.status);
   const pending = !terminal && task.status === 'waiting_owner' && request.status === 'pending';
-  const status = terminal ? '配合处理已结束' : request.status === 'confirmed' ? '已反馈，正在核验' : '等待 Owner 配合';
+  const status = request.status === 'expired' ? '自愈已过期' : request.status === 'confirmed' && task.completionReason === 'owner_timeout' ? '已处理' : terminal ? '配合处理已结束' : request.status === 'confirmed' ? '已反馈，正在核验' : '等待 Owner 配合';
 
   const confirm = async () => {
     if (!task.canOperate || !pending || busy || submitting) return;
@@ -56,6 +56,7 @@ export function OwnerCooperation({ task, busy, onReload }: { task: SessionRecove
       {request.feedback && <div className="sr-note-box"><strong>Owner 处理反馈</strong><p>{request.feedback.text || 'Owner 已确认处理。'}</p></div>}
       {!terminal && <p className="sr-note">确认处理后，Agent 将重新核验权限，并继续原任务；恢复效果以核验结果为准。</p>}
       {error && <p role="alert" className="sr-process-error">{error}</p>}
+      {request.status === 'expired' && <div className="sr-actions"><button type="button" className="sr-button" disabled>自愈已过期</button></div>}
       {!task.simulation && task.canOperate && pending && <div className="sr-decision-panel">
         <label>处理说明（可选）<textarea maxLength={4000} value={feedback} disabled={busy || submitting} onChange={event => setFeedback(event.target.value)} placeholder="填写已完成的权限处理，供 Agent 核验" /></label>
         <div className="sr-actions"><button type="button" className="sr-button primary" disabled={busy || submitting} onClick={() => void confirm()}>{submitting ? '提交中…' : '已处理，继续核验'}</button></div>

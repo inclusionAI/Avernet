@@ -317,7 +317,10 @@ export class CollaborationSquareApiAdapter implements CollaborationSquareGateway
       if (response.code !== 20100)
         throw new CollaborationSquareError('protocol_error', '好友申请接口返回了无法识别的业务码');
       const status = response.data?.status?.trim().toLowerCase();
-      if (status === 'pending') return { status: 'applying' };
+      // pending 时透传新建申请单号（request_ids[0]）：重试链写回本地依赖它，缺字段时由
+      // 调用方保持既有单号不变（页面刷新回填兜底），不在此伪造。
+      const pendingRequestId = status === 'pending' ? response.data?.request_ids?.[0] : undefined;
+      if (status === 'pending') return { status: 'applying', ...(pendingRequestId ? { pendingRequestId } : {}) };
       if (status === 'approved') return { status: 'friend' };
       if (status === 'public_no_edge') return { status: 'none' };
       throw new CollaborationSquareError('protocol_error', '好友申请接口返回了无法识别的状态');

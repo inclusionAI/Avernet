@@ -11,15 +11,23 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+anyhow          = { workspace = true }
 a2a             = { package = "a2a-lf", version = "=0.4.2" }
 axum            = { workspace = true }
 base64          = { workspace = true }
+bcs-cell-runtime = { workspace = true }
 bcs-dist-model  = { workspace = true }
 bcs-service-api = { workspace = true }
 futures         = { workspace = true }
 serde           = { workspace = true }
 serde_json      = { workspace = true }
 tracing         = { workspace = true }
+reqwest         = { workspace = true }
+sha2            = { workspace = true }
+subtle          = { workspace = true }
+tokio           = { workspace = true }
+tower           = { workspace = true, features = ["util"] }
+url             = { workspace = true }
 
 [dev-dependencies]
 bcs-dist-projection = { workspace = true }
@@ -33,5 +41,3 @@ bcs-dist-worker        = { workspace = true }
 bcs-domain             = { workspace = true }
 bcs-store-api          = { workspace = true }
 bcs-test-support       = { workspace = true }
-tokio                  = { workspace = true }
-tower                  = { workspace = true, features = ["util"] }

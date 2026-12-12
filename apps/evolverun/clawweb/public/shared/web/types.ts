@@ -623,7 +623,14 @@ export interface WorkflowTypesResponse {
   total: number
 }
 
+export type RetryDelivery = 'run-id-mailbox' | 'new-session-message'
+export type RetrySourceBlocker = 'unverified_launch' | 'invalid_original_route' | 'not_eligible' | 'source_check_unavailable'
+
 export interface FlowRunDetail {
+  /** A read-only source check, not authorization or a delivery guarantee. */
+  retrySourceBlocker?: RetrySourceBlocker
+  /** Selects the host’s retry delivery contract. Omission retains the legacy behavior; no mode guarantees execution. */
+  retryDelivery?: RetryDelivery
   run: FlowRun
   nodes: NodeExecution[]
   availableInterventions?: InterventionAction[]

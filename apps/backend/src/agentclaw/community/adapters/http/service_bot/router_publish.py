@@ -754,6 +754,18 @@ async def update_publish_status(
 
         publish_record = publish_service.get_publish_by_id(publish_id)
 
+        # 版本最新性守卫：failed → draft 仅最新版本记录可退（宽口径 max(version,id)）。
+        # 旧失败版本翻回草稿会产生被「新者胜」机制静默忽略的僵尸草稿，与
+        # OpenAPI reset-to-draft 接口的 facade 兜底同源
+        # （OpenSpec add-reset-draft-newer-version-guard，design D2/D3）。
+        if request.source_status == "failed" and request.target_status == "draft":
+            allowed, reason = publish_service.can_reset_to_draft(publish_id)
+            if not allowed:
+                logger.warning(
+                    f"[update_publish_status] Reset-to-draft rejected: publish_id={publish_id}, reason={reason}"
+                )
+                return ApiResponse(success=False, message=reason, error_code=409, data=None)
+
         expected_ext = copy.deepcopy(publish_record.ext)
         ext = copy.deepcopy(publish_record.ext or {})
         ext["source_status"] = request.failed_status
@@ -822,6 +834,7 @@ async def offline_publish(
         # 调用 service 下线
         result = await publish_service.offline_publish(
             publish_id=publish_id,
+            operator_id=user_id,
         )
 
         return ApiResponse(
@@ -1278,6 +1291,7 @@ async def retry_publish_for_others(
         result = await flow_service.retry(
             publish_id=publish_id,
             operator=owner_id,
+            audit_operator_id=user_id,
         )
 
         return ApiResponse(
@@ -1418,6 +1432,7 @@ async def upgrade_bot_type_for_others(
         result = publish_service.upgrade_bot_to_service(
             bot_id=request.bot_id,
             owner_id=request.owner_id,
+            audit_operator_id=user_id,
         )
 
         return ApiResponse(

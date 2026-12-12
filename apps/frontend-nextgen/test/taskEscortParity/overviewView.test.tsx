@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
 import { OverviewPage } from '@/pages/TaskEscort/parity/overview/OverviewPage';
+import { runActionsService } from '@/services/taskEscortParity/runActionsService';
 import { overviewService } from '@/services/taskEscortParity/overviewService';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -17,6 +18,12 @@ jest.mock('@/services/taskEscortParity/overviewService', () => ({
     archive: jest.fn(),
   },
 }));
+jest.mock('@/services/taskEscortParity/runActionsService', () => ({ runActionsService: {
+  capabilities: jest.fn(), eligibleBots: jest.fn(), approvals: jest.fn(), analyze: jest.fn(),
+  analysisResult: jest.fn(), analysisProgress: jest.fn(), diagnose: jest.fn(), diagnosis: jest.fn(),
+  rerun: jest.fn(), deleteRun: jest.fn(),
+} }));
+const actions = jest.mocked(runActionsService);
 const service = overviewService as jest.Mocked<typeof overviewService>;
 const context: TaskEscortParityContext = {
   scopeKey: 'alice',
@@ -60,6 +67,9 @@ const node = {
 beforeEach(() => {
   jest.clearAllMocks();
   sessionStorage.clear();
+  actions.capabilities.mockResolvedValue({ flowId: row.id, workflowId: row.workflowId, canView: true, canAnalyze: false, canDiagnose: false, canDelete: false, canRerun: false, reasons: { analyze: '当前会话没有分析权限' } });
+  actions.analysisResult.mockResolvedValue({ analysis: null });
+  actions.analysisProgress.mockResolvedValue({ analysisId: null, status: null, progress: null });
   service.runs.mockImplementation(
     async (params) =>
       ({
@@ -133,15 +143,20 @@ it('matches overview hierarchy, actual counts and server pagination/search/reset
   );
 });
 
-it('risk node opens actual node analysis filter and write actions are honestly disabled', async () => {
+it('risk node opens actual node analysis; action panels are read-only until verified permission and explicit dispatch', async () => {
   render(<OverviewPage context={context} />);
   await screen.findByText('real recommendation');
   fireEvent.click(screen.getByRole('button', { name: /耗时瓶颈/ }));
   await screen.findByRole('button', { name: 'real-node' });
   expect(screen.getByRole('searchbox', { name: '筛选节点' })).toHaveValue('real-node');
   fireEvent.click(screen.getByRole('tab', { name: '运行列表' }));
-  expect(screen.getByRole('button', { name: '分析 real-run' })).toBeDisabled();
-  expect(screen.getByText(/写入协议与权限确认尚未接入/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '分析 real-run' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: '分析 real-run' }));
+  expect(await screen.findByText('当前会话没有分析权限')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '确认发起分析' })).toBeDisabled();
+  expect(actions.capabilities).toHaveBeenCalledWith({ userId: 'alice', workflowId: 'wf', runId: 'real-run' }, expect.any(AbortSignal));
+  expect(actions.eligibleBots).not.toHaveBeenCalled();
+  expect(actions.analyze).not.toHaveBeenCalled();
 });
 
 it('tertiary detail opens with preserved filters, real evidence tabs and restores run focus', async () => {
@@ -222,4 +237,34 @@ it('synchronizes same-workflow Back/Forward committed filters, but not runId-onl
   await screen.findByRole('button', { name: 'Real node' });
   view.rerender(<OverviewPage context={{ ...context, query: first }} />);
   expect(screen.getByRole('searchbox', { name: '搜索运行记录' })).toHaveValue('local search');
+});
+
+it('refreshes real list evidence after a receipt without unmounting the action coordinator or losing its no-resend latch', async () => {
+  actions.capabilities.mockResolvedValue({ flowId: row.id, workflowId: row.workflowId, canView: true, canAnalyze: false, canDiagnose: false, canDelete: false, canRerun: true, reasons: {} });
+  actions.rerun.mockResolvedValue({ ok: true, flowId: row.id, requestId: 'request', messageId: 'message', sessionId: 'session', newFlowId: null });
+  render(<OverviewPage context={context} />);
+  fireEvent.click(await screen.findByRole('button', { name: '重跑 real-run' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: '确认重跑整个工作流' })).toBeEnabled());
+  const reads = service.runs.mock.calls.length;
+  fireEvent.click(screen.getByRole('button', { name: '确认重跑整个工作流' }));
+  expect(await screen.findByText(/尚未确认新 Run/)).toBeInTheDocument();
+  await waitFor(() => expect(service.runs.mock.calls.length).toBeGreaterThan(reads));
+  expect(context.refreshWorkflows).not.toHaveBeenCalled();
+  expect(context.navigate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  fireEvent.click(await screen.findByRole('button', { name: '重跑 real-run' }));
+  expect(screen.getByRole('button', { name: '确认重跑整个工作流' })).toBeDisabled();
+  expect(actions.rerun).toHaveBeenCalledTimes(1);
+});
+
+it('verified deletion from the real detail exits to the filtered list and refreshes its data', async () => {
+  actions.capabilities.mockResolvedValue({ flowId: row.id, workflowId: row.workflowId, canView: true, canAnalyze: false, canDiagnose: false, canDelete: true, canRerun: false, reasons: {} });
+  actions.deleteRun.mockResolvedValue({ deleted: true, details: { nodes: 1, events: 0, metrics: 0, alerts: 0 } });
+  render(<OverviewPage context={{ ...context, query: { runId: row.id, runQuery: 'filtered', runPage: '2' } }} />);
+  fireEvent.click(await screen.findByRole('button', { name: '删除 real-run' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: '确认删除运行' })).toBeEnabled());
+  expect(actions.deleteRun).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '确认删除运行' }));
+  await waitFor(() => expect(context.navigate).toHaveBeenCalledWith('runs', expect.objectContaining({ workflowId: 'wf', runId: undefined, runQuery: 'filtered', runPage: '2' })));
+  expect(actions.deleteRun).toHaveBeenCalledWith({ userId: 'alice', workflowId: 'wf', runId: row.id }, undefined, expect.any(Function));
 });

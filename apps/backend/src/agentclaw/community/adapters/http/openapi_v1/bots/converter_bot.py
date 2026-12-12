@@ -143,6 +143,7 @@ def _to_bot_metadata(d: dict[str, Any]) -> BotMetadata:
     """Project a Bot record onto the deliberately display-only batch contract."""
     return BotMetadata(
         bcn_bot_id=bcn_bot_reference(d),
+        entity_id=d.get("entity_id") or "",
         avatar_url=bot_avatar_url(d),
         bot_id=d["bot_id"],
         owner_id=d.get("owner_id") or "",

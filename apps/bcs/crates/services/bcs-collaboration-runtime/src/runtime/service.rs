@@ -25,6 +25,10 @@ impl CollaborationRuntimeService for CollaborationRuntime {
         self.start_session_state_machine_run_impl(cmd).await
     }
 
+    async fn configured_initial_bot_ids(&self, group: &Group) -> Result<Vec<String>, CollaborationRuntimeError> {
+        self.configured_initial_bot_ids_impl(group).await
+    }
+
     async fn start_state_machine_run(
         &self,
         cmd: StartStateMachineRunCommand,

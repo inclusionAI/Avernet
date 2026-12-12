@@ -36,7 +36,6 @@ jest.mock('@/services/botWorkshop', () => ({
     list: jest.fn(),
     remove: jest.fn(),
     getCreateSpaces: jest.fn(() => []),
-    restartPublish: jest.fn(),
   },
   getBotActionAvailability: jest.fn(() => []),
 }));
@@ -44,27 +43,15 @@ jest.mock('@/services/botWorkshop/botManagementActionService', () => ({
   botManagementActionService: {
     run: jest.fn((action: string, bot: BotDomain) => {
       const { botWorkshopService: service } = jest.requireMock('@/services/botWorkshop') as {
-        botWorkshopService: { remove: jest.Mock; restartPublish: jest.Mock };
+        botWorkshopService: { remove: jest.Mock };
       };
       if (action === 'delete') return service.remove(bot);
-      if (action === 'restart_publish') return service.restartPublish(bot);
       return Promise.resolve();
     }),
     successMessage: jest.fn((action: string) => {
       if (action === 'delete') return 'Bot 已删除';
-      if (action === 'restart_publish') return '重启发布已提交';
       return '操作已提交';
     }),
-  },
-}));
-jest.mock('@/services/botHealthCheck', () => ({
-  botHealthCheckService: {
-    toTarget: jest.fn((bot: { id: string }) => ({
-      botId: bot.id,
-      userId: 'u1',
-      context: { entityId: 'e1' },
-    })),
-    resolveAvailability: jest.fn(() => ({ visible: true, enabled: true })),
   },
 }));
 
@@ -293,23 +280,6 @@ it('从列表进入编辑页时携带列表 display_state 映射出的运行阶�
   );
 });
 
-it('点击健康检查时导航到独立健康检查页面', async () => {
-  mockedIdentity.mockReturnValue({ ready: true, loading: false, error: undefined });
-  mockedList.mockResolvedValue({ items: [], page: 1, pageSize: 20, warnings: [] });
-
-  const { result } = renderHook(() => useBotWorkshop());
-  const bot = {
-    id: 'bot-1',
-    name: '测试 Bot',
-    runtime: { engine: 'openclaw', visibleInOpenCore: true },
-    harnessContext: { entityId: 'e1' },
-  } as unknown as BotDomain;
-
-  result.current.openHealthCheck(bot);
-
-  await waitFor(() => expect(history.push).toHaveBeenCalledWith('/bot-workshop/health-check?id=bot-1'));
-});
-
 it('后端授予 chat 时无需 edit 也可进入 Bot 会话', () => {
   mockedIdentity.mockReturnValue({ ready: true, loading: false, error: undefined, userId: 'u2' });
   mockedList.mockResolvedValue({ items: [], page: 1, pageSize: 20, warnings: [] });
@@ -506,50 +476,9 @@ it('点击对话时跳转到用户单聊并展开对应 Bot', () => {
   expect(state.selectedBotSessionId).toBeNull();
 });
 
-describe('runAction restart_publish（重启发布）', () => {
-  it('经 Service 提交重启发布，提示提交成功并刷新列表', async () => {
-    mockedIdentity.mockReturnValue({ ready: true, loading: false, error: undefined });
-    mockedList.mockResolvedValue({ items: [], page: 1, pageSize: 20, warnings: [] });
-    const mockedRestartPublish = botWorkshopService.restartPublish as jest.Mock;
-    mockedRestartPublish.mockResolvedValue(undefined);
-    const { result } = renderHook(() => useBotWorkshop());
-    await waitFor(() => expect(mockedList).toHaveBeenCalledTimes(1));
-
-    const bot = { id: 'service-prestable-bot', lifecycle: 'prestable', serviceMode: 'service' } as BotDomain;
-
-    await act(async () => {
-      await result.current.runAction('restart_publish', bot);
-    });
-
-    expect(mockedRestartPublish).toHaveBeenCalledWith(bot);
-    expect(toast.success).toHaveBeenCalledWith('重启发布已提交');
-    await waitFor(() => expect(mockedList).toHaveBeenCalledTimes(2));
-  });
-
-  it('提交失败时展示服务端错误并原样抛出，不刷新列表', async () => {
-    mockedIdentity.mockReturnValue({ ready: true, loading: false, error: undefined });
-    mockedList.mockResolvedValue({ items: [], page: 1, pageSize: 20, warnings: [] });
-    const mockedRestartPublish = botWorkshopService.restartPublish as jest.Mock;
-    mockedRestartPublish.mockRejectedValue(new Error('发布人在审批中'));
-    const { result } = renderHook(() => useBotWorkshop());
-    await waitFor(() => expect(mockedList).toHaveBeenCalledTimes(1));
-
-    const bot = { id: 'service-online-bot', lifecycle: 'running', serviceMode: 'service' } as BotDomain;
-    let caught: unknown;
-    await act(async () => {
-      try {
-        await result.current.runAction('restart_publish', bot);
-      } catch (error) {
-        caught = error;
-      }
-    });
-
-    expect(caught).toBeInstanceOf(Error);
-    expect((caught as Error).message).toBe('发布人在审批中');
-    expect(toast.error).toHaveBeenCalledWith('发布人在审批中');
-    expect(mockedList).toHaveBeenCalledTimes(1);
-  });
-});
+// restart_publish 已迁出 BotCard 管理动作（改由发布单 per-record 菜单承载「重新发布」，
+// 见 useBotPublicationMenu.restartPublish.test.tsx）；runAction('restart_publish') 不再
+// 从 BotCard 触发，原 Service 提交测试随之移除。
 
 it('删除失败优先展示后端返回的明确错误信息', async () => {
   mockedIdentity.mockReturnValue({ ready: true, loading: false, error: undefined });
@@ -611,3 +540,17 @@ it('本地 Bot 删除成功后清除当前会话及身份下的会话记忆', as
   expect(state.lastSessionByIdentity.u1.botSessionId).toBeNull();
   expect(state.lastSessionByIdentity.u2.botSessionId).toBe('session-2');
 });
+
+
+it.each([['original', 'entity_id', 'original'], [undefined, 'owner_id', 'new-owner']])(
+  'scheduled task navigation preserves the identity kind (%s)',
+  async (entityId, parameter, expected) => {
+    const { result, unmount } = renderHook(() => useBotWorkshop());
+    act(() => result.current.openTaskInstances(mapBotDto({ bot_id: 'bot', owner_id: 'new-owner', entity_id: entityId, bot_type: 'service', engine: 'teclaw' }).item));
+    const url = (history.push as jest.Mock).mock.calls.slice(-1)[0]?.[0] as string;
+    const params = new URLSearchParams(url.split('?')[1]);
+    expect(params.get(parameter!)).toBe(expected);
+    expect(params.has(parameter === 'entity_id' ? 'owner_id' : 'entity_id')).toBe(false);
+    unmount();
+  },
+);

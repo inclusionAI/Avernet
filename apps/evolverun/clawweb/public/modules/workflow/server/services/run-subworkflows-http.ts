@@ -38,7 +38,7 @@ export function installFanoutReadHandlers(router: Router, reader: RunSubworkflow
     }
   });
   router.patch('/:flowId/session', guardWrite);
-  router.post(['/:flowId/intervene', '/:flowId/rerun', '/:flowId/abort', '/:flowId/chat', '/:flowId/poll-message'], guardWrite);
+  router.post(['/:flowId/intervene', '/:flowId/rerun', '/:flowId/retry', '/:flowId/abort', '/:flowId/chat', '/:flowId/poll-message'], guardWrite);
   router.delete('/:flowId', guardWrite);
   router.get('/:flowId/nodes/:nodeId/subworkflows', asyncHandler(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');

@@ -155,7 +155,7 @@ main() {
             "$TMPDIR/backend.openapi.json"
     fi
 
-    _dump_upstream baas
+    _dump_upstream baas --gateway-chat
     if ! $DRY_RUN; then
         _gate_and_publish \
             baas \

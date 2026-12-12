@@ -1,6 +1,7 @@
 // 管理 Bot / 好友 Bot 通用行:展开区 + 行内动作(归属筛选 / 新建会话)。
 // 展开区按 section/origin 分流:managed+mine/friend 交互式 Session 列表(选中/新建/加载更多);
 // managed+others 好友用户分组只读视图(分组渲染在 ConversationFriendGroup)。
+import { usesLocalCodingSessionSearch } from '@/domain/conversation/codingSessionSearch';
 import { Button } from '@/components/ui';
 import { supportsBotSessionFavorites } from '@/domain/botEngine';
 import { formatCodingOtherSessionTitle } from '@/domain/conversation/codingSessionOwnership';
@@ -64,16 +65,20 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
   const { reason: unavailableReason, unavailable } = resolveBotUnavailable(bot, section);
   const canFavorite = supportsBotSessionFavorites(bot.engine);
   const [searchInputOpen, setSearchInputOpen] = React.useState(false);
+  const localSearchKey = usesLocalCodingSessionSearch({ bot, section }, scope) ? sessionKey.trim() : '';
   const visibleSessions = React.useMemo(() => {
-    if (isOthers || !flatCodingSharedSessions || !bot.isAgentCodingBot || !sessions) return sessions;
+    const loaded = localSearchKey && sessions
+      ? { ...sessions, items: sessions.items.filter((session) => session.sessionId.includes(localSearchKey)) }
+      : sessions;
+    if (isOthers || !flatCodingSharedSessions || !bot.isAgentCodingBot || !loaded) return loaded;
     return {
-      ...sessions,
-      items: sessions.items.map((session) => ({
+      ...loaded,
+      items: loaded.items.map((session) => ({
         ...session,
         title: formatCodingOtherSessionTitle(session.sessionId, session.title),
       })),
     };
-  }, [isOthers, flatCodingSharedSessions, bot.isAgentCodingBot, sessions]);
+  }, [isOthers, flatCodingSharedSessions, bot.isAgentCodingBot, sessions, localSearchKey]);
   // 多实例服务 Bot 实例范围聚合视图(能力缺省 null → 零渲染零激活):实例行判定/检索输入禁用/圆点口径。
   const {
     scope: instanceScope,
@@ -268,8 +273,9 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
               onToggleFavorite={canFavorite && (!isOthers || allowCodingSharedOriginActions) ? onToggleFavorite : undefined}
               isFavoritePending={isFavoritePending}
               replyingSessionId={replyingSessionId ?? null}
-              emptyTitle={isOthers ? '暂无他人发起的会话' : undefined}
-              showCreateHint={!isOthers}
+              emptyTitle={localSearchKey ? '未在已加载会话中找到匹配的 SessionKey' : isOthers ? '暂无他人发起的会话' : undefined}
+              emptyMoreTitle={localSearchKey ? '未在已加载会话中找到匹配的 SessionKey' : undefined}
+              showCreateHint={!isOthers && !localSearchKey}
               showInitiator={isOthers}
               allowActionsWithInitiator={allowCodingActionsWithInitiator}
               showFullTitleTooltip={isAgentCoding}

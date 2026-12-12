@@ -15,6 +15,7 @@ consumes:
   - "Every plugin Protocol (agentclaw.community.plugin_api.*)"
   - "Some core domain repository protocols (injected for sandbox-resolution etc.)"
 internal_dependencies:
+  - agentclaw.community.plugins.community.service_bot_release_audit
   - agentclaw.community.plugin_api.bcs_collaboration_metadata   # recording fake for the one-shot collaboration repair
   - agentclaw.community.plugin_api.bcs_ownership
   - agentclaw.community.plugins.community.knowledge_catalog
@@ -94,6 +95,7 @@ internal_dependencies:
   - agentclaw.community.plugin_api.local_skill_security_provider
   - agentclaw.community.plugin_api.mcp_auth
   - agentclaw.community.plugin_api.mcp_center
+  - agentclaw.community.plugin_api.cli_center
   - agentclaw.community.plugin_api.notify_sender
   - agentclaw.community.plugin_api.task_discovery_notify
   - agentclaw.community.plugin_api.model_api
@@ -118,6 +120,7 @@ internal_dependencies:
   - agentclaw.community.plugins.community.agentswarm.bot_subagent  # the local DefaultSubagentFactory builds bot-kind subagents through the community impl
   - agentclaw.community.plugins.community.agentswarm.host  # bot_id_for: the deterministic swarm-persona bot identity the local factory shares with the platform adapter
   - agentclaw.community.utils.env_utils
+  - agentclaw.community.utils.avernet_tenant  # Tenant address for in-memory Passport CLI scope
   - agentclaw.community.utils.avernet_tenant_guard  # Shared tenant isolation for local SQLite ORM models
 ```
 

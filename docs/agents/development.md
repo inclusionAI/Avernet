@@ -67,8 +67,8 @@ marked as TODO.
 ## Skills Architecture
 
 Before changing Skills management, publication, mounting, or runtime
-activation, read
-`apps/backend/src/agentclaw/community/core/skill_center/AGENTS.md`.
+activation, read the [Skill Center boundary](../../apps/backend/src/agentclaw/community/core/skill_center/README.md#context-boundary)
+and run the [relevant contract tests](../../apps/backend/tests/community/core/skill_center/).
 
 - `skills-repo` and `skills-local` are complete content stores. An active
   Skills directory must expose only the Skills explicitly activated for the

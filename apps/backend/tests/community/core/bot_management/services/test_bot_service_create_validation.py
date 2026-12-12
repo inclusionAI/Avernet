@@ -3,7 +3,7 @@
 Covers the bug fix for:
 - empty bot_name should be rejected
 - bot_name containing '@' (or other illegal chars) should be rejected
-- bot_name longer than 32 chars should be rejected
+- bot_name longer than 128 chars should be rejected
 - per-owner bot count limit must be enforced
 """
 from __future__ import annotations
@@ -165,10 +165,10 @@ class TestValidateBotName:
 
     def test_too_long_is_rejected(self):
         with pytest.raises(BotNameInvalidError):
-            validate_bot_name("a" * 33)
+            validate_bot_name("a" * 129)
 
     def test_boundary_length_accepted(self):
-        assert validate_bot_name("a" * 32) == "a" * 32
+        assert validate_bot_name("a" * 128) == "a" * 128
 
     def test_valid_names_accepted(self):
         assert validate_bot_name("My Bot") == "My Bot"
@@ -259,7 +259,7 @@ class TestCreateBotValidation:
     def test_too_long_bot_name_raises_invalid(self):
         svc = _make_service()
         with pytest.raises(BotNameInvalidError):
-            svc.create_bot(user_id="u1", nick_name="U1", bot_name="a" * 33)
+            svc.create_bot(user_id="u1", nick_name="U1", bot_name="a" * 129)
 
     def test_bot_limit_exceeded_raises(self):
         svc = _make_service(max_bots=3, current_bots=3)

@@ -122,3 +122,76 @@ async fn provider_without_log_hook_does_not_revive_a_captured_identity() {
     tokio::spawn(captured).await.unwrap();
     assert!(current_log_correlation().is_none());
 }
+
+#[tokio::test]
+async fn call_log_correlation_uses_its_own_identity_and_respects_unsupported_providers() {
+    struct NoopRecord;
+    impl crate::Record for NoopRecord {
+        fn finish(self: Box<Self>, _: crate::Outcome, _: Option<u64>) {}
+    }
+    struct CorrelatedStart;
+    impl NetworkTracer for CorrelatedStart {
+        fn start(&self, _: &crate::RequestInfo<'_>, incoming: &crate::Carrier, _: crate::ParentContext<'_>) -> crate::StartedTrace {
+            let trace = incoming.iter().find(|(k, _)| k == "trace").map(|(_, v)| v.as_str()).unwrap_or("generated");
+            crate::StartedTrace {
+                context: Arc::new(ids(trace)),
+                remove_headers: vec![],
+                headers: vec![],
+                record: Box::new(NoopRecord),
+            }
+        }
+        fn log_correlation(&self, context: &Context) -> Option<LogCorrelation> {
+            context.downcast_ref::<LogCorrelation>().cloned()
+        }
+    }
+    struct UncorrelatedStart;
+    impl NetworkTracer for UncorrelatedStart {
+        fn start(&self, _: &crate::RequestInfo<'_>, _: &crate::Carrier, _: crate::ParentContext<'_>) -> crate::StartedTrace {
+            crate::StartedTrace {
+                context: Arc::new(()),
+                remove_headers: vec![],
+                headers: vec![],
+                record: Box::new(NoopRecord),
+            }
+        }
+    }
+
+    let info = crate::RequestInfo {
+        kind: crate::Kind::HttpServer, method: "GET", endpoint: "/v1/test",
+        route: Some("/v1/test"), target_app: "", request_size: None,
+    };
+
+    // Uncorrelated provider (default log_correlation -> None) produces None even with an outer snapshot.
+    with_provider(Some(Arc::new(CorrelatedStart)), with_context(context("ambient"), async {
+        in_current_log_context(async {
+            with_provider(Some(Arc::new(UncorrelatedStart)), async {
+                let call = crate::Call::start(&info, &vec![]);
+                assert!(call.log_correlation().is_none());
+                call.finish(crate::Outcome::Http(200), None);
+            }).await;
+        }).await;
+    })).await;
+
+    // Correlated Call ignores outer task context, captured log snapshot, and synchronous override.
+    with_provider(Some(Arc::new(CorrelatedStart)), with_context(context("outer-ctx"), async {
+        in_current_log_context(async {
+            with_provider(Some(Arc::new(CorrelatedStart)), with_context(context("other-ctx"), async {
+                let call = crate::Call::start(&info, &vec![("trace".into(), "call-own".into())]);
+                assert_eq!(call.log_correlation().as_ref().map(LogCorrelation::trace_id), Some("call-own"));
+                with_log_correlation(Some(ids("sync-override")), || {
+                    assert_eq!(call.log_correlation().as_ref().map(LogCorrelation::trace_id), Some("call-own"));
+                });
+                with_log_correlation(None, || {
+                    assert_eq!(call.log_correlation().as_ref().map(LogCorrelation::trace_id), Some("call-own"));
+                });
+                call.finish(crate::Outcome::Http(200), None);
+            })).await;
+        }).await;
+    })).await;
+
+    // Suppressed provider yields no correlation.
+    with_provider(None, async {
+        let call = crate::Call::start(&info, &vec![("trace".into(), "ignored".into())]);
+        assert!(call.log_correlation().is_none());
+    }).await;
+}

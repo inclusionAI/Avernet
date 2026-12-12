@@ -6,11 +6,16 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.request
 import uuid
-from caller_execution_story import free_port
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from caller_execution_story import free_port  # noqa: E402
+from local_principal_env import isolated_principal_env  # noqa: E402
 
 
 def main():
@@ -33,13 +38,22 @@ def main():
         config['bots_base_dir'] = str(root / 'bots')
         config['session_files']['backend'] = {'data_dir': str(root / 'files')}
         config['collaboration']['templates']['base_dir'] = str(root / 'templates')
+        # The printed default has no api.auth; the live V1 chain is explicit.
+        config['api'] = {'auth': {
+            'chain': ['gateway'],
+            'gateway': {
+                'issuers': ['gateway', 'backend'], 'audience': 'bcs', 'key_id': 'bare',
+                'signing_key_secret': 'bcs-api-principal-signing-key',
+            },
+        }}
         config_path = root / 'bcs-config-local.json'
         (root / "catalog-labels.toml").write_bytes((Path(__file__).resolve().parents[2] / "configs/catalog-labels.toml").read_bytes())
         (root / "catalog-labels.toml").write_bytes((Path(__file__).resolve().parents[2] / "configs/catalog-labels.toml").read_bytes())
         config_path.write_text(json.dumps(config))
+        principal_key = uuid.uuid4().hex
         env = dict(os.environ, SERVER_ENV='local', BCS_SECRET_BCN_GROUP_SESSION_WS_JWT=uuid.uuid4().hex, BCS_TASK_CACHE_DB=str(root / 'bcs.db'),
-                   BCS_TASK_CACHE_FIXTURE=f'http://127.0.0.1:{fixture_port}',
-                   AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE='avernet-dev-signing-key-NOT-FOR-PROD')
+                   BCS_TASK_CACHE_FIXTURE=f'http://127.0.0.1:{fixture_port}')
+        env = isolated_principal_env(env, key=principal_key)
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with (root / 'server.log').open('w') as log:
             process = subprocess.Popen([binary, '-c', str(config_path), '--cache-fixture-port', str(fixture_port)], cwd=root, env=env, stdout=log, stderr=log)

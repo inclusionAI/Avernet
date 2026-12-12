@@ -23,6 +23,16 @@ export type RunLogRow = RunLogInsert & {
   gmt_modified: number | null;
 };
 
+function isMissingRetryIdColumn(error: unknown, dbType: IDatabase["dbType"]): boolean {
+  const { code, errno, message } = (error ?? {}) as { code?: string; errno?: number; message?: string };
+  if (dbType === "sqlite") return code === "SQLITE_ERROR" && /^no such column: retry_id$/i.test(message ?? "");
+  if (dbType === "mysql" || dbType === "zdas") {
+    return (code === "ER_BAD_FIELD_ERROR" || errno === 1054)
+      && /^Unknown column ['"]retry_id['"] in ['"]where clause['"]$/i.test(message ?? "");
+  }
+  return false;
+}
+
 export class RunLogRepository {
   constructor(private db: IDatabase) {}
 
@@ -93,10 +103,18 @@ export class RunLogRepository {
 
   async deleteByFlowId(flowId: string): Promise<number> {
     try {
-      const result = await this.db.exec(`DELETE FROM run_logs WHERE flow_id = ?`, [flowId]);
-      return result.affectedRows ?? 0;
-    } catch {
-      return 0;
+      const result = await this.db.exec(`DELETE FROM run_logs WHERE flow_id = ? AND retry_id IS NULL`, [flowId]);
+      return result.affectedRows;
+    } catch (error) {
+      if (!isMissingRetryIdColumn(error, this.db.dbType)) throw error;
+      // Guard the legacy delete in the same statement: a concurrent migration
+      // (or a missing column in a trigger) must never permit deleting audit rows.
+      const columns = this.db.dbType === "sqlite"
+        ? `SELECT 1 FROM pragma_table_xinfo('run_logs') WHERE name = 'retry_id' COLLATE NOCASE`
+        : `SELECT 1 FROM information_schema.COLUMNS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'run_logs' AND COLUMN_NAME = 'retry_id'`;
+      const result = await this.db.exec(`DELETE FROM run_logs WHERE flow_id = ? AND NOT EXISTS (${columns})`, [flowId]);
+      return result.affectedRows;
     }
   }
 }

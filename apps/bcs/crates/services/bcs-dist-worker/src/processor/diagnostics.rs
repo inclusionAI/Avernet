@@ -1,14 +1,21 @@
-//! Deterministic failures preserve evidence in the independent control header.
+//! A diagnostic never writes control, acknowledges delivery or executes an effect.
 use super::engine::*;
 use crate::runtime::err;
-use bcs_dist_encoding::{digest_fields, hex_of};
-use bcs_dist_model::*;
-use bcs_service_api::{port::repo::distributed::control::*, types::dist_runtime::RuntimeError};
+use bcs_dist_model::{CommitSeq, Payload, TerminalStatus};
+use bcs_service_api::port::repo::distributed::session::{Checkpoint, TaskPhase};
+use bcs_service_api::types::dist_runtime::RuntimeError;
+
 pub(super) fn requires_block(code: &str) -> bool {
     matches!(
         code,
         "store_invalid"
             | "store_format"
+            | "runner_corrupt_state"
+            | "runner_unsupported_format"
+            | "runner_invalid_workflow"
+            | "runner_task_phase"
+            | "persisted_output_invalid"
+            | "runner_panicked"
             | "checkpoint_proof_missing"
             | "checkpoint_content_changed"
             | "risk_begin_conflict"
@@ -18,6 +25,8 @@ pub(super) fn requires_block(code: &str) -> bool {
             | "task_snapshot_missing"
             | "task_snapshot_identity"
             | "frozen_task_limits"
+            | "task_deadline_conflict"
+            | "task_deadline_missing"
             | "session_capacity_profile"
             | "thinking_projection"
             | "display_format"
@@ -38,49 +47,71 @@ pub(super) fn requires_block(code: &str) -> bool {
 }
 impl WorkerProcessor {
     pub(super) async fn block(&self, slot: &mut Slot, code: &str) -> Result<(), RuntimeError> {
-        self.load_current_control(slot).await?;
-        let control = slot
-            .control
-            .as_ref()
-            .ok_or_else(|| err("control_missing"))?;
-        if matches!(control.control.mode, ControlMode::Blocked { .. }) {
-            return Ok(());
+        let owner = &slot.acquired.ownership;
+        tracing::warn!(sid=%owner.sid.0, head=slot.acquired.envelope.checkpoint.commit_seq.0, code,
+            "Worker deferred Session; admission, checkpoint and outbox are unchanged");
+        // A still-unknown write/settlement must keep its identity for readback.
+        // Everything else is either pure preparation or replayable from the head.
+        if slot.pending.is_none() && slot.settlement.is_none() && slot.risk_begin.is_none() && slot.risk_outcome.is_none() {
+            self.runtime.park_diagnostic(owner).await?;
         }
-        let hash = digest_fields(&[
-            b"diagnostic:v1",
-            control.owner.sid.0.as_bytes(),
-            &control.head.0.to_be_bytes(),
-            control.checkpoint_digest.0.as_bytes(),
-            code.as_bytes(),
-        ]);
-        let attempt = AttemptIdentity {
-            id: RequestId(format!("diagnostic-{}", hex_of(&hash))),
-            head: control.head,
-            state_digest: control.checkpoint_digest.clone(),
-            input_digest: Digest("none".into()),
-            context_digest: Digest(format!("code:{code}")),
-            frozen_now: self.frozen_now(slot),
-        };
-        let outcome = AttemptOutcome::Uninterpretable {
-            code: code.into(),
-            isolation_id: RequestId(format!("blocked-{}", hex_of(&hash))),
-        };
-        let result = self
-            .io(self
-                .ports
-                .control
-                .isolate(Self::guard(control), attempt, outcome))
-            .await?;
-        self.accept_control(slot, result).await?;
-        // Nothing from the rejected candidate can acquire authority after this
-        // persisted revision/mode fence. Keep the committed checkpoint/outbox.
-        slot.prepared = None;
-        slot.evaluation = None;
-        slot.risk_outcome = None;
-        if slot.round_started && slot.pending.is_none() {
-            self.runtime.round_aborted(&slot.acquired.ownership)?;
-            slot.round_started = false;
+        Err(err(code))
+    }
+}
+
+/// Observe the newly confirmed terminal checkpoint, not an uncommitted evaluation
+/// or a later replay of its outbox. The archived result can contain Agent content.
+pub(super) fn log_terminal_commit(checkpoint: &Checkpoint, sequence: CommitSeq) {
+    for task in &checkpoint.tasks {
+        if task.phase == TaskPhase::Done
+            && let Some(finalization) = &task.finalization
+            && finalization.terminal_event_id.is_some_and(|id| id.commit == sequence)
+        {
+            let record = &finalization.record;
+            tracing::info!(tid = %task.tid.0, sid = %record.sid.0, status = ?record.status,
+                reason = terminal_reason(record.status, &record.result), steps = task.steps,
+                "Worker task terminal checkpoint confirmed");
         }
-        Ok(())
+    }
+}
+
+fn terminal_reason(status: TerminalStatus, result: &Payload) -> &'static str {
+    if status == TerminalStatus::Completed {
+        return "none";
+    }
+    // Log only fixed codes, never a dynamic code, message, payload or Blob reference.
+    if let Payload::Inline(value) = result {
+        match value.get("code").and_then(serde_json::Value::as_str) {
+            Some("TaskDeadlineExceeded") => return "TaskDeadlineExceeded",
+            Some("DispatchDeadlineExceeded") => return "DispatchDeadlineExceeded",
+            Some("QueueCapacityExceeded") => return "QueueCapacityExceeded",
+            Some("OutputQuotaExceeded") => return "OutputQuotaExceeded",
+            Some("RunnerInvalidWorkflow") => return "RunnerInvalidWorkflow",
+            Some("RunnerInvalidDecision") => return "RunnerInvalidDecision",
+            Some("SessionQuarantined") => return "SessionQuarantined",
+            Some("CanceledByUser") => return "CanceledByUser",
+            _ => {}
+        }
+    }
+    match status {
+        TerminalStatus::Completed => "none",
+        TerminalStatus::Failed => "RunnerFailed",
+        TerminalStatus::Canceled => "RunnerCanceled",
+        TerminalStatus::Rejected => "RunnerRejected",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn classifies_failures_without_logging_the_result() {
+        let known = Payload::Inline(json!({"code": "TaskDeadlineExceeded"}));
+        assert_eq!(terminal_reason(TerminalStatus::Failed, &known), "TaskDeadlineExceeded");
+        let arbitrary = Payload::Inline(json!({"code": "secret", "message": "business result"}));
+        assert_eq!(terminal_reason(TerminalStatus::Failed, &arbitrary), "RunnerFailed");
+        assert_eq!(terminal_reason(TerminalStatus::Completed, &arbitrary), "none");
     }
 }

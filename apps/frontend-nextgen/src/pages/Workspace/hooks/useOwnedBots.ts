@@ -1,5 +1,6 @@
 import type { ChatBotView } from '@/services/workspace/botSessionService';
 import { botSessionService } from '@/services/workspace/botSessionService';
+import { markRequestReady } from '@/tracking/perf';
 import { useCallback, useEffect, useState } from 'react';
 
 export interface UseOwnedBotsResult {
@@ -40,6 +41,8 @@ export function useOwnedBots(activeIdentityId: string | null, isUserIdentity: bo
           setHasAgentCodingBots(false);
           setError(res.error.friendlyMessage);
         }
+        // page_ready 证据：my-bots 请求终态（成败均回执；契约不匹配的页自然忽略）
+        markRequestReady('chat/my-bots');
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);

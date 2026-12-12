@@ -6,6 +6,9 @@ from abc import abstractmethod
 from typing import TYPE_CHECKING, Any, Callable, ContextManager, Mapping, Protocol
 
 if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from agentclaw.community.core.skill_center.default_skill_allowlist import DefaultSkillEligibility
     from agentclaw.community.core.skill_center.skill_set_apply import (
         BotCapabilityScope, DefaultExclusionChange, ResolvedSkillSetWrite, SkillSetApplySnapshot,
     )
@@ -13,9 +16,11 @@ if TYPE_CHECKING:
     from agentclaw.community.core.skill_center.legacy_skill_set_compatibility import (
         LegacySkillSetScope,
     )
+    from agentclaw.community.core.ports.activation_port import DirectSkillRemoval
     from agentclaw.community.core.repository.capability_desired_state_types import (
         InstallationFlushPlan,
         CapabilityDesiredState,
+        CliSetScope,
         DesiredStateMutation,
     )
 
@@ -33,12 +38,19 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         self, *, bot_id: str, entity_id: str,
         mutation: Callable[[], DesiredStateMutation],
         require_bot: bool,
+        direct_clis: frozenset[str] | None = None,
     ) -> DesiredStateMutation:
         """Commit a capability command under the Bot mutation fence."""
         ...
 
     @abstractmethod
-    def read_apply_snapshot(self, *, scope: BotCapabilityScope, platform_default_codes: frozenset[str]) -> SkillSetApplySnapshot:
+    def read_direct_skill_snapshot(self, *, scope: BotCapabilityScope) -> SkillSetApplySnapshot: ...
+
+    @abstractmethod
+    def read_apply_snapshot(
+        self, *, scope: BotCapabilityScope, platform_default_codes: frozenset[str],
+        include_skill_policy: bool = True,
+    ) -> SkillSetApplySnapshot:
         """Read raw members, scoped exclusions and Installation without writes."""
         ...
 
@@ -52,6 +64,8 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         default_change: DefaultExclusionChange,
         platform_default_codes: frozenset[str],
         mcp_catalog_entries: Mapping[str, Mapping[str, Any]],
+        cli_signal: Callable[[Session], None] | None = None,
+        cli_online: bool = True,
     ) -> DesiredStateMutation:
         """Commit planned named Sets, members, exclusions and Installation atomically."""
         ...
@@ -86,6 +100,8 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         env: str,
         engine_type: str | None = None,
         default_engine_types: tuple[str, ...] | None = None,
+        staff_id: str | None = None,
+        eligibility: DefaultSkillEligibility | None = None,
     ) -> InstallationFlushPlan:
         """Atomically make Installation agree with SkillSet membership.
 
@@ -105,6 +121,8 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         env: str,
         engine_type: str | None = None,
         default_engine_types: tuple[str, ...] | None = None,
+        staff_id: str | None = None,
+        eligibility: DefaultSkillEligibility | None = None,
     ) -> InstallationFlushPlan:
         """Materialize only the applicable Default Set and its exclusions.
 
@@ -122,6 +140,7 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         env: str,
         engine_type: str | None = None,
         default_engine_types: tuple[str, ...] | None = None,
+        staff_id: str | None = None,
     ) -> InstallationFlushPlan:
         """Insert missing active Set facts without deleting existing rows."""
         ...
@@ -133,6 +152,7 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         owner_id: str,
         engine_type: str | None = None,
         default_engine_types: tuple[str, ...] | None = None,
+        staff_id: str | None = None,
     ) -> frozenset[int]:
         """Read the Bot's Set reachability without materializing Installation."""
         ...
@@ -169,10 +189,32 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         engine_type: str | None = None,
         default_engine_types: tuple[str, ...] | None = None,
     ) -> dict: ...
+
+    @abstractmethod
+    def list_set_clis(self, *, scope: CliSetScope, set_id: str, default_items: dict[str, dict]) -> list[dict]: ...
+
+    @abstractmethod
+    def list_managed_cli_codes(self, *, scope: CliSetScope, bot_pk: int) -> set[str]: ...
+
+    @abstractmethod
+    def excluded_default_cli_codes(self, *, scope: CliSetScope, set_id: int | None = None) -> set[str]: ...
+
+    @abstractmethod
+    def mutate_set_cli(
+        self, *, scope: CliSetScope, set_id: str, cli_code: str, present: bool,
+        user_id: str, metadata: dict, cli_signal: Callable[[Session], None] | None = None,
+    ) -> DesiredStateMutation: ...
+
+    @abstractmethod
+    def mutate_direct_cli(
+        self, *, bot: dict, cli_code: str, installed: bool, actor_id: str, lock_epoch: int | None,
+        runtime_installed: bool, cli_signal: Callable[[Session], None],
+    ) -> str: ...
+
     @abstractmethod
     def delete_set(
         self, *, bot_id: str, owner_id: str, set_id: str, engine_type: str | None = None,
-        default_engine_types: tuple[str, ...] | None = None,
+        default_engine_types: tuple[str, ...] | None = None, cli_online: bool = True,
     ) -> None: ...
     @abstractmethod
     def list_skills(
@@ -328,6 +370,12 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         """An apply's Direct Skill claim; refuses a runtime name a Set supplies."""
         ...
     @abstractmethod
+    def remove_apply_skills_batch(
+        self, *, bot_id: str, owner_id: str, skills: dict[int, str],
+        engine_type: str | None, default_engine_types: tuple[str, ...],
+    ) -> dict[int, DirectSkillRemoval]: ...
+
+    @abstractmethod
     def remove_apply_skill(
         self, *, bot_id: str, owner_id: str, skill_id: str,
         engine_type: str | None = None,
@@ -421,6 +469,8 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         active: bool,
         engine_type: str | None = None,
         default_engine_types: tuple[str, ...] | None = None,
+        cli_signal: Callable[[Session], None] | None = None,
+        cli_online: bool = True,
     ) -> DesiredStateMutation: ...
     @abstractmethod
     def snapshot_desired_state(

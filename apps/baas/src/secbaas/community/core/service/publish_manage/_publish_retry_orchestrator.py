@@ -31,10 +31,8 @@ from secbaas.community.core.utils.env_utils import get_current_env
 from secbaas.community.core.utils.provision_retry import (
     attempt_started_at,
     is_attempt_expired,
-    is_publish_deadline_exceeded,
     retry_backoff_seconds,
 )
-from secbaas.community.core.utils.time_utils import naive_cst_now
 from secbaas.community.logger import get_logger
 
 if TYPE_CHECKING:
@@ -44,7 +42,6 @@ if TYPE_CHECKING:
 
 logger = get_logger("core-service")
 
-MAX_PUBLISH_DURATION_SECONDS = 3600
 _RETRYABLE_PROVIDER_TYPES = frozenset({"ARCA"})
 _TERMINAL_STATUSES = {
     PublishRecordResult.SUCCESS.value,
@@ -195,24 +192,20 @@ class PublishAttemptOrchestrator:
             return True
 
         if outcome not in _RETRYABLE_OUTCOMES:
-            await self._finalize_record_failure(
-                record=record,
-                tenant=tenant,
-                operator=operator,
-                reason=f"Attempt produced no retryable outcome: {outcome}",
-            )
-            return False
+            reason = f"Attempt produced no retryable outcome: {outcome}"
+        elif attempt_ordinal >= budget:
+            attempt_kind = "manual " if manual else ""
+            reason = f"Retries exhausted after {attempt_ordinal} {attempt_kind}attempts"
+        else:
+            return True
 
-        if attempt_ordinal >= state.publish_max_retry_times:
-            await self._finalize_record_failure(
-                record=record,
-                tenant=tenant,
-                operator=operator,
-                reason=f"Retries exhausted after {attempt_ordinal} attempts",
-            )
-            return False
-
-        return True
+        await self._finalize_record_failure(
+            record=record,
+            tenant=tenant,
+            operator=operator,
+            reason=reason,
+        )
+        return False
 
     def _resolve_record_device_uuid(
         self,
@@ -261,15 +254,7 @@ class PublishAttemptOrchestrator:
         publish = self._publish_repo.get_by_id(
             record.publish_id, tenant=tenant, env=env
         )
-        if publish is None:
-            return False
-        try:
-            reference = self._publish_record_repo.database_now()
-        except Exception:
-            reference = naive_cst_now()
-        return not is_publish_deadline_exceeded(
-            publish.gmt_create, MAX_PUBLISH_DURATION_SECONDS, now=reference
-        )
+        return publish is not None
 
     def _attempt_timeout_seconds(
         self, record: PublishRecordRecord, tenant: str, env: str

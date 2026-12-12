@@ -40,7 +40,7 @@ task-cli 输入
 | Group 执行主体 | Group ID 保留为节点 `assignee`；唯一 manager/master Bot 是 Relay 协调执行者，负责 S1–S5 与上报；S3 读取其在群运行时真实可用的能力 | 群成员协作是 S4 内部执行，不把 Group ID 误当 Bot 身份 |
 | 同节点 harness 恢复 | 运行时无进展达到观察预算不开启新 attempt、不轮换 `relay_token`；只在既有会话发送自然语言续跑消息，节点保持 `RUNNING`；新执行代次重投才另行签发绑定 | Skill 不手填 attempt；报告响应丢失且已接纳成功时不递增 |
 | 本棒恢复 | `TaskContext.all_done_output` 只含本棒之前的事实；本棒已接纳执行 patch 与规划结果由图谱分别投影，Runtime 据此续跑 | 不持久化 `TaskContext`，也不重新执行已接纳的本棒业务操作 |
-| 首棒触发 | `start/execute` 创建根节点并返回 Backend 生成的 `root_execution_instruction`；正常任务由 Frontend 原样发送到用户确认任务的当前 Bot 会话，`benchmark_execute` 评测任务由 Backend 发送到同一评测会话 | 根节点不调用 Dispatcher/Runner，避免创建新会话或权限兜底协作群；后继节点才使用可靠投递意图 |
+| 首棒触发 | `start/execute` 创建根节点并返回 Backend 生成的 `root_execution_instruction` 和结构化 `relay_execution_context`；正常任务由 Frontend 原样发送到用户确认任务的当前 Bot 会话，`benchmark_execute` 评测任务由 Backend 发送到同一评测会话 | 根节点不调用 Dispatcher/Runner，避免创建新会话或权限兜底协作群；创建侧交接文本逐字段消费结构化 context，不得解析指令原文；后继节点才使用可靠投递意图 |
 | 确认与创建 | `TaskService.intake(CONFIRM)` 只返回 `TaskIntakeResult(CONFIRMED)`；CLI 随后以 `session_id` 请求 `/start`，由 Backend 构造内部 `TaskInfoRequest` | `RESUME` 本身只读；确认后中断可在恢复界面继续创建，不重放 CONFIRM |
 | S5 顺序 | Bot 先更新缺口、规划未落图节点、搜索并决定执行者；随后只上报一次 `PLAN_RESULT`，Backend 原子落图并写入选人决策 | 不存在 `DISPATCH_RESULT` 第二次决策上报 |
 | 目标对象 | `TaskInfoRequest.task_spec: TaskSpec`；`TaskOpResult.node_id`；节点级 `TaskContext`；统一 `TaskReportResult` | 已作为 Relay 对外合同 |
@@ -155,7 +155,7 @@ def build_task_info_request(result: TaskIntakeResult) -> TaskInfoRequest:
 | 阶段 | 调用方 → 提供方 | Service API / HTTP | 输入 | 输出与语义 | 状态 |
 | --- | --- | --- | --- | --- | --- |
 | 发起/澄清/确认 | CLI Adapter → Task Module | `TaskService.intake(command, context)`；`POST /api/v1/collaboration/tasks/intake` | `TaskIntakeCommand` 请求体；`session_id` 与认证事实形成 `TaskIntakeContext` | `TaskIntakeResult`；`CONFIRM` 也只返回它 | 目标设计；需实现 |
-| 创建正式任务 | CLI → Backend 创建链路 → Task Module | `POST /api/v1/collaboration/tasks/start` → 内部既有 `TaskService.execute(TaskInfoRequest)` | HTTP 只传 `session_id`；Backend 读取已确认 `TaskIntakeResult` 并构造 `TaskInfoRequest` | `TaskOpResult(task_id,node_id,success,run_id,root_execution_instruction)`；根节点 `node_id == task_id` | 已实现；不新增 Service `start` |
+| 创建正式任务 | CLI → Backend 创建链路 → Task Module | `POST /api/v1/collaboration/tasks/start` → 内部既有 `TaskService.execute(TaskInfoRequest)` | HTTP 只传 `session_id`；Backend 读取已确认 `TaskIntakeResult` 并构造 `TaskInfoRequest` | `TaskOpResult(task_id,node_id,success,run_id,extend_props)`；Relay 成功时 extend_props 固定见下方 contract | 已实现；不新增 Service `start` |
 | 获取本棒上下文 | Bot Runtime → Task Module | `GET /api/v1/collaboration/tasks/{task_id}/nodes/{node_id}/context` | 路径中的 `task_id,node_id` 与 Header 中的当前 `relay_token`；生产内网白名单准入 | `TaskContext`；根规格、当前节点规格、当前 `attempt`、仅前序已接纳执行事实、运行期 `actual_goal/capability_failure_reason` 恢复投影 | 已实现 |
 | 候选检索 | Bot Runtime → Task Module 搜索能力 | `TaskService.search_bots`；`POST /api/v1/collaboration/tasks/search` | `query=project_candidate_query(next_node.task_spec.goal)`；`task_id/node_id/relay_token` 为当前棒标识与执行代次 | HTTP `Envelope[TaskSearchResultDTO]`；内部领域仍为 `list[BotCandidate]`，Skill 在下一子步骤形成执行者决策 | 已实现 |
 | 统一事件上报 | Bot Runtime → Task Module | `POST /api/v1/collaboration/tasks/callback/report` | `TaskReportCommand`，先执行结果，再上报一次包含规划与选人决策的 `PLAN_RESULT` | `TaskReportResult`；返回接纳状态与可能的目标节点 ID | 已实现 |
@@ -164,7 +164,27 @@ def build_task_info_request(result: TaskIntakeResult) -> TaskInfoRequest:
 
 `/search` 只检索候选，不写图谱；S5.4 在 Bot 本地作执行者决策，S5.5 才一次上报。上报负责原子登记待投递意图，不表示已投递；Skill 在接纳后调用 `/dispatch`，Backend S6 实际投递的指令至少包含 `task_id/node_id`，任务内容以目标 Bot 在 S1 拉取的 `TaskContext` 为准。
 
-### 4.1 上报事件的请求与结果约束
+### 4.1 Relay 创建返回扩展
+
+Relay 创建成功时，`TaskOpResult.extend_props` 是本接口的显式 API surface，固定为：
+
+```json
+{
+  "orchestration_mode": "relay",
+  "root_node_id": "<task_id>",
+  "root_execution_instruction": "<Backend 生成的受控入口文本>",
+  "relay_execution_context": {
+    "task_id": "<task_id>",
+    "node_id": "<root node_id>",
+    "relay_token": "<当前根节点执行代次>",
+    "backend_url": "<Backend 任务 API base URL>"
+  }
+}
+```
+
+`root_execution_instruction` 是仍需原样转发的执行入口；`relay_execution_context` 是同一根节点和当前执行代次的结构化投影，供创建侧 skill 生成交接文本或后续 UI 消费，禁止从指令原文或业务文本反解析。二者必须由 Backend 从一次图谱读取共同生成，保持字段一致。非 Relay 成功返回只保留 `orchestration_mode` 与 `root_node_id`，不携带 `root_execution_instruction` 或 `relay_execution_context`；Relay 创建失败返回 `success=false` 与失败原因，不伪造这组成功创建键。本契约只扩展 `extend_props` 的文档化键，不改变 HTTP 路径、认证、`TaskOpResult` 基础字段或 Relay 上报协议。
+
+### 4.2 上报事件的请求与结果约束
 
 ```text
 EXECUTION_RESULT(TaskNodePatch)
@@ -190,7 +210,7 @@ PLAN_RESULT(event=None, failure_reason 非空)
 
 上报成功只返回 `APPLIED`；网络或领域错误原样重试同一逻辑事件，不执行下一步。`bbs_publish_pending=True` 是原始规划报告中不可变的“发布意图已落盘”结果，不宣称 BBS 已实际发布；真实发布状态由后续图谱/看板事实表示，也始终不进入 S6。
 
-### 4.2 HTTP 请求形态与领域转换
+### 4.3 HTTP 请求形态与领域转换
 
 ```text
 POST /api/v1/collaboration/tasks/intake
@@ -238,8 +258,8 @@ POST /api/v1/collaboration/tasks/dispatch
 | P0 继续/恢复 | `TaskIntakeCommand(CONTINUE/RESUME)` + 同一 session 的 `TaskIntakeContext` | `handle`：恢复只读；补充时保留已确认字段并重验完整性 | 更新或原样返回 `TaskIntakeResult`；`CLARIFYING` 且完整时展示确认卡，`CONFIRMED` 时展示「继续提交/查看任务」 |
 | P1 确认/取消 | `TaskIntakeCommand(CONFIRM/CANCEL)` + 系统 `TaskIntakeContext` | `handle`：确认只冻结完整 `TaskSpec`，取消不建任务 | `TaskIntakeResult(CONFIRMED/CANCELLED)`；无任务 ID |
 | P2 创建命令 | HTTP `{session_id}`；Backend 读取 `TaskIntakeResult(CONFIRMED)` | 校验会话 owner 与状态后调用 `build_task_info_request`：解析 owner Bot，复制已确认 `TaskSpec`，附服务端执行策略与 intake 幂等关联 | 内部 `TaskInfoRequest` |
-| P3 注册根节点 | `TaskInfoRequest` | `TaskService.execute`：原子创建 `TaskInfo`、图和根节点，并根据权威节点与部署配置生成首棒指令 | `TaskOpResult(task_id,node_id,root_execution_instruction)`，成功时 `task_id == node_id` |
-| P4 当前会话唤起首棒 | `TaskOpResult.root_execution_instruction` | 正常任务由 Frontend、`benchmark_execute` 评测任务由 Backend；转发方不解释协议，把指令隐藏附加到任务面板消息并发送给完成确认的当前 Bot 会话 | 当前 Bot 取得 `task_id,node_id,relay_token,backend_url`，进入 S1 |
+| P3 注册根节点 | `TaskInfoRequest` | `TaskService.execute`：原子创建 `TaskInfo`、图和根节点，并从同一权威根节点投影生成首棒指令与结构化身份 | `TaskOpResult(task_id,node_id,extend_props.root_execution_instruction,extend_props.relay_execution_context)`，成功时 `task_id == node_id` |
+| P4 当前会话唤起首棒 | `TaskOpResult.extend_props.root_execution_instruction` | 正常任务由 Frontend、`benchmark_execute` 评测任务由 Backend；转发方不解释协议，把指令隐藏附加到任务面板消息并发送给完成确认的当前 Bot 会话；创建侧消费 `relay_execution_context` 时不解析原文 | 当前 Bot 取得 `task_id,node_id,relay_token,backend_url`，进入 S1 |
 
 确认动作和创建动作分开：正常路径中 CLI 收到 `CONFIRMED` 后立即以 `session_id` 调 `/start`；若两次请求之间崩溃，`task-cli resume <session-id>` 只读地恢复已确认会话，再展示「继续提交/查看任务」操作。CLI 无须从 `TaskIntakeResult` 判断任务是否已创建；该操作调用同一个幂等 `/start`，由 Backend 在已创建时返回原 `TaskOpResult`，否则创建一次。`TaskIntakeResult` 始终不反写任务 ID。用户看见任务 ID 后可用 `task-cli get` 查询进度。
 

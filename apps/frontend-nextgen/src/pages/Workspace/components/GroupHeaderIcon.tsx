@@ -8,6 +8,7 @@ export function GroupHeaderIcon({
   active,
   onClick,
   disabled,
+  disabledReason,
   className,
 }: {
   label: string;
@@ -15,6 +16,7 @@ export function GroupHeaderIcon({
   active: boolean;
   onClick: () => void;
   disabled?: boolean;
+  disabledReason?: string;
   className?: string;
 }) {
   return (
@@ -22,7 +24,8 @@ export function GroupHeaderIcon({
       label={label}
       icon={icon}
       size="sm"
-      disabled={disabled}
+      disabled={disabled || Boolean(disabledReason)}
+      disabledReason={disabledReason}
       aria-pressed={active}
       data-workspace-panel-trigger
       onClick={onClick}

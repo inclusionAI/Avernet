@@ -128,29 +128,13 @@ impl RelationCoreService for RecordingRelationCoreService {
         })
     }
 
-    async fn add_friend_edges(&self, _a: &str, _b: &str, _env: &str) -> ServiceResult<()> {
-        Ok(())
-    }
 
-    async fn remove_friend_edges(&self, _a: &str, _b: &str, _env: &str) -> ServiceResult<()> {
-        Ok(())
-    }
 
-    async fn remove_all_friend_edges(&self, _actor_id: &str, _env: &str) -> ServiceResult<()> {
-        Ok(())
-    }
 
     async fn add_relation_edge(&self, _caller: &str, _target: &str, _env: &str) -> ServiceResult<()> {
         Ok(())
     }
 
-    async fn list_friends_via_relation(
-        &self,
-        _actor_id: &str,
-        _env: &str,
-    ) -> ServiceResult<Vec<String>> {
-        Ok(Vec::new())
-    }
 }
 
 impl Fixture {
@@ -179,7 +163,7 @@ impl Fixture {
         );
         let kick = RecordingKickPort::new(kicked);
         let relation = Arc::new(RecordingRelationCoreService::default());
-        let bot = Bot::new(core.clone() as Arc<dyn BotRegistryCoreService>)
+        let bot = Bot::new(core.clone() as Arc<dyn BotRegistryCoreService>, Arc::new(bcs_test_support::NoopEdgeGrantRepo))
             .with_bot_core(core.clone())
             .with_relation(relation.clone())
             .with_connection_control(kick.clone() as Arc<dyn BotConnectionControlPort>);
@@ -665,7 +649,7 @@ async fn switch_passes_through_when_kick_port_absent() {
         provider_bindings,
         core.clone(),
     );
-    let bot = Bot::new(core.clone() as Arc<dyn BotRegistryCoreService>)
+    let bot = Bot::new(core.clone() as Arc<dyn BotRegistryCoreService>, Arc::new(bcs_test_support::NoopEdgeGrantRepo))
         .with_bot_core(core.clone())
         .with_relation(Arc::new(RecordingRelationCoreService::default()));
 

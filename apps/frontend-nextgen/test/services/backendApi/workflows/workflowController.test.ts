@@ -1,37 +1,76 @@
-import {
-  listExecutableWorkflows,
-  listWorkflows,
-} from '@/services/backendApi/workflows/workflowController';
-import * as httpClient from '@/services/backendApi/httpClient';
+import { backendRequest } from '@/services/backendApi/httpClient';
+import { listExecutableWorkflows } from '@/services/backendApi/workflows/workflowController';
 
-jest.mock('@/services/backendApi/httpClient');
+jest.mock('@/services/backendApi/httpClient', () => ({
+  backendRequest: jest.fn(),
+}));
 
-const backendRequest = httpClient.backendRequest as jest.MockedFunction<typeof httpClient.backendRequest>;
+const mockedRequest = backendRequest as jest.Mock;
 
-describe('workflowController', () => {
+function response(data: unknown[], total = data.length) {
+  return {
+    schemaVersion: 'chat-executable-workflows/v1',
+    data,
+    pagination: { page: 1, pageSize: 50, total, totalPages: Math.ceil(total / 50) },
+  };
+}
+
+const row = {
+  workflowId: 'wf-support',
+  title: '知识问答',
+  packId: 'example-pack',
+  command: 'support',
+  updatedAt: 1796601600000,
+};
+
+describe('listExecutableWorkflows', () => {
   beforeEach(() => {
-    backendRequest.mockReset();
+    mockedRequest.mockReset();
   });
 
-  test('keeps the management list on the legacy view query', async () => {
-    backendRequest.mockResolvedValue([]);
+  it('calls the executable API without injecting user_id and parses one validated row', async () => {
+    mockedRequest.mockResolvedValue(response([row]));
 
-    await listWorkflows('146836', 'default:146836');
+    const page = await listExecutableWorkflows({ botRef: 'default:60001', page: 1, pageSize: 50, q: '  知识  ' });
 
-    expect(backendRequest).toHaveBeenCalledWith('/api/workflows', {
-      method: 'GET',
-      params: { botOwnerId: '146836', botId: 'default' },
+    expect(mockedRequest).toHaveBeenCalledWith(
+      '/api/workflows/executable',
+      expect.objectContaining({
+        method: 'GET',
+        injectUserId: false,
+        suppressErrorNotification: true,
+        params: { botRef: 'default:60001', page: 1, pageSize: 50, q: '知识' },
+      }),
+    );
+    expect(page.data[0]).toEqual(row);
+    expect(page.pagination.total).toBe(1);
+  });
+
+  it('accepts a valid empty page with total and totalPages equal to zero', async () => {
+    mockedRequest.mockResolvedValue({ ...response([], 0), pagination: { page: 1, pageSize: 50, total: 0, totalPages: 0 } });
+
+    const page = await listExecutableWorkflows({ botRef: 'default:60001' });
+    expect(page).toEqual({
+      data: [],
+      pagination: { page: 1, pageSize: 50, total: 0, totalPages: 0 },
     });
   });
 
-  test('requests only executable workflows for the task menu', async () => {
-    backendRequest.mockResolvedValue([]);
+  it('rejects malformed response arrays instead of returning an empty list', async () => {
+    mockedRequest.mockResolvedValue([]);
 
-    await listExecutableWorkflows('146836', 'default:146836');
+    await expect(listExecutableWorkflows({ botRef: 'default:60001' })).rejects.toThrow('工作流接口响应格式无效');
+  });
 
-    expect(backendRequest).toHaveBeenCalledWith('/api/workflows', {
-      method: 'GET',
-      params: { botOwnerId: '146836', botId: 'default', permission: 'execute' },
-    });
+  it('rejects commands outside the menu grammar', async () => {
+    mockedRequest.mockResolvedValue(response([{ ...row, command: "rf' --danger" }]));
+
+    await expect(listExecutableWorkflows({ botRef: 'default:60001' })).rejects.toThrow('工作流命令格式无效');
+    expect(listExecutableWorkflows).toBeDefined();
+  });
+
+  it('rejects invalid bot identities before sending a request', async () => {
+    await expect(listExecutableWorkflows({ botRef: 'default' })).rejects.toThrow('Bot 身份格式无效');
+    expect(mockedRequest).not.toHaveBeenCalled();
   });
 });

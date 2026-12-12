@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use bcs_domain::{DeliveryType, MessageViewScope};
 use bcs_service_api::{
-    CreateSessionLaunch, ParticipantRole as DomainParticipantRole, ReactivateSessionLaunch,
+    CollaborationRuntimeError, CreateSessionLaunch, ServiceError, ParticipantRole as DomainParticipantRole, ReactivateSessionLaunch,
     RequestedSessionRole, SessionCaller, SessionKind as DomainSessionKind, SessionLaunchError,
     SessionLaunchRequest,
 };
@@ -113,6 +113,11 @@ fn session_launch_error_to_legacy(error: SessionLaunchError) -> Response {
             Json(serde_json::json!({"error": message})),
         )
             .into_response(),
+        SessionLaunchError::Internal(cause) | SessionLaunchError::Runtime(CollaborationRuntimeError::Internal(cause))
+            if matches!(cause, ServiceError::BotNotFound(_) | ServiceError::BotNotRegistered(_)) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({"error": "bot_not_found", "message": cause.to_string()})),
+        ).into_response(),
         SessionLaunchError::Runtime(error) => collaboration_error_to_response(error),
         SessionLaunchError::Internal(error) => (
             StatusCode::INTERNAL_SERVER_ERROR,

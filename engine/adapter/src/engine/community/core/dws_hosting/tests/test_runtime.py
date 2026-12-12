@@ -71,7 +71,7 @@ def runtime_case(tmp_path, *, engine=None, policy=None):
         recovery,
         operations,
         intake,
-        HostingExecutor(state, ledger, engine, VerifiedContextFixture()),
+        HostingExecutor(state, ledger, engine, VerifiedContextFixture(), clock_ms=clock),
         HostingDeliveryWorker(outbox, sender, clock),
         outbox,
         clock_ms=clock,
@@ -300,7 +300,6 @@ def test_cleanup_preserves_unknown_records(tmp_path):
     "field,code",
     [
         ("max_inbox", "inbox_capacity"),
-        ("max_pending", "backlog_capacity"),
         ("max_database_bytes", "database_capacity"),
     ],
 )

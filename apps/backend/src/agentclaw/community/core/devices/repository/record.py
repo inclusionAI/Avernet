@@ -10,6 +10,7 @@ from typing import Any
 
 
 _CAPABILITY_RELEASE_PREFIX = "_local_skill_retirements:"
+PASSPORT_RECOVERY_PROPERTY = "passport_recovery"
 
 
 def capability_release_property(*, bot_id: str, entity_id: str, tenant: str) -> str:
@@ -17,7 +18,20 @@ def capability_release_property(*, bot_id: str, entity_id: str, tenant: str) -> 
 
 
 def public_device_props(props: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in props.items() if not key.startswith(_CAPABILITY_RELEASE_PREFIX)}
+    return {
+        key: value for key, value in props.items()
+        if key != PASSPORT_RECOVERY_PROPERTY and not key.startswith(_CAPABILITY_RELEASE_PREFIX)
+    }
+
+
+def preserve_passport_recovery(
+    existing: dict[str, Any], changes: dict[str, Any],
+) -> dict[str, Any]:
+    """Only the compare-and-set repository path may change Passport recovery."""
+    updated = {key: value for key, value in changes.items() if key != PASSPORT_RECOVERY_PROPERTY}
+    if PASSPORT_RECOVERY_PROPERTY in existing:
+        updated[PASSPORT_RECOVERY_PROPERTY] = existing[PASSPORT_RECOVERY_PROPERTY]
+    return updated
 
 
 @dataclass

@@ -207,6 +207,7 @@ pub(super) fn validate_mysql_migration_record(
         && !is_legacy_mysql_syntax_record(plan, applied)
         && !is_legacy_actor_identity_record(plan, applied)
         && !is_legacy_bot_authority_record(plan, applied)
+        && !is_retired_task_lookup_record(plan, applied)
     {
         bail!(
             "mysql migration checksum mismatch for version {:03} ({}): applied={}, current={}",
@@ -338,4 +339,12 @@ pub(super) fn is_legacy_bot_authority_record(
         && plan.name == "bot_authority" && applied.name == plan.name
         && plan.checksum == "70eb337d39d104395792534dfc91f6bfca9a1b23cf98ce7e90e41788a3d83571"
         && applied.checksum == "d8f1487e6d0e2d9e28f12e354637dff6a36d7b05e23f8a6e2641162d8c4227ec"
+}
+
+// A deployed 038 keeps its history. Fresh databases record the no-op file's own checksum.
+fn is_retired_task_lookup_record(plan: &MysqlMigrationPlan, applied: &AppliedMysqlMigration) -> bool {
+    plan.version == 38 && applied.version == 38 && applied.dialect == "mysql"
+        && plan.name == "task_handle_lookup" && applied.name == plan.name
+        && plan.checksum == "cd6fdc6660298243ebe099ef50a760d1a73ae3eed180d80b03fbee29d0defb25"
+        && applied.checksum == "692edab68bcc9c299a79c8878ae15c3b7f40785b64cd466f233d2660742065e3"
 }

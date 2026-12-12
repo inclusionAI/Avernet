@@ -1,7 +1,9 @@
+import { confirmRunRerun, rerunDescription } from '../run-recovery/recovery-copy'
+import { useSingleRunRecovery } from '../../hooks/useSingleRunRecovery'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAnalyzeRun, useAnalysisProgress, useFlowRuns, useWorkflowHealth } from '../../api/hooks'
-import { useDeleteFlowRun, useRerunFlowRun, useFlowApprovals } from '@avernet/clawweb-shared/web/api/hooks'
+import { useDeleteFlowRun, useFlowApprovals } from '@avernet/clawweb-shared/web/api/hooks'
 import AnalyzeRunBotModal from '../AnalyzeRunBotModal'
 import AutoHealPanel from '../AutoHealPanel'
 import ApprovalSlidePanel from '../ApprovalSlidePanel'
@@ -15,6 +17,16 @@ import ErrorState from '../ErrorState'
 import { formatTimeShort, formatDuration } from '../../utils/time'
 import type { FlowRun, WorkflowTypeRow } from '@avernet/clawweb-shared/web/types'
 import TimeRangeFilter, { toTimeRange } from '../TimeRangeFilter'
+import { CallbackCompensation } from '../callback-compensation/CallbackCompensation'
+import { RunRecoveryEntry } from '../run-recovery/RunRecoveryEntry'
+
+import AbnormalRunsPanel from './AbnormalRunsPanel'
+
+const overviewSubTabs = [
+  ['runs', '运行列表'],
+  ['nodes', '节点分析'],
+  ['abnormal', '异常流程'],
+] as const
 
 function TrendTabs({
   workflowId,
@@ -85,7 +97,7 @@ function RunRow({ run, onAnalyze, onAutoHeal, onApproval, dispatching, busy, onA
   const progressQuery = useAnalysisProgress(run.flow_id, status === 'analyzing')
   const progress = progressQuery.data?.progress ?? null
   const deleteMutation = useDeleteFlowRun()
-  const rerunMutation = useRerunFlowRun()
+  const recovery = useSingleRunRecovery(run)
   const [confirming, setConfirming] = useState(false)
   useEffect(() => {
     if (status === 'analyzing' && ['completed', 'failed', 'insufficient_evidence'].includes(progressQuery.data?.status ?? '')) {
@@ -114,10 +126,10 @@ function RunRow({ run, onAnalyze, onAutoHeal, onApproval, dispatching, busy, onA
     setConfirming(false)
   }, [])
 
-  const handleRerun = useCallback((e: React.MouseEvent) => {
+  function handleRerun(e: React.MouseEvent) {
     e.stopPropagation()
-    rerunMutation.mutate(run.flow_id)
-  }, [rerunMutation, run.flow_id])
+    if (!recovery.locked && confirmRunRerun(run)) recovery.send({ mode: 'rerun' })
+  }
 
   const handleAutoHeal = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
@@ -198,11 +210,12 @@ function RunRow({ run, onAnalyze, onAutoHeal, onApproval, dispatching, busy, onA
             <button
               type="button"
               onClick={handleRerun}
-              disabled={rerunMutation.isPending}
+              disabled={recovery.locked}
               className="rounded border border-green-200 px-1.5 py-1 text-xs text-green-600 hover:border-green-400 hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-50"
-              title="重跑：重新发送原始命令到 Bot"
+              aria-label="重跑"
+              title={`重跑：${rerunDescription}`}
             >
-              {rerunMutation.isPending ? '⏳' : '🔄'}
+              {recovery.pendingMode === 'rerun' ? '发送中…' : '🔄'}
             </button>
           )}
           {/* 自动修复（中止） */}
@@ -257,6 +270,17 @@ function RunRow({ run, onAnalyze, onAutoHeal, onApproval, dispatching, busy, onA
             </button>
           )}
         </div>
+        {recovery.notice && (
+          <div className="mt-1 max-w-64 whitespace-normal text-xs">
+            <p role={recovery.rejected ? 'alert' : 'status'} className={recovery.rejected ? 'text-destructive' : 'text-foreground'}>
+              {recovery.notice} {recovery.verifyHint}
+            </p>
+            {recovery.needsReview && (
+              <button type="button" className="mt-1 rounded border border-input bg-background px-2 py-1 text-foreground"
+                onClick={event => { event.stopPropagation(); recovery.acknowledgeReview() }}>我已核对运行记录</button>
+            )}
+          </div>
+        )}
       </td>
     </tr>
   )
@@ -321,7 +345,7 @@ function OverviewContent({ workflow }: OverviewTabProps) {
     return Math.floor(d.getTime() / 1000)
   }, [nowSec])
   const windowEnd = days === 'yesterday' ? startOfToday - 1 : nowSec
-  const [activeSubTab, setActiveSubTab] = useState<'runs' | 'nodes'>('runs')
+  const [activeSubTab, setActiveSubTab] = useState<(typeof overviewSubTabs)[number][0]>('runs')
   const [highlightNodeId, setHighlightNodeId] = useState<string | null>(null)
   const {
     data: health,
@@ -355,6 +379,7 @@ function OverviewContent({ workflow }: OverviewTabProps) {
   } = useFlowRuns({
     workflowId,
     limit: pageSize,
+    enabled: activeSubTab !== 'abnormal',
     offset: page * pageSize,
     status: statusFilter && statusFilter !== 'cancelled' ? statusFilter : undefined,
     statuses: statusFilter === 'cancelled' ? ['cancelled', 'canceled'] : undefined,
@@ -535,43 +560,48 @@ function OverviewContent({ workflow }: OverviewTabProps) {
       </div>
 
       <div className="rounded-lg border border-gray-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5">
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => setActiveSubTab('runs')}
-              className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 ${activeSubTab === 'runs' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
-            >
-              运行列表
-            </button>
-            <button
-              onClick={() => setActiveSubTab('nodes')}
-              className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 ${activeSubTab === 'nodes' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
-            >
-              节点分析
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5">
+            <div role="group" aria-label="概览视图" className="flex flex-wrap items-center gap-1">
+              {overviewSubTabs.map(([tab, label]) => (
+                <button
+                  key={tab}
+                  type="button"
+                  aria-pressed={activeSubTab === tab}
+                  onClick={() => setActiveSubTab(tab)}
+                  className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 ${activeSubTab === tab ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+                >{label}</button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <CallbackCompensation workflowId={workflowId} title={workflow.workflow_title ?? undefined} visible={activeSubTab === 'runs'} />
+              {activeSubTab === 'runs' && <RunRecoveryEntry workflowId={workflowId} title={workflow.workflow_title ?? undefined} />}
+              {activeSubTab !== 'abnormal' && (
+                <button
+                  type="button"
+                  onClick={() => { void refetch(); void refetchMetrics() }}
+                  disabled={isRefreshing}
+                  aria-busy={isRefreshing}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 shadow-sm transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <svg
+                    aria-hidden="true"
+                    className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                    />
+                  </svg>
+                  刷新
+                </button>
+              )}
+            </div>
           </div>
-          <button
-            onClick={() => { void refetch(); void refetchMetrics() }}
-            disabled={isRefreshing}
-            aria-busy={isRefreshing}
-            className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 shadow-sm transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <svg
-              className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-              />
-            </svg>
-            刷新
-          </button>
-        </div>
 
         {activeSubTab === 'runs' && (
           <form
@@ -598,7 +628,9 @@ function OverviewContent({ workflow }: OverviewTabProps) {
           </form>
         )}
 
-        {activeSubTab === 'nodes' && workflowId ? (
+        {activeSubTab === 'abnormal' ? (
+          <AbnormalRunsPanel workflowId={workflowId} />
+        ) : activeSubTab === 'nodes' && workflowId ? (
           <div className="p-4">
             <NodeAnalysisPanel workflowId={workflowId} highlightNodeId={highlightNodeId} />
           </div>

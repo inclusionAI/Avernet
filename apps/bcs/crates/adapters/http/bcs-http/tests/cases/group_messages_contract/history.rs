@@ -30,6 +30,7 @@ async fn collaboration_delivery_query_post_succeeds_for_authenticated_caller() {
             Request::builder()
                 .method("POST")
                 .uri("/openapi/v1/collaboration/sessions/group-1:abcdef12/message-deliveries/query")
+                .extension(bcs_network_tracing::HttpServerTraceId("trace-1".into()))
                 .header("content-type", "application/json")
                 .body(Body::from(r#"{"message_ids":["m"]}"#))
                 .unwrap(),
@@ -37,6 +38,8 @@ async fn collaboration_delivery_query_post_succeeds_for_authenticated_caller() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
+    let json: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(json, serde_json::json!([]));
 }
 #[tokio::test]
 async fn session_messages_authenticated_full_human_preserves_legacy_default_view() {

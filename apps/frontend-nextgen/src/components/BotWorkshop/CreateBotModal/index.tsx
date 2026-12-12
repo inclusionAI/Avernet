@@ -168,19 +168,31 @@ const CreateBotModal: React.FC<CreateBotModalProps> = ({
         className="overlay-scrollbar max-h-[calc(100vh-3rem)] max-w-[710px] overscroll-y-none p-4"
       >
         <>
-          <ModalHeader className="flex-row items-center gap-2.5 space-y-0">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              {isLocal ? <Laptop aria-hidden className="size-5" /> : <Cloud aria-hidden className="size-5" />}
-            </div>
-            <div className="min-w-0 space-y-1">
+          {/* 所有引擎统一宽度；AgentCoding 保留双行标题，其他引擎沿用新版标题。 */}
+          {isAgentCoding ? (
+            <ModalHeader className="flex-row items-center gap-2.5 space-y-0">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                {isLocal ? <Laptop aria-hidden className="size-5" /> : <Cloud aria-hidden className="size-5" />}
+              </div>
+              <div className="min-w-0 space-y-1">
+                <ModalTitle className="text-base leading-6">{isLocal ? '创建本地 Bot' : '创建云端 Bot'}</ModalTitle>
+                <ModalDescription id="create-bot-description" className="text-xs leading-5">
+                  {isLocal
+                    ? 'Bot 在个人设备中运行，不提供服务化能力。'
+                    : 'Bot 在云端运行，可按引擎能力选择是否提供服务。'}
+                </ModalDescription>
+              </div>
+            </ModalHeader>
+          ) : (
+            <ModalHeader className="flex-row items-baseline gap-2 space-y-0">
               <ModalTitle className="text-base leading-6">{isLocal ? '创建本地 Bot' : '创建云端 Bot'}</ModalTitle>
               <ModalDescription id="create-bot-description" className="text-xs leading-5">
                 {isLocal
                   ? 'Bot 在个人设备中运行，不提供服务化能力。'
                   : 'Bot 在云端运行，可按引擎能力选择是否提供服务。'}
               </ModalDescription>
-            </div>
-          </ModalHeader>
+            </ModalHeader>
+          )}
           {expertMode && selectedExpert && (
             <p className="text-sm text-muted-foreground">来自专家市场 · {selectedExpert.name}</p>
           )}

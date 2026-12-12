@@ -10,6 +10,7 @@ from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.core.bot_management.engines.provisioning import held_resource_lock
 
 from .restart_arca import RestartBackupTargetChanged
+from .restart_state import is_guarded_target_active
 
 
 class AicodingArcaRestart:
@@ -20,11 +21,16 @@ class AicodingArcaRestart:
         from ..registry import resolve_restart_strategy
 
         service, state = self.service, execution.state
+        required_binding_id = execution.required_active_binding_id
+        binding = bot.get("device_binding") or {}
         if (
             not bot.get("entity_id")
             or bot.get("bot_type") == "desktop"
             or bot.get("status") not in {"ACTIVE", "PENDING", "FAILED"}
-            or (bot.get("device_binding") or {}).get("device_provider") != "arca"
+            or binding.get("device_provider") != "arca"
+            or not is_guarded_target_active(
+                bot, required_binding_id=required_binding_id, binding=binding,
+            )
         ):
             raise RestartBackupTargetChanged("Arca restart lifecycle changed")
         ctx, strategy = resolve_restart_strategy(bot)
@@ -50,6 +56,15 @@ class AicodingArcaRestart:
         handed_off = False
         resource_token = held_resource_lock.set((env, entity_id, state.bot_id, state.owner_id))
         try:
+            if required_binding_id is not None:
+                current_bot = service.get_bot(state.bot_id, state.owner_id)
+                if not isinstance(current_bot, dict) or not is_guarded_target_active(
+                    current_bot,
+                    required_binding_id=required_binding_id,
+                    binding=current_bot.get("device_binding"),
+                ):
+                    raise RestartBackupTargetChanged("Arca guarded restart target no longer ACTIVE")
+                bot = current_bot
             verify()
             if bot.get("bot_type") == "service":
                 bot = service._mark_service_bot_default_image(bot)

@@ -5,7 +5,6 @@ use super::{StoreInboxProducer, state::*, storage::*};
 use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{admission::*, common::*, control::*, session::*};
-use bcs_store_api::zset::{ZAddMode, ZSetEntry};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -104,29 +103,15 @@ impl AdmissionControlPort for StoreAdmissionControl {
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
-enum Materialize {
-    Spec,
-    ScopeIndex,
-    SessionIndex,
-    Task,
-    Verify,
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Pending {
-    sequence: u64,
-    obligation: AdmissionObligation,
-    phase: Materialize,
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
 struct InboxScan {
     through: Option<InboxPos>,
     cut: Option<InboxPos>,
 }
+// Reject obsolete journal progress rather than silently ignoring its fields.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Progress {
     closure: AdmissionClosure,
-    cursor: u64,
-    pending: Option<Pending>,
     checkpoint_tasks: Vec<Tid>,
     checkpoint_cursor: usize,
     #[serde(default)]
@@ -136,15 +121,10 @@ struct Progress {
 }
 impl Progress {
     fn validate(&self) -> Result<(), StoreError> {
-        if self.cursor > self.closure.journal_cut
-            || self.checkpoint_cursor > self.checkpoint_tasks.len()
+        if self.checkpoint_cursor > self.checkpoint_tasks.len()
             || self.checkpoint_tasks.len() > 128
             || self.evidence_digest.0.is_empty()
             || self.evidence_digest.0.len() > 256
-            || self.pending.as_ref().is_some_and(|pending| {
-                self.cursor.checked_add(1) != Some(pending.sequence)
-                    || pending.sequence > self.closure.journal_cut
-            })
             || self
                 .checkpoint_tasks
                 .iter()
@@ -159,7 +139,6 @@ impl Progress {
     fn work(&self, obligation: Option<AdmissionObligation>) -> ClosureWork {
         ClosureWork {
             closure: self.closure.clone(),
-            completed_through: self.cursor,
             obligation,
             certificate: None,
         }

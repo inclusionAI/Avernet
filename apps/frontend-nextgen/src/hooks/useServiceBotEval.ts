@@ -7,6 +7,7 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 
 const ACTIVE_TASK_STATUSES = new Set(['INIT', 'RUNNING', 'PENDING']);
+const TERMINAL_TASK_STATUSES = new Set(['SUCCESS', 'FAILED', 'TIMEOUT']);
 
 export function useServiceBotEval(
   botId?: string,
@@ -20,6 +21,8 @@ export function useServiceBotEval(
   const [loading, setLoading] = useState(Boolean(botId && botVersion && enabled));
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string>();
+  const submissionTaskStatus = String(submission?.task_status ?? '').toUpperCase();
+  const isSubmissionProcessing = ACTIVE_TASK_STATUSES.has(submissionTaskStatus);
 
   const load = useCallback(async () => {
     if (!botId || !botVersion || !enabled) {
@@ -45,6 +48,16 @@ export function useServiceBotEval(
   useEffect(() => {
     void load();
   }, [load]);
+
+  const refreshDetail = useCallback(async () => {
+    if (!botId || !botVersion || !enabled) return;
+    try {
+      const detailResult = await serviceBotEvalService.detail(botId, botVersion, ownerId);
+      setDetail(detailResult as unknown as Record<string, unknown>);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : '认证结果自动刷新失败');
+    }
+  }, [botId, botVersion, ownerId, enabled]);
 
   const submit = useCallback(
     async (sampleFiles: File[], reportFiles: File[], triggerSource: ServiceBotEvalTriggerSource) => {
@@ -77,10 +90,15 @@ export function useServiceBotEval(
     try {
       const result = await serviceBotEvalService.submission(botId, submissionId, ownerId);
       setSubmission(result);
+
+      const taskStatus = String(result.task_status ?? '').toUpperCase();
+      if (TERMINAL_TASK_STATUSES.has(taskStatus)) {
+        await refreshDetail();
+      }
     } catch (error) {
       setActionError(error instanceof Error ? error.message : '评测状态刷新失败');
     }
-  }, [botId, ownerId, enabled]);
+  }, [botId, ownerId, enabled, refreshDetail]);
 
   useEffect(() => {
     if (!submission?.submission_id || !ACTIVE_TASK_STATUSES.has(submission.task_status)) return;
@@ -107,6 +125,7 @@ export function useServiceBotEval(
     submission,
     loading,
     submitting,
+    isSubmissionProcessing,
     actionError,
     reload: load,
     submit,

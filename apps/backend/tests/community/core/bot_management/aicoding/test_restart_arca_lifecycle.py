@@ -93,3 +93,40 @@ async def test_arca_lock_ownership_and_no_mutation_replay(request, outcome, bot_
     s.handler.handle(task.payload)
     assert events == expected  # Never replay an ambiguous mutation.
     s.service.restart_bot.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mutation", ["bot_stopped", "binding_pending"])
+async def test_guarded_arca_restart_revalidates_active_state_under_lock(request, mutation):
+    s = request.getfixturevalue("lifecycle")
+    s.binding.update(device_provider="arca", device_props={"sandbox_id": "old-sandbox"})
+    s.service.restart_bot = Mock(side_effect=AssertionError("generic restart must not run"))
+    s.service._resolve_restart_target_provider = Mock(return_value="arca")
+    lock_token = object()
+    lock = SimpleNamespace(lock_token=lock_token)
+    s.service._try_acquire_restart_lock = Mock(return_value=lock)
+    release = s.service._restart_lock_repo.release = Mock()
+    s.service.stop_bot = Mock(side_effect=AssertionError("stop_bot must not run"))
+    s.service.start_bot = Mock(side_effect=AssertionError("start_bot must not run"))
+
+    await s.service.restart_bot_async(bot_id="b", user_id="o", require_active_binding_id=7)
+    task = s.queue.find_by_idempotency_key(TASK_TYPE, task_key("b", "o"))
+    assert task.payload["require_active_binding_id"] == 7
+
+    def prepare(*args, **kwargs):
+        # Flip serving state during backup before lock acquisition.
+        if mutation == "bot_stopped":
+            s.repo.bot["status"] = "STOPPED"
+        else:
+            s.binding["status"] = "PENDING"
+        return lambda: None
+
+    with patch.object(AicodingRestartBackupMixin, "_prepare_restart", side_effect=prepare):
+        result = s.handler.handle(task.payload)
+
+    assert isinstance(result, Fail)
+    release.assert_called_once()
+    assert release.call_args.args[-1] is lock_token
+    s.service.stop_bot.assert_not_called()
+    s.service.start_bot.assert_not_called()
+    assert s.repo.bot["status"] == ("STOPPED" if mutation == "bot_stopped" else "ACTIVE")

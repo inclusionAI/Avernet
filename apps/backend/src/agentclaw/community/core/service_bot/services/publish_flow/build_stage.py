@@ -103,8 +103,10 @@ class BuildStageRunner:
         provider_behaviors: ProviderBehaviorRouter,
         runtime_projector: BotRuntimeProjectorProtocol,
         runtime_layout_probe: RuntimeLayoutProbeServiceProtocol,
+        cli_delivery_in_flight: Callable[[int], bool] | None = None,
         employee_publication_provider: Callable[[], DigitalEmployeePublicationProtocol] | None = None,
     ) -> None:
+        self._cli_delivery_in_flight = cli_delivery_in_flight
         self._employee_publication_provider = employee_publication_provider
         self._ext_state = ext_state
         self._bot_service = bot_service
@@ -142,6 +144,8 @@ class BuildStageRunner:
         bot = self._bot_service.get_bot_by_address(bot_id=bot_id, user_id=owner_id, source_bot_pk=publish_record.source_bot_pk)
         if not bot:
             raise PublishFlowServiceError(f"Bot not found: {bot_id}")
+
+        await self._require_cli_delivery_idle(publish_record.source_bot_pk)
 
         # Build declares only Skill convergence. Per-domain file-backed engines
         # therefore leave Draft MCP state untouched before snapshot; whole-artifact
@@ -210,7 +214,9 @@ class BuildStageRunner:
             version=version,
             layout_observation=layout_observation,
         )
+        await self._require_cli_delivery_idle(publish_record.source_bot_pk)
         artifact = await asyncio.to_thread(producer.produce_artifact, request)
+        await self._require_cli_delivery_idle(publish_record.source_bot_pk)
 
         if not artifact.success:
             raise ServiceArtifactBuildError(
@@ -250,14 +256,24 @@ class BuildStageRunner:
             bool(migration_path),
         )
 
+        artifact_ext = dict(artifact.ext)
         return BuildArtifactOnlyResult(
             migration_path=migration_path or "",
             config_artifact=config_artifact,
             docker_image=None,  # 由调用方通过 resolve_publish_image_pin 解析
             center_skill_uuids=center_skill_uuids,
-            artifact_ext=artifact.ext,
+            artifact_ext=artifact_ext,
             employee_snapshot=employee_snapshot,
         )
+
+    async def _require_cli_delivery_idle(self, bot_pk: int) -> None:
+        if self._cli_delivery_in_flight is not None and await asyncio.to_thread(
+            self._cli_delivery_in_flight, bot_pk
+        ):
+            raise ServiceArtifactBuildError(
+                ServiceArtifactBuildErrorCode.CLI_DELIVERY_IN_PROGRESS,
+                "该 Bot 正在安装或卸载 CLI，请等待交付完成后重试构建",
+            )
 
     async def build(
         self,
@@ -298,6 +314,7 @@ class BuildStageRunner:
             ext.pop("error_code", None)
             ext.pop("error_message", None)
             ext.pop("source_status", None)
+            ext.pop("managed_cli", None)
             ext.update(result.artifact_ext)
             center_skill_uuids = tuple(
                 sorted(

@@ -264,7 +264,8 @@ async fn cancel_run_marks_running_run_cancelled() {
         run_store,
         30_000,
         registry,
-        Arc::new(StaticFriendCoreService::default()),
+        friend_edge_store(Vec::new()).await,
+        "dev".to_string(),
     )
     .with_bot_authority_hook(Some(staff_authority_default()));
     let caller = CallerContext::Bot(BotActor {
@@ -322,7 +323,8 @@ async fn run_events_update_status_and_wake_waiters() {
             run_store,
             30_000,
             registry,
-            Arc::new(StaticFriendCoreService::default()),
+            friend_edge_store(Vec::new()).await,
+            "dev".to_string(),
         )
         .with_bot_authority_hook(Some(staff_authority_default())),
     );

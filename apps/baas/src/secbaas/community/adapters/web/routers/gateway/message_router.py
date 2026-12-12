@@ -13,6 +13,9 @@ from dependency_injector.wiring import Provide, inject
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 
+from secbaas.community.adapters.web.rate_limit import (
+    build_rate_limit_http_exception,
+)
 from secbaas.community.adapters.web.routers.gateway.dependencies import (
     GatewayAuthContext,
     check_bot_access,
@@ -35,6 +38,7 @@ from secbaas.community.api.bot_runtime import (
     BotChatContext,
     BotNotAvailableError,
     BotNotFoundError,
+    BotRateLimitError,
     BotRunner,
     BotServiceError,
     TooManyRequestsError,
@@ -65,8 +69,10 @@ router = APIRouter(prefix="/openapi/v1/chat", tags=["Chat / Messages"])
         401: {"description": "Authentication failed"},
         403: {"description": "Bot access denied"},
         404: {"description": "Bot not found"},
-        503: {"description": "Bot or authentication service unavailable"},
-        500: {"description": "Internal server error"},
+        409: {"description": "Bot unavailable"},
+        500: {
+            "description": "Internal server error / authentication service misconfigured"
+        },
     },
 )
 @inject
@@ -132,16 +138,13 @@ async def deliver_message(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": 60001, "message": str(e)},
         )
-    except TooManyRequestsError as e:
-        logger.warning(f"deliver_message too many requests: bot_id={bot_id}, error={e}")
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={"code": 42901, "message": str(e)},
-        )
+    except (BotRateLimitError, TooManyRequestsError) as e:
+        logger.warning(f"deliver_message rate limited: bot_id={bot_id}, error={e}")
+        raise build_rate_limit_http_exception(e)
     except BotNotAvailableError as e:
         logger.warning(f"deliver_message bot not available: bot_id={bot_id}, error={e}")
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=status.HTTP_409_CONFLICT,
             detail={"code": 60001, "message": str(e)},
         )
     except BotServiceError as e:
@@ -173,8 +176,10 @@ async def deliver_message(
         403: {"description": "Bot access denied"},
         404: {"description": "Bot not found"},
         429: {"description": "Too many requests"},
-        503: {"description": "Bot or authentication service unavailable"},
-        500: {"description": "Internal server error"},
+        409: {"description": "Bot unavailable"},
+        500: {
+            "description": "Internal server error / authentication service misconfigured"
+        },
     },
 )
 @inject
@@ -216,14 +221,11 @@ async def deliver_message_stream(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": 60001, "message": str(e)},
         )
-    except TooManyRequestsError as e:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={"code": 42901, "message": str(e)},
-        )
+    except (BotRateLimitError, TooManyRequestsError) as e:
+        raise build_rate_limit_http_exception(e)
     except BotNotAvailableError as e:
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=status.HTTP_409_CONFLICT,
             detail={"code": 60001, "message": str(e)},
         )
     except BotServiceError as e:
@@ -292,7 +294,7 @@ async def deliver_message_stream(
         401: {"description": "Authentication failed"},
         403: {"description": "Bot access denied"},
         404: {"description": "Message not found"},
-        503: {"description": "Authentication service unavailable"},
+        500: {"description": "Authentication service misconfigured"},
     },
 )
 @inject

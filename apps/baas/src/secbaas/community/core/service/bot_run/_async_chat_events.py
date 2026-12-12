@@ -21,10 +21,18 @@ from ._interaction_protocol import (
     EngineInteractionRequestedEvent,
     EngineInteractionResolvedEvent,
 )
+from ._run_outcome import apply_terminal_event
 from ._session_key_matcher import SessionKeyMatcher
 from ._session_state import SessionState
+from ._ws_failure import (
+    WsFrame,
+    event_error_code,
+    event_matches_ack,
+)
 
 logger = get_logger("core-bot-run")
+
+_WS_ERROR_SOURCES = {"_on_chat": "chat", "_on_agent": "agent", "_on_error": "error"}
 
 
 def _public_interaction_envelope(
@@ -83,6 +91,17 @@ def _with_session_trace(method_name: str = "_on_event") -> Callable[..., Any]:
                 self._session_matcher.find(session_key) if session_key else None
             )
             state = match_result.state if match_result else None
+            source = _WS_ERROR_SOURCES.get(method_name)
+            if (
+                isinstance(payload, WsFrame)
+                and source
+                and self._route_ws_error(
+                    payload,
+                    source,
+                    (match_result.key, match_result.state) if match_result else None,
+                )
+            ):
+                return
 
             tracer = get_tracer_plugin()
             token = None
@@ -121,6 +140,55 @@ class AsyncChatEvents:
         result = self._session_matcher.find(session_key)
         return result.state if result else None
 
+    def _deliver_ws_error(
+        self,
+        frame: WsFrame,
+        source: str,
+        state: SessionState,
+        *,
+        pending: bool = False,
+    ) -> None:
+        self._handle_terminal_error(
+            state,
+            frame.get("sessionKey", ""),
+            frame.get("errorMessage", ""),
+            source,
+            error_code=frame.get("errorCode", "") if source != "error" else "",
+            ws_error_code=None if pending else event_error_code(frame),
+            pending_frame=frame if pending else None,
+        )
+
+    def _route_ws_error(
+        self,
+        frame: WsFrame,
+        source: str,
+        legacy: tuple[str, SessionState] | None,
+    ) -> bool:
+        # COSEC: prefer proof of the owning run over the legacy (fuzzy) route.
+        # Do not attach a code if more than one live request claims the frame.
+        owner = None
+        for key, state in self._sessions.items():
+            if event_matches_ack(frame, state.ws_ack, key):
+                if owner is not None:
+                    return False
+                owner = state
+        if owner is not None:
+            self._deliver_ws_error(frame, source, owner)
+            return True
+
+        if legacy is not None:
+            key, state = legacy
+            if key in frame.awaiting_ack:
+                # Deliver now; only the code waits for this session's ACK.
+                self._deliver_ws_error(frame, source, state, pending=True)
+                return True
+        return False
+
+    def _on_ws_send_ack(self, session_key: str, ack: WsFrame) -> None:
+        state = self._sessions.get(session_key)
+        if state is not None:
+            state.ws_ack = ack
+
     @staticmethod
     def _emit_stream_chunk(state: SessionState, chunk: StreamChunk) -> None:
         if state.stream_queue is not None:
@@ -133,31 +201,43 @@ class AsyncChatEvents:
         error_msg: str,
         source: str,
         error_code: str = "",
+        ws_error_code: str | None = None,
+        pending_frame: WsFrame | None = None,
     ) -> None:
-        msg = error_msg or f"{source} error"
-        if error_code:
-            msg = f"{error_code} - {msg}"
-        # 恢复该 session 捕获的 trace context，使终态 error 日志的
-        # traceid 关联原始请求（断连回调在后台 task 中执行，无活跃
-        # context；引擎 error 事件经 _with_session_trace 已恢复，重复
-        # attach 同一 context 幂等无害）
-        tracer = get_tracer_plugin()
-        token = None
-        if state.trace_context is not None:
-            token = tracer.attach_context(state.trace_context)
-        try:
-            logger.warning(
-                "[%s] error: sessionKey=%s, errMsg=%s", source, session_key, msg
-            )
-            state.state = "error"
-            state.error_message = msg
-            state.chat_complete.set()
-            AsyncChatEvents._emit_stream_chunk(
-                state, StreamChunk(type="error", content=msg)
-            )
-        finally:
-            if token is not None:
-                tracer.detach_context(token)
+        apply_terminal_event(
+            state,
+            session_key,
+            error_msg,
+            source,
+            AsyncChatEvents._emit_stream_chunk,
+            tracer=get_tracer_plugin(),
+            terminal_state="error",
+            error_code=error_code,
+            ws_error_code=ws_error_code,
+            pending_frame=pending_frame,
+        )
+
+    @staticmethod
+    def _handle_terminal_rate_limit(
+        state: SessionState, session_key: str, payload: dict[str, Any]
+    ) -> None:
+        reason = payload.get("stopReason") or "rate_limit"
+        err_code = payload.get("errorCode")
+        code = (
+            err_code.strip() if isinstance(err_code, str) and err_code.strip() else None
+        )
+        meta = {"stopReason": reason, **({"error_code": code} if code else {})}
+        apply_terminal_event(
+            state,
+            session_key,
+            payload.get("errorMessage", ""),
+            "chat",
+            AsyncChatEvents._emit_stream_chunk,
+            tracer=get_tracer_plugin(),
+            terminal_state="rate_limit",
+            ws_error_code=code,
+            metadata=meta,
+        )
 
     @_with_session_trace("_on_chat")
     def _on_chat(
@@ -176,27 +256,18 @@ class AsyncChatEvents:
         使日志的 traceid 能正确关联原始请求。
         """
         logger.debug("session cnt=%s", len(self._sessions))
-
         chat_state = payload.get("state", "")
         event_run_id = payload.get("runId") or payload.get("run_id")
-        message = payload.get("message", {})
-        contents = message.get("content", [])
-
-        # 提取文本内容
-        text = ""
-        for content in contents:
-            if content.get("text") is not None:
-                text = content.get("text")
-                break
-
-        # No state associated with this session key
+        contents = payload.get("message", {}).get("content", [])
+        text = next((c["text"] for c in contents if c.get("text") is not None), "")
         if state is None:
             logger.warning(
                 f"[chat] No session state for sessionKey={session_key}, "
                 f"state={chat_state}, text_len={len(text)}, ignore_case={self._ignore_case}"
             )
             return
-
+        if state.chat_complete.is_set():
+            return
         if chat_state == "delta":
             state.content = text
             # Only the incremental delta text goes downstream. BCS self-accumulates
@@ -226,15 +297,13 @@ class AsyncChatEvents:
                 state.content = text
                 state.state = chat_state
                 state.chat_complete.set()
-                # Keep the full final text on the chunk — StreamChunk is engine-
-                # neutral and other consumers (default SSE converter, non-stream
-                # callers) rely on it. The BCN converter simply ignores final
-                # content (BCS flushes its accumulated delta buffer instead).
                 self._emit_stream_chunk(state, StreamChunk(type="final", content=text))
                 if self.verbose:
                     logger.info(
                         f"[chat] final: sessionKey={session_key}, state={chat_state}"
                     )
+        elif chat_state == "rate_limit":
+            self._handle_terminal_rate_limit(state, session_key, payload)
         elif chat_state == "error":
             self._handle_terminal_error(
                 state,
@@ -243,11 +312,8 @@ class AsyncChatEvents:
                 "chat",
                 error_code=payload.get("errorCode", ""),
             )
-        else:
-            if self.verbose:
-                logger.info(
-                    f"[chat] ignored: sessionKey={session_key}, state={chat_state}"
-                )
+        elif self.verbose:
+            logger.info(f"[chat] ignored: sessionKey={session_key}, state={chat_state}")
 
     @_with_session_trace("_on_agent")
     def _on_agent(
@@ -610,7 +676,10 @@ class AsyncChatEvents:
         agent_state = payload.get("state", "")
         if agent_state and agent_state == "error":
             self._handle_terminal_error(
-                state, session_key, payload.get("errorMessage", ""), "error"
+                state,
+                session_key,
+                payload.get("errorMessage", ""),
+                "error",
             )
             return
 

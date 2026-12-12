@@ -28,7 +28,7 @@ it('validates filters rather than treating invalid queries as empty results',asy
 })
 it('only exposes workbench details to the assigned user or a verified administrator',async()=>{
  const { createApprovalWorkbenchRouter } = await import('../approval-workbench')
- const app=express();app.use('/api/approval',createApprovalWorkbenchRouter({scan:async()=>[],findRunStatus:async()=> 'waiting',findLatestCardId:async()=>1,findById:async()=>({...card,approval_type:'review',card_fields_json:'[]',approver_names:'Alice,Bob',approval_policy:'any',resolved_at:null,comment:null})},async(req)=>req.headers.cookie==='session=alice'?{userId:'123',isAdmin:false}:req.headers.cookie==='session=admin'?{userId:'999',isAdmin:true}:req.headers.cookie==='session=stranger'?{userId:'888',isAdmin:false}:null))
+ const app=express();app.use('/api/approval',createApprovalWorkbenchRouter({scan:async()=>[],findRunStatus:async()=> 'waiting',findLatestCardId:async()=>1,findWorkbenchById:async()=>({...card,approval_type:'review',card_fields_json:'[]',approver_names:'Alice,Bob',approval_policy:'any',resolved_at:null,comment:null})},async(req)=>req.headers.cookie==='session=alice'?{userId:'123',isAdmin:false}:req.headers.cookie==='session=admin'?{userId:'999',isAdmin:true}:req.headers.cookie==='session=stranger'?{userId:'888',isAdmin:false}:null))
  const server=app.listen(0,'127.0.0.1');servers.push(server);await new Promise<void>(r=>server.once('listening',r));const base=`http://127.0.0.1:${(server.address() as any).port}/api/approval/workbench/1`
  expect((await fetch(base,{headers:{cookie:'session=stranger'}})).status).toBe(403)
  let result=await fetch(base,{headers:{cookie:'session=alice'}});expect(result.status).toBe(200);expect((await result.json()).canAct).toBe(true)

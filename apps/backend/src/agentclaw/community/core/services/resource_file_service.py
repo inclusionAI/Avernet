@@ -350,6 +350,15 @@ class ResourceFileService(ResourceFilePort):
             entity_id=entity_id, bot_id=bot_id, engine_type=engine_type,
         )
 
+    def resolve_workspace_io(
+        self, *, entity_type: str = "staff", entity_id: str, bot_id: str, engine_type: str,
+    ) -> tuple[DeviceContext, DeviceFileSystem]:
+        ctx = self._resolve_ctx(bot_id=bot_id, entity_id=entity_id)
+        return ctx, self._device_fs(
+            ctx, entity_type=entity_type, entity_id=entity_id, bot_id=bot_id,
+            engine_type=engine_type,
+        )
+
     @staticmethod
     def _logical(path: str) -> str:
         """``rel`` → ``workspace/<rel>`` (or bare ``workspace`` for the root)."""
@@ -669,6 +678,7 @@ class ResourceFileService(ResourceFilePort):
         engine_type: str,
         path: str,
         runtime_context: DeviceContext | None = None,
+        device_fs: DeviceFileSystem | None = None,
         report_directory_failure: bool = False,
         is_directory: bool | None = None,
     ) -> bool:
@@ -689,11 +699,12 @@ class ResourceFileService(ResourceFilePort):
         ``delete_file`` made the documented "or directory" half of this method
         silently unable to delete one.
         """
-        ctx = runtime_context or self._resolve_ctx(bot_id=bot_id, entity_id=entity_id)
-        device_fs = self._device_fs(
-            ctx, entity_type=entity_type, entity_id=entity_id,
-            bot_id=bot_id, engine_type=engine_type,
-        )
+        if device_fs is None:
+            ctx = runtime_context or self._resolve_ctx(bot_id=bot_id, entity_id=entity_id)
+            device_fs = self._device_fs(
+                ctx, entity_type=entity_type, entity_id=entity_id,
+                bot_id=bot_id, engine_type=engine_type,
+            )
         logical = self._logical(path)
         if is_directory is None:
             is_directory = await self._is_dir(device_fs, path)
@@ -716,6 +727,7 @@ class ResourceFileService(ResourceFilePort):
         publish_id: str | None = None,
         device_uuid: str | None = None,
         runtime_context: DeviceContext | None = None,
+        device_fs: DeviceFileSystem | None = None,
     ) -> tuple[WorkspaceEntry, ...]:
         """The entries under ``prefix`` of the workspace (``""`` is the root), workspace-relative, sorted by path.
 
@@ -730,13 +742,14 @@ class ResourceFileService(ResourceFilePort):
         online stage instance, as ``list_dir`` does. No policy: which entries
         a resources apply leaves alone is the apply engine's rule.
         """
-        ctx = runtime_context or self._resolve_ctx(
-            bot_id=bot_id, entity_id=entity_id, publish_id=publish_id, device_uuid=device_uuid,
-        )
-        device_fs = self._device_fs(
-            ctx, entity_type=entity_type, entity_id=entity_id,
-            bot_id=bot_id, engine_type=engine_type,
-        )
+        if device_fs is None:
+            ctx = runtime_context or self._resolve_ctx(
+                bot_id=bot_id, entity_id=entity_id, publish_id=publish_id, device_uuid=device_uuid,
+            )
+            device_fs = self._device_fs(
+                ctx, entity_type=entity_type, entity_id=entity_id,
+                bot_id=bot_id, engine_type=engine_type,
+            )
         prefix = prefix.strip("/")
         entries = await device_fs.list_dir(self._logical(prefix), recursive=recursive)
         if entries is None:
@@ -766,6 +779,7 @@ class ResourceFileService(ResourceFilePort):
         publish_id: str | None = None,
         device_uuid: str | None = None,
         runtime_context: DeviceContext | None = None,
+        device_fs: DeviceFileSystem | None = None,
     ) -> bool:
         """Delete the directory at ``path`` with everything under it; ``False`` when the transport did not.
 
@@ -775,13 +789,14 @@ class ResourceFileService(ResourceFilePort):
         filesystems' one failure signal (they catch their own errors and
         answer it), so on a directory a listing just showed it is a refusal.
         """
-        ctx = runtime_context or self._resolve_ctx(
-            bot_id=bot_id, entity_id=entity_id, publish_id=publish_id, device_uuid=device_uuid,
-        )
-        device_fs = self._device_fs(
-            ctx, entity_type=entity_type, entity_id=entity_id,
-            bot_id=bot_id, engine_type=engine_type,
-        )
+        if device_fs is None:
+            ctx = runtime_context or self._resolve_ctx(
+                bot_id=bot_id, entity_id=entity_id, publish_id=publish_id, device_uuid=device_uuid,
+            )
+            device_fs = self._device_fs(
+                ctx, entity_type=entity_type, entity_id=entity_id,
+                bot_id=bot_id, engine_type=engine_type,
+            )
         return await device_fs.delete_tree(self._logical(path.strip("/")))
 
     @staticmethod

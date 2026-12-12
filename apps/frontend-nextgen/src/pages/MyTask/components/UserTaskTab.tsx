@@ -1,3 +1,4 @@
+import { compositeBotId } from '@/components/Common/CopyableBotId';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Empty } from '@/components/ui/Empty';
@@ -229,9 +230,10 @@ export function UserTaskTab({
                           {isLabVariant ? (
                             <UserTaskOwnerBotCell
                               name={ownerBotName}
-                              botId={
-                                ownerBotMetaMap[record.owner_bot_id.trim().toLowerCase()]?.botId || record.owner_bot_id
-                              }
+                              botId={compositeBotId(
+                                ownerBotMetaMap[record.owner_bot_id.trim().toLowerCase()]?.botId || record.owner_bot_id,
+                                record.owner_bot_entity_id ?? undefined,
+                              )}
                               avatarUrl={ownerBotMetaMap[record.owner_bot_id.trim().toLowerCase()]?.avatarUrl}
                             />
                           ) : (

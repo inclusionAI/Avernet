@@ -3,6 +3,7 @@ import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { once } from 'node:events';
 import type { Server } from 'node:http';
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { createInternalEngineAuth } from '../internal-engine-auth.js';
 
 const keys = generateKeyPairSync('ed25519');
@@ -19,7 +20,10 @@ async function fixture(environment: 'dev' | 'pre' | 'prod', publicKeyB64: string
   if (remoteAddress !== undefined) app.use((req, _res, next) => {
     Object.defineProperty(req.socket, 'remoteAddress', { configurable: true, value: remoteAddress ?? undefined }); next();
   });
-  app.use(createInternalEngineAuth({ environment, publicKeyB64 }));
+  app.use(rateLimit({
+    windowMs: 60_000, limit: 20,
+    keyGenerator: req => ipKeyGenerator(req.socket.remoteAddress ?? 'unknown'),
+  }), createInternalEngineAuth({ environment, publicKeyB64 }));
   let accepted = 0;
   app.all('/engine', (req, res) => { accepted++; res.json({ accepted, body: req.body ?? null }); });
   const server = app.listen(0, '127.0.0.1'); servers.push(server); await once(server, 'listening');

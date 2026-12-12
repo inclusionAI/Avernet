@@ -43,6 +43,7 @@ export interface OverviewRunsDto {
   statusCounts?: Record<string, number>;
 }
 export interface OverviewNodeDto {
+  id?: unknown;
   flow_id: string;
   node_id: string;
   status: string;
@@ -101,6 +102,7 @@ export interface OverviewController {
   runs: (params: OverviewRunsParams, signal?: AbortSignal) => Promise<OverviewRunsDto>;
   run: (id: string, params: OverviewIdentityParams, signal?: AbortSignal) => Promise<OverviewRunDetailDto>;
   nodes: (id: string, params: OverviewIdentityParams, signal?: AbortSignal) => Promise<OverviewNodeDto[]>;
+  runSnapshot: (id: string, signal: AbortSignal) => Promise<unknown>;
   workflow: (id: string, params: OverviewIdentityParams, signal?: AbortSignal) => Promise<unknown>;
   health: (id: string, params: OverviewWindowParams, signal?: AbortSignal) => Promise<{ data: OverviewHealthDto }>;
   trend: (id: string, params: OverviewWindowParams, signal?: AbortSignal) => Promise<{ data: OverviewTrendDto[] }>;
@@ -120,6 +122,15 @@ export const overviewController: OverviewController = {
   runs: (params, signal) => get(`${BASE}/runs`, params, signal),
   run: (id, params, signal) => get(runPath(id), params, signal),
   nodes: (id, params, signal) => get(`${runPath(id)}/nodes`, { ...params, full: true }, signal),
+  // This route rejects *all* query parameters, including an injected user_id. The session authorizes it.
+  runSnapshot: (id, signal) =>
+    backendRequest(`${runPath(id)}/workflow-snapshot`, {
+      method: 'GET',
+      signal,
+      injectUserId: false,
+      retryOnTransient: false,
+      suppressErrorNotification: true,
+    }),
   workflow: (id, params, signal) => get(workflowPath(id), params, signal),
   health: (id, params, signal) => get(`${workflowPath(id)}/health`, params, signal),
   trend: (id, params, signal) => get(`${workflowPath(id)}/success-trend`, params, signal),

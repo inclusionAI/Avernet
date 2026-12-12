@@ -35,7 +35,15 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
     private readonly resolveSessionUrl?: (input: { botId: string; ownerId: string; sessionKey: string }) => string | undefined) {}
 
   async notifyOwnerRequest({ task, updateOnly }: { task: RecoveryStoredTask; updateOnly: boolean }): Promise<boolean> {
-    const prepared = await this.prepareOwnerCard(task).catch(() => undefined);
+    const context = { environment: this.controlPlaneEnvironment, targetEnvironment: task.request.target.env,
+      taskId: task.taskId, botId: task.request.target.bot_id, ownerId: task.request.target.entity_id,
+      ownerRequestId: task.ownerRequest?.requestId, channel: "owner_card", notificationKind: "owner_request",
+      operation: updateOnly ? "update" : "create", outTrackId: this.controlPlaneEnvironment
+        ? recoveryOwnerCardTrackId(task.taskId, this.controlPlaneEnvironment) : undefined };
+    const prepared = await this.prepareOwnerCard(task).catch(error => {
+      logRepairEvent("session-recovery", "session_recovery_notification", "preparation_failed", { ...context, ...repairLogError(error) });
+      return undefined;
+    });
     if (!prepared) return false;
     const { request, environment, config, url } = prepared;
     if (!this.sender?.sendCard || !this.sender.updateCard) {
@@ -51,21 +59,43 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
       // Clear the retired display field on partial updates to existing cards as well.
       status: "",
       confirm_visible: "true", confirm_enabled: String(canConfirm), confirm_status: canConfirm ? "normal" : "disabled",
-      confirm_label: request.status === "confirmed" ? "已处理" : "已处理，继续任务" };
+      confirm_label: request.status === "expired" ? "自愈已过期" : request.status === "confirmed" ? "已处理" : "已处理，继续任务" };
     const outTrackId = recoveryOwnerCardTrackId(task.taskId, environment);
+    const startedAt = Date.now();
+    logRepairEvent("session-recovery", "session_recovery_notification", "sending", context);
     if (updateOnly) await this.sender.updateCard({ outTrackId, cardParamMap });
     else await this.sender.sendCard({ outTrackId, cardParamMap, recipientUserId: task.request.target.entity_id,
       templateId: config.template_id, callbackRouteKey: config.callback_route_key });
+    logRepairEvent("session-recovery", "session_recovery_notification", "request_succeeded", { ...context,
+      outcome: "succeeded", status: updateOnly ? "updated" : "delivered", elapsedMs: Date.now() - startedAt });
+    return true;
+  }
+
+  async notifyOwnerRequestExpired(taskId: string): Promise<boolean> {
+    if (!this.sender?.updateCard || !this.controlPlaneEnvironment) throw new Error("Owner card update unavailable");
+    await this.sender.updateCard({ outTrackId: recoveryOwnerCardTrackId(taskId, this.controlPlaneEnvironment),
+      cardParamMap: { confirm_enabled: "false", confirm_status: "disabled", confirm_label: "自愈已过期" } });
     return true;
   }
 
   private async prepareOwnerCard(task: RecoveryStoredTask) {
     const request = task.ownerRequest, environment = this.controlPlaneEnvironment;
-    if (!request || !environment || resolveTaskControlPlaneEnvironment(task) !== environment) return;
-    if (!(await recoveryNotifications(this.botConfigurations, task.request.target, this.config, task.taskId)).owner) return;
+    const skipped = (reason: string) => {
+      logRepairEvent("session-recovery", "session_recovery_notification", "skipped", { environment,
+        targetEnvironment: task.request.target.env, taskId: task.taskId, botId: task.request.target.bot_id,
+        ownerId: task.request.target.entity_id, ownerRequestId: request?.requestId,
+        channel: "owner_card", notificationKind: "owner_request", reason });
+      return undefined;
+    };
+    if (!request) return skipped("owner_request_missing");
+    if (!environment) return skipped("control_plane_unconfigured");
+    if (resolveTaskControlPlaneEnvironment(task) !== environment) return skipped("wrong_control_plane");
+    if (!(await recoveryNotifications(this.botConfigurations, task.request.target, this.config, task.taskId)).owner)
+      return skipped("owner_disabled_or_unavailable");
     const config = await recoveryCardConfiguration(this.config, environment, { taskId: task.taskId,
       botId: task.request.target.bot_id, ownerId: task.request.target.entity_id, targetEnvironment: task.request.target.env });
-    if (!config?.callback_route_key) return;
+    if (!config) return skipped("card_unconfigured");
+    if (!config.callback_route_key) return skipped("callback_route_unconfigured");
     const url = new URL("/insight", this.publicBaseUrl);
     url.searchParams.set("module", "monitoring"); url.searchParams.set("recoveryTaskId", task.taskId);
     return { request, environment, config, url };
@@ -86,8 +116,17 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
   }
 
   async notify(input: Parameters<RecoveryTaskNotifier["notify"]>[0]): Promise<boolean> {
+    const context = { environment: this.controlPlaneEnvironment, targetEnvironment: input.targetEnvironment,
+      taskId: input.taskId, botId: input.botId, ownerId: input.ownerId, notificationKind: input.kind,
+      channel: input.kind === "result" ? "owner_card" : "owner_text", handoffReason: input.handoff?.reason,
+      outTrackId: input.kind === "result" && this.controlPlaneEnvironment
+        ? `sr-owner-handoff:${this.controlPlaneEnvironment}:${input.taskId}` : undefined };
+    const skipped = (reason: string) => {
+      logRepairEvent("session-recovery", "session_recovery_notification", "skipped", { ...context, reason });
+      return false;
+    };
     if (!(await recoveryNotifications(this.botConfigurations, { bot_id: input.botId, entity_id: input.ownerId,
-      env: input.targetEnvironment, engine: 'OC' }, this.config, input.taskId)).owner) return false;
+      env: input.targetEnvironment, engine: 'OC' }, this.config, input.taskId)).owner) return skipped("owner_disabled_or_unavailable");
     if (!this.sender) throw new Error("Notification unavailable");
     const recovered = input.kind === "result" && input.effect === "recovered";
     const materials = input.handoff?.reason === "owner_material_needed";
@@ -96,11 +135,13 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
     url.searchParams.set("module", "monitoring"); url.searchParams.set("recoveryTaskId", input.taskId);
     if (input.kind === "result") {
       const environment = this.controlPlaneEnvironment;
-      if (!environment) return false;
+      if (!environment) return skipped("control_plane_unconfigured");
       const config = await recoveryCardConfiguration(this.config, environment, { taskId: input.taskId,
         botId: input.botId, ownerId: input.ownerId, targetEnvironment: input.targetEnvironment });
-      if (!config) return false;
+      if (!config) return skipped("card_unconfigured");
       if (!this.sender.sendCard) throw new Error("Native card notification unavailable");
+      const startedAt = Date.now();
+      logRepairEvent("session-recovery", "session_recovery_notification", "sending", { ...context, operation: "create" });
       await this.sender.sendCard({ recipientUserId: input.ownerId, outTrackId: `sr-owner-handoff:${environment}:${input.taskId}`,
         templateId: config.template_id,
         cardParamMap: { task_id: input.taskId, request_id: "", control_plane: environment,
@@ -109,10 +150,16 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
           instructions: this.handoffInstructions(input), task_url: url.href, session_url: this.sessionUrl(input),
           status: "",
           confirm_visible: "false", confirm_enabled: "false", confirm_status: "disabled", confirm_label: "" } });
+      logRepairEvent("session-recovery", "session_recovery_notification", "request_succeeded", { ...context,
+        operation: "create", outcome: "succeeded", status: "delivered", elapsedMs: Date.now() - startedAt });
       return true;
     }
+    const startedAt = Date.now();
+    logRepairEvent("session-recovery", "session_recovery_notification", "sending", context);
     await this.sender.sendNotification({ recipientUserId: input.ownerId, title,
       text: `${input.summary}\n\n[查看完整方案、证据及任务时间线](${url.href})` });
+    logRepairEvent("session-recovery", "session_recovery_notification", "request_succeeded", { ...context,
+      outcome: "succeeded", status: "accepted", elapsedMs: Date.now() - startedAt });
     return true;
   }
 }
@@ -244,17 +291,22 @@ export class SessionRecoveryGroupNotifier implements RecoveryActionNotifier {
   }
   private async notify(input: GroupNotification): Promise<void> {
     const task = await this.deps.tasks.find(input.taskId);
-    if (!task || resolveTaskControlPlaneEnvironment(task) !== this.deps.controlPlaneEnvironment) return;
+    const context = { environment: this.deps.controlPlaneEnvironment, taskId: input.taskId,
+      channel: "group_webhook", notificationKind: input.kind,
+      botId: task?.request.target.bot_id, ownerId: task?.request.target.entity_id, targetEnvironment: task?.request.target.env };
+    const skipped = (reason: string) => logRepairEvent("session-recovery", "session_recovery_notification", "skipped", { ...context, reason });
+    if (!task) return skipped("task_missing");
+    if (resolveTaskControlPlaneEnvironment(task) !== this.deps.controlPlaneEnvironment) return skipped("wrong_control_plane");
     const config = (await recoveryNotifications(this.deps.botConfigurations, task.request.target, this.deps.config, task.taskId)).group;
-    if (!config) return;
+    if (!config) return skipped("group_disabled_or_unavailable");
     // Reuse the complete tool audit; uncertain delivery must not be treated as no intervention.
-    if (input.kind === "result" && task.interventionStatus === "none") return;
+    if (input.kind === "result" && task.interventionStatus === "none") return skipped("no_intervention");
     const webhook = config.webhook;
     const source = task.timeline.find(event => event.event_id === input.eventId);
-    if (!source) return;
-    if (input.kind === "result" && source.payload.failure_code === "INSUFFICIENT_EVIDENCE") return;
+    if (!source) return skipped("source_event_missing");
+    if (input.kind === "result" && source.payload.failure_code === "INSUFFICIENT_EVIDENCE") return skipped("insufficient_evidence");
     if (input.kind === "owner_card_sent" && (source.kind !== "notification" || source.payload.channel !== "owner_card"
-      || source.payload.operation !== "create" || source.payload.state !== "sent" || source.payload.sent !== true)) return;
+      || source.payload.operation !== "create" || source.payload.state !== "sent" || source.payload.sent !== true)) return skipped("owner_card_not_delivered");
     const id = `notification-${input.kind}-${input.kind === "owner_card_sent" ? task.taskId : input.eventId}`;
     const phase = input.kind === "plan" ? "plan" : input.kind === "message" ? "observe" : input.kind === "execution" ? "apply" : task.phase;
     const payload = { channel: "group_webhook", kind: input.kind, source_event_id: input.eventId, phase };
@@ -262,15 +314,19 @@ export class SessionRecoveryGroupNotifier implements RecoveryActionNotifier {
       event_id: id, at_ms: Date.now(), kind: "notification", actor: "service",
       summary: "正在发送自愈群通知", payload: { ...payload, state: "sending" },
     });
-    if (!claimed) return;
+    if (!claimed) return skipped("duplicate_notification");
+    const startedAt = Date.now();
+    logRepairEvent("session-recovery", "session_recovery_notification", "sending", context);
     let sent = false;
     try {
       await this.deps.sender.send({ webhook, timeoutSeconds: config.timeout_seconds,
         ...notificationContent(task, source, input.kind, this.deps.publicBaseUrl) });
       sent = true;
+      logRepairEvent("session-recovery", "session_recovery_notification", "request_succeeded", { ...context,
+        outcome: "succeeded", status: "accepted", elapsedMs: Date.now() - startedAt });
     } catch (error) {
       logRepairEvent("session-recovery", "session_recovery_notification", "group_unconfirmed", {
-        environment: this.deps.controlPlaneEnvironment, taskId: input.taskId, operation: input.kind, ...repairLogError(error) });
+        ...context, outcome: "failed", status: "unconfirmed", elapsedMs: Date.now() - startedAt, ...repairLogError(error) });
     }
     await this.deps.tasks.appendNotification(input.taskId, {
       event_id: `${id}-result`, at_ms: Date.now(), kind: "notification", actor: "service",

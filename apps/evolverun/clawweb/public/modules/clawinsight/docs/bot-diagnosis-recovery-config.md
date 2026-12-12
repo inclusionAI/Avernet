@@ -99,6 +99,30 @@ Existing paused ordinary Owner notices remain paused.
   Eligibility uses the existing directory's `bot_type` and `active_engine` fields.
   Service Bots using either supported engine require platform evaluation before
   enablement. Desktop Bots and engines other than OpenClaw/TE are unsupported. Single-Bot owner writes to these Bots return 403.
+- TeamClaw settings can supply a canonical numeric `spaceId` string on
+  `GET /api/insight/v1/monitoring/bot-options` or in the existing
+  `POST /api/insight/v1/monitoring/configurations` single/bulk bodies.
+  The Host validates live space membership and exact Bot assignment.
+  Space options include `canConfigure` and a disabled reason where applicable.
+  Hosts may also supply optional `isCollaborator` and `ownerVerified` display
+  metadata. Only an explicitly verified collaboration sets `isCollaborator: true`;
+  another Owner or space membership is insufficient. `ownerVerified: false`
+  identifies a legacy entity fallback that must not be labelled as a verified
+  Owner staff ID. Omitted metadata keeps older hosts compatible. These fields
+  never grant configuration authority. Space options first verify the live
+  configuration permission. A missing grant shows the permission restriction,
+  including for non-production, service and desktop Bots. For authorized users,
+  the environment restriction takes priority over Bot-type or engine restrictions.
+  This settings scope does not include diagnosis history or monitoring counters.
+  Only the Bot Owner and explicit Bot collaborators who currently belong
+  to the space can change a supported Bot's switches. Membership alone,
+  including a space administrator role, does not grant Bot edits.
+  A scoped bulk write covers the configurable production Bots in that space,
+  regardless of search or pagination. The Host checks assignment and
+  collaborator standing again before each write. The same per-Bot record,
+  switch restrictions and version checks apply. Without `spaceId` the
+  existing owner-only scope remains in effect. Hosts without a space
+  provider reject scoped requests and keep serving the original endpoints.
 - An authenticated ClawInsight or global administrator can read or replace a single Bot's
   full configuration within the existing tenant and target-environment scope via `GET` or `PUT`
   `/api/insight/v1/monitoring/configurations/:botRef`. Both return
@@ -245,6 +269,7 @@ Team resources live in the existing **`ce_app_config`** under
     "default": {},
     "97": {
       "name": "97",
+      "high_protection": true,
       "notification_route_id": "team_97",
       "llm": { "api_key_mist_key": "team-97-model-key" }
     }
@@ -257,6 +282,24 @@ team references require an enabled, valid definition. Invalid or unavailable
 team configuration rejects new execution; it is not treated as legacy absence.
 The administrator PUT validates the team before writing any switches or JSON.
 
+- **Quota:** `high_protection` is an optional boolean, default false. Task creation freezes
+  the effective `teamKey` and `quotaPool` (`high`/`normal`); subsequent team changes do not move existing tasks.
+  Capacity limits are shared by control-plane pre/prod and stored separately under `session_recovery_quota`.
+  A missing/disabled capacity row preserves existing admission and bypasses the new queue.
+  An enabled row requires `normal.bot`, `normal.total`, `high.bot`, `high.total`,
+  `admission.max_waiting` and `admission.wait_timeout_ms` in its JSON. Task limits and
+  waiting length are nonnegative integers; waiting length excludes the active request.
+  Zero waiting length still permits an idle worker to start immediately. The waiting
+  deadline is a positive integer in milliseconds, up to the platform timer limit
+  (2147483647 ms). No deployment defaults are supplied: choose values from measured load.
+  Each process shares one FIFO creation worker. It checks primary-database capacity
+  before runtime lookup/OSS, then writes Task/Step atomically. High tasks use only the
+  high pool; normal tasks use only the normal pool. Concurrent processes may overshoot;
+  this is capacity protection, not strict per-Bot exclusion. The spec defines the N-1 bound
+  and its assumptions. Existing frozen pools are preserved. Tasks with an absent/JSON-null pool resolve the current trusted Bot team during quota checks; no Task backfill is required.
+  Owner/effect/retry waits retain their task occupancy.
+  See the [quota and HTTP observation spec](../../../../../docs/clawweb/specs/clawinsight-session-recovery-quota.md)
+  from the Evolverun root, or the API contract for rejection/logging details.
 - **Group:** an explicit Bot `notifications.group.route_id` wins over the team
   `notification_route_id`. Both reference the existing notification-route
   registry. A missing team group destination skips group delivery while a valid
@@ -344,3 +387,21 @@ only after a nonempty credential is obtained, or `status=unavailable` on failure
 This proves credential resolution, not completion of the later model invocation.
 API key values, webhook URLs, template/callback values and config bodies are never
 logged. Use the existing notification audit to confirm actual delivery.
+
+## Legacy Task pools during quota checks
+
+Tasks with valid frozen `quotaPool` retain that assignment. An absent field or
+JSON null is resolved read-only from the target Bot's current trusted team,
+using the same new/legacy/default configuration precedence as task creation.
+There is no Task rewrite, version change, OSS hydration or required backfill.
+
+The aggregate groups legacy Tasks by Owner, Bot and target environment. Current
+Owner-to-directory resolution and Bot configuration reads are batched in groups
+of at most 100 distinct targets; each shared team/legacy policy is read once per
+check. With no missing pools, no Bot/team lookup is added. Legacy pool counts
+may change when Bot teams change; frozen assignments remain unchanged.
+
+Invalid stored pool values, missing target identities and configuration/read
+failures still reject new creation rather than discard occupancy. An absent
+optional team configuration follows the existing built-in default-team policy;
+it is distinct from a failed or malformed configuration read.

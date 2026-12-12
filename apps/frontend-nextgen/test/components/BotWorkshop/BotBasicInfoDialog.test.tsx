@@ -9,6 +9,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { BotDomain } from '@/domain/botWorkshop';
 import { BotBasicInfoDialog } from '@/components/BotWorkshop/BotBasicInfoDialog';
 import { mapBotDto } from '@/services/botWorkshop/botMapper';
+import { BOT_NAME_MAX_LEN } from '@/utils/botName';
 
 const mockAvatarSave = jest.fn(async (id: string, value: string) => `${value}?saved=${id}&mock`);
 
@@ -102,4 +103,13 @@ test('弹窗未打开或无编辑权限时不挂载头像设置', () => {
   expect(screen.queryByText('头像设置')).not.toBeInTheDocument();
   // 只读态给出明确的方向性说明，而非只有一排禁用输入
   expect(screen.getByText('当前身份没有该 Bot 的编辑权限')).toBeInTheDocument();
+});
+
+test('名称输入上限与创建/复制共用 BOT_NAME_MAX_LEN，不会把创建时合法的长名称判为超限', () => {
+  const longName = 'a'.repeat(BOT_NAME_MAX_LEN);
+  const bot = mapBotDto({ bot_id: 'bot-1', bot_name: longName, bot_desc: '旧描述', engine: 'openclaw' }).item;
+  renderDialog({ bot });
+
+  expect(screen.getByRole('textbox', { name: '名称' })).toHaveAttribute('maxLength', String(BOT_NAME_MAX_LEN));
+  expect(screen.getByText(`${BOT_NAME_MAX_LEN}/${BOT_NAME_MAX_LEN}`)).toBeInTheDocument();
 });

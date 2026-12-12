@@ -22,6 +22,7 @@ interface ConversationSessionListProps {
   /** Bot 正在回复中的会话 id(#2990 还原):透传行组件渲染 loading 指示。 */
   replyingSessionId?: string | null;
   emptyTitle?: string;
+  emptyMoreTitle?: string;
   showCreateHint?: boolean;
   showInitiator?: boolean;
   /** Caller opt-in for the AgentCoding exception: initiator rows stay actionable. */
@@ -43,6 +44,7 @@ function ConversationSessionListContent(props: ConversationSessionListProps & {
     isFavoritePending,
     replyingSessionId,
     emptyTitle = '还没有会话',
+    emptyMoreTitle = '当前范围尚未找到匹配会话，可继续加载',
     showCreateHint = true,
     showInitiator = false,
     allowActionsWithInitiator = false,
@@ -76,7 +78,7 @@ function ConversationSessionListContent(props: ConversationSessionListProps & {
   return (
     <>
       {sessions.items.length === 0 && sessions.hasMore && (
-        <p className="px-4 py-2 text-xs text-muted-foreground">当前范围尚未找到匹配会话，可继续加载</p>
+        <p className="px-4 py-2 text-xs text-muted-foreground">{emptyMoreTitle}</p>
       )}
       <div>
         {sessions.items.map((session) => {

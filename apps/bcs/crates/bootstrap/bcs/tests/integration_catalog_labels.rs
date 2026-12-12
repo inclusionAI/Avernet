@@ -33,7 +33,9 @@ fn owner_principal()->String {
     let mut header=Header::new(Algorithm::HS256);header.typ=Some("JWT".into());header.kid=Some("bare".into());
     encode(&header,&json!({"iss":"gateway","aud":"bcs","iat":now-1,"exp":now+120,
         "principals":[{"type":"user","tenant":"tenant-a","subject":{"id":"owner","username":"owner","tenant_id":"tenant-a"}}]}),
-        &EncodingKey::from_secret(b"test-only-catalog-labels-signing-key")).unwrap()
+        // The V1 chain verifies against the explicit [api.auth.gateway] key,
+        // not the legacy [gateway_principal] one.
+        &EncodingKey::from_secret(b"test-only-gateway-principal-signing-key")).unwrap()
 }
 #[tokio::test]
 async fn agent_http_persistence_retry_restart_and_full_payload(){
@@ -42,7 +44,10 @@ async fn agent_http_persistence_retry_restart_and_full_payload(){
     let mock=Catalog::default();*mock.remote_card.lock().unwrap()=raw_card();let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url=format!("http://{}",listener.local_addr().unwrap());let router=Router::new().fallback(catalog).with_state(mock.clone());
     let catalog_task=tokio::spawn(async move {axum::serve(listener,router).await.unwrap()});
-    let dir=tempfile::tempdir().unwrap();let mut config=BcsConfig::default();config.bots_base_dir=dir.path().join("bots");
+    let dir=tempfile::tempdir().unwrap();let mut config=BcsConfig::default();
+    unsafe {std::env::set_var("BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY","test-only-gateway-principal-signing-key");}
+    config.api.auth=Some(bcs::api_auth_wiring::test_gateway_api_auth());
+    config.bots_base_dir=dir.path().join("bots");
     config.security.outbound_url.block_private_networks=false;config.security.outbound_url.allow_loopback=true;
     config.secret.provider="env".into();config.gateway_principal.signing_key_secret=Some("catalog-labels-test".into());
     config.group_session_ws.signing_key_secret="catalog-labels-test".into();

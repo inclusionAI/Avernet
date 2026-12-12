@@ -47,12 +47,12 @@ impl StoreDispatch {
         )
         .await
     }
-    pub(super) async fn write<T: Serialize>(
+    pub(super) async fn write_version<T: Serialize>(
         &self,
         key: &str,
         expected: Option<Version>,
         value: &T,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<Option<Version>, StoreError> {
         if bytes(value)? > 960 * 1024 {
             return Err(invalid("dispatch_document_capacity"));
         }
@@ -64,7 +64,10 @@ impl StoreDispatch {
                     None => self.stores.documents.create_document(key, &value).await,
                 }
                 .map_err(|e| crate::error::from_write(&e, key))?;
-                Ok(matches!(result, WriteOutcome::Applied { .. }))
+                Ok(match result {
+                    WriteOutcome::Applied { version } => Some(version),
+                    WriteOutcome::ConditionNotMet => None,
+                })
             },
             true,
             key,
@@ -97,70 +100,14 @@ impl StoreDispatch {
             )
             .await?;
         if let Some(d) = &doc {
-            format(d.value.view.spec.schema_version)?;
+            if d.value.view.spec.schema_version != DISPATCH_SCHEMA_VERSION {
+                return Err(StoreError::UnsupportedFormat { format: d.value.view.spec.schema_version });
+            }
             if d.value.view.spec.did != *did {
                 return Err(invalid("dispatch_identity"));
             }
         }
         Ok(doc)
-    }
-    pub(super) async fn journal(
-        &self,
-        shard: ShardId,
-    ) -> Result<(Option<Version>, Journal), StoreError> {
-        match self
-            .read::<Journal>(&self.layout.dispatch_journal(shard))
-            .await?
-        {
-            Some(d) => {
-                format(d.value.schema_version)?;
-                Ok((Some(d.version), d.value))
-            }
-            None => Ok((None, Journal::default())),
-        }
-    }
-    pub(super) async fn hint(&self, doc: &Document) -> Result<(), StoreError> {
-        let shard = KeyLayout::shard_of(&doc.view.spec.sid)?;
-        self.hint_due(shard, &doc.view.spec.did, doc.due).await
-    }
-    pub(super) async fn hint_due(
-        &self,
-        shard: ShardId,
-        did: &Did,
-        due: Option<TimestampMillis>,
-    ) -> Result<(), StoreError> {
-        let key = self.layout.sched(shard);
-        self.io(
-            async {
-                match due {
-                    Some(due) => {
-                        self.stores
-                            .index
-                            .add(
-                                &key,
-                                &[ZSetEntry {
-                                    member: did.0.clone(),
-                                    score: due.0 as f64,
-                                }],
-                                ZAddMode::Upsert,
-                            )
-                            .await
-                            .map_err(|e| crate::error::from_write(&e, &key))?;
-                    }
-                    None => {
-                        self.stores
-                            .index
-                            .remove(&key, std::slice::from_ref(&did.0))
-                            .await
-                            .map_err(|e| crate::error::from_write(&e, &key))?;
-                    }
-                }
-                Ok(())
-            },
-            true,
-            &key,
-        )
-        .await
     }
     /// Worker-only fields are patched under the exact version observed. Never
     /// copy execution or Connector state back over an intervening takeover.

@@ -60,6 +60,7 @@ CREATE TABLE `ac_task_queue` (
   -- during a rolling deploy, which is why the scope is enforced here too.
   `task_type`     varchar(100) COLLATE utf8mb4_bin NOT NULL COMMENT 'handler registry key',
   `payload`       text          NOT NULL COMMENT 'JSON string; deserialised in to_record()',
+  `business_ext` text DEFAULT NULL COMMENT 'JSON business progress; NULL = no checkpoint',
   `status`        varchar(20)   NOT NULL COMMENT 'PENDING/RUNNING/SUCCEEDED/FAILED/TIMED_OUT',
   `run_at`        datetime      NOT NULL COMMENT 'next-eligible time (DB clock); claim requires run_at <= now()',
   `claimed_by`    varchar(128)  DEFAULT NULL COMMENT 'worker id of the current holder; NULL when not RUNNING',

@@ -1,4 +1,5 @@
 //! Worker execution policy. Storage and pure Runner boundaries stay injected.
+mod cancel_fence;
 mod capacity;
 mod commit;
 mod decision;
@@ -22,6 +23,7 @@ mod control;
 mod diagnostics;
 mod drive;
 mod engine;
+mod events;
 mod observations;
 mod prepare;
 mod replay;

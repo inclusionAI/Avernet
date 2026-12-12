@@ -135,3 +135,26 @@ async fn explicit_registration_accepts_cache_control_and_jsonrpc_interfaces() {
         assert_eq!(selected.raw,raw);request.await.unwrap();
     }
 }
+
+#[tokio::test]
+async fn a_bcs_address_never_admits_a_card_without_a_business_route() {
+    use bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::{BcsInterface, BcsInterfacePolicy};
+    let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address=listener.local_addr().unwrap();
+    // Only a retired BCS address is configured: `active` is empty.
+    let policy=std::sync::Arc::new(BcsInterfacePolicy::new(vec![], vec![BcsInterface {
+        url:format!("http://{address}/a2a/agents/{{bot_id}}"),protocol_binding:"JSONRPC".into(),
+        protocol_version:"1.0".into(),tenant:None}]).unwrap());
+    let mut raw:serde_json::Value=serde_json::from_str(&card()).unwrap();
+    raw["supportedInterfaces"]=json!([
+        {"url":format!("http://{address}/a2a/agents/some-bot"),"protocolBinding":"JSONRPC","protocolVersion":"1.0"},
+        {"url":"grpc://business.example.org:9000","protocolBinding":"GRPC","protocolVersion":"1.0"}]);
+    let plain=HttpA2aCardFetcher::new(OutboundUrlGuard::new(true,true),vec![]);
+    assert!(plain.validate(raw.clone(),true).await.is_ok(),"without the policy the BCS address is admitted");
+    let fetcher=HttpA2aCardFetcher::new(OutboundUrlGuard::new(true,true),vec![]).with_bcs_interfaces(policy);
+    assert!(fetcher.validate(raw.clone(),true).await.is_err());
+    // A deliverable business interface listed after the BCS address is selected.
+    let business=format!("http://{address}/business/a2a");
+    raw["supportedInterfaces"].as_array_mut().unwrap().push(json!({"url":business,"protocolBinding":"HTTP+JSON","protocolVersion":"1.0"}));
+    assert_eq!(fetcher.validate(raw,true).await.unwrap().interface.url,business);
+}

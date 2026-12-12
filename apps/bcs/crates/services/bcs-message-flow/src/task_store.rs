@@ -224,18 +224,27 @@ impl TaskStore {
         self.resolve_task_id(run_id).await.is_some()
     }
 
-    pub(crate) async fn known_legacy_intents(&self, prefix: &str) -> Vec<String> {
-        self.tasks.read().await.values().filter(|task| !task.managed)
+    pub(crate) async fn known_legacy_intents(&self, prefixes: &[String]) -> Option<Vec<String>> {
+        let tasks = self.tasks.read().await;
+        if tasks.len() > bcs_service_api::port::repo::message_delivery::TASK_HANDLE_HISTORY_LIMIT {
+            return None;
+        }
+        let ids: std::collections::BTreeSet<_> = tasks.values().filter(|task| !task.managed)
             .filter_map(|task| task.assignment_intent_id.as_deref()?.strip_prefix("bcs_intent_"))
-            .filter(|id| id.starts_with(prefix)).map(str::to_owned).collect()
+            .filter(|id| prefixes.iter().any(|prefix| id.starts_with(prefix.as_str()))).collect();
+        Some(ids.into_iter().map(str::to_owned).collect())
     }
 
-    pub(crate) async fn matching_handles(&self, prefix: &str, cutoff: u64) -> Vec<TaskEntry> {
-        self.tasks.read().await.values().filter(|entry| {
+    pub(crate) async fn matching_handles(&self, prefix: &str, cutoff: u64) -> Option<Vec<TaskEntry>> {
+        let tasks = self.tasks.read().await;
+        if tasks.len() > bcs_service_api::port::repo::message_delivery::TASK_HANDLE_HISTORY_LIMIT {
+            return None;
+        }
+        Some(tasks.values().filter(|entry| {
             !entry.managed && entry.terminal_at_ms.is_none_or(|time| time >= cutoff)
                 && (entry.task_id.replace('-', "").to_ascii_lowercase().starts_with(prefix)
                     || entry.assignment_intent_id.as_deref().unwrap_or("").trim_start_matches("bcs_intent_").to_ascii_lowercase().starts_with(prefix))
-        }).take(2).cloned().collect()
+        }).take(2).cloned().collect())
     }
 
     pub(crate) async fn record_activity(&self, run_id: &str, bot_id: &str) {

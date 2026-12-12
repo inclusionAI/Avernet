@@ -2,13 +2,17 @@ import {repairReleaseMigrations} from '@avernet/clawweb-shared/server/schema-rep
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
+import { workflowSnapshotKey, type WorkflowSnapshotRef } from '@avernet/clawweb-shared/server/contracts/workflow-snapshot';
+import { workflowConfigurationDigest } from '@avernet/clawweb-shared/server/services/workflow-snapshot';
 import type { Server } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { createRepairWorkbenchService } from '../../services/repair-batch-service.js';
 import { createRepairBatchesRouter } from '../repair-batches.js';
 import { repairFixture } from '../../services/__tests__/repair-batch-fixtures.js';
+import { RepairTaskRepository } from '../../repositories/repair-task-repository.js';
 import { createRepairSourcePort } from '../../repositories/repair-source-adapter.js';
 import { digestRepairJson } from '../../contracts/repair-batch.js';
+import { repairProposalSpecDigest } from '../../contracts/repair-baseline-identity.js';
 import { createRepairReleaseService } from '../../services/repair-release-service.js';
 
 describe('repair workbench HTTP authorization and lifecycle', () => {
@@ -25,7 +29,8 @@ describe('repair workbench HTTP authorization and lifecycle', () => {
         // A test composition root; production uses the separately tested verified principal resolver.
         const role = req.get('x-test-role');
         if (workflowId !== 'wf-1' || !role || role === 'denied') return null;
-        return { actorId: 'verified-human', canEdit: role === 'editor' };
+        return { actorId: role === 'another-editor' ? 'other-verified-human' : 'verified-human',
+          canEdit: role === 'editor' || role === 'another-editor' };
       },
     }));
     const server = await new Promise<Server>(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
@@ -41,6 +46,202 @@ describe('repair workbench HTTP authorization and lifecycle', () => {
     }
     return { ...f, service, request };
   }
+  async function setupReviewed(enabled = true, deployedSpec: Record<string, unknown> = { id: 'wf-1' }) {
+    const f = await setup(enabled);
+    const snapshot: Extract<WorkflowSnapshotRef, { kind: 'deployment' }> = { kind: 'deployment', workflowId: 'wf-1',
+      workflowVersion: 40, deployNumber: 35, configDigest: workflowConfigurationDigest(deployedSpec) };
+    const active = { status: 'resolved' as const, snapshot };
+    f.sourcePort.activeSnapshot = async () => active;
+    for (const item of f.items) item.context = { ...item.context, sourceSnapshot: active };
+    const resolveBaseline = f.executionPort.resolveBaseline;
+    f.executionPort.resolveBaseline = async (workflowId, purpose) => ({ ...await resolveBaseline(workflowId),
+      activeDeployNumber: snapshot.deployNumber, releaseRevision: snapshot.workflowVersion,
+      proposalSpecDigest: purpose === 'draft' ? digestRepairJson(deployedSpec) : repairProposalSpecDigest(deployedSpec, deployedSpec) });
+    const inbox = (await f.request('/candidates?workflowId=wf-1')).body;
+    const input = { workflowId: 'wf-1', itemIds: ['item-0'], inputDigest: inbox.inputDigest, instructions: 'Keep reviewed constraints',
+      requestId: 'Reviewed-1', targetSnapshotKey: workflowSnapshotKey(snapshot), targetConfigDigest: snapshot.configDigest, selection: { 'item-0': inbox.items.find((item: { itemId: string }) => item.itemId === 'item-0').selectionDigest } };
+    return { ...f, input, snapshot, inbox };
+  }
+  const reviewedPath = '/reviewed-generation';
+  const lookupPath = (requestId: string) => `/requests/lookup?workflowId=wf-1&requestId=${encodeURIComponent(requestId)}`;
+
+  it('advertises reviewed generation only with execution and active snapshot providers, and requires edit access', async () => {
+    const f = await setupReviewed();
+    expect(f.inbox.capabilities).toMatchObject({ generation: true, reviewedGeneration: true });
+    expect(await f.request(reviewedPath, f.input, 'viewer')).toMatchObject({ status: 403, body: { code: 'FORBIDDEN' } });
+    expect((await f.request(lookupPath(f.input.requestId), undefined, 'viewer')).status).toBe(403);
+    expect((await f.request(lookupPath(f.input.requestId))).body.revision).toBeNull();
+    expect(f.calls).toHaveLength(0);
+
+    const noExecution = await setupReviewed(false);
+    expect(noExecution.inbox.capabilities.generation).toBe(false);
+    expect(noExecution.inbox.capabilities).not.toHaveProperty('reviewedGeneration');
+    expect(await noExecution.request(reviewedPath, noExecution.input)).toMatchObject({ status: 503, body: { code: 'CAPABILITY_UNAVAILABLE' } });
+
+    const noSnapshot = await setup();
+    const legacyInbox = (await noSnapshot.request('/candidates?workflowId=wf-1')).body;
+    expect(legacyInbox.capabilities.generation).toBe(true);
+    expect(legacyInbox.capabilities).not.toHaveProperty('reviewedGeneration');
+    expect(await noSnapshot.request(reviewedPath, f.input)).toMatchObject({ status: 503, body: { code: 'CAPABILITY_UNAVAILABLE' } });
+  });
+  it('rejects missing or invalid per-item proofs and requires a current manual target before creating anything', async () => {
+    const f = await setupReviewed();
+    const proof = f.input.selection['item-0'];
+    for (const input of [
+      { ...f.input, selection: undefined },
+      { ...f.input, itemIds: ['item-0', 'item-1'] },
+      { ...f.input, selection: { 'item-0': proof, 'item-1': proof } },
+      { ...f.input, selection: { 'item-0': [proof] } },
+      { ...f.input, selection: { 'item-0': { toString: null } } },
+      { ...f.input, targetSnapshotKey: undefined },
+      { ...f.input, targetConfigDigest: undefined },
+      { ...f.input, targetConfigDigest: [f.snapshot.configDigest] },
+      { ...f.input, historicalItemIds: ['item-0'] },
+      { ...f.input, automation: {} },
+    ]) expect(await f.request(reviewedPath, input)).toMatchObject({ status: 400, body: { code: 'INVALID_INPUT' } });
+    expect((await f.request(lookupPath(f.input.requestId))).body.revision).toBeNull();
+    expect(await f.db.query('SELECT * FROM ce_tasks')).toEqual([]);
+    expect(f.calls).toHaveLength(0);
+  });
+  it('rejects stale reviewed content and a changed active target without creating a task', async () => {
+    const f = await setupReviewed();
+    f.items[0].instruction = 'Changed since review';
+    expect(await f.request(reviewedPath, f.input)).toMatchObject({ status: 409, body: { code: 'SOURCE_CHANGED',
+      reasonCode: 'SELECTED_ITEMS_CHANGED', items: [{ itemId: 'item-0', reasonCode: 'CONTENT_CHANGED' }] } });
+    f.items[0].instruction = '';
+    f.sourcePort.activeSnapshot = async () => ({ status: 'resolved', snapshot: { ...f.snapshot, workflowVersion: 41, deployNumber: 36 } });
+    expect(await f.request(reviewedPath, f.input)).toMatchObject({ status: 409, body: { code: 'SOURCE_CHANGED', reasonCode: 'TARGET_VERSION_CHANGED' } });
+    expect((await f.request(lookupPath(f.input.requestId))).body.revision).toBeNull();
+    expect(await f.db.query('SELECT * FROM ce_tasks')).toEqual([]);
+    expect(f.calls).toHaveLength(0);
+  });
+  it('rejects a different config at the same deployment coordinates, a stale source, and an incomplete or stale Pack baseline', async () => {
+    const f = await setupReviewed();
+    const other = { ...f.snapshot, configDigest: 'b'.repeat(64) };
+    expect(workflowSnapshotKey(other)).toBe(f.input.targetSnapshotKey);
+    const readBaseline = f.executionPort.resolveBaseline;
+    f.sourcePort.activeSnapshot = async () => ({ status: 'resolved', snapshot: other });
+    f.executionPort.resolveBaseline = async id => ({ ...await readBaseline(id), proposalSpecDigest: other.configDigest });
+    expect(await f.request(reviewedPath, f.input)).toMatchObject({ status: 409, body: { reasonCode: 'TARGET_VERSION_CHANGED' } });
+    f.sourcePort.activeSnapshot = async () => ({ status: 'resolved', snapshot: f.snapshot });
+    f.executionPort.resolveBaseline = async id => ({ ...await readBaseline(id), releaseRevision: 39 });
+    expect(await f.request(reviewedPath, f.input)).toMatchObject({ status: 409, body: { reasonCode: 'TARGET_VERSION_CHANGED' } });
+    f.executionPort.resolveBaseline = async id => ({ ...await readBaseline(id), proposalSpecDigest: undefined });
+    expect(await f.request(reviewedPath, f.input)).toMatchObject({ status: 409, body: { reasonCode: 'TARGET_VERSION_CHANGED' } });
+    f.executionPort.resolveBaseline = readBaseline;
+    f.items[0].context = { ...f.items[0].context, sourceSnapshot: { status: 'resolved', snapshot: other } };
+    expect(await f.request(reviewedPath, f.input)).toMatchObject({ status: 409, body: { reasonCode: 'BASELINE_IDENTITY_UNKNOWN' } });
+    expect((await f.request(lookupPath(f.input.requestId))).body.revision).toBeNull();
+    expect(await f.db.query('SELECT * FROM ce_tasks')).toEqual([]);
+    expect(f.calls).toHaveLength(0);
+  });
+  it('binds numeric keys to the snapshot configuration identity rather than the legacy draft identity', async () => {
+    const f = await setupReviewed(true, { id: 'wf-1', rules: { 2: 'retry', 10: 'stop' } });
+    expect((await f.executionPort.resolveBaseline('wf-1', 'draft')).proposalSpecDigest).not.toBe(f.snapshot.configDigest);
+    expect(await f.request(reviewedPath, f.input)).toMatchObject({ status: 202,
+      body: { input: { baseline: { proposalSpecDigest: f.snapshot.configDigest } } } });
+    expect(f.calls).toHaveLength(1);
+  });
+  it('persists the exact reviewed request once and replays it before rechecking changed sources or the target', async () => {
+    const f = await setupReviewed();
+    // Out-of-scope source changes do not invalidate the selected original proofs.
+    f.items[1].instruction = 'Unrelated source changed';
+    const input = { ...f.input, actorId: 'forged' };
+    const [first, concurrent] = await Promise.all([f.request(reviewedPath, input), f.request(reviewedPath, input)]);
+    expect(first).toMatchObject({ status: 202, body: { workflowId: 'wf-1', requestId: input.requestId, revision: 1,
+      input: { baseline: { proposalSpecDigest: f.snapshot.configDigest }, items: [{ itemId: 'item-0' }] } } });
+    expect(concurrent).toEqual(first);
+    f.items[0].instruction = 'Reviewed source changed after commit';
+    f.sourcePort.activeSnapshot = async () => null;
+    const baseline = vi.spyOn(f.executionPort, 'resolveBaseline');
+    expect(await f.request(reviewedPath, input)).toEqual(first);
+    expect(baseline).not.toHaveBeenCalled();
+    expect(await f.request(lookupPath(input.requestId))).toEqual({ status: 200, body: { revision: first.body } });
+    expect((await f.request(lookupPath(input.requestId.toLowerCase()))).body.revision).toBeNull();
+    expect(await f.request(reviewedPath, { ...input, instructions: 'Different instructions' }))
+      .toMatchObject({ status: 409, body: { code: 'IDEMPOTENCY_MISMATCH' } });
+    expect(await f.db.query('SELECT created_by FROM ce_tasks')).toEqual([{ created_by: 'verified-human' }]);
+    expect(f.calls).toHaveLength(1);
+  });
+  it('lets concurrent exact replays recover an unclaimed dispatch once after commit', async () => {
+    const f = await setupReviewed();
+    const claim = vi.spyOn(RepairTaskRepository.prototype, 'claimDispatch').mockRejectedValueOnce(new Error('Interrupted before dispatch claim'));
+    try {
+      expect((await f.request(reviewedPath, f.input)).status).toBe(500);
+      const { revision } = (await f.request(lookupPath(f.input.requestId))).body;
+      expect(revision).toMatchObject({ requestId: f.input.requestId, revision: 1 });
+      expect((await f.request(`/${revision.taskId}`)).body.execution).toMatchObject({ status: 'created', attempt: 0 });
+      expect(f.calls).toHaveLength(0);
+      const results = await Promise.all([f.request(reviewedPath, f.input), f.request(reviewedPath, f.input)]);
+      expect(results).toEqual([{ status: 202, body: revision }, { status: 202, body: revision }]);
+      expect((await f.request(`/${revision.taskId}`)).body.execution).toMatchObject({ status: 'dispatched', attempt: 1 });
+      expect(f.calls).toHaveLength(1);
+    } finally { claim.mockRestore(); }
+  });
+  it('lets an editor explicitly recover a saved unclaimed revision from its detail but not an uncertain dispatch', async () => {
+    const f = await setupReviewed();
+    const claim = vi.spyOn(RepairTaskRepository.prototype, 'claimDispatch').mockRejectedValueOnce(new Error('Interrupted before claim'));
+    try {
+      expect((await f.request(reviewedPath, f.input)).status).toBe(500);
+      const { revision } = (await f.request(lookupPath(f.input.requestId))).body;
+      const path = `/${revision.taskId}/retry-dispatch`;
+      expect((await f.request(path, { expectedRevision: 1 }, 'viewer')).status).toBe(403);
+      expect((await f.request(path, { expectedRevision: 2 })).status).toBe(409);
+      expect(f.calls).toHaveLength(0);
+      const dispatch = vi.spyOn(f.executionPort, 'dispatch').mockRejectedValue(new Error('connection reset'));
+      expect(await f.request(path, { expectedRevision: 1 }, 'another-editor')).toEqual({ status: 202, body: { ok: true } });
+      expect((await f.request(`/${revision.taskId}`)).body.execution.status).toBe('dispatch_uncertain');
+      expect((await f.request(path, { expectedRevision: 1 })).status).toBe(409);
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ actorId: 'other-verified-human' }));
+      expect((await f.request(lookupPath(f.input.requestId))).body.revision).toEqual(revision);
+    } finally { claim.mockRestore(); }
+  });
+  it.each([['dispatch_failed', 'AIS executeSnapshot HTTP 400: invalid request'], ['dispatch_uncertain', 'connection reset']])
+    ('does not automatically redispatch a reviewed request in %s on replay', async (status, reason) => {
+    const f = await setupReviewed();
+    const dispatch = vi.spyOn(f.executionPort, 'dispatch').mockRejectedValue(new Error(reason));
+    const created = await f.request(reviewedPath, f.input);
+    expect(created.status).toBe(202);
+    expect((await f.request(`/${created.body.taskId}`)).body.execution.status).toBe(status);
+    expect(await f.request(reviewedPath, f.input)).toEqual(created);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+  it('prevents legacy create from claiming or redispatching a reviewed task', async () => {
+    const f = await setupReviewed();
+    const claim = vi.spyOn(RepairTaskRepository.prototype, 'claimDispatch').mockRejectedValueOnce(new Error('Interrupted before claim'));
+    try {
+      expect((await f.request(reviewedPath, f.input)).status).toBe(500);
+      const { revision } = (await f.request(lookupPath(f.input.requestId))).body;
+      const legacy = { ...f.input, requestId: 'other-legacy-request' };
+      expect(await f.request('/', legacy, 'another-editor')).toMatchObject({ status: 409, body: { code: 'ITEM_BUSY' } });
+      expect((await f.request(`/${revision.taskId}`)).body.execution.status).toBe('created');
+      expect(f.calls).toHaveLength(0);
+      const dispatch = vi.spyOn(f.executionPort, 'dispatch').mockRejectedValue(new Error('AIS executeSnapshot HTTP 400: invalid request'));
+      expect((await f.request(reviewedPath, f.input)).status).toBe(202);
+      expect(await f.request('/', legacy, 'another-editor')).toMatchObject({ status: 409, body: { code: 'ITEM_BUSY' } });
+      expect((await f.request(`/${revision.taskId}`)).body.execution.status).toBe('dispatch_failed');
+      expect(dispatch).toHaveBeenCalledTimes(1);
+    } finally { claim.mockRestore(); }
+  });
+  it('rejects occupied items and legacy request IDs without changing legacy create or reuse', async () => {
+    const f = await setupReviewed();
+    const { targetConfigDigest, ...selectionInput } = f.input;
+    const legacy = { ...selectionInput, inputDigest: '0'.repeat(64), requestId: 'legacy-create' };
+    const first = await f.request('/', legacy);
+    expect(first).toMatchObject({ status: 202, body: { requestId: legacy.requestId, revision: 1,
+      requestDigest: digestRepairJson({ actorId: 'verified-human', taskId: null, request: { ...legacy, includeHistorical: false } }) } });
+    expect(await f.request(reviewedPath, { ...legacy, targetConfigDigest })).toMatchObject({ status: 409, body: { code: 'IDEMPOTENCY_MISMATCH' } });
+    expect(await f.request(reviewedPath, f.input)).toMatchObject({ status: 409, body: { code: 'SOURCE_CHANGED',
+      reasonCode: 'SELECTED_ITEMS_CHANGED', items: [{ itemId: 'item-0', reasonCode: 'PROCESSING' }] } });
+    expect((await f.request(lookupPath(f.input.requestId))).body.revision).toBeNull();
+    const reuse = { ...legacy, requestId: 'legacy-reuse' };
+    expect(await f.request('/', reuse)).toEqual(first);
+    expect((await f.request(lookupPath(reuse.requestId))).body.revision).toBeNull();
+    expect(await f.request(lookupPath(legacy.requestId))).toEqual({ status: 200, body: { revision: first.body } });
+    expect(await f.db.query('SELECT * FROM ce_tasks')).toHaveLength(1);
+    expect(f.calls).toHaveLength(1);
+  });
   it('reads frozen task history only once when serving task and release details together', async () => {
     const f = await setup(true, true);
     const inbox = await f.request('/candidates?workflowId=wf-1');

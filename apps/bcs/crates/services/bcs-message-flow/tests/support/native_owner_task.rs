@@ -17,6 +17,7 @@ use protected_io::*;
 
 struct NativeFixture {
     f: Fixture,
+    control_plane: Arc<CallerEnabledControlPlane>,
     lineage: Arc<RootLineageIndex>,
     pipeline: Arc<CallerDispatchPipeline>,
     sender: Arc<StubSender>,
@@ -32,7 +33,8 @@ impl NativeFixture {
         let mut f = fixture(true).await;
         let flow = Arc::get_mut(&mut f.flow).unwrap();
         let deps = Arc::get_mut(flow.caller_admission.as_mut().unwrap()).unwrap();
-        deps.control_plane = Arc::new(CallerEnabledControlPlane { owner_driver: owner });
+        let control_plane = Arc::new(CallerEnabledControlPlane::new(owner));
+        deps.control_plane = control_plane.clone();
         let lineage = Arc::new(RootLineageIndex::new(8));
         let sender = Arc::new(StubSender::default());
         let identity = Arc::new(StubIdentity::default());
@@ -55,7 +57,8 @@ impl NativeFixture {
         }).await.unwrap();
         let parent = f.service.snapshot(Some(SESSION)).await.unwrap().into_iter()
             .find(|r| r.target_bot_id == "bot-driver").unwrap();
-        let mut this = Self { f, lineage, pipeline, sender, identity, gateway, io:Arc::new(RecordingIo::default()), parent, stop:None, runtime:None };
+        let io = Arc::new(RecordingIo { flow:Arc::downgrade(&f.flow), ..Default::default() });
+        let mut this = Self { f, control_plane, lineage, pipeline, sender, identity, gateway, io, parent, stop:None, runtime:None };
         this.start_runtime();
         // Run the real Owner ordinary / Caller protected dispatch, not fabricated lineage.
         this.parent = this.drive("bot-driver", &this.parent.delivery_id).await;
@@ -109,15 +112,22 @@ impl NativeFixture {
                 let row = self.rows().await.into_iter().find(|r| r.delivery_id == id).unwrap();
                 if matches!(row.state.status, Status::Running | Status::Failed) { break row; }
                 // Submission (ordinary or protected) is not a Bot receipt.
-                let sent = self.io.sent.lock().await.iter().any(|bot| bot == target)
-                    || self.sender.commands.lock().unwrap().iter().any(|cmd| cmd.association.target_bot_id == target);
+                let sent = self.io.sent.lock().await.iter().any(|cmd| Some(cmd.run_id.as_str()) == row.run_id.as_deref())
+                    || self.sender.commands.lock().unwrap().iter().any(|cmd| Some(cmd.association.run_id.as_str()) == row.run_id.as_deref());
                 if row.state.status == Status::Dispatching && sent {
                     self.f.service.accept_run(row.request_id.as_deref().unwrap(), target, None, now_ms()).await.unwrap();
                 }
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         }).await;
-        result.unwrap_or_else(|_| panic!("delivery {id} did not reach Running/Failed"))
+        match result {
+            Ok(row) => row,
+            Err(_) => {
+                let rows = self.rows().await;
+                panic!("delivery {id} ({target}) did not reach Running/Failed: {:?}", rows.iter()
+                    .map(|row| (&row.delivery_id, &row.run_id, &row.target_bot_id, row.state.status)).collect::<Vec<_>>());
+            }
+        }
     }
 }
 
@@ -149,7 +159,9 @@ async fn human_owner_native_assign_reaches_protected_worker_transport() {
     assert_eq!(row.state.status, Status::Running);
     assert_eq!(h.sender.commands.lock().unwrap().len(), 1);
     assert_eq!(h.sender.commands.lock().unwrap()[0].association.target_bot_id, "bot-observer");
-    assert_eq!(*h.io.sent.lock().await, ["bot-driver"], "Caller worker never uses ordinary content transport");
+    let sent = h.io.sent.lock().await;
+    assert_eq!(sent.iter().map(|cmd| cmd.target_bot_id()).collect::<Vec<_>>(), ["bot-driver"],
+        "Caller worker never uses ordinary content transport");
     assert_eq!(*h.identity.issued.lock().unwrap(), [Source::Human]);
     assert_eq!(h.sender.commands.lock().unwrap()[0].caller_subject_ref.expose(), "S12345");
     assert_eq!(*h.gateway.targets.lock().unwrap(), ["bot-observer"]);
@@ -324,4 +336,112 @@ async fn a_tool_invocation_cannot_be_reused_with_changed_arguments() {
     assert!(h.f.flow.handle_native_task_dispatch("second-request", changed_request).await.is_err(),
         "an invocation is single-use even when its request ID and argument fingerprint change");
     assert_eq!(h.rows().await.len(), before);
+}
+
+impl NativeFixture {
+    async fn coordination_assign(&self, target: &str) -> ServiceResult<bcs_service_api::BotEventOutcome> {
+        use bcs_service_api::{CoordinationMode, CoordinationSurface};
+        self.f.flow.message_tracker.cache_coordination_surface(self.run(), "bot-driver", Some(CoordinationSurface {
+            mode: CoordinationMode::McporterMcp,
+            worker_send_task_message_enabled: true,
+            mcp_server: Some("bcs".into()),
+            mcporter_command: Some("mcporter".into()),
+            tool_name_mapping: Default::default(),
+        })).await;
+        let mut start = self.start("coordination-assign");
+        start.event_payload["data"]["name"] = json!("Bash");
+        self.f.flow.handle_bot_event(start.clone()).await.unwrap();
+        start.event_payload = json!({bcs_protocol::stream::TASK_INTENT_ELIGIBLE_KEY: true, "stream":"tool", "data":{
+            "phase":"result", "toolCallId":"coordination-assign", "isError":false,
+            "result":{"content":[{"type":"text", "text":json!({
+                "__bcs_coordination__":true, "v":1, "tool":"bcs_assign_task", "status":"received",
+                "arguments":{"target_bot":target, "message":"RELAY_BODY", "response_mode":"full"},
+            }).to_string()}]},
+        }});
+        self.f.flow.handle_bot_event(start).await
+    }
+
+    async fn worker_dispatch(&self) -> PersistedMessageDelivery {
+        self.rows().await.into_iter().find(|row| row.target_bot_id == "bot-observer"
+            && row.semantic_projection_json["task"]["leg"] == "dispatch").expect("Worker task row")
+    }
+}
+
+#[tokio::test]
+async fn coordination_assign_delivers_to_owner_worker_without_using_caller() {
+    for config in [WorkerCallerConfig::Disabled, WorkerCallerConfig::Unconfigured] {
+        let h = NativeFixture::new(true).await;
+        // Human admission established an Owner Manager lineage in a Caller-aware group.
+        // After the Worker becomes Owner, the same parent remains live and eligible.
+        *h.control_plane.worker_config.lock().unwrap() = config;
+        h.coordination_assign("Observer").await.unwrap();
+        let worker = h.worker_dispatch().await;
+        let worker = h.drive("bot-observer", &worker.delivery_id).await;
+        assert_eq!(worker.state.status, Status::Running, "Owner Worker must not hit the execution-only issuer");
+        for field in ["caller_required", "caller_delegation", "caller_task", "caller_channel", "caller_lineage"] {
+            assert!(worker.semantic_projection_json.get(field).is_none(), "unexpected {field}");
+        }
+        assert!(h.identity.issued.lock().unwrap().is_empty());
+        assert!(h.gateway.targets.lock().unwrap().is_empty());
+        assert!(h.sender.commands.lock().unwrap().is_empty());
+        assert!(h.lineage.reserve_invocation(h.run(), "coordination-assign", "bot-observer", now_ms()).is_ok(),
+            "the ordinary Worker did not spend a Caller allowance");
+        for _ in 0..16 {
+            assert!(h.f.ledger.as_ref().unwrap().redeem(&resolve_env(), SESSION, now_ms()).is_some(),
+                "the ordinary Worker did not redeem the session's capture");
+        }
+        // Replay of the same matched tool event cannot admit another task.
+        h.coordination_assign("bot-observer").await.unwrap();
+        assert_eq!(h.rows().await.len(), 2);
+        // Release the Manager's session lane without introducing an unrelated
+        // routed group reply into this test of the Worker/TaskResult loop.
+        let parent = h.rows().await.into_iter().find(|r| r.delivery_id == h.parent.delivery_id).unwrap();
+        h.f.service.transition(DeliveryTransitionCommand {
+            delivery_id:parent.delivery_id, expected_state_version:parent.state.state_version,
+            event:DeliveryLifecycleEvent::Completed, now_ms:now_ms(), request_id:None,
+            actor_id:None, reply:None, transport_context_json:None, deadline_at_ms:None,
+            caller_dispatch_commit:None, caller_cancel:None, caller_terminal:None,
+        }).await.unwrap();
+        h.f.flow.handle_bot_event(BotEventCommand {
+            bot_id:"bot-observer".into(), run_id:worker.run_id.unwrap(), group_id:"group-1".into(),
+            bcs_session_id:Some(SESSION.into()), event_type:"chat.event".into(), state:bcs_service_api::ChatEventState::Final,
+            event_payload:json!({"state":"final", "message":{"role":"assistant", "content":"OWNER_RESULT"}}),
+        }).await.unwrap();
+        let result = h.rows().await.into_iter().find(|r| r.semantic_projection_json["task"]["leg"] == "result")
+            .expect("Worker completion admits the Manager's result");
+        assert_eq!(h.drive("bot-driver", &result.delivery_id).await.state.status, Status::Running);
+        let sent = h.io.sent.lock().await;
+        assert_eq!(sent.iter().map(|cmd| cmd.delivery_kind.clone()).collect::<Vec<_>>(),
+            [bcs_service_api::BotDeliveryKind::Send, bcs_service_api::BotDeliveryKind::TaskDispatch, bcs_service_api::BotDeliveryKind::TaskResult]);
+        let task = serde_json::to_string(&sent[1].frame).unwrap();
+        assert!(task.contains("RELAY_BODY"));
+        assert!(!task.contains("caller_context") && !task.contains("caller_execution_token"));
+        assert!(serde_json::to_string(&sent[2].frame).unwrap().contains("OWNER_RESULT"));
+    }
+}
+
+#[tokio::test]
+async fn coordination_assign_keeps_caller_worker_on_protected_execution() {
+    let h = NativeFixture::new(true).await;
+    h.coordination_assign("Observer").await.unwrap();
+    let worker = h.worker_dispatch().await;
+    assert_eq!(worker.semantic_projection_json["caller_delegation"]["execution_purpose"], "execution");
+    assert_eq!(h.drive("bot-observer", &worker.delivery_id).await.state.status, Status::Running);
+    assert_eq!(*h.identity.issued.lock().unwrap(), [Source::Human]);
+    assert_eq!(*h.gateway.targets.lock().unwrap(), ["bot-observer"]);
+    assert_eq!(h.sender.commands.lock().unwrap().len(), 1);
+    assert_eq!(h.io.sent.lock().await.len(), 1, "only the Owner Manager used ordinary delivery");
+}
+
+#[tokio::test]
+async fn coordination_assign_refuses_unreadable_worker_config_without_spending_allowance() {
+    let h = NativeFixture::new(true).await;
+    *h.control_plane.worker_config.lock().unwrap() = WorkerCallerConfig::Unavailable;
+    let _ = h.coordination_assign("bot-observer").await;
+    assert_eq!(h.rows().await.len(), 1, "unknown config must not admit a Worker");
+    assert!(h.lineage.reserve_invocation(h.run(), "coordination-assign", "bot-observer", now_ms()).is_ok(),
+        "classification failed before delegation reservation");
+    assert!(h.identity.issued.lock().unwrap().is_empty());
+    assert!(h.gateway.targets.lock().unwrap().is_empty());
+    assert_eq!(h.io.sent.lock().await.len(), 1);
 }

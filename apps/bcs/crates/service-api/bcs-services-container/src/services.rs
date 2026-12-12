@@ -12,7 +12,7 @@ use bcs_service_api::{
     BotManagementService, BotOnboardingService, BotQueryService, BotRegistryCoreService,
     BotRunContextPort, BotRuntimeConnectionService, ChannelService, CollaborationRuntimeService,
     CollaborationTemplateService, GroupContextApplicationService,
-    FriendCoreService, FriendService, FrontendDeliveryPort,
+    FriendService, FrontendDeliveryPort,
     FusionCoreService, Group, GroupCoreService, GroupFusionService, GroupManagementService,
     GroupMessageHistoryService, GroupQueryService, HumanActorService,
     MessageFlowService, OrganizationManagementService,
@@ -45,8 +45,6 @@ pub struct Services {
     pub routing: Arc<dyn RoutingCoreService>,
     /// Fusion service.
     pub fusion: Arc<dyn FusionCoreService>,
-    /// Friend relationship service.
-    pub friend: Arc<dyn FriendCoreService>,
     /// Relation graph service (Human Actor V1, see `bcs_actor_relations`).
     pub relation: Arc<dyn RelationCoreService>,
     /// Message/chat flow orchestration service.
@@ -149,7 +147,6 @@ pub struct ServicesBuilder {
     group: Option<Arc<dyn GroupCoreService>>,
     routing: Option<Arc<dyn RoutingCoreService>>,
     fusion: Option<Arc<dyn FusionCoreService>>,
-    friend: Option<Arc<dyn FriendCoreService>>,
     relation: Option<Arc<dyn RelationCoreService>>,
     message_flow: Option<Arc<dyn MessageFlowService>>,
     interactions: Option<Arc<dyn InteractionService>>,
@@ -217,12 +214,6 @@ impl ServicesBuilder {
     /// Set the fusion service.
     pub fn fusion(mut self, service: Arc<dyn FusionCoreService>) -> Self {
         self.fusion = Some(service);
-        self
-    }
-
-    /// Set the friend service.
-    pub fn friend(mut self, service: Arc<dyn FriendCoreService>) -> Self {
-        self.friend = Some(service);
         self
     }
 
@@ -474,9 +465,7 @@ impl ServicesBuilder {
             registry: required(self.registry, "registry")?,
             group: required(self.group, "group")?,
             routing: required(self.routing, "routing")?,
-            fusion: required(self.fusion, "fusion")?,
-            friend: required(self.friend, "friend")?,
-            relation: required(self.relation, "relation")?,
+            fusion: required(self.fusion, "fusion")?,            relation: required(self.relation, "relation")?,
             message_flow: required(self.message_flow, "message_flow")?,
             interactions: required(self.interactions, "interactions")?,
             a2a_chat: required(self.a2a_chat, "a2a_chat")?,
@@ -532,7 +521,7 @@ impl ServicesBuilder {
             NoopBotDeliveryPort, NoopBotDiscoveryService, NoopBotManagementService,
             NoopBotOnboardingService, NoopBotQueryService, NoopBotRegistryCoreService,
             NoopBotRunContextPort, NoopBotRuntimeConnectionService, NoopChannelService,
-            NoopFriendCoreService, NoopFriendService,
+            NoopFriendService,
             NoopFrontendDeliveryPort, NoopFusionCoreService, NoopGroupCoreService,
             NoopGroupFusionService, NoopGroupManagementService, NoopGroupMessageHistoryService,
             NoopGroupQueryService, NoopHumanActorService,
@@ -557,9 +546,6 @@ impl ServicesBuilder {
             fusion: self
                 .fusion
                 .unwrap_or_else(|| Arc::new(NoopFusionCoreService)),
-            friend: self
-                .friend
-                .unwrap_or_else(|| Arc::new(NoopFriendCoreService)),
             relation: self
                 .relation
                 .unwrap_or_else(|| Arc::new(NoopRelationCoreService)),

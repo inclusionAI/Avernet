@@ -3,8 +3,8 @@
 //! Order (the core contract): persist send intent → call the agent → record
 //! acceptance → report events → on every poll forward replies and carry out
 //! cancels → admit the terminal event → finish. A lost holder stops at once
-//! and writes nothing more. The actor enforces no deadline: that is the
-//! Worker's, and reaches the call as a cancel (B13).
+//! and writes nothing more. Expiry gates Start; only a cancel in `disp`
+//! authorizes canceling an existing remote task (B13).
 //!
 //! Life of an actor:
 //!
@@ -14,7 +14,9 @@
 //!                    │       └──▶ follow: loop until ended
 //!                    │              select! { next agent event | timer tick | poke }
 //!                    │
-//!                    └─ on Stop::Invalid ──▶ park (stay held, re-read until lost/ended)
+//!                    ├─ on Stop::Invalid ──▶ park (stay held, re-read until lost/ended)
+//!                    └─ on Stop::Yielded ──▶ return (drain: the call stays held for
+//!                                             the partition's next owner)
 //! ```
 //!
 //! `run` and `drive` run once per actor; everything repeated happens in
@@ -36,13 +38,16 @@
 //!   did not (`NotSent`). Only a cancel is acted on then (B17).
 //! - **blind**: the remote task is known but cannot be followed; replies
 //!   and cancels still work.
+//! - **safe point**: where a draining process may stop the actor without
+//!   cutting anything off: the top of `follow`'s loop (no send, reply or
+//!   cancel in flight) while no event stream is open, or a parked actor.
+//!   The drain sets the shared `yielding` flag and pokes every actor.
 //! - **two backoffs**: [`Backoff`] sleeps and retries in place (a store
 //!   write the actor must complete before anything else, see `held_write!`);
 //!   the tick backoff (`retry_after`) only says "not before time X" for a
 //!   repeated remote action, so the actor keeps working meanwhile.
 
 use crate::config::{Backoff, ConnectorConfig, ConnectorPorts};
-use crate::delayed::{self, UnresolvedKind};
 use bcs_dist_model::*;
 use bcs_service_api::core::dist_connector::{ReportCursor, ResumeStep};
 use bcs_service_api::port::dist_agent::RemoteEventStream;
@@ -52,6 +57,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::Notify;
 use tokio::time::Instant;
+
+/// Why a call cannot be resolved by the Connector. Applies to the start
+/// (first message) and to a human reply alike.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnresolvedKind {
+    /// The send may or may not have reached the agent, and may not be repeated.
+    Uncertain,
+    /// The send definitely did not reach the agent, after bounded retries.
+    NotSent,
+}
 
 /// What the engine can see of a running actor. Shared between the actor's
 /// task (writer) and the engine (reader) through an `Arc`.
@@ -79,6 +94,9 @@ pub(crate) enum Stop {
     /// a transition, or answered with a permanent error (`Invalid`,
     /// `UnsupportedFormat`). `run` then parks the actor.
     Invalid,
+    /// The process is draining and the actor reached a safe point. The call
+    /// stays held; the partition's next owner takes it over.
+    Yielded,
 }
 
 /// Result of an actor step: `Ok` to go on, `Err(Stop)` to stop the actor.
@@ -100,13 +118,22 @@ pub(crate) struct Call {
     /// The handle on the claimed dispatch: proves ownership, fences every
     /// `disp` read and write, and keeps the last view read.
     pub held: Box<dyn HeldDispatchPort>,
+    // The protocol contract is stable for this dispatch. Credentials and the actual
+    // endpoint are still resolved by the client on every network operation.
+    capabilities: Option<DownstreamCapabilities>,
+    capability_retry_at: Option<Instant>,
     /// What the engine sees of this actor.
     pub status: Arc<CallStatus>,
     /// Signalled by the engine to make the actor tick at once (a poke).
     pub poke: Arc<Notify>,
+    /// Set once by a drain, shared by every actor of the process: stop at
+    /// the next safe point.
+    pub yielding: Arc<AtomicBool>,
     /// Holder epoch and last seq of the events reported by this actor; seq
     /// restarts at 1 for every new holder generation (B7).
     pub cursor: ReportCursor,
+    /// Scoped to this holder. Set only after the first Delta's durable append succeeds.
+    pub reported_delta: bool,
     /// The open stream of agent events, if any. Set when a start or a reply
     /// returned a stream (`send.rs::accepted`, `control.rs::send_input`) or by
     /// a re-subscribe (`send.rs::reattach`); cleared when the stream fails or
@@ -151,6 +178,11 @@ pub(crate) struct Call {
     /// Also set when the call was accepted but no remote task id is stored.
     /// A failed reply uses `input_blocked` instead.
     pub unresolved: Option<UnresolvedKind>,
+    /// The specific code of the last start whose outcome was unknown (say
+    /// `stream_ended_before_first_event`), kept for the `call unresolved` log
+    /// whose own code is the policy's (`start_outcome_unknown`). Cleared
+    /// once an acceptance is recorded.
+    pub start_cause: Option<String>,
     /// The remote task is known but the agent offers no way to follow it.
     /// Replies and cancels are still carried out.
     pub blind: bool,
@@ -206,6 +238,7 @@ impl Call {
         held: Box<dyn HeldDispatchPort>,
         status: Arc<CallStatus>,
         poke: Arc<Notify>,
+        yielding: Arc<AtomicBool>,
     ) -> Self {
         // A new holder generation reports from sequence 1.
         let cursor = ReportCursor {
@@ -216,9 +249,13 @@ impl Call {
             ports,
             config,
             held,
+            capabilities: None,
+            capability_retry_at: None,
             status,
             poke,
+            yielding,
             cursor,
+            reported_delta: false,
             events: None,
             reattach_due: false,
             polling: false,
@@ -231,6 +268,7 @@ impl Call {
             retry_after: None,
             retry_backoff: std::time::Duration::ZERO,
             unresolved: None,
+            start_cause: None,
             blind: false,
             conflicted: false,
             waiting_ticks: 0,
@@ -244,6 +282,22 @@ impl Call {
 
     pub fn spec(&self) -> &DispatchSpec {
         &self.held.view().spec
+    }
+
+    pub async fn capabilities(&mut self) -> Option<DownstreamCapabilities> {
+        if self.capabilities.is_none() {
+            if self.capability_retry_at.is_some_and(|retry| Instant::now() < retry) {
+                return None;
+            }
+            match self.ports.agent.capabilities(&self.spec().agent).await {
+                Ok(caps) => self.capabilities = Some(caps),
+                Err(error) => {
+                    self.capability_retry_at = Some(Instant::now() + self.config.backoff_min);
+                    tracing::warn!(did = %self.did().0, code = error.code, "agent capabilities unavailable");
+                }
+            }
+        }
+        self.capabilities.clone()
     }
 
     pub fn backoff(&self) -> Backoff {
@@ -280,6 +334,7 @@ impl Call {
         match self.drive().await {
             Ok(()) => tracing::debug!(did = %did.0, "call ended"),
             Err(Stop::Lost) => tracing::info!(did = %did.0, "holder lost; actor stopped"),
+            Err(Stop::Yielded) => tracing::info!(did = %did.0, "draining; stopped at a safe point"),
             Err(Stop::Invalid) => {
                 tracing::error!(did = %did.0, "unexpected dispatch state; the call stays held and visible");
                 self.park().await;
@@ -293,16 +348,26 @@ impl Call {
     /// a pending effect until another holder takes it or it is ended.
     ///
     /// Parking re-reads `disp` every poll interval and returns only on `Lost`
-    /// or phase `ended`. It does not carry out cancels and ignores pokes.
-    /// Another process can take the call over only once membership proves
-    /// this one dead, so a parked call usually stays parked until `drain`
-    /// stops it (or the process exits).
+    /// or phase `ended`. It does not carry out cancels; a poke only re-reads early.
+    /// A drain ends it at once (parking is a safe point): the call stays
+    /// held for the partition's next owner.
     async fn park(&mut self) {
         self.events = None;
         self.status.pending_effect.store(true, Ordering::SeqCst);
         let interval = self.config.poll_interval_of(self.did());
         loop {
-            tokio::time::sleep(interval).await;
+            if self.yielding.load(Ordering::SeqCst) {
+                return;
+            }
+            let poke = self.poke.clone();
+            tokio::select! {
+                () = tokio::time::sleep(interval) => {}
+                // Only a drain's poke matters here; others re-read early.
+                () = poke.notified() => {}
+            }
+            if self.yielding.load(Ordering::SeqCst) {
+                return;
+            }
             match self.held.refresh().await {
                 Err(HolderError::Lost) => return,
                 Ok(view) if view.execution.phase == DispatchPhase::Ended => return,
@@ -311,11 +376,28 @@ impl Call {
         }
     }
 
+    pub(crate) fn conservative_recovery_reason(&self) -> Option<&str> {
+        // The first holder can still get Claimed if the optimized claim with
+        // a send permit was unavailable. Only later holders recover prior work.
+        if self.held.holder().epoch > HolderEpoch(1) {
+            self.config.conservative_recovery_reason.as_deref()
+        } else {
+            None
+        }
+    }
+
     /// The first step, chosen by the stored phase (B15), then `follow`.
     /// `start` and `reattach` return `Ok` also when they leave the call
     /// unresolved or blind; `follow` then keeps watching for a cancel.
     async fn drive(&mut self) -> Flow {
-        match self.ports.rules.resume_step(self.held.view()) {
+        let step = if self.held.view().execution.phase == DispatchPhase::Claimed
+            && self.conservative_recovery_reason().is_some()
+        {
+            ResumeStep::ResolveStart
+        } else {
+            self.ports.rules.resume_step(self.held.view())
+        };
+        match step {
             ResumeStep::Nothing => return Ok(()),
             ResumeStep::EndCanceledUnsent => return self.end_canceled_unsent().await,
             ResumeStep::Send => self.start(false).await?,
@@ -333,10 +415,17 @@ impl Call {
     /// tick deadline is kept in `next_tick`, an unconsumed poke permit stays
     /// in the `Notify`, and a stream's `next()` takes no item unless it
     /// completes. A poke tick does not move `next_tick`.
+    ///
+    /// The top of the loop is the safe point: a draining process stops the
+    /// actor there unless an event stream is open (the agent is mid-turn; the
+    /// stream usually ends when the turn does).
     async fn follow(&mut self) -> Flow {
         let interval = self.config.poll_interval_of(self.did());
         let mut next_tick = Instant::now() + interval;
         while !self.ended {
+            if self.yielding.load(Ordering::SeqCst) && self.events.is_none() {
+                return Err(Stop::Yielded);
+            }
             let poke = self.poke.clone();
             tokio::select! {
                 event = next_event(&mut self.events) => match event {
@@ -418,11 +507,12 @@ impl Call {
     /// re-subscribe every few ticks.
     async fn observe_while_waiting(&mut self) -> Flow {
         const RESUBSCRIBE_EVERY: u32 = 8;
-        if self.spec().capabilities.query_by_task {
+        let Some(caps) = self.capabilities().await else { return Ok(()) };
+        if caps.query_by_task {
             return self.poll_remote().await;
         }
         self.waiting_ticks += 1;
-        if self.waiting_ticks >= RESUBSCRIBE_EVERY && self.spec().capabilities.subscribe {
+        if self.waiting_ticks >= RESUBSCRIBE_EVERY && caps.subscribe {
             self.waiting_ticks = 0;
             self.reattach().await?;
         }
@@ -454,33 +544,32 @@ impl Call {
         }
     }
 
-    /// The remote task is known but cannot be followed: report it (D2) and
-    /// keep serving replies and cancels. The call stays in `accepted` and
-    /// counts as a pending effect; the tick no longer re-attaches or polls.
+    /// The remote task is known but cannot be followed: log it and keep
+    /// serving replies and cancels. The call stays in `accepted` and counts
+    /// as a pending effect; the tick no longer re-attaches or polls.
     pub async fn mark_blind(&mut self, code: &str) {
         self.blind = true;
         self.polling = false;
         self.status.pending_effect.store(true, Ordering::SeqCst);
-        self.report_unresolved(UnresolvedKind::Uncertain, code).await;
+        self.log_unresolved(UnresolvedKind::Uncertain, code);
     }
 
-    /// The call cannot be resolved here: report it (D2), keep it held. The
-    /// D2 report is a stub today, so the Worker is not told; `disp` keeps the
-    /// truth and the Worker's deadline becomes a cancel.
+    /// The call cannot be resolved here: log it and keep it held. The Worker
+    /// is not told; `disp` keeps the truth and the Worker's deadline becomes
+    /// a cancel.
     pub async fn mark_unresolved(&mut self, kind: UnresolvedKind, code: &str) {
         self.unresolved = Some(kind);
         self.status.pending_effect.store(true, Ordering::SeqCst);
-        self.report_unresolved(kind, code).await;
+        self.log_unresolved(kind, code);
     }
 
-    /// Calls the D2 stub and logs its (expected) failure with `code`.
-    pub async fn report_unresolved(&mut self, kind: UnresolvedKind, code: &str) {
-        if let Err(error) = delayed::report_unresolved(self.did(), kind).await {
-            tracing::warn!(
-                did = %self.did().0, ?kind, code, ?error,
-                "call unresolved; it stays in its phase until the Worker acts"
-            );
-        }
+    /// Logs that this call is stuck, with `code` saying why. The only signal
+    /// of it outside `disp` and `pending_effects`.
+    pub fn log_unresolved(&self, kind: UnresolvedKind, code: &str) {
+        tracing::warn!(
+            did = %self.did().0, ?kind, code, cause = self.start_cause.as_deref(),
+            "call unresolved; it stays in its phase until the Worker acts"
+        );
     }
 
     /// Sets `pending_effect` from the actor's flags and from `view`: a stuck

@@ -1,6 +1,12 @@
 use super::*;
 #[async_trait]
 impl DispatchControlPort for StoreDispatch {
+    fn verifies_live_control(&self) -> bool { true }
+
+    fn scan_can_yield(&self, shard: ShardId) -> bool {
+        self.scans.scheduler().is_ok_and(|s| s.can_yield(shard))
+    }
+
     fn scan_budget_profile(
         &self,
     ) -> Option<bcs_service_api::port::repo::distributed::budget::ScanBudgetProfile> {
@@ -18,7 +24,6 @@ impl DispatchControlPort for StoreDispatch {
             )
             .await?;
         if let Some(result) = existing {
-            self.repair_existing(&intent).await?;
             return Ok(write_result(result, false));
         }
         let (result, new) = self.execute(&intent).await?;
@@ -48,7 +53,6 @@ impl DispatchControlPort for StoreDispatch {
             )
             .await?;
         if let Some(result) = existing {
-            self.repair_existing(&intent).await?;
             return Ok(control_result(result, false));
         }
         let (result, new) = self.execute(&intent).await?;
@@ -75,52 +79,16 @@ impl DispatchControlPort for StoreDispatch {
             )
             .await?;
         if let Some(result) = existing {
-            self.repair_existing(&intent).await?;
             return Ok(control_result(result, false));
         }
         let (result, new) = self.execute(&intent).await?;
         Ok(control_result(result, new))
     }
     async fn notify(&self, pool: &PoolId, did: &Did) -> Result<(), StoreError> {
-        let doc = self
-            .document(did)
-            .await?
-            .ok_or_else(|| unavailable("dispatch_missing"))?;
-        if doc.value.view.spec.pool != *pool {
-            return Err(invalid("dispatch_pool"));
-        }
-        let key = self
-            .layout
-            .command(pool, self.config.command_streams.partition_of(did))?;
-        let fields =
-            BTreeMap::from([(crate::command::DID_FIELD.into(), did.0.as_bytes().to_vec())]);
-        self.io(
-            async {
-                self.stores
-                    .streams
-                    .append(&key, AppendId::Auto, &fields)
-                    .await
-                    .map(|_| ())
-                    .map_err(|e| crate::error::from_write(&e, &key))
-            },
-            true,
-            &key,
-        )
-        .await?;
-        // Only disposable hints are trimmed; the journal is the recovery source.
-        self.io(
-            async {
-                self.stores
-                    .streams
-                    .trim(&key, TrimPolicy::MaxLen(4096))
-                    .await
-                    .map(|_| ())
-                    .map_err(|e| after_write(crate::error::from_write(&e, &key), &key))
-            },
-            true,
-            &key,
-        )
-        .await
+        self.append_notification(pool, did, false).await
+    }
+    async fn notify_after_create(&self, pool: &PoolId, did: &Did) -> Result<(), StoreError> {
+        self.append_notification(pool, did, true).await
     }
     async fn get(&self, did: &Did) -> Result<Option<DispatchRecord>, StoreError> {
         Ok(self.document(did).await?.map(|mut d| {
@@ -171,7 +139,9 @@ impl DispatchControlPort for StoreDispatch {
         {
             return Ok(RecheckOutcome::NeedsRecheck);
         }
-        let _ = self.hint(&doc.value).await;
+        if ended {
+            self.remove_generation(KeyLayout::shard_of(&doc.value.view.spec.sid)?, did, doc.value.receipts.len()).await?;
+        }
         Ok(if ended {
             RecheckOutcome::Ended
         } else {
@@ -180,14 +150,55 @@ impl DispatchControlPort for StoreDispatch {
     }
 }
 impl StoreDispatch {
-    async fn repair_existing(&self, intent: &Intent) -> Result<(), StoreError> {
-        // Normally the directory survives forever. A lost create reply still follows
-        // this path and finishes the root slot before reporting success.
-        self.clear_pending(intent).await?;
-        if let Ok(Some(doc)) = self.document(intent.did()?).await {
-            let _ = self.hint(&doc.value).await;
+    async fn append_notification(&self, pool: &PoolId, did: &Did, after_create: bool) -> Result<(), StoreError> {
+        let confirmed_pool = self.last_create.try_lock().ok().and_then(|slot| {
+            slot.as_ref().filter(|last| &last.did == did).map(|last| last.pool.clone())
+        });
+        let actual_pool = match confirmed_pool {
+            Some(pool) => pool,
+            None => self.document(did).await?.ok_or_else(|| unavailable("dispatch_missing"))?.value.view.spec.pool,
+        };
+        if actual_pool != *pool {
+            return Err(invalid("dispatch_pool"));
         }
-        Ok(())
+        let partition = self.config.command_streams.partition_of(did);
+        let key = self.layout.command(pool, partition)?;
+        let fields =
+            BTreeMap::from([(crate::command::DID_FIELD.into(), did.0.as_bytes().to_vec())]);
+        let stream_id = self.io(
+            async {
+                self.stores
+                    .streams
+                    .append(&key, AppendId::Auto, &fields)
+                    .await
+                    .map_err(|e| crate::error::from_write(&e, &key))
+            },
+            true,
+            &key,
+        )
+        .await?;
+        if after_create {
+            tracing::info!(did = %did.0, pool = %pool.0, partition,
+                entry = %format_args!("p{partition}:{}-{}", stream_id.major, stream_id.minor),
+                scope = %self.layout.namespace_identity(), "Worker dispatch command appended");
+        }
+        if !self.command_trims.after_append(&key) {
+            return Ok(());
+        }
+        // Dispatch discovery remains durable when old command hints are trimmed.
+        self.io(
+            async {
+                self.stores
+                    .streams
+                    .trim(&key, TrimPolicy::MaxLen(4096))
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| after_write(crate::error::from_write(&e, &key), &key))
+            },
+            true,
+            &key,
+        )
+        .await
     }
 }
 fn write_result(result: ReceiptResult, new: bool) -> IdempotentWrite {
@@ -218,7 +229,7 @@ fn control_result(result: ReceiptResult, new: bool) -> ControlOutcome {
     }
 }
 fn validate_spec(spec: &DispatchSpec, source: &EffectSource) -> Result<(), StoreError> {
-    if spec.schema_version != 1 {
+    if spec.schema_version != DISPATCH_SCHEMA_VERSION {
         return Err(StoreError::UnsupportedFormat {
             format: spec.schema_version,
         });

@@ -6,6 +6,7 @@ import time
 
 import pytest
 
+from agentclaw.community.core.mcp.services.cli_passport_scope import CliPassportScopeReconciler
 from agentclaw.community.core.acli_clis import tasks as tasks_module
 from agentclaw.community.core.acli_clis.operations import (
     AcliAction,
@@ -14,14 +15,14 @@ from agentclaw.community.core.acli_clis.operations import (
     EngineOperation,
     OperationPayload,
 )
-from agentclaw.community.core.acli_clis.port import AcliPortError
+from agentclaw.community.core.acli_clis.port import AcliPortError, AcliTool
 from agentclaw.community.core.acli_clis.repository.models import AcliOperationRecord
 from agentclaw.community.core.acli_clis.tasks import AcliTaskLifecycle
 from agentclaw.community.core.service_bot.types import PublishStage
 from agentclaw.community.core.task_queue.services.registry import HandlerRegistry
 from agentclaw.community.core.task_queue.types import Complete, Fail, Reschedule
 
-from .fakes import AgentPass, Bots, Engine, Queue, Store, bot, handlers
+from .fakes import AgentPass, Bots, Engine, Identities, Queue, Store, bot, handlers
 
 OP_ID = "a" * 32
 TARGET_ID = "b" * 32
@@ -45,10 +46,19 @@ def _row(op_id: str = OP_ID, *, kind: str = "operation", **fields) -> AcliOperat
 
 
 @pytest.fixture
-def world():
+def agentpass():
+    return AgentPass([])
+
+
+@pytest.fixture
+def world(agentpass):
     store, engine, queue = Store(), Engine(), Queue()
+    bots = Bots(bot())
+    reconciler = CliPassportScopeReconciler(
+        passport_plugin=agentpass, bot_repository=bots, identity_repository=Identities(),
+    )
     operation, cancel = handlers(
-        store=store, engine=engine, bots=Bots(bot()), agentpass=AgentPass([]), queue=queue,
+        store=store, engine=engine, bots=bots, reconciler=reconciler, queue=queue,
     )
     return store, engine, queue, operation, cancel
 
@@ -126,6 +136,27 @@ async def test_an_uninstall_needs_no_grant(world) -> None:
 
     assert isinstance(outcome, Complete)
     assert engine.calls[0][:3] == ("submit", "draft", "uninstall")
+
+
+@pytest.mark.parametrize("source", ["default", "market"])
+@pytest.mark.asyncio
+async def test_managed_uninstall_only_submits_for_market_entries(world, monkeypatch, source) -> None:
+    store, engine, _, operation, _ = world
+    store.create(_row())
+    engine.installed["draft"].add("yuque-cli")
+
+    async def list_tools(runtime):
+        engine.calls.append(("list", runtime.stage.value))
+        return [AcliTool("yuque-cli", "yuque", "", "", source=source)]
+
+    monkeypatch.setattr(engine, "list_tools", list_tools)
+    outcome = await operation._step(_payload(action="uninstall", managed=True))
+
+    assert isinstance(outcome, Complete)
+    assert engine.calls[0] == ("list", "draft")
+    submitted = [call for call in engine.calls if call[0] == "submit"]
+    assert bool(submitted) == (source == "market")
+    assert ("yuque-cli" in engine.installed["draft"]) == (source == "default")
 
 
 @pytest.mark.asyncio
@@ -270,7 +301,7 @@ def test_the_lifecycle_registers_both_types(world) -> None:
 
 
 @pytest.mark.asyncio
-async def test_an_install_that_resolved_an_alias_fails_with_the_market_name(world) -> None:
+async def test_an_install_that_resolved_an_alias_fails_with_the_market_name(world, agentpass) -> None:
     """What landed is granted too, so installed ⇒ granted still holds."""
     store, engine, _, operation, _ = world
     store.create(_row(engine_operation_id="e" * 32))
@@ -283,13 +314,13 @@ async def test_an_install_that_resolved_an_alias_fails_with_the_market_name(worl
 
     assert isinstance(outcome, Fail)
     assert outcome.error == "name_mismatch: 'di' is a command; use 'deepinsight-cli'"
-    assert operation._reconciler.codes == ["deepinsight-cli"]
+    assert agentpass.codes == ["deepinsight-cli"]
 
 
 @pytest.mark.asyncio
-async def test_an_alias_install_whose_market_name_cannot_be_granted_says_so(world) -> None:
+async def test_an_alias_install_whose_market_name_cannot_be_granted_says_so(world, agentpass) -> None:
     store, engine, _, operation, _ = world
-    operation._reconciler.drops_writes = True
+    agentpass.drops_writes = True
     store.create(_row(engine_operation_id="e" * 32))
     engine.ops["e" * 32] = EngineOperation(
         id="e" * 32, action=AcliAction.INSTALL, name="di", state=EngineState.SUCCEEDED,

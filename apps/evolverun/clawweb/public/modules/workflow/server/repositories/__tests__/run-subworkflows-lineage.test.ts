@@ -12,12 +12,12 @@ function fixture(missing: string[] = [], message = (column: string) => `no such 
 }
 
 describe('run snapshot lineage projection', () => {
-  it('selects both stored columns only for detail, without credentials', async () => {
+  it('selects lineage and the recovery generation only for detail, without credentials', async () => {
     const { repo, query } = fixture();
     expect(await repo.readRun('child')).toMatchObject({ parent_flow_id: 'parent', root_flow_id: 'root' });
     expect(query).toHaveBeenCalledTimes(1);
     const [[sql, params]] = query.mock.calls;
-    expect(sql).toContain('parent_flow_id, root_flow_id FROM flow_runs WHERE flow_id = ?');
+    expect(sql).toContain('parent_flow_id, root_flow_id, retry_epoch FROM flow_runs WHERE flow_id = ?');
     expect(sql).not.toContain('credentials_json'); expect(sql).not.toContain('SELECT *');
     expect(params).toEqual(['child']);
   });
@@ -27,11 +27,11 @@ describe('run snapshot lineage projection', () => {
     (column: string) => `Unknown column '${column}' in 'field list'`,
     (column: string) => `Unknown column '${column}'`,
   ])('retries only missing optional columns with compatible SQL error messages (%#)', async message => {
-    const { repo, query } = fixture(['parent_flow_id', 'root_flow_id', 'ordinary_run_marker', 'evolution_analysis_status'], message);
+    const { repo, query } = fixture(['parent_flow_id', 'root_flow_id', 'ordinary_run_marker', 'evolution_analysis_status', 'retry_epoch'], message);
     await repo.readRun('child');
-    expect(query).toHaveBeenCalledTimes(5);
+    expect(query).toHaveBeenCalledTimes(6);
     const [sql] = query.mock.calls.at(-1)!;
-    for (const column of ['parent_flow_id', 'root_flow_id', 'ordinary_run_marker', 'evolution_analysis_status', 'credentials_json']) {
+    for (const column of ['parent_flow_id', 'root_flow_id', 'ordinary_run_marker', 'evolution_analysis_status', 'retry_epoch', 'credentials_json']) {
       expect(sql).not.toContain(column);
     }
     expect(query.mock.calls.every(([, params]) => JSON.stringify(params) === '["child"]')).toBe(true);
@@ -53,11 +53,11 @@ describe('run snapshot lineage projection', () => {
     expect(query).toHaveBeenCalledTimes(1);
   });
 
-  it('does not add lineage or credentials to list SELECTs', async () => {
+  it('does not add lineage, recovery generation or credentials to list SELECTs', async () => {
     const { repo, query } = fixture();
     query.mockResolvedValue([]);
     await repo.listRuns({ limit: 1, offset: 0 }, null);
     expect(query).toHaveBeenCalledTimes(2);
-    for (const [sql] of query.mock.calls) expect(sql).not.toMatch(/parent_flow_id|root_flow_id|credentials_json/);
+    for (const [sql] of query.mock.calls) expect(sql).not.toMatch(/parent_flow_id|root_flow_id|retry_epoch|credentials_json/);
   });
 });

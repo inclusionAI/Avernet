@@ -31,6 +31,27 @@ describe('WorkOrderCard 详情入口', () => {
     expect(screen.getByRole('button', { name: '驳回' })).toBeInTheDocument();
   });
 
+  it('同意为主按钮（primary 实心）而驳回为线框（outline），主次操作视觉分明', () => {
+    // Dima 2026120100121131306：列表「同意/驳回」同为线框导致区分不明显，恢复同意 primary / 驳回 outline。
+    render(<WorkOrderCard workOrder={buildWorkOrder()} />);
+
+    expect(screen.getByRole('button', { name: '同意' })).toHaveClass('bg-primary');
+    expect(screen.getByRole('button', { name: '驳回' })).toHaveClass('border-input');
+  });
+
+  it('驳回走弹窗收集必填理由后回调 onReject', () => {
+    const onReject = jest.fn().mockResolvedValue(true);
+    render(<WorkOrderCard workOrder={buildWorkOrder()} onReject={onReject} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '驳回' }));
+    fireEvent.change(screen.getByPlaceholderText('请填写驳回理由，将告知申请人'), {
+      target: { value: '本期名额已满' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '确认驳回' }));
+
+    expect(onReject).toHaveBeenCalledWith(30001, '本期名额已满');
+  });
+
   it('已驳回的审批类只展示状态文字，不固定展示查看按钮', () => {
     render(
       <WorkOrderCard

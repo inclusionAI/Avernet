@@ -48,6 +48,10 @@ class SkillQueryServiceProtocol(Protocol):
     ) -> dict[str, Any]: ...
 
     @abstractmethod
+    def resolve_skills_for_removal(
+        self, *, skill_ids: frozenset[int], bot_id: str, bot: dict, actor_id: str,
+    ) -> dict[int, str]: ...
+
     def resolve_skill(
         self, *, skill_id: str, bot_id: str, owner_id: str, user_id: str
     ) -> dict[str, Any]:

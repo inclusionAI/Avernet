@@ -105,7 +105,7 @@ def device_port_bundle(
         or DeclaredSourceResolver(
             FakeManifestContent(), FakeCredentials(), FakeObjectStore()
         ),
-        resource_service=DeviceResource(resource_service or FakeResourceFileService()),
+        resource_service=resource_service or FakeResourceFileService(),
         resource_rows=resource_rows or resource_rows_for()[0],
         cli_tool_service=cli_tool_service,
         shared_skills=shared_skills or FakeSharedSkills(),

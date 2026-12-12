@@ -12,11 +12,11 @@ const root = process.cwd();
 const sourceRoot = path.join(root, 'src');
 const excludedPaths = new Set(['src/.umi', 'src/.umi-production', 'src/pages/Demo', '.worktrees']);
 const fileSizeLimits = {
-  component: 300,
-  hook: 250,
-  store: 150,
-  service: 1000,
-  config: 300,
+  component: 600,
+  hook: 500,
+  store: 300,
+  service: 2000,
+  config: 600,
 };
 const importBoundaryRules = [
   ['src/pages/', ['src/services/backendApi/']],

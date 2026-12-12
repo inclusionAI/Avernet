@@ -1,4 +1,6 @@
 export type * from "./contracts.js";
+export { withBotRuntimeHttpObserver, observeBotRuntimeHttp, runtimeHttpOperation, runtimeHttpSucceeded } from './http-observation.js';
+export type { BotRuntimeHttpObserver, BotRuntimeHttpEvent } from './http-observation.js';
 export { BotRuntimeClient } from "./bot-runtime-client.js";
 export { BotRuntimeError } from "./errors.js";
 // Provider constructors are composition-root APIs, not business dependencies.

@@ -1,17 +1,25 @@
+import { openRecoveryMaintenance } from './session-recovery-maintenance-repository.js';
+import { recoveryTaskFinished } from '../../services/repair/session-recovery/schedule.js';
+import { readRecoveryScheduleRouting, assertRecoveryScheduleRouting, usesRecoverySchedule, type RecoveryScheduleRouting } from './session-recovery-schedule-migration.js';
+import { SessionRecoveryScheduleRepository } from './session-recovery-schedule-repository.js';
 import { resolveTaskControlPlaneEnvironment, type AgentControlPlaneEnvironment } from "../../services/repair/common/task-control-plane.js";
+import { recoveryEventRemark } from "./recovery-event-remark.js";
 import { createHash } from "node:crypto";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import { nowForDb } from "@avernet/clawweb-shared/server/db";
 import { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve-repository";
 import type { ObjectStore } from "../../services/object-storage/oss-object-store.js";
-import type { RecoveryEffect, RecoveryEffectConfigCheck, RecoveryEffectResumeConfig, RecoveryEffectResumeSlot, RecoveryMaintenanceTask, RecoveryStoredTask, RecoveryTaskChange, RecoveryTaskResult, RecoveryTaskStore, RecoveryTimelineEvent } from "../../services/repair/session-recovery/task-contracts.js";
+import type { RecoveryEffect, RecoveryEffectConfigCheck, RecoveryEffectResumeConfig, RecoveryEffectResumeSlot, RecoveryMaintenanceTask, RecoveryMaintenancePolicy, RecoveryExecutionControl, RecoveryExecution, RecoveryStoredTask, RecoveryTaskChange, RecoveryTaskMutationContext, RecoveryTaskCommitCheck, RecoveryTaskResult, RecoveryTaskStore, RecoveryTimelineEvent } from "../../services/repair/session-recovery/task-contracts.js";
 import { containsSecret } from "@avernet/clawweb-shared/server/services/redaction";
 import { AgentToolCallRepository, type AgentToolCall } from "./agent-tool-call-repository.js";
 import { recoveryInterventionStatus } from "../../services/repair/session-recovery/result.js";
+import { noRecoveryReadFacts } from "../../services/repair/session-recovery/no-recovery-evidence.js";
 import { sessionReadCoverage } from "../../services/repair/session-recovery/session-read-coverage.js";
 import { createAgentExecutionStep } from "../../services/repair/common/agent-execution.js";
 import { parseEffectResumeConfig } from "../../services/repair/session-recovery/effect-resume.js";
 import { trajectoryIndexReads } from "../../services/repair/session-recovery/bootstrap-evidence.js";
+import { SessionRecoveryAdmissionRepository } from './session-recovery-admission-repository.js';
+import { presentRecoveryTask } from "../../services/repair/session-recovery/task-list.js";
 
 export type { RecoveryStoredTask } from "../../services/repair/session-recovery/task-contracts.js";
 export type RecoveryArtifactStore = Required<Pick<ObjectStore, "getObject" | "putObject">>;
@@ -23,33 +31,71 @@ const phases = ["assess", "observe", "plan", "apply", "verify"] as const;
 
 /** Same ownership as Repair: Task state, Step reports, object artifacts and tool audit. */
 export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
-  constructor(private readonly db: IDatabase, private readonly tasks: EvolveRepository, private readonly artifacts: RecoveryArtifactStore) {}
+  readonly schedule: SessionRecoveryScheduleRepository;
+  private readonly admission: SessionRecoveryAdmissionRepository;
+  constructor(private readonly db: IDatabase, private readonly tasks: EvolveRepository, private readonly artifacts: RecoveryArtifactStore) {
+    this.schedule = new SessionRecoveryScheduleRepository(db);
+    this.admission = new SessionRecoveryAdmissionRepository(db);
+  }
 
   async create(value: RecoveryStoredTask, stepId: string): Promise<void> {
-    const details = await this.put(value.taskId, this.details({ ...value, interventionAuditComplete: true }));
-    const report = await this.put(value.taskId, { events: value.timeline, details });
-    await this.db.transaction(async tx => {
+    await this.createPrepared(value, stepId, async () => {});
+  }
+
+  async createPrepared(value: RecoveryStoredTask, stepId: string, prepare: () => Promise<void>, signal?: AbortSignal): Promise<boolean> {
+    let details!: ArtifactRef, report!: ArtifactRef;
+    return this.admission.create(value, async tx => {
       await new EvolveRepository(tx).createTaskWithStep({
         task: { taskId: value.taskId, taskType: "session_recovery", userId: value.request.target.entity_id,
-          botId: value.request.target.bot_id, taskName: "会话自愈", remark: this.eventRemark(value.request.event_id), createdBy: "session-recovery-service", configJson: this.config(value, details) },
+          botId: value.request.target.bot_id, taskName: "会话自愈", remark: recoveryEventRemark(value.request.event_id), createdBy: "session-recovery-service", configJson: this.config(value, details) },
         step: { stepId, stepType: "session_recovery_assess", stepNo: 1, command: "session_recovery" },
       });
       await tx.exec("UPDATE ce_steps SET output_json = ?, status = 'running' WHERE step_id = ?", [JSON.stringify(report), stepId]);
-    });
+      await this.schedule.sync(tx, value, { created: true });
+    }, async () => {
+      await prepare();
+      details = await this.put(value.taskId, this.details({ ...value, interventionAuditComplete: true }));
+      report = await this.put(value.taskId, { events: value.timeline, details });
+    }, signal);
   }
-  async listForMaintenance(limit: number, afterTaskId = "", environment?: AgentControlPlaneEnvironment): Promise<Array<RecoveryStoredTask | RecoveryMaintenanceTask>> {
+  async openMaintenance(environment: AgentControlPlaneEnvironment, jobEnded: (jobId: string) => Promise<boolean>, assertLease: () => void, policy: RecoveryMaintenancePolicy) {
+    return openRecoveryMaintenance(this.db, this.schedule, environment, jobEnded, assertLease,
+      (limit, cursor) => this.listForMaintenance(limit, cursor, environment), policy);
+  }
+
+  async listForMaintenance(limit: number, afterTaskId = "", environment?: AgentControlPlaneEnvironment): Promise<RecoveryMaintenanceTask[]> {
     this.limit(limit);
     const rows = await this.db.query<{ task_id: string; config_json: string }>(
       `SELECT task_id, config_json FROM ce_tasks WHERE task_type = 'session_recovery' AND task_id > ?
        AND status IN ('pending','running','waiting_owner','waiting_effect','settling') ORDER BY task_id ASC LIMIT ?`,
       [afterTaskId, limit]);
-    return Promise.all(rows.map(row => {
-      const state = JSON.parse(row.config_json);
-      if (!environment || (resolveTaskControlPlaneEnvironment(state) === environment
-        && (state.status === "running" || state.ownerRequest))) return this.hydrate(this.db, row.config_json);
-      const { status, phase, controlPlaneEnvironment, publicBaseUrl, observationDeadlineAt, effectWait, effectResumeSlot } = state;
-      return { compact: true as const, taskId: row.task_id, status, phase, controlPlaneEnvironment, publicBaseUrl, observationDeadlineAt, effectWait, effectResumeSlot };
-    }));
+    return rows.map(row => {
+      const { status, phase, request, controlPlaneEnvironment, publicBaseUrl, observationDeadlineAt, effectWait,
+        effectResumeSlot, execution, executionRetry, requiresFreshObservation } = JSON.parse(row.config_json);
+      return { compact: true as const, taskId: row.task_id, target: request?.target, status, phase, controlPlaneEnvironment, publicBaseUrl,
+        observationDeadlineAt, effectWait, effectResumeSlot, execution, executionRetry, requiresFreshObservation };
+    });
+  }
+
+  async updateExecution(taskId: string, change: (current: RecoveryExecutionControl) => RecoveryExecution | undefined): Promise<RecoveryExecutionControl | null> {
+    return this.db.transaction(async tx => {
+      const raw = await this.lock(tx, taskId);
+      if (!raw) return null;
+      const state = JSON.parse(raw);
+      const control: RecoveryExecutionControl = { taskId, version: state.version, status: state.status, execution: state.execution };
+      const execution = change(control);
+      if (!execution) return control;
+      // Preserve the latest raw config, including artifact references and scheduler/notification facts.
+      state.execution = execution;
+      state.version++;
+      const json = JSON.stringify(state);
+      this.validateConfig(json);
+      await tx.exec("UPDATE ce_tasks SET config_json = ?, gmt_modified = ? WHERE task_id = ?",
+        [json, nowForDb(tx.dbType), taskId]);
+      if ((control.execution?.state === "ended") !== (execution.state === "ended") || control.execution?.executionId !== execution.executionId)
+        await this.schedule.sync(tx, state);
+      return { ...control, version: state.version, execution };
+    });
   }
 
   async effectResumeConfig(environment: AgentControlPlaneEnvironment, db = this.db, lock = false): Promise<RecoveryEffectResumeConfig | null> {
@@ -120,32 +166,72 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
       // Invalidate older business snapshots so they cannot restore the released slot.
       state.version++;
       await tx.exec("UPDATE ce_tasks SET config_json = ?, status = ? WHERE task_id = ?", [JSON.stringify(state), state.status, taskId]);
+      await this.schedule.sync(tx, state);
       return true;
     });
+  }
+  async findForDedup(taskId: string) {
+    const [row] = await this.db.query<{ task_type: string; config_json: string }>(
+      'SELECT task_type, config_json FROM ce_tasks WHERE task_id = ?', [taskId]);
+    if (row?.task_type !== 'session_recovery') return null;
+    const state = JSON.parse(row.config_json) as RecoveryStoredTask;
+    return { request: state.request, simulation: state.simulation };
   }
   async find(taskId: string, options: { forBootstrap?: boolean } = {}): Promise<RecoveryStoredTask | null> {
     const row = await this.tasks.findTask(taskId);
     return row?.task_type === "session_recovery" ? this.hydrate(this.db, row.config_json, options.forBootstrap) : null;
   }
-  async listTasks(query: import('../../services/repair/session-recovery/task-list.js').RecoveryTaskListQuery, ownerId: string) {
+  async listTasks(query: import('../../services/repair/session-recovery/task-list.js').RecoveryTaskListQuery, ownerId: string,
+    targets?: readonly import('../../services/repair/session-recovery/task-list.js').RecoveryTaskListTarget[]) {
+    if (query.spaceId !== undefined && targets === undefined) throw new Error('Space task targets are required');
     const where = ["task_type = 'session_recovery'", 'user_id = ?'];
     const params: unknown[] = [ownerId];
+    if (targets !== undefined) {
+      const visible = targets.filter(target => target.entity_id === ownerId && ['dev', 'pre', 'prod', 'gray'].includes(target.env)
+        && (!query.botId || target.bot_id === query.botId) && (!query.env || target.env === query.env));
+      if (!visible.length) return { items: [], total: 0, page: query.page, pageSize: query.pageSize };
+      const byEnv = new Map<string, Set<string>>();
+      for (const target of visible) {
+        if (!byEnv.has(target.env)) byEnv.set(target.env, new Set());
+        byEnv.get(target.env)!.add(target.bot_id);
+      }
+      const botIds = [...new Set(visible.map(target => target.bot_id))];
+      where.push(`bot_id IN (${botIds.map(() => '?').join(', ')})`);
+      params.push(...botIds);
+      where.push("JSON_EXTRACT(config_json, '$.request.target.entity_id') = ?");
+      params.push(ownerId);
+      const environments = [...byEnv].map(([env, bots]) => {
+        params.push(env);
+        if (byEnv.size === 1) return "JSON_EXTRACT(config_json, '$.request.target.env') = ?";
+        params.push(...bots);
+        return `(JSON_EXTRACT(config_json, '$.request.target.env') = ? AND bot_id IN (${[...bots].map(() => '?').join(', ')}))`;
+      });
+      where.push(`(${environments.join(' OR ')})`);
+    }
     if (query.botId) { where.push('bot_id = ?'); params.push(query.botId); }
     if (query.env) { where.push("JSON_EXTRACT(config_json, '$.request.target.env') = ?"); params.push(query.env); }
     if (query.status) { where.push("JSON_EXTRACT(config_json, '$.status') = ?"); params.push(query.status); }
     const clause = where.join(' AND ');
     const [count] = await this.db.query<{ total: number }>(`SELECT COUNT(*) AS total FROM ce_tasks WHERE ${clause}`, params);
-    const rows = await this.db.query<{ config_json: string; gmt_create: number | string }>(
-      `SELECT config_json, gmt_create FROM ce_tasks WHERE ${clause} ORDER BY id DESC LIMIT ? OFFSET ?`,
+    const rows = await this.db.query<{ task_id: string; config_json: string; gmt_create: number | string }>(
+      `SELECT task_id, config_json, gmt_create FROM ce_tasks WHERE ${clause} ORDER BY id DESC LIMIT ? OFFSET ?`,
       [...params, query.pageSize, (query.page - 1) * query.pageSize]);
-    // Only the requested page's details are needed. Do not hydrate tool audits or timelines for a list.
-    const items = await Promise.all(rows.map(async row => {
-      const value = JSON.parse(row.config_json);
+    const page = rows.map(row => ({ row, value: JSON.parse(row.config_json) }));
+    const phaseReports = query.includePresentation
+      ? await this.phaseReportOutputs(this.db, page.filter(({ value }) => value.artifactStorage === 2).map(({ row }) => row.task_id))
+      : new Map<string, string[]>();
+    // The opt-in projection reads phase reports without hydrating the tool audit.
+    const items = await Promise.all(page.map(async ({ row, value }) => {
       const details = value.artifactStorage === 2 ? await this.get(value.detailsRef) as { judgment?: RecoveryStoredTask['judgment'] } : value;
+      // A partial set of phase events cannot establish the task's first or last event.
+      const events = query.includePresentation && value.artifactStorage === 2
+        ? await this.readPhaseEvents(phaseReports.get(row.task_id) ?? []).catch(() => [])
+        : value.timeline ?? [];
+      const presentation = query.includePresentation ? presentRecoveryTask(value, details.judgment, events) : {};
       return { taskId: value.taskId as string, botId: value.request.target.bot_id as string, entityId: value.request.target.entity_id as string,
         env: value.request.target.env as string, sessionKey: value.request.session_key as string,
         status: value.status as RecoveryStoredTask['status'], phase: value.phase as RecoveryStoredTask['phase'],
-        effect: details.judgment?.effect ?? 'unknown' as const, createdAt: row.gmt_create };
+        effect: details.judgment?.effect ?? 'unknown' as const, createdAt: row.gmt_create, ...presentation };
     }));
     return { items, page: query.page, pageSize: query.pageSize, total: Number(count?.total ?? 0) };
   }
@@ -153,14 +239,66 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
     // Preserve the business result in JSON while the scheduler still owns a permit.
     return task.effectResumeSlot && ["completed", "failed", "canceled"].includes(task.status) ? "settling" : task.status;
   }
-  private eventRemark(eventId: string): string { return `session-recovery-event:${createHash("sha256").update(eventId).digest("hex")}`; }
+  private async phaseReportOutputs(db: IDatabase, taskIds: string[]): Promise<Map<string, string[]>> {
+    const reports = new Map<string, string[]>();
+    if (!taskIds.length) return reports;
+    const placeholders = taskIds.map(() => "?").join(", ");
+    const rows = await db.query<{ task_id: string; output_json: string }>(
+      `SELECT task_id, output_json FROM ce_steps WHERE task_id IN (${placeholders}) AND step_type LIKE 'session_recovery%' AND output_json IS NOT NULL ORDER BY step_no`,
+      taskIds);
+    for (const row of rows) {
+      const task = reports.get(row.task_id) ?? [];
+      task.push(row.output_json);
+      reports.set(row.task_id, task);
+    }
+    return reports;
+  }
+  private async readPhaseEvents(outputs: string[]): Promise<RecoveryTimelineEvent[]> {
+    const events: RecoveryTimelineEvent[] = [];
+    for (const output of outputs) {
+      const ref = JSON.parse(output) as ArtifactRef;
+      if (ref.objectKey) events.push(...(await this.get(ref) as { events: RecoveryTimelineEvent[] }).events);
+    }
+    return events;
+  }
   async listForEvent(eventId: string, ownerId: string, isAdmin: boolean): Promise<RecoveryStoredTask[]> {
     const rows = await this.db.query<{ task_id: string }>(
-      "SELECT task_id FROM ce_tasks WHERE task_type = 'session_recovery' AND remark = ? AND (? = 1 OR user_id = ? OR JSON_EXTRACT(config_json, '$.shared') = true) ORDER BY id DESC LIMIT 100", [this.eventRemark(eventId), isAdmin ? 1 : 0, ownerId]);
+      "SELECT task_id FROM ce_tasks WHERE task_type = 'session_recovery' AND remark = ? AND (? = 1 OR user_id = ? OR JSON_EXTRACT(config_json, '$.shared') = true) ORDER BY id DESC LIMIT 100", [recoveryEventRemark(eventId), isAdmin ? 1 : 0, ownerId]);
     return (await Promise.all(rows.map(row => this.find(row.task_id)))).filter((task): task is RecoveryStoredTask => !!task);
   }
-  async update(taskId: string, expectedVersion: number, change: (current: RecoveryStoredTask) => RecoveryTaskChange,
-    effectResumeClaim?: RecoveryEffectConfigCheck): Promise<RecoveryStoredTask | null> {
+  async update(taskId: string, expectedVersion: number, change: (current: RecoveryStoredTask, context: RecoveryTaskMutationContext) => RecoveryTaskChange,
+    effectResumeClaim?: RecoveryEffectConfigCheck, check?: RecoveryTaskCommitCheck): Promise<RecoveryStoredTask | null> {
+    if (effectResumeClaim && !("recheck" in effectResumeClaim)) {
+      const task = await this.find(taskId);
+      if (!task || task.version !== expectedVersion) return null;
+      return this.admission.reserve(task, route => this.updateStored(taskId, expectedVersion, change, effectResumeClaim, route), async () => {
+        const current = await this.find(taskId);
+        return current && current.version === expectedVersion + 1 && current.effectResumeSlot ? current : null;
+      });
+    }
+    return this.updateStored(taskId, expectedVersion, change, effectResumeClaim, undefined, check);
+  }
+
+  async reconcileExecution(taskId: string, jobEnded: (jobId: string) => Promise<boolean>): Promise<boolean> {
+    const [raw] = await this.db.query<{ config_json: string }>('SELECT config_json FROM ce_tasks WHERE task_id = ?', [taskId]);
+    if (!raw) return false;
+    const task = JSON.parse(raw.config_json);
+    const route = await readRecoveryScheduleRouting(this.db);
+    if (!usesRecoverySchedule(route, task.request.target)) return true;
+    return this.schedule.reconcile(taskId, jobEnded);
+  }
+
+  async reserveExecution(task: RecoveryStoredTask, change: (current: RecoveryStoredTask) => RecoveryTaskChange,
+    executionId: string, check?: RecoveryEffectConfigCheck): Promise<RecoveryStoredTask | null> {
+    return this.admission.reserve(task, route => this.updateStored(task.taskId, task.version, change, check, route), async () => {
+      const current = await this.find(task.taskId);
+      return current?.execution?.executionId === executionId ? current : null;
+    }, Boolean(check && "recheck" in check));
+  }
+
+  private async updateStored(taskId: string, expectedVersion: number, change: (current: RecoveryStoredTask, context: RecoveryTaskMutationContext) => RecoveryTaskChange,
+    effectResumeClaim?: RecoveryEffectConfigCheck, route?: RecoveryScheduleRouting, check?: RecoveryTaskCommitCheck): Promise<RecoveryStoredTask | null> {
+    const ownerRoute = check?.ownerWait ? await readRecoveryScheduleRouting(this.db) : undefined;
     return this.db.transaction(async tx => {
       if (effectResumeClaim) {
         const current = await this.effectResumeConfig(effectResumeClaim.environment, tx, true);
@@ -185,7 +323,9 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
           if (active) return null;
         }
       }
-      const { resultToReport, ...updated } = change(structuredClone(current));
+      check?.assertLease?.();
+      const { resultToReport, ...updated } = change(structuredClone(current),
+        { ownerExpiryEnabled: Boolean(ownerRoute && usesRecoverySchedule(ownerRoute, current.request.target)) });
       if (updated.taskId !== taskId || updated.version !== expectedVersion + 1) throw new Error("Invalid recovery task transition");
       const priorEvents = current.timeline.filter(businessEvent);
       const events = updated.timeline.filter(businessEvent);
@@ -216,11 +356,36 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
       }
       await this.savePhase(tx, updated, details, fresh, results);
       await tx.exec("UPDATE ce_tasks SET config_json = ?, status = ?, gmt_modified = ? WHERE task_id = ?", [this.config(updated, details), this.storageStatus(updated), nowForDb(tx.dbType), taskId]);
+      await this.schedule.sync(tx, updated, { created: Boolean(route && effectResumeClaim && !("recheck" in effectResumeClaim)),
+        allowTerminalCreate: !recoveryTaskFinished(current) || current.execution?.executionId !== updated.execution?.executionId });
+      check?.assertLease?.();
+      if (ownerRoute) await assertRecoveryScheduleRouting(ownerRoute, tx, true);
+      if (route) await assertRecoveryScheduleRouting(route, tx, true);
       // Another dispatcher that scanned before this claim must discard its older slot count.
       if (effectResumeClaim && !("recheck" in effectResumeClaim)) await tx.exec("UPDATE ce_app_config SET version = version + 1 WHERE id = ?", [effectResumeClaim.config.id]);
       return updated;
     });
   }
+  async updateOwnerCardExpiry(taskId: string, requestId: string,
+    change: (current: import("../../services/repair/session-recovery/owner-wait.js").RecoveryOwnerCardExpiryUpdate | undefined) => import("../../services/repair/session-recovery/owner-wait.js").RecoveryOwnerCardExpiryUpdate | undefined): Promise<boolean> {
+    return this.db.transaction(async tx => {
+      const raw = await this.lock(tx, taskId);
+      if (!raw) return false;
+      const task = JSON.parse(raw);
+      if (task.status !== "canceled" || task.completionReason !== "owner_timeout"
+        || task.ownerRequest?.requestId !== requestId || task.ownerRequest.status !== "expired") return false;
+      const pending = change(task.ownerCardExpiryUpdate);
+      if (JSON.stringify(pending) === JSON.stringify(task.ownerCardExpiryUpdate)) return false;
+      task.ownerCardExpiryUpdate = pending;
+      task.version++;
+      const json = JSON.stringify(task);
+      this.validateConfig(json);
+      await tx.exec("UPDATE ce_tasks SET config_json = ?, gmt_modified = ? WHERE task_id = ?", [json, nowForDb(tx.dbType), taskId]);
+      await this.schedule.sync(tx, task, { allowTerminalCreate: true });
+      return true;
+    });
+  }
+
   async appendNotification(taskId: string, event: RecoveryTimelineEvent): Promise<boolean> {
     if (event.kind !== "notification" || containsSecret(JSON.stringify(event))) throw new Error("Invalid recovery notification event");
     return this.appendEvent(taskId, event);
@@ -254,8 +419,8 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
       ...(value.delivery ? { delivery: value.delivery } : {}), ...(value.interventionAuditComplete ? { interventionAuditComplete: true } : {}) };
   }
   private config(value: RecoveryStoredTask, detailsRef: ArtifactRef): string {
-    const { timeline: _timeline, evidence: _evidence, interventionStatus: _intervention, interventionAuditComplete: _auditCoverage, sessionReadCoverage: _readCoverage, trajectoryIndexReads: _indexReads, plan, delivery: _delivery, judgment: _judgment, ownerRequest, ...state } = value;
-    const json = JSON.stringify({ ...state, artifactStorage: 2, detailsRef,
+    const { timeline: _timeline, evidence: _evidence, interventionStatus: _intervention, interventionAuditComplete: _auditCoverage, sessionReadCoverage: _readCoverage, noRecoveryReadFacts: _reasonFacts, trajectoryIndexReads: _indexReads, plan, delivery: _delivery, judgment: _judgment, ownerRequest, ...state } = value;
+    const json = JSON.stringify({ ...state, artifactStorage: 2, detailsRef, displayProjection: { schema: 1, effect: value.judgment?.effect ?? "unknown" },
       ...(ownerRequest ? { ownerRequest: { requestId: ownerRequest.requestId, revision: ownerRequest.revision, status: ownerRequest.status, reason: ownerRequest.reason, resumePhase: ownerRequest.resumePhase, createdAtMs: ownerRequest.createdAtMs } } : {}),
       plan: plan ? { digest: plan.digest, approvedAt: plan.approvedAt, actions: plan.actions.map(action => ({ actionId: action.actionId })) } : null });
     this.validateConfig(json);
@@ -280,15 +445,15 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
   private async hydrate(db: IDatabase, raw: string, forBootstrap = false): Promise<RecoveryStoredTask> {
     const value = JSON.parse(raw);
     delete value.ownerCardSyncPending;
+    delete value.displayProjection;
     const legacy = value.artifactStorage !== 2;
     const { artifactStorage: _storage, detailsRef, resultDelivery: _oldQueue, pending_results: _oldResults, stoppedResultDelivery, ...state } = value;
     const details = legacy ? { ...value, interventionAuditComplete: undefined } : await this.get(detailsRef) as Pick<RecoveryStoredTask, "plan" | "judgment" | "delivery" | "evidence" | "interventionAuditComplete">;
     const { pending_results: _legacyQueue, resultDelivery: _legacyDelivery, stoppedResultDelivery: _legacyStopped, ...businessDetails } = details as typeof details & Record<string, unknown>;
     const task = { ...state, ...businessDetails, timeline: legacy ? [...value.timeline ?? []] : [], evidence: details.evidence ?? [] } as RecoveryStoredTask;
-    const steps = legacy ? [] : await db.query<{ output_json: string }>("SELECT output_json FROM ce_steps WHERE task_id = ? AND step_type LIKE 'session_recovery%' AND output_json IS NOT NULL ORDER BY step_no", [value.taskId]);
-    for (const step of steps) {
-      const ref = JSON.parse(step.output_json);
-      if (ref.objectKey) task.timeline.push(...(await this.get(ref) as { events: RecoveryTimelineEvent[] }).events);
+    if (!legacy) {
+      const reports = await this.phaseReportOutputs(db, [value.taskId]);
+      task.timeline.push(...await this.readPhaseEvents(reports.get(value.taskId) ?? []));
     }
     const audit = new AgentToolCallRepository(db, "session_recovery");
     const interventionCalls: AgentToolCall[] = [];
@@ -305,13 +470,14 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
         const timestamp = typeof result.recorded_at_ms === "number" ? result.recorded_at_ms : typeof call.gmtCreate === "number" ? call.gmtCreate * 1000 : Date.parse(call.gmtCreate);
         if (legacy && task.timeline.some(event => event.event_id === call.callId || event.payload.tool_call_id === call.callId)) continue;
         task.timeline.push({ event_id: call.callId, at_ms: timestamp, kind: "operation", actor: "agent", summary: String(request.purpose ?? call.toolName), payload: {
-          tool_call_id: call.callId, tool_name: call.toolName, request, result: { status: result.status, delivery_confirmed: result.delivery_confirmed, session_id: result.session_id, delivery_key: result.delivery_key,
+          tool_call_id: call.callId, tool_name: call.toolName, request, result: { status: result.status, recorded_at_ms: result.recorded_at_ms, delivery_confirmed: result.delivery_confirmed, session_id: result.session_id, delivery_key: result.delivery_key,
             message: result.message, initial_message: result.initial_message, finished_at_ms: result.finished_at_ms, owner_request_id: result.owner_request_id, dry_run: result.dry_run, dispatched: result.dispatched, error: result.error }, status: call.status, evidence_id: evidenceId, raw_tool_call_id: call.callId } });
       }
       if (calls.length < 500) break;
     }
     const intervention = recoveryInterventionStatus(interventionCalls, task.delivery?.delivery, task.timeline);
     task.sessionReadCoverage = sessionReadCoverage(interventionCalls);
+    task.noRecoveryReadFacts = noRecoveryReadFacts(interventionCalls);
     if (forBootstrap) task.trajectoryIndexReads = trajectoryIndexReads(interventionCalls);
     task.interventionStatus = intervention === "none" && !task.interventionAuditComplete ? "unknown" : intervention;
     for (const result of (stoppedResultDelivery ?? []) as LegacyStoppedResult[]) {

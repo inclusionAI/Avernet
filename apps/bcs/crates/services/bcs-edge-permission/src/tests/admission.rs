@@ -37,7 +37,7 @@ use super::*;
         conn.create_connect("human_1", "x:fr", None, None)
             .await
             .expect("connect");
-        assert!(eg.has_friend_edge("human_1", "x:fr", "dev").await);
+        assert!(eg.has_friend_edge("human_1", "x:fr", "dev").await.unwrap());
 
         let svc = admission_service(&eg, &bc, &pp);
         let r = svc
@@ -175,7 +175,7 @@ use super::*;
         );
         // has_friend_edge ⇒ false (Rules edge is not a default-profile friend edge).
         assert!(
-            !eg.has_friend_edge("human_1", "x:rules", "dev").await,
+            !eg.has_friend_edge("human_1", "x:rules", "dev").await.unwrap(),
             "Rules edge is not a friend edge (D12 default-profile only)"
         );
         // list_active_grants surfaces the Rules edge.

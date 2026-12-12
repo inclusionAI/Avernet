@@ -270,6 +270,7 @@ def test_migrate_v2_preserves_snapshot_and_binding(execution):
         db.execute("DROP TABLE outbox")
         db.execute("DROP TABLE executions")
         db.execute("DROP TABLE hosting_resolutions")
+        db.execute("DROP TABLE deferred_inbox")
         db.execute("ALTER TABLE inbox DROP COLUMN received_ms")
         db.execute("PRAGMA user_version = 2")
     ledger = SqliteHostingExecutionStore(directory)

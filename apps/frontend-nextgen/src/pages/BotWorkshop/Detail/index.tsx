@@ -23,6 +23,7 @@ import { DetailPanelContent } from './DetailPanelContent';
 import { moreTabs } from './detailTabs';
 import { useHostingTabs } from './useHostingTabs';
 import { Points } from '@/tracking/points';import { Tracert } from '@/utils/tracert';
+import { markElementReady } from '@/tracking/perf';
 const BotWorkshopDetailPage: React.FC = () => {
   const { id, ownerId, requestedEditable, runtimeStage, requestedTab } = useBotEditorAddress();
   const openDesktopFolder = useDesktopFolder(id);
@@ -57,14 +58,6 @@ const BotWorkshopDetailPage: React.FC = () => {
     detail.bot?.runtime.engine,
   );
   const desktopPolicy = desktopCapabilityPolicy(detail.bot?.deployment ?? '', detail.bot?.runtime.engine ?? '');
-  const advanced = useBotAdvancedConfig(
-    id,
-    requestIdentity.ready && !!detail.bot,
-    addressedOwnerId,
-    desktopPolicy.markdown,
-    desktopPolicy.channels,
-    detail.bot?.serviceMode === 'service' ? runtimeStage ?? resolveBotRuntimeStage(detail.bot.lifecycle) : 'draft',
-  );
   const { panels, additionalTabs } = useBotEditorPanels();
   const { tab, setTab, more, setMore, hostingAllowed, visibleMainTabs } = useHostingTabs(
     id,
@@ -76,12 +69,24 @@ const BotWorkshopDetailPage: React.FC = () => {
     JSON.stringify([addressedOwnerId, runtimeStage, currentSpaceId]),
     requestedTab,
   );
+  const advanced = useBotAdvancedConfig(
+    id,
+    requestIdentity.ready && !!detail.bot,
+    addressedOwnerId,
+    desktopPolicy.markdown,
+    desktopPolicy.channels && more === 'channel',
+    detail.bot?.serviceMode === 'service' ? runtimeStage ?? resolveBotRuntimeStage(detail.bot.lifecycle) : 'draft',
+  );
   const ExtensionPanel = panels.find((panel) => `extension:${panel.id}` === tab)?.Panel;
   const [debugOpen, setDebugOpen] = useState(true); const [debugFullscreen, setDebugFullscreen] = useState(false);
   useEffect(() => {
     setDebugOpen(true);
     setDebugFullscreen(false);
   }, [id]);
+  // page_ready 证据：Bot 详情编辑面板挂载（详情数据由 useBotWorkshopDetail 回执）。
+  useEffect(() => {
+    markElementReady('editor-panel-ready');
+  }, []);
   if (!id)
     return (
       <Empty

@@ -313,8 +313,16 @@ def strip_sensitive_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in metadata.items() if k not in sensitive_keys}
 
 
-def build_caller_binding(bot_id: str, sandbox_id: str) -> BotBindingInfo:
-    """用指定的 caller 容器 sandbox_id 构造 binding（``device_provider="caller"``）。"""
+def build_caller_binding(
+    bot_id: str,
+    sandbox_id: str,
+    engine_type: str | None = None,
+) -> BotBindingInfo:
+    """用指定的 caller 容器 sandbox_id 构造 binding（``device_provider="caller"``）。
+
+    engine_type 显式传入时覆盖默认值——caller 模式下 executor 重建 binding
+    不经过真实 resolver，丢了 engine_type 会导致 WS path 落到 openclaw 默认值。
+    """
     real_bot_id, entity_id = parse_bot_id(bot_id)
     return BotBindingInfo(
         bot_id=real_bot_id,
@@ -322,6 +330,7 @@ def build_caller_binding(bot_id: str, sandbox_id: str) -> BotBindingInfo:
         sandbox_id=sandbox_id,
         device_id=sandbox_id,
         device_provider=CALLER_DEVICE_PROVIDER,
+        engine_type=engine_type or "openclaw",
     )
 
 

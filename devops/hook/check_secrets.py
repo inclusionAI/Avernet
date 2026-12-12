@@ -497,6 +497,17 @@ def _findings(diff: str) -> list[Finding]:
                 detected = False
                 for assignment in assignment_pattern.finditer(content):
                     value = assignment.group("quoted") or assignment.group("bare") or ""
+                    # A complete, zero-argument member call reads a runtime
+                    # value, not a plaintext credential. Check the entire RHS
+                    # so fallback literals, arguments and concatenations cannot
+                    # hide behind an otherwise safe-looking call prefix.
+                    if (path.endswith((".js", ".jsx", ".ts", ".tsx"))
+                            and assignment.group("bare") is not None
+                            and re.fullmatch(
+                                r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+\(\)\s*[,;]?\s*",
+                                content[assignment.start("bare"):],
+                            )):
+                        continue
                     if path.endswith(".py"):
                         expression = (
                             _python_assignment_expression(source, source_indexes[path, line], assignment)

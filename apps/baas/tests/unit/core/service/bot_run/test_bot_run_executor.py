@@ -476,7 +476,10 @@ async def test_executor_caller_meta_sandbox_builds_caller_binding():
             run_id="r-caller",
             bot_id="bot-1:ent",
             session_id="sess-1",
-            meta={CALLER_SANDBOX_META_KEY: "sbx-caller-9"},
+            meta={
+                CALLER_SANDBOX_META_KEY: "sbx-caller-9",
+                "engine_type": "aicoding",
+            },
         )
     )
 
@@ -485,6 +488,7 @@ async def test_executor_caller_meta_sandbox_builds_caller_binding():
     selected = selector.select.call_args[0][0]
     assert selected.device_provider == "caller"
     assert selected.sandbox_id == "sbx-caller-9"
+    assert selected.engine_type == "aicoding"
     bot_svc.send_message.assert_awaited_once()
     repo.update_status.assert_called_once_with("r-caller", "RUNNING")
 

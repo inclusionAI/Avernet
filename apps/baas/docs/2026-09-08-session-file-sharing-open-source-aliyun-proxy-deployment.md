@@ -6,6 +6,11 @@ the open-source aliyun deployment form added by phase 89: a pure-Python second
 leg that replaces the enterprise image's nginx hop. Operators deploy the
 community code with 8 environment variables, no nginx, no `FT_PROXY_HOST`.
 
+> **Update (2026-12-01):** the fail-closed "proxy unconfigured" response is now
+> 502 `SESSION_FILE_TRANSFER_PROXY_UNAVAILABLE` (`api/session_file_sharing/_errors.py`,
+> `http_status = 502`). BaaS no longer answers 503 from any endpoint. The error
+> ladder below records the phase-89 behavior and is kept as history.
+
 # Scope and morphology split
 
 Phase 89 keeps the two deployment morphologies side by side. The enterprise

@@ -3,6 +3,7 @@
 pub mod bot_authority;
 pub mod bot_authority_sqlite;
 pub mod contract;
+pub mod friend_edges;
 pub mod store_model;
 
 mod db_transactions;

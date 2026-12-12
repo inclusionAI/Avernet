@@ -63,8 +63,13 @@ from agentclaw.community.core.channel.errors import (
     ChannelSyncError,
 )
 from agentclaw.community.core.channel.models import ChannelRecord
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceConnectionUnavailableError,
+    DeviceOfflineError,
+)
 from agentclaw.community.di import Injected
 from agentclaw.community.di import config as cfg
+from agentclaw.community.plugin_api.sandbox_runtime import SandboxFileReadError
 
 from .schemas import (
     Channel,
@@ -251,7 +256,16 @@ def _owned_channel(
 async def _sync_active(service: ChannelServiceProtocol, channel_id: int) -> None:
     try:
         await service.sync_active_channel(channel_id)
-    except (BotNotFoundError, FileNotFoundError, ValueError) as exc:
+    except (
+        BotNotFoundError,
+        FileNotFoundError,
+        ValueError,
+        # Device/sandbox runtime temporarily unavailable（如 engine 未初始化时
+        # /api/file/read 5xx）——读取失败≠文件缺失，归入同步失败而非置缺错误。
+        DeviceOfflineError,
+        DeviceConnectionUnavailableError,
+        SandboxFileReadError,
+    ) as exc:
         raise ChannelSyncError("channel runtime synchronization failed") from exc
 
 
@@ -265,7 +279,15 @@ async def _set_status(
             channel_id,
             "1" if status == "active" else "0",
         )
-    except (BotNotFoundError, FileNotFoundError, ValueError) as exc:
+    except (
+        BotNotFoundError,
+        FileNotFoundError,
+        ValueError,
+        # 同 _sync_active：runtime 暂不可用归入同步失败分类。
+        DeviceOfflineError,
+        DeviceConnectionUnavailableError,
+        SandboxFileReadError,
+    ) as exc:
         raise ChannelSyncError("channel runtime synchronization failed") from exc
 
 

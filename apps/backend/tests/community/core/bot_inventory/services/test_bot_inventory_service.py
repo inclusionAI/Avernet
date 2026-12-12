@@ -1274,3 +1274,52 @@ def test_select_aicoding_runtime_rows_branches() -> None:
     out = _select_aicoding_runtime_rows(rows)
 
     assert [r["bot_id"] for r in out] == ["a", "b", "c"]
+
+
+@pytest.mark.unit
+def test_item_exposes_raw_entity_id_alongside_owner_first_field() -> None:
+    # Display standard "{bot_id}:{entity_id}": entity_id is the immutable
+    # creation anchor passed through raw (no padding/owner fallback), while
+    # owner_entity_id keeps its historical owner-first sourcing. After an
+    # owner handoff the two diverge on purpose.
+    handoff_row = {
+        **CLOUD,
+        "id": 11,
+        "bot_id": "20260825_mbu0ey8f",
+        "bot_name": "已转交",
+        "entity_id": "447147",
+        "owner_id": "328947",
+    }
+    wb_row = {
+        **CLOUD,
+        "id": 12,
+        "bot_id": "wb-bot",
+        "entity_id": "WB1234",
+        "owner_id": "WB1234",
+    }
+    missing_row = {
+        **CLOUD,
+        "id": 13,
+        "bot_id": "no-anchor",
+        # no entity_id key at all
+    }
+    inventory = _inventory_with([handoff_row, wb_row, missing_row], _StubTemplatePort())
+
+    items, total = inventory.list_items(
+        owner_id="u1",
+        space=NoopBusinessSpaceContext().resolve_current(
+            owner_id="u1", header_space_id=None
+        ),
+        keyword=None,
+        engine=None,
+        deploy_mode=None,
+        page=1,
+        page_size=10,
+    )
+
+    assert total == 3
+    by_bot = {item.bot_id: item for item in items}
+    assert by_bot["20260825_mbu0ey8f"].entity_id == "447147"
+    assert by_bot["20260825_mbu0ey8f"].owner_entity_id == "328947"
+    assert by_bot["wb-bot"].entity_id == "WB1234"
+    assert by_bot["no-anchor"].entity_id == ""

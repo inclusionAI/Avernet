@@ -68,6 +68,16 @@ pub async fn add_session_participant(
         }
         Err(e) => return session_error_to_response(&e),
     };
+    if sess.participants.iter().any(|p| p.bot_uuid == body.bot_uuid) {
+        return (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "error": "participant_already_exists",
+                "message": format!("Bot '{}' is already a participant of Session '{}'", body.bot_uuid, sid),
+            })),
+        )
+            .into_response();
+    }
     let group = state.services.group.get(&sess.group_id).await;
     let strategy = group
         .as_ref()

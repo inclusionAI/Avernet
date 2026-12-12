@@ -12,6 +12,12 @@ jest.mock('@/capabilities', () => ({
   getCapabilities: () => ({
     getBotSkillPickerSources: () => ({ status: 'available', value: ['market', 'workshop', 'mine'] }),
     getBotMcpPickerSources: () => ({ status: 'available', value: mockMcpSources }),
+    // Open Core 默认 no-op perfTelemetry：useSkillCenterPicker 开窗时经
+    // getCapabilities().perfTelemetry 起闩/收口，本套件不关心打点。
+    perfTelemetry: {
+      actionStart: () => null,
+      actionEnd: () => {},
+    },
   }),
 }));
 

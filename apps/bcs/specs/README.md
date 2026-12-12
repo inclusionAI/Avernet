@@ -8,6 +8,8 @@ When a change yields verified reusable knowledge, update its owning documentatio
 
 ## Existing change records
 
+- [Direct A2A implementation amendment](2026-11-26-distributed-runner-spi/implementation.md) — SPEC #4469 delivery scope for PR #4509; production authorization remains deferred under #4544.
+
 - [2026-11-20 retained membership](2026-11-20-retained-membership-lease/spec.md) — adopted CAS termination, synchronized client clock and 30-day retention amendment.
 
 These entries are task-specific records. Inspect their individual status, evidence and target version; their presence does not establish current authority or deployment. Explicitly adopted contracts retain their authority until replaced.
@@ -19,6 +21,7 @@ These entries are task-specific records. Inspect their individual status, eviden
 - [2026-11-18-worker-runtime-phase1](2026-11-18-worker-runtime-phase1/spec.md) — proposed generic Worker execution, recovery, output and provider acceptance; documentation only
 - [2026-11-26-distributed-runner-spi](2026-11-26-distributed-runner-spi/spec.md) — proposed distributed multi-mode Runner API/SPI and Direct A2A / StateMachine migration specification; documentation only
 - [2026-11-17-connector-runtime](2026-11-17-connector-runtime/spec.md) — Connector engine, store providers and A2A adapter implemented; not wired into the binary; see [validation](2026-11-17-connector-runtime/validation.md)
+- [2026-12-02-connector-peer-split](2026-12-02-connector-peer-split/spec.md) — role-neutral peer port, shared peer client and a Connector-owned peer HTTP adapter; names and crate locations only, no wire change
 
 - [2026-08-20-bot-task-modes](2026-08-20-bot-task-modes/)
 - [2026-09-09-group-context-api](2026-09-09-group-context-api/)
@@ -52,9 +55,12 @@ These entries are task-specific records. Inspect their individual status, eviden
 
 - [2026-11-11-edge-friend-cutover](2026-11-11-edge-friend-cutover/spec.md)
 - [2026-11-11-legacy-friend-cutover-fixes](2026-11-11-legacy-friend-cutover-fixes/spec.md)
+- [2026-12-07 BCS 旧 Friendship 链路退役](2026-12-07-retire-legacy-friendship/spec.md) 和[实施计划](2026-12-07-retire-legacy-friendship/plan.md) — 移除旧 V1 API、旧好友实现和存储，收敛到边权限；未实施。
 
 - [2026-11-12-bcs-large-file-split](2026-11-12-bcs-large-file-split/)（draft）：[spec](2026-11-12-bcs-large-file-split/spec.md)、[plan](2026-11-12-bcs-large-file-split/plan.md)。
 - [2026-11-13 AgentCard Fuse synchronization (proposed)](2026-11-13-agentcard-fuse-sync/spec.md)
 
 - [2026-11-19 Configured Agent/Group catalog labels](2026-11-19-configured-catalog-labels/README.md) — local implementation tested; public publication, native database and deployment acceptance remain gated.
 - [Gateway/Worker admission and output integration](2026-11-19-gateway-worker-admission/plan.md): A2A conversion and A03/A04/A05 implementation.
+- [2026-11-29 Worker-owned Dispatch pool](2026-11-29-worker-owned-dispatch-pool/spec.md) — Agent authorization no longer carries a pool; the Worker fixes each Dispatch's pool.
+- [2026-12-10 AgentCard 自动加入 BCS 自身 A2A 地址](2026-12-10-a2a-bcs-published-interface/spec.md) — 已实施（宿主侧验证待做）；按环境配置的 BCS 接口写入 `agent_card` 并同步 BCSFuse；启用依赖后续的客户端跳过自身地址。

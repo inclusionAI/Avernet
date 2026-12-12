@@ -78,7 +78,7 @@ class SessionFileTransferProxyUnavailableError(SessionFileSharingError):
     """
 
     error_code = "SESSION_FILE_TRANSFER_PROXY_UNAVAILABLE"
-    http_status = 503
+    http_status = 502
 
     def __init__(self, reason: str = ""):
         self.reason = reason

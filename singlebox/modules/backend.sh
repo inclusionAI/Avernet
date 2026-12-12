@@ -3,6 +3,8 @@
 [[ -n "${_BACKEND_SH_LOADED:-}" ]] && return 0
 _BACKEND_SH_LOADED=1
 
+source "$(dirname "${BASH_SOURCE[0]}")/principal_env.sh" || return $?
+
 # 服务专属常量
 BACKEND_LOG="${LOG_DIR}/backend.log"
 BACKEND_LOCAL_HOST="${BACKEND_LOCAL_HOST:-agentclaw-local.localhost}"
@@ -66,6 +68,7 @@ PYCONFIG
 }
 
 backend_start() {
+    singlebox_resolve_local_principal_env || return $?
     mkdir -p "${LOG_DIR}"
 
     stop_port_processes_if_owned 8888 "${PROJECT_ROOT}" "existing backend"

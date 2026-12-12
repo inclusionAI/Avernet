@@ -35,16 +35,22 @@ async function compatibleColumns(db: IDatabase): Promise<Set<string>> {
   const columns = await db.query<{
     column_name: string; data_type: string; max_length: number | string | null;
     is_nullable: string; column_default: string | null; extra: string; generation_expression: string | null;
+    server_version: string;
   }>(`SELECT COLUMN_NAME AS column_name, DATA_TYPE AS data_type, CHARACTER_MAXIMUM_LENGTH AS max_length,
     IS_NULLABLE AS is_nullable, COLUMN_DEFAULT AS column_default, EXTRA AS extra,
-    GENERATION_EXPRESSION AS generation_expression FROM information_schema.COLUMNS
+    GENERATION_EXPRESSION AS generation_expression, VERSION() AS server_version FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'flow_runs'
       AND COLUMN_NAME IN ('parent_flow_id', 'root_flow_id')`);
   for (const name of lineageColumns) {
     const column = columns.find(c => c.column_name.toLowerCase() === name);
     if (!column) continue;
+    // MariaDB distinguishes SQL NULL (unquoted text NULL) from a string
+    // literal (quoted in COLUMN_DEFAULT). MySQL can return bare NULL for the
+    // string literal, so only apply the text rule when the server is MariaDB.
+    const nullDefault = column.column_default == null
+      || (column.column_default === 'NULL' && /mariadb/i.test(column.server_version));
     if (column.data_type.toLowerCase() !== 'varchar' || !Number.isFinite(Number(column.max_length))
-      || Number(column.max_length) < 255 || column.is_nullable !== 'YES' || column.column_default != null
+      || Number(column.max_length) < 255 || column.is_nullable !== 'YES' || !nullDefault
       || /\b(?:VIRTUAL|STORED)\s+GENERATED\b/i.test(column.extra ?? '') || column.generation_expression?.trim())
       throw incompatible(name);
     present.add(name);

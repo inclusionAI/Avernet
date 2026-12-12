@@ -24,6 +24,7 @@ ClaimPublicInviteCodeEnvelope:
       type: string
     data:
       $ref: '#/ClaimPublicInviteCodeResult'
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 

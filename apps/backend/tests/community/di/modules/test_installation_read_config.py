@@ -1,5 +1,6 @@
 """Installation migration mode is DB-owned and environment-isolated."""
 
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -7,6 +8,8 @@ from injector import Injector, InstanceProvider
 
 from agentclaw.community.api.common_config_service import CommonConfigServiceProtocol
 from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.protocols.config import CommonConfigRepositoryProtocol
+from agentclaw.community.core.skill_center.default_skill_allowlist import PARAM_CODE as ALLOWLIST_PARAM_CODE
 from agentclaw.community.core.repository.protocols.capability_desired_state import (
     CapabilityDesiredStateRepositoryProtocol,
 )
@@ -33,7 +36,8 @@ def _injector(*, common_config: Mock) -> Injector:
     injector = Injector([InstallationReadConfigModule()])
     repository = Mock()
     for protocol, value in [
-        (CommonConfigServiceProtocol, common_config),
+        (CommonConfigServiceProtocol, Mock()),
+        (CommonConfigRepositoryProtocol, common_config),
         (CapabilityDesiredStateRepositoryProtocol, repository),
         (BotRepository, Mock()),
         (SkillsPoolSkillRepositoryProtocol, Mock()),
@@ -56,7 +60,11 @@ def _injector(*, common_config: Mock) -> Injector:
 def test_environment_scoped_common_config_drives_reader(monkeypatch, environment, expected):
     monkeypatch.setenv("SERVER_ENV", environment)
     common_config = Mock()
-    common_config.get_value.return_value = expected
+    common_config.get_by_biz_params.return_value = {
+        INSTALLATION_READ_PARAM_CODE: SimpleNamespace(
+            enable="1", param_value="true" if expected else "false"
+        )
+    }
     injector = _injector(common_config=common_config)
     repository = injector.get(CapabilityDesiredStateRepositoryProtocol)
 
@@ -75,12 +83,10 @@ def test_environment_scoped_common_config_drives_reader(monkeypatch, environment
 
     assert repository.sync_default_installations.called is expected
     assert repository.flush_installations.called is not expected
-    common_config.get_value.assert_called_with(
+    common_config.get_by_biz_params.assert_called_once_with(
         business_code=INSTALLATION_READ_BUSINESS_CODE,
-        param_code=INSTALLATION_READ_PARAM_CODE,
+        param_codes=(INSTALLATION_READ_PARAM_CODE, ALLOWLIST_PARAM_CODE),
         env={"prepub": "pre", "gray": "prod"}.get(environment, environment),
-        default=False,
-        only_enabled=True,
     )
 
 

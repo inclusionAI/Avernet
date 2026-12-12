@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from agentclaw.community.core.repository.capability_desired_state_types import DesiredStateMutation
+from agentclaw.community.core.ports.activation_port import DirectSkillRemoval
 from agentclaw.community.core.ports.mcp_config import McpConfigWriteIntent
 
 from injector import inject
@@ -246,6 +247,48 @@ class DirectActivationService(DirectActivationServiceProtocol):
                 ) from None
             raise
         return {**skill, **result}
+
+    async def remove_apply_skills_batch(
+        self, *, skill_ids: frozenset[int], bot_id: str, owner_id: str,
+        actor_id: str, apply_id: str | None,
+    ) -> dict[int, DirectSkillRemoval]:
+        bot = self._bot(bot_id=bot_id, owner_id=owner_id, actor_id=actor_id)
+        entity_id = stable_resource_owner_id(bot)
+        skills = self._skill_query.resolve_skills_for_removal(
+            skill_ids=skill_ids, bot_id=bot_id, bot=bot, actor_id=actor_id,
+        )
+        removed = self._flow.remove_deferred_skills(
+            bot_id=bot_id, entity_id=entity_id,
+            mutation=lambda: self._repository.remove_apply_skills_batch(
+                bot_id=bot_id, owner_id=entity_id, skills=skills,
+                engine_type=bot_engine_type(bot), default_engine_types=bot_default_engine_types(bot),
+            ),
+        )
+        for skill_id, result in removed.items():
+            if result.changed:
+                self._log_manifest_source_transitions(
+                    apply_id=apply_id, bot_id=bot_id, capability_type="skill",
+                    identity=str(skill_id),
+                    transitions=(("direct", "none"),),
+                )
+        try:
+            self._audit_log_repo.insert_batch([
+                self._audit_data(
+                    bot_id=bot_id, owner_id=str(bot["owner_id"]), actor_id=actor_id,
+                    action="skill_manifest_remove",
+                )
+                for result in removed.values() if not result.refused
+            ])
+        except Exception:
+            if any(result.changed for result in removed.values()):
+                raise ApplyDesiredStateCommittedError(
+                    "Manifest desired state committed before follow-up failure"
+                ) from None
+            raise
+        return {
+            skill_id: removed.get(skill_id, DirectSkillRemoval(refused=True))
+            for skill_id in skill_ids
+        }
 
     async def _set_skill_active(
         self, *, skill_id: str, bot_id: str, owner_id: str, actor_id: str,
@@ -611,10 +654,11 @@ class DirectActivationService(DirectActivationServiceProtocol):
     @staticmethod
     def _log_manifest_source_transitions(
         *, apply_id: str | None, bot_id: str, capability_type: str,
-        identity: str, mutation: Any,
+        identity: str, mutation: DesiredStateMutation | None = None,
+        transitions: tuple[tuple[str, str], ...] = (),
     ) -> None:
         """Emit only persistence-source facts; logging can never fail Apply."""
-        for from_source, to_source in getattr(mutation, "source_transitions", ()):
+        for from_source, to_source in mutation.source_transitions if mutation is not None else transitions:
             try:
                 logger.info(
                     "[manifest_apply] source_transition apply_id=%s bot_id=%s "
@@ -663,11 +707,15 @@ class DirectActivationService(DirectActivationServiceProtocol):
     def _audit(
         self, *, bot_id: str, owner_id: str, actor_id: str, action: str
     ) -> None:
-        self._audit_log_repo.insert(
-            {
-                "bot_id": bot_id,
-                "owner_id": owner_id,
-                "operator_id": actor_id,
-                "detail": f'{{"action":"{action}"}}',
-            }
-        )
+        self._audit_log_repo.insert(self._audit_data(
+            bot_id=bot_id, owner_id=owner_id, actor_id=actor_id, action=action,
+        ))
+
+    @staticmethod
+    def _audit_data(*, bot_id: str, owner_id: str, actor_id: str, action: str) -> dict:
+        return {
+            "bot_id": bot_id,
+            "owner_id": owner_id,
+            "operator_id": actor_id,
+            "detail": f'{{"action":"{action}"}}',
+        }

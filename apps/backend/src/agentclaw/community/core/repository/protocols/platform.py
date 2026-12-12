@@ -13,6 +13,8 @@ from abc import abstractmethod
 from typing import Any, List, Optional, Protocol, Sequence, TYPE_CHECKING, runtime_checkable
 
 if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
     from agentclaw.community.core.quality.models import QualityTaskRecord
     from agentclaw.community.core.session_resources.types import SessionResourceRecord
     from agentclaw.community.core.task_queue.types import (
@@ -28,6 +30,18 @@ class TaskQueueRepositoryProtocol(Protocol):
     """Durable store for queued tasks with DB-level single-claimer semantics."""
 
     # ── enqueue ─────────────────────────────────────────────────────────
+    @abstractmethod
+    def signal_in_transaction(
+        self, *, session: Session, task_type: str, payload: dict, deadline_seconds: int,
+        env: str, app: str, idempotency_key: str, trace_id: str | None,
+        trace_carrier: dict | None,
+    ) -> None:
+        """Persist a keyed wake with its work under the caller's serialization fence."""
+        ...
+
+    @abstractmethod
+    def complete_if_current(self, *, task_id: int, worker_id: str, payload: dict) -> bool: ...
+
     @abstractmethod
     def enqueue(
         self,
@@ -215,11 +229,15 @@ class TaskQueueRepositoryProtocol(Protocol):
         worker_id: str,
         delay_seconds: float,
         error: Optional[str] = None,
+        business_ext: dict | None = None,
     ) -> bool:
         """Return a held task to ``PENDING`` with ``run_at = now() +
         delay_seconds``, clearing the claim. Records ``error`` in
         ``last_error`` when given (the Retry path; the Reschedule path passes
-        ``None``).
+        ``None``). ``business_ext=None`` preserves progress; a mapping replaces
+        it in the same guarded update, including ``{}`` to clear it. Failed
+        ownership or deadline retirement must not advance progress. The original
+        enqueue payload is never changed by rescheduling.
 
         If ``now() + delay_seconds >= deadline_at`` the task is marked
         ``TIMED_OUT`` instead of rescheduled (the deadline check is DB-side, so

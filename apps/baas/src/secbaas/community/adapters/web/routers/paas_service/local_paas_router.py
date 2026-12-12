@@ -148,7 +148,7 @@ async def get_machine_res_dirs(
             - 403: PERMISSION_DENIED (read access denied)
             - 404: MACHINE_NOT_FOUND or PATH_NOT_FOUND
             - 500: QUERY_FAILED or INVALID_RESPONSE
-            - 503: MACHINE_OFFLINE (with diagnostic context)
+            - 502: MACHINE_OFFLINE (with diagnostic context)
     """
     logger.info("Getting machine resource directories: %s, dir=%s", machine_id, dir)
 

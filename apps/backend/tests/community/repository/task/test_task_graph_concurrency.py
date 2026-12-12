@@ -85,6 +85,26 @@ def test_recovery_lease_cas_one_winner(db):
     assert repo.acquire_lease(task_id, instance_id="pod-B", lease_seconds=60) is True
 
 
+def test_harness_lease_survives_graph_writer_update(db):
+    """Graph saves must not take over the Harness patrol lease."""
+    task_id = "T-HARNESS-LEASE"
+    _seed_info(db, task_id, status=Status.RUNNING)
+    repo = TaskGraphRepository(db)
+
+    assert repo.acquire_lease(task_id, instance_id="harness-1", lease_seconds=60) is True
+    repo.save_graph(
+        _minimal_graph(task_id), expected_version=0,
+        runtime_status=Status.RUNNING, action_events=[],
+    )
+    assert repo.heartbeat(task_id, instance_id="harness-1", lease_seconds=60) is True
+
+    from agentclaw.community.core.task.repository.models import TaskInfoModel
+    with db.orm_session() as session:
+        row = session.query(TaskInfoModel).filter_by(task_id=task_id).one()
+        assert row.harness_owner == "harness-1"
+        assert row.lease_owner != "harness-1"
+
+
 def test_list_recoverable_skips_terminal_and_leased(db):
     task_id = "T-RECOV-SCAN"
     _seed_info(db, task_id, status=Status.RUNNING)

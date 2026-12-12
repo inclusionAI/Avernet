@@ -75,6 +75,7 @@ SessionFileEnvelope:
       type: string
     data:
       $ref: "#/SessionFile"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -100,6 +101,7 @@ SessionFilePageEnvelope:
           type: integer
           format: int64
           minimum: 0
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -133,6 +135,7 @@ PrepareSessionFileEnvelope:
           items:
             type: object
             additionalProperties: true
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -154,6 +157,7 @@ UploadSessionFileEnvelope:
           type: string
         status:
           $ref: "#/SessionFileStatus"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -173,6 +177,7 @@ DeleteSessionFileEnvelope:
       properties:
         deleted:
           type: boolean
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 
@@ -200,6 +205,7 @@ ShareSessionFileEnvelope:
           type: integer
           format: int64
           minimum: 0
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 

@@ -65,7 +65,7 @@ async fn writes_notify_once_and_failures_never_notify() {
     core.commit_card(next.clone(), old.revision).await.unwrap();
     assert_eq!(changes.take(), vec![id.clone()]);
     assert!(core.commit_card(next.clone(), old.revision).await.is_err());
-    assert!(core.commit_card_with_visibility(next, old.revision, Some(A2aRegistrationVisibility::Private)).await.is_err());
+    assert!(core.commit_card_with_metadata(next, old.revision, Some(A2aRegistrationVisibility::Private)).await.is_err());
     assert!(changes.take().is_empty());
     chain.db.arm("UPDATE bcs_bots");
     assert!(service.update_agent_by_id("test-admin", &id, A2aCardSource::Inline(validated().raw)).await.is_err());

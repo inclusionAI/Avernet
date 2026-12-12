@@ -1,4 +1,5 @@
 import { ApprovalDetails } from './ApprovalDetails'
+import type { ApprovalNotificationFields } from '../api/approval-notification'
 import { useState, useEffect, useCallback } from 'react'
 import { approvalDisplay, type ApprovalDisplay } from '../../shared/approval-display'
 import { formatDuration } from '../utils/time'
@@ -49,7 +50,7 @@ type FieldSelection = {
   value?: string
 }
 
-type ApprovalData = {
+type ApprovalData = ApprovalNotificationFields & {
   id: number
   flowId: string
   nodeId: string

@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "name": "八人滑雪旅行住宿协商团队",
+  "entry_member": "petra",
+  "port_start": 37001,
+  "port_step": 10,
+  "scopes": "production",
+  "bots": [
+    {
+      "source": "jonas",
+      "profile": "jonas",
+      "name": "Jonas的助理",
+      "summary": "代表 Jonas 处理旅行委托、住宿及预订。",
+      "domains": "personal-assistant",
+      "skills": "travel,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "ruben",
+      "profile": "ruben",
+      "name": "Ruben的助理",
+      "summary": "代表 Ruben 处理旅行委托、住宿及预订。",
+      "domains": "personal-assistant",
+      "skills": "travel,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "hana",
+      "profile": "hana",
+      "name": "Hana的助理",
+      "summary": "代表 Hana 处理旅行委托、住宿及预订。",
+      "domains": "personal-assistant",
+      "skills": "travel,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "dora",
+      "profile": "dora",
+      "name": "Dora的助理",
+      "summary": "代表 Dora 处理旅行委托、住宿及预订。",
+      "domains": "personal-assistant",
+      "skills": "travel,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "sofie",
+      "profile": "sofie",
+      "name": "Sofie的助理",
+      "summary": "代表 Sofie 处理旅行委托、住宿及预订。",
+      "domains": "personal-assistant",
+      "skills": "travel,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "petra",
+      "profile": "petra",
+      "name": "Petra的助理",
+      "summary": "代表 Petra 处理旅行委托、住宿及预订。",
+      "domains": "personal-assistant",
+      "skills": "travel,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "milan",
+      "profile": "milan",
+      "name": "Milan的助理",
+      "summary": "代表 Milan 处理旅行委托、住宿及预订。",
+      "domains": "personal-assistant",
+      "skills": "travel,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "teo",
+      "profile": "teo",
+      "name": "Teo的助理",
+      "summary": "代表 Teo 处理旅行委托、住宿及预订。",
+      "domains": "personal-assistant",
+      "skills": "travel,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}

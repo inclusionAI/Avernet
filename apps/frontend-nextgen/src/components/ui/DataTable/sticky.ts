@@ -9,13 +9,14 @@ export function stickyPositionClass(sticky: StickySide): string {
 }
 
 /**
- * 滚动遮挡阴影层：贴容器边缘一侧画黑色轻渐变，表达「该列浮于内容之上、
- * 边缘外仍有被遮列内容」。显隐由滚动容器写入的 CSS 变量驱动（滚到尽头即消失）。
+ * 滚动遮挡阴影层：铺在固定列「外侧」被滚动内容之上（负向偏移越出本格），
+ * 最深处对齐列边缘、向外渐隐——投影方向朝列外侧，与被遮内容真实遮挡一致。
+ * 显隐由滚动容器写入的 CSS 变量驱动（滚到尽头即消失）。
  * 注意：Tailwind 类必须为完整字面量，禁止模板变量拼接类名。
  */
 export function stickyShadowClass(sticky: StickySide): string {
-  const edge = sticky === 'left' ? 'right-0' : 'left-0';
-  const direction = sticky === 'left' ? 'bg-gradient-to-l' : 'bg-gradient-to-r';
+  const edge = sticky === 'left' ? '-right-2.5' : '-left-2.5';
+  const direction = sticky === 'left' ? 'bg-gradient-to-r' : 'bg-gradient-to-l';
   const opacity =
     sticky === 'left' ? 'opacity-[var(--sticky-left-shadow,0)]' : 'opacity-[var(--sticky-right-shadow,0)]';
   return [

@@ -20,7 +20,6 @@ fn provider(s: Arc<Recorder>) -> StoreInboxProducer {
         Arc::new(bcs_dist_projection::OutputProjectionService),
         s.clone(),
         s.clone(),
-        s.clone(),
         s,
         layout(),
         Arc::new(FixedClock(100)),
@@ -150,6 +149,59 @@ async fn duplicate_physical_records_advance_coverage_without_business_inputs() {
         first.sessions[0].read_through
     );
 }
+
+#[tokio::test]
+async fn retry_without_the_original_id_delivers_once_at_the_later_position() {
+    let store = Arc::new(Recorder::default());
+    let p = provider(store.clone());
+    let r = request("racing-retry");
+    let key = layout().admission(&r.scope, &r.input.input_id).unwrap();
+    let inbox = layout().inbox(&r.input.sid).unwrap();
+    // First physical append landed; its caller hasn't received the position yet.
+    let pause = store.pause_after("stream.append", &inbox, 1);
+    let first = tokio::spawn({
+        let p = p.clone();
+        let r = r.clone();
+        async move { p.admit(r).await }
+    });
+    pause.reached().await;
+    let before = store.model.read_document(&key).await.unwrap().unwrap().value;
+    assert_eq!(before["append_attempts"], 1);
+    assert!(before["position"].is_null());
+    assert!(before.get("append_candidate").is_none());
+    let later = request("later");
+    assert!(matches!(p.admit(later.clone()).await.unwrap(), AdmitOutcome::Accepted(_)));
+    store.clear();
+    let retry = provider(store.clone());
+    let AdmitOutcome::Duplicate(receipt) = retry.admit(r.clone()).await.unwrap() else {
+        panic!("retry did not finish the original admission");
+    };
+    let calls = store.calls();
+    let append_call = format!("stream.append {inbox}");
+    assert!(calls.contains(&append_call));
+    let selected = store.model.read_document(&key).await.unwrap().unwrap().value;
+    assert_eq!(selected["append_attempts"], 2);
+    assert!(selected["position"].is_object());
+    pause.resume();
+    assert_eq!(first.await.unwrap().unwrap(), AdmitOutcome::Accepted(receipt));
+    let final_doc = store.model.read_document(&key).await.unwrap().unwrap().value;
+    assert_eq!(final_doc["position"], selected["position"]);
+    let rows = store.model.range(&inbox, Bound::Unbounded, Bound::Unbounded,
+        NonZeroU32::new(3).unwrap(), false).await.unwrap().entries;
+    let ids: Vec<_> = rows.iter().map(|row| row.fields["input_id"].as_slice()).collect();
+    assert_eq!(ids, [r.input.input_id.0.as_bytes(), later.input.input_id.0.as_bytes(), r.input.input_id.0.as_bytes()]);
+    assert!(rows.windows(2).all(|pair| pair[0].id < pair[1].id));
+
+    let mut feed = p.open(ShardId(42)).await.unwrap();
+    feed.watch(r.input.sid, None).await.unwrap();
+    let batch = feed.next(limits(), Duration::ZERO).await.unwrap();
+    assert!(batch.failures.is_empty());
+    assert_eq!(batch.sessions.len(), 1);
+    let entries = &batch.sessions[0].entries;
+    let delivered: Vec<_> = entries.iter().map(|input| &input.input_id).collect();
+    assert_eq!(delivered, [&later.input.input_id, &r.input.input_id]);
+}
+
 async fn persist_commit(store: &Recorder, consumed: Option<InboxPos>) -> CommitReceipt {
     let owner = ShardOwner {
         instance: Instance {
@@ -167,6 +219,8 @@ async fn persist_commit(store: &Recorder, consumed: Option<InboxPos>) -> CommitR
             commit_seq: CommitSeq(1),
             consumed: consumed.clone(),
             tasks: Default::default(),
+            downstream_generation: 0,
+            pending_cancel_did: None,
             runner_state: None,
             dispatch_seq: Default::default(),
             deadlines: vec![],
@@ -318,7 +372,6 @@ async fn reader_and_watch_capacity_is_shared_across_open_feeds() {
         Arc::new(bcs_dist_projection::OutputProjectionService),
         store.clone(),
         store.clone(),
-        store.clone(),
         store,
         layout(),
         Arc::new(FixedClock(100)),
@@ -334,4 +387,25 @@ async fn reader_and_watch_capacity_is_shared_across_open_feeds() {
     b.watch(Sid("s0042.other".into()), None).await.unwrap();
     drop(a);
     assert!(p.open(ShardId(42)).await.is_ok());
+}
+
+#[tokio::test]
+async fn shard_wakes_target_one_inbox_and_do_not_consume_sibling_input() {
+    let p = provider(Arc::new(Recorder::default()));
+    p.admit(request("wake-a")).await.unwrap();
+    let second = another(request("wake-b"));
+    let b = second.input.sid.clone();
+    p.admit(second).await.unwrap();
+    let page = p.read_wakes(ShardId(42), None, Duration::ZERO).await.unwrap();
+    assert_eq!(page.sids, vec![Sid(SID.into()), b.clone()]);
+    let empty = p.read_wakes(ShardId(42), page.through, Duration::ZERO).await.unwrap();
+    assert!(empty.sids.is_empty());
+    assert_eq!(empty.through, page.through);
+    let mut feed = p.open(ShardId(42)).await.unwrap();
+    feed.watch(Sid(SID.into()), None).await.unwrap();
+    feed.watch(b.clone(), None).await.unwrap();
+    let batch = feed.next_for(&b, limits()).await.unwrap();
+    assert_eq!(batch.sessions.len(), 1);
+    assert_eq!(batch.sessions[0].sid, b);
+    assert_eq!(feed.next_for(&Sid(SID.into()), limits()).await.unwrap().sessions[0].entries[0].input_id.0, "wake-a");
 }

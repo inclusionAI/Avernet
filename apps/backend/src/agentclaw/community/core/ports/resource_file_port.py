@@ -159,3 +159,13 @@ class ListingFailed(RuntimeError):
 
 
 __all__ = ["ListingFailed", "ResourceFilePort", "WorkspaceEntry"]
+
+
+@runtime_checkable
+class WorkspaceClearPort(Protocol):
+    """Reuse a resolved workspace for one fresh listing and its deletions."""
+
+    @abstractmethod
+    async def for_workspace_clear(
+        self, *, entity_type: str = "staff", entity_id: str, bot_id: str, engine_type: str,
+    ) -> ResourceFilePort: ...

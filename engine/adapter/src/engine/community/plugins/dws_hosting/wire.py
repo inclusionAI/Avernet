@@ -194,6 +194,11 @@ def history(
             unsupported += 1
             continue
         sender = identifier(sender)
+        text = row.get("text")
+        if not isinstance(text, str) or not text.strip():
+            # The ID and sender activity still count, but there is no replyable body.
+            unsupported += 1
+            continue
         try:
             messages.append(
                 DirectMessage(
@@ -203,7 +208,7 @@ def history(
                     sender_name=row.get("sender")
                     if isinstance(row.get("sender"), str)
                     else "",
-                    text=row.get("text"),
+                    text=text,
                     created_at_ms=created,
                 )
             )

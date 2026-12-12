@@ -9,6 +9,7 @@ pub mod bot_events;
 pub mod bots;
 pub mod bot_agent_card;
 pub mod channel;
+pub mod chat_a2a_gray;
 pub mod collaboration_definitions;
 pub mod collaboration_drafts;
 pub mod collaboration_runs;
@@ -24,8 +25,9 @@ pub mod invite;
 pub mod manifest;
 pub mod me;
 pub mod messages;
-pub mod message_deliveries;
+mod message_delivery_caller;
 pub mod delivery_policy;
+pub mod a2a_card_bcs_interfaces;
 pub mod onboard;
 pub mod organizations;
 pub mod providers;
@@ -87,5 +89,4 @@ pub(crate) fn reject_judge_definition_when_unavailable(
     }
     Ok(())
 }
-pub mod friend_connections;
 pub mod task_handle;

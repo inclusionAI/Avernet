@@ -1,6 +1,16 @@
+import type { KeyObject } from 'node:crypto';
+import { matchesRetryEpoch, withLegacyRetryEpochWrite, withRetryEpochRead } from './flow-run-write-fence.js';
+import { withLegacyFlowWrite } from './legacy-retry-write-fence.js';
+import { writeRunMirror } from './flow-run-mirror.js';
+import { deleteRunWithRelatedData, type RunDeleteOptions, type RunDeleteOutcome } from './run-delete.js';
+import { resumeWithCheckpoint, resumeWithoutCheckpoint } from './flow-run-retry-checkpoint.js';
+import type { RecoveryRetryAdmission } from './run-recovery-retry-admission.js';
+import { writeRunStatus } from './flow-run-status.js';
 import { completeFlowRun } from './flow-run-completion.js';
 import { writeTimeoutFailure, type CompletionOutcome } from './flow-run-timeout-write.js';
 import { normalizeFlowRunLineage } from '../services/flow-run-lineage.js';
+import { captureRecoveryLaunchOrigin, recoveryLaunchOriginDigest, RunRecoveryError } from '../services/run-recovery-provenance.js';
+import { insertRunRecoveryLaunchEvidence, readRunRecoveryLaunchEvidence } from './run-recovery-launch-evidence.js';
 import { normalizeFlowRunMarkers } from '../services/flow-run-markers.js';
 import { OrdinaryRunRequestService } from '../services/ordinary-run-request.js';
 import { WorkflowSnapshotRepository } from '@avernet/clawweb-shared/server/services/workflow-snapshot';
@@ -23,6 +33,13 @@ function isMissingEvolutionAnalysisStatusColumn(message: string): boolean {
     || normalized.includes("no such column: evolution_analysis_status");
 }
 
+function isMissingLaunchOriginColumn(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { code, errno } = error as Error & { code?: string; errno?: number };
+  if (code === 'SQLITE_ERROR') return /\bhas no column named launch_origin_json$/i.test(error.message);
+  return (code === 'ER_BAD_FIELD_ERROR' || errno === 1054) && /Unknown column 'launch_origin_json' in 'field list'/i.test(error.message);
+}
+
 /** Internal selection for execution-record guards; state is never part of the callback DTO. */
 export type ExecutionRecordSnapshot = ExecutionRecordFlowRun & {
   state_json: string | null;
@@ -41,6 +58,7 @@ export type FlowRunRow = {
   env: string | null;
   tag: string | null;
   status: string;
+  retry_epoch?: number | null;
   triggered_by: string | null;
   params_json: string | null;
   input_json: string | null;
@@ -58,6 +76,10 @@ export type FlowRunRow = {
   origin_session_key: string | null;
   origin_session_id: string | null;
   origin_bot_id: string | null;
+  /** Strict recovery read only. Absent on pre-migration installations. */
+  launch_origin_json?: string | null;
+  /** Strict recovery read only. Present (possibly null) in no-column mode. */
+  recovery_launch_origin_digest?: string | null;
   user_id: string | null;
   plugin_version: string | null;
   engine: string | null;
@@ -104,7 +126,7 @@ export type FlowRunInsert = {
 
 export type FlowRunCompletion = {
   status: string;
-  /** Optional compatibility field for already deployed epoch-aware clients. */
+  /** Omission means legacy epoch zero; positive attempts must explicitly match. */
   retryEpoch?: number;
   resultJson?: string | null;
   inputJson?: string | null;
@@ -159,14 +181,20 @@ export type FindWorkflowTypesPageResult = {
   total: number;
 };
 
-class RetryCancelledError extends Error {}
 
+/** Caller must hold the parent lock and have checked legacy write admission in this transaction. */
 export class FlowRunRepository {
   readonly fanoutState: FanoutStateRepository;
   readonly ordinaryRequests: OrdinaryRunRequestService;
   readonly runLogs: RunLogRepository;
 
-  constructor(private db: IDatabase) {
+  constructor(private db: IDatabase, private readonly config?: {
+    captureLaunchOrigin: false;
+    /** Enable only on the trusted, signature-protected engine registration mount. */
+    recordLaunchOriginEvent?: true;
+    /** Opt into authenticated journal reads/writes with no legacy fallback. */
+    launchEvidenceKey?: KeyObject;
+  }) {
     this.fanoutState = new FanoutStateRepository(db);
     this.runLogs = new RunLogRepository(db);
     this.ordinaryRequests = new OrdinaryRunRequestService(db, async (tx, run) => {
@@ -215,6 +243,16 @@ export class FlowRunRepository {
     return rows[0] ?? null;
   }
 
+  /** Strict, small control snapshot. List rows intentionally do not expose retry_epoch. */
+  async findForAbort(flowId: string): Promise<{
+    workflow_id: string; status: string; completed_at: number | null; retry_epoch?: number | null;
+  } | null> {
+    type Run = { workflow_id: string; status: string; completed_at: number | null; retry_epoch?: number | null };
+    return withRetryEpochRead(this.db, async (db, epoch) => (await db.query<Run>(
+      `SELECT workflow_id, status, completed_at${epoch ? ', retry_epoch' : ''} FROM flow_runs WHERE flow_id = ?`,
+      [flowId]))[0] ?? null, async (_db, saved) => saved);
+  }
+
   /**
    * Find a flow run by flow_id, returning only lightweight columns (no TEXT blobs).
    * Prefer this method for status checks, UI listings, and metadata-only access.
@@ -253,21 +291,42 @@ export class FlowRunRepository {
    */
   async findFullByFlowId(flowId: string): Promise<FlowRunRow | null> {
     try {
-      const rows = await this.db.query<FlowRunRow>(
-        "SELECT * FROM flow_runs WHERE flow_id = ?",
-        [flowId],
-      );
-      if (!rows[0]) return null;
-      // SELECT * must retain legacy fields, but internal incarnation markers
-      // are never part of a flow-run response or a repository caller's data.
-      const { ordinary_run_marker: _ordinaryMarker, parent_run_marker: _parentMarker,
-        child_run_marker: _childMarker, ...run } = rows[0] as FlowRunRow & Record<string, unknown>;
-      return run as FlowRunRow;
+      const row = await this.readFullByFlowId(flowId);
+      if (!row) return null;
+      const { launch_origin_json: _launchOrigin, ...run } = row;
+      return run;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.findFullByFlowId failed: ${msg}`);
       return null;
     }
+  }
+
+  /** Keep storage failures distinct from missing runs. Chat delivery also reads launch evidence. */
+  async findFullByFlowIdStrict(flowId: string, { includeRecoveryLaunchEvidence = true, forBotRecovery = false } = {}): Promise<FlowRunRow | null> {
+    const run = await this.readFullByFlowId(flowId);
+    if (run && forBotRecovery && await this.isTrialRun(flowId)) throw new RunRecoveryError("not_eligible");
+    if (run && this.config?.captureLaunchOrigin === false) {
+      delete run.launch_origin_json;
+      if (includeRecoveryLaunchEvidence) {
+        run.recovery_launch_origin_digest = await readRunRecoveryLaunchEvidence(this.db, run, this.config.launchEvidenceKey,
+          { rejectInvalid: forBotRecovery });
+      }
+    }
+    return run;
+  }
+
+  private async readFullByFlowId(flowId: string): Promise<FlowRunRow | null> {
+    const rows = await this.db.query<FlowRunRow>(
+      "SELECT * FROM flow_runs WHERE flow_id = ?",
+      [flowId],
+    );
+    if (!rows[0]) return null;
+    // SELECT * must retain legacy fields, but internal incarnation markers
+    // are never part of a flow-run response or a repository caller's data.
+    const { ordinary_run_marker: _ordinaryMarker, parent_run_marker: _parentMarker,
+      child_run_marker: _childMarker, ...run } = rows[0] as FlowRunRow & Record<string, unknown>;
+    return run as FlowRunRow;
   }
 
   /** Callback fields plus same-snapshot internal state. Never reads credentials; failures propagate. */
@@ -416,17 +475,26 @@ export class FlowRunRepository {
 
   // ── Write methods (best-effort: catch errors, log, return false) ──
 
-  async insert(run: FlowRunInsert): Promise<boolean> {
+  async insert(run: FlowRunInsert, options?: { engineLaunch: true }): Promise<boolean> {
     try {
       const markers = normalizeFlowRunMarkers(run);
       const lineage = normalizeFlowRunLineage(run);
+      const columnMode = this.config?.captureLaunchOrigin !== false;
+      const recordEvent = !columnMode && this.config?.recordLaunchOriginEvent === true
+        && (!this.config.launchEvidenceKey || run.engine === 'openclaw');
+      // The OpenClaw mirror registers normal launches as pending before native
+      // promotion. Capture the routing tuple at the original insert, not on updates.
+      const initialLaunch = run.status === 'running' || (recordEvent && run.status === 'pending' && run.engine === 'openclaw');
+      const launchOrigin = (columnMode || recordEvent) && options?.engineLaunch && lineage.parent_flow_id === null && lineage.root_flow_id === null
+        && initialLaunch && (run.triggeredBy === 'workflow' || /^facade:[a-z0-9_][a-z0-9_-]*$/.test(run.triggeredBy ?? ''))
+        ? captureRecoveryLaunchOrigin(run) : null;
       // The run must not survive a failed snapshot read/write. Transaction-bound
       // repositories reuse their caller's transaction for purpose registration.
       return await this.db.transaction(async tx => {
         const now = tx.dialect.now();
-        await tx.exec(
-          `INSERT INTO flow_runs (flow_id, workflow_id, workflow_title, status, state_json, params_json, input_json, node_count, triggered_by, identity_key, current_phase, started_at, credentials_json, origin_session_key, origin_session_id, origin_bot_id, user_id, plugin_version, engine, workflow_version, workflow_deploy_number, env, tag, parent_flow_id, root_flow_id, gmt_create, gmt_modified)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        const insert = (origin: string | null) => tx.exec(
+          `INSERT INTO flow_runs (flow_id, workflow_id, workflow_title, status, state_json, params_json, input_json, node_count, triggered_by, identity_key, current_phase, started_at, credentials_json, origin_session_key, origin_session_id, origin_bot_id, user_id, plugin_version, engine, workflow_version, workflow_deploy_number, env, tag, parent_flow_id, root_flow_id, gmt_create, gmt_modified${origin === null ? '' : ', launch_origin_json'})
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${origin === null ? '' : ', ?'})`,
           [
             run.flowId,
             run.workflowId,
@@ -455,8 +523,27 @@ export class FlowRunRepository {
             lineage.root_flow_id,
             now,
             now,
+            ...(origin === null ? [] : [origin]),
           ],
         );
+        const columnOrigin = columnMode ? launchOrigin : null;
+        let inserted;
+        try { inserted = await insert(columnOrigin); }
+        catch (error) {
+          if (columnOrigin === null || !isMissingLaunchOriginColumn(error)) throw error;
+          // An unprovisioned managed DB must not interrupt ordinary launches.
+          // Do not manufacture evidence later from the changeable routing columns.
+          console.warn('[db] Run recovery launch origin unavailable: apply the flow_runs migration');
+          inserted = await insert(null);
+        }
+        if (!columnMode && launchOrigin !== null) {
+          const id = inserted.insertId;
+          if (inserted.affectedRows !== 1 || id === undefined || !Number.isSafeInteger(id) || id < 1) {
+            throw new Error('Run recovery registration identity was not confirmed');
+          }
+          await insertRunRecoveryLaunchEvidence(tx, { id, flow_id: run.flowId, workflow_id: run.workflowId },
+            recoveryLaunchOriginDigest(launchOrigin), this.config?.launchEvidenceKey);
+        }
         await new WorkflowSnapshotRepository(tx).associateRun(run.flowId);
         return true;
       });
@@ -471,11 +558,13 @@ export class FlowRunRepository {
     try {
       const now = this.db.dialect.now();
       // Completion owns the final counts; late node events must not change them.
-      const result = await this.db.exec(
-        `UPDATE flow_runs SET ${field} = ${field} + 1, gmt_modified = ? WHERE flow_id = ? AND completed_at IS NULL AND LOWER(TRIM(status)) NOT IN ('succeeded', 'failed', 'cancelled', 'canceled')`,
-        [now, flowId],
-      );
-      return result.affectedRows > 0;
+      return await withLegacyFlowWrite(this.db, flowId, false, async tx => {
+        const result = await tx.exec(
+          `UPDATE flow_runs SET ${field} = ${field} + 1, gmt_modified = ? WHERE flow_id = ? AND completed_at IS NULL AND LOWER(TRIM(status)) NOT IN ('succeeded', 'failed', 'cancelled', 'canceled', 'completed')`,
+          [now, flowId],
+        );
+        return result.affectedRows > 0;
+      });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.incrementNodeCount failed: ${msg}`);
@@ -483,89 +572,61 @@ export class FlowRunRepository {
     }
   }
 
-  /** Compatibility API: accepted duplicate timeouts remain successful boolean writes. */
+  /** Compatibility API: accepted identical settlements remain successful boolean writes. */
   async updateCompletion(flowId: string, completion: FlowRunCompletion): Promise<boolean> {
     return await this.updateCompletionOutcome(flowId, completion) !== 'rejected';
   }
 
-  /** Routes distinguish an actual transition from an idempotent timeout acknowledgement. */
+  /** Routes distinguish an actual transition from an idempotent settlement acknowledgement. */
   updateCompletionOutcome(flowId: string, completion: FlowRunCompletion): Promise<CompletionOutcome> {
     return completeFlowRun(this.db, flowId, completion);
   }
 
-  /** The dedicated watchdog path always requires saved policy and elapsed evidence. */
+  /** The engine decides timeout; only the first unsettled snapshot can be claimed. */
   async markFailedIfRunning(flowId: string, fields: {
     reason: string;
-    currentPhase: string;
+    currentPhase?: string | null;
     totalDurationMs?: number | null;
     completedAt: number;
     retryEpoch?: number;
   }): Promise<boolean> {
-    return await writeTimeoutFailure(this.db, flowId, { ...fields, resultJson: fields.reason }, completedAt => ({
-      sets: ["status = 'failed'", 'result_json = ?', 'current_phase = ?', 'total_duration_ms = ?', 'completed_at = ?'],
-      values: [fields.reason, fields.currentPhase, fields.totalDurationMs ?? null, completedAt],
-    })) === 'updated';
+    return await writeTimeoutFailure(this.db, flowId, { ...fields, resultJson: fields.reason }, completedAt => {
+      const sets = ["status = 'failed'", 'result_json = ?', 'total_duration_ms = ?', 'completed_at = ?'];
+      const values: unknown[] = [fields.reason, fields.totalDurationMs ?? null, completedAt];
+      if (fields.currentPhase !== undefined) { sets.push('current_phase = ?'); values.push(fields.currentPhase); }
+      return { sets, values };
+    }) === 'updated';
   }
 
   async updateStatus(flowId: string, status: string, retryEpoch?: number): Promise<boolean> {
-    // Old watchdogs call TaskFlow.fail -> adapter.updateStatus before completion.
-    // With no failure evidence this path cannot safely distinguish that write.
-    if (typeof status !== 'string' || !status || status !== status.trim().toLowerCase() || status === 'failed') return false;
-    const now = this.db.dialect.now();
-    if (retryEpoch === undefined) {
-      if (status === 'running') {
-        try {
-          // Reopening through the original API retires the preceding explicit
-          // epoch. Do this in the same write, before assigning the new status.
-          const result = await this.db.exec(
-            `UPDATE flow_runs SET retry_epoch = CASE WHEN status <> 'running' AND retry_epoch > 0 THEN 0 ELSE retry_epoch END,
-             status = ?, gmt_modified = ?, completed_at = NULL WHERE flow_id = ? AND status NOT IN ('cancelled', 'canceled')`,
-            [status, now, flowId],
-          );
-          return result.affectedRows > 0;
-        } catch (error) {
-          if (!/unknown column.*retry_epoch|no such column: retry_epoch\b/i.test(String(error))) throw error;
-          // Older schemas have no epoch to invalidate; keep their original API.
-        }
-      }
-      const result = await this.db.exec(
-        `UPDATE flow_runs SET status = ?, gmt_modified = ?${status === 'running' ? ', completed_at = NULL' : ''} WHERE flow_id = ? AND status NOT IN ('cancelled', 'canceled')`,
-        [status, now, flowId],
-      );
-      return result.affectedRows > 0;
-    }
-    const result = await this.db.exec(
-      // Compatibility with already deployed clients that explicitly send an epoch.
-      status === 'running'
-        ? `UPDATE flow_runs SET status = ?, gmt_modified = ? WHERE flow_id = ? AND status NOT IN ('cancelled', 'canceled') AND COALESCE(retry_epoch, 0) = ?
-           AND status IN ('failed', 'blocked', 'waiting', 'running')
-           AND (COALESCE(retry_epoch, 0) = 0 OR status <> 'failed' OR completed_at IS NULL)`
-        : `UPDATE flow_runs SET status = ?, gmt_modified = ? WHERE flow_id = ? AND status NOT IN ('cancelled', 'canceled') AND COALESCE(retry_epoch, 0) = ?
-           AND (COALESCE(retry_epoch, 0) = 0 OR (status NOT IN ('succeeded', 'cancelled', 'canceled')
-             AND (status <> 'failed' OR completed_at IS NULL)))`,
-      [status, now, flowId, retryEpoch],
-    );
-    return result.affectedRows > 0;
+    return writeRunStatus(this.db, flowId, status, retryEpoch);
   }
 
-  /** Abort a flow run: set status to "cancelled" (user-initiated abort) and record completed_at + result_json. */
-  async abort(flowId: string, reason?: string): Promise<boolean> {
-    try {
-      const now = this.db.dialect.now();
+  /** Abort only the selected active generation; omitted epoch is legacy zero. Errors propagate. */
+  async abort(flowId: string, reason?: string, retryEpoch?: number): Promise<boolean> {
+    type Parent = { status: string; completed_at: number | null; retry_epoch?: number | null };
+    return withLegacyRetryEpochWrite(this.db, flowId, false, async (db, epoch) => (await db.query<Parent>(
+      `SELECT status, completed_at${epoch ? ', retry_epoch' : ''} FROM flow_runs WHERE flow_id = ?`, [flowId]))[0], async (db, saved) => {
+      if (!saved || !['running', 'waiting', 'blocked', 'pending', 'queued', 'postActionsRunning'].includes(saved.status)
+        || saved.completed_at !== null || !matchesRetryEpoch(saved, retryEpoch)) return false;
+      const exact = (column: string) => db.dialect.driver === 'mysql2'
+        ? `BINARY ${column} = BINARY ?` : `${column} COLLATE BINARY = ?`;
       const completedAt = Math.floor(Date.now() / 1000);
       const resultJson = JSON.stringify({ aborted: true, reason: reason ?? "用户手动中止", abortedAt: completedAt });
-      const result = await this.db.exec(
-        "UPDATE flow_runs SET status = 'cancelled', completed_at = ?, result_json = ?, gmt_modified = ? WHERE flow_id = ?",
-        [completedAt, resultJson, now, flowId],
-      );
+      const params: unknown[] = [completedAt, resultJson, db.dialect.now(), flowId, saved.status];
+      const conditions = [exact('flow_id'), exact('status'), 'completed_at IS NULL'];
+      if (Object.hasOwn(saved, 'retry_epoch')) {
+        conditions.push(saved.retry_epoch === null ? 'retry_epoch IS NULL' : 'retry_epoch = ?');
+        if (saved.retry_epoch !== null) params.push(saved.retry_epoch);
+      }
+      const result = await db.exec(`UPDATE flow_runs SET status = 'cancelled', completed_at = ?, result_json = ?, gmt_modified = ?
+        WHERE ${conditions.join(' AND ')}`, params);
       return result.affectedRows > 0;
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[db] FlowRunRepository.abort failed: ${msg}`);
-      return false;
-    }
+    });
   }
 
+  // Offline evolution analysis can run after audited settlement. These fields
+  // and the row's modification timestamp are not part of execution settlement.
   async updateAnalysisStatus(flowId: string, status: string): Promise<boolean> {
     try {
       const now = this.db.dialect.now();
@@ -582,36 +643,23 @@ export class FlowRunRepository {
     }
   }
 
-  async updateCurrentPhase(flowId: string, currentPhase: string): Promise<boolean> {
-    try {
-      const now = this.db.dialect.now();
-      const result = await this.db.exec(
-        "UPDATE flow_runs SET current_phase = ?, gmt_modified = ? WHERE flow_id = ?",
-        [currentPhase, now, flowId],
-      );
-      return result.affectedRows > 0;
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[db] FlowRunRepository.updateCurrentPhase failed: ${msg}`);
-      return false;
-    }
+  async updateCurrentPhase(flowId: string, currentPhase: string, retryEpoch?: number): Promise<boolean> {
+    return writeRunMirror(this.db, flowId, 'current_phase', currentPhase, retryEpoch);
   }
 
-  async resetStartedAt(flowId: string, startedAt: number): Promise<boolean> {
-    const result = await this.db.exec(
-      "UPDATE flow_runs SET started_at = ?, completed_at = NULL WHERE flow_id = ?",
-      [startedAt, flowId],
-    );
-    return result.affectedRows > 0;
+  /** @deprecated Retry admission preserves started_at; legacy mutations always fail closed. */
+  async resetStartedAt(flowId: string, _startedAt: number): Promise<boolean> {
+    await this.findStatusByFlowId(flowId); // Preserve read errors; never touch run timestamps.
+    return false;
   }
 
   /**
    * Mirror the engine's TaskFlow stateJson (written at flow boundaries:
-   * start / waiting / terminal). Same gmt_modified policy as resetStartedAt:
-   * the DB maintains it (manual assignment was rejected on pre).
+   * start / waiting / terminal). Admission and any embedded sync use the
+   * captured execution epoch; terminal mirrors cannot rewrite saved settlement.
    */
-  async updateStateJson(flowId: string, stateJson: string): Promise<boolean> {
-    return this.fanoutState.updateMirror(flowId, stateJson);
+  async updateStateJson(flowId: string, stateJson: string, retryEpoch?: number): Promise<boolean> {
+    return writeRunMirror(this.db, flowId, 'state_json', stateJson, retryEpoch);
   }
 
   /** Read back the mirrored TaskFlow stateJson, or null when absent. */
@@ -629,62 +677,37 @@ export class FlowRunRepository {
     }
   }
 
-  /** Legacy retry: change child nodes and the run in one transaction. */
+  /**
+   * @deprecated No generation-bearing admission: never reset nodes or reopen a run.
+   * Kept as a read-only compatibility entry point so callers get an honest
+   * conflict/not_found. Use coordinated resumeForRetry with a captured epoch+1.
+   */
   async resetFailedForRetry(
     flowId: string,
-    resetFailedNodes: (tx: IDatabase) => Promise<number>,
-  ): Promise<{ status: 'updated'; resetCount: number } | { status: 'not_found' } | { status: 'conflict' }> {
-    try {
-      return await this.db.transaction(async tx => {
-        // Serialize against abort without touching an already cancelled run.
-        await tx.exec("UPDATE flow_runs SET flow_id = flow_id WHERE flow_id = ? AND status NOT IN ('cancelled', 'canceled')", [flowId]);
-        const rows = await tx.query<{ status: string }>("SELECT status FROM flow_runs WHERE flow_id = ?", [flowId]);
-        if (!rows.length) return { status: 'not_found' };
-        if (['cancelled', 'canceled'].includes(rows[0].status)) return { status: 'conflict' };
-        const resetCount = await resetFailedNodes(tx);
-        const now = tx.dialect.now();
-        const result = await tx.exec(
-          "UPDATE flow_runs SET failed_count = GREATEST(failed_count - ?, 0), status = 'running', completed_at = NULL, gmt_modified = ? WHERE flow_id = ? AND status NOT IN ('cancelled', 'canceled')",
-          [resetCount, now, flowId],
-        );
-        if (result.affectedRows !== 1) {
-          const current = await tx.query<{ status: string }>("SELECT status FROM flow_runs WHERE flow_id = ?", [flowId]);
-          // Throw through the transaction so the child-node reset rolls back.
-          if (current[0] && ['cancelled', 'canceled'].includes(current[0].status)) {
-            throw new RetryCancelledError(`Flow run ${flowId} is cancelled`);
-          }
-          throw new Error(`Failed to reset flow run ${flowId} for retry`);
-        }
-        return { status: 'updated', resetCount };
-      });
-    } catch (error) {
-      if (error instanceof RetryCancelledError) return { status: 'conflict' };
-      throw error;
-    }
+    _resetFailedNodes: (tx: IDatabase) => Promise<number>,
+  ): Promise<{ status: 'not_found' } | { status: 'conflict' }> {
+    const rows = await this.db.query('SELECT flow_id FROM flow_runs WHERE flow_id = ?', [flowId]);
+    return { status: rows.length ? 'conflict' : 'not_found' };
   }
 
   /** Resume a locally authorized manual retry without rewriting node history or started_at. */
-  async resumeForRetry(flowId: string, retryEpoch: number): Promise<'resumed' | 'not_found' | 'conflict'> {
-    const now = this.db.dialect.now();
-    const result = await this.db.exec(
-      `UPDATE flow_runs SET status = 'running', retry_epoch = ?, completed_at = NULL, gmt_modified = ?
-       WHERE flow_id = ? AND status NOT IN ('cancelled', 'canceled') AND COALESCE(retry_epoch, 0) = ?`,
-      [retryEpoch, now, flowId, retryEpoch - 1],
-    );
-    if (result.affectedRows > 0) return 'resumed';
-    const rows = await this.db.query<{ status: string; retry_epoch: number | null }>('SELECT status, retry_epoch FROM flow_runs WHERE flow_id = ?', [flowId]);
-    if (!rows.length) return 'not_found';
-    // A lost response may replay the same retry; an older or skipped epoch must not reopen it.
-    return rows[0].status === 'running' && rows[0].retry_epoch === retryEpoch ? 'resumed' : 'conflict';
+  async resumeForRetry(flowId: string, retryEpoch: number, stateJson?: string): Promise<'resumed' | 'not_found' | 'conflict'> {
+    if (!Number.isSafeInteger(retryEpoch) || retryEpoch < 1) throw new TypeError('retry_epoch must be a positive safe integer');
+    return stateJson === undefined ? resumeWithoutCheckpoint(this.db, flowId, retryEpoch)
+      : resumeWithCheckpoint(this.db, flowId, retryEpoch, stateJson);
+  }
+
+  async resumeRecoveryRetry(flowId: string, retryEpoch: number, stateJson: string, recovery: RecoveryRetryAdmission) {
+    if (!Number.isSafeInteger(retryEpoch) || retryEpoch < 1) throw new TypeError('retry_epoch must be a positive safe integer');
+    return resumeWithCheckpoint(this.db, flowId, retryEpoch, stateJson, recovery);
   }
 
   async deleteByFlowId(flowId: string): Promise<boolean> {
     try {
-      const result = await this.db.exec(
-        "DELETE FROM flow_runs WHERE flow_id = ?",
-        [flowId],
-      );
-      return result.affectedRows > 0;
+      return await withLegacyFlowWrite(this.db, flowId, false, async tx => {
+        const result = await tx.exec('DELETE FROM flow_runs WHERE flow_id = ?', [flowId]);
+        return result.affectedRows > 0;
+      });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.deleteByFlowId failed: ${msg}`);
@@ -692,14 +715,20 @@ export class FlowRunRepository {
     }
   }
 
+  deleteWithRelatedData(flowId: string, options: RunDeleteOptions): Promise<RunDeleteOutcome> {
+    return deleteRunWithRelatedData(this.db, flowId, options);
+  }
+
   async updateNodeCount(flowId: string, nodeCount: number): Promise<boolean> {
     try {
       const now = this.db.dialect.now();
-      const result = await this.db.exec(
-        "UPDATE flow_runs SET node_count = ?, gmt_modified = ? WHERE flow_id = ?",
-        [nodeCount, now, flowId],
-      );
-      return result.affectedRows > 0;
+      return await withLegacyFlowWrite(this.db, flowId, false, async tx => {
+        const result = await tx.exec(
+          "UPDATE flow_runs SET node_count = ?, gmt_modified = ? WHERE flow_id = ?",
+          [nodeCount, now, flowId],
+        );
+        return result.affectedRows > 0;
+      });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.updateNodeCount failed: ${msg}`);
@@ -707,21 +736,10 @@ export class FlowRunRepository {
     }
   }
 
-  /** Overwrite result_json with the last successful node's output. Best-effort. */
-  async updateResultJson(flowId: string, nodeId: string, result: Record<string, unknown>): Promise<boolean> {
-    try {
-      const now = this.db.dialect.now();
-      const resultJson = JSON.stringify({ nodeId, ...result });
-      const res = await this.db.exec(
-        "UPDATE flow_runs SET result_json = ?, gmt_modified = ? WHERE flow_id = ?",
-        [resultJson, now, flowId],
-      );
-      return res.affectedRows > 0;
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[db] FlowRunRepository.updateResultJson failed: ${msg}`);
-      return false;
-    }
+  /** @deprecated Only fenced completion owns the final result; never write node output here. */
+  async updateResultJson(flowId: string, _nodeId: string, _result: Record<string, unknown>): Promise<boolean> {
+    await this.findStatusByFlowId(flowId); // Read-only even for nonterminal epoch-zero rows.
+    return false;
   }
 
   /**
@@ -752,11 +770,13 @@ export class FlowRunRepository {
       if (sets.length === 0) return false;
       sets.push("gmt_modified = ?");
       const where = this.flowIdPredicate(flowId, expectedScope);
-      const result = await this.db.exec(
-        `UPDATE flow_runs SET ${sets.join(", ")} WHERE ${where.sql}`,
-        [...params, now, ...where.params],
-      );
-      return result.affectedRows > 0;
+      return await withLegacyFlowWrite(this.db, flowId, false, async tx => {
+        const result = await tx.exec(
+          `UPDATE flow_runs SET ${sets.join(", ")} WHERE ${where.sql}`,
+          [...params, now, ...where.params],
+        );
+        return result.affectedRows > 0;
+      });
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.updateSessionInfo failed: ${msg}`);

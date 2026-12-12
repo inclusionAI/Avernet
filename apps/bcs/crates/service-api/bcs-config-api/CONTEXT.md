@@ -94,7 +94,10 @@ modules with existing root type re-exports preserved.
 `api_auth.rs` declares the INDEPENDENT V1 API auth chain schema — kept
 deliberately separate from `auth.rs` (the frozen legacy `[auth]`
 contract). `ApiConfig` carries only `auth` today; an ABSENT `[api.auth]`
-subsection is valid (compatibility assembly), a PRESENT one must be
+subsection is a raw-input/offline representation only (a DB-only config
+can still be parsed and read by `bcs-admin`), NOT a startable V1
+deployment: bootstrap requires it and rejects an absent section before
+secret/database/port side effects. A PRESENT section must be
 complete: `chain` is required, ordered, unique, non-empty, and every
 name must pass `is_valid_api_source_name` (lowercase-start, then
 lowercase letters/digits/underscores). Reserved public fields

@@ -139,8 +139,7 @@ class HybridRetrievalService:
                     self._index.vector_search,
                     vector,
                     self._recall_limit,
-                    request.filters,
-
+                    request.index_filters,
                 )
                 stage["raw_count"] = len(hits)
                 return hits
@@ -154,8 +153,7 @@ class HybridRetrievalService:
                     self._index.keyword_search,
                     request.query,
                     self._recall_limit,
-                    request.filters,
-
+                    request.index_filters,
                 )
                 stage["raw_count"] = len(hits)
                 return hits

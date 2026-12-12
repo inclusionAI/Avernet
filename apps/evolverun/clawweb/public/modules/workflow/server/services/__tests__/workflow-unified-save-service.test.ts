@@ -1,7 +1,7 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { SqliteDatabase } from '@avernet/clawweb-shared/server/db/sqlite-database';
@@ -14,6 +14,7 @@ import { createLocalRemote, runGit } from './clawflows-git-client-fixture.js';
 
 const spec = { id: 'flow', title: 'before', nodes: [{ id: 'n', executor: { type: 'agent' } }] };
 const repoId = 'a'.repeat(64);
+let fixtureRoot: string, fixtureCommit: string;
 let root: string, bare: string, seed: string, current: string;
 let raw: Database.Database, db: SqliteDatabase, cas: EditorDraftCasService, perms: BotWorkflowPermissionRepository;
 // Saved now means the wf snapshot, including the pre-existing baseline on rejected writes.
@@ -28,8 +29,10 @@ async function request() {
     sourceVersion: 'current' as const, sourceCommit: current, expectedSavedHead: current, expectedDraftToken: (await cas.read('flow', 'editor')).draftToken,
     specJson: JSON.stringify({ ...spec, title: 'after', value: 3 }), changes: [] };
 }
-beforeEach(() => {
-  root = mkdtempSync(path.join(tmpdir(), 'unified-save-')); bare = createLocalRemote(root); seed = path.join(root, 'seed');
+beforeAll(() => {
+  fixtureRoot = mkdtempSync(path.join(tmpdir(), 'unified-save-template-'));
+  const bare = createLocalRemote(fixtureRoot);
+  const seed = path.join(fixtureRoot, 'seed');
   mkdirSync(path.join(seed, 'packs/pack/workflows'), { recursive: true });
   writeFileSync(path.join(seed, 'packs/pack/workflow.pack.yaml'), 'id: pack\nworkflows: [flow, other]\n');
   writeFileSync(path.join(seed, 'packs/pack/workflows/flow.yaml'), 'id: flow\nnodes: []\n');
@@ -40,8 +43,15 @@ beforeEach(() => {
   writeFileSync(path.join(seed, 'packs/pack/scripts/run.sh'), '#!/bin/sh\necho old\n');
   chmodSync(path.join(seed, 'packs/pack/scripts/run.sh'), 0o755);
   writeFileSync(path.join(seed, 'packs/pack/scripts/resource.txt'), 'unchanged resource\n');
-  runGit(seed, ['add', '.']); runGit(seed, ['commit', '-m', 'seed']); current = runGit(seed, ['rev-parse', 'HEAD']);
-  runGit(seed, ['push', bare, `${current}:refs/heads/wf/flow`]);
+  runGit(seed, ['add', '.']); runGit(seed, ['commit', '-m', 'seed']); fixtureCommit = runGit(seed, ['rev-parse', 'HEAD']);
+  runGit(seed, ['push', bare, `${fixtureCommit}:refs/heads/wf/flow`]);
+});
+afterAll(() => rmSync(fixtureRoot, { recursive: true, force: true }));
+beforeEach(() => {
+  // Each case can mutate real refs, objects and the index independently.
+  root = mkdtempSync(path.join(tmpdir(), 'unified-save-'));
+  cpSync(fixtureRoot, root, { recursive: true });
+  bare = path.join(root, 'remote.git'); seed = path.join(root, 'seed'); current = fixtureCommit;
   raw = new Database(':memory:');
   raw.exec(`CREATE TABLE workflow_specs (id INTEGER PRIMARY KEY, workflow_id TEXT UNIQUE, pack_id TEXT, spec_json TEXT, title TEXT, version INTEGER, owner_id TEXT, gmt_create INTEGER, gmt_modified INTEGER);
     CREATE TABLE bot_workflow_permissions (id INTEGER PRIMARY KEY, bot_id TEXT, bot_owner_id TEXT, workflow_id TEXT, can_view INTEGER, can_execute INTEGER, can_edit INTEGER, env TEXT, gmt_create INTEGER, gmt_modified INTEGER);
@@ -53,15 +63,7 @@ beforeEach(() => {
 afterEach(async () => { if (db) await db.close(); rmSync(root, { recursive: true, force: true }); });
 
 describe('unified save without a durable coordinator', () => {
-  it('confirms both stages and persists one projected document in SQLite and bare Git', async () => {
-    const req = await request(); const result = await service().save(req, 'editor');
-    expect(result.outcome).toBe('confirmed'); expect(result.evidence.db).toBe('confirmed'); expect(result.evidence.git).toBe('confirmed');
-    expect(saved()).toBe(result.evidence.commit);
-    const yaml = runGit(root, ['--git-dir', bare, 'show', `${saved()}:packs/pack/workflows/flow.yaml`]);
-    expect(JSON.parse(row().spec_json)).toEqual(JSON.parse(req.specJson));
-    expect(projectWorkflowSnapshotYaml('flow', yaml).specJson).toBe(row().spec_json);
-  });
-  it('writes DB before Git even with no script changes, preserving the rest of the tree', async () => {
+  it('confirms both writes in DB-first order and preserves the rest of the Git tree', async () => {
     const req = await request(); const events: string[] = [];
     const prepare: typeof withPreparedPackCandidateForUnifiedSave = (input, yaml, callback) =>
       withPreparedPackCandidateForUnifiedSave(input, yaml, (candidate, push) => callback(candidate, async () => {
@@ -72,7 +74,9 @@ describe('unified save without a durable coordinator', () => {
     const result = await service({ prepare, draft: { read: cas.read.bind(cas), save: async input => {
       const written = await cas.save(input); events.push('db'); return written;
     } } }).save(req, 'editor');
-    expect(result.outcome).toBe('confirmed'); expect(events).toEqual(['db', 'git']);
+    expect(result).toMatchObject({ outcome: 'confirmed', evidence: { db: 'confirmed', git: 'confirmed', commit: saved() } });
+    expect(events).toEqual(['db', 'git']);
+    expect(JSON.parse(row().spec_json)).toEqual(JSON.parse(req.specJson));
     const show = (file: string) => runGit(root, ['--git-dir', bare, 'show', `${saved()}:packs/pack/${file}`]);
     expect(projectWorkflowSnapshotYaml('flow', show('workflows/flow.yaml')).specJson).toBe(row().spec_json);
     expect(show('scripts/run.sh')).toContain('echo old');

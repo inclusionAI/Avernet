@@ -532,10 +532,18 @@ class TestRealHandlerDrain:
         # non-terminal for its whole 10s budget, so grace cannot cover it.
         # Grace 0.4 keeps the abort join (min(grace, 5s)) above the wait
         # loop's 0.25s lost-check chunk, so the unwind stays cooperative.
+        wait_started = asyncio.Event()
+
+        class ObservedWaitProvider(RepeatingLLMProvider):
+            async def complete(self, request):
+                response = await super().complete(request)
+                wait_started.set()
+                return response
+
         env = _build_env(
             real_db, [], FakeFactory(),
             config=_real_drain_config(grace=0.4),
-            llm=RepeatingLLMProvider(_wait_decision("ghost")),
+            llm=ObservedWaitProvider(_wait_decision("ghost")),
         )
         run = _mk_run()
         _spin_ref(env, run)
@@ -547,9 +555,12 @@ class TestRealHandlerDrain:
                 config=env.cfg, handler=env.handler, dispatch_repo=env.dispatch_repo,
             )
             await worker.startup()
-            await asyncio.sleep(0.08)   # the real slice is mid-loop
-            start = time.monotonic()
-            await worker.shutdown()
+            try:
+                # Do not charge dispatch startup to the drain budget.
+                await asyncio.wait_for(wait_started.wait(), timeout=30.0)
+            finally:
+                start = time.monotonic()
+                await worker.shutdown()
             return time.monotonic() - start
 
         elapsed = asyncio.run(main())

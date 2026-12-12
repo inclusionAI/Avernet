@@ -1,0 +1,112 @@
+import { createHash } from "node:crypto";
+import { containsSecret } from "@avernet/clawweb-shared/server/services/redaction";
+import type { AgentToolCall } from "../../../repositories/repair/agent-tool-call-repository.js";
+import type { RecoveryStoredTask } from "./task-contracts.js";
+import { originalRecoverySessionId } from "./session-identity.js";
+import { noRecoveryClassification } from "./validation.js";
+import { SessionRecoveryError } from "./errors.js";
+
+export const ASSESSMENT_REVIEW_PROTOCOL = "session-recovery-assessment/v1";
+type Check = { requirement: string; observation: string; status: "supported" | "contradicted" | "unknown"; evidenceToolCallIds: string[] };
+export type AssessmentReview = {
+  object: { messageId: string; traceId?: never; observationId?: never } | { traceId: string; observationId?: string; messageId?: never };
+  checks: Check[];
+  basis: "completion" | "non_intervention";
+  policy?: { condition: string; evidenceToolCallIds: string[] };
+};
+const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+function invalid(message: string): never { throw new SessionRecoveryError(422, "invalid_assessment_review", message); }
+function text(value: unknown, max = 1000): value is string { return typeof value === "string" && !!value.trim() && value.length <= max; }
+function fields(value: Record<string, unknown>, names: string[]): void {
+  if (Object.keys(value).some(key => !names.includes(key))) invalid("核查包含未声明字段");
+}
+function references(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= 20 && value.every(id => text(id, 64)) && new Set(value).size === value.length;
+}
+export function parseAssessmentReview(value: unknown): AssessmentReview {
+  const review = object(value), target = object(review.object);
+  fields(review, ["object", "checks", "basis", "policy"]); fields(target, ["messageId", "traceId", "observationId"]);
+  if (!(text(target.messageId, 255) && target.traceId === undefined && target.observationId === undefined
+    || text(target.traceId, 255) && target.messageId === undefined && (target.observationId === undefined || text(target.observationId, 255)))
+    || !Array.isArray(review.checks) || !review.checks.length || review.checks.length > 12
+    || !["completion", "non_intervention"].includes(String(review.basis)) || JSON.stringify(value).length > 16000 || containsSecret(JSON.stringify(value))) invalid("核查需要真实对象、公开核查项和分流依据");
+  for (const item of review.checks) {
+    const check = object(item); fields(check, ["requirement", "observation", "status", "evidenceToolCallIds"]);
+    if (!text(check.requirement) || !text(check.observation) || !["supported", "contradicted", "unknown"].includes(String(check.status))
+      || !references(check.evidenceToolCallIds)) invalid("核查项需要要求、核实事实、结果及读取引用");
+  }
+  if (review.policy !== undefined) {
+    const policy = object(review.policy); fields(policy, ["condition", "evidenceToolCallIds"]);
+    if (!text(policy.condition) || !references(policy.evidenceToolCallIds)) invalid("保留问题不干预需要适用条件与证据");
+  }
+  if (review.basis === "non_intervention" && review.policy === undefined) invalid("不干预核查需要正常等待或适用策略的独立依据");
+  return value as AssessmentReview;
+}
+
+function remoteReadIds(task: RecoveryStoredTask): string[] {
+  return task.timeline.filter(event => event.kind === "operation" && event.payload.status === "succeeded"
+    && task.evidence.some(item => item.tool_call_id === (event.payload.raw_tool_call_id ?? event.payload.tool_call_id)
+      && ["session_read", "trajectory_read", "runtime_inspect", "logs_search"].includes(item.source)))
+    .map(event => String(event.payload.raw_tool_call_id ?? event.payload.tool_call_id));
+}
+/** Remote evidence reads and Owner feedback invalidate a review, not heartbeats or handbook reads. */
+export function assessmentReviewWatermark(task: RecoveryStoredTask): string {
+  const reads = remoteReadIds(task);
+  return createHash("sha256").update(JSON.stringify([task.execution?.executionId, task.request.session_id,
+    task.request.session_key, task.request.trace_id, task.simulation?.inputDigest, task.ownerRequest?.feedback,
+    task.requiresFreshObservation === true, reads])).digest("hex");
+}
+
+export async function bindAssessmentReview(task: RecoveryStoredTask, body: Record<string, unknown>,
+  get: (id: string) => Promise<AgentToolCall>): Promise<Record<string, unknown>> {
+  if (task.phase !== "assess" || task.requiresFreshObservation) invalid("核查只用于初评；Owner反馈后先读取最新原现场");
+  const review = parseAssessmentReview(body.assessmentReview);
+  const latestReadId = remoteReadIds(task).at(-1);
+  const checkedIds = new Set([...review.checks.flatMap(item => item.evidenceToolCallIds), ...(review.policy?.evidenceToolCallIds ?? [])]);
+  // Bind to the current read generation without requiring every historical page to be cited.
+  if (!latestReadId || !checkedIds.has(latestReadId)) invalid("核查未关联当前最新现场读取，不能仅凭旧材料重新登记；请核实最新回执并在公开核查项或策略中引用");
+  const source = await get(String(body.sourceToolCallId));
+  const ids = new Set([source.callId, ...(body.evidenceToolCallIds as string[]), ...review.checks.flatMap(item => item.evidenceToolCallIds), ...(review.policy?.evidenceToolCallIds ?? [])]);
+  for (const id of ids) {
+    const call = await get(id);
+    const feedbackAt = task.ownerRequest?.feedback?.atMs, readAt = object(call.result).recorded_at_ms;
+    if (feedbackAt !== undefined && (typeof readAt !== "number" || readAt <= feedbackAt)) invalid("Owner反馈后不能用旧读取重新登记核查，请先取得本轮现场");
+    if (call.taskId !== task.taskId || call.executionId !== task.execution?.executionId || call.isWrite || call.status !== "succeeded"
+      || !["session_read", "trajectory_read", "runtime_inspect", "logs_search"].includes(call.toolName)
+      || !Array.isArray(body.evidenceToolCallIds) || !body.evidenceToolCallIds.includes(id)) invalid("核查只能引用本次执行已成功的只读现场证据");
+  }
+  const result = object(source.result);
+  if (review.object.messageId) {
+    const records = [...(Array.isArray(result.messages) ? result.messages : []), ...(Array.isArray(result.failure_context) ? result.failure_context : [])];
+    if (source.toolName !== "session_read" || !originalRecoverySessionId(task) || result.session_id !== originalRecoverySessionId(task)
+      || !records.some(item => { const record = object(object(item).record); return (record.id ?? record.uuid) === review.object.messageId && !!record.message; })) invalid("核查对象不在原会话实际返回记录中");
+  } else {
+    const trace = object(result.trace);
+    if (source.toolName !== "trajectory_read" || result.read_scope !== "content" || !text(result.content, 100000)
+      || trace.traceId !== review.object.traceId || task.request.trace_id && task.request.trace_id !== review.object.traceId
+      || !task.request.trace_id && (!originalRecoverySessionId(task) || trace.sessionId !== originalRecoverySessionId(task))
+      || review.object.observationId !== undefined && result.observation_id !== review.object.observationId) invalid("核查对象不在原轨迹实际返回内容中");
+  }
+  return { ...body, assessmentReview: review, reviewExecutionId: task.execution!.executionId, reviewWatermark: assessmentReviewWatermark(task) };
+}
+
+export function currentAssessmentReviews(task: RecoveryStoredTask): Array<{ reviewId: string; basis: string; sourceEvidenceId: string; canConcludeNoRecovery: boolean; evidenceIds: string[] }> {
+  if (task.requiresFreshObservation) return [];
+  const watermark = assessmentReviewWatermark(task);
+  return task.timeline.flatMap(event => {
+    const payload = event.payload;
+    if (event.kind !== "observation" || payload.reviewExecutionId !== task.execution?.executionId || payload.reviewWatermark !== watermark) return [];
+    const review = payload.assessmentReview as AssessmentReview | undefined;
+    if (!review) return [];
+    const ids = new Set(payload.evidenceToolCallIds as string[]);
+    return [{ reviewId: event.event_id, basis: review.basis, canConcludeNoRecovery: review.basis === "non_intervention" || review.checks.every(item => item.status === "supported"), sourceEvidenceId: task.evidence.find(item => item.tool_call_id === payload.sourceToolCallId)?.evidence_id ?? "", evidenceIds: task.evidence.filter(item => ids.has(item.tool_call_id)).map(item => item.evidence_id) }];
+  });
+}
+/** Old packages omit the ref. New runners attach it themselves after the bounded review flow. */
+export function validateAssessmentReviewReference(task: RecoveryStoredTask, input: { decision: string; evidence_ids: string[]; assessment_review_id?: unknown; no_recovery_reason?: unknown; self_recovery_timing?: unknown }): void {
+  if (input.assessment_review_id === undefined) return;
+  const review = currentAssessmentReviews(task).find(item => item.reviewId === input.assessment_review_id);
+  if (input.decision !== "no_recovery_needed" || !review || !review.canConcludeNoRecovery || !review.evidenceIds.length
+    || noRecoveryClassification(input.no_recovery_reason, input.self_recovery_timing)?.noRecoveryReason === "self_recovered" && review.basis !== "completion"
+    || review.evidenceIds.some(id => !input.evidence_ids.includes(id))) invalid("无需自愈核查引用已失效或未覆盖核查依据；重新核实当前现场，不重放业务操作");
+}

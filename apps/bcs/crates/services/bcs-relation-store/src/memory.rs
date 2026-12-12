@@ -164,37 +164,8 @@ impl RelationRepoPort for MemoryRelationRepo {
         Ok(result)
     }
 
-    async fn add_friend_edges(&self, a: &str, b: &str, env: &str) -> ServiceResult<()> {
-        let mut edges = self.edges.write().await;
-        Self::insert_if_absent_locked(&mut edges, Self::empty_friend_edge(a, b, env, false));
-        Self::insert_if_absent_locked(&mut edges, Self::empty_friend_edge(b, a, env, false));
-        Ok(())
-    }
 
-    async fn remove_friend_edges(&self, a: &str, b: &str, env: &str) -> ServiceResult<()> {
-        let mut edges = self.edges.write().await;
-        // Only remove non-creator edges; never downgrade an is_creator=TRUE
-        // owner edge as a side effect of a friend removal.
-        for key in [Self::key(a, b, env), Self::key(b, a, env)] {
-            if let Some(edge) = edges.get(&key)
-                && !edge.is_creator
-            {
-                edges.remove(&key);
-            }
-        }
-        Ok(())
-    }
 
-    async fn remove_all_friend_edges(&self, actor_id: &str, env: &str) -> ServiceResult<()> {
-        let mut edges = self.edges.write().await;
-        edges.retain(|(from, to, e), edge| {
-            let touches = e == env && (from == actor_id || to == actor_id);
-            // Keep all edges that do NOT touch this actor;
-            // for edges that touch, keep only those flagged as creator (owner).
-            !touches || edge.is_creator
-        });
-        Ok(())
-    }
 
     async fn add_relation_edge(&self, caller: &str, target: &str, env: &str) -> ServiceResult<()> {
         let mut edges = self.edges.write().await;
@@ -206,39 +177,6 @@ impl RelationRepoPort for MemoryRelationRepo {
         Ok(())
     }
 
-    async fn list_friends_via_relation(
-        &self,
-        actor_id: &str,
-        env: &str,
-    ) -> ServiceResult<Vec<String>> {
-        let edges = self.edges.read().await;
-        let mut out = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-
-        // Bidirectional friendship: BOTH the outgoing edge (actor → peer)
-        // AND the incoming edge (peer → actor) must exist with
-        // `is_creator == false`. We MUST NOT only check the existence of
-        // the reverse edge — an owner edge pair
-        //   (actor → bot, is_creator=true) + (bot → actor, is_creator=false)
-        // would otherwise leak `bot` into the friend list when queried
-        // from `bot`'s perspective.
-        for ((from, to, e), edge) in edges.iter() {
-            if e != env || edge.is_creator {
-                continue;
-            }
-            if from == actor_id {
-                let reverse = Self::key(to, from, env);
-                let reverse_is_friend = edges
-                    .get(&reverse)
-                    .map(|rev| !rev.is_creator)
-                    .unwrap_or(false);
-                if reverse_is_friend && seen.insert(to.clone()) {
-                    out.push(to.clone());
-                }
-            }
-        }
-        Ok(out)
-    }
 }
 
 #[cfg(test)]
@@ -290,54 +228,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn add_friend_edges_writes_both_directions_idempotently() {
-        let svc = MemoryRelationRepo::new();
-        svc.add_friend_edges("a", "b", "dev").await.unwrap();
-        svc.add_friend_edges("a", "b", "dev").await.unwrap(); // idempotent
-        assert!(svc.get_edge("a", "b", "dev").await.unwrap().is_some());
-        assert!(svc.get_edge("b", "a", "dev").await.unwrap().is_some());
-    }
-
-    #[tokio::test]
-    async fn remove_friend_edges_does_not_remove_owner_edges() {
-        let svc = MemoryRelationRepo::new();
-        svc.ensure_owner_edges("h", "b", "dev").await.unwrap();
-        svc.add_friend_edges("h", "b", "dev").await.unwrap();
-
-        svc.remove_friend_edges("h", "b", "dev").await.unwrap();
-
-        // The owner (is_creator=true) edge survives.
-        let owner = svc.get_edge("h", "b", "dev").await.unwrap();
-        assert!(owner.is_some(), "owner edge must survive friend removal");
-        assert!(owner.unwrap().is_creator);
-        // The reverse non-creator edge is removed.
-        assert!(svc.get_edge("b", "h", "dev").await.unwrap().is_none());
-    }
-
-    #[tokio::test]
-    async fn remove_all_friend_edges_keeps_owner_edges() {
-        let svc = MemoryRelationRepo::new();
-        svc.ensure_owner_edges("h", "b1", "dev").await.unwrap();
-        svc.add_friend_edges("h", "b2", "dev").await.unwrap();
-        svc.add_friend_edges("h", "b3", "dev").await.unwrap();
-
-        svc.remove_all_friend_edges("h", "dev").await.unwrap();
-
-        assert!(
-            svc.get_edge("h", "b1", "dev").await.unwrap().is_some(),
-            "owner kept"
-        );
-        assert!(
-            svc.get_edge("h", "b2", "dev").await.unwrap().is_none(),
-            "friend removed"
-        );
-        assert!(
-            svc.get_edge("h", "b3", "dev").await.unwrap().is_none(),
-            "friend removed"
-        );
-    }
-
-    #[tokio::test]
     async fn add_relation_edge_is_one_directional() {
         let svc = MemoryRelationRepo::new();
         svc.add_relation_edge("caller", "target", "dev")
@@ -359,55 +249,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn list_friends_via_relation_requires_both_directions_and_skips_creator() {
-        let svc = MemoryRelationRepo::new();
-        // a ↔ b friend (both directions, non-creator) → counted
-        svc.add_friend_edges("a", "b", "dev").await.unwrap();
-        // a ↔ c only one direction → NOT counted
-        svc.add_relation_edge("a", "c", "dev").await.unwrap();
-        // a → owner → b2 (is_creator=true) → NOT counted as friend
-        svc.ensure_owner_edges("a", "b2", "dev").await.unwrap();
-
-        let mut friends = svc.list_friends_via_relation("a", "dev").await.unwrap();
-        friends.sort();
-        assert_eq!(friends, vec!["b".to_string()]);
-    }
-
-    /// Regression test for review Finding #2.
-    ///
-    /// Querying from the *bot* side of an owner relationship MUST NOT
-    /// surface the human as a friend, because the owner edge
-    /// `human → bot (is_creator=true)` paired with the reverse
-    /// `bot → human (is_creator=false)` does NOT constitute a bidirectional
-    /// friendship. Earlier implementation only checked existence of the
-    /// reverse edge and would have leaked `human` into the friend list.
-    #[tokio::test]
-    async fn list_friends_via_relation_does_not_leak_owner_as_friend_from_bot_side() {
-        let svc = MemoryRelationRepo::new();
-        // Owner pair only: human "a" creates bot "b2".
-        svc.ensure_owner_edges("a", "b2", "dev").await.unwrap();
-
-        // From the bot's side there are NO non-creator edges in BOTH
-        // directions, so the human MUST NOT appear as a friend of the bot.
-        let friends_from_bot = svc.list_friends_via_relation("b2", "dev").await.unwrap();
-        assert!(
-            friends_from_bot.is_empty(),
-            "owner edge must not leak into friend list when queried from the bot side; got {:?}",
-            friends_from_bot,
-        );
-
-        // And conversely, from the human's side the owned bot also
-        // MUST NOT appear as a friend (it's an ownership relationship,
-        // not a friendship).
-        let friends_from_human = svc.list_friends_via_relation("a", "dev").await.unwrap();
-        assert!(
-            friends_from_human.is_empty(),
-            "owner edge must not leak into friend list when queried from the human side; got {:?}",
-            friends_from_human,
-        );
-    }
-
-    #[tokio::test]
     async fn delete_edge_is_idempotent() {
         let svc = MemoryRelationRepo::new();
         svc.delete_edge("a", "b", "dev").await.unwrap(); // no-op
@@ -419,10 +260,10 @@ mod tests {
     #[tokio::test]
     async fn env_isolation_holds() {
         let svc = MemoryRelationRepo::new();
-        svc.add_friend_edges("a", "b", "dev").await.unwrap();
-        svc.add_friend_edges("a", "b", "prod").await.unwrap();
+        svc.add_relation_edge("a", "b", "dev").await.unwrap();
+        svc.add_relation_edge("a", "b", "prod").await.unwrap();
         // Removing in dev does not touch prod.
-        svc.remove_friend_edges("a", "b", "dev").await.unwrap();
+        svc.delete_edge("a", "b", "dev").await.unwrap();
         assert!(svc.get_edge("a", "b", "dev").await.unwrap().is_none());
         assert!(svc.get_edge("a", "b", "prod").await.unwrap().is_some());
     }

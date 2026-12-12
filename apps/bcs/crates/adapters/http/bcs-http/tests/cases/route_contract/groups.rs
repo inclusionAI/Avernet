@@ -1,9 +1,10 @@
+use bcs_service_api::port::repo::EdgeGrantRepoPort;
 use super::*;
 
 fn services_builder_with_group_use_cases(
     group: Arc<GroupStore>,
     registry: Arc<BotCore>,
-    friend: Arc<dyn FriendCoreService>,
+    _friend: Arc<dyn EdgeGrantRepoPort>,
 ) -> ServicesBuilder {
     let group_service: Arc<dyn GroupCoreService> = group;
     let registry_service: Arc<dyn BotRegistryCoreService> = registry;
@@ -11,7 +12,7 @@ fn services_builder_with_group_use_cases(
         GroupManagement::with_defaults(
             group_service.clone(),
             registry_service.clone(),
-            friend.clone(),
+            Arc::new(NoopEdgeGrantRepo),
         )
         // The CURRENT control legs consult the
         // authority hook (bot-authority plan
@@ -22,7 +23,6 @@ fn services_builder_with_group_use_cases(
     );
     Services::builder()
         .registry(registry_service)
-        .friend(friend)
         .group(group_service)
         .group_management(group_use_cases.clone())
         .group_query(group_use_cases)
@@ -65,7 +65,7 @@ async fn create_group_route_persists_normal_group_and_includes_driver() {
         .group_management(Arc::new(GroupManagement::with_defaults(
             group.clone(),
             registry,
-            Arc::new(NoopFriendCoreService),
+            Arc::new(NoopEdgeGrantRepo),
         )))
         .build_for_test();
     let app = build_router(HttpAppState::new(services));
@@ -140,7 +140,7 @@ async fn list_and_get_group_routes_return_group_details() {
     newer.updated_at = 20;
     group.upsert(newer).await.unwrap();
     let services =
-        services_builder_with_group_use_cases(group, registry, Arc::new(NoopFriendCoreService))
+        services_builder_with_group_use_cases(group, registry, Arc::new(NoopEdgeGrantRepo))
             .build_for_test();
     let app = build_router(HttpAppState::new(services));
 
@@ -202,7 +202,7 @@ async fn delete_group_route_removes_group_when_driver_matches() {
         .group_management(Arc::new(GroupManagement::with_defaults(
             group.clone(),
             registry,
-            Arc::new(NoopFriendCoreService),
+            Arc::new(NoopEdgeGrantRepo),
         )))
         .build_for_test();
     let app = build_router(HttpAppState::new(services));
@@ -285,7 +285,7 @@ async fn bot_groups_route_lists_groups_for_participant() {
     dm.group_kind = GroupKind::Dm;
     group.upsert(dm).await.unwrap();
     let services =
-        services_builder_with_group_use_cases(group, registry, Arc::new(NoopFriendCoreService))
+        services_builder_with_group_use_cases(group, registry, Arc::new(NoopEdgeGrantRepo))
             .build_for_test();
     let app = build_router(HttpAppState::new(services));
 
@@ -344,7 +344,7 @@ async fn bot_groups_route_filters_absent_human_participant_groups() {
         .await
         .unwrap();
     let services =
-        services_builder_with_group_use_cases(group, registry, Arc::new(NoopFriendCoreService))
+        services_builder_with_group_use_cases(group, registry, Arc::new(NoopEdgeGrantRepo))
             .build_for_test();
     let app = build_router(HttpAppState::new(services));
 
@@ -402,7 +402,7 @@ async fn bot_groups_route_can_exclude_session_only_groups() {
     let services = services_builder_with_group_use_cases(
         group,
         registry,
-        Arc::new(NoopFriendCoreService),
+        Arc::new(NoopEdgeGrantRepo),
     )
     .session_management(session_management)
     .build_for_test();
@@ -514,7 +514,7 @@ async fn group_secondary_routes_preserve_metadata_and_reject_removed_workspace()
     let services = services_builder_with_group_use_cases(
         groups.clone(),
         registry,
-        Arc::new(NoopFriendCoreService),
+        Arc::new(NoopEdgeGrantRepo),
     )
     .build_for_test();
     let chain = static_auth_chain("alice", "Alice");
@@ -693,7 +693,7 @@ async fn add_group_member_route_rejects_non_owner_human_identity() {
             GroupManagement::with_defaults(
                 groups.clone(),
                 registry,
-                Arc::new(NoopFriendCoreService),
+                Arc::new(NoopEdgeGrantRepo),
             )
             .with_bot_authority(shared_route_authority()),
         ))
@@ -762,16 +762,17 @@ async fn add_group_member_route_allows_private_friend_target() {
         ))
         .await
         .unwrap();
-    let friend = Arc::new(StaticFriendCoreService::new(vec![(
-        "driver-bot",
-        "private-bot",
-    )]));
+    let profiles = Arc::new(bcs_edge_permission_store::memory::MemoryPermissionProfileStore::new());
+    let edge_grants: Arc<dyn EdgeGrantRepoPort> =
+        Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(profiles.clone()));
+    bcs_test_support::friend_edges::seed_friendship(
+        profiles.as_ref(), edge_grants.as_ref(), "driver-bot", "private-bot", "dev",
+    ).await;
     let services = Services::builder()
         .registry(registry.clone())
-        .friend(friend.clone())
         .group(groups.clone())
         .group_management(Arc::new(
-        GroupManagement::with_defaults(groups.clone(), registry, friend)
+        GroupManagement::with_defaults(groups.clone(), registry, edge_grants)
             .with_bot_authority(shared_route_authority()),
     ))
         .build_for_test();
@@ -847,7 +848,7 @@ async fn group_routing_policy_route_merges_and_persists_policy() {
             GroupManagement::with_defaults(
                 groups.clone(),
                 registry,
-                Arc::new(NoopFriendCoreService),
+                Arc::new(NoopEdgeGrantRepo),
             )
             .with_bot_authority(shared_route_authority()),
         ))
@@ -932,7 +933,7 @@ async fn participant_mode_route_allows_actor_self_update() {
             GroupManagement::with_defaults(
                 groups.clone(),
                 registry,
-                Arc::new(NoopFriendCoreService),
+                Arc::new(NoopEdgeGrantRepo),
             )
             .with_bot_authority(shared_route_authority()),
         ))

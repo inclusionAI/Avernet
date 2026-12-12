@@ -7,7 +7,7 @@ const servers: Server[]=[];
 afterEach(async()=>{await Promise.all(servers.splice(0).map(s=>new Promise<void>((resolve,reject)=>s.close(err=>err?reject(err):resolve()))));});
 async function fixture(content: unknown) {
  const row: ApprovalCardRow={id:1,flow_id:'flow-1',node_id:'review',workflow_id:'test',workflow_title:'流程',approval_type:'HUMAN_CONFIRM',message:'确认',card_fields_json:JSON.stringify(content),approver_ids:'reviewer',approver_names:'审核人',approval_policy:'any',approved_by:'',rejected_by:'',status:'pending',delivery_mode:'card-web',created_at:100,resolved_at:null,comment:null};
- const db={query:async(_sql:string,p:unknown[])=>p?.[0]===1?[{...row}]:[],exec:async(_sql:string,p:unknown[])=>{[row.approved_by,row.rejected_by,row.status,row.resolved_at,row.comment]=p as any;return {affectedRows:1};}};
+ const db={dialect:{driver:'sqlite'},dbType:'sqlite',transaction:async(fn:(tx:unknown)=>Promise<unknown>)=>fn(db),query:async(_sql:string,p:unknown[])=>p?.[0]===1?[{...row}]:[],exec:async(_sql:string,p:unknown[])=>{[row.approved_by,row.rejected_by,row.status,row.resolved_at,row.comment]=p as any;return {affectedRows:1};}};
  const app=express();app.use(express.json());app.use('/approval',createApprovalRouter(db as any, {
  dingTalk: {
    clientId: 'test-client-id',
@@ -58,7 +58,7 @@ it('uses the server-verified ClawWeb session for workbench approval actions',asy
  const {base,row}=await fixture([]);
  const submit=(cookie:string,empId?:string)=>fetch(`${base}/resolve/session`,{
   method:'POST',
-  headers:{'Content-Type':'application/json',cookie},
+  headers:{'Content-Type':'application/json',cookie,origin:new URL(base).origin},
   body:JSON.stringify({empId,action:'approve'}),
  });
  expect((await submit('session=stranger','reviewer')).status).toBe(403);
@@ -71,7 +71,7 @@ it('rejects unauthenticated workbench approval actions',async()=>{
  const {base,row}=await fixture([]);
  const response=await fetch(`${base}/resolve/session`,{
   method:'POST',
-  headers:{'Content-Type':'application/json'},
+  headers:{'Content-Type':'application/json',origin:new URL(base).origin},
   body:JSON.stringify({action:'approve'}),
  });
  expect(response.status).toBe(401);
@@ -105,4 +105,30 @@ it('keeps data resource section decisions in detail across resolve and detail re
  expect(response.status).toBe(200);expect(row.delivery_mode).toBe('card-web');
  expect(JSON.parse(row.comment!)).toEqual({note:'已核对',detail});
  const after=await(await fetch(`${base}?empId=reviewer`)).json();expect(after.detail).toEqual(detail);expect(after.sections).toEqual(sections);
+});
+
+it('contains read and write driver errors before raw SQL/body/stacks reach a response or host logger', async () => {
+ const {vi}=await import('vitest');
+ const log=vi.spyOn(console,'error').mockImplementation(()=>{});
+ const failure=Object.assign(new Error('private-message Alice Nora'),{sql:'private-insert {"secret":"business-json"}',sqlMessage:'private-sqlMessage',stack:'private-stack'});
+ try {
+  for(const operation of ['read','write']) {
+   const row={id:1,flow_id:'f',node_id:'n',approver_ids:'reviewer',approved_by:'',rejected_by:'',status:'pending',approval_policy:'any'};
+   const db={dialect:{driver:'sqlite'},dbType:'sqlite',transaction:async(fn:(tx:unknown)=>Promise<unknown>)=>fn(db),query:async(sql:string)=>{if(operation==='read')throw failure;return /FROM approval_cards/.test(sql) ? [row] : []},exec:async()=>{throw failure}};
+   const forwarded=vi.fn();
+   const app=express();app.use(express.json());app.use('/approval',createApprovalRouter(db as never,{resolveSessionIdentity:async()=>({ok:true,userId:'reviewer'}),dingTalk:{clientId:'client',corpId:'corp',exchangeAuthCode:async()=>({ok:true,userId:'reviewer'})}}));
+   app.use(((error, _req, res, _next)=>{forwarded(error);res.status(500).json({message:'host error'})}) as express.ErrorRequestHandler);
+   const server=app.listen(0,'127.0.0.1');servers.push(server);await new Promise<void>(resolve=>server.once('listening',resolve));
+   const base=`http://127.0.0.1:${(server.address() as {port:number}).port}/approval`;
+   const paths=operation==='read'?['/1','/1/status','/by-flow/f','/1/resolve/session']:['/1/resolve/session','/1/resolve'];
+   for(const path of paths){
+    const response=await fetch(base+path,path.includes('/resolve')?{method:'POST',headers:{'content-type':'application/json',origin:new URL(base).origin},body:JSON.stringify({action:'approve',authCode:'code',comment:'private-body'})}:{});
+    expect(response.status).toBe(503);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.text()).not.toMatch(/private-|Alice|Nora|business-json|sqlMessage|stack/);
+   }
+   expect(forwarded).not.toHaveBeenCalled();
+  }
+  expect(JSON.stringify(log.mock.calls)).not.toMatch(/private-|Alice|Nora|business-json|sqlMessage|stack/);
+ } finally {log.mockRestore()}
 });

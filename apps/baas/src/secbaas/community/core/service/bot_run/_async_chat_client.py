@@ -31,10 +31,17 @@ from ._async_chat_client_transport import (
     ChatTransportCallbacks,
 )
 from ._async_chat_events import AsyncChatEvents, _capture_trace_context
-from ._chat_errors import ChatRequestError
+from ._chat_errors import BotSessionError as BotSessionError
+from ._chat_errors import (
+    BotSessionRateLimitError,
+    ChatRequestError,
+    build_chat_request_error,
+    chat_request_error_chunk,
+)
 from ._chat_errors import NotConnectedError as NotConnectedError
 from ._session_key_matcher import SessionKeyMatcher
 from ._session_state import SessionState
+from ._ws_failure import WsErrorChunk, ack_error_code
 
 logger = get_logger("core-bot-run")
 
@@ -44,15 +51,6 @@ class ConcurrentSessionError(Exception):
 
     AsyncChatClient 默认排队等待同一 sessionKey 的前一个请求完成，
     等待超过 session_key_timeout 后抛出此异常。
-    """
-
-
-class BotSessionError(Exception):
-    """WebSocket 会话以 error 状态终止时抛出。
-
-    当 agent/chat 事件回调收到 state=error 时，send_message 在
-    chat_complete 后检查 state.state 并抛出此异常，使上游调用方
-    （BaasBotService / executor）能将 bot_run 标记为 FAILED 而非 COMPLETED。
     """
 
 
@@ -159,6 +157,7 @@ class AsyncChatClient(AsyncChatEvents):
                 events=self._event_bridge_snapshot(),
                 on_disconnect=self._on_disconnect,
                 on_sessions_failed=self._on_transport_sessions_failed,
+                on_ws_send_ack=self._on_ws_send_ack,
             )
         )
 
@@ -319,13 +318,7 @@ class AsyncChatClient(AsyncChatEvents):
                 trace_ctx = _capture_trace_context()
                 if session_key in self._sessions:
                     state = self._sessions[session_key]
-                    state.content = ""
-                    state.state = ""
-                    state.agent_payloads = []
-                    state.last_stream_is_assistant = False
-                    state.chat_complete.clear()
-                    state.agent_complete.clear()
-                    state.trace_context = trace_ctx
+                    state.reset_turn(trace_ctx)
                 else:
                     state = SessionState(trace_context=trace_ctx)
                     self._sessions[session_key] = state
@@ -367,9 +360,22 @@ class AsyncChatClient(AsyncChatEvents):
                     detail = (
                         f", error={state.error_message}" if state.error_message else ""
                     )
+                    error_code = None
+                    if state.ws_error is not None:
+                        error_code = state.ws_error.resolve_code(
+                            state.ws_ack, session_key
+                        )
                     raise BotSessionError(
                         f"session ended with error state: "
-                        f"session_key={session_key}{detail}"
+                        f"session_key={session_key}{detail}",
+                        ws_error_code=error_code,
+                    )
+
+                if state.state == "rate_limit":
+                    raise BotSessionRateLimitError(
+                        state.error_message or "rate limit",
+                        ws_error_code=state.error_code
+                        or "LLM_CALL_RATE_LIMIT_EXCEEDED",
                     )
 
                 return state.content, state.agent_payloads
@@ -455,13 +461,7 @@ class AsyncChatClient(AsyncChatEvents):
                 trace_ctx = _capture_trace_context()
                 if session_key in self._sessions:
                     state = self._sessions[session_key]
-                    state.content = ""
-                    state.state = ""
-                    state.agent_payloads = []
-                    state.last_stream_is_assistant = False
-                    state.chat_complete.clear()
-                    state.agent_complete.clear()
-                    state.trace_context = trace_ctx
+                    state.reset_turn(trace_ctx)
                 else:
                     state = SessionState(trace_context=trace_ctx)
                     self._sessions[session_key] = state
@@ -487,14 +487,20 @@ class AsyncChatClient(AsyncChatEvents):
                     )
                 except ChatRequestError as e:
                     state.chat_complete.set()
-                    yield StreamChunk(
-                        type="error",
-                        content=f"chat.send failed: {e.error_code} - {e.error_message}",
-                    )
+                    yield chat_request_error_chunk(e)
                     return
 
                 # 消费 stream_queue，逐 chunk 产出
                 async for chunk in self._drain_stream_queue(queue, timeout):
+                    if (
+                        isinstance(chunk, WsErrorChunk)
+                        and chunk.pending_frame is not None
+                    ):
+                        chunk = WsErrorChunk(
+                            type="error",
+                            content=chunk.content,
+                            error_code=chunk.resolve_code(state.ws_ack, session_key),
+                        )
                     yield chunk
 
             finally:
@@ -558,7 +564,8 @@ class AsyncChatClient(AsyncChatEvents):
                 inject_result,
             )
             if not inject_result.get("ok"):
-                error_payload = inject_result.get("error", {})
+                raw_error = inject_result.get("error")
+                error_payload = raw_error if isinstance(raw_error, dict) else {}
                 logger.error(
                     "[inject] chat.inject failed: session_key=%s, error_code=%s, "
                     "error_message=%s",
@@ -571,6 +578,7 @@ class AsyncChatClient(AsyncChatEvents):
                     error_code=error_payload.get("code"),
                     error_message=error_payload.get("message"),
                     retryable=error_payload.get("retryable"),
+                    ws_error_code=ack_error_code(inject_result),
                 )
             logger.info(
                 "[inject] injected message not wait, return as soon as possible"
@@ -629,7 +637,7 @@ class AsyncChatClient(AsyncChatEvents):
         total timeout（timeout）：整个流的最大持续时间（秒），None 表示不限制。
         超时后 yield error chunk 并结束流。
         """
-        terminal_types = {"final", "error"}
+        terminal_types = {"final", "error", "rate_limit"}
         deadline = None
         if timeout:
             deadline = asyncio.get_event_loop().time() + timeout
@@ -698,20 +706,15 @@ class AsyncChatClient(AsyncChatEvents):
         )
 
         if not send_result.get("ok"):
-            error_payload = send_result.get("error", {})
+            err = build_chat_request_error(send_result)
             logger.error(
                 "[%s] chat.send failed: session_key=%s, error_code=%s, error_message=%s",
                 caller_label,
                 session_key,
-                error_payload.get("code"),
-                error_payload.get("message"),
+                err.error_code,
+                err.error_message,
             )
-            raise ChatRequestError(
-                message=f"chat.send failed: {error_payload.get('code')} - {error_payload.get('message')}",
-                error_code=error_payload.get("code"),
-                error_message=error_payload.get("message"),
-                retryable=error_payload.get("retryable"),
-            )
+            raise err
 
         logger.info(
             "[%s] Sent successfully: session_key=%s",

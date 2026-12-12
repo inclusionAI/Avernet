@@ -1,11 +1,29 @@
 import type { BotRuntime } from '@/adapters/bot-runtime/types';
-import type { BotHarnessContext } from './botHealthCheck';
+
+/**
+ * Bot 健康体检 harness 的实体寻址上下文（后端库存接口随 Bot 下发）。
+ * 健康检查前端页面已下线，但 harnessContext 仍被发布流程（botPolicy）消费，故保留于此。
+ */
+export interface BotHarnessContext {
+  entityType: string;
+  entityId: string;
+  botPublishId?: string;
+}
 
 export type BotOwnership = 'personal' | 'team';
 export type BotDeployment = 'local' | 'cloud';
 export type BotServiceMode = 'non-service' | 'service';
 export type BotLifecycle = 'draft' | 'deploying' | 'prestable' | 'running' | 'offline' | 'failed' | 'unknown';
 export type BotRuntimeStage = 'draft' | 'verify' | 'online';
+/**
+ * 资源接口的运行环境寻址（openspec add-chat-drawer-bot-resource-tab）。
+ * 层级：Domain（本人）→ API Controller / Service / Hook 消费方向均合法；
+ * stage=会话运行阶段（后端缺省 draft）、device_uuid=多实例服务 Bot 的选中实例。
+ */
+export interface ResourceRuntimeScope {
+  stage?: BotRuntimeStage;
+  deviceUuid?: string;
+}
 export const serviceBotStageLabel: Record<BotRuntimeStage, string> = {
   draft: '草稿',
   verify: '试运行',
@@ -49,6 +67,8 @@ export interface BotDomain {
   publicationVersion?: number;
   liveVersion?: number;
   ownerId?: string;
+  /** Stable Bot resource identity, independent of its current Owner. */
+  entityId?: string;
   ownerName?: string;
   entityKey: string;
   name: string;
@@ -69,12 +89,9 @@ export interface BotDomain {
   rawDisplayState?: string;
   runtime: BotRuntimeDomain;
   harnessContext?: BotHarnessContext;
-  healthScore?: number;
-  healthyInstances?: number;
-  totalInstances?: number;
   lock?: BotLock;
-  /** 服务 Bot 评测入口是否可见；随评测门禁白名单实时查询结果刷新，同时控制发起评测和历史评测记录入口。 */
-  evalGateVisible?: boolean;
+  /** 当前用户是否可操作草稿服务 Bot 的【发起评测】入口；由服务 Bot、生命周期和编辑权限推导。 */
+  canOpenServiceBotEvaluation?: boolean;
   /** 当前用户是否有该服务 Bot 的编辑权限；控制历史评测记录入口。 */
   canOpenEvalHistory?: boolean;
   /** 库存接口声明需要协作锁，未持锁时也保留获取入口。 */
@@ -346,8 +363,7 @@ export type BotAction =
   | 'evaluation'
   | 'activate'
   | 'claim-lock'
-  | 'authorize'
-  | 'health-check';
+  | 'authorize';
 
 export type BotInventoryAction =
   | 'view'
@@ -360,8 +376,17 @@ export type BotInventoryAction =
   | 'restart_publish'
   | 'open_folder';
 
-/** 卡片管理菜单可分发的动词（菜单路由键），是 BotInventoryAction 中管理类动词的子集。 */
-export type BotManagementVerb = 'delete' | 'restart' | 'engine_restart' | 'upgrade' | 'restart_publish' | 'open_folder' | 'activate';
+/** 卡片管理菜单可分发的动词（菜单路由键），是 BotInventoryAction 中管理类动词的子集。
+ * restart_publish 已迁出 BotCard 管理菜单（改由发布单 per-record 菜单承载「重新发布」），
+ * 故不再列入本路由键集合；它在 BotInventoryAction 与 ServicePublicationAction 中保留，
+ * 供权限面（bot.actions.includes('restart_publish')）与发布单动作派发使用。 */
+export type BotManagementVerb =
+  | 'delete'
+  | 'restart'
+  | 'engine_restart'
+  | 'upgrade'
+  | 'open_folder'
+  | 'activate';
 
 /** 重启发布的发布阶段：仅 prestable/online 存在已发布 runtime（Avernet #1911 词表口径）。 */
 export type BotPublishRestartStage = 'prestable' | 'online';
@@ -387,5 +412,3 @@ export interface BotActionAvailability {
   disabledReason?: string;
   dangerous?: boolean;
 }
-
-export type { BotHarnessContext } from './botHealthCheck';

@@ -85,6 +85,9 @@ endpoint_path = "/metrics"
 [telemetry]
 enabled = true
 service_name = "bcn"
+# V1 span scheme may use X-Forwarded-Proto from these immediate proxy IPs.
+# List only proxies that overwrite this header with the original client scheme.
+trusted_proxy_ips = []
 # Complete OTLP traces endpoint; include /v1/traces.
 otlp_traces_endpoint = "http://otel-collector.example.com:4318/v1/traces"
 
@@ -322,9 +325,9 @@ client_secret = "replace-with-github-client-secret"
 # the sources that authenticate the OpenAPI V1 protected surface and the
 # /openapi/v1/auth/* login family.
 #
-#   * Omitting the whole [api.auth] section keeps the compatibility
-#     assembly: the current Gateway-protected surface and the legacy login
-#     provider choices, hardened to the same strict session lifecycle.
+#   * [api.auth] is REQUIRED for server startup. Omitting it is not a
+#     compatibility deployment: startup fails with InvalidConfig before any
+#     secret/database/port side effect.
 #   * A PRESENT [api.auth] fully defines the chain. Nothing is appended
 #     implicitly: no implicit gateway fallback, no inheritance from [auth],
 #     and no local/mock source can join this chain implicitly (test
@@ -462,6 +465,29 @@ client_secret_secret = "bcs-api-github-client-secret"
 # [[caller_identity.jwt.public_keys]]
 # kid = "kid-2026-01"
 # public_pem = "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"
+
+# =============================================================================
+# BCS interfaces in A2A AgentCards
+# (specs/2026-12-10-a2a-bcs-published-interface/spec.md)
+# Set per environment only, in bcs-config-{env}.toml: an env file's arrays
+# replace the base file's arrays. Absent or empty = Cards are left unchanged.
+# Each `active` entry is prepended to every Card in this order; `previous`
+# entries are stripped and never added. `{bot_id}` may appear once, in the
+# path only. Invalid entries refuse STARTUP. Stored Cards are rewritten only
+# by POST /admin/a2a/card-bcs-interfaces:reconcile (Human only).
+# Launch gate: enable only once BCS clients skip BCS's own interfaces.
+# =============================================================================
+#
+# [[a2a_card_bcs_interfaces.active]]
+# url = "https://bcs.example.com/bcs/a2a/agents/{bot_id}"
+# protocol_binding = "JSONRPC"
+# protocol_version = "1.0"
+# # tenant = "{bot_id}"   # omit for the JSONRPC gateway; gRPC may need it
+#
+# [[a2a_card_bcs_interfaces.previous]]
+# url = "https://old-bcs.example.com/a2a/{bot_id}"
+# protocol_binding = "JSONRPC"
+# protocol_version = "1.0"
 
 [bcsfuse]
 # Switch registration and discovery together: v1 workers / v2 Cards.

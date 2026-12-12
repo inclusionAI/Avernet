@@ -38,6 +38,8 @@ pub async fn atomic_registration_creation_contract<T: BotRepoPort + ?Sized>(repo
             .unwrap()
     );
     let stored = repo.try_get("atomic-contract").await.unwrap().unwrap();
+    let requested = ["atomic-contract".to_string(), "missing".to_string()];
+    assert_eq!(repo.registered_bot_ids(&requested).await.unwrap(), [stored.bot_uuid.clone()].into());
     assert_eq!(stored.capabilities.name, original.name);
     assert_eq!(stored.created_by.as_deref(), Some("owner-a"));
     assert!(repo.load_token("atomic-contract").await.as_deref() == Some("atomic-original-token"));
@@ -70,6 +72,7 @@ pub async fn atomic_registration_creation_contract<T: BotRepoPort + ?Sized>(repo
             == Some("atomic-rotated-token")
     );
     assert!(repo.soft_delete("atomic-contract").await);
+    assert!(repo.registered_bot_ids(&requested).await.unwrap().is_empty());
     assert!(
         !repo
             .create_registration_if_absent(

@@ -251,7 +251,7 @@ Repository (`core/repository/{protocols,implementations}/bot/genome.py`):
   the bot's own `local://…`. (Review: claims no longer detach Set/Default
   supply; a set-supplied name is refused and the orchestrator checks it
   before any write.) The
-  `skill_center/AGENTS.md` passages on these claims and its contract test
+  the then-current Skill Center maintenance guide passages on these claims and its contract test
   are updated.
 - `MaterialiserPorts` / both delivery bundles carry the `SharedSkillPort`;
   the platform (teclaw-platform) road gets the same port.
@@ -277,7 +277,7 @@ note; new follow-up pointer to #3212. `01-genome.md` (+zh-CN) §2 SkillEntry,
 decided (pointer to #3212); contract `README.md` §4.1/§7 and
 `manifest-v1-compatibility.md`; `core/bot_genome/README.md`,
 `core/apply_engine/README.md`, `core/ports/README.md`,
-`skill_center/AGENTS.md`; `CONTEXT-MAP.md` (genome → apply engine edge now
+the then-current Skill Center maintenance guide; `CONTEXT-MAP.md` (genome → apply engine edge now
 live, completion seam). ADR: none new — the decisions extend ADR 0020/0022
 without reversing them; the P-2 decision is recorded in 08-promotion §13.
 

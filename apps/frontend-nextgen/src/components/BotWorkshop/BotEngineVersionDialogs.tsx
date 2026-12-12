@@ -7,6 +7,7 @@ import {
   targetEngineVersionLabel,
 } from '@/domain/botEngineVersion';
 import type { BotEngineVersionState } from '@/hooks/useBotEngineVersions';
+import { formatInstanceName } from '@/services/botWorkshop/botContainerService';
 import { AlertTriangle, ArrowRight, Bot as BotIcon } from 'lucide-react';
 
 export interface BotEngineVersionDialogsProps {
@@ -147,7 +148,7 @@ export default function BotEngineVersionDialogs({
                   className="w-full justify-start"
                   onClick={() => onSelectInstance(instance.id)}
                 >
-                  {instance.id} · {instance.engine} · {instance.status}
+                  {formatInstanceName(instance.id)} · {instance.engine} · {instance.status}
                 </Button>
               ))}
             </div>

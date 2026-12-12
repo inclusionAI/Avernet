@@ -67,7 +67,6 @@ bcs-group-store = { workspace = true }
 bcs-edge-permission = { workspace = true }
 bcs-edge-permission-store = { workspace = true }
 bcs-group = { workspace = true }
-bcs-friend = { workspace = true }
 bcs-relation = { workspace = true }
 bcs-bot-store = { workspace = true }
 bcs-app-group = { workspace = true }

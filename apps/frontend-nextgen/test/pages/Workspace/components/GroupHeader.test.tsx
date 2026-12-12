@@ -1,11 +1,12 @@
 /** @jest-environment jsdom */
-import type { GroupView, SessionView } from '@/domain/collaboration';
+import type { GroupView, IdentityView, SessionView } from '@/domain/collaboration';
 import { GroupHeader, type GroupHeaderProps } from '@/pages/Workspace/components/GroupHeader';
 import { PrimaryNavContext, type PrimaryNavApi } from '@/components/Workspace/PrimaryNav';
 import { expect, it, jest } from '@jest/globals';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 // 历史消息入口由 HISTORY_SEARCH_ENABLED 控制(默认 false 隐藏,后端检索就绪后置 true 恢复):
 // 本套件按「开关开」态覆盖图标顺序/面板开合行为,开关默认值由 featureFlags 单测守护。
@@ -29,6 +30,16 @@ const group: GroupView = {
   deliveryPolicy: 'send_to_driver',
 };
 
+const summaryGroup: GroupView = {
+  ...group,
+  participants: [],
+  participantSummaries: [
+    { actorId: 'me', kind: 'human', name: '我', avatarUrl: '/me.png' },
+    { actorId: 'user2', kind: 'human', name: '同事' },
+    { actorId: 'bot1', kind: 'bot', name: '协作 Bot' },
+  ],
+};
+
 const session: SessionView = {
   sessionId: 'sess-key-x1',
   groupId: 'g1',
@@ -41,9 +52,13 @@ const session: SessionView = {
   favorite: false,
 };
 
+const memberIdentity: IdentityView = { id: 'me', kind: 'user', displayName: '我', online: true };
+const nonMemberIdentity: IdentityView = { id: 'bot2', kind: 'bot', displayName: '其他 Bot', online: true };
+
 const buildProps = (partial: Partial<GroupHeaderProps> = {}): GroupHeaderProps => ({
   selectedGroup: group,
   selectedSession: session,
+  activeIdentity: memberIdentity,
   connectionStatus: 'connected',
   onOpenSessionList: jest.fn(),
   canManageGroup: { allowed: true },
@@ -69,12 +84,33 @@ it('窄屏会话列表入口位于 chip 左侧并使用右箭头图标', () => {
   expect(button.querySelector('svg')).toHaveClass('lucide-chevron-right');
 });
 
-it('chip 呈现群名、会话 ID 与用户/Bot 两级计数（artboard-010 形态）', () => {
-  render(<GroupHeader {...buildProps()} />);
+it('chip 在会话和群之间切换标题、头像、用户/Bot 计数与会话 ID', () => {
+  const selectedSession: SessionView = {
+    ...session,
+    participants: [
+      { actorId: 'visitor', kind: 'human', name: '临时会话成员', avatarUrl: '/visitor.png', role: 'member', mode: 'present' },
+      ...group.participants.filter((participant) => participant.kind === 'bot'),
+    ],
+  };
+  const { rerender } = render(<GroupHeader {...buildProps({ selectedSession })} />);
 
+  expect(screen.getByRole('group', { name: '会话 发布排期讨论' })).toBeInTheDocument();
+  expect(screen.getByText('发布排期讨论')).toBeInTheDocument();
+  expect(screen.queryByText('主站群')).not.toBeInTheDocument();
+  expect(screen.getByText('sess-key-x1')).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: '临时会话成员' })).toHaveAttribute('src', '/visitor.png');
+  expect(screen.getByLabelText('成员 2 人')).toBeInTheDocument();
+  expect(screen.getByLabelText('1 用户')).toBeInTheDocument();
+  expect(screen.getByLabelText('1 Bot')).toBeInTheDocument();
+  expect(screen.queryByLabelText('2 用户')).not.toBeInTheDocument();
+
+  rerender(<GroupHeader {...buildProps({ selectedGroup: summaryGroup, selectedSession: null })} />);
   expect(screen.getByRole('group', { name: '协作群 主站群' })).toBeInTheDocument();
   expect(screen.getByText('主站群')).toBeInTheDocument();
-  expect(screen.getByText('sess-key-x1')).toBeInTheDocument();
+  expect(screen.queryByText('发布排期讨论')).not.toBeInTheDocument();
+  expect(screen.queryByRole('img', { name: '临时会话成员' })).not.toBeInTheDocument();
+  expect(screen.getByRole('img', { name: '我' })).toHaveAttribute('src', '/me.png');
+  expect(screen.getByLabelText('成员 3 人')).toBeInTheDocument();
   expect(screen.getByLabelText('2 用户')).toBeInTheDocument();
   expect(screen.getByLabelText('1 Bot')).toBeInTheDocument();
 });
@@ -129,49 +165,69 @@ it('未选会话时会话 ID 胶囊与会话级图标钮隐藏，群名/计数�
   expect(screen.getByRole('button', { name: '副屏' })).toBeInTheDocument();
 });
 
-it('participants 缺失时计数回退 participantCount 单计数', () => {
-  render(<GroupHeader {...buildProps({ selectedGroup: { ...group, participants: [] } })} />);
-  expect(screen.getByLabelText('3 用户')).toBeInTheDocument();
-  expect(screen.queryByLabelText(/ Bot$/)).not.toBeInTheDocument();
+it('右上角分享协作群保留入口，但非群成员不可点击且悬停可见原因', async () => {
+  const props = buildProps({
+    selectedGroup: { ...group, isPublic: true, membership: 'session_only' },
+    selectedSession: null,
+    activeIdentity: nonMemberIdentity,
+    activePanel: 'manage',
+  });
+  render(<GroupHeader {...props} />);
+
+  const shareButton = screen.getByRole('button', { name: '分享协作群' });
+  expect(shareButton).toBeDisabled();
+  await userEvent.hover(shareButton.parentElement!);
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('当前角色不是协作群成员');
+  fireEvent.click(shareButton);
+  expect(screen.queryByRole('button', { name: '生成链接' })).not.toBeInTheDocument();
+  expect(props.onRequestShareGroup).not.toHaveBeenCalled();
 });
 
-const summaryGroup: GroupView = {
-  ...group,
-  participants: [],
-  participantSummaries: [
-    { actorId: 'me', kind: 'human', name: '我', avatarUrl: '/me.png' },
-    { actorId: 'user2', kind: 'human', name: '同事' },
-    { actorId: 'bot1', kind: 'bot', name: '协作 Bot' },
-  ],
-};
+it('群成员可通过摘要确认，切换非成员会关闭已打开的群分享气泡且不影响会话分享', async () => {
+  const props = buildProps({ selectedGroup: summaryGroup, selectedSession: null });
+  const { rerender } = render(<GroupHeader {...props} />);
 
-it('摘要驱动成员头像与 Humans/Bots 计数，选中会话加入状态仍看会话完整 participants', () => {
-  const { rerender } = render(
-    <GroupHeader
-      {...buildProps({
-        selectedGroup: summaryGroup,
-        selectedSession: { ...session, participants: [] },
-        historyOnly: true,
-      })}
-    />,
-  );
+  const shareButton = screen.getByRole('button', { name: '分享协作群' });
+  expect(shareButton).toBeEnabled();
+  await userEvent.click(shareButton);
+  expect(screen.getByRole('button', { name: '生成链接' })).toBeVisible();
 
-  expect(screen.getByLabelText('成员 3 人')).toBeInTheDocument();
-  expect(screen.getByRole('img', { name: '我' })).toHaveAttribute('src', '/me.png');
-  expect(screen.getByLabelText('2 用户')).toBeInTheDocument();
+  rerender(<GroupHeader {...props} activeIdentity={nonMemberIdentity} />);
+  expect(screen.queryByRole('button', { name: '生成链接' })).not.toBeInTheDocument();
+
+  rerender(<GroupHeader {...props} />);
+  expect(screen.getByRole('button', { name: '分享协作群' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: '生成链接' })).not.toBeInTheDocument();
+
+  rerender(<GroupHeader {...props} activeIdentity={nonMemberIdentity} selectedSession={session} />);
+  expect(screen.getByRole('button', { name: '分享会话' })).toBeEnabled();
+});
+
+it('会话仅有总人数时不借用群成员，也不把总人数标为用户数', () => {
+  render(<GroupHeader {...buildProps({ selectedSession: { ...session, participantCount: 4 } })} />);
+  expect(screen.getByLabelText('4 成员')).toBeInTheDocument();
+  expect(screen.queryByLabelText(/ 用户$/)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/ Bot$/)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('成员 3 人')).not.toBeInTheDocument();
+});
+
+it('会话摘要驱动头像和人数，不替代完整成员信息的加入状态判断', () => {
+  const bot = group.participants[2];
+  const selectedSession: SessionView = {
+    ...session,
+    participantSummaries: [{ ...bot, avatarUrl: '/bot.png' }],
+    participantCount: 1,
+  };
+  const props = buildProps({ selectedGroup: summaryGroup, selectedSession, historyOnly: true });
+  const { rerender } = render(<GroupHeader {...props} />);
+
+  expect(screen.getByLabelText('成员 1 人')).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: '协作 Bot' })).toHaveAttribute('src', '/bot.png');
+  expect(screen.getByLabelText('0 用户')).toBeInTheDocument();
   expect(screen.getByLabelText('1 Bot')).toBeInTheDocument();
-  // 会话加入状态只读 selectedSession.participants（此处为空 → 加载中），不被群摘要顶替。
   expect(screen.getByRole('status')).toHaveTextContent('正在加载成员信息');
 
-  rerender(
-    <GroupHeader
-      {...buildProps({
-        selectedGroup: summaryGroup,
-        selectedSession: { ...session, participants: group.participants },
-        historyOnly: true,
-      })}
-    />,
-  );
+  rerender(<GroupHeader {...props} selectedSession={{ ...selectedSession, participants: [bot] }} />);
   expect(screen.getByRole('status')).toHaveTextContent('未加入当前会话');
 });
 
@@ -237,7 +293,7 @@ it('图标钮面板开合状态以 aria-pressed 表达', () => {
 
 it('连接状态使用顶栏独立状态区，不进入身份胶囊', () => {
   render(<GroupHeader {...buildProps()} />);
-  expect(screen.getByRole('group', { name: '协作群 主站群' })).not.toContainElement(screen.getByRole('status'));
+  expect(screen.getByRole('group', { name: '会话 发布排期讨论' })).not.toContainElement(screen.getByRole('status'));
 });
 
 /** AppShell 壳上下文桩：单测直渲 GroupHeader 时的真实壳契约最小复现。 */

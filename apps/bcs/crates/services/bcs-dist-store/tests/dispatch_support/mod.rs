@@ -67,8 +67,9 @@ impl Fixture {
             base.storage.clone(),
             base.storage.clone(),
             membership.clone(),
+            partition_owners(&base.layout),
             base.layout.clone(),
-            Arc::new(bcs_dist_store::inbox::SystemClock),
+            Arc::new(crate::common::FixedClock(0)),
             bcs_dist_connector_store::DispatchBoardConfig::new(
                 BackendId(base.layout.namespace_identity()),
                 DispatchConfig::default().command_streams,
@@ -166,6 +167,7 @@ impl Fixture {
                 did: spec().did,
                 me: me(),
                 request_id: RequestId("claim".into()),
+                partition: None,
             })
             .await
             .unwrap()
@@ -210,23 +212,11 @@ pub fn spec() -> DispatchSpec {
         sid: Sid(crate::common::SID.into()),
         tid: Tid(crate::common::TID.into()),
         did: Did(format!("{}.d1", crate::common::TID)),
-        node: NodeId("node".into()),
+        source: CorrelationKey("node".into()),
         attempt: 1,
-        target: AgentBinding {
-            agent: AgentId("agent".into()),
-            binding_version: BindingVersion("v1".into()),
-            credential_ref: CredentialRef("ref".into()),
-        },
+        agent: AgentId("agent".into()),
         pool: PoolId("a2a".into()),
-        capabilities: DownstreamCapabilities {
-            idempotent_start: true,
-            idempotent_input: true,
-            query_by_request: true,
-            query_by_task: true,
-            subscribe: true,
-            resume_events: true,
-            cancel: true,
-        },
+        downstream_context: Some(format!("{}:0", crate::common::SID)),
         request: Payload::Inline(serde_json::json!({"prompt":"hello"})),
         deadline: TimestampMillis(60000),
     }
@@ -386,4 +376,20 @@ impl bcs_store_api::json::JsonStorePlugin for HangingDocument {
     ) -> bcs_store_api::StoreResult<bcs_store_api::WriteOutcome> {
         self.inner.mutate_json(key, c, m, e).await
     }
+}
+/// Connector partition owner records on their own in-memory store; claims
+/// here carry no ownership proof, so they are never read.
+pub fn partition_owners(layout: &bcs_dist_store::layout::KeyLayout) -> Arc<dyn ShardLeasePort> {
+    let model = Arc::new(bcs_test_support::store_model::Model::default());
+    Arc::new(
+        bcs_dist_store::coordination::CoordinationStore::new(model.clone(), model.clone(), model, layout.clone())
+            .unwrap()
+            .with_partition_owners(PoolId("a2a".into()))
+            .unwrap(),
+    )
+}
+/// Lets a command feed read every partition (as if it owned them all).
+pub fn assign_all(feed: &mut dyn CommandFeedPort) {
+    let partitions = DispatchConfig::default().command_streams.partitions();
+    feed.assign(&(0..partitions).collect::<Vec<_>>());
 }

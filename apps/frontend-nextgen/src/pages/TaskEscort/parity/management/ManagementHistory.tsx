@@ -1,3 +1,14 @@
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/AlertDialog';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
@@ -5,11 +16,13 @@ import { Modal, ModalContent, ModalDescription, ModalHeader, ModalTitle, ModalTr
 import { managementSourceLabel, managementTime } from '@/domain/taskEscortParity/management';
 import type { ManagementHistory as History, ManagementHistoryItem } from '@/domain/taskEscortParity/managementTypes';
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
+import { useManagementMutation } from '@/hooks/taskEscortParity/useManagementMutation';
 import { useTaskEscortManagementResource } from '@/hooks/taskEscortParity/useTaskEscortManagement';
 import { managementService } from '@/services/taskEscortParity/managementService';
+import { managementWrites } from '@/services/taskEscortParity/managementWrites';
 import { cn } from '@/utils/cn';
 import { useCallback, useState } from 'react';
-import { DisabledWrite, Fields, ManagementSection, ReadState } from './ManagementPrimitives';
+import { Fields, ManagementSection, ManagementWriteFeedback, ReadState } from './ManagementPrimitives';
 
 interface Props {
   context: TaskEscortParityContext;
@@ -51,7 +64,7 @@ function SnapshotDialog({
           <ModalTitle>
             {mode === 'version' ? '版本快照' : '部署快照'} · v{item.version} · #{item.deployNumber}
           </ModalTitle>
-          <ModalDescription>真实只读快照；敏感配置已隐藏。不支持保存或回滚。</ModalDescription>
+          <ModalDescription>真实只读快照；敏感配置已隐藏。此处不会修改工作流。</ModalDescription>
         </ModalHeader>
         <ReadState resource={resource} />
         {resource.data && (
@@ -76,12 +89,62 @@ function SnapshotDialog({
   );
 }
 
+function RestoreConfirmation({
+  context,
+  item,
+  pending,
+  onConfirm,
+}: {
+  context: TaskEscortParityContext;
+  item: ManagementHistoryItem;
+  pending: boolean;
+  onConfirm: (expectedDraftToken: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const load = useCallback(
+    (signal: AbortSignal) =>
+      managementWrites.restoreToken(context.workflowId, context.userId!, item.deployNumber, signal),
+    [context.workflowId, context.userId, item.deployNumber],
+  );
+  const snapshot = useTaskEscortManagementResource(context, `restore:${item.deployNumber}`, load, open);
+  return (
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      <AlertDialogTrigger asChild>
+        <Button size="sm" variant="outline" disabled={pending}>
+          回滚
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>确认回滚</AlertDialogTitle>
+          <AlertDialogDescription>
+            将 deploy #{item.deployNumber}（v{item.version}
+            ）的定义恢复到草稿，覆盖当前已保存定义。不回滚脚本、不发布，也不切换激活版本。
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <ReadState resource={snapshot} />
+        <AlertDialogFooter>
+          <AlertDialogCancel>取消</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={pending || !snapshot.data}
+            onClick={() => snapshot.data && onConfirm(snapshot.data)}
+          >
+            确认回滚
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 export function ManagementHistory({ context, resource, canEdit }: Props) {
   const [expanded, setExpanded] = useState(false);
   const data = resource.data;
+  const write = useManagementMutation(context);
   return (
     <ManagementSection title="版本历史">
       <ReadState resource={resource} />
+      <ManagementWriteFeedback {...write} />
       {data && (
         <>
           {!data.history.length && <Empty compact title="暂无版本历史" />}
@@ -135,7 +198,28 @@ export function ManagementHistory({ context, resource, canEdit }: Props) {
                   <div className="flex flex-wrap items-center gap-2">
                     <SnapshotDialog context={context} item={item} mode="version" />
                     <SnapshotDialog context={context} item={item} mode="deploy" />
-                    {canEdit && !current && <DisabledWrite>回滚</DisabledWrite>}
+                    {canEdit && data.active && !current && item.deployNumber > 0 && (
+                      <RestoreConfirmation
+                        context={context}
+                        item={item}
+                        pending={write.pending}
+                        onConfirm={(token) =>
+                          void write.run(
+                            (signal) =>
+                              managementWrites.rollback(
+                                context.workflowId,
+                                context.userId!,
+                                item.deployNumber,
+                                token,
+                                signal,
+                              ),
+                            '已将历史定义恢复到草稿，激活版本不变。',
+                            resource.refresh,
+                            resource.refresh,
+                          )
+                        }
+                      />
+                    )}
                   </div>
                 </li>
               );

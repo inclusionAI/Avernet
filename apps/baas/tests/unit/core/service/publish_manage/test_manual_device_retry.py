@@ -173,6 +173,93 @@ class TestManualRetryBudget:
         assert started is False
         svc._publish_record_repo.try_claim_manual_retry.assert_not_called()
 
+    async def _run_failing_attempt(
+        self,
+        *,
+        manual: bool,
+        state: PublishRecordExtraConfig,
+        max_manual_retries: int = 3,
+    ):
+        svc = _make_service()
+        rec = _make_record(result_status="FAILED" if manual else "PROCESSING")
+        svc._publish_record_repo.get_retry_state.return_value = state
+        svc._publish_record_repo.try_claim_manual_retry.return_value = True
+        svc._publish_record_repo.try_claim_retry.return_value = True
+        svc._publish_repo.get_by_id.return_value = _publish()
+        svc._device_repo.get_by_device_uuid.return_value = MagicMock(
+            provider_device_id=None
+        )
+        svc._device_service.prepare_for_reprovision.return_value = True
+        svc._device_service.start_device = AsyncMock(
+            return_value=MagicMock(
+                operation_outcome=DeviceOperationOutcome.PROVISION_FAILED
+            )
+        )
+        svc._device_service.update_device = AsyncMock(
+            return_value=MagicMock(
+                operation_outcome=DeviceOperationOutcome.PROVISION_FAILED
+            )
+        )
+        with _patch_env():
+            started = await svc._drive_record_attempt(
+                record=rec,
+                tenant="t",
+                operator="op",
+                publish_id=9,
+                failure_reason="boom",
+                manual=manual,
+                max_manual_retries=max_manual_retries,
+            )
+        return svc, started
+
+    async def test_failed_manual_attempt_on_zero_auto_budget_stays_retryable(self):
+        """Manual retry must not be finalised by the automatic budget."""
+        svc, started = await self._run_failing_attempt(
+            manual=True,
+            state=_state(publish_max_retry_times=0, publish_manual_retry_count=0),
+        )
+        assert started is True
+        svc._publish_record_repo.update_result.assert_not_called()
+
+    async def test_manual_attempt_past_auto_budget_stays_retryable(self):
+        """Attempt 2 of a 3-attempt manual budget is past the automatic budget."""
+        svc, started = await self._run_failing_attempt(
+            manual=True,
+            state=_state(publish_max_retry_times=1, publish_manual_retry_count=1),
+        )
+        assert started is True
+        svc._publish_record_repo.update_result.assert_not_called()
+
+    async def test_manual_budget_exhaustion_finalises_with_manual_reason(self):
+        svc, started = await self._run_failing_attempt(
+            manual=True,
+            state=_state(publish_max_retry_times=0, publish_manual_retry_count=2),
+        )
+        assert started is False
+        kwargs = svc._publish_record_repo.update_result.call_args.kwargs
+        assert kwargs["result_status"] == "FAILED"
+        assert "manual" in kwargs["result_message"].lower()
+        assert "exhausted" in kwargs["result_message"].lower()
+
+    async def test_failed_automatic_attempt_still_uses_auto_budget(self):
+        """The automatic path keeps publish_max_retry_times as its bound."""
+        svc, started = await self._run_failing_attempt(
+            manual=False,
+            state=_state(publish_max_retry_times=1, publish_retry_count=0),
+        )
+        assert started is False
+        kwargs = svc._publish_record_repo.update_result.call_args.kwargs
+        assert kwargs["result_status"] == "FAILED"
+        assert "manual" not in kwargs["result_message"].lower()
+
+    async def test_failed_automatic_attempt_with_budget_left_continues(self):
+        svc, started = await self._run_failing_attempt(
+            manual=False,
+            state=_state(publish_max_retry_times=2, publish_retry_count=0),
+        )
+        assert started is True
+        svc._publish_record_repo.update_result.assert_not_called()
+
     async def test_lost_claim_does_not_provision(self):
         """Two concurrent callers: the loser must not touch the provider."""
         svc = _make_service()

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import Approval from '../Approval';
@@ -89,4 +89,23 @@ it('keeps a later name paired with its ID after a blank name', async () => {
   expect(chris.textContent).toContain('003');
   expect(chris.textContent).not.toContain('002');
   expect(screen.getByText('002').textContent).not.toContain('Chris');
+});
+
+describe('notification recipients on the standalone approval page', () => {
+  it.each(['HUMAN_CONFIRM', 'SUPPLEMENT_COMPLETE', 'APPROVAL'])('shows recipients for %s even without approvers', async approvalType => {
+    show({ ...card, approvalType, approverIds: [], approverNames: [], status: 'approved',
+      notificationIds: ['00789', '012', '013'], notificationNames: [' 李四 ', ' ', '赵六'] });
+
+    expect(await screen.findByText('通知人')).toBeVisible();
+    const recipients = within(screen.getByRole('list'));
+    expect(recipients.getAllByRole('listitem').map(item => item.textContent)).toEqual(['李四 (00789)', '012', '赵六 (013)']);
+  });
+
+  it.each([{ notificationIds: undefined }, { notificationIds: null }, { notificationIds: [] }])('shows empty recipients for $notificationIds without blocking approval', async ({ notificationIds }) => {
+    show({ ...card, notificationIds });
+    const label = await screen.findByText('通知人');
+    expect(label.parentElement).toHaveTextContent('—');
+    expect(label.parentElement).not.toHaveTextContent('审核人');
+    expect(screen.getByRole('button', { name: '确认执行' })).toBeEnabled();
+  });
 });

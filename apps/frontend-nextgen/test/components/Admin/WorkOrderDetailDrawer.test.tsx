@@ -3,7 +3,7 @@
 import WorkOrderDetailDrawer from '@/components/Admin/WorkOrderTabs/WorkOrderDetailDrawer';
 import { mapWorkOrderDto } from '@/domain/admin/mappers';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const noop = () => undefined;
 
@@ -304,5 +304,137 @@ describe('WorkOrderDetailDrawer session_url 外链', () => {
     );
 
     expect(screen.queryByRole('link', { name: '打开会话' })).not.toBeInTheDocument();
+  });
+});
+
+describe('WorkOrderDetailDrawer 详情页审批操作', () => {
+  // Dima 2026120100121131306：进入详情页后无操作按钮，PENDING 可审批时补「同意/驳回」。
+  it('PENDING 可审批详情渲染 同意(primary)/驳回(outline) 按钮；样式与列表主次一致', () => {
+    render(
+      <WorkOrderDetailDrawer
+        open
+        loading={false}
+        detail={buildWorkOrder()}
+        onClose={noop}
+        onNextUnread={noop}
+        onApprove={jest.fn()}
+        onReject={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: '同意' })).toHaveClass('bg-primary');
+    expect(screen.getByRole('button', { name: '驳回' })).toHaveClass('border-input');
+  });
+
+  it('点击同意回调 onApprove(workOrderId)，成功后关闭抽屉', async () => {
+    const onApprove = jest.fn().mockResolvedValue(true);
+    const onClose = jest.fn();
+    render(
+      <WorkOrderDetailDrawer
+        open
+        loading={false}
+        detail={buildWorkOrder()}
+        onClose={onClose}
+        onNextUnread={noop}
+        onApprove={onApprove}
+        onReject={jest.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '同意' }));
+    expect(onApprove).toHaveBeenCalledWith(30001);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('onApprove 返回 false（失败）时留在详情页不关闭', async () => {
+    const onApprove = jest.fn().mockResolvedValue(false);
+    const onClose = jest.fn();
+    render(
+      <WorkOrderDetailDrawer
+        open
+        loading={false}
+        detail={buildWorkOrder()}
+        onClose={onClose}
+        onNextUnread={noop}
+        onApprove={onApprove}
+        onReject={jest.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '同意' }));
+    await waitFor(() => expect(onApprove).toHaveBeenCalledTimes(1));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('驳回走弹窗收集必填理由，确认后回调 onReject 并关闭抽屉', async () => {
+    const onReject = jest.fn().mockResolvedValue(true);
+    const onClose = jest.fn();
+    render(
+      <WorkOrderDetailDrawer
+        open
+        loading={false}
+        detail={buildWorkOrder()}
+        onClose={onClose}
+        onNextUnread={noop}
+        onApprove={jest.fn()}
+        onReject={onReject}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '驳回' }));
+    const textarea = await screen.findByPlaceholderText('请填写驳回理由，将告知申请人');
+    fireEvent.change(textarea, { target: { value: '本期名额已满' } });
+    fireEvent.click(screen.getByRole('button', { name: '确认驳回' }));
+
+    expect(onReject).toHaveBeenCalledWith(30001, '本期名额已满');
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('已处理（APPROVED）或无审批权限的详情不渲染操作按钮', () => {
+    const { rerender } = render(
+      <WorkOrderDetailDrawer
+        open
+        loading={false}
+        detail={buildWorkOrder({ status: 'APPROVED', can_approve: false })}
+        onClose={noop}
+        onNextUnread={noop}
+        onApprove={jest.fn()}
+        onReject={jest.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: '同意' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '驳回' })).not.toBeInTheDocument();
+
+    // 无审批权限的 PENDING 同样只读
+    rerender(
+      <WorkOrderDetailDrawer
+        open
+        loading={false}
+        detail={buildWorkOrder({ can_approve: false })}
+        onClose={noop}
+        onNextUnread={noop}
+        onApprove={jest.fn()}
+        onReject={jest.fn()}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: '同意' })).not.toBeInTheDocument();
+  });
+
+  it('通知类详情不渲染审批操作按钮', () => {
+    render(
+      <WorkOrderDetailDrawer
+        open
+        loading={false}
+        detail={buildWorkOrder({ item_type: 'NOTICE', event_type: 'SPACE_JOIN_REVIEWED', can_approve: false })}
+        onClose={noop}
+        onNextUnread={noop}
+        onApprove={jest.fn()}
+        onReject={jest.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: '同意' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '驳回' })).not.toBeInTheDocument();
   });
 });

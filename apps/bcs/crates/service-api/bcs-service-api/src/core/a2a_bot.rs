@@ -35,10 +35,27 @@ pub trait A2aBotCoreService: Send + Sync {
     async fn replace_card(&self, record: A2aBotRecord) -> ServiceResult<A2aBotRecord>;
     /// Reprojects an unchanged Card during refresh without incrementing revision.
     async fn synchronize_card_projection(&self, record: &A2aBotRecord) -> ServiceResult<()>;
-    /// Validates immutable affiliation and commits a complete validated Card.
-    async fn commit_card_with_visibility(&self,record:A2aBotRecord,expected:u64,visibility:Option<crate::types::a2a_bot::A2aRegistrationVisibility>)->ServiceResult<A2aBotRecord> {
+    /// Validates immutable affiliation and atomically commits the Card and management metadata.
+    /// Concrete implementations may update the visibility projection when requested;
+    /// this default fallback rejects explicit visibility changes.
+    async fn commit_card_with_metadata(&self,record:A2aBotRecord,expected:u64,visibility:Option<crate::types::a2a_bot::A2aRegistrationVisibility>)->ServiceResult<A2aBotRecord> {
         if visibility.is_some() { return Err(crate::ServiceError::InternalError("visibility update unavailable".into())); }
         self.commit_card(record,expected).await
     }
     async fn commit_card(&self, record: A2aBotRecord, expected_revision: u64) -> ServiceResult<A2aBotRecord>;
+    /// The Card exactly as a commit point would store it: BCS's own configured
+    /// interfaces stripped and re-prepended. Without a policy it is unchanged.
+    fn normalize_card(&self, _bot_uuid: &str, card: &serde_json::Value) -> ServiceResult<serde_json::Value> {
+        Ok(card.clone())
+    }
+    /// Keyset page of every stored A2A Card, at most 100.
+    async fn card_page(&self, _after_bot_uuid: Option<&str>, _limit: u32)
+        -> ServiceResult<Vec<crate::port::repo::a2a_bot::A2aCardPageEntry>> {
+        Err(crate::ServiceError::InternalError("A2A Card paging unavailable".into()))
+    }
+    /// Rewrite one stored Card when normalizing changes it, fenced by its revision.
+    async fn reconcile_bcs_interfaces(&self, _record: &A2aBotRecord)
+        -> ServiceResult<crate::types::a2a_bot::BcsInterfaceReconcileOutcome> {
+        Err(crate::ServiceError::InternalError("BCS interface reconcile unavailable".into()))
+    }
 }

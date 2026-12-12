@@ -418,7 +418,11 @@ class ChannelService:
         # 6. 获取 device_fs 并使用 JsonConfigFile 操作配置
         ctx = self._resolver.resolve_for_bot(bind_bot_id, current_owner_id)
         device_fs = self._device_fs_dispatcher.dispatch(ctx)
-        json_config = await JsonConfigFile.load(openclaw_config_path, device_fs)
+        # checked=True 保留读错误：容器 runtime 未就绪（如 engine 未初始化返回
+        # HTTP 5xx）与文件确实缺失必须区分，否则会把“暂不可用”误报成
+        # FileNotFoundError（“openclaw.json不存在”）。确认缺失仍返回 None，
+        # 由 JsonConfigFile.load 抛出 FileNotFoundError。
+        json_config = await JsonConfigFile.load(openclaw_config_path, device_fs, checked=True)
 
         # openclaw 的 dingtalk 配置路径: channels.dingtalk.accounts.{client_id}
         dingtalk_key = f"channels.dingtalk.accounts.{client_id}"

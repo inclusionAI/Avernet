@@ -16,6 +16,7 @@ export function EngineConfigEditorPanel({
   savedConfig,
   editable,
   restoringDefaults,
+  showRestoreDefaults = true,
   onConfigChange,
   onSave,
   onRestoreDefaults,
@@ -25,6 +26,8 @@ export function EngineConfigEditorPanel({
   savedConfig: BotEngineConfig;
   editable: boolean;
   restoringDefaults?: boolean;
+  /** 桌面 Bot 暂不具备稳定的默认配置来源，因此不展示恢复默认入口。 */
+  showRestoreDefaults?: boolean;
   onConfigChange: (value: BotEngineConfig) => void;
   onSave: () => Promise<void>;
   onRestoreDefaults: () => Promise<void>;
@@ -108,23 +111,25 @@ export function EngineConfigEditorPanel({
           <p className="m-0 mt-0.5 truncate text-xs text-muted-foreground">直接读写 Bot 草稿态的自由 JSON 配置。</p>
         </div>
         <div className="flex items-center gap-2">
-          <ConfirmDialog
-            title="确认恢复默认配置？"
-            description="当前引擎配置将被默认配置覆盖，保存后立即生效。"
-            confirmText="确认恢复"
-            loading={restoringDefaults}
-            disabled={!editable || Boolean(restoringDefaults)}
-            onConfirm={onRestoreDefaults}
-          >
-            <Button
-              variant="outline"
-              size="sm"
+          {showRestoreDefaults ? (
+            <ConfirmDialog
+              title="确认恢复默认配置？"
+              description="当前引擎配置将被默认配置覆盖，保存后立即生效。"
+              confirmText="确认恢复"
+              loading={restoringDefaults}
               disabled={!editable || Boolean(restoringDefaults)}
-              leftIcon={<RotateCcw className="size-4" />}
+              onConfirm={onRestoreDefaults}
             >
-              恢复默认配置
-            </Button>
-          </ConfirmDialog>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!editable || Boolean(restoringDefaults)}
+                leftIcon={<RotateCcw className="size-4" />}
+              >
+                恢复默认配置
+              </Button>
+            </ConfirmDialog>
+          ) : null}
           {/* 保存按钮 + hover diff 预览气泡 */}
           <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
             <PopoverTrigger asChild>

@@ -7,6 +7,7 @@ enrichment implementations below the repository file-size limit.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import replace
 
 from agentclaw.community.core.task.domain.identity import (
@@ -167,7 +168,7 @@ def get_task_dashboard(
         and self._harness is not None
         and task_owner_app == get_current_executor_app()
     ):
-        self._harness.register(task_id)
+        self._register_harness_task(task_id)
     graph = self._graph.query_task_dashboard(task_id, node_id)
     if node_id is None:
         _hydrate_root_dashboard_runtime(
@@ -277,6 +278,9 @@ def _enrich_task_owner_display(
         normalized.append((record, bot_id, owner_id))
 
     bot_names: dict[tuple[str, str], str | None] = {}
+    # Same rows as bot_names: also carry the immutable entity anchor so the FE
+    # can render the unique "{bot_id}:{entity_id}" display id.
+    bot_entity_ids: dict[tuple[str, str], str | None] = {}
     if self._bot_service is not None:
         pairs = list(
             dict.fromkeys(
@@ -302,6 +306,7 @@ def _enrich_task_owner_display(
                     )
                     if key[0] and key[1]:
                         bot_names[key] = item.get("bot_name")
+                        bot_entity_ids[key] = item.get("entity_id") or None
             except Exception as exc:  # noqa: BLE001 display enrichment only
                 logger.warning("[task][list] owner bot name lookup failed: %s", exc)
 
@@ -330,6 +335,7 @@ def _enrich_task_owner_display(
             owner_bot_id=bot_id,
             owner_user_id=str(record.owner_user_id or "").strip(),
             owner_bot_name=bot_names.get((bot_id, owner_id)),
+            owner_bot_entity_id=bot_entity_ids.get((bot_id, owner_id)),
             owner_user_name=user_names.get(str(record.owner_user_id or "").strip()),
         )
         for record, bot_id, owner_id in normalized
@@ -342,13 +348,14 @@ def list_tasks(
     owner_user_id: str | None = None,
     *,
     keyword: str | None = None,
+    task_ids: Sequence[str] | None = None,
 ) -> list[TaskInfoRecord]:
-    """列持久化 ``task_info`` 记录,可选按状态、owner 和关键字过滤。"""
+    """列持久化 ``task_info`` 记录,可选按状态、owner、关键字和 task_id 集合过滤。"""
     if self._task_info_repo is None:
         return []
     statuses = parse_status_filter(status)
     records = self._task_info_repo.list_records(
-        statuses, owner_user_id=owner_user_id, keyword=keyword
+        statuses, owner_user_id=owner_user_id, keyword=keyword, task_ids=task_ids
     )
     return self._enrich_task_owner_display(records)
 
@@ -361,8 +368,9 @@ def list_tasks_page(
     page_size: int = 20,
     *,
     keyword: str | None = None,
+    task_ids: Sequence[str] | None = None,
 ) -> tuple[list[TaskInfoRecord], int]:
-    """列持久化 ``task_info`` 记录的一页(1-based),可选按状态、owner 和关键字过滤。"""
+    """列持久化 ``task_info`` 记录的一页(1-based),可选按状态、owner、关键字和 task_id 集合过滤,返回 (items, total)。"""
     if self._task_info_repo is None:
         return [], 0
     statuses = parse_status_filter(status)
@@ -370,6 +378,7 @@ def list_tasks_page(
         statuses,
         owner_user_id=owner_user_id,
         keyword=keyword,
+        task_ids=task_ids,
         page=page,
         page_size=page_size,
     )

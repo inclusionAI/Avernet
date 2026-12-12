@@ -418,3 +418,89 @@ class TestManualRetryClaimAgainstRealDb:
         state = publish_record_repository.get_retry_state(rec_id, TEST_TENANT, TEST_ENV)
         assert state is not None
         assert state.publish_manual_retry_operator is None
+
+
+class TestMarkSkippedAgainstRealDb:
+    """Operator skip: FAILED -> SKIPPED, compare-and-set, device untouched."""
+
+    def _failed(self, repo, *, extra=None) -> int:
+        return _insert(
+            repo,
+            status="FAILED",
+            extra_config=extra or {"device_uuid": "dev-1", "cleanup_reason": None},
+        )
+
+    def test_marks_skipped_and_preserves_other_fields(
+        self, publish_record_repository, db_transaction
+    ):
+        rec_id = self._failed(
+            publish_record_repository,
+            extra={
+                "device_uuid": "dev-1",
+                "publish_max_retry_times": 2,
+                "publish_manual_retry_count": 1,
+            },
+        )
+
+        ok = publish_record_repository.try_mark_skipped(
+            record_id=rec_id,
+            tenant=TEST_TENANT,
+            env=TEST_ENV,
+            result_message="Skipped by op: broken (original failure: boom)",
+            skip_reason="broken",
+            skip_operator="op",
+            skip_at="2026-01-01 00:00:00",
+            modifier="op",
+        )
+
+        assert ok is True
+        state = publish_record_repository.get_retry_state(rec_id, TEST_TENANT, TEST_ENV)
+        assert state is not None
+        assert state.skip_reason == "broken"
+        assert state.skip_operator == "op"
+        assert state.skip_at == "2026-01-01 00:00:00"
+        # Unrelated retry bookkeeping survives the rewrite.
+        assert state.publish_manual_retry_count == 1
+        assert state.publish_max_retry_times == 2
+
+    def test_second_skip_is_rejected(self, publish_record_repository, db_transaction):
+        rec_id = self._failed(publish_record_repository)
+
+        first = publish_record_repository.try_mark_skipped(
+            record_id=rec_id,
+            tenant=TEST_TENANT,
+            env=TEST_ENV,
+            result_message="a",
+            skip_reason="r",
+            skip_operator="op",
+            skip_at="2026-01-01 00:00:00",
+        )
+        second = publish_record_repository.try_mark_skipped(
+            record_id=rec_id,
+            tenant=TEST_TENANT,
+            env=TEST_ENV,
+            result_message="b",
+            skip_reason="r2",
+            skip_operator="op2",
+            skip_at="2026-01-02 00:00:00",
+        )
+
+        assert first is True
+        assert second is False
+
+    def test_non_failed_record_is_rejected(
+        self, publish_record_repository, db_transaction
+    ):
+        rec_id = _insert(publish_record_repository, status="SUCCESS")
+
+        ok = publish_record_repository.try_mark_skipped(
+            record_id=rec_id,
+            tenant=TEST_TENANT,
+            env=TEST_ENV,
+            result_message="x",
+            skip_reason="r",
+            skip_operator="op",
+            skip_at="2026-01-01 00:00:00",
+        )
+
+        assert ok is False

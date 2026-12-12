@@ -9,6 +9,9 @@ use bcs_domain::{DeliveryType, NewMessage, PersistedMessage};
 #[derive(Debug, Clone, Copy)]
 pub enum DeliveryWorkBatch { Expired, Control, Recovery }
 
+/// Maximum delivery identities examined for schema-independent historical task resolution.
+pub const TASK_HANDLE_HISTORY_LIMIT: usize = 256;
+
 /// Indexed identity/lane reads; never an environment-wide working set.
 #[derive(Debug, Clone)]
 pub enum DeliveryLookup {
@@ -144,6 +147,8 @@ pub struct DeliveryCompareAndSet {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MessageDeliveryRepoError {
+    #[error("task history exceeds the lookup budget")]
+    TaskHistoryLimit,
     #[error("delivery state changed")]
     Conflict,
     #[error("invalid delivery operation: {0}")]

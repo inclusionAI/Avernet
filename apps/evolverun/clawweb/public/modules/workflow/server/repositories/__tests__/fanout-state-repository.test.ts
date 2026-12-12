@@ -239,20 +239,24 @@ describe('one-shot dispatch claims', () => {
 
   it.each(['mysql', 'zdas'])('generates byte-exact CAS and database-clock fences for %s', async dbType => {
     await save(queued());
-    let statement = ''; let values: unknown[] = []; let locked = false; let inTransaction = false;
+    f.raw.exec('CREATE TABLE flow_retry_requests (flow_id TEXT, status TEXT)');
+    let statement = ''; let values: unknown[] = []; let inTransaction = false; const locks: string[] = [];
     const captured = new Proxy(f.db as IDatabase, { get(target, key) {
       if (key === 'dbType') return dbType;
-      if (key === 'query') return (sql: string, params: unknown[]) => target.query(sql.replace(/ FOR UPDATE$/, ''), params);
+      if (key === 'dialect') return { ...target.dialect, driver: 'mysql2' };
+      if (key === 'query') return (sql: string, params: unknown[]) => {
+        if (inTransaction && sql.endsWith('FOR UPDATE')) locks.push(sql.includes('FROM flow_retry_requests') ? 'mailbox' : String(params[0]));
+        return target.query(sql.replace(/ FOR UPDATE$/, ''), params);
+      };
       if (key === 'transaction') return async (fn: (db: IDatabase) => Promise<unknown>) => { inTransaction = true; return fn(captured); };
       if (key === 'exec') return async (sql: string, params: unknown[]) => {
-        if (sql.startsWith('UPDATE flow_runs SET flow_id = flow_id')) { locked = inTransaction; return { affectedRows: 1 }; }
         statement = sql; values = params; throw new Error('captured SQL');
       };
       const member = Reflect.get(target, key); return typeof member === 'function' ? member.bind(target) : member;
     } });
     await expect(new FanoutStateRepository(captured).saveGroup('parent', 'fanout', { group: claimed(), expectedRevision: 0 }))
       .rejects.toThrow('captured SQL');
-    expect(locked).toBe(true);
+    expect(locks).toEqual(['parent', 'mailbox', 'child-fanout']);
     expect(statement).toContain('BINARY state_json = BINARY ?');
     expect(statement).toContain('AND status = ?');
     expect(statement).toContain('UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3)) * 1000');

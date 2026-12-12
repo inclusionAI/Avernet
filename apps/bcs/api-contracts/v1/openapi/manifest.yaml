@@ -37,6 +37,7 @@ ManifestEnvelope:
       type: string
     data:
       $ref: "#/ManifestData"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
     request_id:
       $ref: ../shared.yaml#/RequestId
 

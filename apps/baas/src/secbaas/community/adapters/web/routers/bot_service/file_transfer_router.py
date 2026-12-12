@@ -105,7 +105,7 @@ async def get_upload_url(
         )
     except NoActiveDevicesError as e:
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "error": "NO_ACTIVE_DEVICES",
                 "message": str(e),
@@ -213,7 +213,7 @@ async def get_download_url(
         )
     except NoActiveDevicesError as e:
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "error": "NO_ACTIVE_DEVICES",
                 "message": str(e),

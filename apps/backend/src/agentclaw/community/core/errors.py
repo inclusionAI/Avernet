@@ -53,6 +53,10 @@ class Forbidden(DomainError):
     """Caller is authenticated but lacks permission."""
 
 
+class InheritedPassportScopeError(Forbidden):
+    """An identity-inheriting Bot cannot extend or edit its source's Passport."""
+
+
 class NotFound(DomainError):
     """Requested resource does not exist."""
 

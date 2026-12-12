@@ -100,6 +100,48 @@ async fn card_capabilities_are_synchronized_with_bot_info() {
 }
 
 #[tokio::test]
+async fn card_writes_keep_bot_info_as_an_object_and_preserve_other_owners_fields() {
+    for wrapped in [false, true] {
+        let db=database().await;
+        let original=json!({"agent_code":"keep-agent","future_private":{"nested":true},"summary":"old"}).to_string();
+        let stored=if wrapped {serde_json::to_string(&original).unwrap()} else {original};
+        db.execute(DbStatement::with_params("UPDATE bcs_bots SET bot_info=? WHERE env='test' AND bot_uuid='bot'",
+            vec![stored.into()])).await.unwrap();
+        let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
+        let first=record();
+        assert!(store.compare_and_set(&first,0).await.unwrap());
+        for round in 0..3 {
+            let info=stored_bot_info(&db,"bot").await;
+            assert!(info.is_object(),"round {round} wrapped={wrapped}");
+            assert_eq!(info["agent_code"],"keep-agent");
+            assert_eq!(info["future_private"],json!({"nested":true}));
+            assert_eq!(info["name"],"Agent");
+            if round==0 {
+                store.synchronize_card_projection(&first).await.unwrap();
+            } else if round==1 {
+                let mut second=first.clone();second.revision=2;
+                second.agent_card["description"]=json!("updated description");
+                assert!(store.compare_and_set(&second,1).await.unwrap());
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn card_write_replaces_non_object_bot_info_with_an_object() {
+    for raw in ["not-json", "null", "[]", "42", "true", "\"plain string\""] {
+        let db=database().await;
+        db.execute(DbStatement::with_params("UPDATE bcs_bots SET bot_info=? WHERE env='test' AND bot_uuid='bot'",
+            vec![raw.into()])).await.unwrap();
+        let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
+        assert!(store.compare_and_set(&record(),0).await.unwrap());
+        let info=stored_bot_info(&db,"bot").await;
+        assert!(info.is_object(),"input={raw}");
+        assert_eq!(info["name"],"Agent");
+    }
+}
+
+#[tokio::test]
 async fn stale_refresh_cannot_overwrite_card_or_management_metadata() {
     let db = database().await;
     let store = DbA2aBotStore::sqlite(db, "test".into());
@@ -211,6 +253,56 @@ async fn refresh_scan_is_keyset_bounded_and_excludes_inline_cards() {
     loop {let page=store.refreshable(cursor.as_deref(),16).await.unwrap();if page.is_empty() {break;}
         assert!(page.iter().all(|c|c.agent_card_url.is_some()));count+=page.len();cursor=Some(page.last().unwrap().bot_uuid.clone());}
     assert_eq!(count,104);
+}
+
+#[tokio::test]
+async fn card_page_is_keyset_bounded_and_includes_inline_cards() {
+    let db=database().await;
+    for i in 0..105 {
+        db.execute(DbStatement::with_params("INSERT INTO bcs_bots (bot_uuid,env,provider_id,provider_bot_ref,connection_mode,agent_card,agent_card_url,agent_card_revision,is_deleted) VALUES (?,'test','provider',?,'gateway',?,?,1,?)",
+            vec![format!("page-{i:03}").into(),format!("page-ref-{i}").into(),if i==7 {bcs_db_api::DbValue::Null} else {"{}".into()},
+                if i%2==0 {bcs_db_api::DbValue::Null} else {"https://example.org/card".into()},i64::from(i==9).into()])).await.unwrap();
+    }
+    let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
+    let first=store.cards_page(None,u32::MAX).await.unwrap();assert_eq!(first.len(),100);
+    assert!(first.iter().any(|c|c.record.as_ref().unwrap().agent_card_url.is_none()));
+    let mut cursor=None;let mut seen=Vec::new();
+    loop {let page=store.cards_page(cursor.as_deref(),16).await.unwrap();if page.is_empty() {break;}
+        assert!(page.len()<=16);cursor=Some(page.last().unwrap().bot_uuid.clone());seen.extend(page.into_iter().map(|c|c.bot_uuid));}
+    assert_eq!(seen.len(),103);
+    assert!(!seen.contains(&"page-007".to_string()) && !seen.contains(&"page-009".to_string()));
+    assert!(DbA2aBotStore::sqlite(db,"other".into()).cards_page(None,100).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn card_page_reports_a_damaged_row_without_failing_the_page() {
+    let db=database().await;
+    for (id,card,labels) in [("a","{}","{}"),("b","invalid-json","{}"),("c","{}","not-labels"),("d","{}","{}")] {
+        db.execute(DbStatement::with_params("INSERT INTO bcs_bots (bot_uuid,env,provider_id,provider_bot_ref,connection_mode,agent_card,agent_card_revision,catalog_labels) VALUES (?,'test','provider',?,'gateway',?,1,?)",
+            vec![id.into(),id.into(),card.into(),labels.into()])).await.unwrap();
+    }
+    let page=DbA2aBotStore::sqlite(db,"test".into()).cards_page(None,100).await.unwrap();
+    let ids:Vec<_>=page.iter().map(|entry|(entry.bot_uuid.as_str(),entry.record.is_ok())).collect();
+    assert_eq!(ids,vec![("a",true),("b",false),("c",false),("d",true)]);
+}
+
+#[tokio::test]
+async fn card_document_rewrite_is_fenced_and_leaves_other_columns() {
+    let db=database().await;
+    let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
+    assert!(store.compare_and_set(&record(),0).await.unwrap());
+    db.execute(DbStatement::new("UPDATE bcs_bots SET visibility='private',status='hidden' WHERE env='test' AND bot_uuid='bot'")).await.unwrap();
+    let mut next=record();next.revision=2;next.agent_card["description"]="rewritten".into();
+    next.visibility=bcs_service_api::types::a2a_bot::A2aRegistrationVisibility::Public;
+    let mut other_binding=next.clone();other_binding.provider_bot_ref="moved".into();
+    assert!(!store.rewrite_card_document(&other_binding,1).await.unwrap());
+    assert!(!store.rewrite_card_document(&next,0).await.unwrap());
+    assert!(store.rewrite_card_document(&next,1).await.unwrap());
+    let stored=store.get("bot").await.unwrap().unwrap();
+    assert_eq!((stored.revision,stored.agent_card["description"].as_str()),(2,Some("rewritten")));
+    assert_eq!(stored.visibility,bcs_service_api::types::a2a_bot::A2aRegistrationVisibility::Private);
+    assert_eq!(stored.status,bcs_service_api::ActorStatus::Hidden);
+    assert!(!store.rewrite_card_document(&next,1).await.unwrap());
 }
 
 #[tokio::test]

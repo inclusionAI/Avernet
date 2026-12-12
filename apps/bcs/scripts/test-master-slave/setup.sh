@@ -11,6 +11,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+source "$PROJECT_ROOT/scripts/local_principal_env.sh" || exit $?
+bcs_resolve_standalone_local_secrets || exit $?
 
 BCS_BIN="$PROJECT_ROOT/target/debug/bcs"
 BCS_CLI="$PROJECT_ROOT/target/debug/bcs-cli"
@@ -77,6 +79,7 @@ rotation = "daily"
 targets = []
 max_keep_days = 1
 EOF
+bcs_write_gateway_api_auth >> "$CONFIG_DIR/bcs-config.toml"
 
 # ── Step 4: Start BCS ─────────────────────────────────────────────────────
 

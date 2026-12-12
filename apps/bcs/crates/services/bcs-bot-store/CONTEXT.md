@@ -21,6 +21,26 @@ only when that column is null. Both sources participate in conflict detection.
 The legacy branch can examine unbackfilled rows; LIMIT bounds rows returned,
 not total database work. No automatic backfill or migration is introduced.
 
+`registered_bot_ids` projects only IDs of nondeleted Bots in the current environment.
+Session creation uses this read instead of cached Bot metadata: an offline registration
+is sufficient, and another process's completed retirement is visible. SQL reads at
+most 100 IDs per statement, once per chunk (normally one ID); DB failure is not absence.
+
+In local memory mode, disk-backed registrations store their environment in `bot.json`.
+Cold delivery, Agent discovery and Session admission can use this positive registration
+evidence after eviction or restart without restoring a connection or management edge.
+Retirement revokes the evidence before reporting success and retains display data.
+Unmarked legacy files (indistinguishable from retained tombstones) are not sufficient
+for a cold lookup: re-register the Bot in the intended environment. Malformed profiles
+and I/O errors fail the routing read rather than being classified as absence.
+
+In memory mode, ownership projections and lifecycle writers acquire the registry map
+before the tombstone set. A cold Bot with current initialized authority can be retired
+by its current owner or manager; the ordinary command rechecks the live Human and
+approved edge under the authority lock. A restart without authority returns forbidden,
+not missing. A disk profile or historical creator cannot restore an authority edge.
+Batch role reads deduplicate cold targets; only initialized cold targets need file I/O.
+
 Bot/Provider repository implementations own SQL and process-local caching.
 DbProviderStore caches binding presence (including negative results), Provider
 records and by-kind credentials with bounded 30-second TTL caches. Successful
@@ -172,7 +192,12 @@ outbound security interceptor chain. Cache publication is field-wise for
 the same reason: profile fields publish wholesale after the durable write
 like the legacy save path, while the live entry's current
 `agent_code`/`agent_token` are preserved (Memory: the record file keeps
-them with live-entry precedence, file fallback). `AvatarChange::Keep` never
+them with live-entry precedence, file fallback). Card writes
+(registration/replacement, unchanged-card sync, provider admission) go through
+`card_bot_info_json_set`, which normalizes `bot_info` to a JSON object before
+`JSON_SET`, so partial Card writes preserve sibling keys across dialects; the
+registry/profile/control-plane paths still use the legacy `bot_info_json_set`,
+whose SQL does not guarantee that. `AvatarChange::Keep` never
 appears in the SET clause, and token/owner/audit fields are never part of
 the statement. The committed profile write refreshes the process-local
 binding-channel reverse index through the same `sync_binding_channel_index`

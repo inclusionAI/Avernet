@@ -458,6 +458,7 @@ export type NotifyEvent =
   | 'node_skipped'
   | 'workflow_succeeded'
   | 'workflow_failed'
+  | 'workflow_cancelled'
 
 export interface HttpCallbackConfig {
   id: number

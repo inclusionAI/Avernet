@@ -62,6 +62,54 @@ async fn ensure_default_profile_idempotent() {
     );
 }
 
+// Some drivers can expose a nonzero insert ID even when an insert is ignored.
+// Keep the real stored rows and vary only the driver's write acknowledgment.
+struct ProfileInsertAck {
+    db: Arc<dyn DbPlugin>,
+    ack: DbExecuteResult,
+    reads: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait]
+impl DbPlugin for ProfileInsertAck {
+    async fn execute(&self, statement: DbStatement) -> bcs_db_api::DbResult<DbExecuteResult> {
+        assert!(statement.sql().starts_with("INSERT OR IGNORE INTO permission_profiles"));
+        Ok(self.ack)
+    }
+    async fn query(&self, statement: DbStatement) -> bcs_db_api::DbResult<Vec<DbRow>> {
+        self.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.db.query(statement).await
+    }
+    async fn health_check(&self) -> bcs_db_api::DbResult<bcs_db_api::DbHealth> {
+        self.db.health_check().await
+    }
+    async fn transaction(
+        &self, _: Vec<bcs_db_api::DbTransactionStep>,
+    ) -> bcs_db_api::DbResult<Vec<bcs_db_api::DbTransactionStepResult>> {
+        panic!("profile seeding must not start a transaction")
+    }
+}
+
+#[tokio::test]
+async fn ensure_default_profile_only_trusts_ids_from_a_fresh_insert() {
+    let seed = profile_store().await;
+    let target = seed.ensure_default_profile("target", "dev").await.unwrap();
+    let other = seed.ensure_default_profile("other", "dev").await.unwrap();
+    assert_ne!(target, other);
+    for (affected_rows, last_insert_id, reads) in [
+        (0, Some(other), 1), (1, Some(target), 0), (1, None, 1), (1, Some(0), 1),
+    ] {
+        let db = Arc::new(ProfileInsertAck {
+            db: seed.db.clone(),
+            ack: DbExecuteResult { affected_rows, last_insert_id },
+            reads: Default::default(),
+        });
+        let store = DbPermissionProfileStore::sqlite(db.clone());
+        assert_eq!(store.ensure_default_profile("target", "dev").await.unwrap(), target);
+        assert_eq!(db.reads.load(std::sync::atomic::Ordering::Relaxed), reads);
+    }
+}
+
 #[tokio::test]
 async fn upsert_revision_keeps_profile_id_bumps_revision() {
     let store = profile_store().await;

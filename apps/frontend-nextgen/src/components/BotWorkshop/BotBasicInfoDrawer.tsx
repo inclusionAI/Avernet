@@ -1,10 +1,12 @@
+import { CopyableBotId, compositeBotId } from '@/components/Common/CopyableBotId';
 import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/components/ui/Drawer';
 import type { BotDomain } from '@/services/botWorkshop';
+import type { ReactNode } from 'react';
 import { botLifecycleLabel } from './BotCard/config';
 
-function InfoItem({ label, value }: { label: string; value?: string }) {
+function InfoItem({ label, value }: { label: string; value?: ReactNode }) {
   return (
     <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3 border-b border-divider py-3 text-sm">
       <dt className="text-muted-foreground">{label}</dt>
@@ -30,7 +32,11 @@ export function BotBasicInfoDrawer({ bot, onClose }: { bot?: BotDomain; onClose:
             </DrawerHeader>
             <div className="mt-4">
               <dl>
-                <InfoItem label="Bot ID" value={bot.id} />
+                {/* default Bot 拼上 owner 工号后一并展示与复制（展示即复制）。 */}
+                <InfoItem
+                  label="Bot ID"
+                  value={<CopyableBotId text={compositeBotId(bot.id, bot.entityId)} />}
+                />
                 <InfoItem label="描述" value={bot.description} />
                 <InfoItem label="Owner" value={bot.ownerName || bot.ownerId} />
                 <InfoItem label="归属空间" value={bot.spaceName || bot.spaceId} />

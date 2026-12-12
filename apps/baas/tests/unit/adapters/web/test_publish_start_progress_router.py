@@ -6,7 +6,7 @@ Tests the GET /api/v1/publishes/{publish_id}/start-progress endpoint including:
 - Publish not found (404 with PUBLISH_NOT_FOUND)
 - Bot not found (404 with BOT_NOT_FOUND)
 - No devices found (404 with NO_DEVICES_FOUND)
-- No active devices (503 with NO_ACTIVE_DEVICES)
+- No active devices (404 with NO_ACTIVE_DEVICES)
 - Platform not supported (501 with NOT_IMPLEMENTED)
 - Facade error (500 with FACADE_ERROR / COMMAND_FAILED)
 - Internal server error (500 with INTERNAL_ERROR)
@@ -141,8 +141,8 @@ class TestFetchStartProgressViaPublishId:
         assert resp.json()["detail"]["error"] == "BOT_NOT_FOUND"
 
     @pytest.mark.asyncio
-    async def test_no_devices_found_503(self, mock_dispatcher, mock_publish_service):
-        """Bot has no devices returns 503 with Retry-After + NO_DEVICES_FOUND (D-01)."""
+    async def test_no_devices_found_4xx(self, mock_dispatcher, mock_publish_service):
+        """Bot has no devices returns 404 with NO_DEVICES_FOUND (D-01)."""
         from secbaas.community.api.bot_runtime import NoDevicesFoundError
 
         mock_publish_service.get_publish_bot_uuid.return_value = "bot-uuid-no-devices"
@@ -156,14 +156,13 @@ class TestFetchStartProgressViaPublishId:
                 "/api/v1/publishes/42/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 503
+        assert resp.status_code == 404
         assert resp.json()["detail"]["error"] == "NO_DEVICES_FOUND"
-        assert "Retry-After" in resp.headers
-        assert resp.headers["Retry-After"] == "5"
+        assert "Retry-After" not in resp.headers
 
     @pytest.mark.asyncio
-    async def test_no_active_devices_503(self, mock_dispatcher, mock_publish_service):
-        """Bot has devices but none active returns 503 with NO_ACTIVE_DEVICES."""
+    async def test_no_active_devices_404(self, mock_dispatcher, mock_publish_service):
+        """Bot has devices but none active returns 404 with NO_ACTIVE_DEVICES."""
         from secbaas.community.api.bot_runtime import NoActiveDevicesError
 
         mock_publish_service.get_publish_bot_uuid.return_value = "bot-uuid-no-active"
@@ -177,7 +176,7 @@ class TestFetchStartProgressViaPublishId:
                 "/api/v1/publishes/42/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 503
+        assert resp.status_code == 404
         assert resp.json()["detail"]["error"] == "NO_ACTIVE_DEVICES"
 
     @pytest.mark.asyncio
@@ -390,10 +389,10 @@ class TestFetchStartProgressViaPublishId:
     # ============ NEW TESTS: W-4 publish_id propagation ============
 
     @pytest.mark.asyncio
-    async def test_no_active_devices_503_publish_id(
+    async def test_no_active_devices_404_publish_id(
         self, mock_dispatcher, mock_publish_service
     ):
-        """NoActiveDevicesError → 503, detail includes publish_id (W-4)."""
+        """NoActiveDevicesError → 404, detail includes publish_id (W-4)."""
         from secbaas.community.api.bot_runtime import NoActiveDevicesError
 
         mock_publish_service.get_publish_bot_uuid.return_value = "bot-uuid-no-active"
@@ -407,7 +406,7 @@ class TestFetchStartProgressViaPublishId:
                 "/api/v1/publishes/42/start-progress?tenant=test_tenant",
             )
 
-        assert resp.status_code == 503
+        assert resp.status_code == 404
         detail = resp.json()["detail"]
         assert detail["error"] == "NO_ACTIVE_DEVICES"
         assert detail["publish_id"] == 42

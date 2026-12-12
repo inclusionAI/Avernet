@@ -6,12 +6,17 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
 import uuid
-from a2a_story import A2aStory, Peer
-from caller_execution_story import free_port
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from a2a_story import A2aStory, Peer  # noqa: E402
+from caller_execution_story import free_port  # noqa: E402
+from local_principal_env import isolated_principal_env  # noqa: E402
 
 
 def mesh_down_send(story, peer, grpc_peer, server_log):
@@ -94,11 +99,22 @@ def main():
                     "service_name": "lf.a2a.v1.A2AService"}]}
                 server_args = ["--trace-output", str(log_dir / "network-traces.json")]
                 config["logging"].setdefault("modules", {})["bcs_a2a_http"] = "debug"
+            # The printed default has no api.auth; the live V1 chain is explicit.
+            config["api"] = {"auth": {
+                "chain": ["gateway"],
+                "gateway": {
+                    "issuers": ["gateway", "backend"], "audience": "bcs", "key_id": "bare",
+                    "signing_key_secret": "bcs-api-principal-signing-key",
+                },
+            }}
             path = root / "config.json"
             (root / "catalog-labels.toml").write_bytes((Path(__file__).resolve().parents[2] / "configs/catalog-labels.toml").read_bytes())
             path.write_text(json.dumps(config))
-            env = dict(os.environ, SERVER_ENV="local", CUSTOM_E2E_SIGNING_KEY=uuid.uuid4().hex,
+            principal_key = uuid.uuid4().hex
+            env = dict(os.environ, SERVER_ENV="local",
                        CUSTOM_E2E_BCN_GROUP_SESSION_WS_JWT=uuid.uuid4().hex)
+            env = isolated_principal_env(env, key=principal_key, prefix="CUSTOM_E2E_",
+                                         legacy_key_env="CUSTOM_E2E_SIGNING_KEY")
             story = A2aStory(base, "custombindingowner", peer,
                              cancel_via_workbench=bool(args.grpc_peer_binary))
             with (log_dir / "server.log").open("w") as log:

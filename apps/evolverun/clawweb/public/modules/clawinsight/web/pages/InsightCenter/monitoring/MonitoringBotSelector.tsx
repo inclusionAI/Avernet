@@ -5,12 +5,13 @@ import { MonitoringIcon as Icon } from './MonitoringIcon';
 import { useBotPickerLayout } from './useBotPickerLayout';
 
 type Props = {
+  hideAllScope?: boolean;
   autoSelect?: boolean;
   onClearFilter?: () => void;
   selected: BotOption | null; isAdmin: boolean; startDate: string; endDate: string;
   revision: number; onSelect: (bot: BotOption) => void; onUnavailable: (error: unknown) => void;
 };
-export function MonitoringBotSelector({ selected, isAdmin, startDate, endDate, revision, onSelect, onUnavailable, autoSelect = true, onClearFilter }: Props) {
+export function MonitoringBotSelector({ selected, isAdmin, startDate, endDate, revision, onSelect, onUnavailable, autoSelect = true, hideAllScope = false, onClearFilter }: Props) {
   const isFilter = Boolean(onClearFilter);
   const [open, setOpen] = useState(false);
   const [scope, setScope] = useState<BotScope>('mine');
@@ -75,7 +76,7 @@ export function MonitoringBotSelector({ selected, isAdmin, startDate, endDate, r
       <div className="picker-heading">{isFilter ? '按 Bot 筛选' : '选择目标 Bot'}</div>
       <label className="bot-search"><Icon name="search" /><input ref={input} type="search" aria-label="搜索 Bot" maxLength={200}
         placeholder={isAdmin ? '搜索 Bot 名称、Bot ID 或工号' : '搜索 Bot 名称或 Bot ID'} value={draft} onKeyDown={e => { if (e.key === 'ArrowDown' && !e.nativeEvent.isComposing && !composing) { e.preventDefault(); root.current?.querySelector<HTMLButtonElement>('.bot-card')?.focus(); } }} onCompositionStart={() => setComposing(true)} onCompositionEnd={e => { setDraft(e.currentTarget.value); setComposing(false); }} onChange={e => setDraft(e.target.value)} /></label>
-      {isAdmin && <div className="scope-switch" role="group" aria-label="Bot 范围">{(['mine', 'monitored', 'all'] as const).map(value => <button type="button" key={value}
+      {isAdmin && <div className="scope-switch" role="group" aria-label="Bot 范围">{(['mine', 'monitored', 'all'] as const).filter(value => !hideAllScope || value !== 'all').map(value => <button type="button" key={value}
         aria-pressed={scope === value} onClick={() => { setScope(value); setCursor(null); }}>{({ mine: '我的 Bot', monitored: '诊断 Bot', all: '全部 Bot' })[value]}</button>)}</div>}
       {!isFilter && <p className="summary-period">所选会话时间内的诊断摘要</p>}
       <div className="bot-candidates" aria-busy={loading} onKeyDown={e => {

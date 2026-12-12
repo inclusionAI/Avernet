@@ -507,6 +507,7 @@ class TestStartBotBcnRegister:
             summary="",
             connection_mode="plugin",
             avatar_url="",
+            provider_bot_ref="bot001:staff_user001",
         )
         mock_ext.assert_called_once_with(
             bot_id="bot001",
@@ -787,7 +788,7 @@ def test_start_registers_all_combinations_despite_disabled_capability_and_drm(en
         summary="",
         avatar_url="",
     )
-    if bot_type == "service":
+    if bot_type in {"personal", "service"}:
         expected["provider_bot_ref"] = "bot001:staff_user001"
     if engine == "openclaw" and bot_type in ("personal", "desktop"):
         expected["connection_mode"] = "plugin"
@@ -809,4 +810,5 @@ def test_replacement_restart_reaches_real_start_registration():
     svc._bcn_service.register_provider_bot.assert_called_once_with(
         teamclaw_bot_uuid="bot001", owner_workno="user001", name="TestBot",
         summary="", connection_mode="plugin", avatar_url="",
+        provider_bot_ref="bot001:staff_user001",
     )

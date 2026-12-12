@@ -26,6 +26,33 @@ export class BotDiagnosisRecoveryConfigRepository implements BotDiagnosisRecover
     if (bots.length !== 1) return null;
     return { botId: target.botId, entityId: bots[0].entity_id, env: target.env };
   }
+  /** Same Owner-to-directory lookup as findForOwner, batched for legacy quota groups. */
+  async findManyForOwners(targets: readonly { botId: string; ownerId: string; env: string }[]): Promise<Array<BotDiagnosisRecoveryConfig | null>> {
+    const key = (t: { botId: string; ownerId: string; env: string }) => JSON.stringify([t.botId, t.ownerId, t.env]);
+    const unique = [...new Map(targets.map(t => [key(t), t])).values()];
+    const entities = new Map<string, string | null>();
+    for (let i = 0; i < unique.length; i += 100) {
+      const batch = unique.slice(i, i + 100);
+      const rows = await this.db.query<{ bot_id: string; owner_id: string; env: string; entity_id: string }>(
+        `SELECT bot_id, owner_id, env, entity_id FROM ac_bots WHERE is_delete = 0 AND (${batch.map(() =>
+          '(bot_id = ? AND owner_id = ? AND env = ?)').join(' OR ')})`,
+        batch.flatMap(t => [t.botId, t.ownerId, t.env]));
+      const wanted = new Set(batch.map(key));
+      for (const row of rows) {
+        const id = key({ botId: row.bot_id, ownerId: row.owner_id, env: row.env });
+        // Plain predicates can use indexes; retain exact identity even on case-insensitive databases.
+        if (wanted.has(id)) entities.set(id, entities.has(id) ? null : row.entity_id);
+      }
+    }
+    const resolved = targets.map(t => {
+      const entityId = entities.get(key(t));
+      return entityId ? { botId: t.botId, entityId, env: t.env } : null;
+    });
+    const present = resolved.filter((t): t is MonitoringTarget => t !== null);
+    const configs = await this.findMany(present);
+    let index = 0;
+    return resolved.map(t => t ? configs[index++] : null);
+  }
   async find(target: MonitoringTarget): Promise<BotDiagnosisRecoveryConfig | null> {
     return (await this.findMany([target]))[0];
   }

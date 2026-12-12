@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import pytest
@@ -26,16 +27,22 @@ class _FakeSecretResolver:
 
 
 class _FakeResponse:
+    def __init__(self, payload: dict[str, Any]) -> None:
+        self._payload = payload
+
     def raise_for_status(self) -> None:
         return None
 
     def json(self) -> dict[str, Any]:
-        return {"choices": [{"message": {"content": " BBS model response "}}]}
+        return self._payload
 
 
 class _FakeHttpClient:
-    def __init__(self) -> None:
+    def __init__(self, payload: dict[str, Any] | None = None) -> None:
         self.calls: list[dict[str, Any]] = []
+        self._payload = payload or {
+            "choices": [{"message": {"content": " BBS model response "}}]
+        }
 
     def post(
         self,
@@ -53,18 +60,20 @@ class _FakeHttpClient:
                 "timeout": timeout,
             }
         )
-        return _FakeResponse()
+        return _FakeResponse(self._payload)
 
 
 def _client(
-    *, base_url: str = "http://localhost:8000"
+    *,
+    base_url: str = "http://localhost:8000",
+    payload: dict[str, Any] | None = None,
 ) -> tuple[
     OpenAICompatibleBbsLLM,
     _FakeSecretResolver,
     _FakeHttpClient,
 ]:
     secret_resolver = _FakeSecretResolver()
-    http_client = _FakeHttpClient()
+    http_client = _FakeHttpClient(payload)
     client = OpenAICompatibleBbsLLM(
         base_url=base_url,
         secret_name="BBS_LLM_AUTH_TOKEN",
@@ -98,6 +107,43 @@ async def test_summarize_sends_bbs_model_request_body() -> None:
         "max_tokens": 17,
         "stream": False,
     }
+
+
+@pytest.mark.asyncio
+async def test_empty_content_logs_privacy_safe_diagnostics(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client, _, _ = _client(
+        payload={
+            "choices": [
+                {
+                    "message": {
+                        "content": "",
+                        "reasoning_content": "REASONING TEXT MUST NOT BE LOGGED",
+                    },
+                    "finish_reason": "length",
+                }
+            ],
+            "usage": {
+                "completion_tokens": 300,
+                "total_tokens": 1200,
+                "completion_tokens_details": {"reasoning_tokens": 298},
+            },
+        }
+    )
+
+    with caplog.at_level(logging.WARNING, logger="start"):
+        with pytest.raises(ValueError, match="content must be a non-empty string"):
+            await client.summarize("Summarize this topic.", max_tokens=300)
+
+    message = caplog.records[0].getMessage()
+    assert "reason=blank_content" in message
+    assert "finish_reason=length" in message
+    assert "content_type=str content_length=0" in message
+    assert "reasoning_type=str reasoning_length=33" in message
+    assert "usage_completion_tokens=300 usage_total_tokens=1200 " in message
+    assert "usage_reasoning_tokens=298" in message
+    assert "REASONING TEXT MUST NOT BE LOGGED" not in message
 
 
 @pytest.mark.asyncio

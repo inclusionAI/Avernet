@@ -5,6 +5,8 @@
  * and adapts SQLite/MySQL syntax differences.
  */
 import type { IDatabase, Row } from "./types.js";
+import { applyApprovalCardSnapshotMigration, approvalCardSnapshotMigrations, assertApprovalCardSnapshotSchema } from "./migrations/approval-card-snapshot.js";
+import { applySqliteLaunchOriginMigration, sqliteLaunchOriginMigration } from "./migrations/launch-origin.js";
 import { adaptDdl, migrations, type DbType } from "./schema.js";
 
 const SCHEMA_VERSION_TABLE_SQL = `CREATE TABLE IF NOT EXISTS schema_version (
@@ -23,18 +25,25 @@ export class SchemaMigrator {
 
   /**
    * Run all pending migrations. Creates the schema_version table if needed.
-   * Each migration is wrapped in a transaction; on failure, that migration
-   * is rolled back and an error is logged.
+   * Each migration uses a transaction. SQLite DDL rolls back on failure;
+   * MySQL DDL may auto-commit, so compatible partial additions can be retried.
    */
   async migrate(): Promise<void> {
-    const canDdl = await this.ensureSchemaVersionTable();
-    if (!canDdl) {
-      console.warn("[db] DDL denied — skipping migrations, assuming schema exists in managed DB");
-      return;
-    }
+    await this.ensureSchemaVersionTable();
     const currentVersion = await this.getCurrentVersion();
 
     const pending = migrations.filter((m) => m.version > currentVersion);
+    const snapshot = approvalCardSnapshotMigrations[0];
+    // A shared ClawWeb ledger may have higher or colliding version numbers.
+    // Adopt only this exact new migration, not the engine's historical DDL.
+    if (currentVersion >= snapshot.version) {
+      const installed = await this.db.query<Row>(
+        "SELECT version FROM schema_version WHERE version = ? AND description = ?",
+        [snapshot.version, snapshot.description],
+      );
+      if (installed.length === 0) pending.push(snapshot);
+      else await assertApprovalCardSnapshotSchema(this.db, this.dbType);
+    }
     if (pending.length === 0) return;
 
     for (const migration of pending) {
@@ -50,25 +59,31 @@ export class SchemaMigrator {
       );
       if (rows.length === 0 || rows[0].version == null) return 0;
       return rows[0].version as number;
-    } catch {
-      // Table may not exist yet
-      return 0;
+    } catch (error) {
+      // Only a genuinely absent ledger means version zero. Permission/connection
+      // failures must not masquerade as an empty database.
+      const err = error as { code?: string; message?: string };
+      if (this.dbType === "sqlite" && err.code === "ERR_SQLITE_ERROR"
+        && err.message === "no such table: schema_version") return 0;
+      if (this.dbType === "mysql" && err.code === "ER_NO_SUCH_TABLE") return 0;
+      throw error;
     }
   }
 
-  private async ensureSchemaVersionTable(): Promise<boolean> {
-    const sql = adaptDdl(SCHEMA_VERSION_TABLE_SQL, this.dbType);
+  private async ensureSchemaVersionTable(): Promise<void> {
     try {
-      await this.db.exec(sql);
-      return true;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes("denied") || msg.includes("CREATE") || msg.includes("DDL")) {
-        console.warn(`[db] DDL denied (assumes schema exists in managed DB): ${msg}`);
-        return false;
-      }
-      throw err;
+      // A successful read proves even an empty managed ledger exists. MySQL
+      // still requires CREATE privileges for CREATE TABLE IF NOT EXISTS.
+      await this.db.query("SELECT MAX(version) AS version FROM schema_version");
+      return;
+    } catch (error) {
+      const err = error as { code?: string; message?: string };
+      const missing = this.dbType === "sqlite"
+        ? err.code === "ERR_SQLITE_ERROR" && err.message === "no such table: schema_version"
+        : err.code === "ER_NO_SUCH_TABLE";
+      if (!missing) throw error;
     }
+    await this.db.exec(adaptDdl(SCHEMA_VERSION_TABLE_SQL, this.dbType));
   }
 
   private async applyMigration(migration: { version: number; description: string; sql: string[]; sqliteOnly?: boolean; mysqlOnly?: boolean }): Promise<void> {
@@ -80,8 +95,12 @@ export class SchemaMigrator {
 
     try {
       await this.db.transaction(async (tx) => {
-        for (const ddl of adaptedSql) {
-          await tx.exec(ddl);
+        if (migration.version === approvalCardSnapshotMigrations[0].version) {
+          await applyApprovalCardSnapshotMigration(tx, this.dbType, adaptedSql);
+        } else if (migration.version === sqliteLaunchOriginMigration.version) {
+          await applySqliteLaunchOriginMigration(tx);
+        } else {
+          for (const ddl of adaptedSql) await tx.exec(ddl);
         }
         await tx.exec(
           "INSERT INTO schema_version (version, description) VALUES (?, ?)",
@@ -92,7 +111,7 @@ export class SchemaMigrator {
       const msg = error instanceof Error ? error.message : String(error);
       console.error(
         `[db] Migration v${migration.version} (${migration.description}) failed: ${msg}. ` +
-          "Schema version not updated; migration rolled back.",
+          "Schema version not updated; SQLite DDL rolls back, MySQL DDL may persist.",
       );
       throw error;
     }

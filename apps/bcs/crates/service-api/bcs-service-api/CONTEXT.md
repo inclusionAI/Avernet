@@ -1,5 +1,104 @@
 # bcs-service-api Context
 
+## Version 10.2.0 — outbound A2A delivery correlation
+
+[A2aDeliveryCoreService](src/core/a2a_delivery.rs) provides submission admission, current credential selection, Run and Task state transitions, and scoped cancellation to the monolithic delivery application. The [shared correlation types](src/types/a2a_delivery.rs) remain available at `port::repo::a2a_run` for existing stores and callers. The [message-flow implementation](../../services/bcs-message-flow/src/a2a_delivery.rs) uses the existing repository methods and version fences. The public and embedding workspaces rebuild their bootstrap composition with this additive core API.
+
+## Version 10.1.0 — directed relationship contracts
+
+Add `DirectedEdgeService`, `DirectedEdgeCoreService`, `DirectedEdgeRepoPort` and
+their business request/result types. Provider-admin management is implemented in
+`bcs-app-directed-edge`; Core and SQL repository implementations remain in
+`bcs-edge-permission` and `bcs-edge-permission-store`. HTTP consumes the
+application contract; bootstrap injects the implementations. Existing traits and
+HTTP responses are unchanged; workspace/path consumers rebuild together.
+
+Request/trace IDs and the log-only task scope are not business contracts and are
+not exported here. Conformance harnesses are in
+`bcs-test-support::contract::directed_edge`; application, Core and SQLite store
+tests invoke them. The minor version bump is for the new directed business APIs,
+not for logging.
+
+## Reciprocal Bot friendships
+
+Two Bots are friends only while each holds an approved grant referencing the other
+Bot's active default profile in the same environment. A Human's single outgoing
+grant to a Bot's active default profile is visible from either end. Pair, batch,
+list and Connect duplicate checks share this rule; directional execution grants do not.
+Existing single Bot grants require a fresh Connect request to establish friendship;
+there is no automatic repair, schema or Rust signature change. Custom implementations
+of the edge port must enforce the same rule.
+
+## Version 10.1.0 — BCS interfaces in A2A Cards
+
+Additive only; every new trait method has a default. `types::a2a_bot` re-exports
+`bcs_domain::a2a_card_bcs_interfaces` (`BcsInterface`, `BcsInterfacePolicy`) and
+adds `BcsInterfaceReconcileOutcome` and `BcsInterfaceReconcilePage`.
+`A2aBotRepoPort::cards_page` pages every A2A Card (URL-backed or inline).
+`A2aBotCoreService::{normalize_card, card_page, reconcile_bcs_interfaces}` expose
+the commit-point normalization and its per-Card reconcile; the default
+`normalize_card` returns the Card unchanged. `A2aBotManagementService::
+reconcile_card_bcs_interfaces` runs one Human-authorized reconcile page.
+Implementations that commit Cards must apply the same policy at every commit
+point; see `specs/2026-12-10-a2a-bcs-published-interface/spec.md`.
+
+## Version 10.0.0 — strict edge-owned friendship reads
+
+`EdgeGrantRepoPort::find_friend_peers(actor, env, peer_ids)` is the single
+candidate-bounded friendship predicate. It returns `ServiceResult<HashSet<String>>`;
+implementations deduplicate IDs and issue at most one read per 100 distinct
+candidates, with no read for empty input. `has_friend_edge` now returns
+`ServiceResult<bool>` and delegates to that batch predicate for one peer.
+`list_friends` now returns `ServiceResult<Vec<String>>`; the previous
+infallible bool/Vec signatures are removed rather than retained alongside
+strict duplicates. `find_human_friend_bots` rejects non-Human IDs and delegates to
+`find_friend_peers`; it does not implement a separate one-way check.
+
+SQL and memory repositories, Connect's create/historical-approval/list checks,
+Bot query edge-injected reads, test Noops and repo contract mocks migrate
+together and propagate read errors. A failed storage read is not a missing
+friend or partial list; `is_authorized` retains its separate any-approved-edge
+admission semantics. This same 10.0.0 breaking release also removes the legacy
+friendship ports/services, the mirror writeback and both legacy tables, and
+makes request decisions and revocations atomic on the edge store; the staged
+retirement commits carry no additional major versions. Workspace/path consumers
+rebuild together; no Plugin API, HTTP wire or schema change is added.
+
+`PermissionRequestRepoPort::create_connect_requests` returns `ConnectCreationOutcome`:
+`Created(edge_ids)` owns the notification/sync; `ExistingPending(forward_id)` and
+`AlreadyFriends` are replays, not new writes. A Bot↔Bot approval requires both
+Connect request rows; a lone forward row cannot grant two directed edges.
+
+## Version 9.1.0 — V1 message delivery operations
+
+[V1 delivery operations](src/application/v1/message_delivery.rs) call the existing
+`MessageFlowService` query, cancel and resolve methods without changing their
+resource checks. The V1 HTTP adapter receives a public application error and a
+separate log-only diagnostic. This is an additive Rust API; existing services,
+HTTP responses and persistence contracts are unchanged.
+
+## Version 9.0.0 — distributed Direct A2A
+
+Distributed Gateway, Worker, Connector, and their host now consume session
+targets, immutable mode configurations and logical agent IDs. The Gateway
+directory port retains the admission hook. `DistSessionAuthorizerPort` lets a
+directory delegate authorization independently of target/configuration resolution;
+concrete policy integration is deferred to the host, with no default allow.
+The Gateway passes the existing caller scope unchanged;
+it does not define delegated identities or organization-based task ownership.
+The Worker runner SPI prepares typed effects.
+The Connector agent port resolves transport capabilities at call time. Workspace
+consumers rebuild together. External implementations of the distributed ports
+must update their signatures.
+
+`DistRunnerCoreService::validate_session` is required: implementations explicitly
+validate their supported session mode/configuration. The unused directory
+`load_mode_config` method is removed; Worker reference resolution loads the
+immutable payload before runner validation. Output contracts distinguish JSON
+from ordered parts via `DisplayContentFormat` and `UpsertParts`/`AppendParts`.
+Projection, Worker, TaskFeed and output adapters rebuild together. The unpublished
+v1 display shape requires a fresh namespace, with no implicit record migration.
+
 ## Version 8.0.0: Owner-side friend removal contract
 
 `DeleteFriendConnection` (application/v1) gains `actor:

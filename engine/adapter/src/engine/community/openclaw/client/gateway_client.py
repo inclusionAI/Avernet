@@ -24,7 +24,6 @@ from contextlib import aclosing
 from typing import Any, AsyncIterator, Awaitable, Callable, Dict, Optional
 
 from engine.community.openclaw.protocol import (
-    ErrorCodes,
     EventFrame,
     RequestFrame,
     ResponseFrame,
@@ -32,11 +31,10 @@ from engine.community.openclaw.protocol import (
 from engine.community.openclaw.config import OpenClawConfig
 
 from engine.community.openclaw.client.gateway_connection import GatewayConnection
-from engine.community.openclaw.client.chat_stream import _summarize_attachments
+from engine.community.openclaw.client.chat_stream import chat_stream_events, _summarize_attachments
 
 log = logging.getLogger("openclaw-client")
 _DEBUG = os.getenv("OPENCLAW_DEBUG_EVENTS", "").lower() in {"1", "true", "yes", "on"}
-_MAX_PRE_ACK_BYTES = 1_572_864
 
 
 class OpenClawGatewayClient(GatewayConnection):
@@ -161,13 +159,10 @@ class OpenClawGatewayClient(GatewayConnection):
         attachments: Optional[list[dict[str, Any]]] = None,
         on_ack: Callable[[ResponseFrame], Awaitable[None]] | None = None,
     ) -> AsyncIterator[Dict[str, Any]]:
-        from engine.community.openclaw.client.chat_serialization import serialized_chat
-
-        async with aclosing(serialized_chat(
-            self, session_key, message, timeout_ms, idempotency_key,
-            attachments, on_ack, max_pre_ack_bytes=_MAX_PRE_ACK_BYTES,
-        )) as stream:
-            async for event in stream:
+        async with aclosing(chat_stream_events(
+            self, session_key, message, timeout_ms, idempotency_key, attachments, on_ack,
+        )) as events:
+            async for event in events:
                 yield event
 
     async def chat_abort(
@@ -176,20 +171,13 @@ class OpenClawGatewayClient(GatewayConnection):
         run_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """中止聊天会话"""
-        from engine.community.openclaw.client.chat_serialization import cancel_pending
-
-        cancelled = await cancel_pending(self, session_key, run_id)
         params: Dict[str, Any] = {"sessionKey": session_key}
         if run_id:
             params["runId"] = run_id
 
         response = await self.send_request("chat.abort", params)
         if response.ok:
-            payload = response.payload
-            if cancelled:
-                payload = {**(payload or {}), "aborted": True,
-                           "runIds": list(dict.fromkeys([*(payload or {}).get("runIds", []), *cancelled]))}
-            return {"success": True, "payload": payload}
+            return {"success": True, "payload": response.payload}
         else:
             return {
                 "success": False,

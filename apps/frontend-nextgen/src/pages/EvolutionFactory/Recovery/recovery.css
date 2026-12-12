@@ -1,0 +1,127 @@
+.tc-recovery-list-layout {
+  container: recovery-list / inline-size;
+}
+
+.tc-recovery-list-table {
+  display: none;
+}
+
+@container recovery-list (min-width: 930px) {
+  .tc-recovery-list-table {
+    display: block;
+  }
+
+  .tc-recovery-list-cards {
+    display: none;
+  }
+}
+
+.tc-recovery-progress-node:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 15px;
+  left: calc(50% + 22px);
+  right: calc(-50% + 22px);
+  border-top: 1px solid var(--color-border);
+}
+
+.tc-recovery-detail {
+  container: recovery-detail / inline-size;
+}
+
+/* Render the report's existing Markdown structure within recovery details only. */
+.tc-recovery-detail .prose {
+  line-height: 1.75;
+}
+
+.tc-recovery-detail .prose :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.25em 0 0.5em;
+  font-size: 1em;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.tc-recovery-detail .prose :is(p, ul, ol, blockquote, pre, table) {
+  margin: 0.75em 0;
+}
+
+.tc-recovery-detail .prose :is(ul, ol) {
+  padding-left: 1.5em;
+}
+
+.tc-recovery-detail .prose ul {
+  list-style-type: disc;
+}
+
+.tc-recovery-detail .prose ol {
+  list-style-type: decimal;
+}
+
+.tc-recovery-detail .prose li {
+  margin: 0.25em 0;
+}
+
+.tc-recovery-detail .prose blockquote {
+  border-left: 2px solid hsl(var(--border));
+  padding-left: 1em;
+  color: hsl(var(--muted-foreground));
+}
+
+.tc-recovery-detail .prose code {
+  border-radius: 0.25rem;
+  padding: 0.125em 0.25em;
+  background: hsl(var(--muted));
+  font-size: 0.9em;
+}
+
+.tc-recovery-detail .prose pre {
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 0.5rem;
+  padding: 0.75em;
+  background: hsl(var(--muted));
+}
+
+.tc-recovery-detail .prose pre code {
+  border-radius: 0;
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+
+.tc-recovery-detail .prose a {
+  color: hsl(var(--primary));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.tc-recovery-detail .prose table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.tc-recovery-detail .prose :is(th, td) {
+  border: 1px solid hsl(var(--border));
+  padding: 0.5em 0.75em;
+  text-align: left;
+}
+
+.tc-recovery-detail .prose th {
+  background: hsl(var(--muted));
+}
+
+.tc-recovery-detail .prose > :first-child {
+  margin-top: 0;
+}
+
+.tc-recovery-detail .prose > :last-child {
+  margin-bottom: 0;
+}
+
+@container recovery-detail (min-width: 720px) {
+  .tc-recovery-plan-columns {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  }
+}

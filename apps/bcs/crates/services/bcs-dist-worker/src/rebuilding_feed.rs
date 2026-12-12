@@ -28,10 +28,23 @@ impl ShardFeedPort for RebuildingFeed {
         self.pending.retain(|(s, _)| *s != sid);
         Ok(())
     }
+    async fn resume_committed(
+        &mut self, proof: &CommitReceipt, delivery: Option<&DeliveryReceipt>,
+    ) -> Result<bool, StoreError> {
+        let resumed = self.inner.resume_committed(proof, delivery).await?;
+        if resumed { self.pending.retain(|(sid, _)| sid != &proof.sid); }
+        Ok(resumed)
+    }
     async fn unwatch(&mut self, sid: &Sid) -> Result<(), StoreError> {
         self.inner.unwatch(sid).await?;
         self.pending.retain(|(s, _)| s != sid);
         Ok(())
+    }
+    async fn next_for(&mut self, sid: &Sid, limits: ReadLimits) -> Result<FeedBatch, StoreError> {
+        if let Some((_, after)) = self.pending.iter().find(|(s, _)| s == sid).cloned() {
+            self.watch(sid.clone(), after).await?;
+        }
+        self.inner.next_for(sid, limits).await
     }
     async fn next(&mut self, limits: ReadLimits, wait: Duration) -> Result<FeedBatch, StoreError> {
         let mut failure = None;

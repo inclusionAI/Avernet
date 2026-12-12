@@ -2615,3 +2615,99 @@ def test_refresh_query_includes_product_baas_callers_with_arca_underlay(repo):
     assert [item.id for item in bindings] == [binding_id]
     assert bindings[0].device_provider == "baas"
     assert bindings[0].applied_by == "001234"
+
+
+def test_compare_and_set_device_property_grants_only_one_concurrent_claim(repo):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    binding_id = repo.insert_binding(**_binding(status="ACTIVE"))
+    barrier = Barrier(2)
+
+    def claim(claimant):
+        barrier.wait(timeout=5)
+        return repo.compare_and_set_device_property(
+            binding_id=binding_id, device_id="dev-abc", device_provider="arca",
+            status="ACTIVE", key="passport_recovery", expected=None, value={"claimant": claimant},
+            identity_props={"sandbox_id": "sbx-1"},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(claim, ("first", "second")))
+    assert sorted(results) == [False, True]
+    props = repo.get_by_id(binding_id).device_props
+    assert props["sandbox_id"] == "sbx-1"
+    assert props["passport_recovery"]["claimant"] == ("first" if results[0] else "second")
+
+
+def test_passport_recovery_survives_generic_writes_and_binding_reuse(repo):
+    binding_id = repo.insert_binding(**_binding(status="ACTIVE"))
+    claimed = {"fault_id": "one", "claimed": True}
+    assert repo.compare_and_set_device_property(
+        binding_id=binding_id,
+        device_id="dev-abc",
+        device_provider="arca",
+        status="ACTIVE",
+        key="passport_recovery",
+        expected=None,
+        value=claimed,
+        identity_props={"sandbox_id": "sbx-1"},
+        entity_id="staff-1",
+    )
+    repo.update_device_props(binding_id=binding_id, props={"passport_recovery": None, "publish_id": 4})
+    updated = repo.get_by_id(binding_id)
+    assert updated.device_props == {"sandbox_id": "sbx-1", "passport_recovery": claimed, "publish_id": 4}
+    assert updated.to_dict()["device_props"] == {"sandbox_id": "sbx-1", "publish_id": 4}
+
+    repo.release_binding(binding_id=binding_id, release_reason="release", released_by="owner")
+    assert not repo.compare_and_set_device_property(
+        binding_id=binding_id,
+        device_id="dev-abc",
+        device_provider="arca",
+        status="ACTIVE",
+        key="passport_recovery",
+        expected=claimed,
+        value=None,
+    )
+    repo.reuse_binding(
+        binding_id=binding_id,
+        device_props={"sandbox_id": "sbx-1", "passport_recovery": None},
+        apply_reason="reuse",
+        applied_by="owner",
+    )
+    assert repo.get_by_id(binding_id).device_props == {"sandbox_id": "sbx-1", "passport_recovery": claimed}
+
+    # Verify mismatch guards and gmt_modified update on CAS (row is PENDING after reuse_binding).
+    assert not repo.compare_and_set_device_property(
+        binding_id=binding_id, device_id="dev-abc", device_provider="arca",
+        status="PENDING", key="passport_recovery", expected=claimed, value=None,
+        identity_props={"sandbox_id": "wrong"},
+    )
+    assert not repo.compare_and_set_device_property(
+        binding_id=binding_id, device_id="dev-abc", device_provider="arca",
+        status="PENDING", key="passport_recovery", expected=claimed, value=None,
+        entity_id="wrong-entity",
+    )
+    with repo._db.orm_session() as db:
+        db.query(EntityDeviceBinding).filter(EntityDeviceBinding.id == binding_id).update(
+            {EntityDeviceBinding.gmt_modified: datetime(2020, 1, 1, tzinfo=timezone.utc)}
+        )
+    assert repo.compare_and_set_device_property(
+        binding_id=binding_id, device_id="dev-abc", device_provider="arca",
+        status="PENDING", key="passport_recovery", expected=claimed, value={"resolved": True},
+        identity_props={"sandbox_id": "sbx-1"}, entity_id="staff-1",
+    )
+    cas_updated = repo.get_by_id(binding_id)
+    assert cas_updated.device_props["passport_recovery"] == {"resolved": True}
+    assert cas_updated.gmt_modified.year >= 2026
+
+
+def test_device_repository_reads_its_database_as_a_unix_clock(repo, monkeypatch):
+    def reject_raw_session():
+        raise AttributeError("Raw database connection does not provide an ORM session")
+
+    monkeypatch.setattr(repo._db, "session", reject_raw_session)
+    before = time.time()
+    database_time = repo.read_clock_seconds()
+    after = time.time()
+    assert before - 0.01 <= database_time <= after + 0.01

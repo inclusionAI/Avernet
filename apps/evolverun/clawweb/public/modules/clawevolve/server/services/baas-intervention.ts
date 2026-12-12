@@ -46,6 +46,8 @@ export type InterventionParams = {
   transportConfig?: { apiKey: string; iamtoken: string; baseUrl: string };
   /** Caller-defined native message ID. Omit it to let BaaS allocate the ID. */
   messageId?: string;
+  /** With a fixed message ID and no retries, require an explicit BaaS success code. */
+  requireExplicitAcknowledgement?: boolean;
 };
 
 export type InterventionResult = {
@@ -291,7 +293,8 @@ export async function sendIntervention(params: InterventionParams): Promise<Inte
         .some(code => code != null && String(code).trim() !== "" && String(code) !== "0");
 
       if (strictFixedId) {
-        if (res.ok && responseJson.data && !hasBusinessError) {
+        if (res.ok && responseJson.data && !hasBusinessError
+          && (!params.requireExplicitAcknowledgement || responseJson.code === 0)) {
           return {
             ok: true,
             messageId: responseJson.data.message_id,

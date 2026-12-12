@@ -30,22 +30,31 @@ export function canEnterBotDetail(bot: BotDomain, currentUserId?: string): boole
   );
 }
 
-/**
- * 服务 Bot 历史评测记录入口只对具有编辑权限的当前用户开放。
- *
- * Draft 卡片由生命周期动作直接给出 EDIT；在线发布卡片出于权限最小化不一定
- * 暴露 EDIT，但显式协作者会持有 VIEW_CONFIG 站位。Owner 以 owner_id 判定。
- */
+function canEditServiceBot(
+  bot: BotDomain,
+  currentUserId?: string,
+): boolean {
+  return Boolean(
+    currentUserId &&
+      bot.serviceMode === 'service' &&
+      (bot.ownerId === currentUserId || bot.actions.includes('edit')),
+  );
+}
+
+/** 服务 Bot 评测菜单仅对 Owner 或显式编辑协作者可见。 */
 export function canOpenServiceBotEvalHistory(
   bot: BotDomain,
   currentUserId?: string,
 ): boolean {
-  if (!currentUserId || bot.serviceMode !== 'service') return false;
-  return (
-    bot.ownerId === currentUserId ||
-    bot.actions.includes('edit') ||
-    bot.actions.includes('view_config')
-  );
+  return canEditServiceBot(bot, currentUserId);
+}
+
+/** 草稿服务 Bot 的【发起评测】只对 Owner 或显式编辑协作者开放。 */
+export function canOpenServiceBotEvaluation(
+  bot: BotDomain,
+  currentUserId?: string,
+): boolean {
+  return bot.lifecycle === 'draft' && canEditServiceBot(bot, currentUserId);
 }
 
 /**
@@ -212,6 +221,33 @@ export function getInventoryActionAvailability(bot: BotDomain, action: BotInvent
 
 export type BotCollaborationMode = 'authorize' | 'request';
 
+// VIEW_CONFIG grants read-only configuration access, but the inventory
+// backend emits it only for an explicit service-Bot collaborator. Treat it
+// as collaboration standing (not edit capability). Approved collaborators
+// may also be identified by lifecycle/management actions such as EDIT,
+// RESTART_PUBLISH or OFFLINE. Ordinary Space members are reduced to VIEW/CHAT.
+// Do not infer standing from disabledActions: denied operations are returned
+// there for ordinary members as well.
+const NON_STANDING_ACTIONS = new Set(['view', 'chat']);
+
+/** inventory `actions` 含 view/chat 之外的操作即为显式协作者（standing）。 */
+export function hasBotCollaborationStanding(bot: BotDomain): boolean {
+  return bot.actions.some((action) => !NON_STANDING_ACTIONS.has(action));
+}
+
+/**
+ * 当前用户是否具备该 Bot 的编辑 standing：Owner 直判，或 inventory actions 表明是
+ * 显式协作者。空间可见 ≠ 协作身份——普通空间成员（仅 view/chat）对编辑锁应为禁用态，
+ * 锁写请求也会被后端以权限拒绝（防枚举 404）。
+ */
+export function hasBotEditStanding(
+  bot: BotDomain,
+  currentUserId: string | undefined,
+): boolean {
+  if (currentUserId && bot.ownerId === currentUserId) return true;
+  return hasBotCollaborationStanding(bot);
+}
+
 export function getBotCollaborationMode(
   bot: BotDomain,
   isOwner: boolean,
@@ -220,16 +256,7 @@ export function getBotCollaborationMode(
   if (bot.spaceKind !== 'team') return undefined;
   if (isOwner) return 'authorize';
 
-  // VIEW_CONFIG grants read-only configuration access, but the inventory
-  // backend emits it only for an explicit service-Bot collaborator. Treat it
-  // as collaboration standing (not edit capability). Approved collaborators
-  // may also be identified by lifecycle/management actions such as EDIT,
-  // RESTART_PUBLISH or OFFLINE. Ordinary Space members are reduced to VIEW/CHAT.
-  // Do not infer standing from disabledActions: denied operations are returned
-  // there for ordinary members as well.
-  const nonStandingActions = new Set(['view', 'chat']);
-  const hasCollaborationStanding = bot.actions.some((action) => !nonStandingActions.has(action));
-  return hasCollaborationStanding ? undefined : 'request';
+  return hasBotCollaborationStanding(bot) ? undefined : 'request';
 }
 
 /**

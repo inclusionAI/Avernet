@@ -76,6 +76,11 @@ export function useConversationSessionCreation(
 
       pendingBotIdsRef.current.add(botId);
       refreshPending((value) => value + 1);
+      // 常用操作打点（语雀"操作返回时间"）：这里是对话页新建会话的汇流点——侧栏行尾"+"
+      // 与空态 placeholder 自动建会话都走它（useBotSessions 只覆盖人 Bot 对话面）。
+      // S1 建会话信号由 fetch-hook 抽取推 session_kind=new（见 infer.ts 推断链），不喂 S2/S3 键。
+      const perf = getCapabilities().perfTelemetry;
+      const perfOp = perf.actionStart('create_session', { dims: { entry: 'chat', bot_id: botId } });
       const started = generation.current;
       // 必须 capture 切换后的 selection。否则 A 的选中保护会拦住 B 的创建结果。
       const selectionAtStart = useConversationStore.getState();
@@ -87,6 +92,7 @@ export function useConversationSessionCreation(
         if (view.bot.isAgentCodingBot) {
           if (!codingHost?.createSession) {
             toast.error('当前部署未提供 Coding Bot 会话创建能力。');
+            if (perfOp) perf.actionEnd(perfOp, 'failed', 'request');
             return;
           }
           result = await codingHost.createSession({
@@ -103,6 +109,7 @@ export function useConversationSessionCreation(
             ) {
               toast.error(result.message);
             }
+            if (perfOp) perf.actionEnd(perfOp, 'failed', 'request');
             return;
           }
           const summary = result.session;
@@ -110,6 +117,7 @@ export function useConversationSessionCreation(
             if (userIdRef.current === userIdNow && generation.current === started) {
               toast.error('创建会话失败：未返回会话 ID');
             }
+            if (perfOp) perf.actionEnd(perfOp, 'failed', 'request');
             return;
           }
           const now = new Date().toISOString();
@@ -134,12 +142,17 @@ export function useConversationSessionCreation(
           });
         }
 
-        if (userIdRef.current !== userIdNow || generation.current !== started) return;
+        if (userIdRef.current !== userIdNow || generation.current !== started) {
+          // 选中/账号在请求期间被顶替：让位非失败，按取消收口。
+          if (perfOp) perf.actionEnd(perfOp, 'cancelled');
+          return;
+        }
         if (!result.ok) {
           const createError = result as { error?: { friendlyMessage?: string; alreadyHandled?: boolean }; message?: string };
           if (!createError.error?.alreadyHandled) {
             toast.error(createError.error?.friendlyMessage || createError.message || '创建会话失败');
           }
+          if (perfOp) perf.actionEnd(perfOp, 'failed', 'request');
           return;
         }
 
@@ -202,6 +215,7 @@ export function useConversationSessionCreation(
           });
         }
         toast.success('会话已创建');
+        if (perfOp) perf.actionEnd(perfOp, 'success');
       } finally {
         pendingControllersRef.current.delete(botId);
         pendingBotIdsRef.current.delete(botId);

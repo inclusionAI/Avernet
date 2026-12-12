@@ -26,6 +26,7 @@ _BOT = {
 _EXPECTED_FLUSH = {
     "bot_id": "bot-1",
     "owner_id": "entity-1",
+    "staff_id": "owner",
     "env": "pre",
     "engine_type": "openclaw",
     "default_engine_types": ("openclaw",),

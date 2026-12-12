@@ -6,6 +6,8 @@ export interface CapabilitySetManagerProps {
   /** 当前登录用户；未解析身份时仅保留本次编辑内的选择。 */
   authenticatedUserId?: string;
   ownerId?: string;
+  cliOptions?: { serviceBot: boolean };
+  cliVisible?: boolean;
   sets: BotCapabilitySet[];
   mySkills: BotEditorSkill[];
   marketSkills: BotEditorSkill[];
@@ -38,4 +40,4 @@ export interface CapabilitySetManagerProps {
   onMcpCallType?: (serverCode: string, callType: 'caller' | 'owner') => Promise<void>;
 }
 
-export type CapabilityPicker = { set: BotCapabilitySet; kind: 'skill' | 'mcp' };
+export type CapabilityPicker = { set: BotCapabilitySet; kind: 'skill' | 'mcp' | 'cli' };

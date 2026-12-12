@@ -53,6 +53,7 @@ impl StoreAdmissionControl {
                         && schedule.generation == receipt.opened_generation
                         && schedule.control_revision == receipt.control_revision
                     {
+                        self.store.ensure_publication(&guard.owner.sid).await?;
                         return Ok(GateReopenOutcome::AlreadyOpened(receipt));
                     }
                 }
@@ -107,6 +108,7 @@ impl StoreAdmissionControl {
                 && schedule.generation == receipt.opened_generation
                 && schedule.closed.is_none()
             {
+                self.store.ensure_publication(&guard.owner.sid).await?;
                 return Ok(GateReopenOutcome::AlreadyOpened(receipt));
             }
             let completed_before_takeover = schedule.closed.is_none()
@@ -149,6 +151,7 @@ impl StoreAdmissionControl {
                 )
                 .await?
             {
+                self.store.ensure_publication(&guard.owner.sid).await?;
                 return Ok(GateReopenOutcome::Opened(receipt));
             }
             // Retry the original authorization; never refresh guard/revision or

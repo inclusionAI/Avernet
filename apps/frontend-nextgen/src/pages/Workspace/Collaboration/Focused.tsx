@@ -12,7 +12,7 @@ import CollaborationPage from './index';
 
 function FocusedFrame({ onBack, showReturn, children }: { onBack: () => void; showReturn: boolean; children: ReactNode }) {
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
+    <div data-collaboration-workspace className="flex h-full min-h-0 flex-col bg-background">
       {showReturn ? (
         <div className="flex h-10 shrink-0 items-center border-b border-divider px-3">
           <Button variant="ghost" size="sm" leftIcon={<ArrowLeft className="h-4 w-4" aria-hidden />} onClick={onBack}>

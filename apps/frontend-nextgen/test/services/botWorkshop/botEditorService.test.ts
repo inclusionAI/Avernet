@@ -15,6 +15,9 @@ jest.mock('@/services/backendApi/bots/botEditorController', () => ({
     createSkillCenterReferences: jest.fn(),
     listSkillCenterReferences: jest.fn(),
     listResources: jest.fn(),
+    previewResource: jest.fn(),
+    downloadResource: jest.fn(),
+    downloadResourceDirectory: jest.fn(),
     listRenderScreens: jest.fn(),
     listRoutines: jest.fn(),
     getEngineConfig: jest.fn(),
@@ -264,7 +267,8 @@ it('首屏只加载资源根目录，不递归遍历子目录', async () => {
     expect.objectContaining({ path: '.claude/skills-local', parentPath: '' }),
   ]);
   expect(controller.listResources).toHaveBeenCalledTimes(1);
-  expect(controller.listResources).toHaveBeenCalledWith('bot-1', '', undefined);
+  // 第 4/5 参为缺省 suppress 与寻址（ResourceRuntimeScope，openspec add-chat-drawer-bot-resource-tab 后透传位）
+  expect(controller.listResources).toHaveBeenCalledWith('bot-1', '', undefined, false, undefined);
 });
 
 it('按请求目录记录资源父级，不根据资源 path 字符串猜测层级', async () => {
@@ -376,7 +380,8 @@ it('协作者加载编辑配置时为非敏感 Bot 子资源透传 owner', async
 
   expect(controller.listSkillSetResources).toHaveBeenCalledWith('bot-1', 'owner-1');
   expect(controller.listSkillSetSkills).toHaveBeenCalledWith('bot-1', '600005', 'owner-1');
-  expect(controller.listResources).toHaveBeenCalledWith('bot-1', '', 'owner-1');
+  // 第 4/5 参为缺省 suppress 与寻址（resource runtime scope 透传位）
+  expect(controller.listResources).toHaveBeenCalledWith('bot-1', '', 'owner-1', false, undefined);
   expect(controller.listRenderScreens).toHaveBeenCalledWith('bot-1', 'owner-1');
   expect(controller.listRoutines).not.toHaveBeenCalled();
   expect(controller.getEngineConfig).not.toHaveBeenCalled();
@@ -556,4 +561,36 @@ it('getCallerContext 透传 options.suppressErrorNotification(2026-11-19 二轮�
   // 缺省形态不带第三参,编辑器既有调用零扰动。
   await botEditorService.getCallerContext('bot-3', 'owner-3');
   expect(controller.getCallerContext).toHaveBeenLastCalledWith('bot-3', 'owner-3');
+});
+
+it('资源四接口透传会话运行环境寻址（stage/device_uuid，openspec add-chat-drawer-bot-resource-tab）', async () => {
+  const scope = { stage: 'online' as const, deviceUuid: 'dev-9' };
+  controller.previewResource.mockResolvedValue({
+    data: { path: 'docs/a.md', content_type: 'text/plain', content: 'x' },
+  });
+  controller.downloadResource.mockResolvedValue(new Blob());
+  controller.downloadResourceDirectory.mockResolvedValue(new Blob());
+
+  // 静默分支（chat 404 探测依赖 suppress+scope 组合）：controller 第 4 参为 suppress、第 5 参为 scope
+  await botEditorService.listResources('bot-1', 'docs', 'owner-1', true, scope);
+  expect(controller.listResources).toHaveBeenLastCalledWith('bot-1', 'docs', 'owner-1', true, scope);
+
+  // 常规分支：suppress 显式 false，scope 紧随其后
+  await botEditorService.listResources('bot-1', 'docs', 'owner-1', false, scope);
+  expect(controller.listResources).toHaveBeenLastCalledWith('bot-1', 'docs', 'owner-1', false, scope);
+
+  // 文本路径走 preview 通道（图片路径才走 download 兜底，与 workshop 语义一致）
+  await botEditorService.previewResource('bot-1', 'docs/a.md', 'owner-1', scope);
+  expect(controller.previewResource).toHaveBeenLastCalledWith('bot-1', 'docs/a.md', 'owner-1', scope);
+
+  await botEditorService.downloadResource('bot-1', 'docs/a.md', 'owner-1', scope);
+  expect(controller.downloadResource).toHaveBeenLastCalledWith('bot-1', 'docs/a.md', 'owner-1', scope);
+
+  await botEditorService.downloadResourceDirectory('bot-1', 'docs', 'owner-1', scope);
+  expect(controller.downloadResourceDirectory).toHaveBeenLastCalledWith('bot-1', 'docs', 'owner-1', scope);
+});
+
+it('资源四接口缺省不传寻址（workshop 编辑面现状形态保持）', async () => {
+  await botEditorService.listResources('bot-1', 'docs');
+  expect(controller.listResources).toHaveBeenLastCalledWith('bot-1', 'docs', undefined, false, undefined);
 });

@@ -55,12 +55,13 @@ export function writeReports(root, output, rows, metadata) {
         if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('DTD is not allowed in JUnit reports');
         const data = parser.parse(xml);
         const list = data.testsuites?.testsuite ?? data.testsuite;
+        if (row.total > 0 && !list) throw new Error('Missing suites in JUnit report');
         if (list) for (const suite of Array.isArray(list) ? list : [list]) {
           suite['@_name'] = `${row.name}: ${suite['@_name'] || 'tests'}`;
           suites.push(suite);
         }
       }
-    } catch (error) { row.status = 'ERROR'; row.error = error.message; }
+    } catch (error) { row.status = 'ERROR'; row.error ||= error.message; }
     if (row.status === 'ERROR') {
       suites.push({ '@_name': `${row.name}: CI infrastructure`, '@_tests': 1, '@_errors': 1,
         testcase: { '@_name': 'runner/report error (not a business test)', error: { '#text': row.error || 'Report error' } } });

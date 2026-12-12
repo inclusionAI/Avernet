@@ -4,6 +4,7 @@
     clippy::expect_used,
     reason = "supervisor provider fixtures"
 )]
+pub mod slow_documents;
 use crate::processor_support::{self, FinishingRunner, Fixture};
 use async_trait::async_trait;
 use bcs_dist_encoding::digest_json;
@@ -98,6 +99,9 @@ pub struct Board {
 }
 #[async_trait]
 impl DispatchControlPort for Board {
+    fn scan_can_yield(&self, shard: ShardId) -> bool {
+        self.inner.scan_can_yield(shard)
+    }
     fn scan_budget_profile(&self) -> Option<ScanBudgetProfile> {
         self.inner.scan_budget_profile()
     }
@@ -228,23 +232,11 @@ impl Harness {
             sid: processor_support::spec().sid,
             tid: tid.clone(),
             did: did.clone(),
-            node: NodeId("node".into()),
+            source: CorrelationKey("node".into()),
             attempt: 1,
-            target: AgentBinding {
-                agent: AgentId("agent".into()),
-                binding_version: BindingVersion("v1".into()),
-                credential_ref: CredentialRef("ref".into()),
-            },
+            agent: AgentId("agent".into()),
             pool: PoolId("a2a".into()),
-            capabilities: DownstreamCapabilities {
-                idempotent_start: false,
-                idempotent_input: false,
-                query_by_request: false,
-                query_by_task: true,
-                subscribe: true,
-                resume_events: false,
-                cancel: true,
-            },
+            downstream_context: None,
             request: Payload::Inline(serde_json::json!("request")),
             deadline: TimestampMillis(60000),
         };
@@ -290,6 +282,7 @@ impl Harness {
         f.dispatch
             .create(CreateCommittedDispatch {
                 source: EffectSource {
+                    control_revision: None,
                     commit: receipt,
                     effect_id: effect.id,
                     content_digest: effect.content_digest,
@@ -371,6 +364,7 @@ impl Harness {
                 did: self.did.clone(),
                 me,
                 request_id: RequestId("claim".into()),
+                partition: None,
             })
             .await
             .unwrap()
@@ -503,6 +497,7 @@ impl Harness {
             .dispatch
             .create(CreateCommittedDispatch {
                 source: EffectSource {
+                    control_revision: None,
                     commit: receipt,
                     effect_id: effect.id,
                     content_digest: effect.content_digest,
@@ -590,6 +585,7 @@ impl Harness {
             .dispatch
             .request_cancel(CommittedCancelIntent {
                 source: EffectSource {
+                    control_revision: None,
                     commit: receipt,
                     effect_id: effect.id,
                     content_digest: effect.content_digest,

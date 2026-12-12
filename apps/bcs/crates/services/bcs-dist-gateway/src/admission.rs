@@ -23,8 +23,11 @@ pub(crate) async fn admit(
 ) -> Result<CoreAdmission, DistGatewayCoreError> {
     check(core, scope, &command).await?;
     let input_id = command.input.input_id.clone();
+    let kind = input_kind(&command.input.body);
+    let new_session = command.create_session.is_some();
     match core.inbox.admit(scope, command).await {
-        Ok(AdmitOutcome::Accepted(receipt) | AdmitOutcome::Duplicate(receipt)) => Ok(CoreAdmission(receipt)),
+        Ok(AdmitOutcome::Accepted(receipt)) => Ok(admitted(receipt, kind, "accepted", new_session)),
+        Ok(AdmitOutcome::Duplicate(receipt)) => Ok(admitted(receipt, kind, "duplicate", new_session)),
         Ok(AdmitOutcome::ContentConflict) => Err(DistGatewayCoreError::ContentConflict),
         Ok(AdmitOutcome::Quarantined) => Err(DistGatewayCoreError::Quarantined),
         Err(error) => Err(admit_error(error, &input_id)),
@@ -48,6 +51,23 @@ async fn check(
             }
         }
         (None, false) => existing_task(core, scope, input).await,
+    }
+}
+
+/// The first hop of a task trace: tid -> sid -> shard (the Worker owning it).
+fn admitted(receipt: AdmissionReceipt, kind: &'static str, result: &'static str, new_session: bool) -> CoreAdmission {
+    tracing::info!(tid = %receipt.tid.0, sid = %receipt.sid.0, shard = receipt.sid.shard().ok().map(|s| s.0),
+        input_id = %receipt.input_id.0, kind, result, new_session, "Gateway task admission recorded");
+    CoreAdmission(receipt)
+}
+
+/// The input's kind for logs; never its payload.
+fn input_kind(body: &InputBody) -> &'static str {
+    match body {
+        InputBody::User { .. } => "user",
+        InputBody::HumanReply { .. } => "human_reply",
+        InputBody::Cancel { .. } => "cancel",
+        InputBody::Agent { .. } => "agent",
     }
 }
 

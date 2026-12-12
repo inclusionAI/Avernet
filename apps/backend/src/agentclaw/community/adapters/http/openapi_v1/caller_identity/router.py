@@ -198,7 +198,7 @@ async def update_cli_call_type(
     service: CallerIdentityServiceProtocol = Injected(CallerIdentityServiceProtocol),
     locks: CollaboratorLockServiceProtocol = Injected(CollaboratorLockServiceProtocol),
 ) -> Envelope[CliCallTypeResult]:
-    """Update one authorized Default CLI's AgentPass identity mode."""
+    """Update the AgentPass identity mode of one effective CLI."""
     lock_epoch = await _current_lock_epoch(
         locks,
         bot_id=bot_id,

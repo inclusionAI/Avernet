@@ -23,7 +23,6 @@ pub fn protected_router() -> Router<ApiState> {
             .merge(routes::invitation::router())
             .merge(routes::invite_code::protected_router())
             .merge(routes::register::router())
-            .merge(routes::friendship::router())
             .merge(routes::friend_connection::router())
             .merge(routes::channel::router())
             .merge(routes::worker_task::router()),

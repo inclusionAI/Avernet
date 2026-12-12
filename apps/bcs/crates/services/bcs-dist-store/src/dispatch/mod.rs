@@ -1,11 +1,13 @@
 //! Durable DispatchBoard over public document, index and stream plugins.
 mod control;
-mod journal;
+mod indexed;
+mod effect;
 mod scan;
 mod scan_scheduler;
 mod storage;
 use crate::{
     codec::{decode_json, encode_json},
+    coordination::CoordinationStore,
     evidence::{EffectVerifier, completion_identity},
     layout::KeyLayout,
 };
@@ -26,7 +28,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Worker journals use exact document CAS; shared dispatch records use persistent object merge.
+/// Scan cursors use document CAS and dispatch records use persistent object merge.
 pub trait DispatchDocuments: DocumentStorePlugin + JsonStorePlugin {}
 impl<T: DocumentStorePlugin + JsonStorePlugin> DispatchDocuments for T {}
 
@@ -41,11 +43,8 @@ pub struct DispatchStores {
 #[derive(Debug, Clone)]
 pub struct DispatchConfig {
     pub command_streams: crate::command::CommandStreams,
-    pub max_dispatches: usize,
     pub max_receipts: usize,
     pub receipt_bytes: usize,
-    pub max_pending: usize,
-    pub pending_bytes: usize,
     pub pool_size: usize,
     pub local_io: usize,
     pub io_timeout: Duration,
@@ -54,11 +53,8 @@ impl Default for DispatchConfig {
     fn default() -> Self {
         Self {
             command_streams: crate::command::CommandStreams::new(NonZeroU32::MIN),
-            max_dispatches: 1024,
             max_receipts: 256,
             receipt_bytes: 512 * 1024,
-            max_pending: 64,
-            pending_bytes: 512 * 1024,
             pool_size: 32,
             local_io: 8,
             io_timeout: Duration::from_millis(500),
@@ -70,9 +66,12 @@ pub struct StoreDispatch {
     stores: DispatchStores,
     layout: KeyLayout,
     verifier: EffectVerifier,
+    sessions: Option<Arc<CoordinationStore>>,
+    last_create: Arc<std::sync::Mutex<Option<ConfirmedCreate>>>,
     config: DispatchConfig,
     io_slots: Arc<tokio::sync::Semaphore>,
     scans: scan_scheduler::ScanHandle,
+    command_trims: Arc<crate::command::TrimCadence>,
 }
 impl StoreDispatch {
     pub fn new(
@@ -80,16 +79,10 @@ impl StoreDispatch {
         layout: KeyLayout,
         config: DispatchConfig,
     ) -> Result<Self, StoreError> {
-        if config.max_dispatches == 0
-            || config.max_dispatches > 1024
-            || config.max_receipts < 16
+        if config.max_receipts < 16
             || config.max_receipts > 256
             || config.receipt_bytes < 128 * 1024
             || config.receipt_bytes > 512 * 1024
-            || config.max_pending < 8
-            || config.max_pending > 64
-            || config.pending_bytes < 128 * 1024
-            || config.pending_bytes > 512 * 1024
             || config.local_io == 0
             || config.local_io > 8
             || config.local_io > config.pool_size / 4
@@ -108,12 +101,25 @@ impl StoreDispatch {
         }
         Ok(Self {
             verifier: EffectVerifier::new(stores.documents.clone(), layout.clone()),
+            sessions: None,
+            last_create: Arc::default(),
             stores,
             layout,
             io_slots: Arc::new(tokio::sync::Semaphore::new(config.local_io)),
             scans: scan_scheduler::ScanHandle::new(),
+            command_trims: Arc::default(),
             config,
         })
+    }
+
+    /// Share confirmed outbox evidence with the colocated Worker. A cache miss
+    /// still verifies the durable checkpoint through the normal provider path.
+    pub fn with_session_store(mut self, sessions: Arc<CoordinationStore>) -> Result<Self, StoreError> {
+        if !sessions.shares_document_backend(&self.layout, self.stores.documents.as_ref()) {
+            return Err(invalid("dispatch_session_backend"));
+        }
+        self.sessions = Some(sessions);
+        Ok(self)
     }
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -148,26 +154,9 @@ struct Receipt {
     intent: Intent,
     result: ReceiptResult,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Directory {
+struct ConfirmedCreate {
     did: Did,
-    receipts: usize,
-    bytes: usize,
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Journal {
-    schema_version: u32,
-    directory: Vec<Directory>,
-    pending: Vec<Intent>,
-}
-impl Default for Journal {
-    fn default() -> Self {
-        Self {
-            schema_version: 1,
-            directory: vec![],
-            pending: vec![],
-        }
-    }
+    pool: PoolId,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct ConnectorEvidence {
@@ -233,13 +222,6 @@ fn bytes<T: Serialize>(value: &T) -> Result<usize, StoreError> {
     serde_json::to_vec(value)
         .map(|v| v.len())
         .map_err(|_| invalid("dispatch_encoding"))
-}
-fn format(version: u32) -> Result<(), StoreError> {
-    if version == 1 {
-        Ok(())
-    } else {
-        Err(StoreError::UnsupportedFormat { format: version })
-    }
 }
 struct Budget {
     start: Instant,

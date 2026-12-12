@@ -126,3 +126,44 @@ it("retains callback diagnostics while excluding response bodies, headers and ra
     upstreamCode: "MONITORING_RESULT_TARGET_NOT_FOUND", transportCode: "ECONNRESET" });
   expect(readFileSync(logFile, "utf-8")).not.toContain("PRIVATE_");
 });
+
+it('keeps HTTP correlation, pool and admission timings in the existing JSON file format', async () => {
+  const { logRepairEvent } = await import('../logging.js');
+  logRepairEvent('session-recovery', 'session_recovery_http', 'request_started', {
+    source: 'baas', operation: 'GET /api/v1/bots/{bot}/http-info', pool: 'high', requestId: 'http-1', count: 1,
+  });
+  logRepairEvent('session-recovery', 'session_recovery_http', 'request_finished', {
+    source: 'baas', pool: 'high', requestId: 'http-1', elapsedMs: 12, httpStatus: 200, outcome: 'succeeded',
+  });
+  logRepairEvent('session-recovery', 'session_recovery_quota', 'admitted', {
+    botUsed: 1, poolUsed: 3, botLimit: 2, poolLimit: 10, queueWaitMs: 2, creationMs: 15, transactionMs: 8, connectionWaitMs: 1,
+  });
+  const [started, finished, admitted] = events();
+  expect(started).toMatchObject({ source: 'baas', pool: 'high', requestId: 'http-1', count: 1 });
+  expect(finished).toMatchObject({ requestId: 'http-1', elapsedMs: 12, httpStatus: 200, outcome: 'succeeded' });
+  expect(finished).not.toHaveProperty('count');
+  expect(admitted).toMatchObject({ botUsed: 1, poolUsed: 3, botLimit: 2, poolLimit: 10, queueWaitMs: 2, creationMs: 15, transactionMs: 8, connectionWaitMs: 1 });
+});
+
+
+it.each([["failed", "ERROR"], ["FAILED", "ERROR"], ["callback_failed", "ERROR"], ["failed_validation", "INFO"], ["skipped", "INFO"]])(
+  "classifies event %s without requiring an outcome override", async (event, level) => {
+    const { logRepairEvent } = await import("../logging.js");
+    logRepairEvent("session-recovery", "session_recovery_notification", event, { taskId: "SR-one" });
+    expect(readFileSync(logFile, "utf8")).toContain(` ${level} [session-recovery] {`);
+  });
+
+it("keeps notification identities and business outcomes without persisting message or callback bodies", async () => {
+  const { logRepairEvent } = await import("../logging.js");
+  logRepairEvent("session-recovery", "session_recovery_notification", "skipped", {
+    taskId: "SR-one", channel: "owner_card", notificationKind: "result", handoffReason: "owner_material_needed",
+    outTrackId: "sr-owner-handoff:pre:SR-one", ownerRequestId: "request-one", actorId: "owner",
+    deliveryKey: "delivery-one", dispatched: false, effect: "unknown", delivery: "unconfirmed", response: "none",
+    interventionStatus: "none", automatic: true, nextAtMs: 10, deadlineAtMs: 20, resumes: 1,
+    message: "PRIVATE_MESSAGE", cardParamMap: "PRIVATE_CARD", callback: "PRIVATE_CALLBACK",
+  } as never);
+  expect(events()[0]).toMatchObject({ channel: "owner_card", notificationKind: "result", handoffReason: "owner_material_needed",
+    outTrackId: "sr-owner-handoff:pre:SR-one", ownerRequestId: "request-one", actorId: "owner", deliveryKey: "delivery-one",
+    dispatched: false, effect: "unknown", delivery: "unconfirmed", interventionStatus: "none", nextAtMs: 10, resumes: 1 });
+  expect(readFileSync(logFile, "utf8")).not.toContain("PRIVATE_");
+});

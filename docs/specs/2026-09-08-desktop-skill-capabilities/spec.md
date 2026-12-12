@@ -296,7 +296,7 @@ Desktop既有产品升级门禁继续使用，不新增Backend最低版本表。
 
 | Module/调用方向 | 现行合同 | 本次关联 |
 | --- | --- | --- |
-| Backend Skill Center | [模块维护约束](../../../src/backend/src/agentclaw/community/core/skill_center/AGENTS.md)、[Context Boundary](../../../src/backend/src/agentclaw/community/core/skill_center/README.md) | 统一Reader/Writer、资产与设备结果分离、DI和公开入口。 |
+| Backend Skill Center | [Context Boundary](../../../apps/backend/src/agentclaw/community/core/skill_center/README.md#context-boundary) | 统一Reader/Writer、资产与设备结果分离、DI和公开入口。 |
 | Backend调用Runtime | [Projector Service API](../../../src/backend/src/agentclaw/community/core/skill_center/bot_runtime_projector_protocol.py)、[Projection结果合同](../../../src/backend/src/agentclaw/community/core/skill_center/runtime_projection_contract.py)、[Runtime ports](../../../src/backend/src/agentclaw/community/core/skills_pool/ports.py) | G3/G4复用共同投影；兼容Strict Pool与原逻辑apply。 |
 | Backend内容与存储 | [Canonical Store](../../../src/backend/src/agentclaw/community/core/skill_center/canonical_center_store.py)、[ObjectStorage Plugin API](../../../src/backend/src/agentclaw/community/plugin_api/object_storage.py) | 精确内容读取、派生包和签名依赖；不复用Draft身份。 |
 | Engine Skill能力 | [SkillsService Protocol](../../../src/engine/src/engine/community/core/skills/protocol.py)、[当前HTTP DTO](../../../src/engine/src/engine/community/api/skills/schemas.py)、[异构Engine与mapping合同](../../../src/engine/docs/heterogeneous-engine-architecture.md) | 新扩展须透传到真实Adapter，旧ensure/迁移合同保留。 |

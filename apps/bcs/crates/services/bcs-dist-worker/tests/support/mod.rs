@@ -5,7 +5,7 @@ use bcs_dist_store::{coordination::CoordinationStore, layout::KeyLayout};
 use bcs_dist_worker::{WorkerConfig, WorkerRuntime};
 use bcs_service_api::{
     port::{
-        dist_runtime::{DistRuntimeControlPort, DistWorkerPeerPort},
+        dist_runtime::{DistPeerPort, DistRuntimeControlPort, DistWorkerPeerPort},
         repo::distributed::{common::*, inbox::*, ownership::*, session::*},
     },
     types::dist_runtime::*,
@@ -24,6 +24,10 @@ use std::{
 pub struct FeedData {
     pub watched: Mutex<Vec<Sid>>,
     pub pending: Mutex<Vec<Sid>>,
+    pub empty: Mutex<std::collections::BTreeSet<Sid>>,
+    pub sid_wakes: AtomicBool,
+    pub unknown_probe: AtomicBool,
+    pub probes: Mutex<Vec<(Sid, Option<InboxPos>)>>,
     pub batches: Mutex<VecDeque<FeedBatch>>,
     pub reads: Mutex<Vec<(ReadLimits, Duration)>>,
     pub unwatch_unavailable: AtomicBool,
@@ -72,16 +76,21 @@ impl ShardFeedPort for Feed {
 pub struct Inbox(pub Arc<FeedData>);
 #[async_trait]
 impl InboxConsumerPort for Inbox {
+    fn supports_sid_wakes(&self) -> bool { self.0.sid_wakes.load(Ordering::SeqCst) }
     async fn open(&self, _shard: ShardId) -> Result<Box<dyn ShardFeedPort>, StoreError> {
         self.0.open_feeds.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(Feed(self.0.clone())))
     }
     async fn has_unconsumed(
         &self,
-        _sid: &Sid,
-        _after: Option<&InboxPos>,
+        sid: &Sid,
+        after: Option<&InboxPos>,
     ) -> Result<bool, StoreError> {
-        Ok(false)
+        self.0.probes.lock().unwrap().push((sid.clone(), after.cloned()));
+        if self.0.unknown_probe.load(Ordering::SeqCst) {
+            return Err(StoreError::OutcomeUnknown { operation_id: "prefilter_read".into() });
+        }
+        Ok(!self.0.empty.lock().unwrap().contains(sid) && self.0.pending.lock().unwrap().contains(sid))
     }
     async fn confirm_committed(
         &self,
@@ -118,12 +127,17 @@ impl InboxConsumerPort for Inbox {
 }
 #[derive(Default)]
 pub struct Scheduling {
+    pub settled: Mutex<Option<SettledHead>>,
     pub observed: Mutex<Vec<SessionOwnership>>,
     pub unknown: AtomicBool,
     pub fenced: AtomicBool,
 }
 #[async_trait]
 impl InboxSchedulingPort for Scheduling {
+    async fn settled_head(&self, _: &Sid) -> Result<Option<SettledHead>, StoreError> {
+        Ok(self.settled.lock().unwrap().clone())
+    }
+
     async fn observe(&self, owner: &SessionOwnership) -> Result<ScheduleObservation, StoreError> {
         if self.unknown.load(Ordering::SeqCst) {
             return Err(StoreError::OutcomeUnknown {
@@ -282,7 +296,7 @@ pub struct Peers {
     pub unknown_shards: Mutex<Vec<ShardId>>,
 }
 #[async_trait]
-impl DistWorkerPeerPort for Peers {
+impl DistPeerPort for Peers {
     async fn handoff(
         &self,
         target: &MemberRecord,
@@ -333,6 +347,9 @@ impl DistWorkerPeerPort for Peers {
         }
         Ok(result)
     }
+}
+#[async_trait]
+impl DistWorkerPeerPort for Peers {
     async fn source_done(
         &self,
         target: &MemberRecord,
@@ -441,17 +458,17 @@ impl World {
                 tenant: TenantId("t".into()),
                 principal: PrincipalId("p".into()),
             },
-            kind: SessionKind::FsmGroup,
-            group: GroupId("g".into()),
-            workflow: WorkflowRef {
-                definition_id: "wf".into(),
+            target: SessionTarget::Group { group: GroupId("g".into()) },
+            mode_envelope: ModeConfigEnvelope {
+                mode: CollaborationMode::StateMachine,
+                mode_version: 1,
                 revision: "1".into(),
                 digest: Digest("d".into()),
+                payload: Payload::Inline(serde_json::json!({})),
             },
-            participants: vec![],
+            authorized_agents: vec![],
             limits: SessionLimits {
                 max_queued_tasks: 4,
-                max_task_steps: 32,
                 task_timeout_millis: 10_000,
                 max_inline_bytes: 1024,
             },
@@ -500,6 +517,8 @@ pub fn initial() -> Checkpoint {
         commit_seq: CommitSeq(0),
         consumed: None,
         tasks: Default::default(),
+        downstream_generation: 0,
+        pending_cancel_did: None,
         runner_state: None,
         dispatch_seq: Default::default(),
         deadlines: vec![],

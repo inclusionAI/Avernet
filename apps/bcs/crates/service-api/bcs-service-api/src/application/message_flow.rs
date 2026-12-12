@@ -303,6 +303,25 @@ pub struct CancelLatestQueuedMessageOutcome {
     pub cancelled: Vec<super::message_delivery::DeliveryStatusView>,
 }
 
+pub const CALLER_IDENTITY_REQUIRES_AUTHENTICATED_CALLER: &str = "caller_identity_requires_authenticated_caller";
+
+#[derive(Debug, Clone)]
+pub struct DirectTaskDispatchCommand {
+    pub session_id: String,
+    pub target_bot: String,
+    pub message: String,
+    pub response_mode: Option<String>,
+    pub timeout_s: Option<u64>,
+    pub caller_actor_id: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct DirectTaskDispatchOutcome {
+    pub task_id: String,
+    pub task_ref: String,
+    pub status: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct TaskDispatchCommand {
     pub driver_bot_id: String,
@@ -460,6 +479,10 @@ pub struct ConflictPosition {
 
 #[async_trait]
 pub trait MessageFlowService: Send + Sync {
+    async fn dispatch_session_task(&self, _cmd: DirectTaskDispatchCommand) -> ServiceResult<DirectTaskDispatchOutcome> {
+        Err(service_not_configured("direct task dispatch"))
+    }
+
     async fn task_status(&self, _refs: Vec<String>) -> ServiceResult<Vec<super::TaskHandleView>> {
         Err(service_not_configured("task status"))
     }

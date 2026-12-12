@@ -665,6 +665,7 @@ class TaskModule(Module):
                 bot=bot,
                 bcs=bcs,
                 bot_tokens=relay_bot_tokens,
+                backend_url=task_dispatch.backend_url,
             )
             harness = TaskHarness(
                 graph,

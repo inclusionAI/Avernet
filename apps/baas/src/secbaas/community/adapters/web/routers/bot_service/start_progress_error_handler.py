@@ -5,7 +5,9 @@ the bot_uuid and publish_id start-progress routers. It consolidates the
 per-exception-type HTTP response logic (status codes, error codes, detail
 dicts, and headers) so that both endpoints produce consistent error shapes.
 
-D-01: NoDevicesFoundError / NoActiveDevicesError → 503 + Retry-After: 5
+D-01: NoDevicesFoundError / NoActiveDevicesError → 404. BaaS never answers
+      503: an absent device is a client-visible absence, not a transient
+      server-unavailable condition.
 D-02: BotNotFoundError → 404 with refined error_code by bot_status
 D-03: DeviceFacadeException → error_code lookup table
 D-04: Shared helper called by both start-progress endpoints
@@ -69,8 +71,8 @@ def _map_start_progress_error(
     ==========  ================================================================
     PublishNotFoundError   404 PUBLISH_NOT_FOUND  (only when publish_id is set)
     BotNotFoundError       404 BOT_NOT_FOUND / BOT_RELEASED / BOT_FAILED (D-02)
-    NoDevicesFoundError    503 NO_DEVICES_FOUND + Retry-After: 5 (D-01)
-    NoActiveDevicesError   503 NO_ACTIVE_DEVICES + Retry-After: 5 (D-01)
+    NoDevicesFoundError    404 NO_DEVICES_FOUND (D-01)
+    NoActiveDevicesError   404 NO_ACTIVE_DEVICES (D-01)
     DeviceFacadeException  lookup-table mapping (D-03)
     Exception (catch-all)  500 INTERNAL_ERROR
     ==========  ================================================================
@@ -136,7 +138,7 @@ def _map_start_progress_error(
             detail=detail,
         )
 
-    # --- 3. NoDevicesFoundError → 503 + Retry-After (D-01) ---
+    # --- 3. NoDevicesFoundError → 404 (D-01) ---
     if isinstance(exc, NoDevicesFoundError):
         detail = {
             "error": "NO_DEVICES_FOUND",
@@ -150,12 +152,11 @@ def _map_start_progress_error(
             f"No devices found for fetch_start_progress: bot_uuid={bot_uuid}"
         )
         return HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=status.HTTP_404_NOT_FOUND,
             detail=detail,
-            headers={"Retry-After": "5"},
         )
 
-    # --- 4. NoActiveDevicesError → 503 + Retry-After (D-01) ---
+    # --- 4. NoActiveDevicesError → 404 (D-01) ---
     if isinstance(exc, NoActiveDevicesError):
         detail = {
             "error": "NO_ACTIVE_DEVICES",
@@ -169,9 +170,8 @@ def _map_start_progress_error(
             f"No active devices for fetch_start_progress: bot_uuid={bot_uuid}"
         )
         return HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            status_code=status.HTTP_404_NOT_FOUND,
             detail=detail,
-            headers={"Retry-After": "5"},
         )
 
     # --- 5. DeviceFacadeException → lookup table (D-03) ---

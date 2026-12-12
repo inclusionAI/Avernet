@@ -212,6 +212,7 @@ Local regression commands:
 bash singlebox/verity/test_singlebox_frontend_variant.sh
 bash singlebox/verity/test_singlebox_detached_session.sh
 bash singlebox/verity/test_singlebox_service_guards.sh
+bash singlebox/verity/test_singlebox_principal_env_wiring.sh
 bash singlebox/verity/test_singlebox_default_mode.sh
 ```
 

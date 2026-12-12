@@ -83,7 +83,7 @@ pub(super) async fn post_stream_with_rpc<T: serde::Serialize + ?Sized>(
         Some(_) => "other",
         None => "missing",
     };
-    let mut diagnostic = crate::test_response::Diagnostic::from_response(&mut response, content_type);
+    let mut diagnostic = crate::test_response::from_response(&mut response, content_type);
     let preview_size = diagnostic.as_ref().map(|entry| entry.preview_budget());
     let resp_bytes = guard.resp_bytes_counter();
     // The end marker lets the diagnostic handle chunked bodies with no Content-Length.

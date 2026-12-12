@@ -187,20 +187,22 @@ describe('BotTable 表格结构', () => {
     render(<BotTable bots={[offlineBot]} onView={noop} />);
 
     expect(screen.getByText('已下线')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '打开客户端' })).not.toBeInTheDocument();
+    // 协议唤起改为原生锚点(Button asChild):入口角色是 link,不再走 JS 导航。
+    expect(screen.queryByRole('link', { name: '打开客户端' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '展开桌面 Bot 状态详情' }));
     expect(screen.getByText('设备离线')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '打开客户端' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '打开客户端' })).toBeInTheDocument();
   });
 
-  test('机器人信息列渲染 40px DiceBear 头像（dmore 稿）、名称与 entityKey', () => {
+  test('机器人信息列渲染 40px DiceBear 头像（dmore 稿）、名称与唯一性 ID', () => {
     renderTable(bot);
 
     const avatar = dataRow().querySelector('img');
     expect(avatar).toHaveAttribute('src', expect.stringMatching(/^data:image\/svg\+xml/));
     expect(avatar).toHaveClass('size-10', 'rounded-full');
     expect(screen.getByText('Openclaw Bot')).toBeInTheDocument();
-    expect(screen.getByText(bot.entityKey)).toBeInTheDocument();
+    // 全站唯一口径 {bot_id}:{entity_id}；该行 wire 无 entity_id → 回落裸 bot_id。
+    expect(screen.getByText(bot.id)).toBeInTheDocument();
   });
 
   test('没有数据时只渲染表头,空态由页面承担', () => {
@@ -209,35 +211,6 @@ describe('BotTable 表格结构', () => {
     expect(screen.getAllByRole('columnheader')).toHaveLength(7);
     expect(screen.getAllByRole('row')).toHaveLength(1);
     expect(screen.queryByText('暂无 Bot')).not.toBeInTheDocument();
-  });
-});
-
-describe('BotTable health check action', () => {
-  test('健康检查入口随「三个点」气泡菜单展示并触发回调', () => {
-    const bot = mapBotDto({ bot_id: 'b1', bot_name: 'Openclaw Bot', engine: 'openclaw', status: 'ACTIVE' }).item;
-    const onHealthCheck = jest.fn();
-    renderTable(bot, {
-      onHealthCheck,
-      getHealthCheckAvailability: () => ({ action: 'health-check', visible: true, enabled: true }),
-      onAction: jest.fn().mockResolvedValue(undefined),
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 Openclaw Bot' }));
-    screen.getByRole('button', { name: 'Openclaw Bot 健康检查' });
-    fireEvent.click(screen.getByRole('button', { name: 'Openclaw Bot 健康检查' }));
-    expect(onHealthCheck).toHaveBeenCalledWith(bot);
-  });
-
-  test('hides health check when availability is invisible', () => {
-    const bot = mapBotDto({ bot_id: 'b2', bot_name: 'TEClaw Bot', engine: 'teclaw', status: 'ACTIVE' }).item;
-    renderTable(bot, {
-      onHealthCheck: noop,
-      getHealthCheckAvailability: () => ({ action: 'health-check', visible: false, enabled: false }),
-      onAction: jest.fn().mockResolvedValue(undefined),
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 TEClaw Bot' }));
-    expect(screen.queryByRole('button', { name: 'TEClaw Bot 健康检查' })).not.toBeInTheDocument();
   });
 });
 
@@ -495,6 +468,7 @@ describe('BotTable management actions', () => {
     expect(screen.getByText('确认删除 Bot')).toBeInTheDocument();
     expect(screen.queryByText('变更归属空间')).not.toBeInTheDocument();
   });
+
 
   test('shows a red lock and confirms stealing another editor lock', async () => {
     const onClaimLock = jest.fn().mockResolvedValue(undefined);
@@ -941,8 +915,6 @@ describe('Agent Coding Bot row actions', () => {
     renderTable(bot, {
       onConversation: noop,
       onEdit: noop,
-      onHealthCheck: noop,
-      getHealthCheckAvailability: () => ({ action: 'health-check', visible: false, enabled: false }),
       getLogAction: () => ({ action: 'logs', visible: true, enabled: true }),
       onOpenLogs: noop,
       onOpenTaskInstances,
@@ -960,11 +932,10 @@ describe('Agent Coding Bot row actions', () => {
 
     expect(screen.getByRole('button', { name: '去使用 Agent Coding 模版 Bot' })).toBeInTheDocument();
     const primaryActions = within(screen.getByRole('group', { name: 'Agent Coding 模版 Bot 操作' }));
-    // 行内只剩「去使用」一个入口；任务实例/健康检查/管理操作在三个点气泡内。
+    // 行内只剩「去使用」一个入口；任务实例/管理操作在三个点气泡内。
     expect(primaryActions.getAllByRole('button')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: '查看 Agent Coding 模版 Bot 详情' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '编辑 Agent Coding 模版 Bot' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Agent Coding 模版 Bot 健康检查' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '查看 Agent Coding 模版 Bot 日志' })).not.toBeInTheDocument();
 
     expect(screen.getByRole('button', { name: '管理 Agent Coding 模版 Bot' })).toBeInTheDocument();
@@ -1034,64 +1005,9 @@ describe('Agent Coding Bot row actions', () => {
 });
 
 describe('BotTable 管理菜单重启词表（服务卡三动词分裂）', () => {
-  const servicePrestableBot = () =>
-    mapBotDto({
-      bot_id: 'service-prestable-card',
-      bot_name: '预发服务 Bot',
-      engine: 'openclaw',
-      kind: 'service',
-      bot_type: 'service',
-      display_state: 'service_prestable',
-      actions: ['view', 'publish_online', 'restart_publish', 'cancel_staging'],
-    }).item;
-
-  test('服务预发行仅提供重启发布入口，不再提供容器/引擎重启', () => {
-    const bot = servicePrestableBot();
-    renderTable(bot, { onAction: jest.fn().mockResolvedValue(undefined) });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 预发服务 Bot' }));
-
-    expect(screen.getByRole('button', { name: /重启发布/ })).toBeEnabled();
-    expect(screen.queryByRole('button', { name: /重启 Bot/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /重启引擎/ })).not.toBeInTheDocument();
-  });
-
-  test('服务预发行点击重启发布后经确认弹窗分发 restart_publish 动作', async () => {
-    const bot = servicePrestableBot();
-    const onAction = jest.fn().mockResolvedValue(undefined);
-    renderTable(bot, { onAction });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 预发服务 Bot' }));
-    fireEvent.click(screen.getByRole('button', { name: /重启发布/ }));
-
-    const dialog = within(screen.getByRole('alertdialog'));
-    expect(dialog.getByText('重启发布')).toBeInTheDocument();
-    expect(dialog.getByText(/草稿机器与草稿数据不受影响/)).toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '确认' }));
-
-    await waitFor(() => expect(onAction).toHaveBeenCalledWith('restart_publish', bot));
-  });
-
-  test('服务上线行提供重启发布并经确认分发', async () => {
-    const bot = mapBotDto({
-      bot_id: 'service-online-card',
-      bot_name: '上线服务 Bot',
-      engine: 'openclaw',
-      kind: 'service',
-      bot_type: 'service',
-      display_state: 'service_online',
-      actions: ['view', 'chat', 'restart_publish', 'upgrade', 'offline'],
-    }).item;
-    const onAction = jest.fn().mockResolvedValue(undefined);
-    renderTable(bot, { onAction });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 上线服务 Bot' }));
-    expect(screen.getByRole('button', { name: /重启发布/ })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: /重启发布/ }));
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '确认' }));
-
-    await waitFor(() => expect(onAction).toHaveBeenCalledWith('restart_publish', bot));
-  });
+  // restart_publish 已迁出 BotCard 管理菜单（改由发布单 per-record 菜单承载「重新发布」，
+  // 见 useBotPublicationMenu.restartPublish.test.tsx）；本 describe 仅保留不依赖
+  // restart_publish 的入口/词表分裂断言。
 
   test('服务草稿行保留重启 Bot，不提供重启发布与重启引擎', () => {
     const bot = mapBotDto({
@@ -1175,36 +1091,6 @@ describe('BotTable 管理菜单重启词表（服务卡三动词分裂）', () =
     fireEvent.click(screen.getByRole('button', { name: '管理 禁用原因服务 Bot' }));
 
     expect(screen.getByRole('button', { name: /重启 Bot/ })).toBeDisabled();
-  });
-
-  test('仅 disabled_actions 声明重启发布时按钮禁用', () => {
-    const bot = mapBotDto({
-      bot_id: 'service-restart-publish-blocked',
-      bot_name: '审批中服务 Bot',
-      engine: 'openclaw',
-      kind: 'service',
-      bot_type: 'service',
-      display_state: 'service_online',
-      actions: ['view'],
-      disabled_actions: { restart_publish: '等待发布人授权' },
-    }).item;
-    renderTable(bot, { onAction: jest.fn().mockResolvedValue(undefined) });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 审批中服务 Bot' }));
-
-    expect(screen.getByRole('button', { name: /重启发布/ })).toBeDisabled();
-  });
-
-  test('编辑锁被他人持有时重启发布禁用', () => {
-    const bot = {
-      ...servicePrestableBot(),
-      lock: { status: 'other' as const, holderName: '王五', lockedAt: '2026-09-07 09:30' },
-    };
-    renderTable(bot, { onAction: jest.fn().mockResolvedValue(undefined) });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 预发服务 Bot' }));
-
-    expect(screen.getByRole('button', { name: /重启发布/ })).toBeDisabled();
   });
 
   test('个人云行的重启 Bot 与重启引擎不受词表分裂影响', () => {
@@ -1301,3 +1187,41 @@ describe('BotTable copy 态操作列收敛 + owner 门控', () => {
     expect(screen.queryByText('删除')).not.toBeInTheDocument();
   });
 });
+
+describe('编辑锁 standing 门控接线（fix-edit-lock-steal-permission-ux）', () => {
+  const lockedByOther = (actions: string[]) => ({
+    ...mapBotDto({
+      bot_id: 'b-lock-1',
+      bot_name: '锁定协作机器人',
+      engine: 'openclaw',
+      bot_type: 'service',
+      display_state: 'service_draft',
+      actions,
+      edit_lock: { locked: true, need_lock: true, has_collaborators: true, holder_user_id: 'u-1' },
+    }).item,
+    lock: { status: 'other' as const, holderUserId: 'u-1', holderName: '持锁人' },
+  });
+
+  test('仅 view/chat 的成员看到禁用态锁指示，而非可点抢锁', () => {
+    renderTable(lockedByOther(['view', 'chat']), { currentUserId: 'u-2' });
+    const disabled = screen.getByRole('button', { name: '持锁人 正在编辑：锁定协作机器人（你尚无协作权限）' });
+    expect(disabled).toBeDisabled();
+    fireEvent.click(disabled as HTMLElement);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  test('有 standing（含 edit action）的成员仍可抢锁', () => {
+    renderTable(lockedByOther(['view', 'edit']), { currentUserId: 'u-2', onClaimLock: jest.fn(), onReleaseLock: jest.fn() });
+    expect(screen.getByRole('button', { name: '抢占 锁定协作机器人 的编辑锁' })).toBeEnabled();
+  });
+
+  test('Owner（currentUserId 命中 ownerId）直判有 standing', () => {
+    const bot = lockedByOther(['view', 'chat']);
+    const ownBot = { ...bot, ownerId: 'u-owner', lock: { status: 'mine' as const, holderUserId: 'u-owner', holderName: '我' } };
+    renderTable(ownBot, { currentUserId: 'u-owner', onClaimLock: jest.fn(), onReleaseLock: jest.fn() });
+    expect(screen.getByRole('button', { name: '释放锁：锁定协作机器人' })).toBeEnabled();
+  });
+});
+
+/** 「查看发布详情」入口与发布详情 Drawer 已整体下线；失败行菜单回归保障见
+ *  BotStatusPublicationMenu.test.tsx（守卫未下发动作的失败行仍可见、且不出现详情入口）。 */

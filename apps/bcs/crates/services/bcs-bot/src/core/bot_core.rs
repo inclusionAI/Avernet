@@ -23,7 +23,7 @@ use bcs_service_api::{
     RegisteredBot, ServiceError, ServiceResult,
 };
 use bcs_service_api::types::bot_authority::BotOwnershipView;
-use tracing::{debug, info, warn};
+use tracing::{info, warn};
 
 use super::ids::{new_bot_uuid, new_session_token};
 use super::provider_core::{parse_coordination_config, parse_downlink_config};
@@ -414,6 +414,14 @@ impl BotRegistryCoreService for BotCore {
         self.repo.try_get(bot_id).await
     }
 
+    async fn retirement_target(&self, id: &str) -> ServiceResult<Option<RegisteredBot>> {
+        self.repo.try_get_for_delivery(id).await
+    }
+
+    async fn registered_bot_ids(&self, ids: &[String]) -> ServiceResult<std::collections::HashSet<String>> {
+        self.repo.registered_bot_ids(ids).await
+    }
+
     async fn try_get_many(&self, bot_ids: &[String]) -> ServiceResult<Vec<RegisteredBot>> {
         self.repo.try_get_many(bot_ids).await
     }
@@ -535,16 +543,14 @@ impl BotRegistryCoreService for BotCore {
         name: &str,
         bot_uuid: &str,
         cooperatable_only: bool,
-        friend_uuids: &HashSet<String>,
         offset: usize,
         limit: usize,
-    ) -> (Vec<(RegisteredBot, bool)>, usize) {
+    ) -> ServiceResult<(Vec<(RegisteredBot, bool)>, usize)> {
         self.repo
             .list_bots_by_name_and_cooperatable_with(
                 name,
                 bot_uuid,
                 cooperatable_only,
-                friend_uuids,
                 offset,
                 limit,
             )

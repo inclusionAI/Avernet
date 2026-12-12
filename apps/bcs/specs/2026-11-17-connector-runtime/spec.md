@@ -2,6 +2,10 @@
 
 Status: implemented in this change, not wired into the `bcs` binary (composition is task I1). Evidence: [validation](validation.md).
 
+Amended by [Connector partition ownership](../2026-11-26-connector-partition-ownership/spec.md):
+each command partition has one owner Connector, the held index is kept per
+partition instead of per instance, and a drain hands the partitions to peers.
+
 Design authority (Notion, workspace Work / Projects / Teamclaw): the decisions
 page (rows 1–31), "Gateway & Connector — design" §5.1, "Worker & TBase — v2.9"
 §5/§6.10/§6.11/§6.14, the PR #4020 walkthrough §12/§15/§16. Type and trait
@@ -80,8 +84,12 @@ the held index. Without them the Worker's dispatches reach no agent.
 - B12. A human reply continues the same call on the same remote task. The
   Connector confirms an input only when the agent definitely accepted it, and
   only as a gap-free prefix. It never removes pending inputs (the Worker does).
-- B13. The Connector never cancels on its own and enforces no deadline. It
-  carries out cancels found in `disp`; "request accepted" and "confirmed
+- B13. The Connector checks the absolute dispatch deadline before recording Start
+  intent and again immediately before calling Start. At or past the deadline,
+  fail a definitely unsent claim; for `sending`, only query the original request
+  if supported, otherwise leave it unresolved. Even an idempotent Start is not
+  retried after expiry. Expiry alone never cancels an accepted remote task. The
+  Connector carries out cancels found in `disp`; "request accepted" and "confirmed
   canceled" stay distinct.
 - B14. The holder learns of replies and cancels by re-reading its held calls
   every 1–2 s; it does not depend on a re-notification reaching it.
@@ -90,7 +98,7 @@ the held index. Without them the Worker's dispatches reach no agent.
 
 - B15. A new holder decides by the stored phase and the declared capabilities:
   claimed only → send; accepted → re-read the remote task (subscribe or query)
-  and re-report; possibly sent → resend only if the agent declares the send
+  and re-report; possibly sent and unexpired → resend only if the agent declares the send
   idempotent, else query by request if supported, else the call is unresolved.
 - B16. A definite "not sent", which includes a connection that could not be
   established, is retried at most three times, then unresolved.
@@ -114,7 +122,7 @@ Each is a method with its intended signature that returns the code
 
 | Item | Stub | Meanwhile |
 | --- | --- | --- |
-| D2 | report an unresolved / not-sent call to the Worker | log; the call stays in its phase; `disp` keeps the truth |
+| D2 | dropped, no stub: the Worker is not told that a call is unresolved or not sent, and none is planned (2026-12-01). The Connector logs it; the call stays in its phase, `disp` keeps the truth and the Worker's deadline becomes a cancel (B13, B17) | — |
 | D3 | resolved, no stub: the Worker's supervisor re-posts a hint for every open dispatch (`recheck_interval`, 1 s); a Connector receiving it takes the call over once membership answers `Dead` | — |
 | D8 | resolved, no stub: `drain` stops leftover actors and retires the registration (B20); the D3 path then takes the calls over | — |
 | Membership | register / renew / liveness provider (executor team) | provided by `CoordinationStore`, injected by the composition outside this repository; `PendingMembership` remains for tests and setups without it |

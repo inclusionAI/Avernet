@@ -30,15 +30,27 @@ pub struct Recorder {
     pub model: Model,
     disabled: Option<StoreCapability>,
     calls: Mutex<Vec<String>>,
+    inbox_append_ids: Mutex<Vec<AppendId>>,
+    lose_inbox_write_before_apply: std::sync::atomic::AtomicBool,
     writes: Mutex<usize>,
     lose_write: Mutex<Option<usize>>,
     fail_write: Mutex<Option<usize>>,
     pause: Mutex<Option<PauseRule>>,
     fail_document_read: Mutex<Option<String>>,
     pool_override: Mutex<Option<Option<StorePoolObservation>>>,
+    fail_removes: std::sync::atomic::AtomicBool,
 }
 
 impl Recorder {
+    pub fn inbox_append_ids(&self) -> Vec<AppendId> {
+        self.inbox_append_ids.lock().unwrap().clone()
+    }
+    pub fn lose_inbox_write_before_apply(&self) {
+        self.lose_inbox_write_before_apply.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    pub fn fail_removes(&self, enabled: bool) {
+        self.fail_removes.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    }
     pub fn observe_pool(&self, observation: Option<StorePoolObservation>) {
         *self.pool_override.lock().unwrap() = Some(observation);
     }
@@ -284,9 +296,17 @@ impl JsonStorePlugin for Recorder {
 #[async_trait]
 impl ZSetStorePlugin for Recorder {
     async fn add(&self, key: &str, entries: &[ZSetEntry], mode: ZAddMode) -> StoreResult<u64> {
-        run!(self.write("zset.add", key), self.model.add(key, entries, mode).await)
+        self.paused("before.zset.add", key).await;
+        let result = run!(self.write("zset.add", key), self.model.add(key, entries, mode).await);
+        self.paused("zset.add", key).await;
+        result
     }
     async fn remove(&self, key: &str, members: &[String]) -> StoreResult<u64> {
+        self.paused("before.zset.remove", key).await;
+        if self.fail_removes.load(std::sync::atomic::Ordering::Relaxed) {
+            self.read("zset.remove.failed", key);
+            return Err(StoreError::NotApplied("injected_cleanup_failure".into()));
+        }
         run!(self.write("zset.remove", key), self.model.remove(key, members).await)
     }
     async fn range(&self, key: &str, range: &ZSetRange) -> StoreResult<Vec<ZSetEntry>> {
@@ -313,8 +333,18 @@ impl StreamStorePlugin for Recorder {
         id: AppendId,
         fields: &BTreeMap<String, Vec<u8>>,
     ) -> StoreResult<StreamId> {
+        let effect = self.write("stream.append", key);
+        if key.contains(":inbox:") {
+            self.inbox_append_ids.lock().unwrap().push(id);
+        }
+        self.paused("before.stream.append", key).await;
+        if key.contains(":inbox:")
+            && self.lose_inbox_write_before_apply.swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(StoreError::OutcomeUnknown("injected before write".into()));
+        }
         let result = run!(
-            self.write("stream.append", key),
+            effect,
             self.model.append(key, id, fields).await
         );
         self.paused("stream.append", key).await;
@@ -331,6 +361,9 @@ impl StreamStorePlugin for Recorder {
         limit: NonZeroU32,
         reverse: bool,
     ) -> StoreResult<StreamPage> {
+        if key.contains(":inbox:") {
+            self.read("stream.range", key);
+        }
         let result = StreamStorePlugin::range(&self.model, key, start, end, limit, reverse).await;
         self.paused("stream.range", key).await;
         result
@@ -390,17 +423,17 @@ pub fn spec(group: &str) -> SessionSpec {
         sid: Sid(SID.into()),
         shard: ShardId(42),
         scope: scope(),
-        kind: SessionKind::FsmGroup,
-        group: GroupId(group.into()),
-        workflow: WorkflowRef {
-            definition_id: "wf-research".into(),
+        target: SessionTarget::Group { group: GroupId(group.into()) },
+        mode_envelope: ModeConfigEnvelope {
+            mode: CollaborationMode::StateMachine,
+            mode_version: 1,
             revision: "3".into(),
             digest: Digest("sha256:6b1e".into()),
+            payload: Payload::Inline(serde_json::json!({})),
         },
-        participants: vec![],
+        authorized_agents: vec![],
         limits: SessionLimits {
             max_queued_tasks: 4,
-            max_task_steps: 32,
             task_timeout_millis: 600_000,
             max_inline_bytes: 65_536,
         },
@@ -411,6 +444,7 @@ pub fn spec(group: &str) -> SessionSpec {
 
 pub fn task() -> TaskSnapshot {
     TaskSnapshot {
+        deadline: None,
         schema_version: 1,
         scope: scope(),
         sid: Sid(SID.into()),

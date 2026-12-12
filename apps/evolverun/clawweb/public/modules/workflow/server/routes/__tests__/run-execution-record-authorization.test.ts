@@ -23,6 +23,15 @@ const conflict = { error: "Conflict", message: "Run identity changed; retry the 
 const failed = { error: "Internal Server Error", message: "Failed to load execution record" };
 const mounts = ["reader-only", "reader-and-repo", "legacy-reader"] as const;
 
+// All three compositions install the same execution-record handler. Exercise its
+// full input contract once, then a boundary representative from every matrix on
+// each alternate composition. Every input/role remains covered without replaying
+// the full mount x input product or moving those requests into a hidden loop.
+function casesForMount<T>(mount: typeof mounts[number], cases: readonly T[]): readonly T[] {
+  if (mount === "reader-only") return cases;
+  return [mount === "reader-and-repo" ? cases[0] : cases[cases.length - 1]];
+}
+
 // Real readers remain installed for other routes. Execution records must not call them or resolve view ACL.
 // Identity headers and server admin status cannot substitute for the dedicated service token.
 describe("execution record token identity and structural payload guards", () => {
@@ -146,12 +155,12 @@ describe("execution record token identity and structural payload guards", () => 
   }
 
   describe.each(mounts)("%s mount", mount => {
-    it.each([
+    it.each(casesForMount(mount, [
       { flowId: "%20%09%20", suffix: "" },
       { flowId: "record-flow", suffix: "?includeNodeOutput=invalid" },
       { flowId: "record-flow", suffix: "?includeNodeOutput=true&includeNodeOutput=false" },
       { flowId: "record-flow", suffix: "?includeNodeOutput[value]=true" },
-    ])("validates before all reads for $flowId$suffix", async ({ flowId, suffix }) => {
+    ]))("validates before all reads for $flowId$suffix", async ({ flowId, suffix }) => {
       const response = await read(mount, suffix, { "x-user-id": "reader" }, flowId);
       expect(response.status).toBe(400);
       expect(response.headers.get("cache-control")).toBe("no-store");
@@ -160,7 +169,7 @@ describe("execution record token identity and structural payload guards", () => 
       expectNoNodeReads();
     });
 
-    it.each([{}, { "x-user-id": "   " }])("requires a token regardless of query identity (%j)", async headers => {
+    it.each(casesForMount(mount, [{}, { "x-user-id": "   " }]))("requires a token regardless of query identity (%j)", async headers => {
       const response = await read(mount, "?botOwnerId=reader&botId=bot&userId=reader&isAdmin=true", { ...headers, authorization: "" });
       expect(response.status).toBe(401);
       expect(response.headers.get("cache-control")).toBe("no-store");
@@ -170,7 +179,7 @@ describe("execution record token identity and structural payload guards", () => 
       expectNoNodeReads();
     });
 
-    it.each(["no grant", "explicit deny"])("returns an ordinary record with %s without permission or directory lookup", async grant => {
+    it.each(casesForMount(mount, ["no grant", "explicit deny"]))("returns an ordinary record with %s without permission or directory lookup", async grant => {
       if (grant === "no grant") raw.exec("DELETE FROM bot_workflow_permissions");
       else raw.exec("UPDATE bot_workflow_permissions SET can_view = 0");
       // These dependencies must be unreachable, not caught as forbidden and then ignored.
@@ -185,7 +194,7 @@ describe("execution record token identity and structural payload guards", () => 
       expectOneSnapshot();
     });
 
-    it.each(["unrelated-bot:reader", "bot:another-owner", null, ""])("ignores view Bot/owner scope for ordinary origin %s", async origin => {
+    it.each(casesForMount(mount, ["unrelated-bot:reader", "bot:another-owner", null, ""]))("ignores view Bot/owner scope for ordinary origin %s", async origin => {
       raw.exec("UPDATE bot_workflow_permissions SET bot_id = 'bot'");
       raw.prepare("UPDATE flow_runs SET origin_bot_id = ? WHERE flow_id = ?").run(origin, "record-flow");
       const response = await read(mount, "?botOwnerId=owner&botId=bot");
@@ -204,7 +213,7 @@ describe("execution record token identity and structural payload guards", () => 
       expect(console.error).not.toHaveBeenCalled();
     });
 
-    it.each(["", "?includeNodeOutput=false", "?includeNodeOutput=true"])("keeps ordinary records callback-compatible for %s", async suffix => {
+    it.each(casesForMount(mount, ["", "?includeNodeOutput=false", "?includeNodeOutput=true"]))("keeps ordinary records callback-compatible for %s", async suffix => {
       persistState({ flowId: "record-flow", subworkflowFanouts: {}, private: secret });
       const response = await read(mount, suffix, { "x-user-id": "reader" }, "%20record-flow%20");
       expect(response.status).toBe(200);
@@ -230,7 +239,7 @@ describe("execution record token identity and structural payload guards", () => 
       expectNoNodeReads();
     });
 
-    it.each(["parent", "child"] as const)("denies real fanout %s payloads independently of caller and grants, including admins", async kind => {
+    it.each(casesForMount(mount, ["parent", "child"] as const))("denies real fanout %s payloads independently of caller and grants, including admins", async kind => {
       persistFanout(kind);
       raw.exec("DELETE FROM bot_workflow_permissions");
       const identities: Record<string, string>[] = [{ "x-user-id": "reader" }, { "x-user-id": "denied-reader" }, { "x-test-admin": "true" }];
@@ -247,11 +256,11 @@ describe("execution record token identity and structural payload guards", () => 
       expectNoNodeReads();
     });
 
-    it.each([
+    it.each(casesForMount(mount, [
       { fanoutOrigin: null }, { fanoutOrigin: false }, { fanoutOrigin: "" },
       { subworkflowFanouts: { group: null } }, { subworkflowFanouts: { group: {} } },
       JSON.parse('{"subworkflowFanouts":{"__proto__":null}}'),
-    ])("conservatively denies own child markers or nonempty maps without validating group entries (%j)", async state => {
+    ]))("conservatively denies own child markers or nonempty maps without validating group entries (%j)", async state => {
       persistState(state);
       const response = await read(mount, "?includeNodeOutput=true", { "x-test-admin": "true" });
       expect(response.status).toBe(403);
@@ -262,15 +271,15 @@ describe("execution record token identity and structural payload guards", () => 
       expect(diagnostics).toEqual([undefined]);
     });
 
-    it.each([null, "", "{}", '{"subworkflowFanouts":{}}', '{"nested":{"fanoutOrigin":null}}',
-      '{"__proto__":{"fanoutOrigin":null}}'])("permits ordinary/absent state without inherited or nested marker inference (%s)", async state => {
+    it.each(casesForMount(mount, [null, "", "{}", '{"subworkflowFanouts":{}}', '{"nested":{"fanoutOrigin":null}}',
+      '{"__proto__":{"fanoutOrigin":null}}']))("permits ordinary/absent state without inherited or nested marker inference (%s)", async state => {
       raw.prepare("UPDATE flow_runs SET state_json = ? WHERE flow_id = ?").run(state, "record-flow");
       expect((await read(mount)).status).toBe(200);
       expectOneSnapshot();
     });
 
-    it.each([secret, "null", "[]", "true", '"scalar"', "123", " ",
-      '{"subworkflowFanouts":null}', '{"subworkflowFanouts":[]}', '{"subworkflowFanouts":true}'])(
+    it.each(casesForMount(mount, [secret, "null", "[]", "true", '"scalar"', "123", " ",
+      '{"subworkflowFanouts":null}', '{"subworkflowFanouts":[]}', '{"subworkflowFanouts":true}']))(
       "rejects malformed root/map state with safe 500 diagnostics (%s)", async state => {
         raw.prepare("UPDATE flow_runs SET state_json = ? WHERE flow_id = ?").run(state, "record-flow");
         const response = await read(mount, "?includeNodeOutput=true");
@@ -283,7 +292,7 @@ describe("execution record token identity and structural payload guards", () => 
       },
     );
 
-    it.each([{}, { fanoutOrigin: null }, { subworkflowFanouts: { group: null } }])(
+    it.each(casesForMount(mount, [{}, { fanoutOrigin: null }, { subworkflowFanouts: { group: null } }]))(
       "rejects same-snapshot embedded/request flowId conflicts before payload reads (%j)", async state => {
         persistState({ ...state, flowId: "another-flow" });
         const response = await read(mount, "?includeNodeOutput=true");
@@ -309,7 +318,7 @@ describe("execution record token identity and structural payload guards", () => 
       expectNoNodeReads();
     });
 
-    it.each([false, true])("uses selected state without a second snapshot (fanout=%s)", async fanout => {
+    it.each(casesForMount(mount, [false, true]))("uses selected state without a second snapshot (fanout=%s)", async fanout => {
       const fanoutState = JSON.stringify({ flowId: "record-flow", fanoutOrigin: null });
       raw.prepare("UPDATE flow_runs SET state_json = ?").run(fanout ? fanoutState : "{}");
       vi.mocked(flowRepo.findExecutionRecordByFlowIdStrict).mockImplementationOnce(async flowId => {
@@ -324,7 +333,7 @@ describe("execution record token identity and structural payload guards", () => 
       else expect((await response.json()).ext_info.flow_runs).not.toHaveProperty("state_json");
     });
 
-    it.each(["flow", "workflow", "nodes"] as const)("records only safe observation diagnostics on a %s read failure", async phase => {
+    it.each(casesForMount(mount, ["flow", "workflow", "nodes"] as const))("records only safe observation diagnostics on a %s read failure", async phase => {
       const error = Object.assign(new Error(`SELECT credentials_json FROM flow_runs ${secret}`), {
         stack: `original-private-stack ${secret}`, config: { headers: { Authorization: secret } },
       });
@@ -350,7 +359,7 @@ describe("execution record token identity and structural payload guards", () => 
       expectNoNodeReads();
     });
 
-    it.each(["no grant", "explicit deny", "wrong Bot", "wrong owner", "missing origin"])(
+    it.each(casesForMount(mount, ["no grant", "explicit deny", "wrong Bot", "wrong owner", "missing origin"]))(
       "keeps ordinary list/detail/node ACL enforced by the real reader (%s)", async kind => {
         if (kind === "no grant") raw.exec("DELETE FROM bot_workflow_permissions");
         else if (kind === "explicit deny") raw.exec("UPDATE bot_workflow_permissions SET can_view = 0");

@@ -6,7 +6,7 @@
 mod common;
 
 use async_trait::async_trait;
-use bcs_app_dist_gateway::{Clock, DistGateway, DistGatewayConfig};
+use bcs_app_dist_gateway::{DistGateway, DistGatewayConfig, parse_session};
 use bcs_dist_gateway::DistGatewayCore;
 use bcs_dist_model::*;
 use bcs_service_api::application::dist_gateway::*;
@@ -18,7 +18,7 @@ use bcs_test_support::contract::distributed::services::dist_gateway_service_cont
 use common::{FakeWorker, Ports, eid, ports, question, snapshot, status_event, text_event};
 use futures::StreamExt;
 use std::num::NonZeroU32;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -26,47 +26,47 @@ use std::time::Duration;
 struct Groups {
     /// The directory cannot answer: every resolve fails as unavailable.
     down: AtomicBool,
+    revoked: AtomicBool,
+    authorization_unavailable: AtomicBool,
+    authorized_scopes: Mutex<Vec<TaskScope>>,
 }
 #[async_trait]
-impl DistGroupDirectoryPort for Groups {
-    async fn resolve(&self, _scope: &TaskScope, group: &GroupId) -> Result<FrozenGroupDefinition, GroupDirectoryError> {
+impl DistSessionDirectoryPort for Groups {
+    async fn authorize(&self, scope: &TaskScope, _: &SessionTarget) -> Result<(), DirectoryError> {
+        self.authorized_scopes.lock().unwrap().push(scope.clone());
+        if self.authorization_unavailable.load(Ordering::SeqCst) { return Err(DirectoryError::Unavailable); }
+        if self.revoked.load(Ordering::SeqCst) { Err(DirectoryError::AccessDenied) } else { Ok(()) }
+    }
+
+    async fn resolve(&self, _scope: &TaskScope, target: &SessionTarget) -> Result<FrozenSessionProposal, DirectoryError> {
         if self.down.load(Ordering::SeqCst) {
-            return Err(GroupDirectoryError::Unavailable);
+            return Err(DirectoryError::Unavailable);
         }
-        if group.0 == "grp-missing" {
-            return Err(GroupDirectoryError::NotFound);
+        if target.id() == "grp-missing" {
+            return Err(DirectoryError::NotFound);
         }
-        Ok(FrozenGroupDefinition {
+        Ok(FrozenSessionProposal {
             // A directory that answers an alias with its canonical id.
-            group: GroupId(group.0.to_lowercase()),
-            workflow: WorkflowRef {
-                definition_id: "wf-research".into(),
+            target: match target {
+                SessionTarget::Group { group } => SessionTarget::Group { group: GroupId(group.0.to_lowercase()) },
+                direct => direct.clone(),
+            },
+            mode_envelope: ModeConfigEnvelope {
+                mode: CollaborationMode::StateMachine,
+                mode_version: 1,
+                payload: Payload::Inline(serde_json::json!({})),
                 revision: "7".into(),
                 digest: Digest("sha256:ab12".into()),
             },
-            participants: vec![],
+            authorized_agents: vec![],
             limits: SessionLimits {
                 max_queued_tasks: 16,
-                max_task_steps: 200,
                 task_timeout_millis: 1_800_000,
                 max_inline_bytes: 65_536,
             },
         })
     }
-    async fn load_workflow(
-        &self,
-        _scope: &TaskScope,
-        _reference: &WorkflowRef,
-    ) -> Result<bcs_domain::collaboration::StateMachineDefinition, GroupDirectoryError> {
-        Err(GroupDirectoryError::Unavailable)
-    }
-}
 
-struct TestClock;
-impl Clock for TestClock {
-    fn now(&self) -> TimestampMillis {
-        TimestampMillis(common::NOW)
-    }
 }
 
 fn caller(bot: &str) -> GatewayCaller {
@@ -87,24 +87,33 @@ fn gateway_over(p: &Ports, inbox: Arc<dyn InboxProducerPort>) -> DistGateway {
 }
 
 fn gateway_with(p: &Ports, inbox: Arc<dyn InboxProducerPort>, groups: Arc<Groups>) -> DistGateway {
-    let core = DistGatewayCore::new(Arc::new(bcs_dist_worker::WorkerTaskAdmission::new(inbox, Arc::new(|| TimestampMillis(common::NOW)))), Arc::new(bcs_dist_worker::WorkerOutputReader::new(p.tasks.clone(), p.blobs.clone(), Arc::new(bcs_dist_a2a_output::A2aOutputAdapter))), p.sessions.clone());
     let mut config = DistGatewayConfig::new(64);
     config.snapshot_cover_retry = Duration::from_millis(10);
     config.snapshot_cover_limit = Duration::from_millis(300);
-    DistGateway::new(Arc::new(core), groups, Arc::new(TestClock), config).unwrap()
+    configured_gateway(p, inbox, groups, config).unwrap()
+}
+
+fn configured_gateway(
+    p: &Ports,
+    inbox: Arc<dyn InboxProducerPort>,
+    groups: Arc<Groups>,
+    config: DistGatewayConfig,
+) -> Result<DistGateway, GatewayError> {
+    let core = DistGatewayCore::new(Arc::new(bcs_dist_worker::WorkerTaskAdmission::new(inbox, Arc::new(|| TimestampMillis(common::NOW)))), Arc::new(bcs_dist_worker::WorkerOutputReader::new(p.tasks.clone(), p.blobs.clone(), Arc::new(bcs_dist_a2a_output::A2aOutputAdapter))), p.sessions.clone());
+    DistGateway::new(Arc::new(core), groups, config)
 }
 
 fn gateway(p: &Ports) -> DistGateway {
     gateway_over(p, p.inbox.clone())
 }
 
-fn grp() -> GroupId {
-    GroupId("grp-research-01".into())
+fn grp() -> SessionTarget {
+    SessionTarget::Group { group: GroupId("grp-research-01".into()) }
 }
 
 fn message(id: &str, text: &str) -> SubmitInput {
     SubmitInput {
-        group: grp(),
+        target: grp(),
         message_id: RequestId(id.into()),
         session: None,
         task: None,
@@ -146,6 +155,136 @@ async fn the_application_contract_harness_passes() {
     dist_gateway_service_contract_tests(&gateway(&p), &me(), &caller("pa-002"), message("msg-1", "hello"))
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn opt_in_prefix_preserves_legacy_identity_and_stable_retries() {
+    let p = ports();
+    let legacy = gateway(&p).submit(&me(), message("msg-1", "hello")).await.unwrap();
+    let g = configured_gateway(
+        &p,
+        p.inbox.clone(),
+        Arc::new(Groups::default()),
+        DistGatewayConfig::new(64).with_session_id_prefix("test-a1"),
+    ).unwrap();
+    let request = message("msg-1", "hello");
+    let prefixed = g.submit(&me(), request.clone()).await.unwrap();
+    let (shard, suffix) = legacy.sid.0.split_once('.').unwrap();
+    assert_eq!(prefixed.sid.0, format!("{shard}.test-a1_{suffix}"));
+    assert_eq!(suffix.len(), 16);
+    assert!(suffix.bytes().all(|ch| ch.is_ascii_hexdigit()));
+    assert!(prefixed.tid.0.starts_with(&format!("{}.", prefixed.sid.0)));
+    assert_eq!(g.submit(&me(), request).await.unwrap(), prefixed);
+
+    let followup = |session| SubmitInput { session: Some(session), ..message("msg-2", "again") };
+    assert_eq!(g.submit(&me(), followup(legacy.sid.clone())).await.unwrap().sid, legacy.sid);
+    assert_eq!(g.submit(&me(), followup(prefixed.sid.clone())).await.unwrap().sid, prefixed.sid);
+}
+
+#[test]
+fn invalid_session_id_prefix_is_rejected_at_gateway_construction() {
+    let p = ports();
+    for prefix in ["", "UPPER", "a_b", "a.b", "{a}", "a:b", "é", &"a".repeat(33)] {
+        assert!(matches!(
+            configured_gateway(
+                &p,
+                p.inbox.clone(),
+                Arc::new(Groups::default()),
+                DistGatewayConfig::new(64).with_session_id_prefix(prefix),
+            ),
+            Err(GatewayError::Invalid { code }) if code == "session_id_prefix"
+        ), "{prefix:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_future_cursor_restores_the_snapshot_and_follows_when_opted_in() {
+    use bcs_dist_store::task_feed::{StoreTaskFeed, TaskFeedStores};
+    use bcs_store_api::stream::{AppendId, StreamId, StreamStorePlugin};
+    use std::collections::BTreeMap;
+
+    let p = ports();
+    let task_feed = Arc::new(StoreTaskFeed::new(
+        TaskFeedStores {
+            documents: p.model.clone(),
+            streams: p.stream.clone(),
+            index: p.model.clone(),
+            blobs: p.blobs.clone(),
+            results: p.results.clone(),
+        },
+        Arc::new(bcs_dist_projection::OutputProjectionService),
+        common::layout(),
+        Default::default(),
+    ).unwrap());
+    let core = Arc::new(DistGatewayCore::new(
+        Arc::new(bcs_dist_worker::WorkerTaskAdmission::new(
+            p.inbox.clone(),
+            Arc::new(|| TimestampMillis(common::NOW)),
+        )),
+        Arc::new(bcs_dist_worker::WorkerOutputReader::new(
+            task_feed,
+            p.blobs.clone(),
+            Arc::new(bcs_dist_a2a_output::A2aOutputAdapter),
+        )),
+        p.sessions.clone(),
+    ));
+    let directory = Arc::new(Groups::default());
+    let legacy = DistGateway::new(core.clone(), directory.clone(), DistGatewayConfig::new(64)).unwrap();
+    let receipt = legacy.submit(&me(), message("msg-1", "hello")).await.unwrap();
+    let tid = receipt.tid;
+    let append_replica_row = |event: OutputEvent| {
+        let store = p.model.clone();
+        let sid = receipt.sid.clone();
+        async move {
+            let id = StreamId { major: event.id.commit.0, minor: event.id.index.get().into() };
+            let key = common::layout().ev(&sid).unwrap();
+            let effect = EffectId { sid, commit: event.id.commit, index: event.id.index };
+            let fields = BTreeMap::from([
+                ("event".into(), serde_json::to_vec(&event).unwrap()),
+                ("effect".into(), serde_json::to_vec(&effect).unwrap()),
+            ]);
+            store.append(&key, AppendId::Explicit(id), &fields).await.unwrap();
+        }
+    };
+    append_replica_row(status_event(&tid.0, eid(1, 1), TaskStatus::Working)).await;
+    let mut thinking = text_event(&tid.0, eid(2, 1), "already received before reconnect");
+    let OutputBody::Artifact { class, .. } = &mut thinking.body else { panic!("artifact") };
+    *class = OutputClass::Thinking;
+    append_replica_row(thinking).await;
+    let TaskStreamItem::Snapshot { cursor: Some(mut cursor), .. } =
+        next(&mut snapshot_stream(&legacy, &tid).await).await else {
+        panic!("expected snapshot cursor");
+    };
+    let mut token: serde_json::Value = serde_json::from_str(&cursor.token.value).unwrap();
+    token["after"] = serde_json::to_value(eid(3, 1)).unwrap();
+    cursor.token.value = serde_json::to_string(&token).unwrap();
+    let request = SubscribeTask { target: grp(), tid: tid.clone(), mode: SubscribeMode::Resume(cursor) };
+    assert!(matches!(
+        legacy.subscribe(&me(), request.clone()).await,
+        Err(GatewayError::Unavailable { code }) if code == "output_cursor_future"
+    ));
+    let g = DistGateway::new(
+        core,
+        directory,
+        DistGatewayConfig::new(64).with_future_cursor_retry(Duration::from_millis(5)),
+    ).unwrap();
+    let mut stream = g.subscribe(&me(), request.clone()).await.unwrap();
+    let TaskStreamItem::Snapshot { view, cursor: Some(_) } = next(&mut stream).await else {
+        panic!("expected recovered snapshot");
+    };
+    assert_eq!(view.covered_through, Some(eid(1, 1)));
+    assert_eq!(view.content.status, TaskStatus::Working);
+    let caller = me();
+    let mut catching_up = Box::pin(g.subscribe(&caller, request));
+    assert!(futures::poll!(&mut catching_up).is_pending());
+    append_replica_row(text_event(&tid.0, eid(3, 1), "next")).await;
+    let TaskStreamItem::Events { events, .. } = next(&mut stream).await else {
+        panic!("expected live events");
+    };
+    assert_eq!(events[0].id, eid(3, 1));
+
+    let mut exact = catching_up.await.unwrap();
+    assert!(matches!(next(&mut exact).await, TaskStreamItem::ResumeAccepted { .. }));
 }
 
 #[tokio::test]
@@ -243,7 +382,7 @@ async fn callers_only_reach_their_own_sessions_and_tasks() {
         Err(GatewayError::Invalid { .. })
     ));
     assert_eq!(
-        g.submit(&me(), SubmitInput { group: GroupId("grp-missing".into()), ..message("msg-5", "x") }).await,
+        g.submit(&me(), SubmitInput { target: SessionTarget::Group { group: GroupId("grp-missing".into()) }, ..message("msg-5", "x") }).await,
         Err(GatewayError::NotFound)
     );
 }
@@ -255,7 +394,7 @@ async fn a_new_subscriber_gets_the_snapshot_then_events_and_ends_on_input_requir
     let receipt = g.submit(&me(), message("msg-1", "hello")).await.unwrap();
     let tid = receipt.tid.clone();
     let mut stream = g
-        .subscribe(&me(), SubscribeTask { group: grp(), tid: tid.clone(), mode: SubscribeMode::Snapshot })
+        .subscribe(&me(), SubscribeTask { target: grp(), tid: tid.clone(), mode: SubscribeMode::Snapshot })
         .await
         .unwrap();
     let TaskStreamItem::Snapshot { view, cursor } = next(&mut stream).await else {
@@ -284,7 +423,7 @@ async fn a_resume_gets_only_later_events_and_an_unusable_cursor_gets_the_snapsho
     publish(&p.worker, &tid, TaskStatus::Working, Some(eid(2, 1)), &[]).await;
 
     let mut first = g
-        .subscribe(&me(), SubscribeTask { group: grp(), tid: tid.clone(), mode: SubscribeMode::Snapshot })
+        .subscribe(&me(), SubscribeTask { target: grp(), tid: tid.clone(), mode: SubscribeMode::Snapshot })
         .await
         .unwrap();
     let TaskStreamItem::Snapshot { cursor, .. } = next(&mut first).await else {
@@ -296,7 +435,7 @@ async fn a_resume_gets_only_later_events_and_an_unusable_cursor_gets_the_snapsho
 
     // Resume right after the snapshot's coverage: no snapshot, only what follows.
     let mut resumed = g
-        .subscribe(&me(), SubscribeTask { group: grp(), tid: tid.clone(), mode: SubscribeMode::Resume(at_snapshot.clone()) })
+        .subscribe(&me(), SubscribeTask { target: grp(), tid: tid.clone(), mode: SubscribeMode::Resume(at_snapshot.clone()) })
         .await
         .unwrap();
     assert_eq!(next(&mut resumed).await, TaskStreamItem::ResumeAccepted { cursor: at_snapshot.clone() });
@@ -306,7 +445,7 @@ async fn a_resume_gets_only_later_events_and_an_unusable_cursor_gets_the_snapsho
     let mut stale = at_snapshot.clone();
     stale.token.value = "1-1".into();
     let mut restarted = g
-        .subscribe(&me(), SubscribeTask { group: grp(), tid: tid.clone(), mode: SubscribeMode::Resume(stale) })
+        .subscribe(&me(), SubscribeTask { target: grp(), tid: tid.clone(), mode: SubscribeMode::Resume(stale) })
         .await
         .unwrap();
     assert!(matches!(next(&mut restarted).await, TaskStreamItem::Snapshot { .. }));
@@ -315,11 +454,11 @@ async fn a_resume_gets_only_later_events_and_an_unusable_cursor_gets_the_snapsho
     let mut foreign = at_snapshot.clone();
     foreign.tid = Tid(format!("{}.ffff", foreign.sid.0));
     assert!(matches!(
-        g.subscribe(&me(), SubscribeTask { group: grp(), tid: tid.clone(), mode: SubscribeMode::Resume(foreign) }).await,
+        g.subscribe(&me(), SubscribeTask { target: grp(), tid: tid.clone(), mode: SubscribeMode::Resume(foreign) }).await,
         Err(GatewayError::AccessDenied)
     ));
     assert!(matches!(
-        g.subscribe(&caller("pa-002"), SubscribeTask { group: grp(), tid: tid.clone(), mode: SubscribeMode::Snapshot }).await,
+        g.subscribe(&caller("pa-002"), SubscribeTask { target: grp(), tid: tid.clone(), mode: SubscribeMode::Snapshot }).await,
         Err(GatewayError::NotFound)
     ));
 }
@@ -331,7 +470,7 @@ async fn subscribing_to_a_finished_task_yields_its_final_view_and_ends() {
     let tid = g.submit(&me(), message("msg-1", "hello")).await.unwrap().tid;
     publish(&p.worker, &tid, TaskStatus::Completed, Some(eid(9, 1)), &[]).await;
     let mut stream = g
-        .subscribe(&me(), SubscribeTask { group: grp(), tid: tid.clone(), mode: SubscribeMode::Snapshot })
+        .subscribe(&me(), SubscribeTask { target: grp(), tid: tid.clone(), mode: SubscribeMode::Snapshot })
         .await
         .unwrap();
     let TaskStreamItem::Snapshot { view, cursor } = next(&mut stream).await else {
@@ -344,7 +483,7 @@ async fn subscribing_to_a_finished_task_yields_its_final_view_and_ends() {
 
 fn wait(tid: &Tid, until: WaitUntil, after: Option<EventId>, millis: u64) -> WaitTask {
     WaitTask {
-        group: grp(),
+        target: grp(),
         tid: tid.clone(),
         until,
         after,
@@ -483,7 +622,7 @@ async fn cancel_is_admitted_once_and_refused_for_a_finished_task() {
     let g = gateway(&p);
     let tid = g.submit(&me(), message("msg-1", "hello")).await.unwrap().tid;
     let request = CancelTask {
-        group: grp(),
+        target: grp(),
         tid: tid.clone(),
         request_id: RequestId("req-55".into()),
         reason: None,
@@ -515,7 +654,7 @@ async fn listing_needs_a_session_and_pages_its_tasks() {
         g.submit(&me(), next).await.unwrap();
     }
     let list = |session: Option<Sid>, after: Option<PageToken>, limit: u32| ListTasks {
-        group: grp(),
+        target: grp(),
         session,
         statuses: vec![],
         after,
@@ -542,7 +681,7 @@ async fn listing_needs_a_session_and_pages_its_tasks() {
 }
 
 async fn snapshot_stream(g: &DistGateway, tid: &Tid) -> TaskSubscription {
-    g.subscribe(&me(), SubscribeTask { group: grp(), tid: tid.clone(), mode: SubscribeMode::Snapshot })
+    g.subscribe(&me(), SubscribeTask { target: grp(), tid: tid.clone(), mode: SubscribeMode::Snapshot })
         .await
         .unwrap()
 }
@@ -647,33 +786,33 @@ async fn a_session_is_reached_only_through_the_group_it_was_created_for() {
     let receipt = g.submit(&me(), message("msg-1", "hello")).await.unwrap();
     let (sid, tid) = (receipt.sid.clone(), receipt.tid.clone());
     publish(&p.worker, &tid, TaskStatus::InputRequired, Some(eid(7, 1)), &["i-3"]).await;
-    let other = GroupId("grp-legal-01".into());
+    let other = SessionTarget::Group { group: GroupId("grp-legal-01".into()) };
 
     // A new task in the session.
     let mut next_task = message("msg-2", "next");
-    next_task.group = other.clone();
+    next_task.target = other.clone();
     next_task.session = Some(sid.clone());
     assert_eq!(g.submit(&me(), next_task).await, Err(GatewayError::NotFound));
     // A reply to its open question.
     let mut answer = message("msg-3", "B");
-    answer.group = other.clone();
+    answer.target = other.clone();
     answer.task = Some(tid.clone());
     assert_eq!(g.submit(&me(), answer).await, Err(GatewayError::NotFound));
     // Get, subscribe, wait, cancel and list.
     assert_eq!(g.get_task(&me(), &other, &tid).await, Err(GatewayError::NotFound));
-    let subscribe = SubscribeTask { group: other.clone(), tid: tid.clone(), mode: SubscribeMode::Snapshot };
+    let subscribe = SubscribeTask { target: other.clone(), tid: tid.clone(), mode: SubscribeMode::Snapshot };
     assert!(matches!(g.subscribe(&me(), subscribe).await, Err(GatewayError::NotFound)));
-    let waiting = WaitTask { group: other.clone(), ..wait(&tid, WaitUntil::Final, None, 50) };
+    let waiting = WaitTask { target: other.clone(), ..wait(&tid, WaitUntil::Final, None, 50) };
     assert_eq!(g.wait_task(&me(), waiting).await, Err(GatewayError::NotFound));
     let cancel = CancelTask {
-        group: other.clone(),
+        target: other.clone(),
         tid: tid.clone(),
         request_id: RequestId("req-1".into()),
         reason: None,
     };
     assert_eq!(g.cancel(&me(), cancel).await, Err(GatewayError::NotFound));
     let list = ListTasks {
-        group: other,
+        target: other,
         session: Some(sid.clone()),
         statuses: vec![],
         after: None,
@@ -683,7 +822,7 @@ async fn a_session_is_reached_only_through_the_group_it_was_created_for() {
 
     // Nothing was admitted through the wrong group; the right one still works.
     let listed = ListTasks {
-        group: grp(),
+        target: grp(),
         session: Some(sid),
         statuses: vec![],
         after: None,
@@ -698,10 +837,10 @@ async fn a_directory_answer_for_another_group_id_creates_nothing() {
     let p = ports();
     let g = gateway(&p);
     let mut aliased = message("msg-1", "hello");
-    aliased.group = GroupId("Grp-Research-01".into());
+    aliased.target = SessionTarget::Group { group: GroupId("Grp-Research-01".into()) };
     assert_eq!(
         g.submit(&me(), aliased).await,
-        Err(GatewayError::Unavailable { code: "group_directory_mismatch".into() })
+        Err(GatewayError::Unavailable { code: "session_directory_mismatch".into() })
     );
     // The group's own id still works, and creates the session.
     let canonical = g.submit(&me(), message("msg-1", "hello")).await.unwrap();
@@ -729,6 +868,120 @@ async fn a_retried_first_message_needs_no_directory_once_its_session_is_frozen()
     // A genuinely new session still needs the directory.
     assert_eq!(
         g.submit(&me(), message("msg-2", "hello")).await,
-        Err(GatewayError::Unavailable { code: "group_directory_unavailable".into() })
+        Err(GatewayError::Unavailable { code: "session_directory_unavailable".into() })
     );
+}
+
+
+#[tokio::test]
+async fn revocation_rejects_new_sends_and_replies_but_leaves_accepted_tasks_intact() {
+    let p = ports();
+    let directory = Arc::new(Groups::default());
+    let g = gateway_with(&p, p.inbox.clone(), directory.clone());
+    let target = SessionTarget::DirectAgent { agent: AgentId("protected-agent".into()) };
+    let request = SubmitInput { target: target.clone(), ..message("first", "hello") };
+    let accepted = g.submit(&me(), request.clone()).await.unwrap();
+    directory.revoked.store(true, Ordering::SeqCst);
+    let next = SubmitInput { message_id: RequestId("second".into()), session: Some(accepted.sid.clone()), ..request.clone() };
+    assert_eq!(g.submit(&me(), next.clone()).await, Err(GatewayError::AccessDenied));
+    let reply = SubmitInput { task: Some(accepted.tid.clone()), ..next };
+    assert_eq!(g.submit(&me(), reply).await, Err(GatewayError::AccessDenied));
+    assert_eq!(g.get_task(&me(), &target, &accepted.tid).await.unwrap().content.status, TaskStatus::Submitted);
+}
+
+#[tokio::test]
+async fn gateway_preserves_authenticated_identity_for_policy_and_task_ownership() {
+    let p = ports();
+    let directory = Arc::new(Groups::default());
+    let g = gateway_with(&p, p.inbox.clone(), directory.clone());
+    let target = SessionTarget::DirectAgent { agent: AgentId("target".into()) };
+    let request = SubmitInput { target: target.clone(), ..message("first", "hello") };
+    let mut actor = me();
+    actor.caller = CallerContext::Human(bcs_service_api::application::principal::HumanActor {
+        actor_id: "human_owner".into(), staff_no: "owner".into(),
+    });
+    let accepted = g.submit(&actor, request.clone()).await.unwrap();
+    let expected = TaskScope { tenant: actor.tenant.clone(), principal: PrincipalId("human:human_owner".into()) };
+    assert_eq!(*directory.authorized_scopes.lock().unwrap(), vec![expected.clone()]);
+    let stored = g.get_task(&actor, &target, &accepted.tid).await.unwrap();
+    assert_eq!(stored.scope, expected);
+    assert_eq!(g.submit(&actor, request.clone()).await.unwrap().tid, accepted.tid);
+    actor.caller = CallerContext::Human(bcs_service_api::application::principal::HumanActor {
+        actor_id: "human_owner".into(), staff_no: String::new(),
+    });
+    assert_eq!(g.submit(&actor, request.clone()).await.unwrap(), accepted);
+    actor.caller = CallerContext::Human(bcs_service_api::application::principal::HumanActor {
+        actor_id: "another_human".into(), staff_no: "owner".into(),
+    });
+    assert_eq!(g.get_task(&actor, &target, &accepted.tid).await, Err(GatewayError::NotFound));
+}
+
+#[tokio::test]
+async fn unavailable_authorization_does_not_fall_back_to_frozen_configuration() {
+    let p = ports();
+    let directory = Arc::new(Groups::default());
+    let g = gateway_with(&p, p.inbox.clone(), directory.clone());
+    let request = message("first", "hello");
+    let accepted = g.submit(&me(), request.clone()).await.unwrap();
+    directory.authorization_unavailable.store(true, Ordering::SeqCst);
+    assert_eq!(g.submit(&me(), request.clone()).await, Err(GatewayError::Unavailable {
+        code: "session_directory_unavailable".into(),
+    }));
+    assert_eq!(g.get_task(&me(), &grp(), &accepted.tid).await.unwrap().content.status, TaskStatus::Submitted);
+    directory.authorization_unavailable.store(false, Ordering::SeqCst);
+    assert_eq!(g.submit(&me(), request).await.unwrap(), accepted);
+}
+
+#[tokio::test]
+async fn malformed_client_ids_fail_the_format_gate_before_business_checks() {
+    let p = ports();
+    let g = gateway(&p);
+    for bad in [
+        "x0042.ab12",
+        "s.ab12",
+        "s0042",
+        "s+1.ab12",
+        "s1234567890.ab12",
+        "s99999999999.ab12",
+        "s0042.",
+        "s0042.ab 12",
+        "S0042.ab12",
+    ] {
+        let mut submit = message("m-bad", "hello");
+        submit.session = Some(Sid(bad.into()));
+        assert_eq!(
+            g.submit(&me(), submit).await,
+            Err(GatewayError::Invalid {
+                code: "session_id_format".into()
+            }),
+            "{bad:?}"
+        );
+    }
+    let mut long = message("m-long", "hello");
+    long.session = Some(Sid(format!("s0042.{}", "a".repeat(200))));
+    assert_eq!(
+        g.submit(&me(), long).await,
+        Err(GatewayError::Invalid {
+            code: "session_id_format".into()
+        })
+    );
+    for bad in ["b21e", "s0042", "x0042.ab12.b21e", "s0042.b21e."] {
+        assert_eq!(
+            g.get_task(&me(), &grp(), &Tid(bad.into())).await,
+            Err(GatewayError::Invalid {
+                code: "task_id_format".into()
+            }),
+            "{bad:?}"
+        );
+    }
+    // Well-formed ids pass the format gate and fail later business checks.
+    assert_eq!(parse_session(&Sid("s0001.other".into())), Ok(()));
+    assert_eq!(parse_session(&Sid("s1.a".into())), Ok(()));
+    assert_eq!(
+        g.get_task(&me(), &grp(), &Tid("s0042.ab12.b21e".into())).await,
+        Err(GatewayError::NotFound)
+    );
+    let mut fresh = message("m-fresh", "hello");
+    fresh.session = Some(Sid("s0009.deadbeef".into()));
+    assert_eq!(g.submit(&me(), fresh).await, Err(GatewayError::NotFound));
 }

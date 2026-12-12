@@ -33,6 +33,23 @@ class TestEnums:
         assert not hasattr(dm.GuardKind, "BUDGET_TRIP")
         assert dm.GuardKind.SERIAL_COLLAPSE == "serial_collapse"
 
+    def test_eval_wording_is_part_of_the_closed_vocabulary(self):
+        # The judge call and an exhausted retry loop are both addressable by
+        # name: usage can attribute the judge's cost, and an operator can tell
+        # "the answer was never accepted" from a crash.
+        assert dm.LlmCallKind.EVAL == "eval"
+        assert set(dm.LlmCallKind) == {
+            dm.LlmCallKind.ORCHESTRATOR, dm.LlmCallKind.SUBAGENT,
+            dm.LlmCallKind.EVAL,
+        }
+        assert dm.TerminationReason.EVAL_EXHAUSTED == "eval_exhausted"
+        # Never confusable with the infrastructure stops it sits beside.
+        assert dm.TerminationReason.EVAL_EXHAUSTED not in {
+            dm.TerminationReason.WALL_CLOCK,
+            dm.TerminationReason.STUCK,
+            dm.TerminationReason.ERROR,
+        }
+
     def test_finish_reason_no_tool_call(self):
         assert not hasattr(dm.FinishReason, "TOOL_CALL")
 

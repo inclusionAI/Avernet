@@ -1,5 +1,6 @@
 //! Group create/provisioning orchestration for the legacy Group service.
 
+use super::guards::FriendCheck;
 use super::*;
 
 pub(crate) fn state_machine_initial_session_input(
@@ -52,10 +53,9 @@ impl GroupManagement {
         let human_staff_no = originator.strip_prefix("human_");
         // Legacy callers may designate another Human as originator. A
         // friendship only sponsors creation by that authenticated Human.
-        let friend_connect = self.friend_connect.as_ref().filter(|_| {
-            cmd.caller_actor_id.as_deref() == Some(originator.as_str())
-                && cmd.visibility.as_deref().unwrap_or("private") == "private"
-        });
+        let friend_sponsorship = self.friend_sponsorship
+            && cmd.caller_actor_id.as_deref() == Some(originator.as_str())
+            && cmd.visibility.as_deref().unwrap_or("private") == "private";
 
         let group_id = cmd
             .group_id
@@ -94,6 +94,10 @@ impl GroupManagement {
         let mut participant_ids = Vec::with_capacity(requested.len());
         let mut subscription_targets = Vec::new();
         let mut friend_candidates = Vec::new();
+        // Bot-originator targets whose ONLY remaining leg is friendship, in
+        // the requested order. They are batched into ONE bounded read AFTER
+        // the loop — never a profile query per candidate (spec §3.3).
+        let mut originator_friend_candidates: Vec<(String, GroupUseCaseError)> = Vec::new();
         for (bot_id, role, tags, message_view_scope) in requested {
             if !seen.insert(bot_id.clone()) {
                 continue;
@@ -110,7 +114,7 @@ impl GroupManagement {
                     if bot.capabilities.visibility != "public"
                         && !self.human_controls_bot(staff_no, &bot_id).await?
                     {
-                        if friend_connect.is_some()
+                        if friend_sponsorship
                             && bot.status != ActorStatus::Hidden
                             && matches!(bot.capabilities.visibility.as_str(), "protected" | "private")
                         {
@@ -122,10 +126,16 @@ impl GroupManagement {
                             )));
                         }
                     }
-                } else if self.v1_openapi_create_policy {
-                    self.ensure_v1_reachable(&originator, &bot).await?;
                 } else {
-                    self.ensure_reachable(&originator, &bot_id).await?;
+                    match self
+                        .assess_reachability(&originator, &bot, self.v1_openapi_create_policy)
+                        .await?
+                    {
+                        FriendCheck::NotNeeded => {}
+                        FriendCheck::DeniedWithoutFriend(error) => {
+                            originator_friend_candidates.push((bot_id.clone(), error));
+                        }
+                    }
                 }
                 if bot.capabilities.visibility == "public" {
                     subscription_targets.push(bot.clone());
@@ -154,7 +164,7 @@ impl GroupManagement {
             });
             participant_ids.push(bot_id);
         }
-        if let Some(connect) = friend_connect.filter(|_| !friend_candidates.is_empty()) {
+        if friend_sponsorship && !friend_candidates.is_empty() {
             self.ensure_member_limit(participant_ids.len())?;
             // A registered Bot cannot use a Human-shaped ID to borrow the
             // Human exception. Legacy authenticated Humans can lack a row.
@@ -165,12 +175,34 @@ impl GroupManagement {
                     "Only a Human originator may use Human friend admission".into(),
                 ));
             }
-            let friends = connect.find_human_friend_bots(&originator, &friend_candidates).await?;
+            let friends = self
+                .edge_grants
+                .find_human_friend_bots(&originator, &self.config.relation_env, &friend_candidates)
+                .await?;
             if let Some(bot_id) = friend_candidates.iter().find(|id| !friends.contains(*id)) {
                 return Err(GroupUseCaseError::Forbidden(format!(
                     "Human '{}' does not manage or have an active friendship with non-public Bot '{}'",
                     originator, bot_id
                 )));
+            }
+        }
+        if !originator_friend_candidates.is_empty() {
+            let targets: Vec<String> = originator_friend_candidates
+                .iter()
+                .map(|(bot_id, _)| bot_id.clone())
+                .collect();
+            // ONE bounded read per acting originator for the candidates that
+            // every independent leg already failed — storage errors
+            // propagate, never degrade to a deny.
+            let friends = self
+                .edge_grants
+                .find_friend_peers(&originator, &self.config.relation_env, &targets)
+                .await?;
+            if let Some((_, rejection)) = originator_friend_candidates
+                .into_iter()
+                .find(|(bot_id, _)| !friends.contains(bot_id))
+            {
+                return Err(rejection);
             }
         }
         let requested_strategy = cmd.group_strategy.unwrap_or_default();

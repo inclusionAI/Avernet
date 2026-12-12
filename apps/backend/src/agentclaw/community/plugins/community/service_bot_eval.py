@@ -48,7 +48,7 @@ class CommunityServiceBotEval(ServiceBotEvalPlugin):
             },
             "tabs": {
                 "simple_cert_submit": {"enabled": False, "visible": False},
-                "restart_eval": {"enabled": False, "visible": False},
+                "restart_eval": {"enabled": True, "visible": True},
                 "eval_history": {"enabled": True, "visible": True},
             },
             "cert_state": {

@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Protocol, runtime_checkable
 
 from agentclaw.community.core.agentswarm.domain.models import (
-    RunAgentRef, RunId, TenantId,
+    RunAgentBotRef, RunAgentRef, RunId, TenantId,
 )
 
 
@@ -15,3 +15,9 @@ class RunAgentRefRepositoryProtocol(Protocol):
 
     def get_for_run(self, run_id: RunId,
                     tenant: TenantId) -> dict[str, RunAgentRef]: ...
+
+    def replace_bots_for_run(self, run_id: RunId, tenant: TenantId,
+                             refs: list[RunAgentBotRef]) -> None: ...
+
+    def get_bots_for_run(self, run_id: RunId,
+                         tenant: TenantId) -> dict[str, RunAgentBotRef]: ...

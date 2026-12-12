@@ -34,3 +34,18 @@ it('rechecks automatic authority after persisting the request and before any ext
   expect(repo.updateStepStatus).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ errorCode: 'AUTOMATION_AUTHORITY_CHANGED' }));
   expect(failAnalysis).toHaveBeenCalledWith(expect.any(String), 'AUTOMATION_AUTHORITY_CHANGED', expect.any(Number));
 });
+
+it('checks eligible caller Bot before duplicate disclosure or stale task mutation', async () => {
+  const repo = {
+    getWorkflowIdByFlowId: vi.fn().mockResolvedValue('wf-1'),
+    findRunningRunAnalysisTask: vi.fn().mockResolvedValue({ task_id: 'private', step_id: 'private', status: 'dispatched', gmt_create: 0 }),
+    getFlowRun: vi.fn().mockResolvedValue({ origin_bot_id: 'bot-1:other' }),
+    listEligibleBotsForAnalyze: vi.fn().mockResolvedValue([]),
+    updateStepStatus: vi.fn(), startFlowAnalysis: vi.fn(),
+  };
+  const dispatch = vi.fn();
+  const starter = createRunAnalysisStarter({ repo: repo as unknown as EvolveRepository, db: {} as IDatabase, dispatch });
+  await expect(starter.start({ flowId: 'flow-1', userId: 'unprivileged' })).rejects.toMatchObject({ code: 'BOT_REQUIRED' });
+  expect(repo.findRunningRunAnalysisTask).not.toHaveBeenCalled(); expect(repo.updateStepStatus).not.toHaveBeenCalled();
+  expect(repo.startFlowAnalysis).not.toHaveBeenCalled(); expect(dispatch).not.toHaveBeenCalled();
+});

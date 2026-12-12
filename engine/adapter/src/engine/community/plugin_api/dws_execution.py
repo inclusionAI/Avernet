@@ -63,6 +63,17 @@ class HostingFormatRepair(Protocol):
 
 
 class HostingExecutionStore(Protocol):
+    def expire(
+        self, binding_id: str, turn_id: str, *, now_ms: int, before_dispatch: bool = False
+    ) -> bool:
+        """True means original messages expired; cancel only proven-unsent work.
+
+        Preserve snapshots/results and never reinterpret uncertain external writes
+        as success. before_dispatch is only valid for the worker that reserved a
+        run and has not called the engine; accepted/unknown runs remain fenced.
+        """
+        ...
+
     def record_scope(
         self, binding_id: str, turn_id: str, scope: HostingScope
     ) -> ExecutionRecord:

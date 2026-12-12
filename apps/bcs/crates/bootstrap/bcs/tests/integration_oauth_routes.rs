@@ -11,14 +11,24 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
+use bcs_secret_local::InMemorySecretAccess;
 use serde_json::{json, Value};
 
 use bcs::server::BcsServerState;
 use bcs::{BcsConfig, BcsError, BcsServer};
 
 const TEST_JWT_SECRET: &str = "test-secret-key-at-least-32-bytes!!";
+
+/// Logical secret names referenced by the explicit `[api.auth]` OAuth
+/// fixture. Only [`oauth_secret_access`] provides this material, so an OAuth
+/// route test cannot silently fall back to the legacy `[auth.oauth]` values.
+const API_SESSION_SECRET_NAME: &str = "bcs-api-session-signing-key";
+const API_GOOGLE_CLIENT_SECRET_NAME: &str = "bcs-api-google-client-secret";
+const GROUP_SESSION_WS_TEST_SIGNING_KEY: &str =
+    "test-only-group-session-key-at-least-32-bytes";
 
 fn config_with_oauth(bots_dir: &PathBuf, oauth: Value) -> BcsConfig {
     let config_json = json!({
@@ -49,7 +59,17 @@ fn config_with_oauth(bots_dir: &PathBuf, oauth: Value) -> BcsConfig {
             "outputs": []
         }
     });
-    serde_json::from_value(config_json).expect("Failed to parse BcsConfig")
+    config_with_gateway_api_auth(
+        serde_json::from_value(config_json).expect("Failed to parse BcsConfig"),
+    )
+}
+
+/// Every fixture starts from the smallest legal explicit V1 chain: the
+/// gateway-only test fixture. Legacy-only tests keep exercising `/auth/*`;
+/// they do not inherit a V1 OAuth facade.
+fn config_with_gateway_api_auth(mut config: BcsConfig) -> BcsConfig {
+    config.api.auth = Some(bcs::api_auth_wiring::test_gateway_api_auth());
+    config
 }
 
 fn config_with_auth(bots_dir: &PathBuf, auth: Value) -> BcsConfig {
@@ -87,7 +107,59 @@ fn config_with_auth_and_cors(
             "outputs": []
         }
     });
-    serde_json::from_value(config_json).expect("Failed to parse BcsConfig")
+    config_with_gateway_api_auth(
+        serde_json::from_value(config_json).expect("Failed to parse BcsConfig"),
+    )
+}
+
+/// The explicit `[api.auth]` OAuth source table. `legacy_auth` decides whether
+/// the legacy `/auth/*` chain coexists (both share `bcs_session`, so its
+/// `jwt_secret` must equal the resolved session secret).
+fn config_with_explicit_oauth(
+    bots_dir: &PathBuf,
+    legacy_auth: Value,
+    allowed_origins: Vec<String>,
+    trusted_browser_origins: Vec<String>,
+) -> BcsConfig {
+    let mut config = config_with_auth_and_cors(bots_dir, legacy_auth, allowed_origins);
+    config.api.auth = Some(
+        serde_json::from_value(explicit_oauth_api_auth(trusted_browser_origins))
+            .expect("explicit OAuth [api.auth] fixture parses"),
+    );
+    config
+}
+
+fn explicit_oauth_api_auth(trusted_browser_origins: Vec<String>) -> Value {
+    json!({
+        "chain": ["google"],
+        "public_base_url": "https://bcs.example.com/openapi/v1/auth",
+        "session_signing_key_secret": API_SESSION_SECRET_NAME,
+        "trusted_browser_origins": trusted_browser_origins,
+        "google": {
+            "client_id": "test-client-id.apps.googleusercontent.com",
+            "client_secret_secret": API_GOOGLE_CLIENT_SECRET_NAME,
+        }
+    })
+}
+
+fn oauth_secret_access() -> Arc<InMemorySecretAccess> {
+    Arc::new(InMemorySecretAccess::with_entries([
+        (
+            API_SESSION_SECRET_NAME.to_string(),
+            String::new(),
+            TEST_JWT_SECRET.to_string(),
+        ),
+        (
+            API_GOOGLE_CLIENT_SECRET_NAME.to_string(),
+            String::new(),
+            "test-client-secret".to_string(),
+        ),
+        (
+            "bcn-group-session-ws-jwt".to_string(),
+            String::new(),
+            GROUP_SESSION_WS_TEST_SIGNING_KEY.to_string(),
+        ),
+    ]))
 }
 
 fn full_oauth_config() -> Value {
@@ -195,6 +267,30 @@ async fn start(config: BcsConfig) -> (SocketAddr, tokio::task::JoinHandle<Result
         .expect("Failed to start server")
 }
 
+/// Explicit OAuth fixtures start with their OWN secret injection instead of
+/// the ordinary gateway test key map.
+async fn start_with_oauth_secrets(
+    config: BcsConfig,
+) -> (SocketAddr, tokio::task::JoinHandle<Result<(), BcsError>>) {
+    BcsServer::new_with_secret_access_for_tests(config, oauth_secret_access())
+        .run_on_random_port()
+        .await
+        .expect("Failed to start server")
+}
+
+async fn start_with_oauth_secrets_and_state(
+    config: BcsConfig,
+) -> (
+    SocketAddr,
+    tokio::task::JoinHandle<Result<(), BcsError>>,
+    Arc<BcsServerState>,
+) {
+    BcsServer::new_with_secret_access_for_tests(config, oauth_secret_access())
+        .run_on_random_port_with_state()
+        .await
+        .expect("Failed to start server with state")
+}
+
 fn challenge_cookie_from(response: &reqwest::Response) -> Option<String> {
     response
         .headers()
@@ -210,7 +306,10 @@ fn challenge_cookie_from(response: &reqwest::Response) -> Option<String> {
 #[tokio::test]
 async fn openapi_bots_mine_rejects_bound_oauth_cookie_without_gateway_principal() {
     let tmp = tempfile::TempDir::new().expect("temp dir");
+    // Gateway-only explicit V1 chain: the legacy OAuth cookie is NOT a V1
+    // principal, so a bound session still cannot reach protected routes.
     let config = config_with_auth(&tmp.path().to_path_buf(), full_oauth_config());
+    assert!(config.api.auth.is_some());
     let (addr, handle, state) = BcsServer::new_allowing_private_outbound_for_tests(config)
         .run_on_random_port_with_state()
         .await
@@ -236,20 +335,13 @@ async fn openapi_bots_mine_rejects_bound_oauth_cookie_without_gateway_principal(
 #[tokio::test]
 async fn openapi_auth_user_returns_unauthenticated_without_session() {
     let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_oauth(
+    let config = config_with_explicit_oauth(
         &tmp.path().to_path_buf(),
-        json!({
-            "jwt_secret": TEST_JWT_SECRET,
-            "base_url": "https://bcs.example.com",
-            "providers": {
-                "google": {
-                    "client_id": "test-client-id.apps.googleusercontent.com",
-                    "client_secret": "test-client-secret",
-                }
-            }
-        }),
+        json!({ "chain": [] }),
+        Vec::new(),
+        vec!["https://bcs.example.com".into()],
     );
-    let (addr, handle) = start(config).await;
+    let (addr, handle) = start_with_oauth_secrets(config).await;
 
     let resp = reqwest::Client::new()
         .get(format!("http://{addr}/openapi/v1/auth/user"))
@@ -268,20 +360,13 @@ async fn openapi_auth_user_returns_unauthenticated_without_session() {
 #[tokio::test]
 async fn openapi_auth_refresh_returns_unauthenticated_without_session() {
     let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_oauth(
+    let config = config_with_explicit_oauth(
         &tmp.path().to_path_buf(),
-        json!({
-            "jwt_secret": TEST_JWT_SECRET,
-            "base_url": "https://bcs.example.com",
-            "providers": {
-                "google": {
-                    "client_id": "test-client-id.apps.googleusercontent.com",
-                    "client_secret": "test-client-secret",
-                }
-            }
-        }),
+        json!({ "chain": [] }),
+        Vec::new(),
+        vec!["https://bcs.example.com".into()],
     );
-    let (addr, handle) = start(config).await;
+    let (addr, handle) = start_with_oauth_secrets(config).await;
 
     let resp = reqwest::Client::new()
         .post(format!("http://{addr}/openapi/v1/auth/refresh"))
@@ -300,20 +385,13 @@ async fn openapi_auth_refresh_returns_unauthenticated_without_session() {
 #[tokio::test]
 async fn openapi_auth_logout_returns_envelope_and_clears_cookie() {
     let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_oauth(
+    let config = config_with_explicit_oauth(
         &tmp.path().to_path_buf(),
-        json!({
-            "jwt_secret": TEST_JWT_SECRET,
-            "base_url": "https://bcs.example.com",
-            "providers": {
-                "google": {
-                    "client_id": "test-client-id.apps.googleusercontent.com",
-                    "client_secret": "test-client-secret",
-                }
-            }
-        }),
+        json!({ "chain": [] }),
+        Vec::new(),
+        vec!["https://bcs.example.com".into()],
     );
-    let (addr, handle) = start(config).await;
+    let (addr, handle) = start_with_oauth_secrets(config).await;
 
     let resp = reqwest::Client::new()
         .post(format!("http://{addr}/openapi/v1/auth/logout"))
@@ -341,20 +419,13 @@ async fn openapi_auth_logout_returns_envelope_and_clears_cookie() {
 #[tokio::test]
 async fn openapi_auth_callback_returns_v1_error_for_invalid_state() {
     let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_oauth(
+    let config = config_with_explicit_oauth(
         &tmp.path().to_path_buf(),
-        json!({
-            "jwt_secret": TEST_JWT_SECRET,
-            "base_url": "https://bcs.example.com",
-            "providers": {
-                "google": {
-                    "client_id": "test-client-id.apps.googleusercontent.com",
-                    "client_secret": "test-client-secret",
-                }
-            }
-        }),
+        json!({ "chain": [] }),
+        Vec::new(),
+        vec!["https://bcs.example.com".into()],
     );
-    let (addr, handle) = start(config).await;
+    let (addr, handle) = start_with_oauth_secrets(config).await;
 
     let resp = reqwest::Client::new()
         .get(format!("http://{addr}/openapi/v1/auth/callback/google?code=abc&state=bad-state"))
@@ -378,20 +449,13 @@ async fn openapi_auth_callback_returns_v1_error_for_invalid_state() {
 #[tokio::test]
 async fn openapi_auth_callback_rejects_not_enabled_provider_before_consuming() {
     let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_oauth(
+    let config = config_with_explicit_oauth(
         &tmp.path().to_path_buf(),
-        json!({
-            "jwt_secret": TEST_JWT_SECRET,
-            "base_url": "https://bcs.example.com",
-            "providers": {
-                "google": {
-                    "client_id": "test-client-id.apps.googleusercontent.com",
-                    "client_secret": "test-client-secret",
-                }
-            }
-        }),
+        json!({ "chain": [] }),
+        Vec::new(),
+        vec!["https://bcs.example.com".into()],
     );
-    let (addr, handle) = start(config).await;
+    let (addr, handle) = start_with_oauth_secrets(config).await;
 
     let url_resp = reqwest::Client::new()
         .get(format!("http://{addr}/openapi/v1/auth/url"))
@@ -423,16 +487,19 @@ async fn openapi_auth_callback_rejects_not_enabled_provider_before_consuming() {
     handle.abort();
 }
 
-/// Without [api.auth], both current-user facades retain the existing
-/// strict legacy OAuth chain and its display projection.
+/// The V1 OAuth source and the legacy chain coexist on the same
+/// `bcs_session` key: both current-user facades project the same verified
+/// cookie identity.
 #[tokio::test]
 async fn compat_current_user_facades_share_the_verified_cookie_identity() {
     let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_auth(&tmp.path().to_path_buf(), full_oauth_config());
-    let (addr, handle, state) = BcsServer::new_allowing_private_outbound_for_tests(config)
-        .run_on_random_port_with_state()
-        .await
-        .expect("start server with state");
+    let config = config_with_explicit_oauth(
+        &tmp.path().to_path_buf(),
+        full_oauth_config(),
+        Vec::new(),
+        vec!["https://bcs.example.com".into()],
+    );
+    let (addr, handle, state) = start_with_oauth_secrets_and_state(config).await;
     let (user_id, token) =
         seed_strict_session(&state, "Alice OAuth", "https://example.com/a.png").await;
 
@@ -587,25 +654,24 @@ async fn legacy_get_user_rejects_a_rotated_out_token_and_serves_the_rotation() {
 #[path = "integration_oauth_routes/compat_origins.rs"]
 mod compat_origins;
 
+#[path = "integration_oauth_routes/explicit_origins.rs"]
+mod explicit_origins;
+
+#[path = "integration_oauth_routes/legacy_login_routes.rs"]
+mod legacy_login_routes;
+
 /// OpenAPI Auth facade exposes the same configured providers under a versioned
 /// public contract and uses the OpenAPI callback path in redirect_uri.
 #[tokio::test]
 async fn openapi_auth_url_returns_google_login_url_with_openapi_callback() {
     let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_oauth(
+    let config = config_with_explicit_oauth(
         &tmp.path().to_path_buf(),
-        json!({
-            "jwt_secret": TEST_JWT_SECRET,
-            "base_url": "https://bcs.example.com",
-            "providers": {
-                "google": {
-                    "client_id": "test-client-id.apps.googleusercontent.com",
-                    "client_secret": "test-client-secret",
-                }
-            }
-        }),
+        json!({ "chain": [] }),
+        Vec::new(),
+        vec!["https://bcs.example.com".into()],
     );
-    let (addr, handle) = start(config).await;
+    let (addr, handle) = start_with_oauth_secrets(config).await;
 
     let resp = reqwest::Client::new()
         .get(format!("http://{addr}/openapi/v1/auth/url"))
@@ -696,280 +762,6 @@ async fn openapi_auth_url_returns_not_found_when_oauth_absent() {
     let body: Value = resp.json().await.expect("json body");
     assert_eq!(body["code"], 40_400);
     assert_eq!(body["data"]["error_code"], "auth_not_configured");
-
-    handle.abort();
-}
-
-/// When `[auth.oauth.google]` is configured, `GET /auth/url` returns the
-/// google provider's login URL built from the configured client_id/base_url,
-/// plus the browser-bound challenge cookie required by the callback.
-#[tokio::test]
-async fn auth_url_returns_google_login_url_when_configured() {
-    let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_oauth(
-        &tmp.path().to_path_buf(),
-        json!({
-            "jwt_secret": TEST_JWT_SECRET,
-            "base_url": "https://bcs.example.com",
-            "providers": {
-                "google": {
-                    "client_id": "test-client-id.apps.googleusercontent.com",
-                    "client_secret": "test-client-secret",
-                }
-            }
-        }),
-    );
-    let (addr, handle) = start(config).await;
-
-    let resp = reqwest::Client::new()
-        .get(format!("http://{addr}/auth/url"))
-        .timeout(Duration::from_secs(5))
-        .send()
-        .await
-        .expect("request /auth/url");
-    assert_eq!(resp.status(), 200, "/auth/url should be mounted");
-
-    let challenge = challenge_cookie_from(&resp).expect("legacy entry also issues the challenge");
-    assert!(challenge.starts_with("__Host-bcs_oauth_login="), "https base_url: {challenge}");
-    assert!(challenge.contains("Max-Age=300"));
-
-    let body: Value = resp.json().await.expect("json body");
-    let providers = body["providers"].as_array().expect("providers array");
-    assert_eq!(providers.len(), 1, "exactly one provider configured");
-    assert_eq!(providers[0]["name"], "google");
-    let url = providers[0]["url"].as_str().expect("provider url");
-    assert!(
-        url.starts_with("https://accounts.google.com/o/oauth2/v2/auth"),
-        "google auth endpoint, got: {url}"
-    );
-    assert!(
-        url.contains("client_id=test-client-id.apps.googleusercontent.com"),
-        "carries configured client_id, got: {url}"
-    );
-    assert!(
-        url.contains("redirect_uri=https%3A%2F%2Fbcs.example.com%2Fauth%2Fcallback%2Fgoogle"),
-        "redirect_uri built from base_url, got: {url}"
-    );
-
-    handle.abort();
-}
-
-/// A plain-HTTP (local development) base URL must use the separate
-/// non-`__Host` challenge cookie name — production never downgrades.
-#[tokio::test]
-async fn local_http_base_url_uses_the_non_host_challenge_name() {
-    let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_oauth(
-        &tmp.path().to_path_buf(),
-        json!({
-            "jwt_secret": TEST_JWT_SECRET,
-            "base_url": "http://127.0.0.1:21000",
-            "cookie_secure": false,
-            "providers": {
-                "github": {
-                    "client_id": "gh-client-id",
-                    "client_secret": "gh-secret",
-                }
-            }
-        }),
-    );
-    let (addr, handle) = start(config).await;
-
-    let resp = reqwest::Client::new()
-        .get(format!("http://{addr}/auth/url"))
-        .timeout(Duration::from_secs(5))
-        .send()
-        .await
-        .expect("request /auth/url");
-    assert_eq!(resp.status(), 200);
-    let challenge = challenge_cookie_from(&resp).expect("challenge set-cookie");
-    assert!(
-        challenge.starts_with("bcs_oauth_login="),
-        "local HTTP uses the separate name: {challenge}"
-    );
-    assert!(!challenge.contains("__Host-"));
-    assert!(!challenge.contains("Secure"));
-
-    handle.abort();
-}
-
-/// When OAuth is not configured, `/auth/url` is not mounted → 404.
-#[tokio::test]
-async fn auth_url_not_mounted_when_oauth_absent() {
-    let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_oauth(&tmp.path().to_path_buf(), Value::Null);
-    let (addr, handle) = start(config).await;
-
-    let resp = reqwest::Client::new()
-        .get(format!("http://{addr}/auth/url"))
-        .timeout(Duration::from_secs(5))
-        .send()
-        .await
-        .expect("request /auth/url");
-    assert_eq!(
-        resp.status(),
-        404,
-        "/auth/url must be absent when OAuth is not configured"
-    );
-
-    handle.abort();
-}
-
-/// An empty `jwt_secret` is a misconfiguration: OAuth routes must NOT mount,
-/// so an attacker cannot get sessions signed with a guessable/empty key.
-#[tokio::test]
-async fn auth_url_not_mounted_when_jwt_secret_empty() {
-    let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_oauth(
-        &tmp.path().to_path_buf(),
-        json!({
-            "jwt_secret": "",
-            "base_url": "https://bcs.example.com",
-            "providers": {
-                "google": {
-                    "client_id": "id.apps.googleusercontent.com",
-                    "client_secret": "secret",
-                }
-            }
-        }),
-    );
-    let (addr, handle) = start(config).await;
-
-    let resp = reqwest::Client::new()
-        .get(format!("http://{addr}/auth/url"))
-        .timeout(Duration::from_secs(5))
-        .send()
-        .await
-        .expect("request /auth/url");
-    assert_eq!(
-        resp.status(),
-        404,
-        "empty jwt_secret must keep /auth/* unmounted"
-    );
-
-    handle.abort();
-}
-
-/// A `base_url` that is not an http(s) URL cannot build valid redirect URIs;
-/// OAuth routes must NOT mount rather than emit broken redirects.
-#[tokio::test]
-async fn auth_url_not_mounted_when_base_url_invalid() {
-    let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_oauth(
-        &tmp.path().to_path_buf(),
-        json!({
-            "jwt_secret": TEST_JWT_SECRET,
-            "base_url": "bcs.example.com",
-            "providers": {
-                "google": {
-                    "client_id": "id.apps.googleusercontent.com",
-                    "client_secret": "secret",
-                }
-            }
-        }),
-    );
-    let (addr, handle) = start(config).await;
-
-    let resp = reqwest::Client::new()
-        .get(format!("http://{addr}/auth/url"))
-        .timeout(Duration::from_secs(5))
-        .send()
-        .await
-        .expect("request /auth/url");
-    assert_eq!(
-        resp.status(),
-        404,
-        "non-http(s) base_url must keep /auth/* unmounted"
-    );
-
-    handle.abort();
-}
-
-/// Provider `kind` defaults to the instance (map) name, so the common 1:1 case
-/// needs no explicit `kind`. A `github`-named instance with no `kind` builds the
-/// GitHub provider.
-#[tokio::test]
-async fn provider_kind_defaults_to_instance_name() {
-    let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_oauth(
-        &tmp.path().to_path_buf(),
-        json!({
-            "jwt_secret": TEST_JWT_SECRET,
-            "base_url": "https://bcs.example.com",
-            "providers": {
-                "github": {
-                    "client_id": "gh-client-id",
-                    "client_secret": "gh-secret",
-                }
-            }
-        }),
-    );
-    let (addr, handle) = start(config).await;
-
-    let resp = reqwest::Client::new()
-        .get(format!("http://{addr}/auth/url"))
-        .timeout(Duration::from_secs(5))
-        .send()
-        .await
-        .expect("request /auth/url");
-    assert_eq!(resp.status(), 200, "/auth/url should be mounted");
-
-    let body: Value = resp.json().await.expect("json body");
-    let providers = body["providers"].as_array().expect("providers array");
-    assert_eq!(providers.len(), 1);
-    assert_eq!(providers[0]["name"], "github");
-    let url = providers[0]["url"].as_str().expect("provider url");
-    assert!(
-        url.starts_with("https://github.com/login/oauth/authorize"),
-        "github auth endpoint, got: {url}"
-    );
-
-    handle.abort();
-}
-
-/// Multiple instances of the same `kind` register under distinct names — the
-/// capability the old named-field schema could not express.
-#[tokio::test]
-async fn multiple_instances_of_same_kind() {
-    let tmp = tempfile::TempDir::new().expect("temp dir");
-    let config = config_with_oauth(
-        &tmp.path().to_path_buf(),
-        json!({
-            "jwt_secret": TEST_JWT_SECRET,
-            "base_url": "https://bcs.example.com",
-            "providers": {
-                "github-internal": {
-                    "kind": "github",
-                    "client_id": "internal-id",
-                    "client_secret": "internal-secret",
-                },
-                "github-partner": {
-                    "kind": "github",
-                    "client_id": "partner-id",
-                    "client_secret": "partner-secret",
-                }
-            }
-        }),
-    );
-    let (addr, handle) = start(config).await;
-
-    let resp = reqwest::Client::new()
-        .get(format!("http://{addr}/auth/url"))
-        .timeout(Duration::from_secs(5))
-        .send()
-        .await
-        .expect("request /auth/url");
-    assert_eq!(resp.status(), 200);
-
-    let body: Value = resp.json().await.expect("json body");
-    let providers = body["providers"].as_array().expect("providers array");
-    assert_eq!(providers.len(), 2, "both instances registered");
-    // /auth/url sorts by name.
-    assert_eq!(providers[0]["name"], "github-internal");
-    assert_eq!(providers[1]["name"], "github-partner");
-    // Each carries its own client_id.
-    assert!(providers[0]["url"].as_str().unwrap().contains("internal-id"));
-    assert!(providers[1]["url"].as_str().unwrap().contains("partner-id"));
 
     handle.abort();
 }

@@ -7,6 +7,7 @@ import '@testing-library/jest-dom';
 import { render, screen, waitFor } from '@testing-library/react';
 
 jest.mock('@/services/botWorkshop/botContainerService', () => ({
+  ...jest.requireActual('@/services/botWorkshop/botContainerService'),
   botContainerService: { list: jest.fn(), restart: jest.fn() },
 }));
 
@@ -30,8 +31,15 @@ describe('ContainerInstancesModal', () => {
       botId: 'service-1',
       summary: { total: 2, healthy: 1, abnormal: 1, restarting: 0, unknown: 0 },
       instances: [
-        { id: 'device-1', engine: 'openclaw', status: 'healthy' },
-        { id: 'device-2', engine: 'openclaw', status: 'abnormal', node: 'node-a', cpu: '12%', memory: '128 MB' },
+        { id: 'DEVICE-e1799351da74463db05399d708c9a618da', engine: 'openclaw', status: 'healthy' },
+        {
+          id: 'DEVICE-e1799351da74463db05399d7ca1be1e4',
+          engine: 'openclaw',
+          status: 'abnormal',
+          node: 'node-a',
+          cpu: '12%',
+          memory: '128 MB',
+        },
       ],
     });
     const bot = mapBotDto({
@@ -51,7 +59,12 @@ describe('ContainerInstancesModal', () => {
     expect(getSummaryText('1 活跃')).toBeInTheDocument();
     expect(getSummaryText('1 异常')).toBeInTheDocument();
     expect(screen.getByText('实例名称')).toBeInTheDocument();
-    expect(screen.getByText('device-2')).toBeInTheDocument();
+    // 主名统一为 formatInstanceName 加工名；完整逻辑 id 保留在 ID: 元信息行。
+    expect(screen.getByText('instance-a618da-08c9')).toBeInTheDocument();
+    expect(screen.getByText('instance-1be1e4-d7ca')).toBeInTheDocument();
+    expect(
+      screen.getByText((_, element) => element?.textContent === 'ID: DEVICE-e1799351da74463db05399d708c9a618da'),
+    ).toBeInTheDocument();
     expect(screen.queryByText('node-a')).not.toBeInTheDocument();
     expect(screen.queryByText('CPU')).not.toBeInTheDocument();
     expect(screen.queryByText('内存')).not.toBeInTheDocument();

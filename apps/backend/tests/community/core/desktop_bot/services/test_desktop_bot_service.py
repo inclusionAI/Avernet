@@ -1,9 +1,11 @@
 """Unit tests for DesktopBotService."""
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 
 from agentclaw.community.core.desktop_bot.services.desktop_bot_service import (
+    DesktopBotOrphanError,
     DesktopBotService,
     DesktopBotServiceError,
     _DesktopLayoutConfirmationStatus,
@@ -961,6 +963,7 @@ class TestCreate:
         }
         service = DesktopBotService(
             baas_service=mocks["baas"],
+            baas_http=MagicMock(),
             passport_plugin=mocks["passport"],
             device_binding_repo=mocks["binding_repo"],
             bot_repository=mocks["bot_repo"],
@@ -2565,6 +2568,7 @@ def _make_service():
     skill_set_factory.create.return_value = skill_set_service
     return DesktopBotService(
         baas_service=MagicMock(),
+        baas_http=MagicMock(),
         passport_plugin=MagicMock(),
         device_binding_repo=MagicMock(),
         bot_repository=MagicMock(),
@@ -2590,6 +2594,7 @@ def _make_service_with_mocks():
     skill_set_factory.create.return_value = skill_set_service
     mocks = {
         "baas": MagicMock(),
+        "baas_http": MagicMock(),
         "passport": MagicMock(),
         "binding_repo": MagicMock(),
         "bot_repo": MagicMock(),
@@ -2604,6 +2609,7 @@ def _make_service_with_mocks():
     }
     service = DesktopBotService(
         baas_service=mocks["baas"],
+        baas_http=mocks["baas_http"],
         passport_plugin=mocks["passport"],
         device_binding_repo=mocks["binding_repo"],
         bot_repository=mocks["bot_repo"],
@@ -2950,3 +2956,33 @@ def test_desktop_restart_refreshes_bcn_mode_even_when_already_registered(engine,
     registrar._bcn_service.register_provider_bot.assert_called_once_with(**expected)
     mocks["binding_repo"].prepare_baas_desktop_restart.assert_called_once()
     assert "never-log-restart-secret" not in caplog.text
+
+
+
+@pytest.mark.parametrize(
+    ("status", "payload", "error"),
+    [
+        (200, {"code": 0, "data": {"bot_status": "ACTIVE"}}, None),
+        (200, {"code": 1}, DesktopBotServiceError),
+        (404, {"detail": {"error_code": "BOT_NOT_FOUND"}}, DesktopBotOrphanError),
+        (404, {"detail": "route not found"}, DesktopBotServiceError),
+        (503, {}, DesktopBotServiceError),
+    ],
+)
+def test_device_status_uses_pooled_transport(status, payload, error):
+    service, mocks = _make_service_with_mocks()
+    http = mocks["baas_http"]
+    http.get.return_value = httpx.Response(
+        status, json=payload, request=httpx.Request("GET", "https://baas.test"),
+    )
+
+    if error is None:
+        assert service.query_device_status("dev-1") == {"bot_status": "ACTIVE"}
+    else:
+        with pytest.raises(error) as caught:
+            service.query_device_status("dev-1")
+        assert type(caught.value) is error
+
+    http.get.assert_called_once_with(
+        "/api/v1/bots/dev-1/device-status", params={"tenant": service._tenant}, timeout=10.0,
+    )

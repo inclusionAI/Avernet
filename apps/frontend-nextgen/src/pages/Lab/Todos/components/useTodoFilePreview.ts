@@ -40,7 +40,7 @@ export function useTodoFilePreview(
   const fileType = artifact?.content.fileType ?? '';
 
   useEffect(() => {
-    if (!artifact || !artifactId) {
+    if (!artifactId) {
       setPreview(initialPreview);
       return;
     }
@@ -95,7 +95,7 @@ export function useTodoFilePreview(
     return () => {
       cancelled = true;
     };
-  }, [artifact, artifactId, fileName, fileType, readArtifact]);
+  }, [artifactId, fileName, fileType, readArtifact]);
 
   useEffect(() => {
     const contentUrl = preview.contentUrl;

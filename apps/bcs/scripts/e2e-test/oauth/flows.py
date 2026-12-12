@@ -144,26 +144,7 @@ def rejection_and_precedence(env, base, gateway_first=False):
     a.request('GET', base + LEGACY + '/user/somebody-else', 403)
 
 
-def compatibility(env):
-    # No api.auth: public protected routes retain gateway-only trust, while
-    # both login facades share the secured OAuth lifecycle and CORS origins.
-    config, root, base = env.config('compat')
-    config['cors']['allowed_origins'] += ['*', 'null']
-    with env.server(config, root, base):
-        a = env.browser()
-        first = a.login(base)
-        identity = user(a, base)
-        assert user(a, base, family=LEGACY)['user_id'] == identity['user_id']
-        # Restoring current-user lookup must not open ordinary protected APIs.
-        a.request('GET', base + '/openapi/v1/collaboration/groups', 401)
-        assert identity['provider']
-        a.request('POST', base + V1 + '/refresh', headers={'Origin': base})
-        user(env.browser(), base, first, 401, family=LEGACY)
-        user(a, base, family=LEGACY)
-        a.request('POST', base + V1 + '/logout', headers={'Origin': base})
-        user(a, base, expected=401, family=LEGACY)
-        # Compatibility current-user uses the legacy chain, not Gateway.
-        user(a, base, extra={'x-avernet-principal': env.gateway()}, expected=401)
+def explicit_chain_scenarios(env):
     # Gateway-only explicitly closes the V1 login family but leaves /user usable.
     config, root, base = env.config('gateway')
     with env.server(config, root, base):

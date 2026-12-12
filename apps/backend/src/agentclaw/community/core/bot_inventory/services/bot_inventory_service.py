@@ -500,6 +500,9 @@ class BotInventoryService(BotInventoryServiceProtocol):
             owner_entity_id=str(
                 row.get("owner_id") or row.get("entity_id") or owner_id
             ),
+            # Raw creation anchor, no owner fallback — display standard pairs
+            # it with bot_id; absent anchor stays empty rather than faked.
+            entity_id=str(row.get("entity_id") or ""),
             space=self._business_space.bot_space(
                 bot={**dict(row), "ext": ext},
                 owner_id=owner_id,

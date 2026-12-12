@@ -40,6 +40,7 @@ from injector import Module, inject, provider, singleton
 from agentclaw.community.api.device_service import DeviceServiceProtocol
 from agentclaw.community.api.oss_to_nas_migration_service import OssToNasMigrationServiceProtocol
 from agentclaw.community.api.oss_to_nas_switch_service import OssToNasSwitchServiceProtocol
+from agentclaw.community.api.sandbox_instance_probe import SandboxInstanceProbe
 from agentclaw.community.core.bot_management.token_vault import TokenVault
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.bot_management.services.bot_service import BotService
@@ -95,6 +96,9 @@ from agentclaw.community.core.devices.services.oss_to_nas_migration_service impo
 from agentclaw.community.core.devices.services.oss_to_nas_switch_service import (
     OssToNasSwitchService,
 )
+from agentclaw.community.core.devices.services.sandbox_instance_probe import (
+    RuntimeSandboxInstanceProbe,
+)
 from agentclaw.community.core.mcp.services.sync_service import MCPSyncService
 from agentclaw.community.core.notify.bot_lister import RepositoryNotifyBotLister
 from agentclaw.community.core.notify.protocol import NotifyBotLister
@@ -109,6 +113,7 @@ from agentclaw.community.core.task_queue.services.registry import HandlerRegistr
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.drm import DRMReaderPlugin
 from agentclaw.community.plugin_api.sandbox_runtime import SandboxRuntimeClient
+from agentclaw.community.plugin_api.tracer import TracerPlugin
 from agentclaw.community.core.repository.implementations.devices.device import DeviceRepository as UnifiedDeviceRepository
 from agentclaw.community.plugins.local.process_manager import LocalProcessManager
 
@@ -118,6 +123,15 @@ logger = get_logger()
 
 class DevicesModule(Module):
     """Neutral, profile-independent bindings for the devices module."""
+
+    @singleton
+    @provider
+    def provide_sandbox_instance_probe(
+        self,
+        runtime: SandboxRuntimeClient,
+        tracer: TracerPlugin,
+    ) -> SandboxInstanceProbe:
+        return RuntimeSandboxInstanceProbe(runtime, tracer)
 
     def configure(self, binder) -> None:
         from agentclaw.community.core.repository.implementations.devices.oss_to_nas_record import OssToNasRecordRepository as UnifiedOssToNasRecordRepository

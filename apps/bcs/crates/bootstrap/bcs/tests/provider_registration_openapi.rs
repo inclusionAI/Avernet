@@ -44,6 +44,12 @@ async fn scoped_register_mount_preserves_legacy_and_creates_both_transports() {
             "BCS_SECRET_PROVIDER_REGISTRATION_TEST",
             "test-only-gateway-principal-signing-key",
         );
+        // `create_test_config` carries the canonical explicit gateway fixture,
+        // whose logical secret resolves through the env backend here.
+        std::env::set_var(
+            "BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY",
+            "test-only-gateway-principal-signing-key",
+        );
     }
     for source in [DownlinkDetectionSource::Binding, DownlinkDetectionSource::BotConnectionMode] {
         for auth_mode in ["static_bearer", "provider_admin", "agentpass"] {

@@ -53,6 +53,9 @@ pub struct CommitReceipt {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffectSource {
+    /// A live Worker may require the publisher to verify current normal-mode
+    /// authority together with the durable effect. Never part of provenance.
+    pub control_revision: Option<u64>,
     pub commit: CommitReceipt,
     pub effect_id: EffectId,
     pub content_digest: Digest,

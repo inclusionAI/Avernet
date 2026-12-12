@@ -62,3 +62,34 @@ def test_provenance_fields_are_not_on_the_spec():
     """Definition provenance belongs in its own table, never on the entry."""
     assert "definition_id" not in dm.AgentSpec.__dataclass_fields__
     assert "definition_row_id" not in dm.AgentSpec.__dataclass_fields__
+
+
+def test_a_bot_reference_catalog_decodes_as_an_older_release():
+    """A bot-referenced agent *is* an ordinary spec with a document.
+
+    Export happens at submit and the result rides ``config_manifest``, so the
+    snapshot a bot-reference run writes is indistinguishable in shape from an
+    inline one — which is exactly why an older release can read it.
+    """
+    spec = dm.AgentSpec(
+        name="executor",
+        role="",
+        kind=dm.AgentKind.BOT,
+        engine="openclaw",
+        bot_type="personal",
+        config_manifest="schema_version: 1\nscript:\n  body: 'echo hi'\n",
+    )
+    catalog_json = json.dumps([spec.__dict__], ensure_ascii=False, default=str)
+    decoded = _decode_as_old_release(catalog_json)
+    assert decoded[0]["name"] == "executor"
+    assert decoded[0]["config_manifest"].startswith("schema_version: 1")
+
+
+def test_bot_provenance_is_not_on_the_spec_either():
+    """Which Bot an entry came from rides its own record, like the definition's.
+
+    Putting it on the entry would be a key an older release could not decode —
+    the reason both provenance records are side tables.
+    """
+    assert "source_bot_id" not in dm.AgentSpec.__dataclass_fields__
+    assert "source_owner_id" not in dm.AgentSpec.__dataclass_fields__

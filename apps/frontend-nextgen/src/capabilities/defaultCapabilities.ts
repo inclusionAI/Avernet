@@ -121,15 +121,6 @@ export const defaultCapabilities: AppCapabilities = {
   // 守卫（阿里云形态 spaces=false 时 SpaceAdmin 页 replace 回落 /ticket-center），不在运行期重定向。
   // 返回 null。internal overlay 仍显式 override 为 null 作为防御性回归护栏（见 src/extensions/internal.ts）。
   getRuntimeRouteRedirect: () => ({ status: 'available', value: null }),
-  getBotHealthCapability: () => ({
-    status: 'available',
-    value: {
-      dimensions: ['configuration'],
-      showRadar: false,
-      showLogDetails: false,
-      showRawSnapshot: false,
-    },
-  }),
   getCurrentOpenApiUserId: (context) => {
     const normalized = normalizeOpenApiUserId(context?.activeIdentityId);
     if (!normalized) return unsupported(undefined, '缺少当前用户身份');
@@ -392,5 +383,18 @@ export const defaultCapabilities: AppCapabilities = {
     click: () => {},
     expo: () => {},
     config: () => {},
+  },
+  // 性能打点桥:Open Core 默认 no-op——actionStart 恒返回 null(消费方持 null 句柄
+  // 即可跳过全部后续标记),mark 系列全静默;internal overlay 注入真实采集实现。
+  perfTelemetry: {
+    actionStart: () => null,
+    markStreamExpected: () => {},
+    markFirstFeedback: () => {},
+    actionEnd: () => {},
+    markRequestReady: () => {},
+    markElementReady: () => {},
+    markStreamBodyRoot: () => {},
+    markStreamPhase: () => {},
+    markBodyRenderComplete: () => {},
   },
 };

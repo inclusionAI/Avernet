@@ -12,7 +12,10 @@ listener restricted to mutually trusted Workers. With the latter policy every
 caller with listener access can assert any instance, so a shared or public
 listener requires instance authentication. The router requires an explicit
 mount and an instance binding. Snapshot and drain admin endpoints are private.
+Only Worker routes are served here; the Connector's peer route lives in
+`bcs-dist-connector-http`.
 
-The external client lives in `bcs-dist-worker-client`, separate from the inbound
-adapter. Loopback integration tests exercise its actual requests against this
-router. Transport errors are not proof that the handoff was not committed.
+The external client is `HttpWorkerPeer` in `bcs-dist-peer-client`, separate from
+the inbound adapter. Loopback integration tests exercise its actual requests
+against this router. Transport errors are not proof that the handoff was not
+committed.

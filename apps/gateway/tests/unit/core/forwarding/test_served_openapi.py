@@ -473,6 +473,7 @@ def test_served_openapi_aggregates_bcn_with_existing_domains() -> None:
         "Collaboration / Sessions"
     ]
     assert [tag["name"] for tag in document["tags"]] == [
+        "Collaboration / Users",
         "Authentication",
         "Collaboration / Bots",
         "Collaboration / Friendships",
@@ -483,6 +484,7 @@ def test_served_openapi_aggregates_bcn_with_existing_domains() -> None:
         "Collaboration / Invite Codes",
         "Collaboration / Channels",
         "Collaboration / Event Subscriptions",
+        "Group Context",
     ]
 
 

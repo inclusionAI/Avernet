@@ -1,4 +1,7 @@
 """Cross-entry deployment regressions, exercised only through live HTTP."""
+import copy
+
+from config_cases import reject
 from harness import claims
 from flows import user, V1, LEGACY
 
@@ -33,24 +36,17 @@ def default_environment(env):
                     user(env.browser(), base, rotated, 401, family=entry)
 
 
-def rollback_modes(env):
-    # Start with both configurations, then actually remove api.auth in the same DB.
+def explicit_cutover_modes(env):
+    # Same DB across restarts: an absent api.auth is a startup error, while an
+    # explicit gateway-only chain closes ONLY the V1 login family.
     config, root, base = env.config()
     with env.server(config, root, base):
         browser = env.browser()
         browser.login(base)
         identity = user(browser, base)['user_id']
-    config.pop('api')
-    with env.server(config, root, base):
-        assert user(browser, base)['user_id'] == identity
-        browser.request('GET', base + '/openapi/v1/collaboration/groups', 401)
-        assert user(browser, base, family=LEGACY)['user_id'] == identity
-        # Removing api.auth restores the legacy-configured V1 OAuth facade.
-        browser.urls(base)
-        browser.request('POST', base + V1 + '/refresh', headers={'Origin': base})
-        browser.request('POST', base + V1 + '/logout', headers={'Origin': base})
-        browser.login(base)
-        assert user(browser, base, family=LEGACY)['user_id'] == identity
+    without_api = copy.deepcopy(config)
+    without_api.pop('api')
+    reject(env, without_api, root, 'api.auth')
     config['api'] = {'auth': {'chain': ['gateway'],
                              'gateway': {'signing_key_secret': 'gateway'}}}
     with env.server(config, root, base):
@@ -60,6 +56,8 @@ def rollback_modes(env):
             body, _, _ = browser.request(method, base + V1 + path, 404)
             assert body['data']['error_code'] == 'auth_not_configured'
         browser.login(base, family=LEGACY)  # Gateway-only closes V1, not legacy.
+        assert user(browser, base, family=LEGACY)['user_id'] == identity, (
+            'the explicit gateway cutover keeps the same legacy identity row')
     config['auth'] = {'chain': ['session']}
     with env.server(config, root, base):
         browser = env.browser()

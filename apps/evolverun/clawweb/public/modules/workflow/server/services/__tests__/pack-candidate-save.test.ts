@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, statSync, chmodSync } from 'node:fs';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, statSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -19,6 +19,7 @@ vi.mock('@avernet/clawweb-shared/server/services/git-execution', async importOri
   } };
 });
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+let fixtureRoot: string;
 let root: string, bare: string, seed: string, current: string;
 const b64 = (s: string) => Buffer.from(s).toString('base64');
 function seedPack(prefix = ''): string {
@@ -51,7 +52,17 @@ function input(extra: Partial<SavePackCandidateInput> = {}): SavePackCandidateIn
 function show(commit: string, file: string): string { return runGit(root, ['--git-dir', bare, 'show', `${commit}:${file}`]); }
 // The mutable saved snapshot now lives on wf; legacy saved assertions below stay explicit.
 function head(): string { return runGit(root, ['--git-dir', bare, 'rev-parse', 'refs/heads/wf/flow']); }
-beforeEach(() => { root = mkdtempSync(path.join(tmpdir(), 'candidate-test-')); bare = createLocalRemote(root); seed = path.join(root, 'seed'); });
+beforeAll(() => {
+  fixtureRoot = mkdtempSync(path.join(tmpdir(), 'candidate-template-'));
+  createLocalRemote(fixtureRoot);
+});
+afterAll(() => rmSync(fixtureRoot, { recursive: true, force: true }));
+beforeEach(() => {
+  // Copy the immutable seed and bare remote, not the state of another case.
+  root = mkdtempSync(path.join(tmpdir(), 'candidate-test-'));
+  cpSync(fixtureRoot, root, { recursive: true });
+  bare = path.join(root, 'remote.git'); seed = path.join(root, 'seed');
+});
 afterEach(() => { injection.push = undefined; injection.afterPush = false; injection.readsAfterPush = 0; injection.failReads = false; rmSync(root, { recursive: true, force: true }); });
 describe('savePackCandidate', () => {
   it.each(['', 'packs/pack'])('saves a full snapshot in layout %s including binary and shared files', async prefix => {

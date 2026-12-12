@@ -41,9 +41,13 @@ This version is process-scoped because the runtime builds a single BCS server;
 multi-server embedding must introduce per-server injection before supporting
 independent plugin configurations in one process.
 
+## Standard delivery bindings
+
+[HttpDeliveryPeer](src/delivery.rs) accepts an immutable provider-scoped target for each of the five A2A operations. Hosts validate static credentials before reservation, then obtain application identity for the actual destination on each request. `GrpcRoutes` supplies the configured mesh implementation. [Structured Input](src/structured_exec.rs) and [tool extensions](src/tools.rs) define the shared protocol models used by the application and Card adapters.
+
 ## Verification
 
-`bcs-a2a-http/tests/support/custom_binding.rs` exercises admission, a real local
+[The custom binding tests](../../application/bcs-app-a2a-delivery/tests/support/custom_binding.rs) exercise admission, a real local
 server, standard BCS event ingestion, durable correlation, cancellation and route
 fencing through this contract. `bcs-chat-run-store` tests custom binding round trips.
 Provider implementations additionally test their own declarations and wire mapping.

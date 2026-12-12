@@ -1,5 +1,6 @@
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from '@/components/ui/Drawer';
 import type { OverviewNodeExecution, OverviewWorkflow } from '@/domain/taskEscortParity/overviewTypes';
+import { latestRunNodes } from '@/domain/taskEscortParity/runProgress';
 import { useId, useMemo, useRef, useState } from 'react';
 import { Button, Empty, EvidenceValue, OverviewStatus } from './OverviewShared';
 import './runPresentation.css';
@@ -49,10 +50,7 @@ export function RunDagView({
       height: Math.max(190, ...positioned.map((node) => node.y + 100)),
     };
   }, [workflow]);
-  const actual = new Map<string, OverviewNodeExecution>();
-  for (const node of nodes)
-    if (!actual.has(node.nodeId) || (node.attempt ?? 0) > (actual.get(node.nodeId)?.attempt ?? 0))
-      actual.set(node.nodeId, node);
+  const actual = useMemo(() => new Map(latestRunNodes(nodes).map((node) => [node.nodeId, node])), [nodes]);
   const current = graph.nodes.find((node) => node.id === selected);
   if (!graph.nodes.length) return <Empty compact title="真实工作流规格没有节点" />;
   return (

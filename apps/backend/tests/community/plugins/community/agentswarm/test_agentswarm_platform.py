@@ -246,7 +246,7 @@ class TestCreate:
         assert [w["bot_id"] for w in seen] == [first, first]
 
     def test_persona_name_is_id_format_desc_carries_the_label(self, monkeypatch):
-        # The platform caps bot_name at 32 chars and a spec-derived name
+        # The platform caps bot_name length and a spec-derived name
         # (composite spawn name + digest) can exceed it, so the NAME is the
         # id-format digest and the descriptive label rides bot_desc.
         seen = self._record_submit(monkeypatch)
@@ -368,7 +368,7 @@ class TestCreate:
         assert "File weekly reports." in document
         host_spec = w["spec"]
         # Id-format naming contract: bot_name IS the derived id (the
-        # platform's 32-char bot_name cap forbids spec-derived names);
+        # platform's bot_name length cap forbids spec-derived names);
         # the descriptive label moves into bot_desc ahead of the role.
         assert host_spec.bot_name == w["bot_id"]
         assert host_spec.bot_name.startswith("agent_swarm_")
@@ -1430,3 +1430,36 @@ class TestPersonaCollision:
         )
         assert second != first_id
         assert [w["bot_id"] for w in seen] == [second]
+
+
+class TestSessionModeOnTheEngineChannel:
+    """CONTINUE skips the reset; FRESH still resets."""
+
+    def test_a_continue_leg_does_not_reset_the_conversation(
+            self, monkeypatch):
+        # An eval retry must keep what the graded answer established, so it
+        # sends into the conversation as it stands instead of wiping it.
+        ws = _ScriptedEngineWs()
+        platform = _mk()
+        _patch_engine_routes(monkeypatch, ws)
+        from agentclaw.community.plugins.community.agentswarm.chat.base import (
+            SessionMode,
+        )
+        platform.chat("b1", "usage='retry'", owner_id="owner-1",
+                      session_key="agentswarm:r:a:1",
+                      continue_session=True)
+        # No reset frame: the conversation the key names continues.
+        assert [f["method"] for f in ws.sent_frames] == ["chat.send"]
+        assert ws.sent_frames[0]["params"]["sessionKey"] == "agentswarm:r:a:1"
+
+    def test_a_fresh_leg_still_resets_before_sending(self, monkeypatch):
+        # The default path is unchanged: a replay must not inherit history.
+        ws = _ScriptedEngineWs()
+        platform = _mk()
+        _patch_engine_routes(monkeypatch, ws)
+        platform.chat("b1", "objective='x'", owner_id="owner-1",
+                      session_key="agentswarm:r:a:1",
+                      continue_session=False)
+        assert [f["method"] for f in ws.sent_frames] == [
+            "sessions.reset", "chat.send",
+        ]

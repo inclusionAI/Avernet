@@ -7,8 +7,11 @@ import type {
   BotEditorSkill,
   BotEngineConfig,
   BotRenderScreenInput,
+  PublishProgress,
 } from '@/domain/botEditor';
+import type { ResourceRuntimeScope } from '@/domain/botWorkshop';
 import { botEditorController, type SkillDto, type SpaceSkillDto } from '@/services/backendApi/bots/botEditorController';
+import { BackendRequestError } from '@/services/backendApi/httpClient';
 import { isEnvelopeFailure } from '@/services/backendApi/types';
 import { clearBotCdnConfig, splitScopedBotId, storeBotCdnConfigs } from '@/services/bcs/libraryCdnInjector';
 import { dataOr, mapPublication, mapResource, mapScreen, mapSkill, toRoutineWrite } from './botEditorMappers';
@@ -48,6 +51,33 @@ async function listAllLocalBotSkills(botId: string, ownerId?: string): Promise<S
 }
 
 const routineCreationFlights = new Map<string, ReturnType<typeof botEditorController.createRoutine>>();
+
+/** 退回草稿错误按 HTTP 状态码收敛为一次用户可理解的提示（frontend-interaction.md §6）。 */
+function mapResetToDraftError(cause: unknown): Error {
+  if (cause instanceof BackendRequestError && typeof cause.status === 'number') {
+    switch (cause.status) {
+      case 403:
+        return new Error('当前身份无操作权限，请刷新后确认登录态与协作权限。');
+      case 404:
+        return new Error('未找到该版本或无操作权限，请刷新后重试。');
+      case 409: {
+        // 版本最新性守卫 409 携带具体版本号（「已有更新的版本 vN，不能退回草
+        // 稿」），优先透传服务端信封 message；CAS 冲突等其余 409 落回通用文
+        // 案（OpenSpec add-reset-draft-newer-version-guard，design D4）。
+        const envelope = cause.data as { message?: unknown } | undefined;
+        if (typeof envelope?.message === 'string' && envelope.message.trim()) {
+          return new Error(envelope.message);
+        }
+        return new Error('发布状态已更新，请刷新后操作。');
+      }
+      case 422:
+        return new Error('退回请求参数异常，请刷新后重试。');
+      case 423:
+        return new Error('缺少编辑锁或锁已换持有人，请获取编辑锁后重试。');
+    }
+  }
+  return cause instanceof Error ? cause : new Error('退回草稿失败，请稍后重试');
+}
 
 export const botEditorService = {
   async getCallerContext(botId: string, ownerId?: string, options?: { suppressErrorNotification?: boolean }) {
@@ -122,7 +152,13 @@ export const botEditorService = {
             })),
             clis: (set.clis ?? []).flatMap((item) => {
               const code = item.cli_code ?? item.resource_code ?? item.code;
-              return code ? [{ code, name: item.name || code, description: item.description }] : [];
+              if (!code) return [];
+              return [{
+                code,
+                name: item.name || code,
+                description: item.description,
+                ...(item.command ? { command: item.command } : {}),
+              }];
             }),
           } satisfies BotCapabilitySet;
         }),
@@ -323,12 +359,10 @@ export const botEditorService = {
   },
   createDirectory: (botId: string, path: string, ownerId?: string) =>
     botEditorController.createDirectory(botId, path, ownerId),
-  async listResources(botId: string, directory = '', ownerId?: string, suppressErrorNotification = false) {
+  async listResources(botId: string, directory = '', ownerId?: string, suppressErrorNotification = false, scope?: ResourceRuntimeScope) {
     return (
-      (await (suppressErrorNotification
-        ? botEditorController.listResources(botId, directory, ownerId, true)
-        : botEditorController.listResources(botId, directory, ownerId))).data?.items?.map((item) =>
-        mapResource(item, directory),
+      (await botEditorController.listResources(botId, directory, ownerId, suppressErrorNotification, scope)).data?.items?.map(
+        (item) => mapResource(item, directory),
       ) ?? []
     );
   },
@@ -336,22 +370,22 @@ export const botEditorService = {
     botEditorController.deleteResource(botId, path, ownerId),
   uploadResource: (botId: string, path: string, file: File, overwrite = false, ownerId?: string) =>
     file.arrayBuffer().then((body) => botEditorController.uploadResource(botId, path, body, overwrite, ownerId)),
-  async previewResource(botId: string, path: string, ownerId?: string) {
+  async previewResource(botId: string, path: string, ownerId?: string, scope?: ResourceRuntimeScope) {
     if (isImageResourcePath(path)) {
-      const blob = await botEditorController.downloadResource(botId, path, ownerId);
+      const blob = await botEditorController.downloadResource(botId, path, ownerId, scope);
       return { kind: 'image' as const, blob, contentType: blob.type || 'application/octet-stream' };
     }
-    const preview = (await botEditorController.previewResource(botId, path, ownerId)).data;
+    const preview = (await botEditorController.previewResource(botId, path, ownerId, scope)).data;
     return {
       kind: 'text' as const,
       content: preview?.content ?? '',
       contentType: preview?.content_type ?? 'text/plain',
     };
   },
-  downloadResource: (botId: string, path: string, ownerId?: string) =>
-    botEditorController.downloadResource(botId, path, ownerId),
-  downloadResourceDirectory: (botId: string, path: string, ownerId?: string) =>
-    botEditorController.downloadResourceDirectory(botId, path, ownerId),
+  downloadResource: (botId: string, path: string, ownerId?: string, scope?: ResourceRuntimeScope) =>
+    botEditorController.downloadResource(botId, path, ownerId, scope),
+  downloadResourceDirectory: (botId: string, path: string, ownerId?: string, scope?: ResourceRuntimeScope) =>
+    botEditorController.downloadResourceDirectory(botId, path, ownerId, scope),
   createScreen: (botId: string, input: BotRenderScreenInput, ownerId?: string) =>
     botEditorController.createRenderScreen(botId, { name: input.name, cdn_url: input.cdnUrl }, ownerId),
   updateScreen: (botId: string, id: number, input: BotRenderScreenInput, ownerId?: string) =>
@@ -370,7 +404,72 @@ export const botEditorService = {
   cancelStaging: (botId: string, ownerId?: string) => botEditorController.cancelStaging(botId, ownerId),
   offlineLifecycle: (botId: string, ownerId?: string) => botEditorController.offlineLifecycle(botId, ownerId),
   retryLifecycle: (botId: string, ownerId?: string) => botEditorController.retryLifecycle(botId, ownerId),
+  /**
+   * 失败版本退回草稿（frontend-interaction.md §3/§6）：
+   * - 必须显式 entity_id（契约字段，不传 owner_id 别名）；缺失由调用方阻断提示。
+   * - HTTP 非 2xx 由协议层抛 BackendRequestError，按状态码映射一次友好文案；
+   *   HTTP 2xx 但信封非成功段（code≠2xx000）同样按失败处理。
+   */
+  async resetToDraft(botId: string, version: number, entityId?: string) {
+    // 契约 entity_id 必填：缺失时前端阻断提交，不猜值（frontend-interaction.md §3）。
+    if (!entityId) throw new Error('Bot 数据缺少 entity_id，请刷新列表后重试。');
+    try {
+      const response = await botEditorController.resetToDraftLifecycle(botId, version, entityId, {
+        suppressErrorNotification: true,
+      });
+      if (isEnvelopeFailure(response) || !response.data) {
+        throw new Error('退回草稿失败，服务返回了异常响应。');
+      }
+      return mapPublication(response.data);
+    } catch (cause) {
+      throw mapResetToDraftError(cause);
+    }
+  },
   deleteLifecycleDraft: (botId: string, ownerId?: string) => botEditorController.deleteLifecycleDraft(botId, ownerId),
+  async getPublishProgress(
+    botId: string,
+    publicationId: number,
+    ownerId?: string,
+    options?: { suppressErrorNotification?: boolean },
+  ): Promise<PublishProgress | undefined> {
+    const response = await botEditorController.getPublishProgress(botId, publicationId, ownerId, options);
+    return response.data as PublishProgress | undefined;
+  },
+  /** 成功时版本回滚资格(只读):带 target_version 给确认弹窗。 */
+  async canRollbackPublication(
+    botId: string,
+    publicationId: number,
+    ownerId?: string,
+  ): Promise<{ canRollback: boolean; targetPublishId?: number; targetVersion?: number; reason?: string } | undefined> {
+    const response = await botEditorController.canRollbackPublication(botId, publicationId, ownerId);
+    const data = response.data;
+    if (!data) return undefined;
+    return {
+      canRollback: data.can_rollback,
+      targetPublishId: data.target_publish_id,
+      targetVersion: data.target_version,
+      reason: data.reason,
+    };
+  },
+  /** 成功时回滚到上一正式版本(202);返回 target_publish_id 供前端切发布单进度轮询。 */
+  async rollbackPublication(
+    botId: string,
+    publicationId: number,
+    ownerId?: string,
+  ): Promise<{ rolledBackPublishId: number; targetPublishId: number; targetVersion?: number; targetStatus?: string }> {
+    const response = await botEditorController.rollbackPublication(botId, publicationId, ownerId, {
+      suppressErrorNotification: true,
+    });
+    if (isEnvelopeFailure(response) || !response.data) {
+      throw new Error('回滚失败，服务返回了异常响应。');
+    }
+    return {
+      rolledBackPublishId: response.data.rolled_back_publish_id,
+      targetPublishId: response.data.target_publish_id,
+      targetVersion: response.data.target_version,
+      targetStatus: response.data.target_status,
+    };
+  },
   createRoutine(botId: string, input: BotEditorRoutineInput, ownerId?: string) {
     const key = `${botId}\u0000${ownerId ?? ''}\u0000${input.name.trim()}\u0000${
       input.cron
@@ -398,6 +497,8 @@ export const botEditorService = {
   async listRoutineModels(botId: string, ownerId?: string) {
     const response = await botEditorController.listModels(botId, ownerId);
     return (response.data?.items ?? []).map((item) => ({
+      ...(item.runtime ? { runtime: item.runtime } : {}),
+      ...(item.engine ? { engine: item.engine } : {}),
       id: item.model_id,
       name: item.name || item.model_id,
       provider: item.provider,

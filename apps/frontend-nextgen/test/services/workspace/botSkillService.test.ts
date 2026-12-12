@@ -53,7 +53,8 @@ describe('botSkillService.hasTaskIntentSkillForBot', () => {
     expect(res).toEqual({ ok: true, data: true });
     expect(mocked.listBotSkillsByBot).toHaveBeenCalledWith(
       'bot-main',
-      expect.objectContaining({ user_id: 'user-1' }),
+      expect.objectContaining({ user_id: 'user-1', page: 1, page_size: 100 }),
+      { suppressErrorNotification: true },
     );
     expect(mockedMatch.matchTaskConfig).not.toHaveBeenCalled();
   });

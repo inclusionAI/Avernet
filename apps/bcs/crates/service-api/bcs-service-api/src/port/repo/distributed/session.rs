@@ -54,11 +54,19 @@ pub struct DispatchSequence {
     pub tid: Tid,
     pub holder_epoch: HolderEpoch,
     pub sequence: InputSeq,
+    pub terminal_seen: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EffectKind {
+    /// The initial Working event and its covering task snapshot share one committed identity.
+    PublishWorking {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        previous: Option<EventId>,
+        event: OutputEvent,
+        snapshot: TaskSnapshot,
+    },
     AppendEvents {
         previous: Option<EventId>,
         events: Vec<OutputEvent>,
@@ -109,6 +117,8 @@ pub struct Checkpoint {
     pub consumed: Option<InboxPos>,
     pub tasks: VecDeque<TaskProgress>,
     pub runner_state: Option<TaskRunnerState>,
+    pub downstream_generation: u64,
+    pub pending_cancel_did: Option<Did>,
     pub dispatch_seq: BTreeMap<Did, DispatchSequence>,
     pub deadlines: Vec<Deadline>,
     /// Retained identities for this Task lifetime, including canceled/fired
@@ -118,6 +128,21 @@ pub struct Checkpoint {
     pub view_drafts: BTreeMap<Tid, TaskContent>,
     pub last_event_id: Option<EventId>,
     pub outbox: Option<CommittedBatch>,
+}
+
+impl Checkpoint {
+    pub const FORMAT_VERSION: u32 = 1;
+
+    pub fn empty() -> Self {
+        Self {
+            format_version: Self::FORMAT_VERSION, commit_seq: CommitSeq(0), consumed: None,
+            tasks: VecDeque::new(), runner_state: None,
+            downstream_generation: 0, pending_cancel_did: None,
+            dispatch_seq: BTreeMap::new(), deadlines: Vec::new(),
+            deadline_history: BTreeMap::new(), view_drafts: BTreeMap::new(),
+            last_event_id: None, outbox: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,6 +160,12 @@ pub struct CheckpointEnvelope {
     pub owner: ShardOwner,
     pub checkpoint: Checkpoint,
     pub recovery: RecoveryMetadata,
+}
+
+/// Checkpoint and its independently fenced control state from one read, without ownership.
+pub struct RecoveryRead {
+    pub envelope: CheckpointEnvelope,
+    pub control_mode: Option<super::control::ControlMode>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -268,6 +299,12 @@ pub trait SessionStorePort: Send + Sync {
         request_id: &RequestId,
     ) -> Result<SessionTransferOutcome, StoreError>;
     async fn load(&self, sid: &Sid) -> Result<Option<CheckpointEnvelope>, StoreError>;
+    /// Read-only recovery snapshot. Providers that colocate the control fence can
+    /// distinguish unfinished isolation from an intentionally parked session in one read.
+    /// None for the control mode means the adapter only exposes legacy recovery metadata.
+    async fn load_for_recovery(&self, sid: &Sid) -> Result<Option<RecoveryRead>, StoreError> {
+        Ok(self.load(sid).await?.map(|envelope| RecoveryRead { envelope, control_mode: None }))
+    }
     /// Atomically validate sid-to-shard membership, the sealed owner's exact
     /// node/incarnation/epoch, and expected_commit_seq AND
     /// write the full candidate with commit_seq=expected_commit_seq+1 (no overflow).
@@ -277,6 +314,9 @@ pub trait SessionStorePort: Send + Sync {
     /// proof of success. Preserve independently updated recovery metadata, except
     /// for an atomic failure-streak reset when this commit makes business progress.
     async fn commit(&self, request: CommitRequest) -> Result<CommitOutcome, StoreError>;
+    /// Optional local observation of this exact ordinary commit. Suitable for
+    /// speculative computation guarded by commit CAS, never for authorizing effects.
+    fn committed_control(&self, _proof: &CommitReceipt) -> Option<super::control::ControlSnapshot> { None }
     async fn resolve_commit(
         &self,
         owner: &SessionOwnership,

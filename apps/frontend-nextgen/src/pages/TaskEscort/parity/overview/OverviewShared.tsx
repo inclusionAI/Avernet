@@ -8,7 +8,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { overviewStatusLabels } from '@/domain/taskEscortParity/overview';
 import type { OverviewReadState } from '@/domain/taskEscortParity/overviewTypes';
 
-export const writeUnavailable = '写入协议与权限确认尚未接入；此页面仅支持真实只读查看。';
+// Node-level actions remain outside the run action contract.
+export const writeUnavailable = '节点级写入协议与权限确认尚未接入；此处仅支持真实只读查看。';
 export function ReadFeedback({
   state,
   label,

@@ -76,7 +76,7 @@ beforeEach(() => {
   hook.mockReturnValue(state() as any);
 });
 it('renders genuine admin dashboard sections and actual aggregate values, not sample lists/tabs/mode banners', () => {
-  const scope = { key: 'user:space', ready: true };
+  const scope = { key: 'user:97', spaceId: '97', userId: 'user', ready: true };
   render(<Dashboard demo={demo} scope={scope} />);
   expect(hook).toHaveBeenCalledWith(scope, '7d');
   expect(screen.getByRole('heading', { name: '管理员数据大盘' })).toBeTruthy();

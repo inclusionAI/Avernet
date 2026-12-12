@@ -11,7 +11,7 @@ export type RunListMetadata = RunIdentity & {
   total_duration_ms: number | null; [key: string]: unknown;
 };
 export type StoredRunSnapshot = RunListMetadata & { state_json: string | null; origin_session_key: string | null; origin_session_id: string | null;
-  ordinary_run_marker?: string | null };
+  ordinary_run_marker?: string | null; retry_epoch?: number | null };
 /** Internal proof; markers are only used to pin authorization/cursors and are never returned as API data. */
 export type AssociatedRunIdentity = RunIdentity & { request_key_hash: string; parent_run_marker: string; child_run_marker: string };
 export type AssociationCandidate = { requestKeyHash: string; nativeFlowId: string };

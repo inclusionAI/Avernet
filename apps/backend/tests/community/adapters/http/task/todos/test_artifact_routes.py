@@ -5,7 +5,10 @@ from io import BytesIO
 from typing import Any
 
 import pytest
-from fastapi import HTTPException, Request, UploadFile
+from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi.testclient import TestClient
+from fastapi_injector import attach_injector
+from injector import Injector
 
 from agentclaw.community.adapters.http.task.todos.artifact_routes import (
     CompleteTodoRequest,
@@ -15,16 +18,21 @@ from agentclaw.community.adapters.http.task.todos.artifact_routes import (
     upload_todo_artifact_file,
     router,
 )
+from agentclaw.community.api.task.todo_artifact_query_service import (
+    TodoArtifactQueryServiceProtocol,
+)
 from agentclaw.community.core.task.todos.artifact_models import (
+    TodoArtifactDownload,
     TodoArtifactKind,
     TodoArtifactRecord,
 )
+from agentclaw.community.plugin_api.auth import AuthPlugin
 
 NOW = datetime(2026, 11, 12, tzinfo=timezone.utc)
 
 
-def _request(path: str) -> Request:
-    request = Request(scope={"type": "http", "method": "POST", "path": path})
+def _request(path: str, *, method: str = "POST") -> Request:
+    request = Request(scope={"type": "http", "method": method, "path": path})
     request.state.trace_id = "trace-todo-artifact"
     return request
 
@@ -76,6 +84,141 @@ class _Service:
                 "is_final_artifact": False,
             },
         )
+
+
+class _QueryService:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def list_artifacts_for_execution(self, **kwargs):
+        self.calls.append(("list_for_execution", kwargs))
+        return (_record(TodoArtifactKind.TEXT, {"kind": "text", "text": "done"}),)
+
+    async def read_file_for_execution(self, **kwargs):
+        self.calls.append(("read_for_execution", kwargs))
+        return TodoArtifactDownload(
+            record=_record(
+                TodoArtifactKind.FILE,
+                {
+                    "kind": "file",
+                    "file_name": "结果 文件.txt",
+                    "file_type": "text/plain",
+                },
+            ),
+            payload=b"file bytes",
+        )
+
+    async def list_artifacts(self, **kwargs):
+        self.calls.append(("list", kwargs))
+        return ()
+
+    async def read_file(self, **kwargs):
+        self.calls.append(("read", kwargs))
+        raise AssertionError("browser read is not expected")
+
+
+class _RejectingAuth:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def resolve_user_from_request(self, _ctx):
+        self.calls += 1
+        raise AssertionError("Agent artifact reads must not resolve browser login")
+
+
+def _agent_read_app(service: _QueryService, auth: _RejectingAuth) -> FastAPI:
+    app = FastAPI()
+    app.include_router(router)
+    injector = Injector()
+    injector.binder.bind(TodoArtifactQueryServiceProtocol, to=service)
+    injector.binder.bind(AuthPlugin, to=auth)
+    attach_injector(app, injector)
+    return app
+
+
+def test_agent_lists_artifacts_without_browser_login():
+    service = _QueryService()
+    auth = _RejectingAuth()
+
+    with TestClient(_agent_read_app(service, auth)) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos/todo_1/artifacts",
+            params={
+                "todo_execution_id": "todoexec_1",
+                "include_history": "false",
+            },
+            headers={"X-Todo-Execution-Token": "secret-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["data"][0]["artifact_id"] == "todoartifact_1"
+    assert service.calls == [
+        (
+            "list_for_execution",
+            {
+                "todo_id": "todo_1",
+                "todo_execution_id": "todoexec_1",
+                "execution_token": "secret-token",
+                "include_history": False,
+            },
+        )
+    ]
+    assert auth.calls == 0
+
+
+def test_agent_reads_artifact_file_without_browser_login():
+    service = _QueryService()
+    auth = _RejectingAuth()
+
+    with TestClient(_agent_read_app(service, auth)) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos/todo_1/artifacts/todoartifact_1/content",
+            params={"todo_execution_id": "todoexec_1"},
+            headers={"X-Todo-Execution-Token": "secret-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.content == b"file bytes"
+    assert response.headers["content-type"] == "text/plain; charset=utf-8"
+    assert (
+        "filename*=UTF-8''%E7%BB%93%E6%9E%9C%20%E6%96%87%E4%BB%B6.txt"
+        in (response.headers["content-disposition"])
+    )
+    assert service.calls == [
+        (
+            "read_for_execution",
+            {
+                "todo_id": "todo_1",
+                "artifact_id": "todoartifact_1",
+                "todo_execution_id": "todoexec_1",
+                "execution_token": "secret-token",
+            },
+        )
+    ]
+    assert auth.calls == 0
+
+
+@pytest.mark.parametrize(
+    ("params", "headers"),
+    [
+        ({"todo_execution_id": "todoexec_1"}, {}),
+        ({}, {"X-Todo-Execution-Token": "secret-token"}),
+    ],
+)
+def test_agent_artifact_read_requires_complete_execution_credential(params, headers):
+    service = _QueryService()
+    auth = _RejectingAuth()
+
+    with TestClient(_agent_read_app(service, auth)) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos/todo_1/artifacts",
+            params=params,
+            headers=headers,
+        )
+
+    assert response.status_code == 422
+    assert service.calls == []
+    assert auth.calls == 0
 
 
 @pytest.mark.asyncio
@@ -151,7 +294,10 @@ async def test_complete_route_passes_execution_credential_and_returns_acknowledg
                 "todo_execution_id": "todoexec_1",
                 "execution_token": "secret-token",
                 "summary": "Implementation completed and verified.",
-                "result": {"verification": "passed", "pr_url": "https://example.test/pr/1"},
+                "result": {
+                    "verification": "passed",
+                    "pr_url": "https://example.test/pr/1",
+                },
             },
         )
     ]

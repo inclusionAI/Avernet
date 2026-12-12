@@ -1,7 +1,7 @@
 import { logRepairEvent } from '../common/logging.js';
 import { parseRecoveryHandbookRoutes, recoveryHandbookForTeam, type RecoveryHandbookConfigStore, SESSION_RECOVERY_HANDBOOKS_KEY } from "./handbook.js";
 import type { RecoveryStoredTask } from "./task-contracts.js";
-import type { BotDiagnosisRecoveryConfigStore } from '../../monitoring/bot-config-contracts.js';
+import type { BotDiagnosisRecoveryConfig, BotDiagnosisRecoveryConfigStore } from '../../monitoring/bot-config-contracts.js';
 import { parseBotNotifications, validBotConfiguration } from '../../monitoring/bot-config-contracts.js';
 import type { MonitoringTarget } from '../../monitoring/contracts.js';
 import { targetKey } from '../../monitoring/target.js';
@@ -123,7 +123,7 @@ export function recoveryGroupRoute(raw: string, routeId: string): { webhook: str
 }
 
 export const SESSION_RECOVERY_TEAMS_KEY = 'session_recovery_teams';
-type RecoveryTeam = { name?: string; notification_route_id?: string; llm?: { api_key_mist_key?: string } };
+type RecoveryTeam = { name?: string; high_protection?: boolean; notification_route_id?: string; llm?: { api_key_mist_key?: string } };
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 function configurationInvalid(): never {
@@ -137,11 +137,11 @@ function botTeamKey(raw: string): string | undefined {
   if (typeof value.team_key !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(value.team_key)) return configurationInvalid();
   return value.team_key;
 }
-async function recoveryTeam(key: string, app?: RecoveryAppConfigStore): Promise<RecoveryTeam> {
+async function recoveryTeam(key: string, app?: RecoveryAppConfigStore, allowUnconfigured = false): Promise<RecoveryTeam> {
   const row = await app?.findByKey(SESSION_RECOVERY_TEAMS_KEY);
   // The default team can be used before any optional team resources are configured.
   if (!row || row.enabled === 0) {
-    if (key === 'default') return {};
+    if (key === 'default' || allowUnconfigured) return {};
     return configurationInvalid();
   }
   if (row.enabled !== 1) return configurationInvalid();
@@ -149,11 +149,12 @@ async function recoveryTeam(key: string, app?: RecoveryAppConfigStore): Promise<
   try { value = JSON.parse(row.config_json); } catch { return configurationInvalid(); }
   if (!object(value) || !object(value.teams)) return configurationInvalid();
   if (!Object.hasOwn(value.teams, key)) {
-    if (key === 'default') return {};
+    if (key === 'default' || allowUnconfigured) return {};
     return configurationInvalid();
   }
   const team = value.teams[key];
-  if (!object(team) || Object.keys(team).some(field => !['name', 'notification_route_id', 'llm'].includes(field))
+  if (!object(team) || Object.keys(team).some(field => !['name', 'notification_route_id', 'llm', 'high_protection'].includes(field))
+    || team.high_protection !== undefined && typeof team.high_protection !== 'boolean'
     || team.name !== undefined && typeof team.name !== 'string'
     || team.notification_route_id !== undefined && (typeof team.notification_route_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(team.notification_route_id))) return configurationInvalid();
   if (team.llm !== undefined && (!object(team.llm) || Object.keys(team.llm).some(field => field !== 'api_key_mist_key')
@@ -167,6 +168,38 @@ export async function validateRecoveryTeamConfiguration(raw: string, app?: Recov
   if (key) await recoveryTeam(key, app);
 }
 
+type RecoveryTeamTarget = Pick<RecoveryRequest['target'], 'bot_id' | 'entity_id' | 'env'>;
+
+/** Source precedence is shared by new creation and read-only legacy quota classification. */
+async function teamExecutionPolicy(target: RecoveryTeamTarget, config: Pick<BotDiagnosisRecoveryConfig, 'configJson'> | null,
+  app?: RecoveryHandbookConfigStore) {
+  let teamKey = config ? botTeamKey(config.configJson) : undefined;
+  const source = teamKey === undefined ? 'legacy' : 'new';
+  const team = teamKey ? await recoveryTeam(teamKey, app) : undefined;
+  const row = await app?.findByKey(SESSION_RECOVERY_HANDBOOKS_KEY);
+  let routes: Record<string, Record<string, string[]>> = {};
+  if (row && row.enabled !== 0) {
+    if (row.enabled !== 1) return configurationInvalid();
+    if (teamKey === undefined) {
+      ({ teamKey, routes } = legacyRecoveryHandbookConfiguration(row.config_json, target));
+    } else {
+      // New ownership is independent of the obsolete Bot roster, including its validation.
+      let value: unknown;
+      try { value = JSON.parse(row.config_json); } catch { return configurationInvalid(); }
+      if (!object(value)) return configurationInvalid();
+      routes = parseRecoveryHandbookRoutes(value.team_routes);
+    }
+  }
+  const quotaTeam = team ?? await recoveryTeam(teamKey ?? 'default', app, true);
+  return { source, teamKey, team, routes, quotaPool: quotaTeam.high_protection === true ? 'high' as const : 'normal' as const };
+}
+
+/** The repository already resolves Owner to the real configuration entity in batches. No Task writes. */
+export async function recoveryQuotaPoolForConfiguration(target: RecoveryTeamTarget,
+  config: Pick<BotDiagnosisRecoveryConfig, 'configJson'> | null, app: RecoveryHandbookConfigStore) {
+  return (await teamExecutionPolicy(target, config, app)).quotaPool;
+}
+
 /** Resolve legacy ownership and current team policy here, once at creation. Consumers see only effective values. */
 export async function recoveryExecutionConfiguration(request: RecoveryRequest, app?: RecoveryHandbookConfigStore,
   store?: BotDiagnosisRecoveryConfigStore) {
@@ -176,29 +209,14 @@ export async function recoveryExecutionConfiguration(request: RecoveryRequest, a
   try {
     const resolved = store ? await configurationForOwner(store, request.target) : null;
     source = resolved?.config ? 'new' : 'legacy';
-    let teamKey = resolved?.config ? botTeamKey(resolved.config.configJson) : undefined;
-    source = teamKey === undefined ? 'legacy' : 'new';
-    const team = teamKey ? await recoveryTeam(teamKey, app) : undefined;
-    const row = await app?.findByKey(SESSION_RECOVERY_HANDBOOKS_KEY);
-    let routes: Record<string, Record<string, string[]>> = {};
-    if (row && row.enabled !== 0) {
-      if (row.enabled !== 1) return configurationInvalid();
-      if (teamKey === undefined) {
-        ({ teamKey, routes } = legacyRecoveryHandbookConfiguration(row.config_json, request.target));
-      } else {
-        // New ownership is independent of the obsolete Bot roster, including its validation.
-        let value: unknown;
-        try { value = JSON.parse(row.config_json); } catch { return configurationInvalid(); }
-        if (!object(value)) return configurationInvalid();
-        routes = parseRecoveryHandbookRoutes(value.team_routes);
-      }
-    }
-    // A team without handbook resources uses common; the wrapper must not require a nonexistent custom directory.
+    const policy = await teamExecutionPolicy(request.target, resolved?.config ?? null, app);
+    source = policy.source;
+    const { teamKey, team, routes } = policy;
     const handbookTeam = teamKey && Object.hasOwn(routes, teamKey) ? teamKey : null;
     logRepairEvent('session-recovery', 'session_recovery_configuration', 'resolution', { ...fields, source, teamKey,
       status: 'resolved', reason: team?.llm?.api_key_mist_key ? 'team_model_credentials' : 'default_model_credentials' });
     return { handbook: recoveryHandbookForTeam(request.tc_fault_label, handbookTeam, routes),
-      modelApiKeyRef: team?.llm?.api_key_mist_key ?? null };
+      modelApiKeyRef: team?.llm?.api_key_mist_key ?? null, teamKey: teamKey ?? 'default', quotaPool: policy.quotaPool };
   } catch (error) {
     logRepairEvent('session-recovery', 'session_recovery_configuration', 'resolution', { ...fields, source, status: 'unavailable', reason: 'read_or_parse_failed' });
     throw error;

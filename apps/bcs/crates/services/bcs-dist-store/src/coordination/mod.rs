@@ -49,6 +49,9 @@ impl std::ops::DerefMut for StoredCheckpoint {
 struct CachedSession {
     holder: ShardOwner,
     checkpoint: Option<Versioned<StoredCheckpoint>>,
+    locally_committed: bool,
+    // Highest output effect attempted from this locally confirmed commit.
+    last_output_attempt: u32,
     uncertain_acquisition: bool,
     known_checkpoint: bool,
 }
@@ -84,8 +87,28 @@ pub struct CoordinationStore {
     config: CoordinationStoreConfig,
     cache: Mutex<HashMap<String, CachedSession>>,
     timers: Mutex<HashMap<u32, (HandoffRequest, Instant)>>,
+    /// Whose owner records `ShardLeasePort` manages: the Worker's shards
+    /// (`None`) or the Connector partitions of one pool.
+    partitions: Option<PoolId>,
 }
 impl CoordinationStore {
+    /// Makes `ShardLeasePort` manage the Connector partitions of `pool`
+    /// instead of the Worker's shards: a `ShardId` is then a partition
+    /// number and the owner record is `bcn:v1:<c>:<ns>:<pool>:p<nnnn>:owner`.
+    /// Claims, handoffs and their rules are the same. Membership is not
+    /// affected, so the same store also serves as the Connector's
+    /// `MembershipPort`.
+    pub fn with_partition_owners(mut self, pool: PoolId) -> Result<Self, StoreError> {
+        self.layout.partition_owner(&pool, 0)?;
+        self.partitions = Some(pool);
+        Ok(self)
+    }
+    fn owner_key(&self, shard: ShardId) -> Result<String, StoreError> {
+        match &self.partitions {
+            None => Ok(self.layout.owner(shard)),
+            Some(pool) => self.layout.partition_owner(pool, shard.0),
+        }
+    }
     pub fn new(
         documents: Arc<dyn DocumentStorePlugin>,
         leases: Arc<dyn LeaseStorePlugin>,
@@ -141,6 +164,7 @@ impl CoordinationStore {
             config,
             cache: Mutex::new(HashMap::new()),
             timers: Mutex::new(HashMap::new()),
+            partitions: None,
         })
     }
     async fn read<T: DeserializeOwned>(
@@ -211,6 +235,11 @@ impl CoordinationStore {
             .and_then(|entry| entry.checkpoint.clone()))
     }
     fn remember(&self, sid: &Sid, value: Versioned<StoredCheckpoint>) -> Result<(), StoreError> {
+        self.remember_checkpoint(sid, value, false)
+    }
+    fn remember_checkpoint(
+        &self, sid: &Sid, value: Versioned<StoredCheckpoint>, locally_committed: bool,
+    ) -> Result<(), StoreError> {
         let mut cache = self
             .cache
             .lock()
@@ -225,6 +254,8 @@ impl CoordinationStore {
         {
             entry.known_checkpoint = true;
             entry.checkpoint = Some(value);
+            entry.locally_committed = locally_committed;
+            entry.last_output_attempt = 0;
         }
         Ok(())
     }
@@ -246,6 +277,7 @@ impl CoordinationStore {
             entry.known_checkpoint = true;
             if invalidate {
                 entry.checkpoint = None;
+                entry.locally_committed = false;
             }
         }
         Ok(())
@@ -263,6 +295,7 @@ impl CoordinationStore {
                 return Ok(false);
             }
             entry.holder = holder.clone();
+            entry.locally_committed = false;
         } else {
             if cache.len() >= self.config.max_cached_sessions {
                 return Err(not_applied("session_cache_capacity"));
@@ -272,6 +305,8 @@ impl CoordinationStore {
                 CachedSession {
                     holder: holder.clone(),
                     checkpoint: None,
+                    locally_committed: false,
+                    last_output_attempt: 0,
                     uncertain_acquisition: false,
                     known_checkpoint: false,
                 },
@@ -349,7 +384,7 @@ fn decode_checkpoint(value: serde_json::Value) -> Result<StoredCheckpoint, Store
         runner.contains_key("format_version") && runner.contains_key("value")
             && !runner.contains_key("tid") && !runner.contains_key("state")
     });
-    if format != 1 || legacy_runner {
+    if format != Checkpoint::FORMAT_VERSION || legacy_runner {
         return Err(StoreError::UnsupportedFormat { format });
     }
     decode_json(value)

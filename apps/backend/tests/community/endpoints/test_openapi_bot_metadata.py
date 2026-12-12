@@ -143,6 +143,9 @@ def _seed_transferred_service(world) -> None:
     expect=ExpectSuccess(status=200, json_contains={
         "code": 200000, "data": {"total": 1, "items": [{
             "bot_id": _BOT_ID, "owner_id": "current-owner",
+            # Unique display id anchor: creation entity, raw value, diverging
+            # from the transferred owner on purpose.
+            "entity_id": "stable-entity",
             "bcn_bot_id": f"{_BOT_ID}:historical-owner",
             "bot_name": "Transferred Service", "online_available": False,
             "live_version": None, "conversation_stage": "online",

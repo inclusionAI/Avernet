@@ -52,6 +52,11 @@ impl GrpcMeshConfig {
     }
 
     pub fn supports(&self, url: &str) -> bool { self.routes.iter().any(|route| route.interface_url == url) }
+    /// The mesh service an interface URL routes to: a safe destination name for
+    /// the outbound call log (the interface URL itself is only a lookup key).
+    pub fn service_name(&self, url: &str) -> Option<&str> {
+        self.routes.iter().find(|route| route.interface_url == url).map(|route| route.service_name.as_str())
+    }
 
     pub fn fingerprint(&self, url: &str) -> ServiceResult<String> {
         use sha2::Digest;
@@ -87,5 +92,14 @@ impl GrpcMeshConfig {
         let channel = Endpoint::from_shared(self.endpoint.clone()).map_err(|_| invalid("invalid MOSN endpoint"))?
             .connect_timeout(std::time::Duration::from_secs(5)).connect_lazy();
         Ok(GrpcClient::new(channel, headers, interface.tenant.clone()))
+    }
+}
+
+impl bcs_a2a_binding_api::delivery::GrpcRoutes for GrpcMeshConfig {
+    fn supports(&self, url: &str) -> bool { self.supports(url) }
+    fn fingerprint(&self, url: &str) -> ServiceResult<String> { self.fingerprint(url) }
+    fn client(&self, interface: &A2aInterface, bearer: Option<&str>, extensions: &str, timeout: std::time::Duration)
+        -> ServiceResult<std::sync::Arc<dyn bcs_a2a_binding_api::Client>> {
+        Ok(std::sync::Arc::new(self.client_with_optional_bearer(interface, bearer, extensions)?.with_timeout(timeout)))
     }
 }

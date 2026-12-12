@@ -1,0 +1,313 @@
+# Opt-in collaboration admission and SQL adapter
+
+This is an **internal adapter** behind the existing ProductProfileService, not a
+second Service API. L6 selects definitions under the existing runtime authority, owns the SQL UoW and all DSL
+execution transitions and L4 owns the frozen
+[`TaskHandoffPayload`](../../l4_context_primitives/TASK-HANDOFF.md).
+
+The [definition contract](../collaboration_dsl/README.md) owns config@3 input and
+inheritance. [The L6 execution engine](EXECUTION.md) owns dispatch,
+recovery, task command and host scheduling semantics. The
+[host Protocol](../../collaboration.py) is an outbound
+capability boundary: public defaults deny admission without an installed host.
+The Host and candidate-hook contracts belong to
+`core/task/context_collab/collaboration.py`; they do not add or extend a
+platform-wide `plugin_api` module. Business hooks and host adapters import
+this collaboration-owned contract, and DI binds those same Protocol identities.
+No compatibility re-export remains in `plugin_api`.
+The [production Host](../collaboration_host/README.md) now bridges real L1/BCS
+execution, independent planning/review and trusted-network task commands. DI installs it
+only with actual required ports; missing configuration, schema, active runtime
+skills, reachable bridge or running scheduler still denies new work. It never
+pretends to activate skills or grant provider access.
+
+## Persistence and rollout reads
+
+Apply the [additive MySQL/OceanBase migration](../../sql/2026_12_08_collaboration_dsl.sql)
+**once**, after the existing L4 Task and product-relational baselines. Inspect
+actual schema first. DDL may auto-commit: stop and inspect a partial application,
+never blindly retry. Fresh installs load the owning ORM models (including
+`collaboration_models`) before schema creation. There is no startup migration,
+seeding or conversion of running legacy rows. SQLite fresh/upgrade tests do not
+prove target-database DDL or locking.
+
+`ac_context_collab_task` is extended, not recreated. New
+`ac_context_collab_task_dispatch` rows retain immutable handoffs/instructions and
+member routes; `ac_context_collab_collaboration_template` separates `system`
+(owner `""`) and `product_custom` (nonempty owner). Template namespace keys are
+non-NULL and scoped. Management is an internal repository operation using the existing runtime authorization hook;
+no new template CRUD routes are installed. The explicit `install_system` operation is
+atomic/idempotent, never overwrites a custom row, never resurrects OFFLINE rows,
+and rejects same-version digest conflicts. Custom templates register DRAFT and
+require compiler validation plus revision CAS to publish. Changes require a new
+exact version; template content has no in-place published edit operation.
+
+The dispatch table is named `ac_context_collab_task_dispatch`; columns, index
+names and Task/attempt identities are unchanged by this rename. Fresh installs
+use the updated additive migration. If an environment already installed the
+previous table name, stop DSL admissions and workers and inspect both names.
+Only when the old table exists and the new one does not, explicitly run:
+
+```sql
+RENAME TABLE ac_context_collab_collet_dispatch TO ac_context_collab_task_dispatch;
+```
+
+Then deploy readers/workers using the new name. Do not rerun the baseline
+migration or create a second empty dispatch table. No request/startup path
+performs this rename; target-database execution must be verified separately.
+
+SQL reads/writes carry tenant/environment, validate engine and complete parent
+chains, lock/CAS the Collet, and reject broken/forked/root-mismatched lineage,
+orphan tasks/dispatches, inconsistent handoffs and over-budget aggregates. A read
+transaction uses a consistent snapshot. Query `all_rollout=False` returns **each
+root's** latest head, including running/failed heads; `True` remains the default
+and returns all history. `current_rollout_id` is null only in the DSL response
+branch. Responses are complete and bounded; oversized output fails instead of
+silently truncating. Reads never schedule or repair execution. The existing
+config@1/@2 config-only maintenance writer rejects non-legacy engine rows; it
+cannot overwrite a DSL Profile with legacy YAML.
+
+A supplied `collaboration.request_id` is scoped by trusted actor/Profile and
+retained as a durable creation receipt. Identical replay returns the original
+Collet before reloading mutable platform settings or templates; changed content
+conflicts. Without it, separate create calls intentionally create separate
+Collets. Template/definition/skill/budget snapshots are immutable for the Collet,
+including future attempts and successor roots.
+
+## Configuration and deployment boundary
+
+DI lazily reads TaskConfig `context_collab_dsl_runtime`, type `single_string`:
+its config value follows the existing repository's JSON-encoded string format,
+where that string contains the JSON document below. Legacy invocations do not
+require this configuration. Scope comes from the trusted environment, not JSON.
+
+```json
+{
+  "handoff_skills": {
+    "read_dependencies":{"skill_name":"context-collab-task-context"},
+    "report_final":{"skill_name":"context-collab-task-report"},
+    "report_error":{"skill_name":"context-collab-task-report"},
+    "plan_next":{"skill_name":"context-collab-relay-next"}
+  },
+  "timeout_seconds": 3600,
+  "host": {
+    "command_base_url":"http://backend.example:8080/api/v1/collaboration/task/dsl",
+    "planner_bots":["planner-bot"],
+    "reviewer_bots":["independent-reviewer"],
+    "group_sender_bot":"platform-sender"
+  }
+}
+```
+
+These names are examples, not proof of installed/active assets. Three base
+operations are mandatory; relay additionally needs `plan_next`. Each config slot
+accepts exactly `skill_name`: versions and sources are not platform configuration.
+Names and the fixed operation protocol are frozen at admission. The Host requires
+one unambiguous active installation with that name and verifies the Bot's runtime
+mappings again for dynamic recipients. New handoffs omit source/version fields;
+historical exact bindings remain readable and enforced without rewriting snapshots.
+Update the three task skill CLIs to accept name-only handoffs before enabling new
+admissions. Skill publication, activation and mounting remain externally managed.
+
+There is no `products` membership/manager ACL or `system_installers` whitelist in
+this document or runtime. Remove those keys and old `skill_version`/`skill_ref`
+config values when coordinating the Backend/config rollout; unknown fields are
+rejected. Old Backend versions must not consume new name-only snapshots. The
+existing `ProductRuntimeAuthorization` hook, trusted actors, tenant/environment
+isolation, assigned-member task/attempt checks and business candidate-scope hook remain.
+`product_key` is still a definition/template namespace, never a permission grant.
+`install_system` remains an explicit internal operation, not automatic seeding.
+
+`limits`, when supplied, is a complete bounded mapping with the keys/defaults in
+`settings.py`, including `stage_max_attempt=3`, `swarm_method_max_attempt=30`.
+Neither DSL nor request bindings can override platform limits or skill names.
+
+The current explicit installer adds workflow@2, relay_central@2 and
+relay_distributed@2 without overwriting their historical @1 rows; open_discuss@1
+is unchanged. Existing Profile/Collet snapshots are not migrated. New definitions
+must use the current argument names and exact versions from the
+[definition contract](../collaboration_dsl/README.md#static-stages-and-candidate-count).
+
+Install schema and system templates first, then the host adapter/scheduler and
+deployment-network trusted skill bridge, and only then enable DSL admissions. Rollback closes
+new admissions but preserves config@3 readers, history and reconcile/cancel work.
+Do not let unaware legacy workers consume DSL instances or drop UNKNOWN routes.
+
+## Context Boundary
+
+```yaml
+purpose: Authorize and freeze collaboration definitions through the existing product facade and persist independent DSL execution UoWs.
+provides:
+  - DslProductRuntime
+  - Program
+  - CollaborationWorker
+  - MethodExecutorRegistry
+  - RuntimeState
+  - CollaborationStorage
+  - CollaborationSettings
+  - TemplateRepository
+consumes:
+  - DatabasePlugin
+  - ProductRuntimeAuthorization
+  - CollaborationHost
+  - CollaborationCandidateScopeHook
+internal_dependencies:
+  - agentclaw.community.core.task.context_collab
+  - agentclaw.community.core.errors
+  - agentclaw.community.plugin_api.database
+  - agentclaw.community.utils
+  - agentclaw.community.core.task.task_config.repository_protocol
+  - agentclaw.community.kernel.lifecycle
+  - agentclaw.community.log
+```
+
+### Change impact
+
+The product facade and unchanged HTTP URLs branch by persisted **Collet** engine,
+not by parent Profile engine; a legacy Profile can have a DSL override instance.
+Runtime authorization, platform configuration, host scheduling/skill activation and
+SQL schema must be rolled out together. Test doubles prove local contracts only;
+operators must separately validate target databases and real provider capabilities.
+
+## Todo platform-auto delegation
+
+`ProductProfileService.create_product_collet(..., mode="platform_auto", candidate_scope_binding=...)` accepts
+an ONLINE config@3 Profile in the `todo` namespace. It commits a
+`collaboration_pending_v1` Collet before scheduling Bot I/O; it returns
+`PENDING_MODE`, not proof of execution. The caller may supply only a stable
+`CollaborationOptions(request_id=...)`, not a selected template or bindings.
+An empty rollout query means the decision/admission is still pending. The Todo
+facade creates a name-idempotent namespace Profile; its base inline definition
+is never run before the assistant decision.
+
+The environment-scoped `task_config` row `context_collab_assistants` must have type `set`
+and contain Bot identifiers (optionally `bot_id:owner_id`) as a JSON array.
+Existing deployments must update the assistant configuration key to
+`context_collab_assistants`; the previous key is no longer read.
+Each attempt samples one distinct entry and resolves its current live owner via
+the existing identity port. There are no hardcoded assistant IDs or credentials.
+The L1 request instructs it to use `context_collab_mode_predict`; that skill
+must already be installed/activated on the assistant. Sending the instruction
+is not evidence of skill activation. Assistant waiting is bounded to 180 seconds;
+the returned output is logged in the platform_auto diagnostic chain.
+
+The exact JSON response is:
+
+```json
+{"schema":"context-collab/mode-prediction@1","template_id":"relay_central","parameters":{}}
+```
+
+Only `relay_central@2`, `relay_distributed@2` and `open_discuss@1` are accepted.
+Parameters use the existing system-template schema; public discussion requires
+explicit mode and participant bounds. Unknown keys, arbitrary DSL and malformed
+parameters are rejected. Invalid/failed/timed-out replies or absent/invalid
+assistant configuration select `relay_central@2` with default parameters. Only
+error **types**, the validated selection, claim fences and recovery trigger are
+persisted. The proxy-mode diagnostic logger emits the actual assistant reply as
+bounded `mode_decision.assistant_result` content (at most 16 KiB) with the
+resolved Bot ID; provider exception text is still neither persisted nor logged.
+
+Mode selection and execution admission are separate. A selected mode is retained
+when ONLINE templates, authorization, platform skills or the host are unavailable;
+no legacy execution fallback or implicit template installation occurs. Once
+available, the **same** Collet is admitted and its roots/intents are atomically
+materialized by the DSL runtime. Exact template snapshots and budgets then follow
+the normal immutable DSL contract.
+
+The Todo facade checks the initiating caller's Space access, then uses the
+persisted creator's explicit `platform_auto` delegation for both Profile and
+Collet creation. Scheduler/manual calls by different members therefore share
+one creation receipt; ordinary runtime authorization and the Todo candidate hook
+still validate the delegated actor and business access. Pending snapshots retain the original trusted actor as an explicit continuation
+of the user's platform delegation (not request-supplied actor data). Background
+and harness recovery bind source `todo_platform_auto`, revalidate the existing
+runtime authorization and business candidate scope and audit each recovery claim. SQL retains tenant/env throughout.
+A 240-second lease and random fence protect concurrent replicas/late replies;
+only the current fence can commit a decision/admission. Process cancellation
+leaves the pending state available for the next harness retry. The G2 harness
+schedules pending Collets strictly older than five minutes, independently of
+legacy twelve-hour idle rules, with keyset pagination. Already-decided admission
+failures retry without asking again. The same lifecycle tick pumps committed DSL
+intents in the background with a separate scoped keyset cursor and per-Collet
+error isolation, so long-running earlier rows cannot starve later pages. It never
+waits for assistant replies before running
+legacy supervision. Unknown dispatches keep the existing no-resend rule.
+
+
+## Candidate scope hooks
+
+Candidate eligibility is an outbound extension point, separate from collaboration
+mode selection. The [collaboration-owned hook contract](../../collaboration.py)
+provides `CandidateScopeBinding(hook, reference)`, `CandidateScope` and
+`CollaborationCandidateScopeHook.resolve(reference, *, initiator_type, initiator_id)`. The reference is
+opaque to context_collab; a business hook validates it against its own persistence
+and authorizations. The initiator fields identify the trusted original Collet initiator,
+including when the current caller is a worker system principal or an assigned Bot.
+
+The existing library method accepts the keyword-only
+`candidate_scope_binding=None`; HTTP schemas and DSL/template parameters do not
+expose it. Ordinary DSL calls use the explicit public policy. Platform-auto
+creation requires a binding, persists it in pending JSON before scheduling any
+business-hook/assistant IO, and carries that same binding into the execution
+snapshot. Retries, successor rollouts and restart use that persisted binding;
+changing it under the same creation receipt conflicts. There is no new SQL column
+or schema migration. Hook installation/selection belongs to composition, not to
+Product definitions, prompts or assistant replies. Product-only installations
+without Todo infrastructure retain the public policy and no Todo hook; a Todo
+binding then fails closed. Errors resolving explicitly installed providers
+propagate rather than being treated as an absent hook.
+
+A hook returns exactly one of:
+
+```python
+CandidateScope("public")                      # all publicly recruitable Bots
+CandidateScope("allowlist", ("bot-a", "bot-b")) # this eligible set, including private Bots when authorized
+CandidateScope("allowlist", ())               # deny all; NEVER public fallback
+```
+
+G1 resolves the live scope outside execution SQL locks at admission, before
+planning/selection/recruitment/group creation and before every final dispatch.
+The Host receives `require(..., candidate_scope=scope)` and new-work payload
+`candidate_scope: {kind, bot_ids}`. It must enforce that scope *inside* discovery
+and recruitment and still verify identity, active skills and runtime readiness.
+Core independently checks explicit candidates/participants, planner/search/
+recruitment/group results, distributed next-worker proposals and reconciled
+operation results. Final group dispatch checks the complete roster again. The
+binding is frozen; the returned candidate list is **not** frozen, so a revoked
+candidate cannot gain a new delivery from an old selection. TaskHandoff remains a
+frozen task/attempt contract, not a business-scope or candidate authorization.
+
+Absent hooks, invalid responses, query errors and empty allowlists fail closed.
+Only old, non-delegated snapshots without a binding retain public discovery;
+historical platform-auto snapshots without a binding must be inspected/repaired
+or recreated, never inferred as public. There is no automatic migration.
+Already-recorded routes can still be cancelled, reconciled, verified and read
+after eligibility changes, without re-running a candidate query or granting new
+work (`candidate_scope=None` is reserved for such read/cleanup preflight).
+
+The Todo business layer owns `todo_available_bots` and binds a persisted Todo ID.
+It reads the real Todo and Space itself; no `space_id` enters the DSL engine,
+Host contract or handoff. Its current eligibility rules are documented in the
+[Todo boundary](../../../todos/README.md#platform-auto-todo-mode). This hook does
+not constrain the platform's `context_collab_assistants` mode-decision pool.
+The production Host enforces this contract inside discovery and dispatch.
+Its local simulated-provider tests do not prove external deployment; follow the
+[Host rollout prerequisites](../collaboration_host/README.md#configuration-and-rollout).
+
+
+## Execution diagnostics
+
+Admission, deferred mode decisions, worker phases and reconciliation share the
+[collaboration runtime logger](../../runtime_logging.py). The
+[Host diagnostic markers and safe reasons](../collaboration_host/README.md#execution-chain-logs)
+separate empty candidate scopes, rejected Bots/skills, preparation failures and
+uncertain provider effects. `dsl.pump_failed` preserves per-Collet isolation and
+WARNING severity while adding the root cause class/site; prediction fallback is
+explicitly logged before the persisted template selection. The auto chain uses
+`CONTEXT_COLLAB_NEW， ` / `CONTEXT_COLLAB_NEW_ERROR, ` prefixes, including
+background recovery of a platform_auto snapshot; ordinary collaboration keeps
+the legacy `CONTEXT_COLLAB` prefixes. Logs never serialize DSL/task content,
+planner replies, artifacts or credentials; the bounded assistant result above is
+the explicit exception. INFO return markers are not task completion evidence, and
+observability does not change the worker's claim release, UNKNOWN no-resend or
+cancellation semantics.

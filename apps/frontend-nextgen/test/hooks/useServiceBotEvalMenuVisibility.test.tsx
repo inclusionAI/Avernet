@@ -1,20 +1,14 @@
 /** @jest-environment jsdom */
 import { useServiceBotEvalMenuVisibility } from '@/hooks/useServiceBotEvalMenuVisibility';
 import { mapBotDto } from '@/services/botWorkshop/botMapper';
-import { serviceBotEvalService } from '@/services/botWorkshop/serviceBotEvalService';
-import { renderHook, waitFor } from '@testing-library/react';
+import { renderHook } from '@testing-library/react';
 
-jest.mock('@/services/botWorkshop', () => ({
-  canOpenServiceBotEvalHistory: jest.fn(() => true),
-}));
-
-jest.mock('@/services/botWorkshop/serviceBotEvalService', () => ({
-  serviceBotEvalService: {
-    detail: jest.fn(),
-  },
-}));
-
-const createServiceBot = (botId: string, lifecycle: 'draft' | 'running') => {
+const createServiceBot = (
+  botId: string,
+  lifecycle: 'draft' | 'running',
+  actions: string[] = [],
+  ownerId = 'owner-id',
+) => {
   const bot = mapBotDto({
     bot_id: botId,
     card_id: `${botId}:1`,
@@ -23,7 +17,8 @@ const createServiceBot = (botId: string, lifecycle: 'draft' | 'running') => {
     kind: 'service',
     engine: 'openclaw',
     display_state: lifecycle === 'draft' ? 'DRAFT' : 'ACTIVE',
-    owner_entity_id: 'owner-id',
+    owner_entity_id: ownerId,
+    actions,
   }).item;
   bot.lifecycle = lifecycle;
   return bot;
@@ -40,28 +35,48 @@ const createPersonalBot = () =>
     owner_entity_id: 'owner-id',
   }).item;
 
-it('queries gate visibility for service bots across lifecycle states and reuses it for both evaluation menus', async () => {
+it('derives evaluation menu availability locally without per-bot detail requests', () => {
   const draftBot = createServiceBot('draft-bot', 'draft');
   const runningBot = createServiceBot('running-bot', 'running');
   const personalBot = createPersonalBot();
 
-  const detail = serviceBotEvalService.detail as jest.Mock;
-  detail.mockImplementation(async (botId: string) => ({
-    tabs: { simple_cert_submit: { visible: botId === 'draft-bot' } },
-  }));
+  const { result } = renderHook(() =>
+    useServiceBotEvalMenuVisibility([draftBot, runningBot, personalBot], 'owner-id'),
+  );
 
-  const botList = [draftBot, runningBot, personalBot];
+  expect(result.current.map((bot) => bot.canOpenServiceBotEvaluation)).toEqual([
+    true,
+    false,
+    false,
+  ]);
+  expect(result.current.map((bot) => bot.canOpenEvalHistory)).toEqual([true, true, false]);
+});
 
-  const { result, unmount } = renderHook(() => useServiceBotEvalMenuVisibility(botList, 'owner-id'));
+it('uses the explicit edit permission, not view-only visibility', () => {
+  const readOnlyBot = createServiceBot(
+    'read-only-bot',
+    'running',
+    ['view', 'view_config'],
+    'other-user',
+  );
+  const editBot = createServiceBot('edit-bot', 'draft', ['view', 'edit'], 'other-user');
+  const ownedBot = createServiceBot('owned-bot', 'draft', [], 'owner-id');
 
-  await waitFor(() => expect(result.current[0].evalGateVisible).toBe(true));
-  expect(result.current[1].evalGateVisible).toBe(false);
-  expect(result.current[2].evalGateVisible).toBe(false);
-  expect(detail).toHaveBeenCalledTimes(2);
-  expect(detail).toHaveBeenCalledWith('draft-bot', 'latest', 'owner-id');
-  expect(detail).toHaveBeenCalledWith('running-bot', 'latest', 'owner-id');
-  expect(result.current.map((bot) => bot.canOpenEvalHistory)).toEqual([true, true, true]);
+  const { result } = renderHook(() =>
+    useServiceBotEvalMenuVisibility(
+      [readOnlyBot, editBot, ownedBot],
+      'owner-id',
+    ),
+  );
 
-  unmount();
-  jest.clearAllMocks();
+  expect(result.current.map((bot) => bot.canOpenEvalHistory)).toEqual([
+    false,
+    true,
+    true,
+  ]);
+  expect(result.current.map((bot) => bot.canOpenServiceBotEvaluation)).toEqual([
+    false,
+    true,
+    true,
+  ]);
 });

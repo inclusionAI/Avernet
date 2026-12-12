@@ -645,3 +645,28 @@ async fn memory_fallible_token_read_checks_tombstone_memory_and_strict_file_in_o
         .unwrap();
     assert!(fresh.try_load_token("directory-bot").await.is_err());
 }
+
+#[tokio::test]
+async fn registration_check_does_not_admit_a_warm_bot_retired_by_another_writer() {
+    let db = sqlite().await;
+    let repo = persistent(db.clone());
+    assert!(create(&repo, "original", "runtime-original").await.unwrap());
+    let ids = ["bot-a".to_string()];
+    assert!(
+        repo.registered_bot_ids(&ids)
+            .await
+            .unwrap()
+            .contains("bot-a")
+    );
+    db.execute(DbStatement::new("UPDATE bcs_bots SET is_deleted = 1"))
+        .await
+        .unwrap();
+    assert!(repo.registered_bot_ids(&ids).await.unwrap().is_empty());
+    db.execute(DbStatement::new("DROP TABLE bcs_bots"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        repo.registered_bot_ids(&ids).await,
+        Err(ServiceError::InternalError(_))
+    ));
+}

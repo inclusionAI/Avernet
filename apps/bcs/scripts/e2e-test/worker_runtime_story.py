@@ -15,9 +15,12 @@ import threading
 import time
 
 
+PRIVATE_RESULT = {'code': 'fixture-private-code', 'message': 'fixture-private-message'}
+
+
 class Host:
-    def __init__(self, binary, archive, log):
-        self.process = subprocess.Popen([str(binary), '--archive', str(archive)],
+    def __init__(self, binary, archive, log, *options):
+        self.process = subprocess.Popen([str(binary), '--archive', str(archive), *options],
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=log, text=True, bufsize=1)
         self.replies = queue.Queue()
@@ -49,7 +52,7 @@ class Host:
             raise value
         return value
 
-    def call(self, op, *, error=None, **fields):
+    def call(self, op, *, error=None, allow_processor_errors=(), **fields):
         self.process.stdin.write(json.dumps({'op': op, **fields}) + '\n')
         self.process.stdin.flush()
         result = self.read()
@@ -58,7 +61,8 @@ class Host:
             return result
         assert result['ok'], result
         if op == 'tick':
-            assert set(result['value']['processor_errors']) <= {'risk_outcome_pending'}, result
+            allowed = {'risk_outcome_pending', *allow_processor_errors}
+            assert set(result['value']['processor_errors']) <= allowed, result
         return result['value']
 
     def until(self, predicate, description):
@@ -70,8 +74,30 @@ class Host:
         raise AssertionError(description)
 
     def status(self, tid, status):
-        self.until(lambda: self.call('snapshot', tid=tid)['content']['status'] == status,
-                   f'{tid} did not reach {status}; snapshot={self.call("snapshot", tid=tid)}')
+        def reached():
+            snapshot = self.call('snapshot', tid=tid)
+            actual = snapshot['content']['status']
+            if actual in ('completed', 'failed', 'canceled', 'rejected'):
+                assert actual == status, f'{tid} reached {actual}, not {status}; snapshot={snapshot}'
+            return actual == status
+
+        self.until(reached, f'{tid} did not reach {status}')
+
+    def assert_start_reuses_checkpoint(self, sid):
+        # Let the Processor finish the confirmed delivery and poll the restored watch.
+        self.call('tick', count=10)
+        ops = self.call('trace_worker_session', sid=sid)
+        commit = ops.index('checkpoint.write')
+        next_poll = ops.index('inbox.read', commit + 1)
+        assert ops[commit + 1:next_poll] == [], ops
+
+    def wait_for_processor_error(self, code):
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            result = self.call('tick', count=5, allow_processor_errors=(code,))
+            if code in result['processor_errors']:
+                return
+        raise AssertionError(f'Worker did not report {code}')
 
     def close(self, success):
         try:
@@ -130,13 +156,23 @@ def run(h, checks):
     gateway_run(h, checks)
     document_story(h)
     checks.append('document_projection_atomic_patch_and_unknown')
+    inbox = h.call('inbox_explicit_retries')
+    assert inbox['confirmed'] == inbox['stored'] == ['1-100000', '1-100001'], inbox
+    assert inbox['recovery'] == [
+        'stream.append', 'stream.range', 'stream.range', 'stream.append', 'stream.range',
+    ], inbox
+    checks.append('inbox_collision_and_lost_reply')
     h.until(lambda: h.call('runtime')['ready'], 'Worker never became ready')
     for mode, size in [('finish', 12), ('append', 70_000)]:
         sid, tid = f's0001.{mode}', f's0001.{mode}.task'
         request = dict(sid=sid, tid=tid, id=sid + '.start', payload={'mode': mode, 'bytes': size})
         admitted = h.call('admit', **request)
         assert admitted.startswith('Accepted'), admitted
+        first = h.call('snapshot', tid=tid)
+        assert first['created_at'] > 0 and first['deadline'] - first['created_at'] == 60_000, first
         assert h.call('admit', **request).startswith('Duplicate')
+        duplicate = h.call('snapshot', tid=tid)
+        assert (duplicate['created_at'], duplicate['deadline']) == (first['created_at'], first['deadline'])
         h.status(tid, 'completed')
         saved = h.call('archive', tid=tid)
         assert saved is not None
@@ -145,7 +181,8 @@ def run(h, checks):
         display = restored['view']['content']['snapshot']
         assert display['kind'] == 'inline'
         assert display['value'] == {'format_version': 1, 'units': [
-            {'node': 'answer', 'artifact_id': 'answer', 'class': 'output', 'content': 'x' * size}]}
+            {'source': 'answer', 'artifact_id': 'answer', 'class': 'output',
+             'content_format': 'json', 'content': 'x' * size}]}
         assert saved['result'] == {'kind': 'inline', 'value': {'finished': True}}
         consumed = h.call('checkpoint', sid=sid)['checkpoint']['consumed']
         calls = h.call('tick')['runner_calls']
@@ -166,31 +203,23 @@ def run(h, checks):
     checks.append('cancel_independent_of_runner')
     from worker_runtime_dispatch_story import run as run_dispatch
     run_dispatch(h, checks)
-    for mode, expected in [('quarantine', 'quarantined'), ('blocked', 'blocked')]:
-        sid, tid = f's0001.{mode}', f's0001.{mode}.task'
-        h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': mode})
-        h.until(lambda: (h.call('isolation', sid=sid) or {}).get('control', {}).get('mode', {}).get('kind') == expected,
-                f'{mode} isolation missing')
-        h.call('isolation', sid=sid, wrong_actor=True, error='forbidden')
-        if mode == 'quarantine':
-            h.status(tid, 'rejected')
-            h.until(lambda: h.call('isolation', sid=sid)['control']['mode']['isolation']['completion'] is not None,
-                    'isolation closure did not complete')
-            snapshot = h.call('isolation', sid=sid)
-            isolation = snapshot['control']['mode']['isolation']
-            authorization = {
-                'guard': {'owner': snapshot['owner'], 'expected_head': snapshot['head'],
-                          'expected_revision': snapshot['control']['revision']},
-                'isolation_id': isolation['operation_id'], 'completion': isolation['completion'],
-                'request_id': 'explicit-test-recovery',
-            }
-            h.call('resume', authorization=authorization, wrong_actor=True, error='forbidden')
-            resumed = h.call('resume', authorization=authorization)
-            assert resumed.startswith(('Applied', 'AlreadyApplied')), resumed
-            new_tid = sid + '.after-resume'
-            h.call('admit', sid=sid, tid=new_tid, id=sid + '.after-resume', payload={'mode': 'finish'})
-            h.status(new_tid, 'completed')
-        checks.append(f'{mode}_and_control_authorization')
+    # The test runner's legacy "quarantine" mode returns a decision for the wrong task.
+    sid, tid = 's0001.invalid-decision', 's0001.invalid-decision.task'
+    h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': 'quarantine'})
+    h.status(tid, 'failed')
+    assert h.call('archive', tid=tid)['result'] == {
+        'kind': 'inline', 'value': {'code': 'RunnerInvalidDecision'}}
+    assert h.call('isolation', sid=sid)['control']['mode']['kind'] == 'normal'
+    h.call('isolation', sid=sid, wrong_actor=True, error='forbidden')
+    new_tid = sid + '.next'
+    h.call('admit', sid=sid, tid=new_tid, id=new_tid + '.start', payload={'mode': 'finish'})
+    h.status(new_tid, 'completed')
+    checks.append('invalid_runner_decision_fails_only_current_task')
+    sid, tid = 's0001.private-failure', 's0001.private-failure.task'
+    h.call('admit', sid=sid, tid=tid, id=sid + '.start',
+           payload={'mode': 'fail', 'result': PRIVATE_RESULT})
+    h.status(tid, 'failed')
+    assert h.call('archive', tid=tid)['result'] == {'kind': 'inline', 'value': PRIVATE_RESULT}
     # Same Store instance, a new Worker incarnation: this is not process-restart
     # persistence. Explicit Store time advancement expires the old member lease.
     sid, tid = 's0001.takeover', 's0001.takeover.task'
@@ -199,14 +228,21 @@ def run(h, checks):
     prior = h.call('checkpoint', sid=sid)
     h.call('stop_worker', index=0)
     h.call('advance_store_clock', millis=2000)
+    h.call('trace_worker_session', sid=sid, start=True)
     h.call('add_worker', name='worker-b')
     h.call('cancel', sid=sid, tid=tid, id=sid + '.cancel-after-takeover')
     h.status(tid, 'canceled')
+    recovered = h.call('trace_worker_session', sid=sid)
+    # The new owner recovers the committed head before reading the pending Cancel.
+    before_cancel = recovered[:recovered.index('inbox.read')]
+    assert 'checkpoint.read' in before_cancel and 'checkpoint.write' not in before_cancel, recovered
     assert h.call('checkpoint', sid=sid)['owner'] != prior['owner']
     checks.append('memory_store_worker_takeover')
     sid, tid = 's0001.handoff', 's0001.handoff.task'
+    h.call('trace_worker_session', sid=sid, start=True)
     h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': 'hold'})
     h.status(tid, 'working')
+    h.assert_start_reuses_checkpoint(sid)
     before_handoff_calls = h.call('tick')['runner_calls']
     handoff = h.call('handoff')
     assert handoff['outcome'] == 'Drained', handoff
@@ -217,6 +253,43 @@ def run(h, checks):
     assert h.call('checkpoint', sid=sid)['owner']['instance'] == handoff['target']
     assert h.call('tick')['runner_calls'] == before_handoff_calls
     checks.append('graceful_handoff_preserves_pending_task')
+
+    # Run last: the diagnostic intentionally leaves the input available for retry.
+    sid, tid = 's0001.unsupported-format', 's0001.unsupported-format.task'
+    h.call('admit', sid=sid, tid=tid, id=sid + '.start', payload={'mode': 'blocked'})
+    h.wait_for_processor_error('runner_unsupported_format')
+    control = h.call('isolation', sid=sid)['control']
+    assert control['mode']['kind'] == 'normal' and control['active_attempt'] is None, control
+    assert h.call('checkpoint', sid=sid)['checkpoint']['consumed'] is None
+    assert h.call('snapshot', tid=tid)['content']['status'] == 'submitted'
+    assert h.call('archive', tid=tid) is None
+    h.call('isolation', sid=sid, wrong_actor=True, error='forbidden')
+    new_tid = sid + '.next'
+    admitted = h.call('admit', sid=sid, tid=new_tid, id=new_tid + '.start', payload={'mode': 'finish'})
+    assert admitted.startswith('Accepted'), admitted
+    checks.append('unsupported_runner_state_does_not_isolate_or_consume')
+
+
+def assert_terminal_logs(log_path):
+    contents = log_path.read_text(encoding='utf-8')
+    assert all(value not in contents for value in PRIVATE_RESULT.values()), 'Worker logged a private result'
+    events = [json.loads(line) for line in contents.splitlines() if line.startswith('{')]
+    fields = [event['fields'] for event in events
+              if event.get('level') == 'INFO'
+              and event['fields'].get('message') == 'Worker task terminal checkpoint confirmed']
+    for scenario, status, reason, steps in [
+        ('finish', 'Completed', 'none', 1),
+        ('cancel', 'Canceled', 'CanceledByUser', 1),
+        ('invalid-decision', 'Failed', 'RunnerInvalidDecision', 1),
+        ('private-failure', 'Failed', 'RunnerFailed', 1),
+    ]:
+        sid = f's0001.{scenario}'
+        tid = sid + '.task'
+        matching = [event for event in fields if event.get('tid') == tid]
+        # Require one confirmed terminal event, including after the finish story's late Cancel.
+        assert matching == [{'message': 'Worker task terminal checkpoint confirmed',
+                             'tid': tid, 'sid': sid, 'status': status, 'reason': reason,
+                             'steps': steps}], matching
 
 
 def main():
@@ -229,15 +302,21 @@ def main():
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report) + '\n')
     try:
+        log_path = args.report.with_suffix('.log')
         with tempfile.TemporaryDirectory(prefix='worker-story-') as directory:
-            with args.report.with_suffix('.log').open('w') as log:
-                h = Host(args.binary.resolve(), Path(directory) / 'archive.db', log)
-                passed = False
-                try:
-                    run(h, report['checks'])
-                    passed = True
-                finally:
-                    h.close(passed)
+            with log_path.open('w') as log:
+                from direct_worker_story import run as run_direct
+                for scenario, database, flags in [(run, 'archive.db', []),
+                                                  (run_direct, 'direct.db', ['--direct'])]:
+                    h = Host(args.binary.resolve(), Path(directory) / database, log, *flags)
+                    passed = False
+                    try:
+                        scenario(h, report['checks'])
+                        passed = True
+                    finally:
+                        h.close(passed)
+        assert_terminal_logs(log_path)
+        report['checks'].append('terminal_checkpoint_diagnostics_are_payload_free')
         report['status'] = 'passed'
     except Exception as exc:
         report['error'] = str(exc)

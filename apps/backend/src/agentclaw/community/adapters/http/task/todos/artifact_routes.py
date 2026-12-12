@@ -3,12 +3,25 @@
 from __future__ import annotations
 
 from typing import Annotated, Any, Literal
+from urllib.parse import quote
 
-from fastapi import APIRouter, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, model_validator
 
+from agentclaw.community.adapters.http.auth.dependencies import get_current_user
 from agentclaw.community.adapters.http.openapi_v1.contracts import Envelope
+from agentclaw.community.adapters.http.openapi_v1.errors import UserIdMismatchError
 from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope,
     envelope_errors,
@@ -16,11 +29,15 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
 from agentclaw.community.adapters.http.openapi_v1.task.todos.schemas import (
     TodoArtifactRecordResponse,
 )
+from agentclaw.community.api.task.todo_artifact_query_service import (
+    TodoArtifactQueryServiceProtocol,
+)
 from agentclaw.community.api.task.todo_artifact_service import (
     TodoArtifactServiceProtocol,
 )
 from agentclaw.community.core.task.todos.artifact_models import TodoArtifactRecord
 from agentclaw.community.di import Injected
+from agentclaw.community.plugin_api.auth import AuthPlugin
 
 router = APIRouter(
     prefix="/api/v1/collaboration/tasks/todos",
@@ -29,6 +46,14 @@ router = APIRouter(
 
 ExecutionToken = Annotated[
     str,
+    Header(
+        min_length=1,
+        alias="X-Todo-Execution-Token",
+        description="Credential issued for the active Todo execution.",
+    ),
+]
+OptionalExecutionToken = Annotated[
+    str | None,
     Header(
         min_length=1,
         alias="X-Todo-Execution-Token",
@@ -146,6 +171,135 @@ def _resolve_todo_execution_id(
     if not resolved:
         raise HTTPException(status_code=422, detail="todo_execution_id is required")
     return resolved
+
+
+async def _internal_artifact_actor(
+    *,
+    request: Request,
+    user_id: str | None,
+    auth_plugin: AuthPlugin,
+) -> str:
+    if not user_id:
+        raise HTTPException(status_code=422, detail="user_id is required")
+    user = await get_current_user(request=request, auth_plugin=auth_plugin)
+    if user.staffId != user_id:
+        raise UserIdMismatchError(
+            f"named user_id does not match authenticated owner {user.staffId}"
+        )
+    return user.staffId
+
+
+def _execution_read_requested(
+    *, todo_execution_id: str | None, execution_token: str | None
+) -> bool:
+    return todo_execution_id is not None or execution_token is not None
+
+
+@router.get(
+    "/{todo_id}/artifacts",
+    response_model=Envelope[list[TodoArtifactRecordResponse]],
+)
+@envelope_errors
+async def list_todo_artifacts(
+    todo_id: str,
+    request: Request,
+    provided_execution_header: OptionalExecutionToken = None,
+    todo_execution_id: str | None = Query(default=None, min_length=1, max_length=64),
+    user_id: str | None = Query(default=None, min_length=1),
+    include_history: bool = Query(default=False),
+    service: TodoArtifactQueryServiceProtocol = Injected(
+        TodoArtifactQueryServiceProtocol
+    ),
+    auth_plugin: AuthPlugin = Injected(AuthPlugin),
+) -> Envelope[list[TodoArtifactRecordResponse]]:
+    """List artifacts using an execution credential or browser login."""
+    if _execution_read_requested(
+        todo_execution_id=todo_execution_id,
+        execution_token=provided_execution_header,
+    ):
+        if not todo_execution_id or not provided_execution_header:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "todo_execution_id and X-Todo-Execution-Token are both required"
+                ),
+            )
+        records = await service.list_artifacts_for_execution(
+            todo_id=todo_id,
+            todo_execution_id=todo_execution_id,
+            execution_token=provided_execution_header,
+            include_history=include_history,
+        )
+    else:
+        actor_id = await _internal_artifact_actor(
+            request=request, user_id=user_id, auth_plugin=auth_plugin
+        )
+        records = await service.list_artifacts(
+            todo_id=todo_id,
+            actor_id=actor_id,
+            include_history=include_history,
+        )
+    return envelope(
+        [TodoArtifactRecordResponse.from_record(record) for record in records],
+        request,
+    )
+
+
+@router.get("/{todo_id}/artifacts/{artifact_id}/content")
+@envelope_errors
+async def read_todo_artifact_content(
+    todo_id: str,
+    artifact_id: str,
+    request: Request,
+    provided_execution_header: OptionalExecutionToken = None,
+    todo_execution_id: str | None = Query(default=None, min_length=1, max_length=64),
+    user_id: str | None = Query(default=None, min_length=1),
+    disposition: Literal["inline", "attachment"] = Query(default="attachment"),
+    service: TodoArtifactQueryServiceProtocol = Injected(
+        TodoArtifactQueryServiceProtocol
+    ),
+    auth_plugin: AuthPlugin = Injected(AuthPlugin),
+) -> Response:
+    """Read file bytes using an execution credential or browser login."""
+    if _execution_read_requested(
+        todo_execution_id=todo_execution_id,
+        execution_token=provided_execution_header,
+    ):
+        if not todo_execution_id or not provided_execution_header:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "todo_execution_id and X-Todo-Execution-Token are both required"
+                ),
+            )
+        download = await service.read_file_for_execution(
+            todo_id=todo_id,
+            artifact_id=artifact_id,
+            todo_execution_id=todo_execution_id,
+            execution_token=provided_execution_header,
+        )
+    else:
+        actor_id = await _internal_artifact_actor(
+            request=request, user_id=user_id, auth_plugin=auth_plugin
+        )
+        download = await service.read_file(
+            todo_id=todo_id,
+            artifact_id=artifact_id,
+            actor_id=actor_id,
+        )
+    content = download.record.content
+    file_name = str(content.get("file_name") or "artifact.bin")
+    file_type = str(content.get("file_type") or "application/octet-stream")
+    return Response(
+        content=download.payload,
+        media_type=file_type,
+        headers={
+            "Content-Disposition": (
+                f"{disposition}; filename*=UTF-8''{quote(file_name)}"
+            ),
+            "Content-Length": str(len(download.payload)),
+        },
+    )
 
 
 @router.post("/{todo_id}/report", response_model=Envelope[TodoArtifactRecordResponse])

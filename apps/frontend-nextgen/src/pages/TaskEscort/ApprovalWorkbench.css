@@ -1,0 +1,45 @@
+.approval-workbench {
+  min-width: 0;
+}
+
+.approval-workbench-table {
+  min-width: 1120px;
+  table-layout: fixed;
+}
+
+.approval-workbench-table th:nth-child(1) {
+  width: 15%;
+}
+.approval-workbench-table th:nth-child(2) {
+  width: 19%;
+}
+.approval-workbench-table th:nth-child(3) {
+  width: 18%;
+}
+.approval-workbench-table th:nth-child(4),
+.approval-workbench-table th:nth-child(5) {
+  width: 11%;
+}
+.approval-workbench-table th:nth-child(6) {
+  width: 11%;
+}
+.approval-workbench-table th:nth-child(7) {
+  width: 10%;
+}
+.approval-workbench-table th:nth-child(8) {
+  width: 12%;
+}
+
+.approval-workbench-json {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.approval-workbench-detail {
+  max-width: 100vw;
+}
+
+.approval-workbench-detail-footer {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}

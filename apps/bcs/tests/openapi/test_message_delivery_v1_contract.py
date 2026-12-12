@@ -1,6 +1,8 @@
 import sys
 from pathlib import Path
 
+from jsonschema import Draft202012Validator
+
 
 BCS_ROOT = Path(__file__).resolve().parents[2]
 CONTRACT_ROOT = BCS_ROOT / "api-contracts" / "v1"
@@ -33,6 +35,23 @@ def test_message_delivery_operations_use_the_public_security_and_raw_wire_contra
         }
         assert operation["x-avernet-raw-response"] is True
         assert operation["tags"] == ["Collaboration / Sessions"]
+
+
+def test_delivery_posts_document_payload_too_large() -> None:
+    contract = load_contract(CONTRACT_ROOT)
+    envelope = {
+        "code": 41300,
+        "message": "Request body too large",
+        "data": {"error_code": "payload_too_large"},
+        "request_id": "delivery-request",
+    }
+    for path, method in DELIVERY_PATHS.items():
+        if method == "post":
+            response = contract["paths"][path][method]["responses"]["413"]
+            assert response["x-error-codes"] == ["payload_too_large"]
+            validator = Draft202012Validator(response["content"]["application/json"]["schema"])
+            validator.validate(envelope)
+            validator.validate({**envelope, "traceId": "delivery-trace"})
 
 
 def test_batch_delivery_query_accepts_exactly_one_bounded_selector() -> None:

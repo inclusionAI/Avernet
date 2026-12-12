@@ -530,6 +530,7 @@ pub struct HttpAppState {
     pub manifest: ManifestConfig,
     pub allowed_switch_provider_ids: Arc<Vec<String>>,
     pub provider_stream_gray_list: Arc<ProviderStreamGrayList>,
+    pub chat_a2a_gray_admin: Option<Arc<dyn bcs_service_api::ChatA2aGrayAdminService>>,
     pub provider_bypass_header_names: Arc<Vec<HeaderName>>,
     pub judge_enabled: bool,
     pub channel_http_ingress: Option<Arc<ChannelHttpIngressRegistry>>,
@@ -537,9 +538,6 @@ pub struct HttpAppState {
     pub auth_config: bcs_auth_api::AuthConfig,
     pub outbound_url_guard: OutboundUrlGuard,
     pub admin_invocation_runs: Arc<AdminInvocationStore>,
-    /// Edge-permission connect use case (friend request lifecycle).
-    /// Transitional: Noop until Installment 3 wires the real service.
-    pub connect: Arc<dyn bcs_service_api::application::ConnectService>,
     /// Edge-permission admission use case (`GET /bots/{id}/admission`).
     /// Transitional: Noop until Installment 3 wires the real service.
     pub admission: Arc<dyn bcs_service_api::application::AdmissionService>,
@@ -585,6 +583,7 @@ impl HttpAppState {
             manifest: ManifestConfig::default(),
             allowed_switch_provider_ids: Arc::new(Vec::new()),
             provider_stream_gray_list: Arc::new(ProviderStreamGrayList::default()),
+            chat_a2a_gray_admin: None,
             provider_bypass_header_names: Arc::new(Vec::new()),
             a2a_test_user_admission: None,
             judge_enabled: false,
@@ -593,7 +592,6 @@ impl HttpAppState {
             auth_config: bcs_auth_api::AuthConfig::default(),
             outbound_url_guard: OutboundUrlGuard::strict(),
             admin_invocation_runs: Arc::new(AdminInvocationStore::default()),
-            connect: Arc::new(bcs_test_support::NoopConnectService),
             admission: Arc::new(bcs_test_support::NoopAdmissionService),
         }
     }
@@ -769,6 +767,14 @@ impl HttpAppState {
         self
     }
 
+    pub fn with_chat_a2a_gray_admin(
+        mut self,
+        admin: Option<Arc<dyn bcs_service_api::ChatA2aGrayAdminService>>,
+    ) -> Self {
+        self.chat_a2a_gray_admin = admin;
+        self
+    }
+
     pub fn with_a2a_test_user_admission(mut self, admission: Option<bcs_config_api::a2a_test_user::A2aTestUserConfig>) -> Self {
         self.a2a_test_user_admission = admission.map(Arc::new);
         self
@@ -816,16 +822,6 @@ impl HttpAppState {
 
     pub fn with_admin_invocation_runs(mut self, runs: Arc<AdminInvocationStore>) -> Self {
         self.admin_invocation_runs = runs;
-        self
-    }
-
-    /// Inject the edge-permission `ConnectService` (friend request lifecycle).
-    /// Transitional: defaults to Noop; real impl wired in Installment 3.
-    pub fn with_connect(
-        mut self,
-        connect: Arc<dyn bcs_service_api::application::ConnectService>,
-    ) -> Self {
-        self.connect = connect;
         self
     }
 

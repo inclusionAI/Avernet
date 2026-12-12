@@ -1049,3 +1049,31 @@ def test_count_cloud_bots_in_personal_space_explicit_env(repo, db):
         repo.count_cloud_bots_in_personal_space(owner_id="emp1", personal_space_id=5)
         == 0
     )
+
+
+def test_get_by_id_and_owner_include_tenant_populates_only_unique_match(repo):
+    from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
+
+    with avernet_tenant_scope("tenant-alpha"):
+        repo.insert(_data(bot_id="shared-bot", owner_id="emp1"))
+
+    without_tenant = repo.get_by_id_and_owner(
+        "shared-bot", "emp1", execution_options={"skip_avernet_tenant_guard": True},
+    )
+    assert "avernet_tenant" not in without_tenant
+
+    unique = repo.get_by_id_and_owner(
+        "shared-bot", "emp1",
+        execution_options={"skip_avernet_tenant_guard": True},
+        include_tenant=True,
+    )
+    assert unique["avernet_tenant"] == "tenant-alpha"
+
+    with avernet_tenant_scope("tenant-beta"):
+        repo.insert(_data(bot_id="shared-bot", owner_id="emp1"))
+    ambiguous = repo.get_by_id_and_owner(
+        "shared-bot", "emp1",
+        execution_options={"skip_avernet_tenant_guard": True},
+        include_tenant=True,
+    )
+    assert "avernet_tenant" not in ambiguous

@@ -56,6 +56,25 @@ test('引擎配置支持确认后恢复默认配置', async () => {
   expect(await screen.findByLabelText('引擎 JSON 配置')).toBeInTheDocument();
 });
 
+test('桌面 Bot 的引擎配置不展示恢复默认配置入口', () => {
+  render(
+    <MoreConfigPanel
+      tab="engine"
+      config={{ model: 'custom' }}
+      savedConfig={{ model: 'custom' }}
+      editable
+      restoringDefaults={false}
+      showRestoreDefaults={false}
+      onConfigChange={jest.fn()}
+      onSave={jest.fn().mockResolvedValue(undefined)}
+      onRestoreDefaults={jest.fn().mockResolvedValue(undefined)}
+    />,
+  );
+
+  expect(screen.queryByRole('button', { name: '恢复默认配置' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '保存配置' })).toBeInTheDocument();
+});
+
 test('配置变更后悬停保存按钮弹出 diff 预览，确认保存后调用 onSave 并关闭气泡', async () => {
   const user = userEvent.setup();
   const onSave = jest.fn().mockResolvedValue(undefined);

@@ -728,6 +728,7 @@ def test_mcp_compensation_restores_prior_caller_row(
         lock_key="bot:1",
         lock_holder_user_id="owner",
         lock_epoch=None,
+        allow_owner_transition=True,
     )
 
     compensation = repository.compensate_draft_call_type(

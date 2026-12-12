@@ -45,21 +45,22 @@ describe('BotEngineVersionDialogs', () => {
   });
 
   test('requires an explicit instance choice', () => {
+    // 列表文本为 formatInstanceName 加工名，提交值保持 raw 逻辑 id（spec: raw id 不受展示名影响）。
     const state: BotEngineVersionState = {
       kind: 'select_instance',
       instances: [
-        { id: 'device-a', status: 'healthy', engine: 'openclaw' },
-        { id: 'device-b', status: 'healthy', engine: 'openclaw' },
+        { id: 'DEVICE-e1799351da74463db05399d708c9a618da', status: 'healthy', engine: 'openclaw' },
+        { id: 'DEVICE-e1799351da74463db05399d7ca1be1e4', status: 'healthy', engine: 'openclaw' },
       ],
     };
     render(<BotEngineVersionDialogs {...defaults} state={state} />);
 
     expect(screen.getByText('请选择引擎实例')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /device-a/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /device-b/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /instance-a618da-08c9/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /instance-1be1e4-d7ca/ })).toBeTruthy();
     expect(defaults.onSelectInstance).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: /device-b/ }));
-    expect(defaults.onSelectInstance).toHaveBeenCalledWith('device-b');
+    fireEvent.click(screen.getByRole('button', { name: /instance-1be1e4-d7ca/ }));
+    expect(defaults.onSelectInstance).toHaveBeenCalledWith('DEVICE-e1799351da74463db05399d7ca1be1e4');
   });
   test('keeps the dialog open when no restart request was accepted', async () => {
     const onConfirmUpdate = jest.fn<() => Promise<boolean>>().mockResolvedValue(false);

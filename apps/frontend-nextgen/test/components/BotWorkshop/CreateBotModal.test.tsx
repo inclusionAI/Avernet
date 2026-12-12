@@ -1,6 +1,9 @@
 /** @jest-environment jsdom */
 import { defaultCapabilities, extendCapabilities } from '@/capabilities';
 import CreateBotModal from '@/components/BotWorkshop/CreateBotModal';
+import { AgentCodingSection } from '@/components/BotWorkshop/CreateBotModal/agentCoding/AgentCodingSection';
+import type { AgentCodingDraft } from '@/domain/botWorkshop';
+import React from 'react';
 import { BackendRequestError, backendRequest } from '@/services/backendApi/httpClient';
 import {
   agentCodingTemplateService,
@@ -64,7 +67,10 @@ beforeEach(() => {
 afterEach(() => {
   jest.useRealTimers();
   // 注入过 overlay 引擎清单的用例退出时还原 Open 默认，避免污染同文件后续用例。
-  extendCapabilities({ getBotEngineOptions: defaultCapabilities.getBotEngineOptions });
+  extendCapabilities({
+    getBotEngineOptions: defaultCapabilities.getBotEngineOptions,
+    getHumanIdentity: defaultCapabilities.getHumanIdentity,
+  });
 });
 
 test('创建云端 Bot（Open Core 形态）卡片化展示 OpenClaw + Claude Code，不渲染内部引擎和引擎下拉', () => {
@@ -89,8 +95,10 @@ test('创建云端 Bot（Open Core 形态）卡片化展示 OpenClaw + Claude Co
   expect(screen.queryByRole('button', { name: 'TEClaw' })).not.toBeInTheDocument();
   expect(screen.queryByRole('combobox', { name: '引擎类型' })).not.toBeInTheDocument();
   expect(screen.getByText('Bot 头像')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '上传图片' })).toBeInTheDocument();
-  expect(screen.getAllByRole('button', { name: /选择头像/ })).toHaveLength(8);
+  // figma 稿 node 2074:9156:候选行单行 10 候选 + 行尾换一批槽;上传改为「自定义」Tab 内槽位。
+  expect(screen.queryByRole('button', { name: '上传图片' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /换一批/ })).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: /选择头像/ })).toHaveLength(10);
 });
 
 test('创建 Bot 时上传图片会写入提交参数中的 avatarUrl', async () => {
@@ -118,8 +126,10 @@ test('创建 Bot 时上传图片会写入提交参数中的 avatarUrl', async ()
   const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aWQAAAAASUVORK5CYII='), (char) => char.charCodeAt(0));
   const file = new File([png], 'avatar.png', { type: 'image/png' });
   fireEvent.change(input, { target: { files: [file] } });
+  // 单图语义:上传后切到「自定义」Tab 可见已上传图(新交互无「当前头像」大缩略图)。
+  fireEvent.click(screen.getByRole('tab', { name: '自定义' }));
   await waitFor(() =>
-    expect(screen.getByAltText('当前 Bot 头像')).toHaveAttribute(
+    expect(screen.getByAltText('已上传头像')).toHaveAttribute(
       'src',
       expect.stringMatching(/^data:image\/png;base64,/),
     ),
@@ -191,15 +201,30 @@ test('internal overlay 引擎卡片沿用 open-claw 描述，选中 AgentCoding 
   expect(screen.queryByTestId('agent-coding-section')).not.toBeInTheDocument();
   expect(templateList).not.toHaveBeenCalled();
 
+  expect(screen.getByRole('dialog')).toHaveClass('max-w-[710px]');
+  expect(screen.getByRole('dialog').querySelector('.lucide-cloud')).toBeNull();
+
   const agentCoding = screen.getByRole('button', { name: 'AgentCoding' });
   fireEvent.click(agentCoding);
   expect(screen.getByTestId('agent-coding-section')).toBeInTheDocument();
+  expect(screen.getByRole('dialog')).toHaveClass('max-w-[710px]');
+  expect(screen.getByRole('dialog').querySelector('.lucide-cloud')).not.toBeNull();
   await screen.findByText('架构 Bot');
+  fireEvent.click(screen.getByRole('button', { name: /架构 Bot/ }));
+  expect(screen.getByText('Bot 配置')).toHaveClass('text-xs', 'font-semibold');
   expect(templateList).toHaveBeenCalledTimes(1);
 
   fireEvent.click(agentCoding);
   expect(screen.getByTestId('agent-coding-section')).toBeInTheDocument();
   expect(templateList).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'OpenClaw' }));
+  expect(screen.getByRole('dialog')).toHaveClass('max-w-[710px]');
+  expect(screen.getByRole('dialog').querySelector('.lucide-cloud')).toBeNull();
+  for (const engine of ['Hermes', 'TEClaw', 'AgentCoding', 'OpenClaw']) {
+    fireEvent.click(screen.getByRole('button', { name: engine }));
+    expect(screen.getByRole('dialog')).toHaveClass('max-w-[710px]');
+    expect(screen.getByRole('dialog')).not.toHaveClass('max-w-[680px]');
+  }
 });
 
 test('切换到普通引擎时收起 AgentCoding 面板并清理模板提交状态', async () => {
@@ -548,4 +573,50 @@ test('已受理的模板初始化完成前禁止退出，失败结果可见后�
   fireEvent.click(screen.getByRole('button', { name: '留在当前页面' }));
   expect(onClose).toHaveBeenCalledTimes(1);
   jest.useRealTimers();
+});
+
+
+test.each([false, true])('AgentCoding 切换模板重置模型状态，不回写旧选择（相同 key 不同版本：%s）', (sameKey) => {
+  extendCapabilities({ getHumanIdentity: () => ({
+    status: 'available',
+    value: { userId: '12345', displayName: '测试用户', avatarUrl: '', online: true },
+  }) });
+  const first = {
+    ...makeTemplate(),
+    fields: [{ field_key: 'default_model', field_name: '默认模型', field_type: 'string' }],
+    config: { support_engines: ['claude-code'] },
+  };
+  const second = {
+    ...first,
+    key: sameKey ? first.key : 'second-template',
+    versionId: 'version-2',
+    name: '第二模板',
+    config: { support_engines: ['claude-code', 'codex'] },
+  };
+  const changes: AgentCodingDraft[] = [];
+  function Harness() {
+    const [draft, setDraft] = React.useState<AgentCodingDraft>();
+    return <AgentCodingSection templates={[first, second]} value={draft} onChange={(next) => {
+      // 有界捕获旧值回写循环，避免回归时测试进程无限渲染。
+      if (changes.length > 50) throw new Error('模板模型状态反复回写');
+      if (next) changes.push(next);
+      setDraft(next);
+    }} />;
+  }
+  render(<Harness />);
+  fireEvent.click(screen.getByRole('button', { name: '请选择默认模型' }));
+  fireEvent.click(screen.getByRole('button', { name: 'GLM-5.2' }));
+  expect(changes[changes.length - 1]?.values.default_model).toMatchObject({ model: 'GLM-5.2' });
+  const beforeSwitch = changes.length;
+  fireEvent.click(screen.getByRole('button', { name: /第二模板/ }));
+  expect(screen.getByRole('button', { name: '请选择默认模型' })).toBeInTheDocument();
+  expect(screen.queryByText('GLM-5.2')).not.toBeInTheDocument();
+  expect(changes.slice(beforeSwitch).every((draft) =>
+    !(draft.values.default_model as { model?: string })?.model,
+  )).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '请选择默认模型' }));
+  fireEvent.click(screen.getByRole('button', { name: 'GLM-5.3[1m]' }));
+  expect(changes[changes.length - 1]?.values.default_model).toMatchObject({ model: 'GLM-5.3[1m]' });
+  fireEvent.click(screen.getByRole('button', { name: /架构 Bot/ }));
+  expect(screen.getByRole('button', { name: '请选择默认模型' })).toBeInTheDocument();
 });

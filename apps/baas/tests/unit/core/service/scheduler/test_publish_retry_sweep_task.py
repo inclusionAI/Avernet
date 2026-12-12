@@ -167,3 +167,20 @@ class TestNoDuplicateAttempts:
             await task.run()
         kwargs = task._publish_service.sweep_record_attempt.call_args.kwargs
         assert set(kwargs.keys()) == {"record", "tenant"}
+
+
+class TestNoPublishAgeFilter:
+    async def test_stale_record_on_days_old_publish_still_swept(self):
+        rec = MagicMock()
+        rec.id = 21
+        rec.publish_id = 9
+        rec.tenant = "acme"
+        task = _make_task(stale=[rec])
+        with _patch_env():
+            await task.run()
+        task._publish_service.sweep_record_attempt.assert_awaited_once_with(
+            record=rec, tenant="acme"
+        )
+        list_kwargs = task._record_repo.list_stale_processing_records_across_tenants.call_args.kwargs
+        assert set(list_kwargs) == {"timeout_seconds", "env"}
+        assert list_kwargs["timeout_seconds"] == 1800

@@ -39,3 +39,11 @@ class BotCommonConfigRecord:
     is_delete: int
     gmt_create: datetime | None
     gmt_modified: datetime | None
+
+
+DEFAULT_SKILL_ALLOWLIST_KEY = ("skill_installation", "default_skill_owner_allowlist")
+
+
+def is_default_skill_allowlist_key(business_code: str, param_code: str) -> bool:
+    normalized = business_code.strip().casefold(), param_code.strip().casefold()
+    return normalized == DEFAULT_SKILL_ALLOWLIST_KEY

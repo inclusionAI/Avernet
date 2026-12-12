@@ -1,3 +1,4 @@
+import { getCapabilities } from '@/capabilities';
 import { RoutineRunConversation } from '@/components/ScheduledTasks/RoutineRunConversation';
 import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
@@ -12,6 +13,7 @@ import {
   type RoutineRun,
   type RuntimePage,
 } from '@/services/botScheduledTasks/types';
+import { formatInstanceName } from '@/services/botWorkshop/botContainerService';
 import { getRoutineScheduleLabel } from '@/services/botWorkshop/routineSchedule';
 import { Terminal } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -54,6 +56,7 @@ export function RoutineDetail({
   revision: number;
   actions: (task: ManagedRoutine) => ReactNode;
 }) {
+  const extension = getCapabilities().resolveRoutineExtension?.(context);
   const now = useRoutineClock();
   const hideMissingTarget = Boolean(context.bot_type?.trim()) && context.bot_type !== 'service';
   const [detail, setDetail] = useState<ManagedRoutine>();
@@ -122,11 +125,15 @@ export function RoutineDetail({
               <FieldGroup
                 title="运行目标"
                 fields={[
-                  ['生效环境', detail.runtime_stage ? stageNames[detail.runtime_stage] || detail.runtime_stage : '未报告'],
-                  ['运行实例', detail.device_uuid || '未报告'],
+                  [
+                    '生效环境',
+                    detail.runtime_stage ? stageNames[detail.runtime_stage] || detail.runtime_stage : '未报告',
+                  ],
+                  ['运行实例', detail.device_uuid ? formatInstanceName(detail.device_uuid) : '未报告'],
                   ['Caller', detail.operator_id || '未报告'],
                 ]}
               />
+              {extension?.detailFields && <FieldGroup title="任务配置" fields={extension.detailFields(detail)} />}
               <FieldGroup
                 title="元信息"
                 fields={[
@@ -142,7 +149,7 @@ export function RoutineDetail({
                 <span className="text-xs font-medium text-muted-foreground">执行指令</span>
               </div>
               <p className="m-0 whitespace-pre-wrap break-words px-4 py-3 font-mono text-[13px] leading-6">
-                {detail.command}
+                {extension?.readableCommand?.(detail) ?? detail.command}
               </p>
             </div>
           </section>
@@ -196,13 +203,20 @@ export function RoutineDetail({
                     <span>耗时 {run.duration || '未报告'}</span>
                   </div>
                 </div>
-                {(!hideMissingTarget || run.runtime_stage?.trim() || run.device_uuid?.trim() || run.operator_id?.trim()) && (
+                {(!hideMissingTarget ||
+                  run.runtime_stage?.trim() ||
+                  run.device_uuid?.trim() ||
+                  run.operator_id?.trim()) && (
                   <div className="mb-0 mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                     {(!hideMissingTarget || run.runtime_stage?.trim()) && (
-                      <span>环境：{run.runtime_stage ? stageNames[run.runtime_stage] || run.runtime_stage : '未报告'}</span>
+                      <span>
+                        环境：{run.runtime_stage ? stageNames[run.runtime_stage] || run.runtime_stage : '未报告'}
+                      </span>
                     )}
                     {(!hideMissingTarget || run.device_uuid?.trim()) && (
-                      <span className="break-all font-mono">实例：{run.device_uuid || '未报告'}</span>
+                      <span className="break-all">
+                        实例：{run.device_uuid ? formatInstanceName(run.device_uuid) : '未报告'}
+                      </span>
                     )}
                     {(!hideMissingTarget || run.operator_id?.trim()) && (
                       <span className="break-all font-mono">Caller：{run.operator_id || '未报告'}</span>

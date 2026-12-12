@@ -19,6 +19,7 @@ export function MoreConfigPanel({
   editable,
   engineStatus,
   restoringDefaults,
+  showRestoreDefaults,
   onConfigChange,
   onSave,
   onRestoreDefaults,
@@ -30,6 +31,7 @@ export function MoreConfigPanel({
   editable: boolean;
   engineStatus?: BotEditorEngineStatus;
   restoringDefaults?: boolean;
+  showRestoreDefaults?: boolean;
   onConfigChange: (value: BotEngineConfig) => void;
   onSave: () => Promise<void>;
   onRestoreDefaults: () => Promise<void>;
@@ -41,6 +43,7 @@ export function MoreConfigPanel({
         savedConfig={savedConfig}
         editable={editable}
         restoringDefaults={restoringDefaults}
+        showRestoreDefaults={showRestoreDefaults}
         onConfigChange={onConfigChange}
         onSave={onSave}
         onRestoreDefaults={onRestoreDefaults}

@@ -38,6 +38,12 @@ class PublishRecordExtraConfig:
     # stage reconcile after the real failure is recovered.
     cleanup_reason: str | None = None
 
+    # Operator-authorized acceptance of a failure. Set when a record moves to
+    # SKIPPED; the device row itself is left FAILED.
+    skip_reason: str | None = None
+    skip_operator: str | None = None
+    skip_at: str | None = None
+
 
 @dataclass(slots=True)
 class PublishRecordRecord:

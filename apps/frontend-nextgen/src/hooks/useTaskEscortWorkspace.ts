@@ -1,3 +1,4 @@
+import { useTaskEscortHistory, useTaskEscortLocation } from '@/contexts/TaskEscortNavigationContext';
 import type {
   DomainRunDetail,
   PageId,
@@ -7,7 +8,6 @@ import type {
 } from '@/domain/taskEscortWorkspace';
 import { readTaskEscortRoute, taskEscortSearch } from '@/services/taskEscortWorkspace/navigation';
 import { createTaskEscortWorkspaceService } from '@/services/taskEscortWorkspace/service';
-import { history, useLocation } from '@umijs/max';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 
@@ -26,7 +26,8 @@ export interface TaskEscortWorkspaceState extends TaskEscortWorkspaceController 
 
 /** One live service per identity/space. View and legacy query changes never recreate read state. */
 export function useTaskEscortWorkspace(scopeKey: string, readiness: WorkspaceReadiness = {}): TaskEscortWorkspaceState {
-  const location = useLocation();
+  const history = useTaskEscortHistory();
+  const location = useTaskEscortLocation();
   const route = readTaskEscortRoute(location.search);
   const ready = readiness.ready ?? true;
   const loadWorkspace = readiness.loadWorkspace ?? true;
@@ -63,13 +64,13 @@ export function useTaskEscortWorkspace(scopeKey: string, readiness: WorkspaceRea
       if (target.page !== current.page) clearViewState();
       current = target;
     });
-  }, [clearViewState]);
+  }, [history, clearViewState]);
 
   const writeRoute = useCallback(
     (next: typeof route) => {
       history.push(`${location.pathname}${taskEscortSearch(location.search, next)}${location.hash}`);
     },
-    [location.pathname, location.search, location.hash],
+    [history, location.pathname, location.search, location.hash],
   );
   const navigate = useCallback(
     (page: PageId) => {

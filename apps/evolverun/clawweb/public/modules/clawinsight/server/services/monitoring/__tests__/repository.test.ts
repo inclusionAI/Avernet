@@ -11,6 +11,7 @@ import { resolved, testTarget } from "./identity-fixtures.js";
 import { database } from "./test-database.js";
 import { DIAGNOSIS_V3_VERSION } from "../contracts.js";
 import { runtimeIdentity } from "./runtime-identity-fixture.js";
+import type { RecoveryRequest } from "../../repair/session-recovery/contracts.js";
 const fixture = (name: string) =>
   JSON.parse(
     readFileSync(
@@ -30,6 +31,18 @@ afterEach(async () => { await db?.close(); if (dir) rmSync(dir, { recursive: tru
 const insert = (event = alert) => repo.insertDiagnosis(resolved(parseDiagnosis(event, event.eventId)), now);
 const list = (query = {}, bot = "mock-bot-te") => repo.listDiagnoses(testTarget(bot), parseQuery(query));
 describe("monitoring real SQL persistence (no HTTP listener)", () => {
+  it("projects the diagnosis only when the event belongs to the same recovery Bot and session", async () => {
+    const event = { ...alert, env: "prod", sessionKey: "agent:main:example" };
+    const wire = parseDiagnosis(event, event.eventId);
+    await repo.insertDiagnosis({ wire, target: { botId: event.botId, entityId: event.entityId, env: event.env } }, now);
+    const request: RecoveryRequest = { event_id: event.eventId, delivery_key: "delivery", diagnosis: "", tc_fault_label: null,
+      session_key: event.sessionKey, target: { bot_id: event.botId, entity_id: event.entityId, env: "prod", engine: "TE" } };
+    const projection = await repo.diagnosisForRecovery(request);
+    expect(projection).toMatchObject({ diagnosisId: event.eventId, businessDiagnosis: event.businessDiagnosis, systemDiagnosis: event.systemDiagnosis });
+    expect(projection).not.toHaveProperty("runtimeIdentity");
+    expect(await repo.diagnosisForRecovery({ ...request, session_key: "agent:main:different" })).toBeNull();
+    expect(await repo.diagnosisForRecovery({ ...request, target: { ...request.target, entity_id: "different" } })).toBeNull();
+  });
   it("filters before pagination and derives choices independently of selected filters", async () => {
     for (let i = 0; i < 25; i++) await insert({ ...alert, eventId: `filter-${i}`, diagnosisId: `filter-${i}`, businessProblemCategory: "外部服务异常", businessProblemSubtype: i % 2 ? "请求超时" : "数据获取失败" });
     await insert({ ...alert, eventId: "other", diagnosisId: "other", businessProblemCategory: "任务执行异常", businessProblemSubtype: "执行路径缺失" });
@@ -52,6 +65,18 @@ describe("monitoring real SQL persistence (no HTTP listener)", () => {
     expect((await list()).total).toBe(1);
     const tables = await db.query<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
     expect(tables.map(row => row.name)).toEqual(["insight_monitoring_bot_check", "insight_monitoring_diagnose"]);
+  });
+  it("adds the latest-effect column to existing local tables without inventing historical effects", async () => {
+    await insert();
+    await db.exec("ALTER TABLE insight_monitoring_diagnose DROP COLUMN latest_recovery_effect");
+    await initializeMonitoringSqlite(db);
+    await initializeMonitoringSqlite(db);
+    expect((await db.query("SELECT latest_recovery_effect FROM insight_monitoring_diagnose"))[0].latest_recovery_effect).toBeNull();
+    expect((await list()).total).toBe(1);
+  });
+  it("requires the latest-effect column before accepting results", async () => {
+    await db.exec("ALTER TABLE insight_monitoring_diagnose DROP COLUMN latest_recovery_effect");
+    await expect(insert()).rejects.toMatchObject({ code: "NOT_READY" });
   });
   it("refuses local initialization on a managed database without executing DDL", async () => {
     const exec = vi.fn();
@@ -118,6 +143,13 @@ describe("monitoring real SQL persistence (no HTTP listener)", () => {
     for (const [i, time] of [null, "2026-09-08T15:59:59.999Z", "2026-09-08T16:00:00Z", "2026-09-09T15:59:59.999Z", "2026-09-09T16:00:00Z"].entries()) await insert({ ...alert, eventId: `t-${i}`, diagnosisId: `t-${i}`, occurredAt: time });
     expect((await list()).items.at(-1)?.occurredAt).toBeNull();
     expect((await list({ startDate: "2026-09-09", endDate: "2026-09-09" })).total).toBe(2);
+  });
+  it.each(['sessionId', 'sessionKey', 'traceId'])('searches literal %s across all dates without confusing history with filtered totals', async field => {
+    await insert({ ...alert, [field]: 'lookup_%_sample' }); await insert(pass);
+    expect((await list({ keyword: 'lookup_%_' })).items.map(row => row.diagnosisId)).toEqual([alert.eventId]);
+    expect((await list({ keyword: 'absent' })).total).toBe(0);
+    expect(await repo.hasDiagnosisHistory(testTarget(alert.botId))).toBe(true);
+    expect(await repo.hasDiagnosisHistory({ ...testTarget(alert.botId), entityId: 'other' })).toBe(false);
   });
   it("escapes literal search metacharacters", async () => {
     await insert({ ...alert, sessionKey: "AbC%_\\!中文" }); await insert(pass);

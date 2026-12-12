@@ -68,23 +68,26 @@ pub struct BuiltApiAuth {
     pub public_base_url: Option<String>,
 }
 
-/// What the V1 auth router state should mount for the login family when an
-/// explicit `[api.auth]` chain enabled an OAuth source. The compat path
-/// (`None` selection) keeps the existing `[auth.oauth]`-derived mount.
+/// What the V1 auth router state mounts for the login family when the
+/// explicit `[api.auth]` chain enabled an OAuth source.
 pub struct ExplicitApiAuthFacade {
     pub auth_service: Arc<dyn AuthService>,
     pub public_base_url: String,
 }
 
-/// The server-level selection outcome: absent `[api.auth]` keeps the
-/// compat, Gateway-only protected routes exactly as before (but still on
-/// the secured shared primitives); a present section is fully assembled
-/// and replaces the selection outright (spec §4.3).
-pub enum ApiAuthSelection {
-    /// No `[api.auth]`: legacy selection, changed in no way by this task.
-    Compat,
-    /// Explicit chain assembled from `production_registrations`.
-    Explicit(Box<BuiltApiAuth>),
+/// The single required-auth gate for every V1 server startup boundary.
+///
+/// The RAW config type keeps `auth` optional so offline parsers and
+/// `bcs-admin` can load a DB-only config; every path that starts the server
+/// calls this helper before resolving secrets, building infrastructure,
+/// running migrations or listening, and `select_v1_authentication` calls it
+/// again so a direct Rust call cannot bypass the requirement.
+pub(crate) fn required_api_auth(config: &crate::BcsConfig) -> crate::Result<&ApiAuthConfig> {
+    config.api.auth.as_ref().ok_or_else(|| {
+        crate::BcsError::InvalidConfig(
+            "api.auth is required for V1 server startup".to_string(),
+        )
+    })
 }
 
 /// The registered production inventory (spec §4.2/§5): the code-owned
@@ -552,20 +555,18 @@ async fn assemble_with_legacy_session_key(
     })
 }
 
-/// Select and (when the explicit section is present) fully assemble the V1
-/// authentication sources for a server startup. `Ok(ApiAuthSelection::Compat)`
-/// means the compat path keeps the unchanged Gateway-only selection;
-/// `Ok(Explicit(..))` hands the caller the assembled chain. The identity
+/// Select and fully assemble the V1 authentication sources for a server
+/// startup. The explicit `[api.auth]` section is REQUIRED: an absent section
+/// returns [`crate::BcsError::InvalidConfig`] naming `api.auth`, so a direct
+/// Rust caller cannot fall back to the removed compat selection. The identity
 /// ports come from whichever store the deployment built (memory or DB) —
 /// sessions and identity rows stay where they already live.
 pub async fn select_v1_authentication(
     config: &crate::BcsConfig,
     identities: Option<Arc<dyn AuthSessionIdentityPort>>,
     secret_access: Arc<dyn SecretAccessPort>,
-) -> crate::Result<ApiAuthSelection> {
-    let Some(auth) = config.api.auth.as_ref() else {
-        return Ok(ApiAuthSelection::Compat);
-    };
+) -> crate::Result<BuiltApiAuth> {
+    let auth = required_api_auth(config)?;
     let Some(identities) = identities else {
         return Err(crate::BcsError::InvalidConfig(
             "[api.auth] requires the strict session identity store, which is unavailable in this deployment"
@@ -581,7 +582,7 @@ pub async fn select_v1_authentication(
         let writer_enabled = !oauth.providers.is_empty() && !key.is_empty();
         (reader_enabled || writer_enabled).then_some(key)
     });
-    let built = assemble_with_legacy_session_key(
+    assemble_with_legacy_session_key(
         auth,
         &production_registrations(),
         identities,
@@ -590,8 +591,37 @@ pub async fn select_v1_authentication(
         legacy_session_key,
     )
     .await
-    .map_err(crate::BcsError::InvalidConfig)?;
-    Ok(ApiAuthSelection::Explicit(Box::new(built)))
+    .map_err(crate::BcsError::InvalidConfig)
+}
+
+/// The signing material every test gateway fixture signs and validates with.
+#[cfg(any(test, feature = "test-utils"))]
+pub(crate) const TEST_GATEWAY_PRINCIPAL_SIGNING_KEY: &str =
+    "test-only-gateway-principal-signing-key";
+
+/// The logical secret name the explicit `[api.auth.gateway]` test fixture
+/// references; the test secret helper resolves exactly this entry.
+#[cfg(any(test, feature = "test-utils"))]
+pub(crate) const TEST_GATEWAY_PRINCIPAL_SIGNING_KEY_SECRET: &str =
+    "bcs-api-principal-signing-key";
+
+/// The smallest explicit `[api.auth]` chain a test server composes:
+/// gateway-only, with the shared test signing material above.
+///
+/// Exposed under `test-utils` so in-process integration fixtures
+/// (`tests/helpers/mod.rs`) and the default test state use ONE canonical
+/// fixture instead of diverging literal copies.
+#[cfg(any(test, feature = "test-utils"))]
+pub fn test_gateway_api_auth() -> ApiAuthConfig {
+    toml::from_str(&format!(
+        r#"
+chain = ["gateway"]
+
+[gateway]
+signing_key_secret = "{TEST_GATEWAY_PRINCIPAL_SIGNING_KEY_SECRET}"
+"#
+    ))
+    .expect("test gateway [api.auth] fixture parses")
 }
 
 /// Wrap a final composite in the SAME production Stateful outer gate the

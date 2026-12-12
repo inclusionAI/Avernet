@@ -37,6 +37,7 @@ from agentclaw.community.core.skill_center.services.recovering_bot_runtime_proje
 from agentclaw.community.di.manifest_apply_config import ManifestApplyConfig
 from agentclaw.community.di.modules.config_module import read_user_config
 from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.core.skill_center.default_skill_allowlist import DefaultSkillAllowlistConfig
 
 
 class RuntimeProjectionRecoveryModule(Module):
@@ -54,9 +55,9 @@ class RuntimeProjectionRecoveryModule(Module):
     @provider
     @inject
     def capability_desired_state_repository(
-        self, db: DatabasePlugin,
+        self, db: DatabasePlugin, allowlist: DefaultSkillAllowlistConfig,
     ) -> CapabilityDesiredStateRepository:
-        return CapabilityDesiredStateRepository(db)
+        return CapabilityDesiredStateRepository(db, allowlist)
 
     @provider
     @inject

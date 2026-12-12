@@ -4,6 +4,10 @@ use bcs_service_api::{ActorKind, RegisteredBot, ServiceError, ServiceResult};
 use super::{MemoryBotRepo, BotRepoPort};
 
 impl MemoryBotRepo {
+    pub(super) fn is_local_profile_id(id: &str) -> bool {
+        std::path::Path::new(id).file_name().and_then(|name| name.to_str()) == Some(id)
+    }
+
     pub(super) async fn save_affiliation_marker(&self, record: &bcs_service_api::bot_provider::BotProviderRecord) -> ServiceResult<()> {
         use std::io::Write;
         let target = self.bot_info_path(&record.bot_uuid).with_file_name("provider-identity.json");
@@ -80,7 +84,45 @@ impl MemoryBotRepo {
         Ok(Some(self.with_affiliation(from_bot(bot)).await?))
     }
 
-    async fn disk_agent_bot(&self, id: &str) -> ServiceResult<Option<RegisteredBot>> {
+    pub(super) async fn registered_bot_for_routing(&self, id: &str) -> ServiceResult<Option<RegisteredBot>> {
+        if self.deleted_bot_ids.read().await.contains(id) { return Ok(None); }
+        let env = bcs_config::resolve_env_str();
+        if let Some(bot) = self.bots.read().await.get(id) {
+            return Ok((bot.actor_kind == ActorKind::Bot && bot.env.as_ref().is_none_or(|e| e == &env))
+                .then(|| bot.to_registered_bot()));
+        }
+        self.disk_agent_bot(id).await
+    }
+
+    pub(super) async fn registered_ids_for_routing(&self, ids: &[String]) -> ServiceResult<std::collections::HashSet<String>> {
+        let env = bcs_config::resolve_env_str();
+        let mut registered = std::collections::HashSet::new();
+        let mut cold = Vec::new();
+        {
+            let bots = self.bots.read().await;
+            let deleted = self.deleted_bot_ids.read().await;
+            for id in ids {
+                if deleted.contains(id) { continue; }
+                match bots.get(id) {
+                    Some(bot) if bot.actor_kind == ActorKind::Bot && bot.env.as_ref().is_none_or(|e| e == &env) => {
+                        registered.insert(id.clone());
+                    }
+                    None => cold.push(id),
+                    _ => {}
+                }
+            }
+        }
+        // Only read the explicitly requested cold profiles, never scan the directory.
+        for id in cold {
+            if self.disk_agent_bot(id).await?.is_some() { registered.insert(id.clone()); }
+        }
+        Ok(registered)
+    }
+
+    pub(super) async fn disk_agent_bot(&self, id: &str) -> ServiceResult<Option<RegisteredBot>> {
+        if id.starts_with("human_") || !Self::is_local_profile_id(id) {
+            return Ok(None);
+        }
         let content = match tokio::fs::read_to_string(self.bot_info_path(id)).await {
             Ok(content) => content,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -89,10 +131,12 @@ impl MemoryBotRepo {
         let persisted: super::PersistedCapabilities = serde_json::from_str(&content)
             .map_err(|_| ServiceError::InternalError("invalid persisted Bot metadata".into()))?;
         if persisted.bot_id != id { return Err(ServiceError::InternalError("persisted Bot id mismatch".into())); }
+        let env = bcs_config::resolve_env_str();
+        if persisted.registration_env.as_deref() != Some(env.as_str()) { return Ok(None); }
         let mut capabilities = bcs_service_api::BotCapabilities::from(&persisted);
         capabilities.agent_token = None;
         Ok(Some(RegisteredBot { bot_uuid:id.into(), capabilities,
-            env:Some(bcs_config::resolve_env_str()), created_by:persisted.created_by,
+            env:Some(env), created_by:persisted.created_by,
             actor_kind:ActorKind::Bot, status:bcs_service_api::ActorStatus::Online }))
     }
 }

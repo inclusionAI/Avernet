@@ -1,18 +1,27 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 import { SqliteDatabase } from "../../db.js";
+import type { BotDirectory, DirectoryBot } from "../../services/bot-directory.js";
+import type { RunViewScope } from "../../services/run-view-permissions.js";
 import { BotWorkflowPermissionRepository } from "../bot-workflow-permission-repository.js";
 
 describe("BotWorkflowPermissionRepository", () => {
-  function createRepo() {
+  const databases: Database.Database[] = [];
+  afterEach(() => { databases.splice(0).forEach(db => { if (db.open) db.close(); }); });
+
+  function createRepo(
+    collation: "BINARY" | "NOCASE" | "RTRIM" = "BINARY",
+    directory?: Pick<BotDirectory, "listBots">,
+  ) {
     const raw = new Database(":memory:");
+    databases.push(raw);
     raw.exec(`
       CREATE TABLE bot_workflow_permissions (
         id INTEGER PRIMARY KEY,
-        bot_id TEXT,
-        bot_owner_id TEXT NOT NULL,
-        workflow_id TEXT NOT NULL,
+        bot_id TEXT COLLATE ${collation},
+        bot_owner_id TEXT COLLATE ${collation} NOT NULL,
+        workflow_id TEXT COLLATE ${collation} NOT NULL,
         env TEXT NOT NULL,
         can_view INTEGER NOT NULL,
         can_execute INTEGER NOT NULL,
@@ -22,7 +31,7 @@ describe("BotWorkflowPermissionRepository", () => {
       );
     `);
     const db = new SqliteDatabase(raw);
-    return { repo: new BotWorkflowPermissionRepository(db), db, raw };
+    return { repo: new BotWorkflowPermissionRepository(db, directory), db, raw };
   }
 
   describe("withDatabase", () => {
@@ -126,6 +135,86 @@ describe("BotWorkflowPermissionRepository", () => {
     it("returns 'deny' when no permission records exist", async () => {
       const { repo } = createRepo();
       expect(await repo.resolveViewScope("wf", "160855")).toBe("deny");
+    });
+  });
+
+  describe("run view scope with non-binary database collations", () => {
+    // NOCASE models ASCII case folding; RTRIM models trailing-space equality.
+    // Neither reproduces MySQL/OceanBase utf8mb4_unicode_ci's Unicode rules.
+    const variants = [
+      { collation: "NOCASE", alias: (id: string) => id.toUpperCase() },
+      { collation: "RTRIM", alias: (id: string) => `${id} ` },
+    ] as const;
+    const directoryBot = (botId: string, ownerId: string): DirectoryBot => ({
+      botId, ownerId, displayBotId: botId, status: "active", source: "test",
+    });
+
+    it.each(variants)("does not authorize a collation-equivalent actor ($collation)", async ({ collation, alias }) => {
+      const { repo, raw } = createRepo(collation);
+      await repo.upsert({ bot_id: "*", bot_owner_id: "actor", workflow_id: "wf", can_view: 1, can_execute: 0, can_edit: 0 });
+      expect(raw.prepare("SELECT bot_owner_id FROM bot_workflow_permissions WHERE bot_owner_id = ?")
+        .get(alias("actor"))).toEqual({ bot_owner_id: "actor" });
+
+      expect(await repo.resolveRunViewScope("wf", "actor")).toBe("all");
+      expect(await repo.resolveRunViewScope("wf", alias("actor"))).toBe("deny");
+      expect(await repo.listRunViewScopes(alias("actor"))).toEqual(new Map());
+    });
+
+    it.each(variants)("only inherits the exact directory Bot and owner pair ($collation)", async ({ collation, alias }) => {
+      const directory = { listBots: async (actor: string) => {
+        if (actor === "exact") return [directoryBot("bot", "owner")];
+        if (actor === "bot-mismatch") return [directoryBot(alias("bot"), "owner")];
+        if (actor === "owner-mismatch") return [directoryBot("bot", alias("owner"))];
+        if (actor === "split-pair") return [directoryBot("bot", "other-owner"), directoryBot("other-bot", "owner")];
+        return [];
+      } };
+      const { repo } = createRepo(collation, directory);
+      await repo.upsert({ bot_id: "bot", bot_owner_id: "owner", workflow_id: "wf", can_view: 0, can_execute: 0, can_edit: 1 });
+
+      const scope = { bots: [{ botId: "bot", ownerId: "owner" }] };
+      expect(await repo.resolveRunViewScope("wf", "exact")).toEqual(scope);
+      expect(await repo.listRunViewScopes("exact")).toEqual(new Map([["wf", scope]]));
+      for (const actor of ["bot-mismatch", "owner-mismatch", "split-pair"]) {
+        expect(await repo.resolveRunViewScope("wf", actor)).toBe("deny");
+        expect(await repo.listRunViewScopes(actor)).toEqual(new Map());
+      }
+    });
+
+    it.each(variants)("keeps workflow-filtered discovery exact ($collation)", async ({ collation, alias }) => {
+      const { repo } = createRepo(collation, { listBots: async () => [directoryBot("bot", "owner")] });
+      await repo.upsert({ bot_id: null, bot_owner_id: "actor", workflow_id: "direct", can_view: 1, can_execute: 0, can_edit: 0 });
+      await repo.upsert({ bot_id: "bot", bot_owner_id: "owner", workflow_id: "inherited", can_view: 1, can_execute: 0, can_edit: 0 });
+
+      for (const workflowId of ["direct", "inherited"]) {
+        expect((await repo.listRunViewScopes("actor", workflowId)).has(workflowId)).toBe(true);
+        expect(await repo.listRunViewScopes("actor", alias(workflowId))).toEqual(new Map());
+        expect(await repo.resolveRunViewScope(alias(workflowId), "actor")).toBe("deny");
+      }
+    });
+
+    it("keeps explicit wildcards but never interprets padded owner or Bot IDs as wildcards", async () => {
+      const { repo } = createRepo("RTRIM", { listBots: async () => [directoryBot("bot", "owner")] });
+      const grant = (workflow_id: string, bot_id: string | null, bot_owner_id: string) =>
+        repo.upsert({ workflow_id, bot_id, bot_owner_id, can_view: 1, can_execute: 0, can_edit: 0 });
+      await grant("global", "*", "*");
+      await grant("any-owner", "bot", "*");
+      await grant("legacy-null-bot", null, "*");
+      await grant("blank-bot", " ", "*");
+      await grant("not-a-global-grant", "*", "* ");
+      await grant("not-an-owner-wildcard", "bot", "* ");
+      await grant("not-a-bot-wildcard", "* ", "actor");
+
+      expect(await repo.listRunViewScopes("actor")).toEqual(new Map<string, RunViewScope>([
+        ["global", "all"],
+        ["any-owner", { bots: [{ botId: "bot", ownerId: "*" }] }],
+        ["not-a-bot-wildcard", { bots: [{ botId: "* ", ownerId: "actor" }] }],
+      ]));
+    });
+
+    it("preserves a directory pair containing literal padding when stored verbatim", async () => {
+      const { repo } = createRepo("BINARY", { listBots: async () => [directoryBot("bot ", "owner ")] });
+      await repo.upsert({ bot_id: "bot ", bot_owner_id: "owner ", workflow_id: "wf", can_view: 1, can_execute: 0, can_edit: 0 });
+      expect(await repo.resolveRunViewScope("wf", "actor")).toEqual({ bots: [{ botId: "bot ", ownerId: "owner " }] });
     });
   });
 

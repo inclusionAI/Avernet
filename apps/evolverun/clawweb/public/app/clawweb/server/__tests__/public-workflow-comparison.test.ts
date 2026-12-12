@@ -4,6 +4,7 @@ import express from 'express';
 import type { Server } from 'node:http';
 import { once } from 'node:events';
 import { SqliteDatabase, runMigrations, type IDatabase } from '@avernet/clawweb-shared/server/db';
+import { AdminUserRepository } from '@avernet/clawweb-shared/server/repositories/admin-user-repository';
 import type { ClawWebLifecycle } from '../bootstrap.js';
 const state = vi.hoisted(() => ({ db: null as IDatabase | null }));
 vi.mock('@avernet/clawweb-shared/server/db', async importOriginal => ({
@@ -27,14 +28,7 @@ afterEach(async () => {
   if (state.db) await state.db.close(); state.db = null;
   vi.restoreAllMocks(); vi.unstubAllEnvs();
 });
-it('serves exact deployment comparison and provenance through the actual public bootstrap with workflow authorization', async () => {
-  const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); state.db = db;
-  await runMigrations(db, 'sqlite');
-  raw.exec(`INSERT INTO workflow_deploy_history (workflow_id, pack_id, deploy_number, version, action, is_active, tag_name, spec_json, gmt_create)
-    VALUES ('wf','pack',1,1,'deploy',0,'deploy/wf/#1','{}',1000000000),
-      ('wf','pack',2,1,'deploy',1,'deploy/wf/#2','{}',1000100000);
-    INSERT INTO flow_runs (flow_id, workflow_id, status, started_at, workflow_deploy_number) VALUES
-      ('old','wf','failed',1000000001,1),('new','wf','succeeded',1000100001,2);`);
+async function startPublicWorkflowFixture() {
   vi.stubEnv('PORT', '0');
   let server: Server | undefined;
   const listen = express.application.listen;
@@ -43,7 +37,18 @@ it('serves exact deployment comparison and provenance through the actual public 
   });
   lifecycle = await createClawWebBootstrap().start({ environment: 'dev', profile: 'public', config: { auth: { admins: ['admin'] } }, configSources: [] });
   if (!server!.listening) await once(server!, 'listening');
-  const base = `http://127.0.0.1:${(server!.address() as { port: number }).port}/api/workflows/wf`;
+  return `http://127.0.0.1:${(server!.address() as { port: number }).port}/api/workflows/wf`;
+}
+
+it('serves exact deployment comparison and provenance through the actual public bootstrap with workflow authorization', async () => {
+  const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); state.db = db;
+  await runMigrations(db, 'sqlite');
+  raw.exec(`INSERT INTO workflow_deploy_history (workflow_id, pack_id, deploy_number, version, action, is_active, tag_name, spec_json, gmt_create)
+    VALUES ('wf','pack',1,1,'deploy',0,'deploy/wf/#1','{}',1000000000),
+      ('wf','pack',2,1,'deploy',1,'deploy/wf/#2','{}',1000100000);
+    INSERT INTO flow_runs (flow_id, workflow_id, status, started_at, workflow_deploy_number) VALUES
+      ('old','wf','failed',1000000001,1),('new','wf','succeeded',1000100001,2);`);
+  const base = await startPublicWorkflowFixture();
   const query = '/version-comparison?baseline=1&current=2';
   expect((await fetch(base + query)).status).toBe(401);
   expect((await fetch(base + query, { headers: { 'X-User-Id': 'outsider' } })).status).toBe(403);
@@ -54,4 +59,27 @@ it('serves exact deployment comparison and provenance through the actual public 
   const history = await fetch(base + '/history', { headers: { 'X-User-Id': 'admin' } });
   expect(history.status).toBe(200);
   expect((await history.json()).history[0]).toMatchObject({ deployNumber: 2, source: { kind: 'unknown' } });
+});
+
+it('denies scoped abnormal-run reads on the public host even with a loopback dev identity or claimed admin', async () => {
+  const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); state.db = db;
+  await runMigrations(db, 'sqlite');
+  raw.exec(`INSERT INTO flow_runs (flow_id, workflow_id, status, started_at) VALUES ('private-run','wf','running',1790000000);
+    INSERT INTO node_executions (flow_id, workflow_id, node_id, status, started_at)
+      VALUES ('private-run','wf','private-node','running',1790000000);`);
+  const base = await startPublicWorkflowFixture();
+  const listEnabled = vi.spyOn(AdminUserRepository.prototype, 'listEnabled');
+  const hasRole = vi.spyOn(AdminUserRepository.prototype, 'hasRole');
+  const identities = [
+    new Headers(), new Headers({ cookie: 'staff_id=admin', 'X-User-Id': 'admin' }),
+    new Headers({ 'X-ClawWeb-Dev-Mode': '1' }),
+  ];
+  for (const headers of identities) {
+    const response = await fetch(base + '/abnormal-runs', { headers });
+    expect(response.status).toBe(401);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ error: 'Authentication required' });
+  }
+  expect(listEnabled).not.toHaveBeenCalled();
+  expect(hasRole).not.toHaveBeenCalled();
 });

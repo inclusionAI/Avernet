@@ -91,6 +91,8 @@ class TaskQueueModel(Base):
     task_type = Column(TaskTypeString, nullable=False, comment="handler registry key")
     payload = Column(Text, nullable=False, comment="JSON string; deserialized in to_record()")
 
+    business_ext = Column(Text, nullable=True, comment="JSON business progress; NULL = no checkpoint")
+
     # ── scheduling / claim state ────────────────────────────────────────
     status = Column(
         String(20),
@@ -298,6 +300,7 @@ class TaskQueueModel(Base):
             id=self.id,
             task_type=self.task_type,
             payload=json.loads(self.payload),
+            business_ext=json.loads(self.business_ext) if self.business_ext is not None else None,
             status=TaskStatus(self.status),
             deadline_at=self.deadline_at,
             run_at=self.run_at,

@@ -66,14 +66,228 @@ contracts, nor relax legacy pinned dependency-lock validation.
 
 `POST /runs` accepts optional `workflow_version` and `workflow_deploy_number` fields alongside the existing required `flow_id`, `workflow_id`, and `status`. The route preserves both values in `flow_runs` and its response. Values must be positive safe integers within the signed 32-bit range or null, except that `workflow_version` also accepts `-1` (ClawMind's `DRAFT_VERSION`). This sentinel means this run is not bound to a published release, including Git remote snapshot runs; it does not mean the workflow has never been deployed. Do not replace it with the workflow's latest release number. `workflow_deploy_number` does not accept `-1`. Invalid values return HTTP 400 before insertion. Omitted fields remain null for older clients and unversioned runs. No schema migration is needed; deploy this API compatibility change to accept snapshot runs from current plugins.
 
-These changes are additive and require no schema migration: the two run columns already exist. Deploy the Avernet backend before the matching ClawMind client so version metadata is retained and pack-pinned historical lookups receive pack identity.
+These metadata changes are additive and require no schema migration: the two run
+columns already exist. For metadata alone the backend must understand the fields
+before the client uses them. **This is not permission to deploy the entire server
+first:** this version also removes the former 4505 timeout guards. First pause or
+isolate faulty old writers, then deploy the matching server/schema contract,
+upgrade and validate Mind and legacy TaskGuard, and only then restore writes.
+If isolation is impossible, do not deploy this check-removal server independently.
+Nginx emergency filtering remains off by default; no built-in runtime feature
+flag is introduced. Follow the [release gate](../../../../docs/workflow-timeout-write-policy.md#release-gate-and-rollback).
+
+## Approval card creation inputs and notification targets (v161)
+
+`POST /approval-cards` remains protected by the host's existing internal
+API authentication. The writer reports resolved `notification_ids` and optional
+positionally aligned `notification_names` as CSV strings. They are notification
+**targets**, not delivery receipts. Omission preserves SQL NULL (unknown), for
+both legacy writers and historical rows; never infer approvers, Owner or current
+workflow defaults. Explicit null, names without IDs, invalid field types and an
+explicitly empty card-web target list are rejected. Legacy null handling for
+other optional display fields remains unchanged.
+
+The creation success envelope is `{ "success": true, "data": { "id": <cardId>,
+"snapshot_capability": "approval-input-snapshot-v45" } }`. The capability is
+required by snapshot-aware ClawMind writers to distinguish this endpoint from
+older servers that return only an ID. It is present on HTTP 201 for a committed
+new card and HTTP 200 for successful pending-card reuse, including reuse after
+a concurrent creation. It denotes the supported snapshot and recipient
+persistence protocol, not a claim that legacy NULL snapshots were backfilled.
+Failures and recipient reconciliation conflicts do not advertise success.
+
+A pending `(flow_id, node_id)` card is reused only when both target lists are
+unknown (both stored IDs and names are NULL and the request omits targets), or
+known lists have exactly the same **ID/name pairs and duplicate multiplicity**.
+Reordering whole ID/name pairs together is allowed; renaming, mismatched pairs,
+reordering IDs alone, changed duplicate counts, historical known IDs with NULL
+or misaligned names, and either known/unknown transition return HTTP 409 with
+`NOTIFICATION_RECIPIENTS_RECONCILE_REQUIRED`. Leading zeros are not normalized
+for this retry-persistence check: `00123` and `123` differ. The separate
+permission-ID normalization contract is unchanged. Stored targets, names,
+inputs and collection timestamp are never overwritten on reuse or conflict;
+reconcile explicitly before sending to different pairs. Pending creation is
+serialized in one transaction, and MySQL-compatible writers lock the owning
+`flow_runs` row before the pending lookup, preventing a concurrent duplicate.
+
+Only a genuinely new card reads `flow_runs.params_json` and `input_json` once,
+sanitizes each field and stores them in `approval_cards` with `input_snapshot_at`
+(Unix seconds). These are **run inputs collected when creating the approval
+card** (审批卡创建时采集的运行输入), not a promise of the original startup-time
+values and not a live-run join. Idempotent reuse neither rereads the source nor
+refreshes inputs or timestamp. A missing source can produce NULL; a database
+read/write failure fails creation rather than masquerading as missing history.
+The request cannot supply an arbitrary replacement snapshot. Historical NULL
+rows are not backfilled from newer run records.
+
+The pure sanitizer checks each field's UTF-8 budget both **before parsing** and
+**after sanitized serialization**: at most **16_777_215 bytes**, depth **64** and
+**16_384 visited nodes**. It recursively removes entire `_clawmind_state`
+runtime subtrees and redacts credential values as `[REDACTED]`; it never unwraps
+runtime state. Missing, malformed, non-finite, over-budget or structurally unsafe
+input becomes NULL per field, not truncated JSON. Valid JSON scalars, arrays and
+objects survive. Key-based redaction is not a guarantee against secrets embedded
+in arbitrary free text.
+
+Workbench input visibility and keyword matching remain restricted to the actual
+authenticated card approver or a verified administrator. A notifier-only user
+can read card/personnel/task state but receives NULL inputs; nonempty
+`inputKeyword` must not match hidden inputs. Authorization and sanitized keyword
+matching precede pagination, preventing raw/hidden input matches from leaking
+through results. A query role or target employee ID never grants input or
+approval authority; approval actions still require the authenticated actor's
+real permission. See the [workbench contract](approval-workbench.md) for the
+two tabs, role-specific state and admin scope.
+
+Workbench pagination also caps the total **authorized sanitized input retained per
+page at 32 MiB** (the UTF-8 sum of returned `paramsJson` and `inputJson`, not a
+whole-response size cap). `limit` is a maximum item count, not a promised page
+length: a shorter page may still carry `nextCursor`, which callers must follow.
+An overflowing matching card stays intact for the next page; the cursor remains
+at the last returned card, so JSON is never truncated and no card is dropped.
+Each field still permits **16_777_215 bytes**; two fields in one card fit just
+below **32 MiB**. The production raw scan batch is **2** cards, at most about
+**64 MiB** of raw input before JS string/JSON overhead. These are separate scan
+and retained-page bounds, not a total 16 MiB page limit or permission to retain
+100 maximum-size cards without a byte budget.
+
+The unshipped approval migration uses **v161 only**. Preserve all published
+v153–v160 identities, especially historical callback-compensation v160 with the
+exact description `Add workflow terminal callback compensation metadata and leases`.
+Although callback160 is absent from the current registry, real installations can
+retain that ledger entry. Reusing160 would make the MAX(version) cursor skip the
+new columns. The fix is a new161, not a warning, repurposed history or manual
+ledger deletion/rewrite.
+
+The current canonical old baseline has other migrations through v152 and still
+uses its original assembly; **152 -> 161** is a legal gap without synthetic
+v153–v160 entries. Authoritative GitHub `dev=8a2b43f573` currently registers v153
+workflowAI, v154 botDiagnosis, v157 lineage, v158 distributed-lock and v159
+approval-consumption. Formal dev assembles through `db/migrations-registry.ts`;
+append this feature there without replacing existing assembly or guards.
+**159 -> 161** is legal and does not fabricate160. An installation with historical
+callback160 instead applies **160 -> 161**, preserving the old ledger identity.
+
+Both roots have passed the full shared suite and typecheck. Real SQLite
+regressions cover canonical152 -> 161, clean-dev159 -> 161 and installed legacy
+callback160 -> new161, including reruns. They preserve historical approval rows,
+callback tables/data/indexes and original ledger160, add nullable snapshot/target
+columns and record161 only once. These are separate baseline results, not claims
+of production MySQL/ZDAS migration, host wiring or rollout.
+
+The unshipped v161 DDL is available as relative, handoff-ready scripts:
+[MySQL](../../../shared/scripts/sql/migrate_v161_approval_inputs_mysql.sql) and
+[SQLite](../../../shared/scripts/sql/migrate_v161_approval_inputs_sqlite.sql).
+MySQL uses nullable MEDIUMTEXT for both input fields, BIGINT for the Unix-second
+metadata, and TEXT for both notification fields. SQLite uses TEXT/INTEGER/TEXT.
+The scripts also include a missing `comment TEXT` compatibility column for
+older public installations. Inspect the physical schema and execute **only
+missing-column statements**; skip existing columns and let the application
+migration runner verify/write its ledger, never edit the ledger manually.
+Before rollout verify actual column types and nullability, particularly any
+preexisting input TEXT columns; column presence or a ledger version alone does
+not prove the MEDIUMTEXT contract. No production migration, deployment or
+historical backfill is asserted here. This approval-card migration does not
+change the separate run-version and retry contracts below.
 
 ## Restart recovery retry compatibility
 
-Current ClawMind performs retry bookkeeping in its local journal. It uses the existing `PUT /runs/:flowId/status` with `status: running`, waits for that write, then starts execution. The status write clears the previous `completed_at`, preserving `started_at` and node history. When it reopens a non-running record with a positive epoch, the same atomic update resets that epoch to zero so the preceding explicit-epoch client cannot finish the new attempt. Already-running status updates do not reset the epoch. Schemas without the column use the original status update; other database errors are propagated. It no longer calls `retry-resume` or sends `retry_epoch` on status, completion, or timeout writes.
+Execution generations are part of the terminal-closeout contract. Current ClawMind and
+TaskGuard coordinate manual retries in their local execution state, freeze the original
+attempt's next epoch, and call `PUT /runs/:flowId/retry-resume` with
+`retry_epoch = original epoch + 1` before executing that attempt. The SQL admission
+requires the preceding stored epoch atomically, preserves `started_at` and node history,
+and clears `completed_at` only while advancing the epoch. A lost response can replay the
+same running epoch without rewriting it; skipped/older epochs conflict with HTTP 409.
+A read of the latest shared epoch is **not** permission to authorize a stale retry.
 
-Requests that omit `retry_epoch` retain the original API contract even when the stored value is `NULL`, zero, or positive. Status updates do not narrow the previously supported retry states. Completion uses the existing run identity; `fail-if-running` retains its atomic nonterminal-state check. The legacy `retry-failed` operation still resets child nodes and the run in one transaction, including records written by an epoch-aware plugin.
+A state-bearing retry may include optional serialized-object `state_json`. Its
+checkpoint `retryEpoch` (TaskGuard) or `recoveryEpoch` (Mind) must equal the
+requested next epoch. At least one must be present; if both are present they must
+agree, and any bad alias is rejected rather than falling back; a supplied
+`workflowId` must match the run. The same transaction and single parent-row UPDATE
+advance the epoch and persist canonical state and any existing
+`params_json._clawmind_state`, preserving the embedded string/object form and
+unrelated params. Invalid supplied JSON/identity/epoch is 400; contradictory saved
+canonical/embedded identity, epoch or content is 409; database failures are 500
+with rollback. No partial epoch advancement or unfenced `/state` fallback is
+allowed. A running same-epoch replay is read-only and never rewinds a later
+checkpoint. Omitting `state_json` keeps epoch-only compatibility behavior unchanged;
+state-bearing Mind/TaskGuard clients include their checkpoint for atomic sync. Fanout origin and authoritative groups stay protected; managed-child
+checkpoints still require revision CAS. Full [retry checkpoint semantics](../../../../docs/workflow-timeout-write-policy.md#retry-checkpoint-is-part-of-admission-not-a-later-mirror)
+include saved-state compatibility and replay validation.
 
-Already deployed clients that explicitly send `retry_epoch` retain their matching-epoch completion/status/watchdog checks. `retry-resume` remains available for those clients, advances the preceding epoch once, and preserves original start and node history. Replaying its current running epoch is idempotent; skipped or older epochs return 409. It no longer rejects a fresh retry solely because the current status is succeeded or cancelled.
+The default retry target is failed/blocked/waiting. Both engines' actual `handleRetry`
+contracts also allow an explicit node ID to rerun a succeeded segment. Therefore an
+explicit, locally authorized `retry-resume` may reopen a succeeded run **in a new
+generation**; it is not a generic success-overwrite permission. Cancelled/canceled runs
+cannot resume, including ordinary case/space variants. New business after cancellation
+requires a new run. Ordinary `/status` cannot reopen any terminal row, including epoch
+NULL/0. It is only a matching-epoch nonterminal status mirror.
 
-This compatibility update does not add, drop, or alter any table or column. The existing migration 140 and stored `flow_runs.retry_epoch` values remain intact. Deploy this API compatibility update before upgrading plugins that already own positive-epoch records. A deployment that has never enabled the epoch protocol continues using the original API contract.
+State/phase mirrors also require the original generation: `/state` accepts
+`{ state_json, retry_epoch? }` and `/phase` accepts `{ phase, retry_epoch? }`.
+Omission means zero only. Positive state checkpoints must carry matching explicit
+`retryEpoch`/`recoveryEpoch` aliases. A terminal mirror can only acknowledge the
+same saved value read-only in the matching generation; changed values or wrong
+epochs conflict. State mirrors synchronize any existing embedded checkpoint with
+the trusted canonical fanout merge in one transaction, so progress does not make
+a later retry fail canonical/embedded consistency. Do not reread the latest epoch
+to authorize a stale mirror or downgrade failed retry admission to `/state`.
+
+`retry-failed` is deprecated and read-only: an existing run returns HTTP 409 directing
+the caller to coordinated `retry-resume`, a missing run returns 404, no repository
+returns 503, and a database read failure returns 500. Neither nodes nor run fields are
+reset. There is no epochless retry mutation fallback. `result-json` and `started-at`
+are also deprecated at both routes and direct repositories: valid existing-run
+requests409, missing404, noDB503, read failures500, no UPDATE/observer. Direct
+methods return false after read-only lookup and propagate read errors. Only
+completion owns final result, and retry-resume preserves original started_at.
+Remove any engine retry dependency on resetStartedAt; do not restore the old
+endpoint to reset an execution clock.
+
+Omitted `retry_epoch` means epoch zero, not the latest epoch. Completion, watchdog and
+reconciliation require an exact match; an omitted/zero epoch cannot affect a positive
+attempt. Stored NULL is legacy zero for admission while its raw value remains fenced.
+A genuinely epochless schema supports only epoch-zero closeout/mirrors; it cannot safely
+advance a generation. Only a missing-column error enables closeout's legacy fallback;
+other database failures propagate. The absent-column closeout/status fallback re-probes
+inside a transaction and keeps the schema stable through the write, so a live migration
+cannot remove epoch fencing between its SELECT and UPDATE. Historical `completed`
+rows are protected as terminal even without `completed_at`; this does not add a new
+completion wire status. No columns are added, dropped or altered here.
+The existing migration 140 and stored epochs remain intact.
+
+Keep old writers isolated throughout the server/schema deployment and both engine
+upgrades; restore writes only after validating the coordinated contracts. Old
+status-reopen and retry-failed callers fail closed rather than silently disabling epoch
+protection. See the app's [terminal admission and timeout write policy](../../../../docs/workflow-timeout-write-policy.md)
+for CAS, duplicate identity, phase and release-gate requirements.
+
+## Run completion phase
+
+`PUT /runs/:flowId/completion` maps `current_phase` to
+`FlowRunCompletion.currentPhase`. For an admitted first settlement:
+
+| Wire field | Phase persistence |
+| --- | --- |
+| Omitted (`undefined` before serialization) | Preserve the stored phase. |
+| `null` | Clear the phase to SQL NULL. |
+| String, including `""` or surrounding whitespace | Store verbatim. |
+| Any other JSON type | HTTP 400 before repository admission or a write. |
+
+Direct repository callers use the same undefined/null/string semantics. Phase
+is not inferred from `result_json`, `input_json`, or `state_json`; accepted
+status, phase and completion metadata are persisted in one fenced update.
+Omitted `retry_epoch` means zero only (including stored NULL), never the latest
+positive attempt. A positive attempt requires its captured, matching epoch.
+
+A terminal replay is read-only: an omitted phase makes no new assertion, while
+an explicit string or null must equal the saved phase. A different phase or
+other conflicting settlement intent returns HTTP 409 without UPDATE or another
+terminal observer. This also forbids backfilling a missing phase after closeout;
+a failed row with no completion timestamp is not a supplement path. Identical
+replays preserve the winning timestamp and final counts. This phase contract
+does not change timeout/epoch implementations or deployment requirements; the
+existing [terminal admission and release gate](../../../../docs/workflow-timeout-write-policy.md)
+remain authoritative.

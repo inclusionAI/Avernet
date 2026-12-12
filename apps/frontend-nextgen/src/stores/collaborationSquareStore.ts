@@ -49,7 +49,12 @@ export interface CollaborationSquareState {
   setSelectedBotId: (id: string | null) => void;
   setSelectedGroupId: (id: string | null) => void;
   setBusy: (key: string, busy: boolean) => void;
-  updateBotRelationship: (targetId: string, status: PublicBot['relationshipStatus']) => void;
+  /**
+   * 更新 Bot 关系状态；可选携带本次申请新建的 pending 单号。
+   * applying 时写入/更新 pendingFriendRequestId（未提供则保留既有值，等页面刷新回填兜底）；
+   * 其他状态一律清除，防止旧单号残留让「重新申请」重试链第二次起取消错单（连续重试失效根因之一）。
+   */
+  updateBotRelationship: (targetId: string, status: PublicBot['relationshipStatus'], pendingRequestId?: string) => void;
   removeBot: (id: string) => void;
   removeGroup: (id: string) => void;
   setTasks: (tasks: PublicTask[]) => void;
@@ -115,9 +120,25 @@ export const useCollaborationSquareStore = create<CollaborationSquareState>((set
     set((state) => ({
       busyKeys: busy ? [...new Set([...state.busyKeys, key])] : state.busyKeys.filter((item) => item !== key),
     })),
-  updateBotRelationship: (targetId, relationshipStatus) =>
+  updateBotRelationship: (targetId, relationshipStatus, pendingRequestId) =>
     set((state) => ({
-      bots: state.bots.map((bot) => (getPublicBotTargetId(bot) === targetId ? { ...bot, relationshipStatus } : bot)),
+      bots: state.bots.map((bot) => {
+        if (getPublicBotTargetId(bot) !== targetId) return bot;
+        // 先剥离旧单号再按状态决定写回：applying 且有新单号→写入/更新；applying 无新单号→
+        // 保留旧值（老后端无 request_ids 字段时的兜底，等刷新回填）；非 applying→彻底清除。
+        const { pendingFriendRequestId: _previousRequestId, ...rest } = bot;
+        return relationshipStatus === 'applying'
+          ? {
+              ...rest,
+              relationshipStatus,
+              ...(pendingRequestId !== undefined
+                ? { pendingFriendRequestId: pendingRequestId }
+                : _previousRequestId !== undefined
+                ? { pendingFriendRequestId: _previousRequestId }
+                : {}),
+            }
+          : { ...rest, relationshipStatus };
+      }),
     })),
   removeBot: (id) =>
     set((state) => ({

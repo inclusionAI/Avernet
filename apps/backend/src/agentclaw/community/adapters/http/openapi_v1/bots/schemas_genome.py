@@ -18,6 +18,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 
 from agentclaw.community.core.bot_genome.patch_models import GenomePatch
 from agentclaw.community.core.bot_genome.spec_models import GenomePolicy, GenomeSpec
+from avernet_genome.mutation_scope import FrozenMutationScope
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -110,6 +111,15 @@ class GenomeRevisionPayload(BaseModel):
     )
 
 
+class BaselineInitialized(BaseModel):
+    """The initial `active` baseline: where it points, and whether this call created it."""
+
+    revision: str = Field(description="The revision `active` points at, `sha256:<hex64>`.")
+    created: bool = Field(
+        description="True when this call recorded and named the baseline; False when `active` already existed."
+    )
+
+
 class RevisionRecorded(BaseModel):
     """What recording answers: the revision's identity and, for a patch, its assessment."""
 
@@ -167,6 +177,9 @@ class RunScopePayload(BaseModel):
         max_length=256,
         description="The strategy the run executes, `<id>@<version>`, e.g. `clawevolve/bot-evolution@2.0.0`; recorded "
         "as the candidate's `created_by.actor`.",
+    )
+    mutation_scope: FrozenMutationScope | None = Field(
+        default=None, description="Frozen Run update authorization; null retains the legacy allowed_genes contract."
     )
     allowed_genes: list[str] = Field(
         description='Gene paths the run\'s binding lets it change, e.g. `["persona", "skills/refund-policy"]`; every '
@@ -314,4 +327,19 @@ class PromotionPayload(BaseModel):
     created_at: UtcDatetime = Field(description="When the promotion was asked for, UTC with a `Z` suffix.")
     settled_at: UtcDatetime | None = Field(
         description="When its delivery ended and it took its final status, UTC with a `Z` suffix; null while in flight."
+    )
+
+
+class GenomeDriftPayload(BaseModel):
+    """Observed hashes only; this operation records no revision and moves no ref."""
+
+    active: str = Field(description="Active baseline revision digest used for the comparison.")
+    observed: str = Field(description="Digest of the Bot's currently observed state; differs when drift exists.")
+
+
+class GenomeDriftResult(BaseModel):
+    """Read-only drift observation, without recording content or moving refs."""
+
+    drift: GenomeDriftPayload | None = Field(
+        description="Observed mismatch, or null when no drift or no active baseline exists."
     )

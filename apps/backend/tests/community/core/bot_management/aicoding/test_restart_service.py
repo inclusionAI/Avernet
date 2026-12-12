@@ -741,3 +741,29 @@ async def test_other_engines_arca_restart_never_resolves_backup_transport(lifecy
     device.exec_shell_new.assert_not_called()
     device._exec_shell_new.assert_not_called()
     s.platform.post_bots_api.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mutation", ["bot_stopped", "binding_pending"])
+async def test_guarded_baas_restart_revalidates_active_state_under_lock(lifecycle, mutation):
+    s = lifecycle
+    await s.service.restart_bot_async(bot_id="b", user_id="o", require_active_binding_id=7)
+    task = s.queue.find_by_idempotency_key(TASK_TYPE, task_key("b", "o"))
+    assert task.payload["require_active_binding_id"] == 7
+
+    def mutate_before_submit(**kwargs):
+        if mutation == "bot_stopped":
+            s.repo.bot["status"] = "STOPPED"
+        else:
+            s.binding["status"] = "PENDING"
+        return {"config": {}}
+
+    s.platform._build_create_bot_payload.side_effect = mutate_before_submit
+    with patch.object(AicodingRestartBackupMixin, "_prepare_restart", return_value=lambda: None):
+        result = s.handler.handle(task.payload)
+
+    assert isinstance(result, Fail)
+    assert not s.queue.provider_tasks
+    s.service._device_binding_repo.update_status.assert_not_called()
+    s.platform.post_bots_api.assert_not_called()
+    assert s.repo.bot["status"] == ("STOPPED" if mutation == "bot_stopped" else "ACTIVE")

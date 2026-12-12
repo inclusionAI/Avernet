@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
+
+import pytest
+
 from agentclaw.community.core.repository.implementations.task.task_graph_repository import (
     TaskGraphRepository,
 )
@@ -41,7 +45,7 @@ def _task_spec(task_id: str) -> TaskSpec:
     )
 
 
-def _seed(db, task_id: str) -> None:
+def _seed(db, task_id: str, *, mode: str = "centralized") -> None:
     TaskInfoRepository(db).insert(
         TaskInfoRecord(
             id=0,
@@ -49,7 +53,7 @@ def _seed(db, task_id: str) -> None:
             source_type="bot",
             owner_user_id="U-1",
             owner_bot_id="B-1",
-            execution_config={},
+            execution_config={"orchestration_mode": mode},
             task_spec={
                 "context": {"background": "bg", "extend_props": {}},
                 "goal": {
@@ -98,6 +102,48 @@ def test_acceptance_from_dict_does_not_read_undeployed_done_alias():
     assert result is not None
     assert result.done_items == []
     assert result.gap_items == []
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected_status"),
+    [("relay", Status.RUNNING), ("centralized", Status.PENDING)],
+)
+def test_initialize_graph_persists_effective_status_before_any_report(
+    db, mode, expected_status
+):
+    task_id = f"T-INITIAL-STATUS-{mode}"
+    config = {"orchestration_mode": mode, "main_session_id": "session-initial"}
+    repository = TaskInfoRepository(db)
+    _seed(db, task_id, mode=mode)
+    service = TaskGraphService(graph_repo=TaskGraphRepository(db))
+
+    graph = service.initialize_graph(
+        TaskInfo(
+            task_id=task_id,
+            task_spec=_task_spec(task_id),
+            source_type="bot",
+            owner_bot_id="B-1",
+            execution_config=config,
+        )
+    )
+
+    record = repository.get(task_id)
+    assert record is not None
+    assert record.status == graph.effective_status == expected_status
+    assert graph.tasks[0].status == expected_status
+    assert graph.status == Status.RUNNING
+
+    # A fresh repository must discover Relay work even without a Bot report.
+    recovered = TaskInfoRepository(db).list_running_relay(
+        created_since=datetime.now() - timedelta(days=1)
+    )
+    assert [item.task_id for item in recovered] == (
+        [task_id] if mode == "relay" else []
+    )
+    hydrated = TaskGraphRepository(db).load_graph(task_id)
+    assert hydrated is not None
+    assert hydrated.effective_status == expected_status
+    assert hydrated.tasks[0].run_info.extend_props["session_id"] == "session-initial"
 
 
 def test_initialize_graph_persists_root_main_session(db):

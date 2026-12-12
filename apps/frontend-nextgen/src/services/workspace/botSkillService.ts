@@ -1,4 +1,5 @@
 /** botSkillService — 查询 Bot 的 Skill 列表 + 「任务」入口的意图识别 Skill 探针。 */
+import type { BackendRequestOptions } from '@/services/backendApi/httpClient';
 import { listBotSkillsByBot, type BotSkillDto } from '@/services/backendApi/bots/botSkillController';
 import { resolveBotFriendPlatform } from '@/domain/botFriendPlatform';
 import { matchTaskConfig } from '@/services/backendApi/tasks/taskConfigController';
@@ -64,6 +65,7 @@ export const botSkillService = {
     ownerId?: string,
     page = 1,
     pageSize = 50,
+    options?: Pick<BackendRequestOptions, 'suppressErrorNotification'>,
   ): Promise<DomainResult<BotSkillView[]>> {
     try {
       const res = await listBotSkillsByBot(botId, {
@@ -71,7 +73,7 @@ export const botSkillService = {
         owner_id: ownerId,
         page,
         page_size: pageSize,
-      });
+      }, options);
       const items = res.data?.items ?? [];
       return { ok: true, data: items.map(toView) };
     } catch (err) {
@@ -105,7 +107,10 @@ export const botSkillService = {
       }
 
       if (isOwnedByCurrentUser(ownerId, currentUserId)) {
-        const res = await botSkillService.listSkillsForBotId(realBotId, currentUserId, ownerId, 1, 100);
+        // 后台能力探测只控制任务入口，不投递默认错误通知；主动查询技能仍保留提示。
+        const res = await botSkillService.listSkillsForBotId(realBotId, currentUserId, ownerId, 1, 100, {
+          suppressErrorNotification: true,
+        });
         if (!res.ok) return { ok: false, error: res.error };
         return { ok: true, data: botSkillService.hasTaskIntentSkill(res.data) };
       }

@@ -55,6 +55,7 @@ def lifecycle(publication):
         desired_state_repo=desired, startup_script_purge=purge,
     )
     bot_service._bcn_service = Mock()
+    bot_service._restart_lock_repo = Mock()
     record = BotPublishRecord(
         id=13820, source_bot_pk=publication.pk, source_bot_id="service",
         publish_bot_id="service", owner_id="A", name="Service", permission_owner="owner",

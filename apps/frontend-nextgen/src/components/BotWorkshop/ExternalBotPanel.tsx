@@ -1,6 +1,7 @@
 import { BotGeneralConfigDialog } from '@/components/CollaborationPrivacy/BotGeneralConfigDialog';
 import { BotRegistrationDialog } from '@/components/Workspace/IdentitySelector/BotRegistrationDialog';
 import { BotDisplayAvatar } from '@/components/Workspace/BotDisplayAvatar';
+import { CopyableBotId } from '@/components/Common/CopyableBotId';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { DataTable, type DataTableColumn } from '@/components/ui/DataTable';
@@ -54,7 +55,14 @@ export function ExternalBotPanel({ active }: { active: boolean }) {
         id: 'id',
         header: 'Bot ID',
         width: 'w-[300px]',
-        cell: (bot) => <code className="block truncate text-xs text-muted-foreground">{bot.id}</code>,
+        cell: (bot) => (
+          <span className="flex min-w-0 items-center gap-1">
+            <CopyableBotId
+              text={bot.id}
+              textClassName="min-w-0 truncate font-mono text-xs text-muted-foreground"
+            />
+          </span>
+        ),
       },
       {
         id: 'description',
@@ -157,6 +165,7 @@ export function ExternalBotPanel({ active }: { active: boolean }) {
         <BotGeneralConfigDialog
           bot={externalBotToGeneralConfig(configBot)}
           isExternalBot
+          externalBotAccessRelation={configBot.accessRelation}
           onClose={() => setConfigBot(undefined)}
         />
       ) : null}
