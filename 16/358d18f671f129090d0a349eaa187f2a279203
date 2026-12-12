@@ -1,0 +1,83 @@
+docs/verify/e2e-standard.md
+  s_4810a25222a3fd::t_981644f2df4721 65
+apps/backend/tests/e2e/legacy/test_resources.py
+  s_4810a25222a3fd::t_2f4fc4c9f249bd 177
+  s_4810a25222a3fd::t_a0a1533b4d904c 278
+  s_4810a25222a3fd::t_1af2607b9a1039 184-186,202-204
+  s_4810a25222a3fd::t_68a4244949a26c 187,279
+  s_4810a25222a3fd::t_fb0fe54205ae8a 209
+  s_4810a25222a3fd::t_09e28a0ae8d1c9 112-132,350
+  s_4810a25222a3fd::t_64a74e89231f2d 300-301
+  s_4810a25222a3fd::t_bef2ac185c893f 319-326
+  s_4810a25222a3fd::t_9f121417fd09bc 1-111,133-176,178-183,188-201,205-208,210-277,280-299,302-318,327-349,351-386
+apps/backend/tests/e2e/conftest.py
+  s_4810a25222a3fd::t_ad8ad71eab807d 150,158-166,170-171
+  s_4810a25222a3fd::t_97a2962e848bde 277,281-282,286-303,307-308,310-313
+  s_4810a25222a3fd::t_cd16056b0cdeba 264
+  s_4810a25222a3fd::t_ac611880bc5e34 167-169,200,402
+apps/backend/tests/e2e/legacy/test_legacy_config.py
+  s_4810a25222a3fd::t_ad8ad71eab807d 72-78
+  s_4810a25222a3fd::t_26876ed72ea035 120-139
+  s_4810a25222a3fd::t_cd63a411ba8ad4 1-71,79-119,140-179
+apps/backend/tests/e2e/legacy/test_spaces_mcp.py
+  s_4810a25222a3fd::t_01882869c42611 291-296
+  s_4810a25222a3fd::t_bd7229fb1f6feb 212-217
+  s_4810a25222a3fd::t_09e28a0ae8d1c9 124,263
+  s_4810a25222a3fd::t_cd16056b0cdeba 31
+  s_4810a25222a3fd::t_bb249ffa8f8bb7 231,234-235,249-252,345-346
+  s_4810a25222a3fd::t_2dc772fa9f24a2 259
+  s_4810a25222a3fd::t_de05931aff13b1 265-269
+  s_4810a25222a3fd::t_9a28530b6e6b75 1-30,32-123,125-211,218-230,232-233,236-248,253-258,260-262,264,270-290,297-344,347-358
+tests/e2e/avernet_e2e/selector.py
+  s_4810a25222a3fd::t_7ed75c4b8124ae 149
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_4810a25222a3fd::t_fb0fe54205ae8a 112
+  s_4810a25222a3fd::t_2f4fc4c9f249bd 111
+  s_4810a25222a3fd::t_0596e07d80e4d3 89,113-115,139
+  s_4810a25222a3fd::t_d46b011b1ba28a 71-74,86-88,106-110,136-138
+tests/e2e/test_selector_domains.py
+  s_4810a25222a3fd::t_7ed75c4b8124ae 110-132
+docs/verify/e2e-legacy-api-baseline.json
+  s_4810a25222a3fd::t_a9c7017df6034b 28-31
+tests/e2e/avernet_e2e/domain_registry.py
+  s_4810a25222a3fd::t_cf7587914571a2 204,206,209-210,212,217-238
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "16358d18f671f129090d0a349eaa187f2a279203",
+  "prompts": {},
+  "sessions": {
+    "s_4810a25222a3fd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26554-14c3-78e1-85fa-54d76718f543",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_01882869c42611": 3,
+    "t_0596e07d80e4d3": 2,
+    "t_09e28a0ae8d1c9": 2,
+    "t_1af2607b9a1039": 3,
+    "t_26876ed72ea035": 1,
+    "t_2dc772fa9f24a2": 2,
+    "t_2f4fc4c9f249bd": 3,
+    "t_64a74e89231f2d": 3,
+    "t_68a4244949a26c": 3,
+    "t_7ed75c4b8124ae": 2,
+    "t_97a2962e848bde": 3,
+    "t_981644f2df4721": 3,
+    "t_a0a1533b4d904c": 3,
+    "t_a3fd62f4250496": 3,
+    "t_ad8ad71eab807d": 1,
+    "t_bb249ffa8f8bb7": 2,
+    "t_bd7229fb1f6feb": 3,
+    "t_bef2ac185c893f": 2,
+    "t_cd16056b0cdeba": 1,
+    "t_de05931aff13b1": 3,
+    "t_fb0fe54205ae8a": 3
+  }
+}

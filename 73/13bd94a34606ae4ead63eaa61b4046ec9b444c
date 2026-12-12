@@ -1,0 +1,19 @@
+tests/e2e/test_selector_domains.py
+  s_8c5e83047594d8::t_35c6f759201da4 3,9,68,75-77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7313bd94a34606ae4ead63eaa61b4046ec9b444c",
+  "prompts": {},
+  "sessions": {
+    "s_8c5e83047594d8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a265d6-112b-7d12-89a8-75d72c44579f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
