@@ -343,6 +343,128 @@ describe('Todo Product interaction', () => {
     expect(within(actions).getByRole('button', { name: '退回修改' })).toBeInTheDocument();
   });
 
+  it('人工介入操作挂在当前 stage 内，且不使用产物文件名作为说明', async () => {
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      stages: [
+        {
+          ...productProgress.stages[0],
+          status: 'pending_action',
+          reviewRequired: true,
+          reviewStageInstanceId: 'approval-stage',
+          outputs: [
+            {
+              artifactId: 'artifact-file',
+              kind: 'file',
+              name: '新版本分析报告',
+              summary: 'bbs_clarification_result_node2_deliverable_764.md',
+            },
+          ],
+        },
+      ],
+    });
+    mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+      items: [productInteraction()],
+      canSend: true,
+      timeline: productTimeline,
+      artifacts: [interactionFileArtifact],
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const stageSections = await screen.findAllByRole('region', { name: '需求分析 阶段执行情况' });
+    const activeStageSection = stageSections.find((section) =>
+      within(section).queryByRole('region', { name: '人工介入操作' }),
+    );
+    expect(activeStageSection).toBeDefined();
+    const actions = within(activeStageSection as HTMLElement).getByRole('region', { name: '人工介入操作' });
+    expect(
+      within(actions).getByText('请查看本阶段的执行轨迹与产物后，选择取消、通过或退回修改。'),
+    ).toBeInTheDocument();
+    expect(within(actions).queryByText('bbs_clarification_result_node2_deliverable_764.md')).not.toBeInTheDocument();
+  });
+
+  it('Todo 状态尚未同步但最新 current stage 已运行时隐藏旧介入操作并恢复互动', async () => {
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      rolloutRevision: 2,
+      currentStageCode: 'develop',
+      stages: [
+        {
+          ...productProgress.stages[0],
+          status: 'pending_action',
+          reviewRequired: true,
+          reviewStageInstanceId: 'stale-approval-stage',
+        },
+        {
+          ...productProgress.stages[1],
+          status: 'in_progress',
+          stageRolloutId: 22,
+        },
+      ],
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    expect(within(interactionView).queryByRole('region', { name: '人工介入操作' })).not.toBeInTheDocument();
+    expect(within(interactionView).getByLabelText('继续当前互动')).toBeEnabled();
+    expect(screen.getByRole('region', { name: '发起 Product 待办互动' })).toBeInTheDocument();
+  });
+
+  it('需求确认使用 reviewing 事实展示确认内容并保留自由互动，不展示普通审核操作', async () => {
+    mockedService.loadTodo.mockResolvedValue({
+      ...todo,
+      pendingActionKind: 'requirement_confirmation',
+      stateReason: '需求确认中',
+    });
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      stages: [{ ...productProgress.stages[0], status: 'reviewing' }],
+    });
+    mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+      items: [productInteraction()],
+      canSend: true,
+      timeline: {
+        ...productTimeline,
+        events: [
+          ...productTimeline.events,
+          {
+            eventId: 'timeline-clarification-required',
+            todoId: 'todo-1',
+            eventType: 'clarification_required',
+            occurredAt: '2026-11-27T10:06:00Z',
+            title: '确认定价口径',
+            stageCode: 'analysis',
+            stageName: '需求分析',
+            clarificationRef: 'clarification-1',
+            clarificationQuestion: '竞品价格是否统一按年付折算？',
+            clarificationContext: '需要确认价格比较口径。',
+          },
+        ],
+        sessions: productTimeline.sessions.map((session, index) =>
+          index === productTimeline.sessions.length - 1
+            ? { ...session, eventIds: [...session.eventIds, 'timeline-clarification-required'] }
+            : session,
+        ),
+      },
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    expect(within(interactionView).getByText('需求确认：竞品价格是否统一按年付折算？')).toBeInTheDocument();
+    expect(within(interactionView).queryByRole('region', { name: '人工介入操作' })).not.toBeInTheDocument();
+    expect(within(interactionView).getByLabelText('继续当前互动')).toBeEnabled();
+    expect(screen.getByRole('region', { name: '发起 Product 待办互动' })).toBeInTheDocument();
+  });
+
   it('点击通过确认当前 stage 审核通过并刷新 todo 状态', async () => {
     mockedService.loadTodoProgress.mockResolvedValue({
       ...productProgress,
@@ -402,7 +524,13 @@ describe('Todo Product interaction', () => {
     fireEvent.click(screen.getByRole('tab', { name: '互动' }));
 
     const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
-    const actions = within(interactionView).getByRole('region', { name: '人工介入操作' });
+    const currentStageSection = within(interactionView).getByRole('region', { name: '代码开发 阶段执行情况' });
+    const actions = within(currentStageSection).getByRole('region', { name: '人工介入操作' });
+    expect(
+      within(interactionView)
+        .getAllByRole('region', { name: '需求分析 阶段执行情况' })
+        .every((section) => !within(section).queryByRole('region', { name: '人工介入操作' })),
+    ).toBe(true);
     const approve = within(actions).getByRole('button', { name: '通过' });
     expect(approve).toBeEnabled();
     fireEvent.click(approve);

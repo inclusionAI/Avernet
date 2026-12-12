@@ -232,14 +232,16 @@ ordered stage instances are the product workflow:
   checks; supporting artifacts and the stable request ID are carried by the event
   wrapper. The route never applies a local Todo stage outcome for hidden approval
   stages.
-- Explicit cancel enters `cancelled`; completed and cancelled Todos cannot be
-  resumed. For a Todo bound to a Product Collet, cancel first requests a real
-  runtime shutdown through the Product interactive seam. The request uses the
-  stable id `todo_cancel:{todo_id}:v1`: the legacy runtime receives an explicit
-  stop request, while DSL collaboration receives `{"kind":"stop"}`. Only an
-  already-stopped Collet or a protocol `SHUTDOWN` response permits the local
-  `cancelled` projection; other runtime outcomes or propagation errors leave
-  the Todo active.
+- Explicit cancel enters `cancelled` immediately; completed and cancelled Todos
+  cannot be resumed. The API never exposes an intermediate `cancelling` state. For
+  a Todo bound to a Product Collet, cancel first persists one durable whole-Todo
+  stop row with the stable id `todo_cancel:{todo_id}:v1`, then marks the local
+  Todo `cancelled` and returns. The dedicated
+  `TodoProductCancellationScheduler` later claims that row, asks
+  `ProductProfileService.request_shutdown` for the actual runtime, and retries
+  internally until a stopped Collet or protocol `SHUTDOWN` is confirmed. A
+  runtime failure therefore does not reopen an already-cancelled Todo and is
+  not user-visible state; retries remain private to the durable stop queue.
 
 `not_started` is only the never-dispatched initial state. Once the first stage
 has started, a Bot-to-Bot transition never regresses the Todo to `not_started`.
@@ -307,6 +309,15 @@ Context for a new Todo.
 While a Todo is `pending_acceptance`, posting a normal Human interaction atomically claims A as `pending_acceptance -> in_progress`, then append-only records `user_interaction.posted` in B. Rejection uses the same resume mechanism after its B-first acceptance event and A-side state projection. Status refresh keeps A `in_progress` while B is still `done` and the latest Human-work event has not yet been followed by `task.started`. The scheduler then resumes B from that event and reuses the previous executor session.
 
 Resume retries are idempotent. Once B is `in_progress` or a later `task.started` exists, no additional resume is dispatched; the ContextCollab executor uses the triggering event ID as the BCS session-chat idempotency key. A delivery failure leaves the claimed Todo `in_progress` and fails closed rather than reopening the interactive state during uncertain delivery.
+
+## Description text
+
+Todo creation and Dima import pass `description` through the shared
+`normalize_todo_description` guard before persistence. The guard converts a JSON
+payload, HTML body, Markdown text, or fenced code block into human-readable text,
+removing transport decoration while preserving paragraphs and list structure.
+Read projections apply the same guard to legacy rows; they do not rewrite persisted
+legacy content.
 
 ## Imported source identity
 

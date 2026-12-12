@@ -57,6 +57,18 @@ class TodoProductInteractionRepositoryProtocol(Protocol):
     ) -> TodoProductInteraction: ...
 
     @abstractmethod
+    def get_or_create_todo_stop_request(
+        self,
+        *,
+        todo_id: str,
+        interaction_id: str,
+        actor_id: str,
+        actor_name: str,
+        message: str,
+        product_collet_id: int,
+    ) -> TodoProductInteraction: ...
+
+    @abstractmethod
     def get_interaction(
         self, *, todo_id: str, interaction_id: str
     ) -> TodoProductInteraction: ...
@@ -82,6 +94,14 @@ class TodoProductInteractionRepositoryProtocol(Protocol):
         *,
         now: datetime,
         unclaimed_before: datetime,
+        limit: int,
+    ) -> tuple[TodoProductInteraction, ...]: ...
+
+    @abstractmethod
+    def list_todo_stop_requests(
+        self,
+        *,
+        now: datetime,
         limit: int,
     ) -> tuple[TodoProductInteraction, ...]: ...
 

@@ -172,6 +172,7 @@ from agentclaw.community.di.todo_config import (
     TodoStateSyncConfig,
     TodoProductInteractionRetryConfig,
     TodoGateFailureSchedulerConfig,
+    TodoProductCancellationSchedulerConfig,
 )
 from agentclaw.community.di.space_knowledge_capture_config import (
     SpaceKnowledgeCaptureConfig,
@@ -374,6 +375,7 @@ def build_injector(
     _app_injector.get(TodoStateSyncConfig)
     _app_injector.get(TodoProductInteractionRetryConfig)
     _app_injector.get(TodoGateFailureSchedulerConfig)
+    _app_injector.get(TodoProductCancellationSchedulerConfig)
     _app_injector.get(SpaceKnowledgeCaptureConfig)
     _app_injector.get(CanonicalCenterStoreConfig)
     _app_injector.get(DraftContentStoreConfig)

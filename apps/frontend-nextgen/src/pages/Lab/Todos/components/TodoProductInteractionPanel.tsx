@@ -12,6 +12,10 @@ import { useEffect, useState } from 'react';
 import { ConversationReply } from './product-interaction/ConversationReply';
 import { TodoProductInteractionTimelineView } from './product-interaction/TodoProductInteractionTimeline';
 
+export type ProductInterventionState =
+  | { kind: 'none' | 'loading' | 'unavailable' }
+  | { kind: 'review' | 'requirement_confirmation'; stage: TodoStageProgress };
+
 interface TodoProductInteractionPanelProps {
   todoId: string;
   interactions: TodoProductInteraction[];
@@ -28,7 +32,7 @@ interface TodoProductInteractionPanelProps {
   onReadArtifact: (artifactId: string, disposition: 'inline' | 'attachment') => Promise<Blob>;
   onRetry: () => Promise<void> | void;
   onSubmit: (input: CreateTodoProductInteractionInput) => Promise<boolean> | boolean;
-  reviewStage?: TodoStageProgress;
+  intervention: ProductInterventionState;
   onApproveReview: (stage: TodoStageProgress) => Promise<boolean> | void;
 }
 
@@ -50,7 +54,7 @@ export function TodoProductInteractionPanel({
   onReadArtifact,
   onRetry,
   onSubmit,
-  reviewStage,
+  intervention,
   onApproveReview,
 }: TodoProductInteractionPanelProps) {
   const [replyMessage, setReplyMessage] = useState('');
@@ -60,8 +64,8 @@ export function TodoProductInteractionPanel({
   const [reworkSubmitting, setReworkSubmitting] = useState(false);
   const latestHumanInteraction = interactions.filter((interaction) => interaction.kind === 'human_message').at(-1);
   const sendDisabled = loading || !canSend || !canInteractWithProductTodo(todoStatus);
-  // 人工介入是 todo 的状态，不是 session/stage 的状态：进入 pending_action 即切换为三操作模式。
-  const manualIntervention = todoStatus === 'pending_action';
+  const manualIntervention = intervention.kind === 'review';
+  const reviewStage = manualIntervention ? intervention.stage : undefined;
   const manualBusy = loading || manualAction !== null || reworkSubmitting;
 
   useEffect(() => {
@@ -135,6 +139,78 @@ export function TodoProductInteractionPanel({
         blockingInteractionId={blockingInteractionId}
         canStop={canStop}
         onCancel={onCancel}
+        activeStage={reviewStage}
+        renderActiveStageFooter={
+          manualIntervention ? (
+            <section
+              role="region"
+              aria-label="人工介入操作"
+              className="border-t border-warning/30 bg-warning/5 p-3"
+            >
+              <div className="flex flex-col gap-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="text-sm font-medium text-foreground">当前阶段等待人工介入</div>
+                  <div className="text-xs text-muted-foreground">
+                    请查看本阶段的执行轨迹与产物后，选择取消、通过或退回修改。
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {canStop ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      loading={manualAction === 'cancel'}
+                      disabled={manualBusy}
+                      onClick={() => void submitCancel()}
+                    >
+                      取消
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    loading={manualAction === 'approve'}
+                    disabled={manualBusy || !reviewStage}
+                    onClick={() => void submitApprove()}
+                  >
+                    通过
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={manualBusy}
+                    aria-expanded={reworkOpen}
+                    onClick={() => setReworkOpen((open) => !open)}
+                  >
+                    退回修改
+                  </Button>
+                </div>
+                {reworkOpen ? (
+                  <div className="space-y-2 border-t border-warning/30 pt-3">
+                    <Textarea
+                      value={reworkMessage}
+                      onChange={(event) => setReworkMessage(event.target.value)}
+                      placeholder="请填写返工原因，提交后将作为互动消息发送给待办助手"
+                      rows={3}
+                      disabled={manualBusy}
+                      aria-label="返工原因"
+                      autoFocus
+                    />
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        loading={reworkSubmitting}
+                        disabled={manualBusy || !reworkMessage.trim()}
+                        onClick={() => void submitRework()}
+                      >
+                        提交退回
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </section>
+          ) : undefined
+        }
         renderReply={
           manualIntervention
             ? undefined
@@ -150,82 +226,15 @@ export function TodoProductInteractionPanel({
         }
       />
 
-      {manualIntervention ? (
-        <section
-          role="region"
-          aria-label="人工介入操作"
-          className="rounded-xl border border-warning/40 bg-warning/5 p-4"
-        >
-          <div className="flex flex-col gap-3">
-            <div className="min-w-0 space-y-1">
-              <div className="text-sm font-medium text-foreground">
-                当前待办等待人工介入
-                {reviewStage ? `：${reviewStage.name}` : ''}
-              </div>
-              <div className="text-xs text-muted-foreground">
-                {reviewStage?.outputs.at(0)?.summary || '请查看阶段产物后选择取消、通过或退回修改。'}
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {canStop ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  loading={manualAction === 'cancel'}
-                  disabled={manualBusy}
-                  onClick={() => void submitCancel()}
-                >
-                  取消
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                loading={manualAction === 'approve'}
-                disabled={manualBusy || !reviewStage}
-                onClick={() => void submitApprove()}
-              >
-                通过
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={manualBusy}
-                aria-expanded={reworkOpen}
-                onClick={() => setReworkOpen((open) => !open)}
-              >
-                退回修改
-              </Button>
-            </div>
-            {!reviewStage ? (
-              <p className="m-0 text-xs text-muted-foreground">
-                当前没有可推进的待审核阶段，可通过“退回修改”补充信息后由助手继续处理。
-              </p>
-            ) : null}
-            {reworkOpen ? (
-              <div className="space-y-2 border-t border-warning/30 pt-3">
-                <Textarea
-                  value={reworkMessage}
-                  onChange={(event) => setReworkMessage(event.target.value)}
-                  placeholder="请填写返工原因，提交后将作为互动消息发送给待办助手"
-                  rows={3}
-                  disabled={manualBusy}
-                  aria-label="返工原因"
-                  autoFocus
-                />
-                <div className="flex justify-end">
-                  <Button
-                    type="button"
-                    loading={reworkSubmitting}
-                    disabled={manualBusy || !reworkMessage.trim()}
-                    onClick={() => void submitRework()}
-                  >
-                    提交退回
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        </section>
+      {intervention.kind === 'loading' ? (
+        <p className="m-0 rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          正在确认最新执行状态，暂不展示人工操作。
+        </p>
+      ) : null}
+      {intervention.kind === 'unavailable' ? (
+        <p className="m-0 rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-xs text-warning">
+          当前执行状态暂不可用，请重试。
+        </p>
       ) : null}
 
       {error ? (

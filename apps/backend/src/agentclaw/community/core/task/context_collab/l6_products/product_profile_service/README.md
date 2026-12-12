@@ -22,10 +22,10 @@ original-user delegation and G2 recovery. Ordinary callers retain `manual`;
 this optional library parameter does not add a Product HTTP route.
 
 
-Owner: Backend `context_collab` L6. The [Service API](contracts.py) has seven async
+Owner: Backend `context_collab` L6. The [Service API](contracts.py) has eight async
 methods, implemented by [ProductProfileService](service.py). A separate
 `ProductProfileConfigAdminProtocol` / [ProductProfileConfigAdmin](config_admin.py)
-exposes login-only cross-scope config replacement; it is not an eighth ordinary
+exposes login-only cross-scope config replacement; it is not an additional ordinary
 runtime operation. Canonical
 [ProductProfile](../product_profile.py) contains only `id/name/composition/stages`.
 `composition` records exact L5 Method contracts/policies; public creation takes
@@ -55,6 +55,7 @@ provides:
   - ProductProfileRecord
   - InteractiveResult
   - ReviewApprovalResult
+  - ProductShutdownResult
   - StageRolloutDetails
   - ProductProfileRepository
   - CurrentColletView
@@ -94,7 +95,7 @@ Legacy v1 shapes have explicit names and cannot mutate v2 runtime tables.
 
 ### Caller scope and invocation identity
 
-The seven methods do not accept `context` or `request_id`. HTTP delivery binds the
+The eight methods do not accept `context` or `request_id`. HTTP delivery binds the
 task-local G1 [`actor_context_scope`](../../g1_secure_govern/actor_context.py).
 Login-protected routes use the shared authenticated human dependency; only the
 internal context-collab rollout GET uses a fixed deployment-network system reader
@@ -167,7 +168,7 @@ downgrade a config@3 DSL Profile or change its engine. The retained `Admin` API
 name is for import/DI compatibility, not an administrator permission requirement.
 It validates the entire versioned YAML config and stores the supplied text
 verbatim. The repository selects by primary key without tenant/environment or
-lifecycle restrictions; this exception is not available on the seven ordinary
+lifecycle restrictions; this exception is not available on the eight ordinary
 runtime methods or the existing Profile edit.
 Only `config` changes, not audit, lifecycle, scope or timestamp columns. The
 repository intentionally does not parse the previous config so a broken Profile
@@ -275,6 +276,15 @@ DDL, HTTP body or response-field change is required. See the
   targets and successors and create fresh IDs. Accepted unaffected evidence can
   be reused explicitly, but not its session ID. SHUTDOWN persists a stop fact
   and cancellation intents; it does not manufacture another business status.
+- `request_shutdown(collet_id, shutdown_uuid)` is the library-facing whole-runtime
+  stop operation. It avoids duplicate Product stops for an already-stopped Collet;
+  otherwise it resolves the current rollout (or the configured DSL rollout) and
+  calls the same explicit-stop path as `interactive` under the supplied stable
+  shutdown identity. The command remains `请停止当前待办执行。` for the ordinary
+  runtime and `{"kind":"stop"}` for DSL collaboration. A protocol `SHUTDOWN`
+  result returns `ProductShutdownResult`; other results are rejected by the
+  caller. Todo cancellation queues this method and retries it without exposing
+  an intermediate Product state.
 - `approve_stage_review(stage_rollout_id, review_id)` is the only explicit
   transition out of a review-gated stage. It validates that the frozen Stage
   spec has `review_required: true`, the Stage is currently `REVIEWING`, and the
@@ -450,7 +460,7 @@ mappings before extracting the legacy graph; it does not authorize migration.
 A host schedules [RolloutIntentWorker.run_once](../../l5_methods/rollout_worker.py)
 in the intended tenant/environment. The public app does **not** silently start a
 new background scheduler. The same engine's `report(ProgressEvent, ReportContext)`
-is the independent ingress; it is not a sixth ProductProfileService method.
+is the independent ingress; it is not a direct additional ProductProfileService method.
 The separate [RolloutProgressServiceProtocol](../../l5_methods/rollout_progress_protocol.py)
 is DI-bound to that engine. Its [HTTP ingress](../../../../../adapters/http/task/context_collab/events.py)
 is only `POST /api/v1/collaboration/task/context_collab/events`. It is trusted

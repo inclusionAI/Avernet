@@ -109,6 +109,15 @@ from agentclaw.community.core.task.todos.execution_protocol import (
 from agentclaw.community.core.task.todos.gate_failure_scheduler import (
     TodoGateFailureScheduler,
 )
+from agentclaw.community.core.task.todos.product_cancellation_protocol import (
+    TodoProductCancellationServiceProtocol,
+)
+from agentclaw.community.core.task.todos.product_cancellation_scheduler import (
+    TodoProductCancellationScheduler,
+)
+from agentclaw.community.core.task.todos.product_cancellation_service import (
+    TodoProductCancellationService,
+)
 from agentclaw.community.core.task.todos.notification_publisher_protocol import (
     TodoNotificationPublisherProtocol,
 )
@@ -215,9 +224,13 @@ from agentclaw.community.di.modules.config_module import _as_bool, _as_int, _blo
 from agentclaw.community.di.modules.task.gate_failure_config import (
     parse_todo_gate_failure_config,
 )
+from agentclaw.community.di.modules.task.product_cancellation_config import (
+    parse_todo_product_cancellation_config,
+)
 from agentclaw.community.di.todo_config import (
     TodoAutoImportSchedulerConfig,
     TodoDimaSourceConfig,
+    TodoProductCancellationSchedulerConfig,
     TodoProductInteractionRetryConfig,
     TodoGateFailureSchedulerConfig,
     TodoProgressProjectionConfig,
@@ -237,6 +250,7 @@ _TODO_KEYS = frozenset(
         "state_sync",
         "product_interaction_retry",
         "gate_failure_retry",
+        "product_cancellation",
         "dima_source",
     }
 )
@@ -313,6 +327,11 @@ class TaskTodoBindings(Module):
             scope=singleton,
         )
         binder.bind(TodoStageServiceProtocol, to=TodoStageService, scope=singleton)
+        binder.bind(
+            TodoProductCancellationServiceProtocol,
+            to=TodoProductCancellationService,
+            scope=singleton,
+        )
         binder.bind(
             TodoTemplateCapabilityServiceProtocol,
             to=TodoTemplateCapabilityService,
@@ -715,6 +734,21 @@ class TaskTodoBindings(Module):
                 "todo.state_sync.lock_ttl must be greater than interval_jitter"
             )
         return config
+
+    @singleton
+    @provider
+    def todo_product_cancellation_config(self) -> TodoProductCancellationSchedulerConfig:
+        return parse_todo_product_cancellation_config(_block("todo"))
+
+    @singleton
+    @provider
+    def todo_product_cancellation_scheduler(
+        self,
+        cancellations: TodoProductCancellationServiceProtocol,
+        cache: CachePlugin,
+        config: TodoProductCancellationSchedulerConfig,
+    ) -> TodoProductCancellationScheduler:
+        return TodoProductCancellationScheduler(cancellations, cache, config)
 
     @singleton
     @provider

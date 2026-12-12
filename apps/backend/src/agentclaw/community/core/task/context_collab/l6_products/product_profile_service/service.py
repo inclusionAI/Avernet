@@ -1,4 +1,4 @@
-"""Authorized six-method product orchestration. All blocking SQL is offloaded."""
+"""Authorized product orchestration. All blocking SQL is offloaded."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import asyncio
 from dataclasses import asdict
 from copy import deepcopy
+import json
 from uuid import uuid4
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
@@ -63,6 +64,7 @@ from agentclaw.community.core.task.context_collab.l6_products.profile_record imp
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
     InteractiveResult,
+    ProductShutdownResult,
     ReviewApprovalResult,
     StageRolloutDetails,
     RolloutList,
@@ -851,6 +853,49 @@ class ProductProfileService(ProductProfileServiceProtocol):
         return InteractiveResult(A(committed["type"]), committed["message"])
 
     @runtime_logged
+    async def request_shutdown(
+        self,
+        collet_id: int,
+        shutdown_uuid: str,
+    ) -> ProductShutdownResult:
+        positive_id(collet_id)
+        text(shutdown_uuid, maximum=128)
+        rollouts = await self.query_collet_rollout(collet_id, False)
+        if bool(getattr(rollouts, "stopped", False)):
+            return ProductShutdownResult(True, None, "Product runtime already stopped")
+
+        current_rollout_id = getattr(rollouts, "current_rollout_id", None)
+        command = "请停止当前待办执行。"
+        if type(current_rollout_id) is not int:
+            current_rollout_id = self._first_shutdown_rollout_id(rollouts)
+            command = json.dumps({"kind": "stop"}, separators=(",", ":"))
+        if type(current_rollout_id) is not int:
+            raise Invalid("Product runtime rollout for shutdown was not found")
+
+        result = await self.interactive(
+            current_rollout_id,
+            shutdown_uuid,
+            command,
+        )
+        if result.type is not A.SHUTDOWN:
+            raise Invalid("explicit Product shutdown request was not accepted")
+        return ProductShutdownResult(True, current_rollout_id, result.message)
+
+    @staticmethod
+    def _first_shutdown_rollout_id(rollouts: object) -> int | None:
+        for item in rollouts:
+            rollout_id = getattr(item, "rollout_id", None)
+            if type(rollout_id) is int:
+                return rollout_id
+            to_dict = getattr(item, "to_dict", None)
+            if callable(to_dict):
+                value = to_dict()
+                if isinstance(value, dict):
+                    rollout_id = value.get("id")
+                    if type(rollout_id) is int:
+                        return int(rollout_id)
+        return None
+
     async def query_stage_rollout_details(
         self, stage_rollout_id: int, *, limit: int = 50
     ) -> StageRolloutDetails | CollaborationStageDetails:

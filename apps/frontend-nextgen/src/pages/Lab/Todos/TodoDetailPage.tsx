@@ -12,7 +12,11 @@ import { TodoDetailHeader } from './components/TodoDetailHeader';
 import { TodoDetailTab } from './components/TodoDetailPrimitives';
 import { TodoDetailSidebar } from './components/TodoDetailSidebar';
 import { TodoInteractionPanel } from './components/TodoInteractionPanel';
-import { TodoProductInteractionComposer, TodoProductInteractionPanel } from './components/TodoProductInteractionPanel';
+import {
+  TodoProductInteractionComposer,
+  TodoProductInteractionPanel,
+  type ProductInterventionState,
+} from './components/TodoProductInteractionPanel';
 import { TodoProgressPanel } from './components/TodoProgressPanel';
 import { useTodoDetailParticipants } from './components/useTodoDetailParticipants';
 import { readTodoListRouteState, todoListRouteSearch } from './todoListQuery';
@@ -51,28 +55,27 @@ export default function TodoDetailPage() {
     return ownerName ? { ...selectedTodo, ownerName } : selectedTodo;
   }, [detail.selectedTodo, owners]);
 
-  // 人工介入由 todo.status 判定；审核动作必须落在当前 stage，而不是任意历史 pending_action stage。
-  const currentReviewStage = useMemo(() => {
-    const stages = detail.progress?.stages ?? [];
-    const currentStageCode = detail.progress?.currentStageCode;
-    const currentStage = currentStageCode
-      ? stages.find((stage) => stage.code === currentStageCode)
-      : undefined;
-    if (
-      currentStage &&
-      (currentStage.reviewRequired ||
-        currentStage.reviewStageInstanceId ||
-        currentStage.status === 'pending_action' ||
-        currentStage.status === 'reviewing')
-    ) {
-      return currentStage;
+  // Todo 状态是异步投影；人工介入操作还必须与最新 Rollout 的 current stage 事实一致。
+  const productIntervention = useMemo<ProductInterventionState>(() => {
+    if (!todo || todo.status !== 'pending_action') return { kind: 'none' };
+    if (detail.progressLoading) return { kind: 'loading' };
+    if (detail.progressError || !detail.progress || detail.progress.runtimeUnavailable) {
+      return { kind: 'unavailable' };
     }
-    return (
-      stages.find((stage) => stage.reviewStageInstanceId) ??
-      stages.find((stage) => stage.status === 'reviewing') ??
-      stages.find((stage) => stage.status === 'pending_action')
-    );
-  }, [detail.progress]);
+
+    const currentStageCode = detail.progress.currentStageCode;
+    const currentStage = currentStageCode
+      ? detail.progress.stages.find((stage) => stage.code === currentStageCode)
+      : undefined;
+    if (!currentStage || !['pending_action', 'reviewing'].includes(currentStage.status)) {
+      // 例如退回修改后，新 Rollout 已进入 CREATE/RUNNING，而 Todo 尚未异步恢复为 in_progress。
+      return { kind: 'none' };
+    }
+    if (todo.pendingActionKind === 'requirement_confirmation') {
+      return { kind: 'requirement_confirmation', stage: currentStage };
+    }
+    return { kind: 'review', stage: currentStage };
+  }, [detail.progress, detail.progressError, detail.progressLoading, todo]);
 
   const canCancel = Boolean(todo?.canCancel);
 
@@ -232,7 +235,7 @@ export default function TodoDetailPage() {
                       onReadArtifact={detail.readArtifactContent}
                       onRetry={() => void detail.refreshProductInteractions()}
                       onSubmit={detail.productInteract}
-                      reviewStage={currentReviewStage}
+                      intervention={productIntervention}
                       onApproveReview={detail.approveStageReview}
                     />
                   ) : null}
@@ -276,7 +279,9 @@ export default function TodoDetailPage() {
                 </div>
               </Card>
 
-              {view === 'interactions' && detail.isProductInteractionRuntime && todo.status !== 'pending_action' ? (
+              {view === 'interactions' &&
+              detail.isProductInteractionRuntime &&
+              productIntervention.kind !== 'review' ? (
                 <TodoProductInteractionComposer
                   todoId={todoId || ''}
                   canSend={detail.productInteractionPage?.canSend ?? false}

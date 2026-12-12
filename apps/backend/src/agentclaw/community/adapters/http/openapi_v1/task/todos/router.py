@@ -822,7 +822,10 @@ async def cancel_todo(
     """Cancel a Todo explicitly as its owner or a Space admin."""
     actor_id = call_user(user_id=user_id, principal=principal)
     result = await service.cancel_runtime(
-        todo_id=todo_id, actor_id=actor_id, reason=body.reason
+        todo_id=todo_id,
+        actor_id=actor_id,
+        actor_name=caller_user_display_name(principal),
+        reason=body.reason,
     )
     return envelope(TodoResponse.from_record(result), request)
 

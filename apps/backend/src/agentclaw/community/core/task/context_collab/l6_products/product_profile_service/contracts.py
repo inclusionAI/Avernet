@@ -50,6 +50,15 @@ class ReviewApprovalResult:
 
 
 @dataclass(frozen=True)
+class ProductShutdownResult:
+    """The bounded result of one explicit whole-runtime stop request."""
+
+    stopped: bool
+    collet_rollout_id: int | None
+    message: str = ""
+
+
+@dataclass(frozen=True)
 class StageRolloutDetails:
     stage_rollout_id: int
     session_id: str
@@ -165,6 +174,12 @@ class ProductProfileServiceProtocol(Protocol):
         interactive_uuid: str,
         interactive_context: str,
     ) -> InteractiveResult: ...
+    @abstractmethod
+    async def request_shutdown(
+        self,
+        collet_id: int,
+        shutdown_uuid: str,
+    ) -> ProductShutdownResult: ...
     @abstractmethod
     async def query_stage_rollout_details(
         self, stage_rollout_id: int, *, limit: int = 50

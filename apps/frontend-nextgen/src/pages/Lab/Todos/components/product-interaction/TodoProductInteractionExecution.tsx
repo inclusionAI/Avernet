@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui';
 import type { TodoArtifact, TodoProductInteraction, TodoProductInteractionTimelineEvent } from '@/domain/todos/models';
 import { Bot, ChevronDown, ChevronRight } from 'lucide-react';
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { TodoArtifactItem } from '../TodoArtifactList';
 import { formatInteractionTime, TODO_ASSISTANT_NAME } from './interactionConversation';
 import type { TodoProductInteractionSessionView } from './productInteractionSessions';
@@ -320,6 +320,7 @@ export function StageExecutionSection({
   onDownloadFile,
   previewArtifactId,
   busyAction,
+  footer,
 }: {
   stage: TodoStageExecutionBlock;
   expanded: boolean;
@@ -329,6 +330,7 @@ export function StageExecutionSection({
   onDownloadFile: (artifact: Extract<TodoArtifact, { kind: 'file' }>) => void;
   previewArtifactId: string | null;
   busyAction: string | null;
+  footer?: ReactNode;
 }) {
   return (
     <section
@@ -353,22 +355,27 @@ export function StageExecutionSection({
         <span className="ml-auto text-xs text-muted-foreground">{stage.events.length} 条</span>
       </Button>
       {expanded ? (
-        <ol className="m-0 list-none space-y-3 border-t border-border px-3 py-3">
-          {stage.events.map((event) => {
-            const artifact = event.artifactId ? artifactById.get(event.artifactId) : undefined;
-            if (artifact?.kind === 'file') {
-              return fileArtifactTimelineEntry({
-                artifact,
-                event,
-                previewArtifactId,
-                busyAction,
-                onPreview: onPreviewFile,
-                onDownload: onDownloadFile,
-              });
-            }
-            return eventTimelineEntry(event, artifactById, onPreviewFile);
-          })}
-        </ol>
+        <>
+          {stage.events.length ? (
+            <ol className="m-0 list-none space-y-3 border-t border-border px-3 py-3">
+              {stage.events.map((event) => {
+                const artifact = event.artifactId ? artifactById.get(event.artifactId) : undefined;
+                if (artifact?.kind === 'file') {
+                  return fileArtifactTimelineEntry({
+                    artifact,
+                    event,
+                    previewArtifactId,
+                    busyAction,
+                    onPreview: onPreviewFile,
+                    onDownload: onDownloadFile,
+                  });
+                }
+                return eventTimelineEntry(event, artifactById, onPreviewFile);
+              })}
+            </ol>
+          ) : null}
+          {footer}
+        </>
       ) : null}
     </section>
   );

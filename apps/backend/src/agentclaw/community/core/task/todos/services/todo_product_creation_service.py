@@ -76,6 +76,7 @@ from agentclaw.community.core.task.todos.stage_models import (
 from agentclaw.community.core.task.todos.template_creation_protocol import (
     TodoTemplateCreationServiceProtocol,
 )
+from agentclaw.community.core.task.todos.todo_content import normalize_todo_description
 
 _MAX_BOT_TEAM_ID_LENGTH = 64
 _MAX_BOT_TEAM_REVISION_ID_LENGTH = 64
@@ -114,8 +115,10 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         env: str | None = None,
     ) -> TodoRecord:
         normalized_title = self._required_text(title, "title", MAX_TITLE_LENGTH)
+        if not isinstance(description, str):
+            raise ValidationError("description must be a string")
         normalized_description = self._text_allow_empty(
-            description,
+            normalize_todo_description(description),
             "description",
             MAX_DESCRIPTION_LENGTH,
         )
