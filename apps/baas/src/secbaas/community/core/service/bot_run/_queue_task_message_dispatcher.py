@@ -29,6 +29,7 @@ from secbaas.community.api.bot_runtime import (
 )
 from secbaas.community.api.sse import StreamChunk
 from secbaas.community.core.repository.bot_run import BotRunRepository
+from secbaas.community.core.repository.bot_run_queue import normalize_lifecycle_stage
 from secbaas.community.core.service.config import SystemConfigKey
 from secbaas.community.logger import get_logger
 from secbaas.community.tracer import get_tracer_plugin
@@ -129,10 +130,7 @@ class QueueTaskMessageDispatcher:
         但保留在签名中以兼容 MessageDispatcher 协议。
         """
         self._check_backpressure(bot_id)
-        meta: dict[str, Any] = {
-            "request_type": "chat",
-            "bot_options": {"lifecycle_stage": "all"},
-        }
+        meta: dict[str, Any] = {"request_type": "chat"}
         if isinstance(callback, str):
             meta["callback_function"] = callback
         if timeout is not None:
@@ -143,6 +141,7 @@ class QueueTaskMessageDispatcher:
             meta["session_pending"] = True
         self._stamp_queue_engine_type(meta, binding_info)
         self._stamp_caller_sandbox(meta, binding_info)
+        self._stamp_lifecycle_stage(meta, binding_info)
         self._enqueue_work(run_id, bot_id, session_id, meta=meta)
         logger.info(
             "[queue_dispatcher.dispatch_send] run_id=%s bot_id=%s session_id=%s",
@@ -180,6 +179,7 @@ class QueueTaskMessageDispatcher:
             meta["session_pending"] = True
         self._stamp_queue_engine_type(meta, binding_info)
         self._stamp_caller_sandbox(meta, binding_info)
+        self._stamp_lifecycle_stage(meta, binding_info)
         self._enqueue_work(run_id, bot_id, session_id, meta=meta)
         logger.info(
             "[queue_dispatcher.dispatch_inject] run_id=%s bot_id=%s session_id=%s",
@@ -225,6 +225,7 @@ class QueueTaskMessageDispatcher:
             meta["session_pending"] = True
         self._stamp_queue_engine_type(meta, binding_info)
         self._stamp_caller_sandbox(meta, binding_info)
+        self._stamp_lifecycle_stage(meta, binding_info)
         self._enqueue_work(run_id, bot_id, session_id, meta=meta)
 
         logger.info(
@@ -428,6 +429,18 @@ class QueueTaskMessageDispatcher:
         """把本次消息的 engine identity 写入 queue meta，供 Worker 解析 QPM。"""
         if binding_info is not None and binding_info.engine_type:
             meta["engine_type"] = binding_info.engine_type
+
+    @staticmethod
+    def _stamp_lifecycle_stage(
+        meta: dict[str, Any], binding_info: BotBindingInfo | None
+    ) -> None:
+        """把并发记账桶写入 queue meta，供队列层按 (bot, stage) 计数/认领。
+
+        只隔离 draft/verify；online/eval/all/未知统一落 online，保持既有
+        eval 与 BCN 路由语义不变。
+        """
+        stage = binding_info.lifecycle_stage if binding_info is not None else None
+        meta["bot_options"] = {"lifecycle_stage": normalize_lifecycle_stage(stage)}
 
     @staticmethod
     def _stamp_caller_sandbox(

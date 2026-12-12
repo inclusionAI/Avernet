@@ -23,6 +23,8 @@ class BotBindingInfo:
         bot_type: Bot 类型（personal/service）
         baas_session_id: BaaS 会话持久化 ID（由 BaasBotService.create_session 设置，
                          用于后续 send_message 中标记会话完成/失败状态）
+        lifecycle_stage: 本次 binding 解析使用的生命周期阶段；队列并发记账只区分
+                         draft/verify，其余（online/eval/all/未知）归一为 online。
     """
 
     bot_id: str
@@ -35,6 +37,7 @@ class BotBindingInfo:
     bot_type: str = "personal"
     baas_session_id: str | None = None
     engine_type: str = "openclaw"
+    lifecycle_stage: str = "online"
 
 
 @dataclass(slots=True)

@@ -2,7 +2,13 @@
 
 from ._orm_repository import OrmBotRunQueueRepository
 from ._protocol import BotRunQueueRepository
-from ._record import ActiveBot, BotRunQueueRecord, QueueStatus
+from ._record import (
+    ActiveBot,
+    BotRunQueueRecord,
+    QueueStatus,
+    extract_queue_lifecycle_stage,
+    normalize_lifecycle_stage,
+)
 
 __all__ = [
     "ActiveBot",
@@ -10,4 +16,6 @@ __all__ = [
     "BotRunQueueRepository",
     "OrmBotRunQueueRepository",
     "QueueStatus",
+    "extract_queue_lifecycle_stage",
+    "normalize_lifecycle_stage",
 ]

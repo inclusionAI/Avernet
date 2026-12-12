@@ -31,6 +31,9 @@ class BotRunQueueModel(Base):
     bot_id = Column(String(128), nullable=False)
     session_id = Column(String(128), nullable=True)
     status = Column(String(32), nullable=False)
+    lifecycle_stage = Column(
+        String(16), nullable=False, server_default="online", default="online"
+    )
     assigned_worker = Column(String(64), nullable=True)
     last_heartbeat = Column(DateTime, nullable=True)
     meta = Column(Text, nullable=True)
@@ -40,6 +43,15 @@ class BotRunQueueModel(Base):
         UniqueConstraint("run_id", name="uk_bot_run_queue_run_id"),
         # 发现/认领：WHERE status='PENDING' ... bot_id ... ORDER BY gmt_create
         Index("idx_q_status_env_bot_created", "status", "env", "bot_id", "gmt_create"),
+        # 阶段隔离：发现/认领/计数按 (bot_id, lifecycle_stage) 记账
+        Index(
+            "idx_q_status_env_bot_stage_created",
+            "status",
+            "env",
+            "bot_id",
+            "lifecycle_stage",
+            "gmt_create",
+        ),
         # 恢复：WHERE status='RUNNING' AND last_heartbeat < ?
         Index("idx_q_status_heartbeat", "status", "last_heartbeat"),
     )
@@ -53,6 +65,7 @@ class BotRunQueueModel(Base):
             bot_id=self.bot_id,
             session_id=self.session_id,
             status=self.status,
+            lifecycle_stage=self.lifecycle_stage,
             assigned_worker=self.assigned_worker,
             last_heartbeat=self.last_heartbeat,
             meta=_parse_meta_json(self.meta),

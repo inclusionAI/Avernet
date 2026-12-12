@@ -9,7 +9,12 @@ from secbaas.community.logger import get_logger
 
 from ._orm_model import BotRunQueueModel
 from ._protocol import BotRunQueueRepository
-from ._record import ActiveBot, BotRunQueueRecord, _parse_meta_json
+from ._record import (
+    ActiveBot,
+    BotRunQueueRecord,
+    _parse_meta_json,
+    extract_queue_lifecycle_stage,
+)
 
 log = get_logger("orm")
 
@@ -34,16 +39,19 @@ class OrmBotRunQueueRepository(OrmConnectionMixin, BotRunQueueRepository):
             bot_id=bot_id,
             session_id=session_id,
             status="PENDING",
+            lifecycle_stage=extract_queue_lifecycle_stage(meta),
             meta=meta_json,
             env=env,
         )
         self._session.add(row)
         self._session.flush()
         log.info(
-            "[bot-run-queue:insert] run_id=%s bot_id=%s session_id=%s env=%s",
+            "[bot-run-queue:insert] run_id=%s bot_id=%s session_id=%s "
+            "lifecycle_stage=%s env=%s",
             run_id,
             bot_id,
             session_id,
+            row.lifecycle_stage,
             env,
         )
         return run_id
@@ -59,14 +67,15 @@ class OrmBotRunQueueRepository(OrmConnectionMixin, BotRunQueueRepository):
 
     @with_orm_session
     def discover_active_bots(self, limit: int = 50) -> list[ActiveBot]:
-        """发现有 PENDING 工作项的 bot 摘要（确定性顺序，避免活锁）。
+        """发现有 PENDING 工作项的 (bot, lifecycle_stage) 摘要（确定性顺序）。
 
         拆成两条简单查询（有意避免 join/子查询/开窗等单条复杂 SQL）：
-        1. GROUP BY bot_id 取每个 bot 最新一条 PENDING 的 id（MAX(id)），
-           按 bot_id 排序 + LIMIT；
+        1. GROUP BY (bot_id, lifecycle_stage) 取每个记账桶最新一条 PENDING
+           的 id（MAX(id)），按 bot_id + lifecycle_stage 排序 + LIMIT；
         2. 按主键 IN 批量取这几行的 meta，解析 engine_type。
-        业务上保证同一 bot_id 的 engine_type 一致，取最新一条即可；
-        旧行缺 meta 字段时 engine_type 为 None，仍走既有通配回退。
+        同一 bot 的不同阶段各自成桶，线上/草稿互不占用认领机会。业务上保证
+        同一 bot_id 的 engine_type 一致，取最新一条即可；旧行缺 meta 字段时
+        engine_type 仍走既有通配回退。
         """
         env = get_current_env()
         latest_ids = [
@@ -76,41 +85,55 @@ class OrmBotRunQueueRepository(OrmConnectionMixin, BotRunQueueRepository):
                 BotRunQueueModel.status == "PENDING",
                 BotRunQueueModel.env == env,
             )
-            .group_by(BotRunQueueModel.bot_id)
-            .order_by(BotRunQueueModel.bot_id.asc())
+            .group_by(BotRunQueueModel.bot_id, BotRunQueueModel.lifecycle_stage)
+            .order_by(
+                BotRunQueueModel.bot_id.asc(),
+                BotRunQueueModel.lifecycle_stage.asc(),
+            )
             .limit(limit)
             .all()
         ]
         if not latest_ids:
             return []
         rows = (
-            self._session.query(BotRunQueueModel.bot_id, BotRunQueueModel.meta)
+            self._session.query(
+                BotRunQueueModel.bot_id,
+                BotRunQueueModel.lifecycle_stage,
+                BotRunQueueModel.meta,
+            )
             .filter(BotRunQueueModel.id.in_(latest_ids))
-            .order_by(BotRunQueueModel.bot_id.asc())
+            .order_by(
+                BotRunQueueModel.bot_id.asc(),
+                BotRunQueueModel.lifecycle_stage.asc(),
+            )
             .all()
         )
         return [self._to_active_bot(row) for row in rows]
 
     @staticmethod
     def _to_active_bot(row) -> ActiveBot:
-        bot_id, raw_meta = row
+        bot_id, lifecycle_stage, raw_meta = row
         engine_type = _parse_meta_json(raw_meta).get("engine_type")
         if not isinstance(engine_type, str) or not engine_type:
             engine_type = None
-        return ActiveBot(bot_id=bot_id, engine_type=engine_type)
-
-    def _count_running(self, bot_id: str, env: str | None) -> int:
-        """统计某 bot 当前 RUNNING（在途）工作项数（供全局并发上限判断）。"""
-        return (
-            self._session.query(func.count(BotRunQueueModel.id))
-            .filter(
-                BotRunQueueModel.bot_id == bot_id,
-                BotRunQueueModel.status == "RUNNING",
-                BotRunQueueModel.env == env,
-            )
-            .scalar()
-            or 0
+        return ActiveBot(
+            bot_id=bot_id,
+            engine_type=engine_type,
+            lifecycle_stage=lifecycle_stage or "online",
         )
+
+    def _count_running(
+        self, bot_id: str, env: str | None, lifecycle_stage: str | None = None
+    ) -> int:
+        """统计某 (bot, lifecycle_stage) 当前 RUNNING 在途数。"""
+        query = self._session.query(func.count(BotRunQueueModel.id)).filter(
+            BotRunQueueModel.bot_id == bot_id,
+            BotRunQueueModel.status == "RUNNING",
+            BotRunQueueModel.env == env,
+        )
+        if lifecycle_stage is not None:
+            query = query.filter(BotRunQueueModel.lifecycle_stage == lifecycle_stage)
+        return query.scalar() or 0
 
     @with_orm_session
     def claim_pending_by_bot(
@@ -120,68 +143,75 @@ class OrmBotRunQueueRepository(OrmConnectionMixin, BotRunQueueRepository):
         *,
         candidates: int = 5,
         max_running: int | None = None,
+        lifecycle_stage: str | None = None,
     ) -> BotRunQueueRecord | None:
-        """无锁乐观认领指定 bot 的一个 PENDING 工作项。
+        """无锁乐观认领指定 (bot, lifecycle_stage) 的一个 PENDING 工作项。
 
-        不使用 ``SKIP LOCKED``（OceanBase 版本未验证、SQLite 测试后端不支持），
-        改用"条件 UPDATE + 检查 affected rows"实现行级出队互斥：
-        ``UPDATE ... WHERE run_id=? AND status='PENDING'`` 是原子的，
-        并发 Worker 中只有一个能把某行从 PENDING 翻成 RUNNING（affected=1），
-        其余 affected=0 自动跳到下一候选。OB(InnoDB) 与 SQLite 行为一致。
-
-        ``max_running`` 为 None 时不限并发；否则认领前统计该 bot 的 RUNNING
-        （在途）数，达到上限即返回 None —— 由此实现跨进程的全局并发上限
-        （各 Worker 进程查同一张队列表，计数天然全局一致）。
-
-        同 session 串行不在此处保证 —— 由上层 DistributedLockService 的
-        session 维度锁负责（见 core/service 层）。
+        用条件 UPDATE + affected rows 实现行级出队互斥（OB/SQLite 同语义）；
+        ``max_running`` 为 None 时不限并发，否则按同桶 RUNNING 数强制全局上限；
+        ``lifecycle_stage`` 为 None 保留旧的全阶段聚合语义。同 session 串行由
+        上层 DistributedLockService 负责。
         """
         env = get_current_env()
-        if max_running is not None and self._count_running(bot_id, env) >= max_running:
+        if (
+            max_running is not None
+            and self._count_running(bot_id, env, lifecycle_stage) >= max_running
+        ):
             return None
-        rows = (
-            self._session.query(BotRunQueueModel.run_id)
-            .filter(
-                BotRunQueueModel.bot_id == bot_id,
-                BotRunQueueModel.status == "PENDING",
-                BotRunQueueModel.env == env,
-            )
-            .order_by(BotRunQueueModel.gmt_create.asc())
-            .limit(candidates)
-            .all()
-        )
-        now = datetime.now()
-        for (run_id,) in rows:
-            updated = (
+        for run_id in self._pending_run_ids(bot_id, env, lifecycle_stage, candidates):
+            if not self._claim_run_id(run_id, worker_id):
+                continue
+            row = (
                 self._session.query(BotRunQueueModel)
-                .filter(
-                    BotRunQueueModel.run_id == run_id,
-                    BotRunQueueModel.status == "PENDING",
-                )
-                .update(
-                    {
-                        "status": "RUNNING",
-                        "assigned_worker": worker_id,
-                        "last_heartbeat": now,
-                        "gmt_modified": func.now(),
-                    },
-                    synchronize_session=False,
-                )
+                .filter(BotRunQueueModel.run_id == run_id)
+                .first()
             )
-            if updated == 1:
-                row = (
-                    self._session.query(BotRunQueueModel)
-                    .filter(BotRunQueueModel.run_id == run_id)
-                    .first()
-                )
-                log.info(
-                    "[bot-run-queue:claim] worker=%s claimed run_id=%s bot_id=%s",
-                    worker_id,
-                    run_id,
-                    bot_id,
-                )
-                return row.to_record() if row else None
+            log.info(
+                "[bot-run-queue:claim] worker=%s claimed run_id=%s bot_id=%s "
+                "lifecycle_stage=%s",
+                worker_id,
+                run_id,
+                bot_id,
+                lifecycle_stage,
+            )
+            return row.to_record() if row else None
         return None
+
+    def _pending_run_ids(
+        self,
+        bot_id: str,
+        env: str | None,
+        lifecycle_stage: str | None,
+        candidates: int,
+    ) -> list[str]:
+        query = self._session.query(BotRunQueueModel.run_id).filter(
+            BotRunQueueModel.bot_id == bot_id,
+            BotRunQueueModel.status == "PENDING",
+            BotRunQueueModel.env == env,
+        )
+        if lifecycle_stage is not None:
+            query = query.filter(BotRunQueueModel.lifecycle_stage == lifecycle_stage)
+        rows = query.order_by(BotRunQueueModel.gmt_create.asc()).limit(candidates).all()
+        return [run_id for (run_id,) in rows]
+
+    def _claim_run_id(self, run_id: str, worker_id: str) -> bool:
+        updated = (
+            self._session.query(BotRunQueueModel)
+            .filter(
+                BotRunQueueModel.run_id == run_id,
+                BotRunQueueModel.status == "PENDING",
+            )
+            .update(
+                {
+                    "status": "RUNNING",
+                    "assigned_worker": worker_id,
+                    "last_heartbeat": datetime.now(),
+                    "gmt_modified": func.now(),
+                },
+                synchronize_session=False,
+            )
+        )
+        return updated == 1
 
     @with_orm_session
     def touch_heartbeat(self, run_id: str, worker_id: str) -> None:
@@ -346,9 +376,11 @@ class OrmBotRunQueueRepository(OrmConnectionMixin, BotRunQueueRepository):
         )
 
     @with_orm_session
-    def count_running_by_bot(self, bot_id: str) -> int:
-        """统计某 bot 当前 RUNNING（在途）工作项数（供全局并发上限观测）。"""
-        return self._count_running(bot_id, get_current_env())
+    def count_running_by_bot(
+        self, bot_id: str, lifecycle_stage: str | None = None
+    ) -> int:
+        """统计某 (bot, lifecycle_stage) 当前 RUNNING 在途数（供上限观测）。"""
+        return self._count_running(bot_id, get_current_env(), lifecycle_stage)
 
     @with_orm_session
     def update_meta(self, run_id: str, updates: dict) -> bool:

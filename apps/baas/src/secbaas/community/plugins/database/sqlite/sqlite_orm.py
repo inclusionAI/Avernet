@@ -137,6 +137,14 @@ class SqliteOrmPlugin(DataSourcePlugin):
                 connection.exec_driver_sql(
                     "ALTER TABLE baas_bot_run ADD COLUMN error_code TEXT"
                 )
+            queue_columns = connection.exec_driver_sql(
+                "PRAGMA table_info(baas_bot_run_queue)"
+            )
+            if not any(row[1] == "lifecycle_stage" for row in queue_columns.all()):
+                connection.exec_driver_sql(
+                    "ALTER TABLE baas_bot_run_queue ADD COLUMN "
+                    "lifecycle_stage TEXT NOT NULL DEFAULT 'online'"
+                )
 
         logger.info("SqliteOrmPlugin: tables created")
 

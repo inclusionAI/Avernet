@@ -47,6 +47,17 @@ unbounded worker pools:
 - Arca TTL bookkeeping persists via the `arca_ttl` repository so renewal
   history is auditable.
 
+## Amendment 2026-12-08 — lifecycle-stage-scoped concurrency
+
+Per-bot execution concurrency is accounted per `(bot_id, lifecycle_stage)`
+instead of per `bot_id`. `draft` and `verify` get independent buckets; `online`,
+`eval`, `all` and unknown values share the `online` bucket. The limit value and
+its resolution chain (`BotConcurrencyManager.get_concurrency_num`) are
+unchanged — the same cap applies to each bucket, so an online evaluation burst
+cannot consume a bot's draft debugging capacity. Queue work items persist the
+normalized bucket in `baas_bot_run_queue.lifecycle_stage`; claim and running
+counts filter on `(bot_id, lifecycle_stage)`.
+
 ## Consequences
 
 **Positive:** one mental model for all time-driven work; adding a job follows
@@ -67,6 +78,6 @@ sweep tasks reviewed against their configs.
 - community: `src/secbaas/community/core/service/scheduler/__init__.py` — `AppScheduler`, `ScheduledTask`, task classes
 - community: `src/secbaas/community/core/service/scheduler/_tasks/{_device_ttl_timer_task,_expire_sandbox_timer_task,_publish_retry_sweep_task,_bot_run_recovery_task,_deadline_renewal_task,_file_transfer_poller}.py`
 - community: `src/secbaas/community/core/service/bot_run/_bot_concurrency.py` — per-bot limits
-- community: `src/secbaas/community/core/repository/{bot_run_queue,bot_run_queue_chunk,arca_ttl}/` — persisted queue/TTL state
+- community: `src/secbaas/community/core/repository/{bot_run_queue,bot_run_queue_chunk,arca_ttl}/` — persisted queue/TTL state, including the `(bot_id, lifecycle_stage)` concurrency bucket
 - community: `configs/application.yaml` — `user_config.{device_ttl_timer,expire_sandbox_timer,publish_retry_sweep,bot_runner}` blocks
 - community: `README.md` — timer/publish-retry configuration reference
