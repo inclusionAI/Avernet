@@ -31,6 +31,13 @@ class ServicePublicationFacadeProtocol(Protocol):
         owner_id: str,
     ) -> dict[str, Any]: ...
 
+    def retry_failed_devices(
+        self, bot_id: str, publication_id: int, *, actor_id: str,
+        owner_id: str, max_manual_retries: int = 3,
+    ) -> dict[str, Any]:
+        """Authorize the exact publication and reuse its failed-device retry workflow."""
+        ...
+
     def get_publish_progress(
         self,
         bot_id: str,

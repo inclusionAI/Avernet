@@ -126,6 +126,12 @@ class BaasServiceProtocol(Protocol):
         """Execute a shell command inside a BaaS bot container."""
         ...
 
+    def retry_failed_publish_devices(
+        self, publish_id: int, *, operator: str, max_manual_retries: int = 3,
+    ) -> Dict[str, Any]:
+        """Retry failed devices of the existing workflow; preserve partial outcomes."""
+        ...
+
     def get_publish_progress(
         self,
         publish_id: int,

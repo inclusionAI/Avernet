@@ -267,6 +267,23 @@ class OrmPublishOperationRepository(
             )
         return bool(affected)
 
+    def recover_by_workflow(self, publish_id: int, baas_publish_id: int) -> bool:
+        with self._db.orm_session() as db:
+            affected = db.query(self.Model).filter(
+                self.Model.publish_id == publish_id,
+                self.Model.baas_publish_id == baas_publish_id,
+                self.Model.state == PublishOperationState.FAILED.value,
+            ).update({
+                self.Model.state: PublishOperationState.COMPLETED.value,
+                self.Model.last_error: None,
+                self.Model.gmt_modified: func.now(),
+            }, synchronize_session=False)
+        logger.info(
+            "publish_operation.device_retry_recovered publication_id=%s baas_publish_id=%s changed=%s",
+            publish_id, baas_publish_id, bool(affected),
+        )
+        return bool(affected)
+
     # ── field updates (no state change) ─────────────────────────────────
     def update_result(
         self,

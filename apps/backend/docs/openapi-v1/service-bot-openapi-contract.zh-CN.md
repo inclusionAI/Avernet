@@ -10,7 +10,7 @@
 - `entity_id`：可选 Query，省略时为当前用户；访问协作 Bot 时传 Bot Owner。
 - `owner_id`：已废弃，`entity_id` 的旧名字；仅在未传 `entity_id` 时读取，两者同时传且不一致时答 `422`。迁移完成后移除。
 - 成功和失败统一使用 OpenAPI v1 Envelope。
-- 生命周期动作不接收 `publication_id`。后端按 `bot_id`、当前环境和目标状态选择最新可操作版本，避免调用方传错历史版本。
+- 常规生命周期动作按 `bot_id`、当前环境和目标状态选择最新可操作版本；进度、回滚和设备断点重试等精确版本接口显式使用 `publication_id`，并校验该发布单属于目标 Bot 和当前环境。
 
 ## 接口清单
 
@@ -27,6 +27,7 @@
 | POST | `/{bot_id}/lifecycle/cancel-staging` | 销毁预发并退回草稿 |
 | POST | `/{bot_id}/lifecycle/offline` | 下线线上版本 |
 | POST | `/{bot_id}/lifecycle/retry` | 重试最新失败发布 |
+| POST | `/{bot_id}/lifecycle/{publication_id}/devices/retry-failed` | 在原工作流重试该版本的失败设备 |
 | POST | `/{bot_id}/lifecycle/reset-to-draft` | 按 entity 和版本将失败发布退回草稿 |
 | GET | `/{bot_id}/edit-lock` | 查询编辑锁 |
 | POST | `/{bot_id}/edit-lock` | 获取编辑锁 |
@@ -215,3 +216,23 @@ Content-Type: application/json
 沿用 MEMBER、应用授权和协作编辑锁检查；不存在或无权访问返回 404，非服务 Bot 返回 501，非失败态或并发修改返回 409，未持有所需编辑锁返回 423。重复退回已处于草稿的版本返回 409。源和目标状态不可由请求覆盖。
 
 兼容边界：公共权限及协作锁沿用既有 Owner/entity 地址校验；若同一 Bot ID 的 entity 恰与另一记录的 Owner 重名导致地址歧义，请求会被拒绝且不修改发布单。本接口不迁移通用权限或锁服务。
+
+## 失败设备断点重试
+
+`POST /openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/devices/retry-failed`
+直接复用应用层的失败设备重试能力：先核验显式协作者 MEMBER 权限与编辑锁，
+再校验发布单的 Bot 主键、Bot ID 和环境归属，不创建新的发布/重启工作流。
+`publication_id` 是 Backend 发布单 ID，不是 BaaS workflow ID。
+
+可省略请求体，或提交 `{"max_manual_retries": 3}`；字段须为 1..10 的整数，
+表示设备累计手动重试次数上限。其他 body 字段拒绝。operator 来自已验证的
+`user_id` 身份，tenant 来自服务配置，不能由调用方覆盖。
+
+HTTP 200 / code 200000 的 data 保留 `publication_id`、`baas_publish_id`、
+`requested`、`accepted_count`、`skipped_count`、`accepted`、`skipped`、
+`max_manual_retries` 与 `coordination_status`。部分受理与零受理如实返回；
+受理不代表发布已成功。下游已受理而 Backend 状态 CAS/入队失败时，返回
+HTTP 409 / code 409000，并在 data 保留完整受理结果，
+`coordination_status=failed`；不得因此自动重复 POST。后续状态仍用原进度链路查询。
+不存在/归属不匹配返回 404，状态/下游拒绝返回 409，服务失败返回 502；
+认证、授权和参数校验沿用 OpenAPI v1 的统一错误信封。

@@ -253,6 +253,7 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/cancel-staging"),
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/offline"),
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/retry"),
+    ("post", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/devices/retry-failed"),
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/reset-to-draft"),
     ("get", "/openapi/v1/bots/{bot_id}/edit-lock"),
     ("post", "/openapi/v1/bots/{bot_id}/edit-lock"),
