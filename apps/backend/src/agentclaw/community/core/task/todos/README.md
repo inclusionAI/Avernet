@@ -80,7 +80,7 @@ preparation creates the name-idempotent one-stage Profile
 Creation or Dima import never rolls back the persisted Todo because runtime
 preparation failed; the scheduler retries the missing Collet.
 
-`TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The current Product runtime rollout adds authoritative node status and blocker facts. Progress reads only that current rollout, then reads the locally persisted `ac_todo_progress_step` rows and `ac_todo_progress_cursor` for the selected current-rollout stage; it does not synchronously call `query_stage_rollout_details`. Session messages are consumed only by the asynchronous projection scheduler, which is the sole producer of those persisted summaries. Progress therefore leaves `messages_complete` null because it does not query provider completeness, and `ignored_message_count` is not used by this read path. Historical rollout summaries belong to the Product interaction timeline. Summaries are grouped into the stable work phases `analysis`, `planning`, `execution`, `verification`, and `delivery`. Within one phase the LLM writes only the latest user-visible conclusion, and a phase switch creates one new phase card; earlier cards are marked completed. The separate ongoing text still owns the current action. New summary rows keep `detail` empty because the result is already stored in `title`. All persisted summary rows for the current `stage_rollout_id` form the displayed history of that latest stage version, while `ac_todo_progress_cursor.previous_ongoing` describes the current activity and `last_seen_at` reports probe freshness even when no new material row is added. The projection scheduler scans every `in_progress` Product Todo in one tick, using the configured batch size only for repository pagination. `pending_action` and `interrupted` Todos are not summarized because no runtime work is actively advancing. For each Todo it reads the first live runtime stage (`CREATE`, `RUNNING`, or `REVIEWING`) and falls back to a finalizable stage only when no live stage remains, so an earlier finished stage is not re-summarized after its successor starts. Raw session messages are not returned to clients, and runtime facts do not rename, reorder, or introduce user-visible stages.
+`TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The current Product runtime rollout adds authoritative node status and blocker facts. Progress reads only that current rollout, then reads the locally persisted `ac_todo_progress_step` rows and `ac_todo_progress_cursor` for the selected current-rollout stage; it does not synchronously call `query_stage_rollout_details`. Session messages are consumed only by the asynchronous projection scheduler, which is the sole producer of those persisted summaries. Progress therefore leaves `messages_complete` null because it does not query provider completeness, and `ignored_message_count` is not used by this read path. Historical rollout summaries belong to the Product interaction timeline. Platform-auto Todos use a dedicated dispatcher within the same progress-projection scheduler: it materializes one stable identity row in `ac_todo_stage_instance` for each concrete DSL Stage name, keeps `stage_key` equal to that runtime Stage name, and writes one phase-stable `ac_todo_progress_step` row per `stage_rollout_id`. Repeated Stage names across successors reuse the identity row but never collapse their progress rows; the unchanged interaction matcher can therefore attach all rollout history. Pending DSL Collets do not write rows. Legacy manual Product Todos are not handled by this DSL projector. Summaries are grouped into the stable work phases `analysis`, `planning`, `execution`, `verification`, and `delivery`. Within one phase the LLM writes only the latest user-visible conclusion, and a phase switch creates one new phase card; earlier cards are marked completed. The separate ongoing text still owns the current action. New summary rows keep `detail` empty because the result is already stored in `title`. All persisted summary rows for the current `stage_rollout_id` form the displayed history of that latest stage version, while `ac_todo_progress_cursor.previous_ongoing` describes the current activity and `last_seen_at` reports probe freshness even when no new material row is added. The legacy manual projector scans every `in_progress` Product Todo in one tick, using the configured batch size only for repository pagination. `pending_action` and `interrupted` Todos are not summarized because no runtime work is actively advancing. For each manual Todo it reads the first live runtime stage (`CREATE`, `RUNNING`, or `REVIEWING`) and falls back to a finalizable stage only when no live stage remains, so an earlier finished stage is not re-summarized after its successor starts. Raw session messages are not returned to clients, and runtime facts do not rename, reorder, or introduce user-visible stages.
 For a BotTeam, the visible skeleton is only the user-configured nodes. The
 compatibility approval stage is hidden from Progress and is not a top-level node.
 When an owning Product runtime stage is `RUN_FINISHED` because the node requires
@@ -509,6 +509,7 @@ provides:
   - TodoProductStateSyncServiceProtocol
   - TodoProductStateSyncService
   - TodoProductStateSyncScheduler
+  - TodoPlatformAutoProgressProjectionService
   - TodoProductInteractionServiceProtocol
   - TodoProductInteractionService
   - TodoProductInteractionScheduler
@@ -580,9 +581,13 @@ checkbox is off by default, disables executor selection when checked and resets
 on reopening. List/detail executor labels show “平台代理”.
 
 `ac_todo.mode` is persisted independently of status. Existing installations must
-apply [the additive migration](sql/2026_12_08_platform_auto.sql) once before
+apply [the platform-auto mode migration](sql/2026_12_08_platform_auto.sql) once before
 deploying these readers/writers; old rows default to `manual`. Fresh ORM schema
-creation includes the column. Inspect schema before applying DDL; no startup
+creation includes the column. Before deploying the materialized interaction
+timeline, also apply [the Stage-name width migration](sql/2026_12_12_platform_auto_stage_materialization.sql)
+once; it widens the materialized stage identity/progress columns from 64 to
+256 characters, matching the runtime Stage-name contract. Old rows remain
+readable and need no data rewrite. Inspect schema before applying DDL; no startup
 migration or automatic history rewrite is performed.
 
 TodoScheduler creates/binds a stable pending Product Collet and may then mark the
@@ -595,9 +600,14 @@ state synchronization consume all actual DSL root heads, not an invented legacy
 current rollout. Pending decisions do not count as completed execution.
 The legacy single-rollout LLM summary scheduler skips these tasks; their progress
 comes from actual DSL Task facts and bounded Stage message details instead.
-This creation/execution integration does not adapt the old natural-language
-Product interaction timeline or legacy manual-stage review/cancel/resume flows
-into DSL commands.
+The DSL progress projector materializes the actual Stage-name skeleton and
+per-StageRollout progress rows through the same scheduler lease used by legacy
+Product Todos. It scans every bound delegated Todo across product statuses so existing
+completed history is backfilled, while digest cursors keep steady-state ticks
+bounded. This is the only interaction-timeline adaptation: the unchanged
+timeline pipeline joins those rows through runtime Stage names. It does not add
+legacy manual-stage review/cancel/resume commands or turn DSL work into a single
+current-rollout workflow.
 
 
 The Todo facade supplies `CandidateScopeBinding("todo_available_bots", todo_id)`

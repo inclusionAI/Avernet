@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS `ac_todo_stage_instance` (
     `stage_instance_id` varchar(64) NOT NULL COMMENT '展开后的阶段稳定标识',
     `todo_id` varchar(64) NOT NULL COMMENT '所属待办标识',
     `template_version_id` varchar(64) NOT NULL COMMENT '阶段来源模板版本',
-    `stage_key` varchar(64) NOT NULL COMMENT '模板阶段键',
+    `stage_key` varchar(256) NOT NULL COMMENT '模板阶段键；平台代理保存实际 DSL Stage 名',
     `stage_order` int NOT NULL COMMENT '阶段顺序，从 0 开始',
     `stage_name` varchar(200) NOT NULL COMMENT '阶段展示名称',
     `purpose` text NOT NULL COMMENT '阶段产品目的',

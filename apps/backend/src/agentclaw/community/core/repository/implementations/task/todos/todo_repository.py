@@ -18,6 +18,9 @@ from agentclaw.community.core.repository.implementations.task.todos.models impor
     TodoSourceBindingModel,
     TodoStageInstanceModel,
 )
+from agentclaw.community.core.repository.implementations.task.todos.todo_platform_auto_stage_mixin import (
+    TodoPlatformAutoStageMixin,
+)
 from agentclaw.community.core.repository.implementations.task.todos.todo_source_binding_mixin import (
     TodoSourceBindingMixin,
 )
@@ -55,7 +58,11 @@ from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
 
 
-class TodoRepository(TodoSourceBindingMixin, TodoRepositoryProtocol):
+class TodoRepository(
+    TodoPlatformAutoStageMixin,
+    TodoSourceBindingMixin,
+    TodoRepositoryProtocol,
+):
     """Persist Todo rows within the current tenant and environment."""
 
     @inject

@@ -18,6 +18,7 @@ from agentclaw.community.core.task.todos.progress_models import (
     TodoProgressStageStatus,
 )
 from agentclaw.community.core.task.todos.progress_projection_models import (
+    MAX_TODO_PROGRESS_STAGE_CODE_LENGTH,
     TodoProgressCursorRecord,
     TodoProgressProjectionStepRecord,
 )
@@ -324,7 +325,7 @@ def _validated_projection(
     values = {
         "progress_step_id": _required(progress_step_id, 128),
         "todo_id": _required(todo_id, 64),
-        "stage_code": _required(stage_code, 64),
+        "stage_code": _required(stage_code, MAX_TODO_PROGRESS_STAGE_CODE_LENGTH),
         "title": _required(title, 200),
         "detail": _detail(detail),
         "occurred_at": _required(occurred_at, 64),
