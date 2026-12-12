@@ -678,6 +678,73 @@ describe('我协作的 Bot 复用管理会话', () => {
   });
 });
 
+describe('同一 Bot 的团队/好友双入口', () => {
+  const dualTeam: ConversationBotView = { ...managedBot, section: 'team' };
+  const dualFriend: ConversationBotView = {
+    ...managedBot,
+    section: 'friend',
+    bot: { ...managedBot.bot, isFriendBot: true },
+  };
+
+  it('团队与好友视图按 section 各自加载，选中不串 section', async () => {
+    listManagedSessions.mockResolvedValue(okPage(['team-s']));
+    listFriendBotSessions.mockResolvedValue(okPage(['friend-s']));
+    const { result } = renderSessions({ managedBots: [dualTeam], friendBots: [dualFriend] });
+
+    act(() => result.current.toggleBot(dualTeam.bot.botId, 'team'));
+
+    await waitFor(() =>
+      expect(listManagedSessions).toHaveBeenCalledWith(dualTeam.bot, '327325', 'all', 1, 10, ''),
+    );
+    await waitFor(() =>
+      expect(listFriendBotSessions).toHaveBeenCalledWith(dualFriend.bot, '327325', 1, 10, 'all', ''),
+    );
+    await waitFor(() =>
+      expect(useConversationStore.getState().sessionsByBotId[dualTeam.bot.botId]?.sessions.items).toHaveLength(1),
+    );
+    expect(useConversationStore.getState().friendBotSessionsByBotId[dualFriend.bot.botId].items).toHaveLength(1);
+
+    act(() => result.current.selectMineSession(dualTeam.bot.botId, 'team-s', 'team'));
+    expect(useConversationStore.getState()).toMatchObject({
+      selectedBotId: dualTeam.bot.botId,
+      selectedSection: 'team',
+      selectedSessionId: 'team-s',
+    });
+
+    act(() => result.current.selectFriendBotSession(dualFriend.bot.botId, 'friend-s'));
+    expect(useConversationStore.getState()).toMatchObject({
+      selectedBotId: dualFriend.bot.botId,
+      selectedSection: 'friend',
+      selectedSessionId: 'friend-s',
+    });
+  });
+
+  it('createSession 按显式 section 选择对应数据源，好友入口不落团队链路', async () => {
+    createSession.mockResolvedValue({ ok: true, data: { ...sessionOf('new-team'), botId: dualTeam.bot.botId } });
+    const { result } = renderSessions({ managedBots: [dualTeam], friendBots: [dualFriend] });
+
+    await act(async () => {
+      await result.current.createSession(dualTeam.bot.botId, 'team');
+    });
+    expect(createSession).toHaveBeenLastCalledWith(dualTeam.bot, '327325', undefined, {
+      friendlyErrors: true,
+      signal: expect.any(AbortSignal),
+      waitForCallerRuntime: true,
+    });
+
+    createSession.mockClear();
+    createSession.mockResolvedValue({ ok: true, data: { ...sessionOf('new-friend'), botId: dualFriend.bot.botId } });
+    await act(async () => {
+      await result.current.createSession(dualFriend.bot.botId, 'friend');
+    });
+    expect(createSession).toHaveBeenLastCalledWith(dualFriend.bot, '327325', undefined, {
+      friendlyErrors: true,
+      signal: expect.any(AbortSignal),
+      waitForCallerRuntime: true,
+    });
+  });
+});
+
 it('团队缺 entity 的不可聊天 Bot 即使被深链展开也不查询/创建会话', async () => {
   const invalid: ConversationBotView = {
     ...managedBot,

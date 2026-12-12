@@ -5,7 +5,7 @@
 // - 中央认领:无显式写点的选中(URL 深链/删除回退)在解析出生活的当前选中会话后
 //   由这里补写/刷新快照(详见各块内注释)。
 import type { ConversationUserView } from '@/domain/conversation';
-import { isManagedConversationSection } from '@/domain/conversation/types';
+import { isManagedConversationSection, type ConversationBotSection } from '@/domain/conversation/types';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
 import { useConversationStore, type ConversationState } from '@/stores/conversationStore';
 import { selectedSnapshotMatches } from '@/stores/conversationStoreState';
@@ -18,13 +18,13 @@ interface LiveInteractiveSession {
 
 export function useConversationSessionResolution(options: {
   store: ConversationState;
-  botById: Map<string, ChatBotView>;
+  findBot(botId: string, section: ConversationBotSection | null): ChatBotView | null;
   /** 选中 Bot 是否仍在目录(目录外的会话按无效处理,不渲染交互舞台)。 */
   selectedInDirectory: boolean;
   origin: 'mine' | 'others' | 'collab';
 }) {
-  const { store, botById, selectedInDirectory, origin } = options;
-  const selectedBot = store.selectedBotId ? botById.get(store.selectedBotId) ?? null : null;
+  const { store, findBot, selectedInDirectory, origin } = options;
+  const selectedBot = store.selectedBotId ? findBot(store.selectedBotId, store.selectedSection) : null;
   const selectedIsCodingBot = selectedBot?.isAgentCodingBot === true;
 
   // 普通 Bot 仅 mine 可交互；Coding Bot 的 others 仍由 AIXCoding 子应用承接，因此
