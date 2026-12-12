@@ -34,6 +34,12 @@ an ADR **before** implementation, following the README recipe: next number is
 0020, use the seven required sections, and cite verified `## Evidence` paths
 (code wins over prose).
 
+## Review instructions
+
+Read [REVIEW.md](REVIEW.md) for app-specific review checks; it adds to the
+repository-level [review instructions](../../REVIEW.md) and must not relax
+them.
+
 ## Two-edition rules
 
 - This repo's `docs/adr/` set is the **platform authority** (it also records
