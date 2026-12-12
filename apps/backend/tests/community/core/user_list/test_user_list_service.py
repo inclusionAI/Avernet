@@ -29,8 +29,10 @@ class _Repository:
         subject_type: str = "user",
         bot_type: str = "all",
         env: str | None = None,
+        business_ext: str | None = None,
     ) -> None:
         self.calls.append((entity_id, user_list_type, in_whitelist, env))
+        self.last_business_ext = business_ext
 
 
 def test_correction_allows_any_authenticated_actor():

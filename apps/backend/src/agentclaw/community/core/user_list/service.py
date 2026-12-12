@@ -6,7 +6,11 @@ from injector import inject
 
 from agentclaw.community.plugin_api.staff_dept import DeptLookupError, StaffDeptPlugin
 from agentclaw.community.core.user_list.rules import (
-    ACTUAL_BOT_TYPES, department_name_candidates, department_path_candidates, validate_membership,
+    ACTUAL_BOT_TYPES,
+    department_name_candidates,
+    department_path_candidates,
+    validate_business_ext,
+    validate_membership,
 )
 
 from agentclaw.community.core.repository.protocols.identity import UserListRepositoryProtocol
@@ -48,8 +52,10 @@ class UserListService(UserListServiceProtocol):
         subject_type: str = "user",
         bot_type: str = "all",
         env: str | None = None,
+        business_ext: str | None = None,
     ) -> bool:
         entity_id = validate_membership(entity_id, subject_type, bot_type)
+        validated_business_ext = validate_business_ext(business_ext)
         self._repository.set_membership(
             entity_id=entity_id,
             user_list_type=user_list_type,
@@ -57,10 +63,11 @@ class UserListService(UserListServiceProtocol):
             subject_type=subject_type,
             bot_type=bot_type,
             env=env,
+            business_ext=validated_business_ext,
         )
         logger.info(
             "user_list_membership_corrected actor_id=%s entity_id=%s "
-            "user_list_type=%s env=%s in_whitelist=%s subject_type=%s bot_type=%s",
+            "user_list_type=%s env=%s in_whitelist=%s subject_type=%s bot_type=%s has_business_ext=%s",
             actor_id,
             entity_id,
             user_list_type,
@@ -68,6 +75,7 @@ class UserListService(UserListServiceProtocol):
             in_whitelist,
             subject_type,
             bot_type,
+            validated_business_ext is not None,
         )
         return in_whitelist
 

@@ -20,6 +20,7 @@ if TYPE_CHECKING:
         ExecutionIdentityBinding,
         ExecutionIdentityType,
     )
+    from agentclaw.community.core.user_list.models import UserListEntry
 
 
 @runtime_checkable
@@ -219,6 +220,17 @@ class UserListRepositoryProtocol(Protocol):
     ) -> bool: ...
 
     @abstractmethod
+    def get_entry(
+        self,
+        *,
+        entity_id: str,
+        user_list_type: str,
+        env: str | None = None,
+        subject_type: str = "user",
+        bot_types: tuple[str, ...] = ("all",),
+    ) -> UserListEntry | None: ...
+
+    @abstractmethod
     def set_membership(
         self,
         *,
@@ -228,6 +240,7 @@ class UserListRepositoryProtocol(Protocol):
         env: str | None = None,
         subject_type: str = "user",
         bot_type: str = "all",
+        business_ext: str | None = None,
     ) -> None: ...
 
 

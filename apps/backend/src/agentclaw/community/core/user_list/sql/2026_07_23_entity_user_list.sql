@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS ac_entity_user_list (
     bot_type VARCHAR(20) NOT NULL DEFAULT 'all',
     user_list_type VARCHAR(64) NOT NULL,
     env VARCHAR(20) NOT NULL,
+    business_ext VARCHAR(2048) NULL COMMENT 'Business extension JSON map, e.g. {"capacity": 32}',
     gmt_create DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     gmt_modified DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),

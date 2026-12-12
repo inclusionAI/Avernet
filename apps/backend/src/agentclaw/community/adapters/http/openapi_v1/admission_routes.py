@@ -661,6 +661,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "/openapi/v1/bots/{bot_id}/lifecycle/offline",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/reset-to-draft"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/scale"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "POST",
         "/openapi/v1/bots/{bot_id}/lifecycle/retry",

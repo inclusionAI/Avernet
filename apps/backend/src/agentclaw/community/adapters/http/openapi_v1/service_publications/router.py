@@ -45,6 +45,8 @@ from .schemas import (
     LifecycleResetToDraftRequest,
     ServiceBotConfig,
     ServiceBotConfigUpdate,
+    ServiceBotScaleRequest,
+    ServiceBotScaleResult,
     ServicePublication,
     ServicePublicationList,
     ServicePublicationOperation,
@@ -425,6 +427,82 @@ async def reset_failed_publication_to_draft(
         fields, data.publication_id, data.model_dump(mode="json"), (monotonic() - started) * 1000,
     )
     return envelope(data, request)
+
+
+@router.post(
+    "/scale",
+    status_code=202,
+    response_model=Envelope[ServiceBotScaleResult],
+    name="scale_service_bot",
+)
+@envelope_errors
+async def scale_service_bot(
+    bot_id: BotIdPath,
+    body: ServiceBotScaleRequest,
+    request: Request,
+    actor_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    entity_id: Annotated[
+        str,
+        Query(min_length=1, description="Exact entity owning the service Bot."),
+    ],
+    facade: ServicePublicationFacadeProtocol = Injected(
+        ServicePublicationFacadeProtocol
+    ),
+) -> Envelope[ServiceBotScaleResult]:
+    """Scale a live online service Bot within its allowlisted CPU capacity."""
+    logger = get_logger()
+    started = monotonic()
+    fields = {
+        "system": "backend",
+        "direction": "inbound",
+        "operation": "scale_service_bot",
+        "method": "POST",
+        "route": "/openapi/v1/bots/{bot_id}/lifecycle/scale",
+        "trace_id": trace_id(request),
+        "actor_id": actor_id,
+        "bot_id": bot_id,
+        "entity_id": entity_id,
+        "target_count": body.count,
+    }
+    logger.info("service_publication.scale.request fields=%s", fields)
+    try:
+        result = await facade.scale_service_bot(
+            bot_id,
+            body.count,
+            actor_id=actor_id,
+            entity_id=owner_id,
+        )
+        data = ServiceBotScaleResult.model_validate(result)
+    except Exception as exc:
+        response = mapped_error_response(exc, request)
+        reason = getattr(exc, "reason", None) or type(exc).__name__
+        logger.warning(
+            "service_publication.scale.failed fields=%s status=%s error_type=%s "
+            "reason=%s elapsed_ms=%.3f",
+            fields,
+            response.status_code if response is not None else 500,
+            type(exc).__name__,
+            reason,
+            (monotonic() - started) * 1000,
+        )
+        raise
+    logger.info(
+        "service_publication.scale.succeeded fields=%s publication_id=%s "
+        "bot_uuid=%s per_instance_cpu=%s cpu_source=%s required_cpu=%s "
+        "capacity_cpu=%s baas_publish_id=%s status=202 response=%s elapsed_ms=%.3f",
+        fields,
+        data.publication_id,
+        data.bot_uuid,
+        data.per_instance_cpu,
+        data.cpu_source,
+        data.required_cpu,
+        data.capacity_cpu,
+        data.baas_publish_id,
+        data.model_dump(mode="json"),
+        (monotonic() - started) * 1000,
+    )
+    return accepted(data, request)
 
 
 @router.delete("", response_model=Envelope[Deleted])

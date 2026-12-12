@@ -167,6 +167,36 @@ class LifecycleResetToDraftRequest(BaseModel):
     version: int = Field(ge=1, strict=True, description="Service-Bot publication version to reset.")
 
 
+class ServiceBotScaleRequest(BaseModel):
+    """Target online instance count for service-Bot scaling."""
+
+    model_config = _STRICT
+
+    count: int = Field(
+        ge=1,
+        strict=True,
+        description="Desired number of online service-Bot instances (positive integer).",
+    )
+
+
+class ServiceBotScaleResult(ExtensibleResponse):
+    """Acknowledgement for an accepted service-Bot scale operation."""
+
+    bot_id: str = Field(description="Stable Bot identifier.")
+    entity_id: str = Field(description="Authoritative entity identifier owning the Bot.")
+    publication_id: int = Field(description="Live online publication identifier.")
+    bot_uuid: str = Field(description="BaaS online Bot UUID.")
+    target_count: int = Field(ge=1, description="Requested target instance count.")
+    per_instance_cpu: int = Field(ge=1, description="Effective per-instance CPU cores.")
+    cpu_source: Literal["bot_config", "default"] = Field(
+        description="Whether per_instance_cpu came from bot config or platform default."
+    )
+    required_cpu: int = Field(ge=1, description="Total CPU cores required after scaling.")
+    capacity_cpu: int = Field(ge=1, description="Configured Bot allowlist CPU capacity ceiling.")
+    baas_publish_id: int = Field(description="BaaS asynchronous scale workflow identifier.")
+    accepted: bool = Field(default=True, description="Whether the scale request was accepted.")
+
+
 class LifecycleRestartRequest(BaseModel):
     """Published runtime selected for restart."""
 

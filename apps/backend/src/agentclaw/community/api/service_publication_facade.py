@@ -133,6 +133,17 @@ class ServicePublicationFacadeProtocol(Protocol):
         owner_id: str,
     ) -> dict[str, Any]: ...
 
+    async def scale_service_bot(
+        self,
+        bot_id: str,
+        count: int,
+        *,
+        actor_id: str,
+        entity_id: str,
+    ) -> dict[str, Any]:
+        """Scale a live online service Bot after fail-closed allowlist/CPU checks."""
+        ...
+
     def reset_failed_to_draft(
         self, bot_id: str, version: int, *, actor_id: str, entity_id: str
     ) -> dict[str, Any]:

@@ -254,6 +254,7 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/offline"),
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/retry"),
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/reset-to-draft"),
+    ("post", "/openapi/v1/bots/{bot_id}/lifecycle/scale"),
     ("get", "/openapi/v1/bots/{bot_id}/edit-lock"),
     ("post", "/openapi/v1/bots/{bot_id}/edit-lock"),
     ("delete", "/openapi/v1/bots/{bot_id}/edit-lock"),
