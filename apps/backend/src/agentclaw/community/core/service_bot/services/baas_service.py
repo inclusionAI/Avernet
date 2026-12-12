@@ -33,6 +33,7 @@ from agentclaw.community.core.service_bot.services.baas_api_response import (
     read_baas_bot_api_envelope,
 )
 from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasBotDestroyInProgressError,
     BaasBotNotFoundError,
     BaasNoActiveDevicesError,
     BaasNoDevicesFoundError,
@@ -1320,6 +1321,8 @@ class BaasService:  # pragma: no cover
 
         Raises:
             BaasServiceError: 销毁失败
+            BaasBotDestroyInProgressError: 目标 Bot 的销毁已在进行中（重复/并发
+                销毁命中 BaaS DESTROYING 状态保护；预期幂等拒绝，非新失败）
         """
         logger.info(
             f"[BaasService.destroy_bot] "
@@ -1362,6 +1365,36 @@ class BaasService:  # pragma: no cover
                 if isinstance(detail, dict) and detail.get("error_code") == "BOT_NOT_FOUND":
                     logger.info("[BaasService.destroy_bot] Target already absent: bot_uuid=%s", bot_uuid)
                     raise BaasBotNotFoundError("BaaS target Bot does not exist") from e
+            if e.response.status_code == 400:
+                # Expected idempotent rejection: the BaaS "Bot is already being
+                # destroyed" guard fires whenever a duplicate/concurrent destroy
+                # hits a Bot already in DESTROYING state (adjudicated as proper
+                # behavior, not a service defect — see Dima 2026112400120909773).
+                # The in-flight destroy owns the goal, so this is neither a fresh
+                # failure nor CDO ONLINE_ERROR noise. Cross-repo contract: this
+                # message string matches the guard in the BaaS repo
+                # (apps/baas `raise ValueError("Bot is already being destroyed")`);
+                # if the BaaS wording changes, this classification must follow,
+                # otherwise it degrades back to the generic error path (safe: the
+                # pre-fix behavior).
+                try:
+                    payload = e.response.json()
+                except ValueError:
+                    payload = None
+                detail = payload.get("detail") if isinstance(payload, dict) else None
+                if (
+                    isinstance(detail, dict)
+                    and detail.get("error_code") == "INVALID_REQUEST"
+                    and "Bot is already being destroyed" in str(detail.get("message", ""))
+                ):
+                    logger.info(
+                        "[BaasService.destroy_bot] Destroy already in progress "
+                        "(duplicate or concurrent destroy suppressed): bot_uuid=%s",
+                        bot_uuid,
+                    )
+                    raise BaasBotDestroyInProgressError(
+                        "BaaS destroy already in progress for target Bot"
+                    ) from e
             logger.error(
                 f"[BaasService.destroy_bot] "
                 f"HTTP error: {e.response.status_code} - {e.response.text}"

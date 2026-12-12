@@ -11,6 +11,19 @@ class BaasBotNotFoundError(BaasServiceError):
     """BaaS confirms that the target Bot no longer exists."""
 
 
+class BaasBotDestroyInProgressError(BaasServiceError):
+    """BaaS confirms that a destroy is already in progress for the target Bot.
+
+    Raised on the 400 INVALID_REQUEST "Bot is already being destroyed"
+    response, which the BaaS side produces when the Bot is already in
+    DESTROYING state (a duplicate/concurrent destroy hit its state guard).
+    The destroy goal is owned by the in-flight request, so this is a
+    suppressed duplicate rather than a fresh failure: the shared client
+    already surfaces it at INFO level. Caller-level ERROR handling of this
+    typed error is tracked separately (Dima deployment observation item).
+    """
+
+
 class BaasPublishNotFoundError(BaasServiceError):
     """BaaS confirms that the publish workflow does not exist (or is hidden)."""
 
@@ -37,6 +50,7 @@ class BaasTransientServiceError(BaasServiceError):
 
 
 __all__ = [
+    "BaasBotDestroyInProgressError",
     "BaasBotNotFoundError",
     "BaasNoDevicesFoundError",
     "BaasNoActiveDevicesError",
