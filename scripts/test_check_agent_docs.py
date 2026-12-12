@@ -56,6 +56,19 @@ class CheckAgentDocsTest(unittest.TestCase):
             result.stderr,
         )
 
+    def test_broken_link_in_app_local_agent_guide_fails(self):
+        self.write(
+            "apps/backend/docs/agents/knowledge-standard.md",
+            "[Missing](missing.md)\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "apps/backend/docs/agents/knowledge-standard.md:1: "
+            "missing relative link: missing.md",
+            result.stderr,
+        )
+
     def test_broken_anchor_in_root_agents_fails(self):
         self.write("AGENTS.md", "[Skills](docs/agents/development.md#nonexistent)\n")
         result = self.run_gate()

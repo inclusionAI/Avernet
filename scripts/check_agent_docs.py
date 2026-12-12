@@ -52,6 +52,13 @@ def active_docs():
             path = ROOT / "apps" / app / name
             if path.is_file():
                 yield path
+        for pattern in (
+            "docs/agents/*.md",
+            "docs/arch/*.md",
+            "docs/flows/README.md",
+            "docs/diagnostics/README.md",
+        ):
+            yield from sorted((ROOT / "apps" / app).glob(pattern))
 
 
 def local_link(target):
