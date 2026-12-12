@@ -1,5 +1,6 @@
 pub mod a2a_chat;
 pub mod bot_event;
+pub mod chat_a2a_gray_policy;
 pub mod group_flow;
 pub mod group_fusion;
 pub mod group_history;
@@ -109,6 +110,7 @@ pub use a2a_chat::A2aChat;
 pub use group_flow::BcsMessageFlow;
 pub use group_fusion::BcsGroupFusion;
 pub use group_history::BcsGroupMessageHistory;
+pub use chat_a2a_gray_policy::{CacheChatA2aGrayPolicy, ChatA2aGrayAdmin};
 pub use bcs_service_api::ProviderStreamGrayList;
 pub use run_context::MemoryBotRunContextStore;
 pub use tracked_run_context::TrackedBotRunContext;

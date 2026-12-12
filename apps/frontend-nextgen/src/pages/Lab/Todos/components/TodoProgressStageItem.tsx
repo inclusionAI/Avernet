@@ -71,6 +71,8 @@ export function TodoProgressStageItem({
       ? getCollaborationBotConversationUrl(`${botSessionTarget.botId}:${botSessionTarget.ownerId}`, sessionId)
       : null
     : null;
+  const blockerReason = stage.blocker?.reason?.trim() || stage.blocker?.errorCode?.trim();
+  const blockerAction = stage.blocker?.requestedAction?.trim();
 
   return (
     <li className="grid grid-cols-[28px_minmax(0,1fr)] gap-x-3">
@@ -159,13 +161,11 @@ export function TodoProgressStageItem({
             当前步骤：{stage.currentStep}
           </p>
         ) : null}
-        {stage.blocker ? (
+        {blockerReason || blockerAction ? (
           <div className="mt-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
-            {stage.blocker.reason || stage.blocker.errorCode ? (
-              <p className="m-0">{stage.blocker.reason || stage.blocker.errorCode}</p>
-            ) : null}
-            {stage.blocker.requestedAction ? (
-              <p className="mt-1 m-0 font-medium">下一步：{stage.blocker.requestedAction}</p>
+            {blockerReason ? <p className="m-0">{blockerReason}</p> : null}
+            {blockerAction ? (
+              <p className="mt-1 m-0 font-medium">下一步：{blockerAction}</p>
             ) : null}
           </div>
         ) : null}

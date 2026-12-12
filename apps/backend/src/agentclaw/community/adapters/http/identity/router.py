@@ -4,7 +4,8 @@ Identity router — thin HTTP delegation to :class:`IdentityService`.
 Supports entity types: staff, proj, team. All business logic (validation, path
 resolution, provider dispatch, file I/O, AGENTS.md sync) lives in
 ``core/services/identity.py``; this router only marshals HTTP params/responses and
-maps ``ValueError`` (invalid entity/file type) to 400.
+maps ``ValueError`` (invalid entity/file type) to 400 and
+``DeviceNotBoundError`` (draft runtime not bound to the addressed owner) to 409.
 
 Endpoints:
 - GET    /api/identity/{entity_type}/{entity_id}/bot/{bot_id}/{file_type}
@@ -23,6 +24,9 @@ from agentclaw.community.core.bot_collaborator.interceptor.base import with_inte
 from agentclaw.community.core.bot_collaborator.interceptor.collaborator import (
     CollaboratorPermissionInterceptor,
 )
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceNotBoundError,
+)
 from agentclaw.community.core.services.identity import (
     IdentityFileContent,
     IdentityFileResponse,
@@ -36,6 +40,13 @@ from agentclaw.community.di import Injected
 from agentclaw.community.log import get_logger
 
 logger = get_logger()
+
+# Same status and message the public surface already maps this error to in
+# ``openapi_v1/responses.py`` (``ENVELOPE_ERRORS``). The internal ``/api``
+# routes do not consult that table, so without this catch the error escapes
+# the router and surfaces as a 500 "Unhandled exception" in CDO. The generic
+# message also keeps the resolver's internal context out of the response.
+_DEVICE_NOT_BOUND_DETAIL = "Bot has no active device"
 
 router = APIRouter(prefix="/api/identity", tags=["identity"])
 
@@ -71,6 +82,13 @@ async def get_bot_identity_file(
             entity_type, entity_id, bot_id, file_type, operator_id,
             publish_id=publish_id, engine_type=engine_type,
         )
+    except DeviceNotBoundError:
+        logger.warning(
+            "[identity.get_bot_identity_file] bot not bound to addressed owner:"
+            " entity=%s/%s, bot=%s, operator=%s",
+            entity_type, entity_id, bot_id, operator_id,
+        )
+        raise HTTPException(status_code=409, detail=_DEVICE_NOT_BOUND_DETAIL)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -102,6 +120,13 @@ async def update_bot_identity_file(
             entity_type, entity_id, bot_id, file_type, request.content, operator_id,
             engine_type=engine_type,
         )
+    except DeviceNotBoundError:
+        logger.warning(
+            "[identity.update_bot_identity_file] bot not bound to addressed owner:"
+            " entity=%s/%s, bot=%s, operator=%s",
+            entity_type, entity_id, bot_id, operator_id,
+        )
+        raise HTTPException(status_code=409, detail=_DEVICE_NOT_BOUND_DETAIL)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -124,6 +149,13 @@ async def get_entity_identity_file(
     logger.info(f"[identity.get_entity_identity_file] operator={operator_id}, entity={entity_type}/{entity_id}, file={file_type}")
     try:
         return await identity_service.get_entity_file(entity_type, entity_id, file_type, operator_id)
+    except DeviceNotBoundError:
+        logger.warning(
+            "[identity.get_entity_identity_file] no active device for entity owner:"
+            " entity=%s/%s, operator=%s",
+            entity_type, entity_id, operator_id,
+        )
+        raise HTTPException(status_code=409, detail=_DEVICE_NOT_BOUND_DETAIL)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -143,6 +175,13 @@ async def update_entity_identity_file(
     logger.info(f"[identity.update_entity_identity_file] operator={operator_id}, entity={entity_type}/{entity_id}, file={file_type}")
     try:
         return await identity_service.update_entity_file(entity_type, entity_id, file_type, request.content, operator_id)
+    except DeviceNotBoundError:
+        logger.warning(
+            "[identity.update_entity_identity_file] no active device for entity owner:"
+            " entity=%s/%s, operator=%s",
+            entity_type, entity_id, operator_id,
+        )
+        raise HTTPException(status_code=409, detail=_DEVICE_NOT_BOUND_DETAIL)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

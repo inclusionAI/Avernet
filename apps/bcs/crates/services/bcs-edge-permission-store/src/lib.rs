@@ -50,6 +50,7 @@ pub type MysqlEdgeGrantRepo = DbEdgeGrantStore;
 /// SQLite-backed edge-grant repository.
 pub type SqliteEdgeGrantRepo = DbEdgeGrantStore;
 
+mod logging;
 mod edge_grants;
 pub use edge_grants::DbEdgeGrantStore;
 mod profiles;
@@ -67,3 +68,6 @@ pub use friend_queries::friend_peers_cte;
 
 #[cfg(test)]
 mod tests;
+
+mod directed;
+pub use directed::DbDirectedEdgeStore;

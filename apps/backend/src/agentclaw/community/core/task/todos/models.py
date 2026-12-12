@@ -111,6 +111,7 @@ class TodoRecord:
     source_type: TodoSourceType = "manual"
     source_import_mode: TodoSourceImportMode | None = None
     source_metadata: dict[str, str] = field(default_factory=dict)
+    source_url: str | None = None
     completed_at: datetime | None = None
     mode: TodoMode = TodoMode.MANUAL
 

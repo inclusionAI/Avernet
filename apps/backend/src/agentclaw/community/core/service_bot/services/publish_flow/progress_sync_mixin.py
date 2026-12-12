@@ -489,6 +489,25 @@ class ProgressSyncMixin:
                 logger.info(f"[PublishFlowService.advance_publish_progress] Detected retry flag with source_status={source_status}, redirecting to sync_restart_progress: publish_id={publish_id}")
                 return self.sync_restart_progress(publish_id)
 
+        # A publish-parked restart (a restart whose publish record was parked at
+        # ONLINE_PUB/VALIDATE_PUB to surface 部署中 while it re-deploys) re-enters
+        # _POLL_ACTIVE_STATES, so a stale/redelivered PROGRESS_POLL_TASK can call
+        # this method on it. Without this guard it would fall through to
+        # _handle_sync_success (supersede + destroy the verify bot) — which is
+        # the normal-online-publish semantics a restart must NOT run (a restart
+        # re-deploys the same record, it is not a new version). Route it to
+        # sync_restart_progress's stable branch, which advances the restart on
+        # its own terms (activate the (re)binding, write back the terminal
+        # status, clear ext.restart.restarting — no supersede). Same shape as the
+        # retry redirect above.
+        if (ext.get("restart") or {}).get("restarting"):
+            logger.info(
+                "[PublishFlowService.advance_publish_progress] Detected restart "
+                "in-progress marker, redirecting to sync_restart_progress: "
+                "publish_id=%s", publish_id,
+            )
+            return self.sync_restart_progress(publish_id)
+
         current_status = PublishStatus(publish_record.status)
 
         # Step 2: Determine the stage based on the current status. The poll task
@@ -728,8 +747,35 @@ class ProgressSyncMixin:
         )
 
         # Step 5: Advance the publish record status based on the BaaS status
-        # VALIDATING and SUCCESS are completed, stable states that do not need advancing
-        if current_status in (PublishStatus.VALIDATING, PublishStatus.SUCCESS):
+        # The restart-driven stable branch: the record sits at a stable state
+        # (VALIDATING/SUCCESS — a restart that has not been parked) OR at a
+        # publish-parked state (ONLINE_PUB/VALIDATE_PUB — a restart parked to
+        # surface 部署中 while it re-deploys). Either way, while
+        # ext.restart.restarting is set the restart owns this record's terminal
+        # handling (activate binding / write back terminal / clear marker / mark
+        # FAILED) — it must NOT fall through to _handle_sync_success, whose
+        # supersede + destroy-verify semantics belong to a new-version online
+        # publish, not a same-record restart. A normal online publish at
+        # ONLINE_PUB has no restarting marker and correctly skips this branch.
+        _restart_in_flight = bool((ext.get("restart") or {}).get("restarting"))
+        # The restart-driven stable branch runs for:
+        #  - VALIDATING/SUCCESS unconditionally: a restart that has not been
+        #    parked (or whose restarting marker was already cleared by a prior
+        #    success) still needs its (re)binding activated here (the recreate
+        #    leg mints a PENDING binding that only this branch activates), and
+        #    must NOT fall through to _handle_sync_success (supersede/destroy).
+        #  - ONLINE_PUB/VALIDATE_PUB ONLY when a restart is in flight: a
+        #    publish-parked restart surfaces 部署中 while BaaS re-deploys. A
+        #    normal online publish at ONLINE_PUB has no restarting marker and
+        #    correctly skips this branch (it must hit _handle_sync_success for
+        #    its supersede/destroy semantics).
+        if current_status in (
+            PublishStatus.VALIDATING,
+            PublishStatus.SUCCESS,
+        ) or (
+            _restart_in_flight
+            and current_status in (PublishStatus.ONLINE_PUB, PublishStatus.VALIDATE_PUB)
+        ):
             logger.info(
                 f"[PublishFlowService.sync_restart_progress] "
                 f"Current status is {current_status}, skip status update: publish_id={publish_id}"
@@ -783,6 +829,72 @@ class ProgressSyncMixin:
                 # for ARCA/baas; idempotent (a re-push) for teclaw, so it is safe on
                 # the in-place upgrade path too.
                 self._refresh_provider_mcp_after_success(publish_record, ext, stage)
+
+                # Terminal write-back for a publish-parked restart (ONLINE_PUB/
+                # VALIDATE_PUB). A restart that was parked to surface 部署中 must
+                # return to its stable terminal (ONLINE_PUB->SUCCESS,
+                # VALIDATE_PUB->VALIDATING) on BaaS SUCCESS — same transition
+                # _handle_sync_success would make, but WITHOUT supersede/destroy.
+                # A SUCCESS/VALIDATING (non-parked) record stays put: no advance.
+                # CAS misses raise PublishNotFoundError (not a silent no-op) —
+                # sync_restart_progress is driven by BOTH the durable restart_poll
+                # and a client /restart_status concurrently, so the loser's CAS
+                # hits zero rows; re-read and, if already terminal, skip side
+                # effects (mirrors _handle_sync_success's reconcile below).
+                if current_status in (PublishStatus.ONLINE_PUB, PublishStatus.VALIDATE_PUB):
+                    target_status = (
+                        PublishStatus.SUCCESS
+                        if current_status == PublishStatus.ONLINE_PUB
+                        else PublishStatus.VALIDATING
+                    )
+                    expected_ext = copy.deepcopy(ext)
+                    restart_ext_expected = expected_ext.get("restart")
+                    if isinstance(restart_ext_expected, dict):
+                        restart_ext_expected.pop("restarting", None)
+                        # 保留 ext.restart.<stage>(workflow id):get_publish_progress
+                        # 优先读 ext.restart.<stage> → 重启成功后查看发布单显示的是
+                        # 重启对应的 BaaS workflow(而非老的原发布 workflow)。retry 判别
+                        # 风险被 supersede 模型挡住(SUCCESS 记录不重入正常发布)。
+                    # Clear the transient retry flag too: a retry that rolled to a
+                    # *_PUB wait state and re-deployed via the restart work is now
+                    # terminal, so the retry-flag poll redirect must stop (mirrors
+                    # _handle_sync_success's ext.pop("retry") on the normal path).
+                    expected_ext.pop("retry", None)
+                    try:
+                        self._update_publish_status(
+                            publish_id=publish_id,
+                            target_status=target_status,
+                            source_status=current_status,
+                            ext=expected_ext,
+                            expected_ext=copy.deepcopy(ext),
+                        )
+                        current_status = target_status
+                    except PublishNotFoundError:
+                        reconciled = self.get_publish_record(publish_id)
+                        if reconciled is None:
+                            raise
+                        reconciled_status = PublishStatus(reconciled.status)
+                        if reconciled_status == current_status:
+                            # Still parked — an ext-only concurrent writer fenced
+                            # the snapshot without advancing. Retry pending; do not
+                            # report terminal progress (pollers key on it).
+                            logger.warning(
+                                "[PublishFlowService.sync_restart_progress] CAS "
+                                "conflict on parked-restart write-back, transition "
+                                "still pending: publish_id=%s, status=%s",
+                                publish_id, reconciled_status,
+                            )
+                            return PublishFlowResult(
+                                publish_id=publish_id,
+                                status=reconciled_status,
+                                message=(
+                                    "Restart progress sync hit a concurrent write: "
+                                    f"publish_id={publish_id} still at "
+                                    f"{reconciled_status.value}, retry pending"
+                                ),
+                            )
+                        # A concurrent reconciler already advanced the record.
+                        current_status = reconciled_status
 
                 # Clear the restart in-progress marker on success. The stable-state
                 # path bypasses _handle_sync_success (which normally clears this flag),

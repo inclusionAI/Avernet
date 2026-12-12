@@ -122,6 +122,10 @@
     "wait_timeout_ms": 600000,
     "total_timeout_ms": 1800000
   },
+  "a2a_card_bcs_interfaces": {
+    "active": [],
+    "previous": []
+  },
   "a2a_grpc": null,
   "a2a_test_user": null,
   "collaboration": {
@@ -387,5 +391,14 @@
     "allowed_profiles": []
   },
   "provider_stream_gray_enabled": false,
-  "provider_stream_gray_created_by": []
+  "provider_stream_gray_created_by": [],
+  "chat_a2a_gray": {
+    "mode": "disable",
+    "bot_uuids": [],
+    "group": {
+      "mode": "disable",
+      "bot_uuids": []
+    },
+    "operator_staff_nos": []
+  }
 }

@@ -5,6 +5,7 @@ import {
   TODO_STATUS_OPTIONS,
   canInteractWithProductTodo,
   canInteractWithTodo,
+  isTerminalTodoStatus,
   todoStatusLabel,
 } from '@/domain/todos/status';
 
@@ -51,6 +52,10 @@ describe('Todo status presentation contract', () => {
       'interrupted',
       'pending_action',
     ]);
+  });
+
+  it('treats completed and cancelled as terminal statuses only', () => {
+    expect(statuses.filter(isTerminalTodoStatus)).toEqual(['completed', 'cancelled']);
   });
 
   it('distinguishes external requirement confirmation without adding a new status', () => {

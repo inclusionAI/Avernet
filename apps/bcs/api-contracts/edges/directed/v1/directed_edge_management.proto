@@ -1,0 +1,115 @@
+syntax = "proto3";
+
+package bcs.rpc.directed_edge_management.v1;
+option java_package = "bcs.rpc.directed_edge_management.v1";
+option java_multiple_files = true;
+option java_outer_classname = "DirectedEdgeManagementProto";
+
+// Canonical SDK model for the directed management REST binding in
+// api-contracts/v1/internal/directed-edges.yaml. This is not a BCS Core API.
+// The service descriptor does NOT publish a gRPC/Triple endpoint.
+// All methods require an active Provider-admin owning both Bots in the server
+// environment. No approval request is created. Only BCS Bot IDs are accepted.
+// Tokens are SDK parameters mapped ONLY to Authorization: Bearer, never bodies,
+// URLs, responses or logs. Never log request messages (including toString()).
+// There are NO HTTP bodies or query parameters, including no client env.
+service DirectedEdgeManagementService {
+  // GET /api/v1/collaboration/edges/directed/{from_bot_id}/{to_bot_id}
+  // Pure read; false covers absent and revoked. Not an admission decision.
+  rpc GetDirectedEdge(GetDirectedEdgeRequest) returns (GetDirectedEdgeResponse);
+  // PUT on the same path. Atomically create a missing target default and the
+  // forward edge, or reactivate it. Never create/revoke the reverse edge.
+  // Retired endpoints reject even idempotent grants; existing defaults survive.
+  rpc GrantDirectedEdge(GrantDirectedEdgeRequest) returns (GrantDirectedEdgeResponse);
+  // POST on the same path plus /revoke. Repeated/absent revocation succeeds.
+  // Retired endpoints may be queried/revoked after normal Provider auth.
+  // A timeout is an unknown outcome, NOT proof that nothing committed. The
+  // HTTP binding never automatically retries a mutation. Reconcile by GET.
+  rpc RevokeDirectedEdge(RevokeDirectedEdgeRequest) returns (RevokeDirectedEdgeResponse);
+}
+
+message GetDirectedEdgeRequest {
+  string provider_admin_token = 1;
+  string from_bot_id = 2;
+  string to_bot_id = 3;
+}
+message GrantDirectedEdgeRequest {
+  string provider_admin_token = 1;
+  string from_bot_id = 2;
+  string to_bot_id = 3;
+}
+message RevokeDirectedEdgeRequest {
+  string provider_admin_token = 1;
+  string from_bot_id = 2;
+  string to_bot_id = 3;
+}
+
+enum DirectedEdgeStatus {
+  DIRECTED_EDGE_STATUS_UNSPECIFIED = 0;
+  DIRECTED_EDGE_STATUS_APPROVED = 1;
+  DIRECTED_EDGE_STATUS_REVOKED = 2;
+  DIRECTED_EDGE_STATUS_ABSENT = 3;
+}
+enum DirectedEdgeOutcome {
+  DIRECTED_EDGE_OUTCOME_UNSPECIFIED = 0;
+  DIRECTED_EDGE_OUTCOME_CREATED = 1;
+  DIRECTED_EDGE_OUTCOME_REACTIVATED = 2;
+  DIRECTED_EDGE_OUTCOME_REVOKED = 3;
+  DIRECTED_EDGE_OUTCOME_UNCHANGED = 4;
+  DIRECTED_EDGE_OUTCOME_ABSENT = 5;
+}
+
+message DirectedEdgeEffectiveView {
+  string from_bot_id = 1;
+  string to_bot_id = 2;
+  string env = 3; // Server-selected environment; not a client request parameter.
+  bool effective = 4; // Valid relationship, NOT final callability or friendship.
+}
+message DirectedEdgeMutationView {
+  string from_bot_id = 1;
+  string to_bot_id = 2;
+  string env = 3;
+  DirectedEdgeStatus status = 4;
+  DirectedEdgeOutcome outcome = 5;
+}
+
+// REST non-2xx envelopes map to success=false + error. Preserve error_code as
+// an open string (including future codes); do not reuse AgentCard error enums.
+// Malformed envelopes and transport failures throw on the HTTP binding instead
+// of turning into a successful query with effective=false.
+message DirectedEdgeManagementError {
+  string code = 1; // REST data.error_code.
+  string message = 2; // REST envelope message, with credentials redacted.
+  int32 http_status = 3;
+  int32 envelope_code = 4; // REST numeric code, distinct from HTTP status.
+}
+
+// Exactly one result is set, consistent with success. Trace is optional server
+// metadata: REST traceId maps to trace_id; omitted maps to empty, never request_id.
+message GetDirectedEdgeResponse {
+  string request_id = 1;
+  bool success = 2;
+  oneof result {
+    DirectedEdgeEffectiveView view = 3;
+    DirectedEdgeManagementError error = 4;
+  }
+  string trace_id = 5;
+}
+message GrantDirectedEdgeResponse {
+  string request_id = 1;
+  bool success = 2;
+  oneof result {
+    DirectedEdgeMutationView view = 3;
+    DirectedEdgeManagementError error = 4;
+  }
+  string trace_id = 5;
+}
+message RevokeDirectedEdgeResponse {
+  string request_id = 1;
+  bool success = 2;
+  oneof result {
+    DirectedEdgeMutationView view = 3;
+    DirectedEdgeManagementError error = 4;
+  }
+  string trace_id = 5;
+}

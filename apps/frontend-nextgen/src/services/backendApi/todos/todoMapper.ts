@@ -86,6 +86,7 @@ export function mapTodoDto(dto: TodoDto): TodoRecord {
     botName: stringValue(dto.bot_name) || undefined,
     ownerId: stringValue(dto.owner_id) || undefined,
     ownerName: stringValue(dto.owner_name) || undefined,
+    canCancel: typeof dto.can_cancel === 'boolean' ? dto.can_cancel : undefined,
     templateId: stringValue(dto.template_id) || undefined,
     templateVersionId: stringValue(dto.template_version_id) || undefined,
     templateName: stringValue(dto.template_name_snapshot) || undefined,
@@ -98,6 +99,7 @@ export function mapTodoDto(dto: TodoDto): TodoRecord {
       ? dto.source_import_mode === 'automatic' ? 'automatic' : 'manual'
       : undefined,
     sourceMetadata: dto.source_metadata ?? {},
+    sourceUrl: stringValue(dto.source_url).trim() || undefined,
     completedAt: stringValue(dto.completed_at) || undefined,
     createdAt: stringValue(dto.created_at ?? dto.gmt_create),
     updatedAt: stringValue(dto.updated_at ?? dto.gmt_modified),

@@ -13,6 +13,7 @@ export type RecoverySimulation = {
   inputDigest: string;
 };
 export type RecoverySimulationAssessment = {
+  assessment_review_id?: string;
   knowledge?: Array<{ path: string; sha256: string }>;
   decision: "message" | "environment" | "observe" | "insufficient_evidence" | "user_continued" | "owner_handoff" | "no_recovery_needed";
   summary: string;

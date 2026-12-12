@@ -26,6 +26,18 @@ class TodoArtifactQueryServiceProtocol(Protocol):
     ) -> tuple[TodoArtifactRecord, ...]: ...
 
     @abstractmethod
+    async def list_artifacts_for_execution(
+        self,
+        *,
+        todo_id: str,
+        todo_execution_id: str,
+        execution_token: str,
+        include_history: bool = False,
+    ) -> tuple[TodoArtifactRecord, ...]:
+        """List artifacts authorized by the active Todo execution credential."""
+        ...
+
+    @abstractmethod
     async def read_file(
         self,
         *,
@@ -35,4 +47,16 @@ class TodoArtifactQueryServiceProtocol(Protocol):
         env: str | None = None,
     ) -> TodoArtifactDownload:
         """Read one file artifact through the owning runtime."""
+        ...
+
+    @abstractmethod
+    async def read_file_for_execution(
+        self,
+        *,
+        todo_id: str,
+        artifact_id: str,
+        todo_execution_id: str,
+        execution_token: str,
+    ) -> TodoArtifactDownload:
+        """Read one file authorized by the active Todo execution credential."""
         ...

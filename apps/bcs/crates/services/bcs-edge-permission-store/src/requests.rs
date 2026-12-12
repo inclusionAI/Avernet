@@ -230,10 +230,12 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
             (Some(Rows(rows)), Some(Executed(claim))) if rows.is_empty() && claim.affected_rows == 1 => {}
             _ => return Err(ServiceError::InternalError("invalid Connect creation claim result".into())),
         }
-        edge_id_queries.into_iter().map(|query_index| match results.get(query_index) {
+        let edge_ids = edge_id_queries.into_iter().map(|query_index| match results.get(query_index) {
             Some(Rows(rows)) if rows.len() == 1 => required_u64(&rows[0], "id"),
             _ => Err(ServiceError::InternalError("created Connect edge id query did not return exactly one row".into())),
-        }).collect::<ServiceResult<_>>().map(ConnectCreationOutcome::Created)
+        }).collect::<ServiceResult<Vec<_>>>()?;
+        logging::log_connect_grants("create_connect_requests", &approval_edges, &edge_ids);
+        Ok(ConnectCreationOutcome::Created(edge_ids))
     }
 
     async fn get(&self, request_id: &str, env: &str) -> Option<PermissionRequest> {
@@ -541,6 +543,7 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
             };
             edge_ids.push(required_u64(&rows[0], "id")?);
         }
+        logging::log_connect_grants("decide_connect", &command.approval_edges, &edge_ids);
         Ok(ConnectDecisionOutcome::Applied { edge_ids })
     }
 

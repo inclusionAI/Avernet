@@ -25,7 +25,24 @@ class TodoStageServiceProtocol(Protocol):
         self, *, todo_id: str, actor_id: str, env: str | None = None
     ) -> TodoRecord: ...
 
+    def require_cancel_permission(
+        self, *, todo_id: str, actor_id: str, env: str | None = None
+    ) -> TodoRecord: ...
+
+    def can_cancel(
+        self, *, todo_id: str, actor_id: str, env: str | None = None
+    ) -> bool: ...
+
     def cancel(
+        self,
+        *,
+        todo_id: str,
+        actor_id: str,
+        reason: str | None = None,
+        env: str | None = None,
+    ) -> TodoRecord: ...
+
+    async def cancel_runtime(
         self,
         *,
         todo_id: str,

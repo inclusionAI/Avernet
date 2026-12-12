@@ -1,0 +1,145 @@
+import { describe, expect, it } from "vitest";
+import { bindAssessmentReview, currentAssessmentReviews, validateAssessmentReviewReference } from "../assessment-review.js";
+import type { AgentToolCall } from "../../../../repositories/repair/agent-tool-call-repository.js";
+import type { RecoveryStoredTask } from "../task-contracts.js";
+
+function fixture(engine = "OC") {
+  const task = { taskId: "task", phase: "assess", execution: { executionId: "execution" },
+    request: { session_id: "original", session_key: "original", trace_id: engine === "TE" ? "trace" : undefined, target: { engine } },
+    timeline: [{ event_id: "read", kind: "operation", payload: { tool_call_id: "read", status: "succeeded" } }],
+    evidence: [{ evidence_id: "evidence-read", tool_call_id: "read", source: engine === "TE" ? "trajectory_read" : "session_read" }] } as unknown as RecoveryStoredTask;
+  const call = { taskId: "task", executionId: "execution", callId: "read", toolName: engine === "TE" ? "trajectory_read" : "session_read",
+    status: "succeeded", isWrite: false, result: engine === "TE" ? { read_scope: "content", trace: { traceId: "trace", sessionId: "original" },
+      content: "part of actual output", observation_id: "event", next_content_offset: 10 } :
+      { session_id: "original", messages: [{ line_no: 14, record: { uuid: "message", message: { role: "assistant", content: [{ type: "text", text: "visible deliverable" }] } } }] } } as AgentToolCall;
+  const body = { sourceToolCallId: "read", evidenceToolCallIds: ["read"], conclusionZh: "核实当前对象",
+    assessmentReview: { object: engine === "TE" ? { traceId: "trace" } : { messageId: "message" },
+      checks: [{ requirement: "原用户所需结果", observation: "实际内容及适用合同", status: "supported", evidenceToolCallIds: ["read"] }], basis: "completion" } };
+  const get = async (_id: string) => call;
+  return { task, call, body, get };
+}
+async function recorded(f = fixture()) {
+  const payload = await bindAssessmentReview(f.task, f.body, f.get);
+  f.task.timeline.push({ event_id: "review", kind: "observation", actor: "agent", at_ms: 2, summary: "public finding", payload });
+  return f;
+}
+
+describe("assessment review provenance and freshness", () => {
+  it("consumes a current review without requiring another model check; legacy submissions stay valid", async () => {
+    const { task } = await recorded();
+    expect(currentAssessmentReviews(task)).toEqual([{ reviewId: "review", basis: "completion", canConcludeNoRecovery: true, sourceEvidenceId: "evidence-read", evidenceIds: ["evidence-read"] }]);
+    expect(() => validateAssessmentReviewReference(task, { decision: "no_recovery_needed", evidence_ids: ["evidence-read"], assessment_review_id: "review" })).not.toThrow();
+    expect(() => validateAssessmentReviewReference(task, { decision: "no_recovery_needed", evidence_ids: ["evidence-read"] })).not.toThrow();
+    expect(() => validateAssessmentReviewReference(task, { decision: "no_recovery_needed", evidence_ids: [], assessment_review_id: "review" })).toThrow();
+  });
+  it.each(["execution", "owner", "read"])("invalidates a review after %s changes", async change => {
+    const { task } = await recorded();
+    if (change === "execution") task.execution!.executionId = "new";
+    if (change === "owner") task.requiresFreshObservation = true;
+    if (change === "read") {
+      task.evidence.push({ ...task.evidence[0], evidence_id: "new-evidence", tool_call_id: "new-read" });
+      task.timeline.push({ event_id: "new", at_ms: 3, actor: "agent", kind: "operation", summary: "new read", payload: { tool_call_id: "new-read", status: "succeeded" } });
+    }
+    expect(currentAssessmentReviews(task)).toEqual([]);
+    expect(() => validateAssessmentReviewReference(task, { decision: "no_recovery_needed", evidence_ids: ["evidence-read"], assessment_review_id: "review" })).toThrow();
+  });
+  it("does not expire on unrelated timeline activity", async () => {
+    const { task } = await recorded();
+    task.timeline.push({ event_id: "heartbeat", at_ms: 3, actor: "service", kind: "execution", summary: "heartbeat", payload: {} });
+    expect(currentAssessmentReviews(task)).toHaveLength(1);
+  });
+  it.each(["task", "execution", "object", "session", "write", "failed"])("rejects forged or unusable %s", async kind => {
+    const f = fixture();
+    if (kind === "task") f.call.taskId = "other";
+    if (kind === "execution") f.call.executionId = "other";
+    if (kind === "object") f.body.assessmentReview.object = { messageId: "absent" };
+    if (kind === "session") (f.call.result as Record<string, unknown>).session_id = "other";
+    if (kind === "write") f.call.isWrite = true;
+    if (kind === "failed") f.call.status = "failed";
+    await expect(bindAssessmentReview(f.task, f.body, f.get)).rejects.toThrow();
+  });
+  it.each([false, true])("binds TE trace content, with optional observation and partial content (%s)", async observation => {
+    const f = fixture("TE");
+    if (observation) Object.assign(f.body.assessmentReview.object, { observationId: "event" });
+    await expect(bindAssessmentReview(f.task, f.body, f.get)).resolves.toHaveProperty("reviewExecutionId", "execution");
+    Object.assign(f.body.assessmentReview.object, { observationId: "wrong" });
+    await expect(bindAssessmentReview(f.task, f.body, f.get)).rejects.toThrow();
+  });
+  it("rejects a trace index as proof of the output object", async () => {
+    const f = fixture("TE"); (f.call.result as Record<string, unknown>).read_scope = "traces";
+    await expect(bindAssessmentReview(f.task, f.body, f.get)).rejects.toThrow();
+  });
+  it.each(["contradicted", "unknown"])("distinguishes completion from explicit non-intervention with %s findings", async status => {
+    const f = fixture(); f.body.assessmentReview.checks[0].status = status;
+    const done = await recorded(f); expect(currentAssessmentReviews(done.task)[0].canConcludeNoRecovery).toBe(false);
+    const policy = fixture(); policy.body.assessmentReview.checks[0].status = status;
+    policy.body.assessmentReview.basis = "non_intervention";
+    await expect(bindAssessmentReview(policy.task, policy.body, policy.get)).rejects.toThrow();
+    Object.assign(policy.body.assessmentReview, { policy: { condition: "原用户明确要求等待确认，未授权下一步", evidenceToolCallIds: ["read"] } });
+    expect(currentAssessmentReviews((await recorded(policy)).task)).toHaveLength(1);
+  });
+});
+
+
+it.each(["self_recovered", "self_recovered_before_diagnosis", "self_recovered_time_unknown"])("does not use policy evidence to assert %s", async reason => {
+  const f = fixture(); f.body.assessmentReview.basis = "non_intervention";
+  Object.assign(f.body.assessmentReview, { policy: { condition: "允许保留局部问题", evidenceToolCallIds: ["read"] } });
+  const { task } = await recorded(f);
+  expect(() => validateAssessmentReviewReference(task, { decision: "no_recovery_needed", evidence_ids: ["evidence-read"],
+    no_recovery_reason: reason, assessment_review_id: "review" })).toThrow();
+});
+
+
+it.each(["runtime_inspect", "logs_search"])("expires a review when new %s evidence arrives", async source => {
+  const { task } = await recorded();
+  task.evidence.push({ ...task.evidence[0], source, evidence_id: "new-evidence", tool_call_id: "new" });
+  task.timeline.push({ event_id: "new", at_ms: 3, actor: "agent", kind: "operation", summary: "new remote evidence",
+    payload: { tool_call_id: "new", status: "succeeded" } });
+  expect(currentAssessmentReviews(task)).toEqual([]);
+});
+it("cannot re-stamp pre-feedback evidence with a new watermark", async () => {
+  const f = fixture();
+  Object.assign(f.task, { ownerRequest: { feedback: { atMs: 100, text: "已处理", userId: "owner" } } });
+  (f.call.result as Record<string, unknown>).recorded_at_ms = 99;
+  await expect(bindAssessmentReview(f.task, f.body, f.get)).rejects.toThrow("旧读取");
+  (f.call.result as Record<string, unknown>).recorded_at_ms = 101;
+  await expect(bindAssessmentReview(f.task, f.body, f.get)).resolves.toHaveProperty("reviewWatermark");
+});
+
+
+it.each(["session_read", "trajectory_read", "runtime_inspect", "logs_search"])("cannot re-stamp old evidence after a newer %s read", async toolName => {
+  const f = await recorded();
+  const latest = { ...f.call, callId: "latest", toolName };
+  f.task.evidence.push({ ...f.task.evidence[0], evidence_id: "latest-evidence", tool_call_id: "latest", source: toolName });
+  f.task.timeline.push({ event_id: "latest", kind: "operation", actor: "agent", at_ms: 3, summary: "current remote read",
+    payload: { raw_tool_call_id: "latest", status: "succeeded" } });
+  const get = async (id: string) => id === "latest" ? latest : f.call;
+  expect(currentAssessmentReviews(f.task)).toEqual([]);
+  await expect(bindAssessmentReview(f.task, f.body, get)).rejects.toThrow("最新现场");
+  f.body.evidenceToolCallIds.push("latest");
+  await expect(bindAssessmentReview(f.task, f.body, get)).rejects.toThrow("最新现场"); // A supporting list alone is not a checked finding.
+  f.body.assessmentReview.checks[0].evidenceToolCallIds.push("latest");
+  const payload = await bindAssessmentReview(f.task, f.body, get);
+  f.task.timeline.push({ event_id: "new-review", kind: "observation", actor: "agent", at_ms: 4, summary: "current finding", payload });
+  expect(currentAssessmentReviews(f.task).map(item => item.reviewId)).toEqual(["new-review"]);
+  f.task.evidence.push({ ...f.task.evidence[0], evidence_id: "r3", tool_call_id: "r3", source: toolName });
+  f.task.timeline.push({ event_id: "r3", kind: "operation", actor: "agent", at_ms: 5, summary: "concurrent read", payload: { tool_call_id: "r3", status: "succeeded" } });
+  expect(currentAssessmentReviews(f.task)).toEqual([]);
+  await expect(bindAssessmentReview(f.task, f.body, get)).rejects.toThrow("最新现场");
+});
+
+it("binds the latest read without requiring over twenty historical pages or unrelated activity", async () => {
+  const f = fixture();
+  for (let n = 0; n < 25; n++) {
+    f.task.evidence.push({ ...f.task.evidence[0], evidence_id: `page-evidence-${n}`, tool_call_id: `page-${n}` });
+    f.task.timeline.push({ event_id: `page-${n}`, kind: "operation", actor: "agent", at_ms: n + 2, summary: "page read",
+      payload: { tool_call_id: `page-${n}`, status: "succeeded" } });
+  }
+  f.task.timeline.push({ event_id: "heartbeat", kind: "execution", actor: "service", at_ms: 30, summary: "heartbeat", payload: {} });
+  f.task.evidence.push({ ...f.task.evidence[0], evidence_id: "knowledge", tool_call_id: "knowledge", source: "knowledge_read" });
+  f.task.timeline.push({ event_id: "knowledge", kind: "operation", actor: "agent", at_ms: 31, summary: "handbook", payload: { tool_call_id: "knowledge", status: "succeeded" } });
+  f.body.evidenceToolCallIds.push("page-24");
+  f.body.assessmentReview.basis = "non_intervention";
+  Object.assign(f.body.assessmentReview, { policy: { condition: "当前仍按用户要求等待确认", evidenceToolCallIds: ["page-24"] } });
+  await expect(bindAssessmentReview(f.task, f.body, async id => ({ ...f.call, callId: id }))).resolves.toHaveProperty("reviewWatermark");
+});

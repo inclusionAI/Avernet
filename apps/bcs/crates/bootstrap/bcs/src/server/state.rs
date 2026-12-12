@@ -58,6 +58,9 @@ pub struct BcsServerState {
     /// Runtime gray list controlling provider 2.0 SSE rollout by bot creator.
     pub provider_stream_gray_list: Arc<ProviderStreamGrayList>,
 
+    /// Application-layer admin service for `bcs-cli chat` A2A gray rollout.
+    pub chat_a2a_gray_admin: Option<Arc<dyn bcs_service_api::ChatA2aGrayAdminService>>,
+
     /// Host-mounted channel provider HTTP ingress routes.
     pub channel_http_ingress: Option<Arc<ChannelHttpIngressRegistry>>,
 
@@ -159,6 +162,7 @@ impl std::fmt::Debug for BcsServerState {
             .field("lifecycle", &"<LifecycleOrchestrator>")
             .field("provider_credentials", &"<ProviderCredentialRepoPort>")
             .field("provider_stream_gray_list", &"<ProviderStreamGrayList>")
+            .field("chat_a2a_gray_admin", &self.chat_a2a_gray_admin.is_some())
             .field("channel_http_ingress", &self.channel_http_ingress.is_some())
             .field("group_metrics_snapshot", &"<GroupMetricsSnapshotPort>")
             .field(

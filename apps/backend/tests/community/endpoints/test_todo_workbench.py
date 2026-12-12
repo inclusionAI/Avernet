@@ -152,6 +152,11 @@ _MEMBER = SpaceMemberRecord(
 
 
 class _FixedSpaceAccess:
+    def get_space_role(self, *, space_id: int, user_id: str) -> SpaceRole | None:
+        if space_id == _SPACE_ID and user_id == _USER_ID:
+            return _MEMBER.role
+        return None
+
     def require_space_member(self, **_kwargs):
         return _SPACE, _MEMBER
 
@@ -207,7 +212,18 @@ class _FixedTodoArtifactQuery:
     async def list_artifacts(self, **_kwargs: Any) -> tuple[TodoArtifactRecord, ...]:
         return (_artifact_record(kind=TodoArtifactKind.FILE),)
 
+    async def list_artifacts_for_execution(
+        self, **_kwargs: Any
+    ) -> tuple[TodoArtifactRecord, ...]:
+        return (_artifact_record(kind=TodoArtifactKind.FILE),)
+
     async def read_file(self, **_kwargs: Any) -> TodoArtifactDownload:
+        return TodoArtifactDownload(
+            record=_artifact_record(kind=TodoArtifactKind.FILE),
+            payload=b"report",
+        )
+
+    async def read_file_for_execution(self, **_kwargs: Any) -> TodoArtifactDownload:
         return TodoArtifactDownload(
             record=_artifact_record(kind=TodoArtifactKind.FILE),
             payload=b"report",
@@ -236,7 +252,18 @@ class _FixedTodoArtifacts:
     def list_artifacts(self, **_kwargs: Any) -> tuple[TodoArtifactRecord, ...]:
         return (_artifact_record(kind=TodoArtifactKind.FILE),)
 
+    def list_artifacts_for_execution(
+        self, **_kwargs: Any
+    ) -> tuple[TodoArtifactRecord, ...]:
+        return (_artifact_record(kind=TodoArtifactKind.FILE),)
+
     def read_file(self, **_kwargs: Any) -> TodoArtifactDownload:
+        return TodoArtifactDownload(
+            record=_artifact_record(kind=TodoArtifactKind.FILE),
+            payload=b"report",
+        )
+
+    def read_file_for_execution(self, **_kwargs: Any) -> TodoArtifactDownload:
         return TodoArtifactDownload(
             record=_artifact_record(kind=TodoArtifactKind.FILE),
             payload=b"report",
@@ -1071,6 +1098,50 @@ def read_todo_artifact_content_ok():
 )
 def read_todo_artifact_content_forbidden():
     """Artifact bytes are not exposed outside the authenticated Human scope."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/api/v1/collaboration/tasks/todos/{todo_id}/artifacts",
+    scenario="agent_list_artifacts",
+    input=CaseInput(
+        path_params={"todo_id": "todo_1"},
+        query_params={"todo_execution_id": "todoexec_1"},
+        headers={"X-Todo-Execution-Token": "todo-token"},
+    ),
+    seed=_bind_artifact_world,
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "code": 200000,
+            "data": [
+                {
+                    "artifact_id": "todoartifact_1",
+                    "todo_execution_id": "todoexec_1",
+                    "kind": "file",
+                }
+            ],
+        },
+    ),
+)
+def agent_list_todo_artifacts_ok():
+    """The active Agent can list artifacts without a browser principal."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/api/v1/collaboration/tasks/todos/{todo_id}/artifacts/{artifact_id}/content",
+    scenario="agent_download_file",
+    input=CaseInput(
+        path_params={"todo_id": "todo_1", "artifact_id": "todoartifact_1"},
+        query_params={"todo_execution_id": "todoexec_1"},
+        headers={"X-Todo-Execution-Token": "todo-token"},
+    ),
+    seed=_bind_artifact_world,
+    expect=ExpectSuccess(status=200),
+)
+def agent_read_todo_artifact_content_ok():
+    """The active Agent can read artifact bytes without a browser principal."""
 
 
 @endpoint_test(

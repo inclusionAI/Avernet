@@ -18,12 +18,20 @@ export const RECOVERY_NO_RECOVERY_REASONS = {
   policy_allowed_degradation: "存在缺项，策略允许降级交付",
   policy_allowed_nonblocking: "存在局部问题，策略允许保留",
   diagnosis_unfounded: "诊断所指故障不成立",
-  self_recovered_before_diagnosis: "诊断完成前已自行恢复",
-  self_recovered_after_diagnosis_before_check: "诊断后、自愈首次检查前已自行恢复",
-  self_recovered_during_check: "自愈检查期间自行恢复",
-  self_recovered_time_unknown: "已自行恢复，时间未确认",
+  self_recovered: "原故障已自行恢复",
 } as const;
 export type RecoveryNoRecoveryReason = keyof typeof RECOVERY_NO_RECOVERY_REASONS;
+export const RECOVERY_SELF_RECOVERY_TIMINGS = {
+  before_diagnosis: "诊断完成时已恢复",
+  after_diagnosis_before_check: "诊断后、首次核查前已恢复",
+  during_check: "核查期间恢复",
+  unknown: "恢复时间未确认",
+} as const;
+export type RecoverySelfRecoveryTiming = keyof typeof RECOVERY_SELF_RECOVERY_TIMINGS;
+export type RecoveryNoRecoveryClassification = {
+  noRecoveryReason: RecoveryNoRecoveryReason;
+  selfRecoveryTiming: RecoverySelfRecoveryTiming | null;
+};
 
 /** Owner-facing business handoff, separate from the full investigation report. */
 export type RecoveryOwnerHandoffContent = { summary: string; instructions: string; reason?: "owner_material_needed" };
@@ -43,10 +51,12 @@ export type RecoveryOwnerRequest = RecoveryOwnerRequestInput & {
   feedback?: { userId: string; text: string; atMs: number };
 };
 export type RecoveryAssessment = {
+  assessment_review_id?: string;
   decision: "message" | "environment" | "observe" | "wait_cron" | "no_recovery_needed";
   summary: string;
   evidence_ids: string[];
   no_recovery_reason?: RecoveryNoRecoveryReason;
+  self_recovery_timing?: RecoverySelfRecoveryTiming | null;
 };
 export type RecoveryEvidence = {
   evidence_id: string;
@@ -62,6 +72,7 @@ export type RecoveryJudgment = {
   summary: string;
   evidence_ids: string[];
   no_recovery_reason?: RecoveryNoRecoveryReason;
+  self_recovery_timing?: RecoverySelfRecoveryTiming | null;
 };
 /** Approved business action; concrete transport details are optional execution references. */
 export type RecoveryPlanAction = Omit<AgentPlanAction, "type"> & { type?: AgentPlanAction["type"]; operationScope?: import("./action-scope.js").RecoveryActionScope };
@@ -120,6 +131,8 @@ export type RecoveryTaskState = {
   status: RecoveryTaskStatus;
   /** Structured explanation of a verified no-intervention outcome, independent of effect. */
   noRecoveryReason?: RecoveryNoRecoveryReason;
+  /** Separate timing dimension; NULL for reasons other than self_recovered. */
+  selfRecoveryTiming?: RecoverySelfRecoveryTiming | null;
   /** Why assessment or recovery ended normally. The MCP reason is read-only legacy compatibility. */
   completionReason?: RecoveryCompletionReason;
   phase: RecoveryPhase;

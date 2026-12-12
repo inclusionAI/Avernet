@@ -74,6 +74,8 @@ export default function TodoDetailPage() {
     );
   }, [detail.progress]);
 
+  const canCancel = Boolean(todo?.canCancel);
+
   useEffect(() => {
     setRejectionMode(false);
     setRejectionMessage('');
@@ -144,7 +146,13 @@ export default function TodoDetailPage() {
         </div>
       ) : todo ? (
         <>
-          <TodoDetailHeader todo={todo} returnSearch={returnSearch} />
+          <TodoDetailHeader
+            todo={todo}
+            returnSearch={returnSearch}
+            canCancel={canCancel}
+            cancelling={detail.mutationLoading}
+            onCancel={detail.cancel}
+          />
 
           <div className="mx-auto flex w-full max-w-[1200px] flex-col items-start gap-6 px-4 py-6 sm:px-6 lg:flex-row lg:px-10">
             <div className="min-w-0 flex-1 space-y-5">
@@ -218,6 +226,7 @@ export default function TodoDetailPage() {
                       loading={detail.mutationLoading}
                       error={detail.productInteractionError}
                       timeline={detail.productInteractionPage?.timeline}
+                      canStop={canCancel}
                       onCancel={detail.productStopInteraction}
                       onCancelTodo={detail.cancelTodo}
                       onReadArtifact={detail.readArtifactContent}

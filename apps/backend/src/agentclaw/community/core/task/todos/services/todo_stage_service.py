@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 from typing import Any
 
 from injector import inject
 
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
+)
+from agentclaw.community.core.spaces.errors import (
+    SpaceAccessDeniedError,
+    SpaceNotFoundError,
 )
 from agentclaw.community.core.spaces.models import SpaceRole
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
@@ -22,6 +28,7 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.acceptan
     AcceptanceResult,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    AdjustTypeEnum,
     EventTypeEnum,
     StatusEnum,
 )
@@ -37,8 +44,11 @@ from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout impor
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
-from agentclaw.community.core.task.todos.errors import TodoStateConflictError
-from agentclaw.community.core.task.todos.models import TodoRecord
+from agentclaw.community.core.task.todos.errors import (
+    TodoCancelForbiddenError,
+    TodoStateConflictError,
+)
+from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.stage_models import (
     TodoStageRecord,
     TodoStageStatus,
@@ -223,6 +233,29 @@ class TodoStageService(TodoStageServiceProtocol):
         self._require_operator(todo, actor_id=actor_id, env=env)
         return self._repository.resume_todo(todo_id=todo_id)
 
+    def require_cancel_permission(
+        self, *, todo_id: str, actor_id: str, env: str | None = None
+    ) -> TodoRecord:
+        todo = self._repository.get_todo(todo_id=todo_id)
+        self._require_cancel_operator(todo, actor_id=actor_id, env=env)
+        return todo
+
+    def can_cancel(
+        self, *, todo_id: str, actor_id: str, env: str | None = None
+    ) -> bool:
+        todo = self._repository.get_todo(todo_id=todo_id)
+        if todo.status in {TodoStatus.COMPLETED, TodoStatus.CANCELLED}:
+            return False
+        try:
+            self._require_cancel_operator(todo, actor_id=actor_id, env=env)
+        except (
+            TodoCancelForbiddenError,
+            SpaceAccessDeniedError,
+            SpaceNotFoundError,
+        ):
+            return False
+        return True
+
     def cancel(
         self,
         *,
@@ -231,9 +264,101 @@ class TodoStageService(TodoStageServiceProtocol):
         reason: str | None = None,
         env: str | None = None,
     ) -> TodoRecord:
-        todo = self._repository.get_todo(todo_id=todo_id)
-        self._require_operator(todo, actor_id=actor_id, env=env)
+        self.require_cancel_permission(todo_id=todo_id, actor_id=actor_id, env=env)
         return self._repository.cancel_todo(todo_id=todo_id, reason=reason)
+
+    def _require_cancel_operator(
+        self, todo: TodoRecord, *, actor_id: str, env: str | None
+    ) -> None:
+        """Cancellation belongs to the Todo owner (todo_owner binding) or a Space admin."""
+
+        self._space_access.require_space_member(
+            space_id=todo.space_id, user_id=actor_id, env=env
+        )
+        if todo.owner_id and actor_id == todo.owner_id:
+            return
+        role = self._space_access.get_space_role(
+            space_id=todo.space_id, user_id=actor_id
+        )
+        if role not in {SpaceRole.ADMIN, SpaceRole.OWNER, SpaceRole.ADMINISTRATOR}:
+            raise TodoCancelForbiddenError(
+                "Todo cancellation requires its owner or a Space admin"
+            )
+
+    async def cancel_runtime(
+        self,
+        *,
+        todo_id: str,
+        actor_id: str,
+        reason: str | None = None,
+        env: str | None = None,
+    ) -> TodoRecord:
+        todo = await asyncio.to_thread(
+            self.require_cancel_permission,
+            todo_id=todo_id,
+            actor_id=actor_id,
+            env=env,
+        )
+        await self._request_product_shutdown(todo, actor_id)
+        return await asyncio.to_thread(
+            self._repository.cancel_todo,
+            todo_id=todo_id,
+            reason=reason,
+        )
+
+    async def _request_product_shutdown(self, todo: TodoRecord, actor_id: str) -> None:
+        if todo.product_collet_id is None:
+            return
+
+        context = ActorContext(
+            actor=PrincipalRef("human", actor_id),
+            source="todo_product_cancel",
+        )
+        with actor_context_scope(context):
+            rollouts = await self._product_profiles.query_collet_rollout(
+                int(todo.product_collet_id),
+                False,
+            )
+            if bool(getattr(rollouts, "stopped", False)):
+                return
+
+            current_rollout_id = getattr(rollouts, "current_rollout_id", None)
+            command = "请停止当前待办执行。"
+            if type(current_rollout_id) is not int:
+                current_rollout_id = self._first_dsl_rollout_id(rollouts)
+                command = json.dumps({"kind": "stop"}, separators=(",", ":"))
+
+            if type(current_rollout_id) is not int:
+                raise TodoStateConflictError(
+                    "Product runtime rollout for Todo cancellation was not found"
+                )
+
+            result = await self._product_profiles.interactive(
+                current_rollout_id,
+                f"todo_cancel:{todo.todo_id}:v1",
+                command,
+            )
+
+        if result.type is not AdjustTypeEnum.SHUTDOWN:
+            raise TodoStateConflictError(
+                "Product runtime did not confirm Todo cancellation"
+            )
+
+    @staticmethod
+    def _first_dsl_rollout_id(rollouts: object) -> int | None:
+        for item in rollouts:
+            rollout_id = getattr(item, "rollout_id", None)
+            if type(rollout_id) is int:
+                return rollout_id
+
+            to_dict = getattr(item, "to_dict", None)
+            if callable(to_dict):
+                value = to_dict()
+                if isinstance(value, dict):
+                    rollout_id = value.get("id")
+                    if type(rollout_id) is int:
+                        return rollout_id
+        return None
 
     def _find_stage(self, *, todo_id: str, stage_instance_id: str):
         for stage in self._repository.list_stages(todo_id=todo_id):

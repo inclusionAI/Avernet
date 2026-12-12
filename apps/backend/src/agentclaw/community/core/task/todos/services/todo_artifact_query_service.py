@@ -30,10 +30,14 @@ from agentclaw.community.core.task.context_collab.l6_products.artifact_object_fi
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
+from agentclaw.community.core.repository.protocols.task.todos import (
+    TodoRepositoryProtocol,
+)
 from agentclaw.community.core.task.todos.artifact_models import (
     TodoArtifactDownload,
     TodoArtifactKind,
     TodoArtifactRecord,
+    TodoExecutionRecord,
 )
 from agentclaw.community.core.task.todos.artifact_query_protocol import (
     TodoArtifactQueryServiceProtocol,
@@ -182,11 +186,13 @@ class TodoArtifactQueryService(TodoArtifactQueryServiceProtocol):
         self,
         *,
         todos: TodoServiceProtocol,
+        repository: TodoRepositoryProtocol,
         artifacts: TodoArtifactServiceProtocol,
         product_profiles: ProductProfileServiceProtocol,
         context_artifacts: ContextCollabArtifactObjectFileServiceProtocol,
     ) -> None:
         self._todos = todos
+        self._repository = repository
         self._artifacts = artifacts
         self._product_profiles = product_profiles
         self._context_artifacts = context_artifacts
@@ -217,6 +223,39 @@ class TodoArtifactQueryService(TodoArtifactQueryServiceProtocol):
             ActorContext(
                 actor=PrincipalRef("human", actor_id),
                 source="todo_artifact_query",
+            )
+        ):
+            rollouts = await self._product_profiles.query_collet_rollout(
+                todo.product_collet_id,
+                include_history,
+            )
+        return _product_artifacts(todo=todo, rollouts=rollouts)
+
+    async def list_artifacts_for_execution(
+        self,
+        *,
+        todo_id: str,
+        todo_execution_id: str,
+        execution_token: str,
+        include_history: bool = False,
+    ) -> tuple[TodoArtifactRecord, ...]:
+        execution, todo = await self._authorize_execution(
+            todo_id=todo_id,
+            todo_execution_id=todo_execution_id,
+            execution_token=execution_token,
+        )
+        if todo.product_collet_id is None:
+            return await asyncio.to_thread(
+                self._artifacts.list_artifacts_for_execution,
+                todo_id=todo_id,
+                todo_execution_id=todo_execution_id,
+                execution_token=execution_token,
+            )
+
+        with actor_context_scope(
+            ActorContext(
+                actor=PrincipalRef("bot", execution.executor_id),
+                source="todo_artifact_execution_query",
             )
         ):
             rollouts = await self._product_profiles.query_collet_rollout(
@@ -278,3 +317,71 @@ class TodoArtifactQueryService(TodoArtifactQueryServiceProtocol):
             ),
             payload=download.payload,
         )
+
+    async def read_file_for_execution(
+        self,
+        *,
+        todo_id: str,
+        artifact_id: str,
+        todo_execution_id: str,
+        execution_token: str,
+    ) -> TodoArtifactDownload:
+        execution, todo = await self._authorize_execution(
+            todo_id=todo_id,
+            todo_execution_id=todo_execution_id,
+            execution_token=execution_token,
+        )
+        if todo.product_collet_id is None:
+            return await asyncio.to_thread(
+                self._artifacts.read_file_for_execution,
+                todo_id=todo_id,
+                artifact_id=artifact_id,
+                todo_execution_id=todo_execution_id,
+                execution_token=execution_token,
+            )
+        with actor_context_scope(
+            ActorContext(
+                actor=PrincipalRef("bot", execution.executor_id),
+                source="todo_artifact_execution_query",
+            )
+        ):
+            rollouts = await self._product_profiles.query_collet_rollout(
+                todo.product_collet_id,
+                True,
+            )
+        allowed_stage_ids = {
+            stage.stage_rollout_id for rollout in rollouts for stage in rollout.stages
+        }
+        download = await asyncio.to_thread(
+            self._context_artifacts.read_object_file,
+            artifact_id,
+        )
+        record = download.record
+        node_id = getattr(record, "node_id", "") or ""
+        if not node_id.isdigit() or int(node_id) not in allowed_stage_ids:
+            raise TodoArtifactObjectNotFoundError(artifact_id)
+        return TodoArtifactDownload(
+            record=_todo_file_from_context_artifact(
+                todo=todo,
+                artifact_id=artifact_id,
+                record=record,
+                payload=download.payload,
+            ),
+            payload=download.payload,
+        )
+
+    async def _authorize_execution(
+        self,
+        *,
+        todo_id: str,
+        todo_execution_id: str,
+        execution_token: str,
+    ) -> tuple[TodoExecutionRecord, TodoRecord]:
+        execution = await asyncio.to_thread(
+            self._artifacts.authorize_execution,
+            todo_id=todo_id,
+            todo_execution_id=todo_execution_id,
+            execution_token=execution_token,
+        )
+        todo = await asyncio.to_thread(self._repository.get_todo, todo_id=todo_id)
+        return execution, todo

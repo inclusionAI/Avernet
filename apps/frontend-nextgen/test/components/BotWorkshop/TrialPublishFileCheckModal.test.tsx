@@ -3,7 +3,8 @@
  * TrialPublishFileCheckModal 关键路径测试（spec: servicebot-trial-publish-file-check-nextgen）
  *  - 提醒态：partial 行按「已统计 N+ 个文件」口径展示（+ 号承载下界）；无排除配置入口；
  *    「忽略，提交试运行」走 onProceed 且带埋点
- *  - 失败态：不存在任何提交出口；第 2 次失败起出现「重启 Bot」并走 restart 通道
+ *  - 失败态：「忽略，继续提交试运行」仍可提交（预检报错不阻断发布）；第 2 次
+ *    失败起出现「重启 Bot」并走 restart 通道
  *  - direct-publish 数量合理确认弹窗：不静默直发，点「确认提交试运行」才提交
  */
 import { TrialPublishFileCheckModal } from '@/components/BotWorkshop/BotCard/TrialPublishFileCheckModal';
@@ -125,12 +126,26 @@ describe('TrialPublishFileCheckModal — 提醒态', () => {
 });
 
 describe('TrialPublishFileCheckModal — 失败态', () => {
-  it('失败态不存在任何提交路径（只有重试/取消）', () => {
-    setup({ status: 'resolved', outcome: failedOutcome });
+  it('失败态提供「忽略，继续提交试运行」出口，点击走 onProceed 并带忽略埋点', async () => {
+    const { onProceed } = setup({ status: 'resolved', outcome: failedOutcome });
+    expect(screen.getByText('忽略，继续提交试运行')).toBeInTheDocument();
     expect(screen.getByText('重试')).toBeInTheDocument();
     expect(screen.getByText('取消')).toBeInTheDocument();
+    // 提醒态专属文案不出现（两个忽略出口文案不同）
     expect(screen.queryByText('忽略，提交试运行发布')).not.toBeInTheDocument();
     expect(screen.queryByText('重启 Bot')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('忽略，继续提交试运行'));
+    await act(async () => {});
+    expect(onProceed).toHaveBeenCalledTimes(1);
+    expect(Tracert.click).toHaveBeenCalledWith(Points.botWorkshop.publishFileCheckIgnore, { bot_id: BOT.id });
+  });
+
+  it('失败态忽略按钮在 submitting 进行中禁用（防重入）', () => {
+    mockHookState = { status: 'resolved', outcome: failedOutcome };
+    render(
+      <TrialPublishFileCheckModal open bot={BOT} submitting onProceed={jest.fn()} onClose={jest.fn()} />,
+    );
+    expect(screen.getByText('忽略，继续提交试运行').closest('button')).toBeDisabled();
   });
 
   it('第 2 次失败起出现「重启 Bot」，点击走 botWorkshopService.restart 并关闭弹窗', async () => {
@@ -166,6 +181,17 @@ describe('TrialPublishFileCheckModal — 失败态', () => {
     setup({ status: 'resolved', outcome: failedOutcome });
     fireEvent.click(screen.getByText('重试'));
     expect(mockCheck).toHaveBeenCalledWith(BOT);
+  });
+});
+
+describe('TrialPublishFileCheckModal — 统计中', () => {
+  it('统计提示只出现一次（加载图标旁），标题下方不重复渲染', () => {
+    // 需求 2026121100121480672：checking 阶段弹窗内「正在统计…」仅保留加载行那一条
+    setup({ status: 'checking' });
+    expect(
+      screen.getAllByText(/正在统计「测试 Bot」工作区（workspace）目录的文件数量/),
+    ).toHaveLength(1);
+    expect(screen.getByText('发布文件数检查')).toBeInTheDocument();
   });
 });
 

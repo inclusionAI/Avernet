@@ -79,7 +79,9 @@ const todo: TodoRecord = {
   description: '整理三款产品的定价与功能矩阵',
   botId: 'bot-1',
   botName: '数据分析助手',
+  ownerId: 'user-1',
   status: 'pending_action',
+  canCancel: true,
   collabContextId: 'ctx-1',
   createdAt: '2026-11-08T01:12:00Z',
   updatedAt: '2026-11-08T06:48:00Z',
@@ -840,6 +842,39 @@ describe('Todo Product interaction', () => {
     expect(stopButton).toBeEnabled();
     fireEvent.click(stopButton);
     await waitFor(() => expect(mockedService.stopTodoProductInteraction).toHaveBeenCalledWith('todo-1', 'pi-blocking'));
+  });
+
+  it('未获取取消权限时仍展示执行状态，但不展示终止入口', async () => {
+    mockedService.loadTodo.mockResolvedValue({
+      ...todo,
+      status: 'in_progress',
+      canCancel: false,
+    });
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      status: 'in_progress',
+    });
+    mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+      items: [
+        productInteraction({
+          interactionId: 'pi-blocking',
+          deliveryState: 'delivery_unknown',
+          response: undefined,
+        }),
+      ],
+      canSend: false,
+      blockingInteractionId: 'pi-blocking',
+      timeline: productTimeline,
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    expect(within(interactionView).getByText('执行中')).toBeInTheDocument();
+    expect(within(interactionView).queryByRole('button', { name: '终止' })).not.toBeInTheDocument();
+    expect(within(interactionView).getByText('请补充价格来源')).toBeInTheDocument();
   });
 
   it('Product 待办进行中仍允许继续互动', async () => {

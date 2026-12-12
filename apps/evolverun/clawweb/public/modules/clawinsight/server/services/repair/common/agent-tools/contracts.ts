@@ -62,6 +62,7 @@ export type AgentLogSearchInput = {
 export type AgentRuntimeInspectInput = ({ clientRequestId?: unknown; purpose?: unknown } & (
   | { operation: "trajectory_read"; sessionKey: string; offset?: number; limit?: number; traceId?: string }
   | { operation: "engine_read"; request: import("@avernet/clawweb-shared/server/services/bot-runtime").EngineOperation }
+  | { operation: "mcp_schema"; path: string; serverName: string; toolName: string }
   | { operation: "fs_list"; path: string; maxEntries?: number }
   | { operation: "fs_find"; path: string; name: string; maxDepth?: number; maxEntries?: number }
   | { operation: "fs_stat"; path: string }

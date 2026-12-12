@@ -6,6 +6,7 @@ import * as todoService from '@/services/todos/todoService';
 import type { TodoPage } from '@/services/todos/todoService';
 import { useSpaceContextStore } from '@/stores/spaceContextStore';
 import { useTodoStore } from '@/stores/todoStore';
+import * as errorToast from '@/utils/errorToast';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -86,6 +87,7 @@ Element.prototype.scrollIntoView ??= () => undefined;
 const mockedService = jest.mocked(todoService);
 const mockedHistory = jest.mocked(history);
 const mockedUseHumanIdentity = jest.mocked(useHumanIdentity);
+const mockedErrorToast = jest.mocked(errorToast);
 
 const awaitingAcceptanceTodo: TodoRecord = {
   todoId: 'todo-1',
@@ -152,6 +154,45 @@ const publishedBotTeam = {
   updatedAt: '2026-11-27T00:00:00Z',
 };
 
+const createdBotTeamRecord = {
+  ...publishedBotTeam,
+  botTeamId: 'todo_tpl_new',
+  name: '新小队',
+  description: '新小队描述',
+  publishedRevisionId: 'todo_tplv_new',
+  createdAt: '2026-12-11T09:00:00Z',
+  updatedAt: '2026-12-11T09:00:00Z',
+};
+
+const createdBotTeamDetail = {
+  botTeam: createdBotTeamRecord,
+  revisions: [
+    {
+      botTeamRevisionId: 'todo_tplv_new',
+      botTeamId: 'todo_tpl_new',
+      revisionNo: 1,
+      name: '新小队',
+      description: '新小队描述',
+      nodes: [
+        {
+          code: 'node_1',
+          name: '节点 1',
+          botIds: ['bot-owned:u-1'],
+          approvalRequired: false,
+          completionGate: '',
+          gateFailureAction: 'human_intervention' as const,
+        },
+      ],
+      definitionHash: 'hash-new',
+      createdBy: 'u-1',
+      publishedBy: 'u-1',
+      publishedAt: '2026-12-11T09:00:00Z',
+      createdAt: '2026-12-11T09:00:00Z',
+      updatedAt: '2026-12-11T09:00:00Z',
+    },
+  ],
+};
+
 const createdTodo: TodoRecord = {
   ...awaitingAcceptanceTodo,
   todoId: 'todo-new',
@@ -184,6 +225,24 @@ function resetTodoStore() {
 async function chooseSelect(triggerName: string, optionName: string) {
   fireEvent.click(screen.getByRole('combobox', { name: triggerName }));
   fireEvent.click(await screen.findByRole('option', { name: optionName }));
+}
+
+async function openBotTeamCreateEditor(name: string) {
+  render(<LabTodosPage />);
+  await screen.findByText('编写实施方案');
+  fireEvent.click(screen.getByRole('button', { name: 'Bot 小队' }));
+  await screen.findByRole('heading', { name: 'Bot 小队' });
+
+  fireEvent.click(screen.getByRole('button', { name: '创建小队' }));
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.change(within(dialog).getByRole('textbox', { name: '名称' }), {
+    target: { value: name },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: '创建' }));
+
+  fireEvent.click(await screen.findByRole('button', { name: '添加首个节点' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: '选择执行 Bot 写作助手' }));
+  return screen.getByRole('button', { name: '创建并发布' });
 }
 
 beforeEach(() => {
@@ -288,6 +347,118 @@ describe('LabTodosPage（产品待办工作台）', () => {
     const backToLab = screen.getByRole('button', { name: '返回' });
     fireEvent.click(backToLab);
     expect(mockedHistory.push).toHaveBeenCalledWith('/lab');
+  });
+
+  it('负责人下拉把当前登录用户排在首位、去重且保持其他负责人顺序', async () => {
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: 'u-2', userName: '其他成员' },
+      { userId: 'u-1', userName: '测试用户' },
+      { userId: 'u-3', userName: '成员三' },
+      { userId: 'u-1', userName: '重复的测试用户' },
+    ]);
+
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+    await waitFor(() => expect(mockedService.loadTodoOwners).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('combobox', { name: '负责人' }));
+    const options = await screen.findAllByRole('option');
+
+    expect(options.map((option) => option.textContent)).toEqual([
+      '测试用户',
+      '其他成员',
+      '成员三',
+      '全部负责人',
+    ]);
+  });
+
+  it('负责人下拉内搜索只展示匹配项，当前用户匹配时仍排第一', async () => {
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: 'u-2', userName: '其他成员' },
+      { userId: 'u-1', userName: '测试用户' },
+      { userId: 'u-3', userName: '成员三' },
+    ]);
+
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+    await waitFor(() => expect(mockedService.loadTodoOwners).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('combobox', { name: '负责人' }));
+    const searchInput = await screen.findByRole('textbox', { name: '搜索负责人' });
+
+    fireEvent.change(searchInput, { target: { value: '成员' } });
+    await waitFor(() => {
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['其他成员', '成员三']);
+    });
+    expect(screen.queryByRole('option', { name: '测试用户' })).not.toBeInTheDocument();
+
+    fireEvent.change(searchInput, { target: { value: '测试' } });
+    await waitFor(() => {
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['测试用户']);
+    });
+  });
+
+  it('已选中非当前负责人后仍保持选中值，重新打开时当前用户仍排第一', async () => {
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+
+    await chooseSelect('负责人', '其他成员');
+    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('其他成员');
+
+    fireEvent.click(screen.getByRole('combobox', { name: '负责人' }));
+    const options = await screen.findAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual(['测试用户', '其他成员', '全部负责人']);
+  });
+
+  it('当前用户不在权限候选人列表时不强行插入', async () => {
+    mockedService.loadTodoOwners.mockResolvedValue([
+      { userId: 'u-2', userName: '其他成员' },
+      { userId: 'u-3', userName: '成员三' },
+    ]);
+
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+    await waitFor(() => expect(mockedService.loadTodoOwners).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('combobox', { name: '负责人' }));
+    const options = await screen.findAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual(['其他成员', '成员三', '全部负责人']);
+    expect(screen.queryByRole('option', { name: '测试用户' })).not.toBeInTheDocument();
+  });
+
+  it('选择当前登录用户作为负责人后按其身份查询待办', async () => {
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+
+    await chooseSelect('负责人', '测试用户');
+    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('测试用户');
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      ownerId: 'u-1',
+      page: 1,
+      pageSize: 10,
+    }));
+  });
+
+  it('清除负责人筛选后不携带 ownerId 查询', async () => {
+    render(<LabTodosPage />);
+    await screen.findByText('编写实施方案');
+
+    await chooseSelect('负责人', '其他成员');
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      ownerId: 'u-2',
+      page: 1,
+      pageSize: 10,
+    }));
+
+    await chooseSelect('负责人', '全部负责人');
+    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('全部负责人');
+    await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
+      spaceId: 10,
+      page: 1,
+      pageSize: 10,
+    }));
   });
 
   it('长标题截断后悬浮仍展示完整标题', async () => {
@@ -872,5 +1043,54 @@ describe('LabTodosPage（产品待办工作台）', () => {
     const row = await screen.findByRole('row', { name: /编写实施方案/ });
     fireEvent.click(row);
     expect(mockedHistory.push).toHaveBeenCalledWith('/lab/todos/todo-1');
+  });
+
+  it('创建 Bot 小队成功后自动返回列表并刷新，使新小队可见', async () => {
+    let teams = [publishedBotTeam];
+    mockedService.loadBotTeams.mockImplementation(async () => ({
+      items: teams,
+      total: teams.length,
+      page: 1,
+      pageSize: 100,
+    }));
+    mockedService.addBotTeam.mockImplementation(async () => {
+      teams = [createdBotTeamRecord, ...teams];
+      return createdBotTeamDetail;
+    });
+
+    const save = await openBotTeamCreateEditor('新小队');
+    const callsBeforeSave = mockedService.loadBotTeams.mock.calls.length;
+    fireEvent.click(save);
+
+    await waitFor(() =>
+      expect(mockedService.addBotTeam).toHaveBeenCalledWith(
+        expect.objectContaining({ spaceId: 10, name: '新小队' }),
+      ),
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Bot 小队' })).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Bot 小队列表' });
+    expect(within(table).getByText('新小队')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(mockedService.loadBotTeams.mock.calls.length).toBeGreaterThan(callsBeforeSave),
+    );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('创建 Bot 小队失败时停留在创建界面并保留已输入内容', async () => {
+    mockedService.addBotTeam.mockRejectedValue(new Error('小队名称已存在'));
+
+    const save = await openBotTeamCreateEditor('新小队');
+    fireEvent.click(save);
+
+    await waitFor(() =>
+      expect(mockedErrorToast.safeReportError).toHaveBeenCalledWith(expect.any(Error), {
+        title: 'Bot 小队创建失败',
+      }),
+    );
+    expect(screen.getByRole('button', { name: '创建并发布' })).toBeInTheDocument();
+    expect(screen.getByDisplayValue('新小队')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Bot 小队列表' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Bot 小队' })).not.toBeInTheDocument();
   });
 });

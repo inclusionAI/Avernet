@@ -32,7 +32,7 @@ python3 tests/e2e/cli.py lint --openapi-spec /tmp/head_backend_openapi.json --op
 # Gate 2: Base-branch ground truth anti-tampering check
 python3 tests/e2e/cli.py check-base --base-ref origin/dev
 
-# Gate 3: New /openapi/v1/* route coverage check
+# Gate 3: New /openapi/v1/* and /api/* route coverage check
 python3 tests/e2e/cli.py check-openapi-coverage --base-openapi /tmp/base_openapi.json --head-openapi /tmp/head_openapi.json --exempt-file docs/verify/e2e-openapi-exempt.json
 
 # Select mandatory Simulator cases (service-api runs in full)

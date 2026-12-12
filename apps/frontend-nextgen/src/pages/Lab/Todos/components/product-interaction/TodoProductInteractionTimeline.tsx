@@ -24,6 +24,7 @@ interface TodoProductInteractionTimelineViewProps {
   artifacts?: TodoArtifact[];
   onReadArtifact?: (artifactId: string, disposition: 'inline' | 'attachment') => Promise<Blob>;
   blockingInteractionId?: string;
+  canStop?: boolean;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
   renderReply?: (interaction?: TodoProductInteraction) => ReactNode;
 }
@@ -34,6 +35,7 @@ export function TodoProductInteractionTimelineView({
   artifacts = [],
   onReadArtifact,
   blockingInteractionId,
+  canStop = false,
   onCancel,
   renderReply,
 }: TodoProductInteractionTimelineViewProps) {
@@ -158,6 +160,7 @@ export function TodoProductInteractionTimelineView({
                               block.interaction.kind === 'human_message' &&
                               block.interaction.interactionId === blockingInteractionId
                             }
+                            canStop={canStop}
                             onCancel={onCancel}
                           />
                         );

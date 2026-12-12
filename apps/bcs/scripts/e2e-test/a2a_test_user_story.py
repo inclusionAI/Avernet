@@ -89,23 +89,10 @@ def bcs_server(binary, story, root, config, env):
         assert process.returncode == 0, "A2A fixture BCS exited abnormally"
 
 
-def run_story(binary, root):
-    user_value = str(uuid.uuid4().int % 10**16)
-    observed = []
-    empty_roots = root / "empty-roots"
-    empty_roots.mkdir()
-
-    def observe(method, headers):
-        values = headers.get_all(HEADER, [])
-        observed.append((method, len(values), values == [user_value]))
-
-    peer = Peer("JSONRPC", observe_rpc=observe)
-    peer.expect_identity = True
-    peer.server.socket = peer_tls(root).wrap_socket(peer.server.socket, server_side=True)
-    endpoint = peer.base.replace("http://", "https://", 1) + "/a2a"
-    peer.card["supportedInterfaces"][0]["url"] = endpoint
+def fixture_config(binary, root, owner):
+    """A startable pre-release config on a free port, and its process env."""
     port = free_port()
-    story = Story(f"http://127.0.0.1:{port}", "a2atestcoverageowner")
+    story = Story(f"http://127.0.0.1:{port}", owner)
     config = json.loads(subprocess.check_output([binary, "--print-config"]))
     config.update(bind="127.0.0.1", port=port, bcs_endpoint=story.base, store_messages=True,
                   strict_container_validation=False, a2a_allow_anonymous=True,
@@ -130,10 +117,29 @@ def run_story(binary, root):
     }}
     principal_key = uuid.uuid4().hex
     env = dict(os.environ, SERVER_ENV="pre", BCS_DEBUG="false",
-               SSL_CERT_FILE=str(root / "ca.pem"), SSL_CERT_DIR=str(empty_roots),
                A2A_E2E_BCN_GROUP_SESSION_WS_JWT=uuid.uuid4().hex)
     env = isolated_principal_env(env, key=principal_key, prefix="A2A_E2E_",
                                  legacy_key_env="A2A_E2E_SIGNING_KEY")
+    return story, config, env
+
+
+def run_story(binary, root):
+    user_value = str(uuid.uuid4().int % 10**16)
+    observed = []
+    empty_roots = root / "empty-roots"
+    empty_roots.mkdir()
+
+    def observe(method, headers):
+        values = headers.get_all(HEADER, [])
+        observed.append((method, len(values), values == [user_value]))
+
+    peer = Peer("JSONRPC", observe_rpc=observe)
+    peer.expect_identity = True
+    peer.server.socket = peer_tls(root).wrap_socket(peer.server.socket, server_side=True)
+    endpoint = peer.base.replace("http://", "https://", 1) + "/a2a"
+    peer.card["supportedInterfaces"][0]["url"] = endpoint
+    story, config, env = fixture_config(binary, root, "a2atestcoverageowner")
+    env.update(SSL_CERT_FILE=str(root / "ca.pem"), SSL_CERT_DIR=str(empty_roots))
     prefix = "/a2a/providers/coverage-provider/bots"
     chat_path = prefix + "/target/chat-async"
     body = {"message": "A2A question fixture", "user_id": user_value}

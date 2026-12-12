@@ -72,8 +72,8 @@ it("delivers to the verified persisted Cron conversation and retains the upstrea
   expect((await tasks.find(task_id))!.request).toMatchObject({ session_key: sessionKey, session_id: sessionId });
 });
 
-async function createCron() {
-  const { task_id } = await service.create({ ...request, session_id: sessionId }, { userId: "owner", isAdmin: false });
+async function createCron(extra = {}) {
+  const { task_id } = await service.create({ ...request, session_id: sessionId, ...extra }, { userId: "owner", isAdmin: false });
   await vi.waitFor(async () => expect((await tasks.find(task_id))!.execution?.jobId).toBe("job"));
   return task_id;
 }
@@ -194,5 +194,76 @@ it.each([
   const read = await readRunning(task_id, "status-evidence");
   await expect(waitForCron(task_id, read.evidenceId)).rejects.toMatchObject({ status: 422 });
   expect((await tasks.find(task_id))!.cronWait).toBeUndefined();
+  expect(runtime.sendMessage).not.toHaveBeenCalled();
+});
+
+// Relative timing and response shapes from nine archived failures; no business identities.
+it.each([
+  {
+    "shape": "detail",
+    "delayMs": 452137
+  },
+  {
+    "shape": "running",
+    "delayMs": 490439
+  },
+  {
+    "shape": "running",
+    "delayMs": 510571
+  },
+  {
+    "shape": "running",
+    "delayMs": 101144
+  },
+  {
+    "shape": "running",
+    "delayMs": 421862
+  },
+  {
+    "shape": "running",
+    "delayMs": 267769
+  },
+  {
+    "shape": "running",
+    "delayMs": 209727
+  },
+  {
+    "shape": "running",
+    "delayMs": 471427
+  },
+  {
+    "shape": "running",
+    "delayMs": 218566
+  }
+])("rejects a newer Cron run as a reason to wait for the failed run: %j", async ({ shape, delayMs }) => {
+  const faultAt = now - 600000;
+  const id = await createCron({ fault_at_ms: faultAt });
+  const data = shape === "running" ? { running: [{ id: "daily", running_at_ms: faultAt + delayMs }] }
+    : { id: "daily", state: { running_at_ms: faultAt + delayMs } };
+  vi.mocked(runtime.request).mockResolvedValue({ status: 200, body: { success: true, data } });
+  const read = await agent.inspect((await tasks.find(id))!, { clientRequestId: "newer-run", purpose: "Read current Cron state",
+    operation: "engine_read", request: { method: "GET", path: shape === "running" ? "/api/cron/running" : "/api/cron/daily" } }) as { evidenceId: string };
+  await expect(waitForCron(id, read.evidenceId)).rejects.toMatchObject({ status: 422, code: "cron_run_mismatch" });
+  expect((await tasks.find(id))!.cronWait).toBeUndefined();
+  expect(runtime.sendMessage).not.toHaveBeenCalled();
+  expect(runtime.request).toHaveBeenCalledTimes(1); // Validation reuses the saved receipt.
+});
+
+it("keeps original-run waiting available when it started before the fault", async () => {
+  const id = await createCron({ fault_at_ms: now });
+  vi.mocked(runtime.request).mockResolvedValue({ status: 200, body: { success: true,
+    data: { running: [{ id: "daily", running_at_ms: now - 60000 }] } } });
+  const read = await readRunning(id, "original-running");
+  await waitForCron(id, read.evidenceId);
+  expect((await tasks.find(id))!.cronWait).toBeDefined();
+});
+
+it("signals missing initial delivery as a correctable action without sending implicitly", async () => {
+  const id = await createCron();
+  const read = await readRunning(id, "current-state");
+  await expect(agent.report((await tasks.find(id))!, { kind: "assessment", phase: "assess", decision: "message",
+    summary: "Guidance is required but has not been sent", evidence_ids: [read.evidenceId] }))
+    .rejects.toMatchObject({ status: 422, code: "recovery_action_required" });
+  expect((await tasks.find(id))!.phase).toBe("assess");
   expect(runtime.sendMessage).not.toHaveBeenCalled();
 });

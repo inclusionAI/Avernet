@@ -151,4 +151,10 @@ pub trait A2aBotManagementService: Send + Sync {
     /// Trusted background maintenance only; never expose without authorization
     /// as an HTTP endpoint. Reuses saved URLs and cannot configure new routes.
     async fn refresh_due(&self, now_ms: i64) -> ServiceResult<usize>;
+    /// Manual reconcile of stored Cards with the BCS interface policy, one
+    /// page per call. Only an authenticated Human may run it.
+    async fn reconcile_card_bcs_interfaces(&self, _caller: crate::CallerContext, _after_bot_uuid: Option<String>, _limit: u32)
+        -> ServiceResult<crate::types::a2a_bot::BcsInterfaceReconcilePage> {
+        Err(crate::ServiceError::InternalError("BCS interface reconcile unavailable".into()))
+    }
 }

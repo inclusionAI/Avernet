@@ -150,6 +150,9 @@ pub struct BcsConfig {
     #[serde(default)]
     pub a2a_input:super::a2a_input::A2aInputConfig,
 
+    /// BCS's own A2A interfaces added to business AgentCards; environment files only.
+    #[serde(default)]
+    pub a2a_card_bcs_interfaces: super::a2a_card_bcs_interfaces::A2aCardBcsInterfacesConfig,
     /// Explicit deployment-owned routes through a local MOSN gRPC sidecar.
     #[serde(default)]
     pub a2a_grpc:Option<bcs_a2a_http::grpc_mesh::GrpcMeshConfig>,
@@ -394,6 +397,11 @@ pub struct BcsConfig {
     /// when gray-list mode is enabled.
     #[serde(default)]
     pub provider_stream_gray_created_by: Vec<String>,
+
+    /// Rollout configuration for direct and group A2A delivery. Each mode is static,
+    /// with runtime bot allowlist overrides in the shared cache.
+    #[serde(default)]
+    pub chat_a2a_gray: bcs_config_api::ChatA2aGrayConfig,
 }
 
 fn default_bind() -> String {
@@ -500,6 +508,7 @@ impl Default for BcsConfig {
             a2a_allow_anonymous:false,
             a2a_input:super::a2a_input::A2aInputConfig::default(),
             a2a_grpc:None,
+            a2a_card_bcs_interfaces: Default::default(),
             a2a_test_user: None,
             collaboration: CollaborationConfig::default(),
             openapi_v1: OpenApiV1Config::default(),
@@ -547,6 +556,7 @@ impl Default for BcsConfig {
             uplink: Default::default(),
             provider_stream_gray_enabled: default_provider_stream_gray_enabled(),
             provider_stream_gray_created_by: Vec::new(),
+            chat_a2a_gray: bcs_config_api::ChatA2aGrayConfig::default(),
         }
     }
 }

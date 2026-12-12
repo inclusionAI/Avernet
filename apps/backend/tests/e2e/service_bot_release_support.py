@@ -57,7 +57,7 @@ class ReleaseJourney:
         if authenticated and self.legacy_url:
             cookies = {
                 key: value
-                for key in ("staff_id", "nick_name")
+                for key in ("staff_id", "nick_name", "IAM_TOKEN")
                 if (value := self.owner_client.cookies.get(key))
             }
             assert cookies.get("staff_id") == self.sim.staff_id, (

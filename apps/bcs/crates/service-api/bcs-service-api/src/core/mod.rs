@@ -43,3 +43,5 @@ pub mod dist_runner;
 pub mod dist_projection;
 
 pub mod dist_admission;
+
+pub mod directed_edge;

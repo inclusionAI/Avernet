@@ -137,6 +137,7 @@ def _todo(
     owner_name: str = "Human One",
     source_type: str = "manual",
     source_import_mode: str | None = None,
+    source_url: str | None = None,
     completed_at: datetime | None = None,
 ) -> TodoRecord:
     return TodoRecord(
@@ -155,6 +156,7 @@ def _todo(
         owner_name=owner_name,
         source_type=source_type,  # type: ignore[arg-type]
         source_import_mode=source_import_mode,  # type: ignore[arg-type]
+        source_url=source_url,
         completed_at=completed_at,
     )
 
@@ -238,6 +240,16 @@ class _RecordedService:
             else TodoStatus.IN_PROGRESS
         )
         return _todo(status=status)
+
+
+class _RecordedStageService:
+    def __init__(self, *, can_cancel: bool = True) -> None:
+        self.can_cancel_result = can_cancel
+        self.calls: list[dict[str, Any]] = []
+
+    def can_cancel(self, **kwargs: Any) -> bool:
+        self.calls.append(kwargs)
+        return self.can_cancel_result
 
 
 class _RecordedProductCreationService:
@@ -405,6 +417,7 @@ async def test_list_todos_maps_product_page_without_internal_fields():
     assert item.status == TodoStatus.IN_PROGRESS
     assert item.source_type == "manual"
     assert item.source_import_mode is None
+    assert item.source_url is None
     assert item.completed_at is None
     assert "created_by" not in item.model_dump()
     assert service.calls == [
@@ -421,6 +434,44 @@ async def test_list_todos_maps_product_page_without_internal_fields():
             "page_size": 25,
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_list_todos_exposes_dima_source_url():
+    class _DimaSourceService(_RecordedService):
+        def list_todos(self, **kwargs):
+            self._record("list_todos", **kwargs)
+            return TodoPage(
+                total=1,
+                items=(
+                    _todo(
+                        source_type="dima",
+                        source_import_mode="automatic",
+                        source_url="https://dima.example/workitem/1",
+                    ),
+                ),
+            )
+
+    service = _DimaSourceService()
+
+    payload = await list_todos(
+        request=_request("GET", "/openapi/v1/collaboration/tasks/todos"),
+        page_params=_PageParams(page=1, page_size=20),
+        space_id=42,
+        principal={"user_id": "human_1"},
+        user_id="human_1",
+        keyword=None,
+        status=None,
+        bot_id=None,
+        template_id=None,
+        owner_user_id=None,
+        service=service,
+    )
+
+    item = payload.data.items[0]
+    assert item.source_type == "dima"
+    assert item.source_import_mode == "automatic"
+    assert item.source_url == "https://dima.example/workitem/1"
 
 
 @pytest.mark.asyncio
@@ -973,6 +1024,7 @@ def test_auto_import_cursor_conflict_maps_to_409():
 @pytest.mark.asyncio
 async def test_get_and_run_use_authenticated_actor():
     service = _RecordedService()
+    stage_service = _RecordedStageService()
     product_service = _RecordedProductCreationService()
 
     detail = await get_todo(
@@ -981,6 +1033,7 @@ async def test_get_and_run_use_authenticated_actor():
         principal={"user_id": "human_1"},
         user_id="human_1",
         service=service,
+        stage_service=stage_service,
     )
     started = await run_todo(
         todo_id="todo_1",
@@ -991,11 +1044,43 @@ async def test_get_and_run_use_authenticated_actor():
     )
 
     assert detail.data.todo_id == "todo_1"
+    assert detail.data.can_cancel is True
     assert started.data.status == TodoStatus.IN_PROGRESS
     assert service.calls == [
         {"op": "get_todo", "todo_id": "todo_1", "actor_id": "human_1"},
     ]
+    assert stage_service.calls == [
+        {"todo_id": "todo_1", "actor_id": "human_1"},
+    ]
     assert product_service.runtime_calls == [
+        {"todo_id": "todo_1", "actor_id": "human_1"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_get_todo_returns_captured_source_url():
+    class _SourceUrlService(_RecordedService):
+        def get_todo(self, **kwargs: Any):
+            self._record("get_todo", **kwargs)
+            return _todo(
+                source_type="dima",
+                source_url="https://dima.example/items/work_1",
+            )
+
+    stage_service = _RecordedStageService(can_cancel=False)
+    detail = await get_todo(
+        todo_id="todo_1",
+        request=_request("GET", "/openapi/v1/collaboration/tasks/todos/todo_1"),
+        principal={"user_id": "human_1"},
+        user_id="human_1",
+        service=_SourceUrlService(),
+        stage_service=stage_service,
+    )
+
+    assert detail.data.source_type == "dima"
+    assert detail.data.source_url == "https://dima.example/items/work_1"
+    assert detail.data.can_cancel is False
+    assert stage_service.calls == [
         {"todo_id": "todo_1", "actor_id": "human_1"},
     ]
 

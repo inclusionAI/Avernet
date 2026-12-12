@@ -346,7 +346,10 @@ def test_report_completion_persists_custom_completion_content() -> None:
         service,
         credential,
         summary="需求已澄清，验收项已确认。",
-        result={"acceptance_items": ["all tests pass"], "pr_url": "https://example.test/pr/1"},
+        result={
+            "acceptance_items": ["all tests pass"],
+            "pr_url": "https://example.test/pr/1",
+        },
     )
 
     event = collaboration.context.events[0]
@@ -482,6 +485,49 @@ def test_file_upload_roundtrip_reuses_object_storage_and_authorizes_reader():
     assert collaboration.context.events[0].content == "产出文件：final_report.pdf"
     assert collaboration.context.events[0].payload["run_id"] == "run_file"
     assert access.calls == [{"space_id": 7, "user_id": "user_1", "env": None}]
+
+
+def test_execution_credential_lists_and_reads_without_space_membership_check():
+    service, _, access, _, credential, _ = _service()
+    record = service.upload_file(
+        todo_id="todo_1",
+        todo_execution_id=credential.execution_id,
+        execution_token=credential.token,
+        artifact_name="Agent result",
+        file_name="result.txt",
+        content_type="text/plain",
+        payload=b"result",
+        is_final_artifact=True,
+    )
+
+    records = service.list_artifacts_for_execution(
+        todo_id="todo_1",
+        todo_execution_id=credential.execution_id,
+        execution_token=credential.token,
+    )
+    download = service.read_file_for_execution(
+        todo_id="todo_1",
+        artifact_id=record.artifact_id,
+        todo_execution_id=credential.execution_id,
+        execution_token=credential.token,
+    )
+
+    assert records == (record,)
+    assert download.payload == b"result"
+    assert access.calls == []
+
+
+def test_execution_credential_read_rejects_invalid_token():
+    service, _, access, _, credential, _ = _service()
+
+    with pytest.raises(TodoExecutionAuthError):
+        service.list_artifacts_for_execution(
+            todo_id="todo_1",
+            todo_execution_id=credential.execution_id,
+            execution_token="wrong-token",
+        )
+
+    assert access.calls == []
 
 
 def test_file_upload_event_prefers_concise_artifact_name_as_summary():
