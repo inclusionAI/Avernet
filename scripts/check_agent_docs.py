@@ -37,6 +37,11 @@ HEADING_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 HEADING_HTML = re.compile(r"</?[a-zA-Z][^>]*>")
 UNDERSCORE_EMPHASIS = re.compile(r"(?<!\w)(_+)(\S(?:.*?\S)?)\1(?!\w)")
 SHELL_LANGUAGES = {"bash", "sh", "shell", "zsh"}
+ADR_FILE = re.compile(r"^(\d{4})-.*\.md$")
+ADR_REF = re.compile(r"ADR-(\d{4})")
+ADR_RANGE = re.compile(r"ADR-(\d{4})\s*(?:…|\.\.\.)\s*ADR-(\d{4})")
+ADR_NEXT = re.compile(r"next number is\s+(\d{4})")
+ADR_APPS = ("backend", "baas")
 
 
 def active_docs():
@@ -186,6 +191,55 @@ def check_doc(doc):
                     directory /= change_dir[1]
 
 
+def check_adr_index(app_dir):
+    """Validate ADR numbering facts that app instructions restate in prose."""
+    adr_dir = app_dir / "docs" / "adr"
+    if not adr_dir.is_dir():
+        return []
+    numbers = set()
+    for path in adr_dir.glob("*.md"):
+        match = ADR_FILE.match(path.name)
+        if match:
+            numbers.add(int(match.group(1)))
+    if not numbers:
+        return []
+
+    errors = []
+    top = max(numbers)
+    missing = [number for number in range(1, top + 1) if number not in numbers]
+    if missing:
+        errors.append(
+            f"{adr_dir.relative_to(ROOT)}: missing ADR number(s) "
+            + ", ".join(f"{number:04d}" for number in missing)
+        )
+
+    agents = app_dir / "AGENTS.md"
+    if not agents.is_file():
+        return errors
+    text = re.sub(r"\s+", " ", agents.read_text(encoding="utf-8"))
+    lowest = min(numbers)
+
+    claim = ADR_NEXT.search(text)
+    if claim and int(claim.group(1)) != top + 1:
+        errors.append(
+            f"{agents.relative_to(ROOT)}: ADR next number is {claim.group(1)}, "
+            f"expected {top + 1:04d}"
+        )
+    claim = ADR_RANGE.search(text)
+    if claim and (int(claim.group(1)), int(claim.group(2))) != (lowest, top):
+        errors.append(
+            f"{agents.relative_to(ROOT)}: ADR range "
+            f"{claim.group(1)}-{claim.group(2)} does not match "
+            f"{lowest:04d}-{top:04d}"
+        )
+    for reference in sorted(set(ADR_REF.findall(text))):
+        if int(reference) not in numbers:
+            errors.append(
+                f"{agents.relative_to(ROOT)}: references missing ADR-{reference}"
+            )
+    return errors
+
+
 def main():
     errors = []
     docs = list(active_docs())
@@ -200,11 +254,14 @@ def main():
                 f"{name}: {doc.stat().st_size} bytes exceeds {budget}-byte budget"
             )
         errors.extend(f"{name}:{line}: {message}" for line, message in check_doc(doc))
+    for app in ADR_APPS:
+        errors.extend(check_adr_index(ROOT / "apps" / app))
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
     print(
-        f"Checked {len(docs)} active agent docs (links and anchors, script paths, root byte budgets)."
+        f"Checked {len(docs)} active agent docs "
+        "(links and anchors, script paths, root byte budgets, ADR numbering)."
     )
     return 0
 
