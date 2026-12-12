@@ -88,6 +88,29 @@ def stock_ballots(game, parse_vote):
     return counts
 
 
+def verify_public_speeches(game):
+    """Bind shareable speech text to the recorded SDK delivery and the room's speech workflow."""
+    graphs = {graph["run"]: graph for graph in game["graphs"]}
+    seen = set()
+    for delivery in game["sdk_speech_deliveries"]:
+        if "public_speech" not in delivery:
+            continue
+        text = delivery["public_speech"]
+        graph = graphs.get(delivery["run"])
+        node = delivery["node"]
+        if (not isinstance(text, str) or not text.strip() or len(text) != delivery["sdk_chars"]
+                or hashlib.sha256(text.encode("utf-8")).hexdigest() != delivery["sdk_text_sha256"]):
+            raise ValueError("Published speech differs from the captured SDK artifact")
+        if (not graph or graph["kind"] != "speak" or node != f"speak_{game['seat']}"
+                or node not in graph["node_ids"] or graph["round"] != delivery["round"]
+                or graph["nodes"].get("completed", 0) == 0 or not delivery["sdk_final_matches_bcs_delivery"]
+                or (delivery["run"], node) in seen):
+            raise ValueError("Published speech does not match its completed SDK delivery and workflow")
+        if len(text) > 25 and not delivery["source_violation"]:
+            raise ValueError("A published speech over 25 characters must record a source violation")
+        seen.add((delivery["run"], node))
+
+
 def verify_stock(data, parse_vote):
     """Reconcile finished rooms, and all counted votes when the series includes unfinished-room node IDs."""
     completed = []
@@ -112,6 +135,13 @@ def verify_stock(data, parse_vote):
                     or len(starts) > 1 or any(type(stamp) is not int or stamp < created for stamp in starts)):
                 raise ValueError("Recorded room creation or start does not follow preregistration")
             previous = created
+    if any("admission" in game for game in sessions):
+        files = data["worker_sha256"]
+        expected = hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        for game in sessions:
+            admission = game.get("admission") or {}
+            if admission.get("release") != data["release"] or admission.get("sdk_files_sha256") != expected:
+                raise ValueError("A room was admitted with different SDK files or a different player release")
     expected_rules = data.get("original_rule_sha256")
     if expected_rules is None and any("rule_checks" in game for game in sessions):
         raise ValueError("Recorded rule checks require the original rule fingerprints")
@@ -126,6 +156,15 @@ def verify_stock(data, parse_vote):
     for game in sessions:
         sid = game["session_suffix"]
         closed = game["phase"] == "FINISHED" and game["status"] == "completed"
+        if "ordered_labels" in protocol:
+            verify_public_speeches(game)
+            if "native_loop_guard" in protocol:
+                observation = game.get("native_tool_observation") or {}
+                if (game.get("native_loop_guard_verified_before_session") is not True
+                        or observation.get("session_suffix") != sid
+                        or observation.get("loop_guard") != protocol["native_loop_guard"]
+                        or observation.get("original_tool_policy_matches_direct_control") is not True):
+                    raise ValueError(f"{sid}: the observed host configuration differs from preregistration")
         if expected_rules is not None:
             observed = game["rule_checks"]
             if (observed["samples"] < 2 or observed["first"] != expected_rules
@@ -301,6 +340,9 @@ if __name__ == "__main__":
                               for game in data["sessions"])
                 print(f"Preregistered rooms completed after one start with zero recovery messages: "
                       f"{unaided}/{len(data['sessions'])}.")
+                interrupted = [game["session_suffix"] for game in data["sessions"] if game.get("interruption")]
+                if interrupted:
+                    print(f"Observation interrupted before a result in {len(interrupted)} room(s): {', '.join(interrupted)}.")
             if "totals_all_attempts" in data:
                 all_rooms = data["totals_all_attempts"]
                 votes = all_rooms["worker"]

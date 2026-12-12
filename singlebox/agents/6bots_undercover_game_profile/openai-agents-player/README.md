@@ -19,17 +19,17 @@ bash "$example/join_table.sh" --play
 
 `--table-model` 从小满的 OpenClaw 配置读取模型 ID、服务地址和接口类型，支持原生 Ollama、OpenAI Responses 和 Chat Completions。对于回环地址上的 Chat Completions 服务，入口会在桌上关闭思考时向本机 Ollama 查询模型能力，查询只携带模型名。支持思考的本机模型会沿用桌上的关闭设置，显式设置的 SDK 发言、投票档位优先。入口在子进程中按 Singlebox 的方式载入本机 `singlebox/.env.local`，适用于原版教程的 manual 配置。如果该文件以 `OPENAI_API_KEY` 指代外部凭据，请先在当前终端导出它。已经单独配置 SDK 模型时，可直接运行 `python3 "$example/practice_join.py" --play`。要测量首次换席耗时并取得练习回执，使用下方的专用会话。[30 分钟接入计时](#30-分钟接入计时)
 
+同一发布版 `e1480f7d` 的原版主持整局复验均在开桌前登记。每桌只发一次「开始」，只回应分配给真人的节点，以原裁判和 BCS 双方结算为准。Qwen3.5 9B，温度 0（0/3 桌确认结算，其中一桌观测中断），Qwen3.5 9B，非思考采样，开启 OpenClaw 重复调用检测（0/3 桌确认结算）。12 月 7 日另一次原版直连实测有 1/3 桌结算。[逐桌回执](evidence/stock-followup.json) · [各桌停止位置](VALIDATION.zh-CN.md#同一发布版的原版主持复验)
+
+```bash
+python3 singlebox/agents/6bots_undercover_game_profile/openai-agents-player/evidence/verify_free_table.py --stock-referee
+```
+
 ## 先在观众席投一票
 
 在本地浏览器打开观众席，就能试玩三桌已经结束的真实对局。在 GitHub 文件页点右上角的 **Download raw file**，保存为 `spectator.html` 后双击打开。页面离线运行，首次体验无需安装依赖或配置模型。[打开观众席](spectator.html)
 
 先读本轮发言，选中怀疑的席位，锁票后对照原桌票数和当时小满的选择。平票时可以读到 PK 玩家的辩解，也能翻回之前的原话。你的判断单独记分，原局沿当时的票型推进，到终局揭晓卧底。每张桌子的进度在本次打开页面期间保留。[原始三局记录](evidence/mixed-games.json)
-
-同一发布版 `e1480f7d` 的原版主持整局复验，各批均在开桌前登记三张新桌。按一次开始、只回应真人节点、零救场且原裁判与 BCS 同时结算计，Qwen3.5 9B，温度 0为 **0/3**。完整分母、每桌 SDK 交付和停止位置均可复核。此前 12 月 7 日的一批原版直连为 1/3，12 月 11 日较早的一批独立部署为 0/3。[本次逐桌回执](evidence/stock-followup.json) · [验收说明](VALIDATION.zh-CN.md#同一发布版的原版主持复验)
-
-```bash
-python3 singlebox/agents/6bots_undercover_game_profile/openai-agents-player/evidence/verify_free_table.py --stock-referee
-```
 
 ## 30 分钟接入计时
 

@@ -44,6 +44,40 @@ class StockReplayTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify_stock(changed, self.parse_vote)
 
+    def test_published_speech_is_bound_to_its_actual_bytes_and_seat(self):
+        path = Path(__file__).parent / "evidence/stock-followup.json"
+        series = json.loads(path.read_text(encoding="utf-8"))["series"][0]
+        room = next(g for g in series["sessions"] if g["session_suffix"] == "154f4a4b")
+        speech = room["sdk_speech_deliveries"][0]
+        self.assertEqual(len(speech["public_speech"]), speech["sdk_chars"])
+        for key, value in (("public_speech", "替换后的发言"), ("node", "speak_6"),
+                           ("sdk_final_matches_bcs_delivery", False)):
+            with self.subTest(changed=key):
+                original = speech[key]
+                speech[key] = value
+                with self.assertRaises(ValueError):
+                    verify_stock(series, self.parse_vote)
+                speech[key] = original
+
+    def test_registered_series_binds_the_worker_and_host_configuration(self):
+        source = Path(__file__).parent / "evidence/stock-followup.json"
+        series = next(s for s in json.loads(source.read_text(encoding="utf-8"))["series"]
+                      if "native_loop_guard" in s["protocol"])
+        for changed in ("worker", "threshold", "room", "admission"):
+            with self.subTest(changed=changed):
+                record = copy.deepcopy(series)
+                room = record["sessions"][0]
+                if changed == "worker":
+                    record["worker_sha256"]["main.py"] = "0" * 64
+                elif changed == "threshold":
+                    room["native_tool_observation"]["loop_guard"]["criticalThreshold"] += 1
+                elif changed == "room":
+                    room["native_tool_observation"]["session_suffix"] = record["sessions"][1]["session_suffix"]
+                else:
+                    room["native_loop_guard_verified_before_session"] = False
+                with self.assertRaises(ValueError):
+                    verify_stock(record, self.parse_vote)
+
     def test_completed_games_and_pk_use_recorded_workflows(self):
         rooms, counts = verify_stock(self.sample, self.parse_vote)
         self.assertEqual(len(self.sample["sessions"]), 7)
