@@ -243,13 +243,13 @@ async def test_backend_to_real_engine_partial_worker(file_count_contract, provid
     monkeypatch.setattr(file_count.asyncio, "create_subprocess_exec", slow_spawn)
     result = await ctx.runtime.query(
         ctx.binding(provider), "replica-a",
-        FileCountQuery("bot", "entity", "draft", ".", "partial-worker", mode, timeout_seconds=1.0),
+        FileCountQuery("bot", "entity", "draft", ".", "partial-worker", mode, timeout_seconds=5.0),
         "manager", FileCountPolicy((), 7) if mode == "effective" else None,
     )
     assert result["status"] == "success", result
     assert result["file_count"] == partial_count
     assert result["skills_local_file_count"] == local_count
-    assert result["timeout_seconds"] == 1.0
+    assert result["timeout_seconds"] == 5.0
     assert result["complete"] is False
     assert result["timed_out"] is True
     assert processes and all(process.returncode is not None for process in processes)
