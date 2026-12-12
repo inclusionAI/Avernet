@@ -1016,3 +1016,106 @@ async def test_draft_history_without_operator_keeps_instance_and_authorization(o
         assert request.stage == "draft"
         svc._resolver.resolve_for_binding.assert_called_once_with(99, owner, bot_id="bot", device_uuid=selected_device)
     svc._resolver.resolve_for_bot.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "schedule",
+    [
+        {"kind": "cron", "expr": "0 0 31 2 *", "tz": "Asia/Shanghai"},
+        ["0 8 * * *"],
+        "",
+        "   ",
+        None,
+    ],
+)
+async def test_create_rejects_non_string_schedule_before_any_forwarding(schedule):
+    """schedule 对象/None/空白在转发前被拦截为 400，不再变成设备端未处理 422。"""
+    svc = service()
+    with pytest.raises(CronRelayError) as exc:
+        await svc.create_cron(
+            bot_id="bot",
+            user_id="owner",
+            nick_name="Owner",
+            body={"name": "Daily", "schedule": schedule, "command": "Summarize"},
+            runtime_stage="online",
+            device_uuid="instance-a",
+            authenticated_user_id="owner",
+        )
+    assert exc.value.error_code == 400
+    assert "cron expression string" in str(exc.value)
+    svc._transport.invoke.assert_not_called()
+    svc._runtime_bindings.resolve.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_create_forwards_valid_string_schedule_unchanged():
+    svc = service()
+    svc._transport.invoke.return_value = {"success": True, "data": {"task_id": "job"}}
+    await svc.create_cron(
+        bot_id="bot",
+        user_id="owner",
+        nick_name="Owner",
+        body={"name": "Daily", "schedule": "0 8 * * *", "command": "Summarize"},
+        runtime_stage="online",
+        device_uuid="instance-a",
+        authenticated_user_id="owner",
+    )
+    forward_body = svc._transport.invoke.call_args.args[3]
+    assert forward_body["schedule"] == "0 8 * * *"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("schedule", [{"kind": "cron", "expr": "0 8 * * *"}, ""])
+async def test_update_rejects_invalid_schedule_before_any_forwarding(schedule):
+    svc = service()
+    with pytest.raises(CronRelayError) as exc:
+        await svc.update_cron(
+            bot_id="bot",
+            user_id="owner",
+            nick_name="Owner",
+            task_id="job",
+            body={"schedule": schedule},
+            runtime_stage="online",
+            device_uuid="instance-a",
+            authenticated_user_id="owner",
+        )
+    assert exc.value.error_code == 400
+    svc._transport.invoke.assert_not_called()
+    svc._runtime_bindings.resolve.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [{"command": "Edited task"}, {"schedule": None, "command": "Edited task"}])
+async def test_update_without_schedule_still_forwards_verbatim(body):
+    svc = service()
+    svc._transport.invoke.return_value = {"success": True, "data": {"task_id": "job"}}
+    await svc.update_cron(
+        bot_id="bot",
+        user_id="owner",
+        nick_name="Owner",
+        task_id="job",
+        body=body,
+        runtime_stage="online",
+        device_uuid="instance-a",
+        authenticated_user_id="owner",
+    )
+    assert svc._transport.invoke.await_count == 1
+    assert svc._transport.invoke.call_args.args[3] == body
+
+
+@pytest.mark.asyncio
+async def test_update_forwards_valid_string_schedule_unchanged():
+    svc = service()
+    svc._transport.invoke.return_value = {"success": True, "data": {"task_id": "job"}}
+    await svc.update_cron(
+        bot_id="bot",
+        user_id="owner",
+        nick_name="Owner",
+        task_id="job",
+        body={"schedule": "*/5 * * * *"},
+        runtime_stage="online",
+        device_uuid="instance-a",
+        authenticated_user_id="owner",
+    )
+    assert svc._transport.invoke.call_args.args[3]["schedule"] == "*/5 * * * *"
