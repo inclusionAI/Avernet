@@ -1,0 +1,25 @@
+apps/backend/tests/e2e/legacy/bot_support.py
+  s_8c5e83047594d8::t_09f264a8e642b7 50-63
+apps/backend/tests/e2e/legacy/skill_support.py
+  s_8c5e83047594d8::t_3dfc1f33b05396 59-63
+apps/backend/tests/e2e/legacy/test_skills.py
+  s_8c5e83047594d8::t_89b8e6117c0f8f 492-501,531-538
+apps/backend/tests/e2e/legacy/test_skillsets.py
+  s_8c5e83047594d8::t_529ef63cf94652 253-264
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5767160d9fd9fc509cb7865bb6dcadc43f01d40b",
+  "prompts": {},
+  "sessions": {
+    "s_8c5e83047594d8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a265d6-112b-7d12-89a8-75d72c44579f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
