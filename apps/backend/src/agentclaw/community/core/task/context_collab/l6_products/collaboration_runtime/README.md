@@ -82,8 +82,11 @@ transaction uses a consistent snapshot. Query `all_rollout=False` returns **each
 root's** latest head, including running/failed heads; `True` remains the default
 and returns all history. The adapter maps those persisted facts to Product's
 `ColletRollout`/`StageRollout` objects, not a parallel DSL rollout view. DSL results
-carry `current_rollout_id=None` and the `collaboration_dsl_v1` list metadata, while
-HTTP can stamp that transport engine onto wire rollouts. Responses are complete and
+carry the first root's latest head as the presentation `current_rollout_id` and the
+`collaboration_dsl_v1` list metadata, while HTTP can stamp that transport engine onto
+wire rollouts. This pointer selects a display/interaction focus for multi-root lists
+and does not name a sole winner. A pending platform_auto Collet has no rollout yet and
+retains a null pointer. Responses are complete and
 bounded; oversized output fails instead of silently truncating. Reads never schedule
 or repair execution. The existing
 config@1/@2 config-only maintenance writer rejects non-legacy engine rows; it

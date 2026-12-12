@@ -101,13 +101,13 @@ async def test_creation_returns_before_prediction_and_replay_keeps_identity(runt
             collaboration=options,
         )
         assert replay.id == collet.id
-        assert await runtime.facade.query_collet_rollout(collet.id) == []
+        pending = await runtime.facade.query_collet_rollout(collet.id)
+        assert pending == [] and pending.current_rollout_id is None
         release.set()
         await auto.drain()
         state = runtime.storage.read(collet.id, runtime.actor)
         assert (
-            state.snapshot["definition"]["collaboration"]["mode"]
-            == "CollabModeHandOff"
+            state.snapshot["definition"]["collaboration"]["mode"] == "CollabModeHandOff"
         )
         assert len(state.rollouts) == 1
         assert runtime.host.calls
@@ -340,8 +340,7 @@ async def test_invalid_bot_advice_uses_central_fallback(runtime, bad):
         await auto.drain()
         state = runtime.storage.read(collet.id, runtime.actor)
         assert (
-            state.snapshot["definition"]["collaboration"]["mode"]
-            == "CollabModeReact"
+            state.snapshot["definition"]["collaboration"]["mode"] == "CollabModeReact"
         )
         assert len(state.rollouts) == 5
     finally:

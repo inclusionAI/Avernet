@@ -678,6 +678,10 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                 )
             )
         except Exception:
+            self._logger.exception(
+                "Todo product interaction timeline unavailable todo_id=%s",
+                todo.todo_id,
+            )
             error_code = "product_timeline_unavailable"
 
         events = list(

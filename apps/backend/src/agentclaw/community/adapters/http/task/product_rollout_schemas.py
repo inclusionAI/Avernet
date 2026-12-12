@@ -64,15 +64,11 @@ class RolloutQueryResponse(BaseModel):
     @model_validator(mode="after")
     def validate_engine_pointer(self):
         engines = {r.get("execution_engine") for r in self.rollouts}
-        dsl = self.current_rollout_id is None and (
-            not self.rollouts or engines == {"collaboration_dsl_v1"}
-        )
-        if "collaboration_dsl_v1" in engines and not dsl:
+        dsl = "collaboration_dsl_v1" in engines
+        if dsl and engines != {"collaboration_dsl_v1"}:
             raise ValueError("mixed rollout engine response")
-        if dsl != (self.current_rollout_id is None):
-            raise ValueError(
-                "null current_rollout_id is exclusive to DSL multi-root results"
-            )
+        if self.rollouts and self.current_rollout_id is None:
+            raise ValueError("a current rollout is required")
         if dsl and self.multi_rollout_control is not None:
             raise ValueError("legacy MultiRollout control cannot describe DSL results")
         return self
