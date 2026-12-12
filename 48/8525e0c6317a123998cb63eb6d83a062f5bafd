@@ -1,0 +1,117 @@
+apps/bcs/crates/external-clients/bcs-a2a-http/src/grpc_mesh.rs
+  s_14fc79527dfdff::t_bb3938d55d05b2 99
+apps/bcs/crates/plugin-api/bcs-a2a-binding-api/CONTEXT.md
+  s_14fc79527dfdff::t_cbed2537fa2bfb 10-17
+apps/bcs/crates/services/bcs-direct-a2a-runner/CONTEXT.md
+  s_14fc79527dfdff::t_cbed2537fa2bfb 11
+apps/bcs/crates/application/bcs-app-dist-gateway/Cargo.toml
+  s_14fc79527dfdff::t_35a139d0be8c13 14
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/src/card.rs
+  s_14fc79527dfdff::t_bb3938d55d05b2 1
+apps/bcs/specs/2026-11-26-distributed-runner-spi/spec.md
+  s_14fc79527dfdff::t_cbed2537fa2bfb 517,519
+apps/bcs/crates/external-clients/bcs-a2a-http/tests/support/reference_http.rs
+  s_14fc79527dfdff::t_35a139d0be8c13 20
+apps/bcs/crates/application/bcs-app-dist-gateway/src/lib.rs
+  s_14fc79527dfdff::t_35a139d0be8c13 15,22
+apps/bcs/crates/services/bcs-dist-worker/Cargo.toml
+  s_14fc79527dfdff::t_35a139d0be8c13 26-28
+apps/bcs/crates/plugin-api/bcs-a2a-binding-api/src/delivery.rs
+  s_14fc79527dfdff::t_56c0085411973f 1,12
+  s_14fc79527dfdff::t_bb3938d55d05b2 11,36
+apps/bcs/crates/plugin-api/bcs-a2a-binding-api/src/lib.rs
+  s_14fc79527dfdff::t_bb3938d55d05b2 3
+apps/bcs/crates/external-clients/bcs-a2a-http/tests/yaml_registry_custom_binding.rs
+  s_14fc79527dfdff::t_1dce1058f50630 7-8
+apps/bcs/crates/plugin-api/bcs-a2a-binding-api/Cargo.toml
+  s_14fc79527dfdff::t_bb3938d55d05b2 13
+apps/bcs/crates/external-clients/bcs-a2a-http/tests/yaml_registry.rs
+  s_14fc79527dfdff::t_1dce1058f50630 4-5
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/dist_agent/events.rs
+  s_14fc79527dfdff::t_bb3938d55d05b2 1
+apps/bcs/README.md
+  s_14fc79527dfdff::t_cbed2537fa2bfb 26
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/conformance_dist_agent_client.rs
+  s_14fc79527dfdff::t_1dce1058f50630 6-8,52
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/Cargo.toml
+  s_14fc79527dfdff::t_bb3938d55d05b2 14-18
+apps/bcs/crates/services/bcs-dist-worker/tests/direct_a2a_chain/stream_io_probe.rs
+  s_14fc79527dfdff::t_1dce1058f50630 135
+apps/bcs/crates/plugin-api/bcs-a2a-binding-api/src/dist.rs
+  s_14fc79527dfdff::t_bb3938d55d05b2 1-25
+apps/bcs/crates/bootstrap/bcs/src/dist_agent_registry.rs
+  s_14fc79527dfdff::t_35a139d0be8c13 3,34
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/dist_agent/send_log.rs
+  s_14fc79527dfdff::t_bb3938d55d05b2 1
+apps/bcs/crates/application/bcs-app-dist-gateway/src/directory.rs
+  s_14fc79527dfdff::t_35a139d0be8c13 1
+apps/bcs/specs/2026-11-26-distributed-runner-spi/implementation.md
+  s_14fc79527dfdff::t_cbed2537fa2bfb 18
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/CONTEXT.md
+  s_14fc79527dfdff::t_cbed2537fa2bfb 3-10
+apps/bcs/crates/external-clients/bcs-a2a-http/src/lib.rs
+  s_14fc79527dfdff::t_35a139d0be8c13 6,10
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/dist_agent/mod.rs
+  s_14fc79527dfdff::t_56c0085411973f 17,148-150,457
+  s_14fc79527dfdff::t_ff41c162e5444a 130,133,244,257-263
+  s_14fc79527dfdff::t_2e469b844801f3 3,20,64,72-75,77,98,103,124-126,151,191-196,225,235,239-240,245-256,265,324,327
+apps/bcs/crates/external-clients/bcs-a2a-http/src/binding_client.rs
+  s_14fc79527dfdff::t_35a139d0be8c13 1
+apps/bcs/crates/bootstrap/bcs/Cargo.toml
+  s_14fc79527dfdff::t_35a139d0be8c13 42,44
+  s_14fc79527dfdff::t_0292337ea1eb65 259
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/lib.rs
+  s_14fc79527dfdff::t_bb3938d55d05b2 3-4
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/direct.rs
+  s_14fc79527dfdff::t_1dce1058f50630 6-8,148-152
+apps/bcs/crates/external-clients/bcs-a2a-http/CONTEXT.md
+  s_14fc79527dfdff::t_cbed2537fa2bfb 3
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/src/yaml_registry.rs
+  s_14fc79527dfdff::t_bb3938d55d05b2 40,101,114,163
+  s_14fc79527dfdff::t_ff41c162e5444a 141
+apps/bcs/crates/bootstrap/bcs/CONTEXT.md
+  s_14fc79527dfdff::t_cbed2537fa2bfb 379,394-397
+apps/bcs/crates/bootstrap/bcs/src/dist_direct_a2a.rs
+  s_14fc79527dfdff::t_35a139d0be8c13 6,32,163,170
+apps/bcs/crates/application/bcs-app-a2a-delivery/CONTEXT.md
+  s_14fc79527dfdff::t_cbed2537fa2bfb 11-32
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/src/lib.rs
+  s_14fc79527dfdff::t_bb3938d55d05b2 3-6
+apps/bcs/crates/services/bcs-dist-worker/tests/direct_a2a_chain.rs
+  s_14fc79527dfdff::t_1dce1058f50630 15-17,260
+apps/bcs/crates/application/bcs-app-a2a-delivery/Cargo.toml
+  s_14fc79527dfdff::t_bb3938d55d05b2 17-18,33
+apps/bcs/crates/external-clients/bcs-a2a-http/Cargo.toml
+  s_14fc79527dfdff::t_35a139d0be8c13 43
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/dist_agent.rs
+  s_14fc79527dfdff::t_1dce1058f50630 8-10,119,300,493,727
+apps/bcs/Cargo.lock
+  s_14fc79527dfdff::t_64e470e1f66dc1 505,517,520,522,527,529,675,682,700,789,1846,1848
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "488525e0c6317a123998cb63eb6d83a062f5bafd",
+  "prompts": {},
+  "sessions": {
+    "s_14fc79527dfdff": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26969-ae82-7580-8e41-6609c8ebd4cd",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0292337ea1eb65": 2,
+    "t_1dce1058f50630": 2,
+    "t_2e469b844801f3": 2,
+    "t_35a139d0be8c13": 2,
+    "t_56c0085411973f": 3,
+    "t_8a1009a57e572c": 2,
+    "t_bb3938d55d05b2": 2,
+    "t_cbed2537fa2bfb": 2,
+    "t_ff41c162e5444a": 3
+  }
+}

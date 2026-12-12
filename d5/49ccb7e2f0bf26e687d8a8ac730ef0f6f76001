@@ -1,0 +1,41 @@
+apps/backend/src/agentclaw/community/core/cron/services/cron_runtime_targets.py
+  s_beef723794b1b1::t_3d78cbe8d9e1b1 11,19-22,24,28-33,39-44,48,106,108-109,117-150,191,320-368,372-374,378-379,398-404,408,427-429,431-482,489-491,494-498,521,642-644,647-702
+apps/backend/src/agentclaw/community/core/cron/services/cron_targeted_operations.py
+  s_beef723794b1b1::t_8b38f1b0c5ec9e 7,204-206,242,257-259
+apps/backend/src/agentclaw/community/core/repository/implementations/publishing/bot_publish.py
+  s_1450e706ca4721::t_3ede8c8a795a8a 66-67,312-353
+apps/backend/src/agentclaw/community/core/repository/protocols/publishing.py
+  s_1450e706ca4721::t_6007573e687e36 205-221
+apps/backend/src/agentclaw/community/utils/io_executor.py
+  s_1450e706ca4721::t_226c01556c223c 1-88
+apps/backend/src/agentclaw/community/utils/runtime_list_timing.py
+  s_1450e706ca4721::t_b63718f7e7ab05 14-15,35,37-38,50-51
+apps/backend/tests/community/repository/publishing/test_bot_publish_unified.py
+  s_1450e706ca4721::t_7e6d664027d65c 1018-1114
+apps/backend/tests/community/utils/test_io_executor.py
+  s_beef723794b1b1::t_185f8f394795b0 1-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d549ccb7e2f0bf26e687d8a8ac730ef0f6f76001",
+  "prompts": {},
+  "sessions": {
+    "s_1450e706ca4721": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253d9-552c-75e2-ace0-c679c39d359f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    },
+    "s_beef723794b1b1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f49-335d-7e53-9d3e-9f13732a7dc0",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}
