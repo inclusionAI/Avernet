@@ -15,9 +15,11 @@ owns frozen standard-mode/DSL expansion, Collet override/receipt rules, platform
 skill bindings and independent SQL storage. Query, interactive, review and Stage messages route by the actual
 Collet engine. `query_collet_rollout` returns the same `ColletRollout`/
 `StageRollout` domain objects for either engine. A DSL `all_rollout=false` list has
-one current head per root and a null single current pointer; it never pretends to be
-legacy MultiRolloutControl. The list's `execution_engine` metadata identifies the
-wire result only and does not create a second rollout domain type.
+one current head per root, and its single `current_rollout_id` is the first root's
+latest head for presentation/interaction focus; it does not name a sole winner or
+replace the multi-root list. A pending platform_auto Collet has no rollout yet and
+returns an empty list with a null pointer. The list's `execution_engine` metadata
+identifies the wire result only and does not create a second rollout domain type.
 
 For the Todo product only, `mode="platform_auto"` commits a pending Collet and
 returns before assistant prediction. It requires a server-side named candidate

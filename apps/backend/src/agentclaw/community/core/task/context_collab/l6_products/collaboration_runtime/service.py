@@ -723,7 +723,7 @@ class DslProductRuntime:
         return RolloutList(
             result,
             state.collet["revision"],
-            None,
+            state.heads()[0]["id"],
             state.collet["stopped"],
             execution_engine=ENGINE,
         )

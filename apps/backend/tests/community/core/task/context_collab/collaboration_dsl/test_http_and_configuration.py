@@ -53,7 +53,9 @@ def wire_dsl(source):
     return {"dsl": source, "product_key": "todo"}
 
 
-def test_original_urls_support_dsl_defaults_overrides_and_null_heads(client, runtime):
+def test_original_urls_support_dsl_defaults_overrides_and_first_head_pointer(
+    client, runtime
+):
     response = client.post(
         BASE + "/profiles",
         json={
@@ -77,7 +79,8 @@ def test_original_urls_support_dsl_defaults_overrides_and_null_heads(client, run
     )
     assert response.status_code == 200, response.text
     body = response.json()["data"]
-    assert body["current_rollout_id"] is None and len(body["rollouts"]) == 2
+    assert len(body["rollouts"]) == 2
+    assert body["current_rollout_id"] == body["rollouts"][0]["rollout_id"]
     assert "multi_rollout_control" not in body
     root = body["rollouts"][0]["rollout_id"]
     response = client.post(
@@ -108,20 +111,36 @@ def test_invalid_collaboration_is_rejected_at_existing_http_boundary(
     assert response.status_code == 422, response.text
 
 
-def test_response_schema_rejects_null_legacy_current_and_mixed_engines():
-    common = {"revision": 1, "stopped": False, "current_rollout_id": None}
-    with pytest.raises(ValidationError):
-        RolloutQueryResponse(rollouts=[{"id": 1}], **common)
+def test_response_schema_requires_current_and_rejects_mixed_engines():
     with pytest.raises(ValidationError):
         RolloutQueryResponse(
-            rollouts=[{"execution_engine": "collaboration_dsl_v1"}, {"id": 1}], **common
+            rollouts=[{"id": 1}],
+            revision=1,
+            stopped=False,
+            current_rollout_id=None,
         )
-    assert (
+    with pytest.raises(ValidationError):
         RolloutQueryResponse(
-            rollouts=[{"execution_engine": "collaboration_dsl_v1"}], **common
-        ).current_rollout_id
-        is None
+            rollouts=[{"execution_engine": "collaboration_dsl_v1"}, {"id": 1}],
+            revision=1,
+            stopped=False,
+            current_rollout_id=1,
+        )
+    response = RolloutQueryResponse(
+        rollouts=[{"execution_engine": "collaboration_dsl_v1"}],
+        revision=1,
+        stopped=False,
+        current_rollout_id=1,
     )
+    assert response.current_rollout_id == 1
+    # Pending platform_auto Collets have no rollout yet and retain a null pointer.
+    response = RolloutQueryResponse(
+        rollouts=[],
+        revision=1,
+        stopped=False,
+        current_rollout_id=None,
+    )
+    assert response.current_rollout_id is None
 
 
 def test_platform_config_strict_lazy_document_and_required_skill_resolution(runtime):

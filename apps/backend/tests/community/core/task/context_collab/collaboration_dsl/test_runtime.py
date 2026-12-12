@@ -23,6 +23,9 @@ from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout impor
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.worker import (
     CollaborationWorker,
 )
+from agentclaw.community.core.task.todos.services.todo_product_progress_service import (
+    parse_product_rollouts,
+)
 
 
 from .fixtures import inline, options, finish
@@ -36,7 +39,13 @@ async def test_existing_facade_template_multi_root_and_inheritance(runtime):
     )
     collet = await h.facade.create_product_collet(profile.id, "ship feature")
     heads = await h.facade.query_collet_rollout(collet.id, False)
-    assert len(heads) == 2 and heads.current_rollout_id is None
+    assert len(heads) == 2
+    history = await h.facade.query_collet_rollout(collet.id, True)
+    for rollouts in (heads, history):
+        assert rollouts.current_rollout_id == heads[0].rollout_id
+        assert (
+            parse_product_rollouts(rollouts).current_rollout_id == heads[0].rollout_id
+        )
     assert all(type(r) is ColletRollout for r in heads)
     assert len({r.content for r in heads}) == 2
     assert all(type(stage) is StageRollout for head in heads for stage in head.stages)
