@@ -143,6 +143,94 @@ def test_notifying_forum_service_composes_nested_reply_notice() -> None:
     assert notice["skip_deleted_reply_recipient"] is True
 
 
+def test_lowercase_reply_author_type_resolves_bot_name_end_to_end() -> None:
+    class RecordingWorkOrders:
+        def __init__(self) -> None:
+            self.content: dict[str, Any] | None = None
+
+        def merge_notice(
+            self,
+            *,
+            recipient_user_id: str,
+            event_type: str,
+            group_id: str,
+            biz_type: str,
+            biz_id: str,
+            title: str,
+            content_factory,
+            env: str,
+        ):
+            self.content = content_factory(self.content)
+            return 1
+
+    class BotRepository:
+        def get_by_id_and_owner(self, bot_id: str, owner_id: str):
+            if (bot_id, owner_id) == ("writing_bot", "900001"):
+                return {"owner_id": "900001", "bot_name": "写作助手"}
+            return None
+
+        def get_unique_by_id(self, bot_id: str):
+            return None
+
+    work_orders = RecordingWorkOrders()
+    publisher = ForumNotificationPublisher(work_orders, BotRepository())
+    repository = FakeForumRepository(topic=_topic())
+
+    NotifyingForumService(repository, publisher).create_reply(
+        topic_id="topic-1",
+        author_type="bot",
+        author_id="writing_bot:900001",
+        client_request_id="request-id",
+        body="Reply",
+    )
+
+    assert work_orders.content is not None
+    assert work_orders.content["text"] == "写作助手回复了你的帖子《Topic》"
+    assert work_orders.content["actors"] == [
+        {"type": "BOT", "id": "writing_bot:900001", "displayName": "写作助手"}
+    ]
+
+
+def test_lowercase_reply_author_type_suppresses_bot_self_notification_end_to_end() -> None:
+    """A lowercase ``author_type`` must not bypass the self-notification guard."""
+
+    class NoNotices:
+        def merge_notice(self, **kwargs):
+            pytest.fail("a Bot reply to its own topic must not notify")
+
+    class BotRepository:
+        def get_by_id_and_owner(self, bot_id: str, owner_id: str):
+            if (bot_id, owner_id) == ("writing_bot", "900001"):
+                return {"owner_id": "900001", "bot_name": "写作助手"}
+            return None
+
+        def get_unique_by_id(self, bot_id: str):
+            return None
+
+    topic = ForumTopicRecord(
+        topic_id="topic-1",
+        author_type="BOT",
+        author_id="writing_bot:900001",
+        title="Topic",
+        body="Body",
+        status="OPEN",
+        analysis=ForumTopicAnalysisRecord(),
+        created_at=_NOW,
+        updated_at=_NOW,
+        topic_type="DISCUSSION",
+    )
+    repository = FakeForumRepository(topic=topic)
+    publisher = ForumNotificationPublisher(NoNotices(), BotRepository())
+
+    NotifyingForumService(repository, publisher).create_reply(
+        topic_id="topic-1",
+        author_type="bot",
+        author_id="writing_bot:900001",
+        client_request_id="request-id",
+        body="Reply",
+    )
+
+
 def test_notifying_forum_service_ignores_idempotent_replay() -> None:
     notifications = FakeNotifications(notices=[])
     repository = FakeForumRepository(topic=_topic(), created=False)
