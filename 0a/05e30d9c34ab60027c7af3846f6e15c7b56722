@@ -1,0 +1,25 @@
+apps/bcs/scripts/e2e-test/a2a_story.py
+  s_122f478275c2e1::t_752d4a04154978 637
+apps/bcs/scripts/e2e-test/a2a_workbench.py
+  s_122f478275c2e1::t_a3c1f67ad30a80 62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0a05e30d9c34ab60027c7af3846f6e15c7b56722",
+  "prompts": {},
+  "sessions": {
+    "s_122f478275c2e1": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "719fb927-6480-4882-aa9d-eb9ea3db8d79",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_752d4a04154978": 20,
+    "t_a3c1f67ad30a80": 20
+  }
+}
