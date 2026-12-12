@@ -1,6 +1,6 @@
 //! The distributed Connector's agent client: the provider of
 //! `DistAgentClientPort` (the port the Connector's call actor uses to talk to
-//! a remote agent), built on the existing A2A bindings of this crate.
+//! a remote agent), built on host-provided A2A bindings.
 //!
 //! Where it sits: a Worker writes a dispatch, a Connector claims it, and the
 //! Connector's actor for that call uses this client to start the remote task,
@@ -14,10 +14,10 @@
 //!   client checked by `OutboundUrlGuard` (see SSRF below).
 //! - gRPC: never dialed directly. Requests go to a local service-mesh sidecar
 //!   (MOSN), a proxy process running next to this one that routes calls to
-//!   other services by service name. `GrpcMeshConfig` gives the sidecar's
+//!   other services by service name. The host configures the sidecar's
 //!   literal loopback address and explicit routes from an agent interface URL
 //!   to a mesh service; the agent URL itself is only a lookup key. No route,
-//!   or no `GrpcMeshConfig` at all, means the agent cannot be called.
+//!   or no `GrpcRoutes` at all, means the agent cannot be called.
 //! - Custom: a binding installed by a plugin in `bcs_a2a_binding_api`'s
 //!   process-wide registry, which picks the binding from the URL.
 //!
@@ -61,22 +61,20 @@
 //! means the agent may or may not have started work; the Connector must not
 //! resend blindly and treats the send as uncertain. When in doubt this module
 //! answers `OutcomeUnknown`, the safe side. Whether no connection was
-//! established is kept by `crate::transport_error`.
+//! established is reported by the binding.
 
 mod events;
 mod send_log;
-mod yaml_registry;
-
-pub use yaml_registry::YamlAgentResolver;
 
 use crate::binding_client::BindingClient;
-use crate::client::bind_rest_client;
-use crate::grpc_mesh::GrpcMeshConfig;
-use crate::transport_error::NOT_CONNECTED;
 use a2a::A2AError;
 use async_trait::async_trait;
+use bcs_a2a_binding_api::{
+    delivery::{A2aCallContext, GrpcRoutes, HttpCallTarget, HttpDeliveryPeer, ADDRESS_REJECTED, NOT_CONNECTED},
+    dist::DistAgentResolver,
+};
 use bcs_dist_model::*;
-use bcs_route_security::OutboundUrlGuard;
+use bcs_service_api::RedactedToken;
 use bcs_service_api::port::dist_agent::*;
 use bcs_service_api::types::a2a_bot::{A2aBinding, A2aInterface, A2aUpdateMode};
 use events::Mapper;
@@ -86,38 +84,6 @@ use futures::stream::BoxStream;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
-
-/// Where an agent is and how to authenticate to it.
-#[derive(Clone)]
-pub struct ResolvedAgent {
-    /// The selected interface: binding, URL, optional tenant and update mode
-    /// (`Poll` selects the unary send, see the module doc).
-    pub interface: A2aInterface,
-    /// Token sent as `Authorization: Bearer <token>`; `None` sends none.
-    pub bearer: Option<String>,
-    /// Negotiated extension URIs, sent as `a2a-extensions`. When it contains
-    /// our tools extension (`crate::tools::EXTENSION`), tool records in the
-    /// agent's messages become `Tool` events (see `events`).
-    pub extensions: Vec<String>,
-}
-
-/// The credential never appears in debug output.
-impl std::fmt::Debug for ResolvedAgent {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ResolvedAgent")
-            .field("interface", &self.interface)
-            .field("bearer", &self.bearer.as_ref().map(|_| "<redacted>"))
-            .field("extensions", &self.extensions)
-            .finish()
-    }
-}
-
-/// Resolves a logical agent to the currently selected endpoint and credential.
-#[async_trait]
-pub trait DistAgentResolver: Send + Sync {
-    /// The error is a machine code, never a credential or a URL.
-    async fn resolve(&self, target: &AgentId) -> Result<ResolvedAgent, String>;
-}
 
 /// Longest wait for the first event of a send (or for the unary answer). It is
 /// also the timeout handed to a custom binding's client. When it expires the
@@ -129,13 +95,12 @@ const FIRST_EVENT_TIMEOUT: Duration = Duration::from_secs(120);
 /// operation resolves the target and builds a fresh binding client.
 pub struct A2aDistAgentClient {
     resolver: Arc<dyn DistAgentResolver>,
-    /// SSRF check for HTTP+JSON and JSON-RPC agent URLs.
-    guard: OutboundUrlGuard,
+    http: Arc<dyn HttpDeliveryPeer>,
     /// The mesh sidecar and its routes; `None` makes every gRPC target fail
     /// with `grpc_not_configured`: a send answers `NotSent`, a query
     /// `Unavailable`, a subscribe an `AgentReadError`, a cancel
     /// `OutcomeUnknown`.
-    grpc: Option<GrpcMeshConfig>,
+    grpc: Option<Arc<dyn GrpcRoutes>>,
 }
 
 /// The agent's responses as the bindings return them.
@@ -156,13 +121,16 @@ enum SendFailure {
 /// copied from the peer, so they are safe to read: `http_<status>`,
 /// `grpc_<code>`, `a2a_<reason>` for a typed A2A error, else `transport`.
 fn code_of(error: &A2AError) -> String {
+    if error.message == ADDRESS_REJECTED {
+        return "address_rejected".to_owned();
+    }
     if error.message == NOT_CONNECTED {
         return "not_connected".to_owned();
     }
-    if let Some(status) = error.message.strip_prefix("A2A HTTP ") {
+    if let Some(status) = error.message.strip_prefix("A2A HTTP ").and_then(|value| value.parse::<u16>().ok()) {
         return format!("http_{status}");
     }
-    if let Some(code) = error.message.strip_prefix("A2A gRPC ") {
+    if let Some(code) = error.message.strip_prefix("A2A gRPC ").and_then(|value| value.parse::<i32>().ok()) {
         return format!("grpc_{code}");
     }
     if error.code != a2a::error_code::INTERNAL_ERROR {
@@ -177,7 +145,10 @@ fn code_of(error: &A2AError) -> String {
 /// unknown (see `send`). gRPC codes: 3 invalid argument, 5 not found,
 /// 7 permission denied, 12 unimplemented, 16 unauthenticated.
 fn classify(error: &A2AError) -> SendFailure {
-    if error.message == NOT_CONNECTED {
+    if error.message == bcs_a2a_binding_api::delivery::REQUEST_INVALID {
+        return SendFailure::Rejected("request_invalid".into());
+    }
+    if matches!(error.message.as_str(), NOT_CONNECTED | ADDRESS_REJECTED) {
         return SendFailure::NotSent(code_of(error));
     }
     let http = error.message.strip_prefix("A2A HTTP ").and_then(|v| v.parse::<u16>().ok());
@@ -217,12 +188,12 @@ fn request_refused(code: i32) -> bool {
 
 impl A2aDistAgentClient {
     /// `grpc`: pass `None` when the deployment has no mesh sidecar.
-    pub fn new(resolver: Arc<dyn DistAgentResolver>, guard: OutboundUrlGuard, grpc: Option<GrpcMeshConfig>) -> Self {
-        Self {
-            resolver,
-            guard,
-            grpc,
-        }
+    pub fn new(
+        resolver: Arc<dyn DistAgentResolver>,
+        http: Arc<dyn HttpDeliveryPeer>,
+        grpc: Option<Arc<dyn GrpcRoutes>>,
+    ) -> Self {
+        Self { resolver, http, grpc }
     }
 
     /// Builds the binding client of a target. An error means nothing was sent.
@@ -251,7 +222,7 @@ impl A2aDistAgentClient {
         );
         let extensions = agent.extensions.join(",");
         let interface = &agent.interface;
-        let route = route_of(interface, self.grpc.as_ref());
+        let route = route_of(interface, self.grpc.as_deref());
         let client = match interface.binding {
             A2aBinding::Custom => bcs_a2a_binding_api::registry()
                 .client(
@@ -261,41 +232,37 @@ impl A2aDistAgentClient {
                     &extensions,
                     FIRST_EVENT_TIMEOUT,
                 )
-                .map(BindingClient::Custom)
+                .map(BindingClient::Binding)
                 .map_err(|_| "custom_client_unavailable".to_owned())?,
             A2aBinding::Grpc => {
                 let mesh = self.grpc.as_ref().ok_or("grpc_not_configured")?;
-                mesh.client_with_optional_bearer(interface, agent.bearer.as_deref(), &extensions)
-                    .map(BindingClient::Grpc)
+                mesh.client(interface, agent.bearer.as_deref(), &extensions, FIRST_EVENT_TIMEOUT)
+                    .map(BindingClient::Binding)
                     .map_err(|_| "grpc_route_unavailable".to_owned())?
             }
             A2aBinding::HttpJson | A2aBinding::JsonRpc => {
-                let mut headers = reqwest::header::HeaderMap::new();
-                if let Some(bearer) = &agent.bearer {
-                    let mut value = reqwest::header::HeaderValue::from_str(&format!("Bearer {bearer}"))
-                        .map_err(|_| "credential_invalid".to_owned())?;
-                    value.set_sensitive(true);
-                    headers.insert(reqwest::header::AUTHORIZATION, value);
+                let mut call = HttpCallTarget {
+                    interface: interface.clone(),
+                    context: A2aCallContext {
+                        provider_id: target.0.clone(),
+                        bot_id: target.0.clone(),
+                        ..Default::default()
+                    },
+                    deadline_ms: u64::MAX,
+                    bearer: agent.bearer.map(RedactedToken::new),
+                    extensions,
+                    test_user: None,
+                    identity: None,
+                };
+                if self.http.validate_target(&call).is_err() {
+                    call.extensions.clear();
+                    return Err(if self.http.validate_target(&call).is_ok() {
+                        "extensions_invalid"
+                    } else {
+                        "credential_invalid"
+                    }.into());
                 }
-                if !extensions.is_empty() {
-                    let value = reqwest::header::HeaderValue::from_str(&extensions)
-                        .map_err(|_| "extensions_invalid".to_owned())?;
-                    headers.insert("a2a-extensions", value);
-                }
-                // SSRF check: resolve the host, refuse internal addresses,
-                // pin the checked addresses into the client.
-                let http = crate::card_fetch::guarded_client_with_headers(&self.guard, &interface.url, headers)
-                    .await
-                    .map_err(|_| "address_rejected".to_owned())?;
-                if interface.binding == A2aBinding::JsonRpc {
-                    BindingClient::JsonRpc(crate::jsonrpc::JsonRpcClient::new(
-                        http,
-                        interface.url.clone(),
-                        interface.tenant.clone(),
-                    ))
-                } else {
-                    BindingClient::Rest(bind_rest_client(http, interface.url.clone(), interface.tenant.clone()))
-                }
+                BindingClient::Hosted(self.http.clone(), Arc::new(call))
             }
         };
         Ok((client, tools, interface.update_mode, route))
@@ -354,10 +321,10 @@ impl A2aDistAgentClient {
 /// The loggable route of an interface: its binding and a safe destination.
 /// Never the URL itself: a custom URL encodes the binding's routing key, and
 /// an HTTP URL's path or query may carry tenant data.
-fn route_of(interface: &A2aInterface, grpc: Option<&GrpcMeshConfig>) -> Route {
+fn route_of(interface: &A2aInterface, grpc: Option<&dyn GrpcRoutes>) -> Route {
     match interface.binding {
         A2aBinding::HttpJson | A2aBinding::JsonRpc => {
-            let (host, _) = crate::digest::split_host_and_path(&interface.url);
+            let (host, _) = bcs_a2a_client_support::digest::split_host_and_path(&interface.url);
             let binding = if interface.binding == A2aBinding::JsonRpc { "JSONRPC" } else { "HTTP+JSON" };
             Route { binding: binding.into(), destination: Some(host).filter(|host| !host.is_empty()) }
         }
@@ -487,7 +454,7 @@ fn build_message(
         return Err("request_by_reference");
     };
     let parts = match payload {
-        Value::Object(object) => object.get("parts").filter(|parts| parts.is_array()).cloned(),
+        Value::Object(object) => object.get("parts").filter(|parts| parts.as_array().is_some_and(|parts| !parts.is_empty())).cloned(),
         Value::String(text) => Some(json!([{ "text": text }])),
         _ => None,
     }

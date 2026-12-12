@@ -1,5 +1,9 @@
 //! Credential and observation helpers shared by wire adapters. This crate opens no connections.
 pub mod digest;
+pub mod card;
+mod yaml_registry;
+pub use yaml_registry::YamlAgentResolver;
+use bcs_a2a_binding_api::{structured_exec, tools};
 pub mod test_response;
 
 use a2a::A2AError;

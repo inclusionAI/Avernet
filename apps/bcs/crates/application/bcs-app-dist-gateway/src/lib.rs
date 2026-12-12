@@ -12,12 +12,14 @@
 //! enables a single retry of an ahead-of-stream resume, followed by snapshot
 //! restoration from the observed stream tail if it remains ahead.
 
+mod directory;
 mod error;
 mod identity;
 mod submit;
 mod subscribe;
 mod wait;
 
+pub use directory::DirectSessionDirectory;
 pub use identity::{parse_session, session_of_task};
 
 use async_trait::async_trait;

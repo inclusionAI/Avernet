@@ -1,6 +1,6 @@
 //! Resolve the current A2A endpoint and active credential via the BCS Bot registry.
 use async_trait::async_trait;
-use bcs_a2a_http::dist_agent::{DistAgentResolver, ResolvedAgent};
+use bcs_a2a_binding_api::dist::{DistAgentResolver, ResolvedAgent};
 use bcs_dist_model::AgentId;
 use bcs_service_api::types::a2a::A2aUpdateMode;
 use bcs_service_api::{BotDeliveryTarget, BotRegistryCoreService};
@@ -31,7 +31,7 @@ impl DistAgentResolver for RegisteredAgentResolver {
             .map(|extension| extension.uri)
             .filter(|uri| {
                 uri == bcs_a2a_binding_api::delivery::DEDUP_EXTENSION
-                    || (streaming && bcs_a2a_http::tools::is_extension(uri))
+                    || (streaming && bcs_a2a_binding_api::tools::is_extension(uri))
             })
             .collect();
         let bearer = bearer.expose_secret();

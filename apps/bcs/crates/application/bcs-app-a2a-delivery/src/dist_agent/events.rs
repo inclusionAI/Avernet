@@ -1,4 +1,4 @@
-//! A2A stream responses → the Connector's remote events, and the payload of
+//! A2A responses → the Connector's remote events, and the payload of
 //! each event kind. Used for the stream of a send, for `subscribe`, and (via
 //! `task_event`) for the snapshot a `query` returns.
 //!

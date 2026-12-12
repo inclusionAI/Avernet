@@ -15,7 +15,7 @@ is complete. Current contracts and owning crate contexts remain authoritative.
   the host's real authorizer and content interception/audit before Inbox writes,
   including replies. Supplying a permissive test stub does not meet that gate.
 - **Directory ownership:** target validation and immutable configuration belong
-  to the feature-gated bootstrap [Direct directory](../../crates/bootstrap/bcs/src/dist_direct_a2a/directory.rs),
+  to the Gateway application's [Direct directory](../../crates/application/bcs-app-dist-gateway/src/directory.rs),
   not the single-process message-flow crate. Policy and configuration remain
   independently injectable behind their existing contracts.
 - **Unpublished v1:** SessionSpec, DispatchSpec and Checkpoint remain version 1

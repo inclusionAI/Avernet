@@ -4,7 +4,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 
 use bcs_a2a_binding_api::{Binding, Client, Registry};
-use bcs_a2a_http::dist_agent::{DistAgentResolver, YamlAgentResolver};
+use bcs_a2a_binding_api::dist::DistAgentResolver;
+use bcs_a2a_client_support::YamlAgentResolver;
 use bcs_dist_model::*;
 use bcs_route_security::OutboundUrlGuard;
 use bcs_service_api::types::a2a_bot::{A2aBinding, A2aUpdateMode};

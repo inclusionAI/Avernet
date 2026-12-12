@@ -8,7 +8,7 @@ The Worker supplies the context generation and owns deadlines, cancellation
 fencing, checkpoint persistence and ephemeral thinking events.
 
 The Runner projects text chunks, authoritative replacements, tool records and
-snapshots from [A2A client events](../../external-clients/bcs-a2a-http/src/dist_agent/events.rs).
+snapshots from [A2A client events](../../application/bcs-app-a2a-delivery/src/dist_agent/events.rs).
 Its state records artifact identities, the dispatch deadline, the open question
 and the number of accepted replies. The Worker persists display content.
 A status-only completion keeps the existing display. Each matching user reply

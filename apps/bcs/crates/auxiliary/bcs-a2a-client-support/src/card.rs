@@ -1,4 +1,4 @@
-//! Declaration validation only: registration does not execute a probe task.
+//! AgentCard selection shared by registration and distributed resolution.
 use a2a::{AgentCard, AgentInterface, SecurityScheme};
 use serde_json::Value;
 

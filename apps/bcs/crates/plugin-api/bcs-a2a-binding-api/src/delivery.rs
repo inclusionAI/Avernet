@@ -1,4 +1,4 @@
-//! Monolithic A2A binding contracts. The application supplies frozen routing and call credentials.
+//! A2A binding contracts. The application supplies frozen routing and call credentials.
 use crate::{Client, Events};
 use async_trait::async_trait;
 use bcs_app_identity_api::OutboundAppIdentity;
@@ -8,6 +8,8 @@ use std::{sync::Arc, time::Duration};
 pub const DEDUP_EXTENSION: &str =
     "https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/message-dedup/v1.md";
 pub const NOT_CONNECTED: &str = "A2A connection not established";
+pub const ADDRESS_REJECTED: &str = "A2A address rejected";
+pub const REQUEST_INVALID: &str = "A2A request cannot be encoded";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct A2aCallContext {
@@ -31,6 +33,7 @@ pub struct HttpCallTarget {
 /// Configured standard gRPC routes; mesh selection and channel creation stay in the adapter.
 pub trait GrpcRoutes: Send + Sync {
     fn supports(&self, url: &str) -> bool;
+    fn service_name(&self, _url: &str) -> Option<&str> { None }
     fn fingerprint(&self, url: &str) -> ServiceResult<String>;
     fn client(
         &self,

@@ -1,7 +1,8 @@
 //! The YAML agent registry: load-time validation and lookup.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 
-use bcs_a2a_http::dist_agent::{DistAgentResolver, YamlAgentResolver};
+use bcs_a2a_binding_api::dist::DistAgentResolver;
+use bcs_a2a_client_support::YamlAgentResolver;
 use bcs_a2a_http::grpc_mesh::GrpcMeshConfig;
 use bcs_dist_model::*;
 use bcs_route_security::OutboundUrlGuard;

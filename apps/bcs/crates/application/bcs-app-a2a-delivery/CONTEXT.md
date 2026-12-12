@@ -8,6 +8,28 @@ HTTP+JSON and JSON-RPC use the host's [HTTP peer contract](../../plugin-api/bcs-
 
 The [delivery conformance tests](tests/conformance_a2a_delivery.rs) exercise submission, projection, recovery, cancellation and terminal publication through the application entry point. The [Structured Input tests](tests/structured_delivery.rs) cover confirmed receipts and exact cleanup on failure.
 
+## Distributed Connector
+
+[A2aDistAgentClient](src/dist_agent/mod.rs) implements `DistAgentClientPort`.
+Each operation asks the [resolver](../../plugin-api/bcs-a2a-binding-api/src/dist.rs)
+for a selected interface, credential and negotiated extensions. The host supplies
+an HTTP peer and optional gRPC routes. Custom interfaces use the installed
+binding registry. [DirectA2aStores](../../bootstrap/bcs/src/dist_direct_a2a.rs)
+requires the host to supply the client port.
+
+Start and input use the stable request ID as the message ID. Input also carries
+the stored Task ID and context. A unary response or first stream event identifies
+the Task or completes the call with a direct Message. The first-event budget is
+120 seconds. Only a proven pre-send failure yields `NotSent`. An explicit initial
+refusal yields `Rejected`. A first-frame error, empty stream or timeout leaves
+the outcome unknown. The Connector owns resubmission and takeover. The adapter
+does no database I/O and makes one call per operation, with one follow-up query
+for a typed non-cancelable Task.
+
+The [client contract](tests/conformance_dist_agent_client.rs) and
+[loopback tests](tests/dist_agent.rs) cover classification, continuation,
+stream recovery, cancellation and negotiated tool events.
+
 ## Delivery guarantees
 
 A complete protocol rejection of an initial submission fails the Run. A lost response leaves the outcome uncertain. Retrying requires a negotiated idempotent submission. Query and continuation failures retain the frozen Task identity.
