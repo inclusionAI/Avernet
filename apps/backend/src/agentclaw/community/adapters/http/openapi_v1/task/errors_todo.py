@@ -26,6 +26,7 @@ from agentclaw.community.core.task.todos.errors import (
     TodoProductInteractionTransitionError,
     TodoProductInteractionTerminalTodoError,
     TodoProductInvalidRuntimeBindingError,
+    TodoProductRuntimeStopError,
     TodoProductRuntimeNotReadyError,
     TodoSourceAlreadyImportedError,
     TodoSourceAuthError,
@@ -44,6 +45,7 @@ TODO_HTTP_ERRORS: dict[type[Exception], tuple[int, str]] = {
     TodoProductInteractionTerminalTodoError: (409, "Todo is terminal"),
     TodoProductInvalidRuntimeBindingError: (409, "Todo runtime binding is invalid"),
     TodoProductRuntimeNotReadyError: (409, "Todo product runtime is not ready"),
+    TodoProductRuntimeStopError: (502, "Todo product runtime stop failed"),
     TodoBotScopeError: (403, "Forbidden"),
     TodoCancelForbiddenError: (403, "Forbidden"),
     TodoBotTeamArchiveForbiddenError: (

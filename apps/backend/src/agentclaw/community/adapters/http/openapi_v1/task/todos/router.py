@@ -822,8 +822,8 @@ async def cancel_todo(
 ) -> Envelope[TodoResponse]:
     """Cancel a Todo explicitly as its owner or a Space admin."""
     actor_id = call_user(user_id=user_id, principal=principal)
-    result = await run_in_threadpool(  # allow-run-in-threadpool: TodoStageServiceProtocol method is synchronous.
-        service.cancel, todo_id=todo_id, actor_id=actor_id, reason=body.reason
+    result = await service.cancel(
+        todo_id=todo_id, actor_id=actor_id, reason=body.reason
     )
     return envelope(TodoResponse.from_record(result), request)
 

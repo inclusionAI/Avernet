@@ -9,6 +9,7 @@ from agentclaw.community.core.repository.protocols.task.todos import (
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
+    ProductActivationCancelledError,
 )
 from agentclaw.community.core.task.context_collab.collaboration import CandidateScope
 from agentclaw.community.core.task.context_collab.runtime_logging import (
@@ -18,7 +19,7 @@ from agentclaw.community.core.task.context_collab.runtime_logging import (
 )
 from agentclaw.community.utils.env_utils import get_current_env
 from .bot_scope import todo_bot_in_scope
-from .models import TodoMode
+from .models import TodoMode, TodoStatus
 
 TODO_CANDIDATE_HOOK = "todo_available_bots"
 
@@ -39,6 +40,11 @@ class TodoCandidateScopeHook:
             # The reference comes from the server-side binding, not a Profile name,
             # task-body convention, browser Space or assistant-generated parameters.
             todo = self.todos.get_todo(todo_id=reference)
+            if todo.status is TodoStatus.CANCELLED:
+                raise ProductActivationCancelledError(
+                    "Todo is cancelled; refusing to activate or dispatch "
+                    "its collaboration runtime"
+                )
             if (
                 todo.mode != TodoMode.PLATFORM_AUTO
                 or initiator_type != "human"

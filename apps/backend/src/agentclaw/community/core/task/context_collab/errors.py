@@ -26,6 +26,15 @@ class ContextCollabVersionConflict(Conflict):
     """Context collab 写入与当前聚合版本/状态冲突。"""
 
 
+class ProductActivationCancelledError(Conflict):
+    """The owning product target is cancelled; activation must not start.
+
+    Raised by a trusted candidate-scope hook before a deferred platform_auto
+    decision is converted into the DSL runtime. It is a terminal activation
+    outcome, not a retryable infrastructure failure.
+    """
+
+
 class ContextCollabParentEventError(ValidationError):
     """事件 DAG 因果校验失败(parent_event 不存在或非法)。"""
 

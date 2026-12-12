@@ -81,7 +81,10 @@ class _TodoStageService:
     def resume(self, **_kwargs: Any):
         return todo_record(status=TodoStatus.IN_PROGRESS)
 
-    def cancel(self, **_kwargs: Any):
+    async def cancel(self, **_kwargs: Any):
+        return todo_record(status=TodoStatus.CANCELLED)
+
+    def mark_cancelled(self, **_kwargs: Any):
         return todo_record(status=TodoStatus.CANCELLED)
 
 
@@ -106,7 +109,7 @@ def _bind_lifecycle_world(world: Any) -> None:
 
 
 class _ForbiddenTodoStageService:
-    def cancel(self, **_kwargs: Any):
+    async def cancel(self, **_kwargs: Any):
         raise TodoCancelForbiddenError("caller is neither owner nor Space admin")
 
 

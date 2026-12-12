@@ -25,11 +25,19 @@ class TodoStageServiceProtocol(Protocol):
         self, *, todo_id: str, actor_id: str, env: str | None = None
     ) -> TodoRecord: ...
 
-    def cancel(
+    async def cancel(
         self,
         *,
         todo_id: str,
         actor_id: str,
+        reason: str | None = None,
+        env: str | None = None,
+    ) -> TodoRecord: ...
+
+    def mark_cancelled(
+        self,
+        *,
+        todo_id: str,
         reason: str | None = None,
         env: str | None = None,
     ) -> TodoRecord: ...

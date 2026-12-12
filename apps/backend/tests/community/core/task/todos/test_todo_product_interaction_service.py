@@ -580,7 +580,7 @@ class _Stages:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
 
-    def cancel(self, **kwargs: Any) -> TodoRecord:
+    def mark_cancelled(self, **kwargs: Any) -> TodoRecord:
         self.calls.append(kwargs)
         return _todo(status=TodoStatus.CANCELLED)
 

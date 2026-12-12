@@ -19,6 +19,11 @@ _STOP_COMMAND = re.compile(
     re.IGNORECASE,
 )
 
+# Canonical natural-language stop command used by product-side cancel paths.
+# It must match ``_STOP_COMMAND`` as a complete imperative; keep one literal
+# instead of duplicating a phrase that can drift away from the gate.
+EXPLICIT_STOP_COMMAND = "请停止当前待办任务。"
+
 
 def is_explicit_shutdown_request(feedback: str) -> bool:
     """Recognize only a standalone stop command in this request, not history."""

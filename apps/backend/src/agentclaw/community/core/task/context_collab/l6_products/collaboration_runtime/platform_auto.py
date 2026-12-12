@@ -6,7 +6,10 @@ from datetime import datetime, timezone
 from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
-from ...errors import ContextCollabValidationError as Invalid
+from ...errors import (
+    ContextCollabValidationError as Invalid,
+    ProductActivationCancelledError,
+)
 from ...runtime_logging import (
     runtime_logged_new,
     runtime_span,
@@ -216,6 +219,16 @@ class PlatformAutoService(LifecycleBase):
                     )
                     # Committed intents are durable before the first external effect.
                     await self.runtime.worker.drive(identity, actor)
+            except ProductActivationCancelledError as exc:
+                await asyncio.to_thread(
+                    self.repository.cancelled,
+                    identity,
+                    fence,
+                    actor,
+                    type(exc).__name__,
+                )
+                runtime_event("mode_decision.cancelled", collet_id=identity)
+                return
             except Exception as exc:
                 await asyncio.to_thread(
                     self.repository.failed, identity, fence, actor, type(exc).__name__

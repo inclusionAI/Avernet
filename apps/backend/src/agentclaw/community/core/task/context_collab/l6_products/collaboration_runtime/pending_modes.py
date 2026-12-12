@@ -194,3 +194,34 @@ class PendingModeRepository:
                 actor,
                 row.context_version,
             )
+
+    def cancelled(self, identity, fence, actor, reason):
+        """Terminally cancel one claimed pending decision.
+
+        The row keeps the pending engine marker so read-only rollout queries
+        still see an empty activation, but ``scan`` only picks up
+        ``PENDING_MODE`` rows, so a cancelled decision is never retried.
+        """
+        with self.storage.transaction(write=True) as session:
+            row = self._row(session, identity, lock=True)
+            if row is None or row.execution_engine != PENDING_ENGINE:
+                return False
+            if row.status == "CANCELLED":
+                return True
+            if row.status != "PENDING_MODE":
+                return False
+            pending = json.loads(row.execution_snapshot)
+            if pending["fence"] != fence:
+                return False
+            pending["lease_until"] = 0
+            row.execution_snapshot = canonical(pending)
+            row.status = "CANCELLED"
+            self.storage.event(
+                session,
+                row,
+                "mode_cancelled",
+                {"reason": reason},
+                actor,
+                row.context_version,
+            )
+            return True
