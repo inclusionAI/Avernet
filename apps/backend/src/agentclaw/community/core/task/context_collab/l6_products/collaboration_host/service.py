@@ -518,10 +518,6 @@ class ProductionCollaborationHost:
             relay_instruction = ""
         return (
             f"\n任务总体背景信息：{canonical(overall_objective)}\n"
-            "\n本次消息不携带完整结构化 handoff 或 base64。开始执行前，先使用上面绑定的 "
-            "read_dependencies 操作，并使用本消息的 task_id/attempt_id 获取任务上下文；"
-            "该操作会返回当前 Stage Rollout、前序 Stage Rollout/Task、Collet Rollout "
-            "及后续命令所需的冻结任务上下文。\n"
             "只按宿主激活的 operation/skill_name 调用技能。任务命令和产物登记由技能协议"
             "使用宿主受信能力完成；没有宿主能力回执时不得声称上报成功。\n"
             f"{relay_instruction}"

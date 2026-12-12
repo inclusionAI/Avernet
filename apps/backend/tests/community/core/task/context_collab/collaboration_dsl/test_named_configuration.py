@@ -113,6 +113,11 @@ async def test_no_product_or_installer_list_required_for_real_runtime(runtime):
     )
     assert "@None" not in dispatch["instruction"]
     assert (
+        "当你需要获取任务执行最新上下文、前序依赖节点及其产物信息的时候"
+        in (dispatch["instruction"])
+    )
+    assert "当你需要查看任务前序依赖节点及产物信息的时候" not in dispatch["instruction"]
+    assert (
         TaskHandoffPayload.from_dict(dispatch["payload"]).to_dict()
         == dispatch["payload"]
     )
