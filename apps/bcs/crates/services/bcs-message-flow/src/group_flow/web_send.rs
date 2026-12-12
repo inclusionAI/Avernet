@@ -785,6 +785,7 @@ pub(super) async fn handle_web_send_with_result(
                     use bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoError;
                     use bcs_service_api::ManagedDeliveryError;
                     // Only an explicit admission rejection proves no commit.
+                    // `Contention` is a rolled-back CAS race (definite no-commit).
                     // Storage/unknown errors may be lost COMMIT acknowledgements:
                     // retain managed run identities and frozen output permits.
                     // Direct targets have not started I/O and can be released.
@@ -794,6 +795,7 @@ pub(super) async fn handle_web_send_with_result(
                             | ManagedDeliveryError::Repository(
                                 MessageDeliveryRepoError::Conflict
                                     | MessageDeliveryRepoError::Invalid(_)
+                                    | MessageDeliveryRepoError::Contention
                             )
                     );
                     let unused = if rejected { &operation_run_ids } else { &direct_send_ids };

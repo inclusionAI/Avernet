@@ -513,7 +513,7 @@ impl ManagedMessageDeliveryService for ManagedMessageDelivery {
             .try_acquire()
             .map_err(|_| ManagedDeliveryError::Conflict)?;
         let bots: Vec<String> = commands.iter().flat_map(|c| c.targets.iter().map(|t| t.target_bot_id.clone())).collect();
-        let _guards = self.mutations.acquire(bots).await;
+        let mut _guards = self.mutations.acquire(bots.clone()).await;
         let policy = match &self.policy { Some(live) => Some(live.snapshot.read().await), None => None };
         if let Some(policy) = &policy {
           for command in &mut commands {
@@ -595,14 +595,59 @@ impl ManagedMessageDeliveryService for ManagedMessageDelivery {
             };
           }
         }
+        // The policy snapshot is fully applied to the commands above; release
+        // the read lock before persistence/backoff so policy updates are not
+        // blocked for the whole retry window.
+        drop(policy);
         if !self
             .admission_available
             .load(std::sync::atomic::Ordering::SeqCst)
         {
             return Err(ManagedDeliveryError::Conflict);
         }
+        // A concurrent writer can win the Session sequence CAS; that admission
+        // is retried against fresh state, while a semantic Conflict/Invalid is
+        // returned at once and a Storage error is never replayed (it may hide a
+        // committed admission). The retry is bounded so one caller cannot pin
+        // its admission slot indefinitely.
+        const MAX_ADMISSION_RETRIES: u32 = 3;
+        let commands_before_persist = commands.clone();
+        let bots_before_retry = bots.clone();
         let repo = self.repo.clone();
-        let (results, _guards) = persist_with_guards(_guards, async move { repo.admit_batch(commands).await }).await?;
+        let mutation_locks = &self.mutations;
+        let admission_available = &self.admission_available;
+        let shutdown = self
+            .output_cleanup
+            .get()
+            .and_then(|weak| weak.upgrade())
+            .and_then(|flow| crate::storage_retry::shutdown(&flow));
+        let mut held_guards = Some(_guards);
+        let (results, _guards) = crate::storage_retry::retry_bounded(
+            shutdown,
+            "managed_admit",
+            MAX_ADMISSION_RETRIES,
+            crate::storage_retry::retryable_admission,
+            || {
+                let repo = repo.clone();
+                let cmds = commands_before_persist.clone();
+                let attempt_bots = bots_before_retry.clone();
+                let guards = held_guards.take();
+                async move {
+                    // The first attempt keeps the guards acquired before the
+                    // policy check; retries re-acquire them because
+                    // persist_with_guards releases them on error.
+                    let guards = match guards {
+                        Some(guards) => guards,
+                        None => mutation_locks.acquire(attempt_bots).await,
+                    };
+                    if !admission_available.load(std::sync::atomic::Ordering::SeqCst) {
+                        return Err(ManagedDeliveryError::Conflict);
+                    }
+                    persist_with_guards(guards, async move { repo.admit_batch(cmds).await }).await
+                }
+            },
+        )
+        .await?;
         for result in &results {
         tracing::debug!(message_id = %result.message.message_id, session_id = %result.message.session_id,
             duplicate = result.duplicate, target_count = result.deliveries.len(),

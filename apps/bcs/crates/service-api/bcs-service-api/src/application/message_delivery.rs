@@ -506,8 +506,12 @@ pub trait ManagedMessageDeliveryService: Send + Sync {
         now_ms: i64,
     ) -> Result<Option<PersistedMessageDelivery>, ManagedDeliveryError>;
 
-    /// Atomically admit work. Conflict and Repository(Conflict | Invalid)
-    /// are definitive rejections: no new work from this call was committed.
+    /// Atomically admit work. Conflict, Repository(Conflict | Invalid) and
+    /// Repository(Contention) are definitive rejections: no new work from
+    /// this call was committed. Contention is a Session-sequence CAS race that
+    /// the service retries internally on an admission-only transaction; once
+    /// it escapes to a caller the transaction is rolled back, so callers may
+    /// release Run identities/output permits as for an explicit rejection.
     /// Other errors (notably Storage, including a lost COMMIT acknowledgement)
     /// do not prove rollback. Callers must retain potentially committed Run
     /// identities/output permits and must not retry under fresh identities.
