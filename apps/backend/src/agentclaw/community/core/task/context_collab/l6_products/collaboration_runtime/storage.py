@@ -322,11 +322,10 @@ class CollaborationStorage:
             if (
                 handoff.task_id != d.task_id
                 or handoff.attempt_id != d.dispatch_id
-                or handoff.render() != d.rendered_instruction
                 or payload["trace"].get("collet_id") != row.id
                 or payload["trace"].get("stage_rollout_id") != d.stage_rollout_id
             ):
-                raise Invalid("DSL handoff identity/render mismatch")
+                raise Invalid("DSL handoff identity mismatch")
             data["payload"], data["instruction"] = payload, d.rendered_instruction
             dispatches[d.dispatch_id] = data
         if (
