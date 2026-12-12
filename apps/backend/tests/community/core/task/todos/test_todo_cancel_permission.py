@@ -84,6 +84,7 @@ def _service(todo: TodoRecord, role: SpaceRole | None):
         space_access=spaces,
         product_profiles=SimpleNamespace(),
         rollout_progress=SimpleNamespace(),
+        cancellations=SimpleNamespace(),
     )
     return service, todos, spaces
 
