@@ -62,6 +62,88 @@ it('没有小队时仍可选择平台代理创建；取消勾选恢复手动校�
   await waitFor(() => expect(submit).toHaveBeenCalled());
 });
 
+it('打开时默认选中当前登录者，未改动即按当前登录者提交', async () => {
+  const submit = jest.fn().mockResolvedValue(true);
+  render(
+    <TodoCreateModal
+      open
+      executorOptions={executorOptions}
+      owners={ownerCandidates}
+      currentOwner={currentOwner}
+      loading={false}
+      onOpenChange={() => undefined}
+      onSubmit={submit}
+    />,
+  );
+  expect(screen.getByRole('combobox', { name: '选择负责人' })).toHaveTextContent('当前登录者');
+  fireEvent.change(screen.getByPlaceholderText('一句话描述这个待办'), { target: { value: '默认负责人任务' } });
+  fireEvent.click(screen.getByRole('button', { name: '创建待办' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({ owner: { userId: 'member-2', userName: '当前登录者' } }),
+    ),
+  );
+});
+
+it('当前登录者不在候选列表时回退首位可选负责人且仍可创建', async () => {
+  const submit = jest.fn().mockResolvedValue(true);
+  render(
+    <TodoCreateModal
+      open
+      executorOptions={executorOptions}
+      owners={ownerCandidates}
+      currentOwner={{ userId: 'missing', userName: '不在列表' }}
+      loading={false}
+      onOpenChange={() => undefined}
+      onSubmit={submit}
+    />,
+  );
+  expect(screen.getByRole('combobox', { name: '选择负责人' })).toHaveTextContent('成员甲');
+  fireEvent.change(screen.getByPlaceholderText('一句话描述这个待办'), { target: { value: '降级任务' } });
+  fireEvent.click(screen.getByRole('button', { name: '创建待办' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ owner: ownerCandidates[0] })),
+  );
+});
+
+it('候选列表异步到达后仍默认选中当前登录者', () => {
+  const props = {
+    open: true,
+    executorOptions,
+    currentOwner,
+    loading: false,
+    onOpenChange: () => undefined,
+    onSubmit: jest.fn().mockResolvedValue(true),
+  };
+  const view = render(<TodoCreateModal {...props} owners={[]} />);
+  view.rerender(<TodoCreateModal {...props} owners={ownerCandidates} />);
+  expect(screen.getByRole('combobox', { name: '选择负责人' })).toHaveTextContent('当前登录者');
+});
+
+it('手动改选后按所选负责人提交，关闭重开重新默认当前登录者', async () => {
+  const submit = jest.fn().mockResolvedValue(true);
+  const close = jest.fn();
+  const props = {
+    executorOptions,
+    owners: ownerCandidates,
+    currentOwner,
+    loading: false,
+    onOpenChange: close,
+    onSubmit: submit,
+  };
+  const view = render(<TodoCreateModal open {...props} />);
+  fireEvent.click(screen.getByRole('combobox', { name: '选择负责人' }));
+  fireEvent.click(screen.getByRole('option', { name: '成员甲' }));
+  expect(screen.getByRole('combobox', { name: '选择负责人' })).toHaveTextContent('成员甲');
+  fireEvent.change(screen.getByPlaceholderText('一句话描述这个待办'), { target: { value: '改选任务' } });
+  fireEvent.click(screen.getByRole('button', { name: '创建待办' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ owner: ownerCandidates[0] })),
+  );
+  view.rerender(<TodoCreateModal open={false} {...props} />);
+  view.rerender(<TodoCreateModal open {...props} />);
+  expect(screen.getByRole('combobox', { name: '选择负责人' })).toHaveTextContent('当前登录者');
+});
 it('DEV 环境也展示平台代理', async () => {
   mockRuntimeEnvironment = 'DEV';
   render(<TodoCreateModal open executorOptions={executorOptions} owners={owners} loading={false} onOpenChange={() => undefined} onSubmit={jest.fn()} />);
