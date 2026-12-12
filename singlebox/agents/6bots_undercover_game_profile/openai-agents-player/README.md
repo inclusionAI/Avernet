@@ -41,6 +41,16 @@ read -r -p '牌桌协作群 ID：' group_id
 bash "$example/join_table.sh" --group "$group_id"
 ```
 
+如果开桌时为 npm 指定了缓存或镜像，把开桌命令中实际使用的 `npm_config_cache`、`npm_config_offline` 或 `USE_CN_MIRROR` 保存在本机的 `singlebox/.env.local`。换席终端会读取同一份配置，恢复原版小满时也能找到已安装的包。
+
+PyPI 连接不稳定时，可以用运行牌桌的同一 Python 版本和平台提前下载依赖。下面的命令收齐已锁定版本的 wheel。下载成功后，在本机 `singlebox/.env.local` 设置 `PIP_FIND_LINKS="$HOME/.cache/avernet-xiaoman-wheels"` 与 `PIP_NO_INDEX=1`，再运行换席命令。
+
+```bash
+example=singlebox/agents/6bots_undercover_game_profile/openai-agents-player
+python3 -m pip download --only-binary=:all: --dest "$HOME/.cache/avernet-xiaoman-wheels" \
+  -r "$example/requirements.txt" -c "$example/constraints.txt"
+```
+
 终端会打印练习会话的完整 ID。已有静默创建的练习会话时，用 `--session "$session_id"` 接入。工作台默认创建会话会唤醒主持人，即使练习和正式游戏使用不同会话，同一个原版主持进程也共用一份工作区。需要验收原版整局时，可以在开局前和结束后各运行一次规则核验，核对活动工作区中的裁判程序、说明和规则引用。输出逐文件给出仓库和活动副本的 SHA-256，缺失或有差异时退出码为 1。
 
 ```bash
@@ -58,7 +68,9 @@ python3 "$example/prepare_profile.py" --output "$mixed" --separate-referee
 python3 "$example/evidence/check_result.py" --rules --runtime "$runtime"
 ```
 
-命令准备虚拟环境和依赖，先在原小满在线时完成真实模型自检，随后只交接小满这一席。SDK 以同一 Bot 身份连入后，由 BCS 派发练习发言和投票。终端正常结束或按 Ctrl-C 时会恢复原版小满。成功后输出运行 ID、票面、发言字数及 BCS 耗时。可以用下方核验命令的 `--run` 复查同一张票。自定义运行目录可用 `--runtime`，自定义 `bcs-cli` 路径可用 `--cli`。下载模型和首次搭建六席所花的时间请单独记录。[核验回执](#验证第一句发言和第一张票)
+命令准备虚拟环境和依赖，先在原小满在线时完成真实模型自检，随后只交接小满这一席。SDK 以同一 Bot 身份连入后，由 BCS 派发练习发言和投票。终端正常结束或按 Ctrl-C 时会恢复原版小满。成功后输出运行 ID、票面、发言字数及 BCS 耗时。如果 BCS 已确认两个节点、恢复原席这一步报错，终端会在错误输出中保留已验证的 JSON 回执，并以失败状态退出。把回执里的运行 ID 传给下方核验命令的 `--run`，即可复查同一结果。自定义运行目录可用 `--runtime`，自定义 `bcs-cli` 路径可用 `--cli`。下载模型和首次搭建六席所花的时间请单独记录。[核验回执](#验证第一句发言和第一张票)
+
+一名首次阅读本说明的独立模拟操作者自己建桌，从六席和协作群就绪到首张可见回执为 **9 分 3.800 秒**，包含搭桌和排障的总耗时为 **41 分 15.496 秒**。首次需要手动恢复原席。按上述方法保存缓存配置后，从新终端启动、新建虚拟环境到自动恢复及复查为 **32.576 秒**。[首次与复验记录](VALIDATION.zh-CN.md#第二位操作者自己搭建六席)
 
 独立试用时，记录从开始读教程到拿到首张回执的总耗时、其中首次搭桌和下载依赖各用多久、在哪一步需要帮助。保留本地完整会话 ID 供复查，对外分享时只需写明模型、上述耗时、回执里的运行 ID、发言字数、票面和是否恢复六席。
 

@@ -216,23 +216,28 @@ def verify_stock(data, parse_vote):
     return completed, totals
 
 
-def verify_first_use(record, transcript):
-    """Recompute the two receipt fingerprints and the server and operator timings."""
-    lines = transcript.splitlines()
-    export = record["receipt_export"]
-    if (len(lines) != 2 or lines[0] != lines[1] or not record["same_receipt_on_separate_terminal_reread"]
-            or [len(line) for line in lines] != export["line_bytes"]
+def verify_receipt_pair(lines, export):
+    if (len(lines) != 2 or lines[0] != lines[1] or [len(line) for line in lines] != export["line_bytes"]
             or [hashlib.sha256(line).hexdigest() for line in lines] != export["line_sha256"]):
-        raise ValueError("The two independently captured receipt lines do not match the export")
+        raise ValueError("The two captured receipt lines do not match the export")
     receipt = json.loads(lines[0])
-    if receipt != record["actual_receipt"]:
-        raise ValueError("The published onboarding summary differs from the captured receipt")
+    if (receipt["sdk_finals"] != 2 or not 0 < receipt["speech_chars"] <= 25 or receipt["speech_violations"] != 0
+            or receipt["vote"] not in ("我投1号", "我投2号", "我弃权")):
+        raise ValueError("The receipt differs from the two-node practice contract")
     timing = receipt["timing"]
     start, sent, end = (timing[key] for key in ("session_created_at_ms", "run_created_at_ms", "run_completed_at_ms"))
     if (any(type(value) is not int for value in (start, sent, end)) or not 0 < start <= sent <= end
             or timing["elapsed_seconds"] != (end - start) / 1000
             or timing["within_30_minutes"] is not (end - start <= 1800000)):
         raise ValueError("BCS timestamps disagree with the reported onboarding time")
+    return receipt
+
+
+def verify_first_use(record, transcript):
+    """Recompute the two receipt fingerprints and the server and operator timings."""
+    receipt = verify_receipt_pair(transcript.splitlines(), record["receipt_export"])
+    if not record["same_receipt_on_separate_terminal_reread"] or receipt != record["actual_receipt"]:
+        raise ValueError("The published onboarding summary differs from the captured receipt")
     clock = record["wall_clock"]
 
     def local_time(key):
@@ -246,6 +251,39 @@ def verify_first_use(record, transcript):
             or (checked - started).total_seconds() != clock["seconds_command_to_final_check"]):
         raise ValueError("Operator timestamps disagree with the reported time to receipt and verification")
     return receipt
+
+
+def verify_owner_use(record, transcript):
+    """Cross-check the owner's three actual runs and the timing of the first visible receipt."""
+    cases = record["attempts"]
+    lines = transcript.splitlines()
+    if len(cases) != 3 or len(lines) != 2 * len(cases) or len({case["run"] for case in cases}) != len(cases):
+        raise ValueError("The self-provisioned table needs all three distinct practice runs")
+    def instant(value):
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            raise ValueError("Operator clocks need an explicit time zone")
+        return stamp
+
+    for i, case in enumerate(cases):
+        receipt = verify_receipt_pair(lines[2 * i:2 * i + 2], case["receipt_export"])
+        times = {key: instant(value) for key, value in case["events_utc"].items()}
+        done = datetime.fromtimestamp(receipt["timing"]["run_completed_at_ms"] / 1000, tz=times["command_started"].tzinfo)
+        if (receipt["run"] != case["run"] or not times["command_started"] <= done
+                <= times["first_visible_receipt"] <= times["independent_reread"]):
+            raise ValueError("The owner readback does not follow the recorded command and BCS completion")
+        if i == 0:
+            start = {key: instant(value) for key, value in record["events_utc"].items()}
+            if not start["first_readme"] <= start["six_registered"] <= start["group_ready"] <= times["command_started"]:
+                raise ValueError("Owner first use preceded table setup")
+            intervals = {
+                "first_read_to_first_bcs_complete": done - start["first_readme"],
+                "first_read_to_first_visible_receipt": times["first_visible_receipt"] - start["first_readme"],
+                "six_and_group_ready_to_first_visible_receipt": times["first_visible_receipt"] - start["group_ready"],
+                "first_join_command_to_independent_recheck": times["independent_reread"] - times["command_started"],
+            }
+            if {key: value.total_seconds() for key, value in intervals.items()} != record["elapsed_seconds"]:
+                raise ValueError("Owner end-to-end durations disagree with the original clocks")
 
 
 def seats_in(nodes, prefix, controls):
@@ -324,6 +362,12 @@ if __name__ == "__main__":
         print(f"Simulated first use: {first_use['run']}, two identical receipts, "
               f"{first_use['timing']['elapsed_seconds']:.3f}s on BCS, "
               f"{cold['wall_clock']['seconds_command_to_final_check']:.3f}s through independent verification.")
+        owner = cold["self_provisioned"]
+        verify_owner_use(owner, (HERE / owner["receipt_file"]).read_bytes())
+        print(f"Self-provisioned first use through the first visible receipt: "
+              f"{owner['elapsed_seconds']['first_read_to_first_visible_receipt']:.3f}s from the README, "
+              f"{owner['elapsed_seconds']['six_and_group_ready_to_first_visible_receipt']:.3f}s from the ready group. "
+              "All three receipt pairs match.")
         for data, label in series:
             completed, counts = verify_stock(data, parse_vote)
             vote_unit = "vote" if counts["valid_votes"] == 1 else "votes"

@@ -1,3 +1,5 @@
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -143,6 +145,34 @@ class PracticeJoinTests(unittest.TestCase):
                 check = next(c for c in run.call_args_list if "--check-model" in c.args[0])
                 self.assertEqual(check.kwargs["env"]["OPENAI_MODEL"], "same-table-model")
                 self.assertEqual(worker.call_args.kwargs["env"], check.kwargs["env"])
+
+    def test_failed_restoration_keeps_the_completed_receipt_and_exit_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            singlebox = root / "singlebox/singlebox.sh"
+            singlebox.parent.mkdir()
+            singlebox.touch()
+            runtime = root / "runtime"
+            profile = runtime / "profiles/undercover-player-xiaoman/.bcs/session.json"
+            profile.parent.mkdir(parents=True)
+            profile.write_text('{"bot_uuid":"xiaoman"}', encoding="utf-8")
+            result = '{"run":"sm-test","sdk_finals":2,"vote":"我投2号"}'
+            def command(args, **kwargs):
+                if args[:2] == [singlebox, "start"]:
+                    raise subprocess.CalledProcessError(1, args)
+
+            stderr, stdout = StringIO(), StringIO()
+            with (patch.object(practice.Path, "cwd", return_value=root),
+                  patch.object(practice, "open_practice_session", return_value="g:room"),
+                  patch.object(practice, "port_open", side_effect=[True, False]),
+                  patch.object(practice, "connected_worker"),
+                  patch.object(practice.subprocess, "run", side_effect=command),
+                  patch.object(practice.subprocess, "check_output", return_value=result.encode("utf-8")),
+                  redirect_stderr(stderr), redirect_stdout(stdout)):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    practice.practice(None, runtime, "bcs-cli", group="g")
+            self.assertIn(result, stderr.getvalue().splitlines())
+            self.assertEqual(stdout.getvalue(), "")
 
     def test_group_exercise_requests_a_silent_opening_and_checks_the_returned_group(self):
         env = {"BOT_DATA_DIR": "referee"}

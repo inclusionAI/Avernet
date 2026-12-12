@@ -239,16 +239,24 @@ def practice(session, runtime, cli, *, table_model=False, group=None):
 
         log = mixed / "xiaoman.log"
         print(f"Using the single-seat profile {seat}. SDK log: {log}", file=sys.stderr, flush=True)
-        with temporary_seat(switch, port), connected_worker(worker, bot_id, log, env=worker_env) as child:
-            if session is None:
-                print("Xiaoman is online for games. Start a session in the workbench. Press Ctrl-C to restore the original seat.",
-                      file=sys.stderr, flush=True)
-                code = child.wait()
-                raise RuntimeError(f"SDK stopped during play (exit {code}). See {log}")
-            # Publish the receipt on stdout only once the original gateway has been restored.
-            result = subprocess.check_output([sys.executable, HERE / "evidence/check_join.py", "--session", session,
-                                              "--runtime", runtime, "--cli", cli, "--worker-log", log,
-                                              "--time-from-session"], env=env, timeout=480)
+        result = None
+        try:
+            with temporary_seat(switch, port), connected_worker(worker, bot_id, log, env=worker_env) as child:
+                if session is None:
+                    print("Xiaoman is online for games. Start a session in the workbench. Press Ctrl-C to restore the original seat.",
+                          file=sys.stderr, flush=True)
+                    code = child.wait()
+                    raise RuntimeError(f"SDK stopped during play (exit {code}). See {log}")
+                result = subprocess.check_output([sys.executable, HERE / "evidence/check_join.py", "--session", session,
+                                                  "--runtime", runtime, "--cli", cli, "--worker-log", log,
+                                                  "--time-from-session"], env=env, timeout=480)
+        except (Exception, KeyboardInterrupt):
+            if result is not None:
+                # stdout signifies a full handoff. Keep the BCS receipt available if cleanup fails.
+                print("BCS completed the exercise. Check the original seat before starting another run.",
+                      file=sys.stderr)
+                print(result.decode("utf-8").rstrip(), file=sys.stderr, flush=True)
+            raise
         sys.stdout.buffer.write(result)
 
 

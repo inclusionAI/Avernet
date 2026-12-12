@@ -5,7 +5,7 @@ from pathlib import Path
 import runpy
 import unittest
 
-from evidence.verify_free_table import REFEREE, verify_first_use, verify_stock
+from evidence.verify_free_table import REFEREE, verify_first_use, verify_owner_use, verify_stock
 
 
 class StockReplayTest(unittest.TestCase):
@@ -77,6 +77,17 @@ class StockReplayTest(unittest.TestCase):
                     room["native_loop_guard_verified_before_session"] = False
                 with self.assertRaises(ValueError):
                     verify_stock(record, self.parse_vote)
+
+    def test_owner_first_use_keeps_failed_attempts_separate_from_repeat_runs(self):
+        folder = Path(__file__).parent / "evidence"
+        owner = json.loads((folder / "cold-onboarding.json").read_text(encoding="utf-8"))["self_provisioned"]
+        lines = (folder / owner["receipt_file"]).read_bytes().splitlines()
+        verify_owner_use(owner, b"\n".join(lines))
+        with self.assertRaises(ValueError):
+            verify_owner_use(owner, b"\n".join(lines[2:] + lines[:2]))
+        owner["elapsed_seconds"]["first_read_to_first_visible_receipt"] -= 60
+        with self.assertRaises(ValueError):
+            verify_owner_use(owner, b"\n".join(lines))
 
     def test_completed_games_and_pk_use_recorded_workflows(self):
         rooms, counts = verify_stock(self.sample, self.parse_vote)
