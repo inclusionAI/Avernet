@@ -14,6 +14,8 @@ workspace = true
 a2a = { package = "a2a-lf", version = "=0.4.2" }
 async-trait.workspace = true
 bcs-a2a-binding-api.workspace = true
+bcs-a2a-client-support.workspace = true
+bcs-dist-model.workspace = true
 bcs-app-identity-api.workspace = true
 bcs-observability.workspace = true
 bcs-protocol.workspace = true
@@ -28,6 +30,7 @@ tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+tracing-subscriber.workspace = true
 axum.workspace = true
 bcs-a2a-http = { workspace = true, features = ["e2e-http"] }
 bcs-bot-store.workspace = true

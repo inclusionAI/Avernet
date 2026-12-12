@@ -12,7 +12,9 @@ use axum::{
     response::IntoResponse,
     routing::post,
 };
-use bcs_a2a_http::dist_agent::{A2aDistAgentClient, DistAgentResolver, ResolvedAgent};
+use bcs_a2a_binding_api::dist::{DistAgentResolver, ResolvedAgent};
+use bcs_a2a_http::reference_http::ReferenceHttp;
+use bcs_app_a2a_delivery::dist_agent::A2aDistAgentClient;
 use bcs_direct_a2a_runner::DirectA2aRunner;
 use bcs_dist_connector::{
     ConnectorConfig, ConnectorEngine, ConnectorPorts, rules::DistConnectorRules,
@@ -255,7 +257,7 @@ async fn direct_rounds_stream_and_resume_on_the_original_downstream_context() {
     });
     let client = A2aDistAgentClient::new(
         Arc::new(AgentRoute(format!("http://{addr}/rpc"))),
-        OutboundUrlGuard::new(false, true),
+        Arc::new(ReferenceHttp(OutboundUrlGuard::new(false, true))),
         None,
     );
     let mut config = ConnectorConfig::new(

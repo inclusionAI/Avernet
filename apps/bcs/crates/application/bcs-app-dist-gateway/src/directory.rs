@@ -1,4 +1,4 @@
-//! Direct A2A target validation and immutable configuration for the Gateway.
+//! Direct A2A target validation and immutable session configuration.
 use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_service_api::port::dist_agent::{

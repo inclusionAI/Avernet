@@ -376,7 +376,7 @@ With the `dist-direct-a2a` feature, [DirectA2aStores](src/dist_direct_a2a.rs)
 assembles the Gateway router, Worker runtime, processor and dispatch supervisor,
 and Connector engine for an embedding host. Mount the router behind a layer
 that supplies the authenticated GatewayCaller. Direct targets use
-`/a2a/agents/{target}`. The feature-gated [DirectSessionDirectory](src/dist_direct_a2a/directory.rs) provides
+`/a2a/agents/{target}`. The Gateway application's [DirectSessionDirectory](../../application/bcs-app-dist-gateway/src/directory.rs) provides
 tenant/target validation and immutable Direct configuration. The host must inject
 `DistSessionAuthorizerPort`; Gateway invokes the directory's authorization method
 before admitting each send or reply, and the directory forwards the unchanged
@@ -391,7 +391,10 @@ Dispatch providers reuse checkpoints confirmed by that instance. A cold Worker
 recovers from shared storage. The Worker and its durable scan providers share
 one scan budget. The host drives
 the Worker, processor, supervisor and Connector lifecycles and supplies the
-peer client for the registered Worker instance. Connector resolves the current
+peer client for the registered Worker instance. `DirectA2aStores::connector`
+requires an explicit `Arc<dyn DistAgentClientPort>`. The [test host](tests/worker_runtime/direct.rs)
+injects the [distributed delivery adapter](../../application/bcs-app-a2a-delivery/CONTEXT.md#distributed-connector)
+with a reference HTTP peer. Connector resolves the current
 registered agent endpoint and credentials when it calls the agent. Agent IDs are
 unique across the deployment: every Connector, in any pool, must resolve the same
 AgentId to the same endpoint and credentials, so a pool never namespaces agents. The Worker's

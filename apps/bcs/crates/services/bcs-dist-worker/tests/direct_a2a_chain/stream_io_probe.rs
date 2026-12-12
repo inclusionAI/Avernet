@@ -132,7 +132,7 @@ async fn run_probe(count: usize, lose_append: bool) {
     let server = tokio::spawn(async move { axum::serve(listener, route).await.unwrap() });
     let client = A2aDistAgentClient::new(
         Arc::new(AgentRoute(format!("http://{addr}/rpc"))),
-        OutboundUrlGuard::new(false, true),
+        Arc::new(ReferenceHttp(OutboundUrlGuard::new(false, true))),
         None,
     );
     let mut config = ConnectorConfig::new(
