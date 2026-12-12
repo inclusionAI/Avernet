@@ -112,6 +112,12 @@ class ProgressSyncMixin:
         restart_ext = ext.get("restart")
         if isinstance(restart_ext, dict):
             restart_ext.pop("restarting", None)
+        # Lossless releases record the new version's binding and flip the canary
+        # to ``ready`` with 0% traffic here, before the optimistic status/ext CAS,
+        # so the connection resolver can see both bindings atomically once the
+        # new version is deployed.
+        if stage == PublishStage.ONLINE:
+            self.mark_lossless_ready(ext, publish_id)
         try:
             self._update_publish_status(
                 publish_id=publish_id,

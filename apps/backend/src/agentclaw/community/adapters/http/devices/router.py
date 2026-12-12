@@ -487,6 +487,7 @@ async def get_device_connection_by_bot(
     bot_id: str,
     port: int | None = None,
     device_uuid: str | None = Query(None, description="锁定多实例中的特定实例；不传则自动选活跃实例"),
+    session_id: str | None = Query(None, description="会话标识；无损发布期间作为切流粒度，同会话保持同一版本"),
     ws_conn_mode: str | None = Query(None, description="WebSocket connection mode: 'direct'(default)/'relay'"),
     default_tag: str | None = Query(None, description="评测沙箱 default 标签；指定时路由到评测沙箱容器而非生产容器"),
     user: AuthenticatedUser = Depends(get_current_user),
@@ -516,6 +517,7 @@ async def get_device_connection_by_bot(
             operator=operator,
             port=port,
             device_uuid=device_uuid,
+            session_id=session_id,
             ws_conn_mode=ws_conn_mode,
             default_tag=default_tag,
         )

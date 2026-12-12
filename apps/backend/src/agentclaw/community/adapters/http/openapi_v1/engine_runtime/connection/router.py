@@ -234,6 +234,7 @@ async def get_connection(
     result = await timed_thread(
         "connection", connections.build,
         **({"device_uuid": device_uuid} if device_uuid is not None else {}),
+        **({"session_id": session_id} if session_id is not None else {}),
         bot_id=bot_id,
         owner_id=owner_id,
         caller_id=user_id,

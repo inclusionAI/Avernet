@@ -28,6 +28,7 @@ from agentclaw.community.adapters.http.service_bot.schemas import ApiResponse
 from agentclaw.community.adapters.http.service_bot.schemas_publish import (
     CheckApprovalRequest,
     CreateFirstPublishRequest,
+    LosslessAdvanceRequest,
     PublishFlowRequest,
     UpdateBotTypeForOthersRequest,
     UpdateBotTypeRequest,
@@ -562,6 +563,8 @@ async def upgrade_publish(
         record = publish_service.upgrade_publish(
             publish_id=request.publish_id,
             owner_id=user_id,
+            lossless=request.lossless,
+            lossless_stages=request.lossless_stages,
         )
 
         response = ApiResponse(
@@ -600,6 +603,124 @@ async def upgrade_publish(
         (response.data or {}).get("last_pub_id"), (time.monotonic() - started) * 1000,
     )
     return response
+
+
+def _lossless_error_response(exc: Exception) -> ApiResponse:
+    if isinstance(exc, PublishNotFoundError):
+        return ApiResponse(success=False, message=str(exc), error_code=404, data=None)
+    if isinstance(exc, PublishStatusInvalidError):
+        return ApiResponse(success=False, message=str(exc), error_code=400, data=None)
+    if isinstance(exc, PublishFlowServiceError):
+        return ApiResponse(success=False, message=str(exc), error_code=400, data=None)
+    return ApiResponse(
+        success=False, message=f"无损发布操作失败: {exc}", error_code=500, data=None
+    )
+
+
+@router.get(
+    "/{publish_id}/lossless",
+    response_model=ApiResponse,
+    summary="无损发布状态(切流档位/进度/健康)",
+)
+@with_interceptors(CollaboratorPermissionInterceptor(
+    params_extractor=extract_from_publish_id,
+    extractor_params={"publish_id": "$publish_id"},
+    persist_audit_log=False,
+))
+async def get_lossless_release(
+    publish_id: int,
+    user: AuthenticatedUser = Depends(get_current_user),
+    publish_flow_service: PublishFlowServiceProtocol = Injected(PublishFlowServiceProtocol),
+) -> ApiResponse:
+    try:
+        data = publish_flow_service.get_lossless_release(publish_id)
+        return ApiResponse(success=True, data=data, message="OK")
+    except Exception as exc:  # mapped to a business response below
+        logger.warning(
+            "[get_lossless_release] publish_id=%s error=%s", publish_id, exc
+        )
+        return _lossless_error_response(exc)
+
+
+@router.post(
+    "/{publish_id}/lossless/advance",
+    response_model=ApiResponse,
+    summary="无损发布推进下一档流量(先做新版本健康门)",
+)
+@with_interceptors(CollaboratorPermissionInterceptor(
+    params_extractor=extract_from_publish_id,
+    extractor_params={"publish_id": "$publish_id"},
+))
+async def advance_lossless_release(
+    publish_id: int,
+    request: LosslessAdvanceRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+    publish_flow_service: PublishFlowServiceProtocol = Injected(PublishFlowServiceProtocol),
+) -> ApiResponse:
+    try:
+        data = publish_flow_service.advance_lossless_release(
+            publish_id,
+            operator=user.staffId,
+            target_percent=request.target_percent,
+        )
+        return ApiResponse(success=True, data=data, message="流量档位已推进")
+    except Exception as exc:
+        logger.warning(
+            "[advance_lossless_release] publish_id=%s error=%s", publish_id, exc
+        )
+        return _lossless_error_response(exc)
+
+
+@router.post(
+    "/{publish_id}/lossless/rollback",
+    response_model=ApiResponse,
+    summary="无损发布一键切回上一版本(旧版本回收前)",
+)
+@with_interceptors(CollaboratorPermissionInterceptor(
+    params_extractor=extract_from_publish_id,
+    extractor_params={"publish_id": "$publish_id"},
+))
+async def rollback_lossless_release(
+    publish_id: int,
+    user: AuthenticatedUser = Depends(get_current_user),
+    publish_flow_service: PublishFlowServiceProtocol = Injected(PublishFlowServiceProtocol),
+) -> ApiResponse:
+    try:
+        data = publish_flow_service.rollback_lossless_release(
+            publish_id, operator=user.staffId
+        )
+        return ApiResponse(success=True, data=data, message="已切回上一版本")
+    except Exception as exc:
+        logger.warning(
+            "[rollback_lossless_release] publish_id=%s error=%s", publish_id, exc
+        )
+        return _lossless_error_response(exc)
+
+
+@router.post(
+    "/{publish_id}/lossless/finalize",
+    response_model=ApiResponse,
+    summary="无损发布全量切流确认稳定后回收上一版本",
+)
+@with_interceptors(CollaboratorPermissionInterceptor(
+    params_extractor=extract_from_publish_id,
+    extractor_params={"publish_id": "$publish_id"},
+))
+async def finalize_lossless_release(
+    publish_id: int,
+    user: AuthenticatedUser = Depends(get_current_user),
+    publish_flow_service: PublishFlowServiceProtocol = Injected(PublishFlowServiceProtocol),
+) -> ApiResponse:
+    try:
+        data = publish_flow_service.finalize_lossless_release(
+            publish_id, operator=user.staffId
+        )
+        return ApiResponse(success=True, data=data, message="旧版本已回收")
+    except Exception as exc:
+        logger.warning(
+            "[finalize_lossless_release] publish_id=%s error=%s", publish_id, exc
+        )
+        return _lossless_error_response(exc)
 
 
 @router.post(

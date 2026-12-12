@@ -112,7 +112,9 @@ class DeviceInstanceService:
 
     # ── 入口解析 ────────────────────────────────────────────────
 
-    def _resolve_binding_id_by_bot_id(self, bot_id: str) -> int:
+    def _resolve_binding_id_by_bot_id(
+        self, bot_id: str, *, traffic_key: str | None = None
+    ) -> int:
         """从 bot_id 解析运行态 binding_id（``ext.binding.online``）。
 
         查该 bot 最新一条 status=success 的发布单，取
@@ -147,6 +149,42 @@ class DeviceInstanceService:
         if not online_binding_id:
             raise BotPublishNotFoundError(
                 f"ext.binding.online not found for publish_id={record.id}, bot_id={bot_id}"
+            )
+
+        # A lossless release keeps the previous version's binding alive and
+        # records both bindings in this record's ext.  ``traffic_key`` is the
+        # conversation identity: it makes the percentage cohort stable per
+        # session and lets the router pin a session to its version; reads without
+        # a key (administrative) keep the record's own (new) online binding.
+        from agentclaw.community.core.service_bot.services.lossless_release_routing import (
+            needs_session_pin,
+            persist_session_affinity,
+            select_routed_binding,
+        )
+
+        routed_binding_id = select_routed_binding(ext, traffic_key=traffic_key)
+        if routed_binding_id:
+            online_binding_id = routed_binding_id
+            if needs_session_pin(ext, traffic_key):
+                # Freeze the version this session first connected to while the
+                # release is switching, so a credential refresh / reconnect does
+                # not re-bucket the session onto the other version.  Routing is
+                # a read path: a failed pin only loses the affinity, never the
+                # connection.
+                try:
+                    persist_session_affinity(
+                        self._publish_repo, record.id, traffic_key
+                    )
+                except Exception:
+                    logger.exception(
+                        "[_resolve_binding_id_by_bot_id] lossless session affinity "
+                        "pin failed for publish_id=%s; routing answer kept",
+                        record.id,
+                    )
+            logger.info(
+                f"[_resolve_binding_id_by_bot_id] lossless routing: "
+                f"bot_id={bot_id} traffic_key={traffic_key} -> "
+                f"binding_id={online_binding_id}"
             )
 
         logger.info(

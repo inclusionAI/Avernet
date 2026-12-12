@@ -84,6 +84,35 @@ class ReleasePhaseMixin:
                 raise PublishFlowServiceError(f"Bot does not exist: {bot_id}")
 
             # ===== Core logic: provider-aware reuse-vs-recreate decision =====
+            # A lossless release is an explicit opt-in on the upgrade draft: the
+            # new version is created as a *new* bot while the previous bot keeps
+            # serving, and traffic is shifted by the canary control API.  It must
+            # never fall through to the in-place upgrade decision below.
+            if self._should_use_lossless_release(publish_record):
+                # Resolve the *previous live* version, never this record's own
+                # online binding: a retry after a failed online deploy leaves that
+                # binding pointing at the failed new bot, which must not be treated
+                # as the version traffic can shift back to.
+                old_bot_uuid, old_binding_id = self._resolve_lossless_old_target(
+                    publish_record
+                )
+                if not old_bot_uuid or not old_binding_id:
+                    # Never silently degrade to an in-place upgrade/first release:
+                    # that would repurpose the failed attempt's binding and lose
+                    # the co-existing old version the operator asked to keep.
+                    raise PublishFlowServiceError(
+                        "lossless release requires a resolvable previous live "
+                        f"version to shift traffic from: publish_id={publish_id}"
+                    )
+                return await self._execute_lossless_release(
+                    publish_record=publish_record,
+                    operator=operator,
+                    migration_path=migration_path,
+                    bot=bot,
+                    old_bot_uuid=old_bot_uuid,
+                    old_binding_id=old_binding_id,
+                )
+
             # One shared decision (see UpgradeResolutionMixin._decide_online_deploy):
             # reuse the existing bot in place when it is live/rebuildable, else
             # create a fresh one — retiring the superseded bot first when it would

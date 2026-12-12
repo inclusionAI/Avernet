@@ -33,7 +33,14 @@ class BotPublishServiceProtocol(Protocol):
 
     async def restore_draft(self, *args: Any, **kwargs: Any) -> Any: ...
 
-    def upgrade_publish(self, publish_id: int, owner_id: str) -> BotPublishRecord:
+    def upgrade_publish(
+        self,
+        publish_id: int,
+        owner_id: str,
+        *,
+        lossless: bool = False,
+        lossless_stages: list[int] | None = None,
+    ) -> BotPublishRecord:
         """Create/reuse a successor draft after caller authorization and locking.
 
         A newly created successor submits the source Bot's ordinary draft
