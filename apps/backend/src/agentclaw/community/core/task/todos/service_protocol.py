@@ -44,6 +44,16 @@ class TodoServiceProtocol(Protocol):
     ) -> TodoRecord: ...
 
     @abstractmethod
+    def get_todo_for_runtime(self, *, todo_id: str) -> TodoRecord:
+        """Read one Todo for internal runtime compensation.
+
+        Backed by an already-persisted Todo, this is not a Human view. It must
+        not impose User-Space membership on the Todo owner: a Dima owner
+        outside the target Space must still be able to receive automated
+        gate-failure submissions on their behalf.
+        """
+
+    @abstractmethod
     def create_todo(
         self,
         *,

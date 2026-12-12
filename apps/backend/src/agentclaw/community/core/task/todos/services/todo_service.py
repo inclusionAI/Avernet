@@ -192,6 +192,18 @@ class TodoService(TodoServiceProtocol):
         )
         return self._project_todo(todo)
 
+    def get_todo_for_runtime(self, *, todo_id: str) -> TodoRecord:
+        """Read one Todo for internal runtime compensation, without a Human view.
+
+        Unlike ``get_todo`` this never resolves the actor's Space membership:
+        Dima-imported Todos pin their owner to the source processor, who may
+        legitimately stay outside the target Space while the runtime advances.
+        Human-facing authorization remains on ``get_todo``.
+        """
+        normalized_todo_id = self._required_text(todo_id, "todo_id", MAX_TODO_ID_LENGTH)
+        todo = self._repository.get_todo(todo_id=normalized_todo_id)
+        return self._project_todo(todo)
+
     def create_todo(
         self,
         *,

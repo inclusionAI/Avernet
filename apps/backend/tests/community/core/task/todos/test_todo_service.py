@@ -1441,3 +1441,18 @@ def test_create_todo_with_owner_persists_todo_owner_binding():
             subject_name="Owner One",
         ),
     )
+
+
+def test_get_todo_for_runtime_skips_space_membership():
+    """Internal runtime reads must not impose User-Space membership.
+
+    Dima-imported Todos pin their owner to the source processor, who may stay
+    outside the target Space. Runtime compensation (for example automatic
+    gate-failure submission) must still be able to read the Todo.
+    """
+    service, _repository, access, _, _, _ = _service()
+
+    result = service.get_todo_for_runtime(todo_id="todo_1")
+
+    assert result.todo_id == "todo_1"
+    assert access.calls == []

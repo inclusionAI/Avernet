@@ -42,6 +42,7 @@ from agentclaw.community.core.task.todos.errors import (
     TodoProductInteractionTransitionError,
     TodoProductInvalidRuntimeBindingError,
     TodoProductRuntimeNotReadyError,
+    TodoTemplateNotFoundError,
 )
 from agentclaw.community.core.task.todos.models import (
     MAX_ACTOR_ID_LENGTH,
@@ -151,7 +152,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             todo_id=normalized_todo,
             actor_id=normalized_actor,
         )
-        self._require_product_runtime(todo, normalized_actor)
+        self._require_product_runtime(todo)
         todo_stages = await asyncio.to_thread(
             self._todos.list_stages,
             todo_id=normalized_todo,
@@ -221,7 +222,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             todo_id=normalized_todo,
             actor_id=normalized_actor,
         )
-        self._require_product_runtime(todo, normalized_actor)
+        self._require_product_runtime(todo)
         interaction_id = build_product_interaction_id()
         interaction = await asyncio.to_thread(
             self._repository.create_interaction_single_flight,
@@ -255,12 +256,15 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         )
         if type(stage_rollout_id) is not int or stage_rollout_id <= 0:
             raise ValidationError("stage_rollout_id must be a positive integer")
+        # Automatic gate submission is runtime compensation on an
+        # already-persisted Todo, not a Human view: it must not impose
+        # User-Space membership on the Todo owner (Dima processors may stay
+        # outside the target Space), so read without an actor membership gate.
         todo = await asyncio.to_thread(
-            self._todos.get_todo,
+            self._todos.get_todo_for_runtime,
             todo_id=normalized_todo,
-            actor_id=normalized_actor,
         )
-        self._require_product_runtime(todo, normalized_actor)
+        self._require_product_runtime(todo)
         interaction = await asyncio.to_thread(
             self._repository.get_or_create_system_interaction,
             todo_id=normalized_todo,
@@ -343,7 +347,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             todo_id=normalized_todo,
             actor_id=normalized_actor,
         )
-        self._require_product_runtime(todo, normalized_actor)
+        self._require_product_runtime(todo)
         await asyncio.to_thread(
             self._stages.require_cancel_permission,
             todo_id=normalized_todo,
@@ -881,24 +885,20 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             reason="Product runtime confirmed shutdown",
         )
 
-    def _require_product_runtime(self, todo: TodoRecord, actor_id: str) -> None:
+    def _require_product_runtime(self, todo: TodoRecord) -> None:
         if not todo.template_id or not todo.template_version_id:
             runtime = resolve_todo_runtime_kind(todo, product_profile_id=None)
         else:
-            detail = self._bot_teams.get_bot_team(
-                bot_team_id=todo.template_id,
-                actor_id=actor_id,
-            )
-            revision = next(
-                (
-                    revision
-                    for revision in detail.revisions
-                    if revision.bot_team_revision_id == todo.template_version_id
-                ),
-                None,
-            )
-            if revision is None:
-                raise TodoProductInvalidRuntimeBindingError()
+            # Read the Todo's already-pinned Bot-team revision directly: the
+            # runtime binding check is internal compensation, not a Human
+            # view, and must not impose User-Space membership on the actor.
+            try:
+                revision = self._bot_teams.get_pinned_bot_team_revision(
+                    bot_team_id=todo.template_id,
+                    bot_team_revision_id=todo.template_version_id,
+                )
+            except TodoTemplateNotFoundError:
+                raise TodoProductInvalidRuntimeBindingError() from None
             runtime = resolve_todo_runtime_kind(
                 todo, product_profile_id=revision.product_profile_id
             )

@@ -351,7 +351,12 @@ start and advance the runtime while remaining the Human owner. After an automati
 import creates the Todo, Backend best-effort adds that owner as a plain Space
 member through the existing Space member service. An already-active member is
 left unchanged, and membership failure is logged without changing the successful
-Todo import or its checkpoint.
+Todo import or its checkpoint. They are added to the target Space only when Human
+access is required.
+Automatic gate-failure submission is part of that compensation: it loads the Todo
+through the runtime read (no actor Space-membership gate) so the Dima owner's
+membership state never blocks or retries the automated replan submission. The
+Human interactions API keeps its actor membership checks unchanged.
 
 Todo and source binding are inserted in one database transaction. A friendly
 pre-check returns the existing Todo ID for ordinary retries, while the database
