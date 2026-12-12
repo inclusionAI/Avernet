@@ -7,6 +7,14 @@ reserved or invalid binding names and a second installation are rejected.
 
 ## Provides and consumes
 
+[DistAgentResolver](src/dist.rs) resolves an Agent ID into an interface,
+optional credential and negotiated extension URIs. Implementations return
+machine codes on failure. `ResolvedAgent` redacts the credential in debug
+output. The [delivery contracts](src/delivery.rs) let hosts supply an HTTP
+peer and optional gRPC routes to the monolithic driver and distributed Connector.
+The peer returns initial refusals as call errors and errors after stream
+establishment as event errors.
+
 Binding validates an interface declaration, resolves a stable non-secret key,
 provides a configuration fingerprint and constructs a normalized Client. Client
 uses pinned A2A SDK task/message/event types at the outbound adapter boundary;

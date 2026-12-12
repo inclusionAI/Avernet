@@ -3,6 +3,9 @@
 mod registry;
 
 use super::assembly::Host;
+use bcs::dist_agent_registry::RegisteredAgentResolver;
+use bcs_a2a_http::reference_http::ReferenceHttp;
+use bcs_app_a2a_delivery::dist_agent::A2aDistAgentClient;
 use bcs_a2a_http::grpc_mesh::{GrpcMeshConfig, GrpcMeshRoute};
 use bcs_app_dist_gateway::DistGatewayConfig;
 use bcs_dist_connector::ConnectorConfig;
@@ -142,9 +145,11 @@ pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
             Arc::new(host.queue.clone()),
             host.partitions.clone(),
             host.connectors.clone(),
-            registry.clone(),
-            OutboundUrlGuard::new(true, true),
-            Some(mesh.clone()),
+            Arc::new(A2aDistAgentClient::new(
+                Arc::new(RegisteredAgentResolver::new(registry.clone())),
+                Arc::new(ReferenceHttp(OutboundUrlGuard::new(true, true))),
+                Some(Arc::new(mesh.clone())),
+            )),
         )?;
         host.connectors.0.lock().unwrap().push(connector.clone());
         let running = connector.clone();

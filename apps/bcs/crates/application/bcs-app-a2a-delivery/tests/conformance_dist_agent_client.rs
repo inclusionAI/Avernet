@@ -3,7 +3,9 @@
 use async_trait::async_trait;
 use axum::Router;
 use axum::routing::post;
-use bcs_a2a_http::dist_agent::{A2aDistAgentClient, DistAgentResolver, ResolvedAgent};
+use bcs_a2a_binding_api::dist::{DistAgentResolver, ResolvedAgent};
+use bcs_a2a_http::reference_http::ReferenceHttp;
+use bcs_app_a2a_delivery::dist_agent::A2aDistAgentClient;
 use bcs_dist_model::*;
 use bcs_route_security::OutboundUrlGuard;
 use bcs_service_api::port::dist_agent::StableSendRequest;
@@ -47,7 +49,7 @@ async fn conformance_a2a_dist_agent_client() {
     let app = Router::new().route("/rpc", post(|| async { axum::http::StatusCode::SERVICE_UNAVAILABLE }));
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let resolver = FailsOnce { url: format!("http://{address}/rpc"), failed: AtomicBool::new(false) };
-    let client = A2aDistAgentClient::new(Arc::new(resolver), OutboundUrlGuard::new(false, true), None);
+    let client = A2aDistAgentClient::new(Arc::new(resolver), Arc::new(ReferenceHttp(OutboundUrlGuard::new(false, true))), None);
 
     let target = AgentId("agent-analyst".into());
     let request = |id: &str| StableSendRequest {

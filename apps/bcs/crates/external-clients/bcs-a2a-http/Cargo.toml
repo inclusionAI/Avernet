@@ -12,13 +12,10 @@ workspace = true
 
 [features]
 e2e-http = []
-# The distributed Connector's agent client; not part of the `bcs` binary yet.
-dist-agent = ["dep:bcs-dist-model", "dep:serde_yaml"]
 
 [dependencies]
 bcs-a2a-client-support.workspace = true
 bcs-app-identity-api.workspace = true
-bcs-dist-model = { workspace = true, optional = true }
 bcs-a2a-binding-api.workspace = true
 bcs-tracing-api.workspace = true
 bcs-network-tracing = { workspace = true, features = ["reqwest13"] }
@@ -31,7 +28,6 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls", "j
 percent-encoding = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
-serde_yaml = { workspace = true, optional = true }
 futures = { workspace = true }
 tokio = { workspace = true }
 async-trait = { workspace = true }
@@ -44,8 +40,7 @@ tracing = { workspace = true }
 [dev-dependencies]
 bcs-observability.workspace = true
 bcs-app-a2a-delivery.workspace = true
-# Its own tests always include the distributed agent client.
-bcs-a2a-http = { path = ".", features = ["dist-agent", "e2e-http"] }
+bcs-a2a-http = { path = ".", features = ["e2e-http"] }
 bcs-dist-model = { workspace = true }
 bcs-test-support = { workspace = true }
 axum = { workspace = true }
