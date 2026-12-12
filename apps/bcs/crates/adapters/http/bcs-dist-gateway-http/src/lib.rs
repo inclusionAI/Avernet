@@ -17,8 +17,8 @@
 //! Push notifications are not supported (agent card and `-32003`).
 //!
 //! SSE clients can return an opaque event ID through `Last-Event-ID`. The
-//! [cursor codec](cursor) preserves the replay token's backend, generation,
-//! and opaque value in format 2.
+//! [cursor codec](cursor) emits format 3 (a compact binary frame) and still
+//! decodes format 2 so cursors issued before a rolling upgrade keep resuming.
 //!
 //! The optional [Cell router](cell_router) is the HTTP front end of a shared
 //! [`CellDispatcher`](bcs_cell_runtime::CellDispatcher), which owns the

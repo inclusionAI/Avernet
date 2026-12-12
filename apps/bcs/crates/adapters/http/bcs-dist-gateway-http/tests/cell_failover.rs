@@ -4,3 +4,5 @@
 mod gateway;
 #[path = "cell_failover/runtime.rs"]
 mod runtime;
+#[path = "cell_failover/cursor.rs"]
+mod cursor;
