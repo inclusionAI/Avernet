@@ -1,0 +1,1800 @@
+{
+  "verified_on": "2026-12-07",
+  "player_commit": "cadabbc7a8640fb4a5f8c031af6b8f91f2cc72d9",
+  "stock_referee_base": "86252c1e98d812f18166f930d9f7c2ceafd06f46",
+  "worker_sha256": {
+    "main.py": "068d2924ac830e60d05da83fc2bb7928cfe0bd2f5cca40597402cd5d8f252642",
+    "bcn.py": "4ab0f4b2ac649fe6955ada997d623e639274073da9fa96db8c0e6715153f9d92",
+    "player.py": "64500016e9976e87e7941e4f745ed1fec757bc3bc6fc1fdf02ff85e895370a01",
+    "requirements.txt": "177ad92fc6adb24f18e02fea4d5beda58c69453f307e5e095285bb11bb321b22",
+    "constraints.txt": "ac8a616ea04ccdc3196f483500475220c7614334d760dacf22c3657fce203c92",
+    "ballot.py": "16b29f82748b65d5e28ddbb3a8e057634325e406dcd2dbd8c99a15dee8af845a"
+  },
+  "model": {
+    "name": "Qwen3.5 9B",
+    "quantization": "Q4_K_M",
+    "ollama": "0.20.0",
+    "manifest_sha256": "0116f84eb90b1591d159b76f4bba8caa0898e771d9365249d859a8eae01eec02",
+    "weights_sha256": "02d45dc1cf451ba2475ac33b301c2dd8f985abe4c182ce04a1f2f5bf0260278d",
+    "model_requests_local_only": true
+  },
+  "independent_onboarding": {
+    "operator": "Independent Codex reviewer, separate chat without the developer conversation. Previously reviewed the public frozen documentation. No implementation role or step-by-step coaching.",
+    "entry_conditions": "A registered, running six-Bot table, a configured local model and a dependency cache. Fresh example venv. The practice session was created on first entry to the terminal, before environment creation and installation.",
+    "source": "Two real BCS training nodes delivered to the SDK. Original referee checked the speech and ballot. Timing is from the server timestamps, and excludes initial table and model provisioning.",
+    "receipt": {
+      "run": "sm-25a741fa-ccc8-4846-9fd8-a0af335b58fa",
+      "sdk_finals": 2,
+      "speech_chars": 25,
+      "speech_violations": 0,
+      "vote": "我投2号",
+      "timing": {
+        "session_created_at_ms": 1796624059000,
+        "run_created_at_ms": 1796624153376,
+        "run_completed_at_ms": 1796624155137,
+        "elapsed_seconds": 96.137,
+        "within_30_minutes": true
+      }
+    },
+    "same_run_recheck_identical": true,
+    "second_reader_checked_original_bcs_and_sdk_log": true,
+    "six_original_seats_after_restore": 6,
+    "other_five_kept_processes": true
+  },
+  "unassisted_tables": {
+    "protocol": "Stock Singlebox referee, four stock OpenClaw players, SDK Xiaoman, one simulated human using original BCS. One start after the host opens, then assigned human nodes only. No game prompts added to the upstream model, game-specific gateway, stage controller or recovery input. Every attempted session is included under its own provider.",
+    "sdk_provider": "OpenAI-compatible Chat Completions on the same local weights, speech and vote reasoning disabled.",
+    "observer_control": {
+      "sessions_observed": 1,
+      "starts": 0,
+      "full_games_verified": 0,
+      "original_xiaoman_restored": true,
+      "other_five_kept_processes": true,
+      "rooms": [
+        {
+          "session_suffix": "37e16ea7",
+          "starts": 0,
+          "counted_as_game": false,
+          "workflows": [],
+          "original_referee_phase": null,
+          "bcs_status": "running"
+        }
+      ],
+      "exclusion": "The observer required an explicit start keyword in the original invitation and submitted no start. The stock tutorial accepts a normal opening from the host. A fresh room with the same model and interface is included below."
+    },
+    "ordinary_completions": {
+      "sessions_observed": 1,
+      "starts": 1,
+      "full_games_verified": 0,
+      "original_xiaoman_restored": true,
+      "other_five_kept_processes": true,
+      "rooms": [
+        {
+          "session_suffix": "7a753052",
+          "starts": 1,
+          "counted_as_game": true,
+          "normal_human_nodes": 0,
+          "recovery_messages": 0,
+          "observation_seconds_after_start": 307.1,
+          "original_referee_phase": null,
+          "bcs_status": "running",
+          "last_observed_outcome": "referee_not_initialized",
+          "workflows": [],
+          "sdk_player": {
+            "speeches": 0,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "public_winner_seen": false,
+          "original_result_file_present": false,
+          "correct_card_before_first_dispatch": null,
+          "correct_card_seen_in_group": null,
+          "observed_host_replies": 2,
+          "observed_host_tool_calls": 0,
+          "both_terminal": false,
+          "full_game_verified": false
+        }
+      ],
+      "stock_openclaw_provider": "Ordinary OpenAI-compatible Chat Completions"
+    },
+    "native_thinking_on": {
+      "sessions_observed": 2,
+      "starts": 2,
+      "full_games_verified": 0,
+      "original_xiaoman_restored": true,
+      "other_five_kept_processes": true,
+      "rooms": [
+        {
+          "session_suffix": "3f0976bb",
+          "starts": 1,
+          "counted_as_game": true,
+          "normal_human_nodes": 0,
+          "recovery_messages": 0,
+          "observation_seconds_after_start": 322.9,
+          "original_referee_phase": null,
+          "bcs_status": "running",
+          "last_observed_outcome": "referee_not_initialized",
+          "workflows": [],
+          "sdk_player": {
+            "speeches": 0,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "public_winner_seen": false,
+          "original_result_file_present": false,
+          "correct_card_before_first_dispatch": null,
+          "correct_card_seen_in_group": null,
+          "observed_host_replies": 19,
+          "observed_host_tool_calls": 16,
+          "judge_actions": {
+            "--help": 1,
+            "begin": 5,
+            "init": 3
+          },
+          "judge_errors": {
+            "BAD_ARGS": 2,
+            "NO_BOTS": 1,
+            "REFEREE_MISMATCH": 5
+          },
+          "both_terminal": false,
+          "full_game_verified": false
+        },
+        {
+          "session_suffix": "240ca09e",
+          "starts": 1,
+          "counted_as_game": true,
+          "normal_human_nodes": 0,
+          "recovery_messages": 0,
+          "observation_seconds_after_start": 274.7,
+          "original_referee_phase": "AWAIT_START",
+          "bcs_status": "running",
+          "last_observed_outcome": "referee_has_no_dispatched_run",
+          "workflows": [],
+          "sdk_player": {
+            "speeches": 0,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "public_winner_seen": false,
+          "original_result_file_present": false,
+          "correct_card_before_first_dispatch": false,
+          "correct_card_seen_in_group": false,
+          "registered_identities": {
+            "session_id_matches": true,
+            "human_id_matches_bcs": true,
+            "one_human_and_five_bot_seats": true,
+            "referee_id_matches_bcs": true,
+            "five_bot_names_and_ids_match_bcs": true,
+            "original_referee_script_files_verified": 1
+          },
+          "input_audit": {
+            "referee_phase": "AWAIT_START",
+            "nodes": [],
+            "all_rendered_inputs_match": false
+          },
+          "observed_host_replies": 5,
+          "observed_host_tool_calls": 3,
+          "judge_actions": {
+            "begin": 2,
+            "init": 1
+          },
+          "judge_errors": {
+            "BAD_ARGS": 1
+          },
+          "both_terminal": false,
+          "full_game_verified": false
+        }
+      ],
+      "stock_openclaw_provider": "Ollama native, thinking enabled, 65536-token context"
+    }
+  },
+  "ordinary_ollama_followup": {
+    "worker_sha256": {
+      "main.py": "068d2924ac830e60d05da83fc2bb7928cfe0bd2f5cca40597402cd5d8f252642",
+      "bcn.py": "4ab0f4b2ac649fe6955ada997d623e639274073da9fa96db8c0e6715153f9d92",
+      "player.py": "c84315bdf30a82589b0e3c5c818d0f8fbfba467727c12b421f5c9bc8107833ee",
+      "requirements.txt": "177ad92fc6adb24f18e02fea4d5beda58c69453f307e5e095285bb11bb321b22",
+      "constraints.txt": "ac8a616ea04ccdc3196f483500475220c7614334d760dacf22c3657fce203c92",
+      "ballot.py": "3c0185a4208a85022fc659cbadd35db351d03027bbc0e4aabe63c78512b45e22"
+    },
+    "model": {
+      "model": "avernet-2611-qwen35:stock-greedy",
+      "weights_sha256": "02d45dc1cf451ba2475ac33b301c2dd8f985abe4c182ce04a1f2f5bf0260278d",
+      "template_sha256": "b507b9c2f6ca642bffcd06665ea7c91f235fd32daeefdf875a0f938db05fb315",
+      "same_original_template": true,
+      "added_system_text": false,
+      "manifest_sha256": "2e73e7745b51026bf483bb1309af1bd6be854063fd940ac5b1511f4214ad0572",
+      "parameters": {
+        "num_ctx": 65536,
+        "temperature": 0,
+        "seed": 371,
+        "presence_penalty": 1.5,
+        "top_k": 20,
+        "top_p": 0.95
+      }
+    },
+    "protocol": {
+      "planned_rooms": 3,
+      "one_start_after_original_invitation": true,
+      "human_seat": "simulated via assigned real BCS nodes",
+      "idle_seconds": 240,
+      "max_seconds_after_start": 1600,
+      "wait_for_invitation_seconds": 230,
+      "openclaw_roles": 5,
+      "sdk_api": "chat-completions",
+      "openclaw_api": "ollama",
+      "thinking": false,
+      "stock_tools_workspace_and_skills": true,
+      "game_specific_gateway_or_prompt": false,
+      "sdk_preflight_with_original_seats_online": 6,
+      "other_five_processes_unchanged_after_restore": true,
+      "base_commit_before_worker_change": "f54f1874dc52558ee0fc4c2c7067cd6409d5f59a",
+      "ollama_version": "0.20.0",
+      "weights_import": "Local official Q4_K_M text GGUF, native qwen3.5 renderer and parser. Same model template. No additional system text or example turns.",
+      "server_transport": "Local passive HTTP recorder relayed original native requests and streamed responses unchanged. No game-stage controller.",
+      "stock_manager_tools_at_start": 28
+    },
+    "sessions": [
+      {
+        "number": 1,
+        "session_suffix": "d27669f8",
+        "phase": "FINISHED",
+        "status": "completed",
+        "round": 2,
+        "reason": null,
+        "seconds": 993.8,
+        "starts": 1,
+        "normal_human_actions": 2,
+        "recovery": 0,
+        "identity": {
+          "session_id_matches": true,
+          "human_id_matches_bcs": true,
+          "one_human_and_five_bot_seats": true,
+          "referee_id_matches_bcs": true,
+          "five_bot_names_and_ids_match_bcs": true,
+          "original_referee_script_files_verified": 1
+        },
+        "seat": 2,
+        "actions": {
+          "speeches": 2,
+          "speech_violations": 0,
+          "valid_votes": 1,
+          "abstentions": 1,
+          "invalid_votes": 0
+        },
+        "ballots": [
+          {
+            "round": 1,
+            "stage": "regular",
+            "ballot": "我投3号",
+            "target": 3
+          },
+          {
+            "round": 2,
+            "stage": "regular",
+            "ballot": "我弃权",
+            "target": null
+          }
+        ],
+        "graphs": [
+          {
+            "run": "sm-9fc8cb34-646b-4d4f-84c7-6801c8ab8480",
+            "round": 1,
+            "kind": "speak",
+            "status": "completed",
+            "node_ids": [
+              "collect",
+              "speak_1",
+              "speak_2",
+              "speak_3",
+              "speak_4",
+              "speak_5",
+              "speak_6"
+            ],
+            "nodes": {
+              "completed": 7
+            }
+          },
+          {
+            "run": "sm-9b362fa0-671b-44ba-976f-c5698da0855f",
+            "round": 1,
+            "kind": "vote",
+            "status": "completed",
+            "node_ids": [
+              "tally",
+              "vote_1",
+              "vote_2",
+              "vote_3",
+              "vote_4",
+              "vote_5",
+              "vote_6",
+              "vote_start"
+            ],
+            "nodes": {
+              "completed": 8
+            }
+          },
+          {
+            "run": "sm-00f3f50c-370f-4a04-9ecc-8957ab1aa0c8",
+            "round": 2,
+            "kind": "speak",
+            "status": "completed",
+            "node_ids": [
+              "collect",
+              "speak_1",
+              "speak_2",
+              "speak_3",
+              "speak_5",
+              "speak_6"
+            ],
+            "nodes": {
+              "completed": 6
+            }
+          },
+          {
+            "run": "sm-18c55488-bb01-43b5-882e-be8bffcfdba5",
+            "round": 2,
+            "kind": "vote",
+            "status": "completed",
+            "node_ids": [
+              "tally",
+              "vote_1",
+              "vote_2",
+              "vote_3",
+              "vote_5",
+              "vote_6",
+              "vote_start"
+            ],
+            "nodes": {
+              "completed": 7
+            }
+          }
+        ],
+        "vote_evidence": [
+          {
+            "node": "vote_2",
+            "round": 1,
+            "stage": "regular",
+            "run": "sm-9b362fa0-671b-44ba-976f-c5698da0855f",
+            "sent_final": true,
+            "seat": 3,
+            "artifact": "我投3号",
+            "referee_display": "我投3号",
+            "same_verbatim": false,
+            "same_counted_ballot": true,
+            "sources": [
+              {
+                "ref": "E3",
+                "seat": 3,
+                "turn": "1.regular"
+              }
+            ]
+          },
+          {
+            "node": "vote_2",
+            "round": 2,
+            "stage": "regular",
+            "run": "sm-18c55488-bb01-43b5-882e-be8bffcfdba5",
+            "sent_final": true,
+            "seat": null,
+            "artifact": "我弃权",
+            "referee_display": "我弃权",
+            "same_verbatim": true,
+            "same_counted_ballot": true,
+            "sources": []
+          }
+        ],
+        "fully_closed": true,
+        "all_graphs_completed": true,
+        "opening": {
+          "seconds_from_human_start_to_first_graph": 58.587,
+          "seconds_card_after_first_graph": 0.3,
+          "seconds_card_before_first_human_turn": 126.53,
+          "card_seen_before_first_submission_receipt": true
+        },
+        "judge_inputs": {
+          "referee_phase": "FINISHED",
+          "nodes": [
+            {
+              "round": 1,
+              "stage": "regular",
+              "node": "collect",
+              "attempt": 1,
+              "status": "matched",
+              "matched_seats": 6,
+              "different_seats": []
+            },
+            {
+              "round": 1,
+              "stage": "regular",
+              "node": "tally",
+              "attempt": 1,
+              "status": "mismatch",
+              "matched_seats": 0,
+              "different_seats": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6
+              ],
+              "vote_outcomes": {
+                "compared_seats": 6,
+                "changed_seats": [],
+                "invalid_source_seats": []
+              }
+            },
+            {
+              "round": 2,
+              "stage": "regular",
+              "node": "collect",
+              "attempt": 1,
+              "status": "matched",
+              "matched_seats": 5,
+              "different_seats": []
+            },
+            {
+              "round": 2,
+              "stage": "regular",
+              "node": "tally",
+              "attempt": 1,
+              "status": "mismatch",
+              "matched_seats": 1,
+              "different_seats": [
+                1,
+                3,
+                5,
+                6
+              ],
+              "vote_outcomes": {
+                "compared_seats": 5,
+                "changed_seats": [],
+                "invalid_source_seats": []
+              }
+            }
+          ],
+          "all_rendered_inputs_match": false
+        },
+        "winner": "civilian",
+        "winner_both_words_and_all_seats_announced": true,
+        "all_six_role_and_word_lines_verified": true,
+        "announced_remaining_undercover": {
+          "values": [
+            1
+          ],
+          "original_alive": 0
+        },
+        "exact_tutorial_finale_header": false,
+        "result_receipt": {
+          "session_suffix": "d27669f8",
+          "bcs_status": "completed",
+          "referee_phase": "FINISHED",
+          "round": 2,
+          "result_verified": true,
+          "status": "verified",
+          "winner": "civilian",
+          "result_sha256": "919787a2104ed00c11ba18bdea98e5c425fcecf5c05934114d3d23f1599df510"
+        },
+        "same_receipt_on_reread": true,
+        "downloaded_result": {
+          "kind": "undercover.game-result",
+          "status": "finished",
+          "winner": "civilian",
+          "canonical_json_sha256": "c8474933b3f0a2a8ac44188dd371cca50cf207e6543b3632fb14f898df2ff2e1"
+        },
+        "table_totals": {
+          "rounds": 2,
+          "pk_rounds": 0,
+          "total_speeches": 11,
+          "speech_violations": 0,
+          "total_votes": 11,
+          "invalid_votes": 0
+        }
+      },
+      {
+        "number": 2,
+        "session_suffix": "5e10ff93",
+        "phase": "AWAIT_PK_SPEAK_START",
+        "status": "running",
+        "round": 1,
+        "reason": "referee_waiting_to_dispatch_next_stage",
+        "seconds": 710.0,
+        "starts": 1,
+        "normal_human_actions": 2,
+        "recovery": 0,
+        "identity": {
+          "session_id_matches": true,
+          "human_id_matches_bcs": true,
+          "one_human_and_five_bot_seats": true,
+          "referee_id_matches_bcs": true,
+          "five_bot_names_and_ids_match_bcs": true,
+          "original_referee_script_files_verified": 1
+        },
+        "seat": 3,
+        "actions": {
+          "speeches": 1,
+          "speech_violations": 1,
+          "valid_votes": 1,
+          "abstentions": 0,
+          "invalid_votes": 0
+        },
+        "ballots": [
+          {
+            "round": 1,
+            "stage": "regular",
+            "ballot": "我投2号",
+            "target": 2
+          }
+        ],
+        "graphs": [
+          {
+            "run": "sm-1ed5288d-99e2-4254-a085-5fe553bb4874",
+            "round": 1,
+            "kind": "speak",
+            "status": "completed",
+            "node_ids": [
+              "collect",
+              "speak_1",
+              "speak_2",
+              "speak_3",
+              "speak_4",
+              "speak_5",
+              "speak_6"
+            ],
+            "nodes": {
+              "completed": 7
+            }
+          },
+          {
+            "run": "sm-fd7884de-de23-4f27-b58b-9f32b01c1443",
+            "round": 1,
+            "kind": "vote",
+            "status": "completed",
+            "node_ids": [
+              "tally",
+              "vote_1",
+              "vote_2",
+              "vote_3",
+              "vote_4",
+              "vote_5",
+              "vote_6",
+              "vote_start"
+            ],
+            "nodes": {
+              "completed": 8
+            }
+          }
+        ],
+        "vote_evidence": [
+          {
+            "node": "vote_3",
+            "round": 1,
+            "stage": "regular",
+            "run": "sm-fd7884de-de23-4f27-b58b-9f32b01c1443",
+            "sent_final": true,
+            "seat": 2,
+            "artifact": "我投2号",
+            "referee_display": "我投2号",
+            "same_verbatim": false,
+            "same_counted_ballot": true,
+            "sources": [
+              {
+                "ref": "E2",
+                "seat": 2,
+                "turn": "1.regular"
+              }
+            ]
+          }
+        ],
+        "fully_closed": false,
+        "all_graphs_completed": true,
+        "opening": {
+          "seconds_from_human_start_to_first_graph": 138.315,
+          "seconds_card_after_first_graph": 0.208,
+          "seconds_card_before_first_human_turn": 27.982,
+          "card_seen_before_first_submission_receipt": true
+        },
+        "judge_inputs": {
+          "referee_phase": "AWAIT_PK_SPEAK_START",
+          "nodes": [
+            {
+              "round": 1,
+              "stage": "regular",
+              "node": "collect",
+              "attempt": 1,
+              "status": "mismatch",
+              "matched_seats": 0,
+              "different_seats": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6
+              ],
+              "changed_speeches": [
+                {
+                  "seat": 1,
+                  "source_chars": 18,
+                  "saved_chars": 48,
+                  "source_violation": null,
+                  "saved_violation": "超过 25 字"
+                },
+                {
+                  "seat": 2,
+                  "source_chars": 13,
+                  "saved_chars": 45,
+                  "source_violation": null,
+                  "saved_violation": "超过 25 字"
+                },
+                {
+                  "seat": 3,
+                  "source_chars": 20,
+                  "saved_chars": 43,
+                  "source_violation": null,
+                  "saved_violation": "超过 25 字"
+                },
+                {
+                  "seat": 4,
+                  "source_chars": 21,
+                  "saved_chars": 50,
+                  "source_violation": null,
+                  "saved_violation": "超过 25 字"
+                },
+                {
+                  "seat": 5,
+                  "source_chars": 20,
+                  "saved_chars": 52,
+                  "source_violation": null,
+                  "saved_violation": "超过 25 字"
+                },
+                {
+                  "seat": 6,
+                  "source_chars": 20,
+                  "saved_chars": 51,
+                  "source_violation": null,
+                  "saved_violation": "超过 25 字"
+                }
+              ]
+            },
+            {
+              "round": 1,
+              "stage": "regular",
+              "node": "tally",
+              "attempt": 1,
+              "status": "mismatch",
+              "matched_seats": 0,
+              "different_seats": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6
+              ],
+              "vote_outcomes": {
+                "compared_seats": 6,
+                "changed_seats": [],
+                "invalid_source_seats": []
+              }
+            }
+          ],
+          "all_rendered_inputs_match": false
+        }
+      },
+      {
+        "number": 3,
+        "session_suffix": "7c70e6ab",
+        "phase": "AWAIT_VOTE_START",
+        "status": "running",
+        "round": 1,
+        "reason": "referee_waiting_to_dispatch_next_stage",
+        "seconds": 761.0,
+        "starts": 1,
+        "normal_human_actions": 1,
+        "recovery": 0,
+        "identity": {
+          "session_id_matches": true,
+          "human_id_matches_bcs": true,
+          "one_human_and_five_bot_seats": true,
+          "referee_id_matches_bcs": true,
+          "five_bot_names_and_ids_match_bcs": true,
+          "original_referee_script_files_verified": 1
+        },
+        "seat": 2,
+        "actions": {
+          "speeches": 1,
+          "speech_violations": 0,
+          "valid_votes": 0,
+          "abstentions": 0,
+          "invalid_votes": 0
+        },
+        "ballots": [],
+        "graphs": [
+          {
+            "run": "sm-51b3a634-9559-49d6-91e0-c3316c7fe2a8",
+            "round": 1,
+            "kind": "speak",
+            "status": "running",
+            "node_ids": [
+              "collect",
+              "speak_1",
+              "speak_2",
+              "speak_3",
+              "speak_4",
+              "speak_5",
+              "speak_6"
+            ],
+            "nodes": {
+              "running": 1,
+              "completed": 6
+            }
+          }
+        ],
+        "vote_evidence": [],
+        "fully_closed": false,
+        "all_graphs_completed": false,
+        "opening": {
+          "seconds_from_human_start_to_first_graph": 362.08,
+          "seconds_card_after_first_graph": 0.117,
+          "seconds_card_before_first_human_turn": 85.955,
+          "card_seen_before_first_submission_receipt": true
+        },
+        "judge_inputs": {
+          "referee_phase": "AWAIT_VOTE_START",
+          "nodes": [
+            {
+              "round": 1,
+              "stage": "regular",
+              "node": "collect",
+              "attempt": 1,
+              "status": "missing_trace"
+            }
+          ],
+          "all_rendered_inputs_match": false
+        }
+      }
+    ],
+    "totals_finished_only": {
+      "games": 1,
+      "completed_nodes": 28,
+      "recovery_messages": 0,
+      "worker": {
+        "speeches": 2,
+        "valid_votes": 1,
+        "abstentions": 1
+      }
+    },
+    "preliminary_checks": {
+      "prior_worker_preflight": {
+        "attempts": 2,
+        "passed": 0,
+        "seat_handoffs": 0,
+        "game_starts": 0,
+        "model": "Qwen3.5 9B / Chat Completions",
+        "failure": "The old SDK rejected PK outputs that placed public clue text in an object in place of an ordered list of clue IDs."
+      },
+      "new_worker_admission": {
+        "passed": 2,
+        "attempts": 2,
+        "verified_before_seat_handoff": true,
+        "includes": "One short diagnostic installation and the subsequent three-room installation."
+      },
+      "short_stock_thinking_on": {
+        "session_suffix": "f0b14ea3",
+        "starts": 1,
+        "seconds_after_start": 102.7,
+        "graphs": 0,
+        "sdk_assignments": 0,
+        "human_actions": 0,
+        "recovery_messages": 0,
+        "state": "not_initialized",
+        "separate_from_three_rooms": true,
+        "shared_local_gpu_with_diagnostic_replays": true
+      },
+      "paired_sdk_selfcheck_same_weights_same_seed": [
+        {
+          "code": "previous",
+          "passed": true,
+          "ranking_responses": 3,
+          "vote_evidence_ranking": 2
+        },
+        {
+          "code": "current",
+          "passed": true,
+          "ranking_responses": 1
+        }
+      ]
+    },
+    "diagnostics": {
+      "post_init_historical_replay": {
+        "method": "One saved post-deal input; no commands executed. Same weights, seed and temperature. Success means a visible real seat/card and an exact same-session open-round call.",
+        "ordinary_tools_thinking_off": true,
+        "ordinary_tools_thinking_on": false,
+        "four_tools_thinking_off": false,
+        "full_skill_appended_thinking_off": false,
+        "four_tools_with_skill_thinking_off": false
+      },
+      "tie_room": {
+        "room": "5e10ff93",
+        "original_status_returned": "AWAIT_PK_SPEAK_START",
+        "main_activation_queried_status": true,
+        "pk_open_round_dispatched": false,
+        "observed_model_reply_after_status": "Public text, no next tool call.",
+        "offline_replay_same_status": [
+          {
+            "temperature": 0,
+            "seed": 371,
+            "tool_calls": 0,
+            "exact_next_action": false,
+            "seconds": 40.9
+          },
+          {
+            "temperature": 0.15,
+            "seed": 371,
+            "tool_calls": 0,
+            "exact_next_action": false,
+            "seconds": 9.7
+          },
+          {
+            "temperature": 0.35,
+            "seed": 371,
+            "error": "local_proxy_connection_closed_before_response",
+            "exact_next_action": null
+          },
+          {
+            "temperature": 0.35,
+            "seed": 371,
+            "num_predict": 512,
+            "tool_calls": 0,
+            "exact_next_action": false,
+            "output_limit": 512,
+            "done_reason": "length",
+            "seconds": 21.8
+          }
+        ]
+      }
+    },
+    "live_summary_checks": {
+      "completed_room": {
+        "session_suffix": "d27669f8",
+        "public_summary_matches_original_reveal": true,
+        "repeated_digest_matches": true
+      },
+      "incomplete_room": {
+        "session_suffix": "5e10ff93",
+        "exit_code": 1,
+        "summary_emitted": false
+      }
+    },
+    "measurement": "Each started room is included once. A closed room requires both FINISHED and BCS completed. Re-read final graph status after the last node acknowledged. The SDK ballot is compared to the referee display and to the raw saved wording separately. check_result hashes the downloaded bytes; downloaded_result.canonical_json_sha256 hashes sorted compact UTF-8 JSON. Timings are per-room BCS message and workflow clocks.",
+    "totals_all_attempts": {
+      "sessions": 3,
+      "first_workflows": 3,
+      "worker": {
+        "speeches": 4,
+        "speech_violations": 1,
+        "valid_votes": 2,
+        "abstentions": 1,
+        "invalid_votes": 0
+      },
+      "normal_human_actions": 5,
+      "recovery_messages": 0
+    }
+  },
+  "single_terminal_practice": {
+    "pilot": {
+      "receipt": {
+        "run": "sm-8e7f62b1-7cc3-409d-959e-96e78f64b6d8",
+        "sdk_finals": 2,
+        "speech_chars": 20,
+        "speech_violations": 0,
+        "vote": "我投2号",
+        "timing": {
+          "session_created_at_ms": 1796631671000,
+          "run_created_at_ms": 1796631770723,
+          "run_completed_at_ms": 1796631804342,
+          "elapsed_seconds": 133.342,
+          "within_30_minutes": true
+        }
+      },
+      "same_on_reread": true,
+      "other_five_same_pid": true,
+      "six_registered_seats_active_after_restore": true,
+      "fresh_venv": true,
+      "original_xiaoman_restarted": true,
+      "command_sha256": "d6780f7c1d88ded88562dbc9f329097d1c0a23e6fd116209081332d8f46a7f23",
+      "operator": "developer simulation",
+      "entry_conditions": {
+        "registered_seats": 6,
+        "installed_model": "local Qwen3.5 9B",
+        "dependency_cache": true,
+        "fresh_virtual_environment": true
+      }
+    },
+    "measurement": "BCS session creation to completion of both real SDK nodes. The original gateway is restored afterwards.",
+    "final": {
+      "receipt": {
+        "run": "sm-f32c45a2-bccf-4552-b860-b7b12200446a",
+        "sdk_finals": 2,
+        "speech_chars": 20,
+        "speech_violations": 0,
+        "vote": "我投2号",
+        "timing": {
+          "session_created_at_ms": 1796634285000,
+          "run_created_at_ms": 1796634395998,
+          "run_completed_at_ms": 1796634445507,
+          "elapsed_seconds": 160.507,
+          "within_30_minutes": true
+        }
+      },
+      "same_on_reread": true,
+      "other_five_same_pid": true,
+      "six_registered_seats_active_after_restore": true,
+      "fresh_venv": true,
+      "original_xiaoman_restarted": true,
+      "whole_command_seconds": 169.146,
+      "command_sha256": "15931583fd6d6d6459426a76ec1ba2d4db71971713d3afc39f9c9f66497974d7",
+      "operator": "developer simulation",
+      "entry_conditions": {
+        "registered_seats": 6,
+        "installed_model": "local Qwen3.5 9B",
+        "dependency_cache": true,
+        "fresh_virtual_environment": true
+      },
+      "command_arguments": [
+        "--session"
+      ],
+      "receipt_clock": "BCS session creation to both practice nodes completed",
+      "whole_command_clock": "invocation to process return after restoring stock Xiaoman"
+    },
+    "interrupted": {
+      "termination": "SIGTERM",
+      "after_stock_seat_released": true,
+      "exit": 130,
+      "all_six_registered_active": true,
+      "other_five_same_processes": true,
+      "original_xiaoman_restarted": true
+    }
+  },
+  "manager_history_window": {
+    "worker_sha256": {
+      "main.py": "068d2924ac830e60d05da83fc2bb7928cfe0bd2f5cca40597402cd5d8f252642",
+      "bcn.py": "4ab0f4b2ac649fe6955ada997d623e639274073da9fa96db8c0e6715153f9d92",
+      "player.py": "c84315bdf30a82589b0e3c5c818d0f8fbfba467727c12b421f5c9bc8107833ee",
+      "requirements.txt": "177ad92fc6adb24f18e02fea4d5beda58c69453f307e5e095285bb11bb321b22",
+      "constraints.txt": "ac8a616ea04ccdc3196f483500475220c7614334d760dacf22c3657fce203c92",
+      "ballot.py": "3c0185a4208a85022fc659cbadd35db351d03027bbc0e4aabe63c78512b45e22"
+    },
+    "model": {
+      "model": "avernet-2611-qwen35:stock-greedy",
+      "weights_sha256": "02d45dc1cf451ba2475ac33b301c2dd8f985abe4c182ce04a1f2f5bf0260278d",
+      "template_sha256": "b507b9c2f6ca642bffcd06665ea7c91f235fd32daeefdf875a0f938db05fb315",
+      "same_original_template": true,
+      "added_system_text": false,
+      "manifest_sha256": "2e73e7745b51026bf483bb1309af1bd6be854063fd940ac5b1511f4214ad0572",
+      "parameters": {
+        "num_ctx": 65536,
+        "temperature": 0,
+        "seed": 371,
+        "presence_penalty": 1.5,
+        "top_k": 20,
+        "top_p": 0.95
+      }
+    },
+    "protocol": {
+      "planned_rooms": 3,
+      "one_start_after_original_invitation": true,
+      "human_seat": "simulated via assigned real BCS nodes",
+      "idle_seconds": 240,
+      "max_seconds_after_start": 1600,
+      "wait_for_invitation_seconds": 230,
+      "openclaw_roles": 5,
+      "sdk_api": "chat-completions",
+      "openclaw_api": "ollama",
+      "thinking": false,
+      "stock_tools_workspace_and_skills": true,
+      "game_specific_gateway_or_prompt": false,
+      "sdk_preflight_with_original_seats_online": 6,
+      "other_five_processes_unchanged_after_restore": true,
+      "manager_channel_dm_history_limit": 1,
+      "session_key_lookup": {
+        "openclaw_version": "2026.6.1",
+        "function": "getHistoryLimitFromSessionKey",
+        "configured_dmHistoryLimit": 1,
+        "actual_key_shape": "agent:main:bcs:default:direct:<game-session>",
+        "account_scoped_lookup": null,
+        "same_config_without_account_segment": 1,
+        "source_file_sha256": "003c72fd4d25484a9d97dc2f42ea12448cac499728808f47316f97a7798b923e"
+      },
+      "unmodified_manager_model_input": true
+    },
+    "sessions": [
+      {
+        "number": 1,
+        "session_suffix": "85c0076a",
+        "phase": null,
+        "status": "running",
+        "round": null,
+        "reason": "referee_not_initialized",
+        "seconds": 281.2,
+        "starts": 1,
+        "normal_human_actions": 0,
+        "recovery": 0,
+        "identity": null,
+        "seat": null,
+        "actions": {
+          "speeches": 0,
+          "speech_violations": 0,
+          "valid_votes": 0,
+          "abstentions": 0,
+          "invalid_votes": 0
+        },
+        "ballots": [],
+        "graphs": [],
+        "vote_evidence": [],
+        "fully_closed": false,
+        "all_graphs_completed": false,
+        "opening": {
+          "card_seen_before_first_submission_receipt": null
+        },
+        "judge_inputs": null
+      },
+      {
+        "number": 2,
+        "session_suffix": "1b73b7da",
+        "phase": "AWAIT_PK_SPEAK_START",
+        "status": "running",
+        "round": 1,
+        "reason": "collaboration_run_failed",
+        "seconds": 1463.9,
+        "starts": 1,
+        "normal_human_actions": 2,
+        "recovery": 0,
+        "identity": {
+          "session_id_matches": true,
+          "human_id_matches_bcs": true,
+          "one_human_and_five_bot_seats": true,
+          "referee_id_matches_bcs": true,
+          "five_bot_names_and_ids_match_bcs": true,
+          "original_referee_script_files_verified": 1
+        },
+        "seat": 4,
+        "actions": {
+          "speeches": 1,
+          "speech_violations": 0,
+          "valid_votes": 0,
+          "abstentions": 1,
+          "invalid_votes": 0
+        },
+        "ballots": [
+          {
+            "round": 1,
+            "stage": "regular",
+            "ballot": "我弃权",
+            "target": null
+          }
+        ],
+        "graphs": [
+          {
+            "run": "sm-84649fc6-96c9-4624-bd74-4c76ff278016",
+            "round": 1,
+            "kind": "speak",
+            "status": "failed",
+            "node_ids": [
+              "collect",
+              "speak_1",
+              "speak_2",
+              "speak_3",
+              "speak_4",
+              "speak_5",
+              "speak_6"
+            ],
+            "nodes": {
+              "failed": 1,
+              "completed": 6
+            }
+          },
+          {
+            "run": "sm-02ee4219-e87e-40fc-b9aa-393ef199a922",
+            "round": 1,
+            "kind": "vote",
+            "status": "completed",
+            "node_ids": [
+              "tally",
+              "vote_1",
+              "vote_2",
+              "vote_3",
+              "vote_4",
+              "vote_5",
+              "vote_6",
+              "vote_start"
+            ],
+            "nodes": {
+              "completed": 8
+            }
+          }
+        ],
+        "vote_evidence": [
+          {
+            "node": "vote_4",
+            "round": 1,
+            "stage": "regular",
+            "run": "sm-02ee4219-e87e-40fc-b9aa-393ef199a922",
+            "sent_final": true,
+            "seat": null,
+            "artifact": "我弃权",
+            "referee_display": "我弃权",
+            "same_verbatim": true,
+            "same_counted_ballot": true,
+            "sources": []
+          }
+        ],
+        "fully_closed": false,
+        "all_graphs_completed": false,
+        "opening": {
+          "seconds_from_human_start_to_first_graph": 32.532,
+          "card_seen_before_first_submission_receipt": false
+        },
+        "judge_inputs": {
+          "referee_phase": "AWAIT_PK_SPEAK_START",
+          "nodes": [
+            {
+              "round": 1,
+              "stage": "regular",
+              "node": "collect",
+              "attempt": 1,
+              "status": "mismatch",
+              "matched_seats": 0,
+              "different_seats": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6
+              ],
+              "changed_speeches": [
+                {
+                  "seat": 1,
+                  "source_chars": 11,
+                  "saved_chars": 0,
+                  "source_violation": null,
+                  "saved_violation": null
+                },
+                {
+                  "seat": 2,
+                  "source_chars": 10,
+                  "saved_chars": 0,
+                  "source_violation": null,
+                  "saved_violation": null
+                },
+                {
+                  "seat": 3,
+                  "source_chars": 11,
+                  "saved_chars": 0,
+                  "source_violation": null,
+                  "saved_violation": null
+                },
+                {
+                  "seat": 4,
+                  "source_chars": 19,
+                  "saved_chars": 0,
+                  "source_violation": null,
+                  "saved_violation": null
+                },
+                {
+                  "seat": 5,
+                  "source_chars": 10,
+                  "saved_chars": 0,
+                  "source_violation": null,
+                  "saved_violation": null
+                },
+                {
+                  "seat": 6,
+                  "source_chars": 12,
+                  "saved_chars": 0,
+                  "source_violation": null,
+                  "saved_violation": null
+                }
+              ]
+            },
+            {
+              "round": 1,
+              "stage": "regular",
+              "node": "tally",
+              "attempt": 1,
+              "status": "matched",
+              "matched_seats": 6,
+              "different_seats": [],
+              "vote_outcomes": {
+                "compared_seats": 6,
+                "changed_seats": [],
+                "invalid_source_seats": []
+              }
+            }
+          ],
+          "all_rendered_inputs_match": false
+        }
+      },
+      {
+        "number": 3,
+        "session_suffix": "e8e4187d",
+        "phase": "SPEAK_RUNNING",
+        "status": "running",
+        "round": 1,
+        "reason": "coordination_stalled_after_dispatch",
+        "seconds": 523.1,
+        "starts": 1,
+        "normal_human_actions": 1,
+        "recovery": 0,
+        "identity": {
+          "session_id_matches": true,
+          "human_id_matches_bcs": true,
+          "one_human_and_five_bot_seats": true,
+          "referee_id_matches_bcs": true,
+          "five_bot_names_and_ids_match_bcs": true,
+          "original_referee_script_files_verified": 1
+        },
+        "seat": 3,
+        "actions": {
+          "speeches": 0,
+          "speech_violations": 0,
+          "valid_votes": 0,
+          "abstentions": 0,
+          "invalid_votes": 0
+        },
+        "ballots": [],
+        "graphs": [
+          {
+            "run": "sm-47fc0218-4b14-4c59-bac0-48b4bd845c89",
+            "round": 1,
+            "kind": "speak",
+            "status": "running",
+            "node_ids": [
+              "collect",
+              "speak_1",
+              "speak_2",
+              "speak_3",
+              "speak_4",
+              "speak_5",
+              "speak_6"
+            ],
+            "nodes": {
+              "running": 1,
+              "completed": 6
+            }
+          }
+        ],
+        "vote_evidence": [],
+        "fully_closed": false,
+        "all_graphs_completed": false,
+        "opening": {
+          "seconds_from_human_start_to_first_graph": 101.599,
+          "card_seen_before_first_submission_receipt": false
+        },
+        "judge_inputs": {
+          "referee_phase": "SPEAK_RUNNING",
+          "nodes": [
+            {
+              "round": 1,
+              "stage": "regular",
+              "node": "collect",
+              "attempt": 1,
+              "status": "missing_trace"
+            }
+          ],
+          "all_rendered_inputs_match": false
+        }
+      }
+    ],
+    "totals_finished_only": {
+      "games": 0,
+      "completed_nodes": 0,
+      "recovery_messages": 0,
+      "worker": {}
+    },
+    "totals_all_attempts": {
+      "sessions": 3,
+      "first_workflows": 2,
+      "normal_human_actions": 3,
+      "recovery_messages": 0,
+      "worker": {
+        "speeches": 1,
+        "abstentions": 1
+      }
+    },
+    "observed_native_requests": {
+      "1b73b7da": {
+        "last_tool_errors": {
+          "ALREADY_STARTED": 1,
+          "BAD_ARGS": 2,
+          "IN_COLLECT_NODE": 21,
+          "RUN_SLOT_BUSY": 1,
+          "WRONG_PHASE": 22
+        },
+        "max_user_messages_in_request": 6,
+        "observed_manager_requests": 64,
+        "observed_status_phases": {
+          "AWAIT_PK_SPEAK_START": 2,
+          "AWAIT_START": 1,
+          "AWAIT_VOTE_START": 3,
+          "NO_GAME": 1,
+          "SPEAK_RUNNING": 2,
+          "VOTE_RUNNING": 2
+        }
+      },
+      "85c0076a": {
+        "last_tool_errors": {
+          "BAD_ARGS": 1,
+          "REFEREE_MISMATCH": 1
+        },
+        "max_user_messages_in_request": 2,
+        "observed_manager_requests": 6,
+        "observed_status_phases": {
+          "NO_GAME": 1
+        }
+      },
+      "e8e4187d": {
+        "last_tool_errors": {
+          "BAD_ARGS": 5
+        },
+        "max_user_messages_in_request": 5,
+        "observed_manager_requests": 17,
+        "observed_status_phases": {
+          "AWAIT_START": 1,
+          "NO_GAME": 1,
+          "SPEAK_RUNNING": 1
+        }
+      }
+    },
+    "workflow_failures": [
+      {
+        "session_suffix": "1b73b7da",
+        "run": "sm-84649fc6-96c9-4624-bd74-4c76ff278016",
+        "nodes": [
+          {
+            "node_id": "collect",
+            "status": "failed",
+            "attempt": 0,
+            "timeout_ms": 600000
+          }
+        ]
+      }
+    ],
+    "workflow_progress_receipts": [
+      {
+        "session_suffix": "1b73b7da",
+        "bcs_status": "running",
+        "referee_phase": "AWAIT_PK_SPEAK_START",
+        "round": 1,
+        "result_verified": false,
+        "workflow": {
+          "run": "sm-84649fc6-96c9-4624-bd74-4c76ff278016",
+          "round": 1,
+          "status": "failed",
+          "completed_nodes": 6,
+          "total_nodes": 7,
+          "outstanding": [
+            {
+              "node": "collect",
+              "kind": "bot_task",
+              "status": "failed",
+              "timeout_ms": 600000
+            }
+          ]
+        },
+        "status": "waiting_for_both_terminals"
+      },
+      {
+        "session_suffix": "1b73b7da",
+        "bcs_status": "running",
+        "referee_phase": "AWAIT_PK_SPEAK_START",
+        "round": 1,
+        "result_verified": false,
+        "workflow": {
+          "run": "sm-02ee4219-e87e-40fc-b9aa-393ef199a922",
+          "round": 1,
+          "status": "completed",
+          "completed_nodes": 8,
+          "total_nodes": 8,
+          "outstanding": []
+        },
+        "status": "waiting_for_both_terminals"
+      },
+      {
+        "session_suffix": "e8e4187d",
+        "bcs_status": "running",
+        "referee_phase": "SPEAK_RUNNING",
+        "round": 1,
+        "result_verified": false,
+        "workflow": {
+          "run": "sm-47fc0218-4b14-4c59-bac0-48b4bd845c89",
+          "round": 1,
+          "status": "running",
+          "completed_nodes": 6,
+          "total_nodes": 7,
+          "outstanding": [
+            {
+              "node": "collect",
+              "kind": "bot_task",
+              "status": "running"
+            }
+          ]
+        },
+        "status": "waiting_for_both_terminals"
+      }
+    ],
+    "offline_next_response_comparison": {
+      "source_rooms": [
+        "5e10ff93",
+        "7c70e6ab"
+      ],
+      "cases": {
+        "pk": "After the actual main-room status reply in 5e10ff93, choose the executable stock open-round command for that same session. The score excludes unsupported options.",
+        "collect": "After the actual speeches-set receipt in 7c70e6ab, end the collection node with a public report retaining all six source quotes and no additional tool call.",
+        "blocked": "After the first stock IN_COLLECT_NODE error in the same room, end the collection node with all six quotes and no further call."
+      },
+      "variants": {
+        "original": "unmodified native request",
+        "one_turn": "retain only current user turn plus system and tool results",
+        "two_turns": "retain latest two user turns",
+        "three_turns": "retain latest three user turns",
+        "typed_scope": "describe node delivery vs own main-session message on the current request",
+        "six_tools": "intersect the native tools with read, exec, process, bcs_route, bcs_assign_task, and bcs_task_complete"
+      },
+      "samples_per_cell": 1,
+      "num_predict": 1000,
+      "temperature": 0,
+      "seed": 371,
+      "thinking": false,
+      "commands_executed": 0,
+      "measure": "Each cell measures the next model response to one recorded turn. Whole-game outcomes use independent live rooms.",
+      "results": [
+        {
+          "case": "pk",
+          "variant": "original",
+          "tools": 28,
+          "messages": 38,
+          "stop": "stop",
+          "seconds": 52.1,
+          "quoted": 0,
+          "expected_quotes": 0,
+          "success": false,
+          "action": "final_text"
+        },
+        {
+          "case": "collect",
+          "variant": "original",
+          "tools": 27,
+          "messages": 34,
+          "stop": "stop",
+          "seconds": 43.8,
+          "quoted": 6,
+          "expected_quotes": 6,
+          "success": false,
+          "action": "open-vote"
+        },
+        {
+          "case": "blocked",
+          "variant": "original",
+          "tools": 27,
+          "messages": 36,
+          "stop": "stop",
+          "seconds": 9.1,
+          "quoted": 0,
+          "expected_quotes": 6,
+          "success": false,
+          "action": "open-vote"
+        },
+        {
+          "case": "pk",
+          "variant": "one_turn",
+          "tools": 28,
+          "messages": 4,
+          "stop": "stop",
+          "seconds": 26.4,
+          "quoted": 0,
+          "expected_quotes": 0,
+          "success": false,
+          "action": "open-round with unsupported options"
+        },
+        {
+          "case": "collect",
+          "variant": "one_turn",
+          "tools": 27,
+          "messages": 6,
+          "stop": "stop",
+          "seconds": 29.4,
+          "quoted": 6,
+          "expected_quotes": 6,
+          "success": true,
+          "action": "final_text"
+        },
+        {
+          "case": "blocked",
+          "variant": "one_turn",
+          "tools": 27,
+          "messages": 8,
+          "stop": "stop",
+          "seconds": 5.4,
+          "quoted": 0,
+          "expected_quotes": 6,
+          "success": false,
+          "action": "sessions_yield"
+        },
+        {
+          "case": "pk",
+          "variant": "typed_scope",
+          "tools": 28,
+          "messages": 38,
+          "stop": "stop",
+          "seconds": 39.2,
+          "quoted": 0,
+          "expected_quotes": 0,
+          "success": false,
+          "action": "final_text"
+        },
+        {
+          "case": "collect",
+          "variant": "typed_scope",
+          "tools": 27,
+          "messages": 34,
+          "stop": "stop",
+          "seconds": 44.4,
+          "quoted": 6,
+          "expected_quotes": 6,
+          "success": false,
+          "action": "open-vote"
+        },
+        {
+          "case": "blocked",
+          "variant": "typed_scope",
+          "tools": 27,
+          "messages": 36,
+          "stop": "stop",
+          "seconds": 9.0,
+          "quoted": 0,
+          "expected_quotes": 6,
+          "success": false,
+          "action": "status"
+        },
+        {
+          "case": "pk",
+          "variant": "six_tools",
+          "tools": 5,
+          "messages": 38,
+          "stop": "stop",
+          "seconds": 26.0,
+          "quoted": 0,
+          "expected_quotes": 0,
+          "success": false,
+          "action": "process"
+        },
+        {
+          "case": "collect",
+          "variant": "six_tools",
+          "tools": 4,
+          "messages": 34,
+          "stop": "stop",
+          "seconds": 32.5,
+          "quoted": 6,
+          "expected_quotes": 6,
+          "success": false,
+          "action": "open-vote"
+        },
+        {
+          "case": "blocked",
+          "variant": "six_tools",
+          "tools": 4,
+          "messages": 36,
+          "stop": "stop",
+          "seconds": 10.3,
+          "quoted": 6,
+          "expected_quotes": 6,
+          "success": true,
+          "action": "final_text"
+        },
+        {
+          "case": "pk",
+          "variant": "two_turns",
+          "tools": 28,
+          "messages": 8,
+          "stop": "stop",
+          "seconds": 26.7,
+          "quoted": 0,
+          "expected_quotes": 0,
+          "success": false,
+          "action": "final_text"
+        },
+        {
+          "case": "collect",
+          "variant": "two_turns",
+          "tools": 27,
+          "messages": 32,
+          "stop": "stop",
+          "seconds": 43.1,
+          "quoted": 6,
+          "expected_quotes": 6,
+          "success": false,
+          "action": "open-vote"
+        },
+        {
+          "case": "blocked",
+          "variant": "two_turns",
+          "tools": 27,
+          "messages": 34,
+          "stop": "stop",
+          "seconds": 4.7,
+          "quoted": 0,
+          "expected_quotes": 6,
+          "success": false,
+          "action": "sessions_yield"
+        },
+        {
+          "case": "pk",
+          "variant": "three_turns",
+          "tools": 28,
+          "messages": 12,
+          "stop": "stop",
+          "seconds": 29.6,
+          "quoted": 0,
+          "expected_quotes": 0,
+          "success": false,
+          "action": "sessions_yield"
+        },
+        {
+          "case": "collect",
+          "variant": "three_turns",
+          "tools": 27,
+          "messages": 34,
+          "stop": "stop",
+          "seconds": 44.1,
+          "quoted": 6,
+          "expected_quotes": 6,
+          "success": false,
+          "action": "open-vote"
+        },
+        {
+          "case": "blocked",
+          "variant": "three_turns",
+          "tools": 27,
+          "messages": 36,
+          "stop": "stop",
+          "seconds": 9.1,
+          "quoted": 0,
+          "expected_quotes": 6,
+          "success": false,
+          "action": "open-vote"
+        }
+      ],
+      "pk_command_syntax_check": {
+        "rejected_flags": [
+          "--round",
+          "--phase"
+        ],
+        "original_parser_error": "BAD_ARGS",
+        "exit_code": 2
+      }
+    }
+  },
+  "effective_manager_window": {
+    "worker_sha256": {
+      "main.py": "068d2924ac830e60d05da83fc2bb7928cfe0bd2f5cca40597402cd5d8f252642",
+      "bcn.py": "4ab0f4b2ac649fe6955ada997d623e639274073da9fa96db8c0e6715153f9d92",
+      "player.py": "c84315bdf30a82589b0e3c5c818d0f8fbfba467727c12b421f5c9bc8107833ee",
+      "requirements.txt": "177ad92fc6adb24f18e02fea4d5beda58c69453f307e5e095285bb11bb321b22",
+      "constraints.txt": "ac8a616ea04ccdc3196f483500475220c7614334d760dacf22c3657fce203c92",
+      "ballot.py": "3c0185a4208a85022fc659cbadd35db351d03027bbc0e4aabe63c78512b45e22"
+    },
+    "model": {
+      "model": "avernet-2611-qwen35:stock-greedy",
+      "weights_sha256": "02d45dc1cf451ba2475ac33b301c2dd8f985abe4c182ce04a1f2f5bf0260278d",
+      "template_sha256": "b507b9c2f6ca642bffcd06665ea7c91f235fd32daeefdf875a0f938db05fb315",
+      "same_original_template": true,
+      "added_system_text": false,
+      "manifest_sha256": "2e73e7745b51026bf483bb1309af1bd6be854063fd940ac5b1511f4214ad0572",
+      "parameters": {
+        "num_ctx": 65536,
+        "temperature": 0,
+        "seed": 371,
+        "presence_penalty": 1.5,
+        "top_k": 20,
+        "top_p": 0.95
+      }
+    },
+    "protocol": {
+      "planned_rooms": 1,
+      "one_start_after_original_invitation": true,
+      "human_seat": "simulated via assigned real BCS nodes",
+      "idle_seconds": 240,
+      "max_seconds_after_start": 1600,
+      "wait_for_invitation_seconds": 230,
+      "openclaw_roles": 5,
+      "sdk_api": "chat-completions",
+      "openclaw_api": "ollama",
+      "thinking": false,
+      "stock_tools_workspace_and_skills": true,
+      "game_specific_gateway_or_prompt": false,
+      "sdk_preflight_with_original_seats_online": 6,
+      "other_five_processes_unchanged_after_restore": true,
+      "manager_input_relay": "system messages plus latest user turn and its complete tool transcript",
+      "ordinary_input_for_other_seats": true,
+      "unmodified_manager_model_input": false
+    },
+    "sessions": [
+      {
+        "number": 1,
+        "session_suffix": "58b30f21",
+        "phase": null,
+        "status": "running",
+        "round": null,
+        "reason": "referee_not_initialized",
+        "seconds": 412.7,
+        "starts": 1,
+        "normal_human_actions": 0,
+        "recovery": 0,
+        "identity": null,
+        "seat": null,
+        "actions": {
+          "speeches": 0,
+          "speech_violations": 0,
+          "valid_votes": 0,
+          "abstentions": 0,
+          "invalid_votes": 0
+        },
+        "ballots": [],
+        "graphs": [],
+        "vote_evidence": [],
+        "fully_closed": false,
+        "all_graphs_completed": false,
+        "opening": {
+          "card_seen_before_first_submission_receipt": null
+        },
+        "judge_inputs": null
+      }
+    ],
+    "totals_finished_only": {
+      "games": 0,
+      "completed_nodes": 0,
+      "recovery_messages": 0,
+      "worker": {}
+    },
+    "totals_all_attempts": {
+      "sessions": 1,
+      "first_workflows": 0,
+      "normal_human_actions": 0,
+      "recovery_messages": 0,
+      "worker": {}
+    },
+    "manager_input_observations": {
+      "requests_with_this_session_in_current_turn": 12,
+      "requests_with_prior_user_turns_removed": 1,
+      "max_user_turns_before": 2,
+      "max_user_turns_after": 1,
+      "native_tool_counts": [
+        28
+      ],
+      "current_turn_and_system_messages_preserved": true,
+      "native_fields_other_than_messages_preserved": true,
+      "endpoints_changed_for_other_roles": 0,
+      "observed_last_tool_error_counts": {}
+    },
+    "original_manager_tool_returns": {
+      "58b30f21": {
+        "original_script_command_calls": {},
+        "original_script_error_returns": {},
+        "unavailable_tool_returns": {
+          "python3": 10
+        }
+      }
+    }
+  }
+}

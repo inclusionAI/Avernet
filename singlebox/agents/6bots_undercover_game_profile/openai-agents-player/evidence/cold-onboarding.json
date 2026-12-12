@@ -1,0 +1,227 @@
+{
+  "release": "e1480f7d934817f731f5deabaa278f8f2a42a55e",
+  "operator": "independent Codex simulated newcomer; fresh chat; first use of the submitted instructions",
+  "model": "avernet-2611-qwen35:stock-greedy",
+  "free_local_model": true,
+  "stock_openclaw_roles_before": 6,
+  "environment": "manual Singlebox configuration; clean terminal without exported SDK model credentials",
+  "entry": "join_table.sh --group",
+  "operator_attempts": 1,
+  "operator_model_overrides": false,
+  "same_receipt_on_separate_terminal_reread": true,
+  "actual_receipt": {
+    "run": "sm-e45bfbac-b97b-4b6f-a159-1e3bc27d481e",
+    "sdk_finals": 2,
+    "speech_chars": 20,
+    "speech_violations": 0,
+    "vote": "我投2号",
+    "timing": {
+      "session_created_at_ms": 1796978124000,
+      "run_created_at_ms": 1796978162911,
+      "run_completed_at_ms": 1796978165133,
+      "elapsed_seconds": 41.133,
+      "within_30_minutes": true
+    }
+  },
+  "wall_clock": {
+    "time_zone": "Asia/Shanghai",
+    "day": "2026-12-11",
+    "first_read": "16:33:35",
+    "initial_read_complete": "16:33:43",
+    "table_owner_ready": "16:34:41.297",
+    "first_newcomer_clock_after_handoff": "16:35:23",
+    "command_start": "16:35:23.709",
+    "first_receipt_after_restore": "16:36:11.035",
+    "independent_readback_and_six_statuses": "16:36:44.704",
+    "seconds_command_to_restoration_and_receipt": 47.326,
+    "seconds_command_to_final_check": 80.995,
+    "approx_seconds_reading_to_first_receipt_including_setup_wait": 156,
+    "handoff_seen_to_command_note": "owner ready timestamp and operator receiving timestamp use separate clocks; exact sending timestamp not captured"
+  },
+  "exit_records": {
+    "join_command": 0,
+    "outer_windows_to_wsl_wrapper": 1,
+    "separate_readback": 0,
+    "stock_status_check": 0,
+    "explanation": "The Windows wrapper appended a carriage return to its last exit shell line after the product returned success. No second onboarding run was made."
+  },
+  "host_confirmed": {
+    "same_identity": true,
+    "other_five_same_pid": true,
+    "original_xiaoman_restarted": true,
+    "original_credential_restored": true,
+    "model_fields_match": true,
+    "all_six_active": true,
+    "original_rules_match_before_and_after": true,
+    "rules_checked": 6
+  },
+  "practice_bcs_observation": {
+    "session_suffix": "1c934ceb",
+    "activation_count": 1,
+    "manager_chat": 3,
+    "manager_tool_calls": 0,
+    "manager_chat_errors": 0,
+    "state_machine_runs": 1
+  },
+  "starting_conditions": {
+    "registered_six": true,
+    "model_already_available": true,
+    "dependency_wheels_cached": 39,
+    "example_virtualenv_before_first_command": false
+  },
+  "receipt_export": {
+    "file": "cold-onboarding-receipts.jsonl",
+    "sources": [
+      "first terminal, join_table.sh --group",
+      "second terminal, check_join.py --run"
+    ],
+    "method": "Each original terminal kept a tool transcript. The operator independently extracted the JSON line from each transcript after the table was closed. Line endings are excluded from the hash.",
+    "line_bytes": [
+      313,
+      313
+    ],
+    "line_sha256": [
+      "768b1140c777232322a8f71c4767dd2aebb6271b79516fade9f70e502c1f43a5",
+      "768b1140c777232322a8f71c4767dd2aebb6271b79516fade9f70e502c1f43a5"
+    ]
+  },
+  "self_provisioned": {
+    "release": "e1480f7d934817f731f5deabaa278f8f2a42a55e",
+    "operator": "fresh Codex subagent simulating a first-time student; personally set up and stopped this local table",
+    "conditions": {
+      "existing_local_model": "Qwen3.5 9B",
+      "existing_bcs_binaries_and_openclaw": true,
+      "new_bcs_database_group_bot_registrations": true,
+      "new_frontend_and_plugin_builds": true,
+      "initial_example_venv": false,
+      "public_instructions_only": true,
+      "network_failure": "First attempt timed out on the first PyPI wheel before any seat was stopped. The retry used a local wheelhouse on the original session.",
+      "restoration_failure": "BCS had accepted both nodes. The original gateway was staging its npm dependencies without the original cache environment when Singlebox reached its readiness timeout.",
+      "elapsed_includes_operator_pauses": true
+    },
+    "events_utc": {
+      "first_readme": "2026-12-12T13:03:41.000Z",
+      "six_registered": "2026-12-12T13:33:41.974Z",
+      "group_ready": "2026-12-12T13:35:52.696Z"
+    },
+    "receipt_file": "cold-owner-receipts.jsonl",
+    "receipt_sources_in_order": [
+      "first use: documented recovery command, second terminal readback after manual restoration",
+      "repeat: join command, independent readback",
+      "env-file repeat: clean-shell join command, independent readback"
+    ],
+    "first_use_command_exit": 1,
+    "first_use_pip_exit": 2,
+    "same_session_retry_command_exit": 1,
+    "elapsed_seconds": {
+      "first_read_to_first_bcs_complete": 2379.88,
+      "first_read_to_first_visible_receipt": 2475.496,
+      "six_and_group_ready_to_first_visible_receipt": 543.8,
+      "first_join_command_to_independent_recheck": 403.48
+    },
+    "verified_six_original_rule_files_at_each_snapshot": true,
+    "persistent_env_file_check": {
+      "keys": [
+        "PIP_FIND_LINKS",
+        "PIP_NO_INDEX",
+        "USE_CN_MIRROR",
+        "npm_config_cache",
+        "npm_config_offline"
+      ],
+      "initial_exports": 0,
+      "seen_by_launcher_pip_and_restored_gateway": 5,
+      "fresh_example_venv": true
+    },
+    "attempts": [
+      {
+        "label": "first_use",
+        "run": "sm-5b1b500f-eadb-4375-9c63-4db684c77baa",
+        "receipt_export": {
+          "line_bytes": [
+            313,
+            313
+          ],
+          "line_sha256": [
+            "894dd7054cf970c0508d0b9939af8f997bc8390b8955ae61713110f7ed89b165",
+            "894dd7054cf970c0508d0b9939af8f997bc8390b8955ae61713110f7ed89b165"
+          ]
+        },
+        "events_utc": {
+          "command_started": "2026-12-12T13:40:33.039Z",
+          "uncached_pip_command_returned": "2026-12-12T13:42:41.824Z",
+          "same_session_retry_started": "2026-12-12T13:43:08.243Z",
+          "same_session_retry_returned": "2026-12-12T13:43:53.406Z",
+          "first_visible_receipt": "2026-12-12T13:44:56.496Z",
+          "manual_seat_start_returned": "2026-12-12T13:47:16.048Z",
+          "independent_reread": "2026-12-12T13:47:16.519Z"
+        },
+        "restoration": {
+          "original_six_bot_ids_and_models_match": true,
+          "xiaoman_restarted": true,
+          "other_five_pids_unchanged": true,
+          "bcs_connections_observed": 6,
+          "automatic_restore": false,
+          "manual_restore": true,
+          "singlebox_automatic_exit": 1,
+          "singlebox_manual_exit": 0
+        }
+      },
+      {
+        "label": "repeat_with_startup_environment",
+        "run": "sm-d9d7fe99-9a7c-4cc3-9a63-e870e13052e1",
+        "receipt_export": {
+          "line_bytes": [
+            312,
+            312
+          ],
+          "line_sha256": [
+            "e5876c1b8858f5f94b23c00e6ee565777fd54e5e8c6ed1a13d5095a7f8474e8f",
+            "e5876c1b8858f5f94b23c00e6ee565777fd54e5e8c6ed1a13d5095a7f8474e8f"
+          ]
+        },
+        "events_utc": {
+          "command_started": "2026-12-12T13:47:43.702Z",
+          "first_visible_receipt": "2026-12-12T13:48:00.369Z",
+          "independent_reread": "2026-12-12T13:48:00.621Z"
+        },
+        "restoration": {
+          "original_six_bot_ids_and_models_match": true,
+          "xiaoman_restarted": true,
+          "other_five_pids_unchanged": true,
+          "bcs_connections_observed": null,
+          "automatic_restore": true,
+          "manual_restore": false,
+          "join_exit": 0
+        }
+      },
+      {
+        "label": "repeat_from_clean_shell_with_env_file",
+        "run": "sm-b51e9853-de53-408a-9b35-bcdac868c7ae",
+        "receipt_export": {
+          "line_bytes": [
+            313,
+            313
+          ],
+          "line_sha256": [
+            "a1cab0cd3120dc2a34b5d44d51fbff33d9bf1b596702025b4ac836ed25ee277a",
+            "a1cab0cd3120dc2a34b5d44d51fbff33d9bf1b596702025b4ac836ed25ee277a"
+          ]
+        },
+        "events_utc": {
+          "command_started": "2026-12-12T14:00:17.821Z",
+          "first_visible_receipt": "2026-12-12T14:00:50.153Z",
+          "independent_reread": "2026-12-12T14:00:50.397Z"
+        },
+        "restoration": {
+          "original_six_bot_ids_and_models_match": true,
+          "xiaoman_restarted": true,
+          "other_five_pids_unchanged": true,
+          "bcs_connections_observed": 6,
+          "automatic_restore": true,
+          "manual_restore": false,
+          "join_exit": 0
+        }
+      }
+    ]
+  }
+}

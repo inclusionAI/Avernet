@@ -1,0 +1,26 @@
+{
+  "tested_on": "2026-12-02",
+  "model": "gpt-6-luna",
+  "session_suffix": "557ef621",
+  "scope": "Same player-visible speech replay with two direct-parent artifacts and the installed OpenAI Agents SDK",
+  "comparison_commit": "ac57c374aede42c10d45c5545f1e7643c09da036",
+  "before": {
+    "max_output_tokens": 256,
+    "http_status": 200,
+    "responses_status": "incomplete",
+    "incomplete_reason": "max_output_tokens",
+    "output_tokens": 256,
+    "reasoning_tokens": 256,
+    "output_text_blocks": 0,
+    "player_result": "ModelBehaviorError"
+  },
+  "after": {
+    "max_output_tokens": 512,
+    "http_status": 200,
+    "responses_status": "completed",
+    "output_tokens": 179,
+    "reasoning_tokens": 157,
+    "output_text_blocks": 1,
+    "player_result": "validated_speech"
+  }
+}

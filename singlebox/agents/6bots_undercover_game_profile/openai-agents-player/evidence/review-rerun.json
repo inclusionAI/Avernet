@@ -1,0 +1,226 @@
+{
+  "baseline_commit": "913f6d8a8eacbd8ca0034fc4309f546a0ba0b4a6",
+  "upstream_commit": "86252c1e98d812f18166f930d9f7c2ceafd06f46",
+  "verified_on": "2026-12-02",
+  "environment": {
+    "os": "WSL 2",
+    "openclaw": "2026.6.1",
+    "live_model": "gpt-6-luna",
+    "live_transport": "Responses, direct",
+    "agents_sdk": "0.26.0"
+  },
+  "player_source_sha256": {
+    "bcn.py": "4ab0f4b2ac649fe6955ada997d623e639274073da9fa96db8c0e6715153f9d92",
+    "player.py": "807e0cb1d0c03633bdf94f3c7e64b0c27897005af6acbe5eb0138e076c5f28df"
+  },
+  "regressions": {
+    "failures_including_subtests_on_baseline": 11,
+    "player_tests_passed": 21,
+    "upstream_referee_tests_passed": 51,
+    "wire_delay": {
+      "mode": "real BCS V3, fixed Responses",
+      "cases": [
+        {
+          "case": "on_time",
+          "node_status": "completed",
+          "vote_in_node": true,
+          "model_calls": 1,
+          "budget_ms": 3000,
+          "delay_s": 0,
+          "outputs": [
+            {
+              "state": "final",
+              "age_from_wire_timestamp_ms": 106,
+              "is_fixture_vote": true
+            }
+          ],
+          "age_on_forward_ms": 15,
+          "ack_ok": true
+        },
+        {
+          "case": "arrived_after_node_budget",
+          "node_status": "failed",
+          "vote_in_node": false,
+          "model_calls": 0,
+          "budget_ms": 3000,
+          "delay_s": 3.8,
+          "outputs": [],
+          "age_on_forward_ms": 3817,
+          "ack_ok": false,
+          "error_code": "TIMEOUT"
+        }
+      ]
+    },
+    "slow_response": {
+      "mode": "real BCS V3, deliberately delayed fixed Responses",
+      "bcs_node_timeout_ms": 3000,
+      "wire_budgets_ms": [
+        3000
+      ],
+      "node_status": "completed",
+      "abstention_recorded": true,
+      "late_vote_recorded": false,
+      "model_released_after_node_terminal": true,
+      "model_requests": 1,
+      "player_events": [
+        {
+          "event": "accepted"
+        },
+        {
+          "event": "fallback_abstain",
+          "reason": "model_deadline"
+        },
+        {
+          "event": "final",
+          "elapsed_ms": 2387
+        }
+      ]
+    },
+    "vote_private_input": {
+      "mode": "original referee input, loopback BCN, fixed model draft",
+      "only_private_card_varied": true,
+      "model_prompts_identical": false,
+      "own_card_present": [
+        true,
+        true
+      ],
+      "priority_rule_present": [
+        true,
+        true
+      ],
+      "all_public_lines_present": true,
+      "unpublished_upstream_ballot_present": false
+    },
+    "eulogy": {
+      "mode": "original referee template, loopback BCN, fixed model drafts",
+      "cases": [
+        {
+          "draft": "我怀疑3号说的「从来不怕下雨」。",
+          "seat_3_public_line": "按一下能照很远。",
+          "delivered": "我怀疑3号说的「按一下能照很远」。",
+          "model_calls": 2,
+          "referee_format_violation": null
+        },
+        {
+          "draft": "这局太冤了。",
+          "seat_3_public_line": "按一下能照很远。",
+          "delivered": "我怀疑3号说的「按一下能照很远」。",
+          "model_calls": 2,
+          "referee_format_violation": null
+        }
+      ],
+      "manager_dispatch": {
+        "mode": "real BCS V3 task.dispatch, seconds timestamp, fixed Responses",
+        "synthetic_card_seeded_in_same_session": true,
+        "relay_observed_corrected_text": "1号说的『带去修车』让我在意。",
+        "manager_received_corrected_reply": true,
+        "model_calls_for_eulogy": 2,
+        "player_events": [
+          {
+            "event": "accepted",
+            "node": "eulogy"
+          },
+          {
+            "event": "draft_rejected",
+            "node": "eulogy",
+            "reason": "eulogy_quote"
+          },
+          {
+            "event": "final",
+            "node": "eulogy"
+          }
+        ],
+        "referee_violation": null
+      }
+    }
+  },
+  "newcomer_simulation": {
+    "operator": "simulated newcomer",
+    "scope": "existing locally registered table; fresh checkout of Singlebox files, profile state, and Python virtualenv",
+    "baseline_active_bots": 6,
+    "mixed_active_bots": 6,
+    "installation": "pinned requirements, cached wheels",
+    "clock_start": "before stopping six verified active stock bots",
+    "clock_end": "original referee functions validated the two completed BCS node artifacts",
+    "seconds": 78.4,
+    "step_seconds": {
+      "stop_original": 30.7,
+      "prepare_profiles": 0,
+      "start_before_xiaoman": 5.7,
+      "start_after_xiaoman": 8.2,
+      "create_venv": 1.9,
+      "install_dependencies": 3.6,
+      "live_check": 7.8
+    },
+    "live_model_check": true,
+    "fixture": "live-bcn.yaml + two synthetic public speeches as in README",
+    "session_suffix": "fbfae9d0",
+    "run_id": "sm-a5568c23-1a1f-48c7-9e95-1a3a30be8be9",
+    "workflow_status": "completed",
+    "nodes": {
+      "speak_4": {
+        "status": "completed",
+        "length": 20,
+        "referee_violations": 0
+      },
+      "vote_4": {
+        "status": "completed",
+        "artifact": "我投2号",
+        "referee_target": 2
+      }
+    },
+    "readme_queries_verified": [
+      "--graph",
+      "--node speak_4",
+      "--node vote_4"
+    ],
+    "previous_development_runs": [
+      {
+        "session_suffix": "3ddeb87f",
+        "seconds": 71.3,
+        "speech_length": 17,
+        "vote": "我投2号"
+      },
+      {
+        "session_suffix": "9bd7adcb",
+        "seconds": 69.5,
+        "speech_length": 19,
+        "vote": "我投2号"
+      }
+    ]
+  },
+  "default_game": {
+    "session_suffix": "03f60195",
+    "stock_referee_plugin": true,
+    "stock_role_names": true,
+    "model_route": "direct",
+    "human_start_messages": 1,
+    "recovery_messages": 0,
+    "referee_replies": 2,
+    "observed_seconds_after_start": 191.0,
+    "workflow_runs": 0,
+    "worker_received": 0,
+    "referee_phase": null,
+    "session_status": "running",
+    "finished": false,
+    "referee_report": "missing formal recipient identity before game initialization",
+    "earlier_default_sessions_with_same_pre_dispatch_stop": ["0603edff", "50de020e"]
+  },
+  "distinct_display_name_control": {
+    "session_suffix": "80a8059e",
+    "stock_referee_plugin": true,
+    "only_setting_changed": "manager display name via stock bcs-cli onboard",
+    "same_formal_bot_id": true,
+    "initial_model_input_had_name_and_parenthesized_formal_id": true,
+    "initial_model_input_had_role_and_formal_id_in_roster": true,
+    "human_start_messages": 1,
+    "recovery_messages": 0,
+    "observed_seconds_after_start": 178.2,
+    "workflow_runs": 0,
+    "worker_received": 0,
+    "session_status": "running",
+    "finished": false,
+    "referee_report": "missing formal recipient identity before game initialization",
+    "player_build": "earlier development build, before the manager assigned any player a game task"
+  }
+}

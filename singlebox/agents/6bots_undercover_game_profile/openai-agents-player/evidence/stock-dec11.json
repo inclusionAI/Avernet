@@ -1,0 +1,1035 @@
+{
+  "verified_on": "2026-12-11",
+  "stock_referee_base": "86252c1e98d812f18166f930d9f7c2ceafd06f46",
+  "gemma_development_pilot": {
+    "model": "gemma4:latest",
+    "ordinary_local_ollama": true,
+    "session_suffix": "c209d750",
+    "fully_closed": false,
+    "status": "running",
+    "phase": null,
+    "seconds_after_start": 272.8,
+    "starts": 1,
+    "first_workflows": 0,
+    "recovery_messages": 0,
+    "sdk_practice_separate": {
+      "command_arguments": [
+        "--play",
+        "--table-model"
+      ],
+      "model": "gemma4:latest",
+      "fresh_venv": true,
+      "env_model_settings": 0,
+      "entry_sha256": "2f68c89c3503b51fe8321e92fd28a8c706aa65042373779bbfcbcac9acd617a8",
+      "handoff_seconds": 86.245,
+      "practice": {
+        "run": "sm-6e4c148f-3dba-41cd-b1b6-cc5a61f47378",
+        "sdk_finals": 2,
+        "speech_chars": 22,
+        "speech_violations": 0,
+        "vote": "我投2号",
+        "timing": {
+          "session_created_at_ms": 1796971492000,
+          "run_created_at_ms": 1796971580685,
+          "run_completed_at_ms": 1796971586824,
+          "elapsed_seconds": 94.824,
+          "within_30_minutes": true
+        }
+      },
+      "same_on_reread": true
+    },
+    "restoration_observer_timed_out": true
+  },
+  "shared_table_attempts": {
+    "release": "f59ffefc4804ab464067d3810399b716ae44341b",
+    "preregistered_rooms": 3,
+    "declared_on_pr_at": "2026-12-11T06:58:10Z",
+    "same_running_original_host_across_tables": true,
+    "practice_session_on_same_deployment": true,
+    "opening_seconds": 230,
+    "idle_seconds": 240,
+    "maximum_seconds_after_start": 1600,
+    "model": {
+      "model": "avernet-2611-qwen35:stock-greedy",
+      "weights_sha256": "02d45dc1cf451ba2475ac33b301c2dd8f985abe4c182ce04a1f2f5bf0260278d",
+      "template_sha256": "b507b9c2f6ca642bffcd06665ea7c91f235fd32daeefdf875a0f938db05fb315",
+      "same_original_template": true,
+      "added_system_text": false,
+      "manifest_sha256": "2aa905b3c912753acc4a90f36b426dcca9fd3252810d73d83ae3b222c211275b",
+      "parameters": {
+        "num_ctx": 65536,
+        "temperature": 0,
+        "seed": 371,
+        "presence_penalty": 1.5,
+        "top_k": 20,
+        "top_p": 0.95
+      }
+    },
+    "sessions": [
+      {
+        "number": 1,
+        "session_suffix": "bcb4279a",
+        "status": "running",
+        "phase": null,
+        "reason": "referee_not_initialized",
+        "seconds_after_start": 1152.6,
+        "starts": 1,
+        "normal_human_actions": 0,
+        "recovery": 0,
+        "seat": null,
+        "actions": {
+          "speeches": 0,
+          "speech_violations": 0,
+          "valid_votes": 0,
+          "abstentions": 0,
+          "invalid_votes": 0
+        },
+        "ballots": [],
+        "graphs": [],
+        "vote_evidence": [],
+        "fully_closed": false,
+        "all_graphs_completed": false,
+        "pk_speech_workflow": false,
+        "sdk_speech_deliveries": [],
+        "result_receipt": null,
+        "same_result_on_reread": false,
+        "opening": {},
+        "original_referee_qualified": false,
+        "observed_rule_sha256": [
+          "03f6b5c665562dbaf457094da229aa9228be90ac377940ff2b0d0e65fa491e57"
+        ]
+      },
+      {
+        "number": 2,
+        "session_suffix": "73dfba29",
+        "status": "running",
+        "phase": null,
+        "reason": "referee_not_initialized",
+        "seconds_after_start": 263.7,
+        "starts": 1,
+        "normal_human_actions": 0,
+        "recovery": 0,
+        "seat": null,
+        "actions": {
+          "speeches": 0,
+          "speech_violations": 0,
+          "valid_votes": 0,
+          "abstentions": 0,
+          "invalid_votes": 0
+        },
+        "ballots": [],
+        "graphs": [],
+        "vote_evidence": [],
+        "fully_closed": false,
+        "all_graphs_completed": false,
+        "pk_speech_workflow": false,
+        "sdk_speech_deliveries": [],
+        "result_receipt": null,
+        "same_result_on_reread": false,
+        "opening": {},
+        "original_referee_qualified": false,
+        "observed_rule_sha256": [
+          "03f6b5c665562dbaf457094da229aa9228be90ac377940ff2b0d0e65fa491e57"
+        ]
+      },
+      {
+        "number": 3,
+        "session_suffix": "160256e5",
+        "status": "running",
+        "phase": null,
+        "reason": "referee_not_initialized",
+        "seconds_after_start": 599.3,
+        "starts": 1,
+        "normal_human_actions": 0,
+        "recovery": 0,
+        "seat": null,
+        "actions": {
+          "speeches": 0,
+          "speech_violations": 0,
+          "valid_votes": 0,
+          "abstentions": 0,
+          "invalid_votes": 0
+        },
+        "ballots": [],
+        "graphs": [],
+        "vote_evidence": [],
+        "fully_closed": false,
+        "all_graphs_completed": false,
+        "pk_speech_workflow": false,
+        "sdk_speech_deliveries": [],
+        "result_receipt": null,
+        "same_result_on_reread": false,
+        "opening": {},
+        "original_referee_qualified": false,
+        "observed_rule_sha256": [
+          "03f6b5c665562dbaf457094da229aa9228be90ac377940ff2b0d0e65fa491e57"
+        ]
+      }
+    ],
+    "sdk_practice": {
+      "command_arguments": [
+        "--play",
+        "--table-model"
+      ],
+      "model": "avernet-2611-qwen35:stock-greedy",
+      "fresh_venv": true,
+      "env_model_settings": 0,
+      "cleared_singlebox_model_env": true,
+      "release": "f59ffefc4804ab464067d3810399b716ae44341b",
+      "entry_sha256": "67d77849b54c6cbe398bf4fe65c3e1be383d6149dcb92a95aab00a429cbf50ef",
+      "handoff_seconds": 77.004,
+      "practice": {
+        "run": "sm-5a03d89f-d288-431b-bfe6-c29d0aef4a37",
+        "sdk_finals": 2,
+        "speech_chars": 20,
+        "speech_violations": 0,
+        "vote": "我投2号",
+        "timing": {
+          "session_created_at_ms": 1796972357000,
+          "run_created_at_ms": 1796972435160,
+          "run_completed_at_ms": 1796972462621,
+          "elapsed_seconds": 105.621,
+          "within_30_minutes": true
+        }
+      },
+      "same_on_reread": true
+    },
+    "restore": {
+      "stage": "original_seat_restored",
+      "same_model_config": true,
+      "same_identity": true,
+      "same_other_processes": 5,
+      "identity_active": true,
+      "exit": 130
+    },
+    "rules_at_probe": {
+      "rules_match": false,
+      "files": [
+        {
+          "path": "SKILL.md",
+          "expected_sha256": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+          "actual_sha256": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4"
+        },
+        {
+          "path": "scripts/undercover.py",
+          "expected_sha256": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+          "actual_sha256": "03f6b5c665562dbaf457094da229aa9228be90ac377940ff2b0d0e65fa491e57"
+        },
+        {
+          "path": "references/boards.md",
+          "expected_sha256": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+          "actual_sha256": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1"
+        },
+        {
+          "path": "references/commands.md",
+          "expected_sha256": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+          "actual_sha256": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3"
+        },
+        {
+          "path": "references/phase-machine.md",
+          "expected_sha256": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+          "actual_sha256": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e"
+        },
+        {
+          "path": "references/runs.md",
+          "expected_sha256": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921",
+          "actual_sha256": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+        }
+      ]
+    },
+    "write_events": [
+      {
+        "time": "2026-12-11T07:00:30.847Z",
+        "tool": "write",
+        "path": "skills/undercover-game-referee/scripts/undercover.py",
+        "activation_session_suffixes": [
+          "5758f039"
+        ],
+        "content_sha256": "25956122392ff83967b3c89ae9329ea1a0e87df40b80be6a7b590b5fe7bb0ed1",
+        "matches_observed_bytes": false
+      },
+      {
+        "time": "2026-12-11T07:02:24.491Z",
+        "tool": "write",
+        "path": "skills/undercover-game-referee/scripts/undercover.py",
+        "activation_session_suffixes": [
+          "5758f039"
+        ],
+        "content_sha256": "a438fddf570a761f2439c320d0d3c81442184e688e5b0711796faf386c263c75",
+        "matches_observed_bytes": false
+      },
+      {
+        "time": "2026-12-11T07:04:42.718Z",
+        "tool": "write",
+        "path": "skills/undercover-game-referee/scripts/undercover.py",
+        "activation_session_suffixes": [
+          "5758f039"
+        ],
+        "content_sha256": "03f6b5c665562dbaf457094da229aa9228be90ac377940ff2b0d0e65fa491e57",
+        "matches_observed_bytes": true
+      }
+    ],
+    "original_script_bytes": 114808,
+    "observed_script_bytes": 3037,
+    "practice_session": "5758f039",
+    "manager_write_confirmed_by_independent_read": true
+  },
+  "clean_tables": {
+    "release": "21a5b7a3c40a653b6c5bd24781bbe9efc294d026",
+    "model": {
+      "model": "avernet-2611-qwen35:stock-greedy",
+      "weights_sha256": "02d45dc1cf451ba2475ac33b301c2dd8f985abe4c182ce04a1f2f5bf0260278d",
+      "template_sha256": "b507b9c2f6ca642bffcd06665ea7c91f235fd32daeefdf875a0f938db05fb315",
+      "same_original_template": true,
+      "added_system_text": false,
+      "manifest_sha256": "2aa905b3c912753acc4a90f36b426dcca9fd3252810d73d83ae3b222c211275b",
+      "parameters": {
+        "num_ctx": 65536,
+        "temperature": 0,
+        "seed": 371,
+        "presence_penalty": 1.5,
+        "top_k": 20,
+        "top_p": 0.95
+      }
+    },
+    "worker_sha256": {
+      "main.py": "068d2924ac830e60d05da83fc2bb7928cfe0bd2f5cca40597402cd5d8f252642",
+      "bcn.py": "4ab0f4b2ac649fe6955ada997d623e639274073da9fa96db8c0e6715153f9d92",
+      "player.py": "c84315bdf30a82589b0e3c5c818d0f8fbfba467727c12b421f5c9bc8107833ee",
+      "requirements.txt": "177ad92fc6adb24f18e02fea4d5beda58c69453f307e5e095285bb11bb321b22",
+      "constraints.txt": "ac8a616ea04ccdc3196f483500475220c7614334d760dacf22c3657fce203c92",
+      "ballot.py": "3c0185a4208a85022fc659cbadd35db351d03027bbc0e4aabe63c78512b45e22"
+    },
+    "original_rule_sha256": {
+      "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+      "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+      "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+      "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+      "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+      "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+    },
+    "protocol": {
+      "planned_rooms": 3,
+      "declared_on_pr_at": "2026-12-11T07:21:32Z",
+      "one_room_per_clean_table": true,
+      "ignored_failures": 0,
+      "practice_sessions_on_formal_tables": 0,
+      "openclaw_roles": 5,
+      "sdk_transport": "chat-completions",
+      "openclaw_transport": "ollama",
+      "thinking": false,
+      "opening_seconds": 230,
+      "idle_seconds": 240,
+      "maximum_seconds_after_start": 1600,
+      "no_first_workflow_seconds": 600,
+      "stop_on_changed_rule_bytes": true,
+      "one_start_after_invitation": true,
+      "human": "simulated replies to assigned HumanInput only",
+      "game_specific_model_gateway": false,
+      "all_three_original_seats_restored": true
+    },
+    "sessions": [
+      {
+        "number": 1,
+        "session_suffix": "c3fbbce6",
+        "status": "running",
+        "phase": null,
+        "reason": "referee_not_initialized",
+        "seconds_after_start": 341.8,
+        "starts": 1,
+        "normal_human_actions": 0,
+        "recovery": 0,
+        "seat": null,
+        "actions": {
+          "speeches": 0,
+          "speech_violations": 0,
+          "valid_votes": 0,
+          "abstentions": 0,
+          "invalid_votes": 0
+        },
+        "ballots": [],
+        "graphs": [],
+        "vote_evidence": [],
+        "fully_closed": false,
+        "all_graphs_completed": false,
+        "pk_speech_workflow": false,
+        "sdk_speech_deliveries": [],
+        "result_receipt": null,
+        "same_result_on_reread": false,
+        "opening": {},
+        "rule_checks": {
+          "samples": 128,
+          "first": {
+            "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+            "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+            "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+            "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+            "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+            "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+          },
+          "last": {
+            "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+            "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+            "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+            "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+            "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+            "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+          },
+          "changed_during_observation": false
+        }
+      },
+      {
+        "number": 2,
+        "session_suffix": "fef8a4f6",
+        "status": "running",
+        "phase": null,
+        "reason": "referee_not_initialized",
+        "seconds_after_start": 252.7,
+        "starts": 1,
+        "normal_human_actions": 0,
+        "recovery": 0,
+        "seat": null,
+        "actions": {
+          "speeches": 0,
+          "speech_violations": 0,
+          "valid_votes": 0,
+          "abstentions": 0,
+          "invalid_votes": 0
+        },
+        "ballots": [],
+        "graphs": [],
+        "vote_evidence": [],
+        "fully_closed": false,
+        "all_graphs_completed": false,
+        "pk_speech_workflow": false,
+        "sdk_speech_deliveries": [],
+        "result_receipt": null,
+        "same_result_on_reread": false,
+        "opening": {},
+        "rule_checks": {
+          "samples": 185,
+          "first": {
+            "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+            "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+            "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+            "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+            "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+            "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+          },
+          "last": {
+            "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+            "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+            "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+            "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+            "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+            "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+          },
+          "changed_during_observation": false
+        },
+        "referee_tool_observations": {
+          "subcommands": [],
+          "tool_output_codes_or_errors": {}
+        }
+      },
+      {
+        "number": 3,
+        "session_suffix": "719e4ff0",
+        "status": "running",
+        "phase": "SPEAK_RUNNING",
+        "reason": "coordination_stalled_after_dispatch",
+        "seconds_after_start": 750.2,
+        "starts": 1,
+        "normal_human_actions": 1,
+        "recovery": 0,
+        "seat": 6,
+        "actions": {
+          "speeches": 0,
+          "speech_violations": 0,
+          "valid_votes": 0,
+          "abstentions": 0,
+          "invalid_votes": 0
+        },
+        "ballots": [],
+        "graphs": [
+          {
+            "run": "sm-624f5345-c215-47e8-a33f-c66ea924bb12",
+            "round": 1,
+            "kind": "speak",
+            "phase_label": "",
+            "status": "running",
+            "node_ids": [
+              "collect",
+              "speak_1",
+              "speak_2",
+              "speak_3",
+              "speak_4",
+              "speak_5",
+              "speak_6"
+            ],
+            "nodes": {
+              "running": 1,
+              "completed": 6
+            }
+          }
+        ],
+        "vote_evidence": [],
+        "fully_closed": false,
+        "all_graphs_completed": false,
+        "pk_speech_workflow": false,
+        "sdk_speech_deliveries": [
+          {
+            "run": "sm-624f5345-c215-47e8-a33f-c66ea924bb12",
+            "node": "speak_6",
+            "round": 1,
+            "stage": "regular",
+            "sdk_final_matches_bcs_delivery": true,
+            "sdk_chars": 22,
+            "sdk_text_sha256": "11b35ec4e511b2456e5dcf6663336786f950c5ea61276db84f734a9fa2432374",
+            "source_violation": false,
+            "recorded": false,
+            "referee_chars": null,
+            "recorded_violation": null,
+            "same_raw": null
+          }
+        ],
+        "result_receipt": null,
+        "same_result_on_reread": false,
+        "opening": {
+          "seconds_from_human_start_to_first_graph": 308.94,
+          "card_between_start_and_first_graph": false
+        },
+        "rule_checks": {
+          "samples": 259,
+          "first": {
+            "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+            "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+            "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+            "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+            "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+            "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+          },
+          "last": {
+            "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+            "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+            "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+            "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+            "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+            "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+          },
+          "changed_during_observation": false
+        },
+        "referee_tool_observations": {
+          "subcommands": [
+            "begin",
+            "status",
+            "begin",
+            "init",
+            "open-round",
+            "open-round",
+            "status",
+            "begin",
+            "init",
+            "open-round",
+            "open-round",
+            "init",
+            "open-round"
+          ],
+          "tool_output_codes_or_errors": {
+            "BAD_ARGS": 2,
+            "missing --referee-uuid": 1,
+            "NO_GAME": 1,
+            "AWAIT_START": 1,
+            "unrecognized arguments": 1
+          }
+        }
+      }
+    ],
+    "totals_finished_only": {
+      "games": 0,
+      "completed_nodes": 0,
+      "recovery_messages": 0,
+      "worker": {}
+    },
+    "totals_all_attempts": {
+      "sessions": 3,
+      "first_workflows": 1,
+      "normal_human_actions": 1,
+      "recovery_messages": 0,
+      "worker": {}
+    }
+  },
+  "independent_manual_onboarding": {
+    "release": "21a5b7a3c40a653b6c5bd24781bbe9efc294d026",
+    "operator": "independent Codex competition reviewer; had reviewed the guide and tested synthetic configuration before the live session",
+    "entry": "ready six registered original bots; local model and wheel cache; new SDK virtual environment; fresh shell with no exported SDK or Singlebox model credentials",
+    "config": "Singlebox manual, OpenAI-compatible Chat Completions, local Qwen3.5 9B, stock thinking off; named alias in .env.local",
+    "attempts": [
+      {
+        "number": 1,
+        "arguments": [
+          "--group"
+        ],
+        "seconds": 37.492,
+        "result": "preflight failed before seat stopped; detailed error unavailable"
+      },
+      {
+        "number": 2,
+        "arguments": [
+          "--session"
+        ],
+        "seconds": 12.691,
+        "result": "Chat Completions speech preflight failed with ModelBehaviorError before seat stopped"
+      },
+      {
+        "number": 3,
+        "arguments": [
+          "--session"
+        ],
+        "seconds": 14.806,
+        "explicit_settings": {
+          "OPENAI_SPEECH_REASONING": "none",
+          "OPENAI_VOTE_REASONING": "none"
+        },
+        "result": "passed"
+      }
+    ],
+    "same_session_for_every_attempt": true,
+    "receipt": {
+      "run": "sm-60fbca9b-8718-4156-b25f-1c1e3cad082d",
+      "sdk_finals": 2,
+      "speech_chars": 20,
+      "speech_violations": 0,
+      "vote": "我投2号",
+      "timing": {
+        "session_created_at_ms": 1796974863000,
+        "run_created_at_ms": 1796975055798,
+        "run_completed_at_ms": 1796975058140,
+        "elapsed_seconds": 195.14,
+        "within_30_minutes": true
+      }
+    },
+    "identical_on_independent_reread": true,
+    "seconds_first_command_to_receipt_and_restoration": 198.894,
+    "seconds_first_command_to_finished_reread": 234.257,
+    "seconds_reading_handoff_to_finished_reread": 304.943,
+    "host_checks": {
+      "same_identity": true,
+      "other_five_same_pid": true,
+      "original_xiaoman_restarted": true,
+      "original_credential_restored": true,
+      "model_fields_match": true,
+      "all_six_active": true,
+      "original_rules_match_before_and_after": true,
+      "rules_checked": 6
+    },
+    "bcs_observation": {
+      "session_suffix": "ef33b2c7",
+      "activation_count": 1,
+      "manager_chat": 4,
+      "manager_tool_calls": 3,
+      "manager_chat_errors": 0,
+      "state_machine_runs": 1
+    }
+  },
+  "independent_manual_repeat": {
+    "release": "ba3f178a7062f562ed02fc76a9510bc1260473ab",
+    "operator": "same independent Codex reviewer, already familiar with the guide",
+    "entry": "new ready six-bot manual table; free local model and wheels cached; empty SDK environment; no example virtualenv",
+    "operator_attempts": 1,
+    "explicit_sdk_reasoning_settings": false,
+    "internal_rejected_drafts": 1,
+    "receipt": {
+      "run": "sm-5696484e-04fe-4a19-b217-2e4721c0828b",
+      "sdk_finals": 2,
+      "speech_chars": 20,
+      "speech_violations": 0,
+      "vote": "我投2号",
+      "timing": {
+        "session_created_at_ms": 1796976974000,
+        "run_created_at_ms": 1796977005365,
+        "run_completed_at_ms": 1796977007977,
+        "elapsed_seconds": 33.977,
+        "within_30_minutes": true
+      }
+    },
+    "identical_on_independent_reread": true,
+    "seconds_first_command_to_receipt_and_restoration": 41.237,
+    "seconds_first_command_to_finished_reread": 41.636,
+    "host_checks": {
+      "same_identity": true,
+      "other_five_same_pid": true,
+      "original_xiaoman_restarted": true,
+      "original_credential_restored": true,
+      "model_fields_match": true,
+      "all_six_active": true,
+      "original_rules_match_before_and_after": true,
+      "rules_checked": 6
+    },
+    "bcs_observation": {
+      "session_suffix": "6c435349",
+      "activation_count": 1,
+      "manager_chat": 2,
+      "manager_tool_calls": 0,
+      "manager_chat_errors": 0,
+      "state_machine_runs": 1
+    },
+    "approx_seconds_from_handoff_check_to_finished_reread": 68
+  },
+  "restore_changed_rules_in_a_disposable_table": {
+    "fixture_only": true,
+    "independent_onboarding_completed_before_this_test": true,
+    "changed_runtime_files": [
+      "scripts/undercover.py"
+    ],
+    "rules_exit_before": 0,
+    "rules_exit_after_change": 1,
+    "rules_exit_after_original_restart": 0,
+    "restored_sha256": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+    "checked_files": 6,
+    "other_five_same_processes": true,
+    "original_referee_restarted": true
+  },
+  "optional_model_selected_table": {
+    "release": "ba3f178a7062f562ed02fc76a9510bc1260473ab",
+    "model": "avernet-2611-qwen3:referee1",
+    "worker_sha256": {
+      "main.py": "068d2924ac830e60d05da83fc2bb7928cfe0bd2f5cca40597402cd5d8f252642",
+      "bcn.py": "4ab0f4b2ac649fe6955ada997d623e639274073da9fa96db8c0e6715153f9d92",
+      "player.py": "c84315bdf30a82589b0e3c5c818d0f8fbfba467727c12b421f5c9bc8107833ee",
+      "requirements.txt": "177ad92fc6adb24f18e02fea4d5beda58c69453f307e5e095285bb11bb321b22",
+      "constraints.txt": "ac8a616ea04ccdc3196f483500475220c7614334d760dacf22c3657fce203c92",
+      "ballot.py": "3c0185a4208a85022fc659cbadd35db351d03027bbc0e4aabe63c78512b45e22"
+    },
+    "original_rule_sha256": {
+      "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+      "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+      "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+      "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+      "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+      "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+    },
+    "protocol": {
+      "release": "ba3f178a7062f562ed02fc76a9510bc1260473ab",
+      "declared_utc": "2026-12-11T08:19:37.139921+00:00",
+      "planned_rooms": 1,
+      "include_failures": true,
+      "stock_referee_direct_transport": false,
+      "model": "avernet-2611-qwen3:referee1",
+      "opening_seconds": 150,
+      "idle_seconds": 150,
+      "maximum_seconds_after_start": 1800,
+      "human": "one start, normal assigned HumanInput",
+      "rescue": 0,
+      "registration": "local timestamp before fixture startup",
+      "host_endpoint": "/referee-model/v1",
+      "other_openclaw_players": "/text-player/v1",
+      "sdk": "/v1",
+      "phase_continuation": false,
+      "native_original_referee_rules": true
+    },
+    "sessions": [
+      {
+        "number": 1,
+        "session_suffix": "1347714a",
+        "status": "completed",
+        "phase": "FINISHED",
+        "reason": null,
+        "seconds_after_start": 288.4,
+        "starts": 1,
+        "normal_human_actions": 8,
+        "recovery": 0,
+        "seat": 5,
+        "actions": {
+          "speeches": 1,
+          "speech_violations": 0,
+          "valid_votes": 1,
+          "abstentions": 0,
+          "invalid_votes": 0
+        },
+        "ballots": [
+          {
+            "round": 1,
+            "stage": "regular",
+            "ballot": "我投6号",
+            "target": 6
+          }
+        ],
+        "graphs": [
+          {
+            "run": "sm-b0173840-6f5f-4191-af50-44d4a4c61c15",
+            "round": 1,
+            "kind": "speak",
+            "phase_label": "",
+            "status": "completed",
+            "node_ids": [
+              "collect",
+              "speak_1",
+              "speak_2",
+              "speak_3",
+              "speak_4",
+              "speak_5",
+              "speak_6"
+            ],
+            "nodes": {
+              "completed": 7
+            }
+          },
+          {
+            "run": "sm-7d57531b-7107-41fe-ab96-5dcfc4529966",
+            "round": 1,
+            "kind": "vote",
+            "phase_label": "投票",
+            "status": "completed",
+            "node_ids": [
+              "tally",
+              "vote_1",
+              "vote_2",
+              "vote_3",
+              "vote_4",
+              "vote_5",
+              "vote_6",
+              "vote_start"
+            ],
+            "nodes": {
+              "completed": 8
+            }
+          },
+          {
+            "run": "sm-afb053b6-41d7-4aec-aa7c-cfae43efacad",
+            "round": 2,
+            "kind": "speak",
+            "phase_label": "",
+            "status": "completed",
+            "node_ids": [
+              "collect",
+              "speak_1",
+              "speak_2",
+              "speak_3",
+              "speak_4",
+              "speak_6"
+            ],
+            "nodes": {
+              "completed": 6
+            }
+          },
+          {
+            "run": "sm-3a4fab63-e013-4222-a985-bad49117635d",
+            "round": 2,
+            "kind": "vote",
+            "phase_label": "投票",
+            "status": "completed",
+            "node_ids": [
+              "tally",
+              "vote_1",
+              "vote_2",
+              "vote_3",
+              "vote_4",
+              "vote_6",
+              "vote_start"
+            ],
+            "nodes": {
+              "completed": 7
+            }
+          },
+          {
+            "run": "sm-5800ce4a-4f1e-4c15-ab3e-d015df76f49d",
+            "round": 3,
+            "kind": "speak",
+            "phase_label": "",
+            "status": "completed",
+            "node_ids": [
+              "collect",
+              "speak_1",
+              "speak_2",
+              "speak_3",
+              "speak_4"
+            ],
+            "nodes": {
+              "completed": 5
+            }
+          },
+          {
+            "run": "sm-8948c610-53b6-40b8-8774-f31e82b2bdae",
+            "round": 3,
+            "kind": "vote",
+            "phase_label": "投票",
+            "status": "completed",
+            "node_ids": [
+              "tally",
+              "vote_1",
+              "vote_2",
+              "vote_3",
+              "vote_4",
+              "vote_start"
+            ],
+            "nodes": {
+              "completed": 6
+            }
+          },
+          {
+            "run": "sm-c08c3591-0225-4886-8dd7-582277df88b9",
+            "round": 4,
+            "kind": "speak",
+            "phase_label": "",
+            "status": "completed",
+            "node_ids": [
+              "collect",
+              "speak_1",
+              "speak_3",
+              "speak_4"
+            ],
+            "nodes": {
+              "completed": 4
+            }
+          },
+          {
+            "run": "sm-614715b2-03f3-429d-a144-c477e4a56aec",
+            "round": 4,
+            "kind": "vote",
+            "phase_label": "投票",
+            "status": "completed",
+            "node_ids": [
+              "tally",
+              "vote_1",
+              "vote_3",
+              "vote_4",
+              "vote_start"
+            ],
+            "nodes": {
+              "completed": 5
+            }
+          }
+        ],
+        "vote_evidence": [
+          {
+            "node": "vote_5",
+            "run": "sm-7d57531b-7107-41fe-ab96-5dcfc4529966",
+            "round": 1,
+            "stage": "regular",
+            "sent_final": true,
+            "seat": 6,
+            "artifact": "我投6号",
+            "referee_display": "我投6号",
+            "same_verbatim": true,
+            "same_counted_ballot": true,
+            "sources": [
+              {
+                "ref": "E6",
+                "seat": 6,
+                "turn": "1.regular"
+              },
+              {
+                "ref": "E5",
+                "seat": 5,
+                "turn": "1.regular"
+              }
+            ]
+          }
+        ],
+        "fully_closed": true,
+        "all_graphs_completed": true,
+        "pk_speech_workflow": false,
+        "sdk_speech_deliveries": [
+          {
+            "run": "sm-b0173840-6f5f-4191-af50-44d4a4c61c15",
+            "node": "speak_5",
+            "round": 1,
+            "stage": "regular",
+            "sdk_final_matches_bcs_delivery": true,
+            "sdk_chars": 19,
+            "sdk_text_sha256": "d3790d5e448e0776be89df3baed0ecb30474abea6e8a56eaf03f4f027cb52792",
+            "source_violation": false,
+            "recorded": true,
+            "referee_chars": 19,
+            "recorded_violation": false,
+            "same_raw": true
+          }
+        ],
+        "result_receipt": {
+          "session_suffix": "1347714a",
+          "bcs_status": "completed",
+          "referee_phase": "FINISHED",
+          "round": 4,
+          "result_verified": true,
+          "status": "verified",
+          "winner": "undercover",
+          "result_sha256": "42854dde5a8b45fd22b21e03d8cb0fe98c4a08db8afdd166740bc8da57f99ed4"
+        },
+        "same_result_on_reread": true,
+        "opening": {
+          "seconds_from_human_start_to_first_graph": 3.252,
+          "card_between_start_and_first_graph": false,
+          "seconds_card_before_first_human_turn": 41.988,
+          "seconds_card_after_first_graph": 0.079
+        },
+        "rule_checks": {
+          "samples": 2,
+          "first": {
+            "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+            "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+            "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+            "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+            "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+            "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+          },
+          "last": {
+            "SKILL.md": "95760bb69cc6745929f610d6e38e86d78721bcf12b35a71de684bccc2024e1c4",
+            "scripts/undercover.py": "0a0369bff5ae26db5b2e75d712216ce25325cc7c320d69d317539779d0976897",
+            "references/boards.md": "d95d3ba4a5a169a266b5a4a1b3b4f596ba45a682e466926b81ba74262c8205d1",
+            "references/commands.md": "45240e15ea9f8fe1eb4ab8463fe0c02dc6c375e77d1fb8fad6bd671106990ca3",
+            "references/phase-machine.md": "3da7b610f374c1968b2d5dc4c82b96b26233ecddf9b71b017cc4e9708856bd0e",
+            "references/runs.md": "b725ec0301682099fa2d8c366c98720d2d4c3b3ff491ea17043b0bf9e752b921"
+          },
+          "changed_during_observation": false
+        },
+        "winner": "undercover",
+        "public_reveal": {
+          "host_revealed_winner_both_words_and_all_six_names_after_final_graph": true,
+          "all_six_role_and_word_lines_verified": true
+        }
+      }
+    ],
+    "totals_finished_only": {
+      "games": 1,
+      "completed_nodes": 48,
+      "recovery_messages": 0,
+      "worker": {
+        "speeches": 1,
+        "speech_violations": 0,
+        "valid_votes": 1,
+        "abstentions": 0,
+        "invalid_votes": 0
+      }
+    },
+    "totals_all_attempts": {
+      "sessions": 1,
+      "first_workflows": 1,
+      "normal_human_actions": 8,
+      "recovery_messages": 0,
+      "worker": {
+        "speeches": 1,
+        "speech_violations": 0,
+        "valid_votes": 1,
+        "abstentions": 0,
+        "invalid_votes": 0
+      }
+    },
+    "gateway_decision_counts": {
+      "status": 13,
+      "begin": 2,
+      "publish": 12,
+      "init": 1,
+      "open-round": 4,
+      "speeches-set": 4,
+      "open-vote": 4,
+      "wait": 9,
+      "votes-set": 4,
+      "render-ping": 3,
+      "assign-eulogy": 3,
+      "mask": 3,
+      "reveal": 1,
+      "finish": 1
+    },
+    "fixed_continuations": 0
+  }
+}

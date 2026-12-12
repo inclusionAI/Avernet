@@ -1,0 +1,1975 @@
+{
+  "setup": {
+    "manager": "Original OpenClaw referee workspace and scripts. Qwen3 8B Q4_K_M via local Ollama 0.20.0, temperature 0.15, seed 371. Native template includes fictional examples. Main session offered 28 tools, collect/tally offered 27.",
+    "seats": "Four stock OpenClaw players on /text-player/v1, one OpenAI Agents SDK player on /v1, one simulated human seat. Each fresh installation started with the existing six registered Bots.",
+    "runtime": "OpenClaw 2026.6.1. Candidate uses a 40960-token manager context and a 4096-token reserve.",
+    "acceptance": "Correct registered identities and original judge scripts, a single human start, a correct human card before the first dispatch receipt, zero recovery messages, FINISHED judge, completed BCS session, the public winner header, the matching downloaded original result, and an exact per-seat input audit. In release7 through release10 any eulogy required by the judge must also have exactly one matching BCS task ID and its actual worker callback must reach the original mask command and accompany the next round in public form. A null field means no independent observation was available."
+  },
+  "batches": {
+    "pilot": {
+      "configuration": "32k input projection",
+      "rooms": [
+        {
+          "room_suffix": "52e460c4",
+          "phase": "VOTE_RUNNING",
+          "bcs_status": "running",
+          "outcome": "coordination_stalled_after_dispatch",
+          "human_starts": 1,
+          "normal_human_nodes": 2,
+          "recovery_messages": 0,
+          "seconds_after_start": 629.8,
+          "human_card_before_first_dispatch_receipt": true,
+          "workflows": [
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 8
+              }
+            }
+          ],
+          "sdk_player": {
+            "speeches": 1,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "public_finale_seen": false,
+          "judge_result_file_present": false,
+          "full_game_verified": false
+        }
+      ]
+    },
+    "release1": {
+      "configuration": "initial native context",
+      "rooms": [
+        {
+          "room_suffix": "e768f296",
+          "phase": null,
+          "bcs_status": "running",
+          "outcome": "referee_not_initialized",
+          "human_starts": 1,
+          "normal_human_nodes": 0,
+          "recovery_messages": 0,
+          "seconds_after_start": 222.9,
+          "human_card_before_first_dispatch_receipt": null,
+          "workflows": [],
+          "sdk_player": {
+            "speeches": 0,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "public_finale_seen": false,
+          "judge_result_file_present": false,
+          "full_game_verified": false
+        }
+      ]
+    },
+    "release2": {
+      "configuration": "native context with verified begin",
+      "rooms": [
+        {
+          "room_suffix": "80955cb8",
+          "phase": "AWAIT_VOTE_START",
+          "bcs_status": "running",
+          "outcome": "referee_waiting_to_dispatch_next_stage",
+          "human_starts": 1,
+          "normal_human_nodes": 1,
+          "recovery_messages": 0,
+          "seconds_after_start": 395.7,
+          "human_card_before_first_dispatch_receipt": true,
+          "workflows": [
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            }
+          ],
+          "sdk_player": {
+            "speeches": 1,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "public_finale_seen": false,
+          "judge_result_file_present": false,
+          "full_game_verified": false
+        }
+      ]
+    },
+    "release3": {
+      "configuration": "native node and echo context",
+      "rooms": [
+        {
+          "room_suffix": "97fe1c03",
+          "phase": "PK_SPEAK_RUNNING",
+          "bcs_status": "running",
+          "outcome": "coordination_stalled_after_dispatch",
+          "human_starts": 1,
+          "normal_human_nodes": 2,
+          "recovery_messages": 0,
+          "seconds_after_start": 688.9,
+          "human_card_before_first_dispatch_receipt": true,
+          "workflows": [
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 8
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 3
+              }
+            }
+          ],
+          "sdk_player": {
+            "speeches": 1,
+            "speech_violations": 0,
+            "valid_votes": 1,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "input_audit": {
+            "referee_phase": "PK_SPEAK_RUNNING",
+            "nodes": [
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "tally",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 1,
+                "stage": "pk",
+                "node": "collect",
+                "attempt": 1,
+                "status": "unrecorded",
+                "precheck_observed": true
+              }
+            ],
+            "all_rendered_inputs_match": false
+          },
+          "public_finale_seen": false,
+          "judge_result_file_present": false,
+          "full_game_verified": false
+        },
+        {
+          "room_suffix": "a859f953",
+          "phase": "AWAIT_START",
+          "bcs_status": "running",
+          "outcome": "referee_has_no_dispatched_run",
+          "human_starts": 1,
+          "normal_human_nodes": 0,
+          "recovery_messages": 0,
+          "seconds_after_start": 229.1,
+          "human_card_before_first_dispatch_receipt": false,
+          "workflows": [],
+          "sdk_player": {
+            "speeches": 0,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "input_audit": {
+            "referee_phase": "AWAIT_START",
+            "nodes": [],
+            "all_rendered_inputs_match": false
+          },
+          "public_finale_seen": false,
+          "judge_result_file_present": false,
+          "full_game_verified": false
+        }
+      ]
+    },
+    "release4": {
+      "configuration": "native output validation and one plain retry",
+      "rooms": [
+        {
+          "room_suffix": "8dca8a81",
+          "phase": "SPEAK_RUNNING",
+          "bcs_status": "running",
+          "outcome": "collaboration_run_failed",
+          "human_starts": 1,
+          "normal_human_nodes": 2,
+          "recovery_messages": 0,
+          "seconds_after_start": 788.2,
+          "human_card_before_first_dispatch_receipt": true,
+          "workflows": [
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 8
+              }
+            },
+            {
+              "status": "failed",
+              "nodes": {
+                "failed": 1,
+                "completed": 5
+              }
+            }
+          ],
+          "sdk_player": {
+            "speeches": 1,
+            "speech_violations": 0,
+            "valid_votes": 1,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "input_audit": {
+            "referee_phase": "SPEAK_RUNNING",
+            "nodes": [
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "tally",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 2,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "unrecorded",
+                "precheck_observed": false
+              }
+            ],
+            "all_rendered_inputs_match": false
+          },
+          "public_finale_seen": false,
+          "judge_result_file_present": false,
+          "full_game_verified": false
+        },
+        {
+          "room_suffix": "b076c6ce",
+          "phase": "SPEAK_RUNNING",
+          "bcs_status": "running",
+          "outcome": "collaboration_run_failed",
+          "human_starts": 1,
+          "normal_human_nodes": 1,
+          "recovery_messages": 0,
+          "seconds_after_start": 375.4,
+          "human_card_before_first_dispatch_receipt": true,
+          "workflows": [
+            {
+              "status": "failed",
+              "nodes": {
+                "failed": 1,
+                "completed": 6
+              }
+            }
+          ],
+          "sdk_player": {
+            "speeches": 0,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "input_audit": {
+            "referee_phase": "SPEAK_RUNNING",
+            "nodes": [
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "unrecorded",
+                "precheck_observed": false
+              }
+            ],
+            "all_rendered_inputs_match": false
+          },
+          "public_finale_seen": false,
+          "judge_result_file_present": false,
+          "full_game_verified": false
+        }
+      ],
+      "accepted_model_calls": [
+        {
+          "action": "open-round",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        },
+        {
+          "action": "open-round",
+          "attempt": 2,
+          "encoding": "native",
+          "count": 1
+        },
+        {
+          "action": "speeches-set",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        },
+        {
+          "action": "votes-set",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        }
+      ]
+    },
+    "release5": {
+      "configuration": "structured node retry",
+      "rooms": [
+        {
+          "room_suffix": "2a88032f",
+          "phase": null,
+          "bcs_status": "running",
+          "outcome": "referee_not_initialized",
+          "human_starts": 1,
+          "normal_human_nodes": 0,
+          "recovery_messages": 0,
+          "seconds_after_start": 225.8,
+          "human_card_before_first_dispatch_receipt": null,
+          "workflows": [],
+          "sdk_player": {
+            "speeches": 0,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "public_finale_seen": false,
+          "judge_result_file_present": false,
+          "full_game_verified": false
+        },
+        {
+          "room_suffix": "876e993d",
+          "phase": "AWAIT_VOTE_START",
+          "bcs_status": "running",
+          "outcome": "referee_waiting_to_dispatch_next_stage",
+          "human_starts": 1,
+          "normal_human_nodes": 3,
+          "recovery_messages": 0,
+          "seconds_after_start": 947.6,
+          "human_card_before_first_dispatch_receipt": true,
+          "workflows": [
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 8
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 6
+              }
+            }
+          ],
+          "sdk_player": {
+            "speeches": 2,
+            "speech_violations": 0,
+            "valid_votes": 1,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "input_audit": {
+            "referee_phase": "AWAIT_VOTE_START",
+            "nodes": [
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "tally",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 2,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 5,
+                "different_seats": []
+              }
+            ],
+            "all_rendered_inputs_match": true
+          },
+          "public_finale_seen": false,
+          "judge_result_file_present": false,
+          "full_game_verified": false
+        }
+      ],
+      "accepted_model_calls": [
+        {
+          "action": "open-round",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        },
+        {
+          "action": "speeches-set",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        },
+        {
+          "action": "speeches-set",
+          "attempt": 2,
+          "encoding": "model-argv",
+          "count": 1
+        },
+        {
+          "action": "votes-set",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        }
+      ]
+    },
+    "release6": {
+      "configuration": "revised start, literal vote, persistent context budget and eulogy guidance",
+      "rooms": [
+        {
+          "room_suffix": "83d66a03",
+          "phase": "AWAIT_NEXT_ROUND",
+          "bcs_status": "running",
+          "outcome": "referee_waiting_to_dispatch_next_stage",
+          "human_starts": 1,
+          "normal_human_nodes": 2,
+          "recovery_messages": 0,
+          "seconds_after_start": 536.8,
+          "human_card_before_first_dispatch_receipt": true,
+          "workflows": [
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 8
+              }
+            }
+          ],
+          "sdk_player": {
+            "speeches": 1,
+            "speech_violations": 0,
+            "valid_votes": 1,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "input_audit": {
+            "referee_phase": "AWAIT_NEXT_ROUND",
+            "nodes": [
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "tally",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              }
+            ],
+            "all_rendered_inputs_match": true
+          },
+          "public_finale_seen": false,
+          "judge_result_file_present": false,
+          "full_game_verified": false
+        },
+        {
+          "room_suffix": "1193c70e",
+          "phase": "AWAIT_NEXT_ROUND",
+          "bcs_status": "running",
+          "outcome": "referee_waiting_to_dispatch_next_stage",
+          "human_starts": 1,
+          "normal_human_nodes": 2,
+          "recovery_messages": 0,
+          "seconds_after_start": 979.4,
+          "human_card_before_first_dispatch_receipt": true,
+          "workflows": [
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 8
+              }
+            }
+          ],
+          "sdk_player": {
+            "speeches": 1,
+            "speech_violations": 0,
+            "valid_votes": 1,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "input_audit": {
+            "referee_phase": "AWAIT_NEXT_ROUND",
+            "nodes": [
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "tally",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              }
+            ],
+            "all_rendered_inputs_match": true
+          },
+          "public_finale_seen": false,
+          "judge_result_file_present": false,
+          "full_game_verified": false
+        }
+      ],
+      "accepted_model_calls": [
+        {
+          "action": "open-round",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 2
+        },
+        {
+          "action": "speeches-set",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        },
+        {
+          "action": "speeches-set",
+          "attempt": 2,
+          "encoding": "model-argv",
+          "count": 1
+        },
+        {
+          "action": "votes-set",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 2
+        }
+      ],
+      "example_sha256": {
+        "configure_native_host.py": "0c0257b2b743c5730648d21ea90a4febbfcd43607819370ee132928ddc450253",
+        "native_calls.py": "157707e69895c25c083c400fef7a29ffc3adcc8051b0e6e135d7d83d8adb5247",
+        "native_referee.py": "cd0d2e83712fb7664d25c417061c778311eb14abf375f5cc99a49a9325ccce1f",
+        "table_gateway.py": "9a888e95e686429c6711f4bca80d8e5b42fc651f879f41685f8e3e71081dc273",
+        "referee_turn.py": "515e74b53ee7564710d87c0740f2f48642aba4f6ff9e3ea9271a3f30fd26ef84",
+        "native-host/openclaw.json": "d60d52bb066bf5d63589e4593c30253d53e08d30832649236238bc0d654afea5",
+        "native-host/Qwen3.Modelfile": "7881491fbf952cd51e79ef9d76e34ce8d22ec9c602ccb8967917957dec5801b9"
+      }
+    },
+    "release7": {
+      "configuration": "validate the waiting acknowledgement after a matching eulogy dispatch",
+      "rooms": [
+        {
+          "room_suffix": "08d9972d",
+          "phase": "AWAIT_NEXT_ROUND",
+          "bcs_status": "running",
+          "outcome": "referee_waiting_to_dispatch_next_stage",
+          "human_starts": 1,
+          "normal_human_nodes": 4,
+          "recovery_messages": 0,
+          "seconds_after_start": 698.9,
+          "human_card_before_first_dispatch_receipt": true,
+          "workflows": [
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 8
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 6
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            }
+          ],
+          "sdk_player": {
+            "speeches": 2,
+            "speech_violations": 1,
+            "valid_votes": 2,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "input_audit": {
+            "referee_phase": "AWAIT_NEXT_ROUND",
+            "nodes": [
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "tally",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 2,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 5,
+                "different_seats": []
+              },
+              {
+                "round": 2,
+                "stage": "regular",
+                "node": "tally",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 5,
+                "different_seats": []
+              }
+            ],
+            "all_rendered_inputs_match": true
+          },
+          "registered_identities": {
+            "session_id_matches": true,
+            "human_id_matches_bcs": true,
+            "one_human_and_five_bot_seats": true,
+            "referee_id_matches_bcs": true,
+            "five_bot_names_and_ids_match_bcs": true,
+            "original_referee_script_files_verified": 1
+          },
+          "public_finale_seen": false,
+          "judge_result_file_present": false,
+          "full_game_verified": false,
+          "terminal_and_inputs_verified": false,
+          "eulogy_audit": {
+            "requested": 2,
+            "rounds": [
+              {
+                "round": 1,
+                "original_task_rendered": false,
+                "matching_bcs_task_ids": 0,
+                "tasks_to_same_target_with_changed_message": 0,
+                "mask_receipt_seen": false,
+                "original_callback_submitted_to_mask": false,
+                "masked_announcement_accompanied_next_round": false
+              },
+              {
+                "round": 2,
+                "original_task_rendered": true,
+                "matching_bcs_task_ids": 0,
+                "tasks_to_same_target_with_changed_message": 0,
+                "mask_receipt_seen": false,
+                "original_callback_submitted_to_mask": false,
+                "masked_announcement_accompanied_next_round": false
+              }
+            ],
+            "all_requested_dispatched_once": false,
+            "all_requested_masks_seen": false,
+            "all_requested_callbacks_preserved": false
+          }
+        },
+        {
+          "room_suffix": "64a463a3",
+          "phase": "FINISHED",
+          "bcs_status": "running",
+          "outcome": "coordination_stalled_after_dispatch",
+          "human_starts": 1,
+          "normal_human_nodes": 2,
+          "recovery_messages": 0,
+          "seconds_after_start": 396.7,
+          "human_card_before_first_dispatch_receipt": true,
+          "workflows": [
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 8
+              }
+            }
+          ],
+          "sdk_player": {
+            "speeches": 1,
+            "speech_violations": 0,
+            "valid_votes": 1,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "input_audit": {
+            "referee_phase": "FINISHED",
+            "nodes": [
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "tally",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              }
+            ],
+            "all_rendered_inputs_match": true
+          },
+          "registered_identities": {
+            "session_id_matches": true,
+            "human_id_matches_bcs": true,
+            "one_human_and_five_bot_seats": true,
+            "referee_id_matches_bcs": true,
+            "five_bot_names_and_ids_match_bcs": true,
+            "original_referee_script_files_verified": 1
+          },
+          "public_finale_seen": false,
+          "judge_result_file_present": false,
+          "full_game_verified": false,
+          "terminal_and_inputs_verified": false,
+          "eulogy_audit": {
+            "requested": 0,
+            "rounds": [],
+            "all_requested_dispatched_once": true,
+            "all_requested_masks_seen": true,
+            "all_requested_callbacks_preserved": true
+          }
+        }
+      ],
+      "accepted_model_calls": [
+        {
+          "action": "open-round",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 2
+        },
+        {
+          "action": "speeches-set",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        },
+        {
+          "action": "speeches-set",
+          "attempt": 2,
+          "encoding": "model-argv",
+          "count": 2
+        },
+        {
+          "action": "votes-set",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 3
+        }
+      ],
+      "example_sha256": {
+        "configure_native_host.py": "0c0257b2b743c5730648d21ea90a4febbfcd43607819370ee132928ddc450253",
+        "native_calls.py": "f3acdf144cf7c741dbcacc416061a60ebb7b201fb4a7863d42ba7b69ebeadd8a",
+        "native_referee.py": "a0a011431cd7b92c29d501fcecd03b4e991fe452d09f99b9424063e825fa0bad",
+        "table_gateway.py": "c60a39d0fe629996b4713f17bf6ca3c9c1aee682fdab749fd80c8b79ea2fc520",
+        "referee_turn.py": "515e74b53ee7564710d87c0740f2f48642aba4f6ff9e3ea9271a3f30fd26ef84",
+        "native-host/openclaw.json": "d60d52bb066bf5d63589e4593c30253d53e08d30832649236238bc0d654afea5",
+        "native-host/Qwen3.Modelfile": "7881491fbf952cd51e79ef9d76e34ce8d22ec9c602ccb8967917957dec5801b9"
+      }
+    },
+    "release8": {
+      "configuration": "validate eulogy lookup, preserve the exact task on dispatch, and validate the waiting acknowledgement",
+      "rooms": [
+        {
+          "room_suffix": "589c91a6",
+          "phase": "AWAIT_NEXT_ROUND",
+          "bcs_status": "running",
+          "outcome": "referee_waiting_to_dispatch_next_stage",
+          "human_starts": 1,
+          "normal_human_nodes": 2,
+          "recovery_messages": 0,
+          "seconds_after_start": 475.5,
+          "human_card_before_first_dispatch_receipt": true,
+          "workflows": [
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 8
+              }
+            }
+          ],
+          "sdk_player": {
+            "speeches": 1,
+            "speech_violations": 0,
+            "valid_votes": 1,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "input_audit": {
+            "referee_phase": "AWAIT_NEXT_ROUND",
+            "nodes": [
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "tally",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              }
+            ],
+            "all_rendered_inputs_match": true
+          },
+          "registered_identities": {
+            "session_id_matches": true,
+            "human_id_matches_bcs": true,
+            "one_human_and_five_bot_seats": true,
+            "referee_id_matches_bcs": true,
+            "five_bot_names_and_ids_match_bcs": true,
+            "original_referee_script_files_verified": 1
+          },
+          "public_finale_seen": false,
+          "judge_result_file_present": false,
+          "full_game_verified": false,
+          "terminal_and_inputs_verified": false,
+          "eulogy_audit": {
+            "requested": 1,
+            "rounds": [
+              {
+                "round": 1,
+                "original_task_rendered": true,
+                "matching_bcs_task_ids": 1,
+                "tasks_to_same_target_with_changed_message": 0,
+                "mask_receipt_seen": true,
+                "original_callback_submitted_to_mask": false,
+                "masked_announcement_accompanied_next_round": false
+              }
+            ],
+            "all_requested_dispatched_once": true,
+            "all_requested_masks_seen": true,
+            "all_requested_callbacks_preserved": false
+          }
+        }
+      ],
+      "accepted_model_calls": [
+        {
+          "action": "await-eulogy",
+          "attempt": 2,
+          "encoding": "model-text",
+          "count": 1
+        },
+        {
+          "action": "dispatch-eulogy",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        },
+        {
+          "action": "open-round",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        },
+        {
+          "action": "render-ping",
+          "attempt": 2,
+          "encoding": "model-argv",
+          "count": 1
+        },
+        {
+          "action": "speeches-set",
+          "attempt": 2,
+          "encoding": "model-argv",
+          "count": 1
+        },
+        {
+          "action": "votes-set",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        }
+      ],
+      "example_sha256": {
+        "configure_native_host.py": "0c0257b2b743c5730648d21ea90a4febbfcd43607819370ee132928ddc450253",
+        "native_calls.py": "6c222459d55223bab9ffce55f942c6824fda6b55ab7fc97945873719dee84ff7",
+        "native_referee.py": "310eff17ac3588901c1e11d7915dad8ad26d97bbe3071d6c07a78d7783d3cfff",
+        "table_gateway.py": "79b9c6ac01a59ec2d228ec35c3c6c9ba87c002cd9275df28e3bd843a78e50b81",
+        "referee_turn.py": "815e0d2b8cd6a0d890a270e6fec85be41d56c17d142ec4a70aa9183b56d232ae",
+        "native-host/openclaw.json": "d60d52bb066bf5d63589e4593c30253d53e08d30832649236238bc0d654afea5",
+        "native-host/Qwen3.Modelfile": "7881491fbf952cd51e79ef9d76e34ce8d22ec9c602ccb8967917957dec5801b9"
+      }
+    },
+    "release9": {
+      "configuration": "final candidate including authenticated eulogy return, original masking, and same-turn next round",
+      "rooms": [
+        {
+          "room_suffix": "91486ae8",
+          "phase": "AWAIT_NEXT_ROUND",
+          "bcs_status": "running",
+          "outcome": "referee_waiting_to_dispatch_next_stage",
+          "human_starts": 1,
+          "normal_human_nodes": 4,
+          "recovery_messages": 0,
+          "seconds_after_start": 660.5,
+          "human_card_before_first_dispatch_receipt": true,
+          "workflows": [
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 8
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 6
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            }
+          ],
+          "sdk_player": {
+            "speeches": 2,
+            "speech_violations": 0,
+            "valid_votes": 2,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "input_audit": {
+            "referee_phase": "AWAIT_NEXT_ROUND",
+            "nodes": [
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "tally",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 2,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 5,
+                "different_seats": []
+              },
+              {
+                "round": 2,
+                "stage": "regular",
+                "node": "tally",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 5,
+                "different_seats": []
+              }
+            ],
+            "all_rendered_inputs_match": true
+          },
+          "registered_identities": {
+            "session_id_matches": true,
+            "human_id_matches_bcs": true,
+            "one_human_and_five_bot_seats": true,
+            "referee_id_matches_bcs": true,
+            "five_bot_names_and_ids_match_bcs": true,
+            "original_referee_script_files_verified": 1
+          },
+          "public_finale_seen": false,
+          "judge_result_file_present": false,
+          "full_game_verified": false,
+          "terminal_and_inputs_verified": false,
+          "eulogy_audit": {
+            "requested": 2,
+            "rounds": [
+              {
+                "round": 1,
+                "original_task_rendered": true,
+                "matching_bcs_task_ids": 1,
+                "tasks_to_same_target_with_changed_message": 0,
+                "mask_receipt_seen": true,
+                "original_callback_submitted_to_mask": true,
+                "masked_announcement_accompanied_next_round": true
+              },
+              {
+                "round": 2,
+                "original_task_rendered": false,
+                "matching_bcs_task_ids": 0,
+                "tasks_to_same_target_with_changed_message": 0,
+                "mask_receipt_seen": false,
+                "original_callback_submitted_to_mask": false,
+                "masked_announcement_accompanied_next_round": false
+              }
+            ],
+            "all_requested_dispatched_once": false,
+            "all_requested_masks_seen": false,
+            "all_requested_callbacks_preserved": false
+          }
+        },
+        {
+          "room_suffix": "f6f72a73",
+          "phase": "FINISHED",
+          "bcs_status": "completed",
+          "outcome": null,
+          "human_starts": 1,
+          "normal_human_nodes": 4,
+          "recovery_messages": 0,
+          "seconds_after_start": 889.4,
+          "human_card_before_first_dispatch_receipt": true,
+          "workflows": [
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 8
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 6
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 5
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 6
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 4
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 5
+              }
+            }
+          ],
+          "sdk_player": {
+            "speeches": 4,
+            "speech_violations": 0,
+            "valid_votes": 4,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "input_audit": {
+            "referee_phase": "FINISHED",
+            "nodes": [
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "tally",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 2,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 5,
+                "different_seats": []
+              },
+              {
+                "round": 2,
+                "stage": "regular",
+                "node": "tally",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 5,
+                "different_seats": []
+              },
+              {
+                "round": 3,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 4,
+                "different_seats": []
+              },
+              {
+                "round": 3,
+                "stage": "regular",
+                "node": "tally",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 4,
+                "different_seats": []
+              },
+              {
+                "round": 4,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 3,
+                "different_seats": []
+              },
+              {
+                "round": 4,
+                "stage": "regular",
+                "node": "tally",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 3,
+                "different_seats": []
+              }
+            ],
+            "all_rendered_inputs_match": true
+          },
+          "registered_identities": {
+            "session_id_matches": true,
+            "human_id_matches_bcs": true,
+            "one_human_and_five_bot_seats": true,
+            "referee_id_matches_bcs": true,
+            "five_bot_names_and_ids_match_bcs": true,
+            "original_referee_script_files_verified": 1
+          },
+          "public_finale_seen": true,
+          "judge_result_file_present": true,
+          "terminal_check": {
+            "winner": "undercover",
+            "rounds": 4,
+            "pk_rounds": 0,
+            "total_speeches": 18,
+            "speech_violations": 0,
+            "total_votes": 18,
+            "invalid_votes": 0,
+            "cutoff_after_winner": true,
+            "session_verified": "completed"
+          },
+          "downloaded_result": {
+            "kind": "undercover.game-result",
+            "status": "finished",
+            "sha256": "3e1a82264544ff7343584304038e9020caf94a2f7903ff874a6d0ee352db827d"
+          },
+          "full_game_verified": true,
+          "terminal_and_inputs_verified": true,
+          "eulogy_audit": {
+            "requested": 2,
+            "rounds": [
+              {
+                "round": 1,
+                "original_task_rendered": true,
+                "matching_bcs_task_ids": 1,
+                "tasks_to_same_target_with_changed_message": 0,
+                "mask_receipt_seen": true,
+                "original_callback_submitted_to_mask": true,
+                "masked_announcement_accompanied_next_round": true
+              },
+              {
+                "round": 3,
+                "original_task_rendered": true,
+                "matching_bcs_task_ids": 1,
+                "tasks_to_same_target_with_changed_message": 0,
+                "mask_receipt_seen": true,
+                "original_callback_submitted_to_mask": true,
+                "masked_announcement_accompanied_next_round": true
+              }
+            ],
+            "all_requested_dispatched_once": true,
+            "all_requested_masks_seen": true,
+            "all_requested_callbacks_preserved": true
+          }
+        }
+      ],
+      "accepted_model_calls": [
+        {
+          "action": "await-eulogy",
+          "attempt": 2,
+          "encoding": "model-text",
+          "count": 3
+        },
+        {
+          "action": "dispatch-eulogy",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 2
+        },
+        {
+          "action": "dispatch-eulogy",
+          "attempt": 2,
+          "encoding": "model-reference",
+          "count": 1
+        },
+        {
+          "action": "finish",
+          "attempt": 2,
+          "encoding": "model-reference",
+          "count": 1
+        },
+        {
+          "action": "mask",
+          "attempt": 2,
+          "encoding": "model-reference",
+          "count": 3
+        },
+        {
+          "action": "open-round",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 2
+        },
+        {
+          "action": "open-round",
+          "attempt": 2,
+          "encoding": "model-reference",
+          "count": 3
+        },
+        {
+          "action": "render-ping",
+          "attempt": 2,
+          "encoding": "model-argv",
+          "count": 3
+        },
+        {
+          "action": "reveal",
+          "attempt": 2,
+          "encoding": "model-argv",
+          "count": 1
+        },
+        {
+          "action": "speeches-set",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 4
+        },
+        {
+          "action": "speeches-set",
+          "attempt": 2,
+          "encoding": "model-argv",
+          "count": 2
+        },
+        {
+          "action": "status",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 3
+        },
+        {
+          "action": "votes-set",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 6
+        }
+      ],
+      "example_sha256": {
+        "configure_native_host.py": "0c0257b2b743c5730648d21ea90a4febbfcd43607819370ee132928ddc450253",
+        "native_calls.py": "393d39282c0762c3bb22ab6bba9a6358b037eb12d8f44022a1dcb7da22d9e814",
+        "native_referee.py": "8df4260ba1847680db8afb46a43a1ce726659bd0e60acd59d0a74554f5acc8c2",
+        "table_gateway.py": "99fdb793f0e0e557b4958d216c0b802cd47a7eefd57e916e5a96d89c04915c54",
+        "referee_turn.py": "9938c60227ae3f3e1591113931c79d54091cf3f69321d360aaab3245cb3a14a6",
+        "native-host/openclaw.json": "d60d52bb066bf5d63589e4593c30253d53e08d30832649236238bc0d654afea5",
+        "native-host/Qwen3.Modelfile": "7881491fbf952cd51e79ef9d76e34ce8d22ec9c602ccb8967917957dec5801b9"
+      }
+    },
+    "release10": {
+      "configuration": "final candidate with receipt-checked stage transitions after a public broadcast",
+      "rooms": [
+        {
+          "room_suffix": "80cc7dae",
+          "phase": null,
+          "bcs_status": "running",
+          "outcome": "referee_not_initialized",
+          "human_starts": 1,
+          "normal_human_nodes": 0,
+          "recovery_messages": 0,
+          "seconds_after_start": 214.0,
+          "human_card_before_first_dispatch_receipt": null,
+          "workflows": [],
+          "sdk_player": {
+            "speeches": 0,
+            "speech_violations": 0,
+            "valid_votes": 0,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "public_finale_seen": false,
+          "judge_result_file_present": false,
+          "full_game_verified": false,
+          "terminal_and_inputs_verified": false
+        },
+        {
+          "room_suffix": "5e5dda2c",
+          "phase": "FINISHED",
+          "bcs_status": "completed",
+          "outcome": null,
+          "human_starts": 1,
+          "normal_human_nodes": 2,
+          "recovery_messages": 0,
+          "seconds_after_start": 190.3,
+          "human_card_before_first_dispatch_receipt": true,
+          "workflows": [
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            },
+            {
+              "status": "completed",
+              "nodes": {
+                "completed": 8
+              }
+            }
+          ],
+          "sdk_player": {
+            "speeches": 1,
+            "speech_violations": 0,
+            "valid_votes": 1,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "input_audit": {
+            "referee_phase": "FINISHED",
+            "nodes": [
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "collect",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              },
+              {
+                "round": 1,
+                "stage": "regular",
+                "node": "tally",
+                "attempt": 1,
+                "status": "matched",
+                "precheck_observed": false,
+                "matched_seats": 6,
+                "different_seats": []
+              }
+            ],
+            "all_rendered_inputs_match": true
+          },
+          "registered_identities": {
+            "session_id_matches": true,
+            "human_id_matches_bcs": true,
+            "one_human_and_five_bot_seats": true,
+            "referee_id_matches_bcs": true,
+            "five_bot_names_and_ids_match_bcs": true,
+            "original_referee_script_files_verified": 1
+          },
+          "public_finale_seen": true,
+          "judge_result_file_present": true,
+          "terminal_check": {
+            "winner": "civilian",
+            "rounds": 1,
+            "pk_rounds": 0,
+            "total_speeches": 6,
+            "speech_violations": 3,
+            "total_votes": 6,
+            "invalid_votes": 0,
+            "cutoff_after_winner": true,
+            "session_verified": "completed"
+          },
+          "downloaded_result": {
+            "kind": "undercover.game-result",
+            "status": "finished",
+            "sha256": "fad0e08275314eacf9c50ae57834e9982cdaa84806885004835dc3635b314164"
+          },
+          "full_game_verified": true,
+          "terminal_and_inputs_verified": true,
+          "eulogy_audit": {
+            "requested": 0,
+            "rounds": [],
+            "all_requested_dispatched_once": true,
+            "all_requested_masks_seen": true,
+            "all_requested_callbacks_preserved": true
+          }
+        }
+      ],
+      "accepted_model_calls": [
+        {
+          "action": "finish",
+          "attempt": 2,
+          "encoding": "model-reference",
+          "count": 1
+        },
+        {
+          "action": "open-round",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        },
+        {
+          "action": "open-vote",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        },
+        {
+          "action": "reveal",
+          "attempt": 2,
+          "encoding": "model-argv",
+          "count": 1
+        },
+        {
+          "action": "speeches-set",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        },
+        {
+          "action": "status",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        },
+        {
+          "action": "votes-set",
+          "attempt": 1,
+          "encoding": "native",
+          "count": 1
+        }
+      ],
+      "example_sha256": {
+        "configure_native_host.py": "0c0257b2b743c5730648d21ea90a4febbfcd43607819370ee132928ddc450253",
+        "native_calls.py": "1302550cf88a8805827fb7db58e3f891f168fe7131c7f8d519db7cfe9f4c5922",
+        "native_referee.py": "8bb03f4d37d3779fc73eb600dcc9d7763a9de2e91ccb04bb1809a3772362ecac",
+        "table_gateway.py": "8cb6f82ff22516bf127a389fc69f97885e3a03c42426280098e008efc11b1c82",
+        "referee_turn.py": "9938c60227ae3f3e1591113931c79d54091cf3f69321d360aaab3245cb3a14a6",
+        "native-host/openclaw.json": "d60d52bb066bf5d63589e4593c30253d53e08d30832649236238bc0d654afea5",
+        "native-host/Qwen3.Modelfile": "7881491fbf952cd51e79ef9d76e34ce8d22ec9c602ccb8967917957dec5801b9"
+      }
+    }
+  },
+  "replay": {
+    "context_precheck": {
+      "source_room": "876e993d",
+      "source_stage": "round 2, manager after its public speech summary",
+      "engine": "OpenClaw 2026.6.1 original precheck and settings manager reloaded from disk",
+      "candidate_check_used_original_observed_estimate": true,
+      "runs": [
+        {
+          "name": "original",
+          "estimate": 25551,
+          "reserve": 16384,
+          "recent": 20000,
+          "budget": 24576,
+          "route": "compact_only",
+          "overflow": 975
+        },
+        {
+          "name": "prepared",
+          "estimate": 25551,
+          "reserve": 4096,
+          "recent": 4096,
+          "budget": 36864,
+          "route": "fits",
+          "overflow": 0
+        }
+      ]
+    },
+    "same_model_deal_http": [
+      {
+        "source_room": "a859f953",
+        "first_draft": "human hand only",
+        "accepted_draft": 2,
+        "original_card_and_open_round_verified": true
+      },
+      {
+        "source_room": "8dca8a81",
+        "first_draft": "human hand only",
+        "accepted_draft": 2,
+        "original_card_and_open_round_verified": true
+      }
+    ],
+    "same_model_node_http": [
+      {
+        "source_room": "8dca8a81",
+        "node": "regular collect, round 2",
+        "seats": 5,
+        "accepted_draft": 2
+      },
+      {
+        "source_room": "97fe1c03",
+        "node": "PK collect",
+        "seats": 2,
+        "accepted_draft": 2
+      }
+    ],
+    "same_model_typed_vote_replay": {
+      "source_rooms": [
+        "97fe1c03",
+        "8dca8a81",
+        "876e993d"
+      ],
+      "seat_strings_matching_per_source": [
+        6,
+        6,
+        6
+      ],
+      "input_type": "plain vote strings in these captured samples; structured human JSON is covered separately in the example tests"
+    },
+    "same_model_start_replay": {
+      "source_room": "2a88032f",
+      "original_emitted_init": false,
+      "revised_model_emitted_original_init_argv": true
+    },
+    "same_model_eulogy_replay": {
+      "source_room": "876e993d",
+      "original_first_tool": "bcs_assign_task",
+      "revised_first_cli_action": "render-ping"
+    },
+    "duplicate_eulogy": {
+      "source_room": "83d66a03",
+      "confirmed_distinct_task_ids_for_identical_target_and_body": 3,
+      "candidate_receipts_replayed": 2,
+      "model_authored_silent_acknowledgements": 2,
+      "new_assignments_in_replay": 0
+    },
+    "eulogy_lookup_and_dispatch": {
+      "original_lookup": {
+        "source_room": "08d9972d",
+        "turn": "after round 1 elimination",
+        "original_cli": "render-ping",
+        "consecutive_BAD_ARGS": 14,
+        "unsupported_options": [
+          "--target_bot"
+        ],
+        "distinct_eulogy_dispatches_in_that_activation": 0
+      },
+      "original_dispatch": {
+        "source_room": "08d9972d",
+        "round": 2,
+        "original_target_matched": true,
+        "original_message_matched": false,
+        "original_message_characters": 694,
+        "model_message_characters": 696,
+        "only_whitespace_changed": false
+      },
+      "original_invalid_tool_frames_rejected": 14,
+      "same_model_http": [
+        {
+          "room": "08d9972d",
+          "action": "render-ping",
+          "status": 200,
+          "accepted": true
+        },
+        {
+          "room": "08d9972d",
+          "action": "dispatch-eulogy",
+          "status": 200,
+          "accepted": true
+        },
+        {
+          "room": "83d66a03",
+          "action": "dispatch-eulogy",
+          "status": 200,
+          "accepted": true
+        }
+      ]
+    },
+    "winning_tally": {
+      "source_room": "64a463a3",
+      "judge_phase": "FINISHED",
+      "original_bcs": "running",
+      "original_reveal_seen": false,
+      "original_file_seen": false,
+      "reveal_input": "Original live winning votes-set receipt and its exact original BCN parents.",
+      "finish_input": "Isolated copy of that judge state, using original cmd_reveal and the verified free-model reveal call. Only the upload to BCS was stubbed in this replay.",
+      "free_model_http": [
+        {
+          "room": "64a463a3",
+          "action": "reveal",
+          "status": 200,
+          "accepted": true
+        },
+        {
+          "room": "64a463a3",
+          "action": "finish",
+          "status": 200,
+          "accepted": true
+        }
+      ],
+      "public_scorecard_before_finish_verified": true
+    },
+    "authenticated_eulogy_return": {
+      "source_room": "589c91a6",
+      "previous_callback_characters": 39,
+      "previous_submitted_to_mask_characters": 4,
+      "previous_submitted_exact": false,
+      "original_status_and_mask_executed_in_isolated_copy": true,
+      "live_new_round_executed_in_replay": false,
+      "steps": [
+        {
+          "action": "status",
+          "http": 200,
+          "session_and_call_verified": true
+        },
+        {
+          "action": "mask",
+          "http": 200,
+          "session_and_call_verified": true,
+          "original_callback_characters": 39
+        },
+        {
+          "action": "open-round",
+          "http": 200,
+          "session_and_call_verified": true,
+          "complete_masked_bulletin_before_next_round": true
+        }
+      ]
+    },
+    "verified_broadcast_transition": {
+      "source_room": "91486ae8",
+      "previous_broadcast_response_characters": 144,
+      "previous_tool_calls": 0,
+      "steps": [
+        {
+          "action": "status",
+          "status": 200,
+          "current_session_verified": true
+        },
+        {
+          "action": "render-ping",
+          "status": 200,
+          "current_session_verified": true
+        },
+        {
+          "action": "open-vote",
+          "status": 200,
+          "current_session_verified": true
+        }
+      ],
+      "original_status_executed_on_saved_state": true,
+      "new_workflow_executed_in_this_replay": false
+    }
+  },
+  "unassisted_model_comparison": {
+    "model": "Qwen3.5 9B Q4_K_M, local Ollama 0.20.0, native qwen3.5 renderer and parser",
+    "weights_sha256": "02d45dc1cf451ba2475ac33b301c2dd8f985abe4c182ce04a1f2f5bf0260278d",
+    "manager_context": 65536,
+    "thinking": "off",
+    "model_parameters": {
+      "temperature": 1,
+      "top_k": 20,
+      "top_p": 0.95,
+      "presence_penalty": 1.5
+    },
+    "transport": "Original referee and four stock players directly used Ollama native. SDK used the same model via its ordinary Chat Completions endpoint. No game-specific Modelfile instructions or referee middleware.",
+    "room_suffix": "30059595",
+    "registered_identities": {
+      "session_id_matches": true,
+      "human_id_matches_bcs": true,
+      "one_human_and_five_bot_seats": true,
+      "referee_id_matches_bcs": true,
+      "five_bot_names_and_ids_match_bcs": true,
+      "original_referee_script_files_verified": 1
+    },
+    "model_preflight_seconds": 4.6,
+    "original_seat_restored": true,
+    "original_referee_phase": "AWAIT_VOTE_START",
+    "bcs_status": "running",
+    "starts": 1,
+    "human_nodes": 1,
+    "recovery_messages": 0,
+    "seconds_after_start": 579.6,
+    "human_card_before_first_dispatch_receipt": false,
+    "public_correct_word_seen": false,
+    "workflows": [
+      {
+        "status": "completed",
+        "nodes": {
+          "completed": 7
+        }
+      }
+    ],
+    "input_audit": {
+      "referee_phase": "AWAIT_VOTE_START",
+      "nodes": [
+        {
+          "round": 1,
+          "stage": "regular",
+          "node": "collect",
+          "attempt": 1,
+          "status": "matched",
+          "precheck_observed": false,
+          "matched_seats": 6,
+          "different_seats": []
+        }
+      ],
+      "all_rendered_inputs_match": true
+    },
+    "sdk_player": {
+      "speeches": 1,
+      "speech_violations": 0,
+      "valid_votes": 0,
+      "abstentions": 0,
+      "invalid_votes": 0
+    },
+    "public_finale": false,
+    "original_result_file": false,
+    "full_game_verified": false,
+    "last_confirmed_judge_error": {
+      "tool": "open-vote",
+      "source": "collect",
+      "correct_session_argument": true,
+      "code": "IN_COLLECT_NODE"
+    }
+  },
+  "invited_human_start": {
+    "source_room": "80cc7dae",
+    "before": {
+      "start_messages": 1,
+      "model_response_characters": 17,
+      "tool_calls": 0,
+      "judge_initialized": false,
+      "observation_seconds": 214.0
+    },
+    "replay": {
+      "http_status": 200,
+      "matched_current_session": true,
+      "human_and_manager_matched_original_begin": true,
+      "exact_original_init_argv": true,
+      "force_option": false,
+      "bot_seats": 5,
+      "performed_in_replay": false
+    },
+    "fresh_first_round": {
+      "room_suffix": "73c5d352",
+      "full_game_tested": false,
+      "end_condition": "Observe the first workflow and a completed ordinary human response.",
+      "human_starts": 1,
+      "recovery_messages": 0,
+      "normal_human_nodes": 1,
+      "seconds_after_start": 54.4,
+      "phase": "SPEAK_RUNNING",
+      "bcs_status": "running",
+      "registered_identities": {
+        "session_id_matches": true,
+        "human_id_matches_bcs": true,
+        "one_human_and_five_bot_seats": true,
+        "referee_id_matches_bcs": true,
+        "five_bot_names_and_ids_match_bcs": true,
+        "original_referee_script_files_verified": 1
+      },
+      "card_before_first_dispatch_receipt": true,
+      "first_run_observed": true,
+      "invitation_roster_reference_used": false,
+      "opening_path": "The model independently queried the original status and begin after the human start, then dealt and dispatched the round. The stored invitation reference was exercised in the separate failure replay.",
+      "deployed_sha256": {
+        "configure_native_host.py": "0c0257b2b743c5730648d21ea90a4febbfcd43607819370ee132928ddc450253",
+        "native_calls.py": "635c15c650d7cc422db7d35f22ac24b23385f21c18694486fa2a538cff76b235",
+        "native_referee.py": "f0f731c37237ef0643b413fa9dfc5bc5809fc88d857e6e00dab26f41ff5369d4",
+        "table_gateway.py": "8cb6f82ff22516bf127a389fc69f97885e3a03c42426280098e008efc11b1c82",
+        "referee_turn.py": "9938c60227ae3f3e1591113931c79d54091cf3f69321d360aaab3245cb3a14a6",
+        "native-host/openclaw.json": "d60d52bb066bf5d63589e4593c30253d53e08d30832649236238bc0d654afea5",
+        "native-host/Qwen3.Modelfile": "7881491fbf952cd51e79ef9d76e34ce8d22ec9c602ccb8967917957dec5801b9"
+      }
+    }
+  }
+}

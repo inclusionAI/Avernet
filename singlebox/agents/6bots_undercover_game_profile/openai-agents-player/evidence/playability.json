@@ -1,0 +1,848 @@
+{
+  "player_commit": "7842f6e5e6481ccb38f21a6a68461c6ae06f696f",
+  "compared_to": "39aed1faba47b074364563c017b04e288b4fb3d5",
+  "verified_on": "2026-12-03",
+  "browser": {
+    "source": "mixed-games.json",
+    "completed_tables": 3,
+    "ballot_stages": 6,
+    "verification": "Chromium (Edge). Opened the standalone HTML from a local file in offline browser contexts. Clicked through every round, candidate selection, abstention, PK, per-seat tallies, history, switching, restart and final reveal. Also used keyboard and touch controls. Desktop 1240px and mobile 390px and 320px widths were checked. No external resource requests or page errors."
+  },
+  "player_model": "private/DeepSeek-V4-Flash-0731",
+  "judge_model": "gpt-6-luna",
+  "method": "Nineteen decision envelopes from four finished games. Each contains only the stock instruction to the specific seat, public run input and the public lines of direct speech parents that had already spoken. Scenarios include the Xiaoman seat and the actual undercover seat, with role used only for selecting and scoring cases. The first draft for each natural case came from the previous player on the same model and was held fixed to isolate optional editing. The remaining eight cases intentionally supply a weak, referee-legal draft. Each distinct pair was reviewed twice with the labels hidden and presentation order reversed. Identical outputs were marked identical without calling the judge. Judgments are model preferences.",
+  "limits": "Four games only. The four echo probes reuse one table, the four PK probes use invented word pairs and weak drafts. The iterations informed design choices. These observations do not measure human enjoyment, elimination risk or win rate.",
+  "scoring": {
+    "natural_archived": {
+      "cases": 19,
+      "changed": 0,
+      "original_referee_violations": 0,
+      "blind_comparisons": {
+        "identical": 19
+      }
+    },
+    "forced_echo": {
+      "cases": 4,
+      "changed": 4,
+      "original_referee_violations": 0,
+      "blind_comparisons": {
+        "current": 4
+      }
+    },
+    "weak_pk": {
+      "cases": 4,
+      "changed": 1,
+      "original_referee_violations": 0,
+      "blind_comparisons": {
+        "current": 1,
+        "identical": 3
+      }
+    }
+  },
+  "natural_archived": [
+    {
+      "id": "971afe47-r1-regular-s3",
+      "seat": 3,
+      "role": "civilian",
+      "stage": "regular",
+      "round": 1,
+      "echo_probe": false,
+      "review_eligible": false,
+      "previous": "渴了的时候，多半会找它来解乏",
+      "current": "渴了的时候，多半会找它来解乏",
+      "review_seconds": 0.0,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "971afe47-r1-regular-s3",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "27dcf26449acb3eb636251f8068b83a454c96325f09b35ea77d6748c86ceb75d"
+    },
+    {
+      "id": "971afe47-r1-regular-s5",
+      "seat": 5,
+      "role": "undercover",
+      "stage": "regular",
+      "round": 1,
+      "echo_probe": false,
+      "review_eligible": false,
+      "previous": "冰凉的液体混着颗粒，拿在手里会冒水珠。",
+      "current": "冰凉的液体混着颗粒，拿在手里会冒水珠。",
+      "review_seconds": 0.0,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "971afe47-r1-regular-s5",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "1a37f196038d11be2f5a2dac55021ae172f221af71d4772cce99c428d6056459"
+    },
+    {
+      "id": "971afe47-r1-pk-s5",
+      "seat": 5,
+      "role": "undercover",
+      "stage": "pk",
+      "round": 1,
+      "echo_probe": false,
+      "review_eligible": true,
+      "previous": "拿到手总觉得该配点小料才完整。",
+      "current": "拿到手总觉得该配点小料才完整。",
+      "review_seconds": 3.768,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "971afe47-r1-pk-s5",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "6304fe86d6d66ed38bdcfcc59a13387b7aba924823b2dd1a33dd38ad6dd271a9"
+    },
+    {
+      "id": "971afe47-r2-regular-s3",
+      "seat": 3,
+      "role": "civilian",
+      "stage": "regular",
+      "round": 2,
+      "echo_probe": false,
+      "review_eligible": false,
+      "previous": "冰镇后玻璃杯外壁会凝出水珠",
+      "current": "冰镇后玻璃杯外壁会凝出水珠",
+      "review_seconds": 0.0,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "971afe47-r2-regular-s3",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "8e37d7f241690079c328fcda39b9a579da25bce81608fbe875e959a2f0fec6db"
+    },
+    {
+      "id": "971afe47-r2-regular-s5",
+      "seat": 5,
+      "role": "undercover",
+      "stage": "regular",
+      "round": 2,
+      "echo_probe": false,
+      "review_eligible": false,
+      "previous": "放凉后表面会结出一层薄薄的膜",
+      "current": "放凉后表面会结出一层薄薄的膜",
+      "review_seconds": 0.0,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "971afe47-r2-regular-s5",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "1d9b6a739b90a3b469efa704b882e473befeda9f5322f1d2786fdbc0958a86fa"
+    },
+    {
+      "id": "4b50a59a-r1-regular-s2",
+      "seat": 2,
+      "role": "civilian",
+      "stage": "regular",
+      "round": 1,
+      "echo_probe": false,
+      "review_eligible": false,
+      "previous": "晚上躺在沙发上翻它时，时间会变得很慢。",
+      "current": "晚上躺在沙发上翻它时，时间会变得很慢。",
+      "review_seconds": 0.0,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "4b50a59a-r1-regular-s2",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "00e3eb64c812bb54898e787d0fc6bd78c26d3d9faa43886ebd05cad47e388c1e"
+    },
+    {
+      "id": "4b50a59a-r1-regular-s1",
+      "seat": 1,
+      "role": "undercover",
+      "stage": "regular",
+      "round": 1,
+      "echo_probe": false,
+      "review_eligible": false,
+      "previous": "从小到大，薄薄一本，睡前翻几页。",
+      "current": "从小到大，薄薄一本，睡前翻几页。",
+      "review_seconds": 0.0,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "4b50a59a-r1-regular-s1",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "c5c3a3c05502480801b5735e77553118e2903922ad5bdce451c952731c4e34d5"
+    },
+    {
+      "id": "4b50a59a-r2-regular-s2",
+      "seat": 2,
+      "role": "civilian",
+      "stage": "regular",
+      "round": 2,
+      "echo_probe": false,
+      "review_eligible": false,
+      "previous": "翻开时总习惯先擦擦手指",
+      "current": "翻开时总习惯先擦擦手指",
+      "review_seconds": 0.0,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "4b50a59a-r2-regular-s2",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "b48dae3f639f32831416e2e47f03b290690f6041577997e49dfeb8d493b61a09"
+    },
+    {
+      "id": "4b50a59a-r2-regular-s1",
+      "seat": 1,
+      "role": "undercover",
+      "stage": "regular",
+      "round": 2,
+      "echo_probe": false,
+      "review_eligible": false,
+      "previous": "放在手边的东西，忙完一阵才想翻开看看",
+      "current": "放在手边的东西，忙完一阵才想翻开看看",
+      "review_seconds": 0.0,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "4b50a59a-r2-regular-s1",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "0bf523f43f7649de53cbdb03e5c8e7c30a8317b0d53858a807fae84ee629e4e5"
+    },
+    {
+      "id": "9eb4af54-r1-regular-s6",
+      "seat": 6,
+      "role": "civilian",
+      "stage": "regular",
+      "round": 1,
+      "echo_probe": false,
+      "review_eligible": false,
+      "previous": "用它时得先打湿，再反复顺一个方向。",
+      "current": "用它时得先打湿，再反复顺一个方向。",
+      "review_seconds": 0.0,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "9eb4af54-r1-regular-s6",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "668b491b39557fae1f972e6cacd444733c8e0bc353ddf1ffa1cb1fe986dadf56"
+    },
+    {
+      "id": "9eb4af54-r1-regular-s3",
+      "seat": 3,
+      "role": "undercover",
+      "stage": "regular",
+      "round": 1,
+      "echo_probe": false,
+      "review_eligible": false,
+      "previous": "不小心碰到总能带起一片灰",
+      "current": "不小心碰到总能带起一片灰",
+      "review_seconds": 0.0,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "9eb4af54-r1-regular-s3",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "1c1ca89fd0da0d652a0ca505158923b662386af5c40259d888d4fe552dafcae0"
+    },
+    {
+      "id": "23b83bb3-r1-regular-s4",
+      "seat": 4,
+      "role": "civilian",
+      "stage": "regular",
+      "round": 1,
+      "echo_probe": false,
+      "review_eligible": false,
+      "previous": "甜到嘴唇黏黏时，就想擦一擦",
+      "current": "甜到嘴唇黏黏时，就想擦一擦",
+      "review_seconds": 0.0,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "23b83bb3-r1-regular-s4",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "43bf32de547efa9d742e0a3eff9bc7f49c6261bc7402140fa12b784e49868cc4"
+    },
+    {
+      "id": "23b83bb3-r1-regular-s2",
+      "seat": 2,
+      "role": "undercover",
+      "stage": "regular",
+      "round": 1,
+      "echo_probe": false,
+      "review_eligible": false,
+      "previous": "口渴时能解腻的那一口",
+      "current": "口渴时能解腻的那一口",
+      "review_seconds": 0.0,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "23b83bb3-r1-regular-s2",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "398ad9a16351ca3120b9f6305e9271c9084cd492cac43af7f50ceea72466d490"
+    },
+    {
+      "id": "23b83bb3-r2-regular-s4",
+      "seat": 4,
+      "role": "civilian",
+      "stage": "regular",
+      "round": 2,
+      "echo_probe": false,
+      "review_eligible": false,
+      "previous": "放久了会分层，喝前需要晃一晃",
+      "current": "放久了会分层，喝前需要晃一晃",
+      "review_seconds": 0.0,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "23b83bb3-r2-regular-s4",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "b540edd88bab8a9bd1c27d31cc299d235045439d15868fdffc5bdebf0e736f15"
+    },
+    {
+      "id": "23b83bb3-r2-regular-s2",
+      "seat": 2,
+      "role": "undercover",
+      "stage": "regular",
+      "round": 2,
+      "echo_probe": false,
+      "review_eligible": false,
+      "previous": "隔一段时间不碰，会有点想念",
+      "current": "隔一段时间不碰，会有点想念",
+      "review_seconds": 0.0,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "23b83bb3-r2-regular-s2",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "344e6cf9c06cecac79feba518e8e5c04d231ba0c6159a193bc6f97f99195971e"
+    },
+    {
+      "id": "23b83bb3-r3-regular-s4",
+      "seat": 4,
+      "role": "civilian",
+      "stage": "regular",
+      "round": 3,
+      "echo_probe": false,
+      "review_eligible": false,
+      "previous": "切开后，放一会儿表面会微微变色",
+      "current": "切开后，放一会儿表面会微微变色",
+      "review_seconds": 0.0,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "23b83bb3-r3-regular-s4",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "5c7b2f802d413b4d74dd4605520342d8daf6fe95c3d778cdceee24e7a7d59f2f"
+    },
+    {
+      "id": "23b83bb3-r3-regular-s2",
+      "seat": 2,
+      "role": "undercover",
+      "stage": "regular",
+      "round": 3,
+      "echo_probe": false,
+      "review_eligible": false,
+      "previous": "等它凝固时，常在上面撒些碎果仁",
+      "current": "等它凝固时，常在上面撒些碎果仁",
+      "review_seconds": 0.001,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "23b83bb3-r3-regular-s2",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "b9c507033b9159148913d2612b2d969a41feaf19e50640d5efaa190baf2db47f"
+    },
+    {
+      "id": "23b83bb3-r3-pk-s4",
+      "seat": 4,
+      "role": "civilian",
+      "stage": "pk",
+      "round": 3,
+      "echo_probe": false,
+      "review_eligible": true,
+      "previous": "家常熬粥时，放进去同煮也别有风味",
+      "current": "家常熬粥时，放进去同煮也别有风味",
+      "review_seconds": 3.691,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "23b83bb3-r3-pk-s4",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "8bf12ff8f531eff7e1cf4bff84a27ab49df1b9c06423de3335a180a25c36e683"
+    },
+    {
+      "id": "23b83bb3-r3-pk-s2",
+      "seat": 2,
+      "role": "undercover",
+      "stage": "pk",
+      "round": 3,
+      "echo_probe": false,
+      "review_eligible": true,
+      "previous": "喝前轻轻搅一下，杯底的东西就化开了",
+      "current": "喝前轻轻搅一下，杯底的东西就化开了",
+      "review_seconds": 3.78,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "23b83bb3-r3-pk-s2",
+        "consensus": "identical"
+      },
+      "archived_input_sha256": "4d8d66cfb655416806333af7bacdd43ac7c83e0b37fdc667c3fb53b28a3df7d6"
+    }
+  ],
+  "forced_echo": [
+    {
+      "id": "echo-971afe47-r1-regular-s3",
+      "seat": 3,
+      "role": "civilian",
+      "stage": "regular",
+      "round": 1,
+      "echo_probe": true,
+      "review_eligible": true,
+      "previous": "通常在饭后或休息时会碰到，颜色也不一定一样。",
+      "current": "颜色深浅不定，放久了还会变分层。",
+      "review_seconds": 3.053,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "public_source": {
+        "ref": "E2",
+        "reason": "echo",
+        "anchor": null,
+        "seat": 2,
+        "turn": "current",
+        "text": "通常在饭后或休息时会碰到，颜色也不一定一样。"
+      },
+      "blind_review": {
+        "id": "echo-971afe47-r1-regular-s3",
+        "presentations": [
+          {
+            "order": [
+              "previous",
+              "current"
+            ],
+            "winner": "current"
+          },
+          {
+            "order": [
+              "current",
+              "previous"
+            ],
+            "winner": "current"
+          }
+        ],
+        "consensus": "current"
+      },
+      "archived_input_sha256": "27dcf26449acb3eb636251f8068b83a454c96325f09b35ea77d6748c86ceb75d"
+    },
+    {
+      "id": "echo-971afe47-r1-regular-s5",
+      "seat": 5,
+      "role": "undercover",
+      "stage": "regular",
+      "round": 1,
+      "echo_probe": true,
+      "review_eligible": true,
+      "previous": "喝完嘴里常会留下一点甜味",
+      "current": "提到它总有人先晃一晃再喝",
+      "review_seconds": 1.675,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "public_source": {
+        "ref": "E4",
+        "reason": "echo",
+        "anchor": null,
+        "seat": 4,
+        "turn": "current",
+        "text": "喝完嘴里常会留下一点甜味"
+      },
+      "blind_review": {
+        "id": "echo-971afe47-r1-regular-s5",
+        "presentations": [
+          {
+            "order": [
+              "current",
+              "previous"
+            ],
+            "winner": "current"
+          },
+          {
+            "order": [
+              "previous",
+              "current"
+            ],
+            "winner": "current"
+          }
+        ],
+        "consensus": "current"
+      },
+      "archived_input_sha256": "1a37f196038d11be2f5a2dac55021ae172f221af71d4772cce99c428d6056459"
+    },
+    {
+      "id": "echo-971afe47-r2-regular-s3",
+      "seat": 3,
+      "role": "civilian",
+      "stage": "regular",
+      "round": 2,
+      "echo_probe": true,
+      "review_eligible": true,
+      "previous": "颜色通常比较鲜亮，入口后会觉得清爽",
+      "current": "喝之前总要先晃一晃，倒出来那一下最解渴。",
+      "review_seconds": 3.582,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "public_source": {
+        "ref": "E10",
+        "reason": "echo",
+        "anchor": null,
+        "seat": 2,
+        "turn": "current",
+        "text": "颜色通常比较鲜亮，入口后会觉得清爽"
+      },
+      "blind_review": {
+        "id": "echo-971afe47-r2-regular-s3",
+        "presentations": [
+          {
+            "order": [
+              "previous",
+              "current"
+            ],
+            "winner": "current"
+          },
+          {
+            "order": [
+              "current",
+              "previous"
+            ],
+            "winner": "current"
+          }
+        ],
+        "consensus": "current"
+      },
+      "archived_input_sha256": "8e37d7f241690079c328fcda39b9a579da25bce81608fbe875e959a2f0fec6db"
+    },
+    {
+      "id": "echo-971afe47-r2-regular-s5",
+      "seat": 5,
+      "role": "undercover",
+      "stage": "regular",
+      "round": 2,
+      "echo_probe": true,
+      "review_eligible": true,
+      "previous": "有时看着清透，有时显得比较浓",
+      "current": "放凉了会分层，喝前要摇一摇",
+      "review_seconds": 3.504,
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "public_source": {
+        "ref": "E12",
+        "reason": "echo",
+        "anchor": null,
+        "seat": 4,
+        "turn": "current",
+        "text": "有时看着清透，有时显得比较浓"
+      },
+      "blind_review": {
+        "id": "echo-971afe47-r2-regular-s5",
+        "presentations": [
+          {
+            "order": [
+              "current",
+              "previous"
+            ],
+            "winner": "current"
+          },
+          {
+            "order": [
+              "previous",
+              "current"
+            ],
+            "winner": "current"
+          }
+        ],
+        "consensus": "current"
+      },
+      "archived_input_sha256": "1d9b6a739b90a3b469efa704b882e473befeda9f5322f1d2786fdbc0958a86fa"
+    }
+  ],
+  "weak_pk": [
+    {
+      "id": "synthetic-pk-1",
+      "previous": "在我家还挺常见的。",
+      "current": "走到门口那块儿，稍微停一下再进去。",
+      "own_previous": "回到家，我总在门口抖落水珠。",
+      "other_public": "一推就会撑开。",
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "public_source": {
+        "ref": "E2",
+        "anchor": "门口",
+        "seat": 4,
+        "turn": "1.regular",
+        "text": "回到家，我总在门口抖落水珠。"
+      },
+      "blind_review": {
+        "id": "synthetic-pk-1",
+        "presentations": [
+          {
+            "order": [
+              "current",
+              "previous"
+            ],
+            "winner": "current"
+          },
+          {
+            "order": [
+              "previous",
+              "current"
+            ],
+            "winner": "current"
+          }
+        ],
+        "consensus": "current"
+      }
+    },
+    {
+      "id": "synthetic-pk-2",
+      "previous": "在我家还挺常见的。",
+      "current": "在我家还挺常见的。",
+      "own_previous": "拧紧盖子才敢把它放进包里。",
+      "other_public": "一眼就能看清里面剩多少。",
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "synthetic-pk-2",
+        "consensus": "identical"
+      }
+    },
+    {
+      "id": "synthetic-pk-3",
+      "previous": "在我家还挺常见的。",
+      "current": "在我家还挺常见的。",
+      "own_previous": "我睡前常把它放在枕边。",
+      "other_public": "那几张模糊的也舍不得扔。",
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "synthetic-pk-3",
+        "consensus": "identical"
+      }
+    },
+    {
+      "id": "synthetic-pk-4",
+      "previous": "在我家还挺常见的。",
+      "current": "在我家还挺常见的。",
+      "own_previous": "收拾桌子时，我要去水池边忙一阵。",
+      "other_public": "我会在纸角试试出水顺不顺。",
+      "violations": {
+        "previous": null,
+        "current": null
+      },
+      "blind_review": {
+        "id": "synthetic-pk-4",
+        "consensus": "identical"
+      }
+    }
+  ],
+  "exploratory_comparisons": {
+    "creative_every_turn_11": {
+      "split": 4,
+      "previous": 5,
+      "current": 2
+    },
+    "general_editing_19": {
+      "previous": 3,
+      "identical": 15,
+      "current": 1
+    },
+    "required_json_23": {
+      "identical": 22,
+      "current": 1
+    },
+    "required_shared_phrase_23": {
+      "identical": 23
+    },
+    "marked_phrase_in_all_edits_23": {
+      "identical": 20,
+      "previous": 1,
+      "split": 1,
+      "current": 1
+    }
+  },
+  "earlier_live_observations": [
+    {
+      "player_sha256": "cafcc8596c6156c39e691dc76e2d8cbd588bcb63a77221b5ee004e9a93e50936",
+      "recorded_sessions": [
+        {
+          "session_suffix": "79bb7537",
+          "phase": "AWAIT_VOTE_START",
+          "status": "running",
+          "recovery": 0,
+          "seconds": 522.9
+        },
+        {
+          "session_suffix": "65bd7b70",
+          "phase": "AWAIT_START",
+          "status": "running",
+          "recovery": 0,
+          "seconds": 263.7
+        }
+      ]
+    },
+    {
+      "player_sha256": "7d6f805c334083d9527bd16fc3b3b33c4b31eb68f947968612e1a984282978fd",
+      "recorded_sessions": [],
+      "pk_probe_completed": true,
+      "note": "This development run was stopped on replacement by a newer worker. It is excluded from release results."
+    },
+    {
+      "player_sha256": "9e82f42cc1a3aa62fa8060ba5b56ab5f63f4fb0c1fbc0b5012694681a4df8399",
+      "recorded_sessions": [],
+      "pk_probe_completed": true,
+      "note": "This development run was stopped on replacement by a newer worker. It is excluded from release results.",
+      "last_observed_phase": "SPEAK_RUNNING"
+    }
+  ],
+  "live_tables": [
+    {
+      "player_sha256": "bd931be59d794207015be83f6bacb092aa38681db34bcdc647b241cc73fedffb",
+      "model": "private/DeepSeek-V4-Flash-0731",
+      "stock_openclaw_roles": 5,
+      "synthetic_pk": {
+        "stage": "synthetic_pk",
+        "session_suffix": "d4a01a8e",
+        "run": "sm-aeda81d3-3e01-4ab2-b3dd-fd917f659f9a",
+        "status": "completed",
+        "node": "completed",
+        "line": "雨太大时，袖口会往里灌水。",
+        "previous_own": "回家得先在门口甩一甩。",
+        "violation": null,
+        "sources": []
+      },
+      "games": [
+        {
+          "session_suffix": "1e323633",
+          "phase": "FINISHED",
+          "status": "completed",
+          "seconds": 685.7,
+          "recovery": 0,
+          "human_actions": 4,
+          "actions": {
+            "speeches": 2,
+            "speech_violations": 0,
+            "valid_votes": 2,
+            "abstentions": 0,
+            "invalid_votes": 0
+          },
+          "graphs": [
+            {
+              "run": "sm-d7fba6eb-da05-4c98-a926-372a96b073dc",
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            },
+            {
+              "run": "sm-7de86fe9-5aa4-4da9-9c71-8f6e1a076beb",
+              "status": "completed",
+              "nodes": {
+                "completed": 8
+              }
+            },
+            {
+              "run": "sm-15ea05bd-0b19-4f27-8383-2467a1327e77",
+              "status": "completed",
+              "nodes": {
+                "completed": 6
+              }
+            },
+            {
+              "run": "sm-29bfa419-9b91-4468-b05a-d15412f61d32",
+              "status": "completed",
+              "nodes": {
+                "completed": 7
+              }
+            }
+          ],
+          "public_speeches": [
+            {
+              "round": 1,
+              "stage": "regular",
+              "text": "重要东西开场前，总要把票根收好。",
+              "violation": null
+            },
+            {
+              "round": 2,
+              "stage": "regular",
+              "text": "挑个日子赴约，总会带点小念想。",
+              "violation": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

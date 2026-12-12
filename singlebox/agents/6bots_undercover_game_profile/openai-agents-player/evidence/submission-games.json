@@ -1,0 +1,727 @@
+{
+  "verified_on": "2026-12-03",
+  "player_commit": "391a16b02b783bef9b1b45b68b3e84cfb5e2f613",
+  "tested_pr_snapshot": "391a16b02b783bef9b1b45b68b3e84cfb5e2f613",
+  "player_sha256": {
+    "main.py": "b90a3bc486b3609dd628188f29237f6dc5e410f331bbc2618badb3b96c8cb850",
+    "bcn.py": "4ab0f4b2ac649fe6955ada997d623e639274073da9fa96db8c0e6715153f9d92",
+    "player.py": "ad1ef3b19711b715039560aebb1b59c76ef4fcacfd328c664f813a666df93136",
+    "requirements.txt": "177ad92fc6adb24f18e02fea4d5beda58c69453f307e5e095285bb11bb321b22",
+    "constraints.txt": "ac8a616ea04ccdc3196f483500475220c7614334d760dacf22c3657fce203c92",
+    "ballot.py": "9a74256c023cd55fddaa530db8575a2f265352fec67c1c7310d7a0076f296e51"
+  },
+  "environment": "WSL 2，本地 BCS、源码构建的 OpenClaw BCN 插件、原版主持人及四名原版玩家，OpenAI Agents SDK 接替小满。五个 OpenClaw 角色和 Python 玩家直连同一讯飞网关，各场模型和接口见下。",
+  "method": "原版规则，单独提出的群配置及裁判实收值在相应会话下列出。每局发一次「开始」。脚本应答真人席正常输入，并单独统计主持人恢复消息。按当前玩家提交记录每次开局。每次空闲观察窗见 idle_observation_seconds，单局另设 1400 秒上限。到达观察上限时按当时状态登记。完整局要求 BCS 为 completed 且裁判为 FINISHED。节点汇总含终局后至多 55 秒的收尾观察。",
+  "timeline": "phase_changes 是观察者实际采到的公开阶段变化，秒数相对于首次采样。seconds_after_start 从开局指令计时。",
+  "models": {"gpt-6-luna": "responses", "private/DeepSeek-V4-Flash-0731": "chat-completions"},
+  "simulated_onboarding": {
+    "model": "gpt-6-luna",
+    "starting_stock_bots_online": 6,
+    "setup": "WSL 2、已注册的本地牌桌、已配置的模型网关和本机依赖缓存。按 README 停原 Bot，生成两份 profile，新建 Python 虚拟环境并安装依赖。",
+    "timer": "从发出停 Bot 命令，到合成的两个真实 BCN 节点完成并由原版裁判函数核验产物。",
+    "seconds": 75.4,
+    "session_suffix": "0569cdab",
+    "run_id": "sm-4d2da0ed-69f2-413b-8c69-404c910a31c6",
+    "status": "completed",
+    "nodes": {"speak_4": "completed", "vote_4": "completed"},
+    "speech_length": 14,
+    "speech_violations": 0,
+    "vote": "我投2号",
+    "vote_counted": true,
+    "explicit_abstention": false
+  },
+  "attempts": [
+    {
+      "session_suffix": "06a981f0",
+      "model": "gpt-6-luna",
+      "bcs_status": "completed",
+      "referee_phase": "FINISHED",
+      "round": 2,
+      "seconds_after_start": 581.9,
+      "stop_reason": null,
+      "idle_observation_seconds": 175,
+      "normal_human_inputs": 2,
+      "recovery_messages": 0,
+      "worker_seat": 6,
+      "received_tasks": [
+        {"run_id": "smnode-sm-4918e5d2-8888-4b91-a264-4f6d2d7cd95a-speak_6-0", "node": "speak_6", "terminal_event": "final", "elapsed_ms": 6377},
+        {"run_id": "smnode-sm-5b3f8592-8adb-484c-838c-408c03e79ee5-vote_6-0", "node": "vote_6", "terminal_event": "final", "elapsed_ms": 21209},
+        {"run_id": "smnode-sm-1594b66a-9dd7-4aa2-9e0e-ceaf471b28d8-speak_6-0", "node": "speak_6", "terminal_event": "final", "elapsed_ms": 4517},
+        {"run_id": "smnode-sm-461925bf-58c2-40b8-8585-5b4d96e38bff-vote_6-0", "node": "vote_6", "terminal_event": "final", "elapsed_ms": 9880}
+      ],
+      "worker_counts": {"speeches": 2, "speech_violations": 0, "valid_votes": 2, "abstentions": 0, "invalid_votes": 0},
+      "worker_speeches": [
+        {"round": 1, "stage": "regular", "text": "店里常能看到好几种颜色摆在一起。", "violation": null},
+        {"round": 2, "stage": "regular", "text": "下楼取快递时，常随手套上就出门。", "violation": null}
+      ],
+      "worker_ballots": [
+        {"round": 1, "stage": "regular", "ballot": "我投4号", "target": 4},
+        {"round": 2, "stage": "regular", "ballot": "我投2号", "target": 2}
+      ],
+      "phase_changes": [
+        {"seconds": 0.0, "round": null, "phase": null, "session": "running"},
+        {"seconds": 15.0, "round": 0, "phase": "AWAIT_START", "session": "running"},
+        {"seconds": 21.1, "round": 1, "phase": "SPEAK_RUNNING", "session": "running"},
+        {"seconds": 110.4, "round": 1, "phase": "AWAIT_VOTE_START", "session": "running"},
+        {"seconds": 156.0, "round": 1, "phase": "VOTE_RUNNING", "session": "running"},
+        {"seconds": 248.5, "round": 1, "phase": "AWAIT_NEXT_ROUND", "session": "running"},
+        {"seconds": 319.0, "round": 2, "phase": "SPEAK_RUNNING", "session": "running"},
+        {"seconds": 399.5, "round": 2, "phase": "AWAIT_VOTE_START", "session": "running"},
+        {"seconds": 420.7, "round": 2, "phase": "VOTE_RUNNING", "session": "running"},
+        {"seconds": 498.6, "round": 2, "phase": "FINISHED", "session": "running"},
+        {"seconds": 581.9, "round": 2, "phase": "FINISHED", "session": "completed"}
+      ],
+      "workflows": [
+        {
+          "run": "sm-4918e5d2-8888-4b91-a264-4f6d2d7cd95a",
+          "status": "completed",
+          "nodes": {"completed": 7}
+        },
+        {
+          "run": "sm-5b3f8592-8adb-484c-838c-408c03e79ee5",
+          "status": "completed",
+          "nodes": {"completed": 8}
+        },
+        {
+          "run": "sm-1594b66a-9dd7-4aa2-9e0e-ceaf471b28d8",
+          "status": "completed",
+          "nodes": {"completed": 6}
+        },
+        {
+          "run": "sm-461925bf-58c2-40b8-8585-5b4d96e38bff",
+          "status": "completed",
+          "nodes": {"completed": 7}
+        }
+      ],
+      "failed_nodes": [],
+      "worker_events": []
+    },
+    {
+      "session_suffix": "30463925",
+      "model": "private/DeepSeek-V4-Flash-0731",
+      "bcs_status": "running",
+      "referee_phase": "AWAIT_NEXT_ROUND",
+      "round": 1,
+      "seconds_after_start": 490.5,
+      "stop_reason": "referee_waiting_to_dispatch_next_stage",
+      "idle_observation_seconds": 175,
+      "normal_human_inputs": 2,
+      "recovery_messages": 0,
+      "worker_seat": 2,
+      "received_tasks": [
+        {"run_id": "smnode-sm-c976f488-490b-4762-a81a-27e1db3dd294-speak_2-0", "node": "speak_2", "terminal_event": "final", "elapsed_ms": 3208},
+        {"run_id": "smnode-sm-30b21baa-8da5-4262-8ab3-7364e53f0003-vote_2-0", "node": "vote_2", "terminal_event": "final", "elapsed_ms": 8996}
+      ],
+      "worker_counts": {"speeches": 1, "speech_violations": 0, "valid_votes": 1, "abstentions": 0, "invalid_votes": 0},
+      "worker_speeches": [
+        {"round": 1, "stage": "regular", "text": "它总在最后一格待很久才轮到。", "violation": null}
+      ],
+      "worker_ballots": [
+        {"round": 1, "stage": "regular", "ballot": "我投1号", "target": 1}
+      ],
+      "phase_changes": [
+        {"seconds": 0.0, "round": null, "phase": null, "session": "running"},
+        {"seconds": 76.9, "round": 0, "phase": "AWAIT_START", "session": "running"},
+        {"seconds": 85.9, "round": 1, "phase": "SPEAK_RUNNING", "session": "running"},
+        {"seconds": 147.9, "round": 1, "phase": "AWAIT_VOTE_START", "session": "running"},
+        {"seconds": 184.9, "round": 1, "phase": "VOTE_RUNNING", "session": "running"},
+        {"seconds": 255.9, "round": 1, "phase": "AWAIT_NEXT_ROUND", "session": "running"}
+      ],
+      "workflows": [
+        {
+          "run": "sm-c976f488-490b-4762-a81a-27e1db3dd294",
+          "status": "completed",
+          "nodes": {"completed": 7}
+        },
+        {
+          "run": "sm-30b21baa-8da5-4262-8ab3-7364e53f0003",
+          "status": "completed",
+          "nodes": {"completed": 8}
+        }
+      ],
+      "failed_nodes": [],
+      "worker_events": [
+        {"event": "draft_rejected", "node": "vote_2", "attempt": 1, "reason": "vote_target"}
+      ],
+      "later_read_only_observation": {"seconds_after_last_observed_change": 335.7, "referee_phase": "AWAIT_NEXT_ROUND", "bcs_status": "running", "pending_ping_kind": "standby", "pending_role": "玩家戏精阿浪"}
+    },
+    {
+      "session_suffix": "cb4c47de",
+      "model": "private/DeepSeek-V4-Flash-0731",
+      "bcs_status": "running",
+      "referee_phase": "SPEAK_RUNNING",
+      "round": 1,
+      "seconds_after_start": 271.7,
+      "stop_reason": "collaboration_run_failed",
+      "idle_observation_seconds": 175,
+      "normal_human_inputs": 1,
+      "recovery_messages": 0,
+      "worker_seat": 4,
+      "received_tasks": [],
+      "worker_counts": {"speeches": 0, "speech_violations": 0, "valid_votes": 0, "abstentions": 0, "invalid_votes": 0},
+      "worker_speeches": [],
+      "worker_ballots": [],
+      "phase_changes": [
+        {"seconds": 0.0, "round": null, "phase": null, "session": "running"},
+        {"seconds": 37.2, "round": 0, "phase": "AWAIT_START", "session": "running"},
+        {"seconds": 50.0, "round": 1, "phase": "SPEAK_RUNNING", "session": "running"}
+      ],
+      "workflows": [
+        {
+          "run": "sm-b4f36a25-7507-47a6-b858-ae3608a5550b",
+          "status": "failed",
+          "nodes": {"pending": 4, "completed": 2, "failed": 1}
+        }
+      ],
+      "failed_nodes": [
+        {"node": "speak_3", "role": "玩家逻辑控林工", "status": "failed"}
+      ],
+      "worker_events": [],
+      "stock_gateway_errors_observed": [
+        {"role": "undercover-referee", "http_status": 502, "recorded_error_messages": 2}
+      ],
+      "later_read_only_observation": {"seconds_after_last_observed_change": 380.6, "referee_phase": "SPEAK_RUNNING", "bcs_status": "running", "pending_ping_kind": null, "pending_role": null}
+    },
+    {
+      "session_suffix": "5e22b65e",
+      "model": "private/DeepSeek-V4-Flash-0731",
+      "bcs_status": "running",
+      "referee_phase": null,
+      "round": null,
+      "seconds_after_start": 190.8,
+      "stop_reason": "referee_not_initialized",
+      "idle_observation_seconds": 175,
+      "normal_human_inputs": 0,
+      "recovery_messages": 0,
+      "worker_seat": null,
+      "received_tasks": [],
+      "worker_counts": {"speeches": 0, "speech_violations": 0, "valid_votes": 0, "abstentions": 0, "invalid_votes": 0},
+      "worker_speeches": [],
+      "worker_ballots": [],
+      "phase_changes": [
+        {"seconds": 0.0, "round": null, "phase": null, "session": "running"}
+      ],
+      "workflows": [],
+      "failed_nodes": [],
+      "worker_events": [],
+      "stock_gateway_errors_observed": [
+        {"role": "undercover-referee", "http_status": 502, "recorded_error_messages": 4}
+      ]
+    },
+    {
+      "session_suffix": "ddf8b436",
+      "model": "private/DeepSeek-V4-Flash-0731",
+      "bcs_status": "running",
+      "referee_phase": null,
+      "round": null,
+      "seconds_after_start": 191.1,
+      "stop_reason": "referee_not_initialized",
+      "idle_observation_seconds": 175,
+      "normal_human_inputs": 0,
+      "recovery_messages": 0,
+      "worker_seat": null,
+      "received_tasks": [],
+      "worker_counts": {"speeches": 0, "speech_violations": 0, "valid_votes": 0, "abstentions": 0, "invalid_votes": 0},
+      "worker_speeches": [],
+      "worker_ballots": [],
+      "phase_changes": [
+        {"seconds": 0.0, "round": null, "phase": null, "session": "running"}
+      ],
+      "workflows": [],
+      "failed_nodes": [],
+      "worker_events": [],
+      "stock_gateway_errors_observed": [
+        {"role": "undercover-referee", "http_status": 502, "recorded_error_messages": 4}
+      ]
+    },
+    {
+      "session_suffix": "f04a6c48",
+      "model": "gpt-6-luna",
+      "bcs_status": "running",
+      "referee_phase": "PK_VOTE_RUNNING",
+      "round": 1,
+      "seconds_after_start": 740.3,
+      "stop_reason": "collaboration_run_failed",
+      "idle_observation_seconds": 330,
+      "normal_human_inputs": 4,
+      "recovery_messages": 0,
+      "worker_seat": 5,
+      "received_tasks": [
+        {"run_id": "smnode-sm-8f18abe4-1f85-4217-8e88-a38008ff158b-speak_5-0", "node": "speak_5", "terminal_event": "final", "elapsed_ms": 5463},
+        {"run_id": "smnode-sm-39a22201-3361-43cf-809c-43963236f645-vote_5-0", "node": "vote_5", "terminal_event": "final", "elapsed_ms": 13487},
+        {"run_id": "smnode-sm-94585256-f681-4b27-985b-ebfd47ab0806-speak_5-0", "node": "speak_5", "terminal_event": "final", "elapsed_ms": 10779},
+        {"run_id": "smnode-sm-79b35f1e-70ac-4b27-b34e-41fe846da774-vote_5-0", "node": "vote_5", "terminal_event": "final", "elapsed_ms": 14063}
+      ],
+      "worker_counts": {"speeches": 2, "speech_violations": 0, "valid_votes": 1, "abstentions": 0, "invalid_votes": 0},
+      "worker_speeches": [
+        {"round": 1, "stage": "regular", "text": "住民宿时，卫生间里常会留出一块独立的小空间。", "violation": null},
+        {"round": 1, "stage": "pk", "text": "出门住店时，早上赶时间会格外留意房间是否方便。", "violation": null}
+      ],
+      "worker_ballots": [
+        {"round": 1, "stage": "regular", "ballot": "我投6号", "target": 6}
+      ],
+      "phase_changes": [
+        {"seconds": 0.0, "round": null, "phase": null, "session": "running"},
+        {"seconds": 9.0, "round": 0, "phase": "AWAIT_START", "session": "running"},
+        {"seconds": 18.7, "round": 1, "phase": "SPEAK_RUNNING", "session": "running"},
+        {"seconds": 129.3, "round": 1, "phase": "AWAIT_VOTE_START", "session": "running"},
+        {"seconds": 178.2, "round": 1, "phase": "VOTE_RUNNING", "session": "running"},
+        {"seconds": 202.4, "round": 1, "phase": "AWAIT_PK_SPEAK_START", "session": "running"},
+        {"seconds": 251.9, "round": 1, "phase": "PK_SPEAK_RUNNING", "session": "running"},
+        {"seconds": 282.7, "round": 1, "phase": "AWAIT_PK_VOTE_START", "session": "running"},
+        {"seconds": 356.5, "round": 1, "phase": "PK_VOTE_RUNNING", "session": "running"}
+      ],
+      "workflows": [
+        {
+          "run": "sm-8f18abe4-1f85-4217-8e88-a38008ff158b",
+          "status": "completed",
+          "nodes": {"completed": 7}
+        },
+        {
+          "run": "sm-39a22201-3361-43cf-809c-43963236f645",
+          "status": "completed",
+          "nodes": {"completed": 8}
+        },
+        {
+          "run": "sm-94585256-f681-4b27-985b-ebfd47ab0806",
+          "status": "completed",
+          "nodes": {"completed": 3}
+        },
+        {
+          "run": "sm-79b35f1e-70ac-4b27-b34e-41fe846da774",
+          "status": "failed",
+          "nodes": {"pending": 1, "completed": 5, "failed": 1, "running": 1}
+        }
+      ],
+      "failed_nodes": [
+        {"node": "vote_3", "role": "玩家逻辑控林工", "status": "failed"}
+      ],
+      "worker_events": [],
+      "public_pk": [
+        {
+          "round": 1,
+          "candidates": [5, 6],
+          "speeches": [
+            {"seat": 5, "text": "出门住店时，早上赶时间会格外留意房间是否方便。"},
+            {"seat": 6, "text": "有经验的人比较容易认出来。"}
+          ],
+          "ballots": [],
+          "eliminated": null,
+          "tie": false
+        }
+      ],
+      "pk_worker_delivery": {"run": "sm-79b35f1e-70ac-4b27-b34e-41fe846da774", "node": "vote_5", "round": 1, "phase": "PK 投票", "status": "completed", "artifact": "我投6号"},
+      "later_read_only_observation": {"seconds_after_last_observed_change": 341.3, "referee_phase": "PK_VOTE_RUNNING", "bcs_status": "running", "pending_ping_kind": null, "pending_role": null}
+    },
+    {
+      "session_suffix": "ff03dbda",
+      "model": "gpt-6-luna",
+      "bcs_status": "completed",
+      "referee_phase": "FINISHED",
+      "round": 2,
+      "seconds_after_start": 368.3,
+      "stop_reason": null,
+      "idle_observation_seconds": 330,
+      "normal_human_inputs": 2,
+      "recovery_messages": 0,
+      "worker_seat": 1,
+      "received_tasks": [
+        {"run_id": "smnode-sm-1f7c3b52-2496-49ff-b3b6-2d30dbee125e-speak_1-0", "node": "speak_1", "terminal_event": "final", "elapsed_ms": 3602},
+        {"run_id": "smnode-sm-07a758f2-a425-41a0-b3b5-e3239bdddbe1-vote_start-0", "node": "vote_start", "terminal_event": "final", "elapsed_ms": 0},
+        {"run_id": "smnode-sm-07a758f2-a425-41a0-b3b5-e3239bdddbe1-vote_1-0", "node": "vote_1", "terminal_event": "final", "elapsed_ms": 12627},
+        {"run_id": "smnode-sm-c2589db5-8840-4355-9ab2-9b8cc792bf33-speak_1-0", "node": "speak_1", "terminal_event": "final", "elapsed_ms": 4660},
+        {"run_id": "smnode-sm-4058656f-0f9e-480d-8f48-1cad306dce64-vote_start-0", "node": "vote_start", "terminal_event": "final", "elapsed_ms": 0},
+        {"run_id": "smnode-sm-4058656f-0f9e-480d-8f48-1cad306dce64-vote_1-0", "node": "vote_1", "terminal_event": "final", "elapsed_ms": 8445}
+      ],
+      "worker_counts": {"speeches": 2, "speech_violations": 0, "valid_votes": 2, "abstentions": 0, "invalid_votes": 0},
+      "worker_speeches": [
+        {"round": 1, "stage": "regular", "text": "闲下来时，常能看到一些真实生活的片段。", "violation": null},
+        {"round": 2, "stage": "regular", "text": "出远门前，有时会先看看当地的生活和风景。", "violation": null}
+      ],
+      "worker_ballots": [
+        {"round": 1, "stage": "regular", "ballot": "我投4号", "target": 4},
+        {"round": 2, "stage": "regular", "ballot": "我投2号", "target": 2}
+      ],
+      "phase_changes": [
+        {"seconds": 0.0, "round": null, "phase": null, "session": "running"},
+        {"seconds": 9.9, "round": 0, "phase": "AWAIT_START", "session": "running"},
+        {"seconds": 12.9, "round": 1, "phase": "SPEAK_RUNNING", "session": "running"},
+        {"seconds": 90.0, "round": 1, "phase": "AWAIT_VOTE_START", "session": "running"},
+        {"seconds": 133.1, "round": 1, "phase": "VOTE_RUNNING", "session": "running"},
+        {"seconds": 177.1, "round": 1, "phase": "AWAIT_NEXT_ROUND", "session": "running"},
+        {"seconds": 211.0, "round": 2, "phase": "SPEAK_RUNNING", "session": "running"},
+        {"seconds": 282.0, "round": 2, "phase": "AWAIT_VOTE_START", "session": "running"},
+        {"seconds": 306.2, "round": 2, "phase": "VOTE_RUNNING", "session": "running"},
+        {"seconds": 344.0, "round": 2, "phase": "FINISHED", "session": "running"},
+        {"seconds": 368.2, "round": 2, "phase": "FINISHED", "session": "completed"}
+      ],
+      "workflows": [
+        {
+          "run": "sm-1f7c3b52-2496-49ff-b3b6-2d30dbee125e",
+          "status": "completed",
+          "nodes": {"completed": 7}
+        },
+        {
+          "run": "sm-07a758f2-a425-41a0-b3b5-e3239bdddbe1",
+          "status": "completed",
+          "nodes": {"completed": 8}
+        },
+        {
+          "run": "sm-c2589db5-8840-4355-9ab2-9b8cc792bf33",
+          "status": "completed",
+          "nodes": {"completed": 6}
+        },
+        {
+          "run": "sm-4058656f-0f9e-480d-8f48-1cad306dce64",
+          "status": "completed",
+          "nodes": {"completed": 7}
+        }
+      ],
+      "failed_nodes": [],
+      "worker_events": [],
+      "verified_result_attachment": {"kind": "undercover.game-result", "status": "finished", "winner": "civilian"},
+      "stock_gateway_errors_observed": [
+        {"role": "undercover-referee", "http_status": 429, "recorded_error_messages": 1}
+      ]
+    },
+    {
+      "session_suffix": "e7751f36",
+      "model": "gpt-6-luna",
+      "bcs_status": "running",
+      "referee_phase": "AWAIT_VOTE_START",
+      "round": 1,
+      "seconds_after_start": 537.3,
+      "stop_reason": "collaboration_run_failed",
+      "idle_observation_seconds": 330,
+      "normal_human_inputs": 1,
+      "recovery_messages": 0,
+      "worker_seat": 3,
+      "received_tasks": [
+        {"run_id": "smnode-sm-357ed3c2-8c77-475f-93a4-738a4ed102b7-speak_3-0", "node": "speak_3", "terminal_event": "final", "elapsed_ms": 5928}
+      ],
+      "worker_counts": {"speeches": 1, "speech_violations": 0, "valid_votes": 0, "abstentions": 0, "invalid_votes": 0},
+      "worker_speeches": [
+        {"round": 1, "stage": "regular", "text": "用久了，边角常会磨得发白。", "violation": null}
+      ],
+      "worker_ballots": [],
+      "phase_changes": [
+        {"seconds": 0.0, "round": null, "phase": null, "session": "running"},
+        {"seconds": 6.0, "round": 0, "phase": "AWAIT_START", "session": "running"},
+        {"seconds": 45.9, "round": 1, "phase": "SPEAK_RUNNING", "session": "running"},
+        {"seconds": 175.9, "round": 1, "phase": "AWAIT_VOTE_START", "session": "running"}
+      ],
+      "workflows": [
+        {
+          "run": "sm-357ed3c2-8c77-475f-93a4-738a4ed102b7",
+          "status": "failed",
+          "nodes": {"failed": 1, "completed": 6}
+        }
+      ],
+      "failed_nodes": [
+        {"node": "collect", "role": "谁是卧底主持人", "status": "failed"}
+      ],
+      "worker_events": [],
+      "stock_gateway_errors_observed": [
+        {"role": "undercover-referee", "http_status": 429, "recorded_error_messages": 1}
+      ],
+      "later_read_only_observation": {"seconds_after_last_observed_change": 407.6, "referee_phase": "AWAIT_VOTE_START", "bcs_status": "running", "pending_ping_kind": null, "pending_role": null}
+    },
+    {
+      "session_suffix": "181ca84c",
+      "model": "gpt-6-luna",
+      "bcs_status": "running",
+      "referee_phase": "SPEAK_RUNNING",
+      "round": 1,
+      "seconds_after_start": 455.7,
+      "stop_reason": "coordination_stalled_after_dispatch",
+      "idle_observation_seconds": 330,
+      "normal_human_inputs": 1,
+      "recovery_messages": 0,
+      "worker_seat": 2,
+      "received_tasks": [
+        {"run_id": "smnode-sm-ed1200b2-318a-4a9b-b6c5-09af283d315a-speak_2-0", "node": "speak_2", "terminal_event": "final", "elapsed_ms": 3807}
+      ],
+      "worker_counts": {"speeches": 0, "speech_violations": 0, "valid_votes": 0, "abstentions": 0, "invalid_votes": 0},
+      "worker_speeches": [],
+      "worker_ballots": [],
+      "phase_changes": [
+        {"seconds": 0.0, "round": null, "phase": null, "session": "running"},
+        {"seconds": 12.0, "round": 0, "phase": "AWAIT_START", "session": "running"},
+        {"seconds": 18.1, "round": 1, "phase": "SPEAK_RUNNING", "session": "running"}
+      ],
+      "workflows": [
+        {
+          "run": "sm-ed1200b2-318a-4a9b-b6c5-09af283d315a",
+          "status": "completed",
+          "nodes": {"completed": 7}
+        }
+      ],
+      "failed_nodes": [],
+      "worker_events": [],
+      "stock_command_error_observed": {
+        "role": "undercover-referee",
+        "node": "collect",
+        "workflow_status": "completed",
+        "command": "speeches-set",
+        "function": "cmd_speeches_set",
+        "exception": "TypeError",
+        "detail": "int() received a dict",
+        "referee_phase": "SPEAK_RUNNING"
+      }
+    },
+    {
+      "session_suffix": "08c918fc",
+      "model": "private/DeepSeek-V4-Flash-0731",
+      "bcs_status": "running",
+      "referee_phase": "AWAIT_START",
+      "round": 0,
+      "seconds_after_start": 359.3,
+      "stop_reason": "referee_has_no_dispatched_run",
+      "idle_observation_seconds": 330,
+      "normal_human_inputs": 0,
+      "recovery_messages": 0,
+      "worker_seat": 6,
+      "received_tasks": [],
+      "worker_counts": {"speeches": 0, "speech_violations": 0, "valid_votes": 0, "abstentions": 0, "invalid_votes": 0},
+      "worker_speeches": [],
+      "worker_ballots": [],
+      "phase_changes": [
+        {"seconds": 0.0, "round": null, "phase": null, "session": "running"},
+        {"seconds": 21.7, "round": 0, "phase": "AWAIT_START", "session": "running"}
+      ],
+      "workflows": [],
+      "failed_nodes": [],
+      "worker_events": [],
+      "openclaw_models_by_role": {
+        "undercover-referee": ["gpt-6-luna", "openai-responses"],
+        "undercover-player-laochen": ["gpt-6-luna", "openai-responses"],
+        "undercover-player-xijing": ["private/DeepSeek-V4-Flash-0731", "openai-completions"],
+        "undercover-player-luoji": ["private/DeepSeek-V4-Flash-0731", "openai-completions"],
+        "undercover-player-hehe": ["private/DeepSeek-V4-Flash-0731", "openai-completions"]
+      },
+      "later_read_only_observation": {"seconds_after_last_observed_change": 341.6, "referee_phase": "AWAIT_START", "bcs_status": "running", "pending_ping_kind": null, "pending_role": null}
+    },
+    {
+      "session_suffix": "c98b694c",
+      "model": "private/DeepSeek-V4-Flash-0731",
+      "bcs_status": "running",
+      "referee_phase": "SPEAK_RUNNING",
+      "round": 1,
+      "seconds_after_start": 430.5,
+      "stop_reason": "collaboration_run_failed",
+      "idle_observation_seconds": 330,
+      "normal_human_inputs": 1,
+      "recovery_messages": 0,
+      "worker_seat": 1,
+      "received_tasks": [
+        {"run_id": "smnode-sm-d2d60b9f-d5bf-4da2-8fec-7a745a56c07a-speak_1-0", "node": "speak_1", "terminal_event": "final", "elapsed_ms": 2490}
+      ],
+      "worker_counts": {"speeches": 0, "speech_violations": 0, "valid_votes": 0, "abstentions": 0, "invalid_votes": 0},
+      "worker_speeches": [],
+      "worker_ballots": [],
+      "phase_changes": [
+        {"seconds": 0.0, "round": null, "phase": null, "session": "running"},
+        {"seconds": 12.0, "round": 0, "phase": "AWAIT_START", "session": "running"},
+        {"seconds": 19.0, "round": 1, "phase": "SPEAK_RUNNING", "session": "running"}
+      ],
+      "workflows": [
+        {
+          "run": "sm-d2d60b9f-d5bf-4da2-8fec-7a745a56c07a",
+          "status": "failed",
+          "nodes": {"failed": 1, "completed": 6}
+        }
+      ],
+      "failed_nodes": [
+        {"node": "collect", "role": "谁是卧底主持人", "status": "failed"}
+      ],
+      "worker_events": [],
+      "openclaw_models_by_role": {
+        "undercover-referee": ["gpt-6-luna", "openai-responses"],
+        "undercover-player-laochen": ["gpt-6-luna", "openai-responses"],
+        "undercover-player-xijing": ["private/DeepSeek-V4-Flash-0731", "openai-completions"],
+        "undercover-player-luoji": ["private/DeepSeek-V4-Flash-0731", "openai-completions"],
+        "undercover-player-hehe": ["private/DeepSeek-V4-Flash-0731", "openai-completions"]
+      },
+      "stock_gateway_errors_observed": [
+        {"role": "undercover-referee", "http_status": 429, "recorded_error_messages": 1}
+      ]
+    },
+    {
+      "session_suffix": "743589f5",
+      "model": "gpt-6-luna",
+      "bcs_status": "running",
+      "referee_phase": "VOTE_RUNNING",
+      "round": 1,
+      "seconds_after_start": 1266.9,
+      "stop_reason": "collaboration_run_failed",
+      "idle_observation_seconds": 330,
+      "normal_human_inputs": 2,
+      "recovery_messages": 2,
+      "worker_seat": 1,
+      "received_tasks": [
+        {"run_id": "smnode-sm-7cff219f-be10-4ffa-8a36-47484f8be5b8-speak_1-0", "node": "speak_1", "terminal_event": "final", "elapsed_ms": 4222},
+        {"run_id": "smnode-sm-fbb522fe-40c7-4f71-95f4-b9aa2df33236-vote_start-0", "node": "vote_start", "terminal_event": "final", "elapsed_ms": 0},
+        {"run_id": "smnode-sm-fbb522fe-40c7-4f71-95f4-b9aa2df33236-vote_1-0", "node": "vote_1", "terminal_event": "final", "elapsed_ms": 9670}
+      ],
+      "worker_counts": {"speeches": 1, "speech_violations": 0, "valid_votes": 0, "abstentions": 0, "invalid_votes": 0},
+      "worker_speeches": [
+        {"round": 1, "stage": "regular", "text": "出远门前常会提前留出不少时间", "violation": null}
+      ],
+      "worker_ballots": [],
+      "phase_changes": [
+        {"seconds": 0.0, "round": null, "phase": null, "session": "running"},
+        {"seconds": 15.0, "round": 0, "phase": "AWAIT_START", "session": "running"},
+        {"seconds": 18.1, "round": 1, "phase": "SPEAK_RUNNING", "session": "running"},
+        {"seconds": 131.7, "round": 1, "phase": "AWAIT_VOTE_START", "session": "running"},
+        {"seconds": 159.5, "round": 1, "phase": "VOTE_RUNNING", "session": "running"}
+      ],
+      "workflows": [
+        {
+          "run": "sm-7cff219f-be10-4ffa-8a36-47484f8be5b8",
+          "status": "completed",
+          "nodes": {"completed": 7}
+        },
+        {
+          "run": "sm-fbb522fe-40c7-4f71-95f4-b9aa2df33236",
+          "status": "failed",
+          "nodes": {"failed": 1, "completed": 7}
+        }
+      ],
+      "failed_nodes": [
+        {"node": "tally", "role": "谁是卧底主持人", "status": "failed"}
+      ],
+      "worker_events": [],
+      "official_recovery_actions": [
+        {"seconds_after_start": 618.2, "seconds_without_progress": 302.3, "phase": "VOTE_RUNNING", "message": "卡住了", "delivered_count": 1},
+        {"seconds_after_start": 923.8, "seconds_without_progress": 303.0, "phase": "VOTE_RUNNING", "message": "卡住了", "delivered_count": 1}
+      ],
+      "group_rule_request_and_referee_config": {
+        "requested_max_rounds": 1,
+        "accepted": {"players": 6, "undercover": 1, "max_rounds": 6, "difficulty": "medium"}
+      },
+      "later_read_only_observation": {"seconds_after_last_observed_change": 344.2, "referee_phase": "VOTE_RUNNING", "bcs_status": "running", "pending_ping_kind": null, "pending_role": null}
+    },
+    {
+      "session_suffix": "bcf95ba8",
+      "model": "gpt-6-luna",
+      "bcs_status": "running",
+      "referee_phase": null,
+      "round": null,
+      "seconds_after_start": 947.8,
+      "stop_reason": "referee_not_initialized",
+      "idle_observation_seconds": 330,
+      "normal_human_inputs": 0,
+      "recovery_messages": 2,
+      "worker_seat": null,
+      "received_tasks": [],
+      "worker_counts": {"speeches": 0, "speech_violations": 0, "valid_votes": 0, "abstentions": 0, "invalid_votes": 0},
+      "worker_speeches": [],
+      "worker_ballots": [],
+      "phase_changes": [
+        {"seconds": 0.0, "round": null, "phase": null, "session": "running"}
+      ],
+      "workflows": [],
+      "failed_nodes": [],
+      "worker_events": [],
+      "official_recovery_actions": [
+        {"seconds_after_start": 305.9, "seconds_without_progress": 302.9, "phase": null, "message": "卡住了", "delivered_count": 1},
+        {"seconds_after_start": 609.1, "seconds_without_progress": 300.1, "phase": null, "message": "卡住了", "delivered_count": 1}
+      ],
+      "group_rule_request_and_referee_config": {
+        "requested_max_rounds": 1,
+        "accepted": {}
+      }
+    }
+  ],
+  "rooms_without_full_log": [
+    {"worker_model": "private/DeepSeek-V4-Flash-0731", "session_suffix": "b3c49dfa", "sent_start": false, "opening_observed": false, "opening_wait_seconds": 180, "number": 2}
+  ],
+  "totals_finished_only": {
+    "starts": 13,
+    "completed": 2,
+    "normal_human_inputs": 4,
+    "recovery_messages": 0,
+    "speeches": 4,
+    "speech_violations": 0,
+    "valid_votes": 4,
+    "abstentions": 0,
+    "invalid_votes": 0,
+    "node_states": {"completed": 56}
+  },
+  "worker_totals_all_observed": {"speeches": 9, "speech_violations": 0, "valid_votes": 6, "abstentions": 0, "invalid_votes": 0},
+  "worker_terminal_events_all_observed": {"final": 22},
+  "before_change": {
+    "pr_snapshot": "1ec56ba85634f0004b46166a2c05363bbabcc8a4",
+    "earlier_finished_deepseek_session": "1e323633",
+    "default_runs": [
+      {"session_suffix": "10894dfe", "status": "running", "phase": "SPEAK_RUNNING", "reason": "collaboration_run_failed", "normal_human_inputs": 0, "recovery_messages": 0},
+      {"session_suffix": "b3cdefca", "status": "running", "phase": "SPEAK_RUNNING", "reason": "collaboration_run_failed", "normal_human_inputs": 1, "recovery_messages": 0},
+      {
+        "session_suffix": "5e7b248c",
+        "status": "running",
+        "phase": "AWAIT_NEXT_ROUND",
+        "reason": "referee_waiting_to_dispatch_next_stage",
+        "normal_human_inputs": 4,
+        "recovery_messages": 0
+      }
+    ],
+    "diagnosis": "10894dfe 的小满发言节点收到 SDK ModelBehaviorError，b3cdefca 的失败节点是原版主持人的 collect。首局错误日志只有异常类型，未保留供应商终止原因。同一发言输入用默认 512 上限重放五次都成功。",
+    "controlled_speech_replay": {
+      "player_commit": "391a16b02b783bef9b1b45b68b3e84cfb5e2f613",
+      "scene": "10894dfe",
+      "direct_parents": 2,
+      "forced_first_budget": 96,
+      "calls": [
+        {"budget": 96, "http": 200, "status": "incomplete", "incomplete_reason": "max_output_tokens", "tokens": 96, "reasoning": 96},
+        {"budget": 1536, "http": 200, "status": "completed", "incomplete_reason": null, "tokens": 636, "reasoning": 612}
+      ],
+      "events": ["speech_budget_retry"],
+      "public_characters": 17
+    },
+    "control_method": "使用 10894dfe 的同一玩家可见输入，将首稿 token 上限从 512 人为降到 96。真实接口返回 max_output_tokens，玩家自动重试，另一次请求生成合规发言。"
+  },
+  "additional_prior_game": {
+    "scope": "前一提交的真实整局，单独列出，不计入本版开局次数或交付统计。",
+    "player_commit": "7842f6e5e6481ccb38f21a6a68461c6ae06f696f",
+    "player_sha256": "bd931be59d794207015be83f6bacb092aa38681db34bcdc647b241cc73fedffb",
+    "model": "private/DeepSeek-V4-Flash-0731",
+    "source": "evidence/playability.json",
+    "session_suffix": "1e323633",
+    "referee_phase": "FINISHED",
+    "bcs_status": "completed",
+    "recovery_messages": 0,
+    "normal_human_inputs": 4,
+    "worker_speeches": [
+      {"round": 1, "stage": "regular", "text": "重要东西开场前，总要把票根收好。", "violation": null},
+      {"round": 2, "stage": "regular", "text": "挑个日子赴约，总会带点小念想。", "violation": null}
+    ],
+    "worker_ballots": [
+      {"round": 1, "stage": "regular", "ballot": "我投6号", "target": 6},
+      {"round": 2, "stage": "regular", "ballot": "我投5号", "target": 5}
+    ],
+    "worker_counts": {"speeches": 2, "speech_violations": 0, "valid_votes": 2, "abstentions": 0, "invalid_votes": 0},
+    "workflows": [
+      {
+        "run": "sm-d7fba6eb-da05-4c98-a926-372a96b073dc",
+        "status": "completed",
+        "nodes": {"completed": 7}
+      },
+      {
+        "run": "sm-7de86fe9-5aa4-4da9-9c71-8f6e1a076beb",
+        "status": "completed",
+        "nodes": {"completed": 8}
+      },
+      {
+        "run": "sm-15ea05bd-0b19-4f27-8383-2467a1327e77",
+        "status": "completed",
+        "nodes": {"completed": 6}
+      },
+      {
+        "run": "sm-29bfa419-9b91-4468-b05a-d15412f61d32",
+        "status": "completed",
+        "nodes": {"completed": 7}
+      }
+    ],
+    "code_comparison": "两提交间 main.py、bcn.py、ballot.py、prepare_profile.py 和两份依赖文件逐字相同。player.py 的扩容重试要求长预算 agent 与默认 agent 不同，Chat Completions 两者引用同一对象。消去这条对该接口不可达的分支及属性改名后，两版 player.py 语法树一致。"
+  }
+}

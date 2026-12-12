@@ -1,0 +1,773 @@
+{
+  "verified_on": "2026-12-03",
+  "player_commit": "0ee1e97f875a72d957a0eacbafe493410c41b34c",
+  "environment": "Disposable copies of the existing registered table, stock Singlebox profiles, unchanged referee and BCS, five OpenClaw roles and the Python SDK player. The stock source-mode BCN plugin was the same verified build as in default-game.json. HumanInput seats were simulated through BCS. Each session got one start command. The driver submitted ordinary seat actions only.",
+  "models": {
+    "flash-release": {
+      "worker_model": "private/DeepSeek-V4-Flash-0731",
+      "model_api": "chat-completions",
+      "openclaw_roles": 5
+    },
+    "default-release": {
+      "worker_model": "gpt-6-luna",
+      "model_api": "responses",
+      "openclaw_roles": 5
+    },
+    "flash-extra1": {
+      "worker_model": "private/DeepSeek-V4-Flash-0731",
+      "model_api": "chat-completions",
+      "openclaw_roles": 5
+    }
+  },
+  "sessions": [
+    {
+      "number": 1,
+      "session_suffix": "d9f8e220",
+      "status": "completed",
+      "phase": "FINISHED",
+      "reason": null,
+      "seconds": 358.1,
+      "recovery": 0,
+      "human_actions": 4,
+      "seat": 1,
+      "actions": {
+        "speeches": 2,
+        "speech_violations": 0,
+        "valid_votes": 2,
+        "abstentions": 0,
+        "invalid_votes": 0
+      },
+      "ballots": [
+        {
+          "round": 1,
+          "stage": "regular",
+          "ballot": "我投2号",
+          "target": 2
+        },
+        {
+          "round": 2,
+          "stage": "regular",
+          "ballot": "我投5号",
+          "target": 5
+        }
+      ],
+      "graphs": [
+        {
+          "run": "sm-f6f02b52-cdca-425b-8445-da9b06e8dabf",
+          "status": "completed",
+          "nodes": {
+            "completed": 7
+          },
+          "node_ids": [
+            "collect",
+            "speak_1",
+            "speak_2",
+            "speak_3",
+            "speak_4",
+            "speak_5",
+            "speak_6"
+          ]
+        },
+        {
+          "run": "sm-b857b540-2854-4ccf-9ce6-1903c8d26a8f",
+          "status": "completed",
+          "nodes": {
+            "completed": 8
+          },
+          "node_ids": [
+            "tally",
+            "vote_1",
+            "vote_2",
+            "vote_3",
+            "vote_4",
+            "vote_5",
+            "vote_6",
+            "vote_start"
+          ]
+        },
+        {
+          "run": "sm-e2e550cc-b056-4ade-be11-e221af6c447b",
+          "status": "completed",
+          "nodes": {
+            "completed": 6
+          },
+          "node_ids": [
+            "collect",
+            "speak_1",
+            "speak_2",
+            "speak_3",
+            "speak_5",
+            "speak_6"
+          ]
+        },
+        {
+          "run": "sm-71e93685-0c85-4838-a2f2-8c44e33ddd06",
+          "status": "completed",
+          "nodes": {
+            "completed": 7
+          },
+          "node_ids": [
+            "tally",
+            "vote_1",
+            "vote_2",
+            "vote_3",
+            "vote_5",
+            "vote_6",
+            "vote_start"
+          ]
+        }
+      ],
+      "vote_evidence": [
+        {
+          "node": "vote_1",
+          "seat": 2,
+          "basis": "card",
+          "refs": [
+            "E2"
+          ],
+          "run": "sm-b857b540-2854-4ccf-9ce6-1903c8d26a8f",
+          "sent_final": true,
+          "artifact": "我投2号",
+          "sources": [
+            {
+              "ref": "E2",
+              "seat": 2,
+              "turn": "1.regular",
+              "text": "换一个场景感受会不一样。"
+            }
+          ]
+        },
+        {
+          "node": "vote_1",
+          "seat": 5,
+          "basis": "contradiction",
+          "refs": [
+            "E5",
+            "E10"
+          ],
+          "run": "sm-71e93685-0c85-4838-a2f2-8c44e33ddd06",
+          "sent_final": true,
+          "artifact": "我投5号",
+          "sources": [
+            {
+              "ref": "E5",
+              "seat": 5,
+              "turn": "1.regular",
+              "text": "盖得严实，用完得等它凉了才敢开盖。"
+            },
+            {
+              "ref": "E10",
+              "seat": 5,
+              "turn": "2.regular",
+              "text": "上紧盖拧得哐哐响，等它自己慢慢冒气。"
+            }
+          ]
+        }
+      ],
+      "fully_closed": true,
+      "all_graphs_completed": true,
+      "configuration": "flash-release",
+      "round_at_last_observation": 2
+    },
+    {
+      "number": 2,
+      "session_suffix": "78665fd1",
+      "status": "running",
+      "phase": "AWAIT_NEXT_ROUND",
+      "reason": "referee_waiting_to_dispatch_next_stage",
+      "seconds": 423.0,
+      "recovery": 0,
+      "human_actions": 4,
+      "seat": 1,
+      "actions": {
+        "speeches": 1,
+        "speech_violations": 0,
+        "valid_votes": 2,
+        "abstentions": 0,
+        "invalid_votes": 0
+      },
+      "ballots": [
+        {
+          "round": 1,
+          "stage": "regular",
+          "ballot": "我投3号",
+          "target": 3
+        },
+        {
+          "round": 1,
+          "stage": "pk",
+          "ballot": "我投3号",
+          "target": 3
+        }
+      ],
+      "graphs": [
+        {
+          "run": "sm-9ef36a48-f161-47de-87b1-cf78156e91ca",
+          "status": "completed",
+          "nodes": {
+            "completed": 7
+          }
+        },
+        {
+          "run": "sm-ed7473c2-ead5-465e-ab5d-558cd4ede104",
+          "status": "completed",
+          "nodes": {
+            "completed": 8
+          }
+        },
+        {
+          "run": "sm-d6fb64ba-d687-45c2-ac31-26ed7dbe8614",
+          "status": "completed",
+          "nodes": {
+            "completed": 3
+          }
+        },
+        {
+          "run": "sm-db75b353-c989-4a77-a3ed-2b1d917405cb",
+          "status": "completed",
+          "nodes": {
+            "completed": 8
+          }
+        }
+      ],
+      "vote_evidence": [
+        {
+          "node": "vote_1",
+          "seat": 3,
+          "basis": "card",
+          "refs": [
+            "E3"
+          ],
+          "run": "sm-ed7473c2-ead5-465e-ab5d-558cd4ede104",
+          "sent_final": true,
+          "artifact": "我投3号",
+          "sources": [
+            {
+              "ref": "E3",
+              "seat": 3,
+              "turn": "1.regular",
+              "text": "有人专门留意这种东西。"
+            }
+          ]
+        },
+        {
+          "node": "vote_1",
+          "seat": 3,
+          "basis": "comparison",
+          "refs": [
+            "E7",
+            "E8"
+          ],
+          "run": "sm-db75b353-c989-4a77-a3ed-2b1d917405cb",
+          "sent_final": true,
+          "artifact": "我投3号",
+          "sources": [
+            {
+              "ref": "E7",
+              "seat": 3,
+              "turn": "1.pk",
+              "text": "生活里不总需要用到它。"
+            },
+            {
+              "ref": "E8",
+              "seat": 6,
+              "turn": "1.pk",
+              "text": "用完常随手一放，下次就不记得放哪儿了。"
+            }
+          ]
+        }
+      ],
+      "fully_closed": false,
+      "all_graphs_completed": true,
+      "configuration": "flash-release",
+      "round_at_last_observation": 1
+    },
+    {
+      "number": 3,
+      "session_suffix": "4de08d11",
+      "status": "running",
+      "phase": "SPEAK_RUNNING",
+      "reason": "collaboration_run_failed",
+      "seconds": 447.6,
+      "recovery": 0,
+      "human_actions": 1,
+      "seat": 2,
+      "actions": {
+        "speeches": 0,
+        "speech_violations": 0,
+        "valid_votes": 0,
+        "abstentions": 0,
+        "invalid_votes": 0
+      },
+      "ballots": [],
+      "graphs": [
+        {
+          "run": "sm-eb8a187c-894f-4fb0-943c-a83919f261ad",
+          "status": "failed",
+          "nodes": {
+            "failed": 1,
+            "completed": 6
+          }
+        }
+      ],
+      "vote_evidence": [],
+      "fully_closed": false,
+      "all_graphs_completed": false,
+      "configuration": "flash-release",
+      "round_at_last_observation": 1,
+      "failed_node_detail": {
+        "node": "collect",
+        "error": "bot completed without visible output"
+      }
+    },
+    {
+      "number": 4,
+      "session_suffix": "32509a1d",
+      "status": "running",
+      "phase": "AWAIT_VOTE_START",
+      "reason": "referee_waiting_to_dispatch_next_stage",
+      "seconds": 449.9,
+      "recovery": 0,
+      "human_actions": 1,
+      "seat": 2,
+      "actions": {
+        "speeches": 1,
+        "speech_violations": 0,
+        "valid_votes": 0,
+        "abstentions": 0,
+        "invalid_votes": 0
+      },
+      "ballots": [],
+      "graphs": [
+        {
+          "run": "sm-657bf50a-79b7-4cea-9f46-169c855eb719",
+          "status": "completed",
+          "nodes": {
+            "completed": 7
+          }
+        }
+      ],
+      "vote_evidence": [],
+      "fully_closed": false,
+      "all_graphs_completed": true,
+      "configuration": "flash-release",
+      "round_at_last_observation": 1
+    },
+    {
+      "number": 1,
+      "session_suffix": "dc8ab434",
+      "status": "running",
+      "phase": "AWAIT_START",
+      "reason": "referee_has_no_dispatched_run",
+      "seconds": 199.3,
+      "recovery": 0,
+      "human_actions": 0,
+      "seat": 6,
+      "actions": {
+        "speeches": 0,
+        "speech_violations": 0,
+        "valid_votes": 0,
+        "abstentions": 0,
+        "invalid_votes": 0
+      },
+      "ballots": [],
+      "graphs": [],
+      "vote_evidence": [],
+      "fully_closed": false,
+      "all_graphs_completed": false,
+      "configuration": "default-release",
+      "round_at_last_observation": 0
+    },
+    {
+      "number": 2,
+      "session_suffix": "222fddd0",
+      "status": "completed",
+      "phase": "FINISHED",
+      "reason": null,
+      "seconds": 498.6,
+      "recovery": 0,
+      "human_actions": 4,
+      "seat": 5,
+      "actions": {
+        "speeches": 1,
+        "speech_violations": 0,
+        "valid_votes": 2,
+        "abstentions": 0,
+        "invalid_votes": 0
+      },
+      "ballots": [
+        {
+          "round": 1,
+          "stage": "regular",
+          "ballot": "我投1号",
+          "target": 1
+        },
+        {
+          "round": 1,
+          "stage": "pk",
+          "ballot": "我投1号",
+          "target": 1
+        }
+      ],
+      "graphs": [
+        {
+          "run": "sm-39de4833-32ea-4e68-8a62-db811f363db4",
+          "status": "completed",
+          "nodes": {
+            "completed": 7
+          },
+          "node_ids": [
+            "collect",
+            "speak_1",
+            "speak_2",
+            "speak_3",
+            "speak_4",
+            "speak_5",
+            "speak_6"
+          ]
+        },
+        {
+          "run": "sm-22064d32-9c97-4924-ae60-6fcc2e54dc1f",
+          "status": "completed",
+          "nodes": {
+            "completed": 8
+          },
+          "node_ids": [
+            "tally",
+            "vote_1",
+            "vote_2",
+            "vote_3",
+            "vote_4",
+            "vote_5",
+            "vote_6",
+            "vote_start"
+          ]
+        },
+        {
+          "run": "sm-84426ad9-1f6c-4a85-9f6a-106b885895d4",
+          "status": "completed",
+          "nodes": {
+            "completed": 3
+          },
+          "node_ids": [
+            "collect",
+            "speak_1",
+            "speak_6"
+          ]
+        },
+        {
+          "run": "sm-67d274d5-2491-4ee6-982c-d9730f90f405",
+          "status": "completed",
+          "nodes": {
+            "completed": 8
+          },
+          "node_ids": [
+            "tally",
+            "vote_1",
+            "vote_2",
+            "vote_3",
+            "vote_4",
+            "vote_5",
+            "vote_6",
+            "vote_start"
+          ]
+        }
+      ],
+      "vote_evidence": [
+        {
+          "node": "vote_5",
+          "seat": 1,
+          "basis": "comparison",
+          "refs": [
+            "E1",
+            "E2"
+          ],
+          "run": "sm-22064d32-9c97-4924-ae60-6fcc2e54dc1f",
+          "sent_final": true,
+          "artifact": "我投1号",
+          "sources": [
+            {
+              "ref": "E1",
+              "seat": 1,
+              "turn": "1.regular",
+              "text": "有时看过之后，会觉得离真实近了一点。"
+            },
+            {
+              "ref": "E2",
+              "seat": 2,
+              "turn": "1.regular",
+              "text": "过些日子再想起时，常只剩几段印象。"
+            }
+          ]
+        },
+        {
+          "node": "vote_5",
+          "seat": 1,
+          "basis": "card",
+          "refs": [
+            "E1"
+          ],
+          "run": "sm-67d274d5-2491-4ee6-982c-d9730f90f405",
+          "sent_final": true,
+          "artifact": "我投1号",
+          "sources": [
+            {
+              "ref": "E1",
+              "seat": 1,
+              "turn": "1.regular",
+              "text": "有时看过之后，会觉得离真实近了一点。"
+            }
+          ]
+        }
+      ],
+      "fully_closed": true,
+      "all_graphs_completed": true,
+      "configuration": "default-release",
+      "round_at_last_observation": 1
+    },
+    {
+      "number": 1,
+      "session_suffix": "bcea0ca9",
+      "status": "completed",
+      "phase": "FINISHED",
+      "reason": null,
+      "seconds": 346.1,
+      "recovery": 0,
+      "human_actions": 2,
+      "seat": 6,
+      "actions": {
+        "speeches": 1,
+        "speech_violations": 0,
+        "valid_votes": 1,
+        "abstentions": 0,
+        "invalid_votes": 0
+      },
+      "ballots": [
+        {
+          "round": 1,
+          "stage": "regular",
+          "ballot": "我投3号",
+          "target": 3
+        }
+      ],
+      "graphs": [
+        {
+          "run": "sm-3770e786-77cb-401a-963d-08f49e53bad1",
+          "status": "completed",
+          "nodes": {
+            "completed": 7
+          },
+          "node_ids": [
+            "collect",
+            "speak_1",
+            "speak_2",
+            "speak_3",
+            "speak_4",
+            "speak_5",
+            "speak_6"
+          ]
+        },
+        {
+          "run": "sm-52fd4bbc-b92a-4c92-ad54-c2dff7aae877",
+          "status": "completed",
+          "nodes": {
+            "completed": 8
+          },
+          "node_ids": [
+            "tally",
+            "vote_1",
+            "vote_2",
+            "vote_3",
+            "vote_4",
+            "vote_5",
+            "vote_6",
+            "vote_start"
+          ]
+        }
+      ],
+      "vote_evidence": [
+        {
+          "node": "vote_6",
+          "seat": 3,
+          "basis": "card",
+          "refs": [
+            "E3"
+          ],
+          "run": "sm-52fd4bbc-b92a-4c92-ad54-c2dff7aae877",
+          "sent_final": true,
+          "artifact": "我投3号",
+          "sources": [
+            {
+              "ref": "E3",
+              "seat": 3,
+              "turn": "1.regular",
+              "text": "换一个场景感受会不一样。"
+            }
+          ]
+        }
+      ],
+      "fully_closed": true,
+      "all_graphs_completed": true,
+      "configuration": "flash-extra1",
+      "round_at_last_observation": 1
+    }
+  ],
+  "code_sha256": {
+    "player.py": "b2f2805a07d5d2a2f266c7109d294a4591f0e2846b329e13c368813cbfbf1e66",
+    "ballot.py": "9a74256c023cd55fddaa530db8575a2f265352fec67c1c7310d7a0076f296e51",
+    "bcn.py": "4ab0f4b2ac649fe6955ada997d623e639274073da9fa96db8c0e6715153f9d92",
+    "main.py": "b90a3bc486b3609dd628188f29237f6dc5e410f331bbc2618badb3b96c8cb850"
+  },
+  "simulated_onboarding": {
+    "seconds": 76.1,
+    "session_suffix": "87d7e6b7",
+    "run_id": "sm-63ed9fd0-de19-4a44-8282-69d386dfdcb8",
+    "status": "completed",
+    "nodes": {
+      "speak_4": "completed",
+      "vote_4": "completed"
+    },
+    "speech_length": 18,
+    "speech_violations": 0,
+    "vote": "我投2号",
+    "vote_counted": true,
+    "explicit_abstention": false,
+    "preconditions": "Six online stock bots, previously registered identities, local wheel cache and a fresh virtual environment. Timing starts before stopping the six stock processes. The two BCS nodes use synthetic game input and a real model."
+  },
+  "exploratory_earlier_worker": {
+    "session_suffix": "eb7d8c48",
+    "status": "completed",
+    "phase": "FINISHED",
+    "recovery": 0,
+    "seconds": 769.6,
+    "actions": {
+      "speeches": 4,
+      "speech_violations": 0,
+      "valid_votes": 4,
+      "abstentions": 0,
+      "invalid_votes": 0
+    },
+    "note": "Before the final evidence selection change. Excluded from the current-version totals."
+  },
+  "previous_revision_default_attempts": [
+    {
+      "number": 1,
+      "session_suffix": "8b422d03",
+      "status": "running",
+      "phase": "VOTE_RUNNING",
+      "reason": "collaboration_run_failed",
+      "seconds": 611.2,
+      "recovery": 0,
+      "human_actions": 2,
+      "seat": 6,
+      "actions": {
+        "speeches": 1,
+        "speech_violations": 0,
+        "valid_votes": 0,
+        "abstentions": 0,
+        "invalid_votes": 0
+      },
+      "ballots": [],
+      "graphs": [
+        {
+          "run": "sm-da6eed9c-90ba-4ff0-9af0-d3a782a493cf",
+          "status": "completed",
+          "nodes": {
+            "completed": 7
+          }
+        },
+        {
+          "run": "sm-70cc08e3-8fff-4600-a631-00816806f90c",
+          "status": "failed",
+          "nodes": {
+            "failed": 1,
+            "completed": 7
+          }
+        }
+      ],
+      "vote_evidence": [
+        {
+          "node": "vote_6",
+          "seat": 1,
+          "basis": "comparison",
+          "refs": [
+            "E1",
+            "E6"
+          ],
+          "run": "sm-70cc08e3-8fff-4600-a631-00816806f90c",
+          "sent_final": true,
+          "artifact": "我投1号",
+          "sources": [
+            {
+              "ref": "E1",
+              "seat": 1,
+              "turn": "1.regular",
+              "text": "一般会放在离插座不远的地方"
+            },
+            {
+              "ref": "E6",
+              "seat": 6,
+              "turn": "1.regular",
+              "text": "早上出门前往包里一放，肩上就多了点分量。"
+            }
+          ]
+        }
+      ],
+      "fully_closed": false,
+      "all_graphs_completed": false,
+      "player_commit": "94c9f04c0cea36232c27b5f7e11e443e3558ddbf",
+      "observed_provider_errors": {
+        "undercover-referee": {
+          "429": 1
+        }
+      }
+    },
+    {
+      "number": 2,
+      "session_suffix": "b52e73b9",
+      "status": "running",
+      "phase": "AWAIT_VOTE_START",
+      "reason": "referee_waiting_to_dispatch_next_stage",
+      "seconds": 451.9,
+      "recovery": 0,
+      "human_actions": 1,
+      "seat": 2,
+      "actions": {
+        "speeches": 1,
+        "speech_violations": 0,
+        "valid_votes": 0,
+        "abstentions": 0,
+        "invalid_votes": 0
+      },
+      "ballots": [],
+      "graphs": [
+        {
+          "run": "sm-c372c823-2bac-41f1-9476-219a0cc53998",
+          "status": "completed",
+          "nodes": {
+            "completed": 7
+          }
+        }
+      ],
+      "vote_evidence": [],
+      "fully_closed": false,
+      "all_graphs_completed": true,
+      "player_commit": "94c9f04c0cea36232c27b5f7e11e443e3558ddbf"
+    }
+  ],
+  "totals_finished_only": {
+    "games": 3,
+    "all_graphs_completed": 3,
+    "completed_nodes": 69,
+    "recovery_messages": 0,
+    "normal_human_actions": 10,
+    "worker": {
+      "speeches": 4,
+      "speech_violations": 0,
+      "valid_votes": 5,
+      "abstentions": 0,
+      "invalid_votes": 0
+    },
+    "votes_with_verified_public_sources": 5
+  }
+}

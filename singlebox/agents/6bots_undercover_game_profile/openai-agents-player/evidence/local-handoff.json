@@ -1,0 +1,314 @@
+{
+  "date": "2026-12-04",
+  "baseline": "2e381d6914d86a05add1d558827ed9ded428c8eb",
+  "environment": {
+    "local_server": "Ollama 0.20.0",
+    "model": "Gemma 4",
+    "base_model_digest_prefix": "c6eb396dbd59",
+    "tested_model_digest_prefix": "7c2aceaa3169",
+    "additional_model": "Qwen3 8B with 32K context; base digest 500a1f067a9f",
+    "context_window": 32768,
+    "temperature": 0.15,
+    "quantization": "Q4_K_M",
+    "gpu": "RTX 5070 Ti Laptop, 12 GB",
+    "sdk": "openai-agents 0.26.0, Chat Completions",
+    "model_requests_local_only": true
+  },
+  "ballot_control": {
+    "task": "Published model preflight, two publicly quoted PK candidates",
+    "reasoning_effort": "none for both ballot replays",
+    "old_validated_ballots": 0,
+    "old_model_calls": 3,
+    "old_visible_response": "one Markdown JSON fence",
+    "old_ranking": [
+      "E2",
+      "E1"
+    ],
+    "old_finish_reasons": [
+      "stop",
+      "stop",
+      "stop"
+    ],
+    "old_completion_tokens": [
+      34,
+      34,
+      34
+    ],
+    "new_model_calls": 1,
+    "new_evidence_ballots": 1,
+    "new_completion_tokens": 34
+  },
+  "handoff_prerequisites": [
+    "Working disposable local BCS with six registered, active stock Bots",
+    "Model already present locally",
+    "New Python virtual environment, cached pinned wheels",
+    "Operator simulated; no external student timing"
+  ],
+  "handoffs": [
+    {
+      "trial": "B",
+      "model": "Gemma 4",
+      "sdk_check_before_handoff": false,
+      "other_stock_pids_preserved": 5,
+      "original_identity_restored": true,
+      "sdk_finals": 2,
+      "speech_chars": 16,
+      "speech_violations": 0,
+      "ballot": "我投2号",
+      "bcs_run": "sm-ee086b24-76b2-432b-b08d-b90429627f11",
+      "full_timed_simulation_s": 14.5,
+      "receipt_probe_only_s": null,
+      "same_receipt_rechecked": true
+    },
+    {
+      "trial": "D",
+      "model": "Gemma 4",
+      "sdk_check_before_handoff": true,
+      "other_stock_pids_preserved": 5,
+      "original_identity_restored": true,
+      "sdk_finals": 2,
+      "speech_chars": 19,
+      "speech_violations": 0,
+      "ballot": "我投2号",
+      "bcs_run": "sm-ddae7cf5-b010-47fc-b975-a729a8f27684",
+      "full_timed_simulation_s": null,
+      "receipt_probe_only_s": 15.6,
+      "same_receipt_rechecked": false
+    },
+    {
+      "trial": "E",
+      "model": "Gemma 4",
+      "sdk_check_before_handoff": true,
+      "other_stock_pids_preserved": 5,
+      "original_identity_restored": true,
+      "sdk_finals": 2,
+      "speech_chars": 23,
+      "speech_violations": 0,
+      "ballot": "我投2号",
+      "bcs_run": "sm-2c276b67-3f53-4a01-927b-da7a9195c8d5",
+      "full_timed_simulation_s": null,
+      "receipt_probe_only_s": 7.6,
+      "same_receipt_rechecked": false
+    },
+    {
+      "trial": "F",
+      "model": "Gemma 4",
+      "sdk_check_before_handoff": true,
+      "other_stock_pids_preserved": 5,
+      "original_identity_restored": true,
+      "sdk_finals": 2,
+      "speech_chars": 17,
+      "speech_violations": 0,
+      "ballot": "我投2号",
+      "bcs_run": "sm-a5fdfd69-02a7-40d9-a3d6-bd7ab44ad21c",
+      "full_timed_simulation_s": 16.7,
+      "receipt_probe_only_s": 3.4,
+      "same_receipt_rechecked": true
+    },
+    {
+      "trial": "G",
+      "model": "Gemma 4",
+      "sdk_check_before_handoff": true,
+      "other_stock_pids_preserved": 5,
+      "original_identity_restored": true,
+      "sdk_finals": 2,
+      "speech_chars": 15,
+      "speech_violations": 0,
+      "ballot": "我投2号",
+      "bcs_run": "sm-3c3d03ea-68f5-40c9-a23d-8a291e8cbd22",
+      "full_timed_simulation_s": 16.5,
+      "receipt_probe_only_s": 4.3,
+      "same_receipt_rechecked": true
+    },
+    {
+      "trial": "H",
+      "model": "Qwen3 8B",
+      "sdk_check_before_handoff": true,
+      "other_stock_pids_preserved": 5,
+      "original_identity_restored": true,
+      "sdk_finals": 2,
+      "speech_chars": 20,
+      "speech_violations": 0,
+      "ballot": "我投2号",
+      "bcs_run": "sm-d8e1e039-9ef2-4210-97f4-16fcf9e1c4b7",
+      "full_timed_simulation_s": 22.1,
+      "receipt_probe_only_s": 3.3,
+      "same_receipt_rechecked": true
+    }
+  ],
+  "host_trials": [
+    {
+      "trial": "B",
+      "model": "Gemma 4",
+      "session_suffix": "4dbb1db1",
+      "configuration": "Original host, OpenAI-compatible Chat Completions",
+      "start_sent": false,
+      "recovery_messages": 0,
+      "seconds_after_start": null,
+      "referee_phase": null,
+      "bcs_status": "running",
+      "result_file_recorded": false,
+      "human_input_nodes": 0,
+      "group_finale_visible": false,
+      "human_card_visible": false,
+      "bcs_workflows": 0,
+      "tool_calls_seen": {
+        "read": 2,
+        "memory_search": 1
+      },
+      "game_script_calls_seen": [],
+      "new_player_actions": null
+    },
+    {
+      "trial": "D",
+      "model": "Gemma 4",
+      "session_suffix": "5b1213e3",
+      "configuration": "Original host with reasoning_effort=none configured on the compatible endpoint",
+      "start_sent": true,
+      "recovery_messages": 0,
+      "seconds_after_start": 180.2,
+      "referee_phase": null,
+      "bcs_status": "running",
+      "result_file_recorded": false,
+      "human_input_nodes": 0,
+      "group_finale_visible": false,
+      "human_card_visible": false,
+      "bcs_workflows": 0,
+      "tool_calls_seen": {},
+      "game_script_calls_seen": [],
+      "new_player_actions": {
+        "speeches": 0,
+        "speech_violations": 0,
+        "valid_votes": 0,
+        "abstentions": 0,
+        "invalid_votes": 0
+      }
+    },
+    {
+      "trial": "E",
+      "model": "Gemma 4",
+      "session_suffix": "ccea8a9e",
+      "configuration": "Same compatible endpoint and game-tool allowlist; original workspace verified",
+      "start_sent": true,
+      "recovery_messages": 0,
+      "seconds_after_start": 179.2,
+      "referee_phase": null,
+      "bcs_status": "running",
+      "result_file_recorded": false,
+      "human_input_nodes": 0,
+      "group_finale_visible": false,
+      "human_card_visible": false,
+      "bcs_workflows": 0,
+      "tool_calls_seen": {},
+      "game_script_calls_seen": [],
+      "new_player_actions": {
+        "speeches": 0,
+        "speech_violations": 0,
+        "valid_votes": 0,
+        "abstentions": 0,
+        "invalid_votes": 0
+      }
+    },
+    {
+      "trial": "F",
+      "model": "Gemma 4",
+      "session_suffix": "8d988c2e",
+      "configuration": "Same allowlist with the original game skill also copied into the temporary host instructions",
+      "start_sent": true,
+      "recovery_messages": 0,
+      "seconds_after_start": 178.0,
+      "referee_phase": null,
+      "bcs_status": "running",
+      "result_file_recorded": false,
+      "human_input_nodes": 0,
+      "group_finale_visible": false,
+      "human_card_visible": false,
+      "bcs_workflows": 0,
+      "tool_calls_seen": {},
+      "game_script_calls_seen": [],
+      "new_player_actions": {
+        "speeches": 0,
+        "speech_violations": 0,
+        "valid_votes": 0,
+        "abstentions": 0,
+        "invalid_votes": 0
+      }
+    },
+    {
+      "trial": "G",
+      "model": "Gemma 4",
+      "session_suffix": "dced85b8",
+      "configuration": "Original workspace and tools, native Ollama /api/chat for OpenClaw; SDK uses /v1/chat/completions",
+      "start_sent": true,
+      "recovery_messages": 0,
+      "seconds_after_start": 189.4,
+      "referee_phase": null,
+      "bcs_status": "running",
+      "result_file_recorded": false,
+      "human_input_nodes": 0,
+      "group_finale_visible": false,
+      "human_card_visible": false,
+      "bcs_workflows": 0,
+      "tool_calls_seen": {},
+      "game_script_calls_seen": [],
+      "new_player_actions": {
+        "speeches": 0,
+        "speech_violations": 0,
+        "valid_votes": 0,
+        "abstentions": 0,
+        "invalid_votes": 0
+      }
+    },
+    {
+      "trial": "H",
+      "model": "Qwen3 8B",
+      "session_suffix": "bc6bc33c",
+      "configuration": "Original workspace and tools, native Ollama /api/chat for OpenClaw; SDK uses /v1/chat/completions",
+      "start_sent": false,
+      "recovery_messages": 0,
+      "seconds_after_start": null,
+      "referee_phase": null,
+      "bcs_status": "running",
+      "result_file_recorded": false,
+      "human_input_nodes": 0,
+      "group_finale_visible": false,
+      "human_card_visible": false,
+      "bcs_workflows": 0,
+      "tool_calls_seen": {
+        "bcs_assign_task": 7
+      },
+      "game_script_calls_seen": [],
+      "new_player_actions": null
+    }
+  ],
+  "pre_start_interruptions": [
+    {
+      "trial": "A",
+      "stage": "model preflight",
+      "observed": "BCN handoff selected one seat; previous SDK failed the Gemma speech check with ModelBehaviorError. No game was started."
+    },
+    {
+      "trial": "C",
+      "stage": "session creation",
+      "observed": "Local test observer timed out waiting for the BCS create-session acknowledgement. No start sent; stock seat restored."
+    }
+  ],
+  "native_ollama_requests": {
+    "G": {
+      "chat_requests_seen": 10,
+      "requests_with_thinking_disabled": 10,
+      "requests_with_tools": 10,
+      "observed_contexts": [
+        32768
+      ]
+    },
+    "H": {
+      "chat_requests_seen": 52,
+      "requests_with_thinking_disabled": 52,
+      "requests_with_tools": 52,
+      "observed_contexts": [
+        32768
+      ]
+    }
+  }
+}

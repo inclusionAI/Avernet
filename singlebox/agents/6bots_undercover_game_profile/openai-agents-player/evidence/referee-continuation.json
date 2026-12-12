@@ -1,0 +1,808 @@
+{
+  "date": "2026-12-04",
+  "source_base": "86252c1e98d812f18166f930d9f7c2ceafd06f46",
+  "previous_release": "5b754b2d1e67e18a726b422fc948d8746318fecd",
+  "historical_free_table": {
+    "source": "table-stability.json",
+    "starts": 8,
+    "joint_finishes": 0,
+    "dealt_without_first_run": 5,
+    "stopped_before_pk_speech": 1,
+    "failed_player_nodes": [
+      "speak_1",
+      "vote_5"
+    ],
+    "tool_choice_probe": [
+      {
+        "tool_choice": "forced exec",
+        "provider_finish_reason": "stop",
+        "card_delivered": true,
+        "required_open_round_called": false
+      },
+      {
+        "tool_choice": "auto",
+        "provider_finish_reason": "stop",
+        "card_delivered": true,
+        "required_open_round_called": false
+      }
+    ]
+  },
+  "fixture": {
+    "provider": "iFlytek",
+    "model": "Spark-X2.5-4B",
+    "reasoning_default_for_four_original_players": "none when client has not supplied a setting",
+    "python_player_endpoint": "/v1",
+    "original_openclaw_player_endpoint": "/players/v1",
+    "original_openclaw_referee_endpoint": "/referee/v1",
+    "referee_mode": "Opt-in local selection of compulsory steps. Native OpenClaw executes the original CLI and BCN tools. All player decisions use the configured free model and existing player policies.",
+    "human": "One start per fresh session after opening, followed only by real HumanInput nodes. No recovery prompts.",
+    "fixed_observation_limits_seconds": {
+      "idle": 330,
+      "elapsed": 2100
+    },
+    "upstream_slots": 2,
+    "original_referee_tree": "55ef62a3d0512492b0e831de5734c89c7a3e36c8",
+    "sha256": {
+      "referee_turn.py": "6f7ea1911f24d20edc39fbbe1d7dc73bff46aa7f0a542ffe0362fb995d0e82d0",
+      "referee_nodes.py": "82b8cea401d9eca9e29991d05696e687ea8461e8b4866a1be9d8e44e7d5aaa17",
+      "table_gateway.py": "e6a5428a73b652148ff0407da18ecb91a8ecdb25c2076426e85a2933f856035a",
+      "prepare_profile.py": "ae34b2252a44caad4d56dd676580cf2028cbe2da2db2a8a08f46926ce9bdf2f7",
+      "main.py": "b7b334b016d256208adae118c2b1b64448323243bbb87a156fe38da309733434",
+      "bcn.py": "4ab0f4b2ac649fe6955ada997d623e639274073da9fa96db8c0e6715153f9d92",
+      "player.py": "79f8378c1e1ede8461f2010f1c57f73ce96e75e2ea0afd652d54f82b93cb1e46",
+      "requirements.txt": "177ad92fc6adb24f18e02fea4d5beda58c69453f307e5e095285bb11bb321b22",
+      "constraints.txt": "ac8a616ea04ccdc3196f483500475220c7614334d760dacf22c3657fce203c92",
+      "ballot.py": "9a74256c023cd55fddaa530db8575a2f265352fec67c1c7310d7a0076f296e51"
+    }
+  },
+  "development": [
+    {
+      "session": "e7a96506",
+      "human_started": false,
+      "outcome": "Opening-only prototype timed out before the human sent start."
+    },
+    {
+      "session": "d94827ec",
+      "human_started": true,
+      "outcome": "Stopped by experimenter after first PK and dispatch of round two.",
+      "referee": "SPEAK_RUNNING",
+      "completed_runs": 4,
+      "recovery_messages": 0
+    },
+    {
+      "session": "8202c637",
+      "human_started": true,
+      "outcome": "Native mask succeeded on the second eulogy, then model stopped without dispatch.",
+      "observed_seconds": 465.1,
+      "referee": "AWAIT_NEXT_ROUND",
+      "bcs": "running",
+      "recovery_messages": 0
+    },
+    {
+      "session": "a75bb0c7",
+      "human_started": true,
+      "outcome": "Stopped by experimenter when retiring the earlier eulogy implementation."
+    },
+    {
+      "human_started": false,
+      "outcome": "A model preflight rejected a PK draft on the prototype that also applied the short-turn setting to the SDK. The released player endpoint is isolated."
+    },
+    {
+      "candidate": "Earlier host continuation and earlier SDK player",
+      "player_sha256": "69d869112b0f3a68cf7584c0223c40d4b4ddd44a1ca5f493755ba661cab27043",
+      "starts": 3,
+      "joint_finishes": 3,
+      "sessions": [
+        {
+          "session": "e3f49b96",
+          "referee": "FINISHED",
+          "bcs": "completed",
+          "rounds": 3,
+          "observed_seconds": 207.7,
+          "recovery_messages": 0,
+          "pk_rounds": 2,
+          "completed_graphs": 10
+        },
+        {
+          "session": "3257d914",
+          "referee": "FINISHED",
+          "bcs": "completed",
+          "rounds": 5,
+          "observed_seconds": 339.9,
+          "recovery_messages": 0,
+          "pk_rounds": 3,
+          "completed_graphs": 16
+        },
+        {
+          "session": "50ac2a3f",
+          "referee": "FINISHED",
+          "bcs": "completed",
+          "rounds": 2,
+          "observed_seconds": 112.2,
+          "recovery_messages": 0,
+          "pk_rounds": 1,
+          "completed_graphs": 6
+        }
+      ]
+    },
+    {
+      "session": "716cb6ae",
+      "human_started": true,
+      "referee": "AWAIT_NEXT_ROUND",
+      "bcs": "running",
+      "round": 3,
+      "observed_seconds": 540.0,
+      "recovery_messages": 0,
+      "outcome": "The eliminated Python player returned MODEL_ERROR on its eulogy. The referee waited for a real reply.",
+      "node": "eulogy",
+      "error_code": "MODEL_ERROR"
+    },
+    {
+      "session": "58d1bce8",
+      "human_started": false,
+      "outcome": "Room closed when the previous batch was stopped for investigation."
+    },
+    {
+      "human_started": false,
+      "outcome": "With the Python player on the ordinary model endpoint, the readiness PK ballot failed validation before a room was opened.",
+      "upstream_http_status_counts": {
+        "200": 4
+      }
+    },
+    {
+      "candidate": "After eulogy and PK reference corrections, before reserving time for a delayed first PK response",
+      "player_sha256": "054305b717bb40638092469831838e6ff0ac04fda28de9d7d5e84bbbae04fb98",
+      "starts": 3,
+      "joint_finishes": 3,
+      "sessions": [
+        {
+          "session": "3abb89ce",
+          "referee": "FINISHED",
+          "bcs": "completed",
+          "rounds": 1,
+          "observed_seconds": 89.1,
+          "recovery_messages": 0,
+          "pk_rounds": 1,
+          "completed_graphs": 4
+        },
+        {
+          "session": "23d5d2ce",
+          "referee": "FINISHED",
+          "bcs": "completed",
+          "rounds": 1,
+          "observed_seconds": 77.7,
+          "recovery_messages": 0,
+          "pk_rounds": 0,
+          "completed_graphs": 2
+        },
+        {
+          "session": "4b56ebe3",
+          "referee": "FINISHED",
+          "bcs": "completed",
+          "rounds": 2,
+          "observed_seconds": 166.7,
+          "recovery_messages": 0,
+          "pk_rounds": 0,
+          "completed_graphs": 4
+        }
+      ]
+    },
+    {
+      "human_started": false,
+      "outcome": "Second installation of that candidate stopped in the PK readiness check at its 120-second deadline.",
+      "provider_request_seconds_to_transport_error": 122.7,
+      "gateway_queue_wait_ms": 0
+    }
+  ],
+  "release": {
+    "installs": 2,
+    "starts": 6,
+    "joint_finishes": 6,
+    "batches": [
+      {
+        "installation": "A",
+        "starts": 3,
+        "joint_finishes": 3,
+        "model_preflight_seconds": 8.5,
+        "preflight_audit": [
+          {
+            "event": "vote_reasoning_retry",
+            "attempt": 2
+          },
+          {
+            "event": "draft_rejected",
+            "attempt": 1,
+            "reason": "vote_model_output"
+          },
+          {
+            "event": "vote_evidence"
+          },
+          {
+            "event": "check_passed"
+          }
+        ],
+        "first_live_table_timing": {
+          "session": "f74d148b",
+          "gateway_ready_ms": 1796353493727,
+          "speech_node_completed_ms": 1796353587327,
+          "vote_node_completed_ms": 1796353629297,
+          "first_tally_receipt_observed_ms": 1796353707577
+        }
+      },
+      {
+        "installation": "B",
+        "starts": 3,
+        "joint_finishes": 3,
+        "model_preflight_seconds": 8.8,
+        "preflight_audit": [
+          {
+            "event": "vote_reasoning_retry",
+            "attempt": 2
+          },
+          {
+            "event": "draft_rejected",
+            "attempt": 1,
+            "reason": "vote_model_output"
+          },
+          {
+            "event": "vote_evidence"
+          },
+          {
+            "event": "check_passed"
+          }
+        ],
+        "first_live_table_timing": {
+          "session": "4f245c79",
+          "gateway_ready_ms": 1796354372748,
+          "speech_node_completed_ms": 1796354435466,
+          "vote_node_completed_ms": 1796354485637,
+          "first_tally_receipt_observed_ms": 1796354489910
+        }
+      }
+    ],
+    "sessions": [
+      {
+        "installation": "A",
+        "session": "f74d148b",
+        "referee": "FINISHED",
+        "bcs": "completed",
+        "rounds": 1,
+        "normal_human_inputs": 2,
+        "recovery_messages": 0,
+        "observed_seconds": 150.1,
+        "first_round_six_speeches_seconds": 48.8,
+        "graph_statuses": [
+          "completed",
+          "completed"
+        ],
+        "first_card_before_dispatch_receipt": true,
+        "python_player_node_deliveries": 2,
+        "python_player": {
+          "speeches": 1,
+          "speech_violations": 0,
+          "valid_votes": 1,
+          "abstentions": 0,
+          "invalid_votes": 0
+        },
+        "python_eulogy_events": [],
+        "ballots": [
+          {
+            "round": 1,
+            "stage": "regular",
+            "ballot": "我投6号"
+          }
+        ],
+        "result_file": {
+          "kind": "undercover.game-result",
+          "status": "finished",
+          "winner": "civilian"
+        },
+        "terminal_receipt": {
+          "room": "f74d148b",
+          "starts": 1,
+          "public_finale_visible": true,
+          "winner": "civilian",
+          "pk_rounds": 0,
+          "rounds": 1,
+          "total_speeches": 6,
+          "speech_violations": 0,
+          "total_votes": 6,
+          "invalid_votes": 0,
+          "session_verified": "completed",
+          "result_file_id_present": true
+        },
+        "speech_rulings": []
+      },
+      {
+        "installation": "A",
+        "session": "79ee474c",
+        "referee": "FINISHED",
+        "bcs": "completed",
+        "rounds": 5,
+        "normal_human_inputs": 9,
+        "recovery_messages": 0,
+        "observed_seconds": 331.1,
+        "first_round_six_speeches_seconds": 24.2,
+        "graph_statuses": [
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed"
+        ],
+        "first_card_before_dispatch_receipt": true,
+        "python_player_node_deliveries": 7,
+        "python_player": {
+          "speeches": 3,
+          "speech_violations": 0,
+          "valid_votes": 3,
+          "abstentions": 0,
+          "invalid_votes": 0
+        },
+        "python_eulogy_events": [
+          [
+            "accepted",
+            "draft_rejected",
+            "fallback_eulogy",
+            "final"
+          ]
+        ],
+        "ballots": [
+          {
+            "round": 1,
+            "stage": "regular",
+            "ballot": "我投2号"
+          },
+          {
+            "round": 1,
+            "stage": "pk",
+            "ballot": "我投2号"
+          },
+          {
+            "round": 2,
+            "stage": "regular",
+            "ballot": "我投3号"
+          }
+        ],
+        "result_file": {
+          "kind": "undercover.game-result",
+          "status": "finished",
+          "winner": "undercover"
+        },
+        "terminal_receipt": {
+          "room": "79ee474c",
+          "starts": 1,
+          "public_finale_visible": true,
+          "winner": "undercover",
+          "pk_rounds": 3,
+          "rounds": 5,
+          "total_speeches": 28,
+          "speech_violations": 1,
+          "total_votes": 34,
+          "invalid_votes": 0,
+          "session_verified": "completed",
+          "result_file_id_present": true
+        },
+        "speech_rulings": [
+          {
+            "round": 1,
+            "stage": "regular",
+            "seat": 1,
+            "actor": "stock-openclaw",
+            "ruling": "说出了自己的词"
+          }
+        ]
+      },
+      {
+        "installation": "A",
+        "session": "e52b5988",
+        "referee": "FINISHED",
+        "bcs": "completed",
+        "rounds": 5,
+        "normal_human_inputs": 13,
+        "recovery_messages": 0,
+        "observed_seconds": 254.4,
+        "first_round_six_speeches_seconds": 12.1,
+        "graph_statuses": [
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed"
+        ],
+        "first_card_before_dispatch_receipt": true,
+        "python_player_node_deliveries": 16,
+        "python_player": {
+          "speeches": 7,
+          "speech_violations": 0,
+          "valid_votes": 7,
+          "abstentions": 1,
+          "invalid_votes": 0
+        },
+        "python_eulogy_events": [],
+        "ballots": [
+          {
+            "round": 1,
+            "stage": "regular",
+            "ballot": "我投3号"
+          },
+          {
+            "round": 2,
+            "stage": "regular",
+            "ballot": "我投5号"
+          },
+          {
+            "round": 2,
+            "stage": "pk",
+            "ballot": "我投6号"
+          },
+          {
+            "round": 3,
+            "stage": "regular",
+            "ballot": "我投5号"
+          },
+          {
+            "round": 3,
+            "stage": "pk",
+            "ballot": "我投5号"
+          },
+          {
+            "round": 4,
+            "stage": "regular",
+            "ballot": "我投5号"
+          },
+          {
+            "round": 4,
+            "stage": "pk",
+            "ballot": "我投1号"
+          },
+          {
+            "round": 5,
+            "stage": "regular",
+            "ballot": "我弃权"
+          }
+        ],
+        "result_file": {
+          "kind": "undercover.game-result",
+          "status": "finished",
+          "winner": "undercover"
+        },
+        "terminal_receipt": {
+          "room": "e52b5988",
+          "starts": 1,
+          "public_finale_visible": true,
+          "winner": "undercover",
+          "pk_rounds": 3,
+          "rounds": 5,
+          "total_speeches": 28,
+          "speech_violations": 0,
+          "total_votes": 35,
+          "invalid_votes": 0,
+          "session_verified": "completed",
+          "result_file_id_present": true
+        },
+        "speech_rulings": []
+      },
+      {
+        "installation": "B",
+        "session": "4f245c79",
+        "referee": "FINISHED",
+        "bcs": "completed",
+        "rounds": 4,
+        "normal_human_inputs": 10,
+        "recovery_messages": 0,
+        "observed_seconds": 206.4,
+        "first_round_six_speeches_seconds": 40.3,
+        "graph_statuses": [
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed"
+        ],
+        "first_card_before_dispatch_receipt": true,
+        "python_player_node_deliveries": 15,
+        "python_player": {
+          "speeches": 5,
+          "speech_violations": 0,
+          "valid_votes": 5,
+          "abstentions": 0,
+          "invalid_votes": 0
+        },
+        "python_eulogy_events": [],
+        "ballots": [
+          {
+            "round": 1,
+            "stage": "regular",
+            "ballot": "我投5号"
+          },
+          {
+            "round": 2,
+            "stage": "regular",
+            "ballot": "我投2号"
+          },
+          {
+            "round": 3,
+            "stage": "regular",
+            "ballot": "我投3号"
+          },
+          {
+            "round": 4,
+            "stage": "regular",
+            "ballot": "我投5号"
+          },
+          {
+            "round": 4,
+            "stage": "pk",
+            "ballot": "我投6号"
+          }
+        ],
+        "result_file": {
+          "kind": "undercover.game-result",
+          "status": "finished",
+          "winner": "undercover"
+        },
+        "terminal_receipt": {
+          "room": "4f245c79",
+          "starts": 1,
+          "public_finale_visible": true,
+          "winner": "undercover",
+          "pk_rounds": 1,
+          "rounds": 4,
+          "total_speeches": 21,
+          "speech_violations": 0,
+          "total_votes": 21,
+          "invalid_votes": 2,
+          "session_verified": "completed",
+          "result_file_id_present": true
+        },
+        "speech_rulings": []
+      },
+      {
+        "installation": "B",
+        "session": "dd00dbcb",
+        "referee": "FINISHED",
+        "bcs": "completed",
+        "rounds": 1,
+        "normal_human_inputs": 2,
+        "recovery_messages": 0,
+        "observed_seconds": 37.5,
+        "first_round_six_speeches_seconds": 15.2,
+        "graph_statuses": [
+          "completed",
+          "completed"
+        ],
+        "first_card_before_dispatch_receipt": true,
+        "python_player_node_deliveries": 2,
+        "python_player": {
+          "speeches": 1,
+          "speech_violations": 0,
+          "valid_votes": 1,
+          "abstentions": 0,
+          "invalid_votes": 0
+        },
+        "python_eulogy_events": [],
+        "ballots": [
+          {
+            "round": 1,
+            "stage": "regular",
+            "ballot": "我投4号"
+          }
+        ],
+        "result_file": {
+          "kind": "undercover.game-result",
+          "status": "finished",
+          "winner": "civilian"
+        },
+        "terminal_receipt": {
+          "room": "dd00dbcb",
+          "starts": 1,
+          "public_finale_visible": true,
+          "winner": "civilian",
+          "pk_rounds": 0,
+          "rounds": 1,
+          "total_speeches": 6,
+          "speech_violations": 0,
+          "total_votes": 6,
+          "invalid_votes": 0,
+          "session_verified": "completed",
+          "result_file_id_present": true
+        },
+        "speech_rulings": []
+      },
+      {
+        "installation": "B",
+        "session": "a9774cf4",
+        "referee": "FINISHED",
+        "bcs": "completed",
+        "rounds": 4,
+        "normal_human_inputs": 9,
+        "recovery_messages": 0,
+        "observed_seconds": 228.8,
+        "first_round_six_speeches_seconds": 51.8,
+        "graph_statuses": [
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed",
+          "completed"
+        ],
+        "first_card_before_dispatch_receipt": true,
+        "python_player_node_deliveries": 9,
+        "python_player": {
+          "speeches": 4,
+          "speech_violations": 0,
+          "valid_votes": 4,
+          "abstentions": 1,
+          "invalid_votes": 0
+        },
+        "python_eulogy_events": [],
+        "ballots": [
+          {
+            "round": 1,
+            "stage": "regular",
+            "ballot": "我投4号"
+          },
+          {
+            "round": 1,
+            "stage": "pk",
+            "ballot": "我投4号"
+          },
+          {
+            "round": 2,
+            "stage": "regular",
+            "ballot": "我投4号"
+          },
+          {
+            "round": 3,
+            "stage": "regular",
+            "ballot": "我投2号"
+          },
+          {
+            "round": 4,
+            "stage": "regular",
+            "ballot": "我弃权"
+          }
+        ],
+        "result_file": {
+          "kind": "undercover.game-result",
+          "status": "finished",
+          "winner": "civilian"
+        },
+        "terminal_receipt": {
+          "room": "a9774cf4",
+          "starts": 1,
+          "public_finale_visible": true,
+          "winner": "civilian",
+          "pk_rounds": 1,
+          "rounds": 4,
+          "total_speeches": 23,
+          "speech_violations": 0,
+          "total_votes": 27,
+          "invalid_votes": 1,
+          "session_verified": "completed",
+          "result_file_id_present": true
+        },
+        "speech_rulings": []
+      }
+    ],
+    "local_step_suggestions": {
+      "status": 78,
+      "begin": 12,
+      "opening": 6,
+      "init": 6,
+      "open-round": 28,
+      "round-submitted": 28,
+      "speeches-set": 28,
+      "node-summary": 50,
+      "open-vote": 28,
+      "vote-submitted": 28,
+      "votes-set": 28,
+      "reveal": 6,
+      "finish": 6,
+      "waiting": 6,
+      "render-ping": 10,
+      "assign-eulogy": 10,
+      "mask": 10
+    },
+    "upstream_http_status_including_preflight": {
+      "200": 279
+    },
+    "short_player_defaults_applied": 186
+  },
+  "timing_comparison": {
+    "measure": "Observed time from the first regular speech graph to receipt of all six speeches. Separate live deals; not a same-prompt model benchmark.",
+    "prototype_no_short_player_endpoint_seconds": 281.1,
+    "release_seconds": [
+      48.8,
+      24.2,
+      12.1,
+      40.3,
+      15.2,
+      51.8
+    ]
+  },
+  "controlled_eulogy_replay": {
+    "source_session": "716cb6ae",
+    "public_history_lines": 15,
+    "inputs": "Same assigned eulogy and own card on each call. Only the length, outcomes, and rejection reasons are published.",
+    "model": "Spark-X2.5-4B",
+    "calls": [
+      {
+        "arm": "previous",
+        "i": 0,
+        "ok": false,
+        "error": "ModelBehaviorError",
+        "length": true,
+        "events": []
+      },
+      {
+        "arm": "previous",
+        "i": 1,
+        "ok": false,
+        "error": "ModelBehaviorError",
+        "length": true,
+        "events": []
+      },
+      {
+        "arm": "candidate",
+        "i": 0,
+        "ok": true,
+        "chars": 31,
+        "events": []
+      },
+      {
+        "arm": "candidate",
+        "i": 1,
+        "ok": true,
+        "chars": 16,
+        "events": [
+          [
+            "draft_rejected",
+            "speech_length"
+          ],
+          [
+            "draft_rejected",
+            "speech_length"
+          ],
+          [
+            "fallback_eulogy",
+            "speech_length"
+          ]
+        ]
+      }
+    ]
+  }
+}

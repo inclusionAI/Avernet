@@ -1,6 +1,7 @@
 import type { OpenClawPluginApi, OpenClawPluginToolContext } from 'openclaw/plugin-sdk/core';
 import { bcsPlugin } from './channel.js';
 import { setBcsRuntime } from './runtime.js';
+import { bcsDeliveryPrompt } from './delivery-context.js';
 import {
   resolveActiveRunId,
   handleBcsRouteTool,
@@ -66,6 +67,7 @@ export function registerBcsCore(
   options: BcsCoreRegistrationOptions = {},
 ): BcsCoreRegistration {
   setBcsRuntime(api.runtime);
+  api.on?.('before_prompt_build', (_event, ctx) => bcsDeliveryPrompt(ctx.sessionKey));
 
   api.registerChannel(options.channelPlugin ?? bcsPlugin);
   if (options.warnWhenMissingBcsUrl ?? true) {
