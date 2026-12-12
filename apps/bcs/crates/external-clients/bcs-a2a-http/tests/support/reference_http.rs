@@ -17,7 +17,7 @@ impl ReferenceHttp {
         let client =
             crate::card_fetch::guarded_client_with_headers(&self.0, &url, target.base_headers()?)
                 .await
-                .map_err(|_| a2a::A2AError::internal("address rejected"))?;
+                .map_err(|_| a2a::A2AError::internal(bcs_a2a_binding_api::delivery::ADDRESS_REJECTED))?;
         let mut http = HttpClient::new(client);
         if let Some(identity) = &target.identity {
             http = http.with_identity(identity.clone(), target.context.provider_id.clone());

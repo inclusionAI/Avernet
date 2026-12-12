@@ -96,6 +96,7 @@ impl GrpcMeshConfig {
 }
 
 impl bcs_a2a_binding_api::delivery::GrpcRoutes for GrpcMeshConfig {
+    fn service_name(&self, url: &str) -> Option<&str> { self.service_name(url) }
     fn supports(&self, url: &str) -> bool { self.supports(url) }
     fn fingerprint(&self, url: &str) -> ServiceResult<String> { self.fingerprint(url) }
     fn client(&self, interface: &A2aInterface, bearer: Option<&str>, extensions: &str, timeout: std::time::Duration)

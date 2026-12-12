@@ -1,12 +1,6 @@
 # A2A wire adapters
 
-The distributed Connector selects the built-in HTTP+JSON or JSON-RPC client. AgentCard fetch and gRPC mesh routes are also provided here. The monolithic [task driver](../../application/bcs-app-a2a-delivery/CONTEXT.md) accepts a host-supplied HTTP peer. Only the `e2e-http` test host installs these HTTP clients into that driver.
-
-The [Connector client](src/dist_agent/mod.rs) omits incoming message metadata by default.
-Hosts can opt in with `with_message_tag_forwarding()` to forward only `message.metadata.tags`
-on starts and replies. A nonempty array of nonblank strings keeps its order and duplicates.
-Missing or invalid tags leave the message metadata absent. The [wire tests](tests/dist_agent.rs)
-cover streaming and unary sends.
+This crate provides AgentCard fetching, standard gRPC mesh routes and reference HTTP+JSON and JSON-RPC clients. The [delivery application](../../application/bcs-app-a2a-delivery/CONTEXT.md) accepts host-supplied peers for monolithic and distributed calls. The `e2e-http` feature exposes [ReferenceHttp](tests/support/reference_http.rs) for explicit injection by test hosts. [Card selection](../../auxiliary/bcs-a2a-client-support/src/card.rs) is re-exported here for existing fetch callers.
 
 ## gRPC
 

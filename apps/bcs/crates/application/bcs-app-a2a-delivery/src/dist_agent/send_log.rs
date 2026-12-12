@@ -1,4 +1,4 @@
-//! The outbound call log of a send: what an operator searches for, starting
+//! The outbound send log an operator searches for, starting
 //! from the dispatch's request id (`<did>:start`, `<did>:in:<seq>`).
 //!
 //! At most two events per send, never one per stream chunk:
