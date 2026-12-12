@@ -146,10 +146,10 @@ class TestSessionsList:
             ]
         })
 
-    async def test_returns_empty_list_on_gateway_error(self):
+    async def test_raises_on_gateway_error(self):
         impl, _ = _make_impl({"sessions.list": _err()})
-        result = await impl.sessions_list(token="tok")
-        assert result == []
+        with pytest.raises(RuntimeError, match="sessions.list failed"):
+            await impl.sessions_list(token="tok")
 
     @pytest.mark.parametrize(
         "error", [ConnectionError("disconnected"), TimeoutError("timed out")]

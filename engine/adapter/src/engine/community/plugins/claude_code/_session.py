@@ -52,11 +52,11 @@ class _SessionPortMixin:
             resp = await client.send_request("sessions.list", params)
         except Exception as e:  # noqa: BLE001
             log.error("[sessions_list] RPC failed: %s", e)
-            return []
+            raise
         if not resp.ok:
-            log.error("[sessions_list] failed: %s",
-                      resp.error.message if resp.error else "unknown")
-            return []
+            error_msg = resp.error.message if resp.error else "unknown"
+            log.error("[sessions_list] failed: %s", error_msg)
+            raise RuntimeError(f"sessions.list failed: {error_msg}")
         payload = resp.payload or []
         if isinstance(payload, dict):
             sessions = payload.get("sessions", [])

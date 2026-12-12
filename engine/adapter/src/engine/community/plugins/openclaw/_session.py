@@ -195,12 +195,12 @@ class _SessionPortMixin:
                 raise
             except Exception as e:
                 log.exception("[sessions_list] unexpected error: %s", e)
-                return []
+                raise
 
             if not response.ok:
                 error_msg = response.error.message if response.error else "Unknown error"
                 log.error("[sessions_list] sessions.list failed: %s", error_msg)
-                return []
+                raise RuntimeError(f"sessions.list failed: {error_msg}")
 
             payload = response.payload or []
             total_count: int | None = None
