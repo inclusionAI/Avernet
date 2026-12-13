@@ -1,0 +1,609 @@
+autocoding/skills/teamclaw-simulator-feature/tests/test_preview_tags.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-115
+simulator/reliability/chaoslab/src/chaoslab/plugins/verdicts/_bcs_takeover.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 23-25,27,31,48-87,96,148-162,167,170-172,193
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 37,77,147,564,662-664,689,740-741,747,750,753-754,763,770,773
+simulator/justfile
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 67,175-176,178,184-185,193-218
+simulator/reliability/chaoslab/src/chaoslab/plugins/verdicts/_storage_recovery.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 4,11-29,36
+engine/docker/arca-openclaw/tests/test_openclaw_ownership.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-218
+simulator/modules/mcp-real-proxy/docker/Dockerfile
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-53
+simulator/reliability/experiments/zbcsfuse-qdrant-delay-dense-timeout.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 20-21,24-28
+apps/evolverun/docs/clawinsight/reports/tc-stability-analysis-20261201.html
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-1292
+apps/evolverun/clawweb/internal/adapters/server/__tests__/recovery-http-observation.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-36
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/session-recovery-runtime.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 11-12,23-25,28-29,31,33-35,38-40,65-67,69-84,100-101
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-transport.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-224
+simulator/reliability/chaoslab/src/chaoslab/spi/_verdict.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 19-23,30,34,58-62
+simulator/reliability/chaoslab/tests/unit/contracts/test_bcs_dist_specs.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 41-48
+simulator/reliability/manifests/zbcsfuse-delay-seed.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 10-12
+simulator/scripts/start-service.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 45-54,61
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/mod.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 419
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lifecycle.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 66
+apps/evolverun/clawweb/docs/callback-compensation.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1,4-6,25-26,46,49-112,119-217,230-231,251-255,260-263,265-267
+apps/bcs-internal/worker-configs/worker-config.toml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 4-5
+apps/bcsfuse/internal/zbcsfuse_internal/providers/bcn_metadata.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 144-145
+simulator/published-arca-baselines.tsv
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1
+apps/bcsfuse/tests/deployment/test_zbcsfuse_runtime.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 91-97,100,138-139,202-203,220,232,288-291,293,347-349,351
+simulator/modules/mock-services/tests/unit/test_mcp.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 10,16,49,51-52,56-58,61,141-143,174-439
+autocoding/skills/teamclaw-simulator-feature/scripts/preview_tags.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-172
+apps/bcsfuse/internal/bcsfuse_internal/bootstrap/rebuild_index.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 35,51,59,63
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/config.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 86-88
+simulator/reliability/experiments/zbcsfuse-qdrant-delay-request-ceiling.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 20-21,24-28
+simulator/reliability/experiments/zbcsfuse-tr-discover-delay-100ms.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 50-51,63,67-68,74-78
+simulator/reliability/experiments/zbcsfuse-qdrant-delay-low.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 20-21,24-28
+simulator/reliability/chaoslab/src/chaoslab/engine.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 31,38-39,56-57,61-70,80-81,87-113,136-214,230-251,336,352-360,363,422,454,466,516-517,522,525-526,531-532,548-550,565-566,569,595,598-599
+simulator/reliability/chaoslab/tests/unit/contracts/test_bcs_pod.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 5,56-66,79-96
+  s_b459b2204f7573::t_b8754414763b22 97
+simulator/reliability/experiments/bcs-owner-kill.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 5-7,31-32,35-39
+simulator/scripts/tests/test_bcs_tbase_secret.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-29
+apps/baas/tests/unit/bootstrap/test_register.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 30,70,100-104,260-292
+  s_b459b2204f7573::t_2d877b456f9cdb 293
+apps/backend/tests/simulator/agentswarm_test.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 16-21,57-59,426-1509,2160-2164,2174,2182-2188,2212-2230,2510-2516,2518,2535-2538,2542
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/tests/cli.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 24-25,276-291
+  s_b459b2204f7573::t_0d3a7c7a09d130 292-293
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lib.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 23-32,72-73
+autocoding/skills/teamclaw-implement/scripts/implement.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 41,59-65,147-157,164,167
+simulator/modules/bcs-distributed/acceptance.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1,6-8,11,18-27,57-58,105-106,108-109,135-136,156-157,160-193,196,201,211,216,218,233-438,443-444,446,451,460-464,466-468,473,481-488,497-503,505,510,512-513,516-518,521,523-526,531-535,537,540-542,545-565
+apps/baas/configs/application-prod.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 11-14
+simulator/reliability/chaoslab/src/chaoslab/core/__init__.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 35
+simulator/reliability/experiments/zbcsfuse-storage-slow.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 21-22,25-26
+simulator/modules/mcp-real-proxy/proxy/server.js
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-591
+simulator/scripts/push-image.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 23-24,48-75,80-85,97-106,118,121-122,140-141,170-172,174-179
+apps/frontend/src/pages/Assistant/Skill/SkillModal.tsx
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 407-411,414-416,917
+apps/evolverun/docs/clawinsight/README.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 26
+engine/docker/arca-openclaw/Dockerfile
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 347-353
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/monitoring-runtime.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 373-386
+apps/evolverun/clawweb/docs/README.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-11
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/tests/dev_process.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 20,32,45
+simulator/scripts/tests/test-cluster-scripts.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 656-657,773-778,783-828,898-899,902,905,909-910,919-921,925,928-929,937-938,941,952-953,956,967,971,974,982,989-990,993,995-996,1896,1900,2197,2263-2312,2337,2344,2355,2360,3327-3330,3368-3369,3403-3404
+apps/frontend-nextgen/src/internal/market/controllers/MarketSkillController.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 85
+simulator/reliability/chaoslab/src/chaoslab/plugins/verdicts/_throughput_collapsed.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 30,49-64
+  s_b459b2204f7573::t_04687149673baa 65
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 6-7,31,33,75-77,92-111
+  s_b459b2204f7573::t_da1864028e9122 112
+apps/baas/src/secbaas/enterprise/bootstrap/_register.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 169-191
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/admin-auth.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 107-115,117-121
+apps/bcsfuse/configs/zbcsfuse/application-gray.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 20
+simulator/reliability/chaoslab/src/chaoslab/plugins/verdicts/_state_held.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 24-25,28,40,47-64
+  s_b459b2204f7573::t_dbd57fd15b064c 65
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/dingtalk-notifications-lifecycle.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-44
+simulator/reliability/AGENTS.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 762-764,774-775,785-786,916-920
+simulator/reliability/experiments/a2a-task-held-delay-100ms.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 45,48-50,52,60-65
+apps/bcsfuse/tests/deployment/test_zbcsfuse_config.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 302-303
+apps/baas/singlebox-configs/application.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 69,80-86
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/callback-compensation-runtime.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 8-10,23
+simulator/reliability/experiments/baas-db-delay-500ms.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 58-59,65-70
+simulator/reliability/manifests/bcs-dist-probe-hold.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 21-23,28,38-39,65-83,156,168-174,176-179,289,291,390-391
+simulator/tests/test_telemetry.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 8,10,46-48,74,102-107,128-129,138,142,156-203,215-218
+apps/frontend/src/services/backend-api/typings.d.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 766-768
+simulator/reliability/experiments/bcs-owner-drain.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 26-27,30-34
+simulator/scripts/tests/test_bcs_distributed.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 3,5,7,10,24-231,305,311-314
+simulator/scripts/help.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 139-142,148-152,337-342
+simulator/modules/infra/manifest/coredns-custom.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 42
+simulator/reliability/experiments/zbcsfuse-qdrant-delay-connection.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 20-21,24-28
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/config.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 54-59,78-79,109-112,156-157
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/body-parsers.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 14-22
+simulator/reliability/manifests/bcs-dist-probe-config.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 22-24,29,39-40,66-84,157,169-175,177-180,290,292
+simulator/kustomization.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 85-89
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-store.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-118
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/dev_execution.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 21,49,57,59-60,86,128
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/dingtalk-notifications.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-37
+apps/evolverun/clawweb/docs/dingtalk-notifications.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-178
+simulator/reliability/experiments/zbcsfuse-storage-collections.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 21-22,25-26
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/teamclaw-recovery-gateway.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-44
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/error-logger.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 7-38
+simulator/modules/mock-services/config/seed.json
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 3-161,163,201-204,206-209,229-231,262-271
+apps/bcsfuse/docs/deployment/zbcsfuse-platform-setup.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 57-58
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-client.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-108
+simulator/reliability/chaoslab/README.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 101,210-218
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 85-86,88,101-102,174-190
+  s_b459b2204f7573::t_f12db1bd88e1d5 191
+simulator/reliability/experiments/bcs-standby-control.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 4-5,10-11,28-29,32-34
+simulator/reliability/manifests/zbcsfuse-delay-probe.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 93
+simulator/reliability/experiments/zbcsfuse-search-qdrant-pause.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 32-33,37-44
+simulator/modules/bcs-distributed/docker/worker-timing.toml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-3
+simulator/reliability/chaoslab/src/chaoslab/plugins/verdicts/_ratio_elevated.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 18-19,22,34,41-58
+  s_b459b2204f7573::t_f7cbd201920a81 59
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-fixture.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-132
+autocoding/skills/teamclaw-implement/tests/test_reporting.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 606-746
+simulator/modules/bcs-distributed/README.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 3,7-13,40-41,47-50,53-79,84-99,103,108-111,118,149-154
+simulator/modules/mock-services/mock_services/services/mcp_fixture.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-21,25-26,30-120,124-125,129-177,184-185,195,197-202,205-209,212,220-223,225-227,309-313,318-319,327-389
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/dingtalk-notifications-routes.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-370
+autocoding/skills/teamclaw-simulator-feature/SKILL.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-160
+apps/evolverun/clawweb/README.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 10-12,27-50
+autocoding/README.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 24,64
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/callback-compensation-composition.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 6,21,23,31-48,103,110,134-137,149,160-171,180,207-210,265-315,353,355-626
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-routes.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-211
+autocoding/AGENTS.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 17
+apps/evolverun/clawweb/internal/adapters/server/services/bot-runtime/arca/command-transport.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 5,215-260
+simulator/modules/mock-services/mock_services/core/http.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 65-66
+apps/evolverun/clawweb/internal/adapters/server/repositories/bot-directory.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 182-196
+engine/installer/install_deps.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 64-71
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-workflow-config.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-187
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/README.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 5-9,31
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/README.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 44
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/main.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 19,107-108,112
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/error-logger.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-159
+autocoding/skills/teamclaw-simulator-feature/scripts/parse_source.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-242
+apps/bcs-internal/specs/README.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 11-12
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/main.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 25,27
+apps/evolverun/clawweb/docs/run-log-ingestion-compatibility.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-103
+simulator/modules/mcp-real-proxy/tests/selftest.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-283
+simulator/reliability/chaoslab/tests/unit/contracts/test_qdrant_delay.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 4,57-64,67
+simulator/scripts/native-k3s.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 48-67,70-73,128,174-179
+  s_b459b2204f7573::t_deed70d645f360 180
+autocoding/skills/teamclaw-pr-debate/references/delivery.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 13-38
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/callback-compensation-runtime.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 2-4,9-10,12-14,16-21,23-26,29-35,38-41,43-56
+simulator/reliability/chaoslab/tests/unit/contracts/test_explicit_experiment.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-160
+apps/evolverun/clawweb/scripts/ci/README.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 217-220,232
+apps/frontend-nextgen/src/internal/market/service.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 91,93-94
+simulator/reliability/chaoslab/src/chaoslab/plugins/verdicts/_semantic_degrade.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 48,73-101
+simulator/reliability/chaoslab/tests/unit/bundle_helpers.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 120-135
+apps/baas/tests/contract/spi/test_changeflow_plugin.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-823
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/dingtalk-notifications-client.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-213
+autocoding/skills/teamclaw-implement/references/delivery.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 98-100,110-138
+  s_b459b2204f7573::t_3955d8402a1c90 139
+apps/frontend-nextgen/src/internal/market/hooks/useMarketSkills.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 186-195,198-205
+.gitignore
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 209,232
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 17,27,61-64,93-97,101,128,190,294-312
+simulator/scripts/tests/test_apparmor.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 314
+simulator/scripts/tests/test_registry_login.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-61
+simulator/docs/native-k3s.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 194,311-320
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/session-recovery-runtime.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 18,53-55,59-61,70-128
+simulator/modules/mcp-real-proxy/manifest/pod.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-137
+apps/bcs-internal/crates/bootstrap/runtime_namespace.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 18
+simulator/AGENTS.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 48,294-299,311-314,353,361-362,1176,1217-1265,1268-1271,1274-1277
+  s_b459b2204f7573::t_2629aca8e16545 1278
+simulator/modules/bcs-distributed/manifest/workloads.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 8,22-23,57,152,177-180
+apps/bcs-internal/crates/plugins/bcs-tbase-store/README.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 232-235
+offline/teamclaw-support-eval/references/teamclaw-eval-end-to-end-flow-a-v4-20261130.html
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-885
+simulator/reliability/experiments/zbcsfuse-search-pod-kill.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 47-48,51-59
+simulator/reliability/experiments/zbcsfuse-qdrant-delay-keyword-timeout.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 20-21,24-28
+simulator/reliability/manifests/bcs-dist-probe-dispatch.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 21-23,28,38-39,65-83,156,168-174,176-179,289,291
+simulator/reliability/manifests/bcs-dist-probe-traffic.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 21-23,28,38-39,65-83,156,168-174,176-179,289,291
+autocoding/skills/teamclaw-simulator-feature/tests/test_parse_source.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-135
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/cli.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 21-22,122-124,270-336
+apps/bcsfuse/internal/bcsfuse_internal/config/zbcsfuse.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 89-92
+autocoding/skills/teamclaw-workflow/SKILL.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 35-36
+simulator/reliability/experiments/zbcsfuse-storage-enospc.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 21-22,25-26
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-archive-compatibility.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-111
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/transport/proxy/tests.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 602-642
+offline/teamclaw-support-eval/README.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 7-9
+simulator/scripts/telemetry/emit.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 95-96,98,113,122,132-134
+autocoding/scripts/installer/manifest.json
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 34-35
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-log-body-parsers.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-197
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-lifecycle-composition.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-230
+autocoding/skills/teamclaw-pr-debate/SKILL.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 41
+simulator/scripts/probe-runtime-image.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 21-27
+apps/evolverun/clawweb/internal/adapters/server/services/bot-runtime/arca-runtime-provider.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 2,47-51
+simulator/scripts/telemetry/common.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 6-7,9-11,13,16-18
+apps/evolverun/clawweb/internal/bootstrap/clawweb/vitest.config.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 17,21
+apps/frontend/src/hooks/useSkillMarket.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1061-1066,1071-1077
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-mount.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-72
+apps/baas/src/secbaas/enterprise/plugins/changeflow/real/__init__.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-5
+apps/bcs-internal/crates/plugins/bcs-tbase-store/tests/config.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 106,134-141
+  s_b459b2204f7573::t_2fa5f2ee478f92 142
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/teamclaw-bots.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 133-174
+apps/bcs-internal/worker-configs/worker-config-gray.toml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 2
+engine/docker/arca-openclaw/opt/bin/entrypoint.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 169-177
+engine/docker/arca-openclaw/opt/bin/repair_openclaw_ownership.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-104
+engine/docker/arca-openclaw/README.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 4-38
+simulator/modules/bcs-distributed/tbase_secret.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 5,20-23,25,27,31,42-46
+  s_b459b2204f7573::t_302808ab438c10 47
+simulator/reliability/experiments/bcs-connector-kill.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 9,33-34,37-42
+simulator/reliability/chaoslab/src/chaoslab/plugins/verdicts/_qdrant_delay.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 8,25-50,65
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/bin/dev_driver.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 5,11-12,15-16,19,84-87,89-94,112,114,129,135,145,154-158,168,173,305-322,341-342,344,352
+apps/evolverun/clawweb/internal/configs/application-pre.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 3-12
+simulator/reliability/chaoslab/src/chaoslab/core/_spec.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 17,53-54,59-61,77-78,84,124,154-159,171-173,332-333,356-357,363-384,386-393,398-400,402-407,411-418,420-428,462,479-485,508-519,550-551,553
+docs/runbooks/simulator-feature-verification.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 36-49,64,100-109
+  s_b459b2204f7573::t_810a57e11bfbc6 110
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-lifecycle.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-253
+simulator/reliability/experiments/zbcsfuse-qdrant-delay-both-timeout.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 20-21,24-28
+apps/backend/tests/corp/di/test_corp_cli_bootstrap_wiring.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 78-87,98,108
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/monitoring-runtime.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 9-10,37,61,63-67
+engine/bootloader/tests/test_managed_cli_installer.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 21
+apps/baas/src/secbaas/enterprise/plugins/changeflow/real/_real_observer.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-569
+apps/baas/configs/application.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 69,100-106
+simulator/reliability/chaoslab/src/chaoslab/plugins/orchestrators/_bcs_pod.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 103,151-153,164
+simulator/reliability/experiments/bcs-gateway-kill.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 9,29,31-32,35-40
+simulator/reliability/experiments/zbcsfuse-search-vector-outage.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 61-62,65-71
+simulator/reliability/chaoslab/src/chaoslab/core/_util.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 7,33-45
+simulator/reliability/experiments/bcs-workers-down.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 8,30,32-33,36-41
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-origin-config.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-253
+simulator/reliability/experiments/zbcsfuse-storage-readonly.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 21-22,25-26
+simulator/scripts/mcp-proxy-auth.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-207
+simulator/reliability/chaoslab/src/chaoslab/plugins/gates/_cluster.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 13,19,172-173,180,193-195,200-204
+apps/evolverun/clawweb/internal/modules/archive/server/middleware/__tests__/admin-auth-engine-endpoints.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-80
+simulator/modules/mcp-real-proxy/README.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-148
+simulator/reliability/experiments/baas-baseline-delay.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 56-57,62-67
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/callback-compensation-origin-config.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-159
+simulator/reliability/experiments/zbcsfuse-storage-points.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 21-22,25-26
+simulator/modules/bcs-distributed/docker/Dockerfile
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 38-44
+simulator/scripts/cluster-common.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 61,72-73,104-116,157-160,192-196,209,230,233-236,271-307,315,324-372,1033,1062-1073,1177-1178,1180,1355-1356,1362,1497-1499,1521-1533,1568-1582
+simulator/reliability/experiments/zbcsfuse-search-qdrant-kill.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 32-33,37-44
+apps/evolverun/clawweb/internal/adapters/server/__tests__/bot-directory.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 47-71
+apps/bcs-internal/worker-configs/worker-config-prod.toml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 2
+simulator/reliability/experiments/zbcsfuse-search-stress-cpu.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 30-31,34-39
+simulator/reliability/experiments/zbcsfuse-storage-directory.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 21-22,25-26
+autocoding/skills/teamclaw-implement/scripts/impl/reporting.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 3,14-16,39-160,195-200
+simulator/reliability/experiments/zbcsfuse-qdrant-delay-abort-control.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 21-22,25-29
+simulator/scripts/up-image.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 5-7,16,34-60
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/dingtalk-notifications-store.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-261
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/services/monitoring-space-settings.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-64
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/services/teamclaw-bots.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 17,19,22-47,50,52,61,63-65,67-71,85-89,91,95-100
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/insight-management-mount.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 5,8-17
+simulator/reliability/chaoslab/src/chaoslab/plugins/verdicts/_stats.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 3-29
+apps/bcs-internal/specs/2026-11-29-simulator-1024-shards/plan.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-1130
+simulator/reliability/chaoslab/tests/unit/contracts/test_sampling_capacity.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 18,111,113,115-116
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/insight-management-mount.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 12,15,18,61-95
+apps/baas/src/secbaas/enterprise/plugins/changeflow/__init__.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-3
+simulator/reliability/experiments/baas-db-saturation-2500ms.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 59-61,65-66,72-76
+simulator/scripts/registry-login.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 2-3,7,10-15,17,19-21,26-37,39-43,47-48,63,66-73
+simulator/reliability/chaoslab/tests/unit/contracts/test_bcs_verdicts.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 6-8,102-158
+  s_b459b2204f7573::t_debbe1e2a2cb1d 159-160
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/dingtalk-notifications-origin-policy.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-27
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/dingtalk-notifications-mount.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-25
+simulator/reliability/chaoslab/src/chaoslab/plugins/verdicts/_qdrant_recovery.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 7,14-26
+  s_b459b2204f7573::t_d048253c8abf83 27
+simulator/reliability/chaoslab/src/chaoslab/app.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 153,168-183,189-191,193,199,833,961,963
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config/profile.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 15-16,32-34,42-43
+  s_b459b2204f7573::t_b4d579047b3832 44
+simulator/reliability/README.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 17
+simulator/modules/storage/sql/agentclawdb-structure.sql
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 267-317,3323,3330-3345,11987-11990,11996-12023,12041-12042,12048-12067,12303,12311-12326,12396,12408-12423,12499,12507-12522,12639-12849
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/teamclaw-recovery-gateway.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-37
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 246-252
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/callback-compensation-middleware.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 11-12,27,34,42
+simulator/reliability/experiments/demo-network-delay-100ms.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 35,44-45,47-50,52,54-59
+apps/frontend-nextgen/test/internal/market/service.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 200-202
+simulator/scripts/bcs-distributed.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 24-29,53-62,70,80,82
+engine/installer/install/01_install_mcporter.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 3,6-14,20-39
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/lib.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 66-69
+engine/bootloader/confs/cli-capabilities.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 2,15
+simulator/scripts/tests/test_local_cli_http.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-126
+simulator/reliability/chaoslab/tests/unit/contracts/test_bcs_dist_probe.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 77-87,130-169,183-189
+  s_b459b2204f7573::t_a670f38cc04ad4 190
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 591-596
+simulator/scripts/build.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 266-272
+simulator/modules/baas/config/application-dev.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 62
+apps/evolverun/clawweb/internal/configs/application-prod.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 2-11
+simulator/modules/baas/manifest/pod.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 178-182,190-193
+simulator/modules/mcp-real-proxy/tests/fake_upstream.js
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-63
+simulator/tests/test_default_skills_command.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 73
+simulator/modules/mock-services/mock_services/services/mcp_server.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 25-33,216-219,222-223
+simulator/scripts/mcp-manage.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-309
+apps/evolverun/clawweb/scripts/ci/tests/backend-ready.test.mjs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 19-20,40
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/recovery-bot-scope.test.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-133
+simulator/reliability/experiments/a2a-send-delay-100ms.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 48,52-53,58-63
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/dingtalk-notifications-workflow-config.ts
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1-154
+apps/backend/src/agentclaw/corp/plugins/prod/device_adapter_transport.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 101-114,552-559,575,578-580,640-648,664,667-670,689,701,721,759-766,776-783,846,849-850,867,870-871
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 9,25-26,28-33,164-182,184,194-204
+autocoding/skills/teamclaw-implement/SKILL.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 52
+simulator/reliability/chaoslab/src/chaoslab/plugins/verdicts/_bcs_resilience.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 23,41-71
+  s_b459b2204f7573::t_8f8b47a1095f74 72
+apps/backend/tests/corp/plugins/prod/test_device_adapter_transport.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 1165-1332
+apps/baas/configs/application-prepub.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 9-14
+simulator/scripts/tests/test_native_k3s.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 76-78,81-84,237-251
+  s_b459b2204f7573::t_de0eaadc257574 252
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/lifecycle.rs
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 101,114
+apps/frontend/src/pages/Market/SkillMarket/SkillMarketListPage.tsx
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 190
+simulator/scripts/telemetry/telemetry.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 67,70,106
+apps/frontend-nextgen/test/internal/market/hooks/useMarketSkills.test.tsx
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 38,87,238,251-252,256-270
+  s_b459b2204f7573::t_b8372a13a0ba8b 271-272
+simulator/reliability/chaoslab/tests/unit/contracts/test_metric_vocabulary.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 40,264
+apps/bcsfuse/internal/bcsfuse_internal/bootstrap/zbcsfuse.py
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 98,135,145,150,164,217
+simulator/reliability/experiments/zbcsfuse-search-egress-rerank-delay.yaml
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 39-40,43-49
+simulator/scripts/up.sh
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 49-59
+simulator/modules/mock-services/README.md
+  s_b459b2204f7573::t_d4f4e4cbf34ceb 172-207,214-246
+  s_b459b2204f7573::t_f2e4fff54d5a6d 247
+.agents/skills/teamclaw-simulator-feature
+  s_b459b2204f7573::t_9a729b9947b455 1
+.claude/skills/teamclaw-simulator-feature
+  s_b459b2204f7573::t_d253e641101cf0 1
+apps/bcs-internal/Cargo.lock
+  s_b459b2204f7573::t_9805c4db48bc1b 1780
+apps/bcs-internal/vendor/sofa-rpc-services-0.0.7/src/server/mod.rs
+  s_b459b2204f7573::t_3adfccb6c0febf 1011-1012,1016,1021-1028,1252-1296
+docs/specs/simulator-mcp-mocks.md
+  s_b459b2204f7573::t_6b5c27e06a4f85 24-26,37-38,42-63,65-66,74-78,120-126
+simulator/.simulator.conf.example
+  s_b459b2204f7573::t_80108a2af568ef 25-26,28-29
+simulator/reliability/docs/bcs-distributed-validation.md
+  s_b459b2204f7573::t_9ed54c1a283f2f 4,11-12,24,104-124,172-192
+simulator/reliability/docs/experiment-definition.md
+  s_b459b2204f7573::t_6539ca3cd0bee0 1-76
+submodules/avernet
+  s_5f690c377038eb::t_b3a6a5fe49a2d5 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "40132b3a22212a3f015ae6ebcf7db60a34441fc0",
+  "prompts": {},
+  "sessions": {
+    "s_5f690c377038eb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b13-e77b-7462-a64f-bc971dcb48a1",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    },
+    "s_b459b2204f7573": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23171-592e-7140-b84e-6b8b6edbfa82",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,97 @@
+apps/backend/tests/community/core/skill_center/test_skill_center_reference_processor.py
+  s_dba8d60578801d::t_a4f37bf06927d7 622-662
+  s_dba8d60578801d::t_2e10b21a7a19b1 620-621
+  s_dba8d60578801d::t_95972cd17b51d2 231
+  s_dba8d60578801d::t_f005cae100bfa1 597-619
+apps/backend/src/agentclaw/community/core/skill_center/services/runtime_projections/skill_runtime_delivery.py
+  s_dba8d60578801d::t_e6a938920d2f1c 489
+  s_dba8d60578801d::t_35c8a7c9593d13 5-7,26,28,36-38,43,89,95,155,476-480,483-486,488,490-492,497,499
+  s_dba8d60578801d::t_c931684434e497 27,498
+  s_dba8d60578801d::t_8d663ccffac3bc 166-167,459-460,470,487,493
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_center_reference_processor.py
+  s_dba8d60578801d::t_2e10b21a7a19b1 470
+  s_dba8d60578801d::t_cee61ea3e38e91 383-385,417
+  s_dba8d60578801d::t_c931684434e497 33-35,462-465
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/skill_center_reference.py
+  s_dba8d60578801d::t_2e10b21a7a19b1 214,690,713
+apps/backend/src/agentclaw/community/core/skill_center/runtime_projection_contract.py
+  s_dba8d60578801d::t_c931684434e497 22
+  s_dba8d60578801d::t_35c8a7c9593d13 20-21
+apps/backend/src/agentclaw/community/core/skill_center/services/runtime_projections/legacy_center_restart.py
+  s_dba8d60578801d::t_cba94b1db2a588 1-22
+apps/backend/src/agentclaw/community/core/skill_center/sql/2026_12_02_skill_center_reference_runtime_notice.sql
+  s_dba8d60578801d::t_2e10b21a7a19b1 1-3
+apps/backend/tests/community/core/skill_center/services/runtime_projections/test_skill_runtime_delivery.py
+  s_dba8d60578801d::t_f84ae754b35866 112,125-127,131-135,137-138,146,150-155,170,178-182
+  s_dba8d60578801d::t_f2d8fcbd023009 20-24,113-124,136,139-145,171-177
+  s_dba8d60578801d::t_0cf07d65fd8e21 25-27,128-130,147-149,156-169,253,262
+apps/backend/src/agentclaw/community/core/skill_center/services/_skill_set_membership_commands.py
+  s_dba8d60578801d::t_8d663ccffac3bc 49,73,197,262
+apps/backend/src/agentclaw/community/core/bot_management/engine_version/models.py
+  s_dba8d60578801d::t_cee61ea3e38e91 14-18
+apps/backend/src/agentclaw/community/core/skills_pool/runtime.py
+  s_dba8d60578801d::t_35c8a7c9593d13 130
+  s_dba8d60578801d::t_8d663ccffac3bc 77,87
+  s_dba8d60578801d::t_55d6c41936cc1d 79-82
+apps/backend/tests/community/plugins/local/test_database_schema_template.py
+  s_dba8d60578801d::t_e1a7602612801a 74-95
+apps/backend/src/agentclaw/community/core/skills_pool/ports.py
+  s_dba8d60578801d::t_35c8a7c9593d13 31-34
+  s_dba8d60578801d::t_8d663ccffac3bc 50
+apps/backend/src/agentclaw/community/plugins/local/database.py
+  s_dba8d60578801d::t_e1a7602612801a 126-137
+apps/backend/tests/community/repository/skill_center/test_skill_center_reference_repository.py
+  s_dba8d60578801d::t_e1a7602612801a 152,186-187
+apps/backend/src/agentclaw/community/core/skill_center/reference_contract.py
+  s_dba8d60578801d::t_1d06e7e89195a6 15
+  s_dba8d60578801d::t_2e10b21a7a19b1 65,71
+  s_dba8d60578801d::t_c931684434e497 9-14,66-70,72-78
+apps/backend/src/agentclaw/community/di/modules/engine_version_module.py
+  s_dba8d60578801d::t_cba94b1db2a588 29-31,56-58,62,64
+  s_dba8d60578801d::t_cee61ea3e38e91 38-50,55,59-61,63
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/skill_sets/skill_center_references.py
+  s_dba8d60578801d::t_c931684434e497 17-19,109-112,124,135-139
+apps/backend/src/agentclaw/community/core/skill_center/services/runtime_layout_probe.py
+  s_dba8d60578801d::t_8d663ccffac3bc 16,114,124
+  s_dba8d60578801d::t_7f2a90874166dc 49,55-59,75,217-224
+apps/backend/tests/community/core/skill_center/test_runtime_layout_probe.py
+  s_dba8d60578801d::t_a854819aa556a8 111-143
+  s_dba8d60578801d::t_9e6164c2243e0e 96-97,99-110
+  s_dba8d60578801d::t_11301c42b606ea 98
+apps/backend/src/agentclaw/community/core/skill_center/skill_set_management_service_protocol.py
+  s_dba8d60578801d::t_8d663ccffac3bc 91
+apps/backend/src/agentclaw/community/core/repository/skill_center_reference_types.py
+  s_dba8d60578801d::t_2e10b21a7a19b1 24
+apps/backend/src/agentclaw/community/di/modules/skill_center_module.py
+  s_dba8d60578801d::t_cba94b1db2a588 11-14,590,610
+apps/gateway/configs/schemas/bots.openapi.json
+  s_dba8d60578801d::t_575497a6180ec0 27317-27327
+apps/backend/tests/community/adapters/http/openapi_v1/test_skill_center_reference_endpoints.py
+  s_dba8d60578801d::t_0dcd20912289aa 5,131-137,139-153
+  s_dba8d60578801d::t_512c198f597441 154-155
+  s_dba8d60578801d::t_2e10b21a7a19b1 138
+apps/backend/src/agentclaw/community/core/skill_center/README.md
+  s_dba8d60578801d::t_c44a7e45167f41 535-537,545-546
+  s_dba8d60578801d::t_a4f37bf06927d7 541-544
+  s_dba8d60578801d::t_c4243efbc5becf 522-534,538-540,547
+apps/backend/src/agentclaw/community/core/models/skill_center_reference.py
+  s_dba8d60578801d::t_2e10b21a7a19b1 121
+apps/backend/tests/community/core/engine_version/test_engine_version_service.py
+  s_dba8d60578801d::t_11301c42b606ea 227-237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2cb151f599fb9f66bcc42ba18d6b844d9ab45086",
+  "prompts": {},
+  "sessions": {
+    "s_dba8d60578801d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b4-5651-7a21-91d8-8c6500caf5b7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  }
+}

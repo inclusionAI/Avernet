@@ -1,0 +1,16 @@
+apps/backend/src/agentclaw/community/core/task/forum/shared/llm.py
+  h_7d0b9a8bece088 15,19-20,22,88-102,105,107-123,127-218
+apps/backend/tests/community/core/task/forum/shared/test_bbs_llm.py
+  h_7d0b9a8bece088 5,30-32,37,41,43-45,63,67-69,76,112-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "81c667c68e397d8e2cd383b2b806cb032da2dd2f",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

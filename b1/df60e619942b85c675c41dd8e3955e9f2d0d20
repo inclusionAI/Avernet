@@ -1,0 +1,20 @@
+apps/baas/docs/flows/message-result-polling.md
+  h_a129abc57ede46 7-9
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/message_router.py
+  h_a129abc57ede46 39-44,532-535,537,541,550-552,554,556-560,582,600-601,603-612,615-617,623-626,629-637
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/model.py
+  h_a129abc57ede46 257-260
+apps/baas/tests/unit/adapters/web/open_api/test_message_result_and_abort.py
+  h_a129abc57ede46 12-17,323-324,332-339,342,344-350,360,364-373,380-383,393-394,398-401,407,413-414,419,426,435-436,441,452-453,459-480,485,487-497
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b1df60e619942b85c675c41dd8e3955e9f2d0d20",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

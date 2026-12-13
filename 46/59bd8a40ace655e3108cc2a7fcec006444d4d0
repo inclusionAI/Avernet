@@ -1,0 +1,54 @@
+apps/backend/src/agentclaw/community/core/service_bot/services/service_publication_facade.py
+  s_2f5f2471b0bb82::t_dca6bd7d5d5cf5 840,853
+  s_2f5f2471b0bb82::t_5dce8f0905f5cf 12,143,182,824-839,841-852
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/service_publications/schemas.py
+  s_2f5f2471b0bb82::t_5dce8f0905f5cf 161-168
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  s_2f5f2471b0bb82::t_5dce8f0905f5cf 324
+apps/backend/specs/2026-12-02-openapi-publish-failed-to-draft/009-pr-report.md
+  s_2f5f2471b0bb82::t_8fdc3698376cd1 1-20
+apps/backend/tests/community/core/service_bot/services/test_service_publication_facade.py
+  s_2f5f2471b0bb82::t_09529e16defab9 1230-1260,1262-1293
+  s_2f5f2471b0bb82::t_8bc6c0a3a31e09 1261
+apps/backend/tests/community/adapters/http/openapi_v1/test_failed_publication_reset.py
+  s_2f5f2471b0bb82::t_8bc6c0a3a31e09 97-118
+  s_2f5f2471b0bb82::t_8877c982b12e9d 1-96
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  s_2f5f2471b0bb82::t_7bc2e9b4b48457 722,962
+apps/backend/specs/2026-12-02-openapi-publish-failed-to-draft/001-spec-output.md
+  s_2f5f2471b0bb82::t_9b2a29bd293f10 1-75,95-107
+  s_2f5f2471b0bb82::t_5dce8f0905f5cf 76-94
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_stage_addressing.py
+  s_2f5f2471b0bb82::t_4fb973481a13d6 112,231
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/service_publications/router.py
+  s_2f5f2471b0bb82::t_5dce8f0905f5cf 6,9,34-35,44,280-286,289-297,299-304,306-308,310-320
+  s_2f5f2471b0bb82::t_04d22eca847780 8,36,287-288,298,305,309,321-322
+apps/backend/src/agentclaw/community/api/service_publication_facade.py
+  s_2f5f2471b0bb82::t_5dce8f0905f5cf 89-94
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_2f5f2471b0bb82::t_5dce8f0905f5cf 668
+apps/backend/tests/community/endpoints/test_openapi_failed_publication_reset.py
+  s_2f5f2471b0bb82::t_ab5c6b3556b138 1-62
+apps/backend/specs/2026-12-02-openapi-publish-failed-to-draft/implementation-plan.md
+  s_2f5f2471b0bb82::t_9ff641f21b16d7 1-11
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  s_2f5f2471b0bb82::t_b5c63fdd60508a 58-69
+apps/backend/docs/openapi-v1/service-bot-openapi-contract.zh-CN.md
+  s_2f5f2471b0bb82::t_d516c29c9db194 30,202-217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "4659bd8a40ace655e3108cc2a7fcec006444d4d0",
+  "prompts": {},
+  "sessions": {
+    "s_2f5f2471b0bb82": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a234cd-21eb-7692-9c60-92a2bdb3bf56",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    }
+  }
+}

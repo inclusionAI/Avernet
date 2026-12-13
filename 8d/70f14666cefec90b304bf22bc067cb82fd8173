@@ -1,0 +1,19 @@
+docs/specs/2026-12-10-workflow-wait-chat-cards/validation.md
+  s_bd562cc6f85fb9::t_cba1094160bf54 123-129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8d70f14666cefec90b304bf22bc067cb82fd8173",
+  "prompts": {},
+  "sessions": {
+    "s_bd562cc6f85fb9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fe3-0d4b-7292-9e50-67d7fca512e5",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

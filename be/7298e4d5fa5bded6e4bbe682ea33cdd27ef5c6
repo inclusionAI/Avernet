@@ -1,0 +1,24 @@
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotItemLayout.ts
+  s_95c0a6421e5284::t_f27a047697ebd6 101-111
+  s_95c0a6421e5284::t_18aa4efe6f996e 130
+  s_95c0a6421e5284::t_6556b79e910d53 45-46
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotItem.tsx
+  s_95c0a6421e5284::t_8a10a34042129b 178-181
+  s_95c0a6421e5284::t_416fb2d08bdd7e 103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "be7298e4d5fa5bded6e4bbe682ea33cdd27ef5c6",
+  "prompts": {},
+  "sessions": {
+    "s_95c0a6421e5284": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "b1580228-ea03-4bbe-9da6-5b168d9a696f",
+        "model": "codefuse_official_channel/GLM-5.3"
+      },
+      "human_author": "fengtai <fengtai.xmy@antgroup.com>"
+    }
+  }
+}

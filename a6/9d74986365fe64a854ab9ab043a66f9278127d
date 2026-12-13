@@ -1,0 +1,22 @@
+apps/baas/tests/unit/adapters/web/open_api/test_owner_message_contract.py
+  h_5f06d4d8b4bdd5 103,291,703-704
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-result-save-block.ts
+  h_5f06d4d8b4bdd5 69,72,76
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/rerun-lifecycle-stage.test.ts
+  h_5f06d4d8b4bdd5 124
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/recovery-retry-writer.test.ts
+  h_5f06d4d8b4bdd5 169-170,249-251,261-263,290-291,293
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-batch/source.ts
+  h_5f06d4d8b4bdd5 39-40,43-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a69d74986365fe64a854ab9ab043a66f9278127d",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

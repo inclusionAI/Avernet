@@ -1,0 +1,102 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules_catalog.py
+  s_489ffb93584e4d::t_ab9bd0841bdcf4 16
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/capabilitySetManagerTypes.ts
+  s_489ffb93584e4d::t_ccba7b485126ad 10
+apps/backend/src/agentclaw/community/di/modules/config_module.py
+  s_489ffb93584e4d::t_ab9bd0841bdcf4 238-242
+apps/backend/tests/community/endpoints/test_acli_clis_router.py
+  s_489ffb93584e4d::t_764115fa9c2c94 21,201-206,210-212,214,217-224,226-229
+  s_489ffb93584e4d::t_e893922d2fd909 90-113
+  s_489ffb93584e4d::t_f45cc5664e184e 230-231
+  s_489ffb93584e4d::t_e554697865a906 207-209,213,215-216,225
+  s_489ffb93584e4d::t_ecbc829804a9ad 114-175
+  s_489ffb93584e4d::t_0f0368f0dd7e26 661-677
+apps/frontend-nextgen/test/pages/BotWorkshop/DetailPanelContent.cli.test.tsx
+  s_489ffb93584e4d::t_b6ca823c6661b8 26,28,32-33
+  s_489ffb93584e4d::t_8059c3ca62e032 1-5,7-16,21,27,29-31,34,36-49
+  s_489ffb93584e4d::t_a20826c6fbaeb8 6,17,19-20,22,24-25,35
+  s_489ffb93584e4d::t_2133e0681d601e 18,23
+apps/frontend-nextgen/test/services/backendApi/botWorkshopCliController.test.ts
+  s_489ffb93584e4d::t_f6c6a4d29be4ba 18
+  s_489ffb93584e4d::t_43a980c2301f82 1-17,19-32
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  s_489ffb93584e4d::t_b6ca823c6661b8 232-235,260,467-468
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CapabilitySetManager.tsx
+  s_489ffb93584e4d::t_e17a6d2fa12fc4 24-25,28,31,55,78,92,133-134,171,210,217,222,224,243,245,270,272
+apps/backend/tests/community/di/test_managed_cli_config_provider.py
+  s_489ffb93584e4d::t_60826f20bfd71a 1-21
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilitySetManager.cli.test.tsx
+  s_489ffb93584e4d::t_3290289cd3d381 131-147
+apps/backend/src/agentclaw/community/di/managed_cli_config.py
+  s_489ffb93584e4d::t_ab9bd0841bdcf4 1-13
+apps/frontend-nextgen/src/services/backendApi/bots/botWorkshopCliController.ts
+  s_489ffb93584e4d::t_9b31a3705a5568 31-39,41-50,66
+  s_489ffb93584e4d::t_f6c6a4d29be4ba 40
+apps/backend/src/agentclaw/community/di/config.py
+  s_489ffb93584e4d::t_ab9bd0841bdcf4 29
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/DetailPanelContent.tsx
+  s_489ffb93584e4d::t_f9c21742dc4ef3 20,63
+  s_489ffb93584e4d::t_af6a782cbebddc 62,64,122
+apps/frontend-nextgen/src/hooks/useBotWorkshopClis.ts
+  s_489ffb93584e4d::t_f9c21742dc4ef3 7-24
+apps/backend/docs/openapi-v1/README.md
+  s_489ffb93584e4d::t_e554697865a906 1959-1965,1968
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/skill_sets/router.py
+  s_489ffb93584e4d::t_26dcd6e646a425 20-23,350,357,360-363,383,405
+docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md
+  s_489ffb93584e4d::t_0ba2a73b10f38c 236-240
+apps/backend/docs/openapi-v1/README.zh-CN.md
+  s_489ffb93584e4d::t_e554697865a906 977-981,984
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_489ffb93584e4d::t_ab9bd0841bdcf4 780
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/managed_cli_visibility.py
+  s_489ffb93584e4d::t_26dcd6e646a425 9-13,40-45
+  s_489ffb93584e4d::t_ab9bd0841bdcf4 1-8,14-39
+apps/frontend-nextgen/src/services/botWorkshop/botWorkshopCliService.ts
+  s_489ffb93584e4d::t_f9c21742dc4ef3 43
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/acli_clis.py
+  s_489ffb93584e4d::t_26dcd6e646a425 19,32-35,87,122-125,161-164,198-201,230-233
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/market/acli_clis.py
+  s_489ffb93584e4d::t_ab9bd0841bdcf4 16-22,41-45,74,78-90,95,99
+  s_489ffb93584e4d::t_be425f7cca3281 7,75-77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1d137fb26a894f399e2e6fe5cbe60f7e2eb1a315",
+  "prompts": {},
+  "sessions": {
+    "s_489ffb93584e4d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f54-5735-7360-afc1-9ed8d739f530",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_0ba2a73b10f38c": 1,
+    "t_0f0368f0dd7e26": 1,
+    "t_2133e0681d601e": 1,
+    "t_26dcd6e646a425": 1,
+    "t_3290289cd3d381": 1,
+    "t_43a980c2301f82": 1,
+    "t_60826f20bfd71a": 1,
+    "t_764115fa9c2c94": 1,
+    "t_8059c3ca62e032": 1,
+    "t_9b31a3705a5568": 1,
+    "t_a20826c6fbaeb8": 1,
+    "t_ab9bd0841bdcf4": 1,
+    "t_af6a782cbebddc": 1,
+    "t_b6ca823c6661b8": 1,
+    "t_be425f7cca3281": 1,
+    "t_ccba7b485126ad": 1,
+    "t_e17a6d2fa12fc4": 1,
+    "t_e554697865a906": 1,
+    "t_e893922d2fd909": 1,
+    "t_ecbc829804a9ad": 1,
+    "t_f6c6a4d29be4ba": 1,
+    "t_f9c21742dc4ef3": 1
+  }
+}

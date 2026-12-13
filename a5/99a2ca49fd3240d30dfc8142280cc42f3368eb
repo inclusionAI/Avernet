@@ -1,0 +1,32 @@
+apps/backend/src/agentclaw/community/adapters/http/task/router.py
+  s_470cc74f0bcc7d::t_c1be62406eeb43 52-54,113
+apps/backend/src/agentclaw/community/adapters/http/task/intake_rollout_routes.py
+  s_470cc74f0bcc7d::t_c1be62406eeb43 1-50
+apps/backend/src/agentclaw/community/adapters/http/task/schemas_settings.py
+  s_470cc74f0bcc7d::t_c1be62406eeb43 70-78
+apps/backend/tests/community/adapters/http/task/test_settings_router.py
+  s_470cc74f0bcc7d::t_8cdb909fc111f1 120-152
+apps/backend/tests/community/endpoints/test_task_intake_rollout_endpoints.py
+  s_470cc74f0bcc7d::t_799f88d6ccd436 1-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a599a2ca49fd3240d30dfc8142280cc42f3368eb",
+  "prompts": {},
+  "sessions": {
+    "s_470cc74f0bcc7d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ec7-7aa0-72b3-a4b0-47124bf0ff33",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_799f88d6ccd436": 43,
+    "t_8cdb909fc111f1": 43,
+    "t_c1be62406eeb43": 43
+  }
+}
