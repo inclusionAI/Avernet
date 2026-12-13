@@ -33,7 +33,6 @@ interface TodoProductInteractionTimelineViewProps {
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
   activeStage?: TodoStageProgress;
   renderActiveStageFooter?: ReactNode;
-  renderReply?: (interaction?: TodoProductInteraction) => ReactNode;
 }
 
 export function TodoProductInteractionTimelineView({
@@ -46,7 +45,6 @@ export function TodoProductInteractionTimelineView({
   onCancel,
   activeStage,
   renderActiveStageFooter,
-  renderReply,
 }: TodoProductInteractionTimelineViewProps) {
   const sessions = useMemo(() => buildProductInteractionSessionViews(timeline, interactions), [timeline, interactions]);
   const sessionViews = useMemo(
@@ -69,8 +67,7 @@ export function TodoProductInteractionTimelineView({
     sessionViews.forEach((view) => {
       view.content.forEach((block) => {
         if (block.kind !== 'stage') return;
-        const codeMatches =
-          Boolean(block.stage.stageCode) && block.stage.stageCode?.trim() === activeStage.code.trim();
+        const codeMatches = Boolean(block.stage.stageCode) && block.stage.stageCode?.trim() === activeStage.code.trim();
         const nameMatches = block.stage.stageName.trim() === activeStage.name.trim();
         if (codeMatches || nameMatches) {
           matched = { blockId: block.stage.id, sessionId: view.session.sessionId };
@@ -99,11 +96,7 @@ export function TodoProductInteractionTimelineView({
   const renderedSessionViews = useMemo(
     () =>
       sessionViews.map((view) => {
-        if (
-          !activeStage ||
-          !syntheticActiveStageId ||
-          view.session.sessionId !== syntheticActiveStageSessionId
-        ) {
+        if (!activeStage || !syntheticActiveStageId || view.session.sessionId !== syntheticActiveStageSessionId) {
           return view;
         }
         return {
@@ -189,8 +182,7 @@ export function TodoProductInteractionTimelineView({
 
   return (
     <ol className="m-0 list-none space-y-3 p-0" aria-label={`${TODO_ASSISTANT_NAME}互动会话`}>
-      {renderedSessionViews.map(({ session, intro, content }, sessionIndex) => {
-        const latestInteraction = session.interactions.at(-1);
+      {renderedSessionViews.map(({ session, intro, content }) => {
         const hasVisibleContent = session.speaker === 'todo_assistant' || content.length > 0;
         const sessionContentId = `todo-product-session-${session.sessionId}-content`;
         const isAssistantSession = session.speaker === 'todo_assistant';
@@ -246,8 +238,7 @@ export function TodoProductInteractionTimelineView({
                         );
                       }
 
-                      const isExpanded =
-                        expandedStages[block.stage.id] ?? block.stage.id === preferredExpandedStageId;
+                      const isExpanded = expandedStages[block.stage.id] ?? block.stage.id === preferredExpandedStageId;
                       return (
                         <StageExecutionSection
                           key={block.stage.id}
@@ -273,7 +264,6 @@ export function TodoProductInteractionTimelineView({
                     {timeline.errorCode && session.speaker === 'todo_assistant' ? (
                       <p className="m-0 text-xs text-warning">部分运行历史暂不可用，已展示待办本地事实。</p>
                     ) : null}
-                    {sessionIndex === renderedSessionViews.length - 1 && renderReply ? renderReply(latestInteraction) : null}
                   </div>
                 ) : null}
               </div>

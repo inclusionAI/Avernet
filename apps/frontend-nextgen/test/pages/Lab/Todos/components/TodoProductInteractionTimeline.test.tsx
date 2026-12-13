@@ -1,5 +1,10 @@
 /** @jest-environment jsdom */
-import type { TodoArtifact, TodoProductInteraction, TodoProductInteractionTimeline } from '@/domain/todos/models';
+import type {
+  TodoArtifact,
+  TodoProductInteraction,
+  TodoProductInteractionTimeline,
+  TodoStageProgress,
+} from '@/domain/todos/models';
 import { TodoProductInteractionTimelineView } from '@/pages/Lab/Todos/components/product-interaction/TodoProductInteractionTimeline';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
@@ -398,5 +403,152 @@ describe('TodoProductInteractionTimelineView', () => {
     expect(content.indexOf('产出产物「事件分析报告」')).toBeLessThan(content.indexOf('进度：已完成补充维度'));
     expect(content.indexOf('进度：已完成补充维度')).toBeLessThan(content.indexOf('再补充同类产品的价格变化'));
     expect(content.indexOf('再补充同类产品的价格变化')).toBeLessThan(content.indexOf('不用回复，我测试下'));
+  });
+
+  it('同名 stage 按 rollout 分开展示，人工介入挂在最新一轮而不是被旧轮次合并', () => {
+    const repeatedStageTimeline: TodoProductInteractionTimeline = {
+      events: [
+        {
+          eventId: 'develop-rollout-10',
+          todoId: 'todo-1',
+          eventType: 'stage_started',
+          occurredAt: '2026-12-12T06:29:40Z',
+          title: '阶段开始',
+          stageCode: 'develop',
+          stageName: '代码开发',
+          rolloutId: 10,
+        },
+        {
+          eventId: 'develop-progress-10',
+          todoId: 'todo-1',
+          eventType: 'progress',
+          occurredAt: '2026-12-12T06:49:10Z',
+          title: '第一轮开发完成',
+          stageCode: 'develop',
+          stageName: '代码开发',
+          rolloutId: 10,
+        },
+        {
+          eventId: 'develop-rollout-11',
+          todoId: 'todo-1',
+          eventType: 'stage_started',
+          occurredAt: '2026-12-12T09:52:35Z',
+          title: '阶段开始',
+          stageCode: 'develop',
+          stageName: '代码开发',
+          rolloutId: 11,
+        },
+        {
+          eventId: 'develop-progress-11',
+          todoId: 'todo-1',
+          eventType: 'progress',
+          occurredAt: '2026-12-12T10:11:06Z',
+          title: '第二轮开发完成',
+          stageCode: 'develop',
+          stageName: '代码开发',
+          rolloutId: 11,
+        },
+      ],
+      sessions: [
+        {
+          sessionId: 'assistant-session',
+          speaker: 'todo_assistant',
+          startedAt: '2026-12-12T06:29:40Z',
+          interactionIds: [],
+          eventIds: ['develop-rollout-10', 'develop-progress-10', 'develop-rollout-11', 'develop-progress-11'],
+        },
+      ],
+    };
+    const activeStage: TodoStageProgress = {
+      stageInstanceId: 'develop-stage-instance',
+      code: 'develop',
+      name: '代码开发',
+      order: 2,
+      kind: 'bot',
+      status: 'pending_action',
+      ownerUserId: 'human-1',
+      ownerUserName: '风太',
+      executorSubjectId: 'bot-1',
+      executorSubjectName: '开发助手',
+      summary: '等待人工介入',
+      steps: [],
+      outputs: [],
+      attemptCount: 2,
+      detailsLoaded: true,
+      ignoredMessageCount: 0,
+      stageRolloutId: 999,
+      reviewRequired: true,
+      reviewStageInstanceId: 'review-stage-instance',
+    };
+
+    render(
+      <TodoProductInteractionTimelineView
+        timeline={repeatedStageTimeline}
+        interactions={[]}
+        activeStage={activeStage}
+        renderActiveStageFooter={<div>当前轮次人工介入</div>}
+        onCancel={jest.fn()}
+      />,
+    );
+
+    const sections = screen.getAllByRole('region', { name: '代码开发 阶段执行情况' });
+    expect(sections).toHaveLength(2);
+    expect(within(sections[0]).queryByText('当前轮次人工介入')).not.toBeInTheDocument();
+    expect(within(sections[1]).getByText('当前轮次人工介入')).toBeInTheDocument();
+
+    fireEvent.click(within(sections[0]).getByRole('button', { name: '代码开发阶段执行详情' }));
+    expect(within(sections[0]).getByText('进度：第一轮开发完成')).toBeInTheDocument();
+    expect(within(sections[0]).queryByText('进度：第二轮开发完成')).not.toBeInTheDocument();
+    expect(within(sections[1]).getByText('进度：第二轮开发完成')).toBeInTheDocument();
+  });
+
+  it('Human session 始终先展示触发消息及助手响应，再展示该消息触发的重跑 stage', () => {
+    const reworkInteraction: TodoProductInteraction = {
+      ...interaction,
+      interactionId: 'rework-interaction',
+      requestMessage: '请按新口径重跑代码开发',
+      response: { type: 'RE_DO', message: '已接受补充要求，正在重跑。' },
+      createdAt: '2026-12-12T10:00:00Z',
+      updatedAt: '2026-12-12T10:00:01Z',
+    };
+    const reworkTimeline: TodoProductInteractionTimeline = {
+      events: [
+        {
+          eventId: 'rerun-stage-started',
+          todoId: 'todo-1',
+          eventType: 'stage_started',
+          // Deliberately older to reproduce runtime timestamps arriving out of causal order.
+          occurredAt: '2026-12-12T09:59:59Z',
+          title: '阶段开始',
+          stageCode: 'develop',
+          stageName: '代码开发',
+          rolloutId: 22,
+          triggerInteractionId: reworkInteraction.interactionId,
+        },
+      ],
+      sessions: [
+        {
+          sessionId: 'rework-session',
+          speaker: 'human',
+          startedAt: reworkInteraction.createdAt,
+          actorId: reworkInteraction.actorId,
+          actorName: reworkInteraction.actorName,
+          interactionIds: [reworkInteraction.interactionId],
+          eventIds: ['rerun-stage-started'],
+        },
+      ],
+    };
+
+    render(
+      <TodoProductInteractionTimelineView
+        timeline={reworkTimeline}
+        interactions={[reworkInteraction]}
+        onCancel={jest.fn()}
+      />,
+    );
+
+    const content = document.body.textContent ?? '';
+    expect(content.indexOf('请按新口径重跑代码开发')).toBeLessThan(content.indexOf('已接受补充要求，正在重跑。'));
+    expect(content.indexOf('已接受补充要求，正在重跑。')).toBeLessThan(content.indexOf('开始代码开发'));
   });
 });

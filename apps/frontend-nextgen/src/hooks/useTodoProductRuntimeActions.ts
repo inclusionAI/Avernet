@@ -138,8 +138,11 @@ export function useTodoProductRuntimeActions({
         });
         setDraftInteractions((current) => current.map((item) => (item.interactionId === draftId ? interaction : item)));
         notifySuccess('互动已提交');
-        await refreshTodoDetail();
-        await refreshProductInteractions();
+        setMutationLoading(false);
+        void Promise.allSettled([
+          Promise.resolve().then(() => refreshTodoDetail()),
+          Promise.resolve().then(() => refreshProductInteractions()),
+        ]);
         return true;
       } catch (cause) {
         safeReportError(cause, { title: '提交互动失败' });
@@ -148,10 +151,9 @@ export function useTodoProductRuntimeActions({
             item.interactionId === draftId ? { ...item, deliveryState: 'failed', failureCode: 'submit_failed' } : item,
           ),
         );
-        await refreshProductInteractions();
-        return false;
-      } finally {
         setMutationLoading(false);
+        void Promise.resolve().then(() => refreshProductInteractions());
+        return false;
       }
     },
     [

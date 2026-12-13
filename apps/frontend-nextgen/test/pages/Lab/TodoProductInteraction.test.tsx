@@ -12,7 +12,7 @@ import * as todoService from '@/services/todos/todoService';
 import { useTodoStore } from '@/stores/todoStore';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { history } from '@umijs/max';
 
 jest.mock('@umijs/max', () => ({
@@ -68,6 +68,14 @@ jest.mock('@/domain/botAvatar', () => ({
 
 jest.mock('@/components/ui/notify', () => ({ notifySuccess: jest.fn() }));
 jest.mock('@/utils/errorToast', () => ({ safeReportError: jest.fn() }));
+
+function productComposer(): HTMLElement {
+  return screen.getByRole('region', { name: '发起 Product 待办互动' });
+}
+
+function productCommentInput(): HTMLTextAreaElement {
+  return within(productComposer()).getByLabelText('评论，与待办助手对话');
+}
 
 const mockedService = jest.mocked(todoService);
 const mockedHistory = jest.mocked(history);
@@ -380,9 +388,7 @@ describe('Todo Product interaction', () => {
     );
     expect(activeStageSection).toBeDefined();
     const actions = within(activeStageSection as HTMLElement).getByRole('region', { name: '人工介入操作' });
-    expect(
-      within(actions).getByText('请查看本阶段的执行轨迹与产物后，选择取消、通过或退回修改。'),
-    ).toBeInTheDocument();
+    expect(within(actions).getByText('请查看本阶段的执行轨迹与产物后，选择取消、通过或退回修改。')).toBeInTheDocument();
     expect(within(actions).queryByText('bbs_clarification_result_node2_deliverable_764.md')).not.toBeInTheDocument();
   });
 
@@ -412,7 +418,8 @@ describe('Todo Product interaction', () => {
 
     const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
     expect(within(interactionView).queryByRole('region', { name: '人工介入操作' })).not.toBeInTheDocument();
-    expect(within(interactionView).getByLabelText('继续当前互动')).toBeEnabled();
+    expect(within(interactionView).queryByLabelText('继续当前互动')).not.toBeInTheDocument();
+    expect(productCommentInput()).toBeEnabled();
     expect(screen.getByRole('region', { name: '发起 Product 待办互动' })).toBeInTheDocument();
   });
 
@@ -461,7 +468,8 @@ describe('Todo Product interaction', () => {
     const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
     expect(within(interactionView).getByText('需求确认：竞品价格是否统一按年付折算？')).toBeInTheDocument();
     expect(within(interactionView).queryByRole('region', { name: '人工介入操作' })).not.toBeInTheDocument();
-    expect(within(interactionView).getByLabelText('继续当前互动')).toBeEnabled();
+    expect(within(interactionView).queryByLabelText('继续当前互动')).not.toBeInTheDocument();
+    expect(productCommentInput()).toBeEnabled();
     expect(screen.getByRole('region', { name: '发起 Product 待办互动' })).toBeInTheDocument();
   });
 
@@ -578,11 +586,60 @@ describe('Todo Product interaction', () => {
         expect.objectContaining({
           clientRequestId: expect.any(String),
           message: '请补充价格来源',
-          replyToInteractionId: 'pi-1',
         }),
       ),
     );
     expect(mockedService.completeTodoStageReview).not.toHaveBeenCalled();
+  });
+
+  it('退回修改提交后立即停用旧操作卡，异步处理中不会重新闪回按钮', async () => {
+    mockedService.addTodoProductInteraction.mockImplementation(async (_todoId, input) =>
+      productInteraction({
+        interactionId: 'pi-rework',
+        clientRequestId: input.clientRequestId,
+        requestMessage: input.message,
+        deliveryState: 'sending',
+        response: undefined,
+      }),
+    );
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    const actions = within(interactionView).getByRole('region', { name: '人工介入操作' });
+    fireEvent.click(within(actions).getByRole('button', { name: '退回修改' }));
+    fireEvent.change(within(actions).getByLabelText('返工原因'), {
+      target: { value: '请重新执行代码开发' },
+    });
+    fireEvent.click(within(actions).getByRole('button', { name: '提交退回' }));
+
+    await waitFor(() => expect(within(actions).getByText('退回修改已提交，正在确认执行结果…')).toBeInTheDocument());
+    expect(within(actions).queryByRole('button', { name: '通过' })).not.toBeInTheDocument();
+    expect(within(actions).queryByRole('button', { name: '退回修改' })).not.toBeInTheDocument();
+    expect(within(actions).getByText('旧介入操作已停用，请勿重复提交。')).toBeInTheDocument();
+  });
+
+  it('退回修改提交失败时恢复操作卡并保留原输入', async () => {
+    mockedService.addTodoProductInteraction.mockRejectedValue(new Error('network timeout'));
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    const actions = within(interactionView).getByRole('region', { name: '人工介入操作' });
+    fireEvent.click(within(actions).getByRole('button', { name: '退回修改' }));
+    fireEvent.change(within(actions).getByLabelText('返工原因'), {
+      target: { value: '请保留这段返工说明' },
+    });
+    fireEvent.click(within(actions).getByRole('button', { name: '提交退回' }));
+
+    await waitFor(() => expect(within(actions).getByText('退回修改提交失败，已保留填写内容，请重试。')).toBeInTheDocument());
+    expect(within(actions).getByLabelText('返工原因')).toHaveValue('请保留这段返工说明');
+    expect(within(actions).getByRole('button', { name: '通过' })).toBeEnabled();
+    expect(within(actions).getByRole('button', { name: '退回修改' })).toBeEnabled();
   });
 
   it('人工介入操作后 todo 恢复普通执行态时自动恢复自由回复框', async () => {
@@ -604,7 +661,8 @@ describe('Todo Product interaction', () => {
       }),
     );
 
-    await waitFor(() => expect(within(interactionView).getByLabelText('继续当前互动')).toBeEnabled());
+    await waitFor(() => expect(productCommentInput()).toBeEnabled());
+    expect(within(interactionView).queryByLabelText('继续当前互动')).not.toBeInTheDocument();
     expect(within(interactionView).queryByRole('region', { name: '人工介入操作' })).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: '发起 Product 待办互动' })).toBeInTheDocument();
   });
@@ -628,10 +686,10 @@ describe('Todo Product interaction', () => {
     fireEvent.click(screen.getByRole('tab', { name: '互动' }));
 
     const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
-    fireEvent.change(within(interactionView).getByLabelText('继续当前互动'), {
+    fireEvent.change(productCommentInput(), {
       target: { value: '补充一个问题' },
     });
-    fireEvent.click(within(interactionView).getByRole('button', { name: '发送回复' }));
+    fireEvent.click(within(productComposer()).getByRole('button', { name: '发送评论' }));
 
     await waitFor(() => expect(useTodoStore.getState().mutationLoading).toBe(true));
     expect(within(interactionView).getByText('发送中')).toBeInTheDocument();
@@ -771,11 +829,11 @@ describe('Todo Product interaction', () => {
     expect(within(interactionView).getByText('已接受补充要求，正在重做。')).toBeInTheDocument();
     expect(within(interactionView).getByText('RE_DO')).toBeInTheDocument();
 
-    fireEvent.change(within(interactionView).getByLabelText('继续当前互动'), {
+    fireEvent.change(productCommentInput(), {
       target: { value: ' 补充价格来源 ' },
     });
-    fireEvent.click(within(interactionView).getByRole('button', { name: '发送回复' }));
-    expect(within(interactionView).getByLabelText('继续当前互动')).toHaveValue('');
+    fireEvent.click(within(productComposer()).getByRole('button', { name: '发送评论' }));
+    expect(productCommentInput()).toHaveValue('');
     expect(within(interactionView).getByText('发送中')).toBeInTheDocument();
 
     await waitFor(() =>
@@ -784,7 +842,6 @@ describe('Todo Product interaction', () => {
         expect.objectContaining({
           clientRequestId: expect.any(String),
           message: '补充价格来源',
-          replyToInteractionId: 'pi-1',
         }),
       ),
     );
@@ -821,18 +878,17 @@ describe('Todo Product interaction', () => {
     await screen.findByRole('heading', { name: 'Q3 竞品分析' });
     fireEvent.click(screen.getByRole('tab', { name: '互动' }));
 
-    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
-    fireEvent.change(within(interactionView).getByLabelText('继续当前互动'), {
+    await screen.findByRole('region', { name: 'Product 待办互动' });
+    fireEvent.change(productCommentInput(), {
       target: { value: '回复人工消息' },
     });
-    fireEvent.click(within(interactionView).getByRole('button', { name: '发送回复' }));
+    fireEvent.click(within(productComposer()).getByRole('button', { name: '发送评论' }));
 
     await waitFor(() =>
       expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith(
         'todo-1',
         expect.objectContaining({
           message: '回复人工消息',
-          replyToInteractionId: 'pi-1',
         }),
       ),
     );
@@ -854,11 +910,11 @@ describe('Todo Product interaction', () => {
     await screen.findByRole('heading', { name: 'Q3 竞品分析' });
     fireEvent.click(screen.getByRole('tab', { name: '互动' }));
 
-    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
-    const reply = within(interactionView).getByLabelText('继续当前互动');
+    await screen.findByRole('region', { name: 'Product 待办互动' });
+    const reply = productCommentInput();
     expect(reply).toBeEnabled();
     fireEvent.change(reply, { target: { value: ' 当前做到哪一步了 ' } });
-    fireEvent.click(within(interactionView).getByRole('button', { name: '发送回复' }));
+    fireEvent.click(within(productComposer()).getByRole('button', { name: '发送评论' }));
 
     await waitFor(() =>
       expect(mockedService.addTodoProductInteraction).toHaveBeenCalledWith(
@@ -903,7 +959,8 @@ describe('Todo Product interaction', () => {
 
     fireEvent.click(expandButton);
     expect(within(interactionView).getByText('进度：已完成需求澄清')).toBeInTheDocument();
-    expect(within(interactionView).getByLabelText('继续当前互动')).toBeEnabled();
+    expect(within(interactionView).queryByLabelText('继续当前互动')).not.toBeInTheDocument();
+    expect(productCommentInput()).toBeEnabled();
   });
 
   it('最外层评论会发起新的 Product 互动会话', async () => {
@@ -963,7 +1020,7 @@ describe('Todo Product interaction', () => {
     const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
     expect(within(interactionView).getByText('结果确认中')).toBeInTheDocument();
     expect(within(interactionView).getByText('待办助手正在处理，返回前暂不能继续发送。')).toBeInTheDocument();
-    expect(within(interactionView).getByLabelText('继续当前互动')).toBeDisabled();
+    expect(productCommentInput()).toBeDisabled();
     expect(screen.getByLabelText('评论，与待办助手对话')).toBeDisabled();
 
     const stopButton = within(interactionView).getByRole('button', { name: '终止' });
@@ -1034,6 +1091,65 @@ describe('Todo Product interaction', () => {
         }),
       ),
     );
+  });
+
+  it('进入普通互动时定位外层评论框并高亮 5 秒', async () => {
+    mockedService.loadTodo.mockResolvedValue({ ...todo, status: 'in_progress' });
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      status: 'in_progress',
+      currentStageCode: 'develop',
+      stages: productProgress.stages.map((stage) =>
+        stage.code === 'develop' ? { ...stage, status: 'in_progress' } : stage,
+      ),
+    });
+    const scrollIntoView = jest.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    jest.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+      const composer = productComposer();
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+      expect(productCommentInput()).toHaveFocus();
+      expect(composer).toHaveClass('ring-2');
+
+      act(() => jest.advanceTimersByTime(5_000));
+      expect(composer).not.toHaveClass('ring-2');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('进入人工介入互动时定位操作卡并高亮 5 秒', async () => {
+    const scrollIntoView = jest.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    jest.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+      const actions = screen.getByRole('region', { name: '人工介入操作' });
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+      expect(actions).toHaveClass('ring-2');
+      expect(screen.queryByRole('region', { name: '发起 Product 待办互动' })).not.toBeInTheDocument();
+
+      act(() => jest.advanceTimersByTime(5_000));
+      expect(actions).not.toHaveClass('ring-2');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('通知深链打开时直接进入互动视图', async () => {
