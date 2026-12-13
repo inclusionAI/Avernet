@@ -92,10 +92,24 @@ or repair execution. The existing
 config@1/@2 config-only maintenance writer rejects non-legacy engine rows; it
 cannot overwrite a DSL Profile with legacy YAML.
 
+Explicit standard modes can be admitted with no Profile (`profile_id=None`),
+without creating an internal Profile row. Their config@3 definition and resolved
+mode/skill/budget snapshots live on the Collet. Snapshot base-Profile fields and
+`product_profile_id` are null; `selection_source` is `collet`. Existing nullable
+storage columns already support this shape; no DDL or startup migration is added.
+Namespace defaults to `agent_collaboration`, bindings to `{}`. Explicit standard
+modes with multi-rollout default to one root at admission; supplied widths win.
+Inherited Profiles, inline DSL and deferred prediction/fallback keep their prior
+semantics.
+
 A supplied `collaboration.request_id` is scoped by trusted actor/Profile and
-retained as a durable creation receipt. Identical replay returns the original
-Collet before reloading mutable platform settings or templates; changed content
-conflicts. Without it, separate create calls intentionally create separate
+retained as a durable creation receipt. For profile-free creation the Profile
+axis is null, so changing mode, namespace, bindings, budget or content with the
+same actor/request ID conflicts rather than selecting a different Profile. The
+scoped deterministic context key and transactional receipt deduplicate concurrent
+profile-free calls; unexpected integrity failures propagate. Identical replay
+returns the original Collet before reloading mutable platform settings or templates;
+changed content conflicts. Without it, separate create calls intentionally create separate
 Collets. Template/definition/skill/budget snapshots are immutable for the Collet,
 including future attempts and successor roots.
 
@@ -204,14 +218,29 @@ operators must separately validate target databases and real provider capabiliti
 
 ## Todo platform-auto delegation
 
-`ProductProfileService.create_product_collet(..., mode="platform_auto", candidate_scope_binding=...)` accepts
-an ONLINE config@3 Profile in the `todo` namespace. It commits a
-`collaboration_pending_v1` Collet before scheduling Bot I/O; it returns
-`PENDING_MODE`, not proof of execution. The caller may supply only a stable
+With **no explicit standard mode**,
+`ProductProfileService.create_product_collet(None, content, mode="platform_auto", candidate_scope_binding=...)`
+creates a delegated Collet directly, without preparing a Profile. It commits a
+`collaboration_pending_v1` Collet with `product_profile_id=null` before scheduling
+Bot I/O; it returns `PENDING_MODE`, not proof of execution. The caller may supply only a stable
 `CollaborationOptions(request_id=...)`, not a selected mode, DSL or bindings.
-An empty rollout query means the decision/admission is still pending. The Todo
-facade creates a name-idempotent namespace Profile; its base inline definition
-is never run before the assistant decision.
+An explicit standard mode takes precedence and bypasses this pending/prediction
+service entirely, including when `mode="platform_auto"`; its trusted candidate
+hook is still required and revalidated at admission. It may omit the Profile and
+does not require an installed predictor. An empty rollout query in the deferred
+path means the decision/admission is still pending. The Todo facade likewise
+creates only the Collet, using the original creator and the Todo ID as its stable
+request identity. Prediction freezes the chosen config@3 definition in the `todo`
+namespace directly on that same Collet; no Profile is inserted at either phase.
+A supplied historical Profile remains valid if it is ONLINE config@3 in the `todo`
+namespace. Existing Profile-backed pending Collets remain recoverable without
+rewriting their Profile association. New profile-free request identities are scoped
+by actor, tenant/environment and a null Profile axis; concurrent identical calls
+share the scoped context key, while changed content or candidate binding conflicts.
+Write failures without a matching committed invocation propagate. During rollout,
+reconcile any unknown legacy create/bind outcomes before switching writers: changing
+from a Profile-backed request identity to a null Profile axis is not a replay of
+that historical request.
 
 The environment-scoped `task_config` row `context_collab_assistants` must have type `set`
 and contain Bot identifiers (optionally `bot_id:owner_id`) as a JSON array.
@@ -250,9 +279,8 @@ materialized by the DSL runtime. Exact resolved definition snapshots and budgets
 then follow the normal immutable DSL contract.
 
 The Todo facade checks the initiating caller's Space access, then uses the
-persisted creator's explicit `platform_auto` delegation for both Profile and
-Collet creation. Scheduler/manual calls by different members therefore share
-one creation receipt; ordinary runtime authorization and the Todo candidate hook
+persisted creator's explicit `platform_auto` delegation for Collet creation.
+Scheduler/manual calls by different members therefore share one creation receipt; ordinary runtime authorization and the Todo candidate hook
 still validate the delegated actor and business access. Pending snapshots retain the original trusted actor as an explicit continuation
 of the user's platform delegation (not request-supplied actor data). Background
 and harness recovery bind source `todo_platform_auto`, revalidate the existing

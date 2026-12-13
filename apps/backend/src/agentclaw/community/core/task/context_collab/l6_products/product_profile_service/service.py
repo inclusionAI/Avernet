@@ -367,7 +367,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
 
     async def create_product_collet(
         self,
-        profile_id: int,
+        profile_id: int | None,
         content: str,
         *,
         collaboration: CollaborationOptions | None = None,
@@ -376,17 +376,25 @@ class ProductProfileService(ProductProfileServiceProtocol):
     ) -> Collet | CollaborationCollet:
         if type(mode) is not str or mode not in {"manual", "platform_auto"}:
             raise Invalid("unsupported Collet mode")
+        explicit_mode = (
+            type(collaboration) is CollaborationOptions
+            and collaboration.selection is not None
+            and collaboration.selection["kind"] == "standard_mode"
+        )
+        if profile_id is None and not explicit_mode and mode != "platform_auto":
+            raise Invalid("profile_id, an explicit mode or platform_auto is required")
         if mode == "platform_auto":
             if type(candidate_scope_binding) is not CandidateScopeBinding:
                 raise Invalid("candidate scope binding is required")
-            if self._platform_auto is None:
-                raise Invalid("platform_auto runtime is not installed")
-            return await self._platform_auto.create(
-                profile_id,
-                content,
-                collaboration,
-                candidate_scope_binding=candidate_scope_binding,
-            )
+            if not explicit_mode:
+                if self._platform_auto is None:
+                    raise Invalid("platform_auto runtime is not installed")
+                return await self._platform_auto.create(
+                    profile_id,
+                    content,
+                    collaboration,
+                    candidate_scope_binding=candidate_scope_binding,
+                )
         if candidate_scope_binding is not None and self._collaboration is None:
             raise Invalid("candidate scope requires the DSL runtime")
         if collaboration is not None and self._collaboration is None:
@@ -955,8 +963,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
         if not stage_rollout_ids:
             return ()
         if any(
-            type(stage_id) is not int or stage_id <= 0
-            for stage_id in stage_rollout_ids
+            type(stage_id) is not int or stage_id <= 0 for stage_id in stage_rollout_ids
         ):
             raise Invalid("stage_rollout_ids must contain positive integers")
         unique_ids = tuple(dict.fromkeys(stage_rollout_ids))
@@ -979,6 +986,4 @@ class ProductProfileService(ProductProfileServiceProtocol):
         if any(stage_id not in available for stage_id in unique_ids):
             raise Invalid("stage_rollout_ids must belong to one Product Collet")
         self._authorization.check("read", context, snapshot.owner)
-        return await asyncio.to_thread(
-            self._repository.list_clarifications, unique_ids
-        )
+        return await asyncio.to_thread(self._repository.list_clarifications, unique_ids)

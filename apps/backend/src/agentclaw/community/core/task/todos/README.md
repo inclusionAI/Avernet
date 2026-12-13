@@ -632,7 +632,11 @@ once; it widens the materialized stage identity/progress columns from 64 to
 readable and need no data rewrite. Inspect schema before applying DDL; no startup
 migration or automatic history rewrite is performed.
 
-TodoScheduler creates/binds a stable pending Product Collet and may then mark the
+TodoScheduler directly creates/binds a stable pending Product Collet with
+`profile_id=None`; it never prepares a placeholder Profile. Mode prediction and
+admission freeze the selected definition directly on that same Collet, with a
+null `product_profile_id`. Existing bound and Profile-backed pending Collets remain
+readable/recoverable; they are not rewritten. The scheduler may then mark the
 Todo in progress; binding does not mean assistant decision or execution succeeded.
 The [DSL delegation boundary](../context_collab/l6_products/collaboration_runtime/README.md#todo-platform-auto-delegation)
 owns `context_collab_assistants`, the `context_collab_mode_predict` response, fallback,

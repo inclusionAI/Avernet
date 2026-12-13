@@ -97,7 +97,7 @@ Actor, tenant/environment and authorization facts cannot be supplied in JSON.
 | Method and path | JSON body | Service call |
 | --- | --- | --- |
 | `POST /api/v1/collaboration/task/context_collab/product_profiles` | `name`, `stages`, optional `collaboration` | `create_product_profile(name, stages, collaboration=collaboration)` |
-| `POST /api/v1/collaboration/task/context_collab/collets` | `profile_id`, `content`, optional `collaboration` | `create_product_collet(profile_id, content, collaboration=collaboration)` |
+| `POST /api/v1/collaboration/task/context_collab/collets` | `content`, optional `profile_id`, `collaboration` | `create_product_collet(profile_id, content, collaboration=collaboration)` |
 
 Profile example:
 
@@ -142,6 +142,30 @@ to create a Collet:
 }
 ```
 
+Alternatively, select a standard mode directly without preparing any Profile
+(the `/products/collets` alias has the same contract):
+
+```json
+{
+  "content": "Investigate and deliver evidence",
+  "collaboration": {
+    "mode": "CollabModeReact",
+    "request_id": "stable-create-id"
+  }
+}
+```
+
+`profile_id` may be omitted or null only with an explicit `collaboration.mode`.
+No Profile is implicitly created, and no mode-prediction Bot is called. The
+runtime freezes the selected DSL definition on the Collet, returning
+`product_profile_id:null` and `execution_engine:"collaboration_dsl_v1"`.
+`product_key` defaults to `agent_collaboration`, bindings to `{}`. Standard modes
+with multi-rollout default to `max_rollout_num=1`; an explicit count wins. Open
+discussion has one root and still requires its discussion/participant bounds;
+workflow still requires workflow bindings. Inheritance and custom inline DSL
+continue to require a Profile. Missing both Profile and standard mode fails 422.
+These are invocation defaults; historical frozen definitions are unchanged.
+
 Profile creation also submits the configured prerequisite-skill instruction to
 its distinct candidate Bots. The message comes from the environment-scoped
 `task_config` key `to_do_task_pre_install_skill` (`single_string`, JSON-encoded
@@ -154,14 +178,17 @@ describes retry, identity and failure semantics.
 
 Successful responses use the existing HTTP 200 Envelope. Profile data contains
 `id`, `name`, `composition`, `stages`; Collet data contains `id`, `profile_id`,
-`content`, `status`. `profile_id` is a positive integer, not a boolean or numeric
-string. Missing/invalid fields and unknown fields fail with 422. `name` is
-bounded to 256 characters; `stages` and `content` to 262144 characters at the HTTP
+`content`, `status`; DSL Collets use `product_profile_id` (nullable without a
+Profile), `schema` and `execution_engine`. A supplied non-null `profile_id` is a
+positive integer, not a boolean or numeric string. Missing/invalid fields and
+unknown fields fail with 422. `name` is bounded to 256 characters; `stages` and `content` to 262144 characters at the HTTP
 schema boundary, with domain UTF-8 byte limits still enforced by the service.
 The pre-parse body limit is 2 MiB, including streamed requests (413 on overflow).
 
 Profile creation reuses an existing scoped name without changing that Profile;
-Collet creation is an independent invocation, not an idempotent retry API.
+Without a collaboration request ID, Collet creation is an independent invocation.
+DSL `collaboration.request_id` provides durable idempotent replay within the
+trusted actor/Profile scope (null Profile axis for direct mode creation).
 Publication, Profile use and execution capability checks remain service responsibilities.
 Authentication failure prevents service invocation; domain authorization,
 not-found, conflict and validation failures retain the shared error mapping.

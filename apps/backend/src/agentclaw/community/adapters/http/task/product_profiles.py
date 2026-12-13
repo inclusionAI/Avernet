@@ -216,12 +216,22 @@ class ColletCreate(ProductRequest):
         default=None,
         description="Optional per-instance standard-mode or custom-DSL override.",
     )
-    profile_id: int = Field(
-        gt=0, description="Exact persisted ProductProfile identity."
+    profile_id: int | None = Field(
+        default=None,
+        gt=0,
+        description="Optional persisted Profile; omit only with an explicit standard mode.",
     )
     content: str = Field(
         min_length=1, max_length=262144, description="Collaboration request content."
     )
+
+    @model_validator(mode="after")
+    def require_profile_or_mode(self):
+        if self.profile_id is None and (
+            self.collaboration is None or self.collaboration.mode is None
+        ):
+            raise ValueError("profile_id or an explicit collaboration.mode is required")
+        return self
 
 
 class Interaction(ProductRequest):
@@ -310,7 +320,7 @@ async def create_collet(
     service: ProductProfileServiceProtocol = Injected(ProductProfileServiceProtocol),
 ) -> Envelope[dict]:
     logger.info(
-        "product_collet.http.create.start path=%r request_id=%r caller_request_id=%r profile_id=%d content_bytes=%d",
+        "product_collet.http.create.start path=%r request_id=%r caller_request_id=%r profile_id=%r content_bytes=%d",
         request.url.path,
         trace_id(request),
         request.headers.get("X-Request-ID", ""),

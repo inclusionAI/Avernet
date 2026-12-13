@@ -97,9 +97,7 @@ STAGES = """stages:
 def delivery():
     service = AsyncMock(spec=ProductProfileServiceProtocol)
     template_service = AsyncMock(spec=CollaborationTemplateAdminProtocol)
-    template_service.update_record.return_value = (
-        agentclaw_template_update_result()
-    )
+    template_service.update_record.return_value = agentclaw_template_update_result()
     actors = []
 
     async def profile(name, stages, **kwargs):
@@ -519,7 +517,10 @@ def test_registration_shares_guarded_handlers_and_keeps_existing_routes(delivery
     assert "post" in paths[LEGACY + "/rollouts/{rollout_id}/interactive"]
     schemas = app.openapi()["components"]["schemas"]
     assert schemas["ProfileCreate"]["required"] == ["name", "stages"]
-    assert schemas["ColletCreate"]["required"] == ["profile_id", "content"]
+    assert schemas["ColletCreate"]["required"] == ["content"]
+    assert {"type": "null"} in schemas["ColletCreate"]["properties"]["profile_id"][
+        "anyOf"
+    ]
     assert schemas["ProfileCreate"]["additionalProperties"] is False
     assert schemas["ColletCreate"]["additionalProperties"] is False
     assert "required" not in schemas["ProfileUpdate"]
@@ -828,3 +829,38 @@ def test_collaboration_template_update_has_no_login_or_permission_gate(delivery)
     )
 
     assert changes == CollaborationTemplatePatch(description="maintenance note")
+
+
+@pytest.mark.parametrize("path", [BASE + "/collets", LEGACY + "/collets"])
+def test_explicit_mode_without_profile_delegates_on_both_product_routes(delivery, path):
+    from agentclaw.community.core.task.context_collab.l4_context_primitives.collaboration_collet import (
+        CollaborationCollet,
+    )
+
+    async def selected_collet(profile_id, content, *, collaboration):
+        delivery.actors.append(current_actor_context())
+        assert profile_id is None
+        assert collaboration.selection == {
+            "kind": "standard_mode",
+            "mode": "CollabModeReact",
+            "parameters": {},
+        }
+        return CollaborationCollet(11, content, "RUNNING", None)
+
+    delivery.service.create_product_collet.side_effect = selected_collet
+    response = delivery.client.post(
+        path,
+        json={
+            "content": "explicit mode",
+            "collaboration": {"mode": "CollabModeReact"},
+        },
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["product_profile_id"] is None
+    assert data["execution_engine"] == "collaboration_dsl_v1"
+    delivery.service.create_product_profile.assert_not_awaited()
+    delivery.service.create_product_collet.assert_awaited_once()
+    assert delivery.actors == [
+        ActorContext(PrincipalRef("human", "authenticated-staff"), "api")
+    ]

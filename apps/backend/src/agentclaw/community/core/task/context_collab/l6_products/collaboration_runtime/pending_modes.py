@@ -4,6 +4,8 @@ import json
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from sqlalchemy.exc import IntegrityError
+
 from ...errors import (
     ContextCollabValidationError as Invalid,
     ContextCollabVersionConflict as Conflict,
@@ -35,40 +37,69 @@ class PendingModeRepository:
             if request_id
             else uuid4().hex
         )
+        try:
+            return self._create(
+                key, profile_id, content, actor, candidate_scope_binding
+            )
+        except IntegrityError:
+            if profile_id is not None or not request_id:
+                raise
+            # Profile-free callers have no Profile row lock. The scoped context
+            # key serializes concurrent creates; only a matching committed row
+            # can resolve the losing transaction into an idempotent replay.
+            with self.storage.transaction() as session:
+                self.storage.authorization.check("create", actor, actor.actor)
+                replay = self._replay(
+                    session, key, profile_id, content, candidate_scope_binding
+                )
+                if replay is None:
+                    raise
+                return replay
+
+    def _replay(self, session, key, profile_id, content, candidate_scope_binding):
+        existing = (
+            self.storage.query(session, ColletRow)
+            .filter_by(collab_context_id=key)
+            .one_or_none()
+        )
+        if existing:
+            if (
+                snapshot_binding(
+                    {
+                        **json.loads(existing.execution_snapshot),
+                        "platform_auto": True,
+                    }
+                )
+                != candidate_scope_binding
+                or existing.content != content
+                or existing.product_profile_id != profile_id
+            ):
+                raise Conflict("platform_auto request_id conflict")
+            return existing.id, existing.status
+        return None
+
+    def _create(self, key, profile_id, content, actor, candidate_scope_binding):
         with self.storage.transaction(write=True) as session:
-            profile = (
-                self.storage.query(session, ProductProfileRow)
-                .filter_by(id=profile_id)
-                .with_for_update()
-                .one_or_none()
-            )
-            if profile is None:
-                raise Missing("Profile not found in scope")
-            if profile.execution_engine != ENGINE or profile.status != "ONLINE":
-                raise Invalid("platform_auto requires an ONLINE DSL Profile")
-            definition = decode_definition(profile.config)
-            if definition["product_key"] != "todo":
-                raise Invalid("platform_auto is restricted to the Todo product")
+            if profile_id is not None:
+                profile = (
+                    self.storage.query(session, ProductProfileRow)
+                    .filter_by(id=profile_id)
+                    .with_for_update()
+                    .one_or_none()
+                )
+                if profile is None:
+                    raise Missing("Profile not found in scope")
+                if profile.execution_engine != ENGINE or profile.status != "ONLINE":
+                    raise Invalid("platform_auto requires an ONLINE DSL Profile")
+                definition = decode_definition(profile.config)
+                if definition["product_key"] != "todo":
+                    raise Invalid("platform_auto is restricted to the Todo product")
             self.storage.authorization.check("create", actor, actor.actor)
-            existing = (
-                self.storage.query(session, ColletRow)
-                .filter_by(collab_context_id=key)
-                .one_or_none()
+            replay = self._replay(
+                session, key, profile_id, content, candidate_scope_binding
             )
-            if existing:
-                if (
-                    snapshot_binding(
-                        {
-                            **json.loads(existing.execution_snapshot),
-                            "platform_auto": True,
-                        }
-                    )
-                    != candidate_scope_binding
-                    or existing.content != content
-                    or existing.product_profile_id != profile_id
-                ):
-                    raise Conflict("platform_auto request_id conflict")
-                return existing.id, existing.status
+            if replay is not None:
+                return replay
             pending = {
                 "schema": "context-collab/pending-mode@1",
                 "created_at": datetime.now(timezone.utc).isoformat(),
