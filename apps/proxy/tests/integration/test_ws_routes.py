@@ -21,7 +21,7 @@ from websockets.frames import Close
 _SECRET = "ws-secret"
 
 
-def _token(secret: str = _SECRET, ttl: int = 300, target: str = "STUB") -> str:
+def _token(key: str = _SECRET, ttl: int = 300, target: str = "STUB") -> str:
     """Sign the same HS256 proxypass JWT that BaaS generates."""
 
     def _b64(data: bytes) -> str:
@@ -32,7 +32,7 @@ def _token(secret: str = _SECRET, ttl: int = 300, target: str = "STUB") -> str:
         json.dumps({"target": target, "exp": int(time.time()) + ttl}).encode()
     )
     signing_input = f"{header}.{payload}".encode()
-    sig = hmac.new(secret.encode(), signing_input, hashlib.sha256).digest()
+    sig = hmac.new(key.encode(), signing_input, hashlib.sha256).digest()
     return f"{header}.{payload}.{_b64(sig)}"
 
 
@@ -94,7 +94,7 @@ class TestWsRoutes:
 
         with TestClient(app) as client:
             with client.websocket_connect(
-                _ws_url(token=_token(secret="wrong-secret"))
+                _ws_url(token=_token(key="wrong-secret"))
             ) as ws:
                 msg = ws.receive()
                 assert msg["type"] == "websocket.close"
