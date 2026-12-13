@@ -134,7 +134,7 @@ pub async fn handle_group_callback(
             }
         };
 
-        let delivery_target = match flow.registry.resolve_delivery_target(&target_bot_id).await {
+        let delivery_target = match flow.resolve_group_target(&target_bot_id, false).await {
             Ok(target) => target,
             Err(error) => {
                 delivery_results.push(delivery_result_summary(
@@ -372,7 +372,13 @@ pub async fn handle_chat_abort(
             .iter()
             .map(|context| context.transport_owner.clone())
             .collect();
-        let current_target = flow.registry.resolve_abort_target(&cmd.bot_id).await;
+        let current_target = if flow.chat_gateway().is_some()
+            && matches!(owners.iter().next(), Some(BotRunTransportOwner::HttpProvider { .. }))
+        {
+            flow.resolve_group_target(&cmd.bot_id, false).await
+        } else {
+            flow.registry.resolve_abort_target(&cmd.bot_id).await
+        };
         let delivery = match (provider_headers_match, owners.len(), current_target) {
             (false, _, _) => Err(ServiceError::InvalidOperation {
                 message: "active Provider runs have conflicting routing headers".to_string(),

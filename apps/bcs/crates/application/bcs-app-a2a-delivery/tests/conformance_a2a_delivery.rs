@@ -25,6 +25,8 @@ mod terminal_publication;
 mod message_context;
 #[path="support/poll_delivery.rs"]
 mod poll_delivery;
+#[path="support/chat_gateway.rs"]
+mod chat_gateway;
 
 #[derive(Clone, Copy)]
 enum Mode { Anonymous, Complete, Wait, MissingInitialTask, RecoverGet, DedupRetry, HttpError(u16), Terminal(&'static str), Message, MessageContext { first: &'static str, next: Option<&'static str> }, CancelDenied, RecoverState, UnspecifiedFlood, Flapping, EmptyRecoveries }

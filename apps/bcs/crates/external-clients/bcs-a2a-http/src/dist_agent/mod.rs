@@ -129,6 +129,7 @@ const FIRST_EVENT_TIMEOUT: Duration = Duration::from_secs(120);
 /// operation resolves the target and builds a fresh binding client.
 pub struct A2aDistAgentClient {
     resolver: Arc<dyn DistAgentResolver>,
+    forward_message_tags: bool,
     /// SSRF check for HTTP+JSON and JSON-RPC agent URLs.
     guard: OutboundUrlGuard,
     /// The mesh sidecar and its routes; `None` makes every gRPC target fail
@@ -220,9 +221,15 @@ impl A2aDistAgentClient {
     pub fn new(resolver: Arc<dyn DistAgentResolver>, guard: OutboundUrlGuard, grpc: Option<GrpcMeshConfig>) -> Self {
         Self {
             resolver,
+            forward_message_tags: false,
             guard,
             grpc,
         }
+    }
+
+    pub fn with_message_tag_forwarding(mut self) -> Self {
+        self.forward_message_tags = true;
+        self
     }
 
     /// Builds the binding client of a target. An error means nothing was sent.
@@ -323,7 +330,7 @@ impl A2aDistAgentClient {
             }
         };
         let unary = mode == A2aUpdateMode::Poll;
-        let message = match build_message(remote, &request, unary) {
+        let message = match build_message(remote, &request, unary, self.forward_message_tags) {
             Ok(message) => message,
             // A request that cannot be expressed can never be sent.
             Err(code) => {
@@ -462,6 +469,14 @@ async fn exchange(
     (outcome, observed, remote_task_id)
 }
 
+fn message_tags(payload: &Value) -> Option<&[Value]> {
+    let tags = payload.get("metadata")?.get("tags")?.as_array()?;
+    if tags.is_empty() || !tags.iter().all(|tag| tag.as_str().is_some_and(|text| !text.trim().is_empty())) {
+        return None;
+    }
+    Some(tags)
+}
+
 /// The A2A message of a send: the request id is the message id, so a resend
 /// is recognisable by an agent that de-duplicates.
 ///
@@ -482,6 +497,7 @@ fn build_message(
     remote: Option<&RemoteTaskRef>,
     request: &StableSendRequest,
     return_immediately: bool,
+    forward_message_tags: bool,
 ) -> Result<a2a::SendMessageRequest, &'static str> {
     let Payload::Inline(payload) = &request.payload else {
         return Err("request_by_reference");
@@ -493,6 +509,9 @@ fn build_message(
     }
     .ok_or("request_invalid")?;
     let mut message = json!({ "messageId": request.request_id.0, "role": "ROLE_USER", "parts": parts });
+    if forward_message_tags && let Some(tags) = message_tags(payload) {
+        message["metadata"] = json!({ "tags": tags });
+    }
     let context = request
         .context_id
         .clone()

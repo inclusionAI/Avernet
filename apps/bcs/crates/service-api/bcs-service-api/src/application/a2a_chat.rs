@@ -127,6 +127,10 @@ pub trait A2aChatService: Send + Sync {
 
 #[async_trait]
 pub trait A2aChatRunService: Send + Sync {
+    async fn start_bot_chat(&self, cmd: AsyncA2aChatCommand) -> ServiceResult<AsyncA2aChatAccepted> {
+        self.start_async_chat(cmd).await
+    }
+
     /// Reject a zero-length message with InvalidOperation before registering a
     /// response channel/context, creating a session/Run, queueing or delivery.
     /// This text-only use case has no attachment-only request form.

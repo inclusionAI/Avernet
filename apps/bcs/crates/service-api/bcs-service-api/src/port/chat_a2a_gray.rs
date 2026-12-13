@@ -1,9 +1,4 @@
 //! Ports for scene-specific A2A rollout policy.
-//!
-//! Public BCS owns target selection, policy, and message-flow orchestration;
-//! the runtime invocation adapter that consumes this policy for selected
-//! direct and group `chat.send` requests lands separately with the host
-//! supplied A2A client binding.
 
 use async_trait::async_trait;
 use bcs_config_api::{A2aGrayScene, ChatA2aGrayMode, ChatA2aGrayPolicyView};

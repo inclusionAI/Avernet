@@ -121,9 +121,18 @@ Optional tool/Structured Input extensions are not negotiated in Poll mode;
 required stream-only extensions fail Card validation. INPUT_REQUIRED and
 AUTH_REQUIRED are unsupported waits and follow failure/cancellation handling.
 
-The run freezes either Provider Bearer credential kind or explicit anonymous
+The run freezes Provider Bearer, chat gateway Bearer or explicit anonymous
 mode. Anonymous HTTP/gRPC clients do not look up or transmit Provider credentials.
 Authentication errors never switch a run to anonymous or change its binding.
+
+For the chat gateway, the driver marks every HTTP operation from the frozen
+credential kind and supplies only the gateway Bearer. Application identity and
+test-user headers stay off this route, including during recovery and cancellation.
+Initial Stream and Poll requests carry nonempty `chat.send` tags in
+`message.metadata.tags`. The submission digest includes the same ordered tags,
+including duplicates. Untagged submissions and other routes keep their existing
+parts-only digest. The [gateway tests](tests/support/chat_gateway.rs) cover
+the request, retries, recovery, cancellation and legacy compatibility.
 
 Pre-release named chat can carry a request-scoped test `user_id`. The adapter
 checks the caller, stable target, full configured HTTP or HTTPS endpoint, and

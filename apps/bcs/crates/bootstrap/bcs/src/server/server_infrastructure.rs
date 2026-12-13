@@ -341,8 +341,10 @@ impl BcsServer {
                 .with_caller_token_diagnostic_environment(&crate::env::resolve_env())
                 .with_chat_run_timeout_ms(config.provider_chat_run_timeout_ms),
         );
-        let a2a_transport = super::a2a_wiring::build_delivery(db_plugin.clone(), db_flavor,
-            provider_repos.provider_credentials.clone(), &config, extensions.a2a_http.clone())?;
+        let a2a_bindings = Arc::new(bcs_chat_run_store::a2a::DbA2aRunStore::new(
+            db_plugin.clone(), crate::env::resolve_env(), db_flavor));
+        let a2a_transport = super::a2a_wiring::build_delivery(a2a_bindings.clone(),
+            provider_repos.provider_credentials.clone(), &config, group_session_secret_access.clone(), extensions.a2a_http.clone())?;
         let provider_stream_gray_list = create_provider_stream_gray_list(&config);
         let raw_bot_delivery: Arc<dyn BotDeliveryPort> = Arc::new(
             bcs_provider_http::BotTransportMux::new(ws_bot_delivery, provider_transport.clone()).with_a2a(a2a_transport.clone()),
@@ -554,6 +556,7 @@ impl BcsServer {
                 a2a_run_port.clone(),
                 a2a_run_port.clone(),
             )
+            .with_chat_routing(chat_a2a_gray_policy, config.chat_a2a_gateway.clone(), a2a_bindings)
             .with_organization(organization_core.clone())
             .with_session_management(session_management.clone())
             .with_interceptors(interceptors.clone())

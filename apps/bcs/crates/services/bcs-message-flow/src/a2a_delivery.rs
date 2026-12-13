@@ -4,8 +4,10 @@ use bcs_service_api::core::a2a_delivery::{
     A2aDeliveryCoreService, A2aRunChange, A2aSubmission, SubmissionStatus,
 };
 use bcs_service_api::port::repo::a2a_run::A2aRunRepoPort;
+use bcs_service_api::port::SecretAccessPort;
 use bcs_service_api::types::{
-    a2a_auth::ANONYMOUS,
+    a2a::{A2aBinding, ChatGatewayConfig},
+    a2a_auth::{ANONYMOUS, CHAT_GATEWAY},
     a2a_delivery::{A2aContextScope, A2aRunRecord, A2aRunState},
 };
 use bcs_service_api::{ProviderCredentialRepoPort, RedactedToken, ServiceError, ServiceResult};
@@ -17,6 +19,7 @@ use std::{
 pub struct A2aDeliveryCoreServiceImpl {
     runs: Arc<dyn A2aRunRepoPort>,
     credentials: Arc<dyn ProviderCredentialRepoPort>,
+    gateway: Option<(ChatGatewayConfig, Arc<dyn SecretAccessPort>)>,
 }
 
 impl A2aDeliveryCoreServiceImpl {
@@ -24,7 +27,12 @@ impl A2aDeliveryCoreServiceImpl {
         runs: Arc<dyn A2aRunRepoPort>,
         credentials: Arc<dyn ProviderCredentialRepoPort>,
     ) -> Self {
-        Self { runs, credentials }
+        Self { runs, credentials, gateway: None }
+    }
+
+    pub fn with_chat_gateway(mut self, config: ChatGatewayConfig, access: Arc<dyn SecretAccessPort>) -> Self {
+        self.gateway = Some((config, access));
+        self
     }
 }
 
@@ -98,6 +106,29 @@ impl A2aDeliveryCoreService for A2aDeliveryCoreServiceImpl {
     }
 
     async fn bearer(&self, record: &A2aRunRecord) -> ServiceResult<Option<RedactedToken>> {
+        if record.credential_kind == CHAT_GATEWAY {
+            let (gateway, access) = self.gateway.as_ref().ok_or_else(|| invalid("chat gateway unavailable"))?;
+            if gateway.validate().is_err()
+                || matches!(record.scope.bot_id.trim(), "" | "." | "..")
+                || record.interface.binding != A2aBinding::JsonRpc
+                || record.interface.protocol_version != "1.0"
+                || record.interface.tenant != record.scope.tenant
+                || record.interface.url != record.scope.interface_url
+                || record.interface.url != gateway.endpoint(&record.scope.bot_id)
+            {
+                return Err(invalid("chat gateway destination mismatch"));
+            }
+            let secret = access.get_secret(&gateway.token_secret).await.map_err(|error| match error {
+                bcs_service_api::port::SecretAccessError::Unavailable(_) =>
+                    ServiceError::InternalError("chat gateway credential backend unavailable".into()),
+                _ => invalid("chat gateway credential unavailable"),
+            })?;
+            let token = secret.value.trim();
+            if token.is_empty() || !token.bytes().all(|byte| byte.is_ascii_graphic()) {
+                return Err(invalid("chat gateway credential unavailable"));
+            }
+            return Ok(Some(RedactedToken::new(token)));
+        }
         if record.credential_kind == ANONYMOUS {
             return Ok(None);
         }

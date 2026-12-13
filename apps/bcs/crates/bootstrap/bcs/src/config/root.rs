@@ -402,6 +402,8 @@ pub struct BcsConfig {
     /// with runtime bot allowlist overrides in the shared cache.
     #[serde(default)]
     pub chat_a2a_gray: bcs_config_api::ChatA2aGrayConfig,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_a2a_gateway: Option<bcs_service_api::types::a2a::ChatGatewayConfig>,
 }
 
 fn default_bind() -> String {
@@ -557,6 +559,7 @@ impl Default for BcsConfig {
             provider_stream_gray_enabled: default_provider_stream_gray_enabled(),
             provider_stream_gray_created_by: Vec::new(),
             chat_a2a_gray: bcs_config_api::ChatA2aGrayConfig::default(),
+            chat_a2a_gateway: None,
         }
     }
 }

@@ -138,6 +138,18 @@ fn request(id: &str) -> StableSendRequest {
     }
 }
 
+fn request_with_metadata(id: &str, metadata: Value) -> StableSendRequest {
+    StableSendRequest {
+        request_id: RequestId(id.into()),
+        context_id: None,
+        payload: Payload::Inline(json!({
+            "parts": [{"text": "compare the quarters"}],
+            "metadata": metadata,
+            "tags": ["outside-metadata"]
+        })),
+    }
+}
+
 fn remote() -> RemoteTaskRef {
     RemoteTaskRef { task_id: "rt-1".into(), context_id: Some("ctx-1".into()) }
 }
@@ -245,6 +257,51 @@ async fn a_start_is_sent_once_with_a_stable_message_id_and_mapped_to_events() {
 }
 
 #[tokio::test]
+async fn message_tags_are_opt_in_and_only_tags_reach_the_agent() {
+    let (client, agent) = fixture().await;
+    let metadata = json!({"tags": ["test", "debug", "test"], "private": {"key": "internal"}});
+    agent.on("SendStreamingMessage", Answer::Sse(vec![json!({"message": agent_message("42")})]));
+    let initial = request_with_metadata("default", metadata.clone());
+    assert_eq!(name(&client.start(&target(), initial).await), "completed");
+    assert!(agent.call(0)["params"]["message"].get("metadata").is_none());
+
+    let client = client.with_message_tag_forwarding();
+    for index in 1..=2 {
+        agent.on("SendStreamingMessage", Answer::Sse(vec![json!({"message": agent_message("42")})]));
+        let tagged = request_with_metadata("tagged", metadata.clone());
+        assert_eq!(name(&client.start(&target(), tagged).await), "completed");
+        let sent = agent.call(index);
+        assert_eq!(sent["params"]["message"]["metadata"], json!({"tags": ["test", "debug", "test"]}));
+        assert!(sent["params"].get("metadata").is_none());
+    }
+
+    agent.on("SendStreamingMessage", Answer::Sse(vec![json!({"message": agent_message("42")})]));
+    assert_eq!(name(&client.start(&target(), request("untagged")).await), "completed");
+    assert!(agent.call(3)["params"]["message"].get("metadata").is_none());
+}
+
+#[tokio::test]
+async fn message_tags_omit_missing_empty_or_invalid_arrays_without_rejecting_the_send() {
+    let (client, agent) = fixture().await;
+    let client = client.with_message_tag_forwarding();
+    let cases = [
+        json!({"private": true}),
+        json!({"tags": null}),
+        json!({"tags": []}),
+        json!({"tags": "test"}),
+        json!({"tags": ["test", 7]}),
+        json!({"tags": ["test", ""]}),
+        json!({"tags": ["  "]}),
+    ];
+    for (index, metadata) in cases.into_iter().enumerate() {
+        agent.on("SendStreamingMessage", Answer::Sse(vec![json!({"message": agent_message("42")})]));
+        let input = request_with_metadata(&format!("invalid-{index}"), metadata);
+        assert_eq!(name(&client.start(&target(), input).await), "completed");
+        assert!(agent.call(index)["params"]["message"].get("metadata").is_none());
+    }
+}
+
+#[tokio::test]
 async fn a_direct_message_answer_completes_the_call() {
     let dedup = bcs_a2a_binding_api::delivery::DEDUP_EXTENSION;
     let (client, agent) = fixture_with(vec![dedup.into()]).await;
@@ -315,9 +372,12 @@ async fn a_non_streaming_interface_is_sent_to_with_the_unary_operation() {
     assert_eq!(kinds(&collect(events.unwrap()).await), vec!["snapshot"]);
 
     *resolver.bearer.lock().unwrap() = Some("test-rotated".into());
+    let client = client.with_message_tag_forwarding();
     agent.on("SendMessage", Answer::Result(json!({"message": agent_message("42")})));
-    let outcome = client.send_input(&target(), &remote(), request("s0042.d1:in:1")).await;
+    let reply = request_with_metadata("s0042.d1:in:1", json!({"tags": ["reply"], "private": true}));
+    let outcome = client.send_input(&target(), &remote(), reply).await;
     assert_eq!(agent.call(1)["params"]["message"]["taskId"], "rt-1");
+    assert_eq!(agent.call(1)["params"]["message"]["metadata"], json!({"tags": ["reply"]}));
     assert_eq!(agent.calls.lock().unwrap()[1].1.as_deref(), Some("Bearer test-rotated"));
     assert!(matches!(outcome, SendOutcome::Completed { .. }), "{}", name(&outcome));
 

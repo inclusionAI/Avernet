@@ -119,7 +119,12 @@ pub async fn bot_chat_async(
     uri: Uri,
     Json(req): Json<ChatRequest>,
 ) -> Result<(StatusCode, Json<Value>), LegacyChatError> {
-    submit_async_chat(state, bot_uuid, headers, uri, req, None).await
+    submit_async_chat(state, bot_uuid, headers, uri, req, ChatEntry::Bot).await
+}
+
+pub(super) enum ChatEntry {
+    Bot,
+    Named(Option<bcs_service_api::a2a_test_user::A2aTestUserSelection>),
 }
 
 pub(super) async fn submit_async_chat(
@@ -128,8 +133,12 @@ pub(super) async fn submit_async_chat(
     headers: HeaderMap,
     uri: Uri,
     req: ChatRequest,
-    a2a_test_user: Option<bcs_service_api::a2a_test_user::A2aTestUserSelection>,
+    entry: ChatEntry,
 ) -> Result<(StatusCode, Json<Value>), LegacyChatError> {
+    let (ordinary, a2a_test_user) = match entry {
+        ChatEntry::Bot => (true, None),
+        ChatEntry::Named(selection) => (false, selection),
+    };
     let started = Instant::now();
     let message_len = req.message.len();
     let client_identity = headers
@@ -208,10 +217,8 @@ pub(super) async fn submit_async_chat(
     let tags = normalize_tags(req.tags);
     let caller_wait_mode = normalize_optional_string(req.caller_wait_mode);
     let digest_client = client_identity.clone();
-    let accepted_result = bcs_observability::observe_result("chat.accept", state
-        .services
-        .a2a_chat_runs
-        .start_async_chat(AsyncA2aChatCommand {
+    let accepted_result = bcs_observability::observe_result("chat.accept", async {
+        let command = AsyncA2aChatCommand {
             a2a_test_user,
             caller: CallerContext::Bot(BotActor {
                 bot_uuid: from_bot_id.clone(),
@@ -230,7 +237,10 @@ pub(super) async fn submit_async_chat(
             caller_wait_mode,
             organization_code,
             provider_bypass_headers: state.provider_bypass_headers_from(&headers),
-        })).await;
+        };
+        let service = &state.services.a2a_chat_runs;
+        if ordinary { service.start_bot_chat(command).await } else { service.start_async_chat(command).await }
+    }).await;
     let accepted = match accepted_result {
         Ok(accepted) => {
             record_authenticated_async_chat_trace(

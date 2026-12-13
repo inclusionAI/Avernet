@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct DirectProjection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_route: Option<crate::chat_routing::FrozenChatRoute>,
     pub version: u32,
     pub from_bot_id: String,
     pub from_actor_id: String,
@@ -52,7 +54,8 @@ impl A2aChat {
         Ok(())
     }
 
-    pub(crate) async fn admit_direct(&self, cmd: &A2aChatCommand, from: &str, run: &str, session: &str, expires: u64) -> ServiceResult<A2aChatOutcome> {
+    pub(crate) async fn admit_direct(&self, cmd: &A2aChatCommand, from: &str, run: &str, session: &str, expires: u64,
+        target: &bcs_domain::BotDeliveryTarget, chat_route: Option<crate::chat_routing::FrozenChatRoute>) -> ServiceResult<A2aChatOutcome> {
         let flow = self.queue_flow().ok_or_else(|| invalid("direct queue unavailable"))?;
         let service = flow.managed_deliveries.as_ref().ok_or_else(|| invalid("direct queue unavailable"))?;
         let live = flow.delivery_policy.as_ref().ok_or_else(|| invalid("direct queue policy unavailable"))?;
@@ -63,13 +66,13 @@ impl A2aChat {
         }
         let message_id = uuid::Uuid::new_v4().to_string();
         let now = now_ms();
-        let target = self.registry.resolve_delivery_target(&cmd.target_bot_id).await?;
         let headers: Vec<_> = cmd.provider_bypass_headers.iter().filter(|(name, _)| target.is_http_provider()
             || flow.queue_persistable_headers.iter().any(|allowed| allowed.eq_ignore_ascii_case(name))).cloned().collect();
         let snapshot = bcs_config_api::queued_provider_headers::snapshot(&headers, &flow.queue_persistable_headers);
         let rejection = snapshot.as_ref().err().map(|_| bcs_service_api::port::repo::message_delivery::DeliveryAdmissionRejection::ProviderHeadersUnsupported);
         let projection = DirectProjection {
-            version: 1,
+            version: if chat_route.is_some() { 2 } else { 1 },
+            chat_route,
             from_bot_id: from.into(), from_actor_id: cmd.from_actor_id.clone().unwrap_or_else(|| from.into()),
             sender_name: self.sender_display_name(from).await, target_tags: cmd.tags.clone(),
             caller_wait_mode: cmd.caller_wait_mode.clone(), organization_code: cmd.organization_code.clone(),

@@ -19,6 +19,7 @@ pub struct A2aCallContext {
 /// Immutable provider-scoped input to a single SDK operation; credentials are redacted.
 #[derive(Clone)]
 pub struct HttpCallTarget {
+    pub chat_gateway: bool,
     pub interface: A2aInterface,
     pub context: A2aCallContext,
     pub deadline_ms: u64,

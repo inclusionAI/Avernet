@@ -10,6 +10,7 @@ use bcs_service_api::{BotAbortDeliveryCommand, BotAbortDeliveryResult, BotDelive
     ProviderRunTransport, ServiceError, ServiceResult};
 use bcs_service_api::a2a_test_user::{A2aTestUserConfig, A2aTestUserSelection};
 use bcs_service_api::core::a2a_delivery::{A2aDeliveryCoreService, A2aRunChange, A2aSubmission, SubmissionStatus};
+use bcs_service_api::types::a2a_auth::CHAT_GATEWAY;
 use bcs_service_api::types::a2a_delivery::{A2aContextScope, A2aRunRecord, A2aRunState};
 use bcs_service_api::types::a2a_bot::A2aBinding;
 use serde_json::{json, Value};
@@ -182,12 +183,15 @@ impl A2aTaskDriver {
                 Duration::from_millis(record.deadline_ms.saturating_sub(now_ms()).max(5_000))).map(BindingClient::Binding);
         }
         let peer = self.inner.http.as_ref().ok_or_else(http_unconfigured)?;
+        let chat_gateway = record.credential_kind == CHAT_GATEWAY;
         let target = HttpCallTarget {
+            chat_gateway,
             interface: record.interface.clone(), context: A2aCallContext {
                 provider_id: record.scope.provider_id.clone(), run_id: record.run_id.clone(), bot_id: record.scope.bot_id.clone(),
             },
             deadline_ms: record.deadline_ms, bearer, extensions: negotiated,
-            identity: self.inner.identity.clone(), test_user: submission_header,
+            identity: if chat_gateway { None } else { self.inner.identity.clone() },
+            test_user: if chat_gateway { None } else { submission_header },
         };
         peer.validate_target(&target)?;
         Ok(BindingClient::Hosted(peer.clone(), Arc::new(target)))
@@ -277,6 +281,14 @@ impl BotDeliveryPort for A2aTaskDriver {
             test_user_header(self.inner.test_user.as_ref(), selection, &cmd.target)
         ).transpose()?;
         let test_submission = submission_header.is_some();
+        let mut tags = Vec::new();
+        if credential_kind == CHAT_GATEWAY && let Some(raw) = params.get("tags") {
+            let Some(values) = raw.as_array() else { return Ok(rejected_input(bot_id, "tags must be a string array")); };
+            for value in values {
+                let Some(tag) = value.as_str().map(str::trim) else { return Ok(rejected_input(bot_id, "tags must be strings")); };
+                if !tag.is_empty() { tags.push(tag); }
+            }
+        }
         let mut parts = Vec::new();
         for block in message.content {
             if block.block_type != "text" || block.url.is_some() { return Ok(rejected_input(bot_id,"nontext input unsupported")); }
@@ -293,7 +305,11 @@ impl BotDeliveryPort for A2aTaskDriver {
         let scope = A2aContextScope { bot_id: bot_id.clone(), session_id: session.into(), provider_id: provider_id.clone(),
             provider_bot_ref: provider_bot_ref.clone(), interface_url: interface.url.clone(), tenant: interface.tenant.clone(),
             route_fingerprint:self.route_fingerprint(interface)? };
-        let digest = hex::encode(Sha256::digest(serde_json::to_vec(&parts)?));
+        let digest = hex::encode(Sha256::digest(if tags.is_empty() {
+            serde_json::to_vec(&parts)?
+        } else {
+            serde_json::to_vec(&(&parts, &tags))?
+        }));
         if let SubmissionStatus::ExistingTask = self.inner.core.check_submission(&cmd.run_id, &scope, &digest).await? {
             if self.inner.active.lock().map_err(|_|invalid("active map lock failed"))?.contains_key(&cmd.run_id) {
                 return Ok(BotDeliveryResult { target_bot_id: bot_id.clone(), delivered: true, error: None });
@@ -315,7 +331,13 @@ impl BotDeliveryPort for A2aTaskDriver {
             credential_kind: credential_kind.clone(), extensions: negotiated, request_digest: digest,
             deadline_ms: context.deadline_ms, budget: initial_budget.as_ref().map(|change| change.state.clone()),
         }).await?;
-        let client = self.client_with_submission_header(&record, submission_header).await?;
+        let client = self.client_with_submission_header(&record, submission_header).await
+            .map_err(|error| if credential_kind == CHAT_GATEWAY {
+                ServiceError::DeliveryNotSent {
+                    code: "a2a_chat_gateway_preflight",
+                    retryable: matches!(error, ServiceError::InternalError(_)),
+                }
+            } else { error })?;
         self.inner.core.reserve(&record).await?;
         if !runtime.contexts.begin_provider_transport(&record.run_id, record.deadline_ms).await
             || !runtime.contexts.bind_provider_transport(&record.run_id, ProviderRunTransport::A2a { binding: record.interface.binding, update_mode: record.interface.update_mode }).await {
@@ -333,6 +355,7 @@ impl BotDeliveryPort for A2aTaskDriver {
         self.inner.active.lock().map_err(|_|invalid("active map lock failed"))?.insert(record.run_id.clone(), Active {target:cmd.target.clone(),stop,resolutions});
         let lease = Lease { inner: self.inner.clone(), run_id: record.run_id.clone(), _slot: slot };
         let mut message = json!({"messageId":record.message_id,"role":"ROLE_USER","parts":parts});
+        if !tags.is_empty() { message["metadata"] = json!({"tags":tags}); }
         if let Some(context) = &record.context_id { message["contextId"] = json!(context); }
         let mut configuration=json!({"acceptedOutputModes":["text/plain"]});
         if record.interface.update_mode==bcs_service_api::types::a2a::A2aUpdateMode::Poll { configuration["returnImmediately"]=json!(true); }

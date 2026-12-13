@@ -44,12 +44,20 @@ pub(super) fn build_card_management(
 }
 
 pub(super) fn build_delivery(
-    db: Arc<dyn DbPlugin>, flavor: bcs_db_api::DbSqlFlavor,
+    runs: Arc<dyn bcs_service_api::port::repo::a2a_run::A2aRunRepoPort>,
     credentials: Arc<dyn bcs_service_api::ProviderCredentialRepoPort>, config: &crate::BcsConfig,
+    access: Arc<dyn bcs_service_api::port::SecretAccessPort>,
     http: Option<Arc<dyn bcs_a2a_binding_api::delivery::HttpDeliveryPeer>>,
 ) -> crate::Result<Arc<A2aTaskDriver>> {
-    let runs = Arc::new(bcs_chat_run_store::a2a::DbA2aRunStore::new(db, crate::env::resolve_env(), flavor));
-    let mut transport = A2aTaskDriver::new(Arc::new(A2aDeliveryCoreServiceImpl::new(runs, credentials)));
+    let mut core = A2aDeliveryCoreServiceImpl::new(runs, credentials);
+    if let Some(gateway) = &config.chat_a2a_gateway {
+        let (mode, _) = config.chat_a2a_gray.settings(bcs_config_api::A2aGrayScene::DirectA2a);
+        if mode != bcs_config_api::ChatA2aGrayMode::Disable || gateway != &Default::default() {
+            gateway.validate().map_err(|message| crate::BcsError::InvalidConfig(message.into()))?;
+            core = core.with_chat_gateway(gateway.clone(), access);
+        }
+    }
+    let mut transport = A2aTaskDriver::new(Arc::new(core));
     if let Some(grpc) = &config.a2a_grpc {
         grpc.validate().map_err(crate::BcsError::InvalidConfig)?;
         transport = transport.with_grpc_mesh(Arc::new(grpc.clone()))?;
