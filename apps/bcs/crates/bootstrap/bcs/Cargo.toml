@@ -41,7 +41,7 @@ dist-direct-a2a = [
     "dep:bcs-dist-connector", "dep:bcs-dist-connector-store", "dep:bcs-app-dist-gateway",
     "dep:bcs-dist-gateway", "dep:bcs-dist-gateway-http",
 ]
-worker-runtime-e2e = ["dist-direct-a2a", "a2a-http-e2e", "dep:bcs-dist-connector-store", "dep:bcs-dist-model", "dep:bcs-dist-store", "dep:bcs-dist-projection", "dep:bcs-dist-worker", "dep:bcs-app-dist-runtime", "dep:bcs-store-api", "dep:bcs-dist-test-runner", "dep:bcs-app-dist-gateway", "dep:bcs-dist-gateway", "dep:bcs-dist-gateway-http", "dep:bcs-dist-a2a-output"]
+worker-runtime-e2e = ["dist-direct-a2a", "a2a-http-e2e", "dep:bcs-a2a-client-support", "dep:bcs-dist-connector-store", "dep:bcs-dist-model", "dep:bcs-dist-store", "dep:bcs-dist-projection", "dep:bcs-dist-worker", "dep:bcs-app-dist-runtime", "dep:bcs-store-api", "dep:bcs-dist-test-runner", "dep:bcs-app-dist-gateway", "dep:bcs-dist-gateway", "dep:bcs-dist-gateway-http", "dep:bcs-dist-a2a-output"]
 metrics = ["prometheus-metrics"]
 a2a-http-e2e = ["bcs-a2a-http/e2e-http"]
 prometheus-metrics = ["dep:metrics", "dep:metrics-exporter-prometheus"]
@@ -65,6 +65,7 @@ bcs-app-dist-runtime = { workspace = true, optional = true }
 bcs-store-api = { workspace = true, optional = true }
 bcs-app-identity-api.workspace = true
 bcs-a2a-binding-api.workspace = true
+bcs-a2a-client-support = { workspace = true, optional = true }
 bcs-app-a2a-delivery.workspace = true
 a2a-e2e-sdk = { package = "a2a-lf", version = "=0.4.2", optional = true }
 reqwest-e2e = { package = "reqwest", version = "0.13", default-features = false, features = ["rustls", "json", "stream"], optional = true }

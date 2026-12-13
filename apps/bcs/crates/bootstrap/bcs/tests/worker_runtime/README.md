@@ -57,6 +57,12 @@ coordination store, and SQLite archive. Target validation and configuration
 resolution run in the real directory. Concrete authorization policy integration
 is deferred and is not verified by the test stub.
 
+Both Connectors resolve `analyst-yaml` through `YamlAgentResolver::from_yaml`
+with a fixture credential lookup. The story rejects a private endpoint before
+startup, then serves the configured and registered agents on the same loopback
+URL. The peer checks the configured agent's Bearer and negotiated extensions
+before and after handoff. The registered agent remains anonymous.
+
 The Store mock disappears on process exit. In-process Worker takeover must not
 be reported as persistence across a process or storage-node restart. Actual
 persistent-provider verification remains separate; SQLite archives do not make

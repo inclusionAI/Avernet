@@ -4,6 +4,8 @@ mod registry;
 
 use super::assembly::Host;
 use bcs::dist_agent_registry::RegisteredAgentResolver;
+use bcs_a2a_binding_api::dist::{DistAgentResolver, ResolvedAgent};
+use bcs_a2a_client_support::YamlAgentResolver;
 use bcs_a2a_http::reference_http::ReferenceHttp;
 use bcs_app_a2a_delivery::dist_agent::A2aDistAgentClient;
 use bcs_a2a_http::grpc_mesh::{GrpcMeshConfig, GrpcMeshRoute};
@@ -82,10 +84,33 @@ fn unreachable_mesh() -> anyhow::Result<GrpcMeshConfig> {
     })
 }
 
-pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
+const YAML_AGENT: &str = "analyst-yaml";
+
+struct StoryResolver {
+    configured: YamlAgentResolver,
+    registered: RegisteredAgentResolver,
+}
+
+#[async_trait::async_trait]
+impl DistAgentResolver for StoryResolver {
+    async fn resolve(&self, target: &AgentId) -> Result<ResolvedAgent, String> {
+        if target.0 == YAML_AGENT {
+            self.configured.resolve(target).await
+        } else {
+            self.registered.resolve(target).await
+        }
+    }
+}
+
+pub async fn listen(host: &Host, agent_url: &str, registry_yaml: &str) -> anyhow::Result<String> {
+    let guard = OutboundUrlGuard::new(true, true);
+    let mesh = unreachable_mesh()?;
+    let configured = YamlAgentResolver::from_yaml(registry_yaml, &guard, Some(&mesh), |name| {
+        (name == "STORY_ANALYST_TOKEN").then(|| "dummy".to_owned())
+    }).map_err(anyhow::Error::msg)?;
     let registry = Arc::new(FakeRegistryService::default());
     let agent = "analyst";
-    let mut authorized = Vec::new();
+    let mut authorized = vec![AgentId(YAML_AGENT.into())];
     for (name, interface) in agents(agent_url) {
         registry.register(name.into(), BotCapabilities {
             name: Some(name.into()),
@@ -107,7 +132,10 @@ pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
         }).await;
         authorized.push(AgentId(name.into()));
     }
-    let mesh = unreachable_mesh()?;
+    let resolver = Arc::new(StoryResolver {
+        configured,
+        registered: RegisteredAgentResolver::new(registry),
+    });
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let base = format!("http://{}", listener.local_addr()?);
@@ -146,8 +174,8 @@ pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
             host.partitions.clone(),
             host.connectors.clone(),
             Arc::new(A2aDistAgentClient::new(
-                Arc::new(RegisteredAgentResolver::new(registry.clone())),
-                Arc::new(ReferenceHttp(OutboundUrlGuard::new(true, true))),
+                resolver.clone(),
+                Arc::new(ReferenceHttp(guard.clone())),
                 Some(Arc::new(mesh.clone())),
             )),
         )?;
