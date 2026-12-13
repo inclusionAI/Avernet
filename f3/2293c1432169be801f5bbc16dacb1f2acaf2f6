@@ -17,11 +17,13 @@ apps/backend/tests/community/core/service_bot/services/publish_flow/test_publish
   s_beef723794b1b1::t_15b8fc2ec430fc 6
   s_beef723794b1b1::t_bdfc78a7494754 63,65-73,76-83,85,87-89
   s_beef723794b1b1::t_421601fd7b8608 5,7,90-118
+  s_beef723794b1b1::t_0c3959e11a0193 40,50-51
 apps/backend/tests/community/core/service_bot/services/publish_flow/test_publish_failure.py
   s_beef723794b1b1::t_6ece0cbd84f15c 105-127
   s_beef723794b1b1::t_27b695651b534a 1-104
 apps/backend/docs/openapi-v1/service-bot-openapi-contract.zh-CN.md
   s_beef723794b1b1::t_9e99925083629d 219,240-260
+  s_beef723794b1b1::t_0c3959e11a0193 239
 apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow_service.py
   s_beef723794b1b1::t_970a5e9b915d27 6,461,465-466,576-578,591-592,640-642,656-657
   s_beef723794b1b1::t_c2ca16d63c5fad 470,479-480,494,498-499,505,514-515
@@ -59,12 +61,14 @@ apps/backend/tests/community/core/agentswarm/test_coverage_gaps.py
     }
   },
   "trace_turns": {
+    "t_0c3959e11a0193": 17,
     "t_15b8fc2ec430fc": 17,
     "t_421601fd7b8608": 17,
     "t_6ece0cbd84f15c": 17,
     "t_9e99925083629d": 7,
     "t_a48b2a8c39ec67": 7,
     "t_c2ca16d63c5fad": 7,
+    "t_c57dd9d470fd9c": 17,
     "t_fc3ffca16a22f6": 7
   }
 }
