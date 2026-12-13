@@ -123,13 +123,15 @@ Legacy v1 shapes have explicit names and cannot mutate v2 runtime tables.
 
 The eight methods do not accept `context` or `request_id`. HTTP delivery binds the
 task-local G1 [`actor_context_scope`](../../g1_secure_govern/actor_context.py).
-Login-protected routes use the shared authenticated human dependency; only the
-internal context-collab rollout GET uses a fixed deployment-network system reader
-(`system:product-runtime-ingress`, source `product_query`), without a browser
-Cookie. This is not owner impersonation or a global anonymous fallback. Its
-[delivery contract](../../../../../adapters/http/task/context_collab/README.md#collet-rollout-queries-and-interactive-feedback)
-requires restricted deployment ingress and retains G1 read authorization and
-trusted tenant/environment scope. Library callers must establish a trusted scope
+Login-protected routes use the shared authenticated human dependency. Two
+delivery paths instead bind fixed deployment-network system identities without a
+browser Cookie: the internal context-collab rollout GET uses the
+`system:product-runtime-ingress`/`product_query` reader, and the original
+`POST /products/collets` route uses the same principal with source
+`product_create`. Neither is owner impersonation or a global anonymous fallback.
+Their [delivery contract](../../../../../adapters/http/task/context_collab/README.md#product-creation)
+requires restricted deployment ingress and retains G1 authorization and trusted
+tenant/environment scope. Library callers must establish a trusted scope
 around calls. An unbound caller is denied,
 never treated as the stored owner. The scope is restored on success and error,
 including nested/concurrent callers; singleton services do not retain an actor.
@@ -346,10 +348,11 @@ also exposes `POST /api/v1/collaboration/task/context_collab/product_profiles`,
 `GET /api/v1/collaboration/task/context_collab/stages/{stage_rollout_id}/messages`.
 These aliases retain the authenticated actor scope, creation body limits and
 bounded message `limit`. The same adapter also exposes the rollout query and
-interactive feedback. Only its rollout GET binds the fixed internal reader rather
-than resolving login; feedback remains login-protected. The original `/products`
-routes retain login authentication. These aliases do not change service bindings,
-storage or worker scheduling.
+interactive feedback. Its rollout GET binds the fixed internal reader rather than
+resolving login; feedback remains login-protected. On the original `/products`
+surface, `POST /collets` binds the fixed trusted create actor, while every other
+route retains login authentication. These aliases and route-specific identity
+bindings do not change service bindings, storage or worker scheduling.
 
 ### Stage-level manual review
 
