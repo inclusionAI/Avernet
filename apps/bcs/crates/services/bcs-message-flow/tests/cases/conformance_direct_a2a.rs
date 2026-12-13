@@ -99,7 +99,6 @@ impl Harness {
 
     async fn submit(&self, id: &str, session: &str) -> ServiceResult<AsyncA2aChatAccepted> {
         self.direct.start_async_chat(AsyncA2aChatCommand {
-            a2a_test_user: None,
             caller: caller(), target_bot_id: "bot-observer".into(), message: format!("request {id}"), from_actor_id: None,
             run_channel_from: None, authenticated_staff_id: None, run_id: id.into(), session_key: session.into(), timeout_ms: 60_000,
             client: Some("bcs-cli/test".into()), tags: vec![], response_mode: ChatResponseMode::Full,
@@ -138,7 +137,7 @@ async fn chat_gateway_keeps_the_admission_route_when_the_allowlist_changes() {
         Arc::new(bcs_cache_local::InMemoryCachePlugin::new()), "chat-test:", "dev"));
     let harness = Harness::with_routing(true, None, None, Some(policy.clone())).await;
     let command = |id: &str| AsyncA2aChatCommand {
-        a2a_test_user: None, caller: caller(), target_bot_id: "bot-observer".into(), message: "hello".into(),
+        caller: caller(), target_bot_id: "bot-observer".into(), message: "hello".into(),
         from_actor_id: None, run_channel_from: None, authenticated_staff_id: None, run_id: id.into(),
         session_key: format!("direct:{id}"), timeout_ms: 60_000, client: None, tags: vec!["a".into(), "b".into()],
         response_mode: ChatResponseMode::Full, caller_wait_mode: None, organization_code: None, provider_bypass_headers: vec![],
@@ -213,7 +212,7 @@ async fn check_gateway_cancel(stream_wins: bool) {
     harness.policy.snapshot.write().await.policy.flow_enabled.direct_a2a = false;
     let run = "inline-cancel";
     harness.direct.start_bot_chat(AsyncA2aChatCommand {
-        a2a_test_user: None, caller: caller(), target_bot_id: "bot-observer".into(), message: "hello".into(),
+        caller: caller(), target_bot_id: "bot-observer".into(), message: "hello".into(),
         from_actor_id: None, run_channel_from: None, authenticated_staff_id: None, run_id: run.into(),
         session_key: "direct:cancel".into(), timeout_ms: 60_000, client: None, tags: vec![],
         response_mode: ChatResponseMode::Full, caller_wait_mode: None, organization_code: None, provider_bypass_headers: vec![],
@@ -286,48 +285,6 @@ async fn chat_gateway_group_keeps_legacy_even_when_both_policies_are_all() {
     let route = &snapshot["chat_route"];
     assert_eq!(route["owner"], json!({"kind":"web_socket"}));
     assert!(route.get("gateway").is_none());
-}
-
-#[tokio::test]
-async fn test_user_dispatches_without_persisting_a_queue_row() {
-    use bcs_service_api::a2a_test_user::A2aTestUserSelection;
-    use bcs_service_api::types::a2a_bot::{A2aBinding, A2aInterface, A2aUpdateMode};
-
-    for sql in [false, true] {
-        let h = Harness::new(sql).await;
-        let target = BotDeliveryTarget::A2a {
-            bot_id: "bot-observer".into(), provider_id: "provider".into(), provider_bot_ref: "weather".into(),
-            interface: A2aInterface {
-                protocol_version: "1.0".into(), url: "https://gateway.example.test/weather".into(), tenant: None,
-                binding: A2aBinding::JsonRpc, update_mode: A2aUpdateMode::Stream,
-            },
-            credential_kind: "downlink_bcs_to_provider".into(),
-            bearer: RedactedToken::new("fixture-token"), card_revision: 1, extensions: vec![],
-        };
-        h.support.registry.set_delivery_target("bot-observer", target).await;
-        let selection = A2aTestUserSelection::new("bot-driver".into(), "12345678".into()).unwrap();
-        let command = AsyncA2aChatCommand {
-            a2a_test_user: Some(selection.clone()), caller: caller(),
-            target_bot_id: "bot-observer".into(), message: "check weather".into(),
-            from_actor_id: None, run_channel_from: None, authenticated_staff_id: None,
-            run_id: "fixture-run".into(), session_key: "a2a-test:fixture-run".into(),
-            timeout_ms: 60_000, client: None, tags: vec![], response_mode: ChatResponseMode::Full,
-            caller_wait_mode: None, organization_code: None, provider_bypass_headers: vec![],
-        };
-        let accepted = h.direct.start_async_chat(command.clone()).await.unwrap();
-        assert!(h.service.lookup(DeliveryLookup::Id(accepted.run_id)).await.unwrap().is_empty());
-        let frames = h.support.bot_delivery.frames().await;
-        assert_eq!(frames.len(), 1);
-        assert!(!format!("{frames:?}").contains("12345678"));
-        assert!(matches!(h.submit("ordinary", &accepted.session_id).await, Err(ServiceError::InvalidOperation { .. })));
-
-        h.support.registry.set_delivery_target("bot-observer", support::FakeRegistryService::provider_target("bot-observer")).await;
-        let mut wrong_target = command;
-        wrong_target.run_id = "non-a2a".into();
-        wrong_target.session_key = "a2a-test:non-a2a".into();
-        assert!(matches!(h.direct.start_async_chat(wrong_target).await, Err(ServiceError::Forbidden(_))));
-        assert_eq!(h.support.bot_delivery.frames().await.len(), 1);
-    }
 }
 
 #[tokio::test]

@@ -9,7 +9,7 @@ import uuid
 
 from a2a_chat_gateway_story import run_gateway_story
 from a2a_story import Peer
-from a2a_test_user_story import bcs_server, fixture_config
+from a2a_server_env import bcs_server, fixture_config
 
 ACTIVE = "https://bcs.example.test/a2a/agents/{bot_id}"
 MESH = "grpc://bcs-mesh.example.test:9000"

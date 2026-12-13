@@ -5,7 +5,7 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from a2a_test_user_story import bcs_server, fixture_config, peer_tls
+from a2a_server_env import bcs_server, fixture_config, peer_tls
 
 
 class DeliveryPeer(BaseHTTPRequestHandler):

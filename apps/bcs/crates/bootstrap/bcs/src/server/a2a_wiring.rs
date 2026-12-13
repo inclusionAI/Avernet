@@ -68,12 +68,6 @@ pub(super) fn build_delivery(
             .map_err(|error| crate::BcsError::InvalidConfig(error.to_string()))?;
         transport = transport.with_app_identity(plugin)?;
     }
-    if let Some(test_user) = &config.a2a_test_user {
-        if crate::config_loader::Environment::resolve() != crate::config_loader::Environment::Pre {
-            return Err(crate::BcsError::InvalidConfig("a2a_test_user is pre-release only".into()));
-        }
-        transport = transport.with_test_user(test_user.clone())?;
-    }
     Ok(Arc::new(transport.with_http_peer(http)?))
 }
 

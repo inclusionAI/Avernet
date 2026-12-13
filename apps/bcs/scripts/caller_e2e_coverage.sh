@@ -37,12 +37,3 @@ LLVM_PROFILE_FILE="$cov_runtime/grpc-binding-%m-%p.profraw" \
 LLVM_PROFILE_FILE="$cov_runtime/a2a-bcs-interfaces-%m-%p.profraw" \
   python3 "$bcs_dir/scripts/e2e-test/a2a_bcs_interfaces_story.py" \
     --binary "$cov_runtime/debug/bcs-caller-e2e"
-
-# The Linux rustls platform verifier reads the process-local SSL_CERT_FILE.
-if [[ "$(uname -s)" == Linux ]]; then
-  LLVM_PROFILE_FILE="$cov_runtime/a2a-test-user-%m-%p.profraw" \
-    python3 "$bcs_dir/scripts/e2e-test/a2a_test_user_story.py" \
-      --binary "$cov_runtime/debug/bcs-caller-e2e"
-else
-  echo "A2A test-user HTTPS story requires the Linux process-local CA store"
-fi

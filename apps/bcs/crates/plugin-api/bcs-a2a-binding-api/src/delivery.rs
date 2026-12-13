@@ -27,7 +27,6 @@ pub struct HttpCallTarget {
     pub deadline_ms: u64,
     pub bearer: Option<RedactedToken>,
     pub extensions: String,
-    pub test_user: Option<(String, RedactedToken)>,
     pub identity: Option<Arc<dyn OutboundAppIdentity>>,
 }
 

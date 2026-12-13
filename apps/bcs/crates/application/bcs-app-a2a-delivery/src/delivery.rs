@@ -8,14 +8,13 @@ use bcs_service_api::{BotAbortDeliveryCommand, BotAbortDeliveryResult, BotDelive
     BotDeliveryResult, BotDeliveryTarget, BotEventCommand, BotRunContextPort, ChatEventState,
     RedactedToken, ProviderEventIngestCommand, ProviderEventIngestService, ProviderEventSource,
     ProviderRunTransport, ServiceError, ServiceResult};
-use bcs_service_api::a2a_test_user::{A2aTestUserConfig, A2aTestUserSelection};
 use bcs_service_api::core::a2a_delivery::{A2aDeliveryCoreService, A2aRunChange, A2aSubmission, SubmissionStatus};
 use bcs_service_api::types::a2a_auth::CHAT_GATEWAY;
 use bcs_service_api::types::a2a_delivery::{A2aContextScope, A2aRunRecord, A2aRunState};
 use bcs_service_api::types::a2a_bot::A2aBinding;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use bcs_a2a_binding_api::{delivery::{A2aCallContext, GrpcRoutes, HttpCallTarget, HttpDeliveryPeer, NOT_CONNECTED, identity_failure, submission_failure}, structured_exec, tools};
+use bcs_a2a_binding_api::{delivery::{A2aCallContext, GrpcRoutes, HttpCallTarget, HttpDeliveryPeer, NOT_CONNECTED, identity_failure}, structured_exec, tools};
 use crate::{binding_client::BindingClient, projection::{Output, Projection}};
 
 #[path = "delivery_driver.rs"]
@@ -49,7 +48,6 @@ struct Inner {
     slots: Arc<tokio::sync::Semaphore>,
     grpc: Option<Arc<dyn GrpcRoutes>>,
     identity: Option<Arc<dyn bcs_app_identity_api::OutboundAppIdentity>>,
-    test_user: Option<A2aTestUserConfig>,
 }
 
 #[derive(Clone)]
@@ -69,28 +67,6 @@ fn http_unconfigured() -> ServiceError {
 fn invalid(message: &str) -> ServiceError {
     ServiceError::InvalidOperation { message: format!("A2A: {message}"), request_id: None }
 }
-fn test_user_header(
-    config: Option<&A2aTestUserConfig>,
-    selection: &A2aTestUserSelection,
-    target: &BotDeliveryTarget,
-) -> ServiceResult<(String, RedactedToken)> {
-    let denied = || ServiceError::Forbidden("A2A test user destination is outside its configured scope".into());
-    let config = config.ok_or_else(denied)?;
-    let BotDeliveryTarget::A2a { bot_id, provider_id, interface, credential_kind, .. } = target else { return Err(denied()); };
-    if config.caller_bot_id != selection.caller_bot_id || config.target_bot_id != *bot_id
-        || config.provider_id != *provider_id || interface.binding != A2aBinding::JsonRpc
-        || interface.update_mode != bcs_service_api::types::a2a::A2aUpdateMode::Stream
-        || credential_kind != bcs_service_api::types::a2a_auth::ANONYMOUS
-    {
-        return Err(denied());
-    }
-    let actual = url::Url::parse(&interface.url).map_err(|_| denied())?;
-    let expected = url::Url::parse(&config.interface_url).map_err(|_| denied())?;
-    if actual != expected {
-        return Err(denied());
-    }
-    Ok((config.header_name.clone(), RedactedToken::new(selection.user_id())))
-}
 
 fn rejected_input(bot_id:&str,message:&str)->BotDeliveryResult {
     BotDeliveryResult {target_bot_id:bot_id.into(),delivered:false,error:Some(invalid(message))}
@@ -100,7 +76,7 @@ fn now_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_defa
 impl A2aTaskDriver {
     pub fn new(core: Arc<dyn A2aDeliveryCoreService>) -> Self {
         Self { inner: Arc::new(Inner { http: None, core, runtime: RwLock::new(None),
-            active: Mutex::new(HashMap::new()), input:RwLock::new(None), slots: Arc::new(tokio::sync::Semaphore::new(256)), grpc:None, identity: None, test_user: None }) }
+            active: Mutex::new(HashMap::new()), input:RwLock::new(None), slots: Arc::new(tokio::sync::Semaphore::new(256)), grpc:None, identity: None }) }
     }
 
     /// Install the embedding host's standard HTTP operations before sharing the driver.
@@ -118,18 +94,6 @@ impl A2aTaskDriver {
         Arc::get_mut(&mut self.inner)
             .ok_or_else(|| invalid("configure application identity before sharing transport"))?
             .identity = Some(plugin);
-        Ok(self)
-    }
-
-    pub fn with_test_user(mut self, config: A2aTestUserConfig) -> ServiceResult<Self> {
-        config.validate().map_err(invalid)?;
-        if !bcs_service_api::types::a2a_bot::http_interface_address_allowed(&config.interface_url) {
-            return Err(invalid("invalid A2A test user HTTP(S) interface URL"));
-        }
-        if self.inner.identity.is_none() {
-            return Err(invalid("A2A test user requires application identity"));
-        }
-        Arc::get_mut(&mut self.inner).ok_or_else(|| invalid("configure A2A test user before sharing transport"))?.test_user = Some(config);
         Ok(self)
     }
 
@@ -154,14 +118,6 @@ impl A2aTaskDriver {
     }
 
     async fn client(&self, record: &A2aRunRecord) -> ServiceResult<BindingClient> {
-        self.client_with_submission_header(record, None).await
-    }
-
-    async fn client_with_submission_header(
-        &self,
-        record: &A2aRunRecord,
-        submission_header: Option<(String, RedactedToken)>,
-    ) -> ServiceResult<BindingClient> {
         let bearer = self.inner.core.bearer(record).await?;
         let negotiated = record.extensions.iter().filter(|uri|tools::is_extension(uri.as_str())
             || matches!(uri.as_str(), DEDUP_EXTENSION | structured_exec::EXTENSION))
@@ -191,7 +147,6 @@ impl A2aTaskDriver {
             },
             deadline_ms: record.deadline_ms, bearer, extensions: negotiated,
             identity: if chat_gateway { None } else { self.inner.identity.clone() },
-            test_user: submission_header,
         };
         peer.validate_target(&target)?;
         Ok(BindingClient::Hosted(peer.clone(), Arc::new(target)))
@@ -277,10 +232,6 @@ impl BotDeliveryPort for A2aTaskDriver {
         let params = frame.params.as_ref().ok_or_else(||invalid("missing request parameters"))?;
         if params.get("attachments").and_then(Value::as_array).is_some_and(|a|!a.is_empty()) { return Ok(rejected_input(bot_id,"nontext attachments unsupported")); }
         let message: MessageContent = serde_json::from_value(params.get("message").cloned().ok_or_else(||invalid("message required"))?)?;
-        let submission_header = cmd.a2a_test_user.as_ref().map(|selection|
-            test_user_header(self.inner.test_user.as_ref(), selection, &cmd.target)
-        ).transpose()?;
-        let test_submission = submission_header.is_some();
         let mut tags = Vec::new();
         if credential_kind == CHAT_GATEWAY && let Some(raw) = params.get("tags") {
             let Some(values) = raw.as_array() else { return Ok(rejected_input(bot_id, "tags must be a string array")); };
@@ -331,7 +282,7 @@ impl BotDeliveryPort for A2aTaskDriver {
             credential_kind: credential_kind.clone(), extensions: negotiated, request_digest: digest,
             deadline_ms: context.deadline_ms, budget: initial_budget.as_ref().map(|change| change.state.clone()),
         }).await?;
-        let client = self.client_with_submission_header(&record, submission_header).await
+        let client = self.client(&record).await
             .map_err(|error| if credential_kind == CHAT_GATEWAY {
                 ServiceError::DeliveryNotSent {
                     code: "a2a_chat_gateway_preflight",
@@ -379,23 +330,6 @@ impl BotDeliveryPort for A2aTaskDriver {
                 Ok::<_, a2a::A2AError>((stream, event))
             };
             let first_result = tokio::time::timeout(Duration::from_millis(budget), first).await;
-            if test_submission {
-                let (outcome, error_code) = match &first_result {
-                    Ok(Ok(_)) => ("first_event_received", None),
-                    Ok(Err(error)) => (submission_failure(error), Some(error.code)),
-                    Err(_) => ("first_event_timeout", None),
-                };
-                tracing::info!(
-                    target: "bcs_a2a_http::delivery",
-                    log_class = "business_key",
-                    event_code = "a2a.test_submission",
-                    run_id = %record.run_id,
-                    attempt = attempt + 1,
-                    outcome,
-                    a2a_error_code = error_code,
-                    "A2A test submission finished waiting for the first event"
-                );
-            }
             match first_result {
                 Ok(Ok(value)) => { received = Some(value); break; }
                 Ok(Err(error)) => {
@@ -458,7 +392,3 @@ impl BotDeliveryPort for A2aTaskDriver {
         self.cancel(cmd).await
     }
 }
-
-
-#[cfg(test)]
-mod test_user_contract;

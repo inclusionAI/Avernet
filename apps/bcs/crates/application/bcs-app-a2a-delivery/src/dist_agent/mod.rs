@@ -258,7 +258,6 @@ impl A2aDistAgentClient {
                     deadline_ms: u64::MAX,
                     bearer: agent.bearer.map(RedactedToken::new),
                     extensions,
-                    test_user: None,
                     identity: None,
                 };
                 if self.http.validate_target(&call).is_err() {

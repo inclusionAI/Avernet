@@ -5,7 +5,7 @@
 `HttpCallTarget` literals now require `chat_gateway`. Existing peer fixtures
 and Provider routes set it to `false`. A `true` value selects the dedicated
 JSONRPC gateway credential for the frozen Run and excludes application
-identity and test-user headers. Hosts rebuild their peer and delivery
+identity headers. Hosts rebuild their peer and delivery
 application together. The custom binding registry and wire version stay at v1.
 
 This is a trusted in-process outbound Plugin API, not an A2A wire extension.

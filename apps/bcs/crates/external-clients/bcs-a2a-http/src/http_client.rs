@@ -10,12 +10,11 @@ use bcs_network_tracing::{ClientWithDefaults, RequestWithDefaults};
 pub(super) struct HttpClient {
     pub(super) transport: ClientWithDefaults<reqwest::Client>,
     identity: Option<(Arc<dyn OutboundAppIdentity>, String)>,
-    require_identity: bool,
 }
 
 impl HttpClient {
     pub(super) fn new(transport: ClientWithDefaults<reqwest::Client>) -> Self {
-        Self { transport, identity: None, require_identity: false }
+        Self { transport, identity: None }
     }
 
     #[cfg(any(test, feature = "e2e-http"))]
@@ -25,12 +24,6 @@ impl HttpClient {
         provider_id: String,
     ) -> Self {
         self.identity = Some((policy, provider_id));
-        self
-    }
-
-    #[cfg(any(test, feature = "e2e-http"))]
-    pub(super) fn require_identity(mut self) -> Self {
-        self.require_identity = true;
         self
     }
 
@@ -53,23 +46,17 @@ impl HttpClient {
         let mut request = request.build().map_err(|_| A2AError::internal(connection_error))?;
         guard.set_req_bytes(request.body().and_then(|body| body.as_bytes()).map_or(0, |b| b.len()));
         let origin = request.url().origin().ascii_serialization();
-        apply_identity(request.headers_mut(), self.identity.as_ref().map(|(p, id)| (p.as_ref(), id.as_str())), &origin, self.require_identity)?;
-        // A required identity is scoped to the pre-release test submission.
-        let diagnostic = self.require_identity
-            .then(|| crate::test_response::SensitiveRequestValues::from_headers(request.headers()));
+        apply_identity(request.headers_mut(), self.identity.as_ref().map(|(p, id)| (p.as_ref(), id.as_str())), &origin)?;
         // Keeps whether a connection was established at all (see `transport_error`):
         // a connect failure becomes `NOT_CONNECTED` (certainly not sent), any
         // other failure the generic `connection_error` (outcome unknown).
         let (result, correlation) = self.transport.execute_traced_with_correlation(request).await;
         if let Some(correlation) = correlation { guard.set_log_correlation(&correlation); }
-        let mut response = result.map_err(|error| {
+        let response = result.map_err(|error| {
             let (rc, ec) = crate::digest::classify_reqwest_error(&error);
             guard.finish_err(rc, ec);
             crate::transport_error::send_failure(&error, connection_error)
         })?;
-        if let Some(diagnostic) = diagnostic {
-            response.extensions_mut().insert(diagnostic);
-        }
         Ok(response)
     }
 }
