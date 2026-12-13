@@ -3,7 +3,7 @@
 ## Optional collaboration selection (config@3)
 
 `create_product_profile(name, stages, *, collaboration=None)` and
-`create_product_collet(profile_id, content, *, collaboration=None, mode="manual", candidate_scope_binding=None)` accept
+`create_product_collet(profile_id, content, *, collaboration=None, mode="manual", candidate_scope_binding=None, candidate_scope=None)` accept
 [CollaborationOptions](../collaboration_dsl/README.md). The value is either one
 of the four explicit standard mode domain objects owned by [Collaboration modes](../collaboration_mode/README.md) (`CollabModeWorkflow`,
 `CollabModeReact`, `CollabModeHandOff`, `CollabModeOpen`) with parameters, or
@@ -46,6 +46,18 @@ prediction even with `mode="platform_auto"`; that invocation still requires the
 trusted candidate binding and admission checks.
 No predictor service is required for an explicit choice. Ordinary HTTP callers
 retain `manual`; this optional library parameter does not add a Product HTTP route.
+
+An ordinary manual Collet can carry one explicit `candidate_scope` of
+`CandidateScope("allowlist", ...)` when a trusted request context has already
+selected its participants. The HTTP transport exposes the same choice as
+`candidate_scope: {kind:"allowlist", bot_ids:[...]}`, bounded to 100 unique
+nonblank IDs. It is mutually exclusive with `candidate_scope_binding`, is rejected
+for `platform_auto`, and an empty list is rejected before a Collet is created.
+The runtime freezes the allowlist in the Collet snapshot and resolves it after
+restart through the product-owned `product_collet_candidates` hook; task text,
+assistant output and DSL parameters can never select it. Runtime Bot identity,
+active-skill and delivery-capability checks still apply independently. Omitting
+the field keeps the public candidate policy described by the Host boundary.
 
 
 Owner: Backend `context_collab` L6. The [Service API](contracts.py) has seven async

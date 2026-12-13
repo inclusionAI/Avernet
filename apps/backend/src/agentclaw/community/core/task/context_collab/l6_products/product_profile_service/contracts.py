@@ -1,6 +1,7 @@
 """Seven-method product Service API; progress ingress is a separate L5 capability."""
 
 from agentclaw.community.core.task.context_collab.collaboration import (
+    CandidateScope,
     CandidateScopeBinding,
 )
 from abc import abstractmethod
@@ -127,6 +128,7 @@ class ProductProfileServiceProtocol(Protocol):
         collaboration: CollaborationOptions | None = None,
         mode: str = "manual",
         candidate_scope_binding: CandidateScopeBinding | None = None,
+        candidate_scope: CandidateScope | None = None,
     ) -> Collet | CollaborationCollet:
         """An explicit standard mode admits directly, without mode-prediction Bot IO.
 
@@ -143,7 +145,11 @@ class ProductProfileServiceProtocol(Protocol):
 
         candidate_scope_binding is a server-side named hook/opaque reference;
         platform_auto requires it. Ordinary DSL defaults to public discovery.
-        Neither task text nor assistant/DSL parameters can select this hook.
+        An ordinary DSL caller may instead provide one explicit allowlist
+        CandidateScope; this is trusted request input at the transport boundary,
+        persists beside the create receipt, and never contributes to platform_auto.
+        An empty explicit allowlist is rejected before creating a work item. Neither
+        task text nor assistant/DSL parameters can select either form.
         Deferred prediction is the Todo delegation path, independent of a Profile.
         Collaboration may carry a stable request_id but no DSL or bindings. Recovery
         continues the persisted delegation and rechecks runtime authorization and

@@ -320,6 +320,19 @@ without Todo infrastructure retain the public policy and no Todo hook; a Todo
 binding then fails closed. Errors resolving explicitly installed providers
 propagate rather than being treated as an absent hook.
 
+For ordinary Product Collets, `ProductProfileService.create_product_collet`
+also accepts one trusted direct
+`CandidateScope("allowlist", ...)` when the server-side caller has selected
+participants. A create with that input never widens to public discovery. The
+runtime persists the exact allowlist in `explicit_candidate_scope`, binds it to
+the product-owned `product_collet_candidates` hook, and resolves that snapshot
+after restart. The hook rechecks the row owner, snapshot digest and hook
+ownership; it never rewrites the allowlist. Empty lists are invalid for this
+create path and remain deny-all for historical snapshots. The public default is
+delegated through the task-module catalog search adapter and therefore returns
+the bounded externally dispatchable public Bot pool without applying a second,
+over-restrictive visibility read.
+
 A hook returns exactly one of:
 
 ```python

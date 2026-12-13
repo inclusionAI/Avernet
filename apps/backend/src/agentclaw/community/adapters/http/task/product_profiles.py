@@ -24,6 +24,7 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
 )
+from agentclaw.community.core.task.context_collab.collaboration import CandidateScope
 from agentclaw.community.core.task.context_collab.l6_products.product_profile import (
     ProductProfileStatus,
 )
@@ -228,6 +229,26 @@ class ProfileUpdate(ProductRequest):
         return self
 
 
+class CandidateScopeInput(ProductRequest):
+    kind: Literal["allowlist"] = Field(description="Explicit candidate scope kind.")
+    bot_ids: list[str] = Field(
+        min_length=0,
+        max_length=100,
+        description="Bounded server-trusted participant allowlist; empty is fail-closed.",
+    )
+
+    @model_validator(mode="after")
+    def validate_scope(self):
+        seen = set()
+        for value in self.bot_ids:
+            if not value.strip() or len(value) > 256 or value in seen:
+                raise ValueError(
+                    "bot_ids must be unique and contain 1..256 nonblank characters"
+                )
+            seen.add(value)
+        return self
+
+
 class ColletCreate(ProductRequest):
     collaboration: CollaborationSelection | None = Field(
         default=None,
@@ -240,6 +261,10 @@ class ColletCreate(ProductRequest):
     )
     content: str = Field(
         min_length=1, max_length=262144, description="Collaboration request content."
+    )
+    candidate_scope: CandidateScopeInput | None = Field(
+        default=None,
+        description="Optional explicit participant allowlist; omission uses public Bot discovery.",
     )
 
     @model_validator(mode="after")
@@ -354,6 +379,16 @@ async def create_collet(
         **(
             {"collaboration": collaboration_options(private_body.collaboration)}
             if private_body.collaboration is not None
+            else {}
+        ),
+        **(
+            {
+                "candidate_scope": CandidateScope(
+                    private_body.candidate_scope.kind,
+                    tuple(private_body.candidate_scope.bot_ids),
+                )
+            }
+            if private_body.candidate_scope is not None
             else {}
         ),
     )
