@@ -3,9 +3,11 @@
 import argparse
 import copy
 from pathlib import Path
+import sys
 import tempfile
 import uuid
 
+from a2a_chat_gateway_story import run_gateway_story
 from a2a_story import Peer
 from a2a_test_user_story import bcs_server, fixture_config
 
@@ -103,3 +105,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="bcs-a2a-bcs-interfaces-") as directory:
         run_story(str(args.binary.resolve()), Path(directory))
+    # The Linux TLS verifier accepts the fixture's process-local CA.
+    if sys.platform.startswith("linux"):
+        with tempfile.TemporaryDirectory(prefix="bcs-a2a-chat-gateway-") as directory:
+            run_gateway_story(str(args.binary.resolve()), Path(directory))
