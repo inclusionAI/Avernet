@@ -1,0 +1,93 @@
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/task_bot.py
+  s_3ccccd82de1328::t_1611bc118f2edf 1-2,6-24
+  s_3ccccd82de1328::t_3c522882126cff 3-5
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  s_3ccccd82de1328::t_1611bc118f2edf 310,314,328-339
+  s_3ccccd82de1328::t_2e47fc65590575 317-320
+  s_3ccccd82de1328::t_409386ea6f7ea1 321-327
+  s_3ccccd82de1328::t_398b94235000e9 307-309
+  s_3ccccd82de1328::t_4966960a15cd13 311-313
+  s_3ccccd82de1328::t_a9b91736c12b68 315-316
+  s_3ccccd82de1328::t_7ad62a4a597598 340
+simulator/modules/mock-services/README.md
+  s_3ccccd82de1328::t_8fbbee3b1700c6 93-95
+simulator/modules/baas/config/application-dev.yaml
+  s_3ccccd82de1328::t_03afb17ba306ef 46,175
+simulator/modules/mock-services/tests/unit/test_skillcenter_skills.py
+  s_3ccccd82de1328::t_44296fadae91fd 90-91,96,100-110
+  s_3ccccd82de1328::t_df5ada543ea443 92-95,97-99
+simulator/modules/mock-services/mock_services/services/mcp_fixture.py
+  s_3ccccd82de1328::t_5959c71bc32f63 123-124,208,239-241
+apps/baas/src/secbaas/enterprise/bootstrap/_register.py
+  s_3ccccd82de1328::t_03afb17ba306ef 61-85
+apps/backend/tests/corp/di/test_local_k8s_column.py
+  s_3ccccd82de1328::t_3c522882126cff 27-28,47,109-110,165-185
+  s_3ccccd82de1328::t_2130eb1406815f 38-40,43,148-149
+  s_3ccccd82de1328::t_409386ea6f7ea1 24,29-32,107-108,127,129,186-209
+  s_3ccccd82de1328::t_b03959e182afc9 17,23,36,44,46,48,106,119-126,128,130-133,136-137,139,155,157-164
+simulator/modules/gateway/config/application-dev.yaml
+  s_3ccccd82de1328::t_b2f5cbe1c172e7 65-67
+  s_3ccccd82de1328::t_9b33b112b02889 54-55
+  s_3ccccd82de1328::t_35ef6b34fe5806 120-130
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_3ccccd82de1328::t_a1762923468540 26-29
+docs/runbooks/simulator-feature-verification.md
+  s_3ccccd82de1328::t_2e47fc65590575 1391-1392
+  s_3ccccd82de1328::t_9c29b159f7acba 1368
+  s_3ccccd82de1328::t_d7afe49a3df0b8 1383,1396-1406
+  s_3ccccd82de1328::t_8c9fc798c4e5f0 1384-1390,1393-1395
+  s_3ccccd82de1328::t_c073dca67c9af1 1365-1367
+  s_3ccccd82de1328::t_0c2ab0a949be28 1369-1371,1380-1382
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/README.md
+  s_3ccccd82de1328::t_3c522882126cff 6,10,18,22-23,43-50
+  s_3ccccd82de1328::t_250e420cd11921 55-59
+  s_3ccccd82de1328::t_ba94cfc385c98e 15,17,21,24,38,40
+  s_3ccccd82de1328::t_bfe89b6b2f6a7c 60-65
+  s_3ccccd82de1328::t_03afb17ba306ef 51-54
+  s_3ccccd82de1328::t_80ad7c8e5255f7 9,16,25,39,41-42
+simulator/modules/mock-services/tests/unit/test_mcp.py
+  s_3ccccd82de1328::t_5959c71bc32f63 121-123,125,127-130,132
+simulator/modules/mock-services/mock_services/services/skillcenter.py
+  s_3ccccd82de1328::t_44296fadae91fd 542-543,548-553,556-557,564
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/bot_identity.py
+  s_3ccccd82de1328::t_c6bd23253df1bb 1-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2a53d75b1fb0ddf42f6e6cae2da84db7ed9182f4",
+  "prompts": {},
+  "sessions": {
+    "s_3ccccd82de1328": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a241ba-03d9-7db0-b9bd-e6883b77073d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_03afb17ba306ef": 18,
+    "t_1611bc118f2edf": 18,
+    "t_2130eb1406815f": 13,
+    "t_250e420cd11921": 18,
+    "t_2e47fc65590575": 18,
+    "t_35ef6b34fe5806": 18,
+    "t_3c522882126cff": 18,
+    "t_409386ea6f7ea1": 18,
+    "t_44296fadae91fd": 18,
+    "t_5959c71bc32f63": 18,
+    "t_6f1866a1d2db58": 5,
+    "t_8c9fc798c4e5f0": 18,
+    "t_8fbbee3b1700c6": 18,
+    "t_9b33b112b02889": 18,
+    "t_9c29b159f7acba": 13,
+    "t_a1762923468540": 18,
+    "t_b2f5cbe1c172e7": 18,
+    "t_ba94cfc385c98e": 4,
+    "t_bfe89b6b2f6a7c": 18,
+    "t_d7afe49a3df0b8": 18,
+    "t_df5ada543ea443": 18
+  }
+}

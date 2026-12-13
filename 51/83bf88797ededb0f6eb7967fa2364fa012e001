@@ -1,0 +1,35 @@
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  s_3ccccd82de1328::t_5dbe7e6c8bea0b 323-325,329-331,333-338
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/README.md
+  s_3ccccd82de1328::t_babdce06456348 44-48
+docs/runbooks/simulator-feature-verification.md
+  s_3ccccd82de1328::t_11ae465a32a996 1384,1391-1393
+  s_3ccccd82de1328::t_d0a35180d3e815 1408-1415
+  s_3ccccd82de1328::t_13b23dd3f7fcc7 1399-1407
+apps/backend/tests/corp/di/test_local_k8s_column.py
+  s_3ccccd82de1328::t_7df2a4c2c5e56e 27-33,37-39,205-208,210,214,216-217,222-226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5183bf88797ededb0f6eb7967fa2364fa012e001",
+  "prompts": {},
+  "sessions": {
+    "s_3ccccd82de1328": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a241ba-03d9-7db0-b9bd-e6883b77073d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_11ae465a32a996": 25,
+    "t_13b23dd3f7fcc7": 25,
+    "t_5dbe7e6c8bea0b": 25,
+    "t_7df2a4c2c5e56e": 25,
+    "t_babdce06456348": 25,
+    "t_d0a35180d3e815": 25
+  }
+}

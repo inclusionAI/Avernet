@@ -1,0 +1,22 @@
+apps/bcsfuse/configs/zbcsfuse/application-prepub.yaml
+  s_daf638e773a322::t_e5543f0031086d 21-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "39764b6a229c294d6ceef5b767c5318b74a4de27",
+  "prompts": {},
+  "sessions": {
+    "s_daf638e773a322": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2181a-8afc-7cf1-b1aa-4a41ae1828ab",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_e5543f0031086d": 67
+  }
+}

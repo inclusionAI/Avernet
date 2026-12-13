@@ -1,0 +1,67 @@
+docs/runbooks/simulator-feature-verification.md
+  s_aab7ba168b66ee::t_33f9d0e9e60048 642-643
+simulator/scripts/tests/test-cluster-scripts.sh
+  s_aab7ba168b66ee::t_6aa22ba70c3e8c 3826,3832,3921,4086,4091,4101
+  s_aab7ba168b66ee::t_b38ed79b7f4fe6 2779,2784,2794,2804,2830,2833
+simulator/modules/ecb/README.md
+  s_aab7ba168b66ee::t_33f9d0e9e60048 147-149,157-158,165
+docs/runbooks/simulator-knowledge-agent-startup.md
+  s_aab7ba168b66ee::t_33f9d0e9e60048 9-10,12-20,92-93,101,195-198,223-224,268-270
+simulator/modules/ecb/manifest/pod.yaml
+  s_aab7ba168b66ee::t_cd92c612cc40b1 20-25
+simulator/tests/test_ecb_startup_profile.py
+  s_aab7ba168b66ee::t_6aa22ba70c3e8c 1-52
+apps/backend/tests/corp/di/test_simulator_browser_auth.py
+  s_241edf2eb224a4::t_a10b49edead76b 167,175
+apps/backend/tests/corp/knowledge_integration/conftest.py
+  s_241edf2eb224a4::t_bb084ae51ac5a8 48-50,170-172
+apps/backend/tests/corp/knowledge_integration/test_identity_http.py
+  s_241edf2eb224a4::t_e3b8c201b9a9e2 118-120
+apps/backend/tests/corp/knowledge_integration/test_management_http.py
+  s_241edf2eb224a4::t_a6bb027282d726 172-174
+apps/backend/tests/corp/knowledge_management/conftest.py
+  s_241edf2eb224a4::t_ca3257a1087cdc 231-233
+apps/backend/tests/corp/knowledge_management/test_content_http.py
+  s_241edf2eb224a4::t_00e8b90957fd7f 8-10
+apps/backend/tests/corp/knowledge_management/test_release_boundary.py
+  s_241edf2eb224a4::t_8704acf310f831 120-122
+simulator/.simulator.conf.example
+  s_241edf2eb224a4::t_4f3571fa34b4cd 186
+simulator/modules/ecb/config/application-local-k8s.yaml
+  s_aab7ba168b66ee::t_993b190d87ebe9 80-81
+simulator/profiles/knowledge/profile.yaml
+  s_aab7ba168b66ee::t_c58bd028e1aaed 1,18-32
+simulator/scripts/cluster-common.sh
+  s_aab7ba168b66ee::t_a30b4ba4eb8cc8 1595
+simulator/scripts/tests/test_service_ports.py
+  s_aab7ba168b66ee::t_8309a4aabec54d 19,28-31,34-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4e9fb46ae612666c23f767ed8e7b6929aee313b0",
+  "prompts": {},
+  "sessions": {
+    "s_241edf2eb224a4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dfb-7c85-7de2-b2f7-b3fb68cf5335",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    },
+    "s_aab7ba168b66ee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ecd-4c88-7b40-9647-697aa8b6d717",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_33f9d0e9e60048": 19,
+    "t_6aa22ba70c3e8c": 19,
+    "t_cd92c612cc40b1": 19
+  }
+}

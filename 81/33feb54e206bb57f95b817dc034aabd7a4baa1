@@ -1,0 +1,22 @@
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/ResourcePanel.tsx
+  s_7f142776808b9b::t_0622319a018926 53
+  s_7f142776808b9b::t_e367e32ae0eb16 215-221,223,228,230-233,237-242
+apps/frontend-nextgen/test/components/BotWorkshop/ResourcePanelRowClick.test.tsx
+  s_7f142776808b9b::t_7990638e95bd74 122-141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "8133feb54e206bb57f95b817dc034aabd7a4baa1",
+  "prompts": {},
+  "sessions": {
+    "s_7f142776808b9b": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "5f1ce18d-fb3d-47c3-8ed7-d8d30464819e",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

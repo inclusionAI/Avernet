@@ -1,0 +1,20 @@
+docs/design/bcs-mcp-direct-assign/plan.md
+  h_10f6235a5d078a 277
+docs/design/bcs-mcp-direct-assign/spec.md
+  h_10f6235a5d078a 44,135
+simulator/scripts/tests/test-storage-bcs-seed.sh
+  h_10f6235a5d078a 45
+simulator/scripts/tests/test_db_provider.py
+  h_10f6235a5d078a 210-212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "31a0a0f044dc571987f7ec455a985f72c70101a3",
+  "prompts": {},
+  "humans": {
+    "h_10f6235a5d078a": {
+      "author": "卓人 <hx410025@antgroup.com>"
+    }
+  }
+}

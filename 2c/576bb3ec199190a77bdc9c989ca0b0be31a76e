@@ -1,0 +1,20 @@
+apps/frontend-nextgen/src/pages/Lab/Todos/components/product-interaction/TodoProductInteractionExecution.tsx
+  h_7d0b9a8bece088 1-212
+apps/frontend-nextgen/src/pages/Lab/Todos/components/product-interaction/TodoProductInteractionTimeline.tsx
+  h_7d0b9a8bece088 1,7,9-10,12-17,19,44-69,72-73,76-81,86,88,95,97-98,101-108,111-112,114-115,122-143,146,150,154-155
+apps/frontend-nextgen/test/pages/Lab/TodoProductInteraction.test.tsx
+  h_7d0b9a8bece088 438-445,447-450,453-456
+apps/frontend-nextgen/test/pages/Lab/Todos/components/TodoProductInteractionTimeline.test.tsx
+  h_7d0b9a8bece088 27-34,58,60,86-89,91,93,95-103,129,133,136-138,140-145,151,230-242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2c576bb3ec199190a77bdc9c989ca0b0be31a76e",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

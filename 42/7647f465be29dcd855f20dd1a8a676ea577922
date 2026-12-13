@@ -1,0 +1,31 @@
+apps/baas/src/secbaas/community/core/service/paas/_arca_paas_service.py
+  s_75f6c098b60728::t_ebb22cccc6a1e9 655-660
+apps/baas/tests/unit/adapters/web/test_paas_facade_router.py
+  s_75f6c098b60728::t_ebb22cccc6a1e9 1280-1283,1308-1310,1315-1316
+  s_75f6c098b60728::t_0e01043e03197c 1317
+apps/baas/src/secbaas/community/adapters/web/routers/paas_service/paas_facade_router.py
+  s_75f6c098b60728::t_4515b845a5b820 591-592
+  s_75f6c098b60728::t_ebb22cccc6a1e9 599-601,609-614
+apps/baas/src/secbaas/community/core/service/paas/_facade.py
+  s_75f6c098b60728::t_ebb22cccc6a1e9 1156-1158,1160-1162,1165-1167
+apps/baas/src/secbaas/community/api/device_manage/_protocols.py
+  s_75f6c098b60728::t_ebb22cccc6a1e9 325-327
+apps/baas/src/secbaas/community/spi/sandbox/arca/_protocols.py
+  s_75f6c098b60728::t_ebb22cccc6a1e9 110-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "427647f465be29dcd855f20dd1a8a676ea577922",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

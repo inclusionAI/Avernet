@@ -1,0 +1,22 @@
+apps/backend/src/agentclaw/community/core/skill_center/services/runtime_projections/skill_runtime_delivery.py
+  s_dba8d60578801d::t_3115d01a938108 466-470,476,493,497
+  s_dba8d60578801d::t_ddfa37ea789456 471
+apps/backend/tests/community/core/skill_center/services/runtime_projections/test_skill_runtime_delivery.py
+  s_dba8d60578801d::t_ddfa37ea789456 136,140-143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8c7037bc72110626ae51a4a9ec4625ceeec3ebe9",
+  "prompts": {},
+  "sessions": {
+    "s_dba8d60578801d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b4-5651-7a21-91d8-8c6500caf5b7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

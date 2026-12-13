@@ -1,0 +1,19 @@
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/recovery.css
+  s_8fb0c507c3c063::t_20a7475fde2317 65,67,73,82,93,106,112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "08575061d90938f55eeab30275ff7986ccf200af",
+  "prompts": {},
+  "sessions": {
+    "s_8fb0c507c3c063": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b11-2739-7b51-b645-6232f7da4689",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

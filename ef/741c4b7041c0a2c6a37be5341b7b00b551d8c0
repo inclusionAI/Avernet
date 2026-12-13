@@ -1,0 +1,23 @@
+src/ecb/docs/task_benchmark/TASK_MONITOR.md
+  s_885ffb973587a3::t_59f4775ace3415 6-7
+src/ecb/tests/infrastructure/task_benchmark/task_monitor/test_task_monitor_source.py
+  s_885ffb973587a3::t_ee1af7ca693959 110
+src/ecb/ecb/infrastructure/task_benchmark/task_monitor/source.py
+  s_885ffb973587a3::t_4ef035cb06b126 23-24,118,213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ef741c4b7041c0a2c6a37be5341b7b00b551d8c0",
+  "prompts": {},
+  "sessions": {
+    "s_885ffb973587a3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a17742-1085-7833-94e1-041d70172b63",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

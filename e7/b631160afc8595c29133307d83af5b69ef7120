@@ -1,0 +1,24 @@
+apps/backend/specs/2026-12-08-todo-platform-auto/implementation.md
+  h_059e888e5e4e82 21,100,129-139
+apps/backend/specs/2026-12-08-todo-platform-auto/spec.md
+  h_059e888e5e4e82 24
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md
+  h_059e888e5e4e82 152,154-155
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/mode_prediction.py
+  h_059e888e5e4e82 74,77,85
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_059e888e5e4e82 563
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_mode_prediction.py
+  h_059e888e5e4e82 69-72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e7b631160afc8595c29133307d83af5b69ef7120",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

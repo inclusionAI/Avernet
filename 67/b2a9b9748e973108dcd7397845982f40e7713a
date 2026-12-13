@@ -1,0 +1,24 @@
+apps/bcs/crates/services/bcs-edge-permission/src/connect/lifecycle.rs
+  s_37d6ad4db88361::t_5926e85de71163 11-76,166-174,214-216
+apps/bcs/crates/services/bcs-edge-permission/src/tests/notifications.rs
+  s_37d6ad4db88361::t_5704969d54515e 226-297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "67b2a9b9748e973108dcd7397845982f40e7713a",
+  "prompts": {},
+  "sessions": {
+    "s_37d6ad4db88361": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e63-6971-7f01-8343-f7d967e660d1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "菜籽 <caizi.xz@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5926e85de71163": 12
+  }
+}

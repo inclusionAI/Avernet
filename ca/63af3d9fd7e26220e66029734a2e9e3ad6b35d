@@ -1,0 +1,46 @@
+apps/evolverun/clawweb/README.md
+  h_bb3ca6fb13c5df 23
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-workflow-comparison.test.ts
+  h_bb3ca6fb13c5df 7,31,40-51,63-85
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  h_bb3ca6fb13c5df 145-148
+apps/evolverun/clawweb/public/modules/workflow/docs/abnormal-runs-contract.md
+  h_bb3ca6fb13c5df 1-55
+apps/evolverun/clawweb/public/modules/workflow/server/contracts/abnormal-runs.ts
+  h_bb3ca6fb13c5df 1-18
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/abnormal-run-repository.test.ts
+  h_bb3ca6fb13c5df 1-275
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/abnormal-run-repository.ts
+  h_bb3ca6fb13c5df 1-144
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/abnormal-runs.test.ts
+  h_bb3ca6fb13c5df 1-123
+apps/evolverun/clawweb/public/modules/workflow/server/routes/abnormal-runs.ts
+  h_bb3ca6fb13c5df 1-89
+apps/evolverun/clawweb/public/modules/workflow/server/services/abnormal-run-service.ts
+  h_bb3ca6fb13c5df 1-12
+apps/evolverun/clawweb/public/modules/workflow/shared/abnormal-runs.ts
+  h_bb3ca6fb13c5df 1-26
+apps/evolverun/clawweb/public/modules/workflow/web/api/abnormal-runs.ts
+  h_bb3ca6fb13c5df 1-21
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/AbnormalRunsPanel.tsx
+  h_bb3ca6fb13c5df 1-156
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/OverviewTab.tsx
+  h_bb3ca6fb13c5df 22-29,346,380,562-601,629-631
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/OverviewTabAbnormalRuns.test.tsx
+  h_bb3ca6fb13c5df 1-302
+apps/evolverun/clawweb/public/shared/server/repositories/__tests__/bot-workflow-permission-repository.test.ts
+  h_bb3ca6fb13c5df 2,5-6,10-16,18,22-24,34,141-220
+apps/evolverun/clawweb/public/shared/server/repositories/bot-workflow-permission-repository.ts
+  h_bb3ca6fb13c5df 53-57,68-71,87-92,299-301,304-306,308-310,314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ca63af3d9fd7e26220e66029734a2e9e3ad6b35d",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

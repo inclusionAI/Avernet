@@ -1,0 +1,16 @@
+src/mobile/lib/pages/bot_management_page.dart
+  h_f0e9a87bc3eaea 2-3,12-15,19-89
+src/mobile/lib/pages/widgets/message_search_workspace.dart
+  h_f0e9a87bc3eaea 2,224-319,357-367,369-377
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "cff6edc94aba99218fa5bde09eed36912b45adff",
+  "prompts": {},
+  "humans": {
+    "h_f0e9a87bc3eaea": {
+      "author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

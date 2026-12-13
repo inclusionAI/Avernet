@@ -1,0 +1,49 @@
+simulator/modules/storage/manifest/schema-init-job.yaml
+  s_2fedfe0bb7812d::t_064c39e8d5e900 61-86,88-89,142-163,166-167
+simulator/modules/baas/fake-acli/README.md
+  s_2fedfe0bb7812d::t_f32cae95280cac 1-18,22-61
+  s_2fedfe0bb7812d::t_94332c713ec3a4 19-21
+simulator/modules/baas/fake-acli/test_acli.py
+  s_2fedfe0bb7812d::t_f32cae95280cac 1-146,160-172
+  s_2fedfe0bb7812d::t_4e4a5eab8f1acb 147-149,157-159
+simulator/modules/storage/sql/2026-12-06-managed-cli.sql
+  s_2fedfe0bb7812d::t_ab46304c9b3389 1-57
+simulator/modules/storage/sql/agentclawdb-structure.sql
+  s_2fedfe0bb7812d::t_ab46304c9b3389 12990,13146-13203
+simulator/modules/baas/fake-acli/acli
+  s_2fedfe0bb7812d::t_f32cae95280cac 78-114
+  s_2fedfe0bb7812d::t_21f42eeed1b720 1-77,115-138
+simulator/modules/storage/kustomization.yaml
+  s_2fedfe0bb7812d::t_064c39e8d5e900 19
+simulator/modules/baas/fake-acli/Dockerfile
+  s_a0c12bb4c0a252::t_55fb7fbd5110a0 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5d89375c8f95350e07ba4be5a7c27b1401c63e57",
+  "prompts": {},
+  "sessions": {
+    "s_2fedfe0bb7812d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24bb7-0ef7-7fd1-90ba-9ccd681a7459",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_a0c12bb4c0a252": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24bb7-3a14-77d2-ac39-0c3754399042",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_064c39e8d5e900": 1,
+    "t_ab46304c9b3389": 1,
+    "t_f32cae95280cac": 1
+  }
+}

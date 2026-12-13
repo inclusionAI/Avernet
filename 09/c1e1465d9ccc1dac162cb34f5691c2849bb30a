@@ -1,0 +1,68 @@
+autocoding/AGENTS.md
+  h_56e8fcc64455cc 5
+autocoding/README.md
+  h_56e8fcc64455cc 14,85-86,92
+autocoding/skills/teamclaw-cdo-patrol/SKILL.md
+  h_56e8fcc64455cc 3,6,8,11-12,17,19,21-23,25,27,33,35,37,39,41,43,45,47,49,51,53,55,57,59,61,63,65,67,69,73-75
+autocoding/skills/teamclaw-cdo-patrol/assets/coordination.example.json
+  h_56e8fcc64455cc 1-17
+autocoding/skills/teamclaw-cdo-patrol/assets/dima-template.md
+  h_56e8fcc64455cc 43
+autocoding/skills/teamclaw-cdo-patrol/assets/intake.example.json
+  h_56e8fcc64455cc 1-15
+autocoding/skills/teamclaw-cdo-patrol/assets/report-template.md
+  h_56e8fcc64455cc 3,5,7-11,13,15-17,19,21-24,26,28-31
+autocoding/skills/teamclaw-cdo-patrol/references/access-preflight.md
+  h_56e8fcc64455cc 3,14
+autocoding/skills/teamclaw-cdo-patrol/references/application-scope.md
+  h_56e8fcc64455cc 56,61-62
+autocoding/skills/teamclaw-cdo-patrol/references/coordination.md
+  h_56e8fcc64455cc 1-54
+autocoding/skills/teamclaw-cdo-patrol/references/existing-fixes.md
+  h_56e8fcc64455cc 3
+autocoding/skills/teamclaw-cdo-patrol/references/workflow-dispatch.md
+  h_56e8fcc64455cc 1-19
+autocoding/skills/teamclaw-cdo-patrol/references/workspace-layout.md
+  h_56e8fcc64455cc 1-38
+autocoding/skills/teamclaw-cdo-patrol/scripts/coordinate.py
+  h_56e8fcc64455cc 1-69
+autocoding/skills/teamclaw-cdo-patrol/scripts/patrollib/__init__.py
+  h_56e8fcc64455cc 1
+autocoding/skills/teamclaw-cdo-patrol/scripts/patrollib/common.py
+  h_56e8fcc64455cc 1-62
+autocoding/skills/teamclaw-cdo-patrol/scripts/patrollib/intake.py
+  h_56e8fcc64455cc 1-66
+autocoding/skills/teamclaw-cdo-patrol/scripts/patrollib/sessions.py
+  h_56e8fcc64455cc 1-320
+autocoding/skills/teamclaw-cdo-patrol/scripts/patrollib/store.py
+  h_56e8fcc64455cc 1-227
+autocoding/skills/teamclaw-cdo-patrol/scripts/patrollib/workspace.py
+  h_56e8fcc64455cc 1-168
+autocoding/skills/teamclaw-cdo-patrol/tests/conftest.py
+  h_56e8fcc64455cc 1-46
+autocoding/skills/teamclaw-cdo-patrol/tests/patrol_test_helpers.py
+  h_56e8fcc64455cc 1-46
+autocoding/skills/teamclaw-cdo-patrol/tests/test_intake.py
+  h_56e8fcc64455cc 1-75
+autocoding/skills/teamclaw-cdo-patrol/tests/test_patrol_pipeline.py
+  h_56e8fcc64455cc 1-189
+autocoding/skills/teamclaw-cdo-patrol/tests/test_sessions.py
+  h_56e8fcc64455cc 1-269
+autocoding/skills/teamclaw-cdo-patrol/tests/test_store.py
+  h_56e8fcc64455cc 1-88
+autocoding/skills/teamclaw-cdo-patrol/tests/test_workspace.py
+  h_56e8fcc64455cc 1-351
+autocoding/skills/teamclaw-workflow/SKILL.md
+  h_56e8fcc64455cc 63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "09c1e1465d9ccc1dac162cb34f5691c2849bb30a",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}

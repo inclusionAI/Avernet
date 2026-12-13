@@ -1,0 +1,35 @@
+apps/backend/tests/community/core/skill_center/services/test_git_sync_oss_rsync.py
+  s_4e8364ac73e794::t_f1ec0a7dfffde9 2,47,52,61-62,88-93,112,117-118,122
+  s_4e8364ac73e794::t_f9d06cc59711ab 37,43-46,48-51,53-57,99
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_service.py
+  s_4e8364ac73e794::t_c3562eb99ab2fd 2351-2352,2361,2419-2420
+apps/backend/src/agentclaw/community/core/skill_center/AGENTS.md
+  s_4e8364ac73e794::t_c3562eb99ab2fd 329
+apps/backend/tests/community/core/skill_center/services/test_git_sync_renames.py
+  s_4e8364ac73e794::t_f1ec0a7dfffde9 98,106,129,194,236,297-298,303
+apps/backend/src/agentclaw/community/core/skill_center/services/git_sync.py
+  s_4e8364ac73e794::t_c3562eb99ab2fd 588,609,650,685-687,691-693,699-703
+apps/backend/tests/community/core/skill_center/services/test_skill_service.py
+  s_4e8364ac73e794::t_9e64cc299c0afa 111-112,116
+apps/backend/src/agentclaw/community/core/skill_center/services/git_sync_storage.py
+  s_4e8364ac73e794::t_8aa4915a400ce9 256,278,280,308,322-324
+  s_4e8364ac73e794::t_c3562eb99ab2fd 19-27,214-216,255,273-277,279,281-291,305
+apps/backend/tests/community/core/skill_center/services/test_git_sync_config.py
+  s_4e8364ac73e794::t_179e6224b98c2a 225-227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2f3c4e34a0a675334554ca6af552f2e039b38ca4",
+  "prompts": {},
+  "sessions": {
+    "s_4e8364ac73e794": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c2d-1844-77d0-a6b3-cb16a7db4764",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
