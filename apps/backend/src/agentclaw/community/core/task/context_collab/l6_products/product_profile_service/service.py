@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from agentclaw.community.core.task.context_collab.collaboration import (
+    CandidateScope,
     CandidateScopeBinding,
 )
 
@@ -373,6 +374,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
         collaboration: CollaborationOptions | None = None,
         mode: str = "manual",
         candidate_scope_binding: CandidateScopeBinding | None = None,
+        candidate_scope: CandidateScope | None = None,
     ) -> Collet | CollaborationCollet:
         if type(mode) is not str or mode not in {"manual", "platform_auto"}:
             raise Invalid("unsupported Collet mode")
@@ -383,6 +385,15 @@ class ProductProfileService(ProductProfileServiceProtocol):
         )
         if profile_id is None and not explicit_mode and mode != "platform_auto":
             raise Invalid("profile_id, an explicit mode or platform_auto is required")
+        if candidate_scope is not None:
+            if type(candidate_scope) is not CandidateScope:
+                raise Invalid("candidate scope is invalid")
+            if candidate_scope.kind != "allowlist" or not candidate_scope.bot_ids:
+                raise Invalid("candidate scope contains no eligible Bots")
+            if candidate_scope_binding is not None:
+                raise Invalid("candidate scope and hook binding are mutually exclusive")
+            if mode == "platform_auto":
+                raise Invalid("platform_auto requires a named candidate scope hook")
         if mode == "platform_auto":
             if type(candidate_scope_binding) is not CandidateScopeBinding:
                 raise Invalid("candidate scope binding is required")
@@ -395,13 +406,16 @@ class ProductProfileService(ProductProfileServiceProtocol):
                     collaboration,
                     candidate_scope_binding=candidate_scope_binding,
                 )
-        if candidate_scope_binding is not None and self._collaboration is None:
+        if (candidate_scope_binding is not None or candidate_scope is not None) and (
+            self._collaboration is None
+        ):
             raise Invalid("candidate scope requires the DSL runtime")
         if collaboration is not None and self._collaboration is None:
             raise Invalid("DSL runtime is not installed")
         if self._collaboration is not None and (
             collaboration is not None
             or candidate_scope_binding is not None
+            or candidate_scope is not None
             or await self._collaboration.handles("profile", profile_id)
         ):
             return await self._collaboration.create_collet(
@@ -409,6 +423,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 content,
                 collaboration,
                 candidate_scope_binding=candidate_scope_binding,
+                candidate_scope=candidate_scope,
             )
         context = current_actor_context()
         operation_id = uuid4().hex

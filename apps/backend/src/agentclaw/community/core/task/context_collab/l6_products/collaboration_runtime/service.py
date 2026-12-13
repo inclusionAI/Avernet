@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from agentclaw.community.core.task.context_collab.collaboration import (
     CollaborationArtifactReader,
     CollaborationHost,
+    CandidateScope,
     CandidateScopeBinding,
 )
 from ...errors import (
@@ -45,6 +46,11 @@ from .program import (
 )
 from .interpreter import tick
 from .worker import CollaborationWorker
+from .candidate_scope import (
+    PRODUCT_COLLET_CANDIDATE_HOOK,
+    ProductColletCandidateScopeHook,
+    StaticCandidateScopeHook,
+)
 from ...runtime_logging import runtime_logged, runtime_span, runtime_event
 from .commands import (
     command,
@@ -142,7 +148,13 @@ class DslProductRuntime:
         self.storage, self.host, self.settings = storage, host, settings
         self.settings_provider = settings_provider
         self.templates = TemplateRepository(storage)
-        self.candidate_scopes = candidate_scopes or CandidateScopePolicy({})
+        supplied_scopes = candidate_scopes or CandidateScopePolicy({})
+        self.candidate_scopes = CandidateScopePolicy(
+            {
+                **supplied_scopes.hooks,
+                PRODUCT_COLLET_CANDIDATE_HOOK: ProductColletCandidateScopeHook(storage),
+            }
+        )
         self.artifact_reader = artifact_reader
         self.worker = CollaborationWorker(
             storage, host, candidate_scopes=self.candidate_scopes
@@ -346,11 +358,19 @@ class DslProductRuntime:
         *,
         _pending=None,
         candidate_scope_binding: CandidateScopeBinding | None = None,
+        candidate_scope: CandidateScope | None = None,
     ):
         actor = current_actor_context()
         if profile_id is not None:
             positive_id(profile_id)
         text(content)
+        if candidate_scope is not None:
+            if type(candidate_scope) is not CandidateScope:
+                raise Invalid("candidate scope is invalid")
+            if candidate_scope.kind != "allowlist" or not candidate_scope.bot_ids:
+                raise Invalid("candidate scope contains no eligible Bots")
+            if candidate_scope_binding is not None or _pending is not None:
+                raise Invalid("candidate scope and hook binding are mutually exclusive")
         if options is not None and type(options) is not CollaborationOptions:
             raise Invalid("collaboration must be CollaborationOptions")
         if options is not None:
@@ -361,8 +381,18 @@ class DslProductRuntime:
             or options.selection["kind"] != "standard_mode"
         ):
             raise Invalid("profile-free creation requires an explicit standard mode")
+        request_key = (
+            digest(["create", actor.actor.to_dict(), profile_id, options.request_id])
+            if options and options.request_id
+            else None
+        )
+        scope_token = (
+            request_key or uuid4().hex if candidate_scope is not None else None
+        )
         binding = (
-            PUBLIC_BINDING
+            CandidateScopeBinding(PRODUCT_COLLET_CANDIDATE_HOOK, scope_token)
+            if candidate_scope is not None
+            else PUBLIC_BINDING
             if candidate_scope_binding is None
             else candidate_scope_binding
         )
@@ -370,12 +400,13 @@ class DslProductRuntime:
             raise Invalid("invalid candidate scope binding")
         fingerprint = digest(
             [profile_id, content, asdict(options) if options else None]
-            + ([binding.to_dict()] if binding != PUBLIC_BINDING else [])
-        )
-        request_key = (
-            digest(["create", actor.actor.to_dict(), profile_id, options.request_id])
-            if options and options.request_id
-            else None
+            + (
+                [binding.to_dict(), candidate_scope.to_dict()]
+                if candidate_scope is not None
+                else [binding.to_dict()]
+                if binding != PUBLIC_BINDING
+                else []
+            )
         )
 
         # Keep receipt fingerprints in the caller's original shape. Only explicit
@@ -436,6 +467,11 @@ class DslProductRuntime:
                     )
                     return None, {
                         "candidate_scope_binding": selected_binding,
+                        "explicit_candidate_scope": (
+                            candidate_scope.to_dict()
+                            if candidate_scope is not None
+                            else None
+                        ),
                         "profile_digest": None,
                         "base_profile_schema": None,
                         "definition": decode_definition(effective),
@@ -499,6 +535,11 @@ class DslProductRuntime:
                     )
                 return None, {
                     "candidate_scope_binding": selected_binding,
+                    "explicit_candidate_scope": (
+                        candidate_scope.to_dict()
+                        if candidate_scope is not None
+                        else None
+                    ),
                     "profile_digest": digest(row.config),
                     "base_profile_schema": "product-profile/config@3"
                     if row.execution_engine == ENGINE
@@ -529,7 +570,18 @@ class DslProductRuntime:
         skills = settings.skills.for_task("plan_next" in program.capabilities)
         binding = prepared["candidate_scope_binding"]
         scoped_host = CandidateScopedCollaborationHost(
-            self.host, self.candidate_scopes, binding, actor
+            self.host,
+            CandidateScopePolicy(
+                {
+                    PRODUCT_COLLET_CANDIDATE_HOOK: StaticCandidateScopeHook(
+                        candidate_scope
+                    )
+                }
+            )
+            if candidate_scope is not None
+            else self.candidate_scopes,
+            binding,
+            actor,
         )
         with runtime_span(
             "dsl.collet.preflight", collet_id=_pending[0] if _pending else None
@@ -547,6 +599,11 @@ class DslProductRuntime:
         snapshot = {
             "execution_engine": ENGINE,
             "candidate_scope_binding": binding.to_dict(),
+            **(
+                {"explicit_candidate_scope": candidate_scope.to_dict()}
+                if candidate_scope is not None
+                else {}
+            ),
             "definition": definition,
             "base_profile_id": profile_id,
             "base_profile_schema": prepared["base_profile_schema"],
@@ -629,7 +686,9 @@ class DslProductRuntime:
                     **self.storage.axes(),
                     collab_context_id="collet_"
                     + (
-                        request_key
+                        scope_token
+                        if scope_token is not None
+                        else request_key
                         if profile_id is None and request_key
                         else uuid4().hex
                     ),

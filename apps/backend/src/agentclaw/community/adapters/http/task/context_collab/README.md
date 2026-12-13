@@ -108,8 +108,8 @@ checks remain server-owned.
 | Method and path | Identity | JSON body | Service call |
 | --- | --- | --- | --- |
 | `POST /api/v1/collaboration/task/context_collab/product_profiles` | authenticated human | `name`, `stages`, optional `collaboration` | `create_product_profile(name, stages, collaboration=collaboration)` |
-| `POST /api/v1/collaboration/task/context_collab/collets` | authenticated human | `content`, optional `profile_id`, `collaboration` | `create_product_collet(profile_id, content, collaboration=collaboration)` |
-| `POST /api/v1/collaboration/task/products/collets` | fixed trusted create actor | `content`, optional `profile_id`, `collaboration` | `create_product_collet(profile_id, content, collaboration=collaboration)` |
+| `POST /api/v1/collaboration/task/context_collab/collets` | authenticated human | `content`, optional `profile_id`, `collaboration`, `candidate_scope` | `create_product_collet(profile_id, content, collaboration=collaboration, candidate_scope=candidates)` |
+| `POST /api/v1/collaboration/task/products/collets` | fixed trusted create actor | `content`, optional `profile_id`, `collaboration`, `candidate_scope` | `create_product_collet(profile_id, content, collaboration=collaboration, candidate_scope=candidates)` |
 
 Profile example:
 
@@ -168,8 +168,21 @@ Alternatively, select a standard mode directly without preparing any Profile
 ```
 
 `profile_id` may be omitted or null only with an explicit `collaboration.mode`.
-No Profile is implicitly created, and no mode-prediction Bot is called. The
-runtime freezes the selected DSL definition on the Collet, returning
+No Profile is implicitly created, and no mode-prediction Bot is called.
+`candidate_scope` is optional and currently has one strict object form:
+
+```json
+{"kind": "allowlist", "bot_ids": ["bot-a", "bot-b"]}
+```
+
+It contains at most 100 unique nonblank Bot identifiers. Omitting it means public
+Bot discovery; an explicitly empty list is rejected before service persistence.
+The field is not available to `platform_auto` and cannot be combined with the
+server-side candidate hook binding. Delivery maps it to one
+`CandidateScope("allowlist", ...)`; actual identity, lifecycle, active skills and
+delivery capabilities are still checked by the runtime.
+
+The runtime freezes the selected DSL definition on the Collet, returning
 `product_profile_id:null` and `execution_engine:"collaboration_dsl_v1"`.
 `product_key` defaults to `agent_collaboration`, bindings to `{}`. Standard modes
 with multi-rollout default to `max_rollout_num=1`; an explicit count wins. Open

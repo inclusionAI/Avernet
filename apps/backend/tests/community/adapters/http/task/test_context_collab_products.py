@@ -41,6 +41,7 @@ from agentclaw.community.api.task.product_profile_service import (
     ProductProfileServiceProtocol,
 )
 from agentclaw.community.core.errors import DomainError, Forbidden
+from agentclaw.community.core.task.context_collab.collaboration import CandidateScope
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabNotFoundError,
     ContextCollabValidationError,
@@ -104,7 +105,7 @@ def delivery():
         actors.append(current_actor_context())
         return ProductProfile(7, name, default_composition(), stages)
 
-    async def collet(profile_id, content):
+    async def collet(profile_id, content, **kwargs):
         actors.append(current_actor_context())
         return Collet(11, profile_id, content, StatusEnum.CREATE)
 
@@ -407,6 +408,41 @@ def test_create_collet_delegates_with_route_specific_actor(
     )
     delivery.service.create_product_profile.assert_not_awaited()
     assert delivery.actors == [expected_actor]
+
+
+def test_create_collet_accepts_explicit_candidate_scope(delivery):
+    response = delivery.client.post(
+        BASE + "/collets",
+        json={
+            "profile_id": 7,
+            "content": "implement the feature",
+            "candidate_scope": {
+                "kind": "allowlist",
+                "bot_ids": ["bot-a", "bot-b"],
+            },
+        },
+    )
+    assert response.status_code == 200, response.text
+    delivery.service.create_product_collet.assert_awaited_once_with(
+        7,
+        "implement the feature",
+        candidate_scope=CandidateScope("allowlist", ("bot-a", "bot-b")),
+    )
+
+
+def test_create_collet_rejects_public_candidate_scope(delivery):
+    assert (
+        delivery.client.post(
+            BASE + "/collets",
+            json={
+                "profile_id": 7,
+                "content": "request",
+                "candidate_scope": {"kind": "public", "bot_ids": []},
+            },
+        ).status_code
+        == 422
+    )
+    delivery.service.create_product_collet.assert_not_awaited()
 
 
 @pytest.mark.parametrize("auth_status", [302, 401])

@@ -148,7 +148,6 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.api`
 - `agentclaw.community.core.approval`
 - `agentclaw.community.core.repository`
-- `agentclaw.community.core.task.context_collab.l6_products.collaboration_host`
 
 ## `agentclaw.community.core.bot_startup_script`
 

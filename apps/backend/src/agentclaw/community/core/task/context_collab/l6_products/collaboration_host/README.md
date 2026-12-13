@@ -143,6 +143,18 @@ Rollback closes new admissions while preserving DSL readers, receipts and
 original-route reconciliation/cancellation. Never delete UNKNOWN routes or use
 legacy workers to consume DSL state.
 
+## Public candidate discovery
+
+`HostCandidates.pool(CandidateScope("public"), ...)` delegates to the Task
+module's `CatalogKeywordBotDiscover` through the transport-neutral
+`PublicBotCandidateDiscovery` port. An empty keyword requests the bounded
+catalog page of all externally dispatchable public Bots (at most 100 for a
+collaboration admission), rather than re-implementing the narrow Task-viewer
+filters in the collaboration Host. The task adapter owns BCS catalog visibility
+and runtime readiness. The Host still validates item shape, unique `bot_uuid`
+values and later Bot identity/skill readiness. An explicit allowlist never calls
+this catalog.
+
 ## Diagnostics and verification
 
 Missing Host config/schema/scheduler/bridge or verified runtime mappings rejects
@@ -206,6 +218,7 @@ purpose: Bridge durable collaboration effects to scoped real Bot/BCS execution a
 provides:
   - ProductionCollaborationHost
   - HostCandidates
+  - PublicBotCandidateDiscovery
   - HostJournal
   - HostArtifacts
   - TaskBridge
@@ -217,7 +230,7 @@ consumes:
   - BcsClientPort
   - BcsBotTokenProvider
   - BotAddressResolverProtocol
-  - BotDiscoverServiceProtocol
+  - PublicBotCandidateDiscovery
   - BotCapabilityStateReaderProtocol
   - SkillsPoolRuntimeProtocol
 internal_dependencies:

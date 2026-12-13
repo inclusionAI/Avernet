@@ -539,36 +539,20 @@ async def test_completed_select_receipt_replays_without_new_discovery(production
     assert not h.discovery.search_by_keyword.called
 
 
-def test_public_discovery_keeps_strict_filters_and_rejects_private_offline(production):
+def test_public_discovery_reuses_task_catalog_all_public_search(production):
     h = production
     h.discovery.search_by_keyword.return_value = {
-        "items": [
-            {
-                "bot_uuid": "bot-a",
-                "visibility": "public",
-                "user_visibility": "public",
-                "is_online": True,
-            },
-            {
-                "bot_uuid": "bot-b",
-                "visibility": "private",
-                "user_visibility": "public",
-                "is_online": True,
-            },
-            {
-                "bot_uuid": "bot-c",
-                "visibility": "public",
-                "user_visibility": "public",
-                "is_online": False,
-            },
-        ]
+        "items": [{"bot_uuid": "bot-a"}, {"bot_uuid": "bot-b"}]
     }
-    assert h.candidates.pool(CandidateScope("public"), "task") == ["bot-a"]
-    args = h.discovery.search_by_keyword.call_args.kwargs
-    assert args["catalog_filters"].visibility == ("public",)
-    assert (
-        "runtime_state" not in args
-    )  # This option would replace explicit catalog filters.
+    assert h.candidates.pool(CandidateScope("public"), "task") == [
+        "bot-a",
+        "bot-b",
+    ]
+    assert h.discovery.search_by_keyword.call_args.kwargs == {
+        "keyword": "",
+        "user_id": "",
+        "top_k": 100,
+    }
 
 
 def test_missing_host_schema_fails_before_any_provider_mutation(production):
@@ -645,9 +629,9 @@ async def test_reconciliation_database_write_failure_propagates(production):
     dispatch = active(h, collet)
 
     def unknown(state):
-        state.dispatches[dispatch["dispatch_id"]]["members"]["bot-a"][
-            "status"
-        ] = "UNKNOWN"
+        state.dispatches[dispatch["dispatch_id"]]["members"]["bot-a"]["status"] = (
+            "UNKNOWN"
+        )
         state.dispatches[dispatch["dispatch_id"]]["status"] = "DELIVERY_UNKNOWN"
 
     h.storage.mutate(collet.id, h.actor, "dispatch", unknown)
