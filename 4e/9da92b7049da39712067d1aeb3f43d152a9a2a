@@ -1,0 +1,25 @@
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/migrations/bcs_cell_routing.mysql.sql
+  s_93c97673633759::t_5cbedbbef96ef4 1-15
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process.rs
+  s_93c97673633759::t_5cbedbbef96ef4 210
+apps/bcs-internal/docs/flows/bcn-cell-failover.md
+  s_93c97673633759::t_5cbedbbef96ef4 19
+apps/bcs-internal/crates/bootstrap/bcs-cell-routing-internal/src/store.rs
+  s_93c97673633759::t_5cbedbbef96ef4 13-16,56-57,65-66,76-77,85,154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4e9da92b7049da39712067d1aeb3f43d152a9a2a",
+  "prompts": {},
+  "sessions": {
+    "s_93c97673633759": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23faf-d5ff-7692-add4-0ef14dc4e5e6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

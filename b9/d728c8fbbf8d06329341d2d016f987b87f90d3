@@ -1,0 +1,21 @@
+apps/backend/tests/e2e/legacy/test_routines_harness.py
+  s_ce32dd98b7b2e3::t_ec183cb41e1499 23
+tests/e2e/avernet_e2e/domain_registry.py
+  s_ce32dd98b7b2e3::t_94d085703f5ea4 15-21,514
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b9d728c8fbbf8d06329341d2d016f987b87f90d3",
+  "prompts": {},
+  "sessions": {
+    "s_ce32dd98b7b2e3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a265f6-06ad-7793-8787-fdff8cf5be1b",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
