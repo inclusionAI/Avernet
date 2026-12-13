@@ -304,7 +304,7 @@ fn non_table_a2a_is_rejected_by_both_startup_and_registration() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bridge.toml");
     std::fs::write(&path, text).unwrap();
-    for error in [Document::parse(text).err(), crate::config::read_bootstrap(&path).err()] {
+    for error in [Document::parse(text).err(), config::read_bootstrap(&path).err()] {
         assert_eq!(error.expect("expected a configuration error").to_string(),
             "Invalid [a2a] configuration; expected a table");
     }
