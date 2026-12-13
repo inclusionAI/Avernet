@@ -12,7 +12,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-GOLDEN-CAPABILITY-001",
     suite="backend-capability-golden",
     layer="simulator",
-    state="ready",
+    state="draft",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/skills",
         "POST /openapi/v1/bots/{bot_id}/skills/{skill_id}/activate",
@@ -39,121 +39,144 @@ def test_local_skill_and_cli(
     skill_receipt, cli_receipt = name + ".txt", tool + ".txt"
     probe = "probe-" + sim_api.run_id + ".txt"
     skill_path = set_path = ""
-    installed_cli = False
-    try:
-        package = io.BytesIO()
-        with zipfile.ZipFile(package, "w") as archive:
-            archive.writestr(
-                "SKILL.md",
-                f"---\nname: {name}\ndescription: Golden execution receipt\n---\nRun scripts/receipt.sh with sh; use its actual stdout as the receipt.\n",
-            )
-            archive.writestr(
-                "scripts/receipt.sh", "#!/bin/sh\nprintf '%s' '" + skill_marker + "'\n"
-            )
-        response = binary_api.post(
-            bot_path + "/skills",
-            content=package.getvalue(),
-            headers={"Content-Type": "application/zip"},
-        )
-        assert response.status_code == 201
-        sid = response.json()["data"]["skill"]["skill_id"]
-        skill_path = bot_path + "/skills/" + sid
-        api("POST", skill_path + "/activate")
-        item = api("POST", bot_path + "/skill-sets", 201, body={"name": name})
-        set_path = bot_path + "/skill-sets/" + item["id"]
-        binding = set_path + "/skills/" + sid
-        # Current contract rejects simultaneous DIRECT and SKILL_SET owners.
-        api("PUT", binding, 409)
-        e2e_recorder.expect(
-            "direct owner survives conflict", api("GET", skill_path)["active"], True
-        )
-        e2e_recorder.expect(
-            "conflicting set remains empty", api("GET", set_path + "/skills"), []
-        )
-        executable = marker_elf(cli_marker)
-        digest = "sha256:" + hashlib.sha256(executable).hexdigest()
-        response = binary_api.post(
-            bot_path + "/cli-tools",
-            files={"file": (tool, executable, "application/octet-stream")},
-            data={"name": tool, "digest": digest},
-        )
-        assert response.status_code == 200
-        installed_cli = True
-        with message_runtime(sim_api, bot_path, resource_registry, e2e_recorder) as (
-            send,
-            _,
-            _,
-            _,
-        ):
 
-            def invoke():
-                # Expected markers appear only in uploaded artifacts, never in the prompt.
-                send(
-                    f"Use active skill {name}: read its SKILL.md and run its receipt script with sh. Write only the exact stdout to workspace {skill_receipt}. Then execute CLI {tool} by command name using PATH, write only its stdout to workspace {cli_receipt}. Use real tools."
-                )
-                e2e_recorder.expect(
-                    "local skill executed",
-                    api("GET", resources + "/preview", path=skill_receipt)["content"],
-                    skill_marker,
-                )
-                e2e_recorder.expect(
-                    "CLI executed on PATH",
-                    api("GET", resources + "/preview", path=cli_receipt)["content"],
-                    cli_marker + "\n",
-                )
-
-            invoke()
+    def remove_skill():
+        status, envelope = sim_api.request(
+            "GET", skill_path, query={"user_id": sim_api.staff_id}
+        )
+        if status == 404:
+            return
+        assert status == 200
+        if envelope["data"]["active"]:
             api("POST", skill_path + "/deactivate")
-            api("PUT", binding)
-            e2e_recorder.expect(
-                "set owns the skill",
-                [r["skill_id"] for r in api("GET", set_path + "/skills")],
-                [sid],
+        api("DELETE", skill_path)
+        api("GET", skill_path, 404)
+
+    def remove_set():
+        status, _ = sim_api.request(
+            "GET", set_path, query={"user_id": sim_api.staff_id}
+        )
+        if status == 404:
+            return
+        assert status == 200
+        for row in api("GET", set_path + "/skills"):
+            api("DELETE", set_path + "/skills/" + row["skill_id"])
+        if api("GET", set_path)["is_active"]:
+            api("POST", set_path + "/deactivate")
+        api("DELETE", set_path)
+        api("GET", set_path, 404)
+
+    def remove_cli():
+        status, _ = sim_api.request(
+            "DELETE",
+            bot_path + "/cli-tools/" + tool,
+            query={"user_id": sim_api.staff_id},
+        )
+        assert status in (200, 404)
+        tools = api("GET", bot_path + "/cli-tools")
+        assert all(row["name"] != tool for row in tools["tools"])
+
+    def track_file(path):
+        def remove():
+            status, _ = sim_api.request(
+                "DELETE", resources, query={"user_id": sim_api.staff_id, "path": path}
             )
+            assert status in (200, 404)
+            api("GET", resources + "/stat", 404, path=path)
+
+        resource_registry.register("workspace file", path, remove)
+
+    package = io.BytesIO()
+    with zipfile.ZipFile(package, "w") as archive:
+        archive.writestr(
+            "SKILL.md",
+            f"---\nname: {name}\ndescription: Golden execution receipt\n---\nRun scripts/receipt.sh with sh; use its actual stdout as the receipt.\n",
+        )
+        archive.writestr(
+            "scripts/receipt.sh", "#!/bin/sh\nprintf '%s' '" + skill_marker + "'\n"
+        )
+    response = binary_api.post(
+        bot_path + "/skills",
+        content=package.getvalue(),
+        headers={"Content-Type": "application/zip"},
+    )
+    assert response.status_code == 201
+    sid = response.json()["data"]["skill"]["skill_id"]
+    skill_path = bot_path + "/skills/" + sid
+    resource_registry.register("uploaded skill", sid, remove_skill)
+    api("POST", skill_path + "/activate")
+    item = api("POST", bot_path + "/skill-sets", 201, body={"name": name})
+    set_path = bot_path + "/skill-sets/" + item["id"]
+    resource_registry.register("skill set", item["id"], remove_set)
+    binding = set_path + "/skills/" + sid
+    # Current contract rejects simultaneous DIRECT and SKILL_SET owners.
+    api("PUT", binding, 409)
+    e2e_recorder.expect(
+        "direct owner survives conflict", api("GET", skill_path)["active"], True
+    )
+    e2e_recorder.expect(
+        "conflicting set remains empty", api("GET", set_path + "/skills"), []
+    )
+    executable = marker_elf(cli_marker)
+    digest = "sha256:" + hashlib.sha256(executable).hexdigest()
+    response = binary_api.post(
+        bot_path + "/cli-tools",
+        files={"file": (tool, executable, "application/octet-stream")},
+        data={"name": tool, "digest": digest},
+    )
+    assert response.status_code == 200
+    resource_registry.register("CLI", tool, remove_cli)
+    with message_runtime(sim_api, bot_path, resource_registry, e2e_recorder) as (
+        send,
+        _,
+        _,
+        _,
+    ):
+
+        def invoke():
             for path in (skill_receipt, cli_receipt):
-                api("DELETE", resources, path=path)
-            invoke()
-            api("DELETE", binding)
-            e2e_recorder.expect(
-                "last set owner removed", api("GET", set_path + "/skills"), []
-            )
-            e2e_recorder.expect(
-                "no remaining active owner", api("GET", skill_path)["active"], False
-            )
-            api("DELETE", bot_path + "/cli-tools/" + tool)
-            installed_cli = False
-            # Shell exit status provides deterministic negative execution evidence.
+                track_file(path)
+            # Expected markers appear only in uploaded artifacts, never in the prompt.
             send(
-                f"Run `command -v {tool} >/dev/null 2>&1; printf '%s' $? > {probe}` in the workspace with a shell tool. Do not create the file yourself."
+                f"Use active skill {name}: read its SKILL.md and run its receipt script with sh. Write only the exact stdout to workspace {skill_receipt}. Then execute CLI {tool} by command name using PATH, write only its stdout to workspace {cli_receipt}. Use real tools."
             )
-            try:
-                e2e_recorder.expect(
-                    "uninstalled CLI cannot resolve on PATH",
-                    api("GET", resources + "/preview", path=probe)["content"],
-                    "1",
-                )
-            finally:
-                api("DELETE", resources, path=probe)
-    finally:
-        if installed_cli:
-            api("DELETE", bot_path + "/cli-tools/" + tool)
-        if set_path:
-            # Remove any partially installed binding before deactivating/deleting the set.
-            for row in api("GET", set_path + "/skills"):
-                api("DELETE", set_path + "/skills/" + row["skill_id"])
-            if api("GET", set_path)["is_active"]:
-                api("POST", set_path + "/deactivate")
-            api("DELETE", set_path)
-            api("GET", set_path, 404)
-        if skill_path:
-            if api("GET", skill_path)["active"]:
-                api("POST", skill_path + "/deactivate")
-            api("DELETE", skill_path)
-            api("GET", skill_path, 404)
-        for path in (skill_receipt, cli_receipt, probe):
-            response = binary_api.delete(resources, params={"path": path})
-            assert response.status_code in (200, 404)
-            assert (
-                binary_api.get(resources + "/stat", params={"path": path}).status_code
-                == 404
+            e2e_recorder.expect(
+                "local skill executed",
+                api("GET", resources + "/preview", path=skill_receipt)["content"],
+                skill_marker,
             )
+            e2e_recorder.expect(
+                "CLI executed on PATH",
+                api("GET", resources + "/preview", path=cli_receipt)["content"],
+                cli_marker + "\n",
+            )
+
+        invoke()
+        api("POST", skill_path + "/deactivate")
+        api("PUT", binding)
+        e2e_recorder.expect(
+            "set owns the skill",
+            [r["skill_id"] for r in api("GET", set_path + "/skills")],
+            [sid],
+        )
+        for path in (skill_receipt, cli_receipt):
+            api("DELETE", resources, path=path)
+        invoke()
+        api("DELETE", binding)
+        e2e_recorder.expect(
+            "last set owner removed", api("GET", set_path + "/skills"), []
+        )
+        e2e_recorder.expect(
+            "no remaining active owner", api("GET", skill_path)["active"], False
+        )
+        api("DELETE", bot_path + "/cli-tools/" + tool)
+        # Shell exit status provides deterministic negative execution evidence.
+        track_file(probe)
+        send(
+            f"Run `command -v {tool} >/dev/null 2>&1; printf '%s' $? > {probe}` in the workspace with a shell tool. Do not create the file yourself."
+        )
+        e2e_recorder.expect(
+            "uninstalled CLI cannot resolve on PATH",
+            api("GET", resources + "/preview", path=probe)["content"],
+            "1",
+        )

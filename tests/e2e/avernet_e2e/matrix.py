@@ -85,8 +85,8 @@ def build_after(baseline, repo_root):
     new_cases = []
     for journey_id, case_id, primary_row, upgrades in JOURNEYS:
         case = discovered[case_id]
-        if case.state != "ready" or case.layer != "simulator":
-            raise ValueError(f"{case_id} must be a ready Simulator design")
+        if case.state not in ("draft", "ready") or case.layer != "simulator":
+            raise ValueError(f"{case_id} must be an active Simulator design")
         tree = ast.parse((repo_root / case.rel_file).read_text())
         function = next(
             node
@@ -128,13 +128,16 @@ def build_after(baseline, repo_root):
         ] + [review]
         for cell_id, depth in upgrades.items():
             cell = cells[cell_id]
-            cell["depth"] = max(cell["depth"], depth)
+            if case.state == "ready":
+                cell["depth"] = max(cell["depth"], depth)
+            else:
+                cell["draft_depth"] = max(cell.get("draft_depth") or "D0", depth)
             cell["dependency_fidelity"] = "mixed"
-            cell["case_ids"]["draft"] = [
-                cid for cid in cell["case_ids"]["draft"] if cid != case_id
-            ]
-            if case_id not in cell["case_ids"]["ready"]:
-                cell["case_ids"]["ready"].append(case_id)
+            for state in ("draft", "ready"):
+                cell["case_ids"][state] = [
+                    cid for cid in cell["case_ids"][state] if cid != case_id
+                ]
+            cell["case_ids"][case.state].append(case_id)
             if case_id not in cell["all_case_ids"]:
                 cell["all_case_ids"].append(case_id)
             cell["evidence"] = [
@@ -144,7 +147,7 @@ def build_after(baseline, repo_root):
                     case_id=case_id,
                     path=case.rel_file,
                     line=function.lineno,
-                    state="ready",
+                    state=case.state,
                     layer="simulator",
                 )
             ]
@@ -153,14 +156,16 @@ def build_after(baseline, repo_root):
             )
             if not cell["case_ids"]["draft"]:
                 cell["draft_depth"] = None
-        # Promotion must update every existing reference, including shallow cells.
+        # Reconcile all prior references without inventing a lifecycle promotion.
         for cell in cells.values():
-            if case_id in cell["case_ids"]["draft"]:
-                cell["case_ids"]["draft"].remove(case_id)
-                cell["case_ids"]["ready"].append(case_id)
-                cell["draft_depth"] = None
+            if case_id in cell["all_case_ids"]:
+                for state in ("draft", "ready"):
+                    cell["case_ids"][state] = [
+                        cid for cid in cell["case_ids"][state] if cid != case_id
+                    ]
+                cell["case_ids"][case.state].append(case_id)
                 cell["evidence"] = [
-                    {**entry, "state": "ready", "line": function.lineno}
+                    {**entry, "state": case.state, "line": function.lineno}
                     if entry["case_id"] == case_id
                     else entry
                     for entry in cell["evidence"]
@@ -171,6 +176,7 @@ def build_after(baseline, repo_root):
             target_cells=list(upgrades),
             runtime_status=RUNTIME_STATUS,
         )
+        entry["state"] = case.state
         new_cases.append(entry)
         journey = next(
             journey
@@ -218,10 +224,15 @@ def build_after(baseline, repo_root):
         source_formula="source-design joined S2 + S3 / 3 = 2/3; runtime remains unaccepted",
         depth_distribution={"D0": 0, "D1": 0, "D2": 1, "D3": 2},
     )
-    result["metrics"]["baas"]["including_draft_sensitivity"] = {
-        **copy.deepcopy(result["metrics"]["baas"]["p0_true_coverage"]),
-        "note": "No registered BaaS draft remains; source-design count equals ready count, never runtime acceptance",
-    }
+    for app in ("backend", "baas"):
+        designed = copy.deepcopy(result[app])
+        for row in designed:
+            for cell in row["cells"]:
+                cell["depth"] = max(cell["depth"], cell.get("draft_depth") or "D0")
+        result["metrics"][app]["including_draft_sensitivity"] = {
+            **app_metrics(designed, {})["p0_true_coverage"],
+            "note": "Source-design sensitivity includes drafts; it is not runtime acceptance",
+        }
     result.setdefault("methodology", {})["stage1b"] = (
         "Explicit phase-local upgrades only; original slice descriptions/top5 research gaps remain baseline notes. See new_cases and limitations for actual scope."
     )

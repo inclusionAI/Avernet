@@ -130,8 +130,14 @@ def test_after_matrix_keeps_taxonomy_and_runtime_unknown():
         item[1] for item in JOURNEYS
     }
     assert all(case["runtime_status"] == RUNTIME_STATUS for case in result["new_cases"])
-    assert result["metrics"]["backend"]["p0_true_coverage"]["numerator"] == 5
-    assert result["metrics"]["baas"]["p0_true_coverage"]["numerator"] == 10
+    assert result["metrics"]["backend"]["p0_true_coverage"]["numerator"] == 0
+    assert result["metrics"]["baas"]["p0_true_coverage"]["numerator"] == 0
+    assert result["metrics"]["backend"]["including_draft_sensitivity"]["numerator"] == 5
+    assert result["metrics"]["baas"]["including_draft_sensitivity"]["numerator"] == 10
+    for app in ("backend", "baas"):
+        for row in result[app]:
+            for cell in row["cells"]:
+                assert not cell["case_ids"]["ready"]
     assert result["metrics"]["seams"]["current_head_accepted"] == 0
     for app in ("backend", "baas"):
         assert (
@@ -141,3 +147,62 @@ def test_after_matrix_keeps_taxonomy_and_runtime_unknown():
         assert len([cell for row in result[app] for cell in row["cells"]]) == (
             45 if app == "backend" else 35
         )
+
+
+def test_message_cleanup_failure_still_revokes_key(monkeypatch):
+    from types import SimpleNamespace
+    from avernet_e2e.golden import message_runtime
+    from avernet_e2e.recorder import E2ERecorder, ResourceRegistry
+    from avernet_e2e import golden
+
+    revoked = []
+    clients = []
+
+    class Client:
+        def __init__(self, **kwargs):
+            self.closed = False
+            clients.append(self)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.closed = True
+
+        def request(self, method, path, **kwargs):
+            assert not self.closed
+            if path == "/api/v1/api-keys/app":
+                data = {"api_key_prefix": "prefix", "api_key": "ephemeral"}
+            elif path.endswith("/allowed-bots/grant"):
+                data = {}
+            elif path == "/openapi/v1/messages":
+                data = {"message_id": "pending"}
+            elif path == "/openapi/v1/messages/pending":
+                raise RuntimeError("transient message cleanup outage")
+            elif method == "PATCH":
+                revoked.append(path)
+                data = {}
+            else:
+                data = {"status": "REVOKED"}
+            return SimpleNamespace(
+                status_code=200, json=lambda: {"code": 0, "data": data}
+            )
+
+    monkeypatch.setenv("SIM_BAAS_URL", "http://example.test")
+    monkeypatch.setattr(golden.httpx, "Client", Client)
+
+    def wait(check, **kwargs):
+        return check()[1]
+
+    backend = SimpleNamespace(staff_id="owner", wait_until=wait)
+    registry = ResourceRegistry()
+    recorder = E2ERecorder(case_id="offline", layer="simulator")
+    with pytest.raises(RuntimeError, match="transient"):
+        with message_runtime(
+            backend, "/bots/disposable", registry, recorder
+        ) as runtime:
+            runtime[0]("execute")
+    report = registry.cleanup_all()
+    assert [item["status"] for item in report["items"]] == ["FAIL", "PASS"]
+    assert revoked == ["/api/v1/api-keys/prefix/status"]
+    assert all(client.closed for client in clients)

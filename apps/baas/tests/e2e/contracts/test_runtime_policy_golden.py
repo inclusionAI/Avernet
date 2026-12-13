@@ -25,7 +25,7 @@ def wait_cache_window(seconds):
     id="BAAS-GOLDEN-POLICY-001",
     suite="baas-runtime-policy-golden",
     layer="simulator",
-    state="ready",
+    state="draft",
     covers=[
         "POST /api/v1/bot-qpm",
         "GET /api/v1/bot-qpm/{bot_id}",
