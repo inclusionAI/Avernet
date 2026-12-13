@@ -9,6 +9,7 @@ from agentclaw.community.core.task.todos.artifact_models import (
     TodoArtifactDownload,
     TodoArtifactRecord,
 )
+from agentclaw.community.core.task.todos.source_models import TodoSourceSnapshot
 
 
 @runtime_checkable
@@ -35,6 +36,17 @@ class TodoArtifactQueryServiceProtocol(Protocol):
         include_history: bool = False,
     ) -> tuple[TodoArtifactRecord, ...]:
         """List artifacts authorized by the active Todo execution credential."""
+        ...
+
+    @abstractmethod
+    async def get_source_for_execution(
+        self,
+        *,
+        todo_id: str,
+        todo_execution_id: str,
+        execution_token: str,
+    ) -> TodoSourceSnapshot:
+        """Read source metadata authorized by the active execution credential."""
         ...
 
     @abstractmethod

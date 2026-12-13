@@ -69,6 +69,10 @@ _PUBLIC_ROUTERS = (
 )
 _EXECUTION_CREDENTIAL_READS = {
     (
+        "/api/v1/collaboration/tasks/todos/{todo_id}/source",
+        frozenset({"GET"}),
+    ),
+    (
         "/api/v1/collaboration/tasks/todos/{todo_id}/artifacts",
         frozenset({"GET"}),
     ),

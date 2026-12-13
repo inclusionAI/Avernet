@@ -53,6 +53,7 @@ from agentclaw.community.core.task.repository.types import TaskArtifactRecord
 from agentclaw.community.core.task.task_context.task_artifact.models import FileContent
 from agentclaw.community.core.task.todos.models import TodoRecord
 from agentclaw.community.core.task.todos.service_protocol import TodoServiceProtocol
+from agentclaw.community.core.task.todos.source_models import TodoSourceSnapshot
 
 
 def _artifact_content_hash(
@@ -263,6 +264,32 @@ class TodoArtifactQueryService(TodoArtifactQueryServiceProtocol):
                 include_history,
             )
         return _product_artifacts(todo=todo, rollouts=rollouts)
+
+    async def get_source_for_execution(
+        self,
+        *,
+        todo_id: str,
+        todo_execution_id: str,
+        execution_token: str,
+    ) -> TodoSourceSnapshot:
+        """Return only source fields after validating the active execution."""
+        await self._authorize_execution(
+            todo_id=todo_id,
+            todo_execution_id=todo_execution_id,
+            execution_token=execution_token,
+        )
+        source = await asyncio.to_thread(
+            self._repository.get_source_binding,
+            todo_id=todo_id,
+        )
+        if source is None:
+            return TodoSourceSnapshot(source_type="manual")
+        return TodoSourceSnapshot(
+            source_type="dima",
+            source_import_mode=source.import_mode,
+            source_metadata=dict(source.metadata),
+            source_url=source.url,
+        )
 
     async def read_file(
         self,

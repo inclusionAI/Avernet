@@ -26,6 +26,7 @@ from agentclaw.community.core.task.todos.artifact_models import (
     TodoArtifactKind,
     TodoArtifactRecord,
 )
+from agentclaw.community.core.task.todos.source_models import TodoSourceSnapshot
 from agentclaw.community.plugin_api.auth import AuthPlugin
 
 NOW = datetime(2026, 11, 12, tzinfo=timezone.utc)
@@ -93,6 +94,15 @@ class _QueryService:
     async def list_artifacts_for_execution(self, **kwargs):
         self.calls.append(("list_for_execution", kwargs))
         return (_record(TodoArtifactKind.TEXT, {"kind": "text", "text": "done"}),)
+
+    async def get_source_for_execution(self, **kwargs):
+        self.calls.append(("source_for_execution", kwargs))
+        return TodoSourceSnapshot(
+            source_type="dima",
+            source_import_mode="manual",
+            source_metadata={"status": "处理中"},
+            source_url="https://dima.example.invalid/work-items/123",
+        )
 
     async def read_file_for_execution(self, **kwargs):
         self.calls.append(("read_for_execution", kwargs))
@@ -163,6 +173,60 @@ def test_agent_lists_artifacts_without_browser_login():
             },
         )
     ]
+    assert auth.calls == 0
+
+
+def test_agent_reads_todo_source_without_browser_login():
+    service = _QueryService()
+    auth = _RejectingAuth()
+
+    with TestClient(_agent_read_app(service, auth)) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos/todo_1/source",
+            params={"todo_execution_id": "todoexec_1"},
+            headers={"X-Todo-Execution-Token": "secret-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["data"] == {
+        "source_type": "dima",
+        "source_import_mode": "manual",
+        "source_metadata": {"status": "处理中"},
+        "source_url": "https://dima.example.invalid/work-items/123",
+    }
+    assert service.calls == [
+        (
+            "source_for_execution",
+            {
+                "todo_id": "todo_1",
+                "todo_execution_id": "todoexec_1",
+                "execution_token": "secret-token",
+            },
+        )
+    ]
+    assert auth.calls == 0
+
+
+@pytest.mark.parametrize(
+    ("params", "headers"),
+    [
+        ({"todo_execution_id": "todoexec_1"}, {}),
+        ({}, {"X-Todo-Execution-Token": "secret-token"}),
+    ],
+)
+def test_agent_source_read_requires_complete_execution_credential(params, headers):
+    service = _QueryService()
+    auth = _RejectingAuth()
+
+    with TestClient(_agent_read_app(service, auth)) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos/todo_1/source",
+            params=params,
+            headers=headers,
+        )
+
+    assert response.status_code == 422
+    assert service.calls == []
     assert auth.calls == 0
 
 

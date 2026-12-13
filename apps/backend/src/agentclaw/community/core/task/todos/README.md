@@ -285,6 +285,14 @@ retain their verified-principal and named-user checks. For browser compatibility
 the `/api/v1` routes still accept the existing logged-in `user_id` path when no
 execution credential is supplied.
 
+The `/api/v1/collaboration/tasks/todos/{todo_id}/source` read uses the same
+active execution credential and returns only the Todo's normalized source type,
+import mode, bounded source metadata, and source URL. It requires no browser
+Cookie, Gateway principal, or `user_id`, but it is not anonymous: both
+`todo_execution_id` and `X-Todo-Execution-Token` are mandatory, and the
+execution must belong to the Todo in the URL. A manually created Todo returns
+`source_type="manual"` with no import mode or source URL.
+
 An interaction may persist `reply_to_event_id` and structured `mentions` in the
 same `user_interaction.posted` event payload. The reply ID must identify a
 replyable event already visible in the same Context; the UI floor is derived
