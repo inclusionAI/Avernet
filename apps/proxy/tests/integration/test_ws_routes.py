@@ -21,7 +21,7 @@ from websockets.frames import Close
 _SECRET = "ws-secret"
 
 
-def _token(key: str = _SECRET, ttl: int = 300, target: str = "STUB") -> str:
+def _sign_jwt(key: str = _SECRET, ttl: int = 300, target: str = "STUB") -> str:
     """Sign the same HS256 proxypass JWT that BaaS generates."""
 
     def _b64(data: bytes) -> str:
@@ -94,7 +94,7 @@ class TestWsRoutes:
 
         with TestClient(app) as client:
             with client.websocket_connect(
-                _ws_url(token=_token(key="wrong-secret"))
+                _ws_url(token=_sign_jwt(key="not-a-real-key"))
             ) as ws:
                 msg = ws.receive()
                 assert msg["type"] == "websocket.close"
@@ -104,7 +104,7 @@ class TestWsRoutes:
         from starlette.testclient import TestClient
 
         with TestClient(app) as client:
-            with client.websocket_connect(_ws_url(token=_token(ttl=-10))) as ws:
+            with client.websocket_connect(_ws_url(token=_sign_jwt(ttl=-10))) as ws:
                 msg = ws.receive()
                 assert msg["type"] == "websocket.close"
                 assert msg["code"] == 4401
@@ -129,7 +129,7 @@ class TestWsRoutes:
         with TestClient(app) as client:
             with client.websocket_connect(
                 "/proxypass/STUB/sock",
-                headers={"x-proxypass-token": _token()},
+                headers={"x-proxypass-token": _sign_jwt()},
             ) as ws:
                 ws.send_text("hello")
         assert created and created[0][0] == "wss://127.0.0.1:9999/sock"
@@ -223,7 +223,7 @@ class TestProxypassWsTunnel:
         closed = ConnectionClosed(Close(1011, "upstream gone"), None)
         created = _patch_upstream_connect(monkeypatch, ["up-text", b"up-bin", closed])
         with TestClient(app) as client:
-            with client.websocket_connect(_ws_url(token=_token())) as ws:
+            with client.websocket_connect(_ws_url(token=_sign_jwt())) as ws:
                 assert ws.receive_text() == "up-text"
                 assert ws.receive_bytes() == b"up-bin"
                 with pytest.raises(WebSocketDisconnect) as exc_info:
@@ -238,7 +238,7 @@ class TestProxypassWsTunnel:
     ) -> None:
         created = _patch_upstream_connect(monkeypatch, [])
         with TestClient(app) as client:
-            with client.websocket_connect(_ws_url(token=_token())) as ws:
+            with client.websocket_connect(_ws_url(token=_sign_jwt())) as ws:
                 ws.send_text("hello")
                 ws.send_bytes(b"binary")
         _, _, conn = created[0]
@@ -251,7 +251,7 @@ class TestProxypassWsTunnel:
         # rcvd=None → tunnel falls back to code 1011
         created = _patch_upstream_connect(monkeypatch, [ConnectionClosed(None, None)])
         with TestClient(app) as client:
-            with client.websocket_connect(_ws_url(token=_token())) as ws:
+            with client.websocket_connect(_ws_url(token=_sign_jwt())) as ws:
                 with pytest.raises(WebSocketDisconnect) as exc_info:
                     ws.receive_text()
                 assert exc_info.value.code == 1011
@@ -261,7 +261,7 @@ class TestProxypassWsTunnel:
     def test_upstream_recv_runtime_error_is_ignored(self, app, monkeypatch) -> None:
         created = _patch_upstream_connect(monkeypatch, [RuntimeError("boom")])
         with TestClient(app) as client:
-            with client.websocket_connect(_ws_url(token=_token())) as ws:
+            with client.websocket_connect(_ws_url(token=_sign_jwt())) as ws:
                 ws.send_text("ignored")
         _, _, conn = created[0]
         assert _wait_until(lambda: conn.exited), "upstream ws was not exited"
@@ -271,7 +271,7 @@ class TestProxypassWsTunnel:
     ) -> None:
         created = _patch_upstream_connect(monkeypatch, [], factory=_SendFailsUpstreamWS)
         with TestClient(app) as client:
-            with client.websocket_connect(_ws_url(token=_token())) as ws:
+            with client.websocket_connect(_ws_url(token=_sign_jwt())) as ws:
                 ws.send_text("hello")
         _, _, conn = created[0]
         assert _wait_until(lambda: conn.exited), "upstream ws was not exited"
