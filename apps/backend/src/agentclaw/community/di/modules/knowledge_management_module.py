@@ -3,6 +3,8 @@
 from typing import Annotated
 
 import httpx
+from agentclaw.community.adapters.http.knowledge_management.auth import KnowledgeAuthPlugin
+from agentclaw.community.plugin_api.auth import AuthPlugin
 from agentclaw.community.adapters.knowledge_platform.catalog import (
     EcbKnowledgeClient,
     RemoteKnowledgeCatalog,
@@ -80,6 +82,11 @@ _LOCAL_K8S_ECB_HTTP_HOSTS = frozenset(
 class KnowledgeManagementModule(Module):
     def __init__(self, profile: DeployProfile):
         self.profile = profile
+
+    @provider
+    @singleton
+    def browser_auth(self, auth: AuthPlugin) -> KnowledgeAuthPlugin:
+        return auth
 
     @provider
     @singleton
