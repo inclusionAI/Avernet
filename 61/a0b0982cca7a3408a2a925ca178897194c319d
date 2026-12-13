@@ -4,6 +4,7 @@ apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/src/lib.rs
   s_14fc79527dfdff::t_ff41c162e5444a 5
 apps/bcs-internal/crates/runtime/bcs-connector-runtime/src/agent.rs
   s_14fc79527dfdff::t_be940784b89a23 4-6,21-23
+  s_803921cb5794ff::t_600632de1bb1ac 20,24
 apps/bcs-internal/crates/external-clients/bcs-a2a-sdk/src/mesh.rs
   s_14fc79527dfdff::t_34c3cc39e1397c 164-166
   s_14fc79527dfdff::t_56c0085411973f 136,142-145
@@ -31,6 +32,7 @@ apps/bcs-internal/crates/runtime/bcs-connector-runtime/src/cell.rs
 apps/bcs-internal/crates/runtime/bcs-connector-runtime/src/lib.rs
   s_14fc79527dfdff::t_ff41c162e5444a 19
   s_14fc79527dfdff::t_be940784b89a23 51,97,111,119
+  s_803921cb5794ff::t_600632de1bb1ac 12,101
 apps/bcs-internal/docs/overlay/governance/architecture-boundary.md
   s_14fc79527dfdff::t_294bda48e3e4ef 107-118
 apps/bcs-internal/crates/external-clients/bcs-a2a-sdk/README.md
@@ -94,6 +96,14 @@ apps/bcs-internal/crates/bootstrap/bcs-connector-internal/Cargo.toml
         "model": "codex/gpt-6.3-astra"
       },
       "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "s_803921cb5794ff": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26db1-fb97-7dc0-9c47-1710b481c178",
+        "model": "codex/gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
     }
   },
   "trace_turns": {
@@ -101,7 +111,9 @@ apps/bcs-internal/crates/bootstrap/bcs-connector-internal/Cargo.toml
     "t_294bda48e3e4ef": 2,
     "t_34c3cc39e1397c": 2,
     "t_3e3faaf226ff95": 3,
+    "t_44ce2a4947d097": 3,
     "t_56c0085411973f": 3,
+    "t_600632de1bb1ac": 3,
     "t_76906ce10285ac": 2,
     "t_885dbb06cf09eb": 2,
     "t_8a1009a57e572c": 2,
