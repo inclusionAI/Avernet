@@ -1,0 +1,30 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/runner.py
+  s_7a625a864009d9::t_95dd3ad462b181 675,790,816-818,835,859,892,901,935-940
+  s_7a625a864009d9::t_9e0fa928eaa0dc 923
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/assessment_review.py
+  s_7a625a864009d9::t_95dd3ad462b181 29,38,41,46,50-51,62,70,73-75
+  s_7a625a864009d9::t_fa8cf10f917f5d 76
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/SKILL.md
+  s_7a625a864009d9::t_95dd3ad462b181 127
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_assessment_review.py
+  s_7a625a864009d9::t_409f18e3b4b5f9 29,222-223,225-240,242-278,280-294
+  s_7a625a864009d9::t_9ab20d5f96199f 224,241,279
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_failure_regression.py
+  s_7a625a864009d9::t_1d167de8f958f1 52-53,79-80,86-90,114-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d55caddc30cb128a09446a7e20cb4d14f15901c9",
+  "prompts": {},
+  "sessions": {
+    "s_7a625a864009d9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2631c-63d5-7df3-9a8a-afb408255138",
+        "model": "gpt-6-astra"
+      },
+      "human_author": null
+    }
+  }
+}
