@@ -1165,6 +1165,21 @@ def agent_read_todo_source_ok():
 
 @endpoint_test(
     method="GET",
+    path="/api/v1/collaboration/tasks/todos/{todo_id}/source",
+    scenario="missing_execution_token",
+    input=CaseInput(
+        path_params={"todo_id": "todo_1"},
+        query_params={"todo_execution_id": "todoexec_1"},
+    ),
+    seed=_bind_artifact_world,
+    expect=ExpectError(status=422),
+)
+def agent_read_todo_source_requires_execution_token():
+    """Source metadata cannot be read without the active execution credential."""
+
+
+@endpoint_test(
+    method="GET",
     path="/api/v1/collaboration/tasks/todos/{todo_id}/artifacts/{artifact_id}/content",
     scenario="agent_download_file",
     input=CaseInput(
