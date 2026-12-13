@@ -54,10 +54,11 @@ fn parse(text: &str) -> anyhow::Result<(RegistrationSettings, toml::Table)> {
 pub fn runtime(table: &toml::Table, path: &Path, webhook_token: Option<&str>) -> anyhow::Result<ProviderConfig> {
     let mut runtime = table.clone();
     runtime.remove("registration");
-    // `api_url` is legacy registration metadata. `[cli]` is a document-level
-    // section and is resolved by multi_config before a Provider is parsed.
+    // `api_url` is legacy registration metadata. `[cli]` and `[a2a]` are document-level
+    // sections resolved by multi_config before a Provider is parsed.
     runtime.remove("api_url");
     runtime.remove("cli");
+    runtime.remove("a2a");
     if let Some(bots) = runtime.get_mut("bot").and_then(toml::Value::as_array_mut) {
         for bot in bots { if let Some(bot) = bot.as_table_mut() { bot.remove("registration"); } }
     }
@@ -116,8 +117,14 @@ pub fn read_registration_source(path: &Path, replace_existing: bool) -> anyhow::
     table.remove("bcs_to_provider_token");
     let cli = table.remove("cli");
     if let Some(value) = cli.as_ref() { CliSettings::from_value(value.clone())?; }
-    if !table.is_empty() { bail!("Before registration, configuration may contain only [registration] and [cli] settings"); }
-    let document = cli.map(|value| toml::Table::from_iter([("cli".into(), value)])).unwrap_or_default();
+    let a2a = table.remove("a2a");
+    if let Some(value) = a2a.as_ref() {
+        if !value.is_table() { bail!("Invalid [a2a] configuration; expected a table"); }
+    }
+    if !table.is_empty() { bail!("Before registration, configuration may contain only [registration], [cli] and [a2a] settings"); }
+    let mut document = toml::Table::new();
+    if let Some(value) = cli { document.insert("cli".into(), value); }
+    if let Some(value) = a2a { document.insert("a2a".into(), value); }
     Ok(Bootstrap { settings, original, previous: None, document, edit: None })
 }
 
