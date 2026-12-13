@@ -177,6 +177,9 @@ provides:
   - EvolutionReleaseRepository
   - DefaultSkillAllowlistOpsRepository
   - DefaultSkillAllowlistOpsRepositoryProtocol
+  - BotKnowledgePersistenceEffects
+  - KnowledgeAutomationRepository
+  - SqlKnowledgeAutomationRepository
   - TemplateBotRepositoryProtocol
   - TemplateBotRepository
   - RecycleRepository
@@ -426,6 +429,9 @@ internal_dependencies:
   - agentclaw.community.core.evolution_bindings
   - agentclaw.community.core.evolution_runs
   - agentclaw.community.core.evolution_catalog
+  - agentclaw.community.core.knowledge_management.automation.types
+  - agentclaw.community.core.ports
+  - agentclaw.community.kernel.knowledge_management
   - agentclaw.community.core.base  # Declarative ORM base for Todo persistence models
   - agentclaw.community.utils.avernet_tenant_guard  # Tenant column guard for Todo ORM models
   - agentclaw.community.core.bot_dormant
@@ -562,3 +568,10 @@ to install a valid, future credential regardless of the old expiry and record
 its actual expiry after successful context exit. The same exact-instance row lock,
 status/binding checks and rollback semantics still apply; ordinary IAM and ASC
 consumers leave the option unset and preserve monotonic installation.
+
+## Bot knowledge source capture
+
+Bot repository writes receive BotKnowledgePersistenceEffects; disabled effects
+preserve the original session path. Enabled effects append one immutable source
+task in the same explicit transaction. The policy repository stores only each
+KB's switch in common_config; it does not persist execution lanes or progress.
