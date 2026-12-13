@@ -206,14 +206,15 @@ fn provider_level_cli_endpoint_is_rejected() {
     assert!(Document::parse(&toml::to_string(&root).unwrap()).is_err());
 }
 
+struct FixedCredentials;
+impl CredentialSource for FixedCredentials {
+    fn webhook_token(&self, provider_id: &str) -> anyhow::Result<String> {
+        Ok(format!("b2p-{provider_id}"))
+    }
+}
+
 #[test]
 fn a2a_section_is_preserved_and_only_loads_plugin_credentials_when_enabled() {
-    struct FixedCredentials;
-    impl CredentialSource for FixedCredentials {
-        fn webhook_token(&self, provider_id: &str) -> anyhow::Result<String> {
-            Ok(format!("b2p-{provider_id}"))
-        }
-    }
     struct FailingCredentials;
     impl CredentialSource for FailingCredentials {
         fn webhook_token(&self, _provider_id: &str) -> anyhow::Result<String> {
@@ -258,4 +259,53 @@ fn provider_level_a2a_section_is_rejected() {
         ("provider".into(), toml::Value::Array(vec![provider.into()])),
     ]);
     assert!(Document::parse(&toml::to_string(&root).unwrap()).is_err());
+}
+
+#[tokio::test]
+async fn startup_passes_document_extensions_to_registered_companion_validation() {
+    use bcs_bridge_core::service::{ExtraService, PreparedService, ServiceContext};
+
+    struct CheckListen(std::path::PathBuf);
+    #[async_trait::async_trait]
+    impl ExtraService for CheckListen {
+        fn validate(&self, bridge: &BridgeConfig) -> anyhow::Result<()> {
+            assert_eq!(bridge.config_path.as_ref(), Some(&self.0));
+            assert_eq!(bridge.providers[0].provider_id, "first");
+            let a2a = bridge.extension("a2a").expect("missing document-level extension");
+            let listen = a2a.get("listen").and_then(toml::Value::as_str);
+            anyhow::ensure!(listen == Some("127.0.0.1:0"), "companion rejected listen address");
+            Ok(())
+        }
+        async fn prepare(&self, _: ServiceContext) -> anyhow::Result<Option<Box<dyn PreparedService>>> {
+            panic!("loading the configuration must validate, not start the service")
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bridge.toml");
+    let app = crate::app::BridgeApp::builder().credentials(FixedCredentials)
+        .extra_service(CheckListen(path.clone())).build();
+    let mut provider = group("first");
+    let bot = provider.get_mut("bot").unwrap().as_array_mut().unwrap()[0].as_table_mut().unwrap();
+    bot.insert("engine".into(), "claude-code".into());
+    let provider = toml::to_string(&provider).unwrap();
+    for (listen, valid) in [("127.0.0.1:0", true), ("not-an-address", false)] {
+        std::fs::write(&path, format!("{provider}\n[a2a]\nenabled = true\nlisten = '{listen}'\n")).unwrap();
+        let result = crate::cli::load_start(&path, &app, None).await;
+        if valid { result.unwrap(); } else {
+            assert_eq!(result.err().expect("validation error").to_string(), "companion rejected listen address");
+        }
+    }
+}
+
+#[test]
+fn non_table_a2a_is_rejected_by_both_startup_and_registration() {
+    let text = "a2a = true\n";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bridge.toml");
+    std::fs::write(&path, text).unwrap();
+    for error in [Document::parse(text).err(), crate::config::read_bootstrap(&path).err()] {
+        assert_eq!(error.expect("expected a configuration error").to_string(),
+            "Invalid [a2a] configuration; expected a table");
+    }
 }
