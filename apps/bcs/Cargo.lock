@@ -329,6 +329,7 @@ dependencies = [
  "base64 0.22.1",
  "bcs",
  "bcs-a2a-binding-api",
+ "bcs-a2a-client-support",
  "bcs-a2a-http",
  "bcs-api-http",
  "bcs-app-a2a-bot",
