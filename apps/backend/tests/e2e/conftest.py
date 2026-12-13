@@ -82,6 +82,23 @@ def bot_path(sim_api, e2e_recorder):
 
 
 @pytest.fixture
+def golden_bot_path(request, sim_api, e2e_recorder):
+    """Do not create an undeletable first Bot for a Golden Journey."""
+    status, envelope = sim_api.request(
+        "GET",
+        "/openapi/v1/bots",
+        query={"user_id": sim_api.staff_id, "page_size": 1},
+    )
+    assert status == 200, f"Bot baseline inventory returned HTTP {status}"
+    if not envelope["data"]["items"]:
+        e2e_recorder.mark_blocked(
+            "A baseline Bot must exist before this disposable journey"
+        )
+        pytest.skip("Backend protects the owner's first Bot from deletion")
+    return request.getfixturevalue("bot_path")
+
+
+@pytest.fixture
 def api(sim_api):
     def call(method, route, expected_status=200, *, body=None, **query):
         actual, envelope = sim_api.request(
@@ -131,7 +148,9 @@ def track(resource_registry, api):
 def simulator_space(api, sim_api, track):
     root = "/openapi/v1/bots/spaces"
     space = api(
-        "POST", root + "/create", 201,
+        "POST",
+        root + "/create",
+        201,
         body={"space_name": "E2E-" + sim_api.run_id, "skipSC": True},
     )
     path = f"{root}/{space['space_id']}"
@@ -347,11 +366,15 @@ def service_bot(sim_api, track_service_bot, e2e_recorder):
     data = envelope.get("data") if isinstance(envelope, dict) else None
     bot_id = data.get("bot_id") if isinstance(data, dict) else None
     # The create endpoint can return an owned retry handle with HTTP 500.
-    retained = status == 500 and isinstance(data, dict) and data.get("retryable") is True
+    retained = (
+        status == 500 and isinstance(data, dict) and data.get("retryable") is True
+    )
     if isinstance(bot_id, str) and bot_id and (status == 201 or retained):
         track_service_bot(f"/openapi/v1/bots/{bot_id}")
     e2e_recorder.expect("service Bot created", status, 201)
-    assert isinstance(bot_id, str) and bot_id, "service Bot creation did not return an identifier"
+    assert isinstance(bot_id, str) and bot_id, (
+        "service Bot creation did not return an identifier"
+    )
     return f"/openapi/v1/bots/{bot_id}"
 
 
