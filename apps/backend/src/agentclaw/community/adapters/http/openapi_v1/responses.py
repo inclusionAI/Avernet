@@ -110,6 +110,9 @@ from agentclaw.community.adapters.http.openapi_v1.errors_genome import (
     GENOME_ENVELOPE_ERRORS,
 )
 from agentclaw.community.adapters.http.openapi_v1.errors_managed_bots import MANAGED_BOT_HTTP_ERRORS
+from agentclaw.community.adapters.http.openapi_v1.errors_devices import (
+    DEVICES_ENVELOPE_ERRORS,
+)
 from agentclaw.community.adapters.http.openapi_v1.errors_source_credentials import (
     SOURCE_CREDENTIALS_ENVELOPE_ERRORS,
 )
@@ -189,9 +192,6 @@ from agentclaw.community.core.devices.services.device_context import (
     DeviceNotBoundError,
     DeviceOfflineError,
     UnknownProviderError,
-)
-from agentclaw.community.core.service_bot.baas_service_errors import (
-    BaasNoActiveDevicesError,
 )
 from agentclaw.community.core.cron.errors import (
     CronApiTimeoutError,
@@ -620,13 +620,6 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     # The provider confirms the downstream device is offline. Keep the
     # upstream-dependency 502 while distinguishing this lifecycle state.
     DeviceOfflineError: (502, "Bot device is offline"),
-    # BaaS itself answered NO_ACTIVE_DEVICES (404/503) for this bot: the same
-    # upstream lifecycle state DeviceOfflineError captures on the builder leg
-    # (``BaasConnInfoBuilder`` translates it there), arriving raw from a
-    # surface that resolves through ``BaasService`` directly instead of a
-    # ConnInfoBuilder. Still 502 (upstream dependency), distinct message so
-    # callers can tell the raw BaaS answer from the builder-translated one.
-    BaasNoActiveDevicesError: (502, "Bot has no active device on BaaS"),
     # A transient provider connection failure where the device state is
     # unknown. Still 502 (upstream dependency), but with a distinct message
     # so callers can tell it apart from a permanent configuration error.
@@ -689,6 +682,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     RepositoryCatalogSyncInProgressError: (409, "Repository synchronization is already in progress"),
     RepositoryCatalogSyncFailedError: (502, "Repository synchronization failed"),
     **errors_skill_center.SKILL_CENTER_ENVELOPE_ERRORS,
+    **DEVICES_ENVELOPE_ERRORS,
     **SERVICE_PUBLISH_ENVELOPE_ERRORS,
     **SOURCE_CREDENTIALS_ENVELOPE_ERRORS,
     **GENOME_ENVELOPE_ERRORS,
