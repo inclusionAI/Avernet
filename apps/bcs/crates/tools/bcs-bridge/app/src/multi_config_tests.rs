@@ -14,7 +14,7 @@ fn unknown_versions_mixed_envelopes_and_duplicate_provider_ids_fail_closed() {
 #[test]
 fn promotion_keeps_effective_legacy_database_and_does_not_invent_identity_policy() {
     let mut legacy=group("legacy"); legacy.remove("state_path");
-    let edit=Edit {source:Document {groups:vec![legacy],v2:false,cli:CliSettings::default()},target:None,bot:None};
+    let edit=Edit {source:Document {groups:vec![legacy],v2:false,cli:CliSettings::default(),a2a:None},target:None,bot:None};
     let merged=edit.finish(group("new")).unwrap();
     let text=toml::to_string(&merged).unwrap(); let doc=Document::parse(&text).unwrap();
     assert_eq!(doc.groups[0]["state_path"].as_str(),Some("~/.bcn-bridge/bridge-state.sqlite3"));
@@ -37,7 +37,7 @@ fn per_bot_resolver_metadata_is_separate_from_provider_runtime_auth() {
     provider.insert("api_url".into(),"http://localhost".into());
     let bot=provider.get_mut("bot").unwrap().as_array_mut().unwrap()[0].as_table_mut().unwrap();
     bot.insert("registration".into(),toml::Value::Table(toml::from_str("provider_auth='static-bearer'").unwrap()));
-    let doc=Document {groups:vec![provider],v2:true,cli:CliSettings::default()};
+    let doc=Document {groups:vec![provider],v2:true,cli:CliSettings::default(),a2a:None};
     let loaded=load_document(&doc,Path::new("/tmp/config.toml"),&crate::credentials::EnvCredentials).unwrap();
     assert_eq!(loaded[0].config.provider_auth.as_deref(),Some("agentpass"));
     assert_eq!(loaded[0].registrations[0].provider_auth.as_deref(),Some("static-bearer"));
@@ -49,7 +49,7 @@ fn replacement_splices_only_selected_bot_and_keeps_other_groups() {
     second.as_table_mut().unwrap().insert("bot_id".into(),"bot-second".into());
     first.get_mut("bot").unwrap().as_array_mut().unwrap().push(second.clone());
     let unrelated=group("b");
-    let edit=Edit {source:Document {groups:vec![first.clone(),unrelated.clone()],v2:true,cli:CliSettings::default()},target:Some(0),bot:Some(1)};
+    let edit=Edit {source:Document {groups:vec![first.clone(),unrelated.clone()],v2:true,cli:CliSettings::default(),a2a:None},target:Some(0),bot:Some(1)};
     second.as_table_mut().unwrap().insert("model".into(),"replacement-model".into());
     let mut replacement=first.clone();replacement.insert("bot".into(),toml::Value::Array(vec![second.clone()]));
     let merged=edit.finish(replacement).unwrap();
@@ -65,7 +65,7 @@ fn replacing_an_overridden_resolver_never_changes_sibling_defaults() {
     let mut selected=first["bot"][0].clone();
     selected.as_table_mut().unwrap().insert("registration".into(),toml::Value::Table(toml::from_str("provider_auth='agentpass-local'").unwrap()));
     first.get_mut("bot").unwrap().as_array_mut().unwrap().push(selected.clone());
-    let edit=Edit {source:Document {groups:vec![first.clone()],v2:false,cli:CliSettings::default()},target:Some(0),bot:Some(1)};
+    let edit=Edit {source:Document {groups:vec![first.clone()],v2:false,cli:CliSettings::default(),a2a:None},target:Some(0),bot:Some(1)};
     let mut replacement=first.clone();replacement.insert("registration".into(),selected["registration"].clone());
     replacement.insert("bot".into(),toml::Value::Array(vec![selected.clone()]));
     let merged=edit.finish(replacement).unwrap();
@@ -183,12 +183,12 @@ fn cli_endpoint_resolution_prefers_configuration_then_compiled_default() {
 fn cli_endpoint_is_preserved_when_registration_edits_v1_or_v2_documents() {
     let mut source = group("first");
     let cli = CliSettings { api_base_url: Some("http://runtime.example".into()) };
-    let edit = Edit { source: Document { groups: vec![], v2: false, cli: cli.clone() }, target: None, bot: None };
+    let edit = Edit { source: Document { groups: vec![], v2: false, cli: cli.clone(), a2a: None }, target: None, bot: None };
     let v1 = edit.finish(source.clone()).unwrap();
     assert_eq!(Document::parse(&toml::to_string(&v1).unwrap()).unwrap().cli, cli);
 
     source.insert("provider_id".into(), "second".into());
-    let edit = Edit { source: Document { groups: vec![group("first")], v2: true, cli: cli.clone() }, target: Some(0), bot: None };
+    let edit = Edit { source: Document { groups: vec![group("first")], v2: true, cli: cli.clone(), a2a: None }, target: Some(0), bot: None };
     let v2 = edit.finish(source).unwrap();
     assert_eq!(Document::parse(&toml::to_string(&v2).unwrap()).unwrap().cli, cli);
 }
@@ -198,6 +198,60 @@ fn provider_level_cli_endpoint_is_rejected() {
     let mut provider = group("first");
     provider.insert("cli".into(), toml::Value::Table(toml::Table::from_iter([
         ("api_base_url".into(), "http://runtime.example".into()),
+    ])));
+    let root = toml::Table::from_iter([
+        ("schema_version".into(), 2.into()),
+        ("provider".into(), toml::Value::Array(vec![provider.into()])),
+    ]);
+    assert!(Document::parse(&toml::to_string(&root).unwrap()).is_err());
+}
+
+#[test]
+fn a2a_section_is_preserved_and_only_loads_plugin_credentials_when_enabled() {
+    struct FixedCredentials;
+    impl CredentialSource for FixedCredentials {
+        fn webhook_token(&self, provider_id: &str) -> anyhow::Result<String> {
+            Ok(format!("b2p-{provider_id}"))
+        }
+    }
+    struct FailingCredentials;
+    impl CredentialSource for FailingCredentials {
+        fn webhook_token(&self, _provider_id: &str) -> anyhow::Result<String> {
+            anyhow::bail!("missing provider token")
+        }
+    }
+
+    // Legacy plugin config without [a2a] or with enabled=false must never touch CredentialSource.
+    let disabled = format!("{}\n[a2a]\nenabled = false\n", toml::to_string(&group("first")).unwrap());
+    let doc_disabled = Document::parse(&disabled).unwrap();
+    let loaded_disabled = load_document(&doc_disabled, Path::new("/tmp/config.toml"), &FailingCredentials).unwrap();
+    assert!(loaded_disabled[0].config.bcs_to_provider_token.is_none());
+
+    // When [a2a].enabled = true, plugin providers load their bcs_to_provider_token (and fail closed if missing).
+    let enabled = format!("{}\n[a2a]\nenabled = true\nlisten = \"127.0.0.1:18080\"\n", toml::to_string(&group("first")).unwrap());
+    let doc_enabled = Document::parse(&enabled).unwrap();
+    assert!(load_document(&doc_enabled, Path::new("/tmp/config.toml"), &FailingCredentials).is_err());
+    let loaded_enabled = load_document(&doc_enabled, Path::new("/tmp/config.toml"), &FixedCredentials).unwrap();
+    assert_eq!(loaded_enabled[0].config.bcs_to_provider_token.as_deref(), Some("b2p-first"));
+
+    // Registration edits preserve [a2a] in both V1 and V2 documents.
+    let edit_v1 = Edit { source: doc_enabled, target: Some(0), bot: None };
+    let v1 = edit_v1.finish(group("first")).unwrap();
+    let parsed_v1 = Document::parse(&toml::to_string(&v1).unwrap()).unwrap();
+    assert_eq!(parsed_v1.a2a.as_ref().and_then(|t| t.get("enabled")).and_then(toml::Value::as_bool), Some(true));
+
+    let edit_v2 = Edit { source: parsed_v1, target: None, bot: None };
+    let v2 = edit_v2.finish(group("second")).unwrap();
+    let parsed_v2 = Document::parse(&toml::to_string(&v2).unwrap()).unwrap();
+    assert!(parsed_v2.v2);
+    assert_eq!(parsed_v2.a2a.as_ref().and_then(|t| t.get("listen")).and_then(toml::Value::as_str), Some("127.0.0.1:18080"));
+}
+
+#[test]
+fn provider_level_a2a_section_is_rejected() {
+    let mut provider = group("first");
+    provider.insert("a2a".into(), toml::Value::Table(toml::Table::from_iter([
+        ("enabled".into(), true.into()),
     ])));
     let root = toml::Table::from_iter([
         ("schema_version".into(), 2.into()),

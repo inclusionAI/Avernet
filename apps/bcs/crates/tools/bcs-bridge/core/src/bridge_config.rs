@@ -1,11 +1,15 @@
 //! Validated, single-deployment collection of independently owned Provider runtimes.
-use std::{collections::HashSet, path::{Component, Path, PathBuf}};
+use std::{collections::{BTreeMap, HashSet}, path::{Component, Path, PathBuf}};
 
 use anyhow::bail;
 use crate::config::ProviderConfig;
 
 #[derive(Clone)]
-pub struct BridgeConfig { pub providers: Vec<ProviderConfig> }
+pub struct BridgeConfig {
+    pub providers: Vec<ProviderConfig>,
+    pub config_path: Option<PathBuf>,
+    pub extensions: BTreeMap<String, toml::Value>,
+}
 
 impl BridgeConfig {
     pub fn new(providers: Vec<ProviderConfig>) -> anyhow::Result<Self> {
@@ -37,7 +41,21 @@ impl BridgeConfig {
                 workspaces.push((cwd, subbot));
             }
         }
-        Ok(Self { providers })
+        Ok(Self { providers, config_path: None, extensions: BTreeMap::new() })
+    }
+
+    pub fn with_config_path(mut self, path: PathBuf) -> Self {
+        self.config_path = Some(path);
+        self
+    }
+
+    pub fn with_extension(mut self, key: impl Into<String>, value: toml::Value) -> Self {
+        self.extensions.insert(key.into(), value);
+        self
+    }
+
+    pub fn extension(&self, key: &str) -> Option<&toml::Value> {
+        self.extensions.get(key)
     }
 
     /// Share runtime limits with registration preflight, before allocating a remote Bot.

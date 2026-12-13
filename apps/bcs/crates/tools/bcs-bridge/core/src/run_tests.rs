@@ -324,3 +324,32 @@ async fn concurrent_producer_consumer_preserve_final_and_accounting() {
     handle.release_delivery();
     assert!(registry.get("concurrent").unwrap().matches("fp"));
 }
+
+#[tokio::test]
+async fn detached_replay_survives_subscriber_drop_and_keeps_buffering() {
+    use futures::StreamExt;
+    let registry = RunRegistry::new();
+    let (handle, _) = registry.begin_with_mode("detached", "fp".into(), RetentionMode::DetachedReplay);
+    let stream = forward_stream(handle.clone()).unwrap();
+    drop(stream);
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(!handle.abort.is_cancelled(), "DetachedReplay must not abort when subscribers disconnect");
+
+    let mut seq = 0;
+    assert!(matches!(
+        push_frame(&handle, &mut seq, "detached", &sse::chat_delta("detached", "part-1"), None),
+        PushOutcome::Ok
+    ));
+    assert!(matches!(
+        push_frame(&handle, &mut seq, "detached", &sse::chat_final("detached", "part-1".into()), None),
+        PushOutcome::Ok
+    ));
+    registry.finish("detached");
+
+    let mut reattached = Box::pin(forward_stream(handle.clone()).unwrap());
+    let mut events = Vec::new();
+    while let Some(ev) = reattached.next().await {
+        events.push(ev);
+    }
+    assert_eq!(events.len(), 2);
+}
