@@ -20,6 +20,7 @@ from agentclaw.community.core.task.context_collab.l6_products.collaboration_dsl.
 from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
     ColletRow,
     ColletRolloutRow,
+    ProductProfileRow,
 )
 from .fixtures import inline, install_candidate_hook, TEST_BINDING
 
@@ -40,7 +41,7 @@ def prediction(template="relay_central", parameters=None):
     }
 
 
-async def setup_auto(h, predictor):
+async def setup_auto(h, predictor, *, with_profile=True):
     install_candidate_hook(h)
     service = PlatformAutoService(h.dsl, predictor)
     from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.service import (
@@ -60,6 +61,8 @@ async def setup_auto(h, predictor):
         collaboration_runtime=h.dsl,
         platform_auto=service,
     )
+    if not with_profile:
+        return service, None
     profile = await h.facade.create_product_profile(
         "todo-auto",
         "",
@@ -445,7 +448,7 @@ async def test_todo_creation_scheduler_handoff_progress_and_completion(runtime):
             )
         )
     )
-    auto, _ = await setup_auto(runtime, predictor)
+    auto, _ = await setup_auto(runtime, predictor, with_profile=False)
     from agentclaw.community.core.task.todos.candidate_scope import (
         TodoCandidateScopeHook,
         TODO_CANDIDATE_HOOK,
@@ -517,7 +520,9 @@ async def test_todo_creation_scheduler_handoff_progress_and_completion(runtime):
         predictor.predict.assert_awaited_once()
         assert predictor.predict.call_args.args[1].actor.principal_id == "creator"
         with runtime.storage.transaction() as session:
+            assert session.query(ProductProfileRow).count() == 0
             assert session.query(ColletRow).count() == 1
+            assert session.query(ColletRow).one().product_profile_id is None
         progress = await TodoProductProgressService(
             todos, bots, runtime.facade, Mock()
         ).get_progress(todo_id=todo.todo_id, actor_id="creator")

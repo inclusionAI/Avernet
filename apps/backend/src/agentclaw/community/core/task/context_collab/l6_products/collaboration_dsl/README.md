@@ -26,9 +26,26 @@ requires a `product_key` as its definition/mode namespace, not an access grant.
 `bindings` is a complete input document,
 not a partial merge. Workflow YAML and `bindings.workflow` cannot both define a
 DAG. `stages` remains a required string; an empty string is valid for DSL-only
-creation. A Collet inherits a config@3 Profile's frozen definition unless it
+creation. With a Profile, a Collet inherits its frozen config@3 definition unless it
 supplies a complete selection/explicit bindings override. An override cannot
 change the product namespace or mutate its base Profile.
+
+An explicit standard mode also permits `create_product_collet(None, content,
+collaboration=...)` without creating a Profile. HTTP may omit/null `profile_id`
+only when `collaboration.mode` is supplied; inline DSL still requires a Profile.
+The Collet freezes config@3 directly, with `product_profile_id=null`, default
+namespace `agent_collaboration` and default empty bindings. At **Collet admission**,
+explicit Workflow/React/HandOff selections default `max_rollout_num` to 1; supplied
+widths win. Open discussion has a single root, not a width parameter. This is an
+invocation default, not a change to installed template versions, Profile creation,
+inherited frozen definitions or the inline DSL compiler's historical defaults.
+
+Library `mode="platform_auto"` also permits a null Profile without a selected mode.
+It first persists a pending Collet, then freezes the predicted standard-mode
+config@3 definition in the `todo` namespace on that same Collet. It does not create
+a Profile. Its trusted candidate-hook requirement, deferred prediction defaults,
+leases and recovery are owned by the [delegation contract](../collaboration_runtime/README.md#todo-platform-auto-delegation).
+This is not an additional Product HTTP field or a caller-supplied candidate hook.
 
 The parser never evaluates Python, imports names or interpolates source strings.
 The lexer recognizes `-->` as a standalone DSL sequence token outside JSON strings,

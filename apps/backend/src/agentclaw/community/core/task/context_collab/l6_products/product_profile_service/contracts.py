@@ -64,8 +64,9 @@ class ProductProfileServiceProtocol(Protocol):
     """No top-level context/request_id parameters; trusted entrypoints bind the G1 actor scope.
 
     Optional collaboration selects config@3 standard-mode/DSL on either create
-    method. Omission preserves legacy Profile creation; Collet omission inherits
-    the Profile. Explicit Collet selection overrides this instance only. DSL results
+    method. Omission preserves legacy Profile creation; an unselected manual Collet
+    inherits the Profile. Platform-auto delegation needs no Profile. Explicit Collet
+    selection overrides this instance only. DSL results
     are versioned branches; query False returns one head per root, True history.
     Legacy Profile creation accepts name/stages and installs interactive
     MultiRollout NEST Swarm over the static YAML workflow. Profile update is a
@@ -120,20 +121,31 @@ class ProductProfileServiceProtocol(Protocol):
     @abstractmethod
     async def create_product_collet(
         self,
-        profile_id: int,
+        profile_id: int | None,
         content: str,
         *,
         collaboration: CollaborationOptions | None = None,
         mode: str = "manual",
         candidate_scope_binding: CandidateScopeBinding | None = None,
     ) -> Collet | CollaborationCollet:
-        """platform_auto persists a delegated pending Collet and returns before Bot IO.
+        """An explicit standard mode admits directly, without mode-prediction Bot IO.
+
+        profile_id=None is valid with an explicit standard mode or platform_auto;
+        neither path creates a Profile. Explicit creation defaults its namespace
+        to agent_collaboration and bindings to {}.
+        Explicit standard-mode multi_rollout width defaults to 1; supplied widths
+        and inherited frozen Profile definitions remain unchanged. A selected mode
+        takes precedence over platform_auto, which still requires its trusted hook.
+        With no selected mode, platform_auto persists a delegated pending Collet
+        and returns before prediction Bot IO. Prediction uses the todo namespace
+        and admits that same Collet without preparing a Profile. A supplied Profile
+        must still be an ONLINE config@3 Todo Profile for compatibility.
 
         candidate_scope_binding is a server-side named hook/opaque reference;
         platform_auto requires it. Ordinary DSL defaults to public discovery.
         Neither task text nor assistant/DSL parameters can select this hook.
-        Only Todo config@3 Profiles support this mode. Collaboration may carry a
-        stable request_id, but not caller-selected mode, DSL or bindings. Recovery
+        Deferred prediction is the Todo delegation path, independent of a Profile.
+        Collaboration may carry a stable request_id but no DSL or bindings. Recovery
         continues the persisted delegation and rechecks runtime authorization and
         the business candidate scope at admission; no product ACL is configured.
         """

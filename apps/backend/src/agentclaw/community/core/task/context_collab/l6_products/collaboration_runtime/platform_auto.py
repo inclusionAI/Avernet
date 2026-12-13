@@ -54,7 +54,8 @@ class PlatformAutoService(LifecycleBase):
         *,
         candidate_scope_binding: CandidateScopeBinding,
     ):
-        positive_id(profile_id)
+        if profile_id is not None:
+            positive_id(profile_id)
         text(content)
         if options is not None and (
             type(options) is not CollaborationOptions

@@ -278,3 +278,49 @@ def test_http_caller_cannot_override_server_side_candidate_hook(client):
         },
     )
     assert response.status_code == 422, response.text
+
+
+@pytest.mark.parametrize("mode", ["CollabModeReact", "CollabModeHandOff"])
+@pytest.mark.parametrize("profile_field", [{}, {"profile_id": None}])
+def test_http_explicit_mode_creates_collet_without_any_profile(
+    client, runtime, mode, profile_field
+):
+    from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
+        ProductProfileRow,
+        ColletRow,
+    )
+
+    payload = {
+        **profile_field,
+        "content": "explicit task",
+        "collaboration": {"mode": mode, "request_id": "direct-mode-http"},
+    }
+    response = client.post(BASE + "/collets", json=payload)
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["product_profile_id"] is None
+    assert data["execution_engine"] == "collaboration_dsl_v1"
+    assert data["status"] == "RUNNING"
+    with runtime.storage.transaction() as session:
+        assert runtime.storage.query(session, ProductProfileRow).count() == 0
+        assert runtime.storage.query(session, ColletRow).count() == 1
+    replay = client.post(BASE + "/collets", json=payload)
+    assert replay.json()["data"]["id"] == data["id"]
+    heads = client.get(
+        f"{BASE}/collets/{data['id']}/rollouts", params={"all_rollout": False}
+    )
+    assert heads.status_code == 200, heads.text
+    assert len(heads.json()["data"]["rollouts"]) == 1
+    with runtime.storage.transaction() as session:
+        assert runtime.storage.query(session, ProductProfileRow).count() == 0
+        assert runtime.storage.query(session, ColletRow).count() == 1
+
+
+@pytest.mark.parametrize(
+    "collaboration", [None, {}, {"dsl": 'single(candidates=["bot-a"])'}]
+)
+def test_http_profile_omission_requires_standard_mode(client, collaboration):
+    response = client.post(
+        BASE + "/collets", json={"content": "goal", "collaboration": collaboration}
+    )
+    assert response.status_code == 422, response.text

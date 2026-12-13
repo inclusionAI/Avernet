@@ -21,13 +21,31 @@ replace the multi-root list. A pending platform_auto Collet has no rollout yet a
 returns an empty list with a null pointer. The list's `execution_engine` metadata
 identifies the wire result only and does not create a second rollout domain type.
 
-For the Todo product only, `mode="platform_auto"` commits a pending Collet and
-returns before assistant prediction. It requires a server-side named candidate
-scope binding and accepts a request receipt but no chosen
-collaboration definition. The [delegation contract](../collaboration_runtime/README.md#todo-platform-auto-delegation)
+An explicit standard mode can create a Collet with `profile_id=None` (HTTP: omit
+`profile_id`). No Profile row or prerequisite Profile request is created. The
+runtime freezes the selected definition directly on the Collet; the result's
+`product_profile_id` is null. Without a Profile, `product_key` defaults to
+`agent_collaboration` and bindings to `{}`. The caller must provide any inputs
+required by its selected mode (for example workflow bindings or discussion bounds).
+Explicit standard-mode multi-rollout creation defaults `max_rollout_num` to 1;
+a supplied count wins. Open discussion has one root and does not accept that
+parameter. Profile inheritance, inline DSL and existing frozen definitions retain
+their prior semantics.
+
+For the Todo product, **without an explicit standard mode**,
+`mode="platform_auto"` commits a pending Collet and returns before assistant
+prediction. It requires a server-side named candidate scope binding and accepts a
+request receipt but no chosen collaboration definition. `profile_id=None` is valid:
+no Profile is created before prediction or during admission. The selected definition
+is frozen on the same Collet in the `todo` namespace. Supplied historical Profiles
+remain supported and must be ONLINE config@3 Todo Profiles. The
+[delegation contract](../collaboration_runtime/README.md#todo-platform-auto-delegation)
 owns the three allowed modes, strict assistant JSON, default central relay,
-original-user delegation and G2 recovery. Ordinary callers retain `manual`;
-this optional library parameter does not add a Product HTTP route.
+original-user delegation and G2 recovery. An explicit standard mode bypasses
+prediction even with `mode="platform_auto"`; that invocation still requires the
+trusted candidate binding and admission checks.
+No predictor service is required for an explicit choice. Ordinary HTTP callers
+retain `manual`; this optional library parameter does not add a Product HTTP route.
 
 
 Owner: Backend `context_collab` L6. The [Service API](contracts.py) has seven async
