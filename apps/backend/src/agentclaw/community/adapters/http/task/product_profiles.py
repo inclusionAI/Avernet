@@ -1,4 +1,4 @@
-"""Thin authenticated HTTP delivery of the six-method product Service API."""
+"""Product Service API HTTP delivery with a trusted Collet-create ingress."""
 
 from dataclasses import asdict
 from typing import AsyncIterator, Literal
@@ -46,9 +46,26 @@ async def authenticated_actor(
         yield
 
 
+async def trusted_collet_creator() -> AsyncIterator[None]:
+    """Bind a fixed create actor for trusted deployment ingress, never claims.
+
+    Deployment must restrict this endpoint; this dependency does not enforce a
+    network ACL. Tenant/environment and the service's G1 checks still apply.
+    """
+    with actor_context_scope(
+        ActorContext(
+            PrincipalRef("system", "product-runtime-ingress"), "product_create"
+        )
+    ):
+        yield
+
+
 router = APIRouter(
     prefix="/api/v1/collaboration/task/products",
     tags=["product-profiles"],
+    route_class=ProductBodyLimitRoute,
+)
+_authenticated_routes = APIRouter(
     route_class=ProductBodyLimitRoute,
     dependencies=[Depends(authenticated_actor)],
 )
@@ -247,7 +264,7 @@ class Interaction(ProductRequest):
     )
 
 
-@router.post("/profiles", response_model=Envelope[dict])
+@_authenticated_routes.post("/profiles", response_model=Envelope[dict])
 @envelope_errors
 async def create_profile(
     private_body: ProfileCreate,
@@ -278,7 +295,7 @@ async def create_profile(
     )
 
 
-@router.patch("/profiles/{profile_id}", response_model=Envelope[dict])
+@_authenticated_routes.patch("/profiles/{profile_id}", response_model=Envelope[dict])
 @envelope_errors
 async def update_profile(
     profile_id: int,
@@ -312,7 +329,11 @@ async def update_profile(
     )
 
 
-@router.post("/collets", response_model=Envelope[dict])
+@router.post(
+    "/collets",
+    response_model=Envelope[dict],
+    dependencies=[Depends(trusted_collet_creator)],
+)
 @envelope_errors
 async def create_collet(
     private_body: ColletCreate,
@@ -339,7 +360,7 @@ async def create_collet(
     return envelope(asdict(result), request)
 
 
-@router.get(
+@_authenticated_routes.get(
     "/collets/{collet_id}/rollouts", response_model=Envelope[RolloutQueryResponse]
 )
 @envelope_errors
@@ -373,7 +394,9 @@ async def query_rollouts(
     )
 
 
-@router.post("/rollouts/{rollout_id}/interactive", response_model=Envelope[dict])
+@_authenticated_routes.post(
+    "/rollouts/{rollout_id}/interactive", response_model=Envelope[dict]
+)
 @envelope_errors
 async def interactive(
     rollout_id: int,
@@ -389,7 +412,9 @@ async def interactive(
     return envelope(asdict(result), request)
 
 
-@router.get("/stages/{stage_rollout_id}/messages", response_model=Envelope[dict])
+@_authenticated_routes.get(
+    "/stages/{stage_rollout_id}/messages", response_model=Envelope[dict]
+)
 @envelope_errors
 async def stage_messages(
     stage_rollout_id: int,
@@ -399,3 +424,6 @@ async def stage_messages(
 ) -> Envelope[dict]:
     result = await service.query_stage_rollout_details(stage_rollout_id, limit=limit)
     return envelope(asdict(result), request)
+
+
+router.include_router(_authenticated_routes)

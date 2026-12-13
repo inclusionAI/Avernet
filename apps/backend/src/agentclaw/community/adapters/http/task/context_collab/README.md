@@ -89,15 +89,27 @@ object storage.
 
 ## Product creation
 
-Both routes require the normal internal HTTP authentication. The shared
-[product handlers](../product_profiles.py) inject `ProductProfileServiceProtocol`
-and bind `ActorContext(PrincipalRef("human", user.staffId), "api")` for the call.
-Actor, tenant/environment and authorization facts cannot be supplied in JSON.
+The `/context_collab` creation routes require the normal internal HTTP
+authentication. Their shared [product handlers](../product_profiles.py) inject
+`ProductProfileServiceProtocol` and bind
+`ActorContext(PrincipalRef("human", user.staffId), "api")`. Actor,
+tenant/environment and authorization facts cannot be supplied in JSON.
 
-| Method and path | JSON body | Service call |
-| --- | --- | --- |
-| `POST /api/v1/collaboration/task/context_collab/product_profiles` | `name`, `stages`, optional `collaboration` | `create_product_profile(name, stages, collaboration=collaboration)` |
-| `POST /api/v1/collaboration/task/context_collab/collets` | `content`, optional `profile_id`, `collaboration` | `create_product_collet(profile_id, content, collaboration=collaboration)` |
+The original `POST /api/v1/collaboration/task/products/collets` alias is instead
+reserved for **deployment-network trusted callers**. Like
+`/context/commands`, it resolves no login, Cookie, Bearer token or
+Gateway-signed principal. Delivery binds the fixed
+`ActorContext(PrincipalRef("system", "product-runtime-ingress"), "product_create")`;
+caller headers, cookies and ambient actors never select identity. Deployment
+ingress must restrict that exact write route—the URL prefix is not a network ACL
+and the application does not implement one. Tenant/environment and service G1
+checks remain server-owned.
+
+| Method and path | Identity | JSON body | Service call |
+| --- | --- | --- | --- |
+| `POST /api/v1/collaboration/task/context_collab/product_profiles` | authenticated human | `name`, `stages`, optional `collaboration` | `create_product_profile(name, stages, collaboration=collaboration)` |
+| `POST /api/v1/collaboration/task/context_collab/collets` | authenticated human | `content`, optional `profile_id`, `collaboration` | `create_product_collet(profile_id, content, collaboration=collaboration)` |
+| `POST /api/v1/collaboration/task/products/collets` | fixed trusted create actor | `content`, optional `profile_id`, `collaboration` | `create_product_collet(profile_id, content, collaboration=collaboration)` |
 
 Profile example:
 
@@ -190,8 +202,10 @@ Without a collaboration request ID, Collet creation is an independent invocation
 DSL `collaboration.request_id` provides durable idempotent replay within the
 trusted actor/Profile scope (null Profile axis for direct mode creation).
 Publication, Profile use and execution capability checks remain service responsibilities.
-Authentication failure prevents service invocation; domain authorization,
-not-found, conflict and validation failures retain the shared error mapping.
+On login-required routes, authentication failure prevents service invocation.
+On the trusted original Collet-create route, ingress/body validation still happens
+before the service call; domain authorization, not-found, conflict and
+validation failures retain the shared error mapping.
 Inline configuration and content remain redacted in error logs. Both creation
 handlers also emit an INFO entry diagnostic (`product_profile.http.create.start`
 or `product_collet.http.create.start`) containing only the actual route, the
@@ -375,11 +389,13 @@ identity boundaries differ:
   cookies, query claims and ambient actors do not select the read principal.
   Service/repository G1 read authorization and tenant/environment isolation remain
   enforced; the task-local actor is restored on success and failure.
-- Interactive feedback, Profile/Collet creation and Stage-message queries retain
-  their authenticated human dependency. All original `/products` routes, including
-  `GET /api/v1/collaboration/task/products/collets/{collet_id}/rollouts` and
-  `POST /api/v1/collaboration/task/products/rollouts/{rollout_id}/interactive`,
-  remain login-protected and supported.
+- Interactive feedback, Profile creation, the `/context_collab/collets` alias and
+  Stage-message queries retain their authenticated human dependency. All original
+  `/products` routes except `POST /products/collets`, including `GET
+  /api/v1/collaboration/task/products/collets/{collet_id}/rollouts` and `POST
+  /api/v1/collaboration/task/products/rollouts/{rollout_id}/interactive`, remain
+  login-protected and supported. `POST /products/collets` uses the fixed trusted
+  create actor described in [Product creation](#product-creation).
 
 **Deployment ingress must restrict this no-login GET.** The route returns task
 content, execution inputs, evidence and errors; it must not be exposed as a public
@@ -589,9 +605,11 @@ for commit, replay, stage dispatch, Worker recovery and MultiRollout decisions.
 The original `POST /api/v1/collaboration/task/products/profiles` and
 `POST /api/v1/collaboration/task/products/collets` paths remain supported. The
 original rollout query, interactive and stage-detail product paths also remain
-supported. All path pairs use the same handlers, schemas and body limits. Only
-the context-collab rollout GET replaces login with a fixed deployment-network
-reader; its original `/products` counterpart remains login-protected.
+supported. All path pairs use the same handlers, schemas and body limits. The
+context-collab rollout GET replaces login with a fixed deployment-network
+reader; its original `/products` counterpart remains login-protected. The
+original `POST /products/collets` replaces login with the fixed deployment-network
+create actor, while the `/context_collab/collets` alias remains authenticated.
 The original legacy context create/event/status routes are unchanged. The canonical
 product adapter also exposes `PATCH /products/profiles/{profile_id}` for
 Profile updates; it is not duplicated under this alias in this phase. There are

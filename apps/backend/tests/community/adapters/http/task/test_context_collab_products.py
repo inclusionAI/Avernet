@@ -371,8 +371,24 @@ def test_update_profile_requires_at_least_one_strict_field(delivery):
     delivery.service.update_product_profile.assert_not_awaited()
 
 
-@pytest.mark.parametrize("path", [BASE + "/collets", LEGACY + "/collets"])
-def test_create_collet_delegates_with_authenticated_actor(delivery, path):
+@pytest.mark.parametrize(
+    "path,expected_actor",
+    [
+        (
+            BASE + "/collets",
+            ActorContext(PrincipalRef("human", "authenticated-staff"), "api"),
+        ),
+        (
+            LEGACY + "/collets",
+            ActorContext(
+                PrincipalRef("system", "product-runtime-ingress"), "product_create"
+            ),
+        ),
+    ],
+)
+def test_create_collet_delegates_with_route_specific_actor(
+    delivery, path, expected_actor
+):
     ambient = ActorContext(PrincipalRef("human", "not-the-http-caller"), "test")
     with actor_context_scope(ambient):
         response = delivery.client.post(
@@ -390,9 +406,43 @@ def test_create_collet_delegates_with_authenticated_actor(delivery, path):
         7, "implement the feature"
     )
     delivery.service.create_product_profile.assert_not_awaited()
+    assert delivery.actors == [expected_actor]
+
+
+@pytest.mark.parametrize("auth_status", [302, 401])
+@pytest.mark.parametrize("supplied_cookie", [False, True])
+def test_legacy_collet_create_never_resolves_a_login(
+    delivery, auth_status, supplied_cookie
+):
+    auth_calls = []
+
+    def require_login():
+        auth_calls.append(True)
+        raise HTTPException(auth_status, "login required")
+
+    delivery.client.app.dependency_overrides[get_current_user] = require_login
+    ambient = ActorContext(PrincipalRef("human", "untrusted-ambient"), "test")
+    headers = {"X-User-Id": "spoofed", "X-Avernet-Principal": "spoofed"}
+    if supplied_cookie:
+        headers["Cookie"] = "session=untrusted"
+    with actor_context_scope(ambient):
+        response = delivery.client.post(
+            LEGACY + "/collets",
+            json={"profile_id": 7, "content": "implement the feature"},
+            headers=headers,
+            follow_redirects=False,
+        )
+        assert current_actor_context() == ambient
+    assert response.status_code == 200, response.text
+    assert auth_calls == []
     assert delivery.actors == [
-        ActorContext(PrincipalRef("human", "authenticated-staff"), "api")
+        ActorContext(
+            PrincipalRef("system", "product-runtime-ingress"), "product_create"
+        )
     ]
+    delivery.service.create_product_collet.assert_awaited_once_with(
+        7, "implement the feature"
+    )
 
 
 @pytest.mark.parametrize(
@@ -861,6 +911,11 @@ def test_explicit_mode_without_profile_delegates_on_both_product_routes(delivery
     assert data["execution_engine"] == "collaboration_dsl_v1"
     delivery.service.create_product_profile.assert_not_awaited()
     delivery.service.create_product_collet.assert_awaited_once()
-    assert delivery.actors == [
-        ActorContext(PrincipalRef("human", "authenticated-staff"), "api")
-    ]
+    expected_actor = (
+        ActorContext(
+            PrincipalRef("system", "product-runtime-ingress"), "product_create"
+        )
+        if path == LEGACY + "/collets"
+        else ActorContext(PrincipalRef("human", "authenticated-staff"), "api")
+    )
+    assert delivery.actors == [expected_actor]
