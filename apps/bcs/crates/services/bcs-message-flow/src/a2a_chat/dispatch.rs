@@ -67,7 +67,7 @@ impl A2aChat {
         if !queued {
             self.guard_legacy(&cmd.target_bot_id, &session_key).await?;
         }
-        let routing = self.routing.as_ref().filter(|_| ordinary && cmd.a2a_test_user.is_none());
+        let routing = self.routing.as_ref().filter(|_| ordinary);
         let delivery_target = bcs_observability::observe_result("chat.delivery.resolve", async {
             let Some(routing) = routing else {
                 return self.registry.resolve_delivery_target(&cmd.target_bot_id).await;

@@ -89,7 +89,7 @@ pub async fn chat(State(state):State<HttpAppState>,Path((provider_name,provider_
         return chat_error(StatusCode::FORBIDDEN, "A2A test user selection denied");
     }
     let selection = selection.map(|(selection, _)| selection);
-    match super::bot_chat::submit_async_chat(state, target, headers, uri, body.chat, super::bot_chat::ChatEntry::Named(selection)).await {
+    match super::bot_chat::submit_async_chat(state, target, headers, uri, body.chat, selection).await {
         Ok((status,Json(result)))=>(status,Json(json!({"provider_name":provider_name,"provider_bot_ref":provider_bot_ref,
             "run_id":result["run_id"],"session_id":result["session_id"],"status":result["status"],
             "expires_at_ms":result["expires_at_ms"]}))).into_response(),

@@ -191,7 +191,7 @@ impl A2aTaskDriver {
             },
             deadline_ms: record.deadline_ms, bearer, extensions: negotiated,
             identity: if chat_gateway { None } else { self.inner.identity.clone() },
-            test_user: if chat_gateway { None } else { submission_header },
+            test_user: submission_header,
         };
         peer.validate_target(&target)?;
         Ok(BindingClient::Hosted(peer.clone(), Arc::new(target)))
