@@ -153,9 +153,6 @@ pub struct BcsConfig {
     /// BCS's own A2A interfaces added to business AgentCards; environment files only.
     #[serde(default)]
     pub a2a_card_bcs_interfaces: super::a2a_card_bcs_interfaces::A2aCardBcsInterfacesConfig,
-    /// Explicit deployment-owned routes through a local MOSN gRPC sidecar.
-    #[serde(default)]
-    pub a2a_grpc:Option<bcs_a2a_http::grpc_mesh::GrpcMeshConfig>,
 
     /// Structured collaboration authoring-template configuration.
     #[serde(default)]
@@ -506,7 +503,6 @@ impl Default for BcsConfig {
             provider_http: ProviderHttpConfig::default(),
             a2a_allow_anonymous:false,
             a2a_input:super::a2a_input::A2aInputConfig::default(),
-            a2a_grpc:None,
             a2a_card_bcs_interfaces: Default::default(),
             collaboration: CollaborationConfig::default(),
             openapi_v1: OpenApiV1Config::default(),

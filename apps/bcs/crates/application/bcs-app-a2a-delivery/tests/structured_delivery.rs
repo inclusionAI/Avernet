@@ -1,8 +1,9 @@
-//! Listening HTTP + real interaction/managed-delivery/context implementations.
-use std::{convert::Infallible,sync::{Arc,Mutex,atomic::{AtomicBool,AtomicUsize,Ordering}},time::{Duration,SystemTime,UNIX_EPOCH}};
+//! In-memory A2A peer + real interaction/managed-delivery/context implementations.
+use std::{sync::{Arc,Mutex,atomic::{AtomicBool,AtomicUsize,Ordering}},time::{Duration,SystemTime,UNIX_EPOCH}};
 use async_trait::async_trait;
-use axum::{Router,Json,extract::{State,Path},http::HeaderMap,response::{IntoResponse,Response,sse::{Sse,Event}},routing::{get,post}};
-use futures::{stream::{self,BoxStream},StreamExt};
+use bcs_a2a_binding_api::{Events,delivery::{HttpCallTarget,HttpDeliveryPeer}};
+use bcs_a2a_client_support::HttpCallHeaders;
+use futures::{stream,StreamExt};
 use serde_json::{json,Value};
 use bcs_app_a2a_delivery::delivery::{A2aTaskDriver,InputRuntime};
 use bcs_a2a_binding_api::structured_exec::{EXTENSION,PROFILE};
@@ -15,7 +16,6 @@ use bcs_interaction::{InteractionManagement,MemoryInteractionStore};
 use bcs_message_flow::{MemoryBotRunContextStore,managed_delivery::ManagedMessageDelivery,run_budget::RunBudgetCore,run_budget_management::RunBudgetManagement};
 use bcs_message_store::MemoryMessageRepo;
 use bcs_protocol::{BcsFrame,RequestFrame};
-use bcs_route_security::OutboundUrlGuard;
 use bcs_service_api::*;
 use bcs_service_api::types::{a2a_bot::{A2aBinding,A2aInterface,A2aUpdateMode,A2aExtensionDeclaration},run_budget::RunBudgetLimits};
 use bcs_service_api::DeliveryLifecycleEvent as Lifecycle;
@@ -28,9 +28,6 @@ struct Agent {
 }
 struct Closed(Arc<Agent>);
 impl Drop for Closed {fn drop(&mut self) {self.0.initial_closed.store(true,Ordering::SeqCst);}}
-fn events(values:Vec<Value>)->BoxStream<'static,Result<Event,Infallible>> {
-    stream::iter(values.into_iter().map(|v|Ok(Event::default().data(v.to_string())))).boxed()
-}
 fn initial_task(batch:usize)->Value {
     let mut message:Value=serde_json::from_str(include_str!("fixtures/java-structured-exec-input.json")).unwrap();
     message["parts"][0]["data"]["x-bcs-exec"]["expiresAtMs"]=json!(now()+60_000);
@@ -43,55 +40,75 @@ fn initial_task(batch:usize)->Value {
     json!({"id":"fixture-task","contextId":"fixture-context","status":{"state":"TASK_STATE_INPUT_REQUIRED","message":message},
         "artifacts":[{"artifactId":"answer","parts":[{"text":"开始"}]}]})
 }
-async fn send(State(agent):State<Arc<Agent>>,headers:HeaderMap,Json(body):Json<Value>)->Sse<BoxStream<'static,Result<Event,Infallible>>> {
-    assert_eq!(headers["a2a-extensions"],EXTENSION);
-    agent.requests.lock().unwrap().push(body);
-    let task=agent.task.lock().unwrap().clone();
-    let closed=Closed(agent.clone());
-    Sse::new(events(vec![json!({"task":task})]).chain(stream::once(async move {
-        let _closed=closed;std::future::pending::<Result<Event,Infallible>>().await
-    })).boxed())
-}
-async fn query(State(agent):State<Arc<Agent>>,Path(id):Path<String>)->Json<Value> {
-    assert_eq!(id,"fixture-task");agent.queries.fetch_add(1,Ordering::SeqCst);
-    Json(agent.task.lock().unwrap().clone())
-}
-async fn continuation(State(agent):State<Arc<Agent>>,headers:HeaderMap,Json(body):Json<Value>)->Json<Value> {
-    assert_eq!(headers["a2a-extensions"],EXTENSION);
-    assert_eq!(body["message"]["taskId"],"fixture-task");assert_eq!(body["message"]["contextId"],"fixture-context");
-    assert_eq!(body["configuration"]["returnImmediately"],true);
-    assert_eq!(body["configuration"]["acceptedOutputModes"],json!(["text/plain"]));
-    assert_eq!(body["message"]["parts"][0]["metadata"][EXTENSION],json!({"type":"structured_input","id":"fixture-request"}));
-    agent.requests.lock().unwrap().push(body.clone());
-    let mut task=agent.task.lock().unwrap();
-    if agent.confirm {
-        let patch=body["message"]["parts"][0]["data"]["decisions"].as_object().unwrap();
-        for (tool,decision) in patch {
-            task["metadata"][PROFILE]["version"]=json!(1.0);
-            task["metadata"][PROFILE]["requests"]["fixture-request"]["accepted"][tool]=decision.clone();
-            let schema=&mut task["status"]["message"]["parts"][0]["data"];
-            schema["x-bcs-exec"]["accepted"][tool]=decision.clone();
-            let choice=&mut schema["properties"]["decisions"]["properties"][tool];
-            choice.as_object_mut().unwrap().remove("enum");choice["const"]=decision.clone();
-        }
-        if task["metadata"][PROFILE]["requests"]["fixture-request"]["accepted"].as_object().unwrap().len()==agent.batch {
-            task["status"]=json!({"state":"TASK_STATE_WORKING"});
-        }
+struct AgentPeer(Arc<Agent>);
+#[async_trait]
+impl HttpDeliveryPeer for AgentPeer {
+    fn validate_target(&self, target: &HttpCallTarget) -> ServiceResult<()> { target.validate_headers() }
+    async fn send_streaming_message(&self, target: &HttpCallTarget, request: &a2a::SendMessageRequest) -> Result<Events, a2a::A2AError> {
+        assert_eq!(target.extensions, EXTENSION);
+        self.0.requests.lock().unwrap().push(serde_json::to_value(request).unwrap());
+        let task = self.0.task.lock().unwrap().clone();
+        let closed = Closed(self.0.clone());
+        let event: a2a::StreamResponse = serde_json::from_value(json!({"task": task})).unwrap();
+        Ok(stream::iter(vec![Ok(event)]).chain(stream::once(async move {
+            let _closed = closed;
+            std::future::pending::<Result<a2a::StreamResponse, a2a::A2AError>>().await
+        })).boxed())
     }
-    Json(json!({"task":task.clone()}))
-}
-async fn action(State(agent):State<Arc<Agent>>,Path(id):Path<String>)->Response {
-    if id=="fixture-task:cancel" {
-        agent.cancels.fetch_add(1,Ordering::SeqCst);
-        if agent.cancel_rejected.load(Ordering::SeqCst) {return axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response();}
-        let mut task=agent.task.lock().unwrap();task["status"]=json!({"state":"TASK_STATE_CANCELED"});
-        return Json(task.clone()).into_response();
+    async fn get_task(&self, _: &HttpCallTarget, request: &a2a::GetTaskRequest) -> Result<a2a::Task, a2a::A2AError> {
+        assert_eq!(request.id, "fixture-task");
+        self.0.queries.fetch_add(1, Ordering::SeqCst);
+        Ok(serde_json::from_value(self.0.task.lock().unwrap().clone()).unwrap())
     }
-    assert_eq!(id,"fixture-task:subscribe");agent.subscriptions.fetch_add(1,Ordering::SeqCst);
-    if agent.subscribe_failures.swap(0,Ordering::SeqCst)>0 {return axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response();}
-    let mut task=agent.task.lock().unwrap();task["status"]=json!({"state":"TASK_STATE_COMPLETED"});
-    task["artifacts"][0]["parts"][0]["text"]=json!("开始完成");
-    Sse::new(events(vec![json!({"task":task.clone()})])).into_response()
+    async fn send_message(&self, target: &HttpCallTarget, request: &a2a::SendMessageRequest) -> Result<a2a::SendMessageResponse, a2a::A2AError> {
+        assert_eq!(target.extensions, EXTENSION);
+        let body = serde_json::to_value(request).unwrap();
+        assert_eq!(body["message"]["taskId"], "fixture-task");
+        assert_eq!(body["message"]["contextId"], "fixture-context");
+        assert_eq!(body["configuration"]["returnImmediately"], true);
+        assert_eq!(body["configuration"]["acceptedOutputModes"], json!(["text/plain"]));
+        assert_eq!(body["message"]["parts"][0]["metadata"][EXTENSION], json!({"type":"structured_input","id":"fixture-request"}));
+        self.0.requests.lock().unwrap().push(body.clone());
+        let mut task = self.0.task.lock().unwrap();
+        if self.0.confirm {
+            let patch = body["message"]["parts"][0]["data"]["decisions"].as_object().unwrap();
+            for (tool, decision) in patch {
+                task["metadata"][PROFILE]["version"] = json!(1.0);
+                task["metadata"][PROFILE]["requests"]["fixture-request"]["accepted"][tool] = decision.clone();
+                let schema = &mut task["status"]["message"]["parts"][0]["data"];
+                schema["x-bcs-exec"]["accepted"][tool] = decision.clone();
+                let choice = &mut schema["properties"]["decisions"]["properties"][tool];
+                choice.as_object_mut().unwrap().remove("enum");
+                choice["const"] = decision.clone();
+            }
+            if task["metadata"][PROFILE]["requests"]["fixture-request"]["accepted"].as_object().unwrap().len() == self.0.batch {
+                task["status"] = json!({"state":"TASK_STATE_WORKING"});
+            }
+        }
+        Ok(serde_json::from_value(json!({"task": task.clone()})).unwrap())
+    }
+    async fn cancel_task(&self, _: &HttpCallTarget, request: &a2a::CancelTaskRequest) -> Result<a2a::Task, a2a::A2AError> {
+        assert_eq!(request.id, "fixture-task");
+        self.0.cancels.fetch_add(1, Ordering::SeqCst);
+        if self.0.cancel_rejected.load(Ordering::SeqCst) {
+            return Err(a2a::A2AError::internal("A2A HTTP 503"));
+        }
+        let mut task = self.0.task.lock().unwrap();
+        task["status"] = json!({"state":"TASK_STATE_CANCELED"});
+        Ok(serde_json::from_value(task.clone()).unwrap())
+    }
+    async fn subscribe_to_task(&self, _: &HttpCallTarget, request: &a2a::SubscribeToTaskRequest) -> Result<Events, a2a::A2AError> {
+        assert_eq!(request.id, "fixture-task");
+        self.0.subscriptions.fetch_add(1, Ordering::SeqCst);
+        if self.0.subscribe_failures.swap(0, Ordering::SeqCst) > 0 {
+            return Err(a2a::A2AError::internal("A2A HTTP 503"));
+        }
+        let mut task = self.0.task.lock().unwrap();
+        task["status"] = json!({"state":"TASK_STATE_COMPLETED"});
+        task["artifacts"][0]["parts"][0]["text"] = json!("开始完成");
+        let event: a2a::StreamResponse = serde_json::from_value(json!({"task": task.clone()})).unwrap();
+        Ok(stream::iter(vec![Ok(event)]).boxed())
+    }
 }
 
 #[derive(Default)]
@@ -117,9 +134,8 @@ impl ProviderEventIngestService for Ingest {
 }
 struct Fixture {
     transport:Arc<A2aTaskDriver>,target:BotDeliveryTarget,interactions:Arc<dyn InteractionService>,frontend:Arc<Frontend>,contexts:Arc<MemoryBotRunContextStore>,
-    runs:Arc<DbA2aRunStore>,managed:Arc<ManagedMessageDelivery>,agent:Arc<Agent>,ingest:Arc<Ingest>,run:String,deadline:u64,server:tokio::task::JoinHandle<()>,
+    runs:Arc<DbA2aRunStore>,managed:Arc<ManagedMessageDelivery>,agent:Arc<Agent>,ingest:Arc<Ingest>,run:String,deadline:u64,
 }
-impl Drop for Fixture {fn drop(&mut self) {self.server.abort();}}
 async fn wait_until(test:impl Fn()->bool) {
     tokio::time::timeout(Duration::from_secs(4),async {while !test() {tokio::time::sleep(Duration::from_millis(10)).await;}}).await.unwrap();
 }
@@ -137,10 +153,7 @@ async fn fixture(batch:usize,confirm:bool,wait_ms:u64)->Fixture {
 async fn fixture_with_identity_failure(batch:usize,confirm:bool,wait_ms:u64,fail_identity:bool)->Fixture {
     let agent=Arc::new(Agent {task:Mutex::new(initial_task(batch)),requests:Mutex::new(vec![]),subscriptions:AtomicUsize::new(0),queries:AtomicUsize::new(0),
         cancels:AtomicUsize::new(0),initial_closed:AtomicBool::new(false),confirm,batch,subscribe_failures:AtomicUsize::new(0),cancel_rejected:AtomicBool::new(false)});
-    let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();let base=format!("http://{}/a2a/bots/demo",listener.local_addr().unwrap());
-    let router=Router::new().route("/a2a/bots/demo/message:stream",post(send)).route("/a2a/bots/demo/message:send",post(continuation))
-        .route("/a2a/bots/demo/tasks/{id}",get(query).post(action)).with_state(agent.clone());
-    let server=tokio::spawn(async move {axum::serve(listener,router).await.unwrap();});
+    let base="http://127.0.0.1:9000/a2a/bots/demo".to_owned();
     let db=Arc::new(LocalSqliteDbPlugin::new().unwrap());
     db.execute(DbStatement::new("CREATE TABLE bcs_bots (bot_uuid TEXT,env TEXT,is_deleted INTEGER DEFAULT 0, gmt_modified TEXT DEFAULT CURRENT_TIMESTAMP)")).await.unwrap();
     for sql in bcs_db_api::split_sql_statements(include_str!("../../../../migrations/sqlite/039_bot_a2a.sql")).into_iter() {db.execute(DbStatement::new(sql)).await.unwrap();}
@@ -150,7 +163,7 @@ async fn fixture_with_identity_failure(batch:usize,confirm:bool,wait_ms:u64,fail
     let runs=Arc::new(DbA2aRunStore::new(db,"test".into(),DbSqlFlavor::Sqlite));
     let credentials=Arc::new(MemoryProviderStore::new());
     credentials.insert_credential(ProviderCredential {provider_id:"provider".into(),credential_kind:"downlink_bcs_to_provider".into(),secret_value:"test-exec-only".into(),disabled:false,created_at:1,updated_at:1}).await.unwrap();
-    let transport=Arc::new(A2aTaskDriver::new(Arc::new(bcs_message_flow::a2a_delivery::A2aDeliveryCoreServiceImpl::new(runs.clone(),credentials))).with_http_peer(Arc::new(bcs_a2a_http::reference_http::ReferenceHttp(OutboundUrlGuard::new(true,true)))).unwrap());
+    let transport=Arc::new(A2aTaskDriver::new(Arc::new(bcs_message_flow::a2a_delivery::A2aDeliveryCoreServiceImpl::new(runs.clone(),credentials))).with_http_peer(Arc::new(AgentPeer(agent.clone()))).unwrap());
     let contexts=Arc::new(MemoryBotRunContextStore::new());let ingest=Arc::new(Ingest::default());transport.set_ingest(ingest.clone(),contexts.clone()).unwrap();
     let frontend=Arc::new(Frontend::default());
     let interactions:Arc<dyn InteractionService>=Arc::new(InteractionManagement::new(Arc::new(MemoryInteractionStore::new()),Arc::new(Auth),transport.clone(),frontend.clone(),60_000));
@@ -175,7 +188,7 @@ async fn fixture_with_identity_failure(batch:usize,confirm:bool,wait_ms:u64,fail
     let delivered=transport.deliver(BotDeliveryCommand { target:target.clone(),run_id:run.clone(),frame:BcsFrame::Request(RequestFrame::new("attempt","chat.send",Some(json!({"bcs_session_id":"session",
         "message":{"role":"user","content":[{"type":"text","text":"查询订单"}],"timestamp":1}})))),delivery_kind:BotDeliveryKind::Send,provider_transport:Default::default(),provider_bypass_headers:vec![]}).await;
     if fail_identity {assert!(delivered.is_err());} else {delivered.unwrap();}
-    Fixture {transport,target,interactions,frontend,contexts,runs,managed,agent,ingest,run,deadline,server}
+    Fixture {transport,target,interactions,frontend,contexts,runs,managed,agent,ingest,run,deadline}
 }
 
 #[tokio::test]

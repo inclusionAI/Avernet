@@ -1,23 +1,22 @@
-//! The distributed agent client against a scripted JSON-RPC A2A agent.
+//! The distributed agent client against a scripted in-memory A2A peer.
 use async_trait::async_trait;
-use axum::extract::State;
-use axum::http::HeaderMap;
-use axum::response::{IntoResponse, Response};
-use axum::routing::post;
-use axum::{Json, Router};
-use bcs_a2a_binding_api::dist::{DistAgentResolver, ResolvedAgent};
-use bcs_a2a_http::reference_http::ReferenceHttp;
+use bcs_a2a_binding_api::{
+    Events,
+    delivery::{ADDRESS_REJECTED, HttpCallTarget, HttpDeliveryPeer, not_sent},
+    dist::{DistAgentResolver, ResolvedAgent},
+};
+use bcs_a2a_client_support::HttpCallHeaders;
 use bcs_app_a2a_delivery::dist_agent::A2aDistAgentClient;
 use bcs_dist_model::*;
 use bcs_route_security::OutboundUrlGuard;
+use bcs_service_api::ServiceResult;
 use bcs_service_api::port::dist_agent::*;
 use bcs_service_api::types::a2a::A2aUpdateMode;
 use bcs_service_api::types::a2a_bot::{A2aBinding, A2aInterface};
-use futures::StreamExt;
+use futures::{StreamExt, stream};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
-use tokio::io::AsyncReadExt;
 
 /// One scripted answer of the fake agent.
 #[derive(Clone)]
@@ -31,6 +30,10 @@ enum Answer {
     SseError(i32),
     /// A bare HTTP status.
     Http(u16),
+    /// Connection refused before reaching the peer.
+    NotConnected,
+    /// Transport interrupted after sending.
+    Transport,
 }
 
 #[derive(Default)]
@@ -51,32 +54,89 @@ impl Agent {
     }
 }
 
-async fn rpc(State(agent): State<Arc<Agent>>, headers: HeaderMap, Json(request): Json<Value>) -> Response {
-    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_owned);
-    agent.calls.lock().unwrap().push((request.clone(), header("authorization"), header("a2a-extensions")));
-    let method = request["method"].as_str().unwrap().to_owned();
-    let answer = agent.script.lock().unwrap().get_mut(&method).and_then(VecDeque::pop_front);
-    let id = request["id"].clone();
-    match answer.unwrap_or(Answer::Http(500)) {
-        Answer::Sse(results) => {
-            let wire: String = results
-                .iter()
-                .map(|result| format!("data: {}\n\n", json!({"jsonrpc": "2.0", "id": id, "result": result})))
-                .collect();
-            ([("content-type", "text/event-stream")], wire).into_response()
+struct ScriptedPeer {
+    agent: Arc<Agent>,
+    guard: OutboundUrlGuard,
+}
+
+impl ScriptedPeer {
+    fn new(agent: Arc<Agent>, guard: OutboundUrlGuard) -> Self {
+        Self { agent, guard }
+    }
+
+    fn take(&self, method: &str, target: &HttpCallTarget, params: Value) -> Result<Answer, a2a::A2AError> {
+        if self.guard.validate_configured_http_url(&target.interface.url).is_err() {
+            return Err(a2a::A2AError::internal(ADDRESS_REJECTED));
         }
-        Answer::SseError(code) => {
-            let wire = format!(
-                "data: {}\n\n",
-                json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": "private diagnostic"}})
-            );
-            ([("content-type", "text/event-stream")], wire).into_response()
+        let answer = self.agent.script.lock().unwrap().get_mut(method).and_then(VecDeque::pop_front);
+        if matches!(answer, Some(Answer::NotConnected)) {
+            return Err(not_sent());
         }
-        Answer::Result(result) => Json(json!({"jsonrpc": "2.0", "id": id, "result": result})).into_response(),
-        Answer::Rpc(code) => {
-            Json(json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": "private diagnostic"}})).into_response()
+        let authorization = target.bearer.as_ref().map(|b| format!("Bearer {}", b.expose_secret()));
+        let extensions = (!target.extensions.is_empty()).then(|| target.extensions.clone());
+        let request = json!({"jsonrpc": "2.0", "id": "1", "method": method, "params": params});
+        self.agent.calls.lock().unwrap().push((request, authorization, extensions));
+        Ok(answer.unwrap_or(Answer::Http(500)))
+    }
+}
+
+#[async_trait]
+impl HttpDeliveryPeer for ScriptedPeer {
+    fn validate_target(&self, target: &HttpCallTarget) -> ServiceResult<()> {
+        target.validate_headers()
+    }
+    async fn send_message(&self, target: &HttpCallTarget, request: &a2a::SendMessageRequest) -> Result<a2a::SendMessageResponse, a2a::A2AError> {
+        match self.take("SendMessage", target, serde_json::to_value(request).unwrap())? {
+            Answer::Result(val) => Ok(serde_json::from_value(val).unwrap()),
+            Answer::Rpc(code) => Err(a2a::A2AError::new(code, "A2A JSON-RPC failure")),
+            Answer::Http(_status) => Err(a2a::A2AError::new(a2a::error_code::INVALID_AGENT_RESPONSE, "invalid JSON-RPC response")),
+            Answer::NotConnected => Err(not_sent()),
+            Answer::Transport | Answer::Sse(_) | Answer::SseError(_) => Err(a2a::A2AError::internal("A2A transport error")),
         }
-        Answer::Http(status) => axum::http::StatusCode::from_u16(status).unwrap().into_response(),
+    }
+    async fn send_streaming_message(&self, target: &HttpCallTarget, request: &a2a::SendMessageRequest) -> Result<Events, a2a::A2AError> {
+        match self.take("SendStreamingMessage", target, serde_json::to_value(request).unwrap())? {
+            Answer::Sse(results) => {
+                let items: Vec<Result<a2a::StreamResponse, a2a::A2AError>> = results.into_iter().map(|v| Ok(serde_json::from_value(v).unwrap())).collect();
+                Ok(Box::pin(stream::iter(items)))
+            }
+            Answer::SseError(code) => Ok(Box::pin(stream::iter(vec![Err(a2a::A2AError::new(code, "A2A JSON-RPC failure"))]))),
+            Answer::Rpc(code) => Err(a2a::A2AError::new(code, "A2A JSON-RPC failure")),
+            Answer::Http(status) => Err(a2a::A2AError::internal(format!("A2A HTTP {status}"))),
+            Answer::NotConnected => Err(not_sent()),
+            Answer::Transport | Answer::Result(_) => Err(a2a::A2AError::internal("A2A transport error")),
+        }
+    }
+    async fn get_task(&self, target: &HttpCallTarget, request: &a2a::GetTaskRequest) -> Result<a2a::Task, a2a::A2AError> {
+        match self.take("GetTask", target, serde_json::to_value(request).unwrap())? {
+            Answer::Result(val) => Ok(serde_json::from_value(val).unwrap()),
+            Answer::Rpc(code) => Err(a2a::A2AError::new(code, "A2A JSON-RPC failure")),
+            Answer::Http(_status) => Err(a2a::A2AError::new(a2a::error_code::INVALID_AGENT_RESPONSE, "invalid JSON-RPC response")),
+            Answer::NotConnected => Err(not_sent()),
+            Answer::Transport | Answer::Sse(_) | Answer::SseError(_) => Err(a2a::A2AError::internal("A2A transport error")),
+        }
+    }
+    async fn cancel_task(&self, target: &HttpCallTarget, request: &a2a::CancelTaskRequest) -> Result<a2a::Task, a2a::A2AError> {
+        match self.take("CancelTask", target, serde_json::to_value(request).unwrap())? {
+            Answer::Result(val) => Ok(serde_json::from_value(val).unwrap()),
+            Answer::Rpc(code) => Err(a2a::A2AError::new(code, "A2A JSON-RPC failure")),
+            Answer::Http(_status) => Err(a2a::A2AError::new(a2a::error_code::INVALID_AGENT_RESPONSE, "invalid JSON-RPC response")),
+            Answer::NotConnected => Err(not_sent()),
+            Answer::Transport | Answer::Sse(_) | Answer::SseError(_) => Err(a2a::A2AError::internal("A2A transport error")),
+        }
+    }
+    async fn subscribe_to_task(&self, target: &HttpCallTarget, request: &a2a::SubscribeToTaskRequest) -> Result<Events, a2a::A2AError> {
+        match self.take("SubscribeToTask", target, serde_json::to_value(request).unwrap())? {
+            Answer::Sse(results) => {
+                let items: Vec<Result<a2a::StreamResponse, a2a::A2AError>> = results.into_iter().map(|v| Ok(serde_json::from_value(v).unwrap())).collect();
+                Ok(Box::pin(stream::iter(items)))
+            }
+            Answer::SseError(code) => Ok(Box::pin(stream::iter(vec![Err(a2a::A2AError::new(code, "A2A JSON-RPC failure"))]))),
+            Answer::Rpc(code) => Err(a2a::A2AError::new(code, "A2A JSON-RPC failure")),
+            Answer::Http(status) => Err(a2a::A2AError::internal(format!("A2A HTTP {status}"))),
+            Answer::NotConnected => Err(not_sent()),
+            Answer::Transport | Answer::Result(_) => Err(a2a::A2AError::internal("A2A transport error")),
+        }
     }
 }
 
@@ -114,9 +174,13 @@ fn target() -> AgentId {
     AgentId("agent-analyst".into())
 }
 
-fn client_for(url: String, extensions: Vec<String>, failures: usize) -> A2aDistAgentClient {
+fn client_for_agent(url: String, extensions: Vec<String>, failures: usize, agent: Arc<Agent>) -> A2aDistAgentClient {
     let resolver = Fixed { url, extensions, failures: Mutex::new(failures) };
-    A2aDistAgentClient::new(Arc::new(resolver), Arc::new(ReferenceHttp(OutboundUrlGuard::new(false, true))), None)
+    A2aDistAgentClient::new(Arc::new(resolver), Arc::new(ScriptedPeer::new(agent, OutboundUrlGuard::new(false, true))))
+}
+
+fn client_for(url: String, extensions: Vec<String>, failures: usize) -> A2aDistAgentClient {
+    client_for_agent(url, extensions, failures, Arc::new(Agent::default()))
 }
 
 async fn fixture() -> (A2aDistAgentClient, Arc<Agent>) {
@@ -125,11 +189,7 @@ async fn fixture() -> (A2aDistAgentClient, Arc<Agent>) {
 
 async fn fixture_with(extensions: Vec<String>) -> (A2aDistAgentClient, Arc<Agent>) {
     let agent = Arc::new(Agent::default());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let app = Router::new().route("/rpc", post(rpc)).with_state(agent.clone());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    (client_for(format!("http://{address}/rpc"), extensions, 0), agent)
+    (client_for_agent("http://127.0.0.1:9000/rpc".into(), extensions, 0, agent.clone()), agent)
 }
 
 fn request(id: &str) -> StableSendRequest {
@@ -346,15 +406,11 @@ impl DistAgentResolver for Unary {
 #[tokio::test]
 async fn a_non_streaming_interface_is_sent_to_with_the_unary_operation() {
     let agent = Arc::new(Agent::default());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let app = Router::new().route("/rpc", post(rpc)).with_state(agent.clone());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let resolver = Arc::new(Unary {
-        url: format!("http://{address}/rpc"),
+        url: "http://127.0.0.1:9000/rpc".into(),
         bearer: Mutex::new(Some("test-original".into())),
     });
-    let client = A2aDistAgentClient::new(resolver.clone(), Arc::new(ReferenceHttp(OutboundUrlGuard::new(false, true))), None);
+    let client = A2aDistAgentClient::new(resolver.clone(), Arc::new(ScriptedPeer::new(agent.clone(), OutboundUrlGuard::new(false, true))));
 
     let caps = client.capabilities(&target()).await.unwrap();
     assert!(caps.query_by_task && caps.cancel);
@@ -439,7 +495,7 @@ async fn terminal_and_question_states_carry_our_state_word() {
 
 #[tokio::test]
 async fn tool_records_need_the_negotiated_extension() {
-    let extension = bcs_a2a_http::tools::EXTENSION;
+    let extension = bcs_a2a_binding_api::tools::EXTENSION;
     let record = json!({"messageId": "m-2", "role": "ROLE_AGENT",
         "metadata": {extension: {"version": "1"}},
         "parts": [{"data": {"phase": "start", "toolCallId": "call-3", "name": "search", "args": {"q": "x"}}}]});
@@ -477,7 +533,7 @@ async fn tool_records_need_the_negotiated_extension() {
 
 #[tokio::test]
 async fn tool_v2_records_need_the_negotiated_extension() {
-    let extension = bcs_a2a_http::tools::EXTENSION_V2;
+    let extension = bcs_a2a_binding_api::tools::EXTENSION_V2;
     let record = json!({"messageId": "m-v2", "role": "ROLE_AGENT",
         "extensions": [extension],
         "parts": [{"data": {"phase": "start", "toolCallId": "call-v2", "name": "search"}}]});
@@ -550,14 +606,13 @@ async fn a_send_that_never_left_the_process_is_not_sent() {
 
     // The address is refused by the outbound policy.
     let resolver = Fixed { url: "http://127.0.0.1:9/rpc".into(), extensions: Vec::new(), failures: Mutex::new(0) };
-    let blocked = A2aDistAgentClient::new(Arc::new(resolver), Arc::new(ReferenceHttp(OutboundUrlGuard::new(true, false))), None);
+    let blocked = A2aDistAgentClient::new(Arc::new(resolver), Arc::new(ScriptedPeer::new(agent.clone(), OutboundUrlGuard::new(true, false))));
     assert_eq!(name(&blocked.start(&target(), request("r")).await), "not_sent:address_rejected");
 
-    // Nothing listens on the port: the connection was never established.
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    drop(listener);
-    let refused = client_for(format!("http://{address}/rpc"), Vec::new(), 0);
+    // Connection not established: the peer never saw the request.
+    agent.on("SendStreamingMessage", Answer::NotConnected);
+    agent.on("SendStreamingMessage", Answer::NotConnected);
+    let refused = client_for_agent("http://127.0.0.1:9000/rpc".into(), Vec::new(), 0, agent.clone());
     assert_eq!(name(&refused.start(&target(), request("r")).await), "not_sent:not_connected");
     assert_eq!(name(&refused.send_input(&target(), &remote(), request("r")).await), "not_sent:not_connected");
     assert_eq!(agent.count(), 0);
@@ -565,15 +620,8 @@ async fn a_send_that_never_left_the_process_is_not_sent() {
 
 #[tokio::test]
 async fn a_server_that_closes_after_reading_the_request_is_unknown() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        while let Ok((mut socket, _)) = listener.accept().await {
-            let mut buffer = [0u8; 4096];
-            let _ = socket.read(&mut buffer).await;
-        }
-    });
-    let client = client_for(format!("http://{address}/rpc"), Vec::new(), 0);
+    let (client, agent) = fixture().await;
+    agent.on("SendStreamingMessage", Answer::Transport);
     assert_eq!(name(&client.start(&target(), request("r")).await), "unknown:transport");
 }
 
@@ -779,12 +827,8 @@ async fn a_unary_task_reply_logs_the_method_and_the_remote_task() {
     let logs = Logs::default();
     let _guard = logs.install();
     let agent = Arc::new(Agent::default());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let app = Router::new().route("/rpc", post(rpc)).with_state(agent.clone());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let resolver = Arc::new(Unary { url: format!("http://{address}/rpc"), bearer: Mutex::new(None) });
-    let client = A2aDistAgentClient::new(resolver, Arc::new(ReferenceHttp(OutboundUrlGuard::new(false, true))), None);
+    let resolver = Arc::new(Unary { url: "http://127.0.0.1:9000/rpc".into(), bearer: Mutex::new(None) });
+    let client = A2aDistAgentClient::new(resolver, Arc::new(ScriptedPeer::new(agent.clone(), OutboundUrlGuard::new(false, true))));
 
     agent.on("SendMessage", Answer::Result(json!({"task": task("TASK_STATE_WORKING")})));
     let outcome = client.start(&target(), request("s0042.d1:start")).await;

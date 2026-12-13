@@ -115,6 +115,6 @@ async fn interfaces_are_derived_from_card_and_current_grpc_policy_without_saved_
     let base=BotCore::with_provider_repos(f.bots.clone(),f.store.clone(),f.store.clone(),f.store.clone()).with_a2a_cards(cards);
     assert!(matches!(base.resolve_delivery_target(&bound.bot_uuid).await.unwrap(),BotDeliveryTarget::A2a {interface,credential_kind,..}
         if interface.binding==A2aBinding::HttpJson && credential_kind=="downlink_bcs_to_provider"));
-    let grpc=base.with_a2a_route_policy(bcs_route_security::OutboundUrlGuard::strict(),vec!["https://example.org/grpc".into()]);
-    assert!(matches!(grpc.resolve_delivery_target(&bound.bot_uuid).await.unwrap(),BotDeliveryTarget::A2a {interface,..} if interface.binding==A2aBinding::Grpc));
+    let strict=base.with_a2a_route_policy(bcs_route_security::OutboundUrlGuard::strict());
+    assert!(matches!(strict.resolve_delivery_target(&bound.bot_uuid).await.unwrap(),BotDeliveryTarget::A2a {interface,..} if interface.binding==A2aBinding::HttpJson));
 }

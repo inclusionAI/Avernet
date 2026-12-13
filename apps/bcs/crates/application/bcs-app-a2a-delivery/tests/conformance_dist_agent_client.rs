@@ -1,13 +1,15 @@
 //! Conformance entry: `A2aDistAgentClient` against the shared port harness
 //! (definite pre-send failure, ambiguous send, cancel without an answer).
 use async_trait::async_trait;
-use axum::Router;
-use axum::routing::post;
-use bcs_a2a_binding_api::dist::{DistAgentResolver, ResolvedAgent};
-use bcs_a2a_http::reference_http::ReferenceHttp;
+use bcs_a2a_binding_api::{
+    Events,
+    delivery::{HttpCallTarget, HttpDeliveryPeer},
+    dist::{DistAgentResolver, ResolvedAgent},
+};
+use bcs_a2a_client_support::HttpCallHeaders;
 use bcs_app_a2a_delivery::dist_agent::A2aDistAgentClient;
 use bcs_dist_model::*;
-use bcs_route_security::OutboundUrlGuard;
+use bcs_service_api::ServiceResult;
 use bcs_service_api::port::dist_agent::StableSendRequest;
 use bcs_service_api::types::a2a::A2aUpdateMode;
 use bcs_service_api::types::a2a_bot::{A2aBinding, A2aInterface};
@@ -41,15 +43,35 @@ impl DistAgentResolver for FailsOnce {
     }
 }
 
+/// An in-memory peer that answers every request with 503: nothing can be concluded.
+struct UnavailablePeer;
+
+#[async_trait]
+impl HttpDeliveryPeer for UnavailablePeer {
+    fn validate_target(&self, target: &HttpCallTarget) -> ServiceResult<()> {
+        target.validate_headers()
+    }
+    async fn send_message(&self, _: &HttpCallTarget, _: &a2a::SendMessageRequest) -> Result<a2a::SendMessageResponse, a2a::A2AError> {
+        Err(a2a::A2AError::internal("A2A HTTP 503"))
+    }
+    async fn send_streaming_message(&self, _: &HttpCallTarget, _: &a2a::SendMessageRequest) -> Result<Events, a2a::A2AError> {
+        Err(a2a::A2AError::internal("A2A HTTP 503"))
+    }
+    async fn get_task(&self, _: &HttpCallTarget, _: &a2a::GetTaskRequest) -> Result<a2a::Task, a2a::A2AError> {
+        Err(a2a::A2AError::internal("A2A HTTP 503"))
+    }
+    async fn cancel_task(&self, _: &HttpCallTarget, _: &a2a::CancelTaskRequest) -> Result<a2a::Task, a2a::A2AError> {
+        Err(a2a::A2AError::internal("A2A HTTP 503"))
+    }
+    async fn subscribe_to_task(&self, _: &HttpCallTarget, _: &a2a::SubscribeToTaskRequest) -> Result<Events, a2a::A2AError> {
+        Err(a2a::A2AError::internal("A2A HTTP 503"))
+    }
+}
+
 #[tokio::test]
 async fn conformance_a2a_dist_agent_client() {
-    // An agent that answers every request with 503: nothing can be concluded.
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let app = Router::new().route("/rpc", post(|| async { axum::http::StatusCode::SERVICE_UNAVAILABLE }));
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let resolver = FailsOnce { url: format!("http://{address}/rpc"), failed: AtomicBool::new(false) };
-    let client = A2aDistAgentClient::new(Arc::new(resolver), Arc::new(ReferenceHttp(OutboundUrlGuard::new(false, true))), None);
+    let resolver = FailsOnce { url: "http://127.0.0.1:9000/rpc".into(), failed: AtomicBool::new(false) };
+    let client = A2aDistAgentClient::new(Arc::new(resolver), Arc::new(UnavailablePeer));
 
     let target = AgentId("agent-analyst".into());
     let request = |id: &str| StableSendRequest {

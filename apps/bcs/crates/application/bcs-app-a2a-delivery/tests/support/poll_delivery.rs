@@ -1,23 +1,24 @@
 use super::*;
 
-pub(super) async fn send(State(agent):State<Arc<Agent>>,headers:HeaderMap,Json(body):Json<Value>)->Response {
-    if matches!(agent.mode,Mode::Anonymous) {assert!(!headers.contains_key("authorization"));}
-    else {assert_eq!(headers["authorization"],"Bearer test-a2a-bearer");}
-    assert_eq!(body["configuration"]["returnImmediately"],true);
+pub(super) fn send(agent: &Agent, headers: &axum::http::HeaderMap, request: &a2a::SendMessageRequest) -> Result<a2a::SendMessageResponse, a2a::A2AError> {
+    if matches!(agent.mode, Mode::Anonymous) { assert!(!headers.contains_key("authorization")); }
+    else { assert_eq!(headers["authorization"], "Bearer test-a2a-bearer"); }
+    let body = serde_json::to_value(request).unwrap();
+    assert_eq!(body["configuration"]["returnImmediately"], true);
     assert!(!headers.contains_key("a2a-extensions"));
     agent.requests.lock().unwrap().push(body);
-    if matches!(agent.mode,Mode::Message) {
-        return Json(json!({"message":{"messageId":"reply","role":"ROLE_AGENT","parts":[{"text":"直接回复"}]}})).into_response();
+    if matches!(agent.mode, Mode::Message) {
+        return Ok(serde_json::from_value(json!({"message":{"messageId":"reply","role":"ROLE_AGENT","parts":[{"text":"直接回复"}]}})).unwrap());
     }
-    let task=json!({"id":"poll-task","contextId":"remote-context","status":{"state":"TASK_STATE_WORKING"}});
-    let mut snapshot=task.clone();
-    if matches!(agent.mode,Mode::Complete | Mode::RecoverGet | Mode::Anonymous) {
-        snapshot["status"]["state"]=json!("TASK_STATE_COMPLETED");
-        snapshot["artifacts"]=json!([{"artifactId":"answer","parts":[{"text":"完整回复"}]}]);
+    let task = json!({"id":"poll-task","contextId":"remote-context","status":{"state":"TASK_STATE_WORKING"}});
+    let mut snapshot = task.clone();
+    if matches!(agent.mode, Mode::Complete | Mode::RecoverGet | Mode::Anonymous) {
+        snapshot["status"]["state"] = json!("TASK_STATE_COMPLETED");
+        snapshot["artifacts"] = json!([{"artifactId":"answer","parts":[{"text":"完整回复"}]}]);
     }
-    if let Mode::Terminal(state)=agent.mode {snapshot["status"]["state"]=json!(state);}
-    agent.tasks.lock().unwrap().insert("poll-task".into(),snapshot);
-    Json(json!({"task":task})).into_response()
+    if let Mode::Terminal(state) = agent.mode { snapshot["status"]["state"] = json!(state); }
+    agent.tasks.lock().unwrap().insert("poll-task".into(), snapshot);
+    Ok(serde_json::from_value(json!({"task":task})).unwrap())
 }
 fn polling(f:&mut Fixture) {
     let BotDeliveryTarget::A2a {interface,..}=&mut f.target else {panic!("A2A target required")};

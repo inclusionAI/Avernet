@@ -37,7 +37,7 @@
 //! - The client negotiates declared deduplication and, for streaming agents, tools extensions.
 //! - URLs still pass the outbound guard on every call (`A2aDistAgentClient`).
 
-use bcs_a2a_binding_api::{delivery::GrpcRoutes, dist::{DistAgentResolver, ResolvedAgent}};
+use bcs_a2a_binding_api::dist::{DistAgentResolver, ResolvedAgent};
 use async_trait::async_trait;
 use bcs_dist_model::AgentId;
 use bcs_route_security::OutboundUrlGuard;
@@ -95,12 +95,10 @@ impl std::fmt::Debug for YamlAgentResolver {
 
 impl YamlAgentResolver {
     /// Reads and validates the registry file. Environment variables named by
-    /// `bearer_env` are read here, once. `grpc` must be the same mesh
-    /// configuration the client uses, so a gRPC interface is accepted only
-    /// when the mesh routes it.
-    pub fn load(path: &Path, guard: &OutboundUrlGuard, grpc: Option<&dyn GrpcRoutes>) -> Result<Self, String> {
+    /// `bearer_env` are read here, once.
+    pub fn load(path: &Path, guard: &OutboundUrlGuard) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|_| "agent_registry_unreadable".to_owned())?;
-        Self::from_yaml(&text, guard, grpc, |name| std::env::var(name).ok())
+        Self::from_yaml(&text, guard, |name| std::env::var(name).ok())
     }
 
     /// As `load`, from YAML text, with the environment lookup injected.
@@ -111,7 +109,6 @@ impl YamlAgentResolver {
     pub fn from_yaml(
         text: &str,
         guard: &OutboundUrlGuard,
-        grpc: Option<&dyn GrpcRoutes>,
         env: impl Fn(&str) -> Option<String>,
     ) -> Result<Self, String> {
         let file: RegistryFile = serde_yaml::from_str(text).map_err(|error| match error.location() {
@@ -138,7 +135,7 @@ impl YamlAgentResolver {
                     Some(token.ok_or_else(|| failed("bearer_env names an unset or empty variable"))?)
                 }
             };
-            let agent = resolved(entry.agent_card, bearer, guard, grpc).map_err(failed)?;
+            let agent = resolved(entry.agent_card, bearer, guard).map_err(failed)?;
             agents.insert(id, agent);
         }
         Ok(Self { agents })
@@ -160,17 +157,11 @@ fn resolved(
     card: Value,
     bearer: Option<String>,
     guard: &OutboundUrlGuard,
-    grpc: Option<&dyn GrpcRoutes>,
 ) -> Result<ResolvedAgent, &'static str> {
-    let bindings: &[&str] = if grpc.is_some() {
-        &["GRPC", "HTTP+JSON", "JSONRPC", "CUSTOM"]
-    } else {
-        &["HTTP+JSON", "JSONRPC", "CUSTOM"]
-    };
+    let bindings: &[&str] = &["HTTP+JSON", "JSONRPC", "CUSTOM"];
     let selected = crate::card::select_card_with_bindings(card, SUPPORTED_EXTENSIONS, bearer.is_some(), bindings, |target| {
         match target.protocol_binding.as_str() {
             "CUSTOM" => bcs_a2a_binding_api::registry().fingerprint(&target.url).is_ok(),
-            "GRPC" => grpc.is_some_and(|mesh| mesh.supports(&target.url)),
             _ => http_interface_address_allowed(&target.url) && guard.validate_configured_http_url(&target.url).is_ok(),
         }
     })

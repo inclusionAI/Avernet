@@ -4,10 +4,10 @@ set -euo pipefail
 bcs_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 features=test-utils
 case "${1:-all}" in
-  caller) bins=(--bin bcs-caller-e2e --bin bcs-a2a-grpc-peer) ;;
+  caller) bins=(--bin bcs-caller-e2e) ;;
   oauth) bins=(--bin bcs-oauth-e2e) ;;
   worker) features=worker-runtime-e2e; bins=(--bin bcs-worker-e2e) ;;
-  all) bins=(--bin bcs-caller-e2e --bin bcs-oauth-e2e --bin bcs-a2a-grpc-peer) ;;
+  all) bins=(--bin bcs-caller-e2e --bin bcs-oauth-e2e) ;;
   *) echo "expected caller, oauth, worker or all" >&2; exit 2 ;;
 esac
 cd "$bcs_dir"

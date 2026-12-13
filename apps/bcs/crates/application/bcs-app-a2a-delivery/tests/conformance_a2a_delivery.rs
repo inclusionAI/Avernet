@@ -1,8 +1,9 @@
 //! Public, listening-HTTP transport integration. Does not require Harness artifacts.
-use std::{collections::HashMap, convert::Infallible, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{collections::HashMap, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}, time::{Duration, SystemTime, UNIX_EPOCH}};
 use async_trait::async_trait;
-use axum::{Json, Router, extract::{Path, State}, http::{HeaderMap, StatusCode}, response::{IntoResponse, Response, sse::{Event, Sse}}, routing::{get, post}};
-use futures::{stream, StreamExt};
+use bcs_a2a_binding_api::{Events, delivery::{HttpCallTarget, HttpDeliveryPeer}};
+use bcs_a2a_client_support::HttpCallHeaders;
+use futures::stream;
 use bcs_app_a2a_delivery::delivery::A2aTaskDriver;
 use bcs_bot_store::MemoryProviderStore;
 use bcs_chat_run_store::a2a::DbA2aRunStore;
@@ -36,118 +37,156 @@ struct Agent {
     queries: AtomicUsize, subscriptions: AtomicUsize,
 }
 
-async fn send(State(agent): State<Arc<Agent>>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
-    assert_eq!(headers.get("authorization").unwrap(), "Bearer test-a2a-bearer");
-    assert_eq!(headers.get("a2a-version").unwrap(), "1.0");
-    assert!(!headers.contains_key("x-bcs-secret"));
-    assert_eq!(body["configuration"]["acceptedOutputModes"],json!(["text/plain"]));
-    agent.requests.lock().unwrap().push(body);
-    let sequence = agent.sequence.fetch_add(1, Ordering::SeqCst) + 1;
-    if let Mode::HttpError(status)=agent.mode {
-        let status=StatusCode::from_u16(status).unwrap();
-        return (status,Json(json!({"error":{"message":"DO_NOT_FORWARD_REMOTE_DIAGNOSTICS","details":[
-            {"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"CONTENT_TYPE_NOT_SUPPORTED",
-                "domain":"a2a-protocol.org","metadata":{"private":"DO_NOT_FORWARD_METADATA"}}
-        ]}}))).into_response();
-    }
-    let id = format!("remote-{}", if matches!(agent.mode,Mode::DedupRetry) {1} else {sequence});
-    let final_state=match agent.mode {Mode::Terminal(state)=>state,Mode::Complete | Mode::RecoverGet | Mode::DedupRetry | Mode::RecoverState=>"TASK_STATE_COMPLETED",_=>"TASK_STATE_WORKING"};
-    let final_task = json!({"id":id,"contextId":"remote-context", "status":{"state":final_state},
-        "artifacts":[{"artifactId":"answer","parts":[{"text":"你好世界"}]}]});
-    agent.tasks.lock().unwrap().insert(id.clone(), final_task.clone());
-    let mut events = vec![json!({"task":{"id":id,"contextId":"remote-context", "status":{"state":"TASK_STATE_SUBMITTED"}}})];
-    if matches!(agent.mode,Mode::Message | Mode::MessageContext {..}) {
-        events=vec![json!({"message":{"messageId":"standalone","role":"ROLE_AGENT","parts":[{"text":"无任务回复"}]}})];
-        if let Mode::MessageContext {first,next}=agent.mode {
-            if let Some(context)=if sequence==1 {Some(first)} else {next} {
-                events[0]["message"]["contextId"]=json!(context);
-            }
-        }
-    } else if let Mode::Terminal(state)=agent.mode {
-        events.push(json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{"state":state}}}));
-    } else if matches!(agent.mode,Mode::DedupRetry) {
-        assert_eq!(headers["a2a-extensions"],bcs_a2a_binding_api::delivery::DEDUP_EXTENSION);
-        events = if sequence==1 { vec![] } else { vec![json!({"task":final_task})] };
-    } else if matches!(agent.mode,Mode::MissingInitialTask) {
-        events = vec![json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{"state":"TASK_STATE_WORKING"}}})];
-    } else if matches!(agent.mode, Mode::Complete) {
-        events.push(json!({"artifactUpdate":{"taskId":id,"contextId":"remote-context","artifact":{"artifactId":"answer","parts":[{"text":"你好"}]},"append":false}}));
-        if headers.contains_key("a2a-extensions") {
-            let ext = headers["a2a-extensions"].to_str().unwrap();
-            if ext == bcs_a2a_binding_api::tools::EXTENSION_V2 {
-                for record in [
-                    json!({"phase":"start","toolCallId":"call","name":"query_order"}),
-                    json!({"phase":"result","toolCallId":"call","name":"query_order","isError":false,
-                        "result":{"content":[{"type":"text","text":"ok"}]}}),
-                ] {
-                    let event=json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{
-                        "state":"TASK_STATE_WORKING","message":{"messageId":"observation","role":"ROLE_AGENT",
-                        "extensions":[bcs_a2a_binding_api::tools::EXTENSION_V2],"parts":[{"data":record}]}}}});
-                    events.push(event.clone()); events.push(event);
-                }
-            } else {
-                assert_eq!(ext, bcs_a2a_binding_api::tools::EXTENSION);
-                for record in [
-                    json!({"phase":"start","toolCallId":"call","name":"query_order","args":{"id":"1"}}),
-                    json!({"phase":"result","toolCallId":"call","name":"query_order","isError":false,
-                        "result":{"content":[{"type":"text","text":"ok"}]}}),
-                ] {
-                    let event=json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{
-                        "state":"TASK_STATE_WORKING","message":{"messageId":"observation","role":"ROLE_AGENT",
-                        "metadata":{bcs_a2a_binding_api::tools::EXTENSION:{"version":"1"}},"parts":[{"data":record}]}}}});
-                    events.push(event.clone()); events.push(event);
-                }
-            }
-        }
-        events.push(json!({"artifactUpdate":{"taskId":id,"contextId":"remote-context","artifact":{"artifactId":"answer","parts":[{"text":"世界"}]},"append":true}}));
-        events.push(json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{"state":"TASK_STATE_COMPLETED"}}}));
-    } else if matches!(agent.mode, Mode::RecoverGet | Mode::RecoverState | Mode::UnspecifiedFlood) {
-        events.push(json!({"artifactUpdate":{"taskId":id,"contextId":"remote-context","artifact":{"artifactId":"answer",
-            "parts":[{"text":"你好"}]},"append":false}}));
-        if matches!(agent.mode,Mode::RecoverState | Mode::UnspecifiedFlood) {
-            for _ in 0..if matches!(agent.mode,Mode::UnspecifiedFlood) {4} else {1} {
-                events.push(json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{"state":"TASK_STATE_UNSPECIFIED"}}}));
-            }
-        }
-    }
-    let stream = stream::iter(events.into_iter().map(|event|Ok::<_,Infallible>(Event::default().data(event.to_string()))));
-    if matches!(agent.mode, Mode::Wait | Mode::CancelDenied) { Sse::new(stream.chain(stream::pending()).boxed()).into_response() }
-    else { Sse::new(stream.boxed()).into_response() }
-}
-async fn task(State(agent): State<Arc<Agent>>, Path(id): Path<String>, headers:HeaderMap) -> Response {
-    if matches!(agent.mode,Mode::Anonymous) {assert!(!headers.contains_key("authorization"));}
-    let query=agent.queries.fetch_add(1,Ordering::SeqCst);
-    if matches!(agent.mode,Mode::HttpError(_)) { return StatusCode::SERVICE_UNAVAILABLE.into_response(); }
-    if matches!(agent.mode,Mode::RecoverGet) && query==0 { return StatusCode::SERVICE_UNAVAILABLE.into_response(); }
-    Json(agent.tasks.lock().unwrap().get(&id).unwrap().clone()).into_response()
-}
-async fn cancel(State(agent): State<Arc<Agent>>, Path(id): Path<String>) -> Response {
-    let id = id.strip_suffix(":cancel").expect("canonical cancel suffix").to_owned();
-    agent.cancels.lock().unwrap().push(id.clone());
-    if matches!(agent.mode,Mode::CancelDenied) {
-        return (StatusCode::CONFLICT,Json(json!({"error":{"message":"DO_NOT_FORWARD_CANCEL_DIAGNOSTIC","details":[
-            {"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"TASK_NOT_CANCELABLE","domain":"a2a-protocol.org"}
-        ]}}))).into_response();
-    }
-    let mut tasks = agent.tasks.lock().unwrap(); let task = tasks.get_mut(&id).unwrap();
-    task["status"]["state"] = json!("TASK_STATE_CANCELED"); Json(task.clone()).into_response()
+fn http_protocol_error(status: u16, code: i32, reason: &str) -> a2a::A2AError {
+    let mut err = a2a::A2AError::new(code, format!("A2A HTTP {status}"));
+    err.details = Some(vec![a2a::TypedDetail {
+        type_url: "type.googleapis.com/google.rpc.ErrorInfo".into(),
+        value: HashMap::from([("reason".into(), json!(reason)), ("domain".into(), json!("a2a-protocol.org"))]),
+    }]);
+    err
 }
 
-async fn task_post(State(agent): State<Arc<Agent>>, Path(id): Path<String>, headers:HeaderMap) -> Response {
-    if let Some(task_id)=id.strip_suffix(":subscribe") {
-        assert_eq!(headers["authorization"],"Bearer test-a2a-bearer");
-        assert_eq!(headers["a2a-version"],"1.0");
-        let subscription=agent.subscriptions.fetch_add(1,Ordering::SeqCst)+1;
-        let events=if matches!(agent.mode,Mode::EmptyRecoveries) {vec![]} else {
-            assert!(matches!(agent.mode,Mode::Flapping));
-            let state=if subscription>=5 {"TASK_STATE_COMPLETED"} else {"TASK_STATE_WORKING"};
-            agent.tasks.lock().unwrap().get_mut(task_id).unwrap()["status"]["state"]=json!(state);
+impl Agent {
+    fn check_headers(&self, target: &HttpCallTarget) -> Result<axum::http::HeaderMap, a2a::A2AError> {
+        let url = url::Url::parse(&target.interface.url).map_err(|_| bcs_a2a_binding_api::delivery::not_sent())?;
+        target.request_headers(&url)
+    }
+
+    fn handle_stream(&self, bearer: Option<&str>, extensions: &str, request: &a2a::SendMessageRequest) -> Result<Events, a2a::A2AError> {
+        assert_eq!(bearer, Some("test-a2a-bearer"));
+        let body = serde_json::to_value(request).unwrap();
+        assert_eq!(body["configuration"]["acceptedOutputModes"], json!(["text/plain"]));
+        self.requests.lock().unwrap().push(body);
+        let sequence = self.sequence.fetch_add(1, Ordering::SeqCst) + 1;
+        if let Mode::HttpError(status) = self.mode {
+            return Err(http_protocol_error(status, a2a::error_code::CONTENT_TYPE_NOT_SUPPORTED, "CONTENT_TYPE_NOT_SUPPORTED"));
+        }
+        let id = format!("remote-{}", if matches!(self.mode, Mode::DedupRetry) { 1 } else { sequence });
+        let final_state = match self.mode { Mode::Terminal(state) => state, Mode::Complete | Mode::RecoverGet | Mode::DedupRetry | Mode::RecoverState => "TASK_STATE_COMPLETED", _ => "TASK_STATE_WORKING" };
+        let final_task = json!({"id":id,"contextId":"remote-context", "status":{"state":final_state},
+            "artifacts":[{"artifactId":"answer","parts":[{"text":"你好世界"}]}]});
+        self.tasks.lock().unwrap().insert(id.clone(), final_task.clone());
+        let mut events = vec![json!({"task":{"id":id,"contextId":"remote-context", "status":{"state":"TASK_STATE_SUBMITTED"}}})];
+        if matches!(self.mode, Mode::Message | Mode::MessageContext {..}) {
+            events = vec![json!({"message":{"messageId":"standalone","role":"ROLE_AGENT","parts":[{"text":"无任务回复"}]}})];
+            if let Mode::MessageContext { first, next } = self.mode {
+                if let Some(context) = if sequence == 1 { Some(first) } else { next } {
+                    events[0]["message"]["contextId"] = json!(context);
+                }
+            }
+        } else if let Mode::Terminal(state) = self.mode {
+            events.push(json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{"state":state}}}));
+        } else if matches!(self.mode, Mode::DedupRetry) {
+            assert_eq!(extensions, bcs_a2a_binding_api::delivery::DEDUP_EXTENSION);
+            events = if sequence == 1 { vec![] } else { vec![json!({"task":final_task})] };
+        } else if matches!(self.mode, Mode::MissingInitialTask) {
+            events = vec![json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{"state":"TASK_STATE_WORKING"}}})];
+        } else if matches!(self.mode, Mode::Complete) {
+            events.push(json!({"artifactUpdate":{"taskId":id,"contextId":"remote-context","artifact":{"artifactId":"answer","parts":[{"text":"你好"}]},"append":false}}));
+            if !extensions.is_empty() {
+                if extensions == bcs_a2a_binding_api::tools::EXTENSION_V2 {
+                    for record in [
+                        json!({"phase":"start","toolCallId":"call","name":"query_order"}),
+                        json!({"phase":"result","toolCallId":"call","name":"query_order","isError":false,
+                            "result":{"content":[{"type":"text","text":"ok"}]}}),
+                    ] {
+                        let event = json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{
+                            "state":"TASK_STATE_WORKING","message":{"messageId":"observation","role":"ROLE_AGENT",
+                            "extensions":[bcs_a2a_binding_api::tools::EXTENSION_V2],"parts":[{"data":record}]}}}});
+                        events.push(event.clone()); events.push(event);
+                    }
+                } else {
+                    assert_eq!(extensions, bcs_a2a_binding_api::tools::EXTENSION);
+                    for record in [
+                        json!({"phase":"start","toolCallId":"call","name":"query_order","args":{"id":"1"}}),
+                        json!({"phase":"result","toolCallId":"call","name":"query_order","isError":false,
+                            "result":{"content":[{"type":"text","text":"ok"}]}}),
+                    ] {
+                        let event = json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{
+                            "state":"TASK_STATE_WORKING","message":{"messageId":"observation","role":"ROLE_AGENT",
+                            "metadata":{bcs_a2a_binding_api::tools::EXTENSION:{"version":"1"}},"parts":[{"data":record}]}}}});
+                        events.push(event.clone()); events.push(event);
+                    }
+                }
+            }
+            events.push(json!({"artifactUpdate":{"taskId":id,"contextId":"remote-context","artifact":{"artifactId":"answer","parts":[{"text":"世界"}]},"append":true}}));
+            events.push(json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{"state":"TASK_STATE_COMPLETED"}}}));
+        } else if matches!(self.mode, Mode::RecoverGet | Mode::RecoverState | Mode::UnspecifiedFlood) {
+            events.push(json!({"artifactUpdate":{"taskId":id,"contextId":"remote-context","artifact":{"artifactId":"answer",
+                "parts":[{"text":"你好"}]},"append":false}}));
+            if matches!(self.mode, Mode::RecoverState | Mode::UnspecifiedFlood) {
+                for _ in 0..if matches!(self.mode, Mode::UnspecifiedFlood) { 4 } else { 1 } {
+                    events.push(json!({"statusUpdate":{"taskId":id,"contextId":"remote-context","status":{"state":"TASK_STATE_UNSPECIFIED"}}}));
+                }
+            }
+        }
+        let items: Vec<Result<a2a::StreamResponse, a2a::A2AError>> = events.into_iter().map(|event| Ok(serde_json::from_value(event).unwrap())).collect();
+        if matches!(self.mode, Mode::Wait | Mode::CancelDenied) {
+            Ok(Box::pin(futures::StreamExt::chain(stream::iter(items), stream::pending())))
+        } else {
+            Ok(Box::pin(stream::iter(items)))
+        }
+    }
+
+    fn handle_get(&self, bearer: Option<&str>, id: &str) -> Result<a2a::Task, a2a::A2AError> {
+        if matches!(self.mode, Mode::Anonymous) { assert!(bearer.is_none()); }
+        let query = self.queries.fetch_add(1, Ordering::SeqCst);
+        if matches!(self.mode, Mode::HttpError(_)) { return Err(a2a::A2AError::internal("A2A HTTP 503")); }
+        if matches!(self.mode, Mode::RecoverGet) && query == 0 { return Err(a2a::A2AError::internal("A2A HTTP 503")); }
+        Ok(serde_json::from_value(self.tasks.lock().unwrap().get(id).unwrap().clone()).unwrap())
+    }
+
+    fn handle_cancel(&self, id: &str) -> Result<a2a::Task, a2a::A2AError> {
+        self.cancels.lock().unwrap().push(id.to_owned());
+        if matches!(self.mode, Mode::CancelDenied) {
+            return Err(http_protocol_error(409, a2a::error_code::TASK_NOT_CANCELABLE, "TASK_NOT_CANCELABLE"));
+        }
+        let mut tasks = self.tasks.lock().unwrap();
+        let task = tasks.get_mut(id).unwrap();
+        task["status"]["state"] = json!("TASK_STATE_CANCELED");
+        Ok(serde_json::from_value(task.clone()).unwrap())
+    }
+
+    fn handle_subscribe(&self, bearer: Option<&str>, task_id: &str) -> Result<Events, a2a::A2AError> {
+        assert_eq!(bearer, Some("test-a2a-bearer"));
+        let subscription = self.subscriptions.fetch_add(1, Ordering::SeqCst) + 1;
+        let events = if matches!(self.mode, Mode::EmptyRecoveries) { vec![] } else {
+            assert!(matches!(self.mode, Mode::Flapping));
+            let state = if subscription >= 5 { "TASK_STATE_COMPLETED" } else { "TASK_STATE_WORKING" };
+            self.tasks.lock().unwrap().get_mut(task_id).unwrap()["status"]["state"] = json!(state);
             vec![json!({"statusUpdate":{"taskId":task_id,"contextId":"remote-context","status":{"state":state}}})]
         };
-        Sse::new(stream::iter(events.into_iter().map(|event|Ok::<_,Infallible>(Event::default().data(event.to_string()))))).into_response()
-    } else if id.ends_with(":cancel") {
-        cancel(State(agent),Path(id)).await
-    } else { StatusCode::NOT_FOUND.into_response() }
+        let items: Vec<Result<a2a::StreamResponse, a2a::A2AError>> = events.into_iter().map(|event| Ok(serde_json::from_value(event).unwrap())).collect();
+        Ok(Box::pin(stream::iter(items)))
+    }
+}
+
+#[async_trait]
+impl HttpDeliveryPeer for Agent {
+    fn validate_target(&self, target: &HttpCallTarget) -> ServiceResult<()> {
+        target.validate_headers()
+    }
+    async fn send_message(&self, target: &HttpCallTarget, request: &a2a::SendMessageRequest) -> Result<a2a::SendMessageResponse, a2a::A2AError> {
+        let headers = self.check_headers(target)?;
+        poll_delivery::send(self, &headers, request)
+    }
+    async fn send_streaming_message(&self, target: &HttpCallTarget, request: &a2a::SendMessageRequest) -> Result<Events, a2a::A2AError> {
+        let headers = self.check_headers(target)?;
+        assert!(!headers.contains_key("x-bcs-secret"));
+        self.handle_stream(target.bearer.as_ref().map(RedactedToken::expose_secret), &target.extensions, request)
+    }
+    async fn get_task(&self, target: &HttpCallTarget, request: &a2a::GetTaskRequest) -> Result<a2a::Task, a2a::A2AError> {
+        let _ = self.check_headers(target)?;
+        self.handle_get(target.bearer.as_ref().map(RedactedToken::expose_secret), &request.id)
+    }
+    async fn cancel_task(&self, target: &HttpCallTarget, request: &a2a::CancelTaskRequest) -> Result<a2a::Task, a2a::A2AError> {
+        let _ = self.check_headers(target)?;
+        self.handle_cancel(&request.id)
+    }
+    async fn subscribe_to_task(&self, target: &HttpCallTarget, request: &a2a::SubscribeToTaskRequest) -> Result<Events, a2a::A2AError> {
+        let _ = self.check_headers(target)?;
+        self.handle_subscribe(target.bearer.as_ref().map(RedactedToken::expose_secret), &request.id)
+    }
 }
 
 #[derive(Default)]
@@ -164,9 +203,8 @@ impl ProviderEventIngestService for Ingest {
 
 struct Fixture {
     transport: A2aTaskDriver, target: BotDeliveryTarget, runs: Arc<DbA2aRunStore>, contexts: Arc<MemoryBotRunContextStore>,
-    ingest: Arc<Ingest>, agent: Arc<Agent>, server: tokio::task::JoinHandle<()>, db: Arc<LocalSqliteDbPlugin>,
+    ingest: Arc<Ingest>, agent: Arc<Agent>, db: Arc<LocalSqliteDbPlugin>,
 }
-impl Drop for Fixture { fn drop(&mut self) { self.server.abort(); } }
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64 }
 async fn fixture(mode: Mode) -> Fixture {
     fixture_with_auth(mode, None, "test-a2a-bearer").await
@@ -178,12 +216,7 @@ async fn fixture_with_auth(
     bearer: &str,
 ) -> Fixture {
     let agent = Arc::new(Agent { mode, sequence: AtomicUsize::new(0), requests: Mutex::new(vec![]), tasks: Mutex::new(HashMap::new()), cancels: Mutex::new(vec![]), queries:AtomicUsize::new(0), subscriptions:AtomicUsize::new(0) });
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}/a2a/bots/demo", listener.local_addr().unwrap());
-    let router = Router::new().route("/a2a/bots/demo/message:stream", post(send))
-        .route("/a2a/bots/demo/message:send",post(poll_delivery::send))
-        .route("/a2a/bots/demo/tasks/{id}", get(task).post(task_post)).with_state(agent.clone());
-    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap(); });
+    let base = "http://127.0.0.1:9000/a2a/bots/demo".to_owned();
     let db = Arc::new(LocalSqliteDbPlugin::new().unwrap());
     db.execute(DbStatement::new("CREATE TABLE bcs_bots (bot_uuid TEXT, env TEXT, is_deleted INTEGER DEFAULT 0, gmt_modified TEXT DEFAULT CURRENT_TIMESTAMP)")).await.unwrap();
     for sql in bcs_db_api::split_sql_statements(include_str!("../../../../migrations/sqlite/039_bot_a2a.sql")).into_iter() {
@@ -193,7 +226,7 @@ async fn fixture_with_auth(
     let credentials = Arc::new(MemoryProviderStore::new());
     credentials.insert_credential(ProviderCredential { provider_id:"provider".into(), credential_kind:"downlink_bcs_to_provider".into(),
         secret_value:bearer.into(), disabled:false, created_at:1, updated_at:1 }).await.unwrap();
-    let transport = A2aTaskDriver::new(Arc::new(bcs_message_flow::a2a_delivery::A2aDeliveryCoreServiceImpl::new(runs.clone(), credentials))).with_http_peer(Arc::new(bcs_a2a_http::reference_http::ReferenceHttp(OutboundUrlGuard::new(true,true)))).unwrap();
+    let transport = A2aTaskDriver::new(Arc::new(bcs_message_flow::a2a_delivery::A2aDeliveryCoreServiceImpl::new(runs.clone(), credentials))).with_http_peer(agent.clone()).unwrap();
     let transport = match identity {
         Some(plugin) => transport.with_app_identity(plugin).unwrap(),
         None => transport,
@@ -203,7 +236,7 @@ async fn fixture_with_auth(
     let target = BotDeliveryTarget::A2a { bot_id:"bot".into(), provider_id:"provider".into(), provider_bot_ref:"demo".into(),
         interface:A2aInterface { url:base, tenant:None, protocol_version:"1.0".into(), binding:A2aBinding::HttpJson, update_mode:A2aUpdateMode::Stream },
         credential_kind:"downlink_bcs_to_provider".into(), bearer:RedactedToken::new("test-a2a-bearer"), card_revision:1, extensions:vec![] };
-    Fixture { transport,target,runs,contexts,ingest,agent,server,db }
+    Fixture { transport,target,runs,contexts,ingest,agent,db }
 }
 async fn command(f: &Fixture, run: &str) -> BotDeliveryCommand {
     f.contexts.put_context(BotRunContext { run_id:run.into(),bot_id:"bot".into(),group_id:"group".into(),bcs_session_id:Some("session".into()),deadline_ms:now()+60_000,terminal:false }).await;

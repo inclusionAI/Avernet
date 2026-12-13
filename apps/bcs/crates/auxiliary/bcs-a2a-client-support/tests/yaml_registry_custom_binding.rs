@@ -58,7 +58,7 @@ agents:
 #[tokio::test]
 async fn a_custom_binding_card_resolves_to_its_custom_route() {
     bcs_a2a_binding_api::install(Registry::new(vec![Arc::new(ExampleRpc)]).unwrap()).unwrap();
-    let registry = YamlAgentResolver::from_yaml(YAML, &OutboundUrlGuard::new(false, true), None, |_| None).unwrap();
+    let registry = YamlAgentResolver::from_yaml(YAML, &OutboundUrlGuard::new(false, true), |_| None).unwrap();
     let agent = registry
         .resolve(&AgentId("order-agent-001".into()))
         .await

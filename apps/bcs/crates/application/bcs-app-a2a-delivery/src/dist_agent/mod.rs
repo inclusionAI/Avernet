@@ -10,16 +10,11 @@
 //!
 //! Bindings (the wire protocol an agent declares in its card), chosen by the
 //! resolved interface:
-//! - HTTP+JSON (`Rest`) and JSON-RPC: plain HTTP to the agent URL, through a
-//!   client checked by `OutboundUrlGuard` (see SSRF below).
-//! - gRPC: never dialed directly. Requests go to a local service-mesh sidecar
-//!   (MOSN), a proxy process running next to this one that routes calls to
-//!   other services by service name. The host configures the sidecar's
-//!   literal loopback address and explicit routes from an agent interface URL
-//!   to a mesh service; the agent URL itself is only a lookup key. No route,
-//!   or no `GrpcRoutes` at all, means the agent cannot be called.
-//! - Custom: a binding installed by a plugin in `bcs_a2a_binding_api`'s
-//!   process-wide registry, which picks the binding from the URL.
+//! - HTTP+JSON (`Rest`) and JSON-RPC: delegated to the host-installed
+//!   `HttpDeliveryPeer`, which enforces `OutboundUrlGuard` (see SSRF below).
+//! - Custom (including deployment-owned mesh/gRPC plugins): a binding installed
+//!   by a plugin in `bcs_a2a_binding_api`'s process-wide registry, which picks
+//!   the binding from the URL.
 //!
 //! SSRF (server-side request forgery): agent URLs come from outside (agent
 //! cards, registrations). Without a check, a URL could make this server call
@@ -70,7 +65,7 @@ use crate::binding_client::BindingClient;
 use a2a::A2AError;
 use async_trait::async_trait;
 use bcs_a2a_binding_api::{
-    delivery::{A2aCallContext, GrpcRoutes, HttpCallTarget, HttpDeliveryPeer, ADDRESS_REJECTED, NOT_CONNECTED},
+    delivery::{A2aCallContext, HttpCallTarget, HttpDeliveryPeer, ADDRESS_REJECTED, NOT_CONNECTED},
     dist::DistAgentResolver,
 };
 use bcs_dist_model::*;
@@ -97,11 +92,6 @@ pub struct A2aDistAgentClient {
     resolver: Arc<dyn DistAgentResolver>,
     forward_message_tags: bool,
     http: Arc<dyn HttpDeliveryPeer>,
-    /// The mesh sidecar and its routes; `None` makes every gRPC target fail
-    /// with `grpc_not_configured`: a send answers `NotSent`, a query
-    /// `Unavailable`, a subscribe an `AgentReadError`, a cancel
-    /// `OutcomeUnknown`.
-    grpc: Option<Arc<dyn GrpcRoutes>>,
 }
 
 /// The agent's responses as the bindings return them.
@@ -188,13 +178,11 @@ fn request_refused(code: i32) -> bool {
 }
 
 impl A2aDistAgentClient {
-    /// `grpc`: pass `None` when the deployment has no mesh sidecar.
     pub fn new(
         resolver: Arc<dyn DistAgentResolver>,
         http: Arc<dyn HttpDeliveryPeer>,
-        grpc: Option<Arc<dyn GrpcRoutes>>,
     ) -> Self {
-        Self { resolver, forward_message_tags: false, http, grpc }
+        Self { resolver, forward_message_tags: false, http }
     }
 
     pub fn with_message_tag_forwarding(mut self) -> Self {
@@ -228,7 +216,7 @@ impl A2aDistAgentClient {
         );
         let extensions = agent.extensions.join(",");
         let interface = &agent.interface;
-        let route = route_of(interface, self.grpc.as_deref());
+        let route = route_of(interface);
         let client = match interface.binding {
             A2aBinding::Custom => bcs_a2a_binding_api::registry()
                 .client(
@@ -240,12 +228,7 @@ impl A2aDistAgentClient {
                 )
                 .map(BindingClient::Binding)
                 .map_err(|_| "custom_client_unavailable".to_owned())?,
-            A2aBinding::Grpc => {
-                let mesh = self.grpc.as_ref().ok_or("grpc_not_configured")?;
-                mesh.client(interface, agent.bearer.as_deref(), &extensions, FIRST_EVENT_TIMEOUT)
-                    .map(BindingClient::Binding)
-                    .map_err(|_| "grpc_route_unavailable".to_owned())?
-            }
+            A2aBinding::Grpc => return Err("grpc_not_configured".to_owned()),
             A2aBinding::HttpJson | A2aBinding::JsonRpc => {
                 let mut call = HttpCallTarget {
                     chat_gateway: false,
@@ -327,7 +310,7 @@ impl A2aDistAgentClient {
 /// The loggable route of an interface: its binding and a safe destination.
 /// Never the URL itself: a custom URL encodes the binding's routing key, and
 /// an HTTP URL's path or query may carry tenant data.
-fn route_of(interface: &A2aInterface, grpc: Option<&dyn GrpcRoutes>) -> Route {
+fn route_of(interface: &A2aInterface) -> Route {
     match interface.binding {
         A2aBinding::HttpJson | A2aBinding::JsonRpc => {
             let (host, _) = bcs_a2a_client_support::digest::split_host_and_path(&interface.url);
@@ -336,7 +319,7 @@ fn route_of(interface: &A2aInterface, grpc: Option<&dyn GrpcRoutes>) -> Route {
         }
         A2aBinding::Grpc => Route {
             binding: "GRPC".into(),
-            destination: grpc.and_then(|mesh| mesh.service_name(&interface.url)).map(str::to_owned),
+            destination: None,
         },
         // The binding that owns the URL names itself and, if it wants, a
         // destination; its routing stays inside that adapter.

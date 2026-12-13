@@ -17,7 +17,7 @@ members = [
     "crates/adapters/http/bcs-provider-http",
     "crates/auxiliary/bcs-a2a-client-support",
     "crates/application/bcs-app-a2a-delivery",
-    "crates/external-clients/bcs-a2a-http",
+    "crates/external-clients/bcs-a2a-card",
     "crates/adapters/ws/bcs-ws",
     # service-api
     "crates/service-api/bcs-config-api",
@@ -361,7 +361,7 @@ bcs-dist-gateway-http = { path = "crates/adapters/http/bcs-dist-gateway-http" }
 bcs-dist-a2a-output = { path = "crates/adapters/output/bcs-dist-a2a-output" }
 bcs-a2a-client-support = { path = "crates/auxiliary/bcs-a2a-client-support" }
 bcs-app-a2a-delivery = { path = "crates/application/bcs-app-a2a-delivery" }
-bcs-a2a-http = { path = "crates/external-clients/bcs-a2a-http" }
+bcs-a2a-card = { path = "crates/external-clients/bcs-a2a-card" }
 bcs-provider-http = { path = "crates/adapters/http/bcs-provider-http" }
 bcs-ws           = { path = "crates/adapters/ws/bcs-ws" }
 # New in C6

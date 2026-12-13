@@ -54,7 +54,6 @@ pub struct BotCore {
     pub(super) bot_providers: Option<Arc<dyn BotProviderRepoPort>>,
     pub(super) a2a_cards: Option<Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aBotRepoPort>>,
     a2a_url_guard:bcs_route_security::OutboundUrlGuard,
-    a2a_grpc_urls:Vec<String>,
 }
 
 impl BotCore {
@@ -89,7 +88,6 @@ impl BotCore {
             bot_providers: None,
             a2a_cards: None,
             a2a_url_guard:bcs_route_security::OutboundUrlGuard::strict(),
-            a2a_grpc_urls:vec![],
         }
     }
 
@@ -108,15 +106,14 @@ impl BotCore {
             bot_providers: None,
             a2a_cards: None,
             a2a_url_guard:bcs_route_security::OutboundUrlGuard::strict(),
-            a2a_grpc_urls:vec![],
         }
     }
 
     /// Compatibility builder; admitted anonymous Cards no longer need a runtime opt-in.
     pub fn with_a2a_anonymous(self,_allow:bool)->Self {self}
 
-    pub fn with_a2a_route_policy(mut self, guard:bcs_route_security::OutboundUrlGuard, grpc_urls:Vec<String>)->Self {
-        self.a2a_url_guard=guard;self.a2a_grpc_urls=grpc_urls;self
+    pub fn with_a2a_route_policy(mut self, guard:bcs_route_security::OutboundUrlGuard)->Self {
+        self.a2a_url_guard=guard;self
     }
 
     pub fn with_a2a_cards(mut self, cards: Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aBotRepoPort>) -> Self {

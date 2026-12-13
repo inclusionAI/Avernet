@@ -1,5 +1,5 @@
-use bcs_a2a_http::structured_exec::{Decision,ExecInput,EXTENSION,PROFILE};
-use serde_json::{json,Value};
+use bcs_a2a_binding_api::structured_exec::{Decision, ExecInput, EXTENSION, PROFILE};
+use serde_json::{Value, json};
 
 fn fixture()->Value {serde_json::from_str(include_str!("../../../application/bcs-app-a2a-delivery/tests/fixtures/java-structured-exec-input.json")).unwrap()}
 fn decode(raw:Value)->Result<ExecInput,&'static str> {

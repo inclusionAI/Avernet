@@ -3,7 +3,6 @@
 
 use bcs_a2a_binding_api::dist::DistAgentResolver;
 use bcs_a2a_client_support::YamlAgentResolver;
-use bcs_a2a_http::grpc_mesh::GrpcMeshConfig;
 use bcs_dist_model::*;
 use bcs_route_security::OutboundUrlGuard;
 use bcs_service_api::types::a2a_bot::{A2aBinding, A2aUpdateMode};
@@ -62,7 +61,7 @@ fn file(entries: &[String]) -> String {
 #[tokio::test]
 async fn a_registered_agent_resolves_to_its_selected_interface() {
     let yaml = file(&[entry("order-agent-001", "JSONRPC", "https://agents.example.com/order/a2a", "")]);
-    let registry = YamlAgentResolver::from_yaml(&yaml, &guard(), None, no_env).unwrap();
+    let registry = YamlAgentResolver::from_yaml(&yaml, &guard(), no_env).unwrap();
     assert_eq!(registry.len(), 1);
     let agent = registry.resolve(&binding("order-agent-001")).await.unwrap();
     assert_eq!(agent.interface.binding, A2aBinding::JsonRpc);
@@ -75,7 +74,7 @@ async fn a_registered_agent_resolves_to_its_selected_interface() {
 #[tokio::test]
 async fn an_unknown_agent_is_not_registered() {
     let yaml = file(&[entry("order-agent-001", "HTTP+JSON", "https://agents.example.com/order", "")]);
-    let registry = YamlAgentResolver::from_yaml(&yaml, &guard(), None, no_env).unwrap();
+    let registry = YamlAgentResolver::from_yaml(&yaml, &guard(), no_env).unwrap();
     assert_eq!(registry.resolve(&binding("other")).await.unwrap_err(), "agent_not_registered");
 }
 
@@ -88,12 +87,12 @@ async fn the_token_comes_from_the_named_environment_variable() {
         "    bearer_env: ORDER_AGENT_TOKEN",
     )]);
     let env = |name: &str| (name == "ORDER_AGENT_TOKEN").then(|| " secret-token ".to_owned());
-    let registry = YamlAgentResolver::from_yaml(&yaml, &guard(), None, env).unwrap();
+    let registry = YamlAgentResolver::from_yaml(&yaml, &guard(), env).unwrap();
     let agent = registry.resolve(&binding("order-agent-001")).await.unwrap();
     assert_eq!(agent.bearer.as_deref(), Some("secret-token"));
     assert!(!format!("{registry:?}").contains("secret"), "the token is never printed");
 
-    let error = YamlAgentResolver::from_yaml(&yaml, &guard(), None, no_env).unwrap_err();
+    let error = YamlAgentResolver::from_yaml(&yaml, &guard(), no_env).unwrap_err();
     assert!(error.contains("agents[0] (order-agent-001)") && error.contains("bearer_env"), "{error}");
 }
 
@@ -110,22 +109,9 @@ fn invalid_files_fail_the_load() {
         (file(&[entry("' padded'", "JSONRPC", "https://agents.example.com/a", "")]), "agents[0]: provider_bot_ref"),
     ];
     for (yaml, expected) in cases {
-        let error = YamlAgentResolver::from_yaml(&yaml, &guard(), None, no_env).unwrap_err();
+        let error = YamlAgentResolver::from_yaml(&yaml, &guard(), no_env).unwrap_err();
         assert!(error.contains(expected), "expected {expected:?} in {error:?}");
     }
-}
-
-#[test]
-fn a_grpc_interface_needs_a_mesh_route() {
-    let url = "http://order-grpc.example.com:9000";
-    let yaml = file(&[entry("a", "GRPC", url, "")]);
-    let mesh: GrpcMeshConfig = serde_json::from_value(serde_json::json!({
-        "endpoint": "http://127.0.0.1:12220/",
-        "routes": [{"interface_url": url, "target_app": "order", "service_name": "order.A2A"}],
-    }))
-    .unwrap();
-    let registry = YamlAgentResolver::from_yaml(&yaml, &guard(), Some(&mesh), no_env).unwrap();
-    assert_eq!(registry.len(), 1);
 }
 
 #[tokio::test]
@@ -134,10 +120,10 @@ async fn the_registry_is_read_from_a_file() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("agents.yaml");
     std::fs::write(&path, file(&[entry("a", "HTTP+JSON", "https://agents.example.com/a", "")])).unwrap();
-    let registry = YamlAgentResolver::load(&path, &guard(), None).unwrap();
+    let registry = YamlAgentResolver::load(&path, &guard()).unwrap();
     assert!(registry.resolve(&binding("a")).await.is_ok());
     assert_eq!(
-        YamlAgentResolver::load(&dir.join("missing.yaml"), &guard(), None).unwrap_err(),
+        YamlAgentResolver::load(&dir.join("missing.yaml"), &guard()).unwrap_err(),
         "agent_registry_unreadable"
     );
     std::fs::remove_dir_all(&dir).unwrap();
@@ -152,7 +138,7 @@ fn errors_never_quote_values_from_the_file() {
         file(&[entry(&format!("' {secret}'"), "JSONRPC", "https://agents.example.com/a", "")]),
     ];
     for yaml in cases {
-        let error = YamlAgentResolver::from_yaml(&yaml, &guard(), None, no_env).unwrap_err();
+        let error = YamlAgentResolver::from_yaml(&yaml, &guard(), no_env).unwrap_err();
         assert!(!error.contains(secret), "{error}");
     }
 }
@@ -160,7 +146,7 @@ fn errors_never_quote_values_from_the_file() {
 #[tokio::test]
 async fn a_non_streaming_agent_gets_no_streaming_only_extension() {
     let yaml = file(&[entry("a", "JSONRPC", "https://agents.example.com/a", "").replace("streaming: true", "streaming: false")]);
-    let registry = YamlAgentResolver::from_yaml(&yaml, &guard(), None, no_env).unwrap();
+    let registry = YamlAgentResolver::from_yaml(&yaml, &guard(), no_env).unwrap();
     let agent = registry.resolve(&binding("a")).await.unwrap();
     assert_eq!(agent.interface.update_mode, A2aUpdateMode::Poll);
     assert!(agent.extensions.is_empty(), "the tools extension is streaming-only");

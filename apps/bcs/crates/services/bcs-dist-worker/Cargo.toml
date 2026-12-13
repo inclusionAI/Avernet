@@ -25,8 +25,7 @@ bcs-direct-a2a-runner.workspace = true
 bcs-dist-connector.workspace = true
 bcs-a2a-binding-api.workspace = true
 bcs-app-a2a-delivery.workspace = true
-bcs-a2a-http = { workspace = true, features = ["e2e-http"] }
-bcs-route-security.workspace = true
+a2a = { package = "a2a-lf", version = "=0.4.2" }
 bcs-dist-connector-store.workspace = true
 bcs-app-dist-gateway.workspace = true
 bcs-dist-gateway.workspace = true

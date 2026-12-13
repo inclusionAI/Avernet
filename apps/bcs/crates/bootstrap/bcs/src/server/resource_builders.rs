@@ -637,7 +637,7 @@ pub(super) fn build_openapi_v1_state(
         .with_catalog_label_policy(config.catalog_label_policy.clone())
         .with_registry(registry.clone())
         .with_provider_registration(provider_registration)
-        .with_a2a_cards(Arc::new(bcs_a2a_http::card_fetch::HttpA2aCardFetcher::new(
+        .with_a2a_cards(Arc::new(bcs_a2a_card::card_fetch::HttpA2aCardFetcher::new(
             outbound_url_guard_from_config(config), vec![bcs_a2a_binding_api::tools::EXTENSION.into(),
                 bcs_a2a_binding_api::tools::EXTENSION_V2.into(),
                 bcs_a2a_binding_api::delivery::DEDUP_EXTENSION.into()],

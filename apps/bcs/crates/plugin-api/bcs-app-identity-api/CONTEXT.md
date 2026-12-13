@@ -18,5 +18,5 @@ including SSE setup and subsequent subscriptions. Card discovery, Provider
 webhooks, and other A2A bindings use their own transports. Application identity
 verification on inbound requests can be added as a separate capability.
 
-[HTTP consumer contract tests](../../external-clients/bcs-a2a-http/src/http_client/tests.rs)
-exercise the two bindings over loopback with a recording plugin.
+[Shared header helpers](../../auxiliary/bcs-a2a-client-support/CONTEXT.md)
+and host SDK adapters exercise the two bindings with recording plugins.
