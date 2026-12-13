@@ -1,4 +1,4 @@
-use bcs_a2a_http::card_fetch::HttpA2aCardFetcher;
+use bcs_a2a_card::card_fetch::HttpA2aCardFetcher;
 use bcs_route_security::OutboundUrlGuard;
 use bcs_service_api::port::a2a_card::A2aCardPort;
 use serde_json::json;
@@ -91,7 +91,7 @@ async fn inline_card_uses_the_same_validation_without_fetching_or_executing() {
 
 #[tokio::test]
 async fn non_loopback_http_interfaces_follow_outbound_network_policy() {
-    use bcs_a2a_http::card_fetch::guarded_client;
+    use bcs_a2a_card::card_fetch::guarded_client;
     use bcs_service_api::types::a2a_bot::{http_interface_address_allowed, select_a2a_interface};
     for binding in ["HTTP+JSON", "JSONRPC"] {
         for scheme in ["http", "https"] {

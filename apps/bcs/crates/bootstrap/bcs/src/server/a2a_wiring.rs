@@ -2,7 +2,7 @@
 use std::sync::Arc;
 use bcs_app_a2a_delivery::delivery::{A2aTaskDriver, InputRuntime};
 use bcs_message_flow::a2a_delivery::A2aDeliveryCoreServiceImpl;
-use bcs_a2a_http::card_fetch::HttpA2aCardFetcher;
+use bcs_a2a_card::card_fetch::HttpA2aCardFetcher;
 use bcs_app_a2a_bot::A2aBotManagement;
 use bcs_bot::core::a2a_bot::A2aBotCore;
 use bcs_bot_store::a2a::DbA2aBotStore;
@@ -16,7 +16,7 @@ pub(super) fn build_card_management(
     providers: Arc<dyn ProviderCoreService>, registry: Arc<dyn bcs_service_api::BotRegistryCoreService>,
     registry_repo: Arc<bcs_bot_store::PersistentBotRepo>,
     policy: Arc<bcs_service_api::types::catalog_labels::CatalogLabelPolicy>,
-    guard: OutboundUrlGuard, grpc: Option<&bcs_a2a_http::grpc_mesh::GrpcMeshConfig>,
+    guard: OutboundUrlGuard,
     catalog_changes: Option<Arc<dyn bcs_service_api::port::CatalogChangePort>>,
     bcs_interfaces: &crate::config::A2aCardBcsInterfacesConfig,
 ) -> crate::Result<(
@@ -31,11 +31,10 @@ pub(super) fn build_card_management(
         .with_catalog_changes(catalog_changes.clone()).with_bcs_interfaces(bcs_interfaces.clone()));
     let core = Arc::new(A2aBotCore::new(cards.clone(), bots).with_catalog_changes(catalog_changes)
         .with_bcs_interfaces(bcs_interfaces.clone()));
-    let mut fetcher = HttpA2aCardFetcher::new(guard, vec![bcs_a2a_binding_api::tools::EXTENSION.into(),
+    let fetcher = HttpA2aCardFetcher::new(guard, vec![bcs_a2a_binding_api::tools::EXTENSION.into(),
         bcs_a2a_binding_api::tools::EXTENSION_V2.into(),
-        bcs_a2a_binding_api::delivery::DEDUP_EXTENSION.into(),bcs_a2a_binding_api::structured_exec::EXTENSION.into()]);
-    fetcher=fetcher.with_bcs_interfaces(bcs_interfaces.clone());
-    if let Some(grpc)=grpc {fetcher=fetcher.with_grpc_mesh(grpc.clone())?;}
+        bcs_a2a_binding_api::delivery::DEDUP_EXTENSION.into(),bcs_a2a_binding_api::structured_exec::EXTENSION.into()])
+        .with_bcs_interfaces(bcs_interfaces.clone());
     Ok((
         Arc::new(A2aBotManagement::new(providers, core.clone(), Arc::new(fetcher)).with_catalog_label_policy(policy).with_registration(registration, registry)),
         core,
@@ -58,10 +57,6 @@ pub(super) fn build_delivery(
         }
     }
     let mut transport = A2aTaskDriver::new(Arc::new(core));
-    if let Some(grpc) = &config.a2a_grpc {
-        grpc.validate().map_err(crate::BcsError::InvalidConfig)?;
-        transport = transport.with_grpc_mesh(Arc::new(grpc.clone()))?;
-    }
     let Some(http) = http else { return Ok(Arc::new(transport)); };
     if let Some(identity) = &config.a2a_http_identity {
         let plugin = bcs_app_identity_api::build_outbound_app_identity(identity)
@@ -118,6 +113,6 @@ pub(super) fn build_bot_core(
         .with_bot_provider_repo(providers.bot_providers.clone())
         .with_catalog_changes(catalog_changes)
         .with_a2a_anonymous(config.a2a_allow_anonymous)
-        .with_a2a_route_policy(guard,config.a2a_grpc.as_ref().map(|mesh|mesh.routes.iter().map(|route|route.interface_url.clone()).collect()).unwrap_or_default())
+        .with_a2a_route_policy(guard)
         .with_a2a_cards(Arc::new(DbA2aBotStore::new(db,crate::env::resolve_env(),flavor))))
 }

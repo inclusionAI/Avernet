@@ -22,12 +22,6 @@ path = "tests/oauth_e2e/runner.rs"
 required-features = ["test-utils"]
 
 [[bin]]
-name = "bcs-a2a-grpc-peer"
-path = "tests/a2a_grpc/runner.rs"
-required-features = ["test-utils"]
-test = false
-
-[[bin]]
 name = "bcs-worker-e2e"
 path = "tests/worker_runtime/runner.rs"
 required-features = ["worker-runtime-e2e"]
@@ -43,9 +37,9 @@ dist-direct-a2a = [
 ]
 worker-runtime-e2e = ["dist-direct-a2a", "a2a-http-e2e", "dep:bcs-a2a-client-support", "dep:bcs-dist-connector-store", "dep:bcs-dist-model", "dep:bcs-dist-store", "dep:bcs-dist-projection", "dep:bcs-dist-worker", "dep:bcs-app-dist-runtime", "dep:bcs-store-api", "dep:bcs-dist-test-runner", "dep:bcs-app-dist-gateway", "dep:bcs-dist-gateway", "dep:bcs-dist-gateway-http", "dep:bcs-dist-a2a-output"]
 metrics = ["prometheus-metrics"]
-a2a-http-e2e = ["bcs-a2a-http/e2e-http"]
+a2a-http-e2e = ["dep:a2a-e2e-sdk", "dep:bcs-a2a-client-support", "dep:reqwest-e2e"]
 prometheus-metrics = ["dep:metrics", "dep:metrics-exporter-prometheus"]
-test-utils = ["bcs-a2a-http/e2e-http", "dep:a2a-e2e-sdk", "dep:reqwest-e2e", "dep:a2a-pb-e2e", "dep:tonic-e2e"]
+test-utils = ["a2a-http-e2e"]
 
 [dependencies]
 bcs-app-directed-edge = { workspace = true }
@@ -69,8 +63,6 @@ bcs-a2a-client-support = { workspace = true, optional = true }
 bcs-app-a2a-delivery.workspace = true
 a2a-e2e-sdk = { package = "a2a-lf", version = "=0.4.2", optional = true }
 reqwest-e2e = { package = "reqwest", version = "0.13", default-features = false, features = ["rustls", "json", "stream"], optional = true }
-a2a-pb-e2e = { package = "a2a-pb", version = "=0.3.2", optional = true }
-tonic-e2e = { package = "tonic", version = "0.14", features = ["transport"], optional = true }
 bcs-network-tracing.workspace = true
 bcs-tracing-api.workspace = true
 bcs-caller-identity-api = { workspace = true }
@@ -204,7 +196,7 @@ bcs-app-collaboration-definition = { workspace = true }
 bcs-invite-code-store = { workspace = true }
 bcs-app-invite-code = { workspace = true }
 bcs-provider-http = { workspace = true }
-bcs-a2a-http = { workspace = true }
+bcs-a2a-card = { workspace = true }
 bcs-app-a2a-bot = { workspace = true }
 bcs-bot-store = { workspace = true }
 bcs-group-store = { workspace = true }

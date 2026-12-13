@@ -1,5 +1,5 @@
-use bcs_a2a_http::card::{select_card, CardError};
-use serde_json::{json, Value};
+use bcs_a2a_client_support::card::{CardError, select_card};
+use serde_json::{Value, json};
 
 fn card() -> Value {
     json!({"name":"demo", "description":"test", "version":"1",
@@ -55,7 +55,7 @@ fn protocol_binding_is_not_inferred_and_non_streaming_is_accepted() {
 
 #[test]
 fn structured_input_requires_compatible_declared_draft_and_business_profile() {
-    use bcs_a2a_http::structured_exec::{EXTENSION,PROFILE};
+    use bcs_a2a_binding_api::structured_exec::{EXTENSION, PROFILE};
     let mut raw=card();
     raw["capabilities"]["extensions"]=json!([{"uri":EXTENSION,"required":true,
         "params":{"jsonschema_draft":"2020-12","bcs_exec_profile":PROFILE}}]);
@@ -71,7 +71,7 @@ fn structured_input_requires_compatible_declared_draft_and_business_profile() {
 
 #[test]
 fn sdk_validated_declarations_keep_optional_required_and_profile_parameters() {
-    use bcs_a2a_http::structured_exec::{EXTENSION,PROFILE};
+    use bcs_a2a_binding_api::structured_exec::{EXTENSION, PROFILE};
     use bcs_service_api::types::a2a_bot::A2aExtensionDeclaration;
     for required in [None,Some(Value::Null),Some(json!(false)),Some(json!(true))] {
         let mut raw=card();
@@ -88,7 +88,7 @@ fn sdk_validated_declarations_keep_optional_required_and_profile_parameters() {
 
 #[test]
 fn polling_rejects_required_stream_only_extensions_but_preserves_optional_declarations() {
-    for uri in [bcs_a2a_http::tools::EXTENSION,bcs_a2a_http::tools::EXTENSION_V2,bcs_a2a_http::structured_exec::EXTENSION] {
+    for uri in [bcs_a2a_binding_api::tools::EXTENSION,bcs_a2a_binding_api::tools::EXTENSION_V2,bcs_a2a_binding_api::structured_exec::EXTENSION] {
         let mut raw=card();
         raw["capabilities"]["streaming"]=json!(false);
         raw["capabilities"]["extensions"]=json!([{"uri":uri,"required":true}]);

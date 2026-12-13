@@ -1,9 +1,9 @@
 //! A2A binding contracts. The application supplies frozen routing and call credentials.
-use crate::{Client, Events};
+use crate::Events;
 use async_trait::async_trait;
 use bcs_app_identity_api::OutboundAppIdentity;
 use bcs_service_api::{RedactedToken, ServiceResult, types::a2a_bot::A2aInterface};
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 pub const DEDUP_EXTENSION: &str =
     "https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/message-dedup/v1.md";
@@ -28,20 +28,6 @@ pub struct HttpCallTarget {
     pub bearer: Option<RedactedToken>,
     pub extensions: String,
     pub identity: Option<Arc<dyn OutboundAppIdentity>>,
-}
-
-/// Configured standard gRPC routes; mesh selection and channel creation stay in the adapter.
-pub trait GrpcRoutes: Send + Sync {
-    fn supports(&self, url: &str) -> bool;
-    fn service_name(&self, _url: &str) -> Option<&str> { None }
-    fn fingerprint(&self, url: &str) -> ServiceResult<String>;
-    fn client(
-        &self,
-        interface: &A2aInterface,
-        bearer: Option<&str>,
-        extensions: &str,
-        timeout: Duration,
-    ) -> ServiceResult<Arc<dyn Client>>;
 }
 
 /// Evidence that this operation failed before it could reach the peer.

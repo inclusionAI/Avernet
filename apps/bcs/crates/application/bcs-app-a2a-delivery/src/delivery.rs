@@ -14,7 +14,7 @@ use bcs_service_api::types::a2a_delivery::{A2aContextScope, A2aRunRecord, A2aRun
 use bcs_service_api::types::a2a_bot::A2aBinding;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use bcs_a2a_binding_api::{delivery::{A2aCallContext, GrpcRoutes, HttpCallTarget, HttpDeliveryPeer, NOT_CONNECTED, identity_failure}, structured_exec, tools};
+use bcs_a2a_binding_api::{delivery::{A2aCallContext, HttpCallTarget, HttpDeliveryPeer, NOT_CONNECTED, identity_failure}, structured_exec, tools};
 use crate::{binding_client::BindingClient, projection::{Output, Projection}};
 
 #[path = "delivery_driver.rs"]
@@ -46,7 +46,6 @@ struct Inner {
     active: Mutex<HashMap<String, Active>>,
     input: RwLock<Option<InputRuntime>>,
     slots: Arc<tokio::sync::Semaphore>,
-    grpc: Option<Arc<dyn GrpcRoutes>>,
     identity: Option<Arc<dyn bcs_app_identity_api::OutboundAppIdentity>>,
 }
 
@@ -76,17 +75,12 @@ fn now_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_defa
 impl A2aTaskDriver {
     pub fn new(core: Arc<dyn A2aDeliveryCoreService>) -> Self {
         Self { inner: Arc::new(Inner { http: None, core, runtime: RwLock::new(None),
-            active: Mutex::new(HashMap::new()), input:RwLock::new(None), slots: Arc::new(tokio::sync::Semaphore::new(256)), grpc:None, identity: None }) }
+            active: Mutex::new(HashMap::new()), input:RwLock::new(None), slots: Arc::new(tokio::sync::Semaphore::new(256)), identity: None }) }
     }
 
     /// Install the embedding host's standard HTTP operations before sharing the driver.
     pub fn with_http_peer(mut self, peer: Arc<dyn HttpDeliveryPeer>) -> ServiceResult<Self> {
         Arc::get_mut(&mut self.inner).ok_or_else(||invalid("configure HTTP peer before sharing driver"))?.http = Some(peer);
-        Ok(self)
-    }
-
-    pub fn with_grpc_mesh(mut self, config: Arc<dyn GrpcRoutes>) -> ServiceResult<Self> {
-        Arc::get_mut(&mut self.inner).ok_or_else(||invalid("configure gRPC before sharing transport"))?.grpc=Some(config);
         Ok(self)
     }
 
@@ -113,8 +107,7 @@ impl A2aTaskDriver {
                 .map_err(|_|invalid("custom route unavailable"));
         }
         if interface.binding!=A2aBinding::Grpc {return Ok(None);}
-        let mesh=self.inner.grpc.as_ref().ok_or_else(||invalid("gRPC mesh is not configured"))?;
-        Ok(Some(mesh.fingerprint(&interface.url)?))
+        Err(invalid("gRPC mesh is not configured"))
     }
 
     async fn client(&self, record: &A2aRunRecord) -> ServiceResult<BindingClient> {
@@ -131,12 +124,7 @@ impl A2aTaskDriver {
                 .map(BindingClient::Binding).map_err(|_|invalid("custom client unavailable"));
         }
         if record.interface.binding == A2aBinding::Grpc {
-            if record.scope.route_fingerprint!=self.route_fingerprint(&record.interface)? {
-                return Err(invalid("frozen gRPC route changed; remote Task must not be retargeted"));
-            }
-            let mesh=self.inner.grpc.as_ref().ok_or_else(||invalid("gRPC mesh is not configured"))?;
-            return mesh.client(&record.interface, bearer.as_ref().map(RedactedToken::expose_secret), &negotiated,
-                Duration::from_millis(record.deadline_ms.saturating_sub(now_ms()).max(5_000))).map(BindingClient::Binding);
+            return Err(invalid("gRPC mesh is not configured"));
         }
         let peer = self.inner.http.as_ref().ok_or_else(http_unconfigured)?;
         let chat_gateway = record.credential_kind == CHAT_GATEWAY;
@@ -209,8 +197,7 @@ impl BotDeliveryPort for A2aTaskDriver {
         let binding_ready=match target {
             BotDeliveryTarget::A2a {interface,..} if interface.binding==A2aBinding::Custom =>
                 bcs_a2a_binding_api::registry().fingerprint(&interface.url).is_ok(),
-            BotDeliveryTarget::A2a {interface,..} if interface.binding==A2aBinding::Grpc =>
-                self.inner.grpc.as_ref().is_some_and(|mesh|mesh.supports(&interface.url)),
+            BotDeliveryTarget::A2a {interface,..} if interface.binding==A2aBinding::Grpc => false,
             BotDeliveryTarget::A2a {..}=>self.inner.http.is_some(),
             _=>false,
         };

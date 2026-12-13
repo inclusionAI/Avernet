@@ -52,7 +52,7 @@ This catalog routes existing repository knowledge into the app framework without
 - [crates/bootstrap/bcs/tests/provider_downlink/README.md](../../crates/bootstrap/bcs/tests/provider_downlink/README.md)
 - [crates/contracts/bcs-domain/CONTEXT.md](../../crates/contracts/bcs-domain/CONTEXT.md)
 - [crates/contracts/bcs-protocol/CONTEXT.md](../../crates/contracts/bcs-protocol/CONTEXT.md)
-- [crates/external-clients/bcs-a2a-http/CONTEXT.md](../../crates/external-clients/bcs-a2a-http/CONTEXT.md)
+- [crates/external-clients/bcs-a2a-card/CONTEXT.md](../../crates/external-clients/bcs-a2a-card/CONTEXT.md)
 - [crates/external-clients/bcs-fuse-client/CONTEXT.md](../../crates/external-clients/bcs-fuse-client/CONTEXT.md)
 - [crates/external-clients/bcs-webhook-client/CONTEXT.md](../../crates/external-clients/bcs-webhook-client/CONTEXT.md)
 - [crates/plugin-api/README.md](../../crates/plugin-api/README.md)

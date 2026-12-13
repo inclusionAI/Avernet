@@ -59,7 +59,7 @@ independent plugin configurations in one process.
 
 ## Standard delivery bindings
 
-[HttpDeliveryPeer](src/delivery.rs) accepts an immutable provider-scoped target for each of the five A2A operations. Hosts validate static credentials before reservation, then obtain application identity for the actual destination on each request. `GrpcRoutes` supplies the configured mesh implementation. [Structured Input](src/structured_exec.rs) and [tool extensions](src/tools.rs) define the shared protocol models used by the application and Card adapters.
+[HttpDeliveryPeer](src/delivery.rs) accepts an immutable provider-scoped target for each of the five A2A operations. Hosts validate static credentials before reservation, then obtain application identity for the actual destination on each request. [Structured Input](src/structured_exec.rs) and [tool extensions](src/tools.rs) define the shared protocol models used by the application and Card adapters.
 
 ## Verification
 

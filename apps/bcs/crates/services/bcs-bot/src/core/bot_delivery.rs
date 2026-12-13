@@ -418,7 +418,7 @@ impl BotCore {
             A2aBinding::Custom=>bcs_a2a_binding_api::registry().fingerprint(url).is_ok(),
             A2aBinding::HttpJson|A2aBinding::JsonRpc=>bcs_service_api::types::a2a_bot::http_interface_address_allowed(url)
                 && self.a2a_url_guard.validate_configured_http_url(url).is_ok(),
-            A2aBinding::Grpc=>self.a2a_grpc_urls.iter().any(|allowed|allowed==url),
+            A2aBinding::Grpc=>false,
         }).map_err(|_|ServiceError::InvalidOperation {message:"A2A Card has no interface allowed by current deployment policy".into(),request_id:None})
     }
     async fn a2a_availability(&self, ids: &[String]) -> ServiceResult<HashMap<String, bcs_service_api::types::a2a_bot::A2aBotAvailability>> {

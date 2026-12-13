@@ -260,12 +260,11 @@ from continuing to run. See `apps/bcs/specs/2026-10-27-retire-service-session-po
 
 ## A2A input composition
 
-The optional `a2a_grpc` configuration is validated before startup and injected
-into both Card selection and the shared delivery adapter. Bootstrap owns this
-concrete binding choice. Its explicit routes map selected Card interfaces to
-deployment-owned MOSN metadata; the adapter dials only the local sidecar. An
-absent configuration preserves HTTP-only selection. Core owns no tonic types,
-channels, registry calls or transport-specific routing headers.
+Outbound A2A HTTP/JSON-RPC and custom binding clients are provided by the
+host via `bcs-a2a-binding-api` plugins (`HttpDeliveryPeer` and custom binding
+factories); public BCS ships only the SSRF-guarded AgentCard fetcher
+(`bcs-a2a-card`) and owns no tonic types, channels, registry calls or
+transport-specific routing headers.
 
 The infrastructure composition root passes full Card declarations to the outbound
 adapter and wires its InteractionProviderPort into the existing Provider mux.

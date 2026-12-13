@@ -1,10 +1,9 @@
 //! Synthetic deployment plugin linked only into the test-utils server.
 //! The peer is a real local HTTP server; all BCS work enters through HTTP/WS.
 use std::{sync::Arc, time::Duration};
-use a2a_e2e_sdk as a2a;
-use bcs_a2a_binding_api::{Binding, Client, Events, Registry};
-use bcs_a2a_http::client::{RestClient, bind_rest_client};
+use bcs_a2a_binding_api::{Binding, Client, Registry};
 use serde_json::Value;
+use crate::app_identity::loopback_peer::LoopbackRestClient;
 
 pub fn install(url: String) -> anyhow::Result<()> {
     let parsed = reqwest_e2e::Url::parse(&url)?;
@@ -37,15 +36,6 @@ impl Binding for LocalBinding {
         if !extensions.is_empty() {headers.insert("a2a-extensions",extensions.parse().map_err(|_|"INVALID_EXTENSION")?);}
         let http=reqwest_e2e::Client::builder().no_proxy().redirect(reqwest_e2e::redirect::Policy::none())
             .default_headers(headers).timeout(timeout).build().map_err(|_|"CLIENT_UNAVAILABLE")?;
-        Ok(Arc::new(LocalClient(bind_rest_client(http,self.0.clone(),tenant.map(str::to_owned)))))
+        Ok(LoopbackRestClient::new(http,self.0.clone(),tenant.map(str::to_owned)))
     }
-}
-struct LocalClient(RestClient);
-#[async_trait::async_trait]
-impl Client for LocalClient {
-    async fn send_message(&self,r:&a2a::SendMessageRequest)->Result<a2a::SendMessageResponse,a2a::A2AError>{self.0.send_message(r).await}
-    async fn send_streaming_message(&self,r:&a2a::SendMessageRequest)->Result<Events,a2a::A2AError>{self.0.send_streaming_message(r).await}
-    async fn get_task(&self,r:&a2a::GetTaskRequest)->Result<a2a::Task,a2a::A2AError>{self.0.get_task(r).await}
-    async fn cancel_task(&self,r:&a2a::CancelTaskRequest)->Result<a2a::Task,a2a::A2AError>{self.0.cancel_task(r).await}
-    async fn subscribe_to_task(&self,r:&a2a::SubscribeToTaskRequest)->Result<Events,a2a::A2AError>{self.0.subscribe_to_task(r).await}
 }

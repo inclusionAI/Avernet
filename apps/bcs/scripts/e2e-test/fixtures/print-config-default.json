@@ -126,7 +126,6 @@
     "active": [],
     "previous": []
   },
-  "a2a_grpc": null,
   "collaboration": {
     "templates": {
       "storage_type": "file",
