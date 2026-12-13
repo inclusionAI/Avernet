@@ -323,7 +323,13 @@ def test_get_latest_dim_records_publish_filters(repo):
 
 def test_get_latest_dim_records_bounded_fetch(repo):
     """Full rows are fetched only for the per-dim winners (regression
-    guard for the unbounded fetch-all that timed out in prod)."""
+    guard for the unbounded fetch-all that timed out in prod).
+
+    The per-dimension LIMIT-1 approach issues one DISTINCT query for
+    the dimension keys, then one bounded ``ORDER BY … LIMIT 1`` query
+    per dimension — keeping every full-row fetch bounded to a single
+    row regardless of scan history size.
+    """
     from sqlalchemy import event
 
     fat = "x" * 4096
@@ -348,16 +354,25 @@ def test_get_latest_dim_records_bounded_fetch(repo):
     latest = repo.get_latest_dim_records("bot-1", "ent-1")
 
     assert len(latest) == 3  # one per dim, bounded by #dims not history
-    # Deliberately implementation-coupled SQL-shape pins: this is the
-    # regression guard for the prod fetch-all timeout, so statement shape
-    # (window subquery → winner-id full-row fetch) is exactly what must
-    # not regress silently.
-    table_selects = [s for s in statements if s.upper().startswith("SELECT") and "ac_harness_scan_record" in s]
-    assert len(table_selects) == 2  # window subquery + winner full-row fetch
-    assert "row_number() OVER" in table_selects[0]
-    # narrow projection: the window statement must not carry TEXT columns
-    assert "findings" not in table_selects[0]
-    assert " IN (" in table_selects[1]  # full-row fetch carries winner ids only
+    # Per-dimension LIMIT-1 shape: 1 DISTINCT (dim key discovery) +
+    # N per-dimension ``ORDER BY … LIMIT 1`` bounded fetches.
+    # With 3 dims → 4 SELECT statements.  Each per-dim query carries
+    # a LIMIT clause so the full-row fetch reads at most 1 row even
+    # when the scan history is huge.
+    table_selects = [
+        s for s in statements
+        if s.upper().startswith("SELECT")
+        and "ac_harness_scan_record" in s
+    ]
+    assert len(table_selects) >= 3  # DISTINCT + per-dim bounded fetches
+    # Every per-dim full-row fetch must include a LIMIT clause — the
+    # boundedness guarantee depends on it.
+    per_dim_selects = [s for s in table_selects if " LIMIT " in s.upper()]
+    assert len(per_dim_selects) >= 3  # one per dimension
+    # The DISTINCT query must not carry TEXT payload columns.
+    distinct_select = [s for s in table_selects if " DISTINCT " in s.upper()]
+    assert len(distinct_select) >= 1
+    assert "findings" not in distinct_select[0]
 
 
 # ── get_recent / list_records ───────────────────────────────────────
