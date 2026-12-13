@@ -322,10 +322,12 @@ Resume retries are idempotent. Once B is `in_progress` or a later `task.started`
 
 Todo creation and Dima import pass `description` through the shared
 `normalize_todo_description` guard before persistence. The guard converts a JSON
-payload, HTML body, Markdown text, or fenced code block into human-readable text,
-removing transport decoration while preserving paragraphs and list structure.
-Read projections apply the same guard to legacy rows; they do not rewrite persisted
-legacy content.
+payload, Dima/Lake HTML body, Markdown text, or fenced code block into safe,
+structured Markdown. It removes raw HTML, Lake attributes, and transport wrappers
+while preserving headings, paragraphs, emphasis, links, and lists. The frontend
+renders that Markdown with raw HTML disabled and the shared HTML sanitizer. Read
+projections apply the same guard to legacy rows; they do not rewrite persisted
+legacy content or reconstruct structure that an older import already flattened.
 
 ## Imported source identity
 

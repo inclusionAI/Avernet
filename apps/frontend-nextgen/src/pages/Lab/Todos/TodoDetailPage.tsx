@@ -11,6 +11,7 @@ import { TodoArtifactList } from './components/TodoArtifactList';
 import { TodoDetailHeader } from './components/TodoDetailHeader';
 import { TodoDetailTab } from './components/TodoDetailPrimitives';
 import { TodoDetailSidebar } from './components/TodoDetailSidebar';
+import { TodoDescription } from './components/TodoDescription';
 import { TodoInteractionPanel } from './components/TodoInteractionPanel';
 import {
   TodoProductInteractionComposer,
@@ -160,14 +161,10 @@ export default function TodoDetailPage() {
           <div className="mx-auto flex w-full max-w-[1200px] flex-col items-start gap-6 px-4 py-6 sm:px-6 lg:flex-row lg:px-10">
             <div className="min-w-0 flex-1 space-y-5">
               <section aria-label="待办概要">
-                <p
-                  className={[
-                    'm-0 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground',
-                    !descriptionExpanded && todo.description.length > 240 ? 'line-clamp-6' : '',
-                  ].join(' ')}
-                >
-                  {todo.description || '暂无描述'}
-                </p>
+                <TodoDescription
+                  content={todo.description}
+                  clamped={!descriptionExpanded && todo.description.length > 240}
+                />
                 {todo.description.length > 240 ? (
                   <Button
                     variant="ghost"

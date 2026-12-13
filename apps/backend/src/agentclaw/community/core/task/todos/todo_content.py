@@ -1,4 +1,4 @@
-"""Normalize source Todo text into human-readable persisted or displayed text."""
+"""Normalize source Todo text into safe, structured Markdown."""
 
 from __future__ import annotations
 
@@ -10,62 +10,125 @@ from html.parser import HTMLParser
 from typing import Any
 
 
-class _TextHTMLParser(HTMLParser):
-    """Convert block-oriented HTML to text without dropping meaningful breaks."""
+class _MarkdownHTMLParser(HTMLParser):
+    """Convert Dima/Lake HTML into Markdown without retaining raw tags."""
+
+    _BLOCK_TAGS = {
+        "p",
+        "div",
+        "section",
+        "article",
+        "header",
+        "footer",
+        "table",
+        "tr",
+    }
+    _SUPPRESSED_TAGS = {"script", "style", "template"}
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
+        self._list_stack: list[tuple[str, int]] = []
+        self._link_stack: list[str | None] = []
+        self._suppressed_depth = 0
+        self._pre_depth = 0
 
-    def handle_starttag(self, tag: str, attrs: Any) -> None:
-        if tag in {
-            "br",
-            "p",
-            "div",
-            "section",
-            "article",
-            "header",
-            "footer",
-            "table",
-            "pre",
-        }:
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag = tag.lower()
+        if tag in self._SUPPRESSED_TAGS:
+            self._suppressed_depth += 1
+            return
+        if self._suppressed_depth:
+            return
+        if tag in self._BLOCK_TAGS:
+            self.parts.append("\n\n")
+        elif tag == "br":
             self.parts.append("\n")
         elif tag in {"ul", "ol"}:
             self.parts.append("\n")
+            self._list_stack.append((tag, 0))
         elif tag == "li":
-            self.parts.append("\n- ")
-        elif tag == "tr":
-            self.parts.append("\n")
-        elif tag in {"td", "th"}:
-            self.parts.append(" ")
+            marker = "- "
+            if self._list_stack:
+                kind, count = self._list_stack[-1]
+                count += 1
+                self._list_stack[-1] = (kind, count)
+                marker = f"{count}. " if kind == "ol" else "- "
+            self.parts.append(f"\n{'  ' * max(len(self._list_stack) - 1, 0)}{marker}")
+        elif tag in {"strong", "b"}:
+            self.parts.append("**")
+        elif tag in {"em", "i"}:
+            self.parts.append("_")
+        elif tag == "code" and not self._pre_depth:
+            self.parts.append("`")
+        elif tag == "pre":
+            self._pre_depth += 1
+            self.parts.append("\n\n```\n")
+        elif tag == "blockquote":
+            self.parts.append("\n\n> ")
         elif tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
-            self.parts.append("\n")
+            self.parts.append(f"\n\n{'#' * int(tag[1])} ")
+        elif tag == "a":
+            href = _attribute(attrs, "href")
+            safe_href = href if href and _SAFE_LINK_RE.match(href.strip()) else None
+            self._link_stack.append(safe_href.strip() if safe_href else None)
+            if safe_href:
+                self.parts.append("[")
 
-    def handle_startendtag(self, tag: str, attrs: Any) -> None:
-        if tag == "br":
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() == "br" and not self._suppressed_depth:
             self.parts.append("\n")
 
     def handle_data(self, data: str) -> None:
-        if data:
+        if data and not self._suppressed_depth:
             self.parts.append(data)
 
     def handle_endtag(self, tag: str) -> None:
-        if tag in {
-            "p",
-            "div",
-            "section",
-            "article",
-            "header",
-            "footer",
-            "table",
-            "pre",
-        }:
-            self.parts.append("\n")
+        tag = tag.lower()
+        if tag in self._SUPPRESSED_TAGS:
+            if self._suppressed_depth:
+                self._suppressed_depth -= 1
+            return
+        if self._suppressed_depth:
+            return
+        if tag in self._BLOCK_TAGS:
+            self.parts.append("\n\n")
+        elif tag in {"ul", "ol"}:
+            if self._list_stack:
+                self._list_stack.pop()
+            self.parts.append("\n\n")
+        elif tag == "li":
+            pass
+        elif tag in {"strong", "b"}:
+            self._close_inline_marker("**")
+        elif tag in {"em", "i"}:
+            self._close_inline_marker("_")
+        elif tag == "code" and not self._pre_depth:
+            self._close_inline_marker("`")
+        elif tag == "pre":
+            if self._pre_depth:
+                self._pre_depth -= 1
+            self.parts.append("\n```\n\n")
+        elif tag == "blockquote":
+            self.parts.append("\n\n")
         elif tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
-            self.parts.append("\n")
+            self.parts.append("\n\n")
+        elif tag == "a":
+            href = self._link_stack.pop() if self._link_stack else None
+            if href:
+                if self.parts and self.parts[-1] == "[":
+                    self.parts.pop()
+                else:
+                    self.parts.append(f"]({href})")
 
-    def text(self) -> str:
+    def markdown(self) -> str:
         return "".join(self.parts)
+
+    def _close_inline_marker(self, marker: str) -> None:
+        if self.parts and self.parts[-1] == marker:
+            self.parts.pop()
+            return
+        self.parts.append(marker)
 
 
 _JSON_DESCRIPTION_KEYS = (
@@ -78,27 +141,22 @@ _JSON_DESCRIPTION_KEYS = (
     "markdown",
     "html",
 )
-_CODE_OPEN_RE = re.compile(r"^\s*```[A-Za-z0-9_-]*\s*\n?", re.MULTILINE)
-_CODE_CLOSE_RE = re.compile(r"\n?\s*```\s*$")
-_BOLD_RE = re.compile(r"\*{2}([^*\n]+?)\*{2}", re.MULTILINE)
-_ITALIC_RE = re.compile(r"(?<!\S[*_])([*_])(?!\s)([^*_\n]+?)\1(?![\S*_])")
-_INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
-_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s*")
-_BLOCKQUOTE_RE = re.compile(r"^\s{0,3}>\s?")
-_LIST_RE = re.compile(r"^(\s*)[*+-]\s+")
-_ORDERED_LIST_RE = re.compile(r"^(\s*)\d+[.)]?\s+")
+_HTML_TAG_RE = re.compile(
+    r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*?)?\s*/?>",
+    re.MULTILINE,
+)
+_SAFE_LINK_RE = re.compile(r"^(?:https?:|mailto:|tel:|/(?!/)|\.\.?/|\?|#)", re.I)
 _RULE_RE = re.compile(r"^\s*(?:[-_*]\s*){3,}\s*$")
-_TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{3,}.*\|.*$")
 _ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\ufeff]")
 
 
 def normalize_todo_description(value: object) -> str:
-    """Return one stable, human-readable Todo description.
+    """Return one stable, safe Markdown Todo description.
 
-    This is narrowly scoped to Todo ``description``. It removes transport
-    formatting (HTML, JSON, and Markdown decoration) while retaining paragraphs,
-    list structure, and textual content. Import-time calls normalize new rows;
-    read projections normalize rows written before this guard.
+    JSON and fenced transport wrappers are decoded. Dima/Lake HTML is converted
+    to Markdown so headings, paragraphs, emphasis, links, and lists survive
+    persistence without retaining executable HTML or Lake-only attributes.
+    Existing Markdown and plain text remain readable and idempotent.
     """
     return _normalize_value(value)
 
@@ -138,14 +196,18 @@ def _normalize_string(raw: str) -> str:
         decoded = _decode_json_text(_without_code_fence(value))
     if decoded is not None:
         return decoded
-    value = _html_to_text(value)
-    value = _markdown_to_text(value)
+    value = html.unescape(value)
+    if _HTML_TAG_RE.search(value):
+        value = _html_to_markdown(value)
     value = _ZERO_WIDTH_RE.sub(" ", value)
     lines = value.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     output: list[str] = []
+    in_fence = False
     for line in lines:
         stripped = line.rstrip()
-        if _RULE_RE.match(stripped) or _TABLE_SEP_RE.match(stripped):
+        if stripped.lstrip().startswith("```"):
+            in_fence = not in_fence
+        if _RULE_RE.match(stripped) and not in_fence:
             continue
         if not stripped:
             if output and output[-1] == "":
@@ -179,29 +241,18 @@ def _without_code_fence(value: str) -> str:
     return "\n".join(lines).strip()
 
 
-def _html_to_text(value: str) -> str:
-    parser = _TextHTMLParser()
+def _html_to_markdown(value: str) -> str:
+    parser = _MarkdownHTMLParser()
     parser.feed(value)
     parser.close()
-    text = "".join(parser.parts + ["\n"])
-    return html.unescape(text)
+    return html.unescape(parser.markdown())
 
 
-def _markdown_to_text(value: str) -> str:
-    value = _CODE_OPEN_RE.sub("", value)
-    value = _CODE_CLOSE_RE.sub("", value)
-    value = _BOLD_RE.sub(r"\1", value)
-    value = _ITALIC_RE.sub(r"\2", value)
-    value = _INLINE_CODE_RE.sub(r"\1", value)
-    value = _ORDERED_LIST_RE.sub(r"\g<1>1. ", value)
-    value = _LIST_RE.sub(r"\g<1>- ", value)
-
-    lines: list[str] = []
-    for line in value.split("\n"):
-        processed = _HEADING_RE.sub("", line, count=1)
-        processed = _BLOCKQUOTE_RE.sub("", processed, count=1)
-        lines.append(processed)
-    return "\n".join(lines)
+def _attribute(attrs: list[tuple[str, str | None]], name: str) -> str | None:
+    for key, value in attrs:
+        if key.lower() == name:
+            return value
+    return None
 
 
 def _has_content(value: object) -> bool:

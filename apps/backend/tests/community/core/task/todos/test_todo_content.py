@@ -32,28 +32,29 @@ NOW = datetime(2026, 12, 12, tzinfo=timezone.utc)
         ('{"description":"核心内容。","metadata": []}', "核心内容。"),
         ('{"data":{"content":"嵌套内容"},"metadata": []}', "嵌套内容"),
         (
-            "<h3><span>需求描述</span></h3><p>第一段<br />第二段</p>"
+            '<h3 data-lake-id="heading"><span>需求描述</span></h3>'
+            "<p>第一段<br />第二段，<strong>必须完成</strong>，"
+            '<a href="https://dima.example/work-item/1">查看来源</a>&#32;</p>'
+            '<card type="block" name="hr"></card>'
             "<ul><li>一</li><li>二</li></ul>",
-            "需求描述\n\n第一段\n第二段\n\n- 一\n- 二",
+            "### 需求描述\n\n第一段\n第二段，**必须完成**，"
+            "[查看来源](https://dima.example/work-item/1)\n\n- 一\n- 二",
         ),
         (
             "# 标题\n\n**重点**和`字段名`\n\n- 一\n- 二\n\n> 引用一下",
-            "标题\n\n重点和字段名\n\n- 一\n- 二\n\n引用一下",
+            "# 标题\n\n**重点**和`字段名`\n\n- 一\n- 二\n\n> 引用一下",
         ),
         ('```json\n{"content":"代码内说明"}\n```', "代码内说明"),
     ],
 )
-def test_normalize_todo_description_removes_transport_symbols(
+def test_normalize_todo_description_preserves_safe_markdown_structure(
     value: object, expected: str
 ) -> None:
     assert normalize_todo_description(value) == expected
 
 
 def test_normalize_todo_description_is_idempotent() -> None:
-    value = (
-        "<h3>需求描述</h3><p>**重点**内容</p>"
-        "<ul><li>一</li><li>二</li></ul>"
-    )
+    value = "<h3>需求描述</h3><p>**重点**内容</p><ul><li>一</li><li>二</li></ul>"
     normalized = normalize_todo_description(value)
 
     assert normalize_todo_description(normalized) == normalized
@@ -63,6 +64,24 @@ def test_normalize_todo_description_keeps_plain_paragraphs_and_lists() -> None:
     value = "第一段\n\n第二段\n\n- 一\n- 二\n\n1. 三\n2. 四"
 
     assert normalize_todo_description(value) == value
+
+
+def test_normalize_todo_description_drops_executable_html_and_unsafe_links() -> None:
+    value = (
+        '<p data-lake-id="body">安全内容'
+        '<script>alert("xss")</script>'
+        '<a href="javascript:alert(1)" onclick="attack()">普通文本</a></p>'
+    )
+
+    assert normalize_todo_description(value) == "安全内容普通文本"
+
+
+def test_normalize_todo_description_decodes_encoded_lake_html_before_conversion() -> (
+    None
+):
+    value = "&lt;h3&gt;需求描述&lt;/h3&gt;&lt;p&gt;正文&amp;说明&lt;/p&gt;"
+
+    assert normalize_todo_description(value) == "### 需求描述\n\n正文&说明"
 
 
 def _todo(**overrides: Any) -> TodoRecord:
@@ -111,9 +130,7 @@ class _Repository:
     def get_source_binding(self, *, todo_id: str) -> None:
         return None
 
-    def get_source_bindings(
-        self, *, todo_ids: tuple[str, ...]
-    ) -> dict[str, object]:
+    def get_source_bindings(self, *, todo_ids: tuple[str, ...]) -> dict[str, object]:
         return {}
 
     def get_completed_at_by_todo_ids(
@@ -154,7 +171,7 @@ def test_create_todo_stores_normalized_description_before_persistence() -> None:
     repository = _Repository()
     service = _service(repository)
     raw = '{"description":"# 需求\\n\\n**重点**"}'
-    expected = "需求\n\n重点"
+    expected = "# 需求\n\n**重点**"
 
     created = service.create_todo(
         space_id=7,
@@ -210,7 +227,7 @@ def test_todo_reads_project_legacy_description_without_backfilling_storage() -> 
     raw = "<h3>需求描述</h3><p>第一段</p><ul><li>一</li><li>二</li></ul>"
     repository = _Repository(rows=(_todo(todo_id="todo-legacy", description=raw),))
     service = _service(repository)
-    expected = "需求描述\n\n第一段\n\n- 一\n- 二"
+    expected = "### 需求描述\n\n第一段\n\n- 一\n- 二"
 
     detail = service.get_todo(todo_id="todo-legacy", actor_id="user_1")
     page = service.list_todos(
