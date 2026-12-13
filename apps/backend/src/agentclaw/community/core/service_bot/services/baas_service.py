@@ -2399,19 +2399,35 @@ class BaasService:  # pragma: no cover
                 ) from e
 
             location = e.response.headers.get("location")
+            response_text = e.response.text
+            response_content_type = (
+                e.response.headers.get("content-type", "") or ""
+            )
+            _is_html = (
+                response_content_type.startswith("text/html")
+                or response_text.lstrip().startswith("<!DOCTYPE")
+                or response_text.lstrip().startswith("<html")
+            )
             logger.warning(
                 f"[BaasService.get_ws_info_by_bot_uuid] "
                 f"HTTP error: {e.response.status_code} - "
                 f"bot_uuid={bot_uuid}, tenant={effective_tenant}, "
-                f"device_affinity={device_affinity}, location={location!r} - "
-                f"{e.response.text}"
+                f"device_affinity={device_affinity}, "
+                f"location={location!r} "
+                f"content_type={response_content_type!r} - "
+                f"{response_text[:500]}{'...(truncated)' if len(response_text) > 500 else ''}"
             )
             if e.response.status_code >= 500:
                 raise BaasTransientServiceError(
                     f"BaaS API transient error: {e.response.status_code}"
                 ) from e
+            if _is_html:
+                raise BaasServiceError(
+                    f"BaaS gateway rejection (HTML response, "
+                    f"status {e.response.status_code})"
+                ) from e
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                f"BaaS API error: {e.response.status_code} - {response_text[:200]}"
             )
         except httpx.RequestError as e:
             logger.warning(

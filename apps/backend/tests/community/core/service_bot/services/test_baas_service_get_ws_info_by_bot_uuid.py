@@ -427,6 +427,87 @@ class TestGetWsInfoByBotUuid:
         with pytest.raises(BaasServiceError):
             service.get_ws_info_by_bot_uuid(bot_uuid="BOT-xyz")
 
+    def test_html_400_response_raises_gateway_rejection_error(self):
+        """400 with HTML body (gateway pre-layer rejection) raises
+        BaasServiceError with a clean message, not raw HTML."""
+        html_body = (
+            '<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML 2.0//EN">\n'
+            "<html><head><title>400 Bad Request</title></head>\n"
+            "<body><h1>Bad Request</h1><p>Your browser sent a request "
+            "that this server could not understand.</p></body></html>"
+        )
+        service = _make_service_raising(400, html_body)
+        with pytest.raises(BaasServiceError, match="BaaS gateway rejection"):
+            service.get_ws_info_by_bot_uuid(bot_uuid="BOT-xyz")
+
+    def test_non_html_400_response_includes_truncated_body(self):
+        """400 with non-HTML body still includes truncated body (200 chars max)."""
+        json_body = '{"error":"invalid_parameter","detail":"bot_uuid is required"}'
+        service = _make_service_raising(400, json_body)
+        with pytest.raises(BaasServiceError, match="BaaS API error: 400"):
+            service.get_ws_info_by_bot_uuid(bot_uuid="BOT-xyz")
+
+    def test_html_400_content_type_detected(self):
+        """HTML content-type header triggers gateway rejection even without
+        DOCTYPE marker."""
+        html_body = "<html><body><h1>Error</h1></body></html>"
+        request = httpx.Request(
+            "GET", "http://baas.test/api/v1/bots/BOT-xyz/ws-info"
+        )
+        response = httpx.Response(
+            400,
+            request=request,
+            text=html_body,
+            headers={"content-type": "text/html; charset=utf-8"},
+        )
+        err = httpx.HTTPStatusError("400", request=request, response=response)
+        http_resp = MagicMock()
+        http_resp.raise_for_status.side_effect = err
+        http_client = MagicMock()
+        http_client.get.return_value = http_resp
+
+        service = BaasService(
+            deploy_composer=ManagedDeployConfigComposer(
+                storage_path=MagicMock(),
+                sandbox_registry=MagicMock(),
+                bot_repo=MagicMock(),
+                storage_policy=NoopStoragePolicy(),
+            ),
+            startup_script_reader=MagicMock(**{"get_body.return_value": ""}),
+            baas_api_base="http://baas.test",
+            tenant="tnt",
+            template_uuid="tpl",
+            bot_repo=MagicMock(),
+            bot_publish_repo=MagicMock(),
+            system_config_service=MagicMock(),
+            storage_path=MagicMock(),
+            device_binding_repo=MagicMock(),
+            default_ttl_minutes=10080,
+            sandbox_registry=MagicMock(),
+            http_client=http_client,
+            general_http_client=MagicMock(),
+            secret_resolver=MagicMock(),
+            common_whitelist_service=MagicMock(),
+            outbound_rule_provider=MagicMock(),
+        )
+        with pytest.raises(BaasServiceError, match="BaaS gateway rejection"):
+            service.get_ws_info_by_bot_uuid(bot_uuid="BOT-xyz")
+
+    def test_long_html_body_truncated_in_log(self):
+        """Long HTML response body is truncated to 500 chars in log."""
+        long_html = "<!DOCTYPE html>\n<html>" + ("x" * 2000) + "</html>"
+        service = _make_service_raising(400, long_html)
+        with patch(
+            "agentclaw.community.core.service_bot.services.baas_service.logger"
+        ) as spy:
+            with pytest.raises(BaasServiceError, match="BaaS gateway rejection"):
+                service.get_ws_info_by_bot_uuid(bot_uuid="BOT-xyz")
+
+        warning_logs = _ws_info_by_bot_uuid_logged_calls(spy, "warning")
+        assert len(warning_logs) >= 1
+        log_text = str(warning_logs[0])
+        assert "...(truncated)" in log_text, "long HTML body should be truncated in log"
+
     def test_generic_exception_raises_baas_service_error(self):
         """Generic exceptions are wrapped in BaasServiceError."""
         http_client = MagicMock()
