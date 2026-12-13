@@ -39,9 +39,11 @@ fn test_user_header_requires_an_exact_streaming_route_and_binding() {
     assert!(test_user_header(Some(&config), &selection, &poll).is_err());
     assert!(test_user_header(None, &selection, &route).is_err());
     let mut bearer_route = route;
-    let BotDeliveryTarget::A2a { credential_kind, .. } = &mut bearer_route else { unreachable!() };
-    *credential_kind = bcs_service_api::types::a2a_auth::PROVIDER_BEARER.into();
-    assert!(test_user_header(Some(&config), &selection, &bearer_route).is_err());
+    for kind in [bcs_service_api::types::a2a_auth::PROVIDER_BEARER, CHAT_GATEWAY] {
+        let BotDeliveryTarget::A2a { credential_kind, .. } = &mut bearer_route else { unreachable!() };
+        *credential_kind = kind.into();
+        assert!(test_user_header(Some(&config), &selection, &bearer_route).is_err());
+    }
 
     config.interface_url = "http://gateway.example.test/rpc/weather?deployment=pre".into();
     let http_route = target(&config.interface_url, A2aBinding::JsonRpc, A2aUpdateMode::Stream);

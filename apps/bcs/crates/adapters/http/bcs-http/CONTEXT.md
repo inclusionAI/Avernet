@@ -239,6 +239,12 @@ If the `direct_a2a` table is present it supplies both fields. Otherwise the
 flat `mode` and `bot_uuids` in `[chat_a2a_gray]` continue to govern direct
 chat. An omitted `group` table defaults to `disable` and an empty list.
 
+With `[chat_a2a_gateway]` configured, `POST /bots/{id}/chat-async` applies
+`direct_a2a` regardless of `X-BCS-Client`. Named Provider and test-user
+requests use the dedicated entry. Group operators can manage their list
+independently while ordinary group deliveries remain on the legacy transport.
+See [routing and queue recovery](../../../services/bcs-message-flow/CONTEXT.md#chat-gateway-routing).
+
 `PUT` accepts `{"bot_uuids":["target-bot"]}` and replaces only the selected
 scene’s override. `DELETE` restores its static fallback. Group uses a separate
 cache key. During a rolling upgrade the scene-specific paths are served only by

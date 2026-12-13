@@ -349,6 +349,20 @@ pub trait BotRegistryCoreService: Send + Sync {
         })
     }
 
+    async fn has_enabled_provider_binding(&self, bot_id: &str) -> ServiceResult<bool> {
+        Ok(self.resolve_delivery_target(bot_id).await?.is_gateway())
+    }
+
+    async fn resolve_chat_target(
+        &self, bot_id: &str, route: &bcs_domain::a2a::ChatRoute, _run_id: &str,
+    ) -> ServiceResult<BotDeliveryTarget> {
+        let target = self.resolve_delivery_target(bot_id).await?;
+        if matches!(route, bcs_domain::a2a::ChatRoute::Legacy) && !matches!(target, BotDeliveryTarget::A2a { .. }) {
+            return Ok(target);
+        }
+        Err(ServiceError::InternalError("chat route unavailable".into()))
+    }
+
     /// Cancellation-only target resolution. May use a previously validated A2A
     /// Card after refresh failure, but must retain current affiliation, enabled
     /// Provider/binding/downlink and credential checks. It does not authorize a

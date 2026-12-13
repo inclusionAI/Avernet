@@ -1,5 +1,16 @@
 # bcs-service-api Context
 
+## Version 10.3.0 — ordinary chat routing
+
+The ordinary Bot HTTP entry calls `A2aChatRunService::start_bot_chat`.
+The default delegates to `start_async_chat` for existing implementations.
+The metrics decorator forwards the distinction. `BotRegistryCoreService`
+adds `resolve_chat_target` for explicit transport selection and
+`has_enabled_provider_binding` for queue availability checks. Hosts that
+enable [chat routing](../../services/bcs-message-flow/CONTEXT.md#chat-gateway-routing)
+use the Bot core implementation. Existing specialized entries keep their
+original resolver. Consumers rebuild together without a storage migration.
+
 ## Version 10.2.0 — outbound A2A delivery correlation
 
 [A2aDeliveryCoreService](src/core/a2a_delivery.rs) provides submission admission, current credential selection, Run and Task state transitions, and scoped cancellation to the monolithic delivery application. The [shared correlation types](src/types/a2a_delivery.rs) remain available at `port::repo::a2a_run` for existing stores and callers. The [message-flow implementation](../../services/bcs-message-flow/src/a2a_delivery.rs) uses the existing repository methods and version fences. The public and embedding workspaces rebuild their bootstrap composition with this additive core API.

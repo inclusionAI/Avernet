@@ -4,6 +4,7 @@ use serde_json::Value;
 /// Frozen anonymous choice in the existing run credential-kind column.
 /// It is never passed to a credential repository as a lookup key.
 pub const ANONYMOUS: &str = "a2a_anonymous";
+pub const CHAT_GATEWAY: &str = "a2a_chat_gateway";
 pub const PROVIDER_BEARER: &str = "downlink_bcs_to_provider";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

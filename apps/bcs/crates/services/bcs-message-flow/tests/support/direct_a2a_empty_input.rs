@@ -4,14 +4,18 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 #[derive(Default)]
 pub(super) struct AdmissionEvents {
     registered: AtomicUsize,
+    senders: tokio::sync::Mutex<std::collections::HashMap<String, tokio::sync::mpsc::Sender<String>>>,
 }
 
 #[async_trait::async_trait]
 impl ChatRunEventPort for AdmissionEvents {
-    async fn register(&self, _: String, _: String, _: tokio::sync::mpsc::Sender<String>, _: Option<String>, _: Option<String>) {
+    async fn register(&self, run: String, _: String, sender: tokio::sync::mpsc::Sender<String>, _: Option<String>, _: Option<String>) {
         self.registered.fetch_add(1, SeqCst);
+        self.senders.lock().await.insert(run, sender);
     }
-    async fn unregister(&self, _: &str) {}
+    async fn unregister(&self, run: &str) {
+        self.senders.lock().await.remove(run);
+    }
 }
 
 #[async_trait::async_trait]

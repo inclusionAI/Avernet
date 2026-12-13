@@ -585,6 +585,13 @@ async fn named_chat_does_not_resolve_targets_before_caller_authentication() {
 struct Runs;
 #[async_trait]
 impl bcs_service_api::A2aChatRunService for Runs {
+    async fn start_bot_chat(
+        &self,
+        _command: bcs_service_api::AsyncA2aChatCommand,
+    ) -> ServiceResult<bcs_service_api::AsyncA2aChatAccepted> {
+        panic!("named A2A requests must bypass ordinary chat routing")
+    }
+
     async fn start_async_chat(
         &self,
         command: bcs_service_api::AsyncA2aChatCommand,

@@ -356,11 +356,7 @@ pub(super) async fn relay_final_chat_event(
             }
         };
 
-        let delivery_target = match flow
-            .registry
-            .resolve_delivery_target(&target.bot_uuid)
-            .await
-        {
+        let delivery_target = match flow.resolve_group_target(&target.bot_uuid, false).await {
             Ok(target) => target,
             Err(error) => {
                 let error_text = error.to_string();

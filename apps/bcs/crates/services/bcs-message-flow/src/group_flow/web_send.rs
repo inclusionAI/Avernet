@@ -560,6 +560,7 @@ pub(super) async fn handle_web_send_with_result(
         }
     }
     let freeze_session = session_snapshot_for_freeze(flow, cmd.session_id.as_deref()).await;
+    let is_caller = |bot_id: &String| cmd.caller_execution.is_some() || caller_admission_targets.contains(bot_id);
     let prepared_command = crate::queued_admission::prepare_group_admission_with_message(flow, &group, &cmd, &decision,
         &sender_display_name, from_bot_owner.clone(), result_message.map(|result| (result.id.as_str(), &result.message)), &caller_admission_targets).await?;
     // F1 (spec §8.2 — recheck R6): the managed row becomes runnable
@@ -667,7 +668,7 @@ pub(super) async fn handle_web_send_with_result(
                     continue;
                 }
             };
-        let delivery_target = match flow.registry.resolve_delivery_target(&target_bot_id).await {
+        let delivery_target = match flow.resolve_group_target(&target_bot_id, is_caller(&target_bot_id)).await {
             Ok(target) => target,
             Err(error) => {
                 let error_text = error.to_string();
@@ -1196,7 +1197,7 @@ pub(super) async fn handle_web_send_with_result(
                 .get_participant(&t.bot_uuid)
                 .and_then(|p| p.bot_name.clone())
                 .unwrap_or_else(|| t.bot_uuid.clone());
-            let is_online = match flow.registry.resolve_delivery_target(&t.bot_uuid).await {
+            let is_online = match flow.resolve_group_target(&t.bot_uuid, is_caller(&t.bot_uuid)).await {
                 Ok(target) => flow.bot_delivery.is_available(&target).await,
                 Err(_) => false,
             };

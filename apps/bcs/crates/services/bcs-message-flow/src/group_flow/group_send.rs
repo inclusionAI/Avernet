@@ -332,11 +332,7 @@ pub async fn handle_persistent_group_send(
         routed_to.push(target.bot_uuid.clone());
 
         let run_id = uuid::Uuid::new_v4().to_string();
-        let delivery_target = match flow
-            .registry
-            .resolve_delivery_target(&target.bot_uuid)
-            .await
-        {
+        let delivery_target = match flow.resolve_group_target(&target.bot_uuid, false).await {
             Ok(delivery_target) => delivery_target,
             Err(error) => {
                 warn!(

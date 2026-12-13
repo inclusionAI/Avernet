@@ -2,6 +2,12 @@
 
 The distributed Connector selects the built-in HTTP+JSON or JSON-RPC client. AgentCard fetch and gRPC mesh routes are also provided here. The monolithic [task driver](../../application/bcs-app-a2a-delivery/CONTEXT.md) accepts a host-supplied HTTP peer. Only the `e2e-http` test host installs these HTTP clients into that driver.
 
+The [Connector client](src/dist_agent/mod.rs) omits incoming message metadata by default.
+Hosts can opt in with `with_message_tag_forwarding()` to forward only `message.metadata.tags`
+on starts and replies. A nonempty array of nonblank strings keeps its order and duplicates.
+Missing or invalid tags leave the message metadata absent. The [wire tests](tests/dist_agent.rs)
+cover streaming and unary sends.
+
 ## gRPC
 
 The standard gRPC binding (`grpc_client`) uses the same pinned SDK models and

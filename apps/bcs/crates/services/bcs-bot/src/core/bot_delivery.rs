@@ -1,7 +1,28 @@
 use super::*;
+use bcs_a2a_binding_api::delivery::DEDUP_EXTENSION;
+use bcs_service_api::types::{a2a::{A2aBinding, A2aExtensionDeclaration, A2aInterface, A2aUpdateMode, ChatRoute}, a2a_auth::CHAT_GATEWAY};
+
+fn warn_fallback(run_id: &str, bot_id: &str, reason: &str, transport: &str) {
+    warn!(run_id, target_bot_uuid = bot_id, scene = "direct_a2a", reason,
+        fallback_transport = transport, "chat gateway unavailable, using original transport");
+}
+
+fn gateway_interface(card: &serde_json::Value, url: &str) -> Option<A2aInterface> {
+    let matching = card.get("supportedInterfaces")?.as_array()?.iter().find(|entry| {
+        entry["protocolVersion"] == "1.0" && entry["protocolBinding"] == "JSONRPC"
+            && entry["url"].as_str() == Some(url)
+    })?;
+    Some(A2aInterface {
+        url: url.into(), binding: A2aBinding::JsonRpc, protocol_version: "1.0".into(),
+        tenant: matching.get("tenant").and_then(serde_json::Value::as_str).map(str::to_owned),
+        update_mode: if card["capabilities"]["streaming"] == true { A2aUpdateMode::Stream } else { A2aUpdateMode::Poll },
+    })
+}
 
 impl BotCore {
-    pub(super) async fn resolve_delivery_target_impl(&self, bot_id: &str, for_abort:bool) -> ServiceResult<BotDeliveryTarget> {
+    pub(super) async fn resolve_delivery_target_impl(
+        &self, bot_id: &str, for_abort: bool, route: Option<&ChatRoute>, run_id: &str,
+    ) -> ServiceResult<BotDeliveryTarget> {
         let bot = self
             .repo
             .try_get_for_delivery(bot_id)
@@ -27,6 +48,15 @@ impl BotCore {
                         request_id: None,
                     });
                 }
+            }
+            if matches!(route, Some(ChatRoute::Gateway { .. })) {
+                if let Some(cards) = &self.a2a_cards {
+                    if cards.get(bot_id).await?.is_some() {
+                        return Err(ServiceError::InvalidOperation {
+                            message: "A2A card has no Provider binding".into(), request_id: None });
+                    }
+                }
+                warn_fallback(run_id, bot_id, "agent_card_missing", "websocket");
             }
             return Ok(BotDeliveryTarget::WebSocket { bot_id: bot.bot_uuid });
         };
@@ -67,9 +97,9 @@ impl BotCore {
             });
         }
 
-        let card = match &self.a2a_cards {
-            Some(cards) => cards.get(bot_id).await?,
-            None => None,
+        let card = match (route, &self.a2a_cards) {
+            (None | Some(ChatRoute::Gateway { .. }), Some(cards)) => cards.get(bot_id).await?,
+            _ => None,
         };
         if let Some(card) = &card {
             if card.provider_id != binding.provider_id || card.provider_bot_ref != binding.provider_bot_ref {
@@ -77,12 +107,46 @@ impl BotCore {
                     message: "A2A configuration unavailable or binding changed".into(), request_id: None });
             }
         }
+        let gateway = match route {
+            Some(ChatRoute::Gateway { url }) => {
+                let selected = card.as_ref().and_then(|record| {
+                    let interface = gateway_interface(&record.agent_card, url)?;
+                    let dedup = record.agent_card.pointer("/capabilities/extensions")
+                        .and_then(serde_json::Value::as_array)
+                        .is_some_and(|items| items.iter().any(|item| item["uri"] == DEDUP_EXTENSION));
+                    Some((interface, record.revision, dedup))
+                });
+                if selected.is_none() {
+                    let reason = if card.is_none() { "agent_card_missing" } else { "bcn_http_interface_missing" };
+                    warn_fallback(run_id, bot_id, reason, "http_provider");
+                }
+                selected
+            }
+            Some(ChatRoute::FrozenGateway(frozen)) => Some((frozen.interface.clone(), frozen.card_revision,
+                frozen.extensions.iter().any(|uri| uri == DEDUP_EXTENSION))),
+            _ => None,
+        };
+        if let Some((interface, card_revision, dedup)) = gateway {
+            if interface.binding != A2aBinding::JsonRpc || interface.protocol_version != "1.0"
+                || !interface.url.starts_with("https://")
+                || self.a2a_url_guard.validate_configured_http_url(&interface.url).is_err()
+            {
+                return Err(ServiceError::InvalidOperation { message: "chat gateway destination rejected".into(), request_id: None });
+            }
+            return Ok(BotDeliveryTarget::A2a {
+                bot_id: bot.bot_uuid, provider_id: provider.provider_id, provider_bot_ref: binding.provider_bot_ref,
+                credential_kind: CHAT_GATEWAY.into(), bearer: RedactedToken::new(""), interface, card_revision,
+                extensions: dedup.then(|| A2aExtensionDeclaration {
+                    uri: DEDUP_EXTENSION.into(), required: None, params: serde_json::Value::Null,
+                }).into_iter().collect(),
+            });
+        }
         let credential_kind = "downlink_bcs_to_provider";
         let credentials = self.provider_credentials.as_ref().ok_or_else(|| {
             ServiceError::InternalError("provider credential repo not configured".to_string())
         })?;
         let credential=credentials.get_credential_by_kind(&provider.provider_id,credential_kind).await?;
-        if let Some(card)=card {
+        if let Some(card) = card.filter(|_| route.is_none()) {
             let ready=credential.as_ref().is_some_and(|value|!value.disabled && !value.secret_value.trim().is_empty());
             let auth=bcs_service_api::types::a2a_auth::select_authentication(&card.agent_card,true,ready)
                 .map_err(|message|ServiceError::InvalidOperation {message:message.into(),request_id:None})?;

@@ -447,11 +447,22 @@ impl BotRegistryCoreService for BotCore {
     }
 
     async fn resolve_delivery_target(&self, bot_id: &str) -> ServiceResult<BotDeliveryTarget> {
-        self.resolve_delivery_target_impl(bot_id,false).await
+        self.resolve_delivery_target_impl(bot_id, false, None, "").await
+    }
+
+    async fn has_enabled_provider_binding(&self, bot_id: &str) -> ServiceResult<bool> {
+        let Some(bindings) = &self.provider_bindings else { return Ok(false); };
+        Ok(bindings.get_binding_by_bot_uuid(bot_id).await?.is_some_and(|binding| !binding.disabled))
+    }
+
+    async fn resolve_chat_target(
+        &self, bot_id: &str, route: &bcs_service_api::types::a2a::ChatRoute, run_id: &str,
+    ) -> ServiceResult<BotDeliveryTarget> {
+        self.resolve_delivery_target_impl(bot_id, false, Some(route), run_id).await
     }
 
     async fn resolve_abort_target(&self,bot_id:&str)->ServiceResult<BotDeliveryTarget> {
-        self.resolve_delivery_target_impl(bot_id,true).await
+        self.resolve_delivery_target_impl(bot_id, true, None, "").await
     }
 
     async fn resolve_coordination_surface(
