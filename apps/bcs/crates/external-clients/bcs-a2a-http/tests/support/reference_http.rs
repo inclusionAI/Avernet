@@ -22,9 +22,6 @@ impl ReferenceHttp {
         if let Some(identity) = &target.identity {
             http = http.with_identity(identity.clone(), target.context.provider_id.clone());
         }
-        if target.test_user.is_some() {
-            http = http.require_identity();
-        }
         Ok(match target.interface.binding {
             A2aBinding::JsonRpc => BindingClient::JsonRpc(
                 crate::jsonrpc::JsonRpcClient::with_http(http, url, tenant)

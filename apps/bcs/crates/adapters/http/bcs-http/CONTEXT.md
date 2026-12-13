@@ -240,8 +240,8 @@ flat `mode` and `bot_uuids` in `[chat_a2a_gray]` continue to govern direct
 chat. An omitted `group` table defaults to `disable` and an empty list.
 
 With `[chat_a2a_gateway]` configured, `POST /bots/{id}/chat-async` applies
-`direct_a2a` regardless of `X-BCS-Client`. Named Provider and test-user
-requests use the dedicated entry. Group operators can manage their list
+`direct_a2a` regardless of `X-BCS-Client`. Named Provider requests use the
+dedicated entry. Group operators can manage their list
 independently while ordinary group deliveries remain on the legacy transport.
 See [routing and queue recovery](../../../services/bcs-message-flow/CONTEXT.md#chat-gateway-routing).
 

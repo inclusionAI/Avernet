@@ -37,20 +37,11 @@ impl A2aChat {
             .session_key
             .clone()
             .unwrap_or_else(|| format!("chat:{}", &run_id[..run_id.len().min(8)]));
-        match &cmd.a2a_test_user {
-            Some(selection) if selection.caller_bot_id != from_bot_id
-                || session_key != format!("a2a-test:{run_id}") =>
-            {
-                return Err(ServiceError::Forbidden("A2A test user session denied".into()));
-            }
-            None if session_key.starts_with("a2a-test:") =>
-            {
-                return Err(ServiceError::InvalidOperation {
-                    message: "session_id uses the reserved A2A test namespace".into(),
-                    request_id: None,
-                });
-            }
-            _ => {}
+        if session_key.starts_with("a2a-test:") {
+            return Err(ServiceError::InvalidOperation {
+                message: "session_id uses the reserved A2A test namespace".into(),
+                request_id: None,
+            });
         }
         let timeout_ms = cmd.timeout_ms.unwrap_or(self.default_timeout_ms);
         let now_ms = now_ms();
@@ -62,7 +53,7 @@ impl A2aChat {
                 other => ServiceError::InternalError(other.to_string()),
             })?;
         }
-        let queued = cmd.a2a_test_user.is_none() && cmd.async_mode
+        let queued = cmd.async_mode
             && match selected_queue_mode { Some(queued) => queued, None => self.queue_enabled(&cmd.target_bot_id).await };
         if !queued {
             self.guard_legacy(&cmd.target_bot_id, &session_key).await?;
@@ -84,9 +75,6 @@ impl A2aChat {
         if queued {
             let route = routing.map(|_| crate::chat_routing::FrozenChatRoute::capture(&delivery_target));
             return self.admit_direct(&cmd, &from_bot_id, &run_id, &session_key, expires_at_ms, &delivery_target, route).await;
-        }
-        if cmd.a2a_test_user.is_some() && !matches!(delivery_target, BotDeliveryTarget::A2a { .. }) {
-            return Err(ServiceError::Forbidden("A2A test user requires an A2A target".into()));
         }
         let target_is_gateway = delivery_target.is_gateway();
         if !bcs_observability::observe_value("chat.delivery.available", self.bot_delivery.is_available(&delivery_target)).await {
@@ -260,7 +248,6 @@ impl A2aChat {
         let delivery = match bcs_observability::observe_result("chat.delivery.send", self
             .bot_delivery
             .deliver(BotDeliveryCommand {
-                a2a_test_user: cmd.a2a_test_user,
                 target: delivery_target,
                 run_id: run_id.clone(),
                 frame,

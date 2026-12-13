@@ -4,7 +4,7 @@
 
 The application calls [A2aDeliveryCoreService](../../service-api/bcs-service-api/src/core/a2a_delivery.rs) to reserve a Run, bind the remote Task, and commit its terminal state before publishing a lane-releasing event. Scoped cancellation and recovery use the frozen route and the durable Task identity. Structured Input uses the interaction and budget services to publish requests, suspend execution charging and verify decisions. The Bot/Session queue serializes submissions, and live stream ownership lasts for the lifetime of one BCS process.
 
-HTTP+JSON and JSON-RPC use the host's [HTTP peer contract](../../plugin-api/bcs-a2a-binding-api/src/delivery.rs). The host supplies its SDK implementation, request security and diagnostics. Without an installed peer, these bindings report unavailable. gRPC uses the injected mesh routes, and custom bindings consult the installed binding registry. Each client resolves the current credential for the frozen provider and credential kind. A scoped test-user selection accompanies only the initial streaming request.
+HTTP+JSON and JSON-RPC use the host's [HTTP peer contract](../../plugin-api/bcs-a2a-binding-api/src/delivery.rs). The host supplies its SDK implementation, request security and diagnostics. Without an installed peer, these bindings report unavailable. gRPC uses the injected mesh routes, and custom bindings consult the installed binding registry. Each client resolves the current credential for the frozen provider and credential kind.
 
 The [delivery conformance tests](tests/conformance_a2a_delivery.rs) exercise submission, projection, recovery, cancellation and terminal publication through the application entry point. The [Structured Input tests](tests/structured_delivery.rs) cover confirmed receipts and exact cleanup on failure.
 
@@ -154,8 +154,8 @@ mode. Anonymous HTTP/gRPC clients do not look up or transmit Provider credential
 Authentication errors never switch a run to anonymous or change its binding.
 
 For the chat gateway, the driver marks every HTTP operation from the frozen
-credential kind and supplies only the gateway Bearer. Application identity and
-test-user headers stay off this route, including during recovery and cancellation.
+credential kind and supplies only the gateway Bearer. Application identity
+stays off this route, including during recovery and cancellation.
 Initial Stream and Poll requests carry nonempty `chat.send` tags in
 `message.metadata.tags`. The submission digest includes the same ordered tags,
 including duplicates. Untagged submissions and other routes keep their existing

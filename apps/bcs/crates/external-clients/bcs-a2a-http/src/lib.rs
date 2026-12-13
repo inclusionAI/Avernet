@@ -10,7 +10,6 @@ mod transport_error;
 pub use bcs_a2a_client_support::card;
 pub mod card_fetch;
 mod subscribe;
-mod test_response;
 pub mod digest;
 mod client_json;
 mod http_client;

@@ -38,7 +38,6 @@ struct Gateway {
 fn check_target(target: &HttpCallTarget) {
     assert!(target.chat_gateway);
     assert!(target.identity.is_none());
-    assert!(target.test_user.is_none());
     assert_eq!(target.bearer.as_ref().unwrap().expose_secret(), "gateway-fixture");
 }
 
