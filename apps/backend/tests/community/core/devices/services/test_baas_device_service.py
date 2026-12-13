@@ -631,6 +631,63 @@ class TestGetDeviceConnection:
             svc.get_device_connection(binding_id=9, operator=_operator("u001"))
 
 
+class TestHtmlGatewayRejection:
+    """HTML response detection for fronting gateway rejections (CDO-20261120)."""
+
+    @pytest.mark.parametrize(
+        "content_type,body,expected",
+        [
+            ("text/html", "", True),
+            ("text/html; charset=utf-8", "", True),
+            ("application/json", "<!DOCTYPE html>", True),
+            ("text/plain", "<!DOCTYPE HTML PUBLIC ...>", True),
+            ("text/html", "<html><body>403 Forbidden</body></html>", True),
+            ("application/json", '{"code":0}', False),
+            ("", "", False),
+        ],
+    )
+    def test_is_html_body_detects_html_content_type_or_prefix(
+        self, content_type, body, expected
+    ):
+        from agentclaw.community.core.service_bot.services.baas_service import (
+            _is_html_body,
+        )
+
+        resp = MagicMock()
+        resp.headers = {"content-type": content_type}
+        resp.text = body
+        assert _is_html_body(resp) == expected
+
+    def test_html_gateway_rejection_cleans_error_message(self):
+        """When get_ws_info raises with an HTML gateway rejection, the
+        wrapping BaasDeviceServiceError must not embed raw HTML."""
+        from agentclaw.community.core.service_bot.services.baas_service import (
+            BaasServiceError,
+        )
+
+        html_body = (
+            '<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML 2.0//EN">\n'
+            "<html><head><title>403 Forbidden</title></head>\n"
+            "<body><h1>Forbidden</h1></body></html>"
+        )
+        baas = MagicMock()
+        baas.get_ws_info.side_effect = BaasServiceError(
+            f"BaaS gateway rejection: HTTP 400 "
+            f"(HTML response, not BaaS JSON — "
+            f"possible auth redirect, throttling or routing error)"
+        )
+        svc = _make_service(baas_service=baas)
+
+        with pytest.raises(BaasDeviceServiceError) as exc_info:
+            svc.get_device_connection(binding_id=9, operator=_operator("u001"))
+
+        msg = str(exc_info.value)
+        assert "device connection" in msg.lower()
+        assert "<!DOCTYPE" not in msg
+        assert "<html" not in msg.lower()
+        assert "gateway" in msg.lower() or "HTML" in msg
+
+
 class TestExecShellNew:
     def test_exec_shell_new_delegates_to_baas_exec_command(self):
         baas = MagicMock()

@@ -243,6 +243,27 @@ def _is_no_devices_response(response: httpx.Response) -> bool:
     return isinstance(detail, dict) and detail.get("error") == "NO_DEVICES_FOUND"
 
 
+def _is_html_body(response: httpx.Response) -> bool:
+    """Detect HTML response bodies injected by fronting gateways (e.g. Spanner).
+
+    The BaaS app only answers with JSON (``response.json()`` succeeds).
+    When a fronting gateway/proxy rejects the request before it reaches
+    BaaS (auth redirect, throttling, routing error), the response body is
+    often an HTML page.  Checking the content-type is the most reliable
+    signal; falling back to a prefix scan on the first non-whitespace
+    characters handles misconfigured or legacy proxies.
+    """
+    ct = (response.headers.get("content-type") or "").lower()
+    if "text/html" in ct:
+        return True
+    try:
+        text = response.text
+    except Exception:
+        return False
+    stripped = text.lstrip()
+    return stripped.startswith("<!DOCTYPE") or stripped.startswith("<html")
+
+
 def _is_bot_not_found_response(response: httpx.Response) -> bool:
     """Recognize the BaaS structured "bot record is gone" 404 contract.
 
@@ -2399,6 +2420,32 @@ class BaasService:  # pragma: no cover
                 ) from e
 
             location = e.response.headers.get("location")
+            is_html = _is_html_body(e.response)
+            if is_html:
+                # Fronting gateway/proxy rejected the request with an HTML
+                # page (auth redirect, throttling, routing error).  The body
+                # is not a BaaS error contract — log structured context
+                # only and raise a clean diagnostic so callers can
+                # distinguish gateway interference from BaaS API errors.
+                content_type = e.response.headers.get("content-type", "")
+                logger.warning(
+                    "[BaasService.get_ws_info_by_bot_uuid] "
+                    "gateway HTML rejection: status=%s bot_uuid=%s "
+                    "tenant=%s device_affinity=%s location=%r "
+                    "content_type=%s body_len=%d",
+                    e.response.status_code,
+                    bot_uuid,
+                    effective_tenant,
+                    device_affinity,
+                    location,
+                    content_type,
+                    len(e.response.text),
+                )
+                raise BaasServiceError(
+                    f"BaaS gateway rejection: HTTP {e.response.status_code} "
+                    f"(HTML response, not BaaS JSON — "
+                    f"possible auth redirect, throttling or routing error)"
+                ) from e
             logger.warning(
                 f"[BaasService.get_ws_info_by_bot_uuid] "
                 f"HTTP error: {e.response.status_code} - "

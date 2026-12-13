@@ -119,4 +119,5 @@ openspec
 scripts/undercover-game.sh
 scripts/.dependencies
 apps/evolution_prototype
-apps/backend/docs/bot-evolution/ocb.code-workspace
+apps/backend/docs/bot-evolution/ocb.code-workspacepytest
+run_backend_tests.sh
