@@ -119,12 +119,7 @@ pub async fn bot_chat_async(
     uri: Uri,
     Json(req): Json<ChatRequest>,
 ) -> Result<(StatusCode, Json<Value>), LegacyChatError> {
-    submit_chat(state, bot_uuid, headers, uri, req, None, ChatEntry::Bot).await
-}
-
-enum ChatEntry {
-    Bot,
-    Named,
+    submit_chat(state, bot_uuid, headers, uri, req, None, true).await
 }
 
 pub(super) async fn submit_async_chat(
@@ -135,7 +130,7 @@ pub(super) async fn submit_async_chat(
     req: ChatRequest,
     a2a_test_user: Option<bcs_service_api::a2a_test_user::A2aTestUserSelection>,
 ) -> Result<(StatusCode, Json<Value>), LegacyChatError> {
-    submit_chat(state, bot_uuid, headers, uri, req, a2a_test_user, ChatEntry::Named).await
+    submit_chat(state, bot_uuid, headers, uri, req, a2a_test_user, false).await
 }
 
 async fn submit_chat(
@@ -145,7 +140,7 @@ async fn submit_chat(
     uri: Uri,
     req: ChatRequest,
     a2a_test_user: Option<bcs_service_api::a2a_test_user::A2aTestUserSelection>,
-    entry: ChatEntry,
+    ordinary: bool,
 ) -> Result<(StatusCode, Json<Value>), LegacyChatError> {
     let started = Instant::now();
     let message_len = req.message.len();
@@ -247,9 +242,10 @@ async fn submit_chat(
             provider_bypass_headers: state.provider_bypass_headers_from(&headers),
         };
         let service = &state.services.a2a_chat_runs;
-        match entry {
-            ChatEntry::Bot => service.start_bot_chat(command).await,
-            ChatEntry::Named => service.start_async_chat(command).await,
+        if ordinary {
+            service.start_bot_chat(command).await
+        } else {
+            service.start_async_chat(command).await
         }
     }).await;
     let accepted = match accepted_result {
