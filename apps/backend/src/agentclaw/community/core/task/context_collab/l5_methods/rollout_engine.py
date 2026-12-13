@@ -799,6 +799,13 @@ class RolloutEngine:
                 event.stage_rollout_id,
             )
             return replay
+        clarification_reader = getattr(self.repository, "get_open_clarification", None)
+        if (
+            clarification_reader is not None
+            and await asyncio.to_thread(clarification_reader, event.stage_rollout_id)
+            is not None
+        ):
+            raise Conflict("stage is waiting for requirement clarification")
         # Preserve historical labels/files and exact receipt replays, but reject
         # noncanonical new facts before evidence verification or any writes.
         for artifact in event.artifacts:

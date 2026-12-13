@@ -95,8 +95,14 @@ same Session identity with a new provider run. Repository close atomically store
 that route audit, closes the clarification and restores the Stage to `RUNNING`, so
 subsequent observation follows the resumed run rather than the pre-confirmation
 run. Failed delivery leaves the Stage reviewing and the clarification open for
-idempotent retry. The ordinary `start(..., continuation=...)` interaction/replanning
-path and all legacy progress events are unchanged.
+idempotent retry. While a clarification remains open, new ordinary lifecycle
+reports (`RUN_FINISHED`, `RUN_FAILED`, `ACCEPTANCE_SUCCEED` and
+`ACCEPTANCE_FAILED`) are rejected before evidence verification or state mutation;
+an exact previously committed receipt still replays before this guard. The
+ordinary `start(..., continuation=...)` interaction/replanning path remains
+available while the Stage is reviewing. Only the matching
+`CLARIFICATION_RESULT` closes the clarification and restores the Stage to
+`RUNNING`.
 
 ### Human-feedback replanning
 
