@@ -187,15 +187,17 @@ creator retained as the fallback for rows that predate owner bindings; a missing
 recipient is recorded as skipped. Inbox content and the external card render the
 bounded event facts: Todo title, notification type, current stage, state message,
 requested action, Todo ID, Space ID, rollout revision, and stage rollout ID. After
-the Inbox record succeeds, the adapter makes a best-effort external attempt through
-the BBS-owned DingTalk sender (`QUALIFIER_BBS_DIGEST`), not the task-discovery
-sender, only when the Inbox aggregate is new, its content changed, or a previously
-read aggregate was reopened; an identical still-open aggregate does not repeat the
-external card. An unavailable or unconfigured external channel does not change the
-Inbox publish result. Inbox failures do not roll back a persisted Todo fact. Product
-runtime state is synchronized by the distributed `TodoProductStateSyncScheduler`: it
-scans active Product Todos, persists terminal runtime facts to the six Todo states
-with compare-and-set semantics, and then publishes the bounded notification facts.
+the Inbox record succeeds, the adapter makes one best-effort external attempt for a
+new `delivery_key` through the BBS-owned DingTalk sender (`QUALIFIER_BBS_DIGEST`),
+not the task-discovery sender. Retrying the same delivery key, updating minor facts
+inside it, reading the Inbox notice, or reopening an identical aggregate can never
+trigger a second external card; only a genuinely new Todo action fact receives
+another card because that fact has a new delivery key. An unavailable or
+unconfigured external channel does not change the Inbox publish result. Inbox
+failures do not roll back a persisted Todo fact. Product runtime state is
+synchronized by the distributed `TodoProductStateSyncScheduler`: it scans active
+Product Todos, persists terminal runtime facts to the six Todo states with
+compare-and-set semantics, and then publishes the bounded notification facts.
 The configured batch size is only a repository page size: each tick pages through
 every active Product Todo with tick-local exclusions, so a larger active count
 cannot strand newer Todos behind the oldest page.
