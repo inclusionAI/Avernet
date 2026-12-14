@@ -13,10 +13,10 @@ beforeEach(() => backendRequest.mockReset());
 it('synchronizes the cancelled friend request through the Backend work-order endpoint', async () => {
   backendRequest.mockResolvedValue({ code: 200000, data: { withdrawn: true } });
 
-  await withdrawFriendRequestWorkOrder('request/1');
+  await withdrawFriendRequestWorkOrder('request/1', '900003');
 
   expect(backendRequest).toHaveBeenCalledWith(
     '/openapi/v1/bots/work-orders/friend-requests/request%2F1/cancel',
-    { method: 'POST' },
+    { method: 'POST', params: { user_id: '900003' }, injectUserId: false },
   );
 });

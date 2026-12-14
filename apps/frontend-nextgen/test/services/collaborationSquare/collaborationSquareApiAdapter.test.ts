@@ -253,10 +253,10 @@ describe('CollaborationSquareApiAdapter 好友申请', () => {
       data: { withdrawn: true },
     });
 
-    await new CollaborationSquareApiAdapter().cancelBotFriendRequest('request-1');
+    await new CollaborationSquareApiAdapter().cancelBotFriendRequest('request-1', humanContext.userId);
 
     expect(mockedCancelFriendConnectionRequest).toHaveBeenCalledWith('request-1');
-    expect(mockedWithdrawFriendRequestWorkOrder).toHaveBeenCalledWith('request-1');
+    expect(mockedWithdrawFriendRequestWorkOrder).toHaveBeenCalledWith('request-1', humanContext.userId);
     expect(mockedWithdrawFriendRequestWorkOrder.mock.invocationCallOrder[0]).toBeGreaterThan(
       mockedCancelFriendConnectionRequest.mock.invocationCallOrder[0],
     );
