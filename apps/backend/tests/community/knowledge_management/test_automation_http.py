@@ -21,6 +21,7 @@ from agentclaw.community.core.knowledge_management.automation.tasks import (
     KnowledgePolicyFillRegistration,
 )
 from agentclaw.community.core.knowledge_management.automation.types import (
+    AutomationConfig,
     AutomationGrantAccess,
 )
 from agentclaw.community.core.knowledge_management.ports import KnowledgeCatalog
@@ -38,6 +39,7 @@ from agentclaw.community.core.task_queue.services.registry import HandlerRegistr
 from agentclaw.community.core.task_queue.services.worker import TaskWorker
 from agentclaw.community.di import DeployProfile, build_injector
 from agentclaw.community.di.config import TaskQueueConfig
+from agentclaw.community.kernel.knowledge_management import KnowledgeManagementError
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.space_knowledge import (
     SpaceKnowledgeProvider,
@@ -76,7 +78,7 @@ def integrated(system, monkeypatch):
             )
         )
     catalog = Mock()
-    catalog.detail.return_value = fact("kb-a", status="active", created_by="human")
+    catalog.detail.return_value = fact("kb-a", status="active")
     sync, assets = Mock(), Mock()
     sync.get_context.return_value = SyncedSpace("1", "dev", 1)
     assets.get.return_value = SimpleNamespace(state=SimpleNamespace(created_by="human"))
@@ -153,9 +155,97 @@ def test_real_di_policy_http_and_cas(integrated):
             ).status_code
             == 403
         )
-    assert w.assets.get.call_count > 0 and w.sync.get_context.call_count > 0
+    w.assets.get.assert_not_called()
+    w.sync.get_context.assert_not_called()
     assert w.catalog.detail.call_count > 0
     assert w.s.gateway.calls == []  # policy writes are not synchronous grants
+
+
+def test_non_creator_manager_can_toggle_with_one_catalog_read_per_get(integrated):
+    w = integrated
+    w.assets.get.return_value = SimpleNamespace(
+        state=SimpleNamespace(created_by="another-user")
+    )
+    with TestClient(w.app) as client:
+        url = "/api/knowledge/spaces/1/knowledge-bases/kb-a/auto-authorization"
+        response = client.get(url)
+        assert response.status_code == 200, response.text
+        assert response.json()["can_change"] is True
+        w.catalog.detail.assert_called_once_with(
+            space_id=1, kb_id="kb-a", actor_id="human"
+        )
+        for enabled, revision in [(True, 0), (False, 1)]:
+            response = client.put(
+                url,
+                json={
+                    "enabled": enabled,
+                    "expected_revision": revision,
+                    "operation_id": f"manager-{revision}",
+                },
+            )
+            assert response.status_code == 200, response.text
+            assert response.json()["enabled"] is enabled
+            assert response.json()["can_change"] is True
+    w.assets.get.assert_not_called()
+    assert w.s.gateway.calls == []
+
+
+@pytest.mark.parametrize("restriction", ["viewer", "pending_delete", "capture_off"])
+def test_policy_read_allowed_but_write_denied_without_manage_admission(
+    integrated, restriction
+):
+    w = integrated
+    if restriction == "viewer":
+        w.catalog.detail.return_value["can_manage"] = False
+    elif restriction == "pending_delete":
+        w.catalog.detail.return_value["status"] = "pending_delete"
+    else:
+        w.graph.get(KnowledgeAutoAuthorizationServiceProtocol).config = AutomationConfig(
+            enabled=False
+        )
+    with TestClient(w.app) as client:
+        url = "/api/knowledge/spaces/1/knowledge-bases/kb-a/auto-authorization"
+        response = client.get(url)
+        assert response.status_code == 200, response.text
+        assert response.json()["can_change"] is False
+        response = client.put(
+            url,
+            json={"enabled": True, "expected_revision": 0, "operation_id": "denied"},
+        )
+        assert response.status_code == 403, response.text
+    assert w.s.repo.policy(1, "kb-a")["revision"] == 0
+    w.assets.get.assert_not_called()
+
+
+def test_policy_rejects_non_member_before_provider_read(integrated):
+    w = integrated
+    w.app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+        id="SSO-other", staffId="non-member", operatorName="Other"
+    )
+    with TestClient(w.app) as client:
+        url = "/api/knowledge/spaces/1/knowledge-bases/kb-a/auto-authorization"
+        assert client.get(url).status_code == 403
+        response = client.put(
+            url,
+            json={"enabled": True, "expected_revision": 0, "operation_id": "denied"},
+        )
+        assert response.status_code == 403, response.text
+    assert w.s.repo.policy(1, "kb-a")["revision"] == 0
+    w.catalog.detail.assert_not_called()
+    w.assets.get.assert_not_called()
+
+
+def test_policy_get_preserves_provider_read_admission(integrated):
+    w = integrated
+    w.catalog.detail.side_effect = KnowledgeManagementError(
+        "KNOWLEDGE_REMOTE_ACCESS_DENIED"
+    )
+    with TestClient(w.app) as client:
+        response = client.get(
+            "/api/knowledge/spaces/1/knowledge-bases/kb-a/auto-authorization"
+        )
+    assert response.status_code == 403, response.text
+    w.assets.get.assert_not_called()
 
 
 @pytest.mark.asyncio
