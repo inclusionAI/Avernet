@@ -532,7 +532,7 @@ async fn revokes_an_admitted_rpc_when_its_draining_grant_ends() {
 }
 
 #[tokio::test]
-async fn serves_the_agent_card_without_cell_routing() {
+async fn cell_gateway_does_not_serve_agent_cards_before_or_after_readiness() {
     let policy = RoutingPolicy::new(["cell-a"]).unwrap();
     let (route, read) = watch::channel(RoutingSnapshot::cold(policy.clone()));
     let gateway = gateway(dispatcher("cell-a", BTreeMap::new(), read, refuse_builds));
@@ -546,15 +546,12 @@ async fn serves_the_agent_card_without_cell_routing() {
 
     let response = gateway.clone().oneshot(ready()).await.unwrap();
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-    let response = gateway.clone().oneshot(card()).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let bytes = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
-    let card: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert!(card["supportedInterfaces"].to_string().contains("/a2a/agents/fixture"), "{card}");
+    assert_eq!(gateway.clone().oneshot(card()).await.unwrap().status(), StatusCode::NOT_FOUND);
 
     route.send_replace(loaded(&policy, &RoutingState::initial()));
-    let response = gateway.oneshot(ready()).await.unwrap();
+    let response = gateway.clone().oneshot(ready()).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(gateway.oneshot(card()).await.unwrap().status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
