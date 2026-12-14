@@ -117,6 +117,14 @@ class TodoStageProgressResponse(BaseModel):
         default=None,
         description="Runtime session identity for the bound Bot execution.",
     )
+    session_assignee_id: str | None = Field(
+        default=None,
+        description=(
+            "Runtime assignee identity that owns session_id. This is "
+            "bot_id:owner_id for a Bot route; clients must use it for "
+            "conversation navigation when it is available."
+        ),
+    )
     stage_rollout_id: int | None = Field(
         default=None,
         description=(
@@ -182,6 +190,7 @@ class TodoStageProgressResponse(BaseModel):
             updated_at=record.updated_at,
             stage_rollout_id=record.stage_rollout_id,
             session_id=record.session_id,
+            session_assignee_id=record.session_assignee_id,
             review_required=record.review_required,
             review_stage_instance_id=record.review_stage_instance_id,
         )

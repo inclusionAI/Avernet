@@ -54,7 +54,9 @@ export default function TodoDetailPage() {
   const interventionTargetRef = useRef<HTMLElement | null>(null);
   const interactionHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const detail = useTodoDetail(todoId || null);
-  const { owners, ownerBotUserIdMap } = useTodoDetailParticipants(detail.selectedTodo?.spaceId);
+  const { owners, ownerBotUserIdMap, botNameMap } = useTodoDetailParticipants(
+    detail.selectedTodo?.spaceId,
+  );
   const returnSearch = todoListRouteSearch(readTodoListRouteState(location.search));
 
   const openInteractions = useCallback(() => {
@@ -310,6 +312,7 @@ export default function TodoDetailPage() {
                       <TodoProgressPanel
                         progress={detail.progress}
                         ownerBotUserIdMap={ownerBotUserIdMap}
+                        botNameMap={botNameMap}
                         loading={detail.progressLoading}
                         error={detail.progressError}
                         onRetry={() => void detail.refreshProgress()}

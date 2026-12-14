@@ -151,7 +151,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             todo_id=normalized_todo,
             actor_id=normalized_actor,
         )
-        self._require_product_runtime(todo, normalized_actor)
+        self._require_product_runtime(todo)
         todo_stages = await asyncio.to_thread(
             self._todos.list_stages,
             todo_id=normalized_todo,
@@ -221,7 +221,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             todo_id=normalized_todo,
             actor_id=normalized_actor,
         )
-        self._require_product_runtime(todo, normalized_actor)
+        self._require_product_runtime(todo)
         interaction_id = build_product_interaction_id()
         interaction = await asyncio.to_thread(
             self._repository.create_interaction_single_flight,
@@ -256,11 +256,10 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         if type(stage_rollout_id) is not int or stage_rollout_id <= 0:
             raise ValidationError("stage_rollout_id must be a positive integer")
         todo = await asyncio.to_thread(
-            self._todos.get_todo,
+            self._todos.get_todo_for_runtime,
             todo_id=normalized_todo,
-            actor_id=normalized_actor,
         )
-        self._require_product_runtime(todo, normalized_actor)
+        self._require_product_runtime(todo)
         interaction = await asyncio.to_thread(
             self._repository.get_or_create_system_interaction,
             todo_id=normalized_todo,
@@ -343,7 +342,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             todo_id=normalized_todo,
             actor_id=normalized_actor,
         )
-        self._require_product_runtime(todo, normalized_actor)
+        self._require_product_runtime(todo)
         await asyncio.to_thread(
             self._stages.require_cancel_permission,
             todo_id=normalized_todo,
@@ -881,24 +880,14 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             reason="Product runtime confirmed shutdown",
         )
 
-    def _require_product_runtime(self, todo: TodoRecord, actor_id: str) -> None:
+    def _require_product_runtime(self, todo: TodoRecord) -> None:
         if not todo.template_id or not todo.template_version_id:
             runtime = resolve_todo_runtime_kind(todo, product_profile_id=None)
         else:
-            detail = self._bot_teams.get_bot_team(
+            revision = self._bot_teams.get_pinned_bot_team_revision(
                 bot_team_id=todo.template_id,
-                actor_id=actor_id,
+                bot_team_revision_id=todo.template_version_id,
             )
-            revision = next(
-                (
-                    revision
-                    for revision in detail.revisions
-                    if revision.bot_team_revision_id == todo.template_version_id
-                ),
-                None,
-            )
-            if revision is None:
-                raise TodoProductInvalidRuntimeBindingError()
             runtime = resolve_todo_runtime_kind(
                 todo, product_profile_id=revision.product_profile_id
             )
