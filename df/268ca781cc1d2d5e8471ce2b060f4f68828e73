@@ -1,0 +1,53 @@
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/tests/conformance.rs
+  s_178d917498defc::t_7e79bb7f0f8bc6 99
+apps/bcs-internal/crates/runtime/bcs-connector-runtime/tests/sdk_wire.rs
+  s_178d917498defc::t_f8630ef102d93d 198,201
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/Cargo.toml
+  s_178d917498defc::t_02d867c5aa4318 25
+apps/bcs-internal/crates/runtime/bcs-connector-runtime/src/agent.rs
+  h_17d626b26a0ddc 208
+  h_45bbed694cc8b0 66,80
+apps/agentclawscs/docker/bcnruntime/README.md
+  h_45bbed694cc8b0 15
+apps/bcs-internal/Cargo.lock
+  h_45bbed694cc8b0 553-554,711,716-717,720,722,726,733-734,738-739,742,744,773,3273
+apps/bcs-internal/Cargo.toml
+  h_45bbed694cc8b0 98
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/tests/packaged_registry.rs
+  h_45bbed694cc8b0 18
+apps/bcs-internal/crates/plugins/bcs-tracing-sofa/Cargo.toml
+  h_45bbed694cc8b0 26
+apps/bcs-internal/crates/plugins/bcs-tracing-sofa/tests/client_versions.rs
+  h_45bbed694cc8b0 110-112
+apps/bcs-internal/crates/plugins/bcs-tracing-sofa/tests/trace_chain.rs
+  h_45bbed694cc8b0 426,428-429,433-435,455-456,636,638-641,643-651,653-659,662-664,675
+apps/bcs-internal/docs/overlay/governance/architecture-boundary.md
+  h_45bbed694cc8b0 115-118
+apps/bcs-internal/scripts/check-architecture.sh
+  h_45bbed694cc8b0 123
+apps/bcs-internal/tests/test_sofa_rpc_catalog_label_preparation.py
+  h_45bbed694cc8b0 23
+submodules/avernet
+  h_45bbed694cc8b0 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "df268ca781cc1d2d5e8471ce2b060f4f68828e73",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_178d917498defc": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "c91f58b9-3a72-4db8-80f1-e2f29e91f177",
+        "model": "unknown"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

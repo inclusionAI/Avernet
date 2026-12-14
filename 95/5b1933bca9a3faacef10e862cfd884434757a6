@@ -1,0 +1,64 @@
+apps/agentclawscs/docker/bcnconn/README.md
+  h_17d626b26a0ddc 19
+apps/agentclawscs/docker/bcnruntime/README.md
+  h_17d626b26a0ddc 7
+apps/bcs-internal/bcnruntime-configs/dist-config.toml
+  h_17d626b26a0ddc 99-100
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/README.md
+  h_17d626b26a0ddc 25,30
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/tests/cli.rs
+  h_17d626b26a0ddc 63,65-66,69-70,87-88,94,101-104,108
+apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/README.md
+  h_17d626b26a0ddc 12
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/lib.rs
+  h_17d626b26a0ddc 152-158,175-177,182,237-238,247,249,254-257,260-272,499,507,525,1137-1138,1141
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/resolve.rs
+  h_17d626b26a0ddc 49,235,679
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/README.md
+  h_17d626b26a0ddc 28,70
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/tests/dev_process.rs
+  h_17d626b26a0ddc 626,657-658,668
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  h_17d626b26a0ddc 30,32,99
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/bin/dev_driver.rs
+  h_17d626b26a0ddc 395
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/cli.rs
+  h_17d626b26a0ddc 68,117-119
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process.rs
+  h_17d626b26a0ddc 298
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process/explicit_inbox.rs
+  h_17d626b26a0ddc 96
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/loopback/mod.rs
+  h_17d626b26a0ddc 166,186-193
+apps/bcs-internal/dist-configs/dist-config-dev.toml
+  h_17d626b26a0ddc 14-15
+apps/bcs-internal/dist-configs/dist-config-gray.toml
+  h_17d626b26a0ddc 7-20
+apps/bcs-internal/dist-configs/dist-config-prod.toml
+  h_17d626b26a0ddc 7-20
+apps/bcs-internal/dist-configs/dist-config.toml
+  h_17d626b26a0ddc 103-104
+simulator/modules/bcs-distributed/README.md
+  h_17d626b26a0ddc 55
+simulator/modules/bcs-distributed/acceptance_cell_recovery.py
+  h_17d626b26a0ddc 96-101
+simulator/modules/bcs-distributed/manifest/shared-pod.yaml
+  h_17d626b26a0ddc 30-34
+simulator/modules/bcs-distributed/test_cell_recovery.py
+  h_17d626b26a0ddc 89
+simulator/modules/bcs-distributed/test_profile.py
+  h_17d626b26a0ddc 278-280
+simulator/scripts/tests/test_bcs_distributed.py
+  h_17d626b26a0ddc 404-410
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "955b1933bca9a3faacef10e862cfd884434757a6",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

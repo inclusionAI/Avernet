@@ -1,0 +1,24 @@
+apps/evolverun/clawweb/README.md
+  s_1f2cd5c86bd83b::t_301e216dadb9b6 33
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/internal-approval-card-recovery.test.ts
+  s_1f2cd5c86bd83b::t_ba4be6266ba846 26,39-41,46,107,113-118,129-138,143,156,166,219,280-281,283,289-291,304
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3ea486a8a1f10d72acf279f87bac2881cdb5d38d",
+  "prompts": {},
+  "sessions": {
+    "s_1f2cd5c86bd83b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dd3-a4f6-70c3-b89e-b2de087b968b",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_301e216dadb9b6": 29
+  }
+}

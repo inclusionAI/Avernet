@@ -1,0 +1,32 @@
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client.py
+  h_a129abc57ede46 39,374-375,486,636
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_events.py
+  h_a129abc57ede46 306,312
+apps/baas/src/secbaas/community/core/service/bot_run/_chat_errors.py
+  h_a129abc57ede46 6,36,170-171,178-196
+apps/baas/src/secbaas/community/core/service/bot_run/_executor.py
+  h_a129abc57ede46 55,487-491
+apps/baas/src/secbaas/community/core/service/bot_run/_queue_task_message_dispatcher.py
+  h_a129abc57ede46 240
+apps/baas/src/secbaas/community/core/service/bot_run/_run_outcome.py
+  h_a129abc57ede46 56,61,65,79-87,93,96
+apps/baas/src/secbaas/community/core/service/bot_run/_session_state.py
+  h_a129abc57ede46 52,55,57-59
+apps/baas/src/secbaas/community/core/service/bot_run/_task_message_dispatcher.py
+  h_a129abc57ede46 27,247-251
+apps/baas/tests/architecture/architecture-baseline.json
+  h_a129abc57ede46 252
+apps/baas/tests/unit/core/service/bot_run/test_teclaw_rate_limit.py
+  h_a129abc57ede46 253,294,297-300,303,335,339-341,379,432
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d87aedecf300fcaa062d8b74f812c07f6512004e",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

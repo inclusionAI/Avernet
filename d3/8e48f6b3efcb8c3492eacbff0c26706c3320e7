@@ -1,0 +1,27 @@
+docs/agents/validation.md
+  s_e3202bbe242224::t_72e1c92be807ef 9-12
+scripts/test_check_agent_docs.py
+  s_e3202bbe242224::t_95939004c504c9 58-70
+scripts/check_agent_docs.py
+  s_e3202bbe242224::t_84b40ff136a77b 50-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d38e48f6b3efcb8c3492eacbff0c26706c3320e7",
+  "prompts": {},
+  "sessions": {
+    "s_e3202bbe242224": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "0b10eb91-2f4e-49e4-b48a-fb3a6ca5fc6c",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_72e1c92be807ef": 1,
+    "t_95939004c504c9": 1
+  }
+}

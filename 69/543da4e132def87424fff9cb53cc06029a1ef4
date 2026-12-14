@@ -1,0 +1,20 @@
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client.py
+  h_56e8fcc64455cc 304-306,828-830,887,1037,1829,1832-1834,1843-1850,1852-1862,1950-1952
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client_pool.py
+  h_56e8fcc64455cc 29-33,118-120,305,320-324,332-333,348,646,658
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_client.py
+  h_56e8fcc64455cc 1746-1780
+apps/baas/tests/unit/core/service/bot_run/test_async_chat_client_pool.py
+  h_56e8fcc64455cc 452-519
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "69543da4e132def87424fff9cb53cc06029a1ef4",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}

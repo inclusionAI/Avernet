@@ -1,0 +1,22 @@
+singlebox/ci/tests/test_singlebox_coverage_workflow.py
+  s_7ef6c139b0c611::t_7538bc6c16f06a 51-54,57-66,68-71,73,79-81,83-85
+  s_7ef6c139b0c611::t_35ce2076e698d7 50,55-56,67,72,74-78,82
+singlebox/modules/bcsfuse.sh
+  s_7ef6c139b0c611::t_92793b15ede554 6,8,14,19-22,155,183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fa58555c52d2dd93ef9aab85a0c00dd81af11a71",
+  "prompts": {},
+  "sessions": {
+    "s_7ef6c139b0c611": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c6d-0d0f-7c52-9ee3-a5b63cdb3040",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}
