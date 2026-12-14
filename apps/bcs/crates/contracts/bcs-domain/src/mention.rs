@@ -1,12 +1,13 @@
 //! @mention text rules shared by routing and bot-bound text projection.
 //!
-//! An `@` can open a mention only at the start of the text, after a
-//! character that cannot end an email local part, or directly after an
-//! earlier mention (`@甲@乙`). `alice@example.com` therefore never routes.
-//!
 //! Only `@all` / `@所有人` and mentions of group members are routing
-//! directives. Every other `@` is ordinary text and keeps its `@` when the
-//! routed text is projected for bots.
+//! directives, wherever their `@` stands (`hello@bot`, `请@张三`, `@甲@乙`).
+//! Every other `@` is ordinary text and keeps its `@` when the routed text
+//! is projected for bots.
+//!
+//! A member id/name or `all` directly followed by `.` and a letter or digit
+//! continues as an email or host domain (`ops@bot.example.com`) and is not
+//! a mention.
 
 use crate::group::Participant;
 
@@ -51,12 +52,9 @@ pub struct MentionMatch {
 /// members match at one `@`, the longest id or name wins.
 pub fn find_mentions(text: &str, candidates: &[MentionCandidate<'_>]) -> Vec<MentionMatch> {
     let mut found = Vec::new();
-    let mut previous_end = None;
+    let mut previous_end = 0;
     for (at, _) in text.match_indices('@') {
-        if previous_end.is_some_and(|end| at < end) {
-            continue;
-        }
-        if previous_end != Some(at) && !is_mention_start(text, at) {
+        if at < previous_end {
             continue;
         }
         let rest = &text[at + 1..];
@@ -68,9 +66,8 @@ pub fn find_mentions(text: &str, candidates: &[MentionCandidate<'_>]) -> Vec<Men
             (None, None) => None,
         };
         if let Some((len, target)) = target {
-            let end = at + 1 + len;
-            previous_end = Some(end);
-            found.push(MentionMatch { at, end, target });
+            previous_end = at + 1 + len;
+            found.push(MentionMatch { at, end: previous_end, target });
         }
     }
     found
@@ -84,12 +81,17 @@ pub fn has_all_mention(text: &str, candidates: &[MentionCandidate<'_>]) -> bool 
 }
 
 /// Removes the `@` of each given mention (`@张三` → `张三`) and keeps every
-/// other character, including the `@` of email addresses.
+/// other character, including the `@` of email addresses. An `@` directly
+/// after an ASCII letter or digit becomes a space, so `hello@bot` reads
+/// `hello bot` rather than `hellobot`.
 pub fn remove_mention_markers(text: &str, mentions: &[MentionMatch]) -> String {
     let mut cleaned = String::with_capacity(text.len());
     let mut copied = 0;
     for mention in mentions {
         cleaned.push_str(&text[copied..mention.at]);
+        if text[..mention.at].chars().next_back().is_some_and(|previous| previous.is_ascii_alphanumeric()) {
+            cleaned.push(' ');
+        }
         copied = mention.at + 1;
     }
     cleaned.push_str(&text[copied..]);
@@ -101,11 +103,12 @@ pub fn strip_mention_markers(text: &str, candidates: &[MentionCandidate<'_>]) ->
     remove_mention_markers(text, &find_mentions(text, candidates))
 }
 
-/// The character before `at` cannot end an email local part.
-fn is_mention_start(text: &str, at: usize) -> bool {
-    text[..at].chars().next_back().is_none_or(|previous| {
-        !(previous.is_ascii_alphanumeric() || matches!(previous, '.' | '_' | '%' | '+' | '-'))
-    })
+/// `.` followed by a letter or digit: the token continues as a domain.
+fn continues_domain(remainder: &str) -> bool {
+    remainder
+        .strip_prefix('.')
+        .and_then(|domain| domain.chars().next())
+        .is_some_and(|next| next.is_ascii_alphanumeric())
 }
 
 fn all_marker_len(rest: &str) -> Option<usize> {
@@ -113,11 +116,12 @@ fn all_marker_len(rest: &str) -> Option<usize> {
         return Some("所有人".len());
     }
     let marker = rest.get(..3).filter(|head| head.eq_ignore_ascii_case("all"))?;
-    let continues_word = rest[marker.len()..]
+    let remainder = &rest[marker.len()..];
+    let continues_word = remainder
         .chars()
         .next()
         .is_some_and(|next| next.is_ascii_alphanumeric() || matches!(next, '_' | '-'));
-    (!continues_word).then_some(marker.len())
+    (!continues_word && !continues_domain(remainder)).then_some(marker.len())
 }
 
 fn member_match(rest: &str, candidates: &[MentionCandidate<'_>]) -> Option<(usize, usize)> {
@@ -144,7 +148,8 @@ fn matches_at(rest: &str, token: &str, display_name: bool) -> bool {
         return false;
     }
     let remainder = &rest[token.len()..];
-    ends_word(remainder) || (display_name && is_display_name_boundary(remainder))
+    !continues_domain(remainder)
+        && (ends_word(remainder) || (display_name && is_display_name_boundary(remainder)))
 }
 
 /// The next character cannot continue an id-like word (`[-\w:]`).
@@ -223,7 +228,8 @@ mod tests {
     fn keeps_email_addresses_and_non_member_at_text() {
         for text in [
             "发到 alice@example.com",
-            "contact ops@corp.com or me@ops",
+            "contact ops@corp.com",
+            "mail ops@ops.example.com or x@bot-a.example.com",
             "@unknown hello",
             "@dataclass\nclass A: pass",
             "@opsx and @bot-ab",
@@ -232,6 +238,14 @@ mod tests {
             assert_eq!(strip(text), text);
             assert!(find_mentions(text, &MEMBERS).is_empty(), "text: {text}");
         }
+    }
+
+    #[test]
+    fn mention_directly_after_text_is_recognized() {
+        assert_eq!(strip("hello@ops 你在干嘛"), "hello ops 你在干嘛");
+        assert_eq!(strip("hello@张三 你在干嘛"), "hello 张三 你在干嘛");
+        assert_eq!(strip("ping me@ops."), "ping me ops.");
+        assert_eq!(strip("ask@QA Bot. Then ship"), "ask QA Bot. Then ship");
     }
 
     #[test]
@@ -250,7 +264,7 @@ mod tests {
             targets,
             vec![MentionTarget::Member(2), MentionTarget::Member(0), MentionTarget::Member(1)]
         );
-        assert_eq!(strip("@ops@张三@bot-b hi"), "ops张三bot-b hi");
+        assert_eq!(strip("@ops@张三@bot-b hi"), "ops 张三bot-b hi");
     }
 
     #[test]
@@ -265,11 +279,11 @@ mod tests {
     }
 
     #[test]
-    fn all_marker_requires_mention_start_and_word_end() {
-        for text in ["@all 看下", "@ALL: 看下", "请@所有人确认", "@all。"] {
+    fn all_marker_requires_word_end() {
+        for text in ["@all 看下", "@ALL: 看下", "请@所有人确认", "@all。", "hello@all 看下"] {
             assert!(has_all_mention(text, &MEMBERS), "text: {text}");
         }
-        for text in ["hr@alliance.com", "x@all", "@allen 看下", "@all_hands"] {
+        for text in ["hr@alliance.com", "x@all.example.com", "@allen 看下", "@all_hands"] {
             assert!(!has_all_mention(text, &MEMBERS), "text: {text}");
         }
         assert_eq!(strip("@all 看下 hr@alliance.com"), "all 看下 hr@alliance.com");

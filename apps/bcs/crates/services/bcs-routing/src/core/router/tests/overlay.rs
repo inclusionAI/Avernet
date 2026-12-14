@@ -518,7 +518,7 @@ async fn test_overlay_keeps_email_at_sign_and_routes_adjacent_mentions() {
         .await;
 
     assert_eq!(d.mentions, vec!["driver".to_string(), "bot_x".to_string()]);
-    assert_eq!(d.cleaned_message, "Driver Botbot_x 请联系 ops@bot_x.example.com");
+    assert_eq!(d.cleaned_message, "Driver Bot bot_x 请联系 ops@bot_x.example.com");
     for target in &d.targets {
         assert_eq!(target.delivery_type, DeliveryType::Send);
     }
