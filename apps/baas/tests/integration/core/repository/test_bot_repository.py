@@ -576,8 +576,9 @@ class TestBotRepositoryProtocol:
         bot_device_rel_repository: BotDeviceRelRepository,
         db_transaction,
     ):
+        bot_uuid = _generate_uuid()
         old_bot_id = bot_repository.insert_bot(
-            bot_uuid=_generate_uuid(),
+            bot_uuid=bot_uuid,
             tenant=TEST_TENANT,
             env=TEST_ENV,
             domain="test_domain",
@@ -587,7 +588,7 @@ class TestBotRepositoryProtocol:
             status="ACTIVE",
         )
         new_bot_id = bot_repository.insert_bot(
-            bot_uuid=_generate_uuid(),
+            bot_uuid=bot_uuid,
             tenant=TEST_TENANT,
             env=TEST_ENV,
             domain="test_domain",
@@ -692,8 +693,9 @@ class TestBotRepositoryProtocol:
         bot_device_rel_repository: BotDeviceRelRepository,
         db_transaction,
     ):
+        bot_uuid = _generate_uuid()
         old_bot_id = bot_repository.insert_bot(
-            bot_uuid=_generate_uuid(),
+            bot_uuid=bot_uuid,
             tenant=TEST_TENANT,
             env=TEST_ENV,
             domain="test_domain",
@@ -703,7 +705,7 @@ class TestBotRepositoryProtocol:
             status="ACTIVE",
         )
         new_bot_id = bot_repository.insert_bot(
-            bot_uuid=_generate_uuid(),
+            bot_uuid=bot_uuid,
             tenant=TEST_TENANT,
             env=TEST_ENV,
             domain="test_domain",

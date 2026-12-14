@@ -5768,25 +5768,26 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             )
             return await self._refresh_publish_response(tenant, publish_id)
 
-        # Update status to SUCCESS
-        publish_repo = self._publish_repo
-        publish_repo.update_status(
-            publish_id=publish_id,
-            tenant=tenant,
-            env=env,
-            status=PublishStatus.SUCCESS.value,
-            modifier=operator,
+        # UPDATE commits SUCCESS in the same transaction as the clone transfer.
+        target_bot_id = (
+            (publish_record.extra_config or {}).get("target_bot_id")
+            if publish_record.publish_type == PublishType.UPDATE.value
+            else None
         )
+        if not target_bot_id:
+            self._publish_repo.update_status(
+                publish_id=publish_id,
+                tenant=tenant,
+                env=env,
+                status=PublishStatus.SUCCESS.value,
+                modifier=operator,
+            )
 
-        # Get bot_repo once for all branches (only if bot operations needed)
-        bot_repo = None
+        bot_repo = self._bot_repo
         if bot_record is None:
-            bot_repo = self._bot_repo
             bot_record = bot_repo.get_by_id(
                 publish_record.bot_id, tenant=tenant, env=env
             )
-        if bot_repo is None and bot_record is not None:
-            bot_repo = self._bot_repo
 
         # Per D-04: Handle DESTROY cleanup — single atomic transaction
         if publish_record.publish_type == PublishType.STOP.value:
@@ -5841,47 +5842,25 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
 
             # Handle UPDATE publish: transfer relationships from old bot to new
             if publish_record.publish_type == PublishType.UPDATE.value:
-                target_bot_id = (publish_record.extra_config or {}).get("target_bot_id")
-
-                if target_bot_id and bot_record and bot_repo is not None:
+                if target_bot_id:
                     try:
-                        rel_repo = self._rel_repo
-                        old_rels = rel_repo.list_by_bot_id(
+                        old_rels = self._rel_repo.list_by_bot_id(
                             bot_id=publish_record.bot_id,
                             tenant=tenant,
                             env=env,
                         )
-                        device_uuids = [rel.device_uuid for rel in old_rels]
-                        domain = old_rels[0].domain if old_rels else bot_record.domain
-
-                        if not device_uuids:
-                            logger.warning(
+                        if not old_rels:
+                            raise ValueError(
                                 f"UPDATE publish {publish_id}: source bot "
-                                f"{publish_record.bot_id} has no device relationships. "
-                                f"Marking target bot {target_bot_id} as FAILED."
+                                f"{publish_record.bot_id} has no device relationships"
                             )
-                            bot_repo.update_status(
-                                bot_id=target_bot_id,
-                                tenant=tenant,
-                                env=env,
-                                status=BotStatus.FAILED,
-                                modifier=operator,
-                            )
-                            bot_repo.complete_destroy(
-                                bot_id=publish_record.bot_id,
-                                tenant=tenant,
-                                env=env,
-                                modifier=operator,
-                            )
-                            return await self._refresh_publish_response(
-                                tenant, publish_id
-                            )
-
+                        device_uuids = [rel.device_uuid for rel in old_rels]
                         bot_repo.complete_update_transfer(
+                            publish_id=publish_id,
                             old_bot_id=publish_record.bot_id,
                             new_bot_id=target_bot_id,
                             device_uuids=device_uuids,
-                            domain=domain,
+                            domain=old_rels[0].domain,
                             tenant=tenant,
                             env=env,
                             modifier=operator,
@@ -5897,7 +5876,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                             f"{publish_id}"
                         )
                         raise
-                elif not target_bot_id:
+                else:
                     logger.warning(
                         f"No target_bot_id for UPDATE publish {publish_id}, "
                         f"setting old bot ACTIVE"
