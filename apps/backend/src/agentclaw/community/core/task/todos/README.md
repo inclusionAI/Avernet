@@ -320,6 +320,12 @@ Resume retries are idempotent. Once B is `in_progress` or a later `task.started`
 
 ## Description text
 
+The bounded application limit is 1,000,000 characters. `ac_todo.description` is
+`MEDIUMTEXT` on MySQL/OceanBase; existing installations must apply
+[the column migration](sql/2026_12_14_todo_description_length.sql) before deploying
+larger Dima imports. Fresh table scripts retain the historical defining migration,
+and this later migration widens the column when all scripts are applied.
+
 Todo creation and Dima import pass `description` through the shared
 `normalize_todo_description` guard before persistence. The guard converts a JSON
 payload, Dima/Lake HTML body, Markdown text, or fenced code block into safe,

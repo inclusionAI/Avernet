@@ -19,7 +19,6 @@ from agentclaw.community.core.repository.protocols.task.todos import (
 )
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.todos.models import (
-    MAX_DESCRIPTION_LENGTH,
     MAX_TITLE_LENGTH,
 )
 from agentclaw.community.core.task.todos.source_models import (
@@ -627,7 +626,7 @@ def _draft_from_detail(
         work_item_id=work_item_id,
         category=category,
         title=title[:MAX_TITLE_LENGTH],
-        description=content[:MAX_DESCRIPTION_LENGTH],
+        description=content,
         source_url=_text(detail, "url", "webUrl", "web_url", "detailUrl"),
         source_updated_at=(
             item.updated_at

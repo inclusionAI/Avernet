@@ -622,6 +622,25 @@ async def test_import_dima_todos_maps_actor_and_per_item_results():
     assert tuple(item.source.item_id for item in call["items"]) == ("DIM-1", "DIM-2")
 
 
+def test_import_dima_todos_accepts_descriptions_beyond_the_previous_limit():
+    long_description = "长" * 4_500
+    item = _dima_import_item("DIM-LONG")
+    item["description"] = long_description
+
+    request = ImportDimaTodosRequest(
+        space_id=42,
+        executor={
+            "type": "bot_team",
+            "id": "todo_tpl_1",
+            "revision_id": "todo_tplv_1",
+        },
+        owner={"user_id": "owner_1", "user_name": "Owner One"},
+        items=(item,),
+    )
+
+    assert request.items[0].description == long_description
+
+
 def test_import_dima_todos_rejects_batches_over_twenty_at_the_api_boundary():
     with pytest.raises(PydanticValidationError, match="at most 20 items"):
         ImportDimaTodosRequest(
