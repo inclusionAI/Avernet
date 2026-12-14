@@ -304,7 +304,7 @@ export class SessionRecoveryGroupNotifier implements RecoveryActionNotifier {
     const webhook = config.webhook;
     const source = task.timeline.find(event => event.event_id === input.eventId);
     if (!source) return skipped("source_event_missing");
-    if (input.kind === "result" && source.payload.failure_code === "INSUFFICIENT_EVIDENCE") return skipped("insufficient_evidence");
+    if (input.kind === "result" && (task.completionReason === "insufficient_evidence" || source.payload.failure_code === "INSUFFICIENT_EVIDENCE")) return skipped("insufficient_evidence");
     if (input.kind === "owner_card_sent" && (source.kind !== "notification" || source.payload.channel !== "owner_card"
       || source.payload.operation !== "create" || source.payload.state !== "sent" || source.payload.sent !== true)) return skipped("owner_card_not_delivered");
     const id = `notification-${input.kind}-${input.kind === "owner_card_sent" ? task.taskId : input.eventId}`;

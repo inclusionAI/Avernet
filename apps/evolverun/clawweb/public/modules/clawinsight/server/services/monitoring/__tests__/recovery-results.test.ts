@@ -168,6 +168,17 @@ it("stores assessment completion without intervention", async () => {
     .toThrowError(expect.objectContaining({ code: "INVALID_RESULT" }));
 });
 
+it("stores evidence-limited completion without rewriting the prior failure history", async () => {
+  const prior = { ...result, status: "failed" as const, waiting_reason: null, effect: "unknown" as const };
+  await repo.appendRecoveryResult(prior);
+  const input = { ...prior, result_version: 7, status: "completed" as const,
+    completion_reason: "insufficient_evidence" as const, intervention_status: "none" as const,
+    result_text: "核查依据不足，本次调查结束，原任务效果未知" };
+  expect(parseRecoveryResult(input)).toEqual(input);
+  expect(await repo.appendRecoveryResult(input)).toBe(true);
+  expect(await history()).toEqual([prior, input]);
+});
+
 it.each([{ completion_reason: "other", status: "completed", waiting_reason: null },
   { completion_reason: null, status: "completed", waiting_reason: null },
   { completion_reason: "user_continued" }])("rejects an invalid normal completion reason: %j", patch => {

@@ -9,7 +9,7 @@ export type RecoveryLevel = "debug" | "approval" | "automatic";
 export type RecoveryTaskStatus = "running" | "waiting_owner" | "waiting_effect" | "completed" | "failed" | "canceled";
 export type RecoveryPhase = "assess" | "observe" | "plan" | "apply" | "verify";
 export type RecoveryEffect = "recovered" | "not_recovered" | "unknown" | "not_intervened";
-export const RECOVERY_COMPLETION_REASONS = ["user_continued", "target_unavailable", "owner_handoff", "mcp_permission_required", "no_recovery_needed", "owner_timeout"] as const;
+export const RECOVERY_COMPLETION_REASONS = ["user_continued", "target_unavailable", "owner_handoff", "mcp_permission_required", "no_recovery_needed", "owner_timeout", "insufficient_evidence"] as const;
 export type RecoveryCompletionReason = typeof RECOVERY_COMPLETION_REASONS[number];
 export type RecoveryInterventionStatus = "none" | "performed" | "unknown";
 /** Reasons for a verified no-intervention outcome; absent on legacy reports. */
