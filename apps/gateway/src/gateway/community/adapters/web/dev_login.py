@@ -115,13 +115,6 @@ async def dev_login(
     # Lax, first-party, no Secure: this is a plain-http local dev identity.
     response.set_cookie("staff_id", staff_id, max_age=43200, samesite="lax")
     response.set_cookie("nick_name", quote(nick), max_age=43200, samesite="lax")
-    # The Bot Chat OpenAPI chain requires a non-empty ``IAM_TOKEN`` cookie even
-    # in local/dev, and nothing else arms it in this environment: fresh dev
-    # logins otherwise leave every chat session failing on ``iam-token`` 401
-    # until an operator hand-writes the cookie with DevTools. The local backend
-    # passes the value through unchanged for these Bots, so any deterministic
-    # non-empty value restores the documented single-dev-login flow.
-    response.set_cookie("IAM_TOKEN", f"dev-{staff_id}", max_age=43200, samesite="lax")
     return response
 
 

@@ -85,14 +85,3 @@ def test_nick_name_is_urlquoted_into_the_cookie(
     )
     # dev_cookie strategy URL-decodes when reading; the wire format is quoted.
     assert jar.get("nick_name") == "%E6%B5%8B%E8%AF%95%20dev"
-
-
-def test_local_env_arms_the_bot_chat_iam_token_cookie(
-    client: TestClient, monkeypatch
-) -> None:
-    monkeypatch.setenv("SERVER_ENV", "local")
-    jar = _set_cookie_values(client.get("/_dev/login", params={"staff_id": "abc-123"}))
-    # Backend Bot Chat exchanges a non-empty ``IAM_TOKEN`` cookie for the chat
-    # frame credential and passes the value through unchanged locally; without
-    # this cookie every new session page fails with ``iam-token`` 401.
-    assert jar.get("IAM_TOKEN") == "dev-abc-123"
