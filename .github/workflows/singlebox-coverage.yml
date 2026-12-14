@@ -239,14 +239,14 @@ jobs:
           # "BCN plugin already built, skipping" branch fire instead.
           #
           # No restore-keys: a near-miss would restore a dist/ built from a
-          # different package.json and the skip branch would accept it, so the
+          # different build inputs and the skip branch would accept it, so the
           # key must match exactly or the plugin is rebuilt. node_modules is the
           # prod-only tree the build reduces to before copying back: `ws` alone,
           # 232 KB, so this entry stays small against the repo cache budget.
           path: |
             apps/bcs/crates/plugins/openclaw-channel-bcn/dist
             apps/bcs/crates/plugins/openclaw-channel-bcn/node_modules
-          key: ${{ runner.os }}-bcn-plugin-${{ hashFiles('apps/bcs/crates/plugins/openclaw-channel-bcn/package.json', 'apps/bcs/crates/plugins/openclaw-channel-bcn/.npmrc') }}
+          key: ${{ runner.os }}-bcn-plugin-${{ hashFiles('apps/bcs/crates/plugins/openclaw-channel-bcn/package.json', 'apps/bcs/crates/plugins/openclaw-channel-bcn/.npmrc', 'apps/bcs/crates/plugins/openclaw-channel-bcn/src/**', 'apps/bcs/crates/plugins/openclaw-channel-bcn/tsconfig.json', 'apps/bcs/crates/plugins/openclaw-channel-bcn/openclaw.plugin.json', 'apps/bcs/crates/plugins/openclaw-channel-bcn/test/fixtures/openclaw-stub/**') }}
 
       - name: Validate shell scripts
         if: steps.changes.outputs.skip != 'true'
@@ -265,7 +265,8 @@ jobs:
             singlebox/ci/tests/test_singlebox_parallel_pipeline.py \
             singlebox/ci/tests/test_singlebox_acceptance_orchestration.py \
             singlebox/ci/tests/test_merge_junit_reports.py \
-            singlebox/ci/tests/test_bcs_panel_asset.py
+            singlebox/ci/tests/test_bcs_panel_asset.py \
+            singlebox/ci/tests/test_singlebox_startup_parallel.py
 
       - name: Wait for Qdrant
         if: steps.changes.outputs.skip != 'true'
