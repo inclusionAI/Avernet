@@ -35,6 +35,7 @@ from agentclaw.community.core.agentswarm.service.protocols import (
     GuardEventDetailItem, GuardEventSummary, IdentitySourceInvalid,
     IdentitySourceRequired, QueueDepthExceeded, RoundDetailItem,
     RoundEvent, RunDetail, RunEvents, SubmitRunRequest, TenantRunLimitExceeded,
+    UserRunLimitExceeded,
     IDENTITY_SOURCE_NO_PASSPORT, IDENTITY_SOURCE_NOT_OWNED,
     IDENTITY_SOURCE_UNVERIFIED,
 )
@@ -637,6 +638,23 @@ class TestErrorMapping:
         assert resp.json()["error"] == "tenant_run_limit_exceeded"
         assert resp.json()["tenant"] == TENANT
         assert resp.json()["limit"] == 8
+
+    def test_user_limit_exceeded_maps_to_429(self, client, stub):
+        stub.submit_error = UserRunLimitExceeded(owner_id="alice", limit=16)
+        resp = client.post("/openapi/v1/agentswarm/runs", json=_spec_body())
+        assert resp.status_code == 429
+        assert resp.json() == {"error": "user_run_limit_exceeded", "limit": 16}
+
+    def test_user_limit_rejection_records_audit_row(self, client, stub, audit):
+        stub.submit_error = UserRunLimitExceeded(owner_id="alice", limit=16)
+        resp = client.post("/openapi/v1/agentswarm/runs", json=_spec_body())
+        assert resp.status_code == 429
+        (row,) = audit.rows
+        assert row == {
+            "tenant": TENANT, "actor": STAFF_ID,
+            "action": "submit_rejected", "reason": "user_limit",
+            "run_id": None, "source": "http",
+        }
 
     def test_global_limit_exceeded_maps_to_429(self, client, stub):
         stub.submit_error = GlobalRunLimitExceeded(limit=64)
