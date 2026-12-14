@@ -615,9 +615,17 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
             if (error instanceof BotRuntimeError && error.code === "target_unavailable") throw new SessionRecoveryError(410, error.code, "目标运行环境已不可用，消息未发送");
             throw new SessionRecoveryError(503, "cron_state_unavailable", "无法核实 Cron 运行状态，消息未发送；保留未知，不将读取失败解释为任务结束");
           });
-        const running = (state.body as { data?: { running?: Array<{ id?: string }> } } | undefined)?.data?.running;
+        const running = (state.body as { data?: { running?: Array<{ id?: string; running_at_ms?: number }> } } | undefined)?.data?.running;
         if (state.status !== "success" || !Array.isArray(running) || running.some(job => !job || typeof job.id !== "string")) throw new SessionRecoveryError(503, "cron_state_unavailable", "无法核实 Cron 运行状态，消息未发送；保留未知，不将读取失败解释为任务结束");
-        if (running.some(job => job.id === cronId)) throw new SessionRecoveryError(409, "cron_run_running", "对应 Cron 仍在执行，消息未发送；先核对本轮原会话，评估阶段按 Skill 做有界观察，其他阶段按原协议回报；读取到当前文件末尾不证明执行中断");
+        const active = running.find(job => job.id === cronId);
+        if (active) {
+          const faultAt = task.request.fault_at_ms;
+          const later = typeof faultAt === "number" && Number.isSafeInteger(faultAt) && faultAt > 0
+            && typeof active.running_at_ms === "number" && Number.isSafeInteger(active.running_at_ms) && active.running_at_ms > faultAt;
+          throw new SessionRecoveryError(409, "cron_run_running", later
+            ? "同一 Cron 的后续轮次正在运行，消息未发送。不能据此 wait_cron；请核实原故障轮次的剩余步骤及可投递性。"
+            : "同一 Cron 正在运行，消息未发送。先核对原轮次身份；仅在确认原故障轮次仍运行时按 Skill 做有界观察。");
+        }
       }
       const originalId = this.originalSessionId(task);
       let deliverySessionKey = task.request.session_key;
