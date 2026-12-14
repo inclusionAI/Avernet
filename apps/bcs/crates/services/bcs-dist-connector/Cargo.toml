@@ -11,6 +11,7 @@ version = { workspace = true }
 bcs-dist-encoding = { workspace = true }
 async-trait = { workspace = true }
 bcs-dist-model = { workspace = true }
+bcs-observability = { workspace = true }
 bcs-service-api = { workspace = true }
 futures = { workspace = true }
 hex = { workspace = true }

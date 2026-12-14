@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 bcs-dist-encoding.workspace = true
+bcs-observability.workspace = true
 async-trait = { workspace = true }
 bcs-dist-model = { workspace = true }
 bcs-service-api = { workspace = true }

@@ -70,6 +70,7 @@ impl Host {
                     .admit(&scope(), TaskAdmissionCommand {
                         received_at: None,
                         input: InputEnvelope {
+                            hop: Default::default(),
                             schema_version: 1,
                             sid,
                             tid,
@@ -96,6 +97,7 @@ impl Host {
                     .admit(AdmitRequest {
                         scope: scope(),
                         input: InputEnvelope {
+                            hop: Default::default(),
                             schema_version: 1,
                             sid: Sid(field(&request, "sid")?.into()),
                             tid: Tid(field(&request, "tid")?.into()),

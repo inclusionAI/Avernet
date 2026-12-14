@@ -11,12 +11,12 @@ impl StoreTaskFeed {
             return Err(invalid("output_batch_count"));
         }
         bounded_bytes(&request.events, 256 * 1024)?;
-        let kind = EffectKind::AppendEvents {
+        let mut kind = EffectKind::AppendEvents {
             previous: request.previous,
             events: request.events.clone(),
         };
         bounded_bytes(&kind, 256 * 1024)?;
-        let digest = digest_json(&encode_json(&kind)?);
+        let digest = effect_digest(encode_json(&kind)?);
         let first = request
             .events
             .first()
@@ -41,7 +41,7 @@ impl StoreTaskFeed {
         let local_delta = from_delta && Self::single_text_output(&request.events)
             && self.working_commits.as_ref().is_some_and(|sessions| sessions.has_local_output_commit(&request.source, &kind))
             && self.take_first_output_attempt(&request.source);
-        let mut stamp_body = local_delta || (verified && self.verify_append(&request, &kind).await?);
+        let mut stamp_body = local_delta || (verified && self.verify_append(&request, &mut kind).await?);
         if !local_delta && !self.take_first_output_attempt(&request.source)
             && let Some(outcome) = self.replayed_append(&request, &kind, &completion, last).await?
         {
@@ -51,7 +51,7 @@ impl StoreTaskFeed {
             return self.classify_rejected_append(&request, &digest, invalid("output_effect_digest")).await;
         }
         if !verified {
-            match self.verify_append(&request, &kind).await {
+            match self.verify_append(&request, &mut kind).await {
                 Ok(compact) => stamp_body = compact,
                 Err(error) => {
                     if let Some(outcome) = self.replayed_append(&request, &kind, &completion, last).await? {
@@ -66,8 +66,11 @@ impl StoreTaskFeed {
         } else { None };
         let mut previous = request.previous;
         let mut tasks = BTreeMap::new();
-        let mut encoded = Vec::with_capacity(request.events.len());
-        for event in &request.events {
+        let EffectKind::AppendEvents { events, .. } = &kind else {
+            return Err(invalid("output_append_kind"));
+        };
+        let mut encoded = Vec::with_capacity(events.len());
+        for event in events {
             if event.id.commit != request.source.commit.sequence
                 || previous.is_some_and(|id| id >= event.id)
                 || !event
@@ -106,7 +109,7 @@ impl StoreTaskFeed {
             return Ok(self.replayed_append(&request, &kind, &completion, last).await?
                 .unwrap_or(AppendOutcome::OutOfOrder));
         }
-        for (event, bytes) in request.events.iter().zip(encoded) {
+        for (event, bytes) in events.iter().zip(encoded) {
             self.append_stamped(
                 &self.layout.ev(&request.source.commit.sid)?,
                 event.id,
@@ -116,7 +119,12 @@ impl StoreTaskFeed {
             ).await?;
         }
         if body_receipt.is_none() && self.compact_append_task(&request.events).is_none() {
-            self.complete(&request.source.effect_id, &completion).await?;
+            let hops = if events.iter().any(|event| matches!(event.body, OutputBody::Terminal { .. })) {
+                events.iter().map(|event| event.hop.clone()).collect()
+            } else {
+                Vec::new()
+            };
+            self.store_completion(&request.source.effect_id, &completion, hops).await?;
         }
         self.retain_terminal(&request.source, kind, completion, false)
             .await.map_err(|error| after_write(error, "terminal_append_marker"))?;
@@ -159,19 +167,35 @@ impl StoreTaskFeed {
         if let Some(outcome) = self.replayed_body(request, completion).await? {
             return Ok(Some(outcome));
         }
-        let (found, may_owe_marker) = match self.compact_append_task(&request.events) {
+        let (found, batch_hops) = match self.compact_append_task(&request.events) {
             Some(tid) => (
-                self.terminal_append_completion(&request.source.effect_id, tid, None).await?, false,
+                self.terminal_append_completion(&request.source.effect_id, tid, None).await?, None,
             ),
             None if Self::single_text_output(&request.events) => return Ok(None),
-            None => (self.completion(&request.source.effect_id).await?, true),
+            None => {
+                let key = self.layout.effect_completion(&request.source.effect_id)?;
+                let Some(receipt) = self.read::<StoredCompletion>(&key).await? else { return Ok(None) };
+                (Some(receipt.value.proof), Some(receipt.value.terminal_batch_hops))
+            }
         };
         let Some(found) = found else { return Ok(None) };
         if &found != completion { return Ok(Some(AppendOutcome::ContentConflict)); }
         let removed = self.stream_removed_through(&request.source.commit.sid).await?;
-        if may_owe_marker && request.events.iter().any(|event| matches!(event.body, OutputBody::Terminal { .. })) {
+        if let Some(hops) = batch_hops
+            && request.events.iter().any(|event| matches!(event.body, OutputBody::Terminal { .. }))
+        {
             // A multi-event batch writes its shared receipt before per-task terminal markers.
-            self.retain_terminal(&request.source, kind.clone(), completion.clone(), true)
+            let mut original = kind.clone();
+            let EffectKind::AppendEvents { events, .. } = &mut original else {
+                return Err(invalid("output_append_kind"));
+            };
+            if events.len() != hops.len() {
+                return Err(invalid("terminal_batch_hops"));
+            }
+            for (event, hop) in events.iter_mut().zip(hops) {
+                event.hop = hop;
+            }
+            self.retain_terminal(&request.source, original, completion.clone(), true)
                 .await.map_err(|error| after_write(error, "terminal_append_marker"))?;
         }
         self.append_replay_outcome(request, last, removed).map(Some)

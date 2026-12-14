@@ -64,6 +64,7 @@ mod send_log;
 use crate::binding_client::BindingClient;
 use a2a::A2AError;
 use async_trait::async_trait;
+use bcs_a2a_client_support::outbound::{OutboundContext, OutboundObserver};
 use bcs_a2a_binding_api::{
     delivery::{A2aCallContext, HttpCallTarget, HttpDeliveryPeer, ADDRESS_REJECTED, NOT_CONNECTED},
     dist::DistAgentResolver,
@@ -78,7 +79,7 @@ use futures::StreamExt;
 use futures::stream::BoxStream;
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Longest wait for the first event of a send (or for the unary answer). It is
 /// also the timeout handed to a custom binding's client. When it expires the
@@ -90,6 +91,7 @@ const FIRST_EVENT_TIMEOUT: Duration = Duration::from_secs(120);
 /// operation resolves the target and builds a fresh binding client.
 pub struct A2aDistAgentClient {
     resolver: Arc<dyn DistAgentResolver>,
+    observer: Option<OutboundObserver>,
     forward_message_tags: bool,
     http: Arc<dyn HttpDeliveryPeer>,
 }
@@ -182,7 +184,21 @@ impl A2aDistAgentClient {
         resolver: Arc<dyn DistAgentResolver>,
         http: Arc<dyn HttpDeliveryPeer>,
     ) -> Self {
-        Self { resolver, forward_message_tags: false, http }
+        Self { resolver, observer: None, forward_message_tags: false, http }
+    }
+
+    pub fn with_outbound_observer(
+        mut self,
+        observer: impl Fn(Instant, Instant, Option<u64>, Option<u64>) + Send + Sync + 'static,
+    ) -> Self {
+        self.observer = Some(Arc::new(observer));
+        self
+    }
+
+    fn outbound(&self, target: &AgentId, request_id: Option<&str>, mode: A2aUpdateMode) -> OutboundContext {
+        let mut context = OutboundContext::new(&target.0, request_id, mode);
+        context.observer = self.observer.clone();
+        context
     }
 
     pub fn with_message_tag_forwarding(mut self) -> Self {
@@ -193,12 +209,6 @@ impl A2aDistAgentClient {
     /// Builds the binding client of a target. An error means nothing was sent.
     /// The `(bool, bool)` says whether tools v1 / v2 were negotiated, i.e.
     /// whether tool records in the agent's messages are decoded (`events`).
-    async fn client(&self, target: &AgentId) -> Result<(BindingClient, (bool, bool)), String> {
-        self.client_and_mode(target).await.map(|(client, tools, _, _)| (client, tools))
-    }
-
-    /// `client` plus the interface's update mode (`Poll` = unary send) and
-    /// the loggable route (binding and safe destination, see `send_log`).
     /// Resolves the target, then builds the client of its binding; the error
     /// is a machine code (`custom_client_unavailable`, `grpc_not_configured`,
     /// `grpc_route_unavailable`, `credential_invalid`, `extensions_invalid`,
@@ -294,7 +304,8 @@ impl A2aDistAgentClient {
             .or_else(|| remote.and_then(|remote| remote.context_id.as_deref()));
         let task_id = remote.map(|remote| remote.task_id.as_str());
         let log = SendLog::started(target, &request.request_id, context_id, task_id, &route, unary);
-        let (outcome, first, remote_task_id) = exchange(&client, &message, unary, tools).await;
+        let context = self.outbound(target, Some(&request.request_id.0), mode);
+        let (outcome, first, remote_task_id) = context.scope(exchange(&client, &message, unary, tools)).await;
         log.first(first, remote_task_id.as_deref(), &outcome);
         outcome
     }
@@ -349,13 +360,17 @@ async fn exchange(
     let (mut responses, unary_first): (Responses, Option<First>) = if unary {
         // The agent declares no streaming: one answer, then the task is
         // followed by the caller (query or subscribe, as declared).
-        let (answer, first) = match tokio::time::timeout(FIRST_EVENT_TIMEOUT, client.send_message(message)).await {
+        let mut sending = std::pin::pin!(client.send_message(message));
+        let (answer, first) = match tokio::time::timeout(FIRST_EVENT_TIMEOUT, &mut sending).await {
             Ok(Ok(a2a::SendMessageResponse::Task(task))) => (a2a::StreamResponse::Task(task), First::TaskReply),
             Ok(Ok(a2a::SendMessageResponse::Message(answer))) => {
                 (a2a::StreamResponse::Message(answer), First::MessageReply)
             }
             Ok(Err(error)) => return (failed(&error), First::CallError, None),
-            Err(_) => return (unknown("first_event_timeout"), First::Timeout, None),
+            Err(_) => {
+                OutboundContext::mark_first_event_timeout();
+                return (unknown("first_event_timeout"), First::Timeout, None);
+            }
         };
         (futures::stream::once(async move { Ok(answer) }).boxed(), Some(first))
     } else {
@@ -377,7 +392,10 @@ async fn exchange(
         // The stream ended empty. That is all the Connector observed: whether
         // the agent received or ran the request stays unknown.
         Ok(None) => return (unknown("stream_ended_before_first_event"), First::EofBeforeFirstEvent, None),
-        Err(_) => return (unknown("first_event_timeout"), First::Timeout, None),
+        Err(_) => {
+            OutboundContext::mark_first_event_timeout();
+            return (unknown("first_event_timeout"), First::Timeout, None);
+        }
     };
     let (remote, kind) = match &first {
         a2a::StreamResponse::Task(task) => (events::remote_of(&task.id, &task.context_id), "task"),
@@ -547,11 +565,12 @@ impl DistAgentClientPort for A2aDistAgentClient {
             RemoteQuery::ByRequest(_) => return QueryOutcome::Unsupported,
             RemoteQuery::ByTask(remote) => remote,
         };
-        let client = match self.client(target).await {
-            Ok((client, _)) => client,
+        let (client, _, mode, _) = match self.client_and_mode(target).await {
+            Ok(resolved) => resolved,
             Err(code) => return QueryOutcome::Unavailable { code },
         };
-        match self.task(&client, &remote.task_id).await {
+        let context = self.outbound(target, None, mode);
+        match context.scope(self.task(&client, &remote.task_id)).await {
             Ok(task) => {
                 let (_, snapshot) = events::task_event(&task);
                 QueryOutcome::Found {
@@ -576,18 +595,18 @@ impl DistAgentClientPort for A2aDistAgentClient {
     ) -> Result<RemoteEventStream, AgentReadError> {
         // The bindings expose no replay position, so `after` cannot be used:
         // the stream starts wherever the agent starts it.
-        let (client, tools) = self.client(target).await.map_err(|code| AgentReadError { code })?;
+        let (client, tools, mode, _) = self.client_and_mode(target).await.map_err(|code| AgentReadError { code })?;
         let request = serde_json::from_value(json!({ "id": remote.task_id }))
             .map_err(|_| AgentReadError { code: "task_id_invalid".into() })?;
-        let responses = client
-            .subscribe_to_task(&request)
+        let responses = self.outbound(target, None, mode)
+            .scope(client.subscribe_to_task(&request))
             .await
             .map_err(|error| AgentReadError { code: code_of(&error) })?;
         Ok(remote_events(responses, tools))
     }
 
     /// Asks the agent to cancel a remote task. A2A cancel carries no message
-    /// id, so `_request_id` is unused. Outcomes:
+    /// id, so the request ID is only used for local correlation. Outcomes:
     /// - `ConfirmedCanceled`: the task is `canceled`.
     /// - `AlreadyFinished`: it ended otherwise first.
     /// - `RequestAccepted`: the agent took the request, the task still runs;
@@ -597,16 +616,17 @@ impl DistAgentClientPort for A2aDistAgentClient {
     /// - `OutcomeUnknown`: anything else, including a client that could not be
     ///   built or no connection: the port has no "not sent" for a cancel, and
     ///   the Connector keeps an unknown cancel supervised.
-    async fn cancel(&self, target: &AgentId, remote: &RemoteTaskRef, _request_id: RequestId) -> CancelOutcome {
+    async fn cancel(&self, target: &AgentId, remote: &RemoteTaskRef, request_id: RequestId) -> CancelOutcome {
         let unknown = |code: String| CancelOutcome::OutcomeUnknown { code };
-        let client = match self.client(target).await {
-            Ok((client, _)) => client,
+        let (client, _, mode, _) = match self.client_and_mode(target).await {
+            Ok(resolved) => resolved,
             Err(code) => return unknown(code),
         };
         let Ok(request) = serde_json::from_value(json!({ "id": remote.task_id })) else {
             return CancelOutcome::Rejected { code: "task_id_invalid".into() };
         };
-        match client.cancel_task(&request).await {
+        let context = self.outbound(target, Some(&request_id.0), mode);
+        match context.scope(client.cancel_task(&request)).await {
             Ok(task) => match finished(&task.status.state) {
                 Some(FinalDispatchOutcome::Canceled) => CancelOutcome::ConfirmedCanceled,
                 Some(outcome) => CancelOutcome::AlreadyFinished(outcome),
@@ -616,7 +636,8 @@ impl DistAgentClientPort for A2aDistAgentClient {
             // "Not cancelable" is either a task that already finished or a
             // refusal: one read tells them apart.
             Err(error) if error.code == a2a::error_code::TASK_NOT_CANCELABLE => {
-                match self.task(&client, &remote.task_id).await {
+                let context = self.outbound(target, None, mode);
+                match context.scope(self.task(&client, &remote.task_id)).await {
                     Ok(task) => match finished(&task.status.state) {
                         Some(FinalDispatchOutcome::Canceled) => CancelOutcome::ConfirmedCanceled,
                         Some(outcome) => CancelOutcome::AlreadyFinished(outcome),

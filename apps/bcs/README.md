@@ -23,6 +23,7 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 - [Monolithic A2A delivery](crates/application/bcs-app-a2a-delivery/CONTEXT.md) — Run/Task correlation, stream recovery and structured input over a host-supplied HTTP peer.
 - [Distributed Direct A2A](crates/services/bcs-direct-a2a-runner/CONTEXT.md) — Gateway admission, typed runner and [host composition](crates/bootstrap/bcs/src/dist_direct_a2a.rs)
 - [Distributed Gateway configuration](crates/application/bcs-app-dist-gateway/src/lib.rs) — stable session IDs and optional future-cursor recovery
+- [Distributed Gateway HTTP observations](crates/adapters/http/bcs-dist-gateway-http/README.md) — optional request, routing, service, stream and forwarding callbacks
 - [Distributed Connector engine](crates/services/bcs-dist-connector/src/lib.rs) — command processing, independent membership renewal and per-call actors
 - [Connector A2A delivery](crates/application/bcs-app-a2a-delivery/CONTEXT.md#distributed-connector) — host-injected bindings, [registry resolution](crates/auxiliary/bcs-a2a-client-support/CONTEXT.md) and first-event classification
 - [Distributed Worker runtime](crates/services/bcs-dist-worker/README.md) — generic processor, ownership, isolation and bounded recovery

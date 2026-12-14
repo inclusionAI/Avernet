@@ -754,6 +754,7 @@ dependencies = [
  "bcs-dist-store",
  "bcs-dist-worker",
  "bcs-domain",
+ "bcs-observability",
  "bcs-service-api",
  "bcs-store-api",
  "bcs-test-support",
@@ -1607,6 +1608,7 @@ dependencies = [
  "bcs-dist-projection",
  "bcs-dist-store",
  "bcs-dist-test-runner",
+ "bcs-observability",
  "bcs-service-api",
  "bcs-store-api",
  "bcs-test-support",
@@ -1732,7 +1734,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-dist-model"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1820,6 +1822,7 @@ dependencies = [
  "bcs-dist-projection",
  "bcs-dist-store",
  "bcs-domain",
+ "bcs-observability",
  "bcs-service-api",
  "bcs-store-api",
  "bcs-test-support",
@@ -2632,7 +2635,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-service-api"
-version = "10.3.0"
+version = "11.0.0"
 dependencies = [
  "async-trait",
  "bcs-config-api",

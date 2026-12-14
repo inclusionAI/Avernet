@@ -12,6 +12,10 @@ use common::*;
 use task_feed_support::*;
 
 async fn terminal(f: &Fixture) -> (AppendCommittedEvents, PublishCommittedSnapshot) {
+    terminal_with_hop(f, HopMetadata::new(4100, Some("trace-a".into()))).await
+}
+
+async fn terminal_with_hop(f: &Fixture, hop: HopMetadata) -> (AppendCommittedEvents, PublishCommittedSnapshot) {
     let record = FinalTaskRecord {
         schema_version: 1,
         scope: scope(),
@@ -40,6 +44,7 @@ async fn terminal(f: &Fixture) -> (AppendCommittedEvents, PublishCommittedSnapsh
         panic!()
     };
     let event = OutputEvent {
+        hop,
         id: event_id(2, 1),
         tid: Tid(TID.into()),
         body: OutputBody::Terminal {
@@ -263,7 +268,7 @@ async fn terminal_receipts_share_the_marker_and_task_after_restart_and_trim() {
     first.tid = Tid(format!("{SID}.next"));
     changed.events[0].id = event_id(2, 2);
     changed.events.insert(0, first);
-    changed.source.content_digest = bcs_dist_store::identity::digest_json(&serde_json::to_value(
+    changed.source.content_digest = bcs_dist_store::identity::effect_digest(serde_json::to_value(
         EffectKind::AppendEvents { previous: changed.previous, events: changed.events.clone() }
     ).unwrap());
     assert_eq!(cold.append(changed).await.unwrap(), AppendOutcome::ContentConflict);
@@ -299,6 +304,20 @@ async fn cold_replay_recovers_each_single_stream_terminal_write() {
 }
 
 #[tokio::test]
+async fn terminal_publication_identity_excludes_observation_fields() {
+    let mut proofs = Vec::new();
+    for hop in [HopMetadata::new(4100, Some("trace-a".into())), HopMetadata::new(9000, None)] {
+        let fixture = Fixture::new().await;
+        let (append, publish) = terminal_with_hop(&fixture, hop).await;
+        let tid = publish.snapshot.tid.clone();
+        fixture.feed.append(append).await.unwrap();
+        fixture.feed.publish(publish).await.unwrap();
+        proofs.push(fixture.reopen().terminal_evidence(&scope(), &tid).await.unwrap().unwrap());
+    }
+    assert_eq!(proofs[0], proofs[1]);
+}
+
+#[tokio::test]
 async fn replay_repairs_a_multi_event_terminal_marker_after_the_batch_receipt_is_durable() {
     let f = Fixture::new().await;
     let (mut append, mut publish) = terminal(&f).await;
@@ -307,6 +326,7 @@ async fn replay_repairs_a_multi_event_terminal_marker_after_the_batch_receipt_is
     terminal.id = event_id(2, 2);
     publish.snapshot.snapshot_event_id = Some(terminal.id);
     append.events = vec![OutputEvent {
+        hop: Default::default(),
         tid: tid.clone(),
         id: event_id(2, 1),
         body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },
@@ -328,8 +348,13 @@ async fn replay_repairs_a_multi_event_terminal_marker_after_the_batch_receipt_is
     assert!(f.reopen().publish(publish.clone()).await.is_err());
 
     let cold = f.reopen();
+    let original = serde_json::to_value(&append.events).unwrap();
+    for event in &mut append.events {
+        event.hop = HopMetadata::new(9999, Some("different".into()));
+    }
     assert_eq!(cold.append(append).await.unwrap(), AppendOutcome::AlreadyApplied);
-    assert!(f.storage.read_document(&marker_key).await.unwrap().is_some());
+    let repaired = f.storage.read_document(&marker_key).await.unwrap().unwrap();
+    assert_eq!(repaired.value["kind"]["events"], original);
     assert_eq!(cold.publish(publish).await.unwrap(), PublishOutcome::Published);
     assert_eq!(cold.terminal_evidence(&scope(), &tid).await.unwrap().unwrap().terminal_event, event_id(2, 2));
 }
@@ -361,6 +386,7 @@ async fn final_body_moves_from_the_exact_stream_row_to_the_terminal_marker_befor
     snapshot.content.status = TaskStatus::Completed;
     snapshot.content.result_ref = Some(reference.clone());
     let terminal = OutputEvent { id: event_id(8, 1), tid: tid.clone(),
+        hop: Default::default(),
         body: OutputBody::Terminal { status: TerminalStatus::Completed, result_ref: reference } };
     let previous = Some(body.id);
     let sources = f.commit(8, vec![

@@ -4,6 +4,41 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tracing::instrument::WithSubscriber;
 
+#[tokio::test]
+async fn dispatch_context_is_scoped_to_one_attempt_and_explicit_children() {
+    use bcs_observability::{DispatchContext, in_current_context};
+    let first = DispatchContext { cell: Some("cell-a".into()), dispatch_id: "dispatch-a".into() };
+    let second = DispatchContext { cell: Some("cell-b".into()), dispatch_id: "dispatch-b".into() };
+    first.clone().scope(async {
+        let child = tokio::spawn(in_current_context(async { DispatchContext::current() }));
+        second.clone().scope(async {
+            assert_eq!(DispatchContext::current(), Some(second));
+            assert_eq!(child.await.unwrap(), Some(first.clone()));
+            assert_eq!(tokio::spawn(async { DispatchContext::current() }).await.unwrap(), None);
+        }).await;
+        assert_eq!(DispatchContext::current(), Some(first));
+    }).await;
+    assert_eq!(DispatchContext::current(), None);
+}
+
+#[tokio::test]
+async fn upstream_correlation_is_bounded_scoped_and_explicitly_inherited() {
+    use bcs_observability::{current_trace_id, in_current_context, with_trace_id};
+    let logs = capture(with_trace_id(Some("trace.1:A_b-c".into()), async {
+        assert_eq!(current_trace_id().as_deref(), Some("trace.1:A_b-c"));
+        let child = tokio::spawn(in_current_context(async { current_trace_id() }));
+        assert_eq!(child.await.unwrap(), current_trace_id());
+        assert_eq!(tokio::spawn(async { current_trace_id() }).await.unwrap(), None);
+        for rejected in [None, Some(String::new()), Some("line\nwrap".into()), Some("x".repeat(129))] {
+            with_trace_id(rejected, async { assert_eq!(current_trace_id(), None) }).await;
+        }
+        assert_eq!(current_trace_id().as_deref(), Some("trace.1:A_b-c"));
+        bcs_observability::observe_value("test.operation", async {}).await;
+    })).await;
+    assert!(current_trace_id().is_none());
+    assert!(!logs.contains("trace.1:A_b-c"));
+}
+
 #[derive(Clone, Default)]
 struct Buffer(Arc<Mutex<Vec<u8>>>);
 impl Write for Buffer {

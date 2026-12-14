@@ -35,6 +35,7 @@ mod content;
 pub mod cursor;
 mod error;
 mod mapping;
+mod observation;
 mod request;
 mod rpc;
 mod sse;
@@ -51,6 +52,7 @@ pub use bcs_service_api::application::dist_gateway::GatewayCaller;
 pub use cell::{CellGatewayConfig, HomeCellResolver, TrustedHomeCell, cell_router};
 pub use bcs_cell_runtime::validate_forward_origins;
 pub use cell_proxy::{CellForwarder, ForwardA2a, ForwardedA2a, ForwardingConfig};
+pub use observation::{GatewayEvent, GatewayMethod, GatewayObserver, GatewayOperation};
 pub use sse::SseEvent;
 
 const DEFAULT_MAX_MESSAGE_BYTES: usize = 256 * 1024;

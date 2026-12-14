@@ -45,6 +45,10 @@ fn awaiting_result_checkpoint_retains_replayable_result_and_input_coverage(
         EffectKind::SaveResult { .. }
     ));
     assert_eq!(serde_json::to_value(checkpoint)?, wire);
+    let mut traced = wire.clone();
+    traced["tasks"][0]["trace_id"] = json!("trace-a");
+    let restored: Checkpoint = serde_json::from_value(traced.clone())?;
+    assert_eq!(serde_json::to_value(restored)?, traced);
     wire["tasks"][0].as_object_mut().unwrap().remove("steps");
     let legacy: Checkpoint = serde_json::from_value(wire)?;
     assert_eq!(legacy.tasks.front().unwrap().steps, 0);

@@ -81,7 +81,7 @@ async fn snapshot_hands_off_trailing_thinking_and_foreign_rows_in_the_session_st
         if !expected.is_empty() && expected[0].id == event_id(1, 4) {
             pause.resume();
         }
-        let FollowItem::Events { items, next } = follow.next().await.unwrap().unwrap() else {
+        let FollowItem::Events { items, next, .. } = follow.next().await.unwrap().unwrap() else {
             panic!("events")
         };
         assert_eq!(items, expected);
@@ -212,6 +212,7 @@ async fn restore_retries_when_trim_removes_another_tasks_rows_after_the_tail_rea
     let reading = tokio::spawn(async move { reader.restore(&scope(), &tid).await });
     pause.reached().await;
     let working = OutputEvent {
+        hop: Default::default(),
         id: event_id(2, 1),
         tid: queued.tid.clone(),
         body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },

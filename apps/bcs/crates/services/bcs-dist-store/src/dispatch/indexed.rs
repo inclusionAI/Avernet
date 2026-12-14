@@ -115,11 +115,13 @@ impl StoreDispatch {
         }
         if let EffectKind::CreateDispatch { spec } = &intent.kind
             && result == ReceiptResult::Applied
+            && new
             && let Ok(mut slot) = self.last_create.lock()
         {
             *slot = Some(ConfirmedCreate {
                 did: did.clone(),
                 pool: spec.pool.clone(),
+                hop: spec.hop.clone(),
             });
         }
         Ok((result, new))

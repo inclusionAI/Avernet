@@ -1,5 +1,14 @@
 # bcs-service-api Context
 
+## Version 11.0.0 — distributed hop timing
+
+The [distributed repository contracts](src/port/repo/distributed/README.md#hop-timing)
+use `bcs-dist-model` 0.3.0. Report cursors carry event creation time and task
+progress retains trace context. Command deliveries distinguish retries and
+compensating notifications. Formatted output carries the original hop and an
+optional live read time. Gateway, Worker, Connector, providers and embedding
+hosts must rebuild together and use a fresh namespace.
+
 ## Version 10.3.0 — ordinary chat routing
 
 The ordinary Bot HTTP entry calls `A2aChatRunService::start_bot_chat`.

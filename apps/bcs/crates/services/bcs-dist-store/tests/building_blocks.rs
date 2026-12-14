@@ -186,6 +186,29 @@ fn codecs_round_trip() {
 }
 
 #[test]
+fn durable_stream_hops_are_required_and_bounded() {
+    let mut input = common::user_input("adm-9c41e7", "hello");
+    input.hop = HopMetadata::new(i64::MIN, Some("x".repeat(128)));
+    let mut fields = encode_inbox_entry(&input).unwrap();
+    assert_eq!(decode_inbox_entry(&input.sid, &fields).unwrap(), input);
+    let (id, mut output) = encode_ev_entry(&status_event()).unwrap();
+    assert_eq!(output["hop"], fields["hop"]);
+    let mut oversized = fields["hop"].clone();
+    oversized.resize(193, b' ');
+    assert_eq!(serde_json::from_slice::<HopMetadata>(&oversized).unwrap(), input.hop);
+    for hop in [None, Some(b"{}".to_vec()), Some(oversized)] {
+        fields.remove("hop");
+        output.remove("hop");
+        if let Some(bytes) = hop {
+            fields.insert("hop".into(), bytes.clone());
+            output.insert("hop".into(), bytes);
+        }
+        assert!(decode_inbox_entry(&input.sid, &fields).is_err());
+        assert!(decode_ev_entry(&StreamEntry { id, fields: output.clone() }).is_err());
+    }
+}
+
+#[test]
 fn unsupported_schema_versions_are_rejected() {
     use bcs_dist_store::codec::decode_json;
     let input = common::user_input("adm-9c41e7", "hello");
@@ -215,6 +238,7 @@ fn unsupported_schema_versions_are_rejected() {
 
 fn status_event() -> OutputEvent {
     OutputEvent {
+        hop: HopMetadata::new(i64::MIN, Some("x".repeat(128))),
         id: EventId {
             commit: CommitSeq(12),
             index: NonZeroU32::new(1).unwrap(),
@@ -232,7 +256,7 @@ fn ev_entry_round_trips_and_pins_its_fields() {
     let event = status_event();
     let (id, fields) = encode_ev_entry(&event).unwrap();
     assert_eq!(id, StreamId { major: 12, minor: 1 });
-    assert_eq!(fields.keys().map(String::as_str).collect::<Vec<_>>(), ["body", "kind", "tid", "v"]);
+    assert_eq!(fields.keys().map(String::as_str).collect::<Vec<_>>(), ["body", "hop", "kind", "tid", "v"]);
     assert_eq!(fields["v"], b"1");
     assert_eq!(fields["tid"], common::TID.as_bytes());
     assert_eq!(fields["kind"], b"status");

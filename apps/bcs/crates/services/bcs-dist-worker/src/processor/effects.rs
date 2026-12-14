@@ -1,5 +1,5 @@
 use super::encoding::encoded_size;
-use bcs_dist_encoding::digest_json;
+use bcs_dist_encoding::effect_digest;
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{
     common::*, dispatch::*, result::*, session::*, task_feed::*,
@@ -10,6 +10,12 @@ pub(super) struct EffectPorts {
     pub output: Arc<dyn TaskPublisherPort>,
     pub results: Arc<dyn ResultStorePort>,
     pub dispatch: Arc<dyn DispatchControlPort>,
+}
+enum AppliedEffect {
+    Archived(Tid, BlobRef, Option<Duration>),
+    Published,
+    ReplayedDispatch,
+    Done,
 }
 #[derive(Clone)]
 pub(super) struct CompletedEffects {
@@ -29,6 +35,11 @@ impl CompletedEffects {
 pub(super) struct ReplayProgress {
     pub(super) next: usize,
     completion: CompletedEffects,
+}
+
+pub(super) enum Publication {
+    Output,
+    Archive(Duration),
 }
 
 #[derive(Debug)]
@@ -63,8 +74,8 @@ pub(super) fn validate_batch(
         if effect.id.sid != receipt.sid
             || effect.id.commit != receipt.sequence
             || effect.id.index.get() as usize != index + 1
-            || digest_json(
-                &serde_json::to_value(&effect.kind)
+            || effect_digest(
+                serde_json::to_value(&effect.kind)
                     .map_err(|_| EffectFailure::Blocked("outbox_encoding"))?,
             ) != effect.content_digest
         {
@@ -115,8 +126,9 @@ impl EffectPorts {
         control_revision: Option<u64>,
         delta_tid: Option<&Tid>,
         may_continue: impl Fn() -> bool,
-    ) -> Result<Option<CompletedEffects>, EffectFailure> {
+    ) -> Result<(Option<CompletedEffects>, Option<Publication>), EffectFailure> {
         validate_batch(batch, receipt)?;
+        let mut publication = None;
         let progress = progress.get_or_insert_with(|| ReplayProgress {
             next: 0,
             completion: CompletedEffects {
@@ -152,11 +164,17 @@ impl EffectPorts {
                 effect.id.sid.0, effect.id.commit.0, effect.id.index
             );
             let deadline = tokio::time::Instant::now() + timeout;
-            let archive = tokio::time::timeout_at(deadline, self.apply(source, &effect.kind, last_publication, delta_tid))
+            let applied = tokio::time::timeout_at(deadline, self.apply(source, &effect.kind, last_publication, delta_tid))
                 .await
                 .map_err(|_| EffectFailure::Store(StoreError::OutcomeUnknown { operation_id }))??;
-            if let Some((tid, reference)) = archive {
-                progress.completion.saved.insert(tid, reference);
+            let replayed = matches!(applied, AppliedEffect::ReplayedDispatch);
+            match applied {
+                AppliedEffect::Archived(tid, reference, elapsed) => {
+                    progress.completion.saved.insert(tid, reference);
+                    publication = elapsed.map(Publication::Archive);
+                }
+                AppliedEffect::Published => publication = Some(Publication::Output),
+                AppliedEffect::ReplayedDispatch | AppliedEffect::Done => {}
             }
             progress.next += 1;
             if let EffectKind::CreateDispatch { spec } = &effect.kind {
@@ -167,7 +185,11 @@ impl EffectPorts {
                 // cancel native storage before even its first read completes.
                 match tokio::time::timeout_at(
                     deadline,
-                    self.dispatch.notify_after_create(&spec.pool, &spec.did),
+                    if replayed {
+                        self.dispatch.notify_after_replay(&spec.pool, &spec.did)
+                    } else {
+                        self.dispatch.notify_after_create(&spec.pool, &spec.did)
+                    },
                 )
                 .await
                 {
@@ -179,7 +201,7 @@ impl EffectPorts {
                 }
             }
         }
-        Ok((progress.next == batch.effects.len()).then(|| progress.completion.clone()))
+        Ok(((progress.next == batch.effects.len()).then(|| progress.completion.clone()), publication))
     }
 
     async fn apply(
@@ -188,7 +210,7 @@ impl EffectPorts {
         kind: &EffectKind,
         last_publication: &mut Option<(Tid, CommitSeq)>,
         delta_tid: Option<&Tid>,
-    ) -> Result<Option<(Tid, BlobRef)>, EffectFailure> {
+    ) -> Result<AppliedEffect, EffectFailure> {
         match kind {
             EffectKind::PublishWorking { previous, event, snapshot } => {
                 // Only a fresh live publication proves the version written on this path.
@@ -201,8 +223,11 @@ impl EffectPorts {
                 if outcome == IdempotentWrite::ContentConflict {
                     return Err(EffectFailure::Blocked("output_publication_conflict"));
                 }
-                if live && outcome == IdempotentWrite::Applied {
-                    *last_publication = Some((snapshot.tid.clone(), snapshot.source_commit));
+                if outcome == IdempotentWrite::Applied {
+                    if live {
+                        *last_publication = Some((snapshot.tid.clone(), snapshot.source_commit));
+                    }
+                    return Ok(AppliedEffect::Published);
                 }
             }
             EffectKind::AppendEvents { previous, events } => {
@@ -215,7 +240,8 @@ impl EffectPorts {
                     self.output.append(request).await?
                 };
                 match outcome {
-                    AppendOutcome::Appended | AppendOutcome::AlreadyApplied => {}
+                    AppendOutcome::Appended => return Ok(AppliedEffect::Published),
+                    AppendOutcome::AlreadyApplied => {}
                     AppendOutcome::Compacted(proof)
                         if proof.sid == source.commit.sid
                             && proof.covered_commit >= source.commit.sequence => {}
@@ -229,8 +255,11 @@ impl EffectPorts {
                     source,
                     snapshot: snapshot.clone(),
                 }).await?;
-                if live && outcome == PublishOutcome::Published {
-                    *last_publication = Some((snapshot.tid.clone(), snapshot.source_commit));
+                if outcome == PublishOutcome::Published {
+                    if live {
+                        *last_publication = Some((snapshot.tid.clone(), snapshot.source_commit));
+                    }
+                    return Ok(AppliedEffect::Published);
                 }
                 if matches!(outcome, PublishOutcome::ContentConflict)
                     || (snapshot.content.result_ref.is_some() && matches!(outcome, PublishOutcome::Superseded { .. }))
@@ -257,6 +286,9 @@ impl EffectPorts {
                 }
                 tracing::info!(did = %spec.did.0, tid = %spec.tid.0, sid = %spec.sid.0,
                     pool = %spec.pool.0, attempt = spec.attempt, ?outcome, "Worker dispatch creation confirmed");
+                if outcome == IdempotentWrite::AlreadyApplied {
+                    return Ok(AppliedEffect::ReplayedDispatch);
+                }
                 // Creation includes durable discovery. Notification is a hint;
                 // the independent Supervisor repairs its absence.
                 // Keep hint I/O out of this mandatory persistence completion.
@@ -284,18 +316,18 @@ impl EffectPorts {
                 )?;
             }
             EffectKind::SaveResult { record } => {
-                let reference = match self.results.save_final(source, record.clone()).await? {
-                    SavedResult::Saved(reference) | SavedResult::AlreadySaved(reference) => {
-                        reference
-                    }
+                let started = tokio::time::Instant::now();
+                let (reference, elapsed) = match self.results.save_final(source, record.clone()).await? {
+                    SavedResult::Saved(reference) => (reference, Some(started.elapsed())),
+                    SavedResult::AlreadySaved(reference) => (reference, None),
                     SavedResult::ContentConflict => {
                         return Err(EffectFailure::Blocked("archive_content_conflict"));
                     }
                 };
-                return Ok(Some((record.tid.clone(), reference)));
+                return Ok(AppliedEffect::Archived(record.tid.clone(), reference, elapsed));
             }
         }
-        Ok(None)
+        Ok(AppliedEffect::Done)
     }
 }
 fn control(outcome: ControlOutcome) -> Result<(), EffectFailure> {

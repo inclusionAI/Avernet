@@ -1,4 +1,5 @@
 use super::*;
+use crate::inbox::{Clock, SystemClock};
 use futures::{StreamExt, stream::BoxStream};
 use storage::bounded_bytes;
 
@@ -91,7 +92,7 @@ impl StoreTaskFeed {
         task: &TaskSnapshot,
         cursor: &mut TaskCursor,
     ) -> Result<FollowItem, StoreError> {
-        let position = self.cursor_after(cursor)?;
+        let (position, replay_through) = self.cursor_position(cursor)?;
         loop {
             if self.has_gap(task, position).await? {
                 return Ok(FollowItem::Gap);
@@ -103,6 +104,7 @@ impl StoreTaskFeed {
                 tokio::time::sleep(self.config.poll_interval).await;
                 continue;
             }
+            let read_at_ms = Some(SystemClock.now().0);
             let mut scanned = position;
             let mut bytes = 0usize;
             let mut items = Vec::new();
@@ -126,9 +128,9 @@ impl StoreTaskFeed {
             if self.has_gap(task, position).await? {
                 return Ok(FollowItem::Gap);
             }
-            let next = self.cursor(&cursor.sid, &cursor.tid, scanned)?;
+            let next = self.cursor(&cursor.sid, &cursor.tid, scanned, replay_through)?;
             *cursor = next.clone();
-            return Ok(FollowItem::Events { items, next });
+            return Ok(FollowItem::Events { items, next, read_at_ms, replay_through });
         }
     }
     async fn resolve_follow_event(

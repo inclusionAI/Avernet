@@ -31,8 +31,8 @@ fn field<T: DeserializeOwned>(object: &Value, name: &str) -> Option<T> {
     let value = object.get(name).filter(|v| !v.is_null())?;
     match T::deserialize(value) {
         Ok(parsed) => Some(parsed),
-        Err(error) => {
-            tracing::warn!(field = name, %error, "dropping unreadable display content");
+        Err(_) => {
+            tracing::warn!(field = name, "dropping unreadable display content");
             None
         }
     }

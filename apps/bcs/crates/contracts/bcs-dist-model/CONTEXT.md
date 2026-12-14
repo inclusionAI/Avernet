@@ -1,7 +1,7 @@
 # Distributed domain model
 
 Status: additive contract definitions, not an active runtime or deployed format.
-Crate version: `0.2.0`. This crate depends only on serde and serde_json.
+Crate version: `0.3.0`. This crate depends only on serde and serde_json.
 
 ## Ownership and navigation
 
@@ -10,6 +10,7 @@ Crate version: `0.2.0`. This crate depends only on serde and serde_json.
 | [ids](src/ids.rs) | Scoped business identities, logical output/effect IDs, opaque replay positions, immutable payload references |
 | [session](src/session.rs) | Frozen session specification, participant bindings, declared downstream capabilities and limits |
 | [input](src/input.rs) | Logical input envelope, Agent events, admission receipt |
+| [hop](src/hop.rs) | Frozen enqueue time, optional trace ID and signed clock difference split into queue time and negative skew |
 | [task](src/task.rs) | Task state, interactions, persisted snapshot, reconstructed view, output events and final archive |
 | [output](src/output.rs) | Stable display identity/operations, versioned resolved snapshots, frozen output safety profile and publication progress |
 | [dispatch](src/dispatch.rs) | Immutable dispatch specification, separately owned control and execution state |
@@ -25,6 +26,11 @@ at the Service API boundary; this crate stores its immutable reference and diges
 
 - `InputId` identifies a logical submission. The same scoped identity with
   changed business content is a conflict. Backend offsets are not input IDs.
+- `InputEnvelope`, `DispatchSpec` and `OutputEvent` carry `HopMetadata`.
+  Producers freeze UTC epoch milliseconds and the optional trace ID when
+  forming each logical message. A trace ID uses 1–128 ASCII letters, digits
+  or `._:-`. Invalid IDs are discarded. The [repository contracts](../../service-api/bcs-service-api/src/port/repo/distributed/README.md#hop-timing)
+  define replay and measurement boundaries.
 - `EventId = (CommitSeq, nonzero index)` is a logical ordered output identity.
   It is allocated before checkpoint commit and retained on replay. It is not
   wall-clock time or a physical queue position.
@@ -81,7 +87,8 @@ carry a logical agent and a downstream context. Checkpoint format 1 records the
 shared-context generation and pending cancellation. These additions complete the
 unreleased v1 format and retain the `bcn:v1` namespace; they do not introduce a
 v2 format or a v1 migration. Inbox entries, task snapshots and display snapshots
-also retain version 1.
+also retain version 1. The required hop fields change the unpublished layout.
+Rebuild producers and consumers together and select a fresh namespace.
 
 `tests/persistence_shape.rs` checks representative persisted identities/tags.
 The `InboxPos` compile-fail example prevents accidental business ordering of

@@ -256,9 +256,12 @@ async fn direct_rounds_stream_and_resume_on_the_original_downstream_context() {
     .await;
     let directory = Arc::new(Directory(AtomicBool::new(true)));
     let app = gateway(&f, directory.clone());
-    let first = send(&app, "first", None, None).await;
+    let first = bcs_observability::with_trace_id(
+        Some("trace-first".into()), send(&app, "first", None, None),
+    ).await;
     let tid = first["result"]["task"]["id"].as_str().expect("first task");
     let sid = first["result"]["task"]["contextId"].as_str().expect("first session");
+    f.clock.0.store(1010, Ordering::SeqCst);
     directory.0.store(false, Ordering::SeqCst);
     assert!(send(&app, "denied", Some(sid), None).await.get("error").is_some());
 
@@ -297,6 +300,7 @@ async fn direct_rounds_stream_and_resume_on_the_original_downstream_context() {
     f.warm().await;
     let task = wait_for(&app, &f, tid, "TASK_STATE_COMPLETED").await;
     assert_eq!(task["artifacts"][0]["parts"][0]["text"], "hello!");
+    output_cases::assert_chain_hops(&f, &Sid(sid.into()), &Tid(tid.into())).await;
 
     directory.0.store(true, Ordering::SeqCst);
     let next = send(&app, "second", Some(sid), None).await;
@@ -368,7 +372,7 @@ async fn a_confirmed_abort_keeps_the_context_and_an_unconfirmed_abort_rotates_it
             let state = if kind == AgentEventKind::Final { "completed" } else { "canceled" };
             let Report::Key(terminal) = DistConnectorRules.report(
                 &old.view,
-                &mut ReportCursor { holder_epoch: HolderEpoch(1), last_seq: InputSeq(0) },
+                &mut ReportCursor { enqueued_at_ms: 3000, holder_epoch: HolderEpoch(1), last_seq: InputSeq(0) },
                 kind,
                 None,
                 Payload::Inline(json!({"state":state})),

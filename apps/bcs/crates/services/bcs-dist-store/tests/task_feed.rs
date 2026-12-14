@@ -97,10 +97,17 @@ async fn append_unknown_at_each_write_resumes_same_ids_without_double_delta() {
     // Two stream entries and the multi-event completion.
     for lost in 1..=3 {
         let f = Fixture::new().await;
-        let request = f.append_request(1, None, text_events(1)).await;
+        let mut request = f.append_request(1, None, text_events(1)).await;
+        let expected = request.events.clone();
+        request.events[0].hop = HopMetadata::new(9000, None);
         f.storage.lose_write(lost);
         let _ = f.feed.append(request.clone()).await;
+        request.events[0].hop = HopMetadata::new(10000, Some("retry".into()));
         let outcome = f.reopen().append(request).await.unwrap();
+        let rows = StreamStorePlugin::range(f.storage.as_ref(), &f.layout.ev(&Sid(SID.into())).unwrap(), Bound::Unbounded,
+            Bound::Unbounded, NonZeroU32::new(3).unwrap(), false).await.unwrap().entries;
+        let stored: Vec<OutputEvent> = rows.iter().map(|row| serde_json::from_slice(&row.fields["event"]).unwrap()).collect();
+        assert_eq!(stored, expected);
         assert!(matches!(
             outcome,
             AppendOutcome::Appended | AppendOutcome::AlreadyApplied
@@ -165,6 +172,8 @@ async fn completed_effect_replay_survives_advanced_outbox_and_rejects_changed_bo
         AppendOutcome::AlreadyApplied
     );
     let mut changed = request;
+    changed.events[0].hop = HopMetadata::new(9000, None);
+    assert_eq!(f.reopen().append(changed.clone()).await.unwrap(), AppendOutcome::AlreadyApplied);
     changed.events[0].body = OutputBody::Status {
         status: TaskStatus::Failed,
         interactions: vec![],
@@ -525,6 +534,7 @@ async fn append_referenced(f: &Fixture, count: usize, length: usize) -> TaskCurs
             .await
             .unwrap();
         events.push(OutputEvent {
+            hop: Default::default(),
             id: event_id(1, index as u32 + 1),
             tid: Tid(TID.into()),
             body: OutputBody::Artifact {
@@ -679,6 +689,7 @@ async fn terminal_visibility_follows_archival_and_second_commit_output() {
         panic!("saved")
     };
     let event = OutputEvent {
+        hop: Default::default(),
         id: event_id(2, 1),
         tid: Tid(TID.into()),
         body: OutputBody::Terminal {
@@ -946,7 +957,7 @@ async fn follow_and_restore_deliver_a_unit_larger_than_the_former_output_quotas(
     let length = 9 * 1024 * 1024;
     let cursor = append_referenced(&f, 1, length).await;
     let mut follow = f.feed.follow(scope(), cursor);
-    let FollowItem::Events { items, next } = follow.next().await.unwrap().unwrap() else {
+    let FollowItem::Events { items, next, .. } = follow.next().await.unwrap().unwrap() else {
         panic!("events")
     };
     assert_eq!(items.len(), 1);

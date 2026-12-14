@@ -6,6 +6,7 @@
 //! and a subscriber that falls too far behind loses its place, not the others.
 
 use bcs_dist_store::error::from_read;
+use bcs_dist_store::inbox::{Clock, SystemClock};
 use bcs_service_api::port::repo::distributed::common::StoreError;
 use bcs_store_api::stream::{ReadOptions, StreamEntry, StreamId, StreamRead, StreamStorePlugin};
 use std::collections::HashMap;
@@ -25,7 +26,7 @@ const READ_GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
-    Entries(Arc<Vec<StreamEntry>>),
+    Entries { entries: Arc<Vec<StreamEntry>>, read_at_ms: i64 },
     Failed(StoreError),
 }
 
@@ -196,6 +197,7 @@ async fn run(inner: Arc<Inner>, key: String, id: u64, mut position: StreamId) {
                 let Some(last) = entries.last().map(|entry| entry.id) else {
                     continue;
                 };
+                let read_at_ms = SystemClock.now().0;
                 position = last;
                 let mut state = inner.lock();
                 if let Some(session) = state.sessions.get_mut(&key)
@@ -203,7 +205,7 @@ async fn run(inner: Arc<Inner>, key: String, id: u64, mut position: StreamId) {
                 {
                     session.position = last;
                     // No receiver left is fine: the next loop turn stops the reader.
-                    let _ = session.tx.send(Message::Entries(Arc::new(entries)));
+                    let _ = session.tx.send(Message::Entries { entries: Arc::new(entries), read_at_ms });
                 }
             }
             Err(error) => {

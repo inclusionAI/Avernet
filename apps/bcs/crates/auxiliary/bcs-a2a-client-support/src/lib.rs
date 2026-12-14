@@ -1,5 +1,6 @@
 //! Credential and observation helpers shared by wire adapters. This crate opens no connections.
 pub mod digest;
+pub mod outbound;
 pub mod card;
 mod yaml_registry;
 pub use yaml_registry::YamlAgentResolver;

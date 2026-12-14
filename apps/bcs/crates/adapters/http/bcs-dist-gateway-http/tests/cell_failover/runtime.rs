@@ -109,6 +109,7 @@ async fn ready(
 
 fn output(seq: u64) -> AppendAgentEvent {
     AppendAgentEvent {
+        hop: Default::default(),
         sid: Sid(SESSION.into()),
         tid: Tid(TASK.into()),
         event: AgentEvent {

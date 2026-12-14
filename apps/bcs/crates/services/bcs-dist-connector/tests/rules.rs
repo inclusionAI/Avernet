@@ -11,6 +11,7 @@ use common::*;
 
 fn cursor(epoch: u64) -> ReportCursor {
     ReportCursor {
+        enqueued_at_ms: 3000,
         holder_epoch: HolderEpoch(epoch),
         last_seq: InputSeq(0),
     }

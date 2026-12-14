@@ -7,6 +7,7 @@ async fn publisher_checks_event_identity_content_and_snapshot_replay() -> Contra
         source: source(),
         previous: None,
         events: vec![OutputEvent {
+            hop: Default::default(),
             id: event_id(),
             tid: input().tid,
             body: OutputBody::Status {

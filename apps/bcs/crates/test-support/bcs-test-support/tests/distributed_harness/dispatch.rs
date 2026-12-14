@@ -140,6 +140,9 @@ async fn repeated_claim_must_not_start_a_second_actor() -> ContractResult {
 #[tokio::test]
 async fn command_notification_checks_identity_and_repeated_ack() -> ContractResult {
     let delivery = || CommandDelivery {
+        hop: Default::default(),
+        compensation: false,
+        redelivered: false,
         did: dispatch_view().spec.did,
         backend: BackendId("fixture".into()),
         consumer_generation: "2".into(),

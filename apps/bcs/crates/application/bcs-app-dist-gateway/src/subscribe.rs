@@ -23,6 +23,7 @@ use std::sync::Arc;
 type CoreFollow = BoxStream<'static, Result<CoreFollowItem, DistGatewayCoreError>>;
 
 struct Subscription {
+    live: bool,
     core: Arc<dyn DistGatewayCoreService>,
     scope: TaskScope,
     tid: Tid,
@@ -46,6 +47,7 @@ pub(crate) async fn subscribe(
     gateway.check_target(&scope, &sid, &request.target).await?;
     let core = gateway.core.clone();
     let mut restore_at_tail = false;
+    let live = matches!(request.mode, SubscribeMode::Snapshot);
     let resume = match request.mode {
         SubscribeMode::Snapshot => None,
         SubscribeMode::Resume(cursor) => {
@@ -84,6 +86,7 @@ pub(crate) async fn subscribe(
         None => snapshot(&core, &scope, &request.tid, restore_at_tail).await?,
     };
     let subscription = Subscription {
+        live,
         core,
         scope,
         tid: request.tid,
@@ -146,7 +149,12 @@ impl Subscription {
         match follow.next().await {
             None => None,
             Some(Err(error)) => Some((Err(core_error(error)), self)),
-            Some(Ok(CoreFollowItem::Events { events, next })) => {
+            Some(Ok(CoreFollowItem::Events { mut events, next })) => {
+                if !self.live {
+                    for event in &mut events {
+                        event.read_at_ms = None;
+                    }
+                }
                 self.fresh_snapshot = false;
                 if !events.iter().any(ends_stream) {
                     self.follow = Some(follow);
@@ -164,6 +172,7 @@ impl Subscription {
             // The position is gone: start over from the stored view.
             Some(Ok(CoreFollowItem::Gap)) => match snapshot(&self.core, &self.scope, &self.tid, false).await {
                 Ok((item, follow)) => {
+                    self.live = false;
                     self.follow = follow;
                     self.fresh_snapshot = true;
                     Some((Ok(item), self))

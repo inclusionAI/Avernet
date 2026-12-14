@@ -32,6 +32,14 @@ the outcome unknown. The Connector owns resubmission and takeover. The adapter
 does no database I/O and makes one call per operation, with one follow-up query
 for a typed non-cancelable Task.
 
+`with_outbound_observer` lets a host collect individual transport intervals from
+[participating bindings](../../auxiliary/bcs-a2a-client-support/CONTEXT.md#distributed-outbound-observation).
+Each call gets its own scope, including a follow-up query after cancellation.
+The adapter captures that scope at dispatch and keeps it through stream EOF,
+failure or drop. The first-event deadline marks the scope before dropping the
+pending operation. A first-result log is independent of transport completion.
+Other bindings can ignore the scope without changing their delivery contract.
+
 The [client contract](tests/conformance_dist_agent_client.rs) and
 [loopback tests](tests/dist_agent.rs) cover classification, continuation,
 stream recovery, cancellation and negotiated tool events.

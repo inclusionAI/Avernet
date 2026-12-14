@@ -52,6 +52,37 @@ display snapshots and artifact operations remain neutral; formatted JSON and
 parsing or artifact conversion. See the
 [A2A formatter](../../../../../../adapters/output/bcs-dist-a2a-output/README.md).
 
+## Hop timing
+
+The [hop contract](../../../../../../contracts/bcs-dist-model/src/hop.rs)
+travels with each message. `timing_at` uses the consumer's captured UTC
+milliseconds. A negative difference yields zero queue time and the magnitude
+of the skew. Stream IDs retain their ordering semantics.
+
+| Path | Durable source | Measurement ends |
+| --- | --- | --- |
+| Gateway to Worker | Original admission request for a start, reply or cancel | First read of the selected input |
+| Worker to Connector | Committed dispatch spec, then the dispatch document | First successful claim |
+| Connector to Worker | Callback admission or intermediate Inbox row | First read of the valid callback |
+| Worker to Gateway | Committed output event, then the output stream | Live page read before payload resolution and formatting |
+
+Retries reuse the original fields. The [digest functions](../../../../../../auxiliary/bcs-dist-encoding/src/lib.rs)
+exclude the envelope's hop and task trace context from business identity.
+Payload fields with the same names retain their meaning. Encoded limits still
+include metadata. These fields require a fresh namespace and a coordinated
+upgrade of the readers and writers.
+
+Command hints copy the dispatch hop. `notify_after_create` posts the original
+hint, `notify_after_replay` repeats it and `notify` posts a new compensation.
+The feed marks a reclaimed or repeated hint `redelivered` independently of
+`compensation`. The claim supplies the authoritative dispatch time.
+
+`FollowItem::Events` pairs a page read time with its optional `replay_through`
+cut. `WorkerOutputReader` clears `read_at_ms` for rows at or below that cut.
+Catch-up, resumed streams and gap recovery also omit live timing. A live
+subscriber measures the first new event and the terminal event once each,
+counting a first event that is terminal only once.
+
 ## Admission, identity and queue replacement
 
 Successful `admit` means all required facts are recoverable: the single scoped

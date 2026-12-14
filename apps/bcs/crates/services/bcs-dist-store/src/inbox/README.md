@@ -5,6 +5,12 @@ enumeration over `DocumentCas`, `Stream` and `ZSet`. The admission authority is
 one document for each `(scope, input_id)`; `schedule:<sid>`, `ckpt:<sid>` and
 `inbox:<sid>` remain separate Session-local documents/streams.
 
+The [hop metadata](../../../../contracts/bcs-dist-model/src/hop.rs) in the
+original admission survives repair, including a retry with a different trace.
+Intermediate callbacks freeze their own hop before the first append. Repeated
+attempts send the same fields. The Inbox major is a generation and the minor
+can advance on collision. Neither supplies the message creation time.
+
 ## Admission state machine
 
 1. Validate the authenticated scope, session/task identity, request digest and
