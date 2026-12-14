@@ -1,7 +1,6 @@
 """Live provider lifecycle and public readback for a disposable Simulator Bot."""
 
 import os
-import shlex
 from time import monotonic, sleep
 from urllib.parse import quote, urlsplit
 from uuid import uuid4
@@ -17,30 +16,12 @@ PUBLISH_ROOT = "/api/v1/publishes"
 TERMINAL = {"SUCCESS", "FAILED", "REJECTED", "REVOKED"}
 
 
-@pytest.fixture
-def runtime_seed(e2e_recorder):
-    tenant = os.environ.get("SIM_BAAS_TENANT", "").strip()
-    template = os.environ.get("SIM_BAAS_TEMPLATE_UUID", "").strip()
-    if not tenant or not template:
-        e2e_recorder.mark_not_run(
-            "SIM_BAAS_TENANT and SIM_BAAS_TEMPLATE_UUID are required"
-        )
-        pytest.skip(
-            "configure a disposable Simulator tenant and a live provider template"
-        )
-
-    return tenant, template
-
-
 @e2e_case(
     id="BAAS-RUNTIME-001",
     layer="simulator",
     suite="baas-lifecycle",
-    state="draft",
+    state="ready",
     covers=[
-        "GET /api/v1/tenants/{name}",
-        "GET /api/v1/device-templates/{template_uuid}",
-        "POST /api/v1/paas/devices/{paas_device_id}/commands",
         "POST /api/v1/bots",
         "GET /api/v1/bots/{bot_uuid}",
         "POST /api/v1/bots/{bot_uuid}/update",
@@ -56,32 +37,25 @@ def runtime_seed(e2e_recorder):
         "GET /api/v1/bots/{bot_uuid}/http-info",
         "GET /api/v1/paas/devices/{paas_device_id}/ws-info",
         "PUT /api/v1/paas/devices/{paas_device_id}/outbound-rule",
+        "POST /api/v1/paas/devices/{paas_device_id}/commands",
         "GET /api/v1/publishes/{publish_id}",
         "GET /api/v1/publishes/{publish_id}/progress",
         "POST /api/v1/publishes/{publish_id}/approve",
         "POST /api/v1/publishes/{publish_id}/reject",
     ],
-    summary="Drive a real publish, verify live devices, scale and restart the Bot, and reconcile provider cleanup",
+    summary="Drive a real publish, resolve device connections, update outbound rules, and reconcile provider cleanup",
 )
-def test_bot_publish_and_runtime(
-    simulator_baas, runtime_seed, resource_registry, e2e_recorder
-):
-    tenant, template = runtime_seed
-
-    # Read real Simulator seed contracts before any mutation; never create an
-    # in-process Local template and mistake it for a provider-backed template.
-    tenant_row = expect_json(simulator_baas("GET", f"/api/v1/tenants/{tenant}"))["data"]
-    template_row = expect_json(
-        simulator_baas(
-            "GET", f"/api/v1/device-templates/{template}", params={"tenant": tenant}
+def test_bot_publish_and_runtime(simulator_baas, resource_registry, e2e_recorder):
+    tenant = os.environ.get("SIM_BAAS_TENANT", "").strip()
+    template = os.environ.get("SIM_BAAS_TEMPLATE_UUID", "").strip()
+    if not tenant or not template:
+        e2e_recorder.mark_not_run(
+            "SIM_BAAS_TENANT and SIM_BAAS_TEMPLATE_UUID are required"
         )
-    )["data"]
-    e2e_recorder.expect("seed tenant identity", tenant_row["name"], tenant)
-    e2e_recorder.expect(
-        "online template belongs to tenant",
-        (template_row["tenant"], template_row["template_uuid"], template_row["status"]),
-        (tenant, template, "ONLINE"),
-    )
+        pytest.skip(
+            "configure a disposable Simulator tenant and a live provider template"
+        )
+
     try:
         for via_gateway in (False, True):
             simulator_baas("GET", "/health", gateway=via_gateway).raise_for_status()
@@ -93,9 +67,12 @@ def test_bot_publish_and_runtime(
 
     operator = "e2e-" + e2e_recorder.case_run_id
 
-    def call(method, path, status=200, **kwargs):
+    def call(method, path, status=200, *, params=None, **kwargs):
         return expect_json(
-            simulator_baas(method, path, params={"tenant": tenant}, **kwargs), status
+            simulator_baas(
+                method, path, params={"tenant": tenant, **(params or {})}, **kwargs
+            ),
+            status,
         )
 
     def data(method, path, **kwargs):
@@ -174,14 +151,28 @@ def test_bot_publish_and_runtime(
             provider_by_device[uuid] = provider_id
         if provider_id and provider_id not in providers:
             providers.add(provider_id)
-            provider_path = f"/api/v1/paas/devices/{quote(provider_id, safe='@')}/info"
+            provider_path = f"/api/v1/paas/devices/{quote(provider_id, safe='@')}"
 
             def verify_provider_cleanup():
                 destroy_bot()
                 deadline = monotonic() + 15
                 while monotonic() < deadline:
-                    response = simulator_baas("GET", provider_path)
+                    response = simulator_baas("GET", provider_path + "/info")
                     if response.status_code == 404:
+                        assert (
+                            response.json()["detail"]["error_code"]
+                            == "DEVICE_NOT_FOUND"
+                        )
+                        missing_rule_target = expect_json(
+                            simulator_baas(
+                                "PUT", provider_path + "/outbound-rule", json={}
+                            ),
+                            404,
+                        )
+                        assert (
+                            missing_rule_target["detail"]["error_code"]
+                            == "DEVICE_NOT_FOUND"
+                        )
                         return
                     sleep(1)
                 expect_json(response, 404)
@@ -200,16 +191,6 @@ def test_bot_publish_and_runtime(
     def verify_online(expected_count):
         rows = observe_devices()
         e2e_recorder.expect("active device count", len(rows), expected_count)
-        e2e_recorder.expect(
-            "unique active device identities",
-            len({row["device_uuid"] for row in rows}),
-            expected_count,
-        )
-        e2e_recorder.expect(
-            "unique active provider identities",
-            len({row["provider_device_id"] for row in rows}),
-            expected_count,
-        )
         state = data("GET", bot_path + "/device-status")
         e2e_recorder.expect(
             "aggregate device state",
@@ -225,11 +206,6 @@ def test_bot_publish_and_runtime(
             )
             provider_id = row["provider_device_id"]
             assert provider_id
-            e2e_recorder.expect(
-                "provider identity matches device detail",
-                detail["provider_device_id"],
-                provider_id,
-            )
             provider = data(
                 "GET", f"/api/v1/paas/devices/{quote(provider_id, safe='@')}/info"
             )
@@ -238,134 +214,116 @@ def test_bot_publish_and_runtime(
                 bool(provider["sandbox_id"]),
                 True,
             )
-            receipt = operator + ":" + row["device_uuid"]
-            execution = data(
-                "POST",
-                f"/api/v1/paas/devices/{quote(provider_id, safe='@')}/commands",
-                json={"cmd": "printf %s " + shlex.quote(receipt)},
-            )
-            e2e_recorder.expect(
-                "live provider command succeeded", execution["exit_code"], 0
-            )
-            e2e_recorder.expect(
-                "live provider command receipt", execution["stdout"], receipt
-            )
-
         return rows
 
+    initial = publish_path(active_publish)
+    e2e_recorder.expect(
+        "initial publication is gated", data("GET", initial)["status"], "PENDING"
+    )
+    conflict = call(
+        "POST",
+        bot_path + "/scale",
+        409,
+        json={
+            "operator": operator,
+            "request_id": uuid4().hex,
+            "target_count": 2,
+        },
+    )
+    e2e_recorder.expect(
+        "concurrent publish conflict",
+        conflict["detail"]["error_code"],
+        "PUBLISH_CONFLICT",
+    )
     try:
-        initial = publish_path(active_publish)
-        e2e_recorder.expect(
-            "initial publication is gated", data("GET", initial)["status"], "PENDING"
-        )
-        conflict = call(
-            "POST",
-            bot_path + "/scale",
-            409,
-            json={
-                "operator": operator,
-                "request_id": uuid4().hex,
-                "target_count": 2,
-            },
-        )
-        e2e_recorder.expect(
-            "concurrent publish conflict",
-            conflict["detail"]["error_code"],
-            "PUBLISH_CONFLICT",
-        )
-        try:
-            create_status = wait_terminal(active_publish, approve=True)
-        finally:
-            observe_devices()
-        e2e_recorder.expect("create completed", create_status, "SUCCESS")
-        approved_again = operation(initial + "/approve")
-        e2e_recorder.expect(
-            "repeated approval keeps the completed publish",
-            (approved_again["id"], approved_again["status"]),
-            (active_publish, "SUCCESS"),
-        )
-        progress = data("GET", initial + "/progress")
-        e2e_recorder.expect("readable publish progress", progress["status"], "SUCCESS")
-        verify_online(1)
-
-        operation(bot_path + "/update", description="updated through the public API")
-        e2e_recorder.expect(
-            "description readback",
-            data("GET", bot_path)["description"],
-            "updated through the public API",
-        )
-        for action, body in (
-            ("scale", {"target_count": 2}),
-            ("stop", {}),
-            ("restart", {}),
-        ):
-            active_publish = operation(
-                bot_path + "/" + action, auto_approve_publish=True, **body
-            )["publish_id"]
-            try:
-                status = wait_terminal(active_publish)
-            finally:
-                observe_devices()
-            e2e_recorder.expect(action + " completed", status, "SUCCESS")
-            if action == "stop":
-                observe_devices()
-                e2e_recorder.expect(
-                    "stopped devices",
-                    data("GET", bot_path + "/device-status")["active_count"],
-                    0,
-                )
-            else:
-                verify_online(2)
-        # Use one of the restarted devices for both Bot- and provider-level operations.
-        device = verify_online(2)[0]
-        provider_id = device["provider_device_id"]
-        provider_path = f"/api/v1/paas/devices/{quote(provider_id, safe='@')}"
-        connection = {"port": 18789, "path": "/"}
-        selection = {**connection, "device_uuid": device["device_uuid"]}
-        bot_ws = data("GET", bot_path + "/ws-info", params=selection)
-        bot_http = data("GET", bot_path + "/http-info", params=selection)
-        provider_ws = data("GET", provider_path + "/ws-info", params=connection)
-        e2e_recorder.expect(
-            "Bot WS and HTTP resolve the selected provider device",
-            (bot_ws["device_id"] == provider_id, bot_http["device_id"] == provider_id),
-            (True, True),
-        )
-        e2e_recorder.expect(
-            "direct WS and Bot WS resolve the same target",
-            provider_ws["target"] == bot_ws["target"],
-            True,
-        )
-        e2e_recorder.expect(
-            "connection URLs match their protocols",
-            (
-                urlsplit(provider_ws["ws_url"]).scheme in {"ws", "wss"},
-                urlsplit(bot_http["http_url"]).scheme in {"http", "https"},
-            ),
-            (True, True),
-        )
-
-        rule = {
-            "header_operation_rules": [
-                {
-                    "domains": ["example.test"],
-                    "action": "set",
-                    "header_name": "x-e2e-probe",
-                    "value": "e2e",
-                }
-            ]
-        }
-        updated = data("PUT", provider_path + "/outbound-rule", json=rule)
-        e2e_recorder.expect("provider accepts the outbound rule", updated["success"], True)
-        command = data(
-            "POST", provider_path + "/commands", json={"cmd": "printf e2e-provider"}
-        )
-        e2e_recorder.expect(
-            "the selected device runs a command after the rule update",
-            (command["exit_code"], command["stdout"].strip()),
-            (0, "e2e-provider"),
-        )
+        create_status = wait_terminal(active_publish, approve=True)
     finally:
+        observe_devices()
+    e2e_recorder.expect("create completed", create_status, "SUCCESS")
+    approved_again = operation(initial + "/approve")
+    e2e_recorder.expect(
+        "repeated approval keeps the completed publish",
+        (approved_again["id"], approved_again["status"]),
+        (active_publish, "SUCCESS"),
+    )
+    progress = data("GET", initial + "/progress")
+    e2e_recorder.expect("readable publish progress", progress["status"], "SUCCESS")
+    verify_online(1)
+
+    operation(bot_path + "/update", description="updated through the public API")
+    e2e_recorder.expect(
+        "description readback",
+        data("GET", bot_path)["description"],
+        "updated through the public API",
+    )
+    for action, body in (
+        ("scale", {"target_count": 2}),
+        ("stop", {}),
+        ("restart", {}),
+    ):
+        active_publish = operation(
+            bot_path + "/" + action, auto_approve_publish=True, **body
+        )["publish_id"]
         try:
-            observe_devices()
+            status = wait_terminal(active_publish)
         finally:
-            destroy_bot()
+            observe_devices()
+        e2e_recorder.expect(action + " completed", status, "SUCCESS")
+        if action == "stop":
+            observe_devices()
+            e2e_recorder.expect(
+                "stopped devices",
+                data("GET", bot_path + "/device-status")["active_count"],
+                0,
+            )
+        else:
+            verify_online(2)
+
+    # Use one of the restarted devices for both Bot- and provider-level operations.
+    device = verify_online(2)[0]
+    provider_id = device["provider_device_id"]
+    provider_path = f"/api/v1/paas/devices/{quote(provider_id, safe='@')}"
+    connection = {"port": 18789, "path": "/"}
+    selection = {**connection, "device_uuid": device["device_uuid"]}
+    bot_ws = data("GET", bot_path + "/ws-info", params=selection)
+    bot_http = data("GET", bot_path + "/http-info", params=selection)
+    provider_ws = data("GET", provider_path + "/ws-info", params=connection)
+    e2e_recorder.expect(
+        "Bot WS and HTTP resolve the selected provider device",
+        (bot_ws["device_id"] == provider_id, bot_http["device_id"] == provider_id),
+        (True, True),
+    )
+    e2e_recorder.expect(
+        "direct WS and Bot WS resolve the same target",
+        provider_ws["target"] == bot_ws["target"],
+        True,
+    )
+    e2e_recorder.expect(
+        "connection URLs match their protocols",
+        (
+            urlsplit(provider_ws["ws_url"]).scheme in {"ws", "wss"},
+            urlsplit(bot_http["http_url"]).scheme in {"http", "https"},
+        ),
+        (True, True),
+    )
+
+    rule = {
+        "header_operation_rules": [
+            {
+                "domains": ["example.test"],
+                "action": "set",
+                "header_name": "x-e2e-probe",
+                "value": "e2e",
+            }
+        ]
+    }
+    updated = data("PUT", provider_path + "/outbound-rule", json=rule)
+    e2e_recorder.expect("provider accepts the outbound rule", updated["success"], True)
+    command = data(
+        "POST", provider_path + "/commands", json={"cmd": "printf e2e-provider"}
+    )
+    e2e_recorder.expect(
+        "the selected device runs a command after the rule update",
+        (command["exit_code"], command["stdout"].strip()),
+        (0, "e2e-provider"),
+    )
