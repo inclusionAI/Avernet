@@ -2118,12 +2118,12 @@ class DefaultDeviceService(DeviceService):
                     updated_record.err_msg = f"Update succeeded with destroy-phase warnings: {destroy_warnings}"
                 else:
                     updated_record.err_msg = None  # Clear stale err_msg on success
-                final_status = updated_record.status
                 logger.info(
-                    f"[update_device] done: device_uuid={device_uuid} status={final_status}"
+                    f"[update_device] awaiting hook callback: device_uuid={device_uuid} "
+                    f"publish_id={publish_id} status={updated_record.status}"
                 )
                 return device_record_to_response(
-                    updated_record, DeviceOperationOutcome.COMPLETED
+                    updated_record, DeviceOperationOutcome.HOOK_PENDING
                 )
 
             # No-hook fast path: set ACTIVE immediately
