@@ -7,7 +7,9 @@ import type {
 } from '@/domain/conversation/types';
 import { emptySessionArchives } from '../hooks/conversationSessionArchiveState';
 import { ConversationBotItem } from './ConversationBotItem';
+import { ConversationSessionBatchCleanupDialog } from './ConversationSessionBatchCleanupDialog';
 import type { ConversationSidebarProps } from './ConversationSidebar';
+import { useState } from 'react';
 
 const EMPTY_SESSION_LIST: ConversationSessionListState = {
   items: [],
@@ -37,6 +39,7 @@ function codingBotSessionFeatures(bot: ConversationBotView['bot']) {
 export function ManagedItem({ view, props }: { view: ConversationBotView; props: ConversationSidebarProps }) {
   const botId = view.bot.botId;
   const { store, sessions, others, onOpenSession, onOpenBotManagement, replyingSessionId } = props;
+  const [cleanupOpen, setCleanupOpen] = useState(false);
   const origin = store.originByManagedBotId[botId] ?? 'mine';
   const scope = store.effectiveScopeByManagedBotId[botId] ?? 'all';
   const cache = store.sessionsByBotId[botId];
@@ -67,6 +70,8 @@ export function ManagedItem({ view, props }: { view: ConversationBotView; props:
   // Browse-only managed/team Coding Bot 只能查看列表：已有 Session mutation 必须等
   // 目标 Bot Runtime/controller ready，入口先隐藏。Bot 行 + 是显式激活入口，保留可点。
   const hideCodingSessionActions = view.bot.isAgentCodingBot === true && !selectedBot;
+  // 批量清理复用单会话删除通道：只有当前用户自己发起、未归档且宿主允许写操作时才提供入口。
+  const batchCleanupEnabled = !hideCodingSessionActions && origin === 'mine' && scope === 'all';
   const othersArea =
     cache && cache.origin === 'others'
       ? {
@@ -94,7 +99,8 @@ export function ManagedItem({ view, props }: { view: ConversationBotView; props:
         }
       : undefined;
   return (
-    <ConversationBotItem
+    <>
+      <ConversationBotItem
       bot={view.bot}
       section={view.section}
       sessionActions={
@@ -142,10 +148,24 @@ export function ManagedItem({ view, props }: { view: ConversationBotView; props:
           ? undefined
           : (sessionId: string) => void sessions.favorites.toggleFavorite(botId, view.section, sessionId)
       }
-      isFavoritePending={(sessionId) => sessions.favorites.isPending(botId, view.section, sessionId)}
-      onOpenBotManagement={onOpenBotManagement}
-      replyingSessionId={replyingSessionId}
-    />
+        isFavoritePending={(sessionId) => sessions.favorites.isPending(botId, view.section, sessionId)}
+        onOpenBotManagement={onOpenBotManagement}
+        replyingSessionId={replyingSessionId}
+        batchCleanupEnabled={batchCleanupEnabled}
+        onBatchCleanup={() => setCleanupOpen(true)}
+      />
+      {batchCleanupEnabled && (
+        <ConversationSessionBatchCleanupDialog
+          open={cleanupOpen}
+          botName={view.bot.displayName}
+          onOpenChange={setCleanupOpen}
+          onPreview={(pattern) =>
+            sessions.cleanup.preview({ botId, section: view.section, origin, scope, pattern })
+          }
+          onRemove={(sessionIds) => sessions.cleanup.remove({ botId, section: view.section, sessionIds })}
+        />
+      )}
+    </>
   );
 }
 
@@ -162,10 +182,13 @@ export function FriendItem({
 }) {
   const botId = view.bot.botId;
   const { store, sessions, replyingSessionId } = props;
+  const [cleanupOpen, setCleanupOpen] = useState(false);
   const scope = store.scopeByFriendBotId[botId] ?? 'all';
   const selectedBot = store.selectedBotId === botId && store.selectedSection === 'friend';
+  const batchCleanupEnabled = scope === 'all';
   return (
-    <ConversationBotItem
+    <>
+      <ConversationBotItem
       bot={view.bot}
       section="friend"
       sessionActions={{
@@ -193,8 +216,20 @@ export function FriendItem({
       onLoadMore={() => void sessions.loadMoreSessions(botId, 'friend', scope)}
       onToggleFavorite={(sessionId) => void sessions.favorites.toggleFavorite(botId, 'friend', sessionId)}
       isFavoritePending={(sessionId) => sessions.favorites.isPending(botId, 'friend', sessionId)}
-      onRemoveFriend={onRemoveFriend}
-      replyingSessionId={replyingSessionId}
-    />
+        onRemoveFriend={onRemoveFriend}
+        replyingSessionId={replyingSessionId}
+        batchCleanupEnabled={batchCleanupEnabled}
+        onBatchCleanup={() => setCleanupOpen(true)}
+      />
+      {batchCleanupEnabled && (
+        <ConversationSessionBatchCleanupDialog
+          open={cleanupOpen}
+          botName={view.bot.displayName}
+          onOpenChange={setCleanupOpen}
+          onPreview={(pattern) => sessions.cleanup.preview({ botId, section: 'friend', origin: 'mine', scope, pattern })}
+          onRemove={(sessionIds) => sessions.cleanup.remove({ botId, section: 'friend', sessionIds })}
+        />
+      )}
+    </>
   );
 }

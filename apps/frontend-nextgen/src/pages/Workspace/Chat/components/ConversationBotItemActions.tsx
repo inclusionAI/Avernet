@@ -14,7 +14,7 @@ import type { ConversationOrigin, ConversationSessionScope } from '@/domain/conv
 import { IconButton } from '@/components/ui';
 import type { ChatBotView } from '@/services/workspace/botSessionService';
 import { cn } from '@/utils/cn';
-import { Bot, ChevronDown, Plus, UserMinus } from 'lucide-react';
+import { Bot, ChevronDown, ListX, Plus, UserMinus } from 'lucide-react';
 import { Points } from '@/tracking/points';
 import { Tracert } from '@/utils/tracert';
 import { ConversationOriginFilter } from './ConversationOriginFilter';
@@ -54,6 +54,10 @@ export interface ConversationBotItemActionsProps {
   onCreateSession(): void;
   /** 新建会话在途：按钮转 loading 并禁用，避免重复提交。 */
   createSessionPending?: boolean;
+  /** 历史会话按名称批量清理入口（仅 mine/all 可写范围提供）。 */
+  batchCleanupEnabled?: boolean;
+  /** 打开「按名称批量清理会话」弹窗。 */
+  onBatchCleanup?(): void;
   /** 检索按钮开关:展开联动与输入框开关态由父级承载(handleSearchToggle)。 */
   onSearchToggle(): void;
   /** 「Bot 管理」前置入口渲染开关(父级计算):回调存在且 bot.spaceId 有值(缺空间信息不渲染);他人发起只读视角仍保留。 */
@@ -89,6 +93,8 @@ export function ConversationBotItemActions(props: ConversationBotItemActionsProp
     onCollapse,
     onCreateSession,
     createSessionPending = false,
+    batchCleanupEnabled = false,
+    onBatchCleanup,
     onSearchToggle,
     showMenu,
     onOpenBotManagement,
@@ -140,6 +146,20 @@ export function ConversationBotItemActions(props: ConversationBotItemActionsProp
             event.stopPropagation();
             Tracert.click(Points.workspaceChat.newSession, { bot_id: bot.botId });
             onCreateSession();
+          }}
+        />
+      )}
+      {/* 历史会话按名称批量清理:仅当前用户自己发起、未归档的范围提供;入口只打开预览弹窗,
+          不在行内直接删除,避免误触。 */}
+      {!isOthers && !unavailable && batchCleanupEnabled && onBatchCleanup && (
+        <IconButton
+          label="按名称批量清理会话"
+          size="sm"
+          icon={<ListX className="h-3.5 w-3.5" />}
+          className={cn('h-6 w-6 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground', iconVisibility)}
+          onClick={(event) => {
+            event.stopPropagation();
+            onBatchCleanup();
           }}
         />
       )}

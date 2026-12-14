@@ -2,11 +2,14 @@ import type { ConversationBotSection, ConversationSessionScope } from '@/domain/
 import type { ConversationFavoritesModel } from './useConversationFavorites';
 import type { ConversationSessionArchivesModel } from './useConversationSessionArchives';
 import type { ConversationSessionActionsModel } from './useConversationSessionActions';
+import type { ConversationSessionCleanupModel } from './useConversationSessionCleanup';
 
 export interface ConversationSessionsModel {
   favorites: ConversationFavoritesModel;
   archives: ConversationSessionArchivesModel;
   actions: ConversationSessionActionsModel;
+  /** 历史会话按名称批量清理：有界扫描预览 + 逐条删除。 */
+  cleanup: ConversationSessionCleanupModel;
   openBotIds: Record<string, true>;
   toggleBot(botId: string, section: ConversationBotSection): void;
   /** section 缺省时按目录中该 Bot 的首个管理域视图(managed/team)解析；双关系 Bot 必须显式传。 */

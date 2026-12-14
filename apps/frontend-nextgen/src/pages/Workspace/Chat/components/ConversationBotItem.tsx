@@ -49,6 +49,8 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
   replyingSessionId,
   createSessionPending = false,
   sessionActions,
+  batchCleanupEnabled = false,
+  onBatchCleanup,
 }: ConversationBotItemProps) {
   const isManaged = isManagedConversationSection(section);
   const isOthers = isManaged && origin === 'others';
@@ -112,6 +114,7 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
     searchMarked,
     hasManagement: Boolean(onOpenBotManagement && bot.spaceId),
     canRemoveFriend: !isManaged && Boolean(onRemoveFriend),
+    batchCleanupEnabled: batchCleanupEnabled && Boolean(onBatchCleanup) && !isOthers && !unavailable,
   });
   const searchInputVisible = expanded && searchVisible && (searchInputOpen || searchActive);
   const handleSearchToggle = () => {
@@ -221,6 +224,8 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
           onCollapse={handleToggle}
           onCreateSession={onCreateSession}
           createSessionPending={createSessionPending}
+          batchCleanupEnabled={batchCleanupEnabled}
+          onBatchCleanup={onBatchCleanup}
           onSearchToggle={handleSearchToggle}
           showMenu={showMenu}
           onOpenBotManagement={onOpenBotManagement}

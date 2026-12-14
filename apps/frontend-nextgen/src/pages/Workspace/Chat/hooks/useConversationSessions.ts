@@ -22,6 +22,7 @@ import {
 import { useConversationBotExpansion } from './useConversationBotExpansion';
 import { useConversationFavorites } from './useConversationFavorites';
 import { useConversationSessionArchives } from './useConversationSessionArchives';
+import { useConversationSessionCleanup } from './useConversationSessionCleanup';
 import { useConversationFavoriteScope } from './useConversationFavoriteScope';
 import { useConversationSessionActions } from './useConversationSessionActions';
 import { useConversationSessionCreation } from './useConversationSessionCreation';
@@ -69,6 +70,7 @@ export function useConversationSessions(options: {
     },
     [viewBySectionKey, viewsByBotId],
   );
+  const cleanup = useConversationSessionCleanup({ userId, findView });
   const expandBot = useConversationBotExpansion(userId);
   const sessionCreation = useConversationSessionCreation(userId, findView);
   const focusRestoredSession = useCallback(
@@ -260,6 +262,7 @@ export function useConversationSessions(options: {
     actions,
     favorites,
     archives,
+    cleanup,
     openBotIds: expandedBotIds,
     toggleBot,
     selectMineSession: (botId, sessionId, section) =>

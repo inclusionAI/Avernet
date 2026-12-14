@@ -61,6 +61,10 @@ export interface ConversationBotItemProps {
   replyingSessionId?: string | null;
   /** 恢复的单聊会话操作(编辑标题/清除上下文/删除会话);只读/好友分组区不消费。 */
   sessionActions?: ConversationSessionListActions;
+  /** 历史会话按名称批量清理入口是否可用（仅 origin=mine、scope=all 且宿主可写）。 */
+  batchCleanupEnabled?: boolean;
+  /** 打开「按名称批量清理会话」弹窗。 */
+  onBatchCleanup?(): void;
   /** Bot 级“新建会话”在途标记；行尾 + 与主舞台空态共享，防止重复提交。 */
   createSessionPending?: boolean;
 }

@@ -69,6 +69,10 @@ export const sessionsModel = (over: Partial<ConversationSessionsModel> = {}): Co
   actions: { run: jest.fn(async () => true), isPending: jest.fn(() => false) },
   favorites: { toggleFavorite: jest.fn(async () => true), isPending: jest.fn(() => false) },
   archives: { host: null, load: jest.fn(), retry: jest.fn(), restore: jest.fn(), preview: jest.fn() },
+  cleanup: {
+    preview: jest.fn(async () => ({ ok: true, message: '', items: [], scanned: 0, truncated: false })),
+    remove: jest.fn(async () => ({ ok: true, deleted: 0, failed: 0, message: '' })),
+  },
   openBotIds: {},
   toggleBot: jest.fn(),
   selectMineSession: jest.fn(),

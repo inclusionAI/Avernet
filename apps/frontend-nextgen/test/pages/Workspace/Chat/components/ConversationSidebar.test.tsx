@@ -901,3 +901,30 @@ it.each(['managed', 'friend'] as const)(
     expect(screen.queryByRole('button', { name: '收藏会话' })).not.toBeInTheDocument();
   },
 );
+
+describe('ConversationSidebar 按名称批量清理会话', () => {
+  it('mine/all 管理 Bot 行提供入口并打开预览弹窗', async () => {
+    const friendBots: never[] = [];
+    render(
+      <ConversationSidebar
+        {...sidebarProps({ friendBots, directory: directoryModel({ friendBots }) })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '按名称批量清理会话' }));
+    expect(await screen.findByRole('dialog', { name: '按名称批量清理会话' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '会话名称匹配模式' })).toBeInTheDocument();
+  });
+
+  it('他人发起（origin=others）范围不提供批量清理入口', () => {
+    const store = seedStore((state) => {
+      state.setManagedBotOrigin(managedBotA.bot.botId, 'others', { supportsScopesOutsideMine: true });
+    });
+    const friendBots: never[] = [];
+    render(
+      <ConversationSidebar
+        {...sidebarProps({ store, friendBots, directory: directoryModel({ friendBots }) })}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: '按名称批量清理会话' })).not.toBeInTheDocument();
+  });
+});
