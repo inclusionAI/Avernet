@@ -276,7 +276,8 @@ def stage_method(state, key, record):
             }
             new_task(state, stage, spec)
         stages.append(stage)
-    if any(s["status"] == "BLOCKED" for s in stages):
+    if any(s["status"] in {"BLOCKED", "RUN_BLOCKED"} for s in stages):
+        record["status"] = "RUN_BLOCKED"
         return
     tasks = [state.tasks[s["active_task_id"]] for s in stages]
     if all(t["status"] == "SUCCEEDED" for t in tasks):
@@ -320,6 +321,7 @@ def new_task(state, stage, spec, predecessor=None):
     state.tasks[identity] = task
     stage["active_task_id"], stage["input"] = identity, task["spec"]["objective"]
     stage["status"] = "RUNNING"
+    stage["error_msg"] = ""
     stage["acceptances"], stage["artifacts"] = [], []
     # A Stage row records the frozen task coordinator and, for group work, the
     # already-created shared session. Direct single-Bot session routes are

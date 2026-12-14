@@ -57,7 +57,11 @@ from business rows and append-only `collaboration_dsl.*` control events.
   be proposed again. Old reports and operation results cannot advance replacements.
 
 Task commands are an internal capability consumed by a trusted host skill bridge,
-not a new public product API. `DslProductRuntime.task_command` binds the existing
+not a new public product API. `report_blocked` records a bounded, nonempty reason,
+moves the active Task/Stage to `RUN_BLOCKED`, does not consume a retry and requires
+the existing exact Stage intervention to create a replacement Task and resume.
+
+`DslProductRuntime.task_command` binds the existing
 G1 actor context and checks the actual assigned Bot/attempt. A deployment must
 provide authenticated Bot ingress and verified active named skills (the
 [production Host](../collaboration_host/README.md) supplies the

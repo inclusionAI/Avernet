@@ -60,6 +60,7 @@ _LIVE_RUNTIME_STATUSES = {
     StatusEnum.REVIEWING,
 }
 _FINALIZABLE_RUNTIME_STATUSES = {
+    StatusEnum.RUN_BLOCKED,
     StatusEnum.RUN_FINISHED,
     StatusEnum.RUN_FAILED,
     StatusEnum.ACCEPTANCE_FAILED,

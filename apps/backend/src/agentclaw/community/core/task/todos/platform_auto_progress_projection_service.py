@@ -346,6 +346,8 @@ def _pending_action_kind(
 ) -> TodoPendingActionKind | None:
     if status is StatusEnum.REVIEWING:
         return TodoPendingActionKind.REQUIREMENT_CONFIRMATION
+    if status is StatusEnum.RUN_BLOCKED:
+        return TodoPendingActionKind.BLOCKED
     if status is StatusEnum.RUN_FINISHED or status is StatusEnum.ACCEPTANCE_FAILED:
         return TodoPendingActionKind.PLANNED_HUMAN_STAGE
     if status is StatusEnum.RUN_FAILED:

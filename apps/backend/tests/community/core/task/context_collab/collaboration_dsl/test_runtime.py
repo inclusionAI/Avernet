@@ -14,6 +14,9 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
 )
+from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    StatusEnum,
+)
 from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
     ColletRollout,
 )
@@ -103,6 +106,61 @@ async def test_confirmed_error_adds_dispatch_not_task_and_budget(runtime):
     state = h.storage.read(collet.id, h.actor)
     assert len(state.tasks) == 1 and len(state.dispatches) == 3
     assert state.collet["status"] == "FAILED"
+
+
+@pytest.mark.asyncio
+async def test_worker_blocked_report_stores_reason_and_awaits_intervention(runtime):
+    h = runtime
+    profile = await h.facade.create_product_profile(
+        "blocked", "", collaboration=inline('single(candidates=["bot-a"])')
+    )
+    collet = await h.facade.create_product_collet(profile.id, "needs confirmation")
+    await h.dsl.worker.drive(collet.id, h.actor)
+    state = h.storage.read(collet.id, h.actor)
+    dispatch = next(iter(state.dispatches.values()))
+    assert "report_blocked" in dispatch["instruction"]
+    assert "RUN_BLOCKED" in dispatch["instruction"]
+    dispatch_count = len(state.dispatches)
+    old_task = state.stages[0]["active_task_id"]
+
+    result = await finish(
+        h,
+        collet,
+        event="report_blocked",
+        body={"reason": "需要 Human 确认是否可以删除生产数据"},
+        request="blocked-1",
+    )
+
+    assert result == {"accepted": True, "status": "RUN_BLOCKED"}
+    state = h.storage.read(collet.id, h.actor)
+    stage = state.stages[0]
+    assert state.tasks[old_task]["status"] == "RUN_BLOCKED"
+    assert stage["status"] == "RUN_BLOCKED"
+    assert stage["error_msg"] == "需要 Human 确认是否可以删除生产数据"
+    assert len(state.dispatches) == dispatch_count
+    await h.dsl.worker.drive(collet.id, h.actor)
+    assert len(h.storage.read(collet.id, h.actor).dispatches) == dispatch_count
+    rollout = (await h.facade.query_collet_rollout(collet.id, False))[0]
+    assert rollout.status is StatusEnum.RUN_BLOCKED
+    assert rollout.stages[0].status is StatusEnum.RUN_BLOCKED
+
+    await h.facade.interactive(
+        stage["rollout_id"],
+        "blocked-retry",
+        json.dumps(
+            {
+                "kind": "stage",
+                "stage_rollout_id": stage["id"],
+                "objective": "等待确认后继续",
+            }
+        ),
+    )
+    after = h.storage.read(collet.id, h.actor)
+    recovered = next(s for s in after.stages if s["id"] == stage["id"])
+    assert recovered["status"] == "RUNNING"
+    assert recovered["error_msg"] == ""
+    assert recovered["active_task_id"] != old_task
+    assert after.tasks[old_task]["status"] == "SUPERSEDED"
 
 
 @pytest.mark.asyncio

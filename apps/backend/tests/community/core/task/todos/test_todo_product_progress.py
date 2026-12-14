@@ -327,6 +327,7 @@ def test_product_stage_status_mapping_is_exhaustive_and_fail_closed() -> None:
         StatusEnum.RUNNING: TodoProgressStageStatus.IN_PROGRESS,
         StatusEnum.RUN_FINISHED: TodoProgressStageStatus.PENDING_ACTION,
         StatusEnum.REVIEWING: TodoProgressStageStatus.REVIEWING,
+        StatusEnum.RUN_BLOCKED: TodoProgressStageStatus.PENDING_ACTION,
         StatusEnum.RUN_FAILED: TodoProgressStageStatus.INTERRUPTED,
         StatusEnum.ACCEPTANCE_SUCCEED: TodoProgressStageStatus.COMPLETED,
         StatusEnum.ACCEPTANCE_FAILED: TodoProgressStageStatus.PENDING_ACTION,

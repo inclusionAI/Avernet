@@ -89,6 +89,7 @@ _ROLLOUT_STATUS = {
     "CANCELLED": StatusEnum.ACCEPTANCE_FAILED,
     "SUPERSEDED": StatusEnum.ACCEPTANCE_FAILED,
     "BLOCKED": StatusEnum.REVIEWING,
+    "RUN_BLOCKED": StatusEnum.RUN_BLOCKED,
 }
 _STAGE_STATUS = {
     "CREATED": StatusEnum.CREATE,
@@ -98,6 +99,7 @@ _STAGE_STATUS = {
     "FAILED": StatusEnum.RUN_FAILED,
     "SUPERSEDED": StatusEnum.ACCEPTANCE_FAILED,
     "BLOCKED": StatusEnum.REVIEWING,
+    "RUN_BLOCKED": StatusEnum.RUN_BLOCKED,
 }
 
 
@@ -933,7 +935,7 @@ class DslProductRuntime:
             return receipt["result"]
         if (
             active
-            and event in {"report_final", "report_error"}
+            and event in {"report_final", "report_error", "report_blocked"}
             and task["spec"]["stage_mode"] == "group"
             and actor.actor.principal_id != task["spec"]["roster"][0]
         ):
