@@ -1,0 +1,38 @@
+apps/bcs-internal/Cargo.lock
+  h_45bbed694cc8b0 298,315,1292,1310-1336
+apps/bcs-internal/Cargo.toml
+  h_45bbed694cc8b0 23,188,204,206
+apps/bcs-internal/crates/tools/bcs-bridge-a2a-server/Cargo.toml
+  h_45bbed694cc8b0 1-37
+apps/bcs-internal/crates/tools/bcs-bridge-a2a-server/src/config.rs
+  h_45bbed694cc8b0 1-227
+apps/bcs-internal/crates/tools/bcs-bridge-a2a-server/src/handler.rs
+  h_45bbed694cc8b0 1-1142
+apps/bcs-internal/crates/tools/bcs-bridge-a2a-server/src/lib.rs
+  h_45bbed694cc8b0 1-9
+apps/bcs-internal/crates/tools/bcs-bridge-a2a-server/src/server.rs
+  h_45bbed694cc8b0 1-385
+apps/bcs-internal/crates/tools/bcs-bridge-a2a-server/src/store.rs
+  h_45bbed694cc8b0 1-572
+apps/bcs-internal/crates/tools/bcs-bridge-a2a-server/tests/a2a_server_contract.rs
+  h_45bbed694cc8b0 1-783
+apps/bcs-internal/crates/tools/bcs-bridge/Cargo.toml
+  h_45bbed694cc8b0 19
+apps/bcs-internal/crates/tools/bcs-bridge/README.md
+  h_45bbed694cc8b0 574-598
+apps/bcs-internal/crates/tools/bcs-bridge/src/main.rs
+  h_45bbed694cc8b0 52
+submodules/avernet
+  h_45bbed694cc8b0 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1f77d9caddc127d8dedf130d1e7b5e7cc4117560",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}
