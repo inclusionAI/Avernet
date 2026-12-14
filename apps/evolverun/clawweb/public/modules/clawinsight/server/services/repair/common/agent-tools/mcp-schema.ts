@@ -6,32 +6,74 @@ type SchemaRequest = Extract<AgentRuntimeInspectInput, { operation: "mcp_schema"
 const namePattern = /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$/u;
 const outputLimit = 16 * 1024;
 
+const discoverConfig = String.raw`
+if (requestedPath === undefined) {
+  try {
+    const entry = JSON.parse(execute(['config', 'get', input.serverName, '--json'], 65536));
+    const source = entry?.source;
+    if (entry?.name !== input.serverName || source?.kind !== 'local' || typeof source.path !== 'string'
+      || !source.path.startsWith('/') || source.path.length > 1024 || /[\r\n\0]/.test(source.path)
+      || source.path.split('/').some(part => part === '.' || part === '..')) fail('mcp_config_unresolved');
+    requestedPath = source.path;
+  } catch { fail('mcp_config_unresolved'); }
+}
+`;
+const checkEffectivePolicy = String.raw`
+if (automatic) {
+  try {
+    // Native mcporter merges one HOME layer and the CWD layer, or one env override.
+    // Keep that context for discovery; a definition source alone is not effective policy.
+    const home = paths.join(os.homedir(), '.mcporter');
+    const env = process.env.MCPORTER_CONFIG?.trim();
+    const candidates = env ? [paths.resolve(env.replace(/^~(?=\/|$)/, os.homedir()))] :
+      [[paths.join(home, 'mcporter.json'), paths.join(home, 'mcporter.jsonc')].find(p => fs.existsSync(p)), paths.resolve('config/mcporter.json')].filter(p => p && fs.existsSync(p));
+    const layers = candidates.map(p => ({ path: fs.realpathSync(p), config: JSON.parse(fs.readFileSync(p, 'utf8')) }));
+    if (!layers.some(layer => layer.path === path)) fail('mcp_config_unresolved');
+    let policy;
+    for (const layer of layers) if (layer.config.listPolicy) policy = layer.config.listPolicy;
+    const allow = Array.isArray(policy?.allowServers) ? policy.allowServers.filter(name => typeof name === 'string').map(name => name.trim()).filter(Boolean) : [];
+    if (policy && policy.enabled !== false && allow.length && !allow.includes(input.serverName)) fail('mcp_server_inactive');
+  } catch { fail('mcp_config_unresolved'); }
+}
+`;
+
 // Run metadata discovery in the frozen Bot, using its existing registered config.
 // Selection happens before the runtime transport's stdout limit, not in the model.
 const reader = String.raw`
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
+const paths = require('node:path'), os = require('node:os');
 const input = JSON.parse(process.argv[1]);
 function fail(code) { process.stdout.write(JSON.stringify({ ok: false, error_code: code })); process.exit(0); }
+const deadline = Date.now() + 20000;
+const execute = (args, maxBuffer) => execFileSync('mcporter', args,
+  { encoding: 'utf8', timeout: Math.max(1, deadline - Date.now()), maxBuffer, stdio: ['ignore', 'pipe', 'pipe'] });
+let requestedPath = input.path;
+const automatic = requestedPath === undefined;
+MCP_CONFIG_DISCOVERY;
 let path, config;
 try {
-  path = fs.realpathSync(input.path);
+  path = fs.realpathSync(requestedPath);
   if (/^\/(proc|sys|dev)(\/|$)/.test(path) || !fs.statSync(path).isFile()) fail('mcp_config_unreadable');
   config = JSON.parse(fs.readFileSync(path, 'utf8'));
 } catch { fail('mcp_config_unreadable'); }
+MCP_CONFIG_POLICY;
 const servers = config && typeof config === 'object' && (config.mcpServers || config.servers);
 if (!servers || typeof servers !== 'object' || !Object.hasOwn(servers, input.serverName)) fail('mcp_server_not_registered');
 if (servers[input.serverName]?.enabled === false) fail('mcp_server_disabled');
-if (config.listPolicy?.enabled === true && (!Array.isArray(config.listPolicy.allowServers) || !config.listPolicy.allowServers.includes(input.serverName))) fail('mcp_server_inactive');
+if (!automatic && config.listPolicy?.enabled === true && (!Array.isArray(config.listPolicy.allowServers) || !config.listPolicy.allowServers.includes(input.serverName))) fail('mcp_server_inactive');
 let catalog;
 try {
-  const text = execFileSync('mcporter', ['list', input.serverName, '--config', path, '--schema', '--json'],
-    { encoding: 'utf8', timeout: 20000, maxBuffer: 4 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+  const text = execute(['list', input.serverName, ...(automatic ? [] : ['--config', path]), '--schema', '--json'], 4 * 1024 * 1024);
   catalog = JSON.parse(text);
 } catch (error) {
   fail(error.code === 'ETIMEDOUT' ? 'mcp_schema_timeout' : error.code === 'ENOBUFS' ? 'mcp_catalog_too_large' : 'mcp_schema_discovery_failed');
 }
 if (!catalog || !Array.isArray(catalog.tools) || catalog.name && catalog.name !== input.serverName) fail('mcp_catalog_invalid');
+if (automatic) {
+  try { if (catalog.source?.kind !== 'local' || fs.realpathSync(catalog.source.path) !== path) fail('mcp_config_changed'); }
+  catch { fail('mcp_config_changed'); }
+}
 const matches = catalog.tools.filter(tool => tool && tool.name === input.toolName);
 if (!matches.length) fail('mcp_tool_not_found');
 if (matches.length !== 1) fail('mcp_tool_ambiguous');
@@ -142,9 +184,9 @@ process.stdout.write(text);
 `;
 
 export function buildMcpSchemaCommand(request: SchemaRequest): string {
-  if (typeof request.path !== "string" || !request.path.startsWith("/") || request.path.length > 1024
-    || /[\r\n\0]/u.test(request.path) || request.path.split("/").some(part => part === "." || part === "..")) {
-    agentToolValidation("invalid_mcp_config_path", "MCP Schema 读取需要已核实的配置文件绝对路径");
+  if (request.path !== undefined && (typeof request.path !== "string" || !request.path.startsWith("/") || request.path.length > 1024
+    || /[\r\n\0]/u.test(request.path) || request.path.split("/").some(part => part === "." || part === ".."))) {
+    agentToolValidation("invalid_mcp_config_path", "path 仅接受已核实的 mcporter 配置文件绝对路径；可省略，由目标 mcporter 定位配置来源");
   }
   if (typeof request.serverName !== "string" || !namePattern.test(request.serverName)
     || typeof request.toolName !== "string" || !namePattern.test(request.toolName)) {
@@ -153,7 +195,9 @@ export function buildMcpSchemaCommand(request: SchemaRequest): string {
   const quote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
   // Compress the fixed program and arguments together before host user wrapping.
   // A single payload preserves headroom for long Unicode paths and tool names.
-  const payload = brotliCompressSync(Buffer.from(JSON.stringify({ source: reader,
+  const source = reader.replace("MCP_CONFIG_DISCOVERY;", request.path === undefined ? discoverConfig : "")
+    .replace("MCP_CONFIG_POLICY;", request.path === undefined ? checkEffectivePolicy : "");
+  const payload = brotliCompressSync(Buffer.from(JSON.stringify({ source,
     input: { path: request.path, serverName: request.serverName, toolName: request.toolName } }))).toString("base64");
   const loader = 'const payload=JSON.parse(require("node:zlib").brotliDecompressSync(Buffer.from(process.argv[1],"base64")).toString("utf8"));process.argv[1]=JSON.stringify(payload.input);eval(payload.source)';
   return `node -e ${quote(loader)} ${quote(payload)}`;
