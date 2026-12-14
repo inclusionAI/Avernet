@@ -268,14 +268,12 @@ class BotRepository(Protocol):
         tenant: str,
         env: str,
         modifier: str,
+        publish_id: int | None = None,
     ) -> None:
-        """Atomically transfer device relationships and bot statuses for UPDATE publish.
+        """Switch an upgradable bot and its relationships to its PENDING clone.
 
-        Executes in a single transaction:
-        1. Soft-delete old bot's device relationships
-        2. Create new relationships linking devices to new bot
-        3. Set new bot to ACTIVE
-        4. Set old bot to RELEASED and soft-delete
+        Pass publish_id to permit recovering a cleaned clone and commit the
+        matching UPDATE publish's success in the same transaction.
         """
         ...
 

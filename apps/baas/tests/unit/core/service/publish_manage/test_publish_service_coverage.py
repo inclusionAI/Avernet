@@ -4526,10 +4526,10 @@ class TestCompletePublish:
             "secbaas.community.core.service.publish_manage._publish_service.get_current_env",
             return_value="test",
         ):
-            result = await svc.complete_publish("t", 1, "op")
-            # Should mark target bot as FAILED and destroy old bot
-            svc._bot_repo.update_status.assert_called()
-            svc._bot_repo.complete_destroy.assert_called_once()
+            with pytest.raises(ValueError, match="no device relationships"):
+                await svc.complete_publish("t", 1, "op")
+            svc._publish_repo.update_status.assert_not_called()
+            svc._bot_repo.complete_destroy.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_complete_update_transfer_exception(self):
@@ -4556,6 +4556,7 @@ class TestCompletePublish:
         ):
             with pytest.raises(Exception, match="db error"):
                 await svc.complete_publish("t", 1, "op")
+            svc._publish_repo.update_status.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_complete_scale_up_updates_replica(self):

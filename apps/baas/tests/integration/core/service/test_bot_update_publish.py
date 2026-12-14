@@ -162,8 +162,14 @@ class TestUpdatePublishComplete:
     """Integration tests for UPDATE publish completion with relationship transfer."""
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("initial_status", "retry"),
+        [("ACTIVE", False), ("STOPPED", False), ("ACTIVE", True)],
+    )
     async def test_complete_update_transfers_relationships(
         self,
+        initial_status,
+        retry,
         bot_repository,
         device_repository,
         rel_repository,
@@ -188,28 +194,38 @@ class TestUpdatePublishComplete:
         bot_id = create_test_bot_record(
             bot_repository,
             tenant=tenant_name,
-            status=BotStatus.ACTIVE.value,
+            status=initial_status,
             created_bot_ids=created_bot_ids,
         )
 
+        source = bot_repository.get_by_id(bot_id, tenant_name, env)
+        count = 6 if retry else 1
+        if retry:
+            bot_repository.update_bot(
+                bot_id=bot_id,
+                tenant=tenant_name,
+                env=env,
+                replica_desired=count,
+                modifier="test_user",
+            )
         rel_repo = get_container().repository.bot_device_rel_repository()
         devices = create_test_devices_for_bot(
             device_repository=device_repository,
             rel_repository=rel_repo,
             tenant=tenant_name,
             bot_id=bot_id,
-            device_status="ACTIVE",
-            num_devices=1,
+            device_status=initial_status,
+            num_devices=count,
             created_device_ids=created_device_ids,
             created_rel_ids=created_rel_ids,
         )
-        device_uuid = devices[0]["device_uuid"]
 
         publish = await _ps().create_publish(
             tenant=tenant_name,
             bot_id=bot_id,
             publish_type=PublishType.UPDATE,
             operator="test_user",
+            config=PublishConfig(auto_complete=retry),
             request_id=uuid4().hex,
         )
         created_publish_ids.append(publish.id)
@@ -218,7 +234,43 @@ class TestUpdatePublishComplete:
         assert target_bot_id is not None
         created_bot_ids.append(target_bot_id)
 
-        # Complete the publish
+        if retry:
+            service = _ps()
+            service._cleanup_pending_clone_on_update_failure(
+                tenant_name, publish.id, "callback"
+            )
+            assert bot_repository.get_by_id(target_bot_id, tenant_name, env) is None
+            service._publish_repo.update_status(
+                publish_id=publish.id,
+                tenant=tenant_name,
+                env=env,
+                status=PublishStatus.FAILED.value,
+                modifier="callback",
+            )
+            # Simulate the final successful device retry and reconcile the original publish.
+            batches = service._publish_batch_repo.list_by_publish_id(
+                publish.id, tenant_name, env
+            )
+            assert batches
+            for batch in batches:
+                service._publish_batch_repo.update_status(
+                    batch_id=batch.id,
+                    tenant=tenant_name,
+                    env=env,
+                    status="COMPLETED",
+                    modifier="callback",
+                )
+            await service._reconcile_failed_stage(
+                tenant=tenant_name,
+                publish_id=publish.id,
+                operator="callback",
+            )
+            assert (
+                service._publish_repo.get_by_id(publish.id, tenant_name, env).status
+                == PublishStatus.SUCCESS.value
+            )
+
+        # Complete a normal publish or replay completion after recovery.
         result = await _ps().complete_publish(
             tenant=tenant_name,
             publish_id=publish.id,
@@ -245,8 +297,18 @@ class TestUpdatePublishComplete:
         new_rels = rel_repo.list_by_bot_id(
             bot_id=target_bot_id, tenant=tenant_name, env=env
         )
-        assert len(new_rels) == 1
-        assert new_rels[0].device_uuid == device_uuid
+        assert len(new_rels) == count
+        assert {rel.device_uuid for rel in new_rels} == {
+            d["device_uuid"] for d in devices
+        }
+        active = bot_repository.get_by_bot_uuid(
+            source.bot_uuid, tenant_name, env, BotStatus.ACTIVE.value
+        )
+        assert active.id == target_bot_id
+        assert (
+            _ps()._publish_repo.get_by_id(publish.id, tenant_name, env).status
+            == PublishStatus.SUCCESS.value
+        )
 
     @pytest.mark.asyncio
     async def test_complete_update_idempotent(
