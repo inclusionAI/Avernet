@@ -307,6 +307,9 @@ async def restart_bot_engine(
         method="POST", path="/api/engine/restart",
         # Keep bodyless clients compatible and force opt-in explicit.
         body={"force": body.force if body is not None else False},
+        # The daemon awaits process shutdown, startup health and plugin activation.
+        # Its synchronous restart exceeds the ordinary 30-second device budget.
+        timeout=180.0,
     )
     raw = result.data if isinstance(result.data, dict) else {}
     return envelope(

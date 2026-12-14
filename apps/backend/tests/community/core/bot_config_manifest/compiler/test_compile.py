@@ -171,14 +171,15 @@ async def test_a_stored_document_compiles_to_a_complete_state() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("engine", ["claude_code", "teclaw"])
-async def test_version_only_manifest_clears_every_supported_category(engine) -> None:
+async def test_version_only_manifest_does_not_claim_the_resources_root(engine) -> None:
     ctx = make_context(engine_type=engine)
     compiler, _ = _compiler("schema_version: 1\n")
     state = (await compiler.compile(ctx, MANIFEST_STATE)).state
-    expected = (Category.IDENTITY, Category.RESOURCES, Category.CAPABILITIES, Category.CLI_TOOLS)
+    expected = (Category.IDENTITY, Category.CAPABILITIES, Category.CLI_TOOLS)
     if engine == "claude_code":
         expected = (Section.SCRIPT, *expected)
     assert state.declared == expected
+    assert state.resources is None
     assert all(state.declaration(construct).entries == () for construct in expected if construct is not Category.CAPABILITIES)
     assert all(child.entries == () for _, child in state.capabilities.entries[0].children())
 
@@ -242,3 +243,18 @@ async def test_a_document_that_stopped_validating_is_refused_in_compile_and_rais
         await compiler.compile(make_context(), MANIFEST_STATE)
     assert isinstance(refused.value.domain_error, ManifestValidationError)
     assert refused.value.__cause__ is refused.value.domain_error
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("declaration", [None, []])
+async def test_identity_only_apply_does_not_claim_omitted_resources(declaration):
+    manifest = {"identity": [{"type": "CLAUDE.md", "content": "persona"}]}
+    if declaration is not None:
+        manifest["resources"] = declaration
+    compiler, _ = _compiler(yaml.safe_dump({"schema_version": 1, "manifest": manifest}))
+    state = (await compiler.compile(make_context(), MANIFEST_STATE)).state
+    if declaration is None:
+        assert state.resources is None
+        assert state.bot_file_sync is None
+    else:
+        assert state.resources.entries == ()

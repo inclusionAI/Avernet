@@ -112,3 +112,8 @@ def test_restart_transport_failure_http_mapping(client, relay, monkeypatch, fail
     fails(response, status)
     assert transport.calls == [("POST", "/api/engine/restart")]
     assert "internal" not in response.text
+
+
+def test_restart_wait_budget_covers_synchronous_process_restart(client, relay):
+    ok(client.post(_restart(), json={"force": True}))
+    assert relay.calls[0]["timeout"] == 180.0

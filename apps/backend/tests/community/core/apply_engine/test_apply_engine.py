@@ -136,6 +136,7 @@ def _outcomes(report):
 
 _MCP_AND_SCRIPT = """schema_version: 1
 manifest:
+  resources: []
   mcp:
     - server_code: gh
 script:

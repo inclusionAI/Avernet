@@ -138,7 +138,7 @@ def test_local_skill_and_cli(
                 track_file(path)
             # Expected markers appear only in uploaded artifacts, never in the prompt.
             send(
-                f"Use active skill {name}: read its SKILL.md and run its receipt script with sh. Write only the exact stdout to workspace {skill_receipt}. Then execute CLI {tool} by command name using PATH, write only its stdout to workspace {cli_receipt}. Use real tools."
+                f"Use active skill {name}: read its SKILL.md and run its receipt script with sh. Write only the exact stdout to workspace {skill_receipt}. Then run `{tool} > {cli_receipt}` in the workspace shell, resolving the command using PATH. Preserve stdout bytes including its trailing newline by direct redirection; do not copy tool display text or use command substitution. Use real tools."
             )
             e2e_recorder.expect(
                 "local skill executed",
