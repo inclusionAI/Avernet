@@ -13,7 +13,7 @@ import {
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-const POOLAB_PROVIDER_SLUG = 'poolab';
+const POOLAB_PROVIDER_SLUG = 'poolab-ma';
 type PoolabAccessMode = 'quick' | 'manual';
 
 /** 与 QwenWorkRegistrationPanel 中的 Command 块一致：标题 + 等宽代码 + 复制按钮。 */
