@@ -1,0 +1,19 @@
+engine/docker/arca-openclaw/Dockerfile
+  h_a17f92f6f7b2b9 210,212-213,215-220
+engine/docker/arca-openclaw/image_build_prepare.sh
+  h_a17f92f6f7b2b9 87-120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c6c0c4aa5f2ac6b252252ad15824a5d9053d8f00",
+  "prompts": {},
+  "humans": {
+    "h_109ba21d0fda5e": {
+      "author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "h_a17f92f6f7b2b9": {
+      "author": "evilcoda <yipu.hj@antgroup.com>"
+    }
+  }
+}
