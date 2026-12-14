@@ -308,6 +308,43 @@ describe('TodoDetailPage', () => {
     expect(within(summary).queryByText(/###|\*\*/)).not.toBeInTheDocument();
   });
 
+  it('渲染 GFM 表格、代码块与引用，并安全打开链接', async () => {
+    mockedService.loadTodo.mockResolvedValue({
+      ...todo,
+      description: [
+        '| 列1 | 列2 |',
+        '| --- | --- |',
+        '| A | B |',
+        '',
+        '```python',
+        'def hello():',
+        '    print("hi")',
+        '```',
+        '',
+        '> 引用内容',
+        '',
+        '[官网](https://example.com)',
+        '',
+        '<script>alert(1)</script>',
+        '<a href="javascript:alert(2)">危险</a>',
+      ].join('\n'),
+    });
+
+    render(<TodoDetailPage />);
+
+    const summary = await screen.findByRole('region', { name: '待办概要' });
+    const description = summary.querySelector('.todo-description') as HTMLElement;
+    expect(description).toHaveClass('markdown-body');
+    expect(within(summary).getByRole('table')).toBeInTheDocument();
+    expect(summary.querySelector('pre code')).toHaveTextContent('def hello():');
+    expect(summary.querySelector('blockquote')).toHaveTextContent('引用内容');
+    const link = within(summary).getByRole('link', { name: '官网' });
+    expect(link).toHaveAttribute('href', 'https://example.com');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(summary.querySelector('script')).toBeNull();
+    expect(summary.querySelector('a[href^="javascript:"]')).toBeNull();
+  });
+
   it('以独立页面展示进度、互动和产物视图', async () => {
     render(<TodoDetailPage />);
 

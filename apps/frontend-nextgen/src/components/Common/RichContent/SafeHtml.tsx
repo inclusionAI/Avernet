@@ -86,7 +86,12 @@ function isBlankHeading(element: HTMLElement): boolean {
   );
 }
 
-function renderSafeNode(node: Node, key: string, richText: boolean): ReactNode {
+function renderSafeNode(
+  node: Node,
+  key: string,
+  richText: boolean,
+  openLinksInNewTab: boolean,
+): ReactNode {
   if (node.nodeType === Node.TEXT_NODE) {
     return node.textContent ?? '';
   }
@@ -98,7 +103,7 @@ function renderSafeNode(node: Node, key: string, richText: boolean): ReactNode {
   const tagName = element.tagName.toLowerCase();
   const children = Array.from(element.childNodes)
     .filter((child) => !(tagName === 'table' && child.nodeType === Node.TEXT_NODE && !child.textContent?.trim()))
-    .map((child, index) => renderSafeNode(child, `${key}-${index}`, richText));
+    .map((child, index) => renderSafeNode(child, `${key}-${index}`, richText, openLinksInNewTab));
 
   if (!SAFE_HTML_TAGS.has(tagName)) {
     return createElement(Fragment, { key }, children);
@@ -127,7 +132,7 @@ function renderSafeNode(node: Node, key: string, richText: boolean): ReactNode {
     if (href && isSafeHref(href)) {
       props.href = href;
       props.rel = 'noopener noreferrer';
-      if (richText) props.target = '_blank';
+      if (richText || openLinksInNewTab) props.target = '_blank';
     }
   }
 
@@ -152,13 +157,26 @@ function renderSafeNode(node: Node, key: string, richText: boolean): ReactNode {
  * Renders sanitized HTML as a constrained React element tree instead of assigning a raw HTML string to the DOM.
  * The renderer keeps only the formatting tags needed by Markdown and release notes, and it validates all URL props.
  * richText mode (release notes) additionally renders whitelisted color/font-size styles,
- * opens safe links in a new tab, and prunes whitespace-only placeholder headings.
+ * prunes whitespace-only placeholder headings. Callers can opt into new-tab links
+ * without the rest of richText mode through `openLinksInNewTab`.
  */
-export function SafeHtml({ html, className, richText }: { html: string; className?: string; richText?: boolean }) {
+export function SafeHtml({
+  html,
+  className,
+  richText,
+  openLinksInNewTab,
+}: {
+  html: string;
+  className?: string;
+  richText?: boolean;
+  openLinksInNewTab?: boolean;
+}) {
   const children = useMemo(() => {
     const document = new DOMParser().parseFromString(html, 'text/html');
-    return Array.from(document.body.childNodes).map((node, index) => renderSafeNode(node, String(index), !!richText));
-  }, [html, richText]);
+    return Array.from(document.body.childNodes).map((node, index) =>
+      renderSafeNode(node, String(index), !!richText, !!openLinksInNewTab),
+    );
+  }, [html, richText, openLinksInNewTab]);
 
   return createElement('div', { className }, children);
 }

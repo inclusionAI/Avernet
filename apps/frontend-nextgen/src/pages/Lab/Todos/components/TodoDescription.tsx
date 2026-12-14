@@ -19,7 +19,9 @@ export function TodoDescription({ content, clamped }: { content: string; clamped
     <SafeHtml
       html={html}
       className={[
-        'todo-description max-w-none break-words text-sm leading-relaxed text-foreground',
+        // markdown-body 提供表格、代码块、引用块、图片与分隔线等 GFM 块级样式；
+        // 下方 utilities 只补充待办详情特有的标题层级与间距。
+        'todo-description markdown-body max-w-none break-words text-sm leading-relaxed text-foreground',
         '[&>h1]:mt-4 [&>h1]:mb-2 [&>h1]:text-xl [&>h1]:font-semibold [&>h1]:first:mt-0',
         '[&>h2]:mt-4 [&>h2]:mb-2 [&>h2]:text-lg [&>h2]:font-semibold [&>h2]:first:mt-0',
         '[&>h3]:mt-4 [&>h3]:mb-2 [&>h3]:text-base [&>h3]:font-semibold [&>h3]:first:mt-0',
@@ -33,6 +35,7 @@ export function TodoDescription({ content, clamped }: { content: string; clamped
         '[&>a]:text-primary [&>a]:no-underline [&>a:hover]:underline',
         clamped ? 'line-clamp-6' : '',
       ].join(' ')}
+      openLinksInNewTab
     />
   );
 }

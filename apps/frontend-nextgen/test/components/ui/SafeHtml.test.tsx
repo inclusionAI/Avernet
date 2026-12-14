@@ -88,6 +88,20 @@ describe('SafeHtml richText 模式', () => {
     expect(container.querySelector('a')).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
+  it('opens safe links in a new tab when openLinksInNewTab is set without richText styles', () => {
+    const { container } = render(
+      <SafeHtml
+        openLinksInNewTab
+        html={'<p><a href="https://example.com/doc">文档</a></p><p style="color:red">x</p>'}
+      />,
+    );
+
+    const link = container.querySelector('a');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(container.querySelector('p[style]')).toBeNull();
+  });
+
   it('prunes whitespace-only headings in richText mode', () => {
     const { container } = render(
       <SafeHtml richText html={'<h2>&nbsp;</h2><h2><span>【20260101】</span></h2>'} />,
