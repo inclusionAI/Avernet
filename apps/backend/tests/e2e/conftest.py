@@ -4,27 +4,27 @@ from __future__ import annotations
 
 import sys
 import time
-
 from pathlib import Path
 
 import jwt
 import pytest
+
 from tests.community.framework.fixtures import app_with_testing_modules, world  # noqa: F401
 
 _ROOT_E2E_DIR = str(Path(__file__).resolve().parents[4] / "tests" / "e2e")
 if _ROOT_E2E_DIR not in sys.path:
     sys.path.insert(0, _ROOT_E2E_DIR)
 
-from avernet_e2e.sim_client import BotAuthorizationRequired  # noqa: E402
-from avernet_e2e.recorder import AssertionRecord  # noqa: E402
-from avernet_e2e.plugin import (  # noqa: E402, F401
+from avernet_e2e.plugin import (
     e2e_recorder,
     pytest_configure,
     resource_registry,
     sim_api,
 )
+from avernet_e2e.recorder import AssertionRecord
+from avernet_e2e.sim_client import BotAuthorizationRequired
 
-from tests.e2e.task_projection_fixtures import (  # noqa: E402, F401
+from tests.e2e.task_projection_fixtures import (  # noqa: F401
     completed_collaboration,
     completed_todo,
     projection_snapshot,
@@ -320,8 +320,9 @@ def signed_api(backend_client, signing_key, e2e_recorder):
 
 
 def _binary_client(sim_api, registry, base_url):
-    import httpx
     from urllib.parse import urlsplit
+
+    import httpx
 
     client = httpx.Client(
         base_url=base_url,

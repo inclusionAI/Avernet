@@ -3,7 +3,6 @@
 import json
 
 import pytest
-
 from avernet_e2e.golden import message_runtime
 from avernet_e2e.marker import e2e_case
 

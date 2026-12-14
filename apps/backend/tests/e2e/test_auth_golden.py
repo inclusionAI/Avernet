@@ -3,7 +3,6 @@
 import os
 
 import yaml
-
 from avernet_e2e.golden import unique_marker
 from avernet_e2e.marker import e2e_case
 

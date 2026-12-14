@@ -1,6 +1,6 @@
 """R7C2/R7C5: a real Routine runs twice, retains one effect and is disarmed."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from avernet_e2e.golden import unique_marker
 from avernet_e2e.marker import e2e_case
@@ -33,7 +33,7 @@ def test_routine_execution_replay(
     resources = bot_path + "/resources"
     marker = unique_marker()
     receipt = "routine-" + sim_api.run_id + ".txt"
-    scheduled = datetime.now(timezone.utc) + timedelta(hours=12)
+    scheduled = datetime.now(UTC) + timedelta(hours=12)
     cron = f"{scheduled.minute} {scheduled.hour} * * *"
     command = (
         f"Use file tools to overwrite workspace file {receipt} with exactly {marker} "

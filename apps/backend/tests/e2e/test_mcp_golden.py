@@ -7,7 +7,6 @@ import shlex
 
 import httpx
 import pytest
-
 from avernet_e2e.golden import message_runtime, unique_marker
 from avernet_e2e.marker import e2e_case
 
