@@ -31,7 +31,19 @@ function invocation(source: unknown, server: string, tool: string) {
     const call = args[0] === "call" && (args[1] === server + "." + tool
       || args.includes("--server") && args[args.indexOf("--server") + 1] === server
       && args.includes("--tool") && args[args.indexOf("--tool") + 1] === tool);
-    if (!list && !call) return uncertain;
+    if (!list && !call) {
+      // A literal, unambiguous target for another tool cannot invalidate this one.
+      const positional = args[1] && !args[1].startsWith("--");
+      const named = ["--server", "--tool"].every(flag => {
+        const index = args.indexOf(flag);
+        return index >= 0 && index === args.lastIndexOf(flag) && args[index + 1]
+          && !args[index + 1]!.startsWith("--");
+      });
+      if (args[0] === "list" && positional && args[1] !== server
+        || args[0] === "call" && (positional && args[1]!.includes(".")
+          && !args.includes("--server") && !args.includes("--tool") || !positional && named)) return;
+      return uncertain;
+    }
     if (cmd.prefix.length || ["--server", "--tool"].some(flag => args.indexOf(flag) !== args.lastIndexOf(flag))) return "unresolved";
     if (call && args[1] === server + "." + tool && (args.includes("--server") || args.includes("--tool"))) return "unresolved";
     // Accept only flags that cannot replace the server transport or config context.
@@ -45,7 +57,7 @@ function invocation(source: unknown, server: string, tool: string) {
 }
 
 // A clipped tools array can still identify its catalog's source.
-function catalogPath(content: unknown, server: string): string | undefined {
+function catalogPath(content: unknown, server: string): string | null | undefined {
   const parts = typeof content === "string" ? [content] : Array.isArray(content)
     ? content.filter(part => row(part).type === "text").map(part => row(part).text) : [];
   for (const text of parts) {
@@ -55,7 +67,10 @@ function catalogPath(content: unknown, server: string): string | undefined {
     try {
       const head = JSON.parse(text.slice(0, tools.index) + "}");
       if (head?.mode === "server" && head.status === "ok" && head.name === server
-        && head.source?.kind === "local" && path(head.source.path)) return head.source.path;
+        && head.source !== undefined) {
+        // An observed unsupported source must not become automatic cwd discovery.
+        return head.source?.kind === "local" && path(head.source.path) ? head.source.path : null;
+      }
     } catch { continue; }
   }
 }
@@ -83,14 +98,19 @@ export function originalMcpOrigin(receipts: readonly unknown[], server: string, 
   }
   const origins = new Map<string, McpSchemaOrigin>();
   const unbound = new Set(calls.keys());
+  let unsupportedSource = false;
   function collect(id: unknown, content: unknown, failed: boolean, resultCwd?: unknown) {
     const call = typeof id === "string" ? calls.get(id) : undefined;
     if (!call) return;
     const source = call.list && !failed ? catalogPath(content, server) : undefined;
+    if (source === null) {
+      unsupportedSource = true;
+      return;
+    }
     const cwd = path(resultCwd) ? resultCwd : call.cwd;
     const project = source?.endsWith("/config/mcporter.json") ? source.slice(0, -"/config/mcporter.json".length) || "/" : undefined;
     if (call.explicit && source && source !== call.explicit) return;
-    const origin = call.explicit ? { explicit: call.explicit }
+    const origin = call.explicit ? (cwd ? { explicit: call.explicit, cwd } : undefined)
       : project && (!cwd || cwd === project) ? { source }
       : cwd ? { cwd, source } : undefined;
     if (origin) {
@@ -106,7 +126,7 @@ export function originalMcpOrigin(receipts: readonly unknown[], server: string, 
       for (const part of msg.content) if (part?.type === "tool_result") collect(part.tool_use_id, part.content, part.is_error === true);
     }
   }
-  if (unbound.size) return;
+  if (unsupportedSource || unbound.size) return;
   const candidates = [...origins.values()];
   if (candidates.length === 1) return candidates[0];
   // A failed call may only establish cwd, while its catalog also proves a source.

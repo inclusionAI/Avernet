@@ -24,7 +24,7 @@ it("supports Claude Code's working directory and an explicit config from a faile
     { type: "tool_use", name: "Bash", id: "two", input: { command } }] }, "/project");
   const output = page({ role: "user", content: [{ type: "tool_result", tool_use_id: "two", is_error: true, content: "invalid argument" }] });
   expect(resolve(original("mcporter call demo.read"), output)).toEqual({ cwd: "/project" });
-  expect(resolve(original("mcporter call demo.read --config /etc/custom.json"), output)).toEqual({ explicit: "/etc/custom.json" });
+  expect(resolve(original("mcporter call demo.read --config /etc/custom.json"), output)).toEqual({ explicit: "/etc/custom.json", cwd: "/project" });
   expect(resolve(original("cd /other && mcporter call demo.read"), output)).toBeUndefined();
 });
 
@@ -38,4 +38,45 @@ it("combines a matching cwd with the catalog and ignores temporary transports", 
     "cd /other && mcporter call demo.read", "MCPORTER_CONFIG=/other.json mcporter call demo.read"]) {
     expect(resolve(call, result(source), exec(command), failed)).toBeUndefined();
   }
+});
+
+
+it.each(["import", "remote"])("does not replace an observed %s source with cwd discovery", kind => {
+  const original = page({ role: "assistant", content: [{ type: "toolCall", name: "exec", id: "one",
+    arguments: { command, workdir: "/projects/example" } }] });
+  const unsupported = page({ role: "toolResult", toolName: "exec", toolCallId: "one", content: [
+    { type: "text", text: JSON.stringify({ mode: "server", status: "ok", name: "demo",
+      source: { kind, path: source }, tools: [] }) }] });
+  expect(resolve(original, unsupported)).toBeUndefined();
+  // A repeated page with a usable source cannot erase contradictory evidence.
+  expect(resolve(original, result(source), unsupported)).toBeUndefined();
+  expect(resolve(original, unsupported, result(source))).toBeUndefined();
+});
+
+it("can still use an observed cwd when the catalog omits its source", () => {
+  const original = page({ role: "assistant", content: [{ type: "toolCall", name: "exec", id: "one",
+    arguments: { command, workdir: "/projects/example" } }] });
+  const output = page({ role: "toolResult", toolName: "exec", toolCallId: "one", content: [
+    { type: "text", text: JSON.stringify({ mode: "server", status: "ok", name: "demo", tools: [] }) }] });
+  expect(resolve(original, output)).toEqual({ cwd: "/projects/example" });
+});
+
+it.each([
+  "mcporter call demo.read_other",
+  "mcporter call --server demo --tool read_other",
+  "mcporter call demo_other.read",
+  "mcporter list demo_other --schema --json",
+])("ignores a parsed command for another target: %s", command => {
+  const other = page({ role: "assistant", content: [{ type: "toolCall", name: "exec", id: "other",
+    arguments: { command, workdir: "/other" } }] });
+  expect(resolve(call, result(source), other)).toEqual({ source });
+});
+
+it("requires the original cwd for an explicit config and rejects conflicting directories", () => {
+  const command = "mcporter call demo.read --config /etc/custom.json";
+  const original = (id: string, workdir?: string) => page({ role: "assistant", content: [
+    { type: "toolCall", name: "exec", id, arguments: { command, workdir } }] });
+  const output = (id: string) => page({ role: "toolResult", toolName: "exec", toolCallId: id, isError: true, content: [] });
+  expect(resolve(original("one"), output("one"))).toBeUndefined();
+  expect(resolve(original("one", "/a"), output("one"), original("two", "/b"), output("two"))).toBeUndefined();
 });

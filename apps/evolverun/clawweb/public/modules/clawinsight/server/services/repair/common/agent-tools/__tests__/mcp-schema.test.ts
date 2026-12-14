@@ -31,6 +31,7 @@ if(args[0]==='config'){
 const configPath=args.includes('--config')?args[args.indexOf('--config')+1]:JSON.parse(fs.readFileSync(process.env.SCHEMA_TEST_DISCOVERY,'utf8')).source.path;
 const config=JSON.parse(fs.readFileSync(process.env.SCHEMA_TEST_METADATA,'utf8'));
 fs.writeFileSync(config.calls,JSON.stringify(args));
+fs.writeFileSync(config.calls+'.cwd',process.cwd());
 if(config.output==='fail'){process.stdout.write('failure');process.exit(3);}
 const catalog=JSON.parse(fs.readFileSync(config.catalogPath,'utf8'));
 if(!args.includes('--config')&&!catalog.source)catalog.source={kind:'local',path:configPath};
@@ -366,6 +367,19 @@ it("uses the observed project context even when the host shell starts elsewhere"
   const inspect = () => f.runtime.inspect(context, request, { mcpOrigin: { source } });
   expect(await inspect()).toMatchObject({ status: "success", source: { path: await realpath(source), cwd: await realpath(project) },
     readCoverage: { complete: true } });
+  await rm(f.calls);
   await writeFile(f.discovery, JSON.stringify({ name: "demo", source: { kind: "local", path: f.path } }));
   expect(await inspect()).toMatchObject({ status: "failed", error: "mcp_config_changed", readCoverage: { complete: false } });
+  await expect(readFile(f.calls)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("starts explicit config discovery in the original working directory", async () => {
+  const f = await fixture({ name: "demo", tools: [readTool] });
+  for (const name of ["first", "second"]) {
+    const cwd = join(f.directory, name);
+    await mkdir(cwd);
+    expect(await f.runtime.inspect(context, f.request, { mcpOrigin: { explicit: f.path, cwd } }))
+      .toMatchObject({ status: "success", source: { cwd: await realpath(cwd) }, readCoverage: { complete: true } });
+    expect(await readFile(f.calls + ".cwd", "utf8")).toBe(await realpath(cwd));
+  }
 });
