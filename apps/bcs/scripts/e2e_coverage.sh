@@ -40,6 +40,11 @@ bcs_dir="$repo_root/apps/bcs"
 cov_dir="$bcs_dir/target/cov-e2e"
 out_xml="$cov_dir/cobertura.xml"
 report_file="$cov_dir/coverage.txt"
+# Outside CARGO_TARGET_DIR so recursive profile discovery cannot merge it again.
+profraw_quarantine="$cov_dir.profraw-merged-quarantine"
+bcs_timing() {
+  echo "[bcs-timing] $1=$((SECONDS - $2))s"
+}
 bcs_port="${BCS_PORT:-21000}"
 bcsfuse_port="${BCSFUSE_PORT:-8765}"
 compat_min="${BCS_E2E_COVERAGE_MIN:-0}"
@@ -133,9 +138,12 @@ cleanup_bcs() {
 cleanup_e2e() {
   cleanup_bcs
   bcs_e2e_mock_stop
+  rm -rf "$profraw_quarantine"
 }
 if [[ "$no_stop" -eq 0 && "$shared_tests_only" -eq 0 ]]; then
   trap cleanup_e2e EXIT
+  trap 'exit 143' TERM
+  trap 'exit 130' INT
 fi
 
 # The 5 bot ports, matching the BOT1..BOT5_PORT defaults in scripts/modules/bcs.sh,
@@ -285,6 +293,7 @@ if [[ "$no_stop" -eq 0 ]]; then
   #    on timeout (WARN, not fail). lsof may return multiple PIDs (e.g. socket
   #    sharing or child processes), so signal via xargs and check liveness per
   #    PID rather than quoting the multi-line string to a single kill.
+  timing_start=$SECONDS
   bcs_pids=$(lsof -tiTCP:"$bcs_port" -sTCP:LISTEN 2>/dev/null || true)
   if [[ -n "$bcs_pids" ]]; then
     echo "--- SIGTERM bcs (pids=$(echo "$bcs_pids" | tr '\n' ' ')) to flush profraw ---"
@@ -312,15 +321,19 @@ if [[ "$no_stop" -eq 0 ]]; then
     echo "WARN: no bcs listening on :$bcs_port; skip SIGTERM" >&2
   fi
 
+  bcs_timing bcs_stop "$timing_start"
+
   # 4. Stop bots and bcsfuse (bcs already stopped via SIGTERM; bots/bcsfuse are
   #    non-Rust, so SIGKILL is harmless). Stop bcs_bots + bcsfuse, not the
   #    frontend (e2e needs no frontend; do not kill the user's dev server). Pass
   #    --standalone so singlebox resolves the per-checkout standalone
   #    pid/profile paths started in step 1.
+  timing_start=$SECONDS
   "$repo_root/singlebox/singlebox.sh" --standalone stop bcs_bots bcsfuse
+  bcs_timing bots_bcsfuse_stop "$timing_start"
 
   # 5. Aggregate cobertura + text table + JSON summary.
-  # Three report passes over the on-disk profraw (no rebuild, ~seconds each):
+  # Merge once for Cobertura, then reuse profdata for concurrent read-only reports:
   #   --cobertura --output-path   -> cobertura.xml (artifact; line/branch rates)
   #   plain text                  -> coverage.txt  (per-file table for the record)
   #   --summary-only --json       -> summary.json  (structured line/function/region
@@ -355,11 +368,48 @@ if [[ "$no_stop" -eq 0 ]]; then
     # run is valid.  `--failure-mode any` (the default) poisons the merge on the
     # first bad file; `all` keeps the warning, merges every readable profile,
     # and still fails when no valid profile remains.
-    rm -f "$summary_json" "$report_file" "$out_xml"
+    rm -f "$summary_json" "$report_file" "$out_xml" || exit $?
+    # A successful command without new profdata must never reuse an old run.
+    rm -rf "$profraw_quarantine" "$cov_dir/.profraw-merged-quarantine" || exit $?
+    find "$cov_dir" -type f -name '*.profdata' -delete || exit $?
+    timing_start=$SECONDS
     local_status=0
     cargo llvm-cov report --failure-mode all --cobertura --output-path "$out_xml" --ignore-filename-regex "$cov_ignore_regex" > /dev/null 2>&1 || local_status=$?
-    cargo llvm-cov report --failure-mode all --ignore-filename-regex "$cov_ignore_regex" > "$report_file" 2>&1 || local_status=$?
-    cargo llvm-cov report --failure-mode all --summary-only --json --ignore-filename-regex "$cov_ignore_regex" > "$summary_json" 2>/dev/null || local_status=$?
+    bcs_timing llvm_cobertura_merge "$timing_start"
+    [[ "$local_status" -eq 0 ]] || exit "$local_status"
+
+    text_report() {
+      cargo llvm-cov report --failure-mode all --ignore-filename-regex "$cov_ignore_regex" > "$report_file" 2>&1
+    }
+    json_report() {
+      cargo llvm-cov report --failure-mode all --summary-only --json --ignore-filename-regex "$cov_ignore_regex" > "$summary_json" 2>/dev/null
+    }
+    timing_start=$SECONDS
+    if [[ -n "$(find "$cov_dir" -type f -name '*.profdata' -size +0c -print -quit)" ]]; then
+      mkdir -p "$profraw_quarantine" || exit $?
+      # Keep relative paths without spawning mkdir/mv for every runtime profile.
+      python3 - "$cov_dir" "$profraw_quarantine" <<'PY' || exit $?
+from pathlib import Path
+import sys
+
+source, quarantine = map(Path, sys.argv[1:])
+for profile in source.rglob('*.profraw'):
+    destination = quarantine / profile.relative_to(source)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    profile.rename(destination)
+PY
+      text_report &
+      text_pid=$!
+      json_report &
+      json_pid=$!
+      wait "$text_pid" || local_status=$?
+      wait "$json_pid" || local_status=$?
+    else
+      # Mock/older cargo: retain raw profiles and avoid concurrent merge writers.
+      text_report || local_status=$?
+      json_report || local_status=$?
+    fi
+    bcs_timing llvm_text_json_parallel "$timing_start"
     exit "$local_status"
   ) || report_status=$?
   set -e
@@ -370,9 +420,13 @@ if [[ "$no_stop" -eq 0 ]]; then
   fi
 
   echo ""
-  echo "✓ Coverage report: $out_xml"
+  if [[ "$report_status" -eq 0 ]]; then
+    echo "✓ Coverage report: $out_xml"
+  fi
   echo "--- summary ---"
-  grep '^TOTAL' "$report_file" || tail -20 "$report_file"
+  if [[ -f "$report_file" ]]; then
+    grep '^TOTAL' "$report_file" || tail -20 "$report_file"
+  fi
 
   # Coverage gate (e2e_cov_gate.py). Replaces the old --fail-under-lines gate:
   #   - Enforces line and method (function) coverage independently; region is
@@ -470,6 +524,7 @@ if [[ "$no_stop" -eq 0 ]]; then
       --ignore-filename-regex "$cov_ignore_regex"
       --changed-json "$cov_dir/changed_line_coverage.json")
   fi
+  timing_start=$SECONDS
   if [[ -f "$summary_json" ]]; then
     ( cd "$bcs_dir" && python3 scripts/e2e_cov_gate.py \
         --summary "$summary_json" \
@@ -485,6 +540,8 @@ if [[ "$no_stop" -eq 0 ]]; then
     fi
   fi
 
+  bcs_timing e2e_cov_gate "$timing_start"
+
   # Adapters endpoint coverage (hard 100% gate): of all HTTP routes
   # in the tracked adapters (including v1 message deliveries), which does this run exercise? Diff
   # the BCS_DEBUG hit log (collected above) against the parsed endpoint set.
@@ -493,17 +550,21 @@ if [[ "$no_stop" -eq 0 ]]; then
   endpoint_xml="$cov_dir/endpoint_coverage.xml"
   # The script prints only a short summary to stdout (no per-endpoint detail);
   # the full covered/uncovered lists go to the .txt and structured .xml files.
+  timing_start=$SECONDS
   ( cd "$bcs_dir" && python3 scripts/adapters_endpoint_coverage.py \
       --log "$bcs_log" \
       --out-txt "$endpoint_txt" \
       --out-xml "$endpoint_xml" \
       --min 100 ) || endpoint_gate_status=$?
 
+  bcs_timing endpoint_coverage "$timing_start"
+
   # bcs-cli command coverage (hard 100% gate): discover the complete leaf
   # command tree recursively from Clap --help and compare it with command paths
   # recorded by the shared E2E bcs_cli wrapper. Help pseudo-commands and aliases
   # are intentionally excluded by the reporter.
   cli_coverage_txt="$cov_dir/cli_command_coverage.txt"
+  timing_start=$SECONDS
   if [[ -x "$cov_cli_bin" ]]; then
     ( cd "$bcs_dir" && python3 scripts/cli_command_coverage.py \
         --cli "$cov_cli_bin" \
@@ -514,6 +575,7 @@ if [[ "$no_stop" -eq 0 ]]; then
     echo "FAIL: bcs-cli command coverage binary not found at $cov_cli_bin" >&2
     cli_gate_status=1
   fi
+  bcs_timing cli_command_coverage "$timing_start"
 fi
 
 # Post-aggregation cleanup of profraw. The instrumented cargo build redirects
@@ -543,6 +605,7 @@ if [[ "$no_stop" -eq 0 ]]; then
   # (already merged into cobertura.xml/coverage.txt). Also clear build-time
   # profraw redirected to src/bcs/target/tmp so it doesn't accumulate across runs.
   find "$cov_dir" -name '*.profraw' -delete 2>/dev/null || true
+  rm -rf "$profraw_quarantine" "$cov_dir/.profraw-merged-quarantine"
   find "$bcs_dir/target/tmp" -name '*.profraw' -delete 2>/dev/null || true
 fi
 

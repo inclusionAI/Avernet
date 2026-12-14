@@ -210,3 +210,16 @@ def test_singlebox_has_one_cargo_cache_and_excludes_only_rebuildable_dependencie
         assert preserved in upload
 
     assert "singlebox/ci/tests/test_bcs_panel_asset.py" in workflow
+
+
+def test_bcn_plugin_cache_key_tracks_build_inputs_without_partial_restore():
+    import yaml
+
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    steps = [step for job in workflow['jobs'].values() for step in job.get('steps', [])]
+    cache = next(step for step in steps if step.get('name') == 'Cache built BCN plugin')
+    key = cache['with']['key']
+    for pattern in ('package.json', '.npmrc', 'src/**', 'tsconfig.json',
+                    'openclaw.plugin.json', 'test/fixtures/openclaw-stub/**'):
+        assert f"'apps/bcs/crates/plugins/openclaw-channel-bcn/{pattern}'" in key
+    assert 'restore-keys' not in cache['with']

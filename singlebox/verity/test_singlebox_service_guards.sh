@@ -60,9 +60,14 @@ test_all_start_rolls_back_started_services_on_failure() {
     fail "all_start should fail when demo_bot_start fails"
   fi
 
-  assert_eq $'start:baas\nstart:backend\nstart:bcs\nstart:bots\nstart:gateway\nstart:demo_bot\nstop:gateway\nstop:bots\nstop:bcs\nstop:backend\nstop:baas' \
-    "$(cat "$events_file")" \
-    "all_start rollback order"
+  # The parallel tail has no defined inter-branch log order. Both attempts
+  # finish before rollback, which must include the successful sibling.
+  assert_eq $'start:baas\nstart:backend\nstart:bcs\nstart:bots\nstart:gateway' \
+    "$(head -n 5 "$events_file")" "all_start prefix"
+  assert_eq $'start:demo_bot\nstart:frontend' \
+    "$(sed -n '6,7p' "$events_file" | sort)" "all_start parallel tail"
+  assert_eq $'stop:frontend\nstop:demo_bot\nstop:gateway\nstop:bots\nstop:bcs\nstop:backend\nstop:baas' \
+    "$(tail -n 7 "$events_file")" "all_start rollback order"
 }
 
 test_bbs_demo_orders_exclude_profile_bots() {
