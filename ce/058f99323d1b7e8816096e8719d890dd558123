@@ -23,6 +23,7 @@ apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/cell.rs
   s_7af4ddc02e1aba::t_6645bec9d5ee74 61,74-82
   s_7af4ddc02e1aba::t_f497599664d858 96
   s_7af4ddc02e1aba::t_c0b1e5ea305ac8 83-84
+  s_6798c8fef91134::t_e1d1c286f04cbf 110,113
 apps/bcs-internal/crates/plugins/bcs-tbase-store/src/diagnostics.rs
   s_7af4ddc02e1aba::t_802cf3f9b715af 41,62-68
 apps/bcs-internal/bcnruntime-configs/dist-config-local.toml
@@ -30,6 +31,9 @@ apps/bcs-internal/bcnruntime-configs/dist-config-local.toml
 apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/digest/http.rs
   s_7af4ddc02e1aba::t_f497599664d858 91,97
   s_7af4ddc02e1aba::t_bafc87618a317d 1-7,13-18,20-23,64-78,80-90,92-96,98-111,113,115-169,171-195
+  s_6798c8fef91134::t_8db50c17c5b58d 8-12,19,24-26,28-63,112,114,170
+  s_6798c8fef91134::t_898805ab99764a 79
+  s_6798c8fef91134::t_00e916534d016c 27
 apps/bcs-internal/crates/bootstrap/bcs-dist-archive-internal/tests/logging.rs
   s_7af4ddc02e1aba::t_a862acedf016ab 1,24-36
   s_7af4ddc02e1aba::t_cc98343d87c6b7 2-23,37-59
@@ -37,6 +41,7 @@ apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/mod.r
   s_7af4ddc02e1aba::t_1e87151740ab2c 429
 apps/bcs-internal/crates/runtime/bcs-gateway-runtime/README.md
   s_7af4ddc02e1aba::t_a41911667f23bb 1-16,23,26-28,37-56
+  s_6798c8fef91134::t_b3e0bb22d553ee 17-22,24-25,29-36
 apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/resolve.rs
   s_7af4ddc02e1aba::t_66631a9ba790ea 43-53,205-206,644-645
 apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/digest/archive.rs
@@ -49,6 +54,7 @@ apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/tests.rs
   s_7af4ddc02e1aba::t_6645bec9d5ee74 3-4,18,26,109
   s_7af4ddc02e1aba::t_1e87151740ab2c 213,228,791,806
   s_7af4ddc02e1aba::t_ab4ae170c4420e 35,532,634,1001,1088,1145,1284,1387-1389
+  s_6798c8fef91134::t_1e4d2f6e97c07a 632,999
 apps/bcs-internal/crates/external-clients/bcs-a2a-sdk/src/http.rs
   s_7af4ddc02e1aba::t_fa25746dc303bf 138
   s_7af4ddc02e1aba::t_c950a3de3334eb 3-4,66,119-121,128,132-137,139-140,150,207,236-248,265-269,301-303,311-312
@@ -67,6 +73,9 @@ apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/bin/dev_driver.rs
   s_7af4ddc02e1aba::t_1e87151740ab2c 178,181,183,293
 apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/auth.rs
   s_7af4ddc02e1aba::t_f497599664d858 18-20,140,148,154,194,217,219-221,226-228
+  s_6798c8fef91134::t_e1d1c286f04cbf 207-209,212,218,223-224,247
+  s_6798c8fef91134::t_898805ab99764a 213-214,216
+  s_6798c8fef91134::t_8db50c17c5b58d 222
 apps/bcs-internal/specs/2026-12-13-dist-app-logging-monitoring/spec.md
   s_7af4ddc02e1aba::t_c53ff32c214d93 581
   s_7af4ddc02e1aba::t_c7713ac0fc0372 208,237,266,323,336-337,379,397-398,402,411-413,417,422,527,559
@@ -90,6 +99,7 @@ apps/bcs-internal/specs/2026-12-13-dist-app-logging-monitoring/spec.md
   s_7af4ddc02e1aba::t_722ea31bf535eb 48,64,373-376,378,380-385,387-389,391-396,400,403-406
   s_7af4ddc02e1aba::t_af9ace4a4e7c71 1-2,11-37,39-47,49,51-63,65-67,69,71-76,78-83,85-87,91-95,102,116-118,139-143,145-148,150-154,156-159,161-169,171-173,175-180,209-214,216-218,220-223,226-230,234-235,238,242-249,251-257,321-322,324-328,340-351,356-357,359,364-365,368-372,409-410,415-416,419-421,423-427,437-438,463,494-498,512-516,518-520,524,528,542,544-546,584,599
   s_7af4ddc02e1aba::t_64c0c56bbdb9bb 3,101,591
+  s_6798c8fef91134::t_b3e0bb22d553ee 9,239,268-269
 apps/bcs-internal/crates/plugins/bcs-db-zdas/tests/logging.rs
   s_7af4ddc02e1aba::t_f8b13ca7afac51 9,39,68,107
   s_7af4ddc02e1aba::t_793785adfa2def 27-38,40-55,59,82,97-106,108-145
@@ -134,6 +144,8 @@ apps/bcs-internal/crates/plugins/bcs-tbase-store/src/transport/proxy.rs
 apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/mod.rs
   s_7af4ddc02e1aba::t_6d8ba1258e713c 38-40,203,398-399,405,424,446,459,464-467,470-471,489-493,498-503,507-509,513-515,519-521,525-531,533-536,539,543-555,561,598,601,604,607,610-611,634,637,640,643,646-647,650,654,669-670,675-677,684,688,691
   s_7af4ddc02e1aba::t_91897d855aff8a 716,718-719,728-730,740,748-755,757,764,770,800,808-810,819,822,829-831,854,856
+  s_6798c8fef91134::t_f881e087cbad6a 207,468,532,581-582
+  s_6798c8fef91134::t_1e4d2f6e97c07a 21,61,408-414,445,458,463,469,472-488,494-497,504-506,510-512,516-518,522-524
 apps/bcs-internal/dist-configs/dist-config-local.toml
   s_7af4ddc02e1aba::t_23ab5321ab54f7 1-4
 apps/bcs-internal/crates/plugins/bcs-tbase-store/src/transport/proxy/tests/logging.rs
@@ -148,6 +160,7 @@ apps/bcs-internal/README.md
   s_7af4ddc02e1aba::t_1223a53b7411ed 13-14
 apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/digest/triple.rs
   s_7af4ddc02e1aba::t_6d8ba1258e713c 1-41,43-83
+  s_6798c8fef91134::t_8db50c17c5b58d 42
 apps/bcs-internal/crates/runtime/bcs-connector-runtime/src/stores.rs
   s_7af4ddc02e1aba::t_386e9e31c4fce7 84
   s_7af4ddc02e1aba::t_265d0fe800b192 40-41
@@ -165,6 +178,8 @@ apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/digest/mod.rs
   s_7af4ddc02e1aba::t_0a5227b0f8ae43 1-4,7-8,11-68,70-77,79-117,120-165,178-253,256-260,274-294,295-345,348-369,370-413,415-438
   s_7af4ddc02e1aba::t_91897d855aff8a 69
   s_7af4ddc02e1aba::t_b9f71df5c78ebd 5-6
+  s_6798c8fef91134::t_1e4d2f6e97c07a 347
+  s_6798c8fef91134::t_8db50c17c5b58d 9,78,166-177,254-255
 apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/lib.rs
   s_7af4ddc02e1aba::t_66631a9ba790ea 6,230-233,284-285
   s_7af4ddc02e1aba::t_f33bd4dbb76b75 77-128
@@ -193,6 +208,10 @@ apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process.rs
   s_7af4ddc02e1aba::t_265d0fe800b192 262-267,271-274,316-325,329,334,339-345
 apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/tests/inbound.rs
   s_7af4ddc02e1aba::t_6645bec9d5ee74 1-2,4-5,7-22,27-31,34,36-70,72,76-92,94-109,111-117,121-124,129,130,132-138,218-258
+  s_6798c8fef91134::t_00e916534d016c 216-217
+  s_6798c8fef91134::t_64bc7a7fef6379 140-158,160-177,193,201
+  s_6798c8fef91134::t_d32e18d5b5f2cb 3,6,23-26,32-33,35,71,73-75,93,110,118-120,125-128,131,139,178-192,194-200,202-215
+  s_6798c8fef91134::t_898805ab99764a 159
 apps/bcs-internal/crates/bootstrap/bcs-dist-logging-internal/src/encode.rs
   s_7af4ddc02e1aba::t_57a75a1bc76aa9 122,129
   s_7af4ddc02e1aba::t_0ee518a045c00f 1-13,28-41,43-60,71-121,123-128,130-160,166-217
@@ -217,6 +236,7 @@ apps/bcs-internal/crates/plugins/bcs-tbase-store/README.md
   s_7af4ddc02e1aba::t_21104e225b54ec 10-11,209-247,366,368-374
 apps/bcs-internal/docs/diagnostics/README.md
   s_7af4ddc02e1aba::t_1223a53b7411ed 7
+  s_6798c8fef91134::t_b3e0bb22d553ee 10
 apps/bcs-internal/crates/external-clients/bcs-layotto/src/zdas/logging.rs
   s_7af4ddc02e1aba::t_54120f89ba3f45 52-53,64-65
   s_7af4ddc02e1aba::t_2665d9ff1cc77b 1-51,54-63,66-71
@@ -258,6 +278,8 @@ apps/bcs-internal/crates/runtime/bcs-worker-runtime/src/digest.rs
 apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/digest/tests.rs
   s_7af4ddc02e1aba::t_b9f71df5c78ebd 1-80,82-135,138-172,175-223,226-251
   s_7af4ddc02e1aba::t_0fea0ea4fd6805 252-262,264-313,315-338
+  s_6798c8fef91134::t_e1d1c286f04cbf 81,136-137
+  s_6798c8fef91134::t_8db50c17c5b58d 173-174,224-225,263,314
 apps/bcs-internal/crates/runtime/bcs-worker-runtime/src/dev_execution.rs
   s_7af4ddc02e1aba::t_386e9e31c4fce7 73
   s_7af4ddc02e1aba::t_a0723d6ae8494d 132-141,187,193,198,200-202
@@ -383,6 +405,8 @@ apps/bcs-internal/Cargo.lock
   s_7af4ddc02e1aba::t_7e6a5609351ba5 724,759-761,769-770,782,784-786,800-801,954,1534,1795,1839,1849,1915,1917-1918,1962-1963,1990,2001,2080-2081,2083-2097,2100,2170,2320,2354,2359,2369,2929-2930,2932-2933,2936-2937,2940-2941,2944,3035,3266,3275-3276,3424,3440,3502
 apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/start-logrotate.sh
   s_6aafd787ef7eb3::t_a96143baa56b2b 4-5
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/a2a_http.rs
+  s_6798c8fef91134::t_d32e18d5b5f2cb 113,234-235,250-251,397,508,534
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -390,6 +414,14 @@ apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/start-logrotate.sh
   "base_commit_sha": "ce058f99323d1b7e8816096e8719d890dd558123",
   "prompts": {},
   "sessions": {
+    "s_6798c8fef91134": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2735b-8e52-7e11-a037-1e9cb51b5aea",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
     "s_6aafd787ef7eb3": {
       "agent_id": {
         "tool": "antcc",
@@ -409,6 +441,7 @@ apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/start-logrotate.sh
   },
   "trace_turns": {
     "t_0019c646b71fd7": 9,
+    "t_00e916534d016c": 4,
     "t_021644f730e667": 7,
     "t_066b6e8bf2fb4c": 2,
     "t_0a5227b0f8ae43": 2,
@@ -426,6 +459,7 @@ apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/start-logrotate.sh
     "t_18dd9ebd6d4ca3": 2,
     "t_1a44292712a5e2": 2,
     "t_1d35c15ef0479a": 2,
+    "t_1e4d2f6e97c07a": 4,
     "t_1e87151740ab2c": 2,
     "t_1ecdcfe57a0a62": 4,
     "t_1ff5f1ebf0390d": 2,
@@ -455,6 +489,7 @@ apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/start-logrotate.sh
     "t_576c19be34b9be": 2,
     "t_57a75a1bc76aa9": 8,
     "t_6058d78e129fdb": 2,
+    "t_64bc7a7fef6379": 4,
     "t_64c0c56bbdb9bb": 16,
     "t_6645bec9d5ee74": 3,
     "t_66631a9ba790ea": 8,
@@ -474,6 +509,8 @@ apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/start-logrotate.sh
     "t_828bf8e4451b08": 2,
     "t_8756a7f547c2b1": 8,
     "t_890132d97a1aab": 3,
+    "t_898805ab99764a": 4,
+    "t_8db50c17c5b58d": 4,
     "t_8e832438f2d66d": 2,
     "t_8fd44f46842364": 8,
     "t_91897d855aff8a": 2,
@@ -489,6 +526,7 @@ apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/start-logrotate.sh
     "t_ab4ae170c4420e": 2,
     "t_aee5d5652165bb": 16,
     "t_b0c38e649a1c95": 2,
+    "t_b3e0bb22d553ee": 4,
     "t_b4fdd8e60bbab0": 2,
     "t_b6e68e184f7854": 2,
     "t_b776b59df0c81b": 8,
@@ -514,12 +552,14 @@ apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/start-logrotate.sh
     "t_d0cfb7eed2e791": 15,
     "t_d11ce3ea9a8362": 3,
     "t_d2406e7a0655ac": 3,
+    "t_d32e18d5b5f2cb": 4,
     "t_d3e92d3a0e83e5": 2,
     "t_d3f30a0cce0bbb": 2,
     "t_d63478e9bcf8ae": 2,
     "t_d722cb3520eabb": 8,
     "t_d73fb53faf5ba4": 16,
     "t_de23489c66f25f": 3,
+    "t_e1d1c286f04cbf": 4,
     "t_e2b43b7054df9a": 15,
     "t_e3d90c97a9473a": 8,
     "t_e59b56ca6617bf": 8,
@@ -534,6 +574,7 @@ apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/start-logrotate.sh
     "t_f33bd4dbb76b75": 8,
     "t_f497599664d858": 2,
     "t_f850b652f0c51e": 2,
+    "t_f881e087cbad6a": 4,
     "t_f8b13ca7afac51": 2,
     "t_f9b7091e529649": 15,
     "t_fa25746dc303bf": 2,
