@@ -394,8 +394,8 @@ def test_discovery_upsert(
     layer="service-api",
     state="ready",
     covers=[
-        "POST /api/v1/collaboration/task/dsl/commands",
-        "POST /api/v1/collaboration/task/dsl/artifacts",
+        "POST /api/v1/collaboration/task/context/commands",
+        "POST /api/v1/collaboration/task/context/artifacts",
     ],
     summary="Reject invalid DSL events, missing correlation fields and independent size limits without new artifacts",
 )
@@ -404,7 +404,7 @@ def test_dsl_admission(
 ):
     call, _ = local_api
     tid, _sid = completed_collaboration
-    root = "/api/v1/collaboration/task/dsl"
+    root = "/api/v1/collaboration/task/context"
     artifacts = "/api/v1/collaboration/tasks/artifacts"
     graph_path = "/api/v1/collaboration/tasks/" + tid
     before = call("GET", graph_path)
