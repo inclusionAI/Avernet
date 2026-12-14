@@ -15,21 +15,21 @@ from core.grading import code_grade, checked_scores, combine
 
 class P1Tests(unittest.TestCase):
     def setUp(self):
-        self.case = load_case(ROOT.parents[2] / "bench-case/bcn-bench-case/task_01_singlebox_feedback_plan/case.md")
+        self.case = load_case(ROOT.parents[2] / "bench-case/bcn-bench-case/local/task_01_singlebox_feedback_plan/case.md")
 
     def test_case(self):
         self.assertNotIn("bcn", self.case["meta"])
         self.assertNotIn("Expected Behavior", self.case["sections"]["Prompt"])
 
     def test_materials_rejected(self):
-        text = (ROOT.parents[2] / "bench-case/bcn-bench-case/task_01_singlebox_feedback_plan/case.md").read_text()
+        text = (ROOT.parents[2] / "bench-case/bcn-bench-case/local/task_01_singlebox_feedback_plan/case.md").read_text()
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "task.md"
             path.write_text(text.replace("workspace_files: []", "workspace_files: [input.txt]"))
             with self.assertRaises(ValueError): load_case(path)
 
     def test_weight_rejected(self):
-        text = (ROOT.parents[2] / "bench-case/bcn-bench-case/task_01_singlebox_feedback_plan/case.md").read_text()
+        text = (ROOT.parents[2] / "bench-case/bcn-bench-case/local/task_01_singlebox_feedback_plan/case.md").read_text()
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "task.md"; p.write_text(text.replace("automated: 0.1", "automated: .nan"))
             with self.assertRaises(ValueError): load_case(p)

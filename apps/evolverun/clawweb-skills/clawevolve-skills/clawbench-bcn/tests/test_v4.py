@@ -22,7 +22,7 @@ from adapters.local.evidence import archived_tool_calls
 from outputs.file import FileOutput
 from test_v3 import RemoteLikeRuntime
 
-BENCH = ROOT.parents[2] / 'bench-case/bcn-bench-case/task_00_connectivity'
+BENCH = ROOT.parents[2] / 'bench-case/bcn-bench-case/local/task_00_connectivity'
 
 
 class V4Tests(unittest.TestCase):

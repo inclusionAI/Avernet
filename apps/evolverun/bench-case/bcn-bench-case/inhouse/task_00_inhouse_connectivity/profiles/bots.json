@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "entry_member": "manager",
+  "bots": [
+    {
+      "profile": "manager"
+    },
+    {
+      "profile": "worker"
+    }
+  ]
+}
