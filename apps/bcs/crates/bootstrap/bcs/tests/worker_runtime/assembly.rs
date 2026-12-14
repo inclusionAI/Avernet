@@ -306,6 +306,9 @@ impl Host {
         )
         .await
         .unwrap();
+        // The companion wires the default observer the same way the overlay
+        // runtimes do, so the public runtime exercises its own event paths.
+        super::observers::worker(&runtime);
         self.peers.0.lock().unwrap().insert(
             runtime.instance().incarnation.clone(),
             Arc::downgrade(&runtime),

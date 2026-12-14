@@ -143,7 +143,8 @@ pub async fn listen(host: &Host, agent_url: &str, registry_yaml: &str) -> anyhow
         },
         DistGatewayConfig::new(1),
         GatewayHttpConfig::new(&base),
-    )?.layer(axum::extract::Extension(caller));
+    )?.layer(axum::extract::Extension(caller))
+        .layer(axum::extract::Extension(super::observers::gateway()));
 
     // Two Connectors on the same stores and peer channel. The first starts
     // alone and claims every partition; the second owns none until the
@@ -163,8 +164,11 @@ pub async fn listen(host: &Host, agent_url: &str, registry_yaml: &str) -> anyhow
             Arc::new(A2aDistAgentClient::new(
                 resolver.clone(),
                 Arc::new(LoopbackHttpPeer(guard.clone())),
-            )),
+            ).with_outbound_observer(bcs_dist_connector::observer::observe_outbound)),
         )?;
+        // Default observers, the same hooks the overlay runtimes install their
+        // digest consumers on, so the companion exercises the public paths.
+        super::observers::connector(&connector);
         host.connectors.0.lock().unwrap().push(connector.clone());
         let running = connector.clone();
         let mut task = tokio::spawn(async move { running.run().await });
