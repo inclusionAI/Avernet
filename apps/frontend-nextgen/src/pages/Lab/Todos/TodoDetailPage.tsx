@@ -1,11 +1,12 @@
 import { Button, Card, Empty, Spin } from '@/components/ui';
-import type { TodoAcceptanceTarget } from '@/domain/todos/models';
+import type { TodoAcceptanceTarget, TodoStageProgress } from '@/domain/todos/models';
+import { createProductInteractionClientRequestId } from '@/domain/todos/productInteractionDrafts';
 import { canInteractWithTodo } from '@/domain/todos/status';
 import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import { useSpaceContext } from '@/hooks/useSpaceContext';
 import { useTodoDetail } from '@/hooks/useTodoDetail';
 import { useLocation, useParams } from '@umijs/max';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TodoAcceptanceActions } from './components/TodoAcceptanceActions';
 import { TodoArtifactList } from './components/TodoArtifactList';
 import { TodoDetailHeader } from './components/TodoDetailHeader';
@@ -17,6 +18,8 @@ import {
   TodoProductInteractionComposer,
   TodoProductInteractionPanel,
   type ProductInterventionState,
+  type ProductReworkTransition,
+  productReviewStageKey,
 } from './components/TodoProductInteractionPanel';
 import { TodoProgressPanel } from './components/TodoProgressPanel';
 import { useTodoDetailParticipants } from './components/useTodoDetailParticipants';
@@ -43,9 +46,21 @@ export default function TodoDetailPage() {
   const [selectedTargets, setSelectedTargets] = useState<TodoAcceptanceTarget[]>([]);
   const [rejectionDecisionId, setRejectionDecisionId] = useState<string | null>(null);
   const approvalDecisionId = useRef<string | null>(null);
+  const [reworkTransition, setReworkTransition] = useState<ProductReworkTransition | null>(null);
+  const [interactionFocusRequest, setInteractionFocusRequest] = useState(0);
+  const [interactionHighlight, setInteractionHighlight] = useState<'composer' | 'intervention' | null>(null);
+  const composerTargetRef = useRef<HTMLElement | null>(null);
+  const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const interventionTargetRef = useRef<HTMLElement | null>(null);
+  const interactionHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const detail = useTodoDetail(todoId || null);
   const { owners, ownerBotUserIdMap } = useTodoDetailParticipants(detail.selectedTodo?.spaceId);
   const returnSearch = todoListRouteSearch(readTodoListRouteState(location.search));
+
+  const openInteractions = useCallback(() => {
+    setView('interactions');
+    setInteractionFocusRequest((current) => current + 1);
+  }, []);
 
   const todo = useMemo(() => {
     const selectedTodo = detail.selectedTodo;
@@ -86,12 +101,87 @@ export default function TodoDetailPage() {
     setDescriptionExpanded(false);
     setSelectedTargets([]);
     setRejectionDecisionId(null);
+    setReworkTransition(null);
+    setInteractionHighlight(null);
   }, [todoId]);
 
   useEffect(() => {
     const focus = new URLSearchParams(location.search).get('focus');
-    if (focus === 'interaction') setView('interactions');
-  }, [location.search]);
+    if (focus === 'interaction') openInteractions();
+  }, [location.search, openInteractions]);
+
+  useEffect(() => {
+    if (view !== 'interactions' || !detail.isProductInteractionRuntime || interactionFocusRequest === 0) return;
+    const targetKind = productIntervention.kind === 'review' ? 'intervention' : 'composer';
+    const target = targetKind === 'intervention' ? interventionTargetRef.current : composerTargetRef.current;
+    if (!target) return;
+
+    target.scrollIntoView?.({
+      behavior: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      block: 'center',
+    });
+    if (targetKind === 'composer') composerTextareaRef.current?.focus({ preventScroll: true });
+    setInteractionHighlight(targetKind);
+    if (interactionHighlightTimerRef.current) clearTimeout(interactionHighlightTimerRef.current);
+    interactionHighlightTimerRef.current = setTimeout(() => {
+      setInteractionHighlight(null);
+      interactionHighlightTimerRef.current = null;
+    }, 5_000);
+  }, [detail.isProductInteractionRuntime, interactionFocusRequest, productIntervention.kind, view]);
+
+  useEffect(
+    () => () => {
+      if (interactionHighlightTimerRef.current) clearTimeout(interactionHighlightTimerRef.current);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!reworkTransition) return;
+    if (productIntervention.kind === 'review') {
+      const currentStageKey = productReviewStageKey(productIntervention.stage);
+      if (currentStageKey !== reworkTransition.stageKey) {
+        setReworkTransition(null);
+        return;
+      }
+    }
+
+    const interaction = detail.productInteractionPage?.items.find(
+      (item) => item.clientRequestId === reworkTransition.clientRequestId,
+    );
+    if (!interaction) return;
+    const nextStatus =
+      interaction.deliveryState === 'failed' || interaction.deliveryState === 'cancelled'
+        ? 'failed'
+        : interaction.deliveryState === 'succeeded'
+          ? 'settled'
+          : 'processing';
+    if (nextStatus !== reworkTransition.status) {
+      setReworkTransition((current) =>
+        current?.clientRequestId === reworkTransition.clientRequestId
+          ? { ...current, status: nextStatus }
+          : current,
+      );
+    }
+  }, [detail.productInteractionPage?.items, productIntervention, reworkTransition]);
+
+  const submitRework = async (stage: TodoStageProgress, message: string) => {
+    const clientRequestId = createProductInteractionClientRequestId();
+    const transition: ProductReworkTransition = {
+      stageKey: productReviewStageKey(stage),
+      clientRequestId,
+      message,
+      status: 'submitting',
+    };
+    setReworkTransition(transition);
+    const accepted = await detail.productInteract({ clientRequestId, message });
+    setReworkTransition((current) => {
+      if (current?.clientRequestId !== clientRequestId) return current;
+      if (!accepted) return { ...current, status: 'failed' };
+      return current.status === 'submitting' ? { ...current, status: 'processing' } : current;
+    });
+    return accepted;
+  };
 
   const beginRejection = () => {
     setRejectionMode(true);
@@ -182,7 +272,7 @@ export default function TodoDetailPage() {
                   <TodoDetailTab active={view === 'progress'} onClick={() => setView('progress')}>
                     进度
                   </TodoDetailTab>
-                  <TodoDetailTab active={view === 'interactions'} onClick={() => setView('interactions')}>
+                  <TodoDetailTab active={view === 'interactions'} onClick={openInteractions}>
                     互动
                   </TodoDetailTab>
                   <TodoDetailTab active={view === 'artifacts'} onClick={() => setView('artifacts')}>
@@ -220,9 +310,7 @@ export default function TodoDetailPage() {
                       todoId={todoId || ''}
                       interactions={detail.productInteractionPage?.items ?? []}
                       artifacts={detail.productInteractionPage?.artifacts ?? []}
-                      canSend={detail.productInteractionPage?.canSend ?? false}
                       blockingInteractionId={detail.productInteractionPage?.blockingInteractionId}
-                      todoStatus={todo.status}
                       loading={detail.mutationLoading}
                       error={detail.productInteractionError}
                       timeline={detail.productInteractionPage?.timeline}
@@ -231,9 +319,12 @@ export default function TodoDetailPage() {
                       onCancelTodo={detail.cancelTodo}
                       onReadArtifact={detail.readArtifactContent}
                       onRetry={() => void detail.refreshProductInteractions()}
-                      onSubmit={detail.productInteract}
                       intervention={productIntervention}
                       onApproveReview={detail.approveStageReview}
+                      onSubmitRework={submitRework}
+                      reworkTransition={reworkTransition}
+                      interventionTargetRef={interventionTargetRef}
+                      interventionHighlighted={interactionHighlight === 'intervention'}
                     />
                   ) : null}
 
@@ -285,6 +376,9 @@ export default function TodoDetailPage() {
                   todoStatus={todo.status}
                   loading={detail.mutationLoading}
                   onSubmit={detail.productInteract}
+                  targetRef={composerTargetRef}
+                  textareaRef={composerTextareaRef}
+                  highlighted={interactionHighlight === 'composer'}
                 />
               ) : null}
 

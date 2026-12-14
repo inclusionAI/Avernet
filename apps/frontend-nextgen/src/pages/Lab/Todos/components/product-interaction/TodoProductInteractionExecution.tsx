@@ -10,6 +10,7 @@ const RECEIVED_MESSAGE = '已收到当前任务，开始处理。';
 
 export interface TodoStageExecutionBlock {
   id: string;
+  rolloutId?: number;
   stageCode?: string;
   stageName: string;
   events: TodoProductInteractionTimelineEvent[];
@@ -53,24 +54,23 @@ function eventMessage(event: TodoProductInteractionTimelineEvent): string {
 function eventDescription(event: TodoProductInteractionTimelineEvent): string | undefined {
   if (event.eventType === 'progress') return event.description;
   if (event.eventType === 'clarification_required') {
-    return [
-      event.clarificationContext?.trim(),
-      event.clarificationRef ? `确认项：${event.clarificationRef}` : undefined,
-    ]
-      .filter(Boolean)
-      .join('\n') || undefined;
+    return (
+      [event.clarificationContext?.trim(), event.clarificationRef ? `确认项：${event.clarificationRef}` : undefined]
+        .filter(Boolean)
+        .join('\n') || undefined
+    );
   }
   if (event.eventType === 'clarification_result') {
-    return [
-      event.clarificationResult ? `结果：${event.clarificationResult}` : undefined,
-      event.clarificationParticipants?.length
-        ? `参与人：${event.clarificationParticipants.join('、')}`
-        : undefined,
-      event.confirmedAt ? `确认时间：${formatInteractionTime(event.confirmedAt)}` : undefined,
-      event.clarificationRef ? `确认项：${event.clarificationRef}` : undefined,
-    ]
-      .filter(Boolean)
-      .join('\n') || undefined;
+    return (
+      [
+        event.clarificationResult ? `结果：${event.clarificationResult}` : undefined,
+        event.clarificationParticipants?.length ? `参与人：${event.clarificationParticipants.join('、')}` : undefined,
+        event.confirmedAt ? `确认时间：${formatInteractionTime(event.confirmedAt)}` : undefined,
+        event.clarificationRef ? `确认项：${event.clarificationRef}` : undefined,
+      ]
+        .filter(Boolean)
+        .join('\n') || undefined
+    );
   }
   return undefined;
 }
@@ -190,7 +190,8 @@ export function buildStageExecutionBlocks(
     if (event.eventId === introEventId) return;
     const stageCode = event.stageCode?.trim();
     const stageName = event.stageName?.trim();
-    const key = stageCode ? `code:${stageCode}` : stageName ? `name:${stageName}` : 'unscoped';
+    const stageKey = stageCode ? `code:${stageCode}` : stageName ? `name:${stageName}` : 'unscoped';
+    const key = event.rolloutId === undefined ? stageKey : `rollout:${event.rolloutId}:${stageKey}`;
     const existing = grouped.get(key);
     if (existing) {
       existing.events.push(event);
@@ -199,6 +200,7 @@ export function buildStageExecutionBlocks(
     const occurredAt = timestamp(event.occurredAt);
     grouped.set(key, {
       id: `${session.sessionId}:stage:${key}`,
+      rolloutId: event.rolloutId,
       stageCode,
       stageName: stageName || stageCode || '其他进展',
       events: [event],
@@ -210,6 +212,7 @@ export function buildStageExecutionBlocks(
     .sort((left, right) => left.firstOccurredAt - right.firstOccurredAt)
     .map((block) => ({
       id: block.id,
+      rolloutId: block.rolloutId,
       stageCode: block.stageCode,
       stageName: block.stageName,
       events: [...block.events].sort((left, right) => timestamp(left.occurredAt) - timestamp(right.occurredAt)),
@@ -220,30 +223,53 @@ export function buildSessionContent(
   session: TodoProductInteractionSessionView,
   stages: TodoStageExecutionBlock[],
 ): TodoSessionContentBlock[] {
-  const content: Array<{
-    sortAt: number;
-    order: number;
-    block: TodoSessionContentBlock;
-  }> = [];
+  const interactionBlocks = [...session.interactions]
+    .sort((left, right) => timestamp(left.createdAt) - timestamp(right.createdAt))
+    .map((interaction): TodoSessionContentBlock => ({ kind: 'interaction', interaction }));
+  const stageBlocks = [...stages]
+    .sort((left, right) => timestamp(left.events[0]?.occurredAt ?? '') - timestamp(right.events[0]?.occurredAt ?? ''))
+    .map((stage): TodoSessionContentBlock => ({ kind: 'stage', stage }));
 
-  session.interactions.forEach((interaction, index) => {
-    content.push({
-      sortAt: timestamp(interaction.createdAt),
-      order: index,
-      block: { kind: 'interaction', interaction },
-    });
-  });
-  stages.forEach((stage, index) => {
-    content.push({
-      sortAt: timestamp(stage.events[0]?.occurredAt ?? ''),
-      order: session.interactions.length + index,
-      block: { kind: 'stage', stage },
-    });
-  });
+  if (session.speaker === 'human') {
+    const stagesByTrigger = new Map<string, TodoSessionContentBlock[]>();
+    const unassignedStages: TodoSessionContentBlock[] = [];
 
-  return content
-    .sort((left, right) => left.sortAt - right.sortAt || left.order - right.order)
-    .map(({ block }) => block);
+    stageBlocks.forEach((block) => {
+      if (block.kind !== 'stage') return;
+      const triggerInteractionId = block.stage.events.find((event) => event.triggerInteractionId)?.triggerInteractionId;
+      if (!triggerInteractionId) {
+        unassignedStages.push(block);
+        return;
+      }
+      const triggered = stagesByTrigger.get(triggerInteractionId);
+      if (triggered) triggered.push(block);
+      else stagesByTrigger.set(triggerInteractionId, [block]);
+    });
+
+    // Runtime timestamps can be coarse or arrive out of order. A rollout must
+    // still appear after the human interaction that triggered it, while older
+    // multi-turn sessions keep each response next to its own execution result.
+    return [
+      ...interactionBlocks.flatMap((block) =>
+        block.kind === 'interaction'
+          ? [block, ...(stagesByTrigger.get(block.interaction.interactionId) ?? [])]
+          : [block],
+      ),
+      ...unassignedStages,
+    ];
+  }
+
+  return [...interactionBlocks, ...stageBlocks].sort((left, right) => {
+    const leftAt =
+      left.kind === 'interaction'
+        ? timestamp(left.interaction.createdAt)
+        : timestamp(left.stage.events[0]?.occurredAt ?? '');
+    const rightAt =
+      right.kind === 'interaction'
+        ? timestamp(right.interaction.createdAt)
+        : timestamp(right.stage.events[0]?.occurredAt ?? '');
+    return leftAt - rightAt;
+  });
 }
 
 export function AssistantIntroMessage({
