@@ -15,6 +15,8 @@ class WorkOrderApprovalMode(StrEnum):
 
 
 SYSTEM_REVIEWER_USER_ID = "SYSTEM"
+FRIEND_REQUEST_WITHDRAWN_REMARK = "Friend request withdrawn by applicant"
+FRIEND_REQUEST_TERMINAL_REMARK = "Friend request is no longer pending"
 
 
 class WorkOrderStatus(StrEnum):

@@ -419,6 +419,23 @@ def test_review_endpoints_return_explicit_result(
     )
 
 
+@pytest.mark.parametrize("withdrawn", [True, False])
+def test_friend_request_withdrawal_is_applicant_scoped_and_idempotent(
+    client, work_order_service, withdrawn
+):
+    work_order_service.withdraw_friend_request.return_value = withdrawn
+
+    response = client.post(
+        "/openapi/v1/bots/work-orders/friend-requests/request-77/cancel"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"] == {"withdrawn": withdrawn}
+    work_order_service.withdraw_friend_request.assert_called_once_with(
+        request_id="request-77", actor_id="owner-1"
+    )
+
+
 @pytest.mark.parametrize(
     ("payload", "remark"), [({}, None), ({"review_remark": ""}, "")]
 )

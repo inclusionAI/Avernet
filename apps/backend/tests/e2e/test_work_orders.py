@@ -13,12 +13,13 @@ from avernet_e2e.marker import e2e_case
         "POST /openapi/v1/bots/work-orders/{work_order_id}/approve",
         "POST /openapi/v1/bots/work-orders/{work_order_id}/reject",
         "POST /openapi/v1/bots/work-orders/events",
+        "POST /openapi/v1/bots/work-orders/friend-requests/{request_id}/cancel",
         "GET /openapi/v1/bots/work-order-notifications/unread-count",
         "GET /openapi/v1/bots/work-order-notifications/{notification_id}",
         "POST /openapi/v1/bots/work-order-notifications/{notification_id}/read",
         "POST /openapi/v1/bots/work-order-notifications/read-all",
     ],
-    summary="Reject orphaned review and notification actions without changing a fresh user inbox",
+    summary="Reject orphaned review and notification actions and idempotently cancel an absent friend request without changing a fresh user inbox",
 )
 def test_orphan_review(signed_api, e2e_recorder, resource_registry):
     call, owner = signed_api
@@ -45,6 +46,11 @@ def test_orphan_review(signed_api, e2e_recorder, resource_registry):
             "title": "No eligible approver",
             "applicant_user_id": owner,
         },
+    )
+    e2e_recorder.expect(
+        "absent friend request already withdrawn",
+        call("POST", orders + "/friend-requests/missing-request/cancel"),
+        {"withdrawn": False},
     )
     call("GET", notices + missing, 404)
     call("POST", notices + missing + "/read", 404)

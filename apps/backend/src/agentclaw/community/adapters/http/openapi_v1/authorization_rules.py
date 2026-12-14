@@ -956,6 +956,10 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("GET", "/openapi/v1/bots/work-orders/{work_order_id}"): NoCheck(
         "the named user's own work orders and notifications"
     ),
+    (
+        "POST",
+        "/openapi/v1/bots/work-orders/friend-requests/{request_id}/cancel",
+    ): NoCheck("the applicant withdraws their own friend-request work order"),
     ("POST", "/openapi/v1/bots/work-orders/{work_order_id}/approval"): NoCheck(
         "the named user's own work orders and notifications"
     ),

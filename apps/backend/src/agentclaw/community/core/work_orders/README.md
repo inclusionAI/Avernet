@@ -148,6 +148,22 @@ and generic AUTO completion grant ADMIN when creating a collaborator relation.
 Existing collaborator relations and Space member roles are not rewritten; direct
 editor CRUD defaults are unchanged.
 
+## Friend-request withdrawal reconciliation
+
+The collaboration UI cancels a pending friend request in BCN before creating a
+replacement request. After BCN confirms that cancellation, it calls
+`POST /openapi/v1/bots/work-orders/friend-requests/{request_id}/cancel` so the
+applicant's matching local `BOT_FRIEND` work order no longer remains actionable.
+The operation is applicant-scoped and idempotent. To preserve the existing
+public status enum, the work order uses terminal `REJECTED` while every pending
+approver row uses the more precise `CANCELLED` status and both carry
+`Friend request withdrawn by applicant` as the reconciliation remark.
+
+As a compatibility fallback for old clients and interrupted two-step flows, an
+approval callback that receives BCN's explicit terminal-request conflict closes
+the same local work order instead of reporting an upstream 502. Other BCN 409
+responses remain callback failures and are not treated as successful decisions.
+
 ## Stable enum contract
 
 The following values are wire or persistence contracts. They must not be

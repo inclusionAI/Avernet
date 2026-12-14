@@ -11,14 +11,9 @@ from .admission_task_routes import (
 _SPACE_SKILL_BASE = "/openapi/v1/bots/spaces/{space_id}/skills/{skill_id}"
 _SPACE_SKILL_PUBLICATION = f"{_SPACE_SKILL_BASE}/publications"
 _BOT_PUBLICATION = "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}"
-#: Every public operation, keyed by ``(method, path)`` exactly as FastAPI
-#: reports it. Grouped by mode, with the reason each group has the mode it has.
-#:
-#: The gateway's route_security in apps/gateway/configs/application.yaml controls
-#: which identities can reach this table. Both layers must require a human for
-#: REFUSED operations, so changing one layer cannot leave an operation open.
-#: The gateway's tests/unit/core/authn/test_route_security.py pins that agreement
-#: using the real matcher in gateway/core/paths/_pattern.py.
+# Every public operation is keyed exactly as FastAPI reports ``(method, path)``.
+# Gateway route_security and this table must both require a human for REFUSED;
+# its route-security tests pin that agreement through the real path matcher.
 ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     # These user-driven operations forward the current Human's BCN identity.
     ("GET", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"): AdmissionMode.REFUSED,
@@ -967,6 +962,10 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     ("POST", "/openapi/v1/bots/work-orders/events"): AdmissionMode.USER_GATED,
     ("GET", "/openapi/v1/bots/work-orders"): AdmissionMode.USER_GATED,
     ("GET", "/openapi/v1/bots/work-orders/{work_order_id}"): AdmissionMode.USER_GATED,
+    (
+        "POST",
+        "/openapi/v1/bots/work-orders/friend-requests/{request_id}/cancel",
+    ): AdmissionMode.USER_GATED,
     (
         "POST",
         "/openapi/v1/bots/work-orders/{work_order_id}/approval",

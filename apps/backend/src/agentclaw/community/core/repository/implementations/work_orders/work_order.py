@@ -395,6 +395,90 @@ class WorkOrderRepository(
                 reviewed_at=now,
             )
 
+    def withdraw_friend_request_work_order(
+        self,
+        *,
+        request_id: str,
+        applicant_user_id: str,
+        resolved_by_user_id: str,
+        review_remark: str,
+        env: str,
+    ) -> WorkOrderReviewResult | None:
+        """Close one applicant-owned pending friend request without a BCN write.
+
+        BCN has already committed the cancellation before this method is called.
+        The existing public work-order status enum has no CANCELLED value, so the
+        order uses its compatible terminal REJECTED state while approver rows
+        retain the precise CANCELLED meaning.
+        """
+        with self._db.transactional_orm_session() as db:
+            candidates = (
+                db.query(self._WorkOrder)
+                .filter(
+                    self._WorkOrder.biz_type == WorkOrderBizType.BOT_FRIEND.value,
+                    self._WorkOrder.applicant_user_id == applicant_user_id,
+                    self._WorkOrder.status == WorkOrderStatus.PENDING.value,
+                    self._WorkOrder.env == env,
+                )
+                .order_by(self._WorkOrder.id.desc())
+                .with_for_update()
+                .all()
+            )
+            order = next(
+                (
+                    candidate
+                    for candidate in candidates
+                    if candidate.biz_id == request_id
+                    or request_id in self._friend_request_ids(candidate.biz_data)
+                ),
+                None,
+            )
+            if order is None:
+                return None
+            now = db.execute(select(func.now())).scalar_one()
+            db.query(self._Approver).filter(
+                self._Approver.work_order_id == order.id,
+                self._Approver.status == WorkOrderApproverStatus.PENDING.value,
+                self._Approver.env == env,
+            ).update(
+                {
+                    self._Approver.status: WorkOrderApproverStatus.CANCELLED.value,
+                    self._Approver.review_remark: review_remark,
+                    self._Approver.reviewed_at: now,
+                    self._Approver.gmt_modified: now,
+                },
+                synchronize_session=False,
+            )
+            order.status = WorkOrderStatus.REJECTED.value
+            order.reviewer_user_id = resolved_by_user_id
+            order.review_remark = review_remark
+            order.reviewed_at = now
+            order.gmt_modified = now
+            db.flush()
+            return WorkOrderReviewResult(
+                work_order_id=order.id,
+                status=WorkOrderStatus.REJECTED,
+                reviewer_user_id=resolved_by_user_id,
+                review_remark=review_remark,
+                reviewed_at=now,
+                decision=WorkOrderDecision.REJECTED,
+            )
+
+    @staticmethod
+    def _friend_request_ids(raw: str | None) -> set[str]:
+        if raw is None:
+            return set()
+        try:
+            payload = json.loads(raw)
+        except (TypeError, ValueError):
+            return set()
+        if not isinstance(payload, dict):
+            return set()
+        values = payload.get("request_ids")
+        if not isinstance(values, list):
+            return set()
+        return {value for value in values if isinstance(value, str)}
+
     def create_space_join_request(
         self,
         *,

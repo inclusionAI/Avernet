@@ -22,6 +22,7 @@ from agentclaw.community.core.work_orders.errors import (
     WorkOrderApplicantAlreadyMemberError,
     WorkOrderInvalidReasonError,
     WorkOrderInvalidRemarkError,
+    WorkOrderFriendRequestTerminalError,
     WorkOrderJoinNotAllowedError,
     WorkOrderNotFoundError,
 )
@@ -643,6 +644,61 @@ def test_generic_approval_without_handler_preserves_existing_path() -> None:
 
     callbacks.dispatch.assert_not_called()
     repository.process_approval.assert_called_once()
+
+
+def test_withdraw_friend_request_forwards_applicant_identity() -> None:
+    service, repository, _, _, _ = _service()
+    repository.withdraw_friend_request_work_order.return_value = MagicMock()
+
+    assert service.withdraw_friend_request(
+        request_id=" request-77 ", actor_id="applicant-1"
+    )
+    repository.withdraw_friend_request_work_order.assert_called_once_with(
+        request_id="request-77",
+        applicant_user_id="applicant-1",
+        resolved_by_user_id="applicant-1",
+        review_remark="Friend request withdrawn by applicant",
+        env="dev",
+    )
+
+
+def test_terminal_friend_callback_closes_stale_work_order() -> None:
+    callbacks = MagicMock(spec=WorkOrderDecisionCallbackDispatcher)
+    callbacks.requires_callback.return_value = True
+    callbacks.dispatch.side_effect = WorkOrderFriendRequestTerminalError()
+    service, repository, _, _, _ = _service(decision_callbacks=callbacks)
+    context = _friend_context()
+    repository.get_detail.return_value = _detail().model_copy(
+        update={"work_order": context.work_order}
+    )
+    repository.get_approval_context.return_value = context
+    expected = WorkOrderReviewResult(
+        work_order_id=11,
+        status=WorkOrderStatus.REJECTED,
+        decision=WorkOrderDecision.REJECTED,
+        reviewer_user_id="owner-1",
+        review_remark="Friend request is no longer pending",
+        reviewed_at=NOW,
+    )
+    repository.withdraw_friend_request_work_order.return_value = expected
+
+    result = service.process_approval(
+        work_order_id=11,
+        actor_id="owner-1",
+        decision=WorkOrderDecision.APPROVED,
+        review_remark=None,
+        callback_credential=WorkOrderCallbackCredential(headers={}),
+    )
+
+    assert result == expected
+    repository.withdraw_friend_request_work_order.assert_called_once_with(
+        request_id="request-77",
+        applicant_user_id="applicant-1",
+        resolved_by_user_id="owner-1",
+        review_remark="Friend request is no longer pending",
+        env="dev",
+    )
+    repository.process_approval.assert_not_called()
 
 
 @pytest.mark.parametrize("value", ["x" * 513])

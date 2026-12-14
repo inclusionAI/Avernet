@@ -10,6 +10,8 @@ import {
   mockedListPublicGroups,
   mockedQueryCollaborationBots,
   mockedCreateFriendConnectionRequest,
+  mockedCancelFriendConnectionRequest,
+  mockedWithdrawFriendRequestWorkOrder,
   mockedCreateBotSession,
   mockedCreateGroupSession,
   mockedListBbsTasks,
@@ -232,6 +234,32 @@ describe('CollaborationSquareApiAdapter 好友申请', () => {
     await expect(new CollaborationSquareApiAdapter().requestBotFriendship('bot-1', humanContext)).rejects.toMatchObject({
       code: 'protocol_error',
     });
+  });
+
+  it('closes the matching Backend work order after BCN cancels a friend request', async () => {
+    mockedCancelFriendConnectionRequest.mockResolvedValue({
+      code: 20000,
+      message: 'ok',
+      data: {
+        request_id: 'request-1',
+        from_actor: { type: 'human', id: 'human_900003' },
+        to_actor: { type: 'bot', id: 'bot-1' },
+        status: 'cancelled',
+      },
+    });
+    mockedWithdrawFriendRequestWorkOrder.mockResolvedValue({
+      code: 200000,
+      message: 'ok',
+      data: { withdrawn: true },
+    });
+
+    await new CollaborationSquareApiAdapter().cancelBotFriendRequest('request-1');
+
+    expect(mockedCancelFriendConnectionRequest).toHaveBeenCalledWith('request-1');
+    expect(mockedWithdrawFriendRequestWorkOrder).toHaveBeenCalledWith('request-1');
+    expect(mockedWithdrawFriendRequestWorkOrder.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mockedCancelFriendConnectionRequest.mock.invocationCallOrder[0],
+    );
   });
 
   it('keeps the Bot available when the request endpoint returns bot_not_found', async () => {

@@ -92,6 +92,13 @@ class WorkOrderServiceProtocol(Protocol):
         ...
 
     @abstractmethod
+    def withdraw_friend_request(
+        self, *, request_id: str, actor_id: str
+    ) -> bool:
+        """Idempotently close the caller's pending friend-request work order."""
+        ...
+
+    @abstractmethod
     def create_space_join_request(
         self, *, space_id: int, applicant_user_id: str, reason: str | None
     ) -> WorkOrderRecord: ...
