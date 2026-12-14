@@ -20,6 +20,7 @@ import { ApprovalCardRepository } from "@avernet/workflow/server/repositories/ap
 import {
   createRunsRouter,
   createWorkflowsRouter,
+  createWorkflowBindingManagementRouter,
 } from "@avernet/workflow/server";
 import { createAutoHealRouter } from "@avernet/workflow/server/routes/auto-heal";
 import { createSubworkflowObservabilityRouter } from "@avernet/workflow/server/routes/subworkflow-observability";
@@ -410,6 +411,8 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
       })));
       callbackCompensation.mountRoutes(app);
       runRecovery.mountRoutes(app);
+      // The public runner has no verified identity for binding management.
+      app.use("/api/workflows", createWorkflowBindingManagementRouter(botPermRepo, deployHistoryRepo, null));
       app.use("/api/workflows", createWorkflowsRouter(
         workflowSpecRepo,
         null,

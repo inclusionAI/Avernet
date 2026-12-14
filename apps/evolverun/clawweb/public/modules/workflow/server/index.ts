@@ -30,3 +30,5 @@ export {
 } from "./repositories/executable-workflow-repository.js";
 export { createExecutableWorkflowsRouter } from "./routes/workflows-executable.js";
 export type { ExecutableWorkflowPrincipalResolver } from "./routes/workflows-executable.js";
+
+export { createWorkflowBindingManagementRouter, type WorkflowPermissionPrincipalResolver } from "./routes/workflow-bot-permission-version-config.js";

@@ -10,6 +10,8 @@ import { retryAuditMigrations } from '../schema-retry-audit.js';
 import { retryAuditProducerMigrations } from '../schema-retry-audit-producers.js';
 import { auditedRetryNodeMigrations } from '../schema-audited-retry-node.js';
 
+import { workflowBindingMigrations } from '../schema-workflow-binding.js';
+
 /** Unified registrations, freshly collected per run to preserve upstream registry behavior. */
 export function collectMigrations() {
   // v155/v156 are retired no-DDL tombstones, retained for ledger compatibility.
@@ -17,7 +19,7 @@ export function collectMigrations() {
   const registry = [
     ...migrations, ...workflowSnapshotMigrations, ...ordinaryRunRequestMigrations,
     ...aistudioTrainMigrations, ...distributedLockMigrations, ...approvalConsumptionMigrations,
-    ...approvalInputSnapshotMigrations, ...runRecoveryBatchMigrations,
+    ...approvalInputSnapshotMigrations, ...runRecoveryBatchMigrations, ...workflowBindingMigrations,
   ].sort((left, right) => left.version - right.version);
   for (const { version } of aistudioTrainMigrations) {
     if (registry.filter(migration => migration.version === version).length !== 1) {

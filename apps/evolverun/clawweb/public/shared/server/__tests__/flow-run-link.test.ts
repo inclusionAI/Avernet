@@ -1,4 +1,5 @@
 import { seedLegacyApprovalCards } from './legacy-approval-cards-fixture.js';
+import { seedLegacyBotWorkflowPermissions } from './legacy-bot-workflow-permissions-fixture.js';
 import { seedLegacyRetryTables } from './legacy-retry-audit-fixture.js';
 import { allMigrations as currentMigrations } from '../db.js';
 import { describe, expect, it, vi } from 'vitest';
@@ -24,6 +25,7 @@ describe('independent flow run links', () => {
   it('creates and upgrades SQLite through the migration runner and is idempotent', async () => {
     const raw = new Database(':memory:');
     seedLegacyApprovalCards(raw);
+    seedLegacyBotWorkflowPermissions(raw);
     seedLegacyRetryTables(raw);
     const db = new SqliteDatabase(raw);
     // Existing installation at the reserved v146, including the run table required by v151.
@@ -53,6 +55,7 @@ describe('independent flow run links', () => {
     'preserves a provisioned SQLite table and data at v$version with optional gmt_modify=$hasModify', async ({ version, hasModify }) => {
     const raw = new Database(':memory:'); const db = new SqliteDatabase(raw);
     seedLegacyApprovalCards(raw);
+    seedLegacyBotWorkflowPermissions(raw);
     seedLegacyRetryTables(raw);
     raw.exec(`CREATE TABLE flow_runs (flow_id TEXT);
       CREATE TABLE schema_version (version INTEGER, description TEXT);
@@ -121,6 +124,7 @@ describe('independent flow run links', () => {
   it('upgrades a v147 SQLite table in place without losing rows or enforcing its old VARCHAR declaration', async () => {
     const raw = new Database(':memory:'); const db = new SqliteDatabase(raw);
     seedLegacyApprovalCards(raw);
+    seedLegacyBotWorkflowPermissions(raw);
     seedLegacyRetryTables(raw);
     raw.exec(`CREATE TABLE flow_runs (flow_id TEXT); CREATE TABLE schema_version (version INTEGER, description TEXT);
       INSERT INTO schema_version VALUES (147, 'old');

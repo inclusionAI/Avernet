@@ -83,3 +83,14 @@ it('denies scoped abnormal-run reads on the public host even with a loopback dev
   expect(listEnabled).not.toHaveBeenCalled();
   expect(hasRole).not.toHaveBeenCalled();
 });
+
+it('keeps binding management unavailable to unverified identities without changing the old permission endpoint', async () => {
+  const db = new SqliteDatabase(new Database(':memory:')); state.db = db;
+  await runMigrations(db, 'sqlite');
+  const base = await startPublicWorkflowFixture();
+  const headers = { 'X-User-Id': 'admin', 'X-ClawWeb-Binding-Management': '1' };
+  const result = await fetch(base + '/binding-management/permissions', { headers });
+  expect(result.status).toBe(401);
+  expect(result.headers.get('cache-control')).toBe('no-store');
+  expect((await fetch(base + '/bot-permissions', { headers })).status).toBe(200);
+});

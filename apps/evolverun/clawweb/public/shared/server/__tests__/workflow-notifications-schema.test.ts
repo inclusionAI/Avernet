@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { runMigrations } from '../db.js';
 import { SqliteDatabase } from '../db/sqlite-database.js';
 import { dialectFor } from '../db/dialect.js';
+import { legacyBotWorkflowPermissionStatements } from './legacy-bot-workflow-permissions-fixture.js';
 
 // Historical v170 stays retired; existing tables and ledger entries are untouched.
 describe('retired Web v170 notification schema', () => {
@@ -20,13 +21,14 @@ describe('retired Web v170 notification schema', () => {
       expect(exec.mock.calls.map(([sql]) => sql).join('\n')).not.toMatch(/\b(?:workflow_notifications|notification_deliveries)\b/i);
       expect(await db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('flow_runs', 'node_executions') ORDER BY name"))
         .toEqual([{ name: 'flow_runs' }, { name: 'node_executions' }]);
-      expect(await db.query('SELECT MAX(version) AS version FROM schema_version')).toEqual([{ version: 169 }]);
+      expect(await db.query('SELECT version FROM schema_version WHERE version = 169')).toEqual([{ version: 169 }]);
     } finally { await db.close(); }
   });
 
   it.each([169, 170, 200])('preserves existing SQLite tables, data and ledger at version %i', async current => {
     const db = new SqliteDatabase(new Database(':memory:'));
     try {
+      for (const ddl of legacyBotWorkflowPermissionStatements()) await db.exec(ddl);
       await db.exec('CREATE TABLE schema_version (version INTEGER NOT NULL, description TEXT)');
       await db.exec('INSERT INTO schema_version (version, description) VALUES (?, ?)', [current, 'Existing deployment']);
       await db.exec('CREATE TABLE workflow_notifications (notification_id TEXT PRIMARY KEY, snapshot_json TEXT)');
@@ -43,7 +45,8 @@ describe('retired Web v170 notification schema', () => {
       expect(await db.query("SELECT type, name, sql FROM sqlite_master WHERE tbl_name IN ('workflow_notifications', 'notification_deliveries') ORDER BY type, name")).toEqual(schema);
       expect(await db.query('SELECT * FROM workflow_notifications')).toEqual([{ notification_id: 'existing', snapshot_json: '{"snapshot":"keep"}' }]);
       expect(await db.query('SELECT * FROM notification_deliveries')).toEqual([{ notification_id: 'existing', receipt_json: '{"receipt":"keep"}' }]);
-      expect(await db.query('SELECT * FROM schema_version')).toEqual(ledger);
+      // Later migrations may append to the ledger, but must not rewrite history or reapply v170.
+      expect(await db.query('SELECT * FROM schema_version WHERE version <= ? OR version = 170', [current])).toEqual(ledger);
     } finally { await db.close(); }
   });
 });
