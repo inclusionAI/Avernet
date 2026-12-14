@@ -9,7 +9,7 @@ def test_foreign_collaborator_is_rejected_before_search(client):
     tc, svc, _ = client
     svc.search_bots.return_value = {"total": 1, "items": [{
         "bot_id": "private", "owner_id": "victim", "user_role": "admin",
-        "ext": {"envs": {"GIT_TOKEN": "synthetic-secret"}},
+        "ext": {"envs": {"GIT_TOKEN": "dummy"}},
     }]}
     body = tc.post("/api/bots/search", json={
         "owner_id": "victim", "collaborator_user_id": "victim-manager",
@@ -25,13 +25,13 @@ def test_unbound_role_never_exposes_configuration(client, role):
     tc, svc, _ = client
     svc.search_bots.return_value = {"total": 1, "items": [{
         "bot_id": "other", "owner_id": "victim", "user_role": role,
-        "ext": {"envs": {"GIT_TOKEN": "synthetic-secret"}},
+        "ext": {"envs": {"GIT_TOKEN": "dummy"}},
         "publish": {"ext": {"envs": {
-            "OSS_ACCESS_KEY_ID": "synthetic-key",
-            "OSS_ACCESS_KEY_SECRET": "synthetic-secret",
+            "OSS_ACCESS_KEY_ID": "dummy",
+            "OSS_ACCESS_KEY_SECRET": "dummy",
         }}},
-        "template_config": {"envs": {"TOKEN": "synthetic-token"}},
-        "bot_template_config": {"envs": {"TOKEN": "synthetic-token"}},
+        "template_config": {"envs": {"TOKEN": "dummy"}},
+        "bot_template_config": {"envs": {"TOKEN": "dummy"}},
     }]}
     body = tc.post("/api/bots/search", json={"owner_id": "victim"}).json()
     assert body["success"] is True
