@@ -57,7 +57,7 @@ from agentclaw.community.core.agentswarm.service.protocols import (
     DefinitionManifestInvalid, DefinitionNameConflict, DefinitionRowConflict,
     AgentSwarmConfigError, AgentSwarmRunNotFoundError,
     GlobalRunLimitExceeded, IdentitySourceInvalid, IdentitySourceRequired,
-    QueueDepthExceeded, TenantRunLimitExceeded,
+    QueueDepthExceeded, TenantRunLimitExceeded, UserRunLimitExceeded,
     IDENTITY_SOURCE_NO_PASSPORT, IDENTITY_SOURCE_NOT_OWNED,
     IDENTITY_SOURCE_UNVERIFIED,
 )
@@ -352,6 +352,10 @@ async def submit_run(
         _audit(audit_writer, tenant=tenant, actor=user.staffId,
                action=AuditAction.SUBMIT_REJECTED, reason="tenant_limit")
         raise
+    except UserRunLimitExceeded:
+        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+               action=AuditAction.SUBMIT_REJECTED, reason="user_limit")
+        raise
     except GlobalRunLimitExceeded:
         _audit(audit_writer, tenant=tenant, actor=user.staffId,
                action=AuditAction.SUBMIT_REJECTED, reason="global_limit")
@@ -644,6 +648,7 @@ def _identity_source_message(exc: IdentitySourceInvalid) -> str:
 
 def register_exception_handlers(app: FastAPI) -> FastAPI:
     app.add_exception_handler(TenantRunLimitExceeded, _tenant_limit_handler)
+    app.add_exception_handler(UserRunLimitExceeded, _user_limit_handler)
     app.add_exception_handler(GlobalRunLimitExceeded, _global_limit_handler)
     app.add_exception_handler(QueueDepthExceeded, _queue_depth_handler)
     app.add_exception_handler(AgentSwarmConfigError, _config_error_handler)
@@ -658,6 +663,16 @@ def _tenant_limit_handler(request: Request, exc: TenantRunLimitExceeded) -> JSON
         content={
             "error": "tenant_run_limit_exceeded",
             "tenant": exc.tenant,
+            "limit": exc.limit,
+        },
+    )
+
+
+def _user_limit_handler(request: Request, exc: UserRunLimitExceeded) -> JSONResponse:
+    return JSONResponse(
+        status_code=429,
+        content={
+            "error": "user_run_limit_exceeded",
             "limit": exc.limit,
         },
     )
