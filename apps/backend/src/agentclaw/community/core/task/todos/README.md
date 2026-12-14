@@ -324,7 +324,8 @@ Todo creation and Dima import pass `description` through the shared
 `normalize_todo_description` guard before persistence. The guard converts a JSON
 payload, Dima/Lake HTML body, Markdown text, or fenced code block into safe,
 structured Markdown. It removes raw HTML, Lake attributes, and transport wrappers
-while preserving headings, paragraphs, emphasis, links, and lists. The frontend
+while preserving headings, paragraphs, emphasis, links, and lists, including
+Dima/Lake list indentation and ordered-list start values. The frontend
 renders that Markdown with raw HTML disabled and the shared HTML sanitizer. Read
 projections apply the same guard to legacy rows; they do not rewrite persisted
 legacy content or reconstruct structure that an older import already flattened.
