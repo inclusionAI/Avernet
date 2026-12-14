@@ -25,7 +25,9 @@ apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session
   },
   "trace_turns": {
     "t_40be56afecb96c": 3,
+    "t_43d2f15647da81": 3,
     "t_6e0f72e91a3077": 3,
-    "t_d842786ff41736": 3
+    "t_d842786ff41736": 3,
+    "t_db9cc1388f70a8": 3
   }
 }
