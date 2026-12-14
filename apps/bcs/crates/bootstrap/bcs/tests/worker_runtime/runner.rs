@@ -11,6 +11,7 @@ mod commands;
 mod dispatch;
 mod direct;
 mod gateway;
+mod observers;
 mod storage;
 use bcs_dist_test_runner as workload;
 use clap::Parser;
