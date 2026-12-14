@@ -92,10 +92,37 @@ export default function TodoDetailPage() {
     if (todo.pendingActionKind === 'requirement_confirmation') {
       return { kind: 'requirement_confirmation', stage: currentStage };
     }
+    if (!currentStage.reviewStageInstanceId) return { kind: 'none' };
     return { kind: 'review', stage: currentStage };
   }, [detail.progress, detail.progressError, detail.progressLoading, todo]);
 
   const canCancel = Boolean(todo?.canCancel);
+
+  const productInteractionHint = useMemo(() => {
+    if (!todo || !detail.progress) return undefined;
+    const currentStageCode = detail.progress.currentStageCode;
+    const currentStage = currentStageCode
+      ? detail.progress.stages.find((stage) => stage.code === currentStageCode)
+      : undefined;
+    if (todo.pendingActionKind === 'requirement_confirmation') {
+      const events = detail.productInteractionPage?.timeline.events ?? [];
+      const question = events
+        .filter((event) => event.eventType === 'clarification_required')
+        .filter((event) => event.stageCode?.trim() === currentStage?.code.trim())
+        .reverse()
+        .find((event) => Boolean(event.clarificationQuestion?.trim()))
+        ?.clarificationQuestion
+        ?.trim();
+      return question ?? currentStage?.blocker?.reason ?? '请确认待办助手的问题后继续互动。';
+    }
+    if (currentStage?.status !== 'pending_action') return undefined;
+    const blocker = currentStage.blocker;
+    return (
+      blocker?.requestedAction?.trim() ||
+      blocker?.reason?.trim() ||
+      blocker?.errorCode?.trim()
+    );
+  }, [detail.productInteractionPage?.timeline, detail.progress, todo]);
 
   useEffect(() => {
     setRejectionMode(false);
@@ -407,6 +434,12 @@ export default function TodoDetailPage() {
                   targetRef={composerTargetRef}
                   textareaRef={composerTextareaRef}
                   highlighted={interactionHighlight === 'composer'}
+                  interactionHint={productInteractionHint}
+                  interactionHintTone={
+                    productInteractionHint && todo.pendingActionKind !== 'requirement_confirmation'
+                      ? 'destructive'
+                      : 'warning'
+                  }
                 />
               ) : null}
 

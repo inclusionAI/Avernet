@@ -80,6 +80,7 @@ from agentclaw.community.core.task.todos.services.todo_product_interaction_timel
     _clarification_events,
     _local_events,
     _progress_event,
+    _gate_failure_event,
     _stage_completion_occurred_at,
     _stage_event,
     _stage_occurred_at,
@@ -805,6 +806,16 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                             stage_time,
                         )
                     )
+                    if runtime_stage.status is StatusEnum.ACCEPTANCE_FAILED:
+                        events.append(
+                            _gate_failure_event(
+                                todo.todo_id,
+                                visible_stage,
+                                rollout.rollout_id,
+                                runtime_stage,
+                                runtime_stage.updated_at or stage_time,
+                            )
+                        )
                     has_started_stage = True
                 events.extend(
                     _progress_event(

@@ -15,6 +15,9 @@ from agentclaw.community.core.task.todos.errors import (
     TodoProductInvalidRuntimeBindingError,
     TodoProductRuntimeNotReadyError,
 )
+from agentclaw.community.core.task.context_collab.l4_context_primitives.acceptance_result import (
+    AcceptanceResult,
+)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum,
 )
@@ -909,6 +912,52 @@ def test_list_interactions_returns_timeline_without_raw_runtime_session() -> Non
             "stage_rollout_ids": (1001,),
         }
     ]
+
+
+def test_timeline_reports_which_acceptance_gate_failed() -> None:
+    runtime_stage = replace(
+        StageRollout(
+            name="stage_1",
+            stage_rollout_id=1001,
+            status=StatusEnum.ACCEPTANCE_FAILED,
+            assignee_type="bot",
+            assignee_uuid="bot_1",
+            input="input",
+            session_id="session_1",
+            artifacts=[],
+            acceptances=[],
+            error_msg="",
+            created_at="2026-11-28T10:00:00+00:00",
+            updated_at="2026-11-28T11:00:00+00:00",
+        ),
+        acceptances=[
+            AcceptanceResult(
+                condition="单元测试全部通过",
+                passed=False,
+                reason="2 个用例失败：test_demo.py::test_case",
+            )
+        ],
+    )
+    rollout = replace(
+        _rollout(), stages=[runtime_stage], status=StatusEnum.ACCEPTANCE_FAILED
+    )
+    product = _ProductProfiles(rollouts=(rollout,))
+    service, _repository, _products, _stages, _projection = _service(product=product)
+
+    result = asyncio.run(
+        service.list_interactions(
+            todo_id="todo_1", actor_id="human_1", page=1, page_size=20
+        )
+    )
+
+    event = next(
+        event for event in result.timeline.events if event.title == "门禁未通过"
+    )
+    assert event.event_type.value == "progress"
+    assert event.stage_name == "需求分析"
+    assert event.description == (
+        "门禁未通过：\n- 单元测试全部通过：2 个用例失败：test_demo.py::test_case"
+    )
 
 
 def test_list_interactions_reuses_history_for_page_and_blocking_state() -> None:

@@ -22,6 +22,9 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
 from agentclaw.community.core.task.todos.services.todo_automatic_replan_timeline import (
     AutomaticAdjustment,
 )
+from agentclaw.community.core.task.todos.services.todo_product_progress_service import (
+    gate_failure_message,
+)
 from agentclaw.community.core.task.todos.stage_models import (
     TodoStageRecord,
     TodoStageStatus,
@@ -169,6 +172,30 @@ def _stage_event(
         stage_code=runtime_stage.name,
         stage_name=stage.stage_name,
         description=stage.purpose or None,
+        rollout_id=rollout_id,
+    )
+
+
+def _gate_failure_event(
+    todo_id: str,
+    stage: TodoStageRecord,
+    rollout_id: int,
+    runtime_stage: object,
+    occurred_at: str,
+) -> TodoProductInteractionTimelineEvent:
+    return TodoProductInteractionTimelineEvent(
+        event_id=(
+            f"timeline_gate_failure_{rollout_id}_{runtime_stage.stage_rollout_id}"
+        ),
+        todo_id=todo_id,
+        event_type=TodoProductInteractionTimelineEventType.PROGRESS,
+        occurred_at=occurred_at,
+        title="门禁未通过",
+        stage_code=runtime_stage.name,
+        stage_name=stage.stage_name,
+        description=(
+            gate_failure_message(runtime_stage) or "运行时未返回具体门禁失败项。"
+        ),
         rollout_id=rollout_id,
     )
 
