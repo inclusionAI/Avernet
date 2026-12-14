@@ -6,6 +6,9 @@ from typing import Any
 
 import pytest
 
+from agentclaw.community.core.task.context_collab.l4_context_primitives.acceptance_result import (
+    AcceptanceResult,
+)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum,
 )
@@ -813,6 +816,33 @@ def asyncio_run(coroutine: Any):
     import asyncio
 
     return asyncio.run(coroutine)
+
+
+def test_progress_describes_failed_acceptance_gate() -> None:
+    stage = replace(
+        _runtime_stage(1, status=StatusEnum.ACCEPTANCE_FAILED),
+        acceptances=[
+            AcceptanceResult(
+                condition="单元测试全部通过",
+                passed=False,
+                reason="2 个用例失败：test_demo.py::test_case",
+            )
+        ],
+    )
+    rollout = replace(_rollout(), stages=[stage])
+    service, _todos, _teams, _products = _service(
+        products=RecordingProductProfiles(rollouts=[rollout])
+    )
+
+    progress = asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
+
+    blocker = progress.stages[0].blocker
+    assert blocker is not None
+    assert blocker.reason == (
+        "门禁未通过：\n- 单元测试全部通过：2 个用例失败：test_demo.py::test_case"
+    )
+    assert blocker.requested_action == "请根据门禁反馈调整执行方案"
+    assert blocker.error_code == "ACCEPTANCE_FAILED"
 
 
 def test_progress_exposes_hidden_review_stage_after_run_finished() -> None:
