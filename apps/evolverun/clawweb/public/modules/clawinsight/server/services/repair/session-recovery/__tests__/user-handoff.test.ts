@@ -402,10 +402,19 @@ it.each(["assess", "plan"] as const)("records insufficient evidence in %s withou
   await agent.report(task, { kind: "blocked", phase, reason: "insufficient_evidence", summary: "缺少可核实的授权回执",
     evidence_ids: [], final_summary: "保留证据缺口，本次未形成有依据的 Owner 事项。" });
   const saved = await current(task.taskId);
-  expect(saved).toMatchObject({ status: "failed", phase, judgment: { effect: task.judgment?.effect ?? "unknown" } });
+  expect(saved).toMatchObject({ status: "completed", completionReason: "insufficient_evidence", phase,
+    judgment: { effect: task.judgment?.effect ?? "unknown" }, execution: { state: "ended" } });
+  expect(saved.executionRetry?.failures).toBe(task.executionRetry?.failures);
+  expect(saved.noRecoveryReason).toBeUndefined();
   expect(saved.ownerRequest).toBeUndefined();
-  expect(saved.timeline).toContainEqual(expect.objectContaining({ kind: "execution", payload: expect.objectContaining({ failure_code: "INSUFFICIENT_EVIDENCE" }) }));
+  expect(saved.timeline).toContainEqual(expect.objectContaining({ kind: "termination", payload: expect.objectContaining({ completion_reason: "insufficient_evidence" }) }));
+  expect(saved.timeline.some(event => event.payload.failure_code === "INSUFFICIENT_EVIDENCE")).toBe(false);
   expect(saved.interventionStatus).toBe(task.interventionStatus);
+  await flush();
+  expect(callbacks.at(-1)).toMatchObject({ status: "completed", completion_reason: "insufficient_evidence",
+    effect: task.judgment?.effect ?? "unknown", intervention_status: task.interventionStatus });
+  await service.executionFailure(task.taskId, "late AIS failure", task.execution!.executionId, true);
+  expect((await current(task.taskId)).version).toBe(saved.version);
   expect(actionNotifier.after).not.toHaveBeenCalled();
   expect(sender.sendCard).not.toHaveBeenCalled();
 });

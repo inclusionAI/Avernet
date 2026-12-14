@@ -28,11 +28,12 @@ function setup() {
 }
 const message = { taskId: "SR-notification", eventId: "call-1", kind: "message" as const };
 
-it("keeps insufficient-evidence closeout silent even when its result hook is replayed", async () => {
+it.each([false, true])("keeps insufficient-evidence closeout silent even when its result hook is replayed (legacy: %s)", async legacy => {
   const { notifier, task, tasks, sender, events } = setup();
-  task.status = "failed"; task.interventionStatus = "performed";
-  task.timeline = [{ event_id: "insufficient", kind: "execution", at_ms: 2, actor: "service",
-    summary: "证据不足", payload: { failure_code: "INSUFFICIENT_EVIDENCE" } }];
+  task.status = legacy ? "failed" : "completed"; task.interventionStatus = "performed";
+  if (!legacy) task.completionReason = "insufficient_evidence";
+  task.timeline = [{ event_id: "insufficient", kind: legacy ? "execution" : "termination", at_ms: 2, actor: "service",
+    summary: "证据不足", payload: legacy ? { failure_code: "INSUFFICIENT_EVIDENCE" } : { completion_reason: "insufficient_evidence" } }];
   notifier.after({ ...message, eventId: "insufficient", kind: "result" });
   await new Promise(resolve => setImmediate(resolve));
   expect(tasks.find).toHaveBeenCalled();

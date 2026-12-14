@@ -100,6 +100,18 @@ export function terminateRecoveryTask(state: RecoveryTaskState): RecoveryTaskSta
     ...(state.executionRetry ? { executionRetry: { ...state.executionRetry, retryAt: 0 } } : {}) });
 }
 
+/** An evidence gap ends the investigation without asserting recovery or an execution failure. */
+export function closeRecoveryForInsufficientEvidence(state: RecoveryTaskState, summary: string): RecoveryTaskState {
+  active(state);
+  if (state.simulation || state.level === "debug" || !["assess", "plan"].includes(state.phase)) conflict("当前阶段不能按证据不足结束调查");
+  return next(state, { status: "completed", completionReason: "insufficient_evidence",
+    observationDeadlineAt: null, ownerDeadlineAt: null, requiresFreshObservation: false,
+    ...(state.executionRetry ? { executionRetry: { ...state.executionRetry, retryAt: 0 } } : {}),
+    judgment: { delivery: state.judgment?.delivery ?? "unconfirmed", response: state.judgment?.response ?? "unknown",
+      effect: state.judgment?.effect ?? "unknown", summary,
+      evidence_ids: state.evidence.map(item => item.evidence_id) } });
+}
+
 export function recoveryTaskResult(state: RecoveryTaskState & Pick<RecoveryStoredTask, "interventionStatus">, terminationReason?: string): RecoveryTaskResult {
   if (state.status !== "waiting_effect" && state.status !== "completed" && state.status !== "failed" && state.status !== "canceled") {
     conflict("只有效果等待超时或任务结束才回传上游");

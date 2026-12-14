@@ -15,6 +15,7 @@ const statuses: Record<SessionRecoveryTask['status'], Progress> = {
 export function recoveryProgress(status: SessionRecoveryTask['status'], effect: string,
   reason?: SessionRecoveryTask['completionReason'] | null): Progress {
   switch (reason) {
+    case 'insufficient_evidence': return { label: '证据不足，已结束', tone: 'neutral' };
     case 'owner_timeout': return { label: '自愈已过期', tone: 'neutral' };
     case 'owner_handoff':
     case 'mcp_permission_required':

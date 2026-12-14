@@ -67,7 +67,20 @@ describe("assessment review provenance and freshness", () => {
   });
   it("rejects a trace index as proof of the output object", async () => {
     const f = fixture("TE"); (f.call.result as Record<string, unknown>).read_scope = "traces";
-    await expect(bindAssessmentReview(f.task, f.body, f.get)).rejects.toThrow();
+    await expect(bindAssessmentReview(f.task, f.body, f.get)).rejects.toThrow("sourceToolCallId 必须引用包含核查对象正文");
+  });
+  it("accepts the cited content receipt after correcting an index source", async () => {
+    const f = fixture("TE");
+    const content = { ...f.call, callId: "content" };
+    f.call = { ...f.call, result: { read_scope: "observations", trace: { traceId: "trace" }, observations: [] } };
+    f.task.evidence.push({ evidence_id: "evidence-content", tool_call_id: "content", source: "trajectory_read", location: "", excerpt: "" });
+    f.task.timeline.push({ event_id: "content", at_ms: 2, actor: "agent", kind: "operation", summary: "read original body", payload: { tool_call_id: "content", status: "succeeded" } });
+    f.body.evidenceToolCallIds.push("content");
+    f.body.assessmentReview.checks[0].evidenceToolCallIds.push("content");
+    const get = async (id: string) => id === "content" ? content : f.call;
+    await expect(bindAssessmentReview(f.task, f.body, get)).rejects.toThrow("轨迹目录不能作为正文来源");
+    f.body.sourceToolCallId = "content";
+    await expect(bindAssessmentReview(f.task, f.body, get)).resolves.toHaveProperty("reviewExecutionId", "execution");
   });
   it.each(["contradicted", "unknown"])("distinguishes completion from explicit non-intervention with %s findings", async status => {
     const f = fixture(); f.body.assessmentReview.checks[0].status = status;

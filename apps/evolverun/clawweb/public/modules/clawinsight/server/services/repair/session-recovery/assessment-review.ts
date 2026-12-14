@@ -81,8 +81,9 @@ export async function bindAssessmentReview(task: RecoveryStoredTask, body: Recor
     if (source.toolName !== "session_read" || !originalRecoverySessionId(task) || result.session_id !== originalRecoverySessionId(task)
       || !records.some(item => { const record = object(object(item).record); return (record.id ?? record.uuid) === review.object.messageId && !!record.message; })) invalid("核查对象不在原会话实际返回记录中");
   } else {
+    if (source.toolName !== "trajectory_read" || result.read_scope !== "content") invalid("sourceToolCallId 必须引用包含核查对象正文的 trajectory_read 回执（read_scope=content）；轨迹目录不能作为正文来源。使用已读取正文的 toolCallId，并在 evidenceToolCallIds 中保留它。");
     const trace = object(result.trace);
-    if (source.toolName !== "trajectory_read" || result.read_scope !== "content" || !text(result.content, 100000)
+    if (!text(result.content, 100000)
       || trace.traceId !== review.object.traceId || task.request.trace_id && task.request.trace_id !== review.object.traceId
       || !task.request.trace_id && (!originalRecoverySessionId(task) || trace.sessionId !== originalRecoverySessionId(task))
       || review.object.observationId !== undefined && result.observation_id !== review.object.observationId) invalid("核查对象不在原轨迹实际返回内容中");

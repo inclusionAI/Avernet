@@ -11,6 +11,7 @@ it.each<[Partial<Task>, string, string]>([
   [{ status: 'canceled', completionReason: 'owner_timeout', effect: 'recovered' }, '自愈已过期', 'neutral'],
   [{ completionReason: 'user_continued' }, '已让路', 'neutral'],
   [{ completionReason: 'no_recovery_needed' }, '无需自愈', 'neutral'],
+  [{ completionReason: 'insufficient_evidence' }, '证据不足，已结束', 'neutral'],
   [{ completionReason: 'target_unavailable' }, '目标不可用', 'attention'],
   [{ completionReason: 'mcp_permission_required' }, '需 Owner 自行处理', 'attention'],
   [{ completionReason: 'owner_handoff', effect: 'recovered' }, '已恢复，有后续建议', 'attention'],
