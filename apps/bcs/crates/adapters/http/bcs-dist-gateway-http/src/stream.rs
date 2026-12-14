@@ -74,9 +74,9 @@ fn frames(id: &JsonRpcId, item: Item, observer: &GatewayObserver) -> Vec<(Event,
         Ok(TaskStreamItem::ResumeAccepted { .. }) => Vec::new(),
         Ok(TaskStreamItem::Events { events, cursor }) => {
             observer.identity(Some(&cursor.sid.0), Some(&cursor.tid.0));
-            // The application yields one event per item, so the item's cursor is
-            // that event's. Should a batch ever hold several, only the last frame
-            // carries the cursor: a resume then never skips an event.
+            // The store-backed feed positions each delivered event separately.
+            // An alternate reader may provide only a batch-tail cursor: never
+            // attach that cursor to an earlier frame and skip unread events.
             let last = events.len().saturating_sub(1);
             events
                 .iter()

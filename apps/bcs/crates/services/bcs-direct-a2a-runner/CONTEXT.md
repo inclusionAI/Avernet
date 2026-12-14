@@ -22,7 +22,8 @@ Working snapshots without an open question emit no redundant status change.
 
 Final status messages only supply an answer when no artifact has been produced;
 they never replace an existing streamed answer. Explicit Final artifacts remain
-authoritative replacements. Plain text retains the string/AppendText path;
+authoritative replacements. The [Worker](../bcs-dist-worker/README.md#direct-a2a-terminal-output)
+does not republish an unchanged terminal confirmation as a full artifact. Plain text retains the string/AppendText path;
 multiple text parts, file, data and text with metadata use explicit parts operations. The shared
 projection accumulates parts (including promotion of existing plain text), and
 the output adapter preserves their fields. Contents never enter Runner state.
