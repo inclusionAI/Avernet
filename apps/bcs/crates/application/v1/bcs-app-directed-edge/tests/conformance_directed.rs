@@ -64,6 +64,12 @@ async fn authenticates_real_provider_credentials_before_the_repo_and_preserves_c
         assert_eq!(context.trace_id.as_deref(), Some("test-trace"));
         assert_eq!(context.request_id(), "test-request");
         assert_eq!(context.provider_id(), registered.provider.provider_id);
+        assert!(matches!(service.execute(request("invalid", "A", "B"), DirectedEdgeAction::Get).await, Err(ApplicationError::Unauthenticated)));
+        assert!(matches!(service.execute(request(admin, "A", "A"), DirectedEdgeAction::Get).await, Err(ApplicationError::InvalidInput {..})));
+        assert!(service.execute(request(admin, "A", "broken"), DirectedEdgeAction::Get).await.is_err());
+        for action in [DirectedEdgeAction::Grant, DirectedEdgeAction::Revoke] {
+            service.execute(request(admin, "A", "B"), action).await.unwrap();
+        }
         let error = service.execute(request(admin, "A", "broken"), DirectedEdgeAction::Grant).await.unwrap_err();
         assert!(!error.to_string().contains("private-storage-detail"));
         let count = repo.0.lock().unwrap().len();
@@ -73,7 +79,9 @@ async fn authenticates_real_provider_credentials_before_the_repo_and_preserves_c
     })).await;
     assert_eq!(current_edge_log_context(), EdgeLogContext::default());
     let events: Vec<_> = logs.iter().filter(|e| e["target"] == "bcs_directed_edges").collect();
-    assert_eq!(events.len(), 9);
+    assert_eq!(events.len(), 10);
+    assert!(events.iter().all(|event| event["fields"]["operation"] != "get"));
+    assert_eq!(events.iter().filter(|event| event["fields"]["result"] == "success").count(), 2);
     for event in events {
         let fields = &event["fields"];
         assert_eq!(fields["request_id"], "test-request");

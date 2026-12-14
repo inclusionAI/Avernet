@@ -33,6 +33,8 @@ impl DirectedEdgeService for DirectedEdgeManagement {
                 provider_id: provider.provider_id,
             }, action)).await.map_err(map_error)
         }.await;
+        // Relationship audit output is write-only, including failure outcomes.
+        if action == DirectedEdgeAction::Get { return result; }
         // No token, request Debug or raw dependency error is ever logged.
         let (status, change, error_kind) = match &result {
             Ok(value) => ("success", value.outcome.map(|o| o.as_str()).unwrap_or("none"), "none"),
