@@ -48,10 +48,18 @@ Deploy the compatible Backend before this frontend. Regression coverage is in
 ## Creation template model catalog
 
 The AgentCoding creation dialog appends public `ext_config.model_providers[].models`
-from the selected template to its existing default-model choices. Supplier grouping
-and full-label tooltips apply only to this creation catalog. Model IDs and runtimes
-use the existing creation submission flow. Existing Bot editors, conversations,
-scheduled tasks and backend/relay APIs are unchanged.
+from the selected template to its existing default-model choices. The creation catalog includes the bundled Claude Code, Codex, Pi and DeepSeek Harness
+choices, filtered by the template's `support_engines`. Ordinary and service creation
+share the same model field. Engine tabs contain supplier groups and row badges;
+legacy `antchat` is displayed as Theta, Codefuse runtimes as Codefuse, and other
+supplier names start with a capital letter. These are display labels only: raw
+model IDs, providers, runtimes, authentication and the default selection are unchanged.
+
+[Supplier display helpers](src/domain/codingModelProviders.ts) also support host
+extensions. Routine model projections preserve only optional public supplier
+metadata, not credentials. Older catalogs without this metadata remain supported;
+unknown Pi/DeepSeek Harness operator models are not assumed to be Theta. Hosts
+can group routine models without changing model/runtime selection identities.
 
 ## Scheduled-task runtime targets
 
