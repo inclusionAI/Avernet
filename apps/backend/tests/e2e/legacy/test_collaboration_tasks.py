@@ -394,6 +394,8 @@ def test_discovery_upsert(
     layer="service-api",
     state="ready",
     covers=[
+        "POST /api/v1/collaboration/task/dsl/commands",
+        "POST /api/v1/collaboration/task/dsl/artifacts",
         "POST /api/v1/collaboration/task/context/commands",
         "POST /api/v1/collaboration/task/context/artifacts",
     ],
@@ -404,7 +406,10 @@ def test_dsl_admission(
 ):
     call, _ = local_api
     tid, _sid = completed_collaboration
-    root = "/api/v1/collaboration/task/context"
+    roots = (
+        "/api/v1/collaboration/task/dsl",
+        "/api/v1/collaboration/task/context",
+    )
     artifacts = "/api/v1/collaboration/tasks/artifacts"
     graph_path = "/api/v1/collaboration/tasks/" + tid
     before = call("GET", graph_path)
@@ -415,32 +420,42 @@ def test_dsl_admission(
         "attempt_id": "fixture",
         "request_id": e2e_recorder.case_run_id,
     }
-    call(
-        "POST",
-        root + "/commands",
-        422,
-        body={**identity, "event": "unknown", "payload": {}},
-    )
-    call("POST", root + "/commands", 422, body={"event": "report_final", "payload": {}})
-    call(
-        "POST",
-        root + "/commands",
-        413,
-        body={**identity, "event": "report_final", "payload": {"message": "x" * 66000}},
-    )
-    call(
-        "POST",
-        root + "/artifacts",
-        422,
-        body={**identity, "name": "result", "content": "x" * 32769},
-    )
-    call("POST", root + "/artifacts", 422, body={"name": "result", "content": "x"})
-    call(
-        "POST",
-        root + "/artifacts",
-        413,
-        body={**identity, "name": "result", "content": "x" * 66000},
-    )
+    for root in roots:
+        call(
+            "POST",
+            root + "/commands",
+            422,
+            body={**identity, "event": "unknown", "payload": {}},
+        )
+        call(
+            "POST",
+            root + "/commands",
+            422,
+            body={"event": "report_final", "payload": {}},
+        )
+        call(
+            "POST",
+            root + "/commands",
+            413,
+            body={
+                **identity,
+                "event": "report_final",
+                "payload": {"message": "x" * 66000},
+            },
+        )
+        call(
+            "POST",
+            root + "/artifacts",
+            422,
+            body={**identity, "name": "result", "content": "x" * 32769},
+        )
+        call("POST", root + "/artifacts", 422, body={"name": "result", "content": "x"})
+        call(
+            "POST",
+            root + "/artifacts",
+            413,
+            body={**identity, "name": "result", "content": "x" * 66000},
+        )
     e2e_recorder.expect("graph unchanged", call("GET", graph_path), before)
     e2e_recorder.expect(
         "no artifact inserted", call("GET", artifacts, query={"task_id": tid}), []

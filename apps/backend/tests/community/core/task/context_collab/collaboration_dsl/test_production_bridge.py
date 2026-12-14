@@ -13,7 +13,10 @@ from fastapi_injector import attach_injector
 from injector import Injector
 
 from agentclaw.community.adapters.http.app import _domain_error_handler
-from agentclaw.community.adapters.http.task.context_collab.task_commands import router
+from agentclaw.community.adapters.http.task.context_collab.task_commands import (
+    legacy_router,
+    router,
+)
 from agentclaw.community.core.errors import DomainError
 from agentclaw.community.core.task.context_collab.collaboration import (
     CollaborationTaskBridge,
@@ -33,6 +36,7 @@ def internal_client(production):
     app = FastAPI()
     app.add_exception_handler(DomainError, _domain_error_handler)
     app.include_router(router)
+    app.include_router(legacy_router)
     injector = Injector(auto_bind=False)
     injector.binder.bind(CollaborationTaskBridge, to=production.bridge)
     attach_injector(app, injector)
@@ -124,6 +128,24 @@ async def test_task_context_reverse_lookup_returns_stage_and_rollouts(
     response = client.post("/context/commands", json=body)
     assert response.status_code == 200, response.text
     assert response.json()["data"]["task_context"]["handoff"] == d["payload"]
+
+
+@pytest.mark.asyncio
+async def test_dsl_alias_reuses_the_context_command_contract(
+    production, internal_client
+):
+    h, client = production, internal_client
+    collet = await create(h, inline('single(candidates=["bot-a"])'))
+    payload = {
+        **identity(collet, active(h, collet)),
+        "event": "read_dependencies",
+        "payload": {},
+    }
+    context_response = client.post("/context/commands", json=payload)
+    alias_response = client.post("/dsl/commands", json=payload)
+    assert context_response.status_code == 200, context_response.text
+    assert alias_response.status_code == 200, alias_response.text
+    assert alias_response.json() == context_response.json()
 
 
 @pytest.mark.asyncio

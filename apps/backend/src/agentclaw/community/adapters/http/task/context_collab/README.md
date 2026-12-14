@@ -686,9 +686,12 @@ and prove the new download route cannot expose an old protected Task artifact.
 
 The [production Host](../../../../core/task/context_collab/l6_products/collaboration_host/README.md)
 adds `POST /api/v1/collaboration/task/context/commands` and `/context/artifacts` under
-this same collaboration router. They deliberately require no login, Cookie,
-Bearer token or Gateway-signed principal. They are not public product-management
-routes, and they are not embedded in Worker task text or Host TaskConfig.
+this same collaboration router. The original `/dsl/commands` and `/dsl/artifacts`
+routes remain registered as aliases to the same trusted-network handlers, so
+existing deployment ingress can migrate to the context path without losing its
+route. They deliberately require no login, Cookie, Bearer token or
+Gateway-signed principal. They are not public product-management routes, and
+they are not embedded in Worker task text or Host TaskConfig.
 Deployment capability routing maps the task-command skill contract to this bridge; the
 server resolves the Collet scope for identity-only bootstrapping and supplies the
 attributed frozen member internally.
