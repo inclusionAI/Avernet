@@ -282,6 +282,11 @@ const BotWorkshopPage: React.FC = () => {
             void workshop.retry({ silent: true });
             setTimeout(() => void workshop.retry({ silent: true }), 2000);
           }}
+          onDeviceRetryAccepted={() => {
+            // 设备重试受理/窗口收敛：只读静默刷新行卡片（受理后状态恢复较慢，
+            // 窗口收敛时 modal 会再触发一次；此处不做延迟轮询,刷新只发 GET）。
+            void workshop.retry({ silent: true });
+          }}
           onClose={() => setPublishProgress(undefined)}
         />
         <ContainerInstancesModal
