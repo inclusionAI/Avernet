@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { checkReferences, SchemaReferenceError } from "./mcp-schema-references.js";
 import { brotliCompressSync } from "node:zlib";
 import { agentToolValidation } from "./errors.js";
@@ -21,6 +22,7 @@ try {
     if (entry?.name !== input.serverName || source?.kind !== 'local' || typeof source.path !== 'string'
       || !source.path.startsWith('/') || source.path.length > 1024 || /[\r\n\0]/.test(source.path)
       || source.path.split('/').some(part => part === '.' || part === '..')) fail('mcp_config_unresolved');
+    if (input.sourceHash && require('node:crypto').createHash('sha256').update(source.path).digest('hex') !== input.sourceHash) fail('mcp_config_changed');
     if (input.source && fs.realpathSync(source.path) !== fs.realpathSync(input.source)) fail('mcp_config_changed');
     requestedPath = source.path;
   }
@@ -122,11 +124,18 @@ export function buildMcpSchemaCommand(request: SchemaRequest, origin?: McpSchema
   const quote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
   // Compress the fixed program and arguments together before host user wrapping.
   // A single payload preserves headroom for long Unicode paths and tool names.
-  const source = reader.replace("MCP_CONFIG_DISCOVERY;", discoverConfig)
+  const discovery = request.path === undefined ? discoverConfig : String.raw`
+try { if (input.cwd) process.chdir(input.cwd); } catch { fail('mcp_config_unresolved'); }
+`;
+  const source = reader.replace("MCP_CONFIG_DISCOVERY;", discovery)
     .replace("MCP_CONFIG_POLICY;", request.path === undefined ? checkEffectivePolicy : "")
     .replace(/^\s*\/\/[^\n]*$/gm, ""); // Only fixed-source comments; user arguments stay separate JSON.
-  const payload = brotliCompressSync(Buffer.from(JSON.stringify({ source,
-    input: { path: request.path, source: origin?.source, cwd: origin?.cwd, serverName: request.serverName, toolName: request.toolName } }))).toString("base64");
+  const payloadJson = JSON.stringify({ source,
+    input: { path: request.path, source: origin?.cwd ? undefined : origin?.source, cwd: origin?.cwd,
+      sourceHash: origin?.cwd && origin.source ? createHash("sha256").update(origin.source).digest("hex") : undefined, serverName: request.serverName, toolName: request.toolName } });
+  // JSON Unicode escapes compress long paths without changing their contents.
+  const asciiJson = payloadJson.replace(/[^\x00-\x7f]/g, char => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"));
+  const payload = brotliCompressSync(Buffer.from(asciiJson)).toString("base64");
   const loader = 'const payload=JSON.parse(require("node:zlib").brotliDecompressSync(Buffer.from(process.argv[1],"base64")).toString("utf8"));process.argv[1]=JSON.stringify(payload.input);eval(payload.source)';
   return `node -e ${quote(loader)} ${quote(payload)}`;
 }
