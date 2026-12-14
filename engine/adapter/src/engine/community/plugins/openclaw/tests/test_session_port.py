@@ -968,6 +968,16 @@ class TestSessionPatchThenGet:
         )
         assert result == {"key": "s1", "label": "New Label", "model": "qwen-max"}
 
+    async def test_synthesises_dict_when_rescan_fails_after_patch(self):
+        impl, _ = _make_impl({
+            "sessions.patch": _ok({}),
+            "sessions.list": _err("list failed"),
+        })
+        result = await impl.session_patch_then_get(
+            key="s1", label="New Label", model="qwen-max", token="tok"
+        )
+        assert result == {"key": "s1", "label": "New Label", "model": "qwen-max"}
+
     async def test_patch_sends_only_key_when_no_label_or_model(self):
         updated = {"key": "s1", "label": "Existing"}
         impl, client = _make_impl({

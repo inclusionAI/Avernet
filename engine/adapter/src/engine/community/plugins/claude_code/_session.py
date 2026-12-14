@@ -57,7 +57,7 @@ class _SessionPortMixin:
             error_msg = resp.error.message if resp.error else "unknown"
             log.error("[sessions_list] failed: %s", error_msg)
             raise RuntimeError(f"sessions.list failed: {error_msg}")
-        payload = resp.payload or []
+        payload = resp.payload
         if isinstance(payload, dict):
             sessions = payload.get("sessions", [])
             if not isinstance(sessions, list):
@@ -65,11 +65,19 @@ class _SessionPortMixin:
                     "[sessions_list] malformed nested sessions shape type=%s",
                     type(sessions).__name__,
                 )
-                return []
+                raise RuntimeError(
+                    f"sessions.list returned unexpected sessions type: {type(sessions).__name__}"
+                )
         elif isinstance(payload, list):
             sessions = payload
         else:
-            return []
+            log.warning(
+                "[sessions_list] unexpected payload type: %s",
+                type(payload).__name__,
+            )
+            raise RuntimeError(
+                f"sessions.list returned unexpected payload type: {type(payload).__name__}"
+            )
         sessions = [s for s in sessions if isinstance(s, dict)]
         # agent_id filter (relay doesn't filter server-side for this field).
         if agent_id is not None:

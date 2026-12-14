@@ -153,10 +153,11 @@ class _SessionPortMixin:
           9. Normalise model strings (cached provider map)
           10. Return the final page dicts with `_messages`/`_message_count` set
 
-        Returns `[]` for gateway business errors. Transport failures propagate
-        so callers never mistake an unavailable gateway for an empty session
-        collection. A page may return fewer than `limit` items when "Bot 初始化配置"
-        sessions fall within it (exact legacy behaviour).
+        Raises `RuntimeError` for gateway business errors or malformed payloads.
+        Transport and RPC failures propagate so callers never mistake an
+        unavailable gateway for an empty session collection. A page may return
+        fewer than `limit` items when "Bot 初始化配置" sessions fall within it
+        (exact legacy behaviour).
         """
         if source is not None and (
             source != OPENCLAW_SOURCE_ALL_BUT_OTHERS or not user_id
@@ -202,7 +203,7 @@ class _SessionPortMixin:
                 log.error("[sessions_list] sessions.list failed: %s", error_msg)
                 raise RuntimeError(f"sessions.list failed: {error_msg}")
 
-            payload = response.payload or []
+            payload = response.payload
             total_count: int | None = None
             if isinstance(payload, dict):
                 rows = payload.get("sessions", [])
@@ -211,7 +212,9 @@ class _SessionPortMixin:
                         "[sessions_list] sessions field has unexpected type: %s",
                         type(rows).__name__,
                     )
-                    return []
+                    raise RuntimeError(
+                        f"sessions.list returned unexpected sessions type: {type(rows).__name__}"
+                    )
                 reported_total = payload.get("totalCount")
                 if (
                     isinstance(reported_total, int)
@@ -230,7 +233,9 @@ class _SessionPortMixin:
                     "[sessions_list] unexpected payload type: %s",
                     type(payload).__name__,
                 )
-                return []
+                raise RuntimeError(
+                    f"sessions.list returned unexpected payload type: {type(payload).__name__}"
+                )
 
             raw_count = len(rows)
             raw_sessions = [s for s in rows if isinstance(s, dict)]
@@ -522,7 +527,16 @@ class _SessionPortMixin:
 
         # Full-list scan to get the updated session dict (relocate-intact from legacy).
         # Use a large limit so we cover all sessions in one page.
-        all_sessions = await self.sessions_list(token=token, offset=0, limit=10000)
+        try:
+            all_sessions = await self.sessions_list(token=token, offset=0, limit=10000)
+        except Exception as rescan_error:
+            log.warning(
+                "[session_patch_then_get] rescan after patch failed for %s: %s; "
+                "returning synthetic dict from patch params",
+                key,
+                rescan_error,
+            )
+            return {"key": key, "label": label, "model": model}
         for s in all_sessions:
             if s.get("key") == key:
                 return s

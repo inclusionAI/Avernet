@@ -237,6 +237,61 @@ async def test_real_openclaw_boundary_probe_connection_error_keeps_ownership(mon
     assert response.json()["detail"] == "Session not found or delete failed"
 
 
+async def test_real_openclaw_boundary_probe_gateway_error_keeps_ownership(monkeypatch):
+    """Through the real adapter/plugin wiring: non-OK sessions.list response
+    raises RuntimeError so an operational failure is never mistaken for
+    confirmed absence."""
+    client = _RoutingFakeClient(
+        responses={
+            "sessions.delete": ResponseFrame(
+                id="1", ok=False, error=ErrorShape(code="GATEWAY_ERROR", message="delete failed")
+            ),
+            "sessions.list": ResponseFrame(
+                id="2", ok=False, error=ErrorShape(code="GATEWAY_ERROR", message="list failed")
+            ),
+        },
+    )
+    adapter = OpenClawSessionAdapter(
+        OpenClawPluginImpl(
+            center_content_adapter=MountedCenterContentAdapter(),
+            pool=_RoutingFakePool(client),
+        )
+    )
+    app = _app(adapter, monkeypatch)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as http:
+        response = await http.delete(f"/api/sessions/{_SESSION_ID}")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Session not found or delete failed"
+
+
+@pytest.mark.parametrize("payload", [{"sessions": None}, "raw", None])
+async def test_real_openclaw_boundary_probe_malformed_payload_keeps_ownership(monkeypatch, payload):
+    """Through the real adapter/plugin wiring: an ok=True sessions.list with a
+    malformed payload raises rather than returning [], so absence stays
+    unverified and the legacy ambiguous 404 preserves ownership."""
+    client = _RoutingFakeClient(
+        responses={
+            "sessions.delete": ResponseFrame(
+                id="1", ok=False, error=ErrorShape(code="GATEWAY_ERROR", message="delete failed")
+            ),
+            "sessions.list": ResponseFrame(id="2", ok=True, payload=payload),
+        },
+    )
+    adapter = OpenClawSessionAdapter(
+        OpenClawPluginImpl(
+            center_content_adapter=MountedCenterContentAdapter(),
+            pool=_RoutingFakePool(client),
+        )
+    )
+    app = _app(adapter, monkeypatch)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as http:
+        response = await http.delete(f"/api/sessions/{_SESSION_ID}")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Session not found or delete failed"
+
+
 async def test_failed_probe_keeps_legacy_ambiguous_404(monkeypatch):
     # The openclaw port propagates transport faults (ConnectionError,
     # TimeoutError). A failed delete whose existence probe also fails must
