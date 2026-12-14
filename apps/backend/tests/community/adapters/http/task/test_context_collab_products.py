@@ -668,7 +668,7 @@ def test_registration_shares_guarded_handlers_and_keeps_existing_routes(delivery
 
 @pytest.mark.parametrize("base", [BASE, LEGACY])
 @pytest.mark.parametrize("limit", [None, 1, 200])
-def test_stage_details_delegate_with_authenticated_actor(delivery, base, limit):
+def test_stage_details_delegate_with_route_specific_actor(delivery, base, limit):
     ambient = ActorContext(PrincipalRef("human", "not-the-http-caller"), "test")
     with actor_context_scope(ambient):
         response = delivery.client.get(
@@ -689,9 +689,15 @@ def test_stage_details_delegate_with_authenticated_actor(delivery, base, limit):
     delivery.service.query_stage_rollout_details.assert_awaited_once_with(
         23, limit=50 if limit is None else limit
     )
-    assert delivery.actors == [
+    expected = (
         ActorContext(PrincipalRef("human", "authenticated-staff"), "api")
-    ]
+        if base == BASE
+        else ActorContext(
+            PrincipalRef("system", "product-runtime-ingress"), "product_query"
+        )
+    )
+    assert len(delivery.actors) == 1
+    assert delivery.actors[0] == expected
     delivery.service.create_product_collet.assert_not_awaited()
 
 
@@ -789,10 +795,8 @@ def test_rollout_query_delegates_with_route_specific_actor(delivery, base):
     assert data["rollouts"][0]["collet_id"] == 23
     assert data["rollouts"][0]["rollout_id"] == 5
     delivery.service.query_collet_rollout.assert_awaited_once_with(23, True)
-    expected = (
-        ActorContext(PrincipalRef("system", "product-runtime-ingress"), "product_query")
-        if base == BASE
-        else ActorContext(PrincipalRef("human", "authenticated-staff"), "api")
+    expected = ActorContext(
+        PrincipalRef("system", "product-runtime-ingress"), "product_query"
     )
     assert delivery.actors == [expected]
 
@@ -872,10 +876,8 @@ def test_internal_rollout_query_never_resolves_a_login(
 @pytest.mark.parametrize(
     "method,path,body",
     [
-        ("get", LEGACY + "/collets/23/rollouts", None),
         ("post", BASE + "/product_profiles", {"name": "coding", "stages": STAGES}),
         ("post", BASE + "/collets", {"profile_id": 7, "content": "implement"}),
-        ("get", BASE + "/stages/23/messages", None),
         (
             "post",
             BASE + "/rollouts/9/interactive",
@@ -945,6 +947,46 @@ async def test_internal_reader_restores_actor_in_the_same_task(failed):
             with pytest.raises(StopAsyncIteration):
                 await anext(scope)
         assert current_actor_context() == ambient
+
+
+@pytest.mark.parametrize("auth_status", [302, 401])
+@pytest.mark.parametrize("supplied_cookie", [False, True])
+def test_original_product_read_routes_never_resolve_a_login(
+    delivery, auth_status, supplied_cookie
+):
+    auth_calls = []
+
+    def require_login():
+        auth_calls.append(True)
+        raise HTTPException(auth_status, "login required")
+
+    delivery.client.app.dependency_overrides[get_current_user] = require_login
+    ambient = ActorContext(PrincipalRef("human", "untrusted-ambient"), "test")
+    headers = {"X-User-Id": "spoofed", "X-Avernet-Principal": "spoofed"}
+    if supplied_cookie:
+        headers["Cookie"] = "session=untrusted"
+    with actor_context_scope(ambient):
+        rollout_response = delivery.client.get(
+            LEGACY + "/collets/23/rollouts", headers=headers, follow_redirects=False
+        )
+        assert current_actor_context() == ambient
+        stage_response = delivery.client.get(
+            LEGACY + "/stages/23/messages", headers=headers, follow_redirects=False
+        )
+        assert current_actor_context() == ambient
+    assert rollout_response.status_code == 200, rollout_response.text
+    assert stage_response.status_code == 200, stage_response.text
+    assert auth_calls == []
+    assert delivery.actors == [
+        ActorContext(
+            PrincipalRef("system", "product-runtime-ingress"), "product_query"
+        ),
+        ActorContext(
+            PrincipalRef("system", "product-runtime-ingress"), "product_query"
+        ),
+    ]
+    delivery.service.query_collet_rollout.assert_awaited_once_with(23, True)
+    delivery.service.query_stage_rollout_details.assert_awaited_once_with(23, limit=50)
 
 
 def test_collaboration_template_update_has_no_login_or_permission_gate(delivery):

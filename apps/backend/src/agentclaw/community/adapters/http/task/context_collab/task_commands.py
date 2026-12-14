@@ -41,6 +41,7 @@ class TaskCommand(TaskIdentity):
         "read_dependencies",
         "report_final",
         "report_error",
+        "report_blocked",
         "propose_next",
         "propose_finish",
     ]
