@@ -235,6 +235,15 @@ _UNGRANTED_APP_CASES = {
         "request": lambda client: client.get("/openapi/v1/bots/work-orders/1"),
         "assert_starved": lambda response: response.status_code == 404,
     },
+    (
+        "POST",
+        "/openapi/v1/bots/work-orders/friend-requests/{request_id}/cancel",
+    ): {
+        "request": lambda client: client.post(
+            "/openapi/v1/bots/work-orders/friend-requests/request-1/cancel"
+        ),
+        "assert_starved": lambda response: response.status_code == 404,
+    },
     ("POST", "/openapi/v1/bots/work-orders/events"): {
         "request": lambda client: client.post(
             "/openapi/v1/bots/work-orders/events",
