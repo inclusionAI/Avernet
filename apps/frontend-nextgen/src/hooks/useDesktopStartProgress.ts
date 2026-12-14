@@ -27,6 +27,8 @@ export function useDesktopStartProgress(botId: string) {
           stepIndex: step,
           percent: next.percent ?? previous.percent,
           detail: next.detail ?? previous.detail,
+          // 显式覆盖：等待态进入下载等正常态时必须清除，否则标题/进度条标签会残留「等待中/未启动」。
+          waitingState: next.waitingState,
         }));
         setError('');
         terminal = next.outcome !== 'running';
