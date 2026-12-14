@@ -14,6 +14,8 @@ export function getModelRuntime(model?: { runtime?: string | null }): string {
 const names: Record<string, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex',
+  pi: 'Pi',
+  'deepseek-harness': 'DeepSeek Harness',
   'qwen-code': 'Qwen Code',
   'qwen-coder': 'Qwen Code',
   qoder: 'Qoder',
@@ -54,7 +56,7 @@ export function getCodingRuntimeGroupIcon(key?: string): RuntimeIconComponent {
 }
 
 export function getCodingRuntimeSourceLabel(runtime?: string): string {
-  return runtime?.startsWith('codefuse-') ? 'CodeFuse' : '';
+  return runtime?.startsWith('codefuse-') ? 'Codefuse' : '';
 }
 
 export function isCodefuseRuntime(runtime?: string): boolean {
