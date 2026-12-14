@@ -25,7 +25,7 @@ def wait_cache_window(seconds):
     id="BAAS-GOLDEN-POLICY-001",
     suite="baas-runtime-policy-golden",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /api/v1/system-configs",
         "GET /api/v1/system-configs/{conf_key}",

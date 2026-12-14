@@ -8,7 +8,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-GOLDEN-CONVERSATION-001",
     suite="backend-conversation-golden",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/sessions",
         "GET /openapi/v1/bots/{bot_id}/sessions/{session_id}/messages",

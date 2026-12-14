@@ -12,7 +12,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-GOLDEN-CAPABILITY-001",
     suite="backend-capability-golden",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/skills",
         "POST /openapi/v1/bots/{bot_id}/skills/{skill_id}/activate",
