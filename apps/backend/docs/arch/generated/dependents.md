@@ -235,6 +235,7 @@ _No dependents in the boundary-significant set._
 ## `agentclaw.community.core.evolution_bindings`
 
 - `agentclaw.community.api`
+- `agentclaw.community.core.evolution_runs`
 - `agentclaw.community.core.repository`
 
 ## `agentclaw.community.core.evolution_catalog`
