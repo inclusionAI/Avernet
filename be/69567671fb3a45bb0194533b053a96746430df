@@ -383,6 +383,8 @@ apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/main.rs
   s_7af4ddc02e1aba::t_b776b59df0c81b 26,51
 apps/bcs-internal/Cargo.lock
   s_7af4ddc02e1aba::t_7e6a5609351ba5 724,759-761,769-770,782,784-786,800-801,954,1534,1795,1839,1849,1915,1917-1918,1962-1963,1990,2001,2080-2081,2083-2097,2100,2170,2320,2354,2359,2369,2929-2930,2932-2933,2936-2937,2940-2941,2944,3035,3266,3275-3276,3424,3440,3502
+apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/start-logrotate.sh
+  s_6aafd787ef7eb3::t_a96143baa56b2b 4-5
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -390,6 +392,14 @@ apps/bcs-internal/Cargo.lock
   "base_commit_sha": "be69567671fb3a45bb0194533b053a96746430df",
   "prompts": {},
   "sessions": {
+    "s_6aafd787ef7eb3": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "7168f624-b236-4a7a-b330-94ff70ff9eeb",
+        "model": "glink/GLM-5.3:glink_domestic"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
     "s_7af4ddc02e1aba": {
       "agent_id": {
         "tool": "codex",
@@ -434,6 +444,7 @@ apps/bcs-internal/Cargo.lock
     "t_35084e5cf559dd": 7,
     "t_386e9e31c4fce7": 2,
     "t_3d991f104fe97a": 2,
+    "t_3f748721807cfb": 10,
     "t_41fa274c5d17d9": 4,
     "t_455ed436c092a0": 2,
     "t_4590a773b64322": 15,
@@ -475,6 +486,7 @@ apps/bcs-internal/Cargo.lock
     "t_a264f8250de9ff": 2,
     "t_a41911667f23bb": 4,
     "t_a862acedf016ab": 3,
+    "t_a96143baa56b2b": 10,
     "t_a9a223f267efde": 2,
     "t_ab4ae170c4420e": 2,
     "t_aee5d5652165bb": 16,
