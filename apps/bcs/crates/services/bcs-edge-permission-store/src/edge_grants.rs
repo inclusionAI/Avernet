@@ -185,9 +185,6 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
     }
 
     async fn insert_grant(&self, grant: EdgeGrant) -> ServiceResult<u64> {
-        if matches!(grant.grant_kind, GrantKind::PermissionProfile | GrantKind::Rules) {
-            return self.insert_runtime_grant(grant).await;
-        }
         let EdgeGrant {
             edge_id: _,
             env,
@@ -256,7 +253,17 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
     }
 
     async fn revoke_grant(&self, edge_id: u64, env: &str) -> ServiceResult<()> {
-        self.revoke_with_change(edge_id, env).await
+        self.execute_result(
+            "revoke_grant",
+            DbStatement::with_params(
+                "UPDATE edge_grants SET status = 'revoked', \
+                     gmt_modified = CURRENT_TIMESTAMP \
+                 WHERE id = ? AND env = ?",
+                vec![DbValue::from(edge_id), DbValue::from(env)],
+            ),
+        )
+        .await?;
+        Ok(())
     }
 
 

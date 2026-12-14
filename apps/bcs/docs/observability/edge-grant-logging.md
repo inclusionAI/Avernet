@@ -125,10 +125,10 @@ exporter, sampling or propagation policy is changed by this logging feature.
 - Directed Provider management produces one `bcs_directed_edges` application
   record and one `bcs_edge_grants` detail record for each actual transition. GET,
   unchanged, absent and failed requests produce neither.
-- Shared `insert_grant` and `revoke_grant` on runtime PermissionProfile/Rules
-  edges read their pre-state in the same transaction as the write, then read the
-  stored row after the write. Only a valid stored pre/post transition emits a
-  detail event with the stored `env`, `from_id` and `to_id`.
+- The generic SQL-backed `EdgeGrantRepoPort::insert_grant` and
+  `revoke_grant` primitives are not runtime audit boundaries. Runtime
+  transitions use the directed and Connect writers below; seed/admin callers retain
+  their existing repository behavior.
 - Atomic Connect `create_connect_requests` and `decide_connect` read the exact
   pre-state within the existing write transaction. Each actual transition emits
   one `bcs_edge_grants` detail. The shared Connect application boundary then emits
@@ -137,22 +137,21 @@ exporter, sampling or propagation policy is changed by this logging feature.
   a one-way relation therefore emits one detail and a summary with
   `changed_edges=1`.
 
-Committed events follow successful database transaction replies. The shared
-runtime UPSERT is now one locked transaction containing its pre/post snapshots;
-audit no longer uses `affected_rows` or an outside-transaction check-back.
-Directed preflight and guarded write remain separate transactions; the write
-transaction atomically includes necessary default creation and the directed edge
-mutation. File output and DB commit are not jointly atomic. Log failure cannot
-roll back an already committed authorization, and a database failure prevents the
-record. Post-commit row-decode/pre-image failures do not fabricate a change; they
-raise an ordinary diagnostic warning and still return the unchanged business
-result. These are operational observations, not a durable audit/CDC stream and
-not evidence of atomicity for the entire friend workflow.
+Committed events follow successful database transaction replies. Directed
+preflight and guarded write remain separate transactions; the write transaction
+atomically includes necessary default creation and the directed edge mutation.
+File output and DB commit are not jointly atomic. Log failure cannot roll back an
+already committed authorization, and a database failure prevents the record.
+Post-commit row-decode/pre-image failures do not fabricate a change; they raise
+an ordinary diagnostic warning and still return the unchanged business result.
+These are operational observations, not a durable audit/CDC stream and not
+evidence of atomicity for the entire friend workflow.
 
-Coverage is limited to directed management, runtime `DbEdgeGrantStore` writers,
-atomic Connect approval writes and the shared Connect summaries that wrap those
-bounded operations. Authority/lifecycle SQL, other writes to `edge_grants` and
-external SQL do not automatically emit these events. No deployment, remote
+Coverage is limited to directed management, atomic Connect approval writes,
+direct Connect revocation and the shared Connect summaries that wrap those
+bounded operations. Generic SQL-backed edge-grant repository primitives,
+Authority/lifecycle SQL, other writes to `edge_grants` and external SQL do not
+automatically emit these events. No deployment, remote
 dashboard or collector is changed by this field update. In-repository
 consumers/examples must use the fields above; no edge-specific parser or remote
 observation definition is assumed to exist.
