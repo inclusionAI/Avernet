@@ -508,3 +508,20 @@ filter and never grants access. Unbound roles are removed, and unrelated results
 use the explicit basic-field allowlist, excluding `ext`, publication snapshots
 and template configuration. See the
 [route regression tests](../../../../../tests/community/api/bot_management/test_search_authorization.py).
+
+## Passport refresh lifecycle admission
+
+Historical Bot and binding records can outlive their sandbox. Passport device
+refresh admits only `ACTIVE` / `PENDING` runtime targets, before device transport
+or recovery observation. Personal refresh checks the Bot and its current binding;
+service refresh checks draft Bot/binding independently from online, verify and
+caller bindings. An inactive draft cannot suppress a live published/caller target.
+
+Inactive targets are logged at INFO and omitted from successful bindings. If all
+existing targets are inactive, the public result contains `skipped: true`, a
+`reason` and `bindings: []`. An inactive Bot is skipped before binding lookup, so
+its log records `binding_status=not_checked`. Running-target failures and missing
+or invalid runtime records retain their existing error semantics. Successful
+receipts and personal/draft recovery observations retain their existing shape;
+this admission check does not add recovery observations to published/caller paths.
+See the [lifecycle tests](../../../../../tests/community/services/test_passport_lifecycle.py).

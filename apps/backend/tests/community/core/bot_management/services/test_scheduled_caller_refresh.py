@@ -36,7 +36,10 @@ def test_owner_callback_only_installs_owner_token(caplog):
     service._scheduled_caller_refresh.refresh.side_effect = lambda **kw: calls.append("caller")
     result = _refresh(service)
     assert calls == ["owner"]
-    assert result == {"token_prefix": "owner-secret", "bindings": []}
+    assert result == {
+        "token_prefix": "owner-secret", "bindings": [], "skipped": True,
+        "reason": "all runtime targets are inactive",
+    }
     service._scheduled_caller_refresh.refresh.assert_not_called()
     assert "scheduled_caller_refresh_requested" not in caplog.text
     assert "owner-secret" not in caplog.text
