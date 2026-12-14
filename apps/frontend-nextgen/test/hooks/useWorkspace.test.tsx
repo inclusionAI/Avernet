@@ -217,11 +217,11 @@ it('avatar 优先使用 avatarUrl（真实头像 URL），无 URL 时回退到 d
 it('暴露 chatBots（过滤 user，含 chatable）', async () => {
   const { result } = renderHook(() => useWorkspace());
   await waitFor(() => expect(workspaceService.initWorkspace).toHaveBeenCalled());
+  await waitFor(() => expect(result.current.chatBots.length).toBeGreaterThan(0));
   // chatBots 仅含 bot 身份，user(我 / 测试用户)被过滤
   const kinds = result.current.chatBots.map((b: { botId: string }) => b.botId);
   expect(kinds).not.toContain('me');
   expect(kinds).not.toContain('test-user');
-  expect(result.current.chatBots.length).toBeGreaterThan(0);
   // 复合 id bot 标记 chatable
   const chatable = result.current.chatBots.find((b: { botId: string }) => b.botId === 'b:2088');
   expect(chatable?.chatable).toBe(true);

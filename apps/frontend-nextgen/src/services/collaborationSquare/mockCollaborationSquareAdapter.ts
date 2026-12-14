@@ -115,8 +115,9 @@ export class MockCollaborationSquareAdapter implements CollaborationSquareGatewa
     return next === 'applying' ? { status: next, pendingRequestId: `mock-friend-request-${++mockFriendRequestSeq}` } : { status: next };
   }
 
-  async cancelBotFriendRequest(_requestId: string) {
+  async cancelBotFriendRequest(_requestId: string, _userId: string) {
     void _requestId;
+    void _userId;
     await delay(240);
     // Mock 侧无申请单记录：撤回语义近似为把「申请中」目标恢复为可申请态（none）。
     for (const bot of this.bots) {
