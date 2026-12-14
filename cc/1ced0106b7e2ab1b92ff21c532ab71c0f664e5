@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/corp/adapters/http/related_config_sync/router.py
+  s_d7f296cd450321::t_0c4f99e3697e08 29
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/config_sync.py
+  s_d7f296cd450321::t_2eaf43d525d300 828-833
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cc1ced0106b7e2ab1b92ff21c532ab71c0f664e5",
+  "prompts": {},
+  "sessions": {
+    "s_d7f296cd450321": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "ff7c5685-d40f-4c5b-bf66-3cf3b4cabb86",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "CapQing <honghu.hq@antgroup.com>"
+    }
+  }
+}

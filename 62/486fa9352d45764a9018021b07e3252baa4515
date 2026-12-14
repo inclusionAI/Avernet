@@ -1,0 +1,62 @@
+apps/baas/docs/adr/0020-device-pinned-owner-message.md
+  h_5f06d4d8b4bdd5 1-68
+apps/baas/docs/adr/README.md
+  h_5f06d4d8b4bdd5 42,53
+apps/baas/docs/flows/README.md
+  h_5f06d4d8b4bdd5 8
+apps/baas/docs/flows/device-pinned-owner-message.md
+  h_5f06d4d8b4bdd5 1-77
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/dependencies.py
+  h_5f06d4d8b4bdd5 121-128,192-193,205,221-229
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/message_router.py
+  h_5f06d4d8b4bdd5 10,16,34,45,51-52,72-107,145,233-329
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/model.py
+  h_5f06d4d8b4bdd5 4,6,117-157
+apps/baas/src/secbaas/community/api/bot_runtime/__init__.py
+  h_5f06d4d8b4bdd5 8,49,62,90
+apps/baas/src/secbaas/community/api/bot_runtime/_exceptions.py
+  h_5f06d4d8b4bdd5 116-123
+apps/baas/src/secbaas/community/api/bot_runtime/_protocols.py
+  h_5f06d4d8b4bdd5 210-225
+apps/baas/src/secbaas/community/api/bot_runtime/_ws_connection_info.py
+  h_5f06d4d8b4bdd5 39-40
+apps/baas/src/secbaas/community/bootstrap/_chat_transport.py
+  h_5f06d4d8b4bdd5 45-52
+apps/baas/src/secbaas/community/bootstrap/_core_services.py
+  h_5f06d4d8b4bdd5 40,99,731-741
+apps/baas/src/secbaas/community/core/repository/device/_orm_repository.py
+  h_5f06d4d8b4bdd5 716-717
+apps/baas/src/secbaas/community/core/service/bot_run/__init__.py
+  h_5f06d4d8b4bdd5 47,70
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client.py
+  h_5f06d4d8b4bdd5 254-255,338,352-359
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client_ws.py
+  h_5f06d4d8b4bdd5 5,8,11,36-103
+apps/baas/src/secbaas/community/core/service/bot_run/_async_session_client.py
+  h_5f06d4d8b4bdd5 11,22-25,79-80,86,160-164,297-304
+apps/baas/src/secbaas/community/core/service/bot_run/_bot_websocket_client.py
+  h_5f06d4d8b4bdd5 23,58-63,80-81,89,150,172-174,176
+apps/baas/src/secbaas/community/core/service/bot_run/_owner_message.py
+  h_5f06d4d8b4bdd5 1-410
+apps/baas/src/secbaas/community/core/service/bot_runtime/dispatcher/_wss_dispatcher.py
+  h_5f06d4d8b4bdd5 9,131-167,170,178-183,188,201,203-213
+apps/baas/tests/unit/adapters/web/open_api/test_owner_message_contract.py
+  h_5f06d4d8b4bdd5 1-793
+apps/baas/tests/unit/core/service/bot_run/test_pinned_transport_redirects.py
+  h_5f06d4d8b4bdd5 1-66
+apps/baas/tests/unit/core/service/bot_runtime/dispatcher/conftest.py
+  h_5f06d4d8b4bdd5 1-18
+apps/baas/tests/unit/core/service/bot_runtime/dispatcher/test_bot_wss_device_pin.py
+  h_5f06d4d8b4bdd5 1-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "62486fa9352d45764a9018021b07e3252baa4515",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

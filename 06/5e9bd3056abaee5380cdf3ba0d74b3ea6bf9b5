@@ -1,0 +1,35 @@
+src/ecb/ecb/application/task_benchmark/metrics.py
+  s_f766d4dcfd7b70::t_0961f907a0c3aa 10-30
+src/ecb/ecb/application/task_benchmark/task_diagnosis/service.py
+  s_f766d4dcfd7b70::t_9daea5f9ccf99e 19,1938-1942,1945
+  s_f766d4dcfd7b70::t_0961f907a0c3aa 36,1736,1792,1797-1798,1933-1934,1937,1944,1977-1990
+  s_f766d4dcfd7b70::t_cf703781c767e7 1932
+src/ecb/tests/application/task_benchmark/test_task_diagnosis.py
+  s_f766d4dcfd7b70::t_09d003d94b8345 2985
+  s_f766d4dcfd7b70::t_9daea5f9ccf99e 2981-2984,2991-3006,3008-3012,3014-3015,3026-3044,3048,3050-3056,3058-3074
+  s_f766d4dcfd7b70::t_c523ca59820028 135-136,1209-1214,2986-2990,3016-3025
+  s_f766d4dcfd7b70::t_4f15cf649a2b17 622-624
+  s_f766d4dcfd7b70::t_c38c830737e92d 137,3007,3013,3045-3047,3049,3057
+src/ecb/ecb/application/task_benchmark/benchmark_evaluation/service.py
+  s_f766d4dcfd7b70::t_0961f907a0c3aa 13,181,196-197,203
+src/ecb/ecb/application/task_benchmark/online_service.py
+  s_f766d4dcfd7b70::t_0961f907a0c3aa 3564-3573,3576
+src/ecb/docs/task_benchmark/2026-11-24-dataset-duration-metrics.md
+  s_f766d4dcfd7b70::t_ab6a518a6854b2 1-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "065e9bd3056abaee5380cdf3ba0d74b3ea6bf9b5",
+  "prompts": {},
+  "sessions": {
+    "s_f766d4dcfd7b70": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f3cb-5be8-7a90-ab80-7dcde67d8db4",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

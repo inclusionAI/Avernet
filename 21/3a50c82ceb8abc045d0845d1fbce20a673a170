@@ -1,0 +1,31 @@
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  s_ef20f868e87c53::t_9c114ceec2b1f1 153-154
+apps/backend/src/agentclaw/corp/plugins/prod/passport.py
+  s_e57c6989ff30d4::t_62bd18b405b450 684-689
+apps/backend/tests/corp/plugins/test_passport_cli_identity.py
+  s_ef20f868e87c53::t_8077402ca02428 41-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "213a50c82ceb8abc045d0845d1fbce20a673a170",
+  "prompts": {},
+  "sessions": {
+    "s_e57c6989ff30d4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25959-aa34-7bc0-874d-b2442f3e4cac",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_ef20f868e87c53": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2595c-3d85-7522-a769-f028d9e295d0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

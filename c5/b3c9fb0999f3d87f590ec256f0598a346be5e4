@@ -1,0 +1,48 @@
+apps/backend/tests/community/core/task/task_harness/test_harness.py
+  s_0ce64e2c707902::t_dae6bd267d4845 116
+apps/backend/tests/community/core/task/task_harness/test_relay_session_recovery.py
+  s_0ce64e2c707902::t_001f793e4b10a5 256-258,374-385,396-398
+  s_0ce64e2c707902::t_83d546d0c86932 115
+  s_0ce64e2c707902::t_7f2c8c8f3f93e1 84-85,87-88,100-101,108,122-127,135,151,169,193,211,231,243-248,268,270,273,275-283,287-318,320,325,333-334
+apps/backend/src/agentclaw/community/core/task/task_harness/relay_session_recovery.py
+  s_0ce64e2c707902::t_5ec6d5089914f0 139-143,149-159,161-163,165-167
+  s_0ce64e2c707902::t_d7b0e111d7342a 14,32-47,75-82,86-110,120,138,247
+  s_0ce64e2c707902::t_5166786042a71e 248-252
+apps/backend/src/agentclaw/community/di/modules/task_module.py
+  s_0ce64e2c707902::t_322b64b44c12bb 668
+apps/backend/tests/community/core/task/task_harness/test_group_delivery_recovery.py
+  s_0ce64e2c707902::t_5cd18e605cf34e 81
+  s_0ce64e2c707902::t_b84c7e006e8c52 86-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c5b3c9fb0999f3d87f590ec256f0598a346be5e4",
+  "prompts": {},
+  "sessions": {
+    "s_0ce64e2c707902": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b0a-eb30-75f0-a344-160ffeeb589c",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_001f793e4b10a5": 81,
+    "t_322b64b44c12bb": 81,
+    "t_5166786042a71e": 81,
+    "t_5cd18e605cf34e": 81,
+    "t_5ec6d5089914f0": 81,
+    "t_7f2c8c8f3f93e1": 81,
+    "t_83d546d0c86932": 81,
+    "t_a63fca3a110ec2": 81,
+    "t_ae89373936fec4": 81,
+    "t_b656a8aba8768f": 81,
+    "t_b84c7e006e8c52": 81,
+    "t_d7b0e111d7342a": 81,
+    "t_dae6bd267d4845": 81,
+    "t_f0212a3ddbbd00": 81
+  }
+}

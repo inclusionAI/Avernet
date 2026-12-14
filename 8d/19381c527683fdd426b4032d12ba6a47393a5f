@@ -1,0 +1,30 @@
+docs/runbooks/simulator-feature-verification.md
+  h_a129abc57ede46 43-44
+simulator/AGENTS.md
+  h_a129abc57ede46 311-314,1234-1241
+simulator/docs/native-k3s.md
+  h_a129abc57ede46 194,311-320
+simulator/published-arca-baselines.tsv
+  h_a129abc57ede46 1
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 61,104-116,157-160
+simulator/scripts/mcp-manage.sh
+  h_a129abc57ede46 35-39,41-55,72,136,138,150-153,178,234,269-284
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 783-810,3368
+simulator/scripts/tests/test_local_cli_http.py
+  h_a129abc57ede46 1-126
+simulator/scripts/up-image.sh
+  h_a129abc57ede46 34-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8d19381c527683fdd426b4032d12ba6a47393a5f",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
