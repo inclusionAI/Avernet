@@ -57,6 +57,7 @@ Bot impersonation. No additional public product API is added.
 | read_dependencies | read_dependencies | `{}`; returns the frozen predecessor references and task-context bundle |
 | report_final | report_final | `artifacts` containing exact artifact IDs recorded by the Host |
 | report_error | report_error | bounded `error_type` identifying a confirmed execution failure |
+| report_error | report_blocked | exact nonempty `reason`; worker cannot proceed without Human or other external action |
 | plan_next | propose_next | objective, nonempty acceptance, mode single/open, and a single participant or search candidates (single only) |
 | plan_next | propose_finish | nonempty evidence_refs; the Host must record the referenced evidence |
 
@@ -64,7 +65,7 @@ Every command needs its immutable task/attempt and a bounded request ID. Receipt
 are scoped by authenticated actor and body digest; identical replay precedes new
 evidence IO, changed bodies conflict. Assigned-but-stale attempts can only
 append a late-report audit, not change the active Task. A non-relay task never
-receives plan_next in its payload or a next grant. Group final/error reports use
+receives plan_next in its payload or a next grant. Group final/error/blocked reports use
 the frozen coordinator; deterministic evidence checks enforce the aggregate completion
 policy, not just the coordinator's text. Human manual-review approval remains a
 separate existing product operation.

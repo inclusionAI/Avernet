@@ -237,7 +237,7 @@ class TaskHandoffPayload:
         labels = {
             "read_dependencies": "获取任务执行最新上下文、前序依赖节点及其产物信息",
             "report_final": "上报最终产物",
-            "report_error": "上报执行异常",
+            "report_error": "上报执行异常或任务阻塞",
             "plan_next": "规划下一棒接力任务",
         }
         lines = [
@@ -252,6 +252,11 @@ class TaskHandoffPayload:
             lines.append(
                 f"当你需要{labels[operation]}的时候，使用 {name} skill 的 {operation} 操作。"
             )
+            if operation == "report_error":
+                lines.append(
+                    f"当任务进行不下去（例如需要 Human 确认）时，使用 {name} skill 的 "
+                    "report_blocked 操作上报状态 RUN_BLOCKED，并给出具体 reason。"
+                )
         lines.extend(
             [
                 "上述操作必须使用本消息的 task_id 和 attempt_id，不使用前序任务身份。",

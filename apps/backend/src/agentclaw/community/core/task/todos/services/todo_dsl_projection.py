@@ -28,6 +28,7 @@ STATUS = {
     StatusEnum.RUNNING: S.IN_PROGRESS,
     StatusEnum.RUN_FINISHED: S.PENDING_ACTION,
     StatusEnum.REVIEWING: S.REVIEWING,
+    StatusEnum.RUN_BLOCKED: S.PENDING_ACTION,
     StatusEnum.RUN_FAILED: S.INTERRUPTED,
     StatusEnum.ACCEPTANCE_SUCCEED: S.COMPLETED,
     StatusEnum.ACCEPTANCE_FAILED: S.PENDING_ACTION,
@@ -73,7 +74,10 @@ def dsl_todo_status(raw):
     if raw.stopped and statuses <= {StatusEnum.ACCEPTANCE_FAILED}:
         return TodoStatus.CANCELLED
     stages = [stage for head in heads for stage in head.stages]
-    if any(stage.status is StatusEnum.REVIEWING for stage in stages):
+    if any(
+        stage.status in {StatusEnum.REVIEWING, StatusEnum.RUN_BLOCKED}
+        for stage in stages
+    ):
         return TodoStatus.PENDING_ACTION
     if statuses <= {
         StatusEnum.ACCEPTANCE_SUCCEED,
@@ -106,8 +110,14 @@ async def dsl_progress(todo, raw, expanded_code, products, limit):
                 outputs=_stage_outputs(stage),
                 stage_rollout_id=stage.stage_rollout_id,
                 attempt_count=0,
-                blocker=TodoProgressBlocker("等待人工审核或依赖恢复", None, None)
+                blocker=TodoProgressBlocker(
+                    stage.error_msg or "等待人工审核或依赖恢复", None, None
+                )
                 if stage.status is StatusEnum.REVIEWING
+                else TodoProgressBlocker(
+                    stage.error_msg or "Worker 上报任务无法继续，等待处理", None, None
+                )
+                if stage.status is StatusEnum.RUN_BLOCKED
                 else None,
             )
             projected.append(item)

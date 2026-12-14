@@ -137,7 +137,9 @@ require this configuration. Scope comes from the trusted environment, not JSON.
 ```
 
 These names are examples, not proof of installed/active assets. Three base
-operations are mandatory; relay additionally needs `plan_next`. Each config slot
+operations are mandatory; relay additionally needs `plan_next`. The configured
+`report_error` operation also carries the additive `report_blocked` command used to
+report `RUN_BLOCKED` with a bounded reason. Each config slot
 accepts exactly `skill_name`: versions and sources are not platform configuration.
 Names and the fixed operation protocol are frozen at admission. The Host requires
 one unambiguous active installation with that name and verifies the Bot's runtime

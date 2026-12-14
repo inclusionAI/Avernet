@@ -130,6 +130,26 @@ def command(
         if task["status"] == "SUCCEEDED":
             stage["acceptances"] = _accepted(task)
         result = {"accepted": True, "status": task["status"]}
+    elif event == "report_blocked":
+        reason = payload.get("reason")
+        if (
+            set(payload) != {"reason"}
+            or type(reason) is not str
+            or not reason.strip()
+            or len(reason) > 4096
+            or task["status"] != "RUNNING"
+            or dispatch["status"] not in {"RUNNING", "SENDING"}
+        ):
+            raise Invalid("blocked report requires an active execution and bounded reason")
+        if (
+            task["spec"]["stage_mode"] == "group"
+            and actor.actor.principal_id != task["spec"]["roster"][0]
+        ):
+            raise Forbidden("only frozen group coordinator may report blocked execution")
+        task["revision"] += 1
+        task["status"] = stage["status"] = "RUN_BLOCKED"
+        stage["error_msg"] = reason
+        result = {"accepted": True, "status": task["status"]}
     elif event == "report_error":
         if (
             not payload.get("error_type")
