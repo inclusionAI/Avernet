@@ -70,13 +70,18 @@ class WorkOrderRepositoryProtocol(Protocol):
         ],
         env: str,
     ) -> int:
-        """Create or update one per-recipient open NOTICE aggregate.
+        """Create, update, or conditionally reopen one NOTICE aggregate.
 
-        The repository resolves the existing group, calls ``content_factory``
-        with the current notification content (or ``None``), and persists the
-        returned object under one lock. Read groups are closed before a new
-        aggregate is opened by the caller, so a notification is never silently
-        changed back to unread after the owner has read it.
+        The repository resolves the existing group, calls the pure
+        ``content_factory`` with the current notification content (or
+        ``None``), and persists the returned object under one lock.
+
+        Reading a notification retains its stable group pointer. An identical
+        replay against that read notice is a no-op and must not reopen the
+        aggregate. If the factory returns changed content for a read notice, the
+        repository may invoke it again with ``None`` to initialize a fresh
+        unread aggregate; callbacks must therefore be pure and idempotent. The
+        read notice itself stays immutable and is never changed back to unread.
         """
         ...
 

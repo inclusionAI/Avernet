@@ -13,10 +13,7 @@ from agentclaw.community.core.workspace.skill_layout import (
     runtime_layout_engine_for_bot,
 )
 from agentclaw.community.core.bot_management.bcn_identity import bcn_bot_reference
-from agentclaw.community.core.bot_public.bot_discover_service_protocol import (
-    BotDiscoverServiceProtocol,
-)
-from agentclaw.community.core.bot_public.catalog_metadata import BotCatalogSearchFilters
+from typing import Protocol, runtime_checkable
 from agentclaw.community.core.skill_center.capability_state_contract import (
     BotCapabilityStateReaderProtocol,
 )
@@ -36,11 +33,32 @@ from ...runtime_logging import (
 )
 
 
+@runtime_checkable
+class PublicBotCandidateDiscovery(Protocol):
+    """Task-module catalog search port used for explicit public recruitment.
+
+    Implementations return runtime-ready, externally dispatchable Bots and own
+    catalog visibility filtering. The Host does not reapply narrower private-field
+    filters that caused simulator-only public discovery to become empty.
+    """
+
+    def search_by_keyword(
+        self,
+        *,
+        keyword: str,
+        user_id: str,
+        top_k: int = 10,
+        min_score: float = 0.01,
+        filters: dict | None = None,
+        fallback_to_all: bool = False,
+    ) -> dict: ...
+
+
 class HostCandidates:
     def __init__(
         self,
         addresses: BotAddressResolverProtocol,
-        discovery: BotDiscoverServiceProtocol,
+        discovery: PublicBotCandidateDiscovery,
         skills: BotCapabilityStateReaderProtocol,
         runtime: SkillsPoolRuntimeProtocol,
     ):
@@ -165,27 +183,29 @@ class HostCandidates:
                 return list(
                     scope.bot_ids
                 )  # NEVER query a global catalog for scoped work.
+            # The default product pool means externally dispatchable public Bots,
+            # not only Bots whose catalog metadata Exactly matches all three narrow
+            # visibility fields. The task catalog search accepts an empty keyword and
+            # directly returns the bounded all-public page; it still owns visibility
+            # and runtime readiness filtering.
             data = self.discovery.search_by_keyword(
-                objective[:4096],
+                keyword="",
+                user_id="",
                 top_k=100,
-                filters={"runtime_state": ["online"]},
-                catalog_filters=BotCatalogSearchFilters(
-                    visibility=("public",), user_visibility=("public",), status="online"
-                ),
             )
             items = data.get("items") if type(data) is dict else None
             if type(items) is not list or len(items) > 100:
                 raise Invalid("invalid public candidate discovery result")
-            # Explicit public metadata is mandatory even if a discovery impl ignores filters.
             result = [
-                item["bot_uuid"]
+                value
                 for item in items
                 if type(item) is dict
-                and item.get("visibility") == "public"
-                and item.get("user_visibility") == "public"
-                and item.get("is_online") is True
                 and type(item.get("bot_uuid")) is str
+                and (value := item["bot_uuid"]).strip()
+                and len(value) <= 256
             ]
+            if len(set(result)) != len(result):
+                raise Invalid("public candidate discovery returned duplicate Bots")
             runtime_event(
                 "dsl.candidates.pool_ready",
                 candidate_count=len(result),

@@ -116,11 +116,11 @@ def _seed(world, body):
     )
 
 
-def _register(resource, fields, expected):
+def _register(surface, resource, fields, expected):
     body = dict(fields)
     endpoint_test(
         method="POST",
-        path="/api/v1/collaboration/task/dsl/" + resource,
+        path=f"/api/v1/collaboration/task/{surface}/{resource}",
         scenario="trusted_network_assigned_bot_uses_real_sql",
         input=CaseInput(json_body=body),
         seed=lambda world: _seed(world, body),
@@ -128,20 +128,23 @@ def _register(resource, fields, expected):
     )(lambda: None)
     endpoint_test(
         method="POST",
-        path="/api/v1/collaboration/task/dsl/" + resource,
+        path=f"/api/v1/collaboration/task/{surface}/{resource}",
         scenario="missing_task_identity_rejected",
         input=CaseInput(json_body={}),
         expect=ExpectError(status=422),
     )(lambda: None)
 
 
-_register(
-    "commands",
-    {"event": "read_dependencies", "payload": {}},
-    {"data": {"dependencies": [], "artifacts": []}},
-)
-_register(
-    "artifacts",
-    {"name": "evidence.txt", "content": "Real immutable endpoint evidence"},
-    {"code": 200000},
-)
+for surface in ("context", "dsl"):
+    _register(
+        surface,
+        "commands",
+        {"event": "read_dependencies", "payload": {}},
+        {"data": {"dependencies": [], "artifacts": []}},
+    )
+    _register(
+        surface,
+        "artifacts",
+        {"name": "evidence.txt", "content": "Real immutable endpoint evidence"},
+        {"code": 200000},
+    )

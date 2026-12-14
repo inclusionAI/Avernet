@@ -9,7 +9,7 @@ from ...errors import (
 )
 from .program import digest
 from .proposals import validate_stage_proposal
-from .interpreter import tick, new_task, reserve_dispatch, FINAL
+from .interpreter import tick, new_task, reserve_dispatch, relay_budget, FINAL
 
 
 def _active(state, task_id, attempt_id, actor):
@@ -30,8 +30,27 @@ def _active(state, task_id, attempt_id, actor):
     return task, dispatch, stage, current
 
 
+def _accepted(task):
+    return [
+        {
+            "condition": condition,
+            "passed": True,
+            "reason": "deterministic artifact evidence accepted",
+        }
+        for condition in task["spec"]["acceptance"]
+    ]
+
+
 def command(
-    state, actor, request_id, task_id, attempt_id, event, payload, *, verified=False
+    state,
+    actor,
+    request_id,
+    task_id,
+    attempt_id,
+    event,
+    payload,
+    *,
+    evidence_valid=False,
 ):
     if type(request_id) is not str or not 0 < len(request_id) <= 128:
         raise Invalid("task command requires bounded request_id")
@@ -63,10 +82,17 @@ def command(
         proposal = deepcopy(payload)
         proposal["kind"] = "finish" if event == "propose_finish" else "next"
         if proposal["kind"] == "finish" and (
-            not verified or not proposal.get("evidence_refs")
+            not evidence_valid or not proposal.get("evidence_refs")
         ):
-            raise Invalid("finish requires trusted overall evidence validation")
+            raise Invalid("finish requires recorded overall artifact evidence")
         if proposal["kind"] == "next":
+            stage, maximum = relay_budget(state, task["spec"]) or (None, None)
+            if stage is None:
+                raise Invalid("relay task has no resolvable stage budget")
+            if stage >= maximum:
+                raise Invalid(
+                    "relay stage budget exhausted; submit propose_finish with recorded evidence"
+                )
             validate_stage_proposal(proposal, {"single", "open"})
         task["proposal"] = proposal
         result = {"accepted": True}
@@ -74,10 +100,10 @@ def command(
         if (
             dispatch["status"] != "RUNNING"
             or task["status"] != "RUNNING"
-            or not verified
+            or not evidence_valid
         ):
             raise Conflict(
-                "completion requires active delivery and trusted verification"
+                "completion requires active delivery and recorded artifact evidence"
             )
         artifacts = payload.get("artifacts")
         if (
@@ -100,6 +126,29 @@ def command(
         task["status"] = dispatch["status"] = stage["status"] = (
             "AWAITING_REVIEW" if task["spec"]["need_manual_review"] else "SUCCEEDED"
         )
+        stage["artifacts"] = deepcopy(task["artifacts"])
+        if task["status"] == "SUCCEEDED":
+            stage["acceptances"] = _accepted(task)
+        result = {"accepted": True, "status": task["status"]}
+    elif event == "report_blocked":
+        reason = payload.get("reason")
+        if (
+            set(payload) != {"reason"}
+            or type(reason) is not str
+            or not reason.strip()
+            or len(reason) > 4096
+            or task["status"] != "RUNNING"
+            or dispatch["status"] not in {"RUNNING", "SENDING"}
+        ):
+            raise Invalid("blocked report requires an active execution and bounded reason")
+        if (
+            task["spec"]["stage_mode"] == "group"
+            and actor.actor.principal_id != task["spec"]["roster"][0]
+        ):
+            raise Forbidden("only frozen group coordinator may report blocked execution")
+        task["revision"] += 1
+        task["status"] = stage["status"] = "RUN_BLOCKED"
+        stage["error_msg"] = reason
         result = {"accepted": True, "status": task["status"]}
     elif event == "report_error":
         if (
@@ -166,6 +215,8 @@ def approve(state, stage_id, review_id, actor):
     }:
         raise Conflict("review does not target an active review gate")
     task["status"] = stage["status"] = "SUCCEEDED"
+    stage["artifacts"] = deepcopy(task["artifacts"])
+    stage["acceptances"] = _accepted(task)
     state.dispatches[task["accepted_dispatch_id"]]["status"] = "SUCCEEDED"
     task["revision"] += 1
     result = {"stage_rollout_id": stage_id, "revision": state.collet["revision"] + 1}

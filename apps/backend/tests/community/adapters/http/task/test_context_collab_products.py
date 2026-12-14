@@ -34,10 +34,20 @@ from agentclaw.community.adapters.http.task.product_profiles import (
     stage_messages,
     update_profile,
 )
+from agentclaw.community.api.task.collaboration_template_admin import (
+    CollaborationTemplateAdminProtocol,
+)
 from agentclaw.community.api.task.product_profile_service import (
     ProductProfileServiceProtocol,
 )
 from agentclaw.community.core.errors import DomainError, Forbidden
+from agentclaw.community.core.task.context_collab.collaboration import (
+    CandidateScope,
+    CandidateScopeBinding,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_scope import (
+    INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
+)
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabNotFoundError,
     ContextCollabValidationError,
@@ -65,6 +75,9 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile im
 from agentclaw.community.core.task.context_collab.l6_products.profile_record import (
     ProductProfileRecord,
 )
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_dsl.options import (
+    CollaborationOptions,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     InteractiveResult,
     RolloutList,
@@ -90,13 +103,15 @@ STAGES = """stages:
 @pytest.fixture
 def delivery():
     service = AsyncMock(spec=ProductProfileServiceProtocol)
+    template_service = AsyncMock(spec=CollaborationTemplateAdminProtocol)
+    template_service.update_record.return_value = agentclaw_template_update_result()
     actors = []
 
-    async def profile(name, stages):
+    async def profile(name, stages, **kwargs):
         actors.append(current_actor_context())
         return ProductProfile(7, name, default_composition(), stages)
 
-    async def collet(profile_id, content):
+    async def collet(profile_id, content, **kwargs):
         actors.append(current_actor_context())
         return Collet(11, profile_id, content, StatusEnum.CREATE)
 
@@ -153,6 +168,7 @@ def delivery():
     service.interactive.side_effect = intervene
     injector = Injector(auto_bind=False)
     injector.binder.bind(ProductProfileServiceProtocol, to=service)
+    injector.binder.bind(CollaborationTemplateAdminProtocol, to=template_service)
     app = FastAPI()
     app.add_exception_handler(DomainError, _domain_error_handler)
     mount_collaboration_routers(app)
@@ -161,7 +177,12 @@ def delivery():
     )
     attach_injector(app, injector)
     with TestClient(app) as client:
-        yield SimpleNamespace(client=client, service=service, actors=actors)
+        yield SimpleNamespace(
+            client=client,
+            service=service,
+            template_service=template_service,
+            actors=actors,
+        )
 
 
 @pytest.mark.parametrize("path", [BASE + "/product_profiles", LEGACY + "/profiles"])
@@ -181,6 +202,72 @@ def test_create_profile_delegates_to_service(delivery, path):
     assert delivery.actors == [
         ActorContext(PrincipalRef("human", "authenticated-staff"), "api")
     ]
+
+
+@pytest.mark.parametrize("path", [BASE + "/product_profiles", LEGACY + "/profiles"])
+def test_create_profile_translates_standard_collaboration_mode(delivery, path):
+    response = delivery.client.post(
+        path,
+        json={
+            "name": "coding",
+            "stages": STAGES,
+            "collaboration": {
+                "mode": "CollabModeReact",
+                "parameters": {"max_rollout_num": 2},
+                "product_key": "todo",
+                "bindings": {},
+            },
+        },
+    )
+    assert response.status_code == 200, response.text
+    expected = CollaborationOptions(
+        {
+            "kind": "standard_mode",
+            "mode": "CollabModeReact",
+            "parameters": {"max_rollout_num": 2},
+        },
+        "todo",
+        {},
+    )
+    delivery.service.create_product_profile.assert_awaited_once_with(
+        "coding", STAGES, collaboration=expected
+    )
+
+
+@pytest.mark.parametrize(
+    "collaboration",
+    [
+        {
+            "kind": "template",
+            "template_id": "relay_central",
+            "template_version": "2",
+            "parameters": {},
+        },
+        {"mode": "CollabModeReact", "dsl": 'single(candidates=["bot-a"])'},
+    ],
+)
+@pytest.mark.parametrize("path", [BASE + "/product_profiles", LEGACY + "/profiles"])
+def test_create_profile_rejects_old_or_ambiguous_collaboration(
+    delivery, path, collaboration
+):
+    response = delivery.client.post(
+        path,
+        json={
+            "name": "coding",
+            "stages": STAGES,
+            "collaboration": collaboration,
+        },
+    )
+    assert response.status_code == 422, response.text
+    delivery.service.create_product_profile.assert_not_awaited()
+
+
+def agentclaw_template_update_result():
+    from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.template_admin import (
+        CollaborationTemplateUpdateResult,
+    )
+
+    return CollaborationTemplateUpdateResult(3, 2, "digest-2")
 
 
 def test_creation_entry_logs_route_and_size_without_payload(delivery, caplog):
@@ -291,8 +378,24 @@ def test_update_profile_requires_at_least_one_strict_field(delivery):
     delivery.service.update_product_profile.assert_not_awaited()
 
 
-@pytest.mark.parametrize("path", [BASE + "/collets", LEGACY + "/collets"])
-def test_create_collet_delegates_with_authenticated_actor(delivery, path):
+@pytest.mark.parametrize(
+    "path,expected_actor",
+    [
+        (
+            BASE + "/collets",
+            ActorContext(PrincipalRef("human", "authenticated-staff"), "api"),
+        ),
+        (
+            LEGACY + "/collets",
+            ActorContext(
+                PrincipalRef("system", "product-runtime-ingress"), "product_create"
+            ),
+        ),
+    ],
+)
+def test_create_collet_delegates_with_route_specific_actor(
+    delivery, path, expected_actor
+):
     ambient = ActorContext(PrincipalRef("human", "not-the-http-caller"), "test")
     with actor_context_scope(ambient):
         response = delivery.client.post(
@@ -310,9 +413,125 @@ def test_create_collet_delegates_with_authenticated_actor(delivery, path):
         7, "implement the feature"
     )
     delivery.service.create_product_profile.assert_not_awaited()
+    assert delivery.actors == [expected_actor]
+
+
+def test_create_collet_accepts_explicit_candidate_scope(delivery):
+    response = delivery.client.post(
+        BASE + "/collets",
+        json={
+            "profile_id": 7,
+            "content": "implement the feature",
+            "candidate_scope": {
+                "kind": "allowlist",
+                "bot_ids": ["bot-a", "bot-b"],
+            },
+        },
+    )
+    assert response.status_code == 200, response.text
+    delivery.service.create_product_collet.assert_awaited_once_with(
+        7,
+        "implement the feature",
+        candidate_scope=CandidateScope("allowlist", ("bot-a", "bot-b")),
+    )
+
+
+def test_trusted_collet_create_maps_initiator_bot_to_candidate_scope_binding(delivery):
+    response = delivery.client.post(
+        LEGACY + "/collets",
+        json={
+            "profile_id": 7,
+            "content": "implement the feature",
+            "initiator_bot_uuid": "bot-a:entity-a",
+        },
+    )
+    assert response.status_code == 200, response.text
+    delivery.service.create_product_collet.assert_awaited_once_with(
+        7,
+        "implement the feature",
+        candidate_scope_binding=CandidateScopeBinding(
+            INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
+            "bot-a:entity-a",
+        ),
+    )
+
+
+def test_create_collet_rejects_initiator_bot_on_authenticated_route(delivery):
+    response = delivery.client.post(
+        BASE + "/collets",
+        json={
+            "profile_id": 7,
+            "content": "implement the feature",
+            "initiator_bot_uuid": "bot-a:entity-a",
+        },
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["message"] == "Invalid context collab request"
+    delivery.service.create_product_collet.assert_not_awaited()
+
+
+def test_create_collet_rejects_malformed_or_conflicting_initiator_bot(delivery):
+    for body in (
+        {"initiator_bot_uuid": "bot-without-entity"},
+        {
+            "initiator_bot_uuid": "bot-a:entity-a",
+            "candidate_scope": {"kind": "allowlist", "bot_ids": ["bot-b:entity-b"]},
+        },
+    ):
+        response = delivery.client.post(LEGACY + "/collets", json={**body, "profile_id": 7, "content": "request"})
+        assert response.status_code == 422, response.text
+    delivery.service.create_product_collet.assert_not_awaited()
+
+
+def test_create_collet_rejects_public_candidate_scope(delivery):
+    assert (
+        delivery.client.post(
+            BASE + "/collets",
+            json={
+                "profile_id": 7,
+                "content": "request",
+                "candidate_scope": {"kind": "public", "bot_ids": []},
+            },
+        ).status_code
+        == 422
+    )
+    delivery.service.create_product_collet.assert_not_awaited()
+
+
+@pytest.mark.parametrize("auth_status", [302, 401])
+@pytest.mark.parametrize("supplied_cookie", [False, True])
+def test_legacy_collet_create_never_resolves_a_login(
+    delivery, auth_status, supplied_cookie
+):
+    auth_calls = []
+
+    def require_login():
+        auth_calls.append(True)
+        raise HTTPException(auth_status, "login required")
+
+    delivery.client.app.dependency_overrides[get_current_user] = require_login
+    ambient = ActorContext(PrincipalRef("human", "untrusted-ambient"), "test")
+    headers = {"X-User-Id": "spoofed", "X-Avernet-Principal": "spoofed"}
+    if supplied_cookie:
+        headers["Cookie"] = "session=untrusted"
+    with actor_context_scope(ambient):
+        response = delivery.client.post(
+            LEGACY + "/collets",
+            json={"profile_id": 7, "content": "implement the feature"},
+            headers=headers,
+            follow_redirects=False,
+        )
+        assert current_actor_context() == ambient
+    assert response.status_code == 200, response.text
+    assert auth_calls == []
     assert delivery.actors == [
-        ActorContext(PrincipalRef("human", "authenticated-staff"), "api")
+        ActorContext(
+            PrincipalRef("system", "product-runtime-ingress"), "product_create"
+        )
     ]
+    delivery.service.create_product_collet.assert_awaited_once_with(
+        7, "implement the feature"
+    )
 
 
 @pytest.mark.parametrize(
@@ -437,7 +656,10 @@ def test_registration_shares_guarded_handlers_and_keeps_existing_routes(delivery
     assert "post" in paths[LEGACY + "/rollouts/{rollout_id}/interactive"]
     schemas = app.openapi()["components"]["schemas"]
     assert schemas["ProfileCreate"]["required"] == ["name", "stages"]
-    assert schemas["ColletCreate"]["required"] == ["profile_id", "content"]
+    assert schemas["ColletCreate"]["required"] == ["content"]
+    assert {"type": "null"} in schemas["ColletCreate"]["properties"]["profile_id"][
+        "anyOf"
+    ]
     assert schemas["ProfileCreate"]["additionalProperties"] is False
     assert schemas["ColletCreate"]["additionalProperties"] is False
     assert "required" not in schemas["ProfileUpdate"]
@@ -723,3 +945,66 @@ async def test_internal_reader_restores_actor_in_the_same_task(failed):
             with pytest.raises(StopAsyncIteration):
                 await anext(scope)
         assert current_actor_context() == ambient
+
+
+def test_collaboration_template_update_has_no_login_or_permission_gate(delivery):
+    def denied():
+        raise HTTPException(401, "must not be consulted")
+
+    delivery.client.app.dependency_overrides[get_current_user] = denied
+    response = delivery.client.patch(
+        BASE + "/collaboration_templates/3",
+        json={"expected_revision": 1, "description": "maintenance note"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"] == {
+        "template_record_id": 3,
+        "revision": 2,
+        "definition_digest": "digest-2",
+    }
+    changes = delivery.template_service.update_record.await_args.args[2]
+    from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.template_admin import (
+        CollaborationTemplatePatch,
+    )
+
+    assert changes == CollaborationTemplatePatch(description="maintenance note")
+
+
+@pytest.mark.parametrize("path", [BASE + "/collets", LEGACY + "/collets"])
+def test_explicit_mode_without_profile_delegates_on_both_product_routes(delivery, path):
+    from agentclaw.community.core.task.context_collab.l4_context_primitives.collaboration_collet import (
+        CollaborationCollet,
+    )
+
+    async def selected_collet(profile_id, content, *, collaboration):
+        delivery.actors.append(current_actor_context())
+        assert profile_id is None
+        assert collaboration.selection == {
+            "kind": "standard_mode",
+            "mode": "CollabModeReact",
+            "parameters": {},
+        }
+        return CollaborationCollet(11, content, "RUNNING", None)
+
+    delivery.service.create_product_collet.side_effect = selected_collet
+    response = delivery.client.post(
+        path,
+        json={
+            "content": "explicit mode",
+            "collaboration": {"mode": "CollabModeReact"},
+        },
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["product_profile_id"] is None
+    assert data["execution_engine"] == "collaboration_dsl_v1"
+    delivery.service.create_product_profile.assert_not_awaited()
+    delivery.service.create_product_collet.assert_awaited_once()
+    expected_actor = (
+        ActorContext(
+            PrincipalRef("system", "product-runtime-ingress"), "product_create"
+        )
+        if path == LEGACY + "/collets"
+        else ActorContext(PrincipalRef("human", "authenticated-staff"), "api")
+    )
+    assert delivery.actors == [expected_actor]

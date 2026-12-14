@@ -115,6 +115,17 @@ class TodoRepositoryProtocol(Protocol):
         ...
 
     @abstractmethod
+    def list_platform_auto_product_todos_by_statuses(
+        self,
+        *,
+        statuses: tuple[TodoStatus, ...],
+        limit: int,
+        excluded_todo_ids: tuple[str, ...] = (),
+    ) -> tuple[TodoRecord, ...]:
+        """Return Product-bound delegated Todos in this tick-local scan."""
+        ...
+
+    @abstractmethod
     def bind_context_if_pending(
         self, *, todo_id: str, collab_context_id: str
     ) -> TodoRecord:
@@ -203,6 +214,13 @@ class TodoRepositoryProtocol(Protocol):
     @abstractmethod
     def apply_stage_outcome(self, *, outcome: TodoStageOutcome) -> TodoRecord:
         """Atomically apply one stage outcome to the stage and Todo projection."""
+        ...
+
+    @abstractmethod
+    def upsert_platform_auto_stages(
+        self, *, todo_id: str, stages: tuple[TodoStageRecord, ...]
+    ) -> tuple[TodoStageRecord, ...]:
+        """Idempotently materialize DSL stage identity rows for one Todo."""
         ...
 
     @abstractmethod

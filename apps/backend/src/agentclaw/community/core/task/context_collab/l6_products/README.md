@@ -2,7 +2,7 @@
 
 ## Optional config@3 collaboration definitions
 
-[Collaboration DSL](collaboration_dsl/README.md) and its
+[Collaboration modes](collaboration_mode/README.md), [Collaboration DSL](collaboration_dsl/README.md) and its
 [internal runtime adapter](collaboration_runtime/README.md) extend the existing
 ProductProfileService creation methods without adding routes. These versioned
 results are distinct from the four-field legacy ProductProfile. L6 admission

@@ -243,6 +243,12 @@ the associated work-order status selects the approved or rejected template.
   additionally requires a pending approver record; that policy is unchanged.
 - `unread_count` retains the historical count of all unread notifications for
   compatibility and is not used to calculate `badge_count`.
+- NOTICE aggregate groups retain their stable group pointer after the member
+  reads the notification. A callback producing identical content against that
+  read row is a no-op, so scheduler retries do not reopen the notice. If the
+  business content changes, the repository invokes the pure content factory from
+  `None` and opens a new unread aggregate; the prior read row stays immutable.
+  No schema, list membership or badge rule changes here.
 
 Approval remarks are optional: an omitted or blank value is persisted as
 `null`. Rejection remarks remain required after trimming and are limited to 512

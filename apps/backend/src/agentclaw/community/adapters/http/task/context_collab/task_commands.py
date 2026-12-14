@@ -19,12 +19,17 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
 )
 from agentclaw.community.di import Injected
 
-router = APIRouter(prefix="/dsl", tags=["task-context-collab"])
+command_router = APIRouter(tags=["task-context-collab"])
+router = APIRouter(prefix="/context", tags=["task-context-collab"])
+legacy_router = APIRouter(prefix="/dsl", tags=["task-context-collab"])
+
+router.include_router(command_router)
+legacy_router.include_router(command_router)
 
 
 class TaskIdentity(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    collet_id: int = Field(gt=0)
+    collet_id: int | None = Field(default=None, gt=0)
     bot_id: str = Field(min_length=1, max_length=256)
     task_id: str = Field(min_length=1, max_length=128)
     attempt_id: str = Field(min_length=1, max_length=128)
@@ -59,7 +64,7 @@ async def bounded_body(request, model):
         raise HTTPException(422, "Invalid task command") from error
 
 
-@router.post("/commands")
+@command_router.post("/commands")
 @envelope_errors
 async def task_command(
     request: Request,
@@ -70,7 +75,7 @@ async def task_command(
     return envelope(result, request)
 
 
-@router.post("/artifacts")
+@command_router.post("/artifacts")
 @envelope_errors
 async def task_artifact(
     request: Request,
