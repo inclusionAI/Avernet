@@ -1,0 +1,24 @@
+docs/create-bot-flow.md
+  s_d3a4a94bb80e44::t_6373549fefe1b4 67
+  s_d3a4a94bb80e44::t_444cd62d54f058 3-4,19,33-36,44-45,55,57-58,71,73,75,79,81,132,142-143,146,155,163,171,189,195,208
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c7c537b72bbf755e0f567387adb2b268cb51b2ee",
+  "prompts": {},
+  "sessions": {
+    "s_d3a4a94bb80e44": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "03ca528c-9062-46a0-ba7d-ae189f8cd6df",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_444cd62d54f058": 1,
+    "t_6373549fefe1b4": 1
+  }
+}
