@@ -398,6 +398,7 @@ describe('Todo Product interaction', () => {
     const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
     const composer = productComposer();
     expect(within(composer).getByText('请根据门禁反馈调整执行方案')).toBeInTheDocument();
+    expect(within(composer).getByLabelText('当前阶段互动提示')).toHaveClass('text-destructive');
     expect(within(interactionView).queryByRole('region', { name: '人工介入操作' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '通过' })).not.toBeInTheDocument();
     expect(productCommentInput()).toBeEnabled();
@@ -520,6 +521,7 @@ describe('Todo Product interaction', () => {
     const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
     expect(within(interactionView).getByText('需求确认：竞品价格是否统一按年付折算？')).toBeInTheDocument();
     expect(within(productComposer()).getByText('竞品价格是否统一按年付折算？')).toBeInTheDocument();
+    expect(within(productComposer()).getByLabelText('当前阶段互动提示')).toHaveClass('text-warning');
     expect(within(interactionView).queryByRole('region', { name: '人工介入操作' })).not.toBeInTheDocument();
     expect(within(interactionView).queryByLabelText('继续当前互动')).not.toBeInTheDocument();
     expect(productCommentInput()).toBeEnabled();

@@ -435,6 +435,11 @@ export default function TodoDetailPage() {
                   textareaRef={composerTextareaRef}
                   highlighted={interactionHighlight === 'composer'}
                   interactionHint={productInteractionHint}
+                  interactionHintTone={
+                    productInteractionHint && todo.pendingActionKind !== 'requirement_confirmation'
+                      ? 'destructive'
+                      : 'warning'
+                  }
                 />
               ) : null}
 
