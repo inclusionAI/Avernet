@@ -89,6 +89,7 @@ apps/bcs-internal/specs/2026-12-13-dist-app-logging-monitoring/spec.md
   s_7af4ddc02e1aba::t_ec7f3197d6a37a 215,358,517
   s_7af4ddc02e1aba::t_722ea31bf535eb 48,64,373-376,378,380-385,387-389,391-396,400,403-406
   s_7af4ddc02e1aba::t_af9ace4a4e7c71 1-2,11-37,39-47,49,51-63,65-67,69,71-76,78-83,85-87,91-95,102,116-118,139-143,145-148,150-154,156-159,161-169,171-173,175-180,209-214,216-218,220-223,226-230,234-235,238-239,242-249,251-257,321-322,324-328,340-351,356-357,359,364-365,368-372,409-410,415-416,419-421,423-427,437-438,463,494-498,512-516,518-520,524,528,542,544-546,584,599
+  s_7af4ddc02e1aba::t_64c0c56bbdb9bb 3,9,101,591
 apps/bcs-internal/crates/plugins/bcs-db-zdas/tests/logging.rs
   s_7af4ddc02e1aba::t_f8b13ca7afac51 9,39,68,107
   s_7af4ddc02e1aba::t_793785adfa2def 27-38,40-55,59,82,97-106,108-145
@@ -114,6 +115,7 @@ apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/tests/triple_wire.rs
   s_7af4ddc02e1aba::t_f850b652f0c51e 212-216,328-329,331-333,338-340,344,355,379-381
   s_7af4ddc02e1aba::t_0fb57009fc9527 10-12,94-95,116,244-252,284-326,334-337,341-343,345-354,356-378,382-395
   s_7af4ddc02e1aba::t_0877603a18d80f 396-397
+  s_7af4ddc02e1aba::t_aee5d5652165bb 327,330
 apps/bcs-internal/crates/external-clients/bcs-a2a-sdk/tests/support/mod.rs
   s_7af4ddc02e1aba::t_0bc2de9777f9e3 1-46
 apps/bcs-internal/crates/external-clients/bcs-layotto/tests/zdas_wire_logging.rs
@@ -328,6 +330,7 @@ apps/bcs-internal/crates/runtime/bcs-connector-runtime/src/agent.rs
   s_7af4ddc02e1aba::t_066b6e8bf2fb4c 294-296,669,696-708,721-729,732-741
   s_7af4ddc02e1aba::t_1ff5f1ebf0390d 305-335
   s_7af4ddc02e1aba::t_0fff2424ae1c1e 293
+  s_7af4ddc02e1aba::t_aee5d5652165bb 80
 apps/bcs-internal/crates/bootstrap/bcs-dist-logging-internal/Cargo.toml
   s_7af4ddc02e1aba::t_e3d90c97a9473a 1-25
 apps/bcs-internal/crates/external-clients/bcs-a2a-sdk/src/stream.rs
@@ -342,6 +345,7 @@ apps/bcs-internal/crates/external-clients/bcs-a2a-sdk/tests/delivery_contract.rs
   s_7af4ddc02e1aba::t_f850b652f0c51e 218-219,221-223,228,233-234,252,254-259
   s_7af4ddc02e1aba::t_cbdedd776e439c 260,277-318,367
   s_7af4ddc02e1aba::t_82700b7d651a93 261,368
+  s_7af4ddc02e1aba::t_aee5d5652165bb 217,220
 apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/Cargo.toml
   s_7af4ddc02e1aba::t_b776b59df0c81b 15
 apps/bcs-internal/crates/bootstrap/bcs-dist-logging-internal/src/rolling.rs
@@ -442,6 +446,7 @@ apps/bcs-internal/Cargo.lock
     "t_576c19be34b9be": 2,
     "t_57a75a1bc76aa9": 8,
     "t_6058d78e129fdb": 2,
+    "t_64c0c56bbdb9bb": 16,
     "t_6645bec9d5ee74": 3,
     "t_66631a9ba790ea": 8,
     "t_66e1ea1a12fb52": 2,
@@ -472,6 +477,7 @@ apps/bcs-internal/Cargo.lock
     "t_a862acedf016ab": 3,
     "t_a9a223f267efde": 2,
     "t_ab4ae170c4420e": 2,
+    "t_aee5d5652165bb": 16,
     "t_b0c38e649a1c95": 2,
     "t_b4fdd8e60bbab0": 2,
     "t_b6e68e184f7854": 2,
@@ -502,6 +508,7 @@ apps/bcs-internal/Cargo.lock
     "t_d3f30a0cce0bbb": 2,
     "t_d63478e9bcf8ae": 2,
     "t_d722cb3520eabb": 8,
+    "t_d73fb53faf5ba4": 16,
     "t_de23489c66f25f": 3,
     "t_e2b43b7054df9a": 15,
     "t_e3d90c97a9473a": 8,
