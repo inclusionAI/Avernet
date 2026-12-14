@@ -38,6 +38,7 @@ export function TodoProgressStageItem({
   stage,
   canViewSession,
   ownerBotUserIdMap,
+  botNameMap,
   isCurrent,
   isLast,
   onExpandStage,
@@ -45,6 +46,7 @@ export function TodoProgressStageItem({
   stage: TodoStageProgress;
   canViewSession: boolean;
   ownerBotUserIdMap: Record<string, string>;
+  botNameMap: Record<string, string>;
   isCurrent: boolean;
   isLast: boolean;
   onExpandStage: (stageCode: string) => void | Promise<void>;
@@ -62,10 +64,19 @@ export function TodoProgressStageItem({
   const formattedUpdatedAt = formatDateTime(stage.updatedAt);
   const showsProbeFreshness = isCurrent && running && Boolean(stage.currentStep);
   const sessionId = stage.sessionId;
-  const botSessionTarget =
-    canViewSession && stage.kind === 'bot' && sessionId
-      ? resolveSingleConversationBotTarget(stage.executorSubjectId, ownerBotUserIdMap)
+  const botTarget =
+    stage.kind === 'bot'
+      ? resolveSingleConversationBotTarget(
+          stage.sessionAssigneeId ?? stage.executorSubjectId,
+          ownerBotUserIdMap,
+        )
       : null;
+  const botSessionTarget = canViewSession && stage.kind === 'bot' && sessionId ? botTarget : null;
+  const runtimeBotDisplayName =
+    stage.kind === 'bot' && stage.sessionAssigneeId
+      ? botNameMap[botTarget?.botId?.toLowerCase() ?? ''] || botTarget?.botId
+      : undefined;
+  const executorDisplayName = runtimeBotDisplayName || stage.executorSubjectName;
   const conversationUrl = botSessionTarget
     ? sessionId
       ? getCollaborationBotConversationUrl(`${botSessionTarget.botId}:${botSessionTarget.ownerId}`, sessionId)
@@ -108,10 +119,10 @@ export function TodoProgressStageItem({
           <Badge className={cn('border-0 px-1.5 py-0.5 text-[10px]', STATUS_CLASS[stage.status])}>
             {STATUS_LABEL[stage.status]}
           </Badge>
-          {stage.executorSubjectName || stage.executorSubjectId ? (
+          {executorDisplayName || stage.executorSubjectId ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs text-foreground/85">
               <UserRound className="size-3 text-muted-foreground" aria-hidden />
-              {stage.executorSubjectName || stage.executorSubjectId}
+              {executorDisplayName || stage.executorSubjectId}
             </span>
           ) : null}
           {stage.ownerUserName || stage.ownerUserId ? (

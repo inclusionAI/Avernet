@@ -760,7 +760,10 @@ returned snapshot with previously loaded details by stable `stageRolloutId`, so
 polling the current stage does not erase already loaded historical step cards,
 and expanding an older stage does not replace the current stage's displayed
 details. A loaded historical stage with no persisted step cards shows an explicit
-“暂无子步骤记录” empty state instead of looking like a failed request.
+“暂无子步骤记录” empty state instead of looking like a failed request. Conversation
+links use the Progress response's `sessionAssigneeId` when available, then fall
+back to the persisted executor; a runtime-selected Bot team candidate must never
+be combined with another candidate's session.
 
 ## Single-chat run completion and silent periods
 
