@@ -44,3 +44,11 @@ __all__ = [
     "BaasServiceError",
     "BaasTransientServiceError",
 ]
+
+
+class BaasDeviceRetryError(BaasServiceError):
+    """A failed-device retry refusal or unavailable BaaS response."""
+
+    def __init__(self, message: str, status_code: int = 502):
+        self.status_code = status_code
+        super().__init__(message)

@@ -22,7 +22,7 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.candidate_sco
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
 )
-from agentclaw.community.core.task.context_collab.l5_methods.collaboration_runtime.worker import (
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.worker import (
     CollaborationWorker,
 )
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.platform_auto import (
@@ -356,7 +356,7 @@ async def test_cleanup_and_verified_reports_remain_possible_after_bot_moves(scop
 @pytest.mark.asyncio
 async def test_legacy_active_delegation_without_scope_cannot_dispatch_globally(scoped):
     h = scoped
-    from agentclaw.community.core.task.context_collab.l5_methods.collaboration_runtime.program import (
+    from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.program import (
         digest,
     )
 
@@ -474,7 +474,7 @@ async def test_empty_or_invalid_hook_response_never_searches_publicly(scoped, va
 async def test_public_discovery_is_explicit_and_legacy_public_snapshot_still_runs(
     runtime,
 ):
-    from agentclaw.community.core.task.context_collab.l5_methods.collaboration_runtime.program import (
+    from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.program import (
         digest,
     )
 

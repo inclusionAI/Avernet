@@ -10,6 +10,7 @@ from agentclaw.community.core.task.context_collab.collaboration import (
     CollaborationHost,
 )
 from ..errors import ContextCollabValidationError as Invalid
+from ..runtime_logging import runtime_logged, runtime_event, runtime_failure
 from .actor_context import ActorContext
 from ..l2_agent_network.network_refs import PrincipalRef
 
@@ -44,6 +45,7 @@ class CandidateScopePolicy:
         if "public" in self.hooks:
             raise Invalid("public candidate scope is reserved")
 
+    @runtime_logged
     def resolve(
         self, binding: CandidateScopeBinding, owner: ActorContext
     ) -> CandidateScope:
@@ -53,6 +55,9 @@ class CandidateScopePolicy:
             return CandidateScope("public")
         hook = self.hooks.get(binding.hook)
         if hook is None:
+            runtime_failure(
+                "dsl.candidate_scope.unavailable", reason="candidate_hook_not_installed"
+            )
             raise Invalid("candidate scope hook is not installed")
         scope = hook.resolve(
             binding.reference,
@@ -60,6 +65,9 @@ class CandidateScopePolicy:
             initiator_id=owner.actor.principal_id,
         )
         if type(scope) is not CandidateScope:
+            runtime_failure(
+                "dsl.candidate_scope.unavailable", reason="invalid_candidate_scope"
+            )
             raise Invalid("candidate scope hook returned an invalid scope")
         return scope
 
@@ -76,12 +84,24 @@ class CandidateScopedCollaborationHost:
         self.host, self.policy, self.binding, self.owner = host, policy, binding, owner
         self.scope = None
 
+    @runtime_logged
     def refresh(self):
         self.scope = self.policy.resolve(self.binding, self.owner)
+        runtime_event(
+            "dsl.candidate_scope.resolved",
+            scope_kind=self.scope.kind,
+            candidate_count=len(self.scope.bot_ids),
+        )
         if self.scope.kind == "allowlist" and not self.scope.bot_ids:
+            runtime_failure(
+                "dsl.candidate_scope.unavailable",
+                reason="empty_candidate_scope",
+                scope_kind=self.scope.kind,
+            )
             raise Invalid("candidate scope contains no eligible Bots")
         return self.scope
 
+    @runtime_logged
     def check_selection(self, payload: dict, *, refresh=True):
         scope = self.refresh() if refresh or self.scope is None else self.scope
         roster = []
@@ -101,8 +121,15 @@ class CandidateScopedCollaborationHost:
                 raise Invalid("collaboration dispatch requires a Bot identifier")
             roster.append(payload["bot"])
         if scope.kind == "allowlist" and not set(roster) <= set(scope.bot_ids):
+            runtime_failure(
+                "dsl.candidate_scope.rejected",
+                reason="bot_outside_candidate_scope",
+                participant_count=len(roster),
+                candidate_count=len(scope.bot_ids),
+            )
             raise Invalid("collaboration Bot is outside the candidate scope")
 
+    @runtime_logged
     def require(self, capabilities, skills, roster, context):
         scope = None
         if set(capabilities) - READ_OR_CLEANUP:
@@ -112,6 +139,7 @@ class CandidateScopedCollaborationHost:
             capabilities, skills, roster, context, candidate_scope=scope
         )
 
+    @runtime_logged
     async def execute(self, kind, operation_id, payload, context):
         if kind in NEW_WORK:
             # Normally populated by preflight require; no business IO under SQL locks.

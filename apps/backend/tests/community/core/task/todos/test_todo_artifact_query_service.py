@@ -33,14 +33,18 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     RolloutList,
 )
 from agentclaw.community.core.task.todos.artifact_models import (
+    TodoArtifactDownload,
     TodoArtifactKind,
     TodoArtifactRecord,
+    TodoExecutionRecord,
+    TodoExecutionStatus,
 )
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.errors import TodoArtifactObjectNotFoundError
 from agentclaw.community.core.task.todos.services.todo_artifact_query_service import (
     TodoArtifactQueryService,
 )
+from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 
 NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
 
@@ -83,27 +87,90 @@ class _TodoService:
         return ()
 
 
+class _TodoRepository:
+    def __init__(
+        self,
+        todo: TodoRecord,
+        source: TodoSourceInput | None = None,
+    ) -> None:
+        self.todo = todo
+        self.source = source
+        self.calls = 0
+        self.source_calls = 0
+
+    def get_todo(self, *, todo_id: str) -> TodoRecord:
+        self.calls += 1
+        assert todo_id == "todo_1"
+        return self.todo
+
+    def get_source_binding(self, *, todo_id: str) -> TodoSourceInput | None:
+        self.source_calls += 1
+        assert todo_id == "todo_1"
+        return self.source
+
+
 class _ArtifactService:
     def __init__(self) -> None:
         self.calls = 0
+        self.execution_calls: list[tuple[str, dict[str, object]]] = []
+
+    @staticmethod
+    def _record(kind: TodoArtifactKind = TodoArtifactKind.TEXT) -> TodoArtifactRecord:
+        content: dict[str, object]
+        if kind is TodoArtifactKind.FILE:
+            content = {
+                "kind": "file",
+                "file_name": "legacy.txt",
+                "file_type": "text/plain",
+            }
+        else:
+            content = {"text": "done"}
+        return TodoArtifactRecord(
+            artifact_id="todoartifact_legacy",
+            todo_id="todo_1",
+            collab_context_id="context_1",
+            execution_id="todoexec_1",
+            artifact_name="Result",
+            artifact_kind=kind,
+            content=content,
+            content_hash="hash",
+            creator="bot_1",
+            created_at=NOW,
+            updated_at=NOW,
+        )
+
+    def authorize_execution(self, **kwargs) -> TodoExecutionRecord:
+        self.execution_calls.append(("authorize", kwargs))
+        assert kwargs == {
+            "todo_id": "todo_1",
+            "todo_execution_id": "todoexec_1",
+            "execution_token": "secret-token",
+        }
+        return TodoExecutionRecord(
+            execution_id="todoexec_1",
+            todo_id="todo_1",
+            collab_context_id="context_1",
+            run_id=None,
+            token_hash="hash",
+            status=TodoExecutionStatus.ACTIVE,
+            executor_id="bot_1",
+            created_at=NOW,
+            updated_at=NOW,
+        )
 
     def list_artifacts(self, **kwargs) -> tuple[TodoArtifactRecord, ...]:
         self.calls += 1
         assert kwargs == {"todo_id": "todo_1", "actor_id": "user_1", "env": None}
-        return (
-            TodoArtifactRecord(
-                artifact_id="todoartifact_legacy",
-                todo_id="todo_1",
-                collab_context_id="context_1",
-                execution_id="todoexec_1",
-                artifact_name="Result",
-                artifact_kind=TodoArtifactKind.TEXT,
-                content={"text": "done"},
-                content_hash="hash",
-                creator="bot_1",
-                created_at=NOW,
-                updated_at=NOW,
-            ),
+        return (self._record(),)
+
+    def list_artifacts_for_execution(self, **kwargs) -> tuple[TodoArtifactRecord, ...]:
+        self.execution_calls.append(("list", kwargs))
+        return (self._record(),)
+
+    def read_file_for_execution(self, **kwargs) -> TodoArtifactDownload:
+        self.execution_calls.append(("read", kwargs))
+        return TodoArtifactDownload(
+            record=self._record(TodoArtifactKind.FILE), payload=b"legacy"
         )
 
 
@@ -223,6 +290,7 @@ async def test_product_todo_projects_latest_stage_inline_artifacts() -> None:
     products = _ProductProfiles()
     service = TodoArtifactQueryService(
         todos=_TodoService(_todo(product_collet_id=22)),
+        repository=_TodoRepository(_todo(product_collet_id=22)),
         artifacts=artifacts,
         product_profiles=products,
         context_artifacts=_ContextArtifacts(),
@@ -270,6 +338,7 @@ async def test_legacy_todo_delegates_to_persisted_artifacts() -> None:
     products = _ProductProfiles()
     service = TodoArtifactQueryService(
         todos=_TodoService(_todo()),
+        repository=_TodoRepository(_todo()),
         artifacts=artifacts,
         product_profiles=products,
         context_artifacts=_ContextArtifacts(),
@@ -289,6 +358,7 @@ async def test_product_todo_reads_stage_object_file() -> None:
     context_artifacts = _ContextArtifacts()
     service = TodoArtifactQueryService(
         todos=_TodoService(_todo(product_collet_id=22)),
+        repository=_TodoRepository(_todo(product_collet_id=22)),
         artifacts=artifacts,
         product_profiles=products,
         context_artifacts=context_artifacts,
@@ -342,6 +412,7 @@ async def test_product_todo_reads_historical_rollout_object_file() -> None:
     )
     service = TodoArtifactQueryService(
         todos=_TodoService(_todo(product_collet_id=22)),
+        repository=_TodoRepository(_todo(product_collet_id=22)),
         artifacts=_ArtifactService(),
         product_profiles=_ProductProfiles(),
         context_artifacts=context_artifacts,
@@ -365,6 +436,7 @@ async def test_product_todo_rejects_artifacts_outside_product_rollouts() -> None
     context_artifacts.record = replace(context_artifacts.record, node_id="9999")
     service = TodoArtifactQueryService(
         todos=_TodoService(_todo(product_collet_id=22)),
+        repository=_TodoRepository(_todo(product_collet_id=22)),
         artifacts=_ArtifactService(),
         product_profiles=_ProductProfiles(),
         context_artifacts=context_artifacts,
@@ -377,4 +449,150 @@ async def test_product_todo_rejects_artifacts_outside_product_rollouts() -> None
             actor_id="user_1",
         )
 
+    assert context_artifacts.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_execution_credential_lists_product_artifacts_without_human_access() -> (
+    None
+):
+    todo = _todo(product_collet_id=22)
+    artifacts = _ArtifactService()
+    repository = _TodoRepository(todo)
+    products = _ProductProfiles()
+    service = TodoArtifactQueryService(
+        todos=_TodoService(todo),
+        repository=repository,
+        artifacts=artifacts,
+        product_profiles=products,
+        context_artifacts=_ContextArtifacts(),
+    )
+
+    records = await service.list_artifacts_for_execution(
+        todo_id="todo_1",
+        todo_execution_id="todoexec_1",
+        execution_token="secret-token",
+        include_history=False,
+    )
+
+    assert [record.artifact_id for record in records] == [
+        "todoartifact_product_1001_1",
+        "todoartifact_product_1001_2",
+        "task-art-stage-file",
+    ]
+    assert repository.calls == 1
+    assert [call[0] for call in artifacts.execution_calls] == ["authorize"]
+    assert artifacts.calls == 0
+    assert products.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_execution_credential_lists_legacy_artifacts() -> None:
+    todo = _todo()
+    artifacts = _ArtifactService()
+    service = TodoArtifactQueryService(
+        todos=_TodoService(todo),
+        repository=_TodoRepository(todo),
+        artifacts=artifacts,
+        product_profiles=_ProductProfiles(),
+        context_artifacts=_ContextArtifacts(),
+    )
+
+    records = await service.list_artifacts_for_execution(
+        todo_id="todo_1",
+        todo_execution_id="todoexec_1",
+        execution_token="secret-token",
+    )
+
+    assert [record.artifact_id for record in records] == ["todoartifact_legacy"]
+    assert [call[0] for call in artifacts.execution_calls] == ["authorize", "list"]
+
+
+@pytest.mark.asyncio
+async def test_execution_credential_reads_dima_source_snapshot() -> None:
+    todo = _todo()
+    source = TodoSourceInput(
+        source_type="dima",
+        container_id="P24001006042",
+        item_id="2026121300000000001",
+        url="https://dima.example.invalid/work-items/2026121300000000001",
+        metadata={"status": "处理中", "priority": "高"},
+        import_mode="automatic",
+    )
+    repository = _TodoRepository(todo, source=source)
+    artifacts = _ArtifactService()
+    service = TodoArtifactQueryService(
+        todos=_TodoService(todo),
+        repository=repository,
+        artifacts=artifacts,
+        product_profiles=_ProductProfiles(),
+        context_artifacts=_ContextArtifacts(),
+    )
+
+    snapshot = await service.get_source_for_execution(
+        todo_id="todo_1",
+        todo_execution_id="todoexec_1",
+        execution_token="secret-token",
+    )
+
+    assert snapshot.source_type == "dima"
+    assert snapshot.source_import_mode == "automatic"
+    assert snapshot.source_metadata == {"status": "处理中", "priority": "高"}
+    assert snapshot.source_url == source.url
+    assert repository.calls == 1
+    assert repository.source_calls == 1
+    assert [call[0] for call in artifacts.execution_calls] == ["authorize"]
+
+
+@pytest.mark.asyncio
+async def test_execution_credential_reads_manual_source_snapshot() -> None:
+    todo = _todo()
+    repository = _TodoRepository(todo)
+    artifacts = _ArtifactService()
+    service = TodoArtifactQueryService(
+        todos=_TodoService(todo),
+        repository=repository,
+        artifacts=artifacts,
+        product_profiles=_ProductProfiles(),
+        context_artifacts=_ContextArtifacts(),
+    )
+
+    snapshot = await service.get_source_for_execution(
+        todo_id="todo_1",
+        todo_execution_id="todoexec_1",
+        execution_token="secret-token",
+    )
+
+    assert snapshot.source_type == "manual"
+    assert snapshot.source_import_mode is None
+    assert snapshot.source_metadata == {}
+    assert snapshot.source_url is None
+    assert repository.calls == 1
+    assert repository.source_calls == 1
+    assert [call[0] for call in artifacts.execution_calls] == ["authorize"]
+
+
+@pytest.mark.asyncio
+async def test_execution_credential_reads_product_stage_file() -> None:
+    todo = _todo(product_collet_id=22)
+    artifacts = _ArtifactService()
+    context_artifacts = _ContextArtifacts()
+    service = TodoArtifactQueryService(
+        todos=_TodoService(todo),
+        repository=_TodoRepository(todo),
+        artifacts=artifacts,
+        product_profiles=_ProductProfiles(),
+        context_artifacts=context_artifacts,
+    )
+
+    download = await service.read_file_for_execution(
+        todo_id="todo_1",
+        artifact_id="task-art-stage-file",
+        todo_execution_id="todoexec_1",
+        execution_token="secret-token",
+    )
+
+    assert download.payload == b"file bytes"
+    assert download.record.artifact_id == "task-art-stage-file"
+    assert [call[0] for call in artifacts.execution_calls] == ["authorize"]
     assert context_artifacts.calls == 1

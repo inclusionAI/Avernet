@@ -403,6 +403,6 @@ TASK_TODO_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         "Todo resume is authenticated and creator/admin enforced by the Todo service"
     ),
     ("POST", "/openapi/v1/collaboration/tasks/todos/{todo_id}/cancel"): NoCheck(
-        "Todo cancellation is authenticated and creator/admin enforced by the Todo service"
+        "Todo cancellation is authenticated and owner/admin enforced by the Todo service"
     ),
 }

@@ -489,7 +489,6 @@ fn purge_expired(runs: &mut HashMap<String, AdminInvocationRun>) {
 #[derive(Clone)]
 pub struct HttpAppState {
     pub services: Services,
-    pub a2a_test_user_admission: Option<Arc<bcs_config_api::a2a_test_user::A2aTestUserConfig>>,
     pub group_application: Option<Arc<dyn GroupService>>,
     pub session_application: Option<Arc<dyn SessionService>>,
     pub session_file_application: Option<Arc<dyn SessionFileApplicationService>>,
@@ -530,6 +529,7 @@ pub struct HttpAppState {
     pub manifest: ManifestConfig,
     pub allowed_switch_provider_ids: Arc<Vec<String>>,
     pub provider_stream_gray_list: Arc<ProviderStreamGrayList>,
+    pub chat_a2a_gray_admin: Option<Arc<dyn bcs_service_api::ChatA2aGrayAdminService>>,
     pub provider_bypass_header_names: Arc<Vec<HeaderName>>,
     pub judge_enabled: bool,
     pub channel_http_ingress: Option<Arc<ChannelHttpIngressRegistry>>,
@@ -582,8 +582,8 @@ impl HttpAppState {
             manifest: ManifestConfig::default(),
             allowed_switch_provider_ids: Arc::new(Vec::new()),
             provider_stream_gray_list: Arc::new(ProviderStreamGrayList::default()),
+            chat_a2a_gray_admin: None,
             provider_bypass_header_names: Arc::new(Vec::new()),
-            a2a_test_user_admission: None,
             judge_enabled: false,
             channel_http_ingress: None,
             auth_chain: None,
@@ -765,8 +765,11 @@ impl HttpAppState {
         self
     }
 
-    pub fn with_a2a_test_user_admission(mut self, admission: Option<bcs_config_api::a2a_test_user::A2aTestUserConfig>) -> Self {
-        self.a2a_test_user_admission = admission.map(Arc::new);
+    pub fn with_chat_a2a_gray_admin(
+        mut self,
+        admin: Option<Arc<dyn bcs_service_api::ChatA2aGrayAdminService>>,
+    ) -> Self {
+        self.chat_a2a_gray_admin = admin;
         self
     }
 

@@ -25,9 +25,6 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
 from agentclaw.community.core.task.context_collab.g1_secure_govern.product_runtime import (
     OwnerProductRuntimeAuthorization,
 )
-from agentclaw.community.core.task.context_collab.g1_secure_govern.collaboration_access import (
-    CollaborationGrantPolicy,
-)
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
 )
@@ -125,6 +122,8 @@ class Host:
             return {"confirmed": True}
         if kind == "messages":
             return {"messages": [], "complete": True}
+        if kind == "reconcile":
+            return {"resolved": False}  # No evidence must never become a resend.
         raise AssertionError(kind)
 
 
@@ -138,16 +137,11 @@ def runtime(tmp_path):
         engine, tables=[*BUSINESS_TABLES, ContextCollabTaskModel.__table__, *DSL_TABLES]
     )
     actor = ActorContext(PrincipalRef("human", "creator"), "test")
-    access = CollaborationGrantPolicy(
-        (("todo", (actor.actor,)),), (("todo", (actor.actor,)),), (actor.actor,)
-    )
     skills = HandoffSkillBindings(
         tuple(
             SkillBinding(
                 operation,
                 "custom-" + operation.replace("_", "-"),
-                "1",
-                "center://test/" + operation,
             )
             for operation in (
                 "read_dependencies",
@@ -160,7 +154,7 @@ def runtime(tmp_path):
     settings = CollaborationSettings(skills)
     storage = CollaborationStorage(Database(engine), OwnerProductRuntimeAuthorization())
     host = Host()
-    dsl = DslProductRuntime(storage, access, host, settings)
+    dsl = DslProductRuntime(storage, host, settings)
     facade = ProductProfileService(
         SimpleNamespace(),
         OwnerProductRuntimeAuthorization(),

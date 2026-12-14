@@ -27,5 +27,5 @@ not encrypt traffic or credentials, so deployments must use trusted networks or
 HTTPS. Private-network access remains configuration-controlled, not implicitly
 authorized by an HTTP URL. This is an additive admission change for existing
 consumers, requiring no wire, persistence or configuration-schema migration.
-See the [outbound adapter boundary](../../external-clients/bcs-a2a-http/CONTEXT.md)
+See the [AgentCard fetcher boundary](../../external-clients/bcs-a2a-card/CONTEXT.md)
 and the `a2a_http_address` and `conformance_card_fetch` tests.

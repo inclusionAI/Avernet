@@ -743,9 +743,9 @@ describe('owned directory engine context stays deferred', () => {
   });
 });
 
-it('managed handoff Bot separates BCN address, resource entity and personnel Owner', async () => {
+it.each(['personal', 'service'])('managed %s handoff Bot separates BCN address, resource entity and personnel Owner', async (bot_type) => {
   ownedMocked.listBots.mockResolvedValue({ data: { items: [{
-    bot_id: 'service', bot_name: 'Transferred', bot_type: 'service',
+    bot_id: 'service', bot_name: 'Transferred', bot_type,
     bcn_bot_id: 'service:original', entity_id: 'staff_original',
     owner_entity_id: 'new-owner', status: 'ACTIVE', engine: 'openclaw',
   }], total: 1 } });
@@ -753,6 +753,19 @@ it('managed handoff Bot separates BCN address, resource entity and personnel Own
   expect(result).toMatchObject({ ok: true, data: [{
     botId: 'service:original', realBotId: 'service', ownerId: 'staff_original',
     engineOwnerId: 'new-owner',
+  }] });
+});
+
+it.each(['personal', 'service'])('uses the stable entity for %s when bcn_bot_id is omitted', async (bot_type) => {
+  ownedMocked.listBots.mockResolvedValue({ data: { items: [{
+    bot_id: 'transferred', bot_name: 'Transferred', bot_type,
+    entity_id: 'stable-entity', owner_entity_id: 'new-owner',
+    status: 'ACTIVE', engine: 'openclaw',
+  }], total: 1 } });
+  const result = await botSessionService.listOwnedBots('new-owner');
+  expect(result).toMatchObject({ ok: true, data: [{
+    botId: 'transferred:stable-entity', realBotId: 'transferred',
+    ownerId: 'stable-entity', engineOwnerId: 'new-owner',
   }] });
 });
 

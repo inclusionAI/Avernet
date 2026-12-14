@@ -12,11 +12,6 @@ def test_dsl_candidate_boundary_does_not_import_business_scope_or_repositories()
         SOURCE / "core/task/context_collab/collaboration.py",
         SOURCE / "core/task/context_collab/g1_secure_govern/candidate_scope.py",
         *sorted(
-            (SOURCE / "core/task/context_collab/l5_methods/collaboration_runtime").glob(
-                "*.py"
-            )
-        ),
-        *sorted(
             (
                 SOURCE / "core/task/context_collab/l6_products/collaboration_runtime"
             ).glob("*.py")
@@ -46,3 +41,22 @@ def test_collaboration_contracts_stay_in_context_collab():
     assert (SOURCE / "core/task/context_collab/collaboration.py").is_file()
     assert not (SOURCE / "core/task/collaboration.py").exists()
     assert not (SOURCE / "plugin_api/task/collaboration.py").exists()
+
+
+def test_dsl_engine_lives_entirely_in_l6():
+    base = SOURCE / "core/task/context_collab"
+    assert not (base / "l5_methods/collaboration_runtime").exists()
+    runtime = base / "l6_products/collaboration_runtime"
+    for name in (
+        "commands",
+        "interpreter",
+        "program",
+        "proposals",
+        "registry",
+        "state",
+        "views",
+        "worker",
+    ):
+        assert (runtime / (name + ".py")).is_file()
+    for path in base.rglob("*.py"):
+        assert "l5_methods.collaboration_runtime" not in path.read_text(), path

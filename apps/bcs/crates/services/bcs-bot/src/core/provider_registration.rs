@@ -32,6 +32,7 @@ pub struct ProviderRegistrationCore {
     url_guard: OutboundUrlGuard,
     a2a_allow_anonymous:bool,
     catalog_changes: Option<Arc<dyn bcs_service_api::port::CatalogChangePort>>,
+    bcs_interfaces: Arc<bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy>,
 }
 
 impl ProviderRegistrationCore {
@@ -59,10 +60,17 @@ impl ProviderRegistrationCore {
             url_guard,
             a2a_allow_anonymous:false,
             catalog_changes: None,
+            bcs_interfaces: Default::default(),
         }
     }
 
     pub fn with_a2a_anonymous(mut self,allow:bool)->Self {self.a2a_allow_anonymous=allow;self}
+
+    /// The same policy as the A2A Card Cores: the V1 registration Card is
+    /// normalized in memory before its single create transaction.
+    pub fn with_bcs_interfaces(mut self, policy: Arc<bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy>) -> Self {
+        self.bcs_interfaces = policy; self
+    }
 
     pub fn with_catalog_changes(mut self, port: Option<Arc<dyn bcs_service_api::port::CatalogChangePort>>) -> Self {
         self.catalog_changes = port;
@@ -286,7 +294,7 @@ impl ProviderRegistrationCore {
                 catalog_labels:card.catalog_labels,
                 bot_uuid:record.bot_uuid.clone(),provider_id:record.provider_id.clone(),
                 provider_bot_ref:record.provider_bot_ref.clone(),agent_card_url:card.agent_card_url,
-                agent_card:card.agent_card,
+                agent_card:self.bcs_interfaces.normalize(&record.bot_uuid,&card.agent_card)?,
                 visibility:bcs_service_api::types::a2a_bot::A2aRegistrationVisibility::Protected,
                 status:bcs_service_api::ActorStatus::Online,
                 user_visibility:Default::default(),agent_id:identity.agent_code.clone(),revision:1,

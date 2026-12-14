@@ -446,6 +446,25 @@ class AgentCatalogSpecDTO(BaseModel):
             "not globally unique."
         ),
     )
+    source_bot_name: str | None = Field(
+        default=None,
+        description=(
+            "The source Bot's display name, resolved when the detail is read. "
+            "The snapshot keeps the pair (bot_id, owner_id), not a name, so this "
+            "is the Bot's name *now* — a rename after submit changes it. Null "
+            "when the source has since been deleted, which is why a reader must "
+            "fall back to `source_bot_id`."
+        ),
+    )
+    definition_name: str | None = Field(
+        default=None,
+        description=(
+            "The stored definition's name, resolved when the detail is read, "
+            "for the same reason as `source_bot_name`: the snapshot keeps "
+            "`definition_id`, and a definition can be renamed or deleted after "
+            "the run. Null when it was deleted; fall back to `definition_id`."
+        ),
+    )
     source_expert_id: str | None = Field(
         default=None,
         description=(

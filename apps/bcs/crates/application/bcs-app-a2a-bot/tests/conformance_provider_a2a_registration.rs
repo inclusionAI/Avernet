@@ -9,7 +9,8 @@ use bcs_service_api::{ProviderCredential, ProviderCredentialRepoPort, ProviderCo
     ProviderBotConnectionMode, RegisterProviderBotCommand, RegisterProviderBotParams, ServiceError, ServiceResult};
 use bcs_service_api::application::a2a_bot::A2aBotManagementService;
 use bcs_service_api::port::{a2a_card::{A2aCardPort, ValidatedA2aCard}, repo::a2a_bot::*};
-use bcs_service_api::types::a2a_bot::A2aRegistrationCard;
+use bcs_service_api::types::a2a_bot::{A2aRegistrationCard,BcsInterfaceReconcilePage,
+    a2a_card_bcs_interfaces::{BcsInterface,BcsInterfacePolicy}};
 use bcs_service_api::types::bot_profile::AvatarChange;
 use bcs_service_api::port::repo::BotAuthorityRepoPort;
 use bcs_service_api::port::repo::bot_provider::BotProviderRepoPort;
@@ -53,6 +54,9 @@ async fn fixture() -> (RegistrationChain,A2aBotManagement,Arc<Fetcher>,Arc<A2aPr
 }
 
 async fn fixture_with_catalog(port: Option<Arc<dyn bcs_service_api::port::CatalogChangePort>>) -> (RegistrationChain,A2aBotManagement,Arc<Fetcher>,Arc<A2aProviderRegistrationCore>) {
+    fixture_with_policy(port,Arc::default()).await
+}
+async fn fixture_with_policy(port: Option<Arc<dyn bcs_service_api::port::CatalogChangePort>>,policy:Arc<BcsInterfacePolicy>) -> (RegistrationChain,A2aBotManagement,Arc<Fetcher>,Arc<A2aProviderRegistrationCore>) {
     let mut chain=registration_chain().await;
 
     chain.db.execute(DbStatement::with_params("UPDATE bcs_providers SET config=? WHERE provider_id='provider-a'",
@@ -66,8 +70,8 @@ async fn fixture_with_catalog(port: Option<Arc<dyn bcs_service_api::port::Catalo
     chain.registry_core=Arc::new(bcs_bot::BotCore::with_repo(chain.bot_repo.clone())
         .with_bot_provider_repo(chain.provider_repo.clone()).with_a2a_cards(cards.clone()));
     let providers=Arc::new(ProviderCore::new(chain.provider_repo.clone(),credentials,chain.provider_repo.clone(),chain.registry_core.clone()).with_a2a_anonymous(true));
-    let core=Arc::new(A2aBotCore::new(cards,chain.provider_repo.clone()).with_catalog_changes(port.clone()));
-    let registration=Arc::new(A2aProviderRegistrationCore::new(providers.clone(),chain.provider_repo.clone()).with_catalog_changes(port));
+    let core=Arc::new(A2aBotCore::new(cards,chain.provider_repo.clone()).with_catalog_changes(port.clone()).with_bcs_interfaces(policy.clone()));
+    let registration=Arc::new(A2aProviderRegistrationCore::new(providers.clone(),chain.provider_repo.clone()).with_catalog_changes(port).with_bcs_interfaces(policy));
     let fetcher=Arc::new(Fetcher {calls:AtomicUsize::new(0),fail:AtomicBool::new(false),providers:providers.clone(),revoke:AtomicBool::new(false),
         parallel:AtomicBool::new(false),barrier:tokio::sync::Barrier::new(2)});
     let service=A2aBotManagement::new(providers,core,fetcher.clone()).with_registration(registration.clone(),chain.registry_core.clone());
@@ -402,3 +406,81 @@ async fn provider_a2a_manager_failure_rolls_back_bot_card_binding_owner_and_huma
 
 #[path = "support/catalog_notifications.rs"]
 mod catalog_notifications;
+
+fn bcs_policy() -> Arc<BcsInterfacePolicy> {
+    Arc::new(BcsInterfacePolicy::new(vec![BcsInterface {url:"https://bcs.example.com/bcs/a2a/agents/{bot_id}".into(),
+        protocol_binding:"JSONRPC".into(),protocol_version:"1.0".into(),tenant:None}],vec![]).unwrap())
+}
+fn interface_urls(card:&serde_json::Value)->Vec<String> {
+    card["supportedInterfaces"].as_array().unwrap().iter().map(|i|i["url"].as_str().unwrap().to_owned()).collect()
+}
+fn operator()->bcs_service_api::CallerContext {
+    bcs_service_api::CallerContext::Human(bcs_service_api::HumanActor {actor_id:"human_operator".into(),staff_no:"operator".into()})
+}
+
+#[tokio::test]
+async fn registration_and_refresh_store_bcs_interfaces_first_in_one_revision() {
+    let (chain,service,fetcher,_)=fixture_with_policy(None,bcs_policy()).await;
+    let result=service.register_provider_bot(command(),"https://example.org/card.json".into(),1000).await.unwrap();
+    let cards=DbA2aBotStore::sqlite(chain.db.clone(),bcs_config::resolve_env_str());
+    let stored=cards.get(&result.bot_uuid).await.unwrap().unwrap();
+    assert_eq!(interface_urls(&stored.agent_card),
+        vec![format!("https://bcs.example.com/bcs/a2a/agents/{}",result.bot_uuid),"https://example.org/agent".into()]);
+    assert_eq!(stored.revision,1);
+    // The fetched Card lacks the BCS interface, yet a refresh of the same Card is a no-op.
+    let refreshed=service.refresh("provider-a","test-admin",&result.bot_uuid,2000).await.unwrap();
+    assert_eq!(refreshed.revision,1);
+    assert_eq!(cards.get(&result.bot_uuid).await.unwrap().unwrap(),stored);
+    assert_eq!(fetcher.calls.load(Ordering::SeqCst),2);
+}
+
+#[tokio::test]
+async fn unconfigured_policy_leaves_registered_cards_unchanged() {
+    let (chain,service,_,_)=fixture().await;
+    let result=service.register_provider_bot(command(),"https://example.org/card.json".into(),1000).await.unwrap();
+    let stored=DbA2aBotStore::sqlite(chain.db.clone(),bcs_config::resolve_env_str()).get(&result.bot_uuid).await.unwrap().unwrap();
+    assert_eq!(stored.agent_card,validated().raw);
+}
+
+#[tokio::test]
+async fn manual_reconcile_rewrites_stock_cards_once_and_requires_a_human() {
+    let (chain,service,_,_)=fixture_with_policy(None,bcs_policy()).await;
+    let result=service.register_provider_bot(command(),"https://example.org/card.json".into(),1000).await.unwrap();
+    let cards=DbA2aBotStore::sqlite(chain.db.clone(),bcs_config::resolve_env_str());
+    // Stock data written before the policy existed.
+    let mut stock=cards.get(&result.bot_uuid).await.unwrap().unwrap();
+    stock.agent_card=validated().raw;stock.revision=2;
+    cards.replace(&stock).await.unwrap();
+    assert!(matches!(service.reconcile_card_bcs_interfaces(bcs_service_api::CallerContext::Public,None,100).await,
+        Err(ServiceError::Unauthorized(_))));
+    let page=service.reconcile_card_bcs_interfaces(operator(),None,0).await.unwrap();
+    assert_eq!(page,BcsInterfaceReconcilePage {processed:1,rewritten:1,next_after:Some(result.bot_uuid.clone()),..Default::default()});
+    let rewritten=cards.get(&result.bot_uuid).await.unwrap().unwrap();
+    assert_eq!(rewritten.revision,3);
+    assert_eq!(interface_urls(&rewritten.agent_card)[0],format!("https://bcs.example.com/bcs/a2a/agents/{}",result.bot_uuid));
+    let page=service.reconcile_card_bcs_interfaces(operator(),None,100).await.unwrap();
+    assert_eq!(page,BcsInterfaceReconcilePage {processed:1,unchanged:1,..Default::default()});
+    let page=service.reconcile_card_bcs_interfaces(operator(),Some(result.bot_uuid.clone()),100).await.unwrap();
+    assert_eq!(page,BcsInterfaceReconcilePage::default());
+    // A damaged row is reported, and the page still completes with a cursor.
+    chain.db.execute(DbStatement::with_params("UPDATE bcs_bots SET agent_card='invalid-json' WHERE bot_uuid=?",
+        vec![result.bot_uuid.clone().into()])).await.unwrap();
+    let page=service.reconcile_card_bcs_interfaces(operator(),None,1).await.unwrap();
+    assert_eq!(page,BcsInterfaceReconcilePage {processed:1,failed:vec![result.bot_uuid.clone()],
+        next_after:Some(result.bot_uuid.clone()),..Default::default()});
+}
+
+#[tokio::test]
+async fn a_card_write_failure_is_reported_without_aborting_the_page() {
+    let (chain,service,_,_)=fixture_with_policy(None,bcs_policy()).await;
+    let result=service.register_provider_bot(command(),"https://example.org/card.json".into(),1000).await.unwrap();
+    let cards=DbA2aBotStore::sqlite(chain.db.clone(),bcs_config::resolve_env_str());
+    let mut stock=cards.get(&result.bot_uuid).await.unwrap().unwrap();
+    stock.agent_card=validated().raw;stock.revision=2;
+    cards.replace(&stock).await.unwrap();
+    chain.db.execute(DbStatement::new("CREATE TRIGGER reject_card_rewrite BEFORE UPDATE ON bcs_bots BEGIN SELECT RAISE(ABORT, 'test failure'); END")).await.unwrap();
+    let page=service.reconcile_card_bcs_interfaces(operator(),None,1).await.unwrap();
+    assert_eq!(page,BcsInterfaceReconcilePage {processed:1,failed:vec![result.bot_uuid.clone()],
+        next_after:Some(result.bot_uuid.clone()),..Default::default()});
+    assert_eq!(cards.get(&result.bot_uuid).await.unwrap().unwrap(),stock);
+}

@@ -333,6 +333,13 @@ that wraps retrieval owns complete cache keys, business-filter separation, data
 revision invalidation, successful-result admission and final eligibility checks.
 Hosts must keep authentication and overload protection outside cache shortcuts.
 
+Hosts that resolve caller visibility can share their catalog's `SearchCaches`
+instance with the resolver. The `discovery_relations` policy defaults to 15,000 ms
+and inherits the result cache's startup capacity limits. A zero TTL disables
+retention. Catalog changes do not invalidate caller scopes. Configuration
+replacement retires old caches. Hosts own caller identity, scope resolution
+and request deadlines, and must key shared reads by cache instance and caller.
+
 `embedding_singleflight_enabled` controls sharing overlapping query-embedding
 calls and defaults to `true`. A catalog host that opted into separate retrieval
 defaults sets it through `update_retrieval`; a host on the legacy emergency policy

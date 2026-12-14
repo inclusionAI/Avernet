@@ -124,12 +124,20 @@ from agentclaw.community.plugin_api.bot_template_write_extension import (
 from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.plugin_api.passport import PassportError
 
+# Re-export the shared model for existing router consumers.
+from .schemas import ApiResponse
+
 logger = get_logger()
 
 # Single-call cap for the batch Space-change admin route. A missing cap would
 # let one request fan out an unbounded quota-guarded write loop — fail fast at
 # the boundary instead of letting the batch classification degrade silently.
 _BATCH_SPACE_CHANGE_MAX_ITEMS = 100
+
+# Deduped-id cap for GET /api/bots/by-ids. Same shape as the Space-change cap:
+# an uncapped IN-query endpoint is a trivial fan-out knob, so the boundary
+# rejects early instead of paging.
+_BOTS_BY_IDS_MAX = 100
 
 
 def _is_baas_publish_failure_message(message: object) -> bool:
@@ -191,12 +199,6 @@ router = APIRouter(prefix="/api/bots", tags=["bots"])
 
 # ==================== Response Models ====================
 
-class ApiResponse(BaseModel):
-    """Unified API response format."""
-    success: bool
-    message: str = "OK"
-    error_code: int = 200
-    data: Optional[Any] = None
 
 
 class BotListData(BaseModel):
@@ -1826,6 +1828,73 @@ async def list_bots_by_owner_or_collaborator(
         )
 
 
+@router.get("/by-ids", response_model=ApiResponse)
+async def get_bots_meta_by_ids(
+    bot_ids: str = Query(..., description="逗号分隔的 Bot ID 列表,去重后最多 100 个"),
+    _ctx: RequestContext = Depends(get_request_context),
+    bot_service: BotServiceProtocol = Injected(BotServiceProtocol),
+) -> ApiResponse:
+    """
+    按 botId 列表批量返回 Bot 展示元数据(botName 补全等)。
+
+    GET /api/bots/by-ids?bot_ids=id1,id2,…
+
+    直读 ac_bots,仅登录态门槛(补名对象常为非本人 Bot);只回白名单展示
+    字段,不含 entity_id、engine_types、engine_paths、device/binding 和
+    ext 整包——ext 仅平铺 ``is_domain_bot`` 与 ``arch_domain`` 两个展示键
+    (使用方裁决 2026-12-10)。解析不到的 id 缺席 items,由调用方回落裸
+    botId。
+
+    Response:
+    {
+        "success": true,
+        "data": {
+            "total": 1,
+            "items": [{"bot_id": "…", "bot_name": "…", "bot_desc": "…",
+                       "bot_type": "personal", "template_type": "architect",
+                       "owner_id": "…", "space_id": 123, "is_domain_bot": true,
+                       "arch_domain": "智能研发", "status": "ACTIVE",
+                       "owner_name": "花名", "active_engine": "claude_code",
+                       "gmt_create": "…"}]
+        }
+    }
+    """
+    unique_ids = list(
+        dict.fromkeys(item.strip() for item in bot_ids.split(",") if item.strip())
+    )
+    if not unique_ids:
+        return ApiResponse(
+            success=False,
+            message="bot_ids 不能为空",
+            error_code=400,
+            data=None,
+        )
+    if len(unique_ids) > _BOTS_BY_IDS_MAX:
+        return ApiResponse(
+            success=False,
+            message=f"bot_ids 去重后最多 {_BOTS_BY_IDS_MAX} 个",
+            error_code=400,
+            data=None,
+        )
+    try:
+        data = await asyncio.to_thread(
+            bot_service.get_bots_meta_by_ids, unique_ids
+        )
+        return ApiResponse(
+            success=True,
+            data=data,
+            message="获取 Bot 信息成功",
+        )
+    except Exception as e:
+        logger.error(f"[bot_router.get_bots_meta_by_ids] Unexpected error: {e}")
+        return ApiResponse(
+            success=False,
+            message=f"获取 Bot 信息失败: {str(e)}",
+            error_code=500,
+            data=None,
+        )
+
+
 @router.get("/by-owner", response_model=ApiResponse)
 async def list_bots_by_owner(
     ctx: RequestContext = Depends(get_request_context),
@@ -1939,7 +2008,7 @@ class SearchBotsRequest(BaseModel):
 
 
 # 非 owner 搜索结果只允许返回的基础字段
-_SEARCH_BOT_PUBLIC_FIELDS = {"id", "bot_id", "bot_name", "owner_id", "owner_name", "status", "public", "entity_id", "user_role"}
+_SEARCH_BOT_PUBLIC_FIELDS = {"id", "bot_id", "bot_name", "owner_id", "owner_name", "status", "public", "entity_id", "user_role", "bcn_bot_id"}
 
 
 @router.post("/search", response_model=ApiResponse)
@@ -2057,6 +2126,7 @@ async def search_bots(
         # 权限脱敏：非 owner 且非协作者的 bot 只返回基础字段，移除 publish/ext 等敏感数据
         current_user = ctx.user_id
         for bot in result.get("items", []):
+            bot.update(ApiResponse.project_bot_addresses(bot))
             # owner 或协作者可以查看完整字段，其他用户脱敏
             # user_role 来自协作者表，值为 "admin" 或 "member"
             is_owner = bot.get("owner_id") == current_user

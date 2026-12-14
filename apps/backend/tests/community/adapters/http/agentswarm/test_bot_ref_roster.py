@@ -440,6 +440,25 @@ def test_an_ambiguous_or_empty_roster_is_refused(body):
     assert service.seen is None
 
 
+def test_a_roster_refusal_answers_422_not_500():
+    """A resolution ValueError is a caller error about the request.
+
+    A duplicate catalog name and a name too long to spawn are both raised as
+    ValueError from `_resolve_roster`. Unhandled, they surfaced as 500 with the
+    message lost; the handler maps them to 422 carrying the explanation.
+    """
+    service = _StubService()
+    service.submit_async = AsyncMock(
+        side_effect=ValueError("agent name too long: 'x' is 120 characters"),
+    )
+    client = _client(service=service)
+
+    resp = _submit(client, bot_refs=[_bot_ref()])
+
+    assert resp.status_code == 422, resp.text
+    assert "agent name too long" in resp.text
+
+
 @pytest.mark.parametrize(
     "other",
     [

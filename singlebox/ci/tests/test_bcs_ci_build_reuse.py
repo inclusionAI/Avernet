@@ -187,6 +187,7 @@ mod second { #[test] #[ignore] fn ambiguous() { panic!("must not execute"); } }
         workflow = (ROOT / '.github/workflows/unit-tests.yml').read_text().split('\n  engine:', 1)[0]
         selections = re.findall(r'ci_contract_test.py --package (\S+) --binary (\S+) --test (\w+)', workflow)
         self.assertEqual(len(selections), 14)
+        self.assertEqual(len(set(selections)), 14)
         for package, binary, test in selections:
             with self.subTest(package=package, binary=binary, test=test):
                 source_root = packages[package]
@@ -196,6 +197,37 @@ mod second { #[test] #[ignore] fn ambiguous() { panic!("must not execute"); } }
                 for source in source_root.rglob('*.rs'):
                     matches.extend(re.findall(r'#\[ignore[^\]]*\]\s*(?:async\s+)?fn\s+(' + re.escape(test) + r')\s*\(', source.read_text()))
                 self.assertEqual(matches, [test])
+
+    def test_directed_mysql_cases_run_in_existing_full_chain_gate(self) -> None:
+        workflow = (ROOT / '.github/workflows/unit-tests.yml').read_text()
+        selector = ('ci_contract_test.py --package bcs-admin --binary bcs-admin '
+                    '--test full_mysql_migration_chain_applies_and_preserves_history')
+        self.assertEqual(workflow.count(selector), 1)
+        self.assertNotIn('mysql_directed_edge:', workflow)
+        self.assertNotIn('mysql_directed_writers:', workflow)
+        chain_path = BCS / 'crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs'
+        chain = chain_path.read_text()
+        contracts = chain.split('[phase 2/4]', 1)[1].split('[phase 3/4]', 1)[0]
+        for package, filename, module, inventory in [
+            ('bcs-edge-permission-store', 'directed_mysql', 'directed_edge_contract',
+             'directed-mysql-gate=lifecycle completed'),
+            ('bcs-bot-store', 'directed_writer_mysql', 'directed_writer_contract',
+             'directed-mysql-gate=cross-writer scenarios={count}'),
+        ]:
+            with self.subTest(package=package):
+                shared = f'../../../services/{package}/tests/support/{filename}_cases.rs'
+                self.assertIn(f'#[path = "{shared}"]\nmod {module};', chain)
+                self.assertIn(f'        {module}::verify(migrated_db.clone()).await;', contracts)
+                cases = (chain_path.parent / shared).read_text()
+                self.assertIn('pub async fn verify(db: Arc<dyn DbPlugin>)', cases)
+                self.assertNotIn('#[ignore', cases)
+                self.assertNotIn('open_empty()', cases)
+                self.assertIn(inventory, cases)
+                if module == 'directed_writer_contract':
+                    self.assertIn('assert_eq!(count, 32);', cases)
+                wrapper = (BCS / f'crates/services/{package}/tests/{filename}.rs').read_text()
+                self.assertIn(f'#[path = "support/{filename}_cases.rs"]', wrapper)
+                self.assertIn('cases::verify(fixture.plugin.clone()).await;', wrapper)
 
     def test_workflow_runs_ci_tooling_regressions(self) -> None:
         workflow = (ROOT / '.github/workflows/unit-tests.yml').read_text()

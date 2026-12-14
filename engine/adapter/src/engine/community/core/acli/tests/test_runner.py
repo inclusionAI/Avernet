@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 import pytest
+from engine.community.config import ACLI_DEFAULT_CLI_ALIASES
 from engine.community.core.acli.runner import (
     AcliError,
     AcliRunner,
@@ -212,6 +213,42 @@ async def test_list_tools_describes_every_installed_tool(fake_acli, install_dir,
     assert [c["args"] for c in calls()] == [["tool", "list", "--json"]]
 
 
+async def test_inventory_lists_only_executable_default_entries(fake_acli, install_dir, tmp_path, monkeypatch):
+    fake, _ = fake_acli
+    default_bin = tmp_path / "agentclaw-default" / "bin"
+    runner = AcliRunner(
+        environ=os.environ, install_dir=install_dir, executable=fake.executable,
+        default_bin_dir=str(default_bin), default_cli_aliases=ACLI_DEFAULT_CLI_ALIASES,
+    )
+    monkeypatch.setenv("FAKE_ACLI_INSTALLED", "market-cli")
+    assert [tool.name for tool in await runner.list_tools()] == ["market-cli"]
+    assert not default_bin.exists()
+
+    default_bin.mkdir(parents=True)
+    dataphin = default_bin / "dataphin"
+    dataphin.write_text("default executable")
+    dataphin.chmod(0o755)
+    baked = tmp_path / "agentclaw-defaults" / "di"
+    baked.parent.mkdir()
+    baked.write_text("baked executable")
+    baked.chmod(0o755)
+    (default_bin / "di").symlink_to(baked)
+    (default_bin / "broken").symlink_to(default_bin / "absent")
+    (default_bin / "readme").write_text("not executable")
+    (default_bin / "directory").mkdir()
+    (default_bin / "bad code").symlink_to(baked)
+
+    assert [(tool.name, tool.command, tool.source) for tool in await runner.list_tools()] == [
+        ("market-cli", "", "market"),
+        ("dataphin", "dataphin", "default"),
+        ("deepinsight-cli", "di", "default"),
+    ]
+    monkeypatch.setenv("FAKE_ACLI_INSTALLED", "deepinsight-cli:di")
+    assert [(tool.name, tool.source) for tool in await runner.list_tools()] == [
+        ("deepinsight-cli", "market"), ("dataphin", "default"),
+    ]
+
+
 async def test_a_failed_listing_is_list_failed(fake_acli, install_dir, monkeypatch):
     runner, _ = fake_acli
     monkeypatch.setenv("FAKE_ACLI_MODE", "fail")
@@ -400,16 +437,21 @@ async def test_legacy_ledger_is_visible_but_is_never_used_for_mutation(tmp_path)
         "assert os.environ['ACLI_HOME'] == str(home)\n"
         f"with Path({str(log)!r}).open('a') as trace:\n"
         "    trace.write(f'{home.parent.name}:{sys.argv[1:3]}\\n')\n"
-        "tools = [{'name': 'legacy-cli'}] if home.parent.name == 'legacy' else []\n"
+        "tools = [{'name': 'legacy-cli'}, {'name': 'dataphin'}] if home.parent.name == 'legacy' else []\n"
         "print(json.dumps({'success': True, 'tools': tools}))\n"
     )
     script.chmod(0o755)
+    default_bin = tmp_path / "default" / "bin"
+    default_bin.mkdir(parents=True)
+    (default_bin / "dataphin").touch(mode=0o755)
     runner = AcliRunner(
         environ=os.environ, install_dir=str(local_dir), legacy_install_dir=str(legacy_dir),
-        executable=str(script),
+        executable=str(script), default_bin_dir=str(default_bin),
     )
 
-    assert [tool.name for tool in await runner.list_tools()] == ["legacy-cli"]
+    assert [(tool.name, tool.source) for tool in await runner.list_tools()] == [
+        ("dataphin", "default"), ("legacy-cli", "market"),
+    ]
     assert await runner.find_installed("legacy-cli", failure_code="uninstall_failed") is None
     await runner.remove("legacy-cli")
 

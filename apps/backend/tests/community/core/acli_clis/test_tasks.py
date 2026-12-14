@@ -15,7 +15,7 @@ from agentclaw.community.core.acli_clis.operations import (
     EngineOperation,
     OperationPayload,
 )
-from agentclaw.community.core.acli_clis.port import AcliPortError
+from agentclaw.community.core.acli_clis.port import AcliPortError, AcliTool
 from agentclaw.community.core.acli_clis.repository.models import AcliOperationRecord
 from agentclaw.community.core.acli_clis.tasks import AcliTaskLifecycle
 from agentclaw.community.core.service_bot.types import PublishStage
@@ -136,6 +136,27 @@ async def test_an_uninstall_needs_no_grant(world) -> None:
 
     assert isinstance(outcome, Complete)
     assert engine.calls[0][:3] == ("submit", "draft", "uninstall")
+
+
+@pytest.mark.parametrize("source", ["default", "market"])
+@pytest.mark.asyncio
+async def test_managed_uninstall_only_submits_for_market_entries(world, monkeypatch, source) -> None:
+    store, engine, _, operation, _ = world
+    store.create(_row())
+    engine.installed["draft"].add("yuque-cli")
+
+    async def list_tools(runtime):
+        engine.calls.append(("list", runtime.stage.value))
+        return [AcliTool("yuque-cli", "yuque", "", "", source=source)]
+
+    monkeypatch.setattr(engine, "list_tools", list_tools)
+    outcome = await operation._step(_payload(action="uninstall", managed=True))
+
+    assert isinstance(outcome, Complete)
+    assert engine.calls[0] == ("list", "draft")
+    submitted = [call for call in engine.calls if call[0] == "submit"]
+    assert bool(submitted) == (source == "market")
+    assert ("yuque-cli" in engine.installed["draft"]) == (source == "default")
 
 
 @pytest.mark.asyncio

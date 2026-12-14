@@ -269,6 +269,28 @@ beforeEach(() => {
 });
 
 describe('TodoDetailPage', () => {
+  it('将新导入的 Markdown 描述渲染为结构化内容而不显示语法符号', async () => {
+    mockedService.loadTodo.mockResolvedValue({
+      ...todo,
+      description: [
+        '### 需求描述',
+        '',
+        '需要调整为：**创建成功后立即返回**。',
+        '',
+        '- 保留当前 Space',
+        '- 刷新小队列表',
+      ].join('\n'),
+    });
+
+    render(<TodoDetailPage />);
+
+    const summary = await screen.findByRole('region', { name: '待办概要' });
+    expect(within(summary).getByRole('heading', { name: '需求描述' })).toBeInTheDocument();
+    expect(within(summary).getByText('创建成功后立即返回')).toHaveProperty('tagName', 'STRONG');
+    expect(within(summary).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(summary).queryByText(/###|\*\*/)).not.toBeInTheDocument();
+  });
+
   it('以独立页面展示进度、互动和产物视图', async () => {
     render(<TodoDetailPage />);
 
@@ -286,6 +308,7 @@ describe('TodoDetailPage', () => {
     expect(screen.getByRole('region', { name: '待办验收' })).toBeInTheDocument();
     const sidebar = screen.getByRole('complementary', { name: '待办详情' });
     expect(within(sidebar).getByText('手动创建')).toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: '查看 Dima 工作项' })).not.toBeInTheDocument();
     expect(within(sidebar).getAllByText('—')).not.toHaveLength(0);
     expect(mockedService.loadTodoProgress).toHaveBeenCalledWith('todo-1', {
       expandedStageCode: undefined,
@@ -303,6 +326,7 @@ describe('TodoDetailPage', () => {
       ownerName: undefined,
       sourceType: 'dima',
       sourceImportMode: 'manual',
+      sourceUrl: 'https://dima.example/items/work-1',
       completedAt: '2026-11-22T03:04:00Z',
     });
     mockedService.loadTodoOwners.mockResolvedValue([
@@ -313,8 +337,37 @@ describe('TodoDetailPage', () => {
     const sidebar = await screen.findByRole('complementary', { name: '待办详情' });
 
     expect(within(sidebar).getByText('Dima 手动导入')).toBeInTheDocument();
+    const sourceLink = within(sidebar).getByRole('link', { name: '查看 Dima 工作项' });
+    expect(sourceLink).toHaveAttribute('href', 'https://dima.example/items/work-1');
+    expect(sourceLink).toHaveAttribute('target', '_blank');
+    expect(sourceLink).toHaveAttribute('rel', 'noopener noreferrer');
     expect(within(sidebar).getByText('持续')).toBeInTheDocument();
     expect(within(sidebar).getByText(completedAt)).toBeInTheDocument();
+  });
+
+  it('非 Dima 来源不展示 Dima 工作项链接', async () => {
+    mockedService.loadTodo.mockResolvedValue({ ...todo, sourceType: 'manual' });
+
+    render(<TodoDetailPage />);
+    const sidebar = await screen.findByRole('complementary', { name: '待办详情' });
+
+    expect(within(sidebar).getByText('手动创建')).toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: /查看 Dima 工作项/ })).toBeNull();
+  });
+
+  it('Dima 来源缺少 URL 时静默降级不展示链接', async () => {
+    mockedService.loadTodo.mockResolvedValue({
+      ...todo,
+      sourceType: 'dima',
+      sourceImportMode: 'manual',
+      sourceUrl: '   ',
+    });
+
+    render(<TodoDetailPage />);
+    const sidebar = await screen.findByRole('complementary', { name: '待办详情' });
+
+    expect(within(sidebar).getByText('Dima 手动导入')).toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: /查看 Dima 工作项/ })).toBeNull();
   });
 
   it('切换互动视图并提交互动', async () => {
@@ -734,7 +787,7 @@ describe('TodoDetailPage', () => {
     });
     render(<TodoDetailPage />);
     const summary = await screen.findByRole('region', { name: '待办概要' });
-    const description = summary.querySelector('p') as HTMLElement;
+    const description = summary.querySelector('.prose') as HTMLElement;
     const expand = screen.getByRole('button', { name: '展开详情' });
 
     expect(expand).toBeInTheDocument();
@@ -800,7 +853,7 @@ describe('TodoDetailPage', () => {
     expect(heading).toHaveClass('text-[18px]', 'font-semibold');
     expect(document.querySelector('header[class*="px-4 pt-6 pb-4"]')).toBeInTheDocument();
     expect(contentColumn).toHaveClass('max-w-[1200px]', 'gap-6', 'lg:flex-row');
-    expect(summary.querySelector('p')).toHaveClass('text-sm', 'leading-relaxed');
+    expect(summary.querySelector('.prose')).toHaveClass('text-sm', 'leading-relaxed');
     expect(within(detailSidebar).getByRole('heading', { name: '详情' })).toHaveClass('text-sm', 'font-semibold');
     expect(card).toHaveClass('rounded-xl');
   });

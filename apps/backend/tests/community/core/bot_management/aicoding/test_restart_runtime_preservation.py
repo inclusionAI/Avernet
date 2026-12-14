@@ -131,7 +131,10 @@ async def test_explicit_new_published_attempt_does_not_reuse_failed_receipt(publ
     baas.post_bots_api.side_effect = lambda **kw: execute(kw['payload']['cmd'])
     build.upgrade_async = AsyncMock(return_value={'success': True, 'publish_id': 902})
     assert (await svc.execute_restart(1, 'online', 'operator', operation_id=second))['success']
-    assert record.status == 'success'
+    # 成功的重启把记录停泊到 ONLINE_PUB(部署中,显示部署中);durable restart poll 在
+    # BaaS SUCCESS 后经 sync_restart_progress 稳定态分支写回 success。本测试焦点是
+    # aicoding receipt 不重用 failed 收据,status 停泊与该语义正交。
+    assert record.status == 'online_pub'
     assert record.ext['unrelated'] == {'keep': True}
     assert record.ext['restart']['custom'] == {'keep': [1, 2]}
     assert resolve_published_status_ext(record, progress={'status': 'SUCCESS'})['aicoding']['restart']['status'] == 'SUCCEEDED'

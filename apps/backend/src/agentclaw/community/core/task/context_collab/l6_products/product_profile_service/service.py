@@ -1,4 +1,4 @@
-"""Authorized six-method product orchestration. All blocking SQL is offloaded."""
+"""Authorized product orchestration. All blocking SQL is offloaded."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import asyncio
 from dataclasses import asdict
 from copy import deepcopy
+import json
 from uuid import uuid4
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
@@ -63,6 +64,7 @@ from agentclaw.community.core.task.context_collab.l6_products.profile_record imp
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
     InteractiveResult,
+    ProductShutdownResult,
     ReviewApprovalResult,
     StageRolloutDetails,
     RolloutList,
@@ -87,7 +89,7 @@ from ..collaboration_dsl.definition import DslProductProfile
 if TYPE_CHECKING:
     from ..collaboration_runtime.service import DslProductRuntime
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
-from ...l5_methods.collaboration_runtime.views import (
+from ...l6_products.collaboration_runtime.views import (
     CollaborationRollout,
     CollaborationStageDetails,
 )
@@ -851,6 +853,49 @@ class ProductProfileService(ProductProfileServiceProtocol):
         return InteractiveResult(A(committed["type"]), committed["message"])
 
     @runtime_logged
+    async def request_shutdown(
+        self,
+        collet_id: int,
+        shutdown_uuid: str,
+    ) -> ProductShutdownResult:
+        positive_id(collet_id)
+        text(shutdown_uuid, maximum=128)
+        rollouts = await self.query_collet_rollout(collet_id, False)
+        if bool(getattr(rollouts, "stopped", False)):
+            return ProductShutdownResult(True, None, "Product runtime already stopped")
+
+        current_rollout_id = getattr(rollouts, "current_rollout_id", None)
+        command = "请停止当前待办执行。"
+        if type(current_rollout_id) is not int:
+            current_rollout_id = self._first_shutdown_rollout_id(rollouts)
+            command = json.dumps({"kind": "stop"}, separators=(",", ":"))
+        if type(current_rollout_id) is not int:
+            raise Invalid("Product runtime rollout for shutdown was not found")
+
+        result = await self.interactive(
+            current_rollout_id,
+            shutdown_uuid,
+            command,
+        )
+        if result.type is not A.SHUTDOWN:
+            raise Invalid("explicit Product shutdown request was not accepted")
+        return ProductShutdownResult(True, current_rollout_id, result.message)
+
+    @staticmethod
+    def _first_shutdown_rollout_id(rollouts: object) -> int | None:
+        for item in rollouts:
+            rollout_id = getattr(item, "rollout_id", None)
+            if type(rollout_id) is int:
+                return rollout_id
+            to_dict = getattr(item, "to_dict", None)
+            if callable(to_dict):
+                value = to_dict()
+                if isinstance(value, dict):
+                    rollout_id = value.get("id")
+                    if type(rollout_id) is int:
+                        return int(rollout_id)
+        return None
+
     async def query_stage_rollout_details(
         self, stage_rollout_id: int, *, limit: int = 50
     ) -> StageRolloutDetails | CollaborationStageDetails:
@@ -882,4 +927,53 @@ class ProductProfileService(ProductProfileServiceProtocol):
             raise Invalid("message provider violated the bounded list contract")
         return StageRolloutDetails(
             stage_rollout_id, stage.session_id, messages, True, limit
+        )
+
+    @runtime_logged
+    async def query_open_clarification(self, stage_rollout_id: int):
+        positive_id(stage_rollout_id)
+        if self._collaboration is not None and await self._collaboration.handles(
+            "stage", stage_rollout_id
+        ):
+            return None
+        context = current_actor_context()
+        snapshot = await asyncio.to_thread(
+            self._repository.locate, stage_rollout_id, "stage"
+        )
+        self._authorization.check("read", context, snapshot.owner)
+        return await asyncio.to_thread(
+            self._repository.get_open_clarification, stage_rollout_id
+        )
+
+    @runtime_logged
+    async def query_clarifications(self, stage_rollout_ids: tuple[int, ...]):
+        if not stage_rollout_ids:
+            return ()
+        if any(
+            type(stage_id) is not int or stage_id <= 0
+            for stage_id in stage_rollout_ids
+        ):
+            raise Invalid("stage_rollout_ids must contain positive integers")
+        unique_ids = tuple(dict.fromkeys(stage_rollout_ids))
+        if self._collaboration is not None:
+            handled = [
+                await self._collaboration.handles("stage", stage_id)
+                for stage_id in unique_ids
+            ]
+            if any(handled):
+                return ()
+        context = current_actor_context()
+        snapshot = await asyncio.to_thread(
+            self._repository.locate, unique_ids[0], "stage"
+        )
+        available = {
+            stage.stage_rollout_id
+            for rollout in snapshot.rollouts
+            for stage in rollout.stages
+        }
+        if any(stage_id not in available for stage_id in unique_ids):
+            raise Invalid("stage_rollout_ids must belong to one Product Collet")
+        self._authorization.check("read", context, snapshot.owner)
+        return await asyncio.to_thread(
+            self._repository.list_clarifications, unique_ids
         )

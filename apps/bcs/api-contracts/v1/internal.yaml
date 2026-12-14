@@ -13,6 +13,10 @@ info:
     the long-standing Bot identity store fault keeps its 502 /
     bot_identity_unavailable mapping.
 paths:
+  /api/v1/collaboration/edges/directed/{from_bot_id}/{to_bot_id}:
+    $ref: ./internal/directed-edges.yaml#/DirectedEdgePath
+  /api/v1/collaboration/edges/directed/{from_bot_id}/{to_bot_id}/revoke:
+    $ref: ./internal/directed-edges.yaml#/RevokeDirectedEdgePath
   /api/v1/collaboration/invite-codes/init:
     $ref: ./internal/invite-codes.yaml#/InitInviteCodesPath
   /api/v1/collaboration/drafts/{draftId}/revisions/{revision}:
@@ -88,6 +92,10 @@ paths:
     $ref: ./openapi/bot-authority.yaml#/OwnershipTransfersPath
 components:
   securitySchemes:
+    ProviderAdminBearer:
+      type: http
+      scheme: bearer
+      description: Provider-admin token verified by BCS; the Provider must own both endpoint Bots.
     AgentIdentityBearer:
       type: http
       scheme: bearer

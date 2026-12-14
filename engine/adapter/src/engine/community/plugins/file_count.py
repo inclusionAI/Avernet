@@ -14,7 +14,9 @@ import time
 from engine.community.kernel.file_count import (
     DEFAULT_TIMEOUT_SECONDS, FileCountError, FileCountPolicy, file_count_request_id, validate_timeout_seconds,
 )
-from engine.community.plugins.file_count_worker import PROGRESS_ERRORS, PROGRESS_SIZE, START_SCAN, read_progress
+from engine.community.plugins.file_count_worker import (
+    EFFECTIVE_SCAN_WORKERS, PROGRESS_ERRORS, PROGRESS_SIZE, START_SCAN, read_progress,
+)
 
 log = logging.getLogger("engine.file_count")
 MAX_CONCURRENT_SCANS = 2
@@ -182,6 +184,10 @@ async def count_files(
         log.info("engine.file_count.scan_completed", extra={
             "request_id": file_count_request_id.get(), **data,
             "skipped_links": result.get("skipped_links", {}),
+            "default_skill_filter": "local_only" if policy is not None else "none",
+            "skipped_non_local_skills": result.get("skipped_non_local_skills", 0),
+            "scan_workers": EFFECTIVE_SCAN_WORKERS if policy is not None else 1,
+            "root_symlink_policy": "follow_configured_targets",
             **(policy.metadata() if policy is not None else {}),
         })
         return data

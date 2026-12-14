@@ -344,3 +344,69 @@ def test_hook_rejects_todo_without_platform_auto_delegation(business):
     with pytest.raises(Invalid, match="original delegated Todo creator"):
         h.hook.resolve(h.todo.todo_id, initiator_type="human", initiator_id="creator")
     h.access.require_space_member.assert_not_called()
+
+
+def test_hook_diagnostics_summarize_eligibility_and_keep_collet_correlation(
+    business, caplog
+):
+    import json
+    import logging
+    from agentclaw.community.core.task.context_collab.runtime_logging import (
+        runtime_span,
+    )
+
+    h = business
+    add_bot(h, "eligible")
+    add_bot(h, "ownerless", owner_id="")
+    with caplog.at_level(logging.INFO, logger="start"):
+        with runtime_span("worker.preflight", collet_id=7501, operation_id="op-scope"):
+            scope = h.hook.resolve(
+                h.todo.todo_id, initiator_type="human", initiator_id="creator"
+            )
+    assert scope.bot_ids == ("eligible",)
+    records = [
+        r.getMessage() for r in caplog.records if "todo.candidates." in r.getMessage()
+    ]
+    assert all(message.startswith("CONTEXT_COLLAB， ") for message in records)
+    summary = next(
+        message for message in records if "todo.candidates.summary" in message
+    )
+    fields = json.loads(summary.split("fields=", 1)[1])
+    assert fields == {
+        "todo_id": h.todo.todo_id,
+        "collet_id": 7501,
+        "operation_id": "op-scope",
+        "candidate_count": 2,
+        "eligible_count": 1,
+        "rejected_count": 1,
+    }
+    assert any('"reason": "bot_owner_unavailable"' in message for message in records)
+    assert "space_id" not in "\n".join(records)
+    assert "goal" not in "\n".join(records)
+
+
+def test_hook_errors_are_logged_without_membership_exception_contents(business, caplog):
+    import logging
+
+    h = business
+    error = Forbidden("private member list and credential")
+    h.access.require_space_member.side_effect = error
+    with caplog.at_level(logging.ERROR, logger="start"):
+        with pytest.raises(Forbidden) as raised:
+            h.hook.resolve(
+                h.todo.todo_id, initiator_type="human", initiator_id="creator"
+            )
+    assert raised.value is error
+    records = [
+        r.getMessage() for r in caplog.records if "todo.candidates." in r.getMessage()
+    ]
+    assert any(
+        "todo.candidates.space_access state=failed" in message for message in records
+    )
+    assert all(message.startswith("CONTEXT_COLLAB_ERROR, ") for message in records)
+    assert any(
+        "error_type=Forbidden" in message
+        and f'"todo_id": "{h.todo.todo_id}"' in message
+        for message in records
+    )
+    assert "private" not in "\n".join(records)

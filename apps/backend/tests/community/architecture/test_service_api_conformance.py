@@ -486,8 +486,17 @@ from agentclaw.community.core.evolution_runs.service import OfflineRuns
 from agentclaw.community.api.bcn_channel_service import BcnChannelServiceProtocol
 from agentclaw.community.core.channel.services.bcn_channel_service import BcnChannelService
 
+from agentclaw.community.api.knowledge_automation_service import (
+    KnowledgeAutoAuthorizationServiceProtocol,
+)
+from agentclaw.community.core.knowledge_management.automation.policy import (
+    KnowledgeAutoAuthorizationService,
+)
+
+
 _PAIRS = [
     (BcnChannelServiceProtocol, BcnChannelService),
+    (KnowledgeAutoAuthorizationServiceProtocol, KnowledgeAutoAuthorizationService),
     (BotRetirementProtocol, BotRetirementService),
     (EvolutionRunServiceProtocol, OfflineRuns),
     (EvolutionBindingServiceProtocol, EvolutionBindingService),

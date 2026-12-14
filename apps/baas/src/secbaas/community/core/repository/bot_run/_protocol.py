@@ -107,6 +107,19 @@ class BotRunRepository(Protocol):
         """
         ...
 
+    def update_rate_limit(
+        self,
+        run_id: str,
+        error: str,
+        *,
+        error_code: str | None = None,
+    ) -> None:
+        """更新限流终态（标记为 RATE_LIMIT 状态）。
+
+        幂等：仅当记录处于 PENDING / RUNNING 时生效；已终态时 no-op。
+        """
+        ...
+
     def update_session_id(self, run_id: str, session_id: str) -> None:
         """更新运行记录的会话 ID
 

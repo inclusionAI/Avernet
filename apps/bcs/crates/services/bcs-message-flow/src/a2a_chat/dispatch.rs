@@ -3,7 +3,7 @@ use super::*;
 use bcs_service_api::BotDeliveryTarget;
 
 impl A2aChat {
-    pub(super) async fn chat_with_queue_mode(&self, cmd: A2aChatCommand, selected_queue_mode: Option<bool>) -> ServiceResult<A2aChatOutcome> {
+    pub(super) async fn chat_with_queue_mode(&self, cmd: A2aChatCommand, selected_queue_mode: Option<bool>, ordinary: bool) -> ServiceResult<A2aChatOutcome> {
         validate_message(&cmd.message)?;
         let client_kind = direct_chat_client_kind(cmd.client.as_deref());
         let from_bot_id = bot_caller_id(&cmd.caller)?;
@@ -37,20 +37,11 @@ impl A2aChat {
             .session_key
             .clone()
             .unwrap_or_else(|| format!("chat:{}", &run_id[..run_id.len().min(8)]));
-        match &cmd.a2a_test_user {
-            Some(selection) if selection.caller_bot_id != from_bot_id
-                || session_key != format!("a2a-test:{run_id}") =>
-            {
-                return Err(ServiceError::Forbidden("A2A test user session denied".into()));
-            }
-            None if session_key.starts_with("a2a-test:") =>
-            {
-                return Err(ServiceError::InvalidOperation {
-                    message: "session_id uses the reserved A2A test namespace".into(),
-                    request_id: None,
-                });
-            }
-            _ => {}
+        if session_key.starts_with("a2a-test:") {
+            return Err(ServiceError::InvalidOperation {
+                message: "session_id uses the reserved A2A test namespace".into(),
+                request_id: None,
+            });
         }
         let timeout_ms = cmd.timeout_ms.unwrap_or(self.default_timeout_ms);
         let now_ms = now_ms();
@@ -62,17 +53,28 @@ impl A2aChat {
                 other => ServiceError::InternalError(other.to_string()),
             })?;
         }
-        if cmd.a2a_test_user.is_none() && cmd.async_mode
-            && match selected_queue_mode { Some(queued) => queued, None => self.queue_enabled(&cmd.target_bot_id).await }
-        {
-            return self.admit_direct(&cmd, &from_bot_id, &run_id, &session_key, expires_at_ms).await;
+        let queued = cmd.async_mode
+            && match selected_queue_mode { Some(queued) => queued, None => self.queue_enabled(&cmd.target_bot_id).await };
+        if !queued {
+            self.guard_legacy(&cmd.target_bot_id, &session_key).await?;
         }
-        self.guard_legacy(&cmd.target_bot_id, &session_key).await?;
-        let delivery_target = bcs_observability::observe_result("chat.delivery.resolve", self
-            .registry
-            .resolve_delivery_target(&cmd.target_bot_id)).await?;
-        if cmd.a2a_test_user.is_some() && !matches!(delivery_target, BotDeliveryTarget::A2a { .. }) {
-            return Err(ServiceError::Forbidden("A2A test user requires an A2A target".into()));
+        let routing = self.routing.as_ref().filter(|_| ordinary);
+        let delivery_target = bcs_observability::observe_result("chat.delivery.resolve", async {
+            let Some(routing) = routing else {
+                return self.registry.resolve_delivery_target(&cmd.target_bot_id).await;
+            };
+            use bcs_domain::a2a::ChatRoute;
+            let route = if routing.policy.matches_bot(&cmd.target_bot_id).await {
+                routing.gateway.validate().map_err(queued::invalid)?;
+                ChatRoute::Gateway { url: routing.gateway.endpoint(&cmd.target_bot_id) }
+            } else {
+                ChatRoute::Legacy
+            };
+            self.registry.resolve_chat_target(&cmd.target_bot_id, &route, &run_id).await
+        }).await?;
+        if queued {
+            let route = routing.map(|_| crate::chat_routing::FrozenChatRoute::capture(&delivery_target));
+            return self.admit_direct(&cmd, &from_bot_id, &run_id, &session_key, expires_at_ms, &delivery_target, route).await;
         }
         let target_is_gateway = delivery_target.is_gateway();
         if !bcs_observability::observe_value("chat.delivery.available", self.bot_delivery.is_available(&delivery_target)).await {
@@ -246,7 +248,6 @@ impl A2aChat {
         let delivery = match bcs_observability::observe_result("chat.delivery.send", self
             .bot_delivery
             .deliver(BotDeliveryCommand {
-                a2a_test_user: cmd.a2a_test_user,
                 target: delivery_target,
                 run_id: run_id.clone(),
                 frame,
@@ -330,6 +331,61 @@ impl A2aChat {
         })
     }
 
+    pub(super) async fn cancel_gateway_chat(&self, chat: &ChatRunRecord, from_stream: bool) -> ServiceResult<bool> {
+        use bcs_domain::{a2a::{ChatRoute, FrozenGateway}, a2a_auth::CHAT_GATEWAY};
+        let Some(routing) = &self.routing else { return Ok(false); };
+        let Some(record) = routing.runs.get(&chat.run_id).await? else { return Ok(false); };
+        if record.credential_kind != CHAT_GATEWAY {
+            return Ok(false);
+        }
+        if record.scope.bot_id != chat.bot_uuid || record.scope.session_id != chat.session_key
+            || !record.group_id.is_empty() || record.interface.url != routing.gateway.endpoint(&chat.bot_uuid)
+        {
+            return Err(ServiceError::Conflict("chat gateway cancellation scope changed".into()));
+        }
+        if record.state == bcs_service_api::types::a2a_delivery::A2aRunState::Canceled {
+            return Ok(true);
+        }
+        if from_stream {
+            return Err(ServiceError::Conflict("chat gateway cancellation unconfirmed".into()));
+        }
+        let route = ChatRoute::FrozenGateway(FrozenGateway {
+            interface: record.interface, card_revision: 0, extensions: record.extensions,
+        });
+        let target = self.registry.resolve_chat_target(&chat.bot_uuid, &route, &chat.run_id).await?;
+        if !matches!(&target, BotDeliveryTarget::A2a { credential_kind, provider_id, provider_bot_ref, .. }
+            if credential_kind == CHAT_GATEWAY && provider_id == &record.scope.provider_id && provider_bot_ref == &record.scope.provider_bot_ref)
+        {
+            return Err(ServiceError::Conflict("chat gateway binding changed".into()));
+        }
+        let result = self.bot_delivery.abort(bcs_service_api::BotAbortDeliveryCommand {
+            target, command_id: String::new(), group_id: String::new(), session_id: chat.session_key.clone(),
+            run_id: Some(chat.run_id.clone()), provider_bypass_headers: Vec::new(), timeout_ms: 5_000,
+        }).await?;
+        if !result.aborted_run_ids.contains(&chat.run_id) {
+            return Err(ServiceError::Conflict("chat gateway cancellation unconfirmed".into()));
+        }
+        Ok(true)
+    }
+
+    pub(super) async fn finish_cancellation(&self, record: &ChatRunRecord, confirmed: bool) -> ServiceResult<bool> {
+        for _ in 0..3 {
+            if self.run_store.mark_cancelled(&record.run_id).await {
+                self.emit_run_lifecycle(DirectChatRunEvent::Cancelled, MetricsResult::Success,
+                    direct_chat_client_kind(record.client.as_deref()), DirectChatRunReason::None).await;
+                return Ok(true);
+            }
+            if !confirmed {
+                return Ok(false);
+            }
+            if let Some(current) = self.run_store.try_get(&record.run_id).await? {
+                if current.state.is_terminal() {
+                    return Ok(current.state == ChatRunState::Cancelled);
+                }
+            }
+        }
+        Err(ServiceError::Conflict("chat cancellation checkpoint failed".into()))
+    }
 }
 
 /// Text-only direct chat cannot produce an executable request from empty input.

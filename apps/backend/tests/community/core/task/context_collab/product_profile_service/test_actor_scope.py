@@ -51,6 +51,7 @@ METHOD_PARAMETERS = {
         "interactive_uuid",
         "interactive_context",
     ),
+    "request_shutdown": ("self", "collet_id", "shutdown_uuid"),
     "query_stage_rollout_details": ("self", "stage_rollout_id", "limit"),
 }
 
@@ -112,6 +113,7 @@ async def test_all_product_operations_require_a_trusted_actor_scope(created, met
             (saved.current_rollout_id, "blocked-intervention", "blocked"),
             {},
         ),
+        "request_shutdown": ((h.collet.id, "blocked-shutdown"), {}),
         "query_stage_rollout_details": (
             (saved.current().stages[0].stage_rollout_id,),
             {},

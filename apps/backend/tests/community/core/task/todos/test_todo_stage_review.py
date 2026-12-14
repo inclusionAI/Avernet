@@ -4,7 +4,10 @@ import asyncio
 from datetime import datetime, timezone
 from typing import Any
 
+import pytest
+
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    AdjustTypeEnum,
     StatusEnum,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
@@ -13,10 +16,14 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.progress
 from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
     ColletRollout,
 )
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.views import (
+    CollaborationRollout,
+)
 from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
     StageRollout,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
+    InteractiveResult,
     RolloutList,
 )
 from agentclaw.community.core.task.todos.errors import TodoStateConflictError
@@ -27,6 +34,12 @@ from agentclaw.community.core.task.todos.services.todo_stage_service import (
 from agentclaw.community.core.task.todos.stage_models import (
     TodoStageRecord,
     TodoStageStatus,
+)
+from agentclaw.community.core.task.todos.product_interaction_models import (
+    TodoProductInteraction,
+    TodoProductInteractionDeliveryState,
+    TodoProductInteractionKind,
+    build_todo_stop_request_id,
 )
 
 NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
@@ -91,6 +104,7 @@ class _Todos:
         self.todo = todo
         self.stage = _stage()
         self.outcome_calls: list[dict[str, Any]] = []
+        self.cancel_calls: list[dict[str, Any]] = []
 
     def get_todo(self, **_: Any) -> TodoRecord:
         return self.todo
@@ -100,6 +114,10 @@ class _Todos:
 
     def apply_stage_outcome(self, **outcome: Any) -> TodoRecord:
         self.outcome_calls.append(outcome)
+        return self.todo
+
+    def cancel_todo(self, **kwargs: Any) -> TodoRecord:
+        self.cancel_calls.append(kwargs)
         return self.todo
 
 
@@ -127,9 +145,37 @@ class _Progress:
 
 
 class _Products:
-    def __init__(self, status: StatusEnum = StatusEnum.RUN_FINISHED) -> None:
+    def __init__(
+        self,
+        status: StatusEnum = StatusEnum.RUN_FINISHED,
+        *,
+        stopped: bool = False,
+        interaction_type: AdjustTypeEnum = AdjustTypeEnum.SHUTDOWN,
+        dsl: bool = False,
+        missing_rollout: bool = False,
+    ) -> None:
         self.status = status
+        self.stopped = stopped
+        self.dsl = dsl
+        self.missing_rollout = missing_rollout
+        self.interaction_type = interaction_type
         self.calls: list[dict[str, Any]] = []
+
+    async def interactive(
+        self,
+        collet_rollout_id: int,
+        interactive_uuid: str,
+        interactive_context: str,
+    ) -> InteractiveResult:
+        self.calls.append(
+            {
+                "op": "interactive",
+                "collet_rollout_id": collet_rollout_id,
+                "interactive_uuid": interactive_uuid,
+                "interactive_context": interactive_context,
+            }
+        )
+        return InteractiveResult(self.interaction_type, "已停止")
 
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
@@ -141,6 +187,16 @@ class _Products:
                 "all_rollout": all_rollout,
             }
         )
+        if self.missing_rollout:
+            return RolloutList([], 4, None, self.stopped)
+        if self.dsl:
+            return RolloutList(
+                [CollaborationRollout('{"id": 601, "status": "RUNNING"}')],
+                4,
+                None,
+                self.stopped,
+            )
+
         return RolloutList(
             [
                 ColletRollout(
@@ -166,7 +222,45 @@ class _Products:
             ],
             4,
             501,
-            False,
+            self.stopped,
+        )
+
+
+class _Cancellations:
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+        self.requests: list[dict[str, object]] = []
+
+    async def submit_stop_request(
+        self,
+        *,
+        todo_id: str,
+        actor_id: str,
+        actor_name: str,
+        product_collet_id: int,
+    ) -> TodoProductInteraction:
+        self.requests.append(
+            {
+                "todo_id": todo_id,
+                "actor_id": actor_id,
+                "actor_name": actor_name,
+                "product_collet_id": product_collet_id,
+            }
+        )
+        if self.fail:
+            raise TodoStateConflictError("stop queue unavailable")
+        return TodoProductInteraction(
+            interaction_id=build_todo_stop_request_id(todo_id),
+            client_request_id=build_todo_stop_request_id(todo_id),
+            todo_id=todo_id,
+            kind=TodoProductInteractionKind.STOP_REQUEST,
+            actor_id=actor_id,
+            actor_name=actor_name,
+            request_message="请停止当前待办执行。",
+            delivery_state=TodoProductInteractionDeliveryState.SENDING,
+            product_collet_id=product_collet_id,
+            created_at=NOW.isoformat(),
+            updated_at=NOW.isoformat(),
         )
 
 
@@ -175,6 +269,7 @@ def _service(
     products: _Products,
     *,
     progress: _Progress | None = None,
+    cancellations: _Cancellations | None = None,
 ) -> tuple[TodoStageService, _Todos, _Products, _Progress]:
     todos = _Todos(todo)
     progress = progress or _Progress()
@@ -184,6 +279,7 @@ def _service(
             space_access=_Spaces(),
             product_profiles=products,
             rollout_progress=progress,
+            cancellations=cancellations or _Cancellations(),
         ),
         todos,
         products,
@@ -194,7 +290,7 @@ def _service(
 def test_hidden_manual_review_reports_acceptance_to_protocol_event() -> None:
     products = _Products()
     service, todos, _products, progress = _service(
-        _todo(product_collet_id=22), products
+        _todo(product_collet_id=22, owner_id="owner_1"), products
     )
 
     result = asyncio.run(
@@ -243,7 +339,7 @@ def test_hidden_manual_review_reports_acceptance_to_protocol_event() -> None:
 def test_hidden_manual_review_requires_run_finished_runtime_stage() -> None:
     products = _Products(StatusEnum.RUNNING)
     service, _todos, _products, progress = _service(
-        _todo(product_collet_id=22), products
+        _todo(product_collet_id=22, owner_id="owner_1"), products
     )
 
     try:
@@ -259,7 +355,9 @@ def test_hidden_manual_review_requires_run_finished_runtime_stage() -> None:
     except TodoStateConflictError as exc:
         assert str(exc) == "Product stage is not waiting for review"
     else:
-        raise AssertionError("a stage that has not finished running must not be approved")
+        raise AssertionError(
+            "a stage that has not finished running must not be approved"
+        )
     assert len(products.calls) == 1
     assert progress.calls == []
 
@@ -268,7 +366,7 @@ def test_manual_review_rejection_reports_failure_event() -> None:
     products = _Products(StatusEnum.RUN_FINISHED)
     progress = _Progress()
     service, _todos, _products, progress = _service(
-        _todo(product_collet_id=22), products, progress=progress
+        _todo(product_collet_id=22, owner_id="owner_1"), products, progress=progress
     )
 
     result = asyncio.run(
@@ -302,3 +400,75 @@ def test_manual_review_rejection_reports_failure_event() -> None:
             },
         }
     ]
+
+
+def test_product_cancel_persists_cancel_and_queues_async_shutdown() -> None:
+    products = _Products(StatusEnum.RUNNING)
+    cancellations = _Cancellations()
+    service, todos, _products, _progress = _service(
+        _todo(product_collet_id=22, owner_id="owner_1"), products,
+        cancellations=cancellations,
+    )
+
+    result = asyncio.run(
+        service.cancel_runtime(
+            todo_id="todo_1",
+            actor_id="owner_1",
+            actor_name="郭科",
+            reason="No longer needed",
+        )
+    )
+
+    assert result.todo_id == "todo_1"
+    assert cancellations.requests == [
+        {
+            "todo_id": "todo_1",
+            "actor_id": "owner_1",
+            "actor_name": "郭科",
+            "product_collet_id": 22,
+        }
+    ]
+    assert todos.cancel_calls == [
+        {"todo_id": "todo_1", "reason": "No longer needed"}
+    ]
+    assert products.calls == []
+
+
+def test_product_cancel_does_not_queue_shutdown_without_a_collet() -> None:
+    products = _Products(StatusEnum.RUNNING)
+    cancellations = _Cancellations()
+    service, todos, _products, _progress = _service(
+        _todo(product_collet_id=None, owner_id="owner_1"), products,
+        cancellations=cancellations,
+    )
+
+    asyncio.run(
+        service.cancel_runtime(
+            todo_id="todo_1",
+            actor_id="owner_1",
+            actor_name="郭科",
+        )
+    )
+
+    assert cancellations.requests == []
+    assert len(todos.cancel_calls) == 1
+
+
+def test_product_cancel_stays_active_when_stop_queue_persist_fails() -> None:
+    products = _Products(StatusEnum.RUNNING)
+    cancellations = _Cancellations(fail=True)
+    service, todos, _products, _progress = _service(
+        _todo(product_collet_id=22, owner_id="owner_1"), products,
+        cancellations=cancellations,
+    )
+
+    with pytest.raises(TodoStateConflictError):
+        asyncio.run(
+            service.cancel_runtime(
+                todo_id="todo_1",
+                actor_id="owner_1",
+                actor_name="郭科",
+            )
+        )
+
+    assert todos.cancel_calls == []

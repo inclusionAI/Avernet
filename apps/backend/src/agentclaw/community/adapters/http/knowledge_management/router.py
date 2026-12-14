@@ -34,6 +34,14 @@ from agentclaw.community.kernel.knowledge_management import KnowledgeManagementE
 from agentclaw.community.utils.env_utils import get_current_env
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 
+from agentclaw.community.api.knowledge_automation_service import (
+    KnowledgeAutoAuthorizationServiceProtocol,
+)
+from agentclaw.community.adapters.http.knowledge_management.schemas import (
+    AutoAuthorizationRequest,
+)
+
+
 router = APIRouter(
     prefix="/api/knowledge", tags=["knowledge-management"], route_class=KnowledgeRoute
 )
@@ -321,3 +329,44 @@ def conversation_knowledge(
         )
 
     return execute(config, operation)
+
+
+# Policy is platform-owned; these routes never bypass provider native admission.
+@router.get("/spaces/{space_id}/knowledge-bases/{kb_id}/auto-authorization")
+def get_auto_authorization(
+    space_id: int,
+    kb_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    service: KnowledgeAutoAuthorizationServiceProtocol = Injected(
+        KnowledgeAutoAuthorizationServiceProtocol
+    ),
+    config: KnowledgeManagementConfig = Injected(KnowledgeManagementConfig),
+):
+    return execute(
+        config,
+        lambda: service.get_policy(
+            space_id=space_id, kb_id=kb_id, actor_id=user.staffId
+        ),
+    )
+
+
+@router.put("/spaces/{space_id}/knowledge-bases/{kb_id}/auto-authorization")
+def set_auto_authorization(
+    space_id: int,
+    kb_id: str,
+    body: AutoAuthorizationRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+    service: KnowledgeAutoAuthorizationServiceProtocol = Injected(
+        KnowledgeAutoAuthorizationServiceProtocol
+    ),
+    config: KnowledgeManagementConfig = Injected(KnowledgeManagementConfig),
+):
+    return execute(
+        config,
+        lambda: service.set_policy(
+            space_id=space_id,
+            kb_id=kb_id,
+            actor_id=user.staffId,
+            **body.model_dump(),
+        ),
+    )

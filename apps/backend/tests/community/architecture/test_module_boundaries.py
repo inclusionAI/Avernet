@@ -118,7 +118,7 @@ BOUNDARY_SIGNIFICANT_MODULES: frozenset[str] = frozenset({
     "agentclaw.community.core.task.context_collab.l6_products.product_profile_service",
     "agentclaw.community.core.task.context_collab.l6_products.collaboration_dsl",
     "agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime",
-    "agentclaw.community.core.task.context_collab.l5_methods.collaboration_runtime",
+    "agentclaw.community.core.task.context_collab.l6_products.collaboration_host",
     "agentclaw.community.core.tc_file_upload_integrations",
     "agentclaw.community.core.workspace",
 })

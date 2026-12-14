@@ -88,3 +88,6 @@ async fn mixed_transports_survive_a_fatal_provider_and_persist_independent_rotat
         if cfg.provider_id=="a" { assert!(identity.is_none()); } else { assert_eq!(identity.unwrap().token,"rotated-b"); }
     }
 }
+
+#[path = "multi_provider/companion.rs"]
+mod companion;

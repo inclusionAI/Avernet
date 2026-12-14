@@ -134,6 +134,59 @@ TenantQuery = Annotated[
 ]
 
 
+def _bot_name_resolver(request: Request, owner_id: str):
+    """A callable returning a source Bot's display name, or ``None``.
+
+    Read off the injector rather than declared as a handler parameter, for the
+    reason ``bot_refs._service`` records: the read is needed by one route, and
+    declaring it would make every harness bind a repository it never uses. A
+    deployment without the binding simply reports ids — the detail still
+    renders.
+    """
+    from agentclaw.community.core.repository.protocols.bot import BotRepository
+
+    injector = getattr(request.app.state, "injector", None)
+    if injector is None:
+        return lambda bot_id, bot_owner: None
+    try:
+        repo = injector.get(BotRepository)
+    except Exception:  # noqa: BLE001 — any resolution failure is "not wired"
+        return lambda bot_id, bot_owner: None
+
+    def resolve(bot_id: str, bot_owner: str | None) -> str | None:
+        # The provenance row pairs the id with its owner because a bot_id is not
+        # globally unique; reading by id alone could return another account's
+        # Bot and put the wrong name on this run.
+        try:
+            row = repo.get_by_id_and_owner(bot_id, bot_owner or owner_id)
+        except Exception:  # noqa: BLE001 — a name is best-effort, never fatal
+            return None
+        name = str((row or {}).get("bot_name") or "").strip()
+        return name or None
+
+    return resolve
+
+
+def _definition_name_resolver(svc, tenant: str, owner_id: str):
+    """A callable returning a stored definition's name, or ``None``.
+
+    Scoped to the caller exactly as roster resolution is, so a foreign id cannot
+    leak a name. A definition that was deleted after the run resolves to
+    ``None`` and the entry keeps reporting its id.
+    """
+
+    def resolve(definition_id) -> str | None:
+        try:
+            definition = svc.get_definition(definition_id, tenant, owner_id)
+        except Exception:  # noqa: BLE001 — a name is best-effort, never fatal
+            return None
+        if definition is None:
+            return None
+        return definition.name or None
+
+    return resolve
+
+
 def _owned_or_404(run, owner_id: str) -> None:
     """Refuse a run the caller does not own, exactly as if it did not exist.
 
@@ -337,6 +390,15 @@ async def submit_run(
             status_code=422,
             detail=str(exc),
         ) from exc
+    except ValueError as exc:
+        # Roster refusals raised by resolution — a duplicate catalog name, or a
+        # name too long to spawn. These are caller errors about the request, not
+        # server faults, so they answer 422 with their own explanation instead of
+        # surfacing as a 500. Before this, both fell through unhandled.
+        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+               action=AuditAction.SUBMIT_REJECTED,
+               reason="roster_rejected")
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     _audit(audit_writer, tenant=tenant, actor=user.staffId,
            action=AuditAction.SUBMIT_ACCEPTED, run_id=run_id)
     return summary
@@ -422,12 +484,19 @@ async def run_detail(
     svc: AgentSwarmServiceDep,
     tenant: TenantQuery,
     user: CurrentUserDep,
+    request: Request,
 ) -> RunDetailDTO:
     from agentclaw.community.core.agentswarm.service.protocols import RunDetail
 
     detail: RunDetail | None = svc.get_run_detail(run_id, tenant)
     _owned_or_404(detail, user.staffId)
-    return _to_detail_dto(detail)
+    return _to_detail_dto(
+        detail,
+        resolve_bot_name=_bot_name_resolver(request, user.staffId),
+        resolve_definition_name=_definition_name_resolver(
+            svc, tenant, user.staffId,
+        ),
+    )
 
 
 @router.get("/runs/{run_id}/events")

@@ -29,6 +29,10 @@ impl A2aCardPort for Fetcher {
 }
 
 async fn fixture() -> (RegistrationChain, RegisterServiceImpl, Arc<Fetcher>) {
+    fixture_with(Default::default()).await
+}
+
+async fn fixture_with(policy:Arc<a2a_card_bcs_interfaces::BcsInterfacePolicy>) -> (RegistrationChain, RegisterServiceImpl, Arc<Fetcher>) {
     let chain=registration_chain().await;
 
     chain.db.execute(DbStatement::with_params("UPDATE bcs_providers SET config=? WHERE provider_id='provider-a'",
@@ -39,7 +43,7 @@ async fn fixture() -> (RegistrationChain, RegisterServiceImpl, Arc<Fetcher>) {
     let core=Arc::new(ProviderRegistrationCore::new(chain.provider_repo.clone(),credentials,
         chain.provider_repo.clone(),chain.provider_repo.clone(),chain.registry_core.clone(),
         Arc::new(bcs_relation::RelationCore::memory()),bcs_config::resolve_env_str(),vec!["provider-a".into()],
-        OutboundUrlGuard::allowing_private_networks_for_tests()).with_a2a_anonymous(true));
+        OutboundUrlGuard::allowing_private_networks_for_tests()).with_a2a_anonymous(true).with_bcs_interfaces(policy));
     let fetcher=Arc::new(Fetcher {calls:AtomicUsize::new(0),fail:AtomicBool::new(false)});
     let service=RegisterServiceImpl::new(REGISTER_SECRET.to_vec()).with_registry(chain.registry_core.clone())
         .with_provider_registration(core).with_a2a_cards(fetcher.clone());
@@ -125,4 +129,17 @@ async fn scoped_inline_card_defaults_name_without_fetching_and_keeps_trusted_own
     let saved=DbA2aBotStore::sqlite(chain.db.clone(),bcs_config::resolve_env_str()).get(&registered.bot_uuid).await.unwrap().unwrap();
     assert_eq!(saved.agent_card,raw);assert!(saved.agent_card_url.is_none());
     assert!(owner_relation(&chain,&registered.bot_uuid).await.is_some());
+}
+
+#[tokio::test]
+async fn v1_registration_stores_bcs_interfaces_first_for_the_new_bot() {
+    use bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::{BcsInterface, BcsInterfacePolicy};
+    let policy=Arc::new(BcsInterfacePolicy::new(vec![BcsInterface {url:"https://bcs.example.com/bcs/a2a/agents/{bot_id}".into(),
+        protocol_binding:"JSONRPC".into(),protocol_version:"1.0".into(),tenant:None}],vec![]).unwrap());
+    let (chain,service,_)=fixture_with(policy).await;
+    let result=service.register_a2a_bot(command(OWNER),"https://example.org/agent-card.json".into()).await.unwrap();
+    let card=DbA2aBotStore::sqlite(chain.db.clone(),bcs_config::resolve_env_str()).get(&result.bot_uuid).await.unwrap().unwrap();
+    let urls:Vec<_>=card.agent_card["supportedInterfaces"].as_array().unwrap().iter().map(|i|i["url"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(urls,vec![format!("https://bcs.example.com/bcs/a2a/agents/{}",result.bot_uuid),"https://example.org/a2a/bots/order".into()]);
+    assert_eq!(card.revision,1);
 }

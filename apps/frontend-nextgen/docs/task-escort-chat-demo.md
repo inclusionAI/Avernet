@@ -31,6 +31,30 @@ use the same identity-bound workflow reader and default entry rules:
 - A chat Bot name is contextual presentation only. It does not authorize workflow
   access or select a workflow on behalf of the current user.
 
+## Bot Workshop debug chat entry
+
+Bot management's debug-chat toolbar uses the same **任务护航** shield action and
+`TaskEscortPanel` as the conversation header. The existing historical-session
+selector remains available. The shared drawer keeps its expand/restore, close,
+Escape, focus-return and unsaved-editor leave-guard behavior; it does not replace
+the Bot editor URL or copy the standalone page.
+
+The header shield and workflow-run cards share one drawer, memory history, open
+state and editor leave guard. The shield reflects that drawer's state: it closes
+an open run drawer through the guard, and opens the default dashboard entry when
+closed. Cards navigate to their exact run through the same guard, including when
+the drawer is already open. On wide debug panes the shared drawer reserves chat
+space. Closing returns focus to the committed card entry, or to the shield after
+opening from the header.
+
+Changing the authenticated viewer, Bot, owner, runtime stage or selected debug
+session closes the drawer and resets its isolated navigation. Leaving an
+established space also resets it, even when returning to that same space; the
+first successful space resolution after an initialization failure retains an
+already requested exact-run route. The Bot name is
+presentation context only; workflow access still uses the shared authorized
+reader and is not inferred from Bot management permission.
+
 ## Open a specific run from a message
 
 A supported assistant [workflow-run reference](../src/components/Workspace/WorkflowRunCard/README.md)
@@ -116,6 +140,9 @@ npm run check:open-core
 npm run ci:guardrails
 npm test -- --runInBand \
   test/pages/Workspace/Chat/TaskEscortEntry.test.tsx \
+  test/components/BotWorkshop/DebugChatPanel.taskEscort.test.tsx \
+  test/components/BotWorkshop/DebugChatPanel.workflowRun.test.tsx \
+  test/components/BotWorkshop/DebugChatPanel.header.test.tsx \
   test/components/Workspace/TaskEscortPanel.test.tsx \
   test/taskEscortParity/workspaceContext.test.tsx \
   test/taskEscortWorkspace/page.test.tsx \

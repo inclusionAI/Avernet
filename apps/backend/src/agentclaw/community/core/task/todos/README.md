@@ -232,8 +232,16 @@ ordered stage instances are the product workflow:
   checks; supporting artifacts and the stable request ID are carried by the event
   wrapper. The route never applies a local Todo stage outcome for hidden approval
   stages.
-- Explicit cancel enters `cancelled`; completed and cancelled Todos cannot be
-  resumed.
+- Explicit cancel enters `cancelled` immediately; completed and cancelled Todos
+  cannot be resumed. The API never exposes an intermediate `cancelling` state. For
+  a Todo bound to a Product Collet, cancel first persists one durable whole-Todo
+  stop row with the stable id `todo_cancel:{todo_id}:v1`, then marks the local
+  Todo `cancelled` and returns. The dedicated
+  `TodoProductCancellationScheduler` later claims that row, asks
+  `ProductProfileService.request_shutdown` for the actual runtime, and retries
+  internally until a stopped Collet or protocol `SHUTDOWN` is confirmed. A
+  runtime failure therefore does not reopen an already-cancelled Todo and is
+  not user-visible state; retries remain private to the durable stop queue.
 
 `not_started` is only the never-dispatched initial state. Once the first stage
 has started, a Bot-to-Bot transition never regresses the Todo to `not_started`.
@@ -267,6 +275,24 @@ The Interactions endpoint is actor/content-centric and richer: it includes the H
 
 The Artifacts endpoint remains the runtime-owned inventory and content source. Legacy Context Todos read their separately persisted rows. Product Collet Todos flatten the focused latest rollout returned by `ProductProfileServiceProtocol.query_collet_rollout(collet_id, all_rollout=False)` by default; `include_history=true` flattens every rollout instead. Public rows carry `stage_code` so clients group latest artifacts by stage without inferring ownership from execution IDs. The content route dispatches to the runtime that owns the Todo: Context Todos read their persisted Todo artifact row, while Product Collet Todos validate stage membership against all historical rollouts before delegating to the stage-only Object-file Protocol. Product file rows use their uploaded `artifact_id` when the Protocol reports it; file bytes still go through the same content route rather than being flattened into list payloads.
 
+The `/api/v1/collaboration/tasks/todos/{todo_id}/artifacts` inventory read and
+its `/{artifact_id}/content` file read support the active Agent execution
+credential directly. An Agent sends `todo_execution_id` as a query parameter
+and `X-Todo-Execution-Token` as a header; no browser Cookie, Gateway principal,
+or `user_id` is required. Both values are mandatory together, and the active
+execution must belong to the Todo in the URL. The `/openapi/v1` Human reads
+retain their verified-principal and named-user checks. For browser compatibility,
+the `/api/v1` routes still accept the existing logged-in `user_id` path when no
+execution credential is supplied.
+
+The `/api/v1/collaboration/tasks/todos/{todo_id}/source` read uses the same
+active execution credential and returns only the Todo's normalized source type,
+import mode, bounded source metadata, and source URL. It requires no browser
+Cookie, Gateway principal, or `user_id`, but it is not anonymous: both
+`todo_execution_id` and `X-Todo-Execution-Token` are mandatory, and the
+execution must belong to the Todo in the URL. A manually created Todo returns
+`source_type="manual"` with no import mode or source URL.
+
 An interaction may persist `reply_to_event_id` and structured `mentions` in the
 same `user_interaction.posted` event payload. The reply ID must identify a
 replyable event already visible in the same Context; the UI floor is derived
@@ -291,6 +317,17 @@ Context for a new Todo.
 While a Todo is `pending_acceptance`, posting a normal Human interaction atomically claims A as `pending_acceptance -> in_progress`, then append-only records `user_interaction.posted` in B. Rejection uses the same resume mechanism after its B-first acceptance event and A-side state projection. Status refresh keeps A `in_progress` while B is still `done` and the latest Human-work event has not yet been followed by `task.started`. The scheduler then resumes B from that event and reuses the previous executor session.
 
 Resume retries are idempotent. Once B is `in_progress` or a later `task.started` exists, no additional resume is dispatched; the ContextCollab executor uses the triggering event ID as the BCS session-chat idempotency key. A delivery failure leaves the claimed Todo `in_progress` and fails closed rather than reopening the interactive state during uncertain delivery.
+
+## Description text
+
+Todo creation and Dima import pass `description` through the shared
+`normalize_todo_description` guard before persistence. The guard converts a JSON
+payload, Dima/Lake HTML body, Markdown text, or fenced code block into safe,
+structured Markdown. It removes raw HTML, Lake attributes, and transport wrappers
+while preserving headings, paragraphs, emphasis, links, and lists. The frontend
+renders that Markdown with raw HTML disabled and the shared HTML sanitizer. Read
+projections apply the same guard to legacy rows; they do not rewrite persisted
+legacy content or reconstruct structure that an older import already flattened.
 
 ## Imported source identity
 
@@ -320,8 +357,11 @@ of falling back to the rule creator.
 Internal runtime compensation reads the Todo's already-pinned Bot-team revision
 directly. The Product Collet and gate-failure schedulers therefore do not call the
 Human-facing Space-member Bot-team view: a Dima owner outside the target Space can
-start and advance the runtime while remaining the Human owner. They are added to
-the target Space only when Human access is required.
+start and advance the runtime while remaining the Human owner. After an automatic
+import creates the Todo, Backend best-effort adds that owner as a plain Space
+member through the existing Space member service. An already-active member is
+left unchanged, and membership failure is logged without changing the successful
+Todo import or its checkpoint.
 
 Todo and source binding are inserted in one database transaction. A friendly
 pre-check returns the existing Todo ID for ordinary retries, while the database
@@ -622,4 +662,13 @@ moved out, deactivated or deleted after recruitment cannot receive a new task;
 new eligible Bots may be discovered on the next query. Five-minute recovery,
 retries and successor rollouts retain the same Todo reference. Assistant choice
 from `context_collab_assistants` is independent of these execution candidates.
+
+`todo.candidates.resolve`, `.space_access` and `.list` emit entry/return/failure
+spans with the same collaboration log prefixes. `.summary` records fetched,
+eligible and rejected counts; `.excluded` groups exclusions by safe reason code
+(scope/owner/ambiguous-or-unavailable/live-state). Todo IDs and inherited
+Collet/operation IDs correlate these with the
+[Host's candidate diagnostics](../context_collab/l6_products/collaboration_host/README.md#execution-chain-logs).
+Empty allowlists are logged as a summary here and rejected explicitly at G1
+preflight; no logs include task content, membership details or credentials.
 See the [generic hook contract](../context_collab/l6_products/collaboration_runtime/README.md#candidate-scope-hooks).

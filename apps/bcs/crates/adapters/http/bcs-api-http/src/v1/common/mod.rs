@@ -1,4 +1,5 @@
 mod authentication;
+mod bearer;
 mod auth_cookies;
 mod composite_principal;
 mod csrf;
@@ -10,6 +11,7 @@ mod invite_code_gate;
 mod request_id;
 mod state;
 
+pub(crate) use bearer::bearer_token;
 pub use authentication::{
     AuthenticationContext, CredentialKind, VerificationAttempt, VerifiedRequestIdentity,
 };

@@ -263,7 +263,7 @@ def test_sql_errors_map_to_read_error_and_restore_tenant(
     assert excinfo.value.__cause__ is failure
 
 
-@pytest.mark.parametrize("bot_type,expected", [("personal", "bot-stable:B"), ("service", "bot-stable:original")])
+@pytest.mark.parametrize("bot_type,expected", [("personal", "bot-stable:stable"), ("service", "bot-stable:original")])
 def test_readers_preserve_type_and_retained_registration_reference(db, bot_type, expected):
     import json
 

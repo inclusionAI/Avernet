@@ -44,6 +44,9 @@ DEFAULT_MAX_CONNECTIONS = 0
 #: Engine-owned market CLI runtime. The bootloader adds this bin to PATH.
 ACLI_INSTALL_DIR = "/opt/agentclaw/bin"
 ACLI_LEGACY_INSTALL_DIR = "/home/admin/.agentclaw/bin"
+ACLI_DEFAULT_BIN_DIR = os.getenv("ACLI_DEFAULT_BIN_DIR") or "/opt/agentclaw-default/bin"
+# Executable aliases from the public CLI capabilities catalog.
+ACLI_DEFAULT_CLI_ALIASES = {"di": "deepinsight-cli"}
 ACLI_BOT_DATA_ROOTS = (Path("/opt/nfs/bot-data"), Path("/home/admin/nfs/bot-data"))
 
 

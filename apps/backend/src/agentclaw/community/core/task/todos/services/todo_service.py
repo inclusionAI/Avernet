@@ -68,6 +68,7 @@ from agentclaw.community.core.task.todos.source_models import (
     TodoSourceInput,
     normalize_todo_source_metadata,
 )
+from agentclaw.community.core.task.todos.todo_content import normalize_todo_description
 from agentclaw.community.core.task.todos.collaboration.protocol import (
     TodoCollaborationEvent,
     TodoCollaborationEventRequest,
@@ -160,6 +161,7 @@ class TodoService(TodoServiceProtocol):
             items=tuple(
                 replace(
                     item,
+                    description=normalize_todo_description(item.description),
                     source_type=("dima" if item.todo_id in sources else "manual"),
                     source_import_mode=(
                         sources[item.todo_id].import_mode
@@ -170,6 +172,11 @@ class TodoService(TodoServiceProtocol):
                         sources[item.todo_id].metadata
                         if item.todo_id in sources
                         else {}
+                    ),
+                    source_url=(
+                        sources[item.todo_id].url
+                        if item.todo_id in sources
+                        else None
                     ),
                     completed_at=completed_at.get(item.todo_id),
                 )
@@ -203,8 +210,12 @@ class TodoService(TodoServiceProtocol):
             actor_id, "actor_id", MAX_ACTOR_ID_LENGTH
         )
         normalized_title = self._required_text(title, "title", MAX_TITLE_LENGTH)
+        if not isinstance(description, str):
+            raise ValidationError("description must be a string")
         normalized_description = self._text_allow_empty(
-            description, "description", MAX_DESCRIPTION_LENGTH
+            normalize_todo_description(description),
+            "description",
+            MAX_DESCRIPTION_LENGTH,
         )
         try:
             mode = TodoMode(mode)
@@ -219,7 +230,7 @@ class TodoService(TodoServiceProtocol):
         )
         normalized_owner = self._owner(owner)
         normalized_source = self._source(source)
-        space, _member = self._space_access.require_space_member(
+        space, member = self._space_access.require_space_member(
             space_id=normalized_space_id,
             user_id=normalized_actor_id,
             env=env,
@@ -246,15 +257,30 @@ class TodoService(TodoServiceProtocol):
         if mode is TodoMode.PLATFORM_AUTO:
             create_args["mode"] = mode
         if normalized_owner is not None:
-            create_args["participant_bindings"] = (
-                TodoParticipantBinding(
-                    key="todo_owner",
-                    label="待办负责人",
-                    subject_type="human",
-                    subject_id=normalized_owner.user_id,
-                    subject_name=normalized_owner.user_name,
+            owner_binding = TodoParticipantBinding(
+                key="todo_owner",
+                label="待办负责人",
+                subject_type="human",
+                subject_id=normalized_owner.user_id,
+                subject_name=normalized_owner.user_name,
+            )
+        else:
+            # Every newly created Todo persists its responsible Human explicitly.
+            # Legacy bot-only callers have no owner input, so the acting Space
+            # member becomes the owner binding instead of relying on created_by.
+            member_name = getattr(member, "user_name", None)
+            owner_binding = TodoParticipantBinding(
+                key="todo_owner",
+                label="待办负责人",
+                subject_type="human",
+                subject_id=normalized_actor_id,
+                subject_name=(
+                    member_name.strip()
+                    if isinstance(member_name, str) and member_name.strip()
+                    else normalized_actor_id
                 ),
             )
+        create_args["participant_bindings"] = (owner_binding,)
         if normalized_source is not None:
             create_args["source"] = normalized_source
         return self._project_todo(self._repository.create_todo(**create_args))
@@ -275,9 +301,11 @@ class TodoService(TodoServiceProtocol):
                 completed_at = max(stage_times)
         return replace(
             todo,
+            description=normalize_todo_description(todo.description),
             source_type=source_type,
             source_import_mode=source.import_mode if source is not None else None,
             source_metadata=source.metadata if source is not None else {},
+            source_url=(source.url or None) if source is not None else None,
             completed_at=completed_at,
         )
 

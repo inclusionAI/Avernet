@@ -18,6 +18,7 @@ from agentclaw.community.core.task.todos.errors import (
     TodoBotTeamAutoImportUseError,
     TodoBotTeamEditForbiddenError,
     TodoBotScopeError,
+    TodoCancelForbiddenError,
     TodoExecutionAuthError,
     TodoNotFoundError,
     TodoProductInteractionInFlightError,
@@ -44,6 +45,7 @@ TODO_HTTP_ERRORS: dict[type[Exception], tuple[int, str]] = {
     TodoProductInvalidRuntimeBindingError: (409, "Todo runtime binding is invalid"),
     TodoProductRuntimeNotReadyError: (409, "Todo product runtime is not ready"),
     TodoBotScopeError: (403, "Forbidden"),
+    TodoCancelForbiddenError: (403, "Forbidden"),
     TodoBotTeamArchiveForbiddenError: (
         403, "Only the Bot team creator may archive it"
     ),

@@ -175,11 +175,23 @@ function compareArguments(evidence: ObjectValue): Comparison[] {
   return results;
 }
 
+/** Keep original block positions for tool-call comparisons; never recurse into business payloads. */
+export function visibleSessionEvidence(evidence: ObjectValue): ObjectValue {
+  const project = (items: unknown) => !Array.isArray(items) ? items : items.map(item => {
+    const record = object(item?.record), message = object(record?.message);
+    if (message?.role !== "assistant" || !Array.isArray(message.content)) return item;
+    return { ...item, record: { ...record, message: { ...message, content: message.content.map(part =>
+      ["thinking", "reasoning", "redacted_thinking"].includes(part?.type) ? { type: part.type } : part) } } };
+  });
+  return { ...evidence, ...(evidence.messages === undefined ? {} : { messages: project(evidence.messages) }),
+    ...(evidence.failure_context === undefined ? {} : { failure_context: project(evidence.failure_context) }) };
+}
+
 /** Derive only positions and equality before credentials are removed from the receipt. */
 export function redactSessionReadEvidence(value: ObjectValue, compareFileArguments: boolean): ObjectValue {
   const { url_argument_comparisons: _untrusted, ...evidence } = value;
   const comparisons = compareFileArguments ? compareArguments(evidence) : [];
   return redactEvidenceValue({
-    ...evidence, ...(comparisons.length ? { url_argument_comparisons: comparisons } : {}),
+    ...visibleSessionEvidence(evidence), ...(comparisons.length ? { url_argument_comparisons: comparisons } : {}),
   }) as ObjectValue;
 }

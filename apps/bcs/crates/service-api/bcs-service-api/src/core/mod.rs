@@ -1,5 +1,6 @@
 pub mod actor;
 pub mod a2a_bot;
+pub mod a2a_delivery;
 pub mod collaboration_draft;
 pub mod bot_authority;
 pub mod bot_control_plane;
@@ -43,3 +44,5 @@ pub mod dist_runner;
 pub mod dist_projection;
 
 pub mod dist_admission;
+
+pub mod directed_edge;

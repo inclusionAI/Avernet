@@ -11,6 +11,7 @@ from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabVersionConflict,
 )
 from agentclaw.community.core.task.todos.errors import (
+    TodoCancelForbiddenError,
     TodoProductInvalidRuntimeBindingError,
     TodoProductRuntimeNotReadyError,
 )
@@ -577,8 +578,16 @@ class _Projection:
 
 
 class _Stages:
-    def __init__(self) -> None:
+    def __init__(self, permission_error: Exception | None = None) -> None:
         self.calls: list[dict[str, Any]] = []
+        self.permission_calls: list[dict[str, Any]] = []
+        self.permission_error = permission_error
+
+    def require_cancel_permission(self, **kwargs: Any) -> TodoRecord:
+        self.permission_calls.append(kwargs)
+        if self.permission_error is not None:
+            raise self.permission_error
+        return _todo()
 
     def cancel(self, **kwargs: Any) -> TodoRecord:
         self.calls.append(kwargs)
@@ -787,6 +796,8 @@ def test_timeline_keeps_completed_stage_artifact_before_the_next_stage() -> None
         ],
         acceptances=[],
         error_msg="",
+        created_at="2026-11-28T09:00:00+00:00",
+        updated_at="2026-11-28T11:00:00+00:00",
     )
     second_runtime_stage = StageRollout(
         name="stage_2",
@@ -799,6 +810,8 @@ def test_timeline_keeps_completed_stage_artifact_before_the_next_stage() -> None
         artifacts=[],
         acceptances=[],
         error_msg="",
+        created_at="2026-11-28T09:00:00+00:00",
+        updated_at="2026-11-28T11:00:00+00:00",
     )
     rollout = ColletRollout(
         collet_id=22,
@@ -1432,8 +1445,8 @@ def test_cancel_only_projects_cancelled_after_protocol_shutdown() -> None:
 
         stop = await service.cancel_interaction(
             todo_id="todo_1",
-            actor_id="human_1",
-            actor_name="Human One",
+            actor_id="owner_1",
+            actor_name="Owner One",
             interaction_id="int_1",
         )
         assert stop.delivery_state is TodoProductInteractionDeliveryState.SENDING
@@ -1445,7 +1458,51 @@ def test_cancel_only_projects_cancelled_after_protocol_shutdown() -> None:
         assert repository.rows["int_1"].delivery_state is (
             TodoProductInteractionDeliveryState.CANCELLED
         )
+        assert stages.permission_calls == [{"todo_id": "todo_1", "actor_id": "owner_1"}]
         assert stages.calls[0]["todo_id"] == "todo_1"
+
+    asyncio.run(scenario())
+
+
+def test_cancel_rejects_unauthorized_actor_before_creating_or_delivering_stop() -> None:
+    async def scenario() -> None:
+        products = _ProductProfiles(
+            result=InteractiveResult(type="SHUTDOWN", message="已停止")
+        )
+        stages = _Stages(
+            permission_error=TodoCancelForbiddenError(
+                "Todo cancellation requires its owner or a Space admin"
+            )
+        )
+        service, repository, _products, _stages, _projection = _service(
+            product=products, stages=stages
+        )
+        repository.create_interaction_single_flight(
+            todo_id="todo_1",
+            interaction_id="int_1",
+            client_request_id="int_1",
+            kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+            actor_id="human_1",
+            actor_name=None,
+            message="请继续",
+            product_collet_id=22,
+        )
+
+        with pytest.raises(TodoCancelForbiddenError):
+            await service.cancel_interaction(
+                todo_id="todo_1",
+                actor_id="human_1",
+                actor_name="Human One",
+                interaction_id="int_1",
+            )
+
+        assert stages.permission_calls == [{"todo_id": "todo_1", "actor_id": "human_1"}]
+        assert set(repository.rows) == {"int_1"}
+        assert repository.rows["int_1"].delivery_state is (
+            TodoProductInteractionDeliveryState.SENDING
+        )
+        assert products.calls == []
+        assert service._delivery_tasks == set()
 
     asyncio.run(scenario())
 
@@ -1609,3 +1666,44 @@ def test_gate_failure_requires_replan_and_new_rollout() -> None:
     assert repository.rows["gate_failure:todo_1:1001"].response == (
         TodoProductInteractionResponse(type="DO_NOTHING", message="保持原方案")
     )
+
+
+def test_clarification_facts_project_to_paired_timeline_events():
+    from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+        ClarificationRecord,
+        SessionRoute,
+    )
+    from agentclaw.community.core.task.todos.services.todo_product_interaction_timeline import (
+        _clarification_events,
+    )
+
+    events = _clarification_events(
+        "todo-1",
+        (
+            ClarificationRecord(
+                event_ref="evt_0123456789abcdef0123456789abcdef",
+                stage_rollout_id=101,
+                todo_id="todo-1",
+                question="是否包含历史数据？",
+                context="需求澄清阶段",
+                route=SessionRoute("l1", "session-1", "bot-1", "owner-1", "", "run-1"),
+                result="confirmed",
+                conclusion="包含最近三个月数据",
+                participants=("149844",),
+                confirmed_at="2026-12-09T10:00:00+08:00",
+                closed=True,
+                required_at="2026-12-09T01:00:00+00:00",
+                result_at="2026-12-09T02:00:00+00:00",
+            ),
+        ),
+        {101: ("clarification", "需求澄清", 7)},
+    )
+
+    assert [event.event_type.value for event in events] == [
+        "clarification_required",
+        "clarification_result",
+    ]
+    assert events[0].clarification_question == "是否包含历史数据？"
+    assert events[0].clarification_ref == events[1].clarification_ref
+    assert events[1].clarification_conclusion == "包含最近三个月数据"
+    assert events[1].clarification_participants == ("149844",)

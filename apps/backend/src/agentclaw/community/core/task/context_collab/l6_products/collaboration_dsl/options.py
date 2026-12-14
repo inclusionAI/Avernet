@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from copy import deepcopy
 
 from ...errors import ContextCollabValidationError as Invalid
-from ...l5_methods.collaboration_runtime.program import canonical
+from ...l6_products.collaboration_runtime.program import canonical
 
 
 def selection(value):

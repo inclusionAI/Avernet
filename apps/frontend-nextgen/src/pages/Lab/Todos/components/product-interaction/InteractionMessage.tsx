@@ -13,12 +13,14 @@ import {
 interface InteractionMessageProps {
   interaction: TodoProductInteraction;
   blocking: boolean;
+  canStop: boolean;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
 }
 
 export function InteractionMessage({
   interaction,
   blocking,
+  canStop,
   onCancel,
 }: InteractionMessageProps) {
   const isStopRequest = interaction.kind === 'stop_request';
@@ -117,16 +119,18 @@ export function InteractionMessage({
                 <LoaderCircle className="size-2.5 animate-spin" aria-hidden />
                 执行中
               </Badge>
-              <Button
-                type="button"
-                variant="outline"
-                className="h-6 rounded-md border-destructive px-2 text-[11px] text-destructive hover:bg-destructive hover:text-destructive-foreground"
-                loading={canceling}
-                leftIcon={<CircleStop className="size-3" aria-hidden />}
-                onClick={() => void cancelInteraction()}
-              >
-                终止
-              </Button>
+              {canStop ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-6 rounded-md border-destructive px-2 text-[11px] text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                  loading={canceling}
+                  leftIcon={<CircleStop className="size-3" aria-hidden />}
+                  onClick={() => void cancelInteraction()}
+                >
+                  终止
+                </Button>
+              ) : null}
             </div>
             <p className="m-0 mt-1 text-sm leading-6 text-muted-foreground">
               待办助手正在处理，返回前暂不能继续发送。

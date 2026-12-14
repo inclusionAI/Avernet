@@ -2,6 +2,14 @@
 
 ## Provides
 
+- [Chat target resolution](src/core/bot_delivery.rs) checks the current Bot,
+  binding, Provider and downlink. `Legacy` skips Card reads and chooses
+  WebSocket or Provider webhook. `Gateway` searches all interfaces for the
+  exact configured JSONRPC 1.0 HTTPS destination. A missing Card or interface
+  logs `agent_card_missing` or `bcn_http_interface_missing` with the Run, Bot,
+  scene and fallback transport. Store, affiliation and security errors propagate.
+  Frozen gateway requests retain the selected interface across Card changes.
+
 - Delivery and abort do not infer WebSocket from a missing local Provider binding.
   A retained affiliation marker needs current, nondeleted Plugin metadata to select
   WebSocket. A missing Gateway route or missing metadata is an explicit error until

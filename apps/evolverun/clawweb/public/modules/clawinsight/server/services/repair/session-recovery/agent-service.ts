@@ -1,3 +1,4 @@
+import { ASSESSMENT_REVIEW_PROTOCOL, bindAssessmentReview, currentAssessmentReviews } from "./assessment-review.js";
 import { heartbeatRecoveryExecution, verifyRecoveryExecution } from "./execution-control.js";
 import { recoveryTargetFingerprint, recoveryTargetSnapshot, messageTargetChange } from "./runtime-target.js";
 export { recoveryTargetSnapshot } from "./runtime-target.js";
@@ -25,21 +26,21 @@ import type { AgentLogTool } from "../common/agent-tools/log-tool.js";
 import type { AgentToolContext, AgentRuntimeInspectInput, AgentRuntimeTargetSnapshot, AgentPlanAction } from "../common/agent-tools/contracts.js";
 import { redactEvidenceValue, redactPersistableText } from "@avernet/clawweb-shared/server/services/redaction";
 import { SessionRecoveryError } from "./errors.js";
-import { parseOwnerHandoffContent } from "./validation.js";
+import { parseOwnerHandoffContent, validateCronWaitEvidence } from "./validation.js";
 import { RecoverySessionReader } from "./session-reader.js";
-import { redactSessionReadEvidence } from "./session-argument-evidence.js";
+import { redactSessionReadEvidence, visibleSessionEvidence } from "./session-argument-evidence.js";
 import { bootstrapEvidence } from "./bootstrap-evidence.js";
+import { bootstrapRequest, bootstrapCreatedEvent } from "./bootstrap-context.js";
 import { addSessionReadCoverage, boundedSessionReadCoverage } from "./session-read-coverage.js";
-import { cronJobId, cronRunSessionId } from "./session-identity.js";
+import { cronJobId, cronRunSessionId, originalRecoverySessionId } from "./session-identity.js";
 import { savedRecoveryHandbook } from "./handbook.js";
 import { hasAssessmentDelivery, ownerContinuationState } from "./owner-cooperation.js";
 import { recoveryTaskResult, validateRecoveryEvidenceReferences } from "./task-state.js";
 import { recoveryMessagePending, recoveryResult } from "./result.js";
-import { RECOVERY_NO_RECOVERY_REASONS } from "./task-contracts.js";
+import { RECOVERY_NO_RECOVERY_REASONS, RECOVERY_SELF_RECOVERY_TIMINGS } from "./task-contracts.js";
 import type { RecoveryAgentExecutor } from "./task-service.js";
 import type { RecoveryActionNotifier, RecoveryExecutionView, RecoveryTermination, SessionRecoveryTaskApi, SessionRecoveryAgentApi } from "./contracts.js";
 import type { RecoveryAssessment, RecoveryEffectConfigCheck, RecoveryEffectRecheckAck, RecoveryStoredTask, RecoveryTaskResult, RecoveryTaskStore, RecoveryJudgment, RecoveryPlan } from "./task-contracts.js";
-
 function fail(status: number, message: string): never { throw new SessionRecoveryError(status, "recovery_execution_conflict", message); }
 function recoveryToolRequest(body: Record<string, unknown>): Record<string, unknown> {
   return { ...redactEvidenceValue(body) as Record<string, unknown>,
@@ -66,7 +67,6 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     this.reader = new RecoverySessionReader(deps.runtime); this.runtimeTool = deps.runtimeTool ?? new AgentRuntimeTool(deps.runtime);
   }
   async start(input: RecoveryStoredTask): Promise<void> { await this.launch(input); }
-
   async startEffectRecheck(input: RecoveryStoredTask, requestId: string): Promise<RecoveryEffectRecheckAck> {
     const task = await this.required(input.taskId);
     const accepted = (executionId: string): RecoveryEffectRecheckAck => ({ task_id: task.taskId, execution_id: executionId, status: "accepted" });
@@ -129,7 +129,6 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     if (!executionId) recheckError("recheck_conflict");
     return accepted(executionId);
   }
-
   private async launch(input: RecoveryStoredTask, recheck?: { requestId: string; check: RecoveryEffectConfigCheck }): Promise<string | undefined> {
     let task = await this.required(input.taskId);
     if ((recheck ? task.version !== input.version : task.status !== "running") || resolveTaskControlPlaneEnvironment(task) !== this.deps.controlPlaneEnvironment) return;
@@ -138,7 +137,6 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     if ((task.executionRetry?.retryAt ?? 0) > this.now()) return;
     if (this.deps.tasks.reconcileExecution && !await this.deps.tasks.reconcileExecution(task.taskId, job => this.effectResumeJobEnded(job))) return;
     // Exit reconciliation may refresh scheduling facts, but never replaces the current business snapshot.
-
     if (task.executionRetry?.retryAt) {
       if (task.executionRetry.executionId !== task.execution?.executionId) return;
       if (task.execution?.jobId) {
@@ -254,7 +252,6 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     if (!step || ["succeeded", "failed"].includes(step.status)) return;
     await this.stopTerminatedExecution(step.step_id, step.bot_run_id, task.request.target.entity_id, true);
   }
-
   async release(input: RecoveryStoredTask, requestedByAgent = false): Promise<void> {
     const task = await this.required(input.taskId);
     const owner = resolveTaskControlPlaneEnvironment(task);
@@ -387,16 +384,17 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     // Keep the latest send fact available even after many observation reads, within the existing bound.
     if (latestMessage && !timeline.includes(latestMessage)) timeline.splice(0, 1, latestMessage);
     const engine = task.runtimeTarget?.target.activeEngine ?? { OC: "openclaw", CC: "claude_code", TE: "teclaw" }[task.request.target.engine] as "openclaw" | "claude_code" | "teclaw";
-    return { ...(recheck ? { effectRecheck: true } : {}), taskId: task.taskId, stepId: task.current!.stepId, executionId: execution.executionId, deliveryKey: this.latestDeliveryKey(task), task: { ...business, execution,
+    return { ...(recheck ? { effectRecheck: true } : {}), taskId: task.taskId, stepId: task.current!.stepId, executionId: execution.executionId, deliveryKey: this.latestDeliveryKey(task), task: { ...business, request: bootstrapRequest(business.request), execution,
         ...(recheck ? { status: "running", phase: recheck.phase, observationDeadlineAt: null, requiresFreshObservation: false,
           ownerRequest: undefined, cronWait: undefined } : {}),
         sessionReadCoverage: boundedSessionReadCoverage(sessionReadCoverage ?? []),
-        timeline: timeline.map(event => ({ ...event, payload: event.kind === "operation" ? { tool_call_id: event.payload.tool_call_id, status: event.payload.status, evidence_id: event.payload.evidence_id,
+        timeline: timeline.map(event => bootstrapCreatedEvent(event, business.request)).map(event => ({ ...event, payload: event.kind === "operation" ? { tool_call_id: event.payload.tool_call_id, status: event.payload.status, evidence_id: event.payload.evidence_id,
           ...(event === latestMessage ? { result: Object.fromEntries(["status", "delivery_key", "initial_message", "dry_run", "dispatched"].map(key => [key, (event.payload.result as Record<string, unknown>)[key]])) } : {}) } : event.payload })),
         evidence: bootstrapEvidence(business.evidence, trajectoryIndexReads, business.timeline),
       }, handbook: savedRecoveryHandbook(task),
       ...(!recheck && !task.simulation && task.level !== "debug" && task.interventionStatus === "none" && !recoveryMessagePending(task)
-        ? { noRecoveryReasons: RECOVERY_NO_RECOVERY_REASONS } : {}),
+        ? { noRecoveryReasons: RECOVERY_NO_RECOVERY_REASONS, selfRecoveryTimings: RECOVERY_SELF_RECOVERY_TIMINGS } : {}),
+      assessmentReviewProtocol: ASSESSMENT_REVIEW_PROTOCOL, assessmentReviews: currentAssessmentReviews(task),
       timings: { heartbeatSeconds: 20, decisionPollSeconds: 20 }, blockedReasons: ["insufficient_evidence"], ownerCooperationProtocol: "session-recovery-owner/v1", ownerHandoffProtocol: "session-recovery-handoff/v1", ownerHandoffReasons: ["owner_material_needed"], planProtocol: {
         allowedOperations: recoveryActionOperations,
         operationScope: "所有 Agent 执行动作需在方案内提供参考 Engine 请求或结构化 operationScope: { operation, target? }。operation 必须取自 allowedOperations，不自行构造动作名；定时任务启用和禁用使用 cron.update，target 填定时任务ID，文件操作的 target 填绝对路径。合法动作名不代表目标支持该操作，实际接口与工具以 tools.engine 和 supportedActionTypes 为准。参数内容可调整，主要动作和对象不可更换。MCP 和用户 Skill 的全部变更交给 Owner，写入 owner_cooperation；无需 Agent 操作时 actions 用空数组。Owner 完成配合后再继续验证和重试。Cron 必须使用声明的接口工具。Shell 仅承载其余获批环境动作，不得绕过接口或变更 MCP／Skill；服务不解析完整 Shell 业务语义。",
@@ -542,7 +540,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     if (!this.deps.logs) fail(503, "日志工具未配置");
     const end = task.simulation?.cutoffAtMs ?? this.now();
     const context = { taskId: task.taskId, target: this.logicalTarget(task),
-      issue: { traceId: null, relatedTaskId: null, errorText: task.request.diagnosis,
+      issue: { traceId: null, relatedTaskId: null, errorText: null,
         timeRange: { from: Math.max(1, Math.floor(end / 1000) - 86400), to: Math.floor(end / 1000) } },
       ...(task.simulation ? { notAfterMs: task.simulation.cutoffAtMs } : {}) };
     return this.tool(task, body, "logs_search", false, () => this.deps.logs!.search(context, body));
@@ -582,7 +580,6 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     // Approval identifies the business action; actual transport details are audited, not equality-fenced.
     return this.tool(task, actualRequest, "apply_action", true, markDispatched => { markDispatched(); return this.runtimeTool.applyApprovedAction(this.context(task), actualAction); });
   }
-
   async retryMessage(task: RecoveryStoredTask, body: Record<string, unknown>) {
     this.requireLiveTask(task);
     const ownerRequest = task.ownerRequest?.status === "confirmed" && task.phase === "assess" ? task.ownerRequest : undefined;
@@ -654,6 +651,11 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
   async toolGet(task: RecoveryStoredTask, id: string) {
     const call = await this.deps.audit.findToolCall(id);
     if (!call || call.taskId !== task.taskId) fail(404, "操作记录不存在");
+    if (call.toolName === "session_read") {
+      const { nas_evidence: _nas, ...request } = call.request as Record<string, unknown>;
+      return { ...call, toolCallId: call.callId, result: call.result ? visibleSessionEvidence(call.result as Record<string, unknown>) : call.result,
+        request };
+    }
     return { ...call, toolCallId: call.callId };
   }
   async reconcileWrite(task: RecoveryStoredTask, body: Record<string, unknown>) {
@@ -679,10 +681,13 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       || !Array.isArray(body.evidenceToolCallIds) || !body.evidenceToolCallIds.includes(source.callId)) fail(422, "结论需要来源、证据与文字判断");
     for (const id of body.evidenceToolCallIds) await this.toolGet(task, String(id));
     const current = await this.required(task.taskId);
-    const existing = current.timeline.find(event => event.kind === "observation" && event.payload.sourceToolCallId === source.callId);
-    if (existing) { if (JSON.stringify(existing.payload) !== JSON.stringify(body)) fail(409, "结论不能被不同内容覆盖"); return { ok: true }; }
-    await this.save(current, value => ({ ...value, timeline: [...value.timeline, { event_id: randomUUID(), at_ms: this.now(), kind: "observation", actor: "agent", summary: body.conclusionZh as string, payload: body }] }));
-    return { ok: true };
+    if (body.assessmentReview !== undefined) body = await bindAssessmentReview(current, body, id => this.toolGet(current, id));
+    const existing = current.timeline.find(event => event.kind === "observation" && event.payload.sourceToolCallId === source.callId
+      && event.payload.reviewWatermark === body.reviewWatermark);
+    if (existing) { if (JSON.stringify(existing.payload) !== JSON.stringify(body)) fail(409, "结论不能被不同内容覆盖"); return { ok: true, reviewId: existing.event_id }; }
+    const reviewId = randomUUID();
+    await this.save(current, value => ({ ...value, timeline: [...value.timeline, { event_id: reviewId, at_ms: this.now(), kind: "observation", actor: "agent", summary: body.conclusionZh as string, payload: body }] }));
+    return { ok: true, reviewId };
   }
   async report(task: RecoveryStoredTask, body: Record<string, unknown>) {
     if (task.execution?.effectRecheck) {
@@ -707,14 +712,19 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     if (body.kind === "blocked" && body.reason === "mcp_permission_required") body = { ...body, kind: "owner_handoff", effect: "not_recovered" };
     if (body.phase !== task.phase) fail(409, "回报不对应当前阶段，请重新读取任务");
     if (body.handoff !== undefined && body.kind !== "owner_handoff") fail(422, "handoff 交接说明仅用于 Owner 转交");
+    if ((body.no_recovery_reason !== undefined || body.self_recovery_timing !== undefined) && body.kind !== "assessment") {
+      fail(422, "无需自愈分类仅在初评顶层或已恢复的 observation.judgment 中填写");
+    }
     if (task.simulation && !["assessment", "plan", "blocked", "release"].includes(String(body.kind))) fail(403, "仿真只接受拟议判断和方案，不接受执行或效果回报");
     if (body.kind === "release") {
       await this.release(task, true);
     } else if (body.kind === "assessment") {
+      if (!task.simulation && body.decision === "wait_cron") await validateCronWaitEvidence(task, id => this.deps.audit.findToolCall(id));
       if (task.simulation) await this.deps.business().assessSimulation(task.taskId, task.version,
-        { decision: body.decision, summary: body.summary, evidence_ids: body.evidence_ids, ...(body.knowledge === undefined ? {} : { knowledge: body.knowledge }), ...(body.message === undefined ? {} : { message: body.message }) } as RecoverySimulationAssessment, body.final_summary, source);
-      else await this.deps.business().assess(task.taskId, task.version, { decision: body.decision as RecoveryAssessment["decision"], summary: body.summary as string, evidence_ids: body.evidence_ids as string[],
-        ...(body.no_recovery_reason === undefined ? {} : { no_recovery_reason: body.no_recovery_reason as RecoveryAssessment["no_recovery_reason"] }) }, body.final_summary, source);
+        { decision: body.decision, summary: body.summary, evidence_ids: body.evidence_ids, assessment_review_id: body.assessment_review_id, ...(body.knowledge === undefined ? {} : { knowledge: body.knowledge }), ...(body.message === undefined ? {} : { message: body.message }) } as RecoverySimulationAssessment, body.final_summary, source);
+      else await this.deps.business().assess(task.taskId, task.version, { decision: body.decision as RecoveryAssessment["decision"], summary: body.summary as string, evidence_ids: body.evidence_ids as string[], assessment_review_id: body.assessment_review_id as string | undefined,
+        ...(body.no_recovery_reason === undefined ? {} : { no_recovery_reason: body.no_recovery_reason as RecoveryAssessment["no_recovery_reason"] }),
+        ...(body.self_recovery_timing === undefined ? {} : { self_recovery_timing: body.self_recovery_timing as RecoveryAssessment["self_recovery_timing"] }) }, body.final_summary, source);
     } else if (body.kind === "observation") {
       const judgment = body.judgment as RecoveryJudgment;
       if (!judgment || !["recovered", "not_recovered", "unknown"].includes(judgment.effect)
@@ -925,7 +935,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
   }
   private context(task: RecoveryStoredTask, target = task.runtimeTarget!.target): AgentToolContext {
     return { taskId: task.taskId,
-      issue: { traceId: null, relatedTaskId: null, errorText: task.request.diagnosis,
+      issue: { traceId: null, relatedTaskId: null, errorText: null,
         timeRange: { from: Math.floor(this.now() / 1000) - 86400, to: Math.floor(this.now() / 1000) } },
       target };
   }
@@ -960,10 +970,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     return event ? String((event.payload.result as Record<string, unknown>).delivery_key) : task.request.delivery_key;
   }
   private originalSessionId(task: RecoveryStoredTask): string | undefined {
-    const requested = task.request.session_id ?? (task.request.target.engine === "OC" ? cronRunSessionId(task.request.session_key) : undefined);
-    if (requested) return requested;
-    const source = task.timeline.find(event => event.kind === "operation" && (event.payload.result as Record<string, unknown>)?.session_id);
-    return source ? String((source.payload.result as Record<string, unknown>).session_id) : undefined;
+    return originalRecoverySessionId(task);
   }
   private async required(id: string, forBootstrap = false) {
     const task = await this.deps.tasks.find(id, { forBootstrap });

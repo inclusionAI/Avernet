@@ -1,6 +1,7 @@
 import type { ModelOption } from '@/components/BotWorkshop/CreateBotModal/agentCoding/legacy/appcoding/CodingModelConfigField';
 import { CodingModelConfigField } from '@/components/BotWorkshop/CreateBotModal/agentCoding/legacy/appcoding/CodingModelConfigField';
 import React from 'react';
+import { getTemplateProviderModels } from '../legacy/appcoding/templateProviderModels';
 
 type TemplateConfig = Record<string, any>;
 
@@ -87,6 +88,11 @@ export const ModelTemplateFieldControl: React.FC<ModelTemplateFieldControlProps>
     [emitChange],
   );
 
+  const templateModels = React.useMemo(
+    () => (botId || modelOptions !== undefined ? [] : getTemplateProviderModels(initialConfig)),
+    [botId, initialConfig, modelOptions],
+  );
+
   return (
     <CodingModelConfigField
       label={label}
@@ -94,6 +100,7 @@ export const ModelTemplateFieldControl: React.FC<ModelTemplateFieldControlProps>
       disabled={disabled}
       initialConfig={modelConfig}
       modelOptions={modelOptions}
+      templateModelOptions={templateModels}
       modelsLoading={modelsLoading}
       modelsLoadError={modelsLoadError}
       botId={botId}

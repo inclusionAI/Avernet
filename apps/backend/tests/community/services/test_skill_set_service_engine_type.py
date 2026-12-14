@@ -1,5 +1,7 @@
 """Unit tests verifying engine_type is threaded through SkillSetService to repository calls."""
 import pytest
+
+from agentclaw.community.core.skill_center.capability_state_contract import BotCapabilitySnapshot
 from unittest.mock import MagicMock
 
 
@@ -31,7 +33,9 @@ class TestSkillSetServiceEngineTypeThreading:
             bot_repo=MagicMock(),
 
             path_factory=MagicMock(),
-            reader=MagicMock(**{"active_mcp_server_codes.return_value": frozenset()}),
+            reader=MagicMock(active_capabilities=MagicMock(
+                return_value=BotCapabilitySnapshot("b1", "u1", (), frozenset()),
+            )),
         )
         return service
 

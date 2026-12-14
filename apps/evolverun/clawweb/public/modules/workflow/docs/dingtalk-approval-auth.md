@@ -19,11 +19,21 @@ authenticated session path as the run panel. See
 [approval-workbench.md](approval-workbench.md) for its query, authorization,
 and unfinished Skill delegation boundaries.
 
-The external approval page explicitly asks the host for JSON. When a DingTalk WebView
-has no valid ClawWeb session, the page recognizes the host's `USER_NOT_LOGIN`
-response (or an HTML login response), reloads the complete approval URL once,
-and lets the top-level host login flow return the user to that page. This keeps
-the approval URL intact without treating any query parameter as identity.
+Reading an external approval card does not prove that its viewer is signed in.
+The page asks for JSON when submitting a vote. In the DingTalk standalone page,
+an HTTP 401 or an explicit JSON login challenge from that submission can hand
+off to the enterprise host. The host builds its own trusted sign-in URL and
+returns to the same card, preserving its path, query, and fragment. Neither the
+API response nor a query parameter supplies a trusted navigation target.
+
+Returning to the card only reloads its current state; it never resubmits a vote.
+If the card is still pending, the reviewer must act again. If sign-in cannot
+start or the card is challenged again on return, the page directs the reviewer
+to open the original card in a browser instead of repeatedly redirecting.
+Permission errors, requests for additional verification, conflicts, and server
+failures do not start this sign-in flow.
+Other hosts and ordinary browsers need not implement the optional handoff;
+their existing login and approval paths remain unchanged.
 
 The resolve request body is:
 

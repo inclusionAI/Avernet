@@ -131,6 +131,13 @@ and [SQL/DI regression evidence](../../../../../../../../tests/community/reposit
   change owner/session/run on save. Historical audits without `route` retain
   their original same-owner interpretation; dispatches without a provider ID
   retain the original stage-derived run identity.
+  Requirement-clarification results reuse `RolloutExecutionPort` to resume the
+  frozen original Session. The returned same-Session/new-run route is committed
+  with the clarification close and Stage `REVIEWING → RUNNING` transition as a
+  `product_runtime.stage.resumed` audit. Route reads accept this explicit audit
+  only after an initial dispatch, keep provider/Bot/owner/lifecycle/session pinned,
+  and use its newest run for later observation and cancellation. Ordinary dispatch
+  attachment and OPTIMIZE continuation behavior are unchanged.
   Invalid/conflicting stored identities fail closed and reads do not rewrite audits.
   No DDL migration is needed; new writers require compatible readers, including
   during rollback. It marks itself as the synchronous-dispatch column: successful

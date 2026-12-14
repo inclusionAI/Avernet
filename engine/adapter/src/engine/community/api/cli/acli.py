@@ -28,7 +28,13 @@ from pathlib import Path
 from engine.community.api.caps import check_capability
 from engine.community.api.cli.schemas import AcliOperationRequest
 from engine.community.api.response import ApiResponse
-from engine.community.config import ACLI_INSTALL_DIR, ACLI_LEGACY_INSTALL_DIR, find_acli_draft_dir
+from engine.community.config import (
+    ACLI_DEFAULT_BIN_DIR,
+    ACLI_DEFAULT_CLI_ALIASES,
+    ACLI_INSTALL_DIR,
+    ACLI_LEGACY_INSTALL_DIR,
+    find_acli_draft_dir,
+)
 from engine.community.core.acli.operations import (
     INSTALL,
     UNINSTALL,
@@ -54,6 +60,7 @@ SYNC_WAIT_SECONDS = 30.0
 # engine's install directory, so neither is chosen by core code or by a caller.
 _ACLI_RUNNER = AcliRunner(
     environ=os.environ, install_dir=ACLI_INSTALL_DIR, legacy_install_dir=ACLI_LEGACY_INSTALL_DIR,
+    default_bin_dir=ACLI_DEFAULT_BIN_DIR, default_cli_aliases=ACLI_DEFAULT_CLI_ALIASES,
 )
 # Operation receipts are local to a single container and must not be restored
 # with a bundle onto a different container.
@@ -170,7 +177,7 @@ async def cancel_acli_uninstall(request: AcliOperationRequest) -> JSONResponse:
 
 @router.get("/tools", response_model=ApiResponse)
 async def list_acli_tools() -> ApiResponse:
-    """What acli has installed in this container. Read-only; runs beside an operation."""
+    """List effective runtime CLI entries. Read-only; runs beside an operation."""
     warning = check_capability(Capability.CLI_ACLI_LIST)
     try:
         tools = await _runner().list_tools()
@@ -181,7 +188,7 @@ async def list_acli_tools() -> ApiResponse:
         success=True,
         data={"tools": [
             {"name": t.name, "command": t.command, "description": t.description,
-             "version": t.version}
+             "version": t.version, "source": t.source}
             for t in tools
         ]},
         warning=warning,

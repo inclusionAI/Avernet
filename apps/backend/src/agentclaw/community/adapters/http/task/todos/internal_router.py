@@ -45,6 +45,12 @@ from agentclaw.community.core.gateway_principal import (
 
 _PUBLIC_PREFIX = "/openapi/v1/collaboration/tasks"
 _PUBLIC_CALLER_STATE_ATTR = "avernet_public_caller"
+_EXECUTION_CREDENTIAL_READ_PATHS = frozenset(
+    {
+        "/openapi/v1/collaboration/tasks/todos/{todo_id}/artifacts",
+        "/openapi/v1/collaboration/tasks/todos/{todo_id}/artifacts/{artifact_id}/content",
+    }
+)
 
 
 async def _bridge_internal_login_to_principal(
@@ -108,7 +114,18 @@ def _add_router(target: APIRouter, source: APIRouter) -> None:
         if not isinstance(route, APIRoute):
             raise TypeError(f"Unsupported Todo route type: {type(route).__name__}")
         if not route.path.startswith(_PUBLIC_PREFIX):
-            raise ValueError(f"Todo route is outside the public task prefix: {route.path}")
+            raise ValueError(
+                f"Todo route is outside the public task prefix: {route.path}"
+            )
+        if route.path in _EXECUTION_CREDENTIAL_READ_PATHS and "GET" in (
+            route.methods or set()
+        ):
+            # These two /api reads are owned by artifact_routes.py. Agents use
+            # the active Todo execution credential without a browser login;
+            # that adapter also preserves the logged-in browser compatibility
+            # path. Copying the OpenAPI handlers here would register a login-
+            # only route first and make the Agent route unreachable.
+            continue
         _copy_route(
             target,
             route,

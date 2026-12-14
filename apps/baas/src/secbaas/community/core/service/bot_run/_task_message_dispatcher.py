@@ -18,10 +18,13 @@ from typing import TYPE_CHECKING, Any
 
 from secbaas.community.api.bot_runtime import BotBindingInfo, BotChatContext
 from secbaas.community.api.sse import StreamChunk
-from secbaas.community.core.repository.bot_run import BotRunRepository
+from secbaas.community.core.repository.bot_run import (
+    TERMINAL_STATUSES,
+    BotRunRepository,
+)
 from secbaas.community.logger import get_logger
 
-from ._chat_errors import exception_ws_error_code
+from ._run_outcome import StreamRunOutcomeTracker, record_run_failure
 
 if TYPE_CHECKING:
     from ._task_concurrency_pool import TaskConcurrencyPool, TaskConcurrencySlot
@@ -122,7 +125,7 @@ class TaskMessageDispatcher:
 
         async def _stream_with_status() -> AsyncIterator[StreamChunk]:
             self._run_repository.update_status(run_id, "RUNNING")
-            final_content: str = ""
+            tracker = StreamRunOutcomeTracker()
             try:
                 async for chunk in bot_service.send_message_stream(
                     session_id=session_id,
@@ -134,35 +137,19 @@ class TaskMessageDispatcher:
                     attachments=attachments,
                     session_pending=session_pending,
                 ):
-                    if chunk.type == "final":
-                        final_content = chunk.content
+                    tracker.observe(chunk)
                     yield chunk
-                # 流正常结束，更新结果
-                self._run_repository.update_result(
-                    run_id=run_id,
-                    content_long=final_content,
-                    extra={"session_id": session_id},
+                tracker.finalize(
+                    self._run_repository, run_id, extra={"session_id": session_id}
                 )
             except Exception as e:
-                self._run_repository.update_error(
-                    run_id=run_id,
-                    error=str(e),
-                    error_code=exception_ws_error_code(e),
-                )
+                record_run_failure(self._run_repository, run_id, e)
                 yield StreamChunk(type="error", content=str(e))
             finally:
-                # 客户端断连（GeneratorExit）时检查 run 是否已终结，
-                # 未终结则标记为 error
                 run = self._run_repository.get_by_run_id(run_id)
-                if run and run.status not in (
-                    "COMPLETED",
-                    "FAILED",
-                    "TIME_OUT",
-                    "ABORTED",
-                ):
+                if run and run.status not in TERMINAL_STATUSES:
                     self._run_repository.update_error(
-                        run_id=run_id,
-                        error="stream interrupted",
+                        run_id=run_id, error="stream interrupted"
                     )
 
         async for chunk in _stream_with_status():
@@ -275,11 +262,7 @@ class TaskMessageDispatcher:
             )
             logger.warning("Send message timed out for run_id=%s", run_id)
         except Exception as e:
-            self._run_repository.update_error(
-                run_id=run_id,
-                error=str(e),
-                error_code=exception_ws_error_code(e),
-            )
+            record_run_failure(self._run_repository, run_id, e)
             logger.exception("Send message failed for run_id=%s: %s", run_id, e)
 
     async def _execute_inject_message(
@@ -335,11 +318,7 @@ class TaskMessageDispatcher:
             )
             logger.warning("Inject message timed out for run_id=%s", run_id)
         except Exception as e:
-            self._run_repository.update_error(
-                run_id=run_id,
-                error=str(e),
-                error_code=exception_ws_error_code(e),
-            )
+            record_run_failure(self._run_repository, run_id, e)
             logger.exception("Inject message failed for run_id=%s: %s", run_id, e)
 
     def _make_post_run_callback(self, callback: Any, run_id: str) -> Any:

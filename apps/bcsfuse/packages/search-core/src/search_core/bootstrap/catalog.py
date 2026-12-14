@@ -84,6 +84,7 @@ def create_catalog_search_app(
     default_candidates_reader=None,
     filtered_candidate_reader=None,
     http_app_factory=create_search_app,
+    caches: SearchCaches | None = None,
     allow_document_mapping=False,
     request_retrieval_defaults: RetrievalSwitches | None = None,
 ):
@@ -111,12 +112,8 @@ def create_catalog_search_app(
             "default_candidates": settings.index_timeout,
         }.items()
     }
-    caches = SearchCaches(
-        result_entries=settings.result_cache_max_entries,
-        result_bytes=settings.result_cache_max_bytes,
-        embedding_entries=settings.embedding_cache_max_entries,
-        embedding_bytes=settings.embedding_cache_max_bytes,
-    )
+    if caches is None:
+        caches = SearchCaches.from_settings(settings)
     sync_control = IndexSyncControl(incremental_interval_ms=round(poll_seconds * 1000))
     updates = updates_factory(
         repository,

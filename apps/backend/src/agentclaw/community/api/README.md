@@ -105,6 +105,7 @@ purpose: "Service API Protocols — transport-agnostic contracts between adapter
 provides:
   - EvolutionBindingServiceProtocol
   - EvolutionCatalogServiceProtocol
+  - KnowledgeAutoAuthorizationServiceProtocol
   - ProductProfileServiceProtocol
   - ProductProfileConfigAdminProtocol  # Internal login-only, cross-scope config replacement
   - ContextCollabArtifactObjectFileServiceProtocol
@@ -157,6 +158,7 @@ consumes:
   - "No service impls at import time — Protocols only declare shape, they don't depend on concrete services"
   - "A small number of core dataclass / schema types used to type Protocol method signatures (see internal_dependencies)"
 internal_dependencies:
+  - agentclaw.community.core.knowledge_management.automation.contracts
   - agentclaw.community.core.service_bot.bot_retirement_protocol
   - agentclaw.community.core.evolution_bindings.protocols
   - agentclaw.community.core.evolution_runs.protocols
@@ -236,6 +238,7 @@ internal_dependencies:
   - agentclaw.community.core.work_orders.callbacks    # Work-order callback credential typed in work_order_service.py
   - agentclaw.community.core.service_bot.services.baas_service  # BotWsConnectionInfoResponse / HttpConnectionInfo — typed in baas_service.py (BaasService is a plain core service)
   - agentclaw.community.core.service_bot.baas_service_errors  # Stable BaaS Service error hierarchy re-exported by the Protocol module
+  - agentclaw.community.core.service_bot.schemas.publish_failure  # Safe publication failure DTO re-exported by publish_flow_service.py
   - agentclaw.community.core.service_bot.types       # PublishStage enum — typed in baas_service.py
   - agentclaw.community.core.skills_pool             # Skills Pool rollout/query/recovery domain DTOs used by operator Service API Protocols
   - agentclaw.community.core.skill_center            # Local Skill desired-state query service DTOs

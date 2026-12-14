@@ -11,6 +11,7 @@ import uuid
 
 from agentclaw.community.core.agentswarm.config.settings import AgentSwarmConfig
 from agentclaw.community.core.agentswarm.domain.models import (
+    MAX_CATALOG_NAME_CHARS, SPAWN_NAME_MAX_CHARS, SPAWN_NAME_SUFFIX_CHARS,
     Agent, AgentKind, AgentStatus, BotState, EpochMillis, Run, RunId,
     RunPage, RunStatus, TenantId,
 )
@@ -276,6 +277,18 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
             if spec.name in seen:
                 raise ValueError(f"duplicate agent name in roster: {spec.name!r}")
             seen.add(spec.name)
+            # A spawn is named `{catalog_name}_{agent_id[:12]}` and the agent
+            # column holds 128 characters, so a longer catalog name dies at
+            # INSERT — after the run row exists, surfacing as a failed run with
+            # a raw MySQL error. Refuse it here, where the caller can act on it.
+            if len(spec.name) > MAX_CATALOG_NAME_CHARS:
+                raise ValueError(
+                    f"agent name too long: {spec.name!r} is {len(spec.name)} "
+                    f"characters, but a spawn appends {SPAWN_NAME_SUFFIX_CHARS} "
+                    f"characters (an id suffix) and the limit is "
+                    f"{SPAWN_NAME_MAX_CHARS}. Shorten it to at most "
+                    f"{MAX_CATALOG_NAME_CHARS} characters."
+                )
 
         if fallback:
             # Only an agent with no source of its own inherits the run-level
@@ -783,6 +796,30 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
         return role
 
     @staticmethod
+    def _check_definition_name(name: str) -> str:
+        """Refuse a name that could never spawn an agent.
+
+        A spawn is named ``{catalog_name}_{agent_id[:12]}`` and
+        ``ac_agent_swarm_agent.name`` holds 128 characters, so a name past
+        ``128 - 13 = 115`` dies at INSERT — after a run row exists, as a failed
+        run reporting a raw MySQL error.
+
+        Refusing here rather than only at submit matters because the failure is
+        otherwise silent until someone builds a roster from the definition: the
+        name is accepted, stored, and then kills every run that references it.
+        The roster path keeps its own check, since a long ``alias`` never passes
+        through this one.
+        """
+        if len(name) > MAX_CATALOG_NAME_CHARS:
+            raise ValueError(
+                f"name is {len(name)} characters, over the "
+                f"{MAX_CATALOG_NAME_CHARS}-character limit: a spawned agent "
+                f"appends {SPAWN_NAME_SUFFIX_CHARS} characters (an id suffix) "
+                f"and the stored name holds {SPAWN_NAME_MAX_CHARS}"
+            )
+        return name
+
+    @staticmethod
     def _manifest_digest(document: str) -> str:
         """``sha256:<hex64>`` of the document, or empty for "no manifest".
 
@@ -827,6 +864,7 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
     ) -> AgentDefinition:
         validator = self._require_definition_validator()
         self._check_definition_role(role)
+        self._check_definition_name(name)
         manifest_document = self._materialized_manifest(manifest_document, instructions)
         validator.validate_document(manifest_document)
         definition = AgentDefinition(
@@ -878,6 +916,7 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
     ) -> AgentDefinition:
         validator = self._require_definition_validator()
         self._check_definition_role(role)
+        self._check_definition_name(name)
         manifest_document = self._materialized_manifest(manifest_document, instructions)
         validator.validate_document(manifest_document)
 

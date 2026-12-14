@@ -3007,6 +3007,58 @@ class BotService(BotServiceProtocol):
         )
         return {"total": total, "items": items}
 
+    def get_bots_meta_by_ids(
+        self,
+        bot_ids: List[str],
+    ) -> Dict[str, Any]:
+        """按 botId 批量返回 Bot 展示元数据的只读投影(botName 补全等)。
+
+        直读 ac_bots(经 ``list_by_conditions(bot_ids=...)``,软删/env/租户
+        过滤与全仓一致)。解析不到的 id(不存在、已软删、跨环境租户)直接
+        缺席 items——补名场景下调用方按缺失回落裸 botId,不产错误行。
+        entity_id、engine_types、device/binding 与 ext 整包属归属/运行时
+        数据,永不返回;ext 仅按使用方裁决(2026-12-10)平铺两个展示键:
+        ``is_domain_bot`` 与 ``arch_domain``。``ac_bots`` 唯一键为
+        (bot_id, entity_id, env, tenant),同 bot_id 理论可多行,按
+        gmt_create 倒序首见保留一行。
+        """
+        unique_ids = list(dict.fromkeys(bot_ids))
+        if not unique_ids:
+            return {"total": 0, "items": []}
+        total, items = self._repository.list_by_conditions(
+            bot_ids=unique_ids,
+            page=1,
+            # Overshoot guard: 正常部署一 id 一行;乘 4 只为防历史
+            # multi-entity 重用 id 时分页静默截断同批其他 id。
+            page_size=len(unique_ids) * 4,
+        )
+        projected: List[Dict[str, Any]] = []
+        seen = set()
+        for bot in items:
+            bot_id = bot.get("bot_id")
+            if not bot_id or bot_id in seen:
+                continue
+            seen.add(bot_id)
+            ext = bot.get("ext")
+            if not isinstance(ext, dict):
+                ext = {}
+            projected.append({
+                "bot_id": bot_id,
+                "bot_name": bot.get("bot_name") or bot_id,
+                "bot_desc": bot.get("bot_desc"),
+                "bot_type": bot.get("bot_type"),
+                "template_type": bot.get("template_type"),
+                "owner_id": bot.get("owner_id"),
+                "space_id": bot.get("space_id"),
+                "is_domain_bot": ext.get("is_domain_bot") is True,
+                "arch_domain": ext.get("arch_domain"),
+                "status": bot.get("status"),
+                "owner_name": bot.get("owner_name"),
+                "active_engine": bot.get("active_engine"),
+                "gmt_create": bot.get("gmt_create"),
+            })
+        return {"total": len(projected), "items": projected}
+
     def search_bots(
         self,
         key: Optional[str] = None,
@@ -4246,7 +4298,10 @@ class BotService(BotServiceProtocol):
             from agentclaw.community.core.bot_management.addressing import stable_resource_owner_id
             resource_owner_id = (
                 stable_resource_owner_id(bot)
-                if bot.get("bot_type") == "service" and bot_id != "default"
+                if bot_id != "default" and (
+                    bot.get("bot_type") == "service"
+                    or bot.get("bot_type") == "personal" and bot.get("entity_id")
+                )
                 else user_id
             )
 

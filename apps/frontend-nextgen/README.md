@@ -45,6 +45,14 @@ Deploy the compatible Backend before this frontend. Regression coverage is in
 `ChannelConfigPanel.test.tsx`, `useBotAdvancedConfig.test.ts` and
 `useBotBcnChannels.test.ts`.
 
+## Creation template model catalog
+
+The AgentCoding creation dialog appends public `ext_config.model_providers[].models`
+from the selected template to its existing default-model choices. Supplier grouping
+and full-label tooltips apply only to this creation catalog. Model IDs and runtimes
+use the existing creation submission flow. Existing Bot editors, conversations,
+scheduled tasks and backend/relay APIs are unchanged.
+
 ## Scheduled-task runtime targets
 
 Refreshing execution history sends `GET /routines/{id}/runs` with the task's
@@ -65,6 +73,9 @@ Public settings reuses one friend roster for managed and external Bots. The
 managed Bot entry uses its directory Owner ID; the external Bot entry uses the
 [BCS mine projection](../bcs/api-contracts/v1/domain-models.yaml) and shows the
 roster only when `access_relation` is `owner`, not when it is missing or `manager`.
+Desktop Bots do not support friend relationships or friend chat, so public
+settings hides their user visibility, friend-approval and friend-roster controls
+while retaining Bot-to-Bot visibility and collaboration capability controls.
 BCS still checks current ownership for removal. Friend Bot avatars use the
 query result when available and the same ID-seeded fallback as Bot management;
 friend user avatars are unchanged. See the
@@ -599,6 +610,29 @@ editor retains its 72px compact rail and mobile retains horizontal navigation
 without a resize handle. No global selection styles are changed during dragging.
 Regression coverage: [sidebar.test.tsx](test/taskEscortWorkspace/sidebar.test.tsx).
 
+## Coding Bot SessionKey search
+
+Managed/team AgentCoding ordinary lists (`scope=all`, mine/others/collab) filter
+already-loaded visible rows by trimmed, case-sensitive `sessionId` substring (all matches, not titles). Search
+and clear preserve the underlying list and request revision; ordinary Coding
+list requests omit `session_key`. Explicit load-more retains its existing behavior
+and reapplies the current filter. An unmatched key does not imply the session
+is absent from the runtime. Other engines, friend lists, favorites and archive
+keep their existing behavior. Runtime filtering and pagination are not redesigned.
+
+Regression coverage: [sidebar filters](test/pages/Workspace/Chat/components/ConversationSidebarSessionFilters.test.tsx),
+[request lifecycle](test/pages/Workspace/Chat/hooks/useConversationSessionFilters.test.tsx)
+and [conversation service](test/services/workspace/conversationService.test.ts).
+
+## Conversation Bot type badges
+
+Conversation sidebar Bots identified by `isAgentCodingBot` always display
+`AgentCoding`, regardless of template name or type. Ordinary Bots retain their
+engine labels, including `OpenClaw` and `ClaudeCode`; runtime classification,
+neutral styling and responsive badge hiding are unchanged. Bot management keeps
+its separate template-name → template-type → `AgentCoding` fallback and does not
+add a second badge. Regression coverage: [conversation Bot rows](test/pages/Workspace/Chat/components/ConversationBotItem.test.tsx).
+
 ## AgentCoding creation presentation
 
 The [creation dialog](src/components/BotWorkshop/CreateBotModal/index.tsx) retains
@@ -808,13 +842,37 @@ and [editor save/publish boundaries](docs/task-escort-authoring.md).
 
 ## Todo platform-auto creation
 
-The Lab Todo creation dialog offers an unchecked-by-default “平台代理” checkbox.
-Selecting it disables the executor selector and submits `mode=platform_auto`
+The Lab Todo creation dialog offers an unchecked-by-default “平台代理” checkbox
+in the PRE and DEV runtime environments. Selecting it disables the executor selector
+and submits `mode=platform_auto`
 without an executor or Bot ID, retaining the selected responsible Human. It can
 be used even when no BotTeam is available; reopening the dialog resets it.
-Ordinary creation keeps its existing executor payload. Lists and details label
+Other runtime environments keep ordinary executor creation. Lists and details label
 these tasks “平台代理”. The backend persists and asynchronously decides the
 collaboration mode; the UI does not call the assistant or infer a mode itself.
 See the [backend delegation contract](../backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#todo-platform-auto-delegation)
 for schema/configuration and fail-closed deployment requirements.
 Regression: [creation dialog](test/pages/Lab/Todos/components/TodoCreateModal.test.tsx).
+
+## Workflow waits in chat
+
+Approval and human wait messages use the same local `workflowWait.WaitCard`
+renderer in workspace chat and Bot Workshop's detail/debug conversation. The
+entire dynamically generated command hint remains below each card, including
+workflow-specific commands and extra instructions. Formal approval reads and
+votes use the authenticated backend record; human cards only prepare a response
+for review and sending in the originating session, without replacing a draft or
+automatically submitting. Existing online-editor read-only restrictions remain
+unchanged.
+
+## Coding session origin and sharing
+
+Coding lists and deep links use the same session-ID classifier: only an identified
+creator matching the current user belongs to mine; unknown creators belong to
+others. Member-task sessions remain collab and BCS-CLI remains others. Identity
+comparison retains case and numeric-leading-zero normalization. Share URL fields
+are unchanged; the receiving user determines origin, not the sender's origin or
+friend hint. Unknown sessions remain accessible through others, subject to existing
+permissions. Ordinary engines and server-side source filtering are unchanged.
+Regression coverage: `codingSessionOwnership.test.ts`, `conversationService.test.ts`,
+`useConversationSessionActions.test.tsx` and `useConversationSelection.test.tsx`.

@@ -80,8 +80,13 @@ test('正式运行(success)：重新发布按钮在回滚前面、蓝色、可�
   expect(restart.className).toContain('text-blue-600');
 });
 
-test('点击重新发布：弹确认框，确认后调 restartLifecycle(online)、成功后关闭弹窗并刷新', async () => {
+test('点击重新发布：弹确认框，确认后调 restartLifecycle(online)、停车后自动关闭弹窗', async () => {
   svc.restartLifecycle.mockResolvedValue(undefined);
+  // 初始 listLifecycle 返回 success(让重新发布按钮渲染);重启后的阻塞轮询
+  // 返回 online_pub(模拟后端停车完成)→ 轮询检测到部署中 → 自动关弹窗。
+  svc.listLifecycle
+    .mockResolvedValueOnce([{ publicationId: 17, internalStatus: 'success', status: 'running' }])
+    .mockResolvedValue([{ publicationId: 17, internalStatus: 'online_pub', status: 'deploying' }]);
   const onClose = jest.fn();
   const onRestartPublish = jest.fn();
   render(<PublishProgressModal {...baseProps({ onClose, onRestartPublish })} />);
@@ -99,7 +104,8 @@ test('点击重新发布：弹确认框，确认后调 restartLifecycle(online)�
   });
   await waitFor(() => expect(svc.restartLifecycle).toHaveBeenCalledWith('bot-1', 'online', 'owner-1'));
   expect(toast.success).toHaveBeenCalledWith('重新发布请求已提交');
-  expect(onClose).toHaveBeenCalled();
+  // 阻塞轮询检测到 online_pub → 自动解锁 + 关弹窗 + 静默刷新。
+  await waitFor(() => expect(onClose).toHaveBeenCalled(), { timeout: 5000 });
   expect(onRestartPublish).toHaveBeenCalled();
 });
 

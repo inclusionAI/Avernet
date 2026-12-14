@@ -6,7 +6,7 @@ import inspect
 import json
 import logging
 import math
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from threading import RLock
 
 from search_core.core.memory_cache import MemoryCache
@@ -32,6 +32,15 @@ class SearchCaches:
     Query vectors are independent of Card/index changes.
     """
 
+    @classmethod
+    def from_settings(cls, settings):
+        return cls(
+            result_entries=settings.result_cache_max_entries,
+            result_bytes=settings.result_cache_max_bytes,
+            embedding_entries=settings.embedding_cache_max_entries,
+            embedding_bytes=settings.embedding_cache_max_bytes,
+        )
+
     def __init__(
         self,
         *,
@@ -45,6 +54,7 @@ class SearchCaches:
             (result_entries, result_bytes),
             (embedding_entries, embedding_bytes),
             (1024, 16 * 1024 * 1024),
+            (result_entries, result_bytes),
             (result_entries, result_bytes),
         )
         self._lock = RLock()
@@ -74,6 +84,7 @@ class SearchCaches:
                         policy.query_embedding,
                         policy.card_metadata,
                         policy.default_candidates,
+                        policy.discovery_relations,
                     ),
                     self._limits,
                 )
@@ -93,6 +104,10 @@ class SearchCaches:
     @property
     def candidate_ids(self):
         return self._caches[3]
+
+    @property
+    def discovery_relations(self):
+        return self._caches[4]
 
     def _clear_catalog_caches(self, card_ids):
         if self._caches:
@@ -141,7 +156,13 @@ class SearchCaches:
     def log_stats(self):
         with self._lock:
             caches = self._caches
-        names = ("result", "query_embedding", "card_metadata", "default_candidates")
+        names = (
+            "result",
+            "query_embedding",
+            "card_metadata",
+            "default_candidates",
+            "discovery_relations",
+        )
         for name, cache in zip(names, caches):
             stats = cache.stats()
             with self._lock:
@@ -189,35 +210,24 @@ class CachedRetrieval:
         return result
 
 
-class CachedEmbedding:
-    """Cache valid vectors and share overlapping calls within this instance."""
+class SingleFlight:
+    """Coalesce identical work on one loop until its last waiter leaves."""
 
-    def __init__(self, provider, cache, embedding_key, *, singleflight_enabled=True):
-        self.provider, self.cache = provider, cache
-        self.dimension = provider.dimension
-        self.embedding_key = embedding_key
-        self._singleflight_enabled = singleflight_enabled
+    def __init__(self):
         self._pending, self._waiters = {}, {}
 
-    async def embed(self, text):
-        with stage_timing("embedding_cache_read") as stage:
-            key = _key([self.embedding_key, self.dimension, text])
-            hit = self.cache.get(key)
-            if hit is not None:
-                stage["cache"] = "hit"
-                return list(hit)
-            stage["cache"] = "miss"
-        if not self._singleflight_enabled:
-            return list(await self._embed(text, key))
+    @asynccontextmanager
+    async def join(self, key, load, *args):
         task = self._pending.get(key)
-        if task is None or task.done():
-            task = asyncio.create_task(self._embed(text, key))
+        shared = task is not None and not task.done()
+        if not shared:
+            task = asyncio.create_task(load(*args))
             self._pending[key] = task
             self._waiters[task] = 0
         # No await between lookup and registration: callers share one event loop.
         self._waiters[task] += 1
         try:
-            return list(await asyncio.shield(task))
+            yield asyncio.shield(task), shared
         finally:
             self._waiters[task] -= 1
             if not self._waiters[task]:
@@ -229,6 +239,30 @@ class CachedEmbedding:
                     await asyncio.gather(task, return_exceptions=True)
                 elif not task.cancelled():
                     task.exception()  # Consume failures even if the last waiter cancelled.
+
+
+class CachedEmbedding:
+    """Cache valid vectors and share overlapping calls within this instance."""
+
+    def __init__(self, provider, cache, embedding_key, *, singleflight_enabled=True):
+        self.provider, self.cache = provider, cache
+        self.dimension = provider.dimension
+        self.embedding_key = embedding_key
+        self._singleflight_enabled = singleflight_enabled
+        self._flights = SingleFlight()
+
+    async def embed(self, text):
+        with stage_timing("embedding_cache_read") as stage:
+            key = _key([self.embedding_key, self.dimension, text])
+            hit = self.cache.get(key)
+            if hit is not None:
+                stage["cache"] = "hit"
+                return list(hit)
+            stage["cache"] = "miss"
+        if not self._singleflight_enabled:
+            return list(await self._embed(text, key))
+        async with self._flights.join(key, self._embed, text, key) as (result, _):
+            return list(await result)
 
     async def _embed(self, text, key):
         if inspect.iscoroutinefunction(self.provider.embed):

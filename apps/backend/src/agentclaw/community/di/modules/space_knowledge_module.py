@@ -58,6 +58,64 @@ from agentclaw.community.plugins.unavailable.space_knowledge import (
     DisabledSpaceMembershipSink,
 )
 
+from agentclaw.community.di.bot_knowledge_lifecycle_config import (
+    BotKnowledgeLifecycleConfig,
+)
+from agentclaw.community.core.repository.protocols.bot_knowledge_effects import (
+    BotKnowledgePersistenceEffects,
+)
+from agentclaw.community.core.repository.implementations.bot.knowledge_effects import (
+    NoBotKnowledgePersistenceEffects,
+    QueuedBotKnowledgePersistenceEffects,
+)
+from agentclaw.community.core.ports.bot_knowledge_authorization import (
+    BotKnowledgeTransitionExecutor,
+)
+from agentclaw.community.adapters.knowledge_platform.automation import (
+    OwnerAutomationGrantAccess,
+)
+from agentclaw.community.adapters.knowledge_platform.catalog import EcbKnowledgeClient
+from agentclaw.community.adapters.knowledge_platform.bot_authorization_lifecycle import (
+    UnavailableBotKnowledgeTransitionExecutor,
+)
+from agentclaw.community.core.space_knowledge.bot_authorization_tasks import (
+    BotKnowledgeLifecycleTaskHandler,
+    BotKnowledgeLifecycleRegistration,
+)
+
+from agentclaw.community.core.knowledge_management.automation.types import (
+    AutomationConfig,
+    AutomationGrantAccess,
+)
+from agentclaw.community.core.knowledge_management.automation.executor import (
+    KnowledgeAutomationExecutor,
+)
+from agentclaw.community.core.knowledge_management.automation.policy import (
+    KnowledgeAutoAuthorizationService,
+)
+from agentclaw.community.core.knowledge_management.automation.tasks import (
+    KnowledgePolicyFillHandler,
+    KnowledgePolicyFillRegistration,
+)
+from agentclaw.community.core.repository.protocols.knowledge_automation import (
+    KnowledgeAutomationRepository,
+)
+from agentclaw.community.core.repository.implementations.config.knowledge_automation import (
+    SqlKnowledgeAutomationRepository,
+)
+from agentclaw.community.core.knowledge_management.repository.source import (
+    KnowledgeSourceRepository,
+)
+from agentclaw.community.core.knowledge_management.ports import (
+    KnowledgeIdentityResolver,
+)
+from agentclaw.community.api.knowledge_management_service import (
+    KnowledgeManagementServiceProtocol,
+)
+from agentclaw.community.api.knowledge_automation_service import (
+    KnowledgeAutoAuthorizationServiceProtocol,
+)
+
 logger = get_logger()
 
 
@@ -149,3 +207,132 @@ class SpaceKnowledgeModule(Module):
         self, registry: HandlerRegistry, sync: SpaceMembershipSynchronizer
     ) -> SpaceMembershipSyncLifecycle:
         return SpaceMembershipSyncLifecycle(registry, sync, get_current_env())
+
+    @singleton
+    @provider
+    def bot_knowledge_config(self) -> BotKnowledgeLifecycleConfig:
+        raw = read_user_config().get("bot_knowledge_lifecycle", {})
+        if isinstance(raw, dict) and set(raw) <= {"capture_enabled"}:
+            enabled = raw.get("capture_enabled", False)
+            if type(enabled) is bool:
+                return BotKnowledgeLifecycleConfig(capture_enabled=enabled)
+        raise ValueError(
+            "bot_knowledge_lifecycle must contain only boolean capture_enabled"
+        )
+
+    @singleton
+    @provider
+    @inject
+    def bot_knowledge_effects(
+        self,
+        config: BotKnowledgeLifecycleConfig,
+        queue: TaskQueueConfig,
+    ) -> BotKnowledgePersistenceEffects:
+        if config.capture_enabled:
+            return QueuedBotKnowledgePersistenceEffects(app=queue.app)
+        return NoBotKnowledgePersistenceEffects()
+
+    @singleton
+    @provider
+    @inject
+    def bot_knowledge_handler(
+        self,
+        executor: BotKnowledgeTransitionExecutor,
+        queue: TaskQueueConfig,
+    ) -> BotKnowledgeLifecycleTaskHandler:
+        return BotKnowledgeLifecycleTaskHandler(
+            executor,
+            environment=get_current_env(),
+            app=queue.app,
+        )
+
+    @singleton
+    @provider
+    @inject
+    def bot_knowledge_registration(
+        self,
+        registry: HandlerRegistry,
+        handler: BotKnowledgeLifecycleTaskHandler,
+    ) -> BotKnowledgeLifecycleRegistration:
+        return BotKnowledgeLifecycleRegistration(registry, handler)
+
+    @singleton
+    @provider
+    def automation_config(
+        self, lifecycle: BotKnowledgeLifecycleConfig
+    ) -> AutomationConfig:
+        return AutomationConfig(enabled=lifecycle.capture_enabled)
+
+    @singleton
+    @provider
+    def automation_repository(
+        self, db: DatabasePlugin, queue: TaskQueueConfig
+    ) -> KnowledgeAutomationRepository:
+        return SqlKnowledgeAutomationRepository(
+            db, env=get_current_env(), app=queue.app
+        )
+
+    @singleton
+    @provider
+    def automation_access(
+        self,
+        remote: EcbKnowledgeClient,
+        identities: KnowledgeIdentityResolver,
+        source: KnowledgeSourceRepository,
+    ) -> AutomationGrantAccess:
+        return OwnerAutomationGrantAccess(remote, identities, source)
+
+    @singleton
+    @provider
+    def automation_executor(
+        self,
+        repository: KnowledgeAutomationRepository,
+        access: AutomationGrantAccess,
+        source: KnowledgeSourceRepository,
+    ) -> KnowledgeAutomationExecutor:
+        return KnowledgeAutomationExecutor(repository, access, source)
+
+    @singleton
+    @provider
+    def transition_executor(
+        self, config: AutomationConfig, executor: KnowledgeAutomationExecutor
+    ) -> BotKnowledgeTransitionExecutor:
+        return (
+            executor if config.enabled else UnavailableBotKnowledgeTransitionExecutor()
+        )
+
+    @singleton
+    @provider
+    def automation_service(
+        self,
+        repository: KnowledgeAutomationRepository,
+        management: KnowledgeManagementServiceProtocol,
+        spaces: SpaceKnowledgeServiceProtocol,
+        identities: KnowledgeIdentityResolver,
+        config: AutomationConfig,
+    ) -> KnowledgeAutoAuthorizationServiceProtocol:
+        return KnowledgeAutoAuthorizationService(
+            repository, management, spaces, identities, config=config
+        )
+
+    @singleton
+    @provider
+    def fill_handler(
+        self,
+        executor: KnowledgeAutomationExecutor,
+        queue: TaskQueueConfig,
+        config: AutomationConfig,
+    ) -> KnowledgePolicyFillHandler:
+        return KnowledgePolicyFillHandler(
+            executor,
+            environment=get_current_env(),
+            app=queue.app,
+            enabled=config.enabled,
+        )
+
+    @singleton
+    @provider
+    def fill_registration(
+        self, registry: HandlerRegistry, handler: KnowledgePolicyFillHandler
+    ) -> KnowledgePolicyFillRegistration:
+        return KnowledgePolicyFillRegistration(registry, handler)

@@ -30,6 +30,10 @@ pub(super) fn validate_loaded_config(config: &BcsConfig) -> Result<(), Box<dyn s
             "provider_chat_run_timeout_ms must be greater than zero",
         )));
     }
+    config.a2a_card_bcs_interfaces.policy().map_err(|e| {
+        Box::new(std::io::Error::new(std::io::ErrorKind::InvalidInput, e))
+            as Box<dyn std::error::Error>
+    })?;
     config.eventing.validate().map_err(|e| {
         Box::new(std::io::Error::new(std::io::ErrorKind::InvalidInput, e))
             as Box<dyn std::error::Error>
@@ -73,7 +77,6 @@ pub(super) fn validate_loaded_config(config: &BcsConfig) -> Result<(), Box<dyn s
         )));
     }
     config.a2a_input.validate().map_err(crate::BcsError::InvalidConfig)?;
-    if let Some(grpc)=&config.a2a_grpc { grpc.validate().map_err(crate::BcsError::InvalidConfig)?; }
     config.provider_http.validate().map_err(|e| {
         Box::new(std::io::Error::new(std::io::ErrorKind::InvalidInput, e))
             as Box<dyn std::error::Error>
@@ -123,18 +126,6 @@ pub(super) fn validate_loaded_config_for_environment(
     environment: crate::config_loader::Environment,
 ) -> Result<(), Box<dyn std::error::Error>> {
     validate_loaded_config(config)?;
-    if let Some(test_user) = &config.a2a_test_user {
-        if !matches!(environment, crate::config_loader::Environment::Pre) {
-            return Err(crate::BcsError::InvalidConfig("a2a_test_user is pre-release only".into()).into());
-        }
-        test_user.validate().map_err(|message| crate::BcsError::InvalidConfig(message.into()))?;
-        if config.provider_http.bypass_headers.iter().any(|name| name.trim().eq_ignore_ascii_case(&test_user.header_name)) {
-            return Err(crate::BcsError::InvalidConfig("A2A test user header conflicts with Provider bypass configuration".into()).into());
-        }
-        if !bcs_service_api::types::a2a_bot::http_interface_address_allowed(&test_user.interface_url) {
-            return Err(crate::BcsError::InvalidConfig("invalid a2a_test_user HTTP(S) interface URL".into()).into());
-        }
-    }
     validate_eventing_environment_policy(config, environment).map_err(|error| {
         Box::new(std::io::Error::new(std::io::ErrorKind::InvalidInput, error))
             as Box<dyn std::error::Error>

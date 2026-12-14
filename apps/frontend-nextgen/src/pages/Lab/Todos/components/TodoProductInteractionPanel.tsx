@@ -1,156 +1,246 @@
-import { Button, Card } from '@/components/ui';
+import { Button, Textarea } from '@/components/ui';
 import type {
-  CreateTodoProductInteractionInput,
   TodoArtifact,
   TodoProductInteraction,
   TodoProductInteractionTimeline as TodoProductInteractionTimelineModel,
   TodoStageProgress,
-  TodoStatus,
 } from '@/domain/todos/models';
-import { canInteractWithProductTodo } from '@/domain/todos/status';
+import { cn } from '@/utils/cn';
+import type { Ref } from 'react';
 import { useEffect, useState } from 'react';
-import { ConversationReply } from './product-interaction/ConversationReply';
 import { TodoProductInteractionTimelineView } from './product-interaction/TodoProductInteractionTimeline';
+
+export type ProductInterventionState =
+  | { kind: 'none' | 'loading' | 'unavailable' }
+  | { kind: 'review' | 'requirement_confirmation'; stage: TodoStageProgress };
+
+export type ProductReworkTransitionStatus = 'submitting' | 'processing' | 'failed' | 'settled';
+
+export interface ProductReworkTransition {
+  stageKey: string;
+  clientRequestId: string;
+  message: string;
+  status: ProductReworkTransitionStatus;
+}
+
+export function productReviewStageKey(stage: TodoStageProgress): string {
+  const stageInstanceId = stage.reviewStageInstanceId ?? stage.stageInstanceId;
+  return `${stage.stageRolloutId ?? 'unknown'}:${stage.code}:${stageInstanceId}`;
+}
 
 interface TodoProductInteractionPanelProps {
   todoId: string;
   interactions: TodoProductInteraction[];
   artifacts: TodoArtifact[];
-  canSend: boolean;
   blockingInteractionId?: string;
-  todoStatus: TodoStatus;
+  canStop?: boolean;
   loading: boolean;
   error: string | null;
   timeline?: TodoProductInteractionTimelineModel;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
-  onReadArtifact: (
-    artifactId: string,
-    disposition: 'inline' | 'attachment',
-  ) => Promise<Blob>;
+  onCancelTodo: () => Promise<boolean> | boolean;
+  onReadArtifact: (artifactId: string, disposition: 'inline' | 'attachment') => Promise<Blob>;
   onRetry: () => Promise<void> | void;
-  onSubmit: (input: CreateTodoProductInteractionInput) => Promise<boolean> | boolean;
-  reviewStage?: TodoStageProgress;
+  intervention: ProductInterventionState;
   onApproveReview: (stage: TodoStageProgress) => Promise<boolean> | void;
-  onRejectReview: (stage: TodoStageProgress) => Promise<boolean> | void;
+  onSubmitRework: (stage: TodoStageProgress, message: string) => Promise<boolean> | boolean;
+  reworkTransition?: ProductReworkTransition | null;
+  interventionTargetRef?: Ref<HTMLElement>;
+  interventionHighlighted?: boolean;
 }
+
+type ManualAction = 'cancel' | 'approve';
 
 export function TodoProductInteractionPanel({
   todoId,
   interactions,
   artifacts,
-  canSend,
   blockingInteractionId,
-  todoStatus,
+  canStop = false,
   loading,
   error,
   timeline,
   onCancel,
+  onCancelTodo,
   onReadArtifact,
   onRetry,
-  onSubmit,
-  reviewStage,
+  intervention,
   onApproveReview,
-  onRejectReview,
+  onSubmitRework,
+  reworkTransition,
+  interventionTargetRef,
+  interventionHighlighted = false,
 }: TodoProductInteractionPanelProps) {
-  const [replyMessage, setReplyMessage] = useState('');
-  const [reviewAction, setReviewAction] = useState<'approve' | 'reject' | null>(null);
-  const latestHumanInteraction = interactions
-    .filter((interaction) => interaction.kind === 'human_message')
-    .at(-1);
-  const sendDisabled = loading || !canSend || !canInteractWithProductTodo(todoStatus);
-  const reviewPendingStage =
-    reviewStage?.reviewStageInstanceId && reviewStage.status === 'pending_action'
-      ? reviewStage
-      : undefined;
+  const [manualAction, setManualAction] = useState<ManualAction | null>(null);
+  const [reworkOpen, setReworkOpen] = useState(false);
+  const [reworkMessage, setReworkMessage] = useState('');
+  const [reworkSubmitting, setReworkSubmitting] = useState(false);
+  const manualIntervention = intervention.kind === 'review';
+  const reviewStage = manualIntervention ? intervention.stage : undefined;
+  const activeStageKey = reviewStage ? productReviewStageKey(reviewStage) : undefined;
+  const activeReworkTransition =
+    activeStageKey && reworkTransition?.stageKey === activeStageKey ? reworkTransition : undefined;
+  const transitionBusy =
+    activeReworkTransition !== undefined && activeReworkTransition.status !== 'failed';
+  const manualBusy = loading || manualAction !== null || reworkSubmitting || transitionBusy;
 
   useEffect(() => {
-    setReplyMessage('');
-    setReviewAction(null);
+    setManualAction(null);
+    setReworkOpen(false);
+    setReworkMessage('');
   }, [todoId]);
 
-  const submitReview = async (action: 'approve' | 'reject', stage: TodoStageProgress) => {
-    if (reviewAction) return;
-    setReviewAction(action);
+  useEffect(() => {
+    if (!activeReworkTransition || activeReworkTransition.status !== 'failed') return;
+    setReworkOpen(true);
+    setReworkMessage(activeReworkTransition.message);
+  }, [activeReworkTransition]);
+
+  const submitCancel = async () => {
+    if (manualBusy) return;
+    setManualAction('cancel');
     try {
-      if (action === 'approve') {
-        await onApproveReview(stage);
-      } else {
-        await onRejectReview(stage);
-      }
+      await onCancelTodo();
     } finally {
-      setReviewAction(null);
+      setManualAction(null);
     }
   };
 
-  const submitReply = async () => {
-    const text = replyMessage.trim();
-    if (!text || sendDisabled) return;
+  const submitApprove = async () => {
+    if (manualBusy || !reviewStage) return;
+    setManualAction('approve');
+    try {
+      await onApproveReview(reviewStage);
+    } finally {
+      setManualAction(null);
+    }
+  };
 
-    // 乐观提交：先清空输入，避免新互动轮次同步挂载时带回旧文本；失败后恢复供重试。
-    // Assistant-only session has no root human interaction yet: submit a first
-    // human message instead of silently dropping it for lack of a reply target.
-    setReplyMessage('');
-    const accepted = await onSubmit(
-      latestHumanInteraction
-        ? { message: text, replyToInteractionId: latestHumanInteraction.interactionId }
-        : { message: text },
-    );
-    if (!accepted) setReplyMessage(text);
+  const submitRework = async () => {
+    const text = reworkMessage.trim();
+    if (!text || manualBusy || !reviewStage) return;
+    setReworkSubmitting(true);
+    try {
+      await onSubmitRework(reviewStage, text);
+    } finally {
+      setReworkSubmitting(false);
+    }
   };
 
   return (
     <section role="region" aria-label="Product 待办互动" className="flex flex-col gap-3">
-      {reviewPendingStage ? (
-        <Card className="rounded-xl border-warning/40 bg-warning/5 p-4 shadow-none">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="text-sm font-medium text-foreground">
-                {reviewPendingStage.name}已完成，等待审核
-              </div>
-              <div className="text-xs text-muted-foreground">
-                {reviewPendingStage.outputs.at(0)?.summary || '请查看阶段产物后确认审核结果。'}
-              </div>
-            </div>
-            <div className="flex shrink-0 gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                loading={reviewAction === 'reject'}
-                disabled={reviewAction !== null}
-                onClick={() => void submitReview('reject', reviewPendingStage)}
-              >
-                审核不通过
-              </Button>
-              <Button
-                type="button"
-                loading={reviewAction === 'approve'}
-                disabled={reviewAction !== null}
-                onClick={() => void submitReview('approve', reviewPendingStage)}
-              >
-                {reviewAction === 'approve' ? '提交中...' : '确认通过'}
-              </Button>
-            </div>
-          </div>
-        </Card>
-      ) : null}
-
       <TodoProductInteractionTimelineView
         timeline={timeline ?? { events: [], sessions: [] }}
         interactions={interactions}
         artifacts={artifacts}
         onReadArtifact={onReadArtifact}
         blockingInteractionId={blockingInteractionId}
+        canStop={canStop}
         onCancel={onCancel}
-        renderReply={() => (
-          <ConversationReply
-            value={replyMessage}
-            disabled={sendDisabled}
-            loading={loading}
-            onChange={setReplyMessage}
-            onSend={() => void submitReply()}
-          />
-        )}
+        activeStage={reviewStage}
+        renderActiveStageFooter={
+          manualIntervention ? (
+            <section
+              ref={interventionTargetRef}
+              role="region"
+              aria-label="人工介入操作"
+              className={cn(
+                'border-t border-warning/30 bg-warning/5 p-3 transition-shadow duration-300',
+                interventionHighlighted && 'ring-2 ring-primary/40 ring-inset',
+              )}
+            >
+              {activeReworkTransition && activeReworkTransition.status !== 'failed' ? (
+                <div className="space-y-1">
+                  <div className="text-sm font-medium text-foreground">
+                    {activeReworkTransition.status === 'submitting'
+                      ? '正在提交退回修改…'
+                      : activeReworkTransition.status === 'processing'
+                        ? '退回修改已提交，正在确认执行结果…'
+                        : '退回修改已生效，正在切换到新一轮执行…'}
+                  </div>
+                  <p className="m-0 text-xs text-muted-foreground">旧介入操作已停用，请勿重复提交。</p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <div className="text-sm font-medium text-foreground">当前阶段等待人工介入</div>
+                    <div className="text-xs text-muted-foreground">
+                      请查看本阶段的执行轨迹与产物后，选择取消、通过或退回修改。
+                    </div>
+                    {activeReworkTransition?.status === 'failed' ? (
+                      <div className="text-xs text-destructive">退回修改提交失败，已保留填写内容，请重试。</div>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {canStop ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        loading={manualAction === 'cancel'}
+                        disabled={manualBusy}
+                        onClick={() => void submitCancel()}
+                      >
+                        取消
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      loading={manualAction === 'approve'}
+                      disabled={manualBusy || !reviewStage}
+                      onClick={() => void submitApprove()}
+                    >
+                      通过
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={manualBusy}
+                      aria-expanded={reworkOpen}
+                      onClick={() => setReworkOpen((open) => !open)}
+                    >
+                      退回修改
+                    </Button>
+                  </div>
+                  {reworkOpen ? (
+                    <div className="space-y-2 border-t border-warning/30 pt-3">
+                      <Textarea
+                        value={reworkMessage}
+                        onChange={(event) => setReworkMessage(event.target.value)}
+                        placeholder="请填写返工原因，提交后将作为互动消息发送给待办助手"
+                        rows={3}
+                        disabled={manualBusy}
+                        aria-label="返工原因"
+                        autoFocus
+                      />
+                      <div className="flex justify-end">
+                        <Button
+                          type="button"
+                          loading={reworkSubmitting}
+                          disabled={manualBusy || !reworkMessage.trim()}
+                          onClick={() => void submitRework()}
+                        >
+                          提交退回
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              )}
+            </section>
+          ) : undefined
+        }
       />
+
+      {intervention.kind === 'loading' ? (
+        <p className="m-0 rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          正在确认最新执行状态，暂不展示人工操作。
+        </p>
+      ) : null}
+      {intervention.kind === 'unavailable' ? (
+        <p className="m-0 rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-xs text-warning">
+          当前执行状态暂不可用，请重试。
+        </p>
+      ) : null}
 
       {error ? (
         <p className="m-0 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">

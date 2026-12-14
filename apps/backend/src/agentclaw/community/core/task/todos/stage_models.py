@@ -21,6 +21,7 @@ class TodoPendingActionKind(StrEnum):
 
     PLANNED_HUMAN_STAGE = "planned_human_stage"
     BLOCKED = "blocked"
+    REQUIREMENT_CONFIRMATION = "requirement_confirmation"
 
 
 @dataclass(frozen=True)

@@ -458,6 +458,60 @@ def test_transition_status_requires_expected_status(db):
         )
 
 
+def test_project_product_state_updates_status_and_clarification_fields_atomically(db):
+    repo = TodoRepository(db)
+    created = _create(repo)
+    _transition(repo, created.todo_id, TodoStatus.PENDING, TodoStatus.IN_PROGRESS)
+
+    projected = repo.project_product_state(
+        todo_id=created.todo_id,
+        expected_status=TodoStatus.IN_PROGRESS,
+        new_status=TodoStatus.PENDING_ACTION,
+        pending_action_kind="requirement_confirmation",
+        state_reason="需求确认中",
+    )
+
+    assert projected.status is TodoStatus.PENDING_ACTION
+    assert projected.pending_action_kind == "requirement_confirmation"
+    assert projected.state_reason == "需求确认中"
+
+
+def test_project_product_state_can_fill_fields_without_status_change(db):
+    repo = TodoRepository(db)
+    created = _create(repo)
+    _transition(repo, created.todo_id, TodoStatus.PENDING, TodoStatus.PENDING_ACTION)
+
+    projected = repo.project_product_state(
+        todo_id=created.todo_id,
+        expected_status=TodoStatus.PENDING_ACTION,
+        new_status=TodoStatus.PENDING_ACTION,
+        pending_action_kind="requirement_confirmation",
+        state_reason="需求确认中",
+    )
+
+    assert projected.pending_action_kind == "requirement_confirmation"
+    assert projected.state_reason == "需求确认中"
+
+
+def test_project_product_state_rejects_stale_status_without_partial_write(db):
+    repo = TodoRepository(db)
+    created = _create(repo)
+
+    with pytest.raises(TodoStateConflictError, match="expected in_progress"):
+        repo.project_product_state(
+            todo_id=created.todo_id,
+            expected_status=TodoStatus.IN_PROGRESS,
+            new_status=TodoStatus.PENDING_ACTION,
+            pending_action_kind="requirement_confirmation",
+            state_reason="需求确认中",
+        )
+
+    loaded = repo.get_todo(todo_id=created.todo_id)
+    assert loaded.status is TodoStatus.PENDING
+    assert loaded.pending_action_kind is None
+    assert loaded.state_reason is None
+
+
 def test_list_product_todos_excludes_processed_rows_before_limiting(db):
     repo = TodoRepository(db)
     first = _create(repo, title="First")

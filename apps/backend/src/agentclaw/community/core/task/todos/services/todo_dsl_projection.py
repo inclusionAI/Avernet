@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from agentclaw.community.core.task.context_collab.l5_methods.collaboration_runtime.views import (
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.views import (
     CollaborationRollout,
 )
 from agentclaw.community.core.task.todos.errors import TodoNotFoundError

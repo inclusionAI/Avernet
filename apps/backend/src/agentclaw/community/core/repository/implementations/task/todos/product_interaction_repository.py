@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from injector import inject
-from sqlalchemy import and_, asc, or_
+from sqlalchemy import and_, asc, not_, or_
 
 from agentclaw.community.core.repository.protocols.task.todo_product_interactions import (
     TodoProductInteractionRepositoryProtocol,
@@ -228,6 +228,58 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
             db.flush()
             return row.to_record()
 
+    def get_or_create_todo_stop_request(
+        self,
+        *,
+        todo_id: str,
+        interaction_id: str,
+        actor_id: str,
+        actor_name: str,
+        message: str,
+        product_collet_id: int,
+    ) -> TodoProductInteraction:
+        if type(product_collet_id) is not int or product_collet_id <= 0:
+            raise ValidationError("product_collet_id must be a positive integer")
+        with self._transaction() as db:
+            existing = (
+                self._interaction_query(db, todo_id=todo_id)
+                .filter(TodoProductInteractionModel.interaction_id == interaction_id)
+                .one_or_none()
+            )
+            if existing is not None:
+                return existing.to_record()
+            todo = (
+                db.query(TodoModel)
+                .filter(
+                    TodoModel.todo_id == todo_id,
+                    TodoModel.env == get_current_env(),
+                    TodoModel.avernet_tenant == get_current_avernet_tenant(),
+                )
+                .one_or_none()
+            )
+            if todo is None:
+                raise TodoNotFoundError(f"Todo {todo_id} not found")
+            status = TodoStatus(todo.status)
+            if status is TodoStatus.COMPLETED:
+                raise TodoProductInteractionTerminalTodoError(status.value)
+            if todo.product_collet_id != product_collet_id:
+                raise ValidationError(
+                    "Todo Product Collet binding does not match the stop request"
+                )
+            row = self._model(
+                interaction_id=interaction_id,
+                client_request_id=interaction_id,
+                todo_id=todo_id,
+                kind=TodoProductInteractionKind.STOP_REQUEST,
+                actor_id=actor_id,
+                actor_name=actor_name,
+                message=message,
+                product_collet_id=product_collet_id,
+            )
+            db.add(row)
+            db.flush()
+            return row.to_record()
+
     def get_interaction(
         self, *, todo_id: str, interaction_id: str
     ) -> TodoProductInteraction:
@@ -311,12 +363,51 @@ class TodoProductInteractionRepository(TodoProductInteractionRepositoryProtocol)
                             TodoProductInteractionDeliveryState.CANCEL_REQUESTED.value,
                         )
                     ),
+                    not_(
+                        and_(
+                            TodoProductInteractionModel.interaction_kind
+                            == TodoProductInteractionKind.STOP_REQUEST.value,
+                            TodoProductInteractionModel.target_interaction_id.is_(None),
+                        )
+                    ),
                     or_(
                         TodoProductInteractionModel.delivery_deadline_at <= now,
                         and_(
                             TodoProductInteractionModel.delivery_deadline_at.is_(None),
                             TodoProductInteractionModel.gmt_create <= unclaimed_before,
                         ),
+                    ),
+                )
+                .order_by(asc(TodoProductInteractionModel.id))
+                .limit(limit)
+                .all()
+            )
+            return tuple(row.to_record() for row in rows)
+
+    def list_todo_stop_requests(
+        self,
+        *,
+        now: datetime,
+        limit: int,
+    ) -> tuple[TodoProductInteraction, ...]:
+        if limit <= 0:
+            raise ValueError("Todo shutdown limit must be positive")
+        with self._db.orm_session() as db:
+            rows = (
+                self._scope(db.query(TodoProductInteractionModel))
+                .filter(
+                    TodoProductInteractionModel.interaction_kind
+                    == TodoProductInteractionKind.STOP_REQUEST.value,
+                    TodoProductInteractionModel.target_interaction_id.is_(None),
+                    TodoProductInteractionModel.delivery_state.in_(
+                        (
+                            TodoProductInteractionDeliveryState.SENDING.value,
+                            TodoProductInteractionDeliveryState.DELIVERY_UNKNOWN.value,
+                        )
+                    ),
+                    or_(
+                        TodoProductInteractionModel.next_retry_at.is_(None),
+                        TodoProductInteractionModel.next_retry_at <= now,
                     ),
                 )
                 .order_by(asc(TodoProductInteractionModel.id))

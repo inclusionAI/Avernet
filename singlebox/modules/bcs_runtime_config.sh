@@ -313,6 +313,27 @@ prepare_bcs_runtime_config() {
         log_info "Allowing loopback-only BCS Provider callbacks for hybrid Claude mode"
     fi
 
+    if [ "${BCS_AUTH_MOCK:-0}" = "1" ] || [ -n "${BCS_MOCK_USER_ID:-}" ]; then
+        # E2E stories drive /admin/chat-a2a-gray/* through the live server.
+        # The shared mock Human becomes the only allowed policy operator, and
+        # each scene starts in gray mode with a distinct config fallback list.
+        # No template carries this section, so appending the overlay table is
+        # the whole integration.
+        local gray_operator="${bcs_mock_user_id:-001}"
+        cat >> "$local_config" <<TOML
+
+[chat_a2a_gray]
+mode = "gray"
+bot_uuids = ["gray-direct-default"]
+operator_staff_nos = ["${gray_operator}"]
+
+[chat_a2a_gray.group]
+mode = "gray"
+bot_uuids = ["gray-group-default"]
+TOML
+        log_info "Injected chat_a2a_gray policy config for E2E (operator=${gray_operator})"
+    fi
+
     local config_file tmp_file
     for config_file in "$base_config" "$local_config"; do
         tmp_file="${config_file}.tmp"

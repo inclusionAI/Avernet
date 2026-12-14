@@ -52,12 +52,14 @@ class SimApiClient:
         *,
         gateway_url: str,
         referer_url: str | None = None,
+        legacy_base_url: str | None = None,
         staff_id: str = "001",
         nick_name: str = "sim_owner",
         registry: ResourceRegistry | None = None,
         run_id: str = "run",
     ) -> None:
         self.gateway_url = gateway_url.rstrip("/")
+        self.legacy_base_url = (legacy_base_url or gateway_url).rstrip("/")
         self.referer_url = (referer_url or gateway_url).rstrip("/")
         self.staff_id = staff_id
         self.nick_name = nick_name
@@ -86,6 +88,7 @@ class SimApiClient:
         resolved_nick = nick_name or os.environ.get("SIM_NICK_NAME", f"sim_{resolved_staff}").strip()
         return cls(
             gateway_url=gateway,
+            legacy_base_url=os.environ.get("SIM_LEGACY_BASE_URL", "").strip() or gateway,
             referer_url=referer,
             staff_id=resolved_staff,
             nick_name=resolved_nick,
@@ -113,6 +116,7 @@ class SimApiClient:
         """Create an isolated client authenticated as another Simulator user."""
         other = SimApiClient(
             gateway_url=self.gateway_url,
+            legacy_base_url=self.legacy_base_url,
             referer_url=self.referer_url,
             staff_id=staff_id,
             nick_name=nick_name or f"sim_{staff_id}",
@@ -134,7 +138,8 @@ class SimApiClient:
         """Issue JSON HTTP request against Simulator OpenAPI gateway."""
         if not self._logged_in:
             self.login()
-        url = f"{self.gateway_url}{path}"
+        base = self.legacy_base_url if path == "/api" or path.startswith("/api/") else self.gateway_url
+        url = f"{base}{path}"
         if query:
             sep = "&" if "?" in url else "?"
             url = f"{url}{sep}{urllib.parse.urlencode(query)}"

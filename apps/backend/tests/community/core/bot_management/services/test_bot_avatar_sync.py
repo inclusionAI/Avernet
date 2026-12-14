@@ -563,6 +563,7 @@ class TestStartBotRegistersSavedAvatar:
 
         bcn.register_provider_bot.assert_called_once_with(
             teamclaw_bot_uuid="bot001",
+            provider_bot_ref="bot001:staff_user001",
             owner_workno="user001",
             name="TestBot",
             summary="summary",

@@ -37,7 +37,59 @@ _EVENT_SORT_ORDER = {
     TodoProductInteractionTimelineEventType.STAGE_STARTED: 1,
     TodoProductInteractionTimelineEventType.PROGRESS: 2,
     TodoProductInteractionTimelineEventType.ARTIFACT: 3,
+    TodoProductInteractionTimelineEventType.CLARIFICATION_REQUIRED: 2,
+    TodoProductInteractionTimelineEventType.CLARIFICATION_RESULT: 2,
 }
+
+
+def _clarification_events(
+    todo_id: str,
+    records: tuple[object, ...],
+    stage_context: dict[int, tuple[str, str, int]],
+) -> tuple[TodoProductInteractionTimelineEvent, ...]:
+    events: list[TodoProductInteractionTimelineEvent] = []
+    for record in records:
+        context = stage_context.get(record.stage_rollout_id)
+        if context is None or not record.required_at:
+            continue
+        stage_code, stage_name, rollout_id = context
+        events.append(
+            TodoProductInteractionTimelineEvent(
+                event_id=f"timeline_clarification_required_{record.event_ref}",
+                todo_id=todo_id,
+                event_type=(
+                    TodoProductInteractionTimelineEventType.CLARIFICATION_REQUIRED
+                ),
+                occurred_at=record.required_at,
+                title="需要确认需求",
+                stage_code=stage_code,
+                stage_name=stage_name,
+                rollout_id=rollout_id,
+                clarification_ref=record.event_ref,
+                clarification_question=record.question,
+                clarification_context=record.context,
+            )
+        )
+        if record.result is None or not record.result_at:
+            continue
+        events.append(
+            TodoProductInteractionTimelineEvent(
+                event_id=f"timeline_clarification_result_{record.event_ref}",
+                todo_id=todo_id,
+                event_type=TodoProductInteractionTimelineEventType.CLARIFICATION_RESULT,
+                occurred_at=record.result_at,
+                title="需求确认完成",
+                stage_code=stage_code,
+                stage_name=stage_name,
+                rollout_id=rollout_id,
+                clarification_ref=record.event_ref,
+                clarification_result=record.result,
+                clarification_conclusion=record.conclusion,
+                clarification_participants=record.participants,
+                confirmed_at=record.confirmed_at,
+            )
+        )
+    return tuple(events)
 
 
 def _visible_stage_by_code(

@@ -198,7 +198,7 @@ def test_effective_count_uses_layout_and_returns_policy_evidence(world, monkeypa
         raw = client.get("/api/file/count", params={"path": ".", "request_id": "raw"})
     assert response.status_code == 200, response.text
     data = response.json()["data"]
-    assert data["file_count"] == 5
+    assert data["file_count"] == 4
     assert data["skills_local_file_count"] == 3
     assert data["count_mode"] == "effective"
     assert data["ignore_revision"] == 7
@@ -211,6 +211,12 @@ def test_effective_count_uses_layout_and_returns_policy_evidence(world, monkeypa
     events = [r for r in caplog.records if r.msg == "engine.file_count.request"]
     assert events[0].fields["paths"] == ["workspace/runs"]
     assert events[0].fields["ignore_revision"] == 7
+    scans = [r for r in caplog.records if r.msg == "engine.file_count.scan_completed"]
+    assert scans[0].default_skill_filter == "local_only"
+    assert scans[0].skipped_non_local_skills == 1
+    assert scans[0].skipped_links == {}
+    assert scans[1].default_skill_filter == "none"
+    assert scans[1].skipped_non_local_skills == 0
     assert "never-log-this" not in str([r.__dict__ for r in caplog.records])
 
 

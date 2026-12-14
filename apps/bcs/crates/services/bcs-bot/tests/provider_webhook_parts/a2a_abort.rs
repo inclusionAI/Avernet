@@ -6,6 +6,48 @@ use bcs_service_api::{ProviderCredentialRepoPort,ProviderRepoPort};
 use bcs_service_api::port::repo::a2a_bot::*;
 
 #[tokio::test]
+async fn chat_gateway_only_uses_the_expected_interface_and_legacy_skips_card_reads() {
+    use bcs_service_api::types::{a2a::ChatRoute, a2a_auth::CHAT_GATEWAY};
+    let fixture = fixture().await;
+    let binding = bot(&fixture, "chat-routing").await;
+    let id = &binding.bot_uuid;
+    let db = Arc::new(LocalSqliteDbPlugin::new().unwrap());
+    db.execute(DbStatement::new("CREATE TABLE bcs_bots (bot_uuid TEXT,provider_id TEXT,provider_bot_ref TEXT,env TEXT,is_deleted INTEGER DEFAULT 0,agent_card TEXT,agent_card_url TEXT,agent_card_revision INTEGER DEFAULT 1,catalog_labels TEXT,visibility TEXT DEFAULT 'protected',status TEXT DEFAULT 'online',user_visibility TEXT DEFAULT 'protected',agent_code TEXT)")).await.unwrap();
+    db.execute(DbStatement::with_params("INSERT INTO bcs_bots (bot_uuid,provider_id,provider_bot_ref,env) VALUES (?,?,?,'test')",
+        vec![id.clone().into(),binding.provider_id.clone().into(),binding.provider_bot_ref.clone().into()])).await.unwrap();
+    let registry = BotCore::with_provider_repos(fixture.bots.clone(), fixture.store.clone(), fixture.store.clone(), fixture.store.clone())
+        .with_a2a_cards(Arc::new(DbA2aBotStore::sqlite(db.clone(), "test".into())));
+    let expected = format!("https://gateway.example.org/a2a/agents/{id}");
+    let route = ChatRoute::Gateway { url: expected.clone() };
+    assert!(registry.resolve_chat_target(id, &route, "run").await.unwrap().is_http_provider());
+    let mut card = json!({"name":"chat","capabilities":{"streaming":true},"supportedInterfaces":[
+        {"url":"https://business.example.org/agent","protocolBinding":"JSONRPC","protocolVersion":"1.0"},
+        {"url":"https://gateway.example.org/a2a/agents/other","protocolBinding":"JSONRPC","protocolVersion":"1.0"},
+        {"url":expected,"protocolBinding":"HTTP+JSON","protocolVersion":"1.0"},
+        {"url":expected,"protocolBinding":"JSONRPC","protocolVersion":"0.3"}
+    ]});
+    db.execute(DbStatement::with_params("UPDATE bcs_bots SET agent_card=?", vec![card.to_string().into()])).await.unwrap();
+    assert!(registry.resolve_chat_target(id, &route, "run").await.unwrap().is_http_provider());
+    card["supportedInterfaces"].as_array_mut().unwrap().push(json!({"url":expected,"protocolBinding":"JSONRPC","protocolVersion":"1.0"}));
+    let dedup = bcs_a2a_binding_api::delivery::DEDUP_EXTENSION;
+    card["capabilities"]["extensions"] = json!([
+        {"uri":"https://business.example.org/tool"}, {"uri":dedup,"params":{"private":"skip"}}
+    ]);
+    db.execute(DbStatement::with_params("UPDATE bcs_bots SET agent_card=?", vec![card.to_string().into()])).await.unwrap();
+    assert!(matches!(registry.resolve_delivery_target(id).await.unwrap(),
+        BotDeliveryTarget::A2a {interface,..} if interface.url == "https://business.example.org/agent"));
+    assert!(matches!(registry.resolve_chat_target(id, &route, "run").await.unwrap(),
+        BotDeliveryTarget::A2a {interface,credential_kind,bearer,extensions,..} if interface.url == expected
+            && credential_kind == CHAT_GATEWAY && bearer.expose_secret().is_empty()
+            && extensions.len() == 1 && extensions[0].uri == dedup && extensions[0].params.is_null()));
+    db.execute(DbStatement::new("UPDATE bcs_bots SET provider_bot_ref='different'")).await.unwrap();
+    assert!(registry.resolve_chat_target(id, &route, "run").await.is_err());
+    db.execute(DbStatement::new("DROP TABLE bcs_bots")).await.unwrap();
+    assert!(registry.resolve_chat_target(id, &route, "run").await.is_err());
+    assert!(registry.resolve_chat_target(id, &ChatRoute::Legacy, "run").await.unwrap().is_http_provider());
+}
+
+#[tokio::test]
 async fn retained_card_remains_usable_and_abort_preserves_provider_authority_checks() {
     let f=fixture().await;let bound=bot(&f,"stale-card").await;
     let db=Arc::new(LocalSqliteDbPlugin::new().unwrap());
@@ -73,6 +115,6 @@ async fn interfaces_are_derived_from_card_and_current_grpc_policy_without_saved_
     let base=BotCore::with_provider_repos(f.bots.clone(),f.store.clone(),f.store.clone(),f.store.clone()).with_a2a_cards(cards);
     assert!(matches!(base.resolve_delivery_target(&bound.bot_uuid).await.unwrap(),BotDeliveryTarget::A2a {interface,credential_kind,..}
         if interface.binding==A2aBinding::HttpJson && credential_kind=="downlink_bcs_to_provider"));
-    let grpc=base.with_a2a_route_policy(bcs_route_security::OutboundUrlGuard::strict(),vec!["https://example.org/grpc".into()]);
-    assert!(matches!(grpc.resolve_delivery_target(&bound.bot_uuid).await.unwrap(),BotDeliveryTarget::A2a {interface,..} if interface.binding==A2aBinding::Grpc));
+    let strict=base.with_a2a_route_policy(bcs_route_security::OutboundUrlGuard::strict());
+    assert!(matches!(strict.resolve_delivery_target(&bound.bot_uuid).await.unwrap(),BotDeliveryTarget::A2a {interface,..} if interface.binding==A2aBinding::HttpJson));
 }

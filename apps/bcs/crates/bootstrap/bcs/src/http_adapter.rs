@@ -147,8 +147,8 @@ pub(crate) async fn build_http_app_state(state: Arc<BcsServerState>) -> HttpAppS
         )
         .with_allowed_switch_provider_ids(config.allowed_switch_provider_ids.clone())
         .with_provider_stream_gray_list(state.provider_stream_gray_list.clone())
+        .with_chat_a2a_gray_admin(state.chat_a2a_gray_admin.clone())
         .with_provider_bypass_header_names(provider_bypass_header_names)
-        .with_a2a_test_user_admission(config.a2a_test_user.clone())
         .with_judge_enabled(config.llm.is_enabled())
         .with_channel_http_ingress(state.channel_http_ingress.clone())
         .with_auth_chain(state.auth_chain.clone(), state.auth_config.clone())
@@ -780,6 +780,7 @@ mod tests {
             fuse_client: None,
             provider_credentials: credentials,
             provider_stream_gray_list: Arc::new(ProviderStreamGrayList::new(Vec::new())),
+            chat_a2a_gray_admin: None,
             channel_http_ingress: None,
             group_metrics_snapshot: Arc::new(NoopGroupMetricsSnapshotPort),
             group_session_metrics_snapshot: Arc::new(NoopGroupSessionMetricsSnapshotPort),

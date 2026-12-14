@@ -2,8 +2,15 @@
 #[path = "../../../../test-support/message_flow_contract/registry_routing_fakes.rs"]
 mod registry;
 
+#[path = "../a2a_http_identity/loopback_peer.rs"]
+mod loopback_peer;
+
 use super::assembly::Host;
-use bcs_a2a_http::grpc_mesh::{GrpcMeshConfig, GrpcMeshRoute};
+use bcs::dist_agent_registry::RegisteredAgentResolver;
+use bcs_a2a_binding_api::dist::{DistAgentResolver, ResolvedAgent};
+use bcs_a2a_client_support::YamlAgentResolver;
+use bcs_app_a2a_delivery::dist_agent::A2aDistAgentClient;
+use loopback_peer::LoopbackHttpPeer;
 use bcs_app_dist_gateway::DistGatewayConfig;
 use bcs_dist_connector::ConnectorConfig;
 use bcs_dist_gateway_http::GatewayHttpConfig;
@@ -65,24 +72,32 @@ fn agents(agent_url: &str) -> Vec<(&'static str, A2aInterface)> {
     ]
 }
 
-/// A mesh whose sidecar address has nothing listening on it.
-fn unreachable_mesh() -> anyhow::Result<GrpcMeshConfig> {
-    let port = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
-    Ok(GrpcMeshConfig {
-        endpoint: format!("http://127.0.0.1:{port}/"),
-        routes: vec![GrpcMeshRoute {
-            interface_url: GRPC_INTERFACE.into(),
-            target_app: "story-app".into(),
-            service_name: "story.AnalystService".into(),
-            vip_address: None,
-        }],
-    })
+const YAML_AGENT: &str = "analyst-yaml";
+
+struct StoryResolver {
+    configured: YamlAgentResolver,
+    registered: RegisteredAgentResolver,
 }
 
-pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
+#[async_trait::async_trait]
+impl DistAgentResolver for StoryResolver {
+    async fn resolve(&self, target: &AgentId) -> Result<ResolvedAgent, String> {
+        if target.0 == YAML_AGENT {
+            self.configured.resolve(target).await
+        } else {
+            self.registered.resolve(target).await
+        }
+    }
+}
+
+pub async fn listen(host: &Host, agent_url: &str, registry_yaml: &str) -> anyhow::Result<String> {
+    let guard = OutboundUrlGuard::new(true, true);
+    let configured = YamlAgentResolver::from_yaml(registry_yaml, &guard, |name| {
+        (name == "STORY_ANALYST_TOKEN").then(|| "dummy".to_owned())
+    }).map_err(anyhow::Error::msg)?;
     let registry = Arc::new(FakeRegistryService::default());
     let agent = "analyst";
-    let mut authorized = Vec::new();
+    let mut authorized = vec![AgentId(YAML_AGENT.into())];
     for (name, interface) in agents(agent_url) {
         registry.register(name.into(), BotCapabilities {
             name: Some(name.into()),
@@ -99,12 +114,15 @@ pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
             card_revision: 1,
             // A retry would normally be permitted after a lost reply, but not after expiry.
             extensions: vec![A2aExtensionDeclaration {
-                uri: bcs_a2a_http::delivery::DEDUP_EXTENSION.into(), required: None, params: serde_json::Value::Null,
+                uri: bcs_a2a_binding_api::delivery::DEDUP_EXTENSION.into(), required: None, params: serde_json::Value::Null,
             }],
         }).await;
         authorized.push(AgentId(name.into()));
     }
-    let mesh = unreachable_mesh()?;
+    let resolver = Arc::new(StoryResolver {
+        configured,
+        registered: RegisteredAgentResolver::new(registry),
+    });
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let base = format!("http://{}", listener.local_addr()?);
@@ -142,9 +160,10 @@ pub async fn listen(host: &Host, agent_url: &str) -> anyhow::Result<String> {
             Arc::new(host.queue.clone()),
             host.partitions.clone(),
             host.connectors.clone(),
-            registry.clone(),
-            OutboundUrlGuard::new(true, true),
-            Some(mesh.clone()),
+            Arc::new(A2aDistAgentClient::new(
+                resolver.clone(),
+                Arc::new(LoopbackHttpPeer(guard.clone())),
+            )),
         )?;
         host.connectors.0.lock().unwrap().push(connector.clone());
         let running = connector.clone();

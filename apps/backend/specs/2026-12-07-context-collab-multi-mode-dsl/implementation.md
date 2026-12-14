@@ -11,6 +11,9 @@
 仍是上线前置条件，不能将 recording-host/SQLite 结果写成已完成线上切换。
 完整设计的所有外部验收项并未因此全部关闭。
 
+**后续变更（2026-12-09）**：产品 ACL / 安装者白名单已移除，新 Skill 绑定只配置名称；
+历史交付表保留原貌，当前行为及验证见文末“配置简化”章节及其契约链接。
+
 ## 实现入口
 
 | 层/边界 | 交付内容 |
@@ -29,7 +32,7 @@
 
 - [定义与编译](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_dsl/README.md)
 - [持久化、配置、部署顺序](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md)
-- [执行/恢复/宿主调度](../../src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/README.md)
+- [执行/恢复/宿主调度](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/EXECUTION.md)
 - [TaskHandoff 与 skill 命令](../../src/agentclaw/community/core/task/context_collab/l4_context_primitives/TASK-HANDOFF.md)
 - [增量迁移](../../src/agentclaw/community/core/task/context_collab/sql/2026_12_08_collaboration_dsl.sql)
 
@@ -145,7 +148,7 @@ README 相对链接与 SQL 表名/四个索引目标检查、`git diff --check` 
   legacy config@1/@2、HTTP 方法/路径和数据库 schema 不变。
 
 可复用契约已同步到 [定义与参数](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_dsl/README.md#static-stages-and-candidate-count)、
-[解释器版本语义](../../src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/README.md#execution-and-recovery)
+[解释器版本语义](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/EXECUTION.md#execution-and-recovery)
 及 [显式模板安装边界](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#configuration-and-deployment-boundary)。
 本方案 spec 的示例与 §5.1 同步为新定义；此前实施记录仍保留为各次验证的历史证据。
 
@@ -216,7 +219,7 @@ commit/push、PR、目标环境数据库操作或部署。此前的实施/发布
 
 可复用行为已推广到 [Todo 模式](../../src/agentclaw/community/core/task/todos/README.md#platform-auto-todo-mode)、
 [空间执行约束（现由候选范围 Hook 替代）](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#candidate-scope-hooks)、
-[L5 恢复/执行](../../src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/README.md)、
+[L5 恢复/执行](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/EXECUTION.md)、
 [交接契约](../../src/agentclaw/community/core/task/context_collab/l4_context_primitives/TASK-HANDOFF.md)
 及 [Host Protocol](../../src/agentclaw/community/core/task/context_collab/collaboration.py)。
 
@@ -414,3 +417,287 @@ DEPLOY_PROFILE=test .venv/bin/python -m pytest -q \
   tests/community/core/task/context_collab/collaboration_dsl \
   tests/community/contracts/test_collaboration.py
 ```
+
+
+## 生产 DSL Host 与受认证执行闭环（2026-12-09）
+
+> 历史交付记录：本节独立 Host/产物表及 L5 DSL 路径已由下节
+> [共享存储与 DSL L6 归属纠正](#共享存储与-dsl-l6-归属纠正2026-12-09)替代。
+> 保留原验证和待办以便追溯；不要执行本节原两张新表的上线步骤，当前部署以 Host README 为准。
+
+本节接续用户要求补齐真实执行能力，不改写上文 recording-host 阶段的历史证据。
+起始 public HEAD 为 `134548eeae4d76fa6efd88aee4fcaa3fa5b900ec`。本轮交付为工作区代码、
+增量 SQL、测试和运维说明；没有 commit/push、PR、目标环境数据库操作或部署。
+**已补生产适配器，不等于已通过线上全链路验收**。
+
+### 实现与边界
+
+- 新增 L6 `collaboration_host` 包实现 `ProductionCollaborationHost`，通过现有地址解析、
+  发现、Skill Center/Engine 能力、L1 OpenAPI 投递和 BCS 契约接入实际算子。
+  DI 在真实依赖安装完整时绑定生产 Host；未配置投递或轻量 profile 缺依赖时仍明确拒绝，
+  已安装 provider 自身构造异常不会静默降级。
+- 搜推/招募始终限定于通用 `CandidateScope`。allowlist 不访问公开目录，公开范围显式
+  要求公开且 online；空/撤销/失败范围不扩大。准入和投递核对精确 skill 名称、来源、
+  版本及实际 CONVERGED 映射，不能将 desired state 或 `center://` 前缀当作激活证据。
+  Todo 仍通过业务拥有的 Hook 决定候选范围，Host/引擎不引入 `space_id`。
+- 中心规划 Bot 使用真实 keyed L1 请求及有界 JSON 协议；独立非执行者 reviewer 逐条核对
+  验收标准与真实产物，中心 finish 和分布式 finish 另核对总体目标。模型输出不是授权，
+  也不会因执行者自称成功就接受任务。
+- single 派发保存真实 provider session/run/address；group 创建并读回实际 BCS 群和
+  共享会话，以冻结第一位 worker 为协调者，为每位成员发送一次定向 SEND。
+  独立平台发送 Bot 只作 observer，不参与搜推/招募/规划或报告。群成员集合必须精确
+  匹配；正文中的非受信 @mention 不得改变路由。完整原始 handoff 以 base64 交给技能，
+  避免群 mention 转义破坏协议字符串和 payload digest，并补充总体目标。
+- 增加内部 Service API `CollaborationTaskBridge`，HTTP 只解释已签名 Bot principal，
+  再由核心独立校验实际 Bot/当前 owner/分配成员及 task/attempt。新增 `/dsl/commands`
+  和 `/dsl/artifacts` 两条内部路径，没有人类 SSO、Cookie、body 身份或旧免认证回退。
+  不在 HTTP 回包中同步派发下一棒。现有外部 skill CLI 无需修改；Host 提供真实受认证
+  HTTP 传输说明、完整交接和依赖返回解包说明，而不是假设 CLI 已自带网络能力。
+- 新增租户/env 隔离的 Host operation journal 和不可变 UTF-8 产物表，记录原操作、
+  provider 进度、收据、作者、task/attempt 和 hash。依赖读取返回真实前序正文；
+  群协调者可读取同 task/attempt 成员产物。all/quorum 依赖独立认证贡献者及同一
+  共享会话投递证据，不允许一个人冒充全组完成。当前产物桥为有界 inline 文本，
+  不接受任意 URL/旧 stage-file ID 充当 provenance。
+- Worker 在新工作前恢复 UNKNOWN 原操作。仅能证明尚未尝试 provider 写入的
+  `CollaborationHostNotReady` 允许释放 claim；发送/建群/取消后的不确定性保留 UNKNOWN，
+  只能查询原 run/session/delivery，不能自动补发。已持久化的真实 route 可恢复；
+  数据库写入失败继续传播。受管 BCS 取消使用原 delivery ID 并读取终态证明；
+  旧 unmanaged 的停止通知不等于取消成功。
+- 复用已有 PlatformAuto pump 和生命周期 harness，显式提供 scheduler 运行 readiness，
+  不增加第二套后台循环。已选定模式但此前准入失败的 pending Collet 原地激活，
+  保留原 ID/selection，不重新预测。扫描仍只覆盖其可信 tenant/env 启动作用域，
+  不声称单个进程会自动监督全部租户。
+- 没有修改 `plugin_api/`、通用 Bot 仓储或外部 skills 仓库；契约留在 Context Collab 域。
+  补充模块 Context Boundary、架构登记和生成依赖导航，未添加门禁豁免。
+
+可复用入口：
+
+- [生产 Host、配置、部署顺序与诊断](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/README.md)
+- [内部签名 HTTP 桥](../../src/agentclaw/community/adapters/http/task/context_collab/README.md#signed-dsl-task-bridge)
+- [L5 执行与恢复](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/EXECUTION.md)
+- [TaskHandoff/skill 命令契约](../../src/agentclaw/community/core/task/context_collab/l4_context_primitives/TASK-HANDOFF.md)
+- 原 Host 独立建表草案已由下节的共享存储方案撤回，尚未部署，不再提供该增量迁移。
+
+### 本地验证结果
+
+Native Host 测试使用实际本地 SQLite、原生 DSL/身份/产物服务和实际 L1/BCS HTTP adapter，
+外部 Bot/BCS 响应通过 `httpx.MockTransport` 模拟；Skill/Engine 等外部 Protocol 能力被隔离。
+签名 HTTP 测试调用真实 bridge 并验证实际 SQL 状态，不以 recording Host 代替生产实现。
+这些测试仍不构成部署或真实网络/运行时证据。
+
+| 最终验证 | 结果 |
+| --- | --- |
+| Context Collab、相关仓储、Todo core/SQL/HTTP、Skill Center、Skills Pool、DI、Host consumer 契约和 BCS client 组合 | **5854 passed、10 skipped、123 warnings**，285.06 秒 |
+| 完整 architecture、HTTP fast gate、框架覆盖及 no-handler-only/no-mock 门禁组合 | **599 passed、121 warnings**，114.72 秒 |
+| 全应用实际 endpoint framework 中新增两条路径的成功/拒绝场景 | **4 passed、2457 deselected、19 warnings**，4.63 秒 |
+| 已选模式 pending Collet 在 Host 恢复后沿用同一 ID 完成、不重复预测 | **1 passed、21 deselected、18 warnings**，1.22 秒；也包含于上述广域组合 |
+
+三个系统模式均有 native Host 完成证据；另覆盖群 all/quorum/单成员、协调者权限、
+假冒身份/过期/跨租户拒绝、产物/hash/来源、独立验收拒绝、原路由恢复、scope 撤销、
+skill 暂不可用、受管取消和数据库恢复写入失败。组合间重叠，不累加为独立用例总数。
+warnings 主要为现有 Pydantic/HTTPX/时间 API 弃用、字段遮蔽及既有字符串转义提示。
+
+开发过程中先后发现并修正：新 HTTP 路径缺少 framework 登记（首次 575 passed、1 failed），
+补齐实际 endpoint 场景而非修改覆盖基线；新的 native pending 恢复测试曾误从未配置
+PlatformAuto 的 facade 查询，纠正为调用实际 Auto service 后通过。最终广域组合包含修正。
+
+完整 `scripts/ci_test.sh` 曾实际执行，未调低覆盖率、关闭 hooks 或绕过测试：
+**1 failed、8725 passed、10 skipped、263 warnings**，583.53 秒。失败为未改动的
+`repository/chat/test_caller_token_expiry.py::test_correction_waits_for_iam_and_rejects_stale_null`
+在 `second.result(timeout=5)` 超时；之后主动中断该轮，以整合末轮回归用例。
+该用例随后再次单独运行 **1 passed、18 warnings**（0.25 秒），此前独立聚焦组合也通过，
+但这不能替代完整 CI；**本次不声称完整 Backend CI 或覆盖率 gate 已通过**，合并前仍需干净重跑。
+
+30 个新增/修改 Python 文件 Ruff check 通过，26 个本次完整格式检查通过；4 个既有文件
+保留原有格式，未进行无关整文件重排。源码均不超过 1000 行，最大 779 行。
+`git diff --check` 通过，新 SQL 的生成尾随空格也已清理。变更/新增文档未引入失效本地链接；
+根 Context Collab README 仍有 10 条 HEAD 已存在的过时测试链接，未将其写成已修复。
+Plugin API 全目录与通用 Bot 仓储相对本轮 HEAD 均为零差异。
+
+### 上线前仍需落实
+
+1. 显式应用既有 DSL SQL 和本次两张 Host/产物表迁移；本地未验证目标 MySQL/OceanBase
+   DDL、并发锁及实际 schema。启动/请求不会自动建表或安装模板。
+2. 授权安装 ONLINE 系统模板，保留现有 snapshot；配置产品权限和精确 handoff skills，
+   在所有候选 worker 实际发布/激活并验证。没有修改技能发行与激活治理。
+3. 在既有 `context_collab_dsl_runtime` 的 JSON 中配置 `host`，含真实 command URL、
+   planner/reviewer Bot 池及独立群发送 Bot。`context_collab_assistants` 仍仅作模式预测。
+   真实 L1 grant、BCS 权限/参与者凭证、Bot Gateway 凭证和 Backend principal verifier
+   必须到位，秘密不能放入 DSL、TaskConfig 或仓库。
+4. 部署 Host/HTTP/DI 和已启动的 harness，核对目标租户/env 有扫描覆盖；以 canary
+   platform_auto 待办逐项核对真实 provider 会话、认证产物/报告、阶段/总体证据和 Todo
+   终态投影。没有执行本机/远端 simulator 或线上 Bot/Gateway/BCS 全链路验收。
+5. 丢失建群/建会话或成员投递确认且没有持久化 provider IDs 时，仍保留 UNKNOWN，
+   不猜测、不重新创建；旧 unmanaged BCS 取消也仍需外部终态证明。这些边界不以
+   假成功消除，运维需按原 operation/provider 事实处置。
+
+### 复现命令
+
+从 `apps/backend` 使用现有锁定 venv：
+
+```bash
+DEPLOY_PROFILE=test .venv/bin/python -m pytest -q -n 4 --dist loadfile \
+  tests/community/core/task/context_collab \
+  tests/community/repository/task/context_collab \
+  tests/community/core/task/todos tests/community/repository/task/todos \
+  tests/community/adapters/http/openapi_v1/task/todos \
+  tests/community/core/skill_center tests/community/core/skills_pool \
+  tests/community/di tests/community/contracts/test_collaboration.py \
+  tests/community/core/task/task_runner/integration/test_bcs_http_adapter.py
+
+DEPLOY_PROFILE=test .venv/bin/python -m pytest -q -n 4 --dist loadfile \
+  tests/community/architecture \
+  tests/community/framework/test_coverage_gate.py \
+  tests/community/adapters/http/openapi_v1/test_explicit_user_id.py \
+  tests/community/adapters/http/openapi_v1/test_user_scoped_operation_count.py \
+  tests/community/adapters/http/openapi_v1/test_schema_docs.py \
+  tests/community/core/bot_config_surface/test_no_handler_only_checks.py \
+  tests/community/framework/test_no_mock_in_endpoint_tests.py \
+  tests/community/framework/test_no_mock_on_world_get.py
+
+DEPLOY_PROFILE=test .venv/bin/python -m pytest -q \
+  tests/community/endpoints/test_endpoint_runner.py -k 'collaboration/task/dsl'
+```
+
+
+## 共享存储与 DSL L6 归属纠正（2026-12-09）
+
+接续用户 Review，上节 Host 交付仍未提交/部署，原两张独立表方案已撤回。
+其历史测试结果保留，但不能当作本节共享存储实现的验证。
+
+- 出站 reservation、provider progress 和 completed receipt 改为真实 Collet context 下的
+  `collaboration_dsl.host_operation.reserved/observed` 追加事件，复用
+  `ac_context_collab_event`。按 operation ID 重建，Collet 锁串行追加，既有 Event 唯一键
+  保护 reservation；不 UPDATE Event，不持锁等待 provider。
+- 正文和标准 TextContent/hash 改存既有 `task_artifact`，不改变表结构或旧产物语义。
+  认证归属写为同一 Collet 下的 `collaboration_dsl.artifact_registered` Event；manifest
+  与 provenance 同事务提交，验证 Task/当前 attempt/真实成员后才写入。
+  读取必须先有本租户/env/Collet provenance，再匹配 task、stage、attempt、session、
+  creator、名称和内容 hash。共享表自身无租户列，不能将 get-by-ID 当作授权。
+  保持 32 位产物 ID 及现有领域序列化，现有 repository 可直接读取正文。
+- 删除上轮尚未提交的 Host ORM 表及 `2026_12_09_collaboration_host.sql`；本轮不新增表，
+  不自动迁移/删除可能由外部独立应用的旧草案数据。
+- DSL 专属 interpreter、worker、commands、IR、registry、proposals、state 和 views 从
+  L5 移到已有 `l6_products/collaboration_runtime`，与 L6 定义/compiler/Host 一致。
+  不保留旧路径转发；DI、消费者、测试及导航一起更新。L4 handoff 与通用 L5 方法不搬迁。
+
+当前契约见 [共享存储与 Host](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/README.md)、
+[L6 执行](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/EXECUTION.md)。
+
+### 本轮验证与交付状态
+
+| 验证范围 | 实际结果 |
+| --- | --- |
+| Context Collab、Todo core/HTTP、共享 TaskArtifact、Task 仓储、DI、Host consumer 契约及 BCS client 组合 | **4541 passed、99 warnings**，267.60 秒 |
+| 完整 architecture、HTTP fast gate、framework/no-mock 门禁组合 | **600 passed、121 warnings**，125.70 秒 |
+| 全应用 endpoint framework 中 DSL 两条路径的成功/拒绝用例 | **4 passed、2387 deselected、19 warnings**，3.43 秒 |
+| 最后源码冻结后的 shared storage/native Host/bridge/consumer 契约/Host DI/candidate architecture | **43 passed、19 warnings**，19.63 秒 |
+
+组合有交叠，不累加为独立用例数。新增
+[共享存储测试](../../tests/community/core/task/context_collab/collaboration_dsl/test_shared_host_storage.py)
+验证并发 reservation 只记一次、Event 无 UPDATE/DELETE、重启重建、指纹/进度不可改、
+共享 repository 可读取规范产物、同请求并发只写一份 manifest/provenance、提交失败两者
+一起回滚，以及跨 Collet/租户/env、未登记产物与篡改正文拒绝。
+
+开发过程首次聚焦组合 **172 passed、1 failed**：两处直接 native Host 调用遗漏新增的
+可信 Collet ID，已修正调用并通过后续回归，没有放宽校验。首次广域命令误写不存在的
+TaskArtifact 测试路径，退出码 5、未执行测试；更正路径后才得到上述 4541 passed。
+
+53 个新增/修改 Python 文件 Ruff check 通过，49 个本轮完整 format 检查通过；4 个既有
+文件保留原格式，不做无关重排。新增/修改源码均不超过 1000 行，最大 885 行。
+`git diff --check` 通过。Plugin API、通用 repository 和共享 Task ORM 相对 HEAD 为零
+代码差异。导航未引入失效本地链接；Context Collab 根 README 的 10 条与 L5 README 的
+8 条已有失效测试链接仍保留，不能声称全仓文档链接已通过。
+
+本轮没有新增 Host-specific 表/迁移，没有执行目标 MySQL/OceanBase DDL、真实
+Bot/Gateway/BCS 网络、simulator 或线上验收。本地 SQLite 与模拟外部 transport 的
+测试仅证明本地实现。完整 Backend CI/coverage 没有在本轮重跑；上节完整 CI 的失败
+历史仍有效，不能据局部全绿宣称完整 CI 通过。未 commit/push、PR 或部署。
+
+### 本轮广域回归复现
+
+从 `apps/backend` 使用现有 venv：
+
+```bash
+DEPLOY_PROFILE=test .venv/bin/python -m pytest -q -n 4 --dist loadfile \
+  tests/community/core/task/context_collab \
+  tests/community/core/task/todos \
+  tests/community/adapters/http/openapi_v1/task/todos \
+  tests/community/core/task/task_artifact \
+  tests/community/repository/task \
+  tests/community/di \
+  tests/community/contracts/test_collaboration.py \
+  tests/community/core/task/task_runner/integration/test_bcs_http_adapter.py
+```
+
+### 提交前非代理模式兼容性复核（2026-12-09）
+
+复核原有单 Bot/执行小队创建与持久化 engine 分流、旧 harness 与 DSL pump 扫描隔离，
+未发现本轮改变存量 legacy 任务的执行路径或自动迁移数据。原有共享 TaskArtifact
+仓储与 ORM 未修改；`manual` 显式绑定 DSL Profile 的任务仍属于 DSL，不能仅凭 mode
+将其视为旧引擎任务。
+
+另行执行旧 ProductProfileService、MultiRollout、Todo 创建/运行绑定/状态同步/执行、
+harness policy、Host DI 与 BCS HTTP adapter 组合：**723 passed、94 warnings**，
+81.53 秒。该结果与上节广域回归交叠，不累加。没有线上镜像、私有宿主集成或生产流量
+验证，不能据此承诺线上零风险；完整 Backend CI/coverage 的未通过状态仍如上节所述。
+
+提交前再次执行模块边界、DSL L6 归属与源码行数门禁：**8 passed、18 warnings**，
+6.28 秒。首次 push 被现有密钥扫描 hook 拒绝，原因是 native Host 测试中 API key
+占位值未使用规范的 `dummy`，并非真实凭据。已改为 `dummy`，未修改扫描规则或跳过
+hook；随后原生 Host、认证桥与共享存储组合 **29 passed、19 warnings**，13.90 秒。
+
+## 配置简化：移除产品 ACL、安装者白名单，按 Skill 名称绑定（2026-12-09）
+
+本节接续用户明确要求，替代前述历史实现中的 `products` / `system_installers`
+配置及“所有新任务必须固定 Skill 来源/版本”的要求，不改写原有交付历史。
+当前契约以 [运行配置](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#configuration-and-deployment-boundary)、
+[TaskHandoff](../../src/agentclaw/community/core/task/context_collab/l4_context_primitives/TASK-HANDOFF.md)
+和 [生产 Host](../../src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/README.md)
+为准。
+
+### 已实现与兼容边界
+
+- 删除 `CollaborationGrantPolicy` 和 DI 配置中的产品成员/管理员、系统安装者解析与校验；
+  Profile/Collet 创建、模板内部操作和异步恢复不再依赖这两份名单。
+  `product_key` 仅保留定义/模板命名空间及实例覆盖一致性语义，不作为授权证明。
+- 原有 `ProductRuntimeAuthorization`、可信 actor、tenant/env 隔离、Todo Space
+  候选 Hook、签名 Bot 与当前 task/attempt、人工审核和真实产物验收继续生效。
+  模板仍显式安装、精确版本不可变，未新增模板管理 HTTP API 或自动 seed。
+- `handoff_skills` 每个槽位只接受 `{"skill_name":"..."}`。新 Collet 冻结名称和
+  固定命令协议，派发指令不再拼接版本；Host 按该 Bot 的实际 active capability
+  名称唯一匹配，并继续验证真实 runtime mapping 为 CONVERGED。不从配置猜测
+  Skill 版本，不自动安装、不因缺失/歧义/运行时不可用而放宽候选范围。
+- 历史冻结 Skill 来源/版本继续按原身份读取、校验和渲染，不改已有快照/digest；
+  新任务不输出这两个字段。未新增 SQL 列/迁移，没有修改 `plugin_api` 或通用 Bot 仓储。
+- 同步更新用户指定的独立 `aiworkbench` 工作区中三个任务 Skill 的协议脚本、测试和
+  协议说明，使它们接受新 name-only 和历史 exact 两种 handoff；报告 Skill 文案
+  同步改为两操作绑定同一名称。这是本地源码修改，不代表已发布、安装或激活。
+
+### 实际验证
+
+| 范围 | 结果 |
+| --- | --- |
+| 最终 Context Collab、Todo core/HTTP、DI、Host consumer 契约、全应用认证 DSL endpoint、CapabilityStateReader | **3306 passed、95 warnings**，165.03 秒 |
+| 完整 Backend architecture | **529 passed、80 warnings**，165.28 秒 |
+| 三个 Skill 自包含 unittest | **55 passed**（17 + 18 + 20），各包 quick_validate 通过 |
+| Backend 实际生成 handoff → 三个 Skill CLI prepare/check-result | **10 checks passed**，覆盖新/历史两种形态下依赖、最终/异常报告、next/finish |
+| 代码质量 | Backend 19 个新增/修改 Python 文件 Ruff check/format 通过；所有新增/修改源码低于 1000 行，Backend 最大 814 行、Skill Python 最大 515 行；两仓 `git diff --check` 通过 |
+
+测试组合有交叠，不累加为独立用例总数。开发中的第一轮 DSL 专项为 **221 passed、2 failed**：
+两项历史测试仍断言新增的产品 ACL；已改为验证不需要该名单、保留普通 runtime hook，
+随后专项组合 **244 passed**，最终新增边界用例包含在上表 3306 项中。
+跨仓 CLI 联调初稿漏写报告回执的 `accepted=true`，被现有校验拒绝；更正测试输入后
+10 项通过，没有放宽报告回执校验。
+
+### 部署与未验证项
+
+新配置严格拒绝旧的 `products`、`system_installers`、槽位中的 `skill_version` /
+`skill_ref`。切换时需协调 Backend 版本与配置，先部署兼容的新 Skill 包，再启用
+name-only 新任务；旧 Backend 不应消费新任务快照。不要把这次 reader 兼容理解为
+旧执行器可反向读取新 shape。现有任务不做自动迁移，也未修改 legacy 引擎运行路径。
+
+本轮没有重跑完整 Backend CI/coverage，没有发布 Skill、操作线上 TaskConfig、生产
+数据库或真实 Bot/Gateway/BCS，也未运行 simulator/私有宿主集成。测试环境缺少 Gateway
+签名密钥的既有提示不代表真实入口可用；认证 endpoint 用例使用隔离测试签名。
+两仓改动均留在工作区，未 commit/push、未部署。

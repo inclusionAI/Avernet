@@ -16,7 +16,7 @@ from agentclaw.community.core.task.context_collab.collaboration import (
 )
 from ...g2_keep_reliable_live.harness.policy import mode_decision_due
 from ...l2_agent_network.network_refs import PrincipalRef
-from ...l5_methods.collaboration_runtime.program import ENGINE, canonical, digest
+from .program import ENGINE, canonical, digest
 from ..collaboration_dsl.definition import decode_definition
 from ..persistence.product_relational_models import ColletRow, ProductProfileRow
 
@@ -49,7 +49,6 @@ class PendingModeRepository:
             definition = decode_definition(profile.config)
             if definition["product_key"] != "todo":
                 raise Invalid("platform_auto is restricted to the Todo product")
-            self.runtime.access.check_product("todo", actor)
             self.storage.authorization.check("create", actor, actor.actor)
             existing = (
                 self.storage.query(session, ColletRow)
@@ -144,7 +143,6 @@ class PendingModeRepository:
             actor = ActorContext(
                 PrincipalRef.from_dict(pending["actor"]), "todo_platform_auto"
             )
-            self.runtime.access.check_product("todo", actor)
             self.storage.authorization.check("create", actor, actor.actor)
             pending.update(fence=uuid4().hex, lease_until=now.timestamp() + 240)
             row.execution_snapshot = canonical(pending)

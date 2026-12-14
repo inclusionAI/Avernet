@@ -26,6 +26,7 @@ from agentclaw.community.core.repository.protocols.publishing import BotPublishR
 from agentclaw.community.core.service_bot.repository.models import PublishStatus
 from agentclaw.community.di import config as cfg
 from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.plugin_api.device_adapter_transport import DeviceAdapterTransport
 from agentclaw.community.plugin_api.http_client import QUALIFIER_GENERAL, HttpClient
 from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.utils.env_utils import get_current_env
@@ -265,6 +266,31 @@ def _assert_default_listed(response, code: str) -> None:
         "default": True, "desired": True, "installed": False, "legacy_runtime": False,
         "delivery_status": None, "last_error": None, "last_operation_id": None,
     }, response.json()
+
+
+@pytest.mark.asyncio
+async def test_list_bot_clis_reports_active_defaults_installed(world, async_client):
+    _seed_bot(world, clis=["dataphin", "deepinsight-cli"])
+    transport = world.get(DeviceAdapterTransport)
+
+    async def invoke(_conn, method, path, **_kwargs):
+        assert (method, path) == ("GET", "/api/cli/acli/tools")
+        return {"success": True, "data": {"tools": [
+            {"name": "dataphin", "command": "dataphin", "source": "default"},
+            {"name": "deepinsight-cli", "command": "di", "source": "default"},
+        ]}}
+
+    transport.set_override("invoke", invoke)
+    response = await async_client.get(
+        f"/openapi/v1/bots/{_BOT_ID}/clis", headers=_HEADERS, params=_QUERY,
+    )
+    assert response.status_code == 200, response.text
+    items = response.json()["data"]
+    assert {item["cli_code"] for item in items} == {"dataphin", "deepinsight-cli"}
+    for item in items:
+        assert item["default"] is True
+        assert item["installed"] is True
+        assert item["legacy_runtime"] is False
 
 
 def _seed_personal_bot(world) -> None:

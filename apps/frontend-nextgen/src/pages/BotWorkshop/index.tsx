@@ -276,7 +276,12 @@ const BotWorkshopPage: React.FC = () => {
           internalStatus={publishProgress?.internalStatus}
           userId={workshop.currentUserId}
           onRollbackSuccess={() => void workshop.retry()}
-          onRestartPublish={() => { setPublishProgress(undefined); void workshop.retry(); }}
+          onRestartPublish={() => {
+            // 弹窗保持打开(PublishProgressModal 不调 onClose),用户在查看发布单里
+            // 看重启进度。列表后台静默刷新——弹窗后面 bot 行状态格也更新到部署中。
+            void workshop.retry({ silent: true });
+            setTimeout(() => void workshop.retry({ silent: true }), 2000);
+          }}
           onClose={() => setPublishProgress(undefined)}
         />
         <ContainerInstancesModal

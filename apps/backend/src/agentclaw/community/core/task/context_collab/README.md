@@ -13,17 +13,20 @@ persisted payload shapes are unchanged by this module relocation.
 The same product facade now accepts optional template/DSL selections. See the
 [config@3 definition boundary](l6_products/collaboration_dsl/README.md),
 [admission/storage/host prerequisites](l6_products/collaboration_runtime/README.md)
-and [independent L5 interpreter](l5_methods/collaboration_runtime/README.md).
+and [L6 DSL interpreter](l6_products/collaboration_runtime/EXECUTION.md).
 It preserves legacy defaults and uses an explicit persisted engine discriminator,
 multiple root heads and L4 TaskHandoffPayload with configured skills. Public
 defaults reject execution without a capable host; local tests do not establish
-live planning/recruitment/group/skill or target-database readiness.
+live planning/recruitment/group/skill or target-database readiness. The
+[production execution Host](l6_products/collaboration_host/README.md) now implements
+real L1/BCS effects, trusted-network task ingress and original-operation recovery;
+its explicit schema/configuration/skill/provider prerequisites remain required.
 
 
 ## Product runtime v2 (2026-11-26)
 
 The new [ProductProfileService](l6_products/product_profile_service/README.md)
-provides the seven-method product API, canonical integer-ID objects, YAML-owned
+provides the eight-method product API, canonical integer-ID objects, YAML-owned
 stages and durable rollouts. That guide owns its authority, DDL, worker/report
 integration, real session routing and finite v1 compatibility boundary. A separate
 [login-only config replacement operation](l6_products/product_profile_service/README.md#exceptional-config-administration)
@@ -107,7 +110,9 @@ The [runtime diagnostics guide](l5_methods/README.md#runtime-diagnostics) owns
 normal/error prefixes, payload-free correlation fields, replanning result
 summaries and per-Bot API timing. The [shared logger](runtime_logging.py) is
 layer-neutral; its existing L5 import path remains supported. Errors use the
-exact prefix `CONTEXT_COLLAB_ERROR, ` for cross-path searches. The
+exact prefix `CONTEXT_COLLAB_ERROR, ` for cross-path searches, while entrypoints
+that declare rethrown domain outcomes as `expected` log them at normal prefix
+INFO as `state=expected` (see the stage artifact download's 404). The
 [L1 send retry contract](l1_interoperate_deliver/README.md#send-retries-and-message-identity)
 owns the three send retries, stable per-call message key and per-attempt errors;
 queries and planner polling remain non-retrying.

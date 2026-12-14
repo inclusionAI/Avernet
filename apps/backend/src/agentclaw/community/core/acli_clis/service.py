@@ -158,9 +158,8 @@ class AcliCliService(AcliCliServiceProtocol):
     ) -> list[BotCli]:
         """The CLIs installed in the stage's container, plus the bot's defaults.
 
-        ``actor_id`` must be at least a member of the bot. The default CLIs are
-        installed by the image at every start rather than through acli, so
-        they are listed from the bot's profile.
+        ``actor_id`` must be at least a member of the bot. The bot's profile
+        supplies desired defaults and the runtime observes installation.
         """
         bot = await asyncio.to_thread(self._readable_bot, bot_id, entity_id, actor_id)
         runtime = self._runtime(bot, stage)
@@ -186,6 +185,7 @@ class AcliCliService(AcliCliServiceProtocol):
             )
             defaults = default_cli_items(bot).keys() - excluded
         installed = {tool.name: tool.description for tool in tools}
+        market_installed = {tool.name for tool in tools if tool.source == "market"}
         overrides = self._identities.list_draft_cli_call_types(
             int(bot["id"]), str(bot["active_engine"])
         )
@@ -210,7 +210,7 @@ class AcliCliService(AcliCliServiceProtocol):
                 default=code in defaults,
                 desired=code in desired or code in defaults,
                 installed=code in installed,
-                legacy_runtime=managed and code in installed and (
+                legacy_runtime=managed and code in market_installed and (
                     code not in desired and code not in deliveries and code not in defaults
                 ),
                 delivery_status=deliveries[code].status if code in deliveries else None,

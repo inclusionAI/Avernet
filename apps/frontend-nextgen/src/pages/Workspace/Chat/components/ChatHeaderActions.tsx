@@ -6,9 +6,10 @@
  * 面板互斥由 useChatHeaderPanels 编排，本组件只呈现状态与转发回调。
  */
 import { IconButton } from '@/components/ui';
+import { TaskEscortTrigger } from '@/components/Workspace/TaskEscortPanel/TaskEscortTrigger';
 import { HISTORY_SEARCH_ENABLED } from '@/domain/conversation/featureFlags';
 import { cn } from '@/utils/cn';
-import { FolderOpen, History, Monitor, ShieldCheck, SlidersHorizontal, Star } from 'lucide-react';
+import { FolderOpen, History, Monitor, SlidersHorizontal, Star } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { ChatHeaderFavoritesModel, ChatHeaderPanelKind } from '../hooks/useChatHeaderPanels';
 
@@ -102,17 +103,9 @@ export function ChatHeaderActions({
           onClick={onToggleFileDrawer}
         />
       ) : null}
-      <IconButton
-        label="任务护航"
-        icon={<ShieldCheck className="size-4" />}
-        size="sm"
+      <TaskEscortTrigger
+        open={openPanel === 'escort'}
         onClick={() => onTogglePanel('escort')}
-        aria-pressed={openPanel === 'escort'}
-        aria-expanded={openPanel === 'escort'}
-        aria-controls="task-escort-panel"
-        data-task-escort-trigger
-        data-workspace-panel-trigger
-        className={cn('rounded-md text-muted-foreground', openPanel === 'escort' && 'bg-selected text-foreground')}
       />
       {showSidePane ? (
         <HeaderIcon
