@@ -13,6 +13,7 @@ from secbaas.community.api.device_manage import (
     DestroyDeviceResponse,
     DeviceConfig,
     DeviceCreate,
+    DeviceOperationOutcome,
     DeviceResponse,
     DeviceStatus,
     DockerCreationResult,
@@ -1502,6 +1503,9 @@ class TestUpdateDevice:
         repo.get_by_id.return_value = updated
 
         result = await svc.update_device("t1", "dev-1")
+        assert result.operation_outcome is DeviceOperationOutcome.PROVISION_FAILED
+        assert repo.update_device.call_args.kwargs["status"] == "FAILED"
+        assert "create failed" in repo.update_device.call_args.kwargs["err_msg"]
         assert result.status == "FAILED"
 
     @pytest.mark.asyncio
@@ -1601,6 +1605,46 @@ class TestDestroyDeviceByUuid:
         result = await svc.destroy_device_by_uuid("t1", "dev-1", "user")
         assert result.success is True
         facade.destroy_device.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("status", "provider_id", "success"),
+        [
+            ("FAILED", "dev@42", True),
+            ("STOPPED", "dev@42", True),
+            ("FAILED", None, False),
+            ("RELEASED", "dev@42", False),
+            (None, None, False),
+        ],
+    )
+    async def test_retry_destroy_requires_scoped_provider(
+        self, status, provider_id, success
+    ):
+        svc, facade, repo, _, _ = _make_service()
+        repo.get_active_or_updating_by_device_uuid.return_value = None
+        repo.get_by_device_uuid.return_value = (
+            _make_record(status=status, provider_device_id=provider_id)
+            if status
+            else None
+        )
+        with patch(
+            "secbaas.community.core.service.device_manage._device_service.get_current_env",
+            return_value="dev",
+        ):
+            result = await svc.destroy_device_by_uuid(
+                "t1", "dev-1", "user", for_restart=True
+            )
+        repo.get_by_device_uuid.assert_called_once_with(
+            device_uuid="dev-1", tenant="t1", env="dev", status=None
+        )
+        repo.get_by_device_uuid_only.assert_not_called()
+        assert result.success is success
+        if success:
+            facade.destroy_device.assert_awaited_once_with(provider_id)
+        else:
+            facade.destroy_device.assert_not_awaited()
+        repo.update_status_by_device_uuid.assert_not_called()
+        repo.soft_delete_by_device_uuid.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_destroy_for_restart_skips_status_update(self):
