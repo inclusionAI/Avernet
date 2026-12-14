@@ -34,6 +34,12 @@ shared-writer records with HTTP access records; directed business/DAL records
 also share their ingress `traceId`. `request_id` here is the **HTTP request ID**,
 not the persisted permission/friendship request ID from an accept/reject URL.
 
+This output is for relationship **write operations only**. Directed GET emits
+neither application-result nor DAL audit events, on success or failure. Grant
+and revoke retain success, failure and idempotent/no-change records, including
+failures during their read/preflight phase. Ordinary HTTP access/error logging
+is unchanged; unrelated HTTP writes are not added to this audit scope.
+
 ## Attribution contract
 
 | Field | Meaning |
@@ -84,7 +90,7 @@ exporter, sampling or propagation policy is changed by this logging feature.
 ## Outcomes and limits
 
 - Directed mutations: `created`, `reactivated`, `revoked`, `unchanged`, `absent`.
-  GET has no mutation outcome or DAL mutation event.
+  GET produces no records in this output.
 - Shared `insert_grant` / `revoke_grant`: `unknown`. Affected rows alone cannot
   distinguish an UPSERT create, update, reactivation or replay across dialects.
 - Atomic Connect `create_connect_requests` / `decide_connect`: one `unknown`

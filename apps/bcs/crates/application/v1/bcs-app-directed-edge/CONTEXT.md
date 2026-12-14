@@ -3,7 +3,8 @@
 `DirectedEdgeManagement` implements `application::v1::DirectedEdgeService`.
 It authenticates an active Provider through `ProviderCoreService`, supplies the
 verified Provider ID to the injected `DirectedEdgeCoreService`, maps service
-errors to application errors and records the application result.
+errors to application errors and records write-operation results only. GET
+results, including failures, are not emitted to the relationship audit output.
 
 Runtime dependencies are contracts (`bcs-service-api`), the edge-specific log
 scope, `async-trait` and `tracing`. Concrete Core/store/DB implementations and HTTP
