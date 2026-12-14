@@ -1,0 +1,29 @@
+apps/bcs/scripts/e2e-test/a2a_chat_gateway_story.py
+  s_999dd3a35fa2ea::t_1b896612c7b9e3 1-39,42-44,47-57,59-79,81-86,88,90-91,95-99,102-118,120-131,134-135,137-138,142-152,154,156-157,160-190
+  s_999dd3a35fa2ea::t_06d70ae8a29074 139-141
+  s_999dd3a35fa2ea::t_f56533b8dc5fdc 40-41,45-46,58,80,87,89,92-94,100-101,119,132-133,136,153,155,158-159
+apps/bcs/scripts/e2e-test/a2a_bcs_interfaces_story.py
+  s_999dd3a35fa2ea::t_aad00d1f30c267 6,10,108-111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f0df5ef1bdd744b6b3d596e0c89c385aca82695f",
+  "prompts": {},
+  "sessions": {
+    "s_999dd3a35fa2ea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26d27-6e79-7781-a79f-3dc02411f439",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_06d70ae8a29074": 19,
+    "t_1b896612c7b9e3": 19,
+    "t_aad00d1f30c267": 19,
+    "t_f56533b8dc5fdc": 19
+  }
+}
