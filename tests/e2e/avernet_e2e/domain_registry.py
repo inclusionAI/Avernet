@@ -146,6 +146,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-repository-skill-catalog",
             "backend-external-skill-market",
             "backend-skill-center-reference-admission",
+            "backend-capability-golden",
         ),
     ),
     "skillsets": (
@@ -166,6 +167,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-skill-set-mcp",
             "backend-local-skill-distribution",
             "backend-skill-center-reference-admission",
+            "backend-capability-golden",
         ),
     ),
     "skill-permissions": (
@@ -228,7 +230,11 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "adapters/http/openapi_v1/engine_runtime/sessions/",
         ),
         ("/api/sessions",),
-        ("backend-sessions", "backend-trace-discovery"),
+        (
+            "backend-sessions",
+            "backend-trace-discovery",
+            "backend-conversation-golden",
+        ),
     ),
     "resources": (
         (
@@ -324,7 +330,10 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "core/apply_engine/",
         ),
         (),
-        ("backend-manifest",),
+        (
+            "backend-manifest",
+            "backend-manifest-golden",
+        ),
     ),
     "cli_tools": (
         (
@@ -339,6 +348,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
         (
             "backend-cli-tool-delivery",
             "backend-market-cli",
+            "backend-capability-golden",
         ),
     ),
     "caller_identity": (
@@ -362,7 +372,10 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "adapters/http/openapi_v1/engine_runtime/",
         ),
         (),
-        ("backend-engine",),
+        (
+            "backend-engine",
+            "backend-conversation-golden",
+        ),
     ),
     "collaboration_repair": (
         (

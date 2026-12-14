@@ -221,3 +221,30 @@ def test_p3bc_route_ownership(route, domain):
     from avernet_e2e.domain_registry import legacy_domain
 
     assert legacy_domain(route) == domain
+
+
+@pytest.mark.parametrize(
+    ("source", "suite"),
+    [
+        (
+            "adapters/http/skill_center/skills_asset_routes.py",
+            "backend-capability-golden",
+        ),
+        ("adapters/http/skill_center/skillsets.py", "backend-capability-golden"),
+        ("adapters/http/openapi_v1/bots/cli_tools.py", "backend-capability-golden"),
+        (
+            "adapters/http/openapi_v1/engine_runtime/sessions/router.py",
+            "backend-conversation-golden",
+        ),
+        (
+            "adapters/http/openapi_v1/bots/engine_config.py",
+            "backend-conversation-golden",
+        ),
+        ("adapters/http/openapi_v1/bots/config_manifest.py", "backend-manifest-golden"),
+    ],
+)
+def test_golden_suites_selected_for_affected_domains(source, suite):
+    assert (ROOT / COMMUNITY / source).is_file()
+    selection = select_cases(ROOT, base_ref="origin/dev", paths=[COMMUNITY + source])
+    assert suite in selection["selected_suites"]
+    assert not selection["unknown_mapping_paths"]
