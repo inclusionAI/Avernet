@@ -285,6 +285,14 @@ retain their verified-principal and named-user checks. For browser compatibility
 the `/api/v1` routes still accept the existing logged-in `user_id` path when no
 execution credential is supplied.
 
+The `/api/v1/collaboration/tasks/todos/{todo_id}/source` read uses the same
+active execution credential and returns only the Todo's normalized source type,
+import mode, bounded source metadata, and source URL. It requires no browser
+Cookie, Gateway principal, or `user_id`, but it is not anonymous: both
+`todo_execution_id` and `X-Todo-Execution-Token` are mandatory, and the
+execution must belong to the Todo in the URL. A manually created Todo returns
+`source_type="manual"` with no import mode or source URL.
+
 An interaction may persist `reply_to_event_id` and structured `mentions` in the
 same `user_interaction.posted` event payload. The reply ID must identify a
 replyable event already visible in the same Context; the UI floor is derived
@@ -314,10 +322,12 @@ Resume retries are idempotent. Once B is `in_progress` or a later `task.started`
 
 Todo creation and Dima import pass `description` through the shared
 `normalize_todo_description` guard before persistence. The guard converts a JSON
-payload, HTML body, Markdown text, or fenced code block into human-readable text,
-removing transport decoration while preserving paragraphs and list structure.
-Read projections apply the same guard to legacy rows; they do not rewrite persisted
-legacy content.
+payload, Dima/Lake HTML body, Markdown text, or fenced code block into safe,
+structured Markdown. It removes raw HTML, Lake attributes, and transport wrappers
+while preserving headings, paragraphs, emphasis, links, and lists. The frontend
+renders that Markdown with raw HTML disabled and the shared HTML sanitizer. Read
+projections apply the same guard to legacy rows; they do not rewrite persisted
+legacy content or reconstruct structure that an older import already flattened.
 
 ## Imported source identity
 

@@ -49,6 +49,7 @@ def topic(local_api, resource_registry, e2e_recorder):
     covers=[
         "GET /api/v1/collaboration/tasks/todos",
         "GET /api/v1/collaboration/tasks/todos/{todo_id}",
+        "GET /api/v1/collaboration/tasks/todos/{todo_id}/source",
         "POST /api/v1/collaboration/tasks/todos/{todo_id}/run",
         "POST /api/v1/collaboration/tasks/todos/{todo_id}/resume",
         "POST /api/v1/collaboration/tasks/todos/{todo_id}/cancel",
@@ -84,6 +85,7 @@ def test_missing_todo_commands(local_api, resource_registry, e2e_recorder):
     ):
         call("POST", path + "/" + command, 404, body=body)
     call("GET", path, 404)
+    call("GET", path + "/source", 422)
     e2e_recorder.expect(
         "worklist preserved", call("GET", root, query={"space_id": sid}), before
     )

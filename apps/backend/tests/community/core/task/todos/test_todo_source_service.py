@@ -323,7 +323,7 @@ def test_loads_editable_draft_normalizes_structured_content() -> None:
         work_item_id="2026112000000000004",
     )
 
-    assert draft.description == "标题\n\n重点\n\n- 第一项\n- 第二项"
+    assert draft.description == "# 标题\n\n**重点**\n\n- 第一项\n- 第二项"
 
 
 def test_loads_editable_draft_bounds_participant_snapshot() -> None:
