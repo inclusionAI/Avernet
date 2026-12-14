@@ -16,9 +16,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve-repository";
 import type { AisExecutor } from "@avernet/clawevolve/server/contracts/ais-executor";
 import type { AisStatusHandler } from "@avernet/clawevolve/server/services/ais/status-handler";
-import { BotEngineOperations, BotRuntimeError } from "@avernet/clawweb-shared/server/services/bot-runtime";
-import type { BotSessionTrajectoryReader as RecoveryTrajectoryReader } from "@avernet/clawweb-shared/server/services/bot-runtime";
-import type { BotRuntime, BotTarget, BotTargetResolver, ResolvedBotTarget, EngineOperation } from "@avernet/clawweb-shared/server/services/bot-runtime";
+import { BotEngineOperations, BotRuntimeError, type BotSessionTrajectoryReader as RecoveryTrajectoryReader, type BotRuntime, type BotTarget, type BotTargetResolver, type ResolvedBotTarget, type EngineOperation } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import { AgentToolCallRepository } from "../../../repositories/repair/agent-tool-call-repository.js";
 import { sameAgentExecutionReport, AgentExecutionService, createAgentExecutionStep, agentExecutionContract } from "../common/agent-execution.js";
 import { AgentToolError } from "../common/agent-tools/errors.js";
@@ -37,7 +35,7 @@ import { cronJobId, cronRunSessionId, originalRecoverySessionId } from "./sessio
 import { savedRecoveryHandbook } from "./handbook.js";
 import { hasAssessmentDelivery, ownerContinuationState } from "./owner-cooperation.js";
 import { recoveryTaskResult, validateRecoveryEvidenceReferences } from "./task-state.js";
-import { recoveryMessagePending, recoveryResult } from "./result.js";
+import { recoveryMessagePending, recoveryResult, recoveryToolResult } from "./result.js";
 import { RECOVERY_NO_RECOVERY_REASONS, RECOVERY_SELF_RECOVERY_TIMINGS } from "./task-contracts.js";
 import type { RecoveryAgentExecutor } from "./task-service.js";
 import type { RecoveryActionNotifier, RecoveryExecutionView, RecoveryTermination, SessionRecoveryTaskApi, SessionRecoveryAgentApi } from "./contracts.js";
@@ -909,7 +907,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     try {
       const current = await this.required(task.taskId);
       if ((current.status === "canceled" && !current.execution?.effectRecheck) || current.execution?.executionId !== execution.executionId || current.execution.state === "ended") fail(409, "执行授权已变化");
-      result = redactEvidenceValue(await withRecoveryHttpLogging(task, this.deps.controlPlaneEnvironment, call.callId,
+      result = recoveryToolResult(name, await withRecoveryHttpLogging(task, this.deps.controlPlaneEnvironment, call.callId,
         () => run(() => { dispatched = true; }, sessionReads)));
       if ((result as Record<string, unknown>)?.status === "failed") status = "failed";
       else if ((result as Record<string, unknown>)?.status === "unknown") status = "unknown";
