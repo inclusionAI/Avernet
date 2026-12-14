@@ -19,7 +19,11 @@ from agentclaw.community.core.service_bot.baas_service_errors import (
     BaasServiceError,
     BaasTransientServiceError,
 )
-from agentclaw.community.core.service_bot.services.baas_service import BaasService
+from agentclaw.community.core.service_bot.services.baas_service import (
+    BaasService,
+    _is_local_start_progress_failure,
+    _is_terminal_start_progress_bot_response,
+)
 from agentclaw.community.core.service_bot.services.deploy.managed_composer import (
     ManagedDeployConfigComposer,
 )
@@ -174,3 +178,32 @@ def test_start_progress_transport_failure_is_transient(baas_service):
 
     with pytest.raises(BaasTransientServiceError):
         baas_service.get_bot_start_progress("bot-1")
+
+
+def _raw_response(status_code: int, *, json_body: object = None, text: str = "") -> httpx.Response:
+    request = httpx.Request("GET", "http://baas.fake/x")
+    if json_body is not None:
+        return httpx.Response(status_code, json=json_body, request=request)
+    return httpx.Response(status_code, text=text, request=request)
+
+
+def test_local_start_progress_helper_rejects_non_501():
+    assert _is_local_start_progress_failure(_raw_response(500, json_body={})) is False
+
+
+def test_local_start_progress_helper_handles_malformed_payloads():
+    assert _is_local_start_progress_failure(_raw_response(501, text="not-json")) is False
+    assert _is_local_start_progress_failure(_raw_response(501, json_body=["unexpected"])) is False
+    assert _is_local_start_progress_failure(_raw_response(501, json_body={"detail": "nope"})) is False
+    assert (
+        _is_local_start_progress_failure(
+            _raw_response(501, json_body={"detail": {"error": "NOT_IMPLEMENTED", "context": []}})
+        )
+        is False
+    )
+
+
+def test_terminal_start_progress_helper_handles_malformed_payloads():
+    assert _is_terminal_start_progress_bot_response(_raw_response(404, text="not-json")) is False
+    assert _is_terminal_start_progress_bot_response(_raw_response(404, json_body=["unexpected"])) is False
+    assert _is_terminal_start_progress_bot_response(_raw_response(404, json_body={"detail": "nope"})) is False
