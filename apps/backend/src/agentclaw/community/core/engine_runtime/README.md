@@ -161,3 +161,12 @@ without headers and existing WS sockets retain their contracts.
 The HTTP proxy must allow `x-iam-token` on the A2A RPC preflight without
 changing its origin or token validation. A2A SSE responses carry
 `X-Accel-Buffering: no` so reverse proxies do not batch streaming output.
+
+## Engine restart conflicts
+
+A non-forced restart can be refused while connections remain in use. The relay
+maps only a `POST /api/engine/restart` conflict to `EngineRestartConflictError`;
+the public adapter returns 409 with a fixed message. Other upstream failures
+remain 502 and transport deadlines remain 504. The public engine restart route
+accepts an optional JSON body `{"force": true}` to explicitly interrupt existing
+connections. Omitted bodies and omitted `force` continue to send `false`.

@@ -131,7 +131,7 @@ def test_conversation_restart(
         e2e_recorder.expect(
             "omitting session creates a new session", fresh != sid, True
         )
-        api("POST", bot_path + "/engine/restart")
+        api("POST", bot_path + "/engine/restart", body={"force": True})
 
         def running():
             status, row = sim_api.request(

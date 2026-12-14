@@ -47,6 +47,7 @@ from agentclaw.community.core.engine_runtime.errors import (
     EngineDeviceNotReadyError,
     EngineResourceNotFoundError,
     EngineStageNotLiveError,
+    EngineRestartConflictError,
     EngineUpstreamError,
 )
 from agentclaw.community.core.engine_runtime.gate import require_bot_operator
@@ -394,6 +395,8 @@ stage.resolve_stage_bind_id`'s rule, shared with the connection service so a
             # arrives as a 501 below, which is a different status entirely.
             raise EngineResourceNotFoundError(f"engine returned 404 for {path}") from exc
         except DeviceAdapterHTTPStatusError as exc:
+            if exc.status_code == 409 and method == "POST" and path == "/api/engine/restart":
+                raise EngineRestartConflictError("engine restart conflicts with connections") from exc
             if exc.status_code == _CAPABILITY_UNSUPPORTED_STATUS:
                 raise EngineCapabilityUnsupportedError(
                     f"engine does not support {path}"
