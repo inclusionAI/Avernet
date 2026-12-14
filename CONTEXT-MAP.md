@@ -11,6 +11,9 @@ Read only the sources relevant to the boundary being changed.
 - [`docs/adr/`](docs/adr/) contains accepted and superseded system decisions.
 - [`docs/arch/`](docs/arch/) remains the binding architecture constitution and
   CI contract.
+- [`FEATURE-MAP.md`](FEATURE-MAP.md) indexes public black-box E2E coverage
+  across apps; read it with the [E2E standard](docs/verify/e2e-standard.md)
+  before changing public OpenAPI, API or WebSocket contracts.
 
 ## Module-local context
 
