@@ -69,6 +69,20 @@ it.each(["completion", "non_intervention"])("retains an unresolved correction wi
   }
 });
 
+it.each([false, true])("isolates the prior review's Owner-feedback scope independently of fresh evidence (%s)", async currentScope => {
+  const f = await correctionFixture();
+  const prior = f.task.timeline.find(event => event.event_id === "review")!;
+  prior.at_ms = currentScope ? 12 : 2;
+  (f.call.result as Record<string, unknown>).recorded_at_ms = currentScope ? 11 : 1;
+  f.task.timeline.find(event => event.event_id === "fresh")!.at_ms = 13;
+  Object.assign(f.task, { ownerRequest: { feedback: { atMs: 10 } } });
+  f.body.evidenceToolCallIds = ["fresh"];
+  const fresh = { ...f.call, callId: "fresh", result: { ...(f.call.result as Record<string, unknown>), recorded_at_ms: 13 } };
+  const get = async (id: string) => id === "fresh" ? fresh : f.call;
+  if (currentScope) await expect(bindAssessmentReview(f.task, f.body, get)).resolves.toHaveProperty("reviewWatermark");
+  else await expect(bindAssessmentReview(f.task, f.body, get)).rejects.toThrow("当前 Owner 反馈后的真实争议");
+});
+
 function fixture(engine = "OC") {
   const task = { taskId: "task", phase: "assess", execution: { executionId: "execution" },
     request: { session_id: "original", session_key: "original", trace_id: engine === "TE" ? "trace" : undefined, target: { engine } },
