@@ -171,7 +171,8 @@ def test_c2_downstream_readback(
         True,
     )
 
-    filename = name + ".bin"
+    # The upload contract allowlists extensions; preserve binary bytes in .txt.
+    filename = name + ".txt"
     content = b"\x00C2 device bytes\xff\r\n" + sim_api.run_id.encode()
 
     def remove_file():

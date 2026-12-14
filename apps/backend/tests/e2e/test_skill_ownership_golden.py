@@ -53,9 +53,9 @@ def test_exclusive_skill_ownership(
     marker = unique_marker()
     script = shlex.quote(active_root + "/" + name + "/scripts/receipt.sh")
 
-    def missing(method, path, **query):
+    def missing(method, route, **query):
         status, _ = sim_api.request(
-            method, path, query={"user_id": sim_api.staff_id, **query}
+            method, route, query={"user_id": sim_api.staff_id, **query}
         )
         assert status in (200, 404)
 

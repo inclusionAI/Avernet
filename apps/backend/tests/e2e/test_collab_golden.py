@@ -83,10 +83,11 @@ def test_routine_execution_replay(
         (rid, command, cron, True),
     )
     listing = [r for r in api("GET", root)["items"] if r["routine_id"] == rid]
+    # Routine.runtime_stage is null for personal Bots; stages belong to service Bots.
     e2e_recorder.expect(
-        "runtime linked to addressed Bot",
+        "runtime linked to addressed personal Bot",
         [(r["bot_id"], r["owner_id"], r["runtime_stage"]) for r in listing],
-        [(bot_path.rsplit("/", 1)[1], sim_api.staff_id, "draft")],
+        [(bot_path.rsplit("/", 1)[1], sim_api.staff_id, None)],
     )
 
     def history():

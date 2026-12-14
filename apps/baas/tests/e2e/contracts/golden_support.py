@@ -52,7 +52,7 @@ class DisposableBot:
         registry.register("Golden Bot", row["bot_uuid"], self.destroy)
 
         def settle_publish(publish_id=self.publish_id):
-            path = "/api/v1/publishes/" + publish_id
+            path = f"/api/v1/publishes/{publish_id}"
             status = self.call("GET", path)["status"]
             if status in {"PENDING", "APPROVING"}:
                 self.operation(path + "/reject", reason="Golden Journey cleanup")
@@ -81,7 +81,7 @@ class DisposableBot:
         )
 
     def wait_publish(self, publish_id, *, approve=False):
-        path = "/api/v1/publishes/" + publish_id
+        path = f"/api/v1/publishes/{publish_id}"
         deadline = monotonic() + 120
         while monotonic() < deadline:
             status = self.call("GET", path)["status"]
@@ -155,7 +155,7 @@ class DisposableBot:
     def destroy(self):
         if self.destroyed:
             return
-        path = "/api/v1/publishes/" + self.publish_id
+        path = f"/api/v1/publishes/{self.publish_id}"
         status = self.call("GET", path)["status"]
         if status in {"PENDING", "APPROVING"}:
             self.operation(path + "/reject", reason="Golden Journey cleanup")
