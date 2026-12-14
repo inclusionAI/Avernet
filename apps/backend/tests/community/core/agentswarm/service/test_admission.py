@@ -33,7 +33,7 @@ from agentclaw.community.core.agentswarm.config.settings import (
 from agentclaw.community.core.agentswarm.service import AgentSwarmService
 from agentclaw.community.core.agentswarm.service.protocols import (
     AgentSwarmConfigError, GlobalRunLimitExceeded, QueueDepthExceeded,
-    SubmitRunRequest, TenantRunLimitExceeded,
+    SubmitRunRequest, TenantRunLimitExceeded, UserRunLimitExceeded,
 )
 
 
@@ -64,13 +64,15 @@ def db():
 
 
 
-def _mk_req(tenant="t1", *, idem=None, goal="admission goal") -> SubmitRunRequest:
+def _mk_req(tenant="t1", *, idem=None, goal="admission goal",
+            owner_id="u1") -> SubmitRunRequest:
     return SubmitRunRequest(
         identity_bot_id=IDENTITY_SOURCE,
         tenant=tenant,
         goal=goal,
         agents=(dm.AgentSpec(name="a1", role="research"),),
         idempotency_key=idem,
+        owner_id=owner_id,
     )
 
 
@@ -88,10 +90,14 @@ def _mk_running_run(tenant: str) -> dm.Run:
 
 
 def _service(db, *, tenant_limit: int = 8, global_limit: int = 64,
-             pending_limit: int = 500) -> AgentSwarmService:
+             pending_limit: int = 500,
+             user_limit: int = 16) -> AgentSwarmService:
     cfg = AgentSwarmConfig(
         llm=LlmConfig(base_url="stub"),
-        tenant_limits=AgentSwarmTenantLimits(max_concurrent_runs=tenant_limit),
+        tenant_limits=AgentSwarmTenantLimits(
+            max_concurrent_runs=tenant_limit,
+            max_concurrent_runs_per_user=user_limit,
+        ),
         admission=AgentSwarmAdmissionConfig(
             max_global_concurrent_runs=global_limit,
             max_pending_dispatches=pending_limit,
@@ -168,6 +174,56 @@ class TestAdmissionControl:
         assert svc._run_repo.count_active_runs(dm.TenantId("t1")) == 2
         assert svc._run_repo.count_active_runs_global() == 2
         assert svc._dispatch_repo.count_pending_dispatches() == 2
+
+    def test_user_reject_does_not_consume_tenant_slots(self, db):
+        # One caller saturates their own bound while the tenant still has
+        # room; a colleague must still be admitted. This is the fairness the
+        # tenant cap alone could not express.
+        svc = _service(db, tenant_limit=10, user_limit=2)
+        assert asyncio.run(svc.submit_async(_mk_req("t1", owner_id="alice")))
+        assert asyncio.run(svc.submit_async(
+            _mk_req("t1", owner_id="alice", goal="second")))
+
+        with pytest.raises(UserRunLimitExceeded) as exc_info:
+            asyncio.run(svc.submit_async(
+                _mk_req("t1", owner_id="alice", goal="third")))
+
+        assert exc_info.value.owner_id == "alice"
+        assert exc_info.value.limit == 2
+        # The refusal is per caller, not per tenant.
+        assert asyncio.run(svc.submit_async(
+            _mk_req("t1", owner_id="bob"))) is not None
+        assert svc._run_repo.count_active_runs_for_owner(
+            dm.TenantId("t1"), "alice") == 2
+        assert svc._run_repo.count_active_runs(dm.TenantId("t1")) == 3
+
+    def test_user_reject_creates_no_rows(self, db):
+        svc = _service(db, tenant_limit=10, user_limit=1)
+        assert asyncio.run(svc.submit_async(_mk_req("t1", owner_id="alice")))
+
+        with pytest.raises(UserRunLimitExceeded):
+            asyncio.run(svc.submit_async(_mk_req("t1", owner_id="alice", goal="x")))
+
+        assert svc._run_repo.count_active_runs(dm.TenantId("t1")) == 1
+        assert svc._dispatch_repo.count_pending_dispatches() == 1
+
+    def test_unidentified_caller_is_not_pooled_under_one_owner(self, db):
+        # An empty owner_id cannot be attributed, so it must not be capped as
+        # if every anonymous submit were the same caller.
+        svc = _service(db, tenant_limit=10, user_limit=1)
+        for goal in ("a", "b", "c"):
+            assert asyncio.run(svc.submit_async(
+                _mk_req("t1", owner_id="", goal=goal))) is not None
+        assert svc._run_repo.count_active_runs(dm.TenantId("t1")) == 3
+
+    def test_tenant_cap_reported_before_user_cap(self, db):
+        # When both bounds are hit, the broader one wins so the caller learns
+        # the tenant is exhausted, not merely their own slice.
+        svc = _service(db, tenant_limit=1, user_limit=1)
+        assert asyncio.run(svc.submit_async(_mk_req("t1", owner_id="alice")))
+
+        with pytest.raises(TenantRunLimitExceeded):
+            asyncio.run(svc.submit_async(_mk_req("t1", owner_id="alice", goal="x")))
 
     def test_global_reject_typed_and_creates_no_rows(self, db):
         # Three tenants each below their own cap saturate the global cap:
