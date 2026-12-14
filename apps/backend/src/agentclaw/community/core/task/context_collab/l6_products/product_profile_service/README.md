@@ -59,6 +59,15 @@ assistant output and DSL parameters can never select it. Runtime Bot identity,
 active-skill and delivery-capability checks still apply independently. Omitting
 the field keeps the public candidate policy described by the Host boundary.
 
+The trusted deployment-network HTTP route may additionally send
+`initiator_bot_uuid`; delivery maps that field to
+`CandidateScopeBinding("initiator_bot_space_candidates", <bot_uuid>)`, never to
+the library actor. The hook resolves a live owner-scoped Bot: a Space-owned
+initiator yields all live Bot-degree candidates in that Space, while an initiator
+with no Space yields the public pool. An unknown/inactive initiator, an
+incomplete Space listing or an unavailable installed Bot repository of the same
+tenant/environment fails closed and never widens to public discovery.
+
 
 Owner: Backend `context_collab` L6. The [Service API](contracts.py) has seven async
 methods, implemented by [ProductProfileService](service.py). A separate
@@ -99,6 +108,7 @@ provides:
   - ProductProfileConfigRepository
   - ProductInteractionActivity
   - default_composition
+  - InitiatorBotSpaceCandidateScopeHook
 consumes:
   - ProductRuntimeAuthorization
   - ProductProfileConfigRepository
@@ -110,8 +120,10 @@ consumes:
   - TaskConfigRepositoryProtocol
   - OpenApiBotDeliveryPort
   - RolloutIdentityPort
+  - BotRepository
 internal_dependencies:
   - agentclaw.community.core.errors
+  - agentclaw.community.core.repository.protocols
   - agentclaw.community.log
   - agentclaw.community.core.task.context_collab
   - agentclaw.community.core.task.task_runner.client

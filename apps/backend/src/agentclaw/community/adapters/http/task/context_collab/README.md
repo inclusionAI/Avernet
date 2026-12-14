@@ -109,7 +109,7 @@ checks remain server-owned.
 | --- | --- | --- | --- |
 | `POST /api/v1/collaboration/task/context_collab/product_profiles` | authenticated human | `name`, `stages`, optional `collaboration` | `create_product_profile(name, stages, collaboration=collaboration)` |
 | `POST /api/v1/collaboration/task/context_collab/collets` | authenticated human | `content`, optional `profile_id`, `collaboration`, `candidate_scope` | `create_product_collet(profile_id, content, collaboration=collaboration, candidate_scope=candidates)` |
-| `POST /api/v1/collaboration/task/products/collets` | fixed trusted create actor | `content`, optional `profile_id`, `collaboration`, `candidate_scope` | `create_product_collet(profile_id, content, collaboration=collaboration, candidate_scope=candidates)` |
+| `POST /api/v1/collaboration/task/products/collets` | fixed trusted create actor | `content`, optional `profile_id`, `collaboration`, `candidate_scope`, `initiator_bot_uuid` | `create_product_collet(profile_id, content, collaboration=collaboration, candidate_scope_binding=initiator_binding)` |
 
 Profile example:
 
@@ -181,6 +181,15 @@ The field is not available to `platform_auto` and cannot be combined with the
 server-side candidate hook binding. Delivery maps it to one
 `CandidateScope("allowlist", ...)`; actual identity, lifecycle, active skills and
 delivery capabilities are still checked by the runtime.
+
+The trusted deployment-network create route additionally accepts
+`initiator_bot_uuid: "<bot_id>:<entity_id>"`. Delivery validates the current
+actor as the fixed `product_create` ingress and maps the value to the
+server-side `initiator_bot_space_candidates` hook binding. A live initiator Bot
+with a Space gets all candidates from that Space; a live initiator without a
+Space resolves to public discovery. The field is rejected on the authenticated
+human route and is mutually exclusive with `candidate_scope`; route restriction,
+not the JSON value, is the trust boundary.
 
 The runtime freezes the selected DSL definition on the Collet, returning
 `product_profile_id:null` and `execution_engine:"collaboration_dsl_v1"`.
