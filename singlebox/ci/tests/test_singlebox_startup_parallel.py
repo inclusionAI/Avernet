@@ -275,6 +275,72 @@ wait_bcs_coverage_prebuild && touch "$CASE_ROOT/server-started"
     assert not (tmp_path / 'server-started').exists()
 
 
+def test_bots_prereqs_defers_absent_bcs_cli_only_while_prebuild_is_live(tmp_path):
+    """Cold coverage runs must pass bots_prereqs while prebuild is still compiling."""
+    stack_script = tmp_path / 'bcs/scripts/start_bcs_bots.sh'
+    stack_script.parent.mkdir(parents=True)
+    stack_script.write_text('#!/usr/bin/env bash\nexit 0\n')
+    stack_script.chmod(0o755)
+    base_script = (
+        f'source {shlex.quote(str(ROOT / "singlebox/modules/bcs_coverage.sh"))}\n'
+        f'source {shlex.quote(str(ROOT / "singlebox/modules/bots.sh"))}\n'
+        + r'''
+set -euo pipefail
+BCS_DIR="$CASE_ROOT/bcs"
+CYAN=""
+NC=""
+SINGLEBOX_COMMAND=start
+bots_dynamic_enabled() { return 1; }
+check_openclaw_installed() { return 0; }
+check_command() { return 0; }
+bcn_plugin_mode() { echo npm; }
+bcs_cli_path() { echo "${BCS_CLI_BIN:-$BCS_DIR/target/debug/bcs-cli}"; }
+check_bcs_cli_binary() { [ -x "$(bcs_cli_path)" ]; }
+singlebox_cmd() { echo "singlebox $*"; }
+prereq_ok() { echo "OK:$*"; }
+prereq_error() { echo "ERR:$*" >&2; }
+prepare_bcs_coverage_bin
+bots_prereqs
+'''
+    )
+    # 1. Live in-flight prebuild with absent bcs-cli passes prereqs.
+    live_proc = subprocess.Popen(['sleep', '60'])
+    try:
+        res_live = run_shell(
+            base_script,
+            tmp_path,
+            BCS_COVERAGE_PREBUILD_STATUS=str(tmp_path / 'live.status'),
+            BCS_COVERAGE_PREBUILD_PID=str(live_proc.pid),
+        )
+        assert res_live.returncode == 0, res_live.stdout + res_live.stderr
+        assert 'deferred until BCS coverage prebuild completes' in res_live.stdout
+    finally:
+        live_proc.terminate()
+        live_proc.wait()
+
+    # 2. Failed prebuild fails closed in bots_prereqs.
+    failed_status = tmp_path / 'failed.status'
+    failed_status.write_text('23\n')
+    res_failed = run_shell(
+        base_script,
+        tmp_path,
+        BCS_COVERAGE_PREBUILD_STATUS=str(failed_status),
+        BCS_COVERAGE_PREBUILD_PID=str(live_proc.pid),
+    )
+    assert res_failed.returncode == 1, res_failed.stdout + res_failed.stderr
+    assert 'bcs-cli not found' in res_failed.stderr
+
+    # 3. Dead prebuild with no status file also fails closed.
+    res_dead = run_shell(
+        base_script,
+        tmp_path,
+        BCS_COVERAGE_PREBUILD_STATUS=str(tmp_path / 'missing.status'),
+        BCS_COVERAGE_PREBUILD_PID=str(live_proc.pid),
+    )
+    assert res_dead.returncode == 1, res_dead.stdout + res_dead.stderr
+    assert 'bcs-cli not found' in res_dead.stderr
+
+
 def test_startup_supervisor_preserves_successful_service(tmp_path):
     child = tmp_path / 'service.pid'
     subprocess.run([sys.executable, str(SUPERVISOR), '--keep-success-descendants',

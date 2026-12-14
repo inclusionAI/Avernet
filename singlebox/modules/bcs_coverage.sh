@@ -88,6 +88,15 @@ prepare_bcs_coverage_bin() {
     export LLVM_PROFILE_FILE="$cov_dir/bcs-%m-%p.profraw"
 }
 
+bcs_coverage_prebuild_pending() {
+    [[ -n "${BCS_COVERAGE_PREBUILD_STATUS:-}" ]] || return 1
+    if [[ -f "$BCS_COVERAGE_PREBUILD_STATUS" ]]; then
+        [[ "$(cat "$BCS_COVERAGE_PREBUILD_STATUS" 2>/dev/null || true)" == "0" ]]
+        return $?
+    fi
+    [[ -n "${BCS_COVERAGE_PREBUILD_PID:-}" ]] && kill -0 "$BCS_COVERAGE_PREBUILD_PID" 2>/dev/null
+}
+
 wait_bcs_coverage_prebuild() {
     [[ -n "${BCS_COVERAGE_PREBUILD_STATUS:-}" ]] || return 0
     while [[ ! -f "$BCS_COVERAGE_PREBUILD_STATUS" ]]; do
