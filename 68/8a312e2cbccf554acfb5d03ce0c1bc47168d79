@@ -1,0 +1,25 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-recovery-handbook/common/skill/handbook.md
+  s_7a625a864009d9::t_73e9051377ab96 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "688a312e2cbccf554acfb5d03ce0c1bc47168d79",
+  "prompts": {},
+  "sessions": {
+    "s_7a625a864009d9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2631c-63d5-7df3-9a8a-afb408255138",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0483068671697e": 1,
+    "t_73e9051377ab96": 1,
+    "t_b75d003c0098d8": 1,
+    "t_ef9951ddaeb77b": 1
+  }
+}
