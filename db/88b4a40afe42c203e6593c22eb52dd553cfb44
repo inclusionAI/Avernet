@@ -1,0 +1,42 @@
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/Cargo.toml
+  s_fa209cc98a1921::t_c8c8be2db881a0 31-33,35-36
+apps/bcs/crates/external-clients/bcs-a2a-card/Cargo.toml
+  s_fa209cc98a1921::t_c8c8be2db881a0 26
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/src/group_client.rs
+  s_fa209cc98a1921::t_c8c8be2db881a0 1-230
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/src/lib.rs
+  s_fa209cc98a1921::t_c8c8be2db881a0 161-162
+apps/bcs/crates/plugin-api/bcs-a2a-binding-api/Cargo.toml
+  s_fa209cc98a1921::t_c8c8be2db881a0 3,21
+apps/bcs/crates/plugin-api/bcs-a2a-binding-api/src/lib.rs
+  s_fa209cc98a1921::t_c8c8be2db881a0 118-119
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/CONTEXT.md
+  s_fa209cc98a1921::t_c8c8be2db881a0 16-17
+apps/bcs/crates/plugin-api/bcs-a2a-binding-api/CONTEXT.md
+  s_fa209cc98a1921::t_c8c8be2db881a0 76-77
+apps/bcs/crates/external-clients/bcs-a2a-card/tests/conformance_card_fetch.rs
+  s_fa209cc98a1921::t_70cf50fdf802ec 162-176,178-236,238-244,248
+  s_fa209cc98a1921::t_c8c8be2db881a0 161,177,237,245-247
+apps/bcs/crates/plugin-api/bcs-a2a-binding-api/src/group_http.rs
+  s_fa209cc98a1921::t_c8c8be2db881a0 1-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "db88b4a40afe42c203e6593c22eb52dd553cfb44",
+  "prompts": {},
+  "sessions": {
+    "s_fa209cc98a1921": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fe2-de76-78c2-9356-b1ef1b14640c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zhangwu.zh <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_70cf50fdf802ec": 8,
+    "t_c8c8be2db881a0": 9
+  }
+}
