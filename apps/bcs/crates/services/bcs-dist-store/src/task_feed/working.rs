@@ -14,7 +14,7 @@ impl StoreTaskFeed {
             snapshot,
         } = &request;
         let identity = completion_identity(source)?;
-        let kind = EffectKind::PublishWorking {
+        let mut kind = EffectKind::PublishWorking {
             previous: *previous,
             event: event.clone(),
             snapshot: snapshot.clone(),
@@ -23,7 +23,7 @@ impl StoreTaskFeed {
         let completion = Completion {
             schema_version: 1,
             identity,
-            digest: digest_json(&encode_json(&kind)?),
+            digest: effect_digest(encode_json(&kind)?),
             operation: CompletedOperation::Working {
                 event: event.id,
                 tid: event.tid.clone(),
@@ -43,7 +43,7 @@ impl StoreTaskFeed {
         if verified && !self.working_commits.as_ref().is_some_and(|sessions| {
             sessions.has_local_output_commit(source, &kind)
         }) {
-            self.io(self.verifier.verify(source, &kind)).await?;
+            self.io(self.verifier.verified_checkpoint(source, &mut kind)).await?;
         }
         let stored = self.submitted_or_read(&snapshot.scope, &snapshot.tid).await?;
         if let Some(receipt) = &stored.value.first_working_receipt {
@@ -56,7 +56,7 @@ impl StoreTaskFeed {
         let current = Versioned { value: stored.value.snapshot, version: stored.version };
         let result = async {
             if !verified {
-                self.io(self.verifier.verify(source, &kind)).await?;
+                self.io(self.verifier.verified_checkpoint(source, &mut kind)).await?;
             }
             if !matches!(&event.body, OutputBody::Status { status: TaskStatus::Working, interactions }
                 if interactions == &snapshot.content.interactions)
@@ -91,7 +91,10 @@ impl StoreTaskFeed {
             if current.value == *snapshot {
                 return Err(invalid("first_working_receipt_missing"));
             }
-            self.stream_working(&request, &completion, current.version).await?;
+            let EffectKind::PublishWorking { event: committed, .. } = &kind else {
+                return Err(invalid("first_working_kind"));
+            };
+            self.stream_working(&request, committed, &completion, current.version).await?;
             Ok(IdempotentWrite::Applied)
         }.await;
         match result {
@@ -110,10 +113,11 @@ impl StoreTaskFeed {
     async fn stream_working(
         &self,
         request: &PublishCommittedWorking,
+        event: &OutputEvent,
         completion: &Completion,
         task_version: Version,
     ) -> Result<(), StoreError> {
-        let PublishCommittedWorking { source, previous, event, snapshot } = request;
+        let PublishCommittedWorking { source, previous, snapshot, .. } = request;
         if !self.stream_predecessor(&snapshot.sid, *previous, event.id).await? {
             return Err(invalid("first_working_predecessor"));
         }

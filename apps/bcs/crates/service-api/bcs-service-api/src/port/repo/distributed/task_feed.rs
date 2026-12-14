@@ -110,6 +110,8 @@ pub enum ResumeCheck {
 #[derive(Debug, Clone, PartialEq)]
 pub enum FollowItem {
     Events {
+        read_at_ms: Option<i64>,
+        replay_through: Option<EventId>,
         items: Vec<OutputEvent>,
         next: TaskCursor,
     },

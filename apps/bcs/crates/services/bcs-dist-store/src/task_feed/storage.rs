@@ -120,8 +120,17 @@ impl StoreTaskFeed {
         effect: &EffectId,
         completion: &Completion,
     ) -> Result<(), StoreError> {
+        self.store_completion(effect, completion, Vec::new()).await
+    }
+    pub(super) async fn store_completion(
+        &self,
+        effect: &EffectId,
+        completion: &Completion,
+        terminal_batch_hops: Vec<HopMetadata>,
+    ) -> Result<(), StoreError> {
         let key = self.layout.effect_completion(effect)?;
-        match self.write(&key, None, completion, &key).await {
+        let receipt = StoredCompletion { proof: completion.clone(), terminal_batch_hops };
+        match self.write(&key, None, &receipt, &key).await {
             Ok(true) => Ok(()),
             outcome => match self.completion(effect).await {
                 Ok(Some(stored)) if stored == *completion => Ok(()),

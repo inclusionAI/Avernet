@@ -10,7 +10,7 @@ use bcs_dist_model::*;
 use bcs_dist_projection::OutputProjectionService;
 use bcs_dist_store::{
     archive::DbArchiveStore,
-    identity::digest_json,
+    identity::effect_digest,
     layout::KeyLayout,
     task_feed::{StoreTaskFeed, TaskFeedConfig, TaskFeedStores},
 };
@@ -246,7 +246,7 @@ fn build(
     .unwrap()
 }
 pub fn kind_digest(value: &impl serde::Serialize) -> Digest {
-    digest_json(&serde_json::to_value(value).unwrap())
+    effect_digest(serde_json::to_value(value).unwrap())
 }
 pub fn event_id(commit: u64, index: u32) -> EventId {
     EventId {
@@ -266,6 +266,7 @@ pub fn text_events(commit: u64) -> Vec<OutputEvent> {
     .into_iter()
     .enumerate()
     .map(|(index, update)| OutputEvent {
+        hop: HopMetadata::new(4000, Some("trace-a".into())),
         id: event_id(commit, index as u32 + 1),
         tid: Tid(TID.into()),
         body: OutputBody::Artifact {

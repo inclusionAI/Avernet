@@ -335,6 +335,20 @@ async fn ids_that_disagree_are_rejected_before_any_read() {
 }
 
 #[tokio::test]
+async fn admission_charges_encoded_hop_bytes_before_io() {
+    let store = Arc::new(Recorder::default());
+    let base = new_task_request("hop-budget", "");
+    let remaining = 64 * 1024 - serde_json::to_vec(&base).unwrap().len();
+    let mut request = new_task_request("hop-budget", &"x".repeat(remaining - 64));
+    assert!(serde_json::to_vec(&request).unwrap().len() < 64 * 1024);
+    request.input.hop = HopMetadata::new(i64::MIN, Some("x".repeat(128)));
+    assert!(serde_json::to_vec(&request).unwrap().len() > 64 * 1024);
+    let outcome = producer(&store).admit(request).await;
+    assert!(matches!(outcome, Err(StoreError::Invalid { ref code }) if code == "input_byte_budget"));
+    assert!(store.calls().is_empty());
+}
+
+#[tokio::test]
 async fn oversized_input_is_rejected_before_provider_io() {
     let store = Arc::new(Recorder::default());
     let request = new_task_request("large-input", &"x".repeat(64 * 1024));
@@ -355,6 +369,7 @@ async fn an_intermediate_agent_event_is_appended_and_activates_the_session() {
         payload: Payload::Inline(serde_json::json!({"text": "partial"})),
     };
     let request = AppendAgentEvent {
+        hop: HopMetadata::new(3000, Some("trace-a".into())),
         sid: Sid(SID.into()),
         tid: Tid(TID.into()),
         event: event.clone(),
@@ -383,6 +398,7 @@ async fn an_intermediate_agent_event_is_appended_and_activates_the_session() {
     .await
     .unwrap();
     let decoded = decode_inbox_entry(&Sid(SID.into()), &page.entries[1].fields).unwrap();
+    assert_eq!(decoded.hop, request.hop);
     assert_eq!(decoded.body, InputBody::Agent { event });
     // A retry of the same event keeps its identity.
     p.append_stream(request).await.unwrap();
@@ -397,6 +413,7 @@ async fn an_intermediate_agent_event_is_appended_and_activates_the_session() {
     .await
     .unwrap();
     let again = decode_inbox_entry(&Sid(SID.into()), &page.entries[2].fields).unwrap();
+    assert_eq!(again.hop, decoded.hop);
     assert_eq!(again.input_id, decoded.input_id);
     assert_eq!(again.business_digest, decoded.business_digest);
 }

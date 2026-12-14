@@ -54,7 +54,9 @@ impl TerminalMarker {
     }
 
     fn same_publication(&self, other: &Self) -> bool {
-        self.effect == other.effect && self.completion == other.completion && self.kind == other.kind && (self.final_body.is_none() || self.final_body == other.final_body)
+        self.effect == other.effect && self.completion == other.completion
+            && crate::evidence::same_effect(&self.kind, &other.kind)
+            && (self.final_body.is_none() || self.final_body == other.final_body)
     }
 }
 
@@ -102,7 +104,7 @@ impl StoreTaskFeed {
             return Ok(());
         }
         if completion.identity != completion_identity(source)?
-            || completion.digest != digest_json(&encode_json(&kind)?)
+            || completion.digest != effect_digest(encode_json(&kind)?)
         {
             return Err(invalid("terminal_completion_conflict"));
         }
@@ -202,7 +204,7 @@ impl StoreTaskFeed {
             _ => return Err(invalid("terminal_marker_kind")),
         }
         if completion.schema_version != 1
-            || completion.digest != digest_json(&encode_json(&marker.kind)?)
+            || completion.digest != effect_digest(encode_json(&marker.kind)?)
         {
             return Err(invalid("terminal_marker_digest"));
         }
@@ -281,6 +283,8 @@ impl StoreTaskFeed {
         if self.display(&record.snapshot, &task.output_limits).await? != display {
             return Err(invalid("terminal_archive_display"));
         }
+        let mut evidence = serde_json::json!({"append":append,"publication":publication,"task":task});
+        bcs_dist_encoding::omit_effect_hops(&mut evidence["append"]["kind"]);
         Ok(Some(TerminalTaskEvidence {
             scope: scope.clone(),
             sid: task.sid.clone(),
@@ -289,9 +293,7 @@ impl StoreTaskFeed {
             source_commit: task.source_commit,
             result_ref: result_ref.clone(),
             archive_digest: digest_json(&encode_json(&record)?),
-            publication_digest: digest_json(
-                &serde_json::json!({"append":append,"publication":publication,"task":task}),
-            ),
+            publication_digest: digest_json(&evidence),
         }))
     }
 }

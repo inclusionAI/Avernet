@@ -15,6 +15,7 @@ pub fn encode_inbox_entry(input: &InputEnvelope) -> Result<Fields, StoreError> {
     fields.insert("input_id".into(), input.input_id.0.clone().into_bytes());
     fields.insert("tid".into(), input.tid.0.clone().into_bytes());
     fields.insert("digest".into(), input.business_digest.0.clone().into_bytes());
+    fields.insert("hop".into(), super::encode_hop(&input.hop)?);
     fields.insert("body".into(), body);
     Ok(fields)
 }
@@ -33,6 +34,7 @@ pub fn decode_inbox_entry(sid: &Sid, fields: &Fields) -> Result<InputEnvelope, S
     let body: InputBody =
         serde_json::from_slice(body_bytes).map_err(|_| invalid("inbox_body_decode"))?;
     Ok(InputEnvelope {
+        hop: super::decode_hop(fields)?,
         schema_version,
         sid: sid.clone(),
         tid: Tid(text("tid")?),

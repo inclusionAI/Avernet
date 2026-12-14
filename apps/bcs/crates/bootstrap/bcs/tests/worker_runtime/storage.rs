@@ -52,6 +52,7 @@ pub(super) async fn inbox_explicit_retries() -> anyhow::Result<Value> {
         InboxProducerConfig::new(BackendId("singlebox-memory-mock".into())),
     )?;
     let delta = |seq| AppendAgentEvent {
+        hop: Default::default(),
         sid: sid.clone(),
         tid: Tid(format!("{}.task", sid.0)),
         event: AgentEvent {

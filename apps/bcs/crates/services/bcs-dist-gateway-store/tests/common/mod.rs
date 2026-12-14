@@ -77,6 +77,7 @@ pub fn snapshot(tid: &str, status: TaskStatus, covered: Option<EventId>, created
 
 pub fn status_event(tid: &str, id: EventId, status: TaskStatus) -> OutputEvent {
     OutputEvent {
+        hop: Default::default(),
         id,
         tid: Tid(tid.into()),
         body: OutputBody::Status {
@@ -88,6 +89,7 @@ pub fn status_event(tid: &str, id: EventId, status: TaskStatus) -> OutputEvent {
 
 pub fn text_event(tid: &str, id: EventId, text: &str) -> OutputEvent {
     OutputEvent {
+        hop: Default::default(),
         id,
         tid: Tid(tid.into()),
         body: OutputBody::Artifact {
@@ -442,6 +444,7 @@ pub fn session_spec(sid: &str, scope: TaskScope) -> SessionSpec {
 pub fn envelope(tid: &str, input_id: &str, body: InputBody) -> InputEnvelope {
     let digest = bcs_dist_store::identity::digest_json(&serde_json::to_value(&body).unwrap());
     InputEnvelope {
+        hop: Default::default(),
         schema_version: 1,
         sid: Sid(SID.into()),
         tid: Tid(tid.into()),

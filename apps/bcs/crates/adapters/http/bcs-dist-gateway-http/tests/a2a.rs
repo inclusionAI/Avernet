@@ -4,6 +4,8 @@
 
 #[path = "../../../../services/bcs-dist-gateway-store/tests/common/mod.rs"]
 mod common;
+#[path = "a2a/observation.rs"]
+mod observation;
 
 use a2a::{Message, Part, Role};
 use async_trait::async_trait;
@@ -185,6 +187,7 @@ async fn read_frames(response: axum::response::Response, count: usize) -> Vec<Fr
 
 fn artifact_event(tid: &str, id: EventId, text: &str) -> OutputEvent {
     OutputEvent {
+        hop: Default::default(),
         id,
         tid: Tid(tid.into()),
         body: OutputBody::Artifact {

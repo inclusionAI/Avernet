@@ -8,6 +8,7 @@
 //! range they read and render is inherent in `ShardId`.
 
 pub mod dispatch;
+pub mod hop;
 pub mod ids;
 pub mod input;
 pub mod output;
@@ -16,6 +17,7 @@ pub mod session;
 pub mod task;
 
 pub use dispatch::*;
+pub use hop::*;
 pub use ids::*;
 pub use input::*;
 pub use output::*;

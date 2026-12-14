@@ -60,6 +60,7 @@ pub const START_DEADLINE_EXPIRED: &str = "start_deadline_expired";
 /// holder_epoch, seq)` stays unique because the epoch differs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReportCursor {
+    pub enqueued_at_ms: i64,
     pub holder_epoch: HolderEpoch,
     /// Sequence of the last reported event; zero before the first one.
     pub last_seq: InputSeq,

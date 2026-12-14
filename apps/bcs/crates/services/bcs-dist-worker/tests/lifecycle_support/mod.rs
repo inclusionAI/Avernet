@@ -181,6 +181,7 @@ pub async fn admit(f: &Fixture, s: SessionSpec, name: &str, policy: SnapshotPoli
             .admit(AdmitRequest {
                 scope: s.scope.clone(),
                 input: InputEnvelope {
+                    hop: Default::default(),
                     schema_version: 1,
                     sid: s.sid.clone(),
                     tid: tid.clone(),
@@ -203,6 +204,7 @@ pub fn control(tid: &Tid, id: &str, body: InputBody) -> AdmitRequest {
     AdmitRequest {
         scope: session().scope,
         input: InputEnvelope {
+            hop: Default::default(),
             schema_version: 1,
             sid: session().sid,
             tid: tid.clone(),
@@ -223,6 +225,7 @@ pub async fn send(f: &Fixture, tid: &Tid, id: &str, body: InputBody) {
 pub async fn delta(f: &Fixture, tid: &Tid, seq: u64, text: &str) {
     f.inbox
         .append_stream(AppendAgentEvent {
+            hop: Default::default(),
             sid: session().sid,
             tid: tid.clone(),
             event: AgentEvent {

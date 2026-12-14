@@ -81,6 +81,9 @@ pub trait DispatchControlPort: Send + Sync {
     async fn notify_after_create(&self, pool: &PoolId, did: &Did) -> Result<(), StoreError> {
         self.notify(pool, did).await
     }
+    async fn notify_after_replay(&self, pool: &PoolId, did: &Did) -> Result<(), StoreError> {
+        self.notify_after_create(pool, did).await
+    }
     async fn get(&self, did: &Did) -> Result<Option<DispatchRecord>, StoreError>;
     /// Unresolved remote cancellation/unknown sends remain supervised after task end.
     /// A last page ends a completed sweep. An unfinished scan returns a continuation,
@@ -181,6 +184,9 @@ pub trait DispatchQueuePort: Send + Sync {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct CommandDelivery {
+    pub hop: HopMetadata,
+    pub compensation: bool,
+    pub redelivered: bool,
     pub did: Did,
     pub backend: BackendId,
     pub consumer_generation: String,

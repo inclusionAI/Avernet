@@ -67,6 +67,7 @@ impl Facts {
             return Err(invalid("supervisor_holder_identity"));
         }
         Ok(Self {
+            trace_id: spec.hop.trace_id.clone(),
             sid: spec.sid.clone(),
             tid: spec.tid.clone(),
             pool: spec.pool.clone(),
@@ -80,6 +81,7 @@ impl Facts {
         &self,
         shard: ShardId,
         spec: SessionSpec,
+        now: TimestampMillis,
     ) -> Result<AdmitRequest, StoreError> {
         if spec.schema_version != SESSION_SCHEMA_VERSION
             || spec.sid != self.sid
@@ -109,6 +111,7 @@ impl Facts {
         ]);
         let remote_event_id = format!("dispatch-terminal-v1:{}", hex_of(&digest));
         let input = InputEnvelope {
+            hop: HopMetadata::new(now.0, self.trace_id.clone()),
             schema_version: 1,
             sid: self.sid.clone(),
             tid: self.tid.clone(),

@@ -195,6 +195,7 @@ impl WorkerProcessor {
                     >= maximum;
                 let direct = base.tasks.is_empty() && base.pending_cancel_did.is_none();
                 base.tasks.push_back(TaskProgress {
+                    trace_id: input.hop.trace_id.clone(),
                     steps: 0,
                     tid: input.tid.clone(),
                     phase: TaskPhase::Queued,
@@ -232,13 +233,14 @@ impl WorkerProcessor {
             base.deadlines.retain(|d| !matches!(&d.kind, DeadlineKind::CancelGrace { did } if did == confirmed));
             return next_checkpoint(&base, slot.completed.as_ref()).map(|c| Some((c, false))).map_err(store_error);
         }
-        let Some(task) = base.tasks.iter().find(|t| t.tid == input.tid) else {
+        let Some(task) = base.tasks.iter_mut().find(|t| t.tid == input.tid) else {
             return next_checkpoint(&base, slot.completed.as_ref())
                 .map(|c| Some((c, false)))
                 .map_err(store_error);
         };
         let metadata = self.metadata(slot, spec, &input.tid).await?;
         if matches!(input.body, InputBody::Cancel { .. }) {
+            task.trace_id.clone_from(&input.hop.trace_id);
             return finalize_independently(
                 &base,
                 &metadata,
@@ -318,6 +320,7 @@ impl WorkerProcessor {
                     sequence.terminal_seen = true;
                 }
                 if matches!(event.kind, AgentEventKind::Thinking) {
+                    task.trace_id.clone_from(&input.hop.trace_id);
                     return self
                         .thinking(slot, &base, &metadata, event)
                         .await
@@ -337,6 +340,7 @@ impl WorkerProcessor {
             }
             _ => return Err(err("processor_input_kind")),
         };
+        task.trace_id.clone_from(&input.hop.trace_id);
         self.evaluate(slot, base, metadata, vec![runner_input], now, false)
             .await?;
         self.finish_evaluation(slot).await.map(Some)
@@ -487,6 +491,7 @@ impl WorkerProcessor {
         };
         // Only catch the pure plugin call. No external effect or checkpoint write
         // can have occurred, so a recoverable panic may retry from the same head.
+        let started = tokio::time::Instant::now();
         let result = AssertUnwindSafe(async {
             let state = if initialize {
                 self.ports.runner.init(&context).await?
@@ -498,6 +503,9 @@ impl WorkerProcessor {
             };
             self.ports.runner.reduce(&context, &state, &inputs).await
         }).catch_unwind().await.map_err(|_| err("runner_panicked"))?;
+        if slot.input.as_ref().is_some_and(|batch| Some(&batch.read_through) == base.consumed.as_ref()) {
+            slot.timing.runner = Some(started.elapsed());
+        }
         let decision = match result {
             Ok(decision) => decision,
             Err(RunnerError::InvalidWorkflow { .. }) => {
@@ -570,6 +578,7 @@ impl WorkerProcessor {
             .ok_or_else(|| err("active_task_missing"))?;
         let validation = validate_decision(
             DecisionContext {
+                enqueued_at_ms: (self.ports.now)().0,
                 spec: slot
                     .spec
                     .as_ref()

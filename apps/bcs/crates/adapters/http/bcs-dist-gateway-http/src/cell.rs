@@ -16,7 +16,7 @@ use bcs_cell_runtime::{CellDispatch, CellDispatcher, CellHint, CellService, Hop}
 use tower::ServiceExt;
 
 use crate::{
-    AppState, GatewayCaller, GatewayHttpConfig,
+    AppState, GatewayCaller, GatewayEvent, GatewayHttpConfig, GatewayObserver,
     cell_proxy::CellForwarder,
     request::{self, RpcRequest},
     rpc,
@@ -78,7 +78,7 @@ impl CellGatewayConfig {
 /// The service of the Cell a request was admitted to, passed from
 /// [`route_to_cell`] to the inner handler as a request extension.
 #[derive(Clone)]
-struct AdmittedCell(CellService);
+struct AdmittedCell(CellService, GatewayObserver);
 
 /// State of the outer router.
 struct CellGateway {
@@ -148,11 +148,11 @@ async fn admitted_rpc(
     headers: HeaderMap,
     body: Result<Json<RpcRequest>, JsonRejection>,
 ) -> Response {
-    let Some(Extension(AdmittedCell(gateway))) = admitted else {
+    let Some(Extension(AdmittedCell(gateway, observer))) = admitted else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let state = AppState { gateway, direct: true, config };
-    rpc::handle(State(state), path, caller, headers, body).await
+    rpc::admitted(state, path.0, caller, headers, body, observer).await
 }
 
 /// Only direct-agent RPC requests enter Cell routing.
@@ -177,7 +177,12 @@ async fn route_to_cell(State(app): State<Arc<CellGateway>>, request: Request) ->
         return StatusCode::NOT_FOUND.into_response();
     }
     let (mut parts, body) = request.into_parts();
+    let observer = parts.extensions.remove::<GatewayObserver>().unwrap_or_default();
+    if let Some(agent) = parts.uri.path().strip_prefix("/a2a/agents/") {
+        observer.emit(GatewayEvent::Agent(agent));
+    }
     let Ok(hop) = app.forwarder.incoming_zone(&mut parts.headers) else {
+        observer.emit(GatewayEvent::Unavailable);
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let trusted_origin = app
@@ -187,7 +192,7 @@ async fn route_to_cell(State(app): State<Arc<CellGateway>>, request: Request) ->
     let Ok(body) = to_bytes(body, app.max_message_bytes).await else {
         return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
-    let (hint, streaming) = request::classify_for_cell(&body);
+    let (hint, streaming) = request::classify_for_cell(&body, &observer);
     let hint = match hint {
         Ok(CellHint::Home { .. }) => CellHint::Home {
             trusted: trusted_origin.as_ref().map(|origin| origin.cell.clone()),
@@ -195,9 +200,9 @@ async fn route_to_cell(State(app): State<Arc<CellGateway>>, request: Request) ->
         Ok(hint) => hint,
         Err(error) => return (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
     };
-    match app.dispatcher.resolve(&hint, hop).await {
-        Err(error) => {
-            tracing::debug!(%error, "Cell Gateway request refused");
+    match observer.resolve(&app.dispatcher, &hint, hop).await {
+        Err(_) => {
+            tracing::debug!("Cell Gateway request refused");
             StatusCode::SERVICE_UNAVAILABLE.into_response()
         }
         Ok(CellDispatch::Remote(remote)) => {
@@ -207,12 +212,12 @@ async fn route_to_cell(State(app): State<Arc<CellGateway>>, request: Request) ->
                 None
             };
             app.forwarder
-                .forward_http(&remote, parts.method, &parts.uri, &parts.headers, body, streaming, relay)
+                .forward_http(&remote, parts.method, &parts.uri, &parts.headers, body, streaming, relay, observer)
                 .await
                 .unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response())
         }
         Ok(CellDispatch::Local(lease)) => {
-            parts.extensions.insert(AdmittedCell(lease.service().clone()));
+            parts.extensions.insert(AdmittedCell(lease.service().clone(), observer.clone()));
             let request = Request::from_parts(parts, Body::from(body));
             // The lease, and with it the Cell's drain, ends when the handler
             // has answered: every write is done by then. An SSE body that
@@ -220,7 +225,10 @@ async fn route_to_cell(State(app): State<Arc<CellGateway>>, request: Request) ->
             lease
                 .run(serve(app.direct.clone(), request))
                 .await
-                .unwrap_or_else(|_| StatusCode::SERVICE_UNAVAILABLE.into_response())
+                .unwrap_or_else(|_| {
+                    observer.emit(GatewayEvent::Unavailable);
+                    StatusCode::SERVICE_UNAVAILABLE.into_response()
+                })
         }
     }
 }

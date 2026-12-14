@@ -41,6 +41,7 @@ fn next_commit(session: &AcquiredSession) -> CommitRequest {
     let commit_id = CommitId(format!("commit-{}", seq.0));
     let content_digest = Digest(format!("digest-{}", seq.0));
     let event = OutputEvent {
+        hop: Default::default(),
         id: EventId { commit: seq, index: NonZeroU32::MIN },
         tid: Tid(format!("{}.task", session.ownership.sid.0)),
         body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },
@@ -60,7 +61,7 @@ fn next_commit(session: &AcquiredSession) -> CommitRequest {
                 commit: seq,
                 index: NonZeroU32::new(1).unwrap(),
             },
-            content_digest: bcs_dist_store::identity::digest_json(&serde_json::to_value(&kind).unwrap()),
+            content_digest: bcs_dist_store::identity::effect_digest(serde_json::to_value(&kind).unwrap()),
             kind,
         }],
     });

@@ -242,6 +242,7 @@ impl Call {
     ) -> Self {
         // A new holder generation reports from sequence 1.
         let cursor = ReportCursor {
+            enqueued_at_ms: 0,
             holder_epoch: held.holder().epoch,
             last_seq: InputSeq(0),
         };
@@ -330,12 +331,20 @@ impl Call {
     /// `SeqCst`, so whoever sees `done == true` also sees the cleared flag:
     /// a finished actor never looks unsettled.
     pub async fn run(mut self) {
+        use crate::observer::{self, DispatchResult};
         let did = self.did().clone();
         match self.drive().await {
             Ok(()) => tracing::debug!(did = %did.0, "call ended"),
-            Err(Stop::Lost) => tracing::info!(did = %did.0, "holder lost; actor stopped"),
-            Err(Stop::Yielded) => tracing::info!(did = %did.0, "draining; stopped at a safe point"),
+            Err(Stop::Lost) => {
+                observer::result(DispatchResult::Lost);
+                tracing::info!(did = %did.0, "holder lost; actor stopped");
+            }
+            Err(Stop::Yielded) => {
+                observer::result(DispatchResult::Yielded);
+                tracing::info!(did = %did.0, "draining; stopped at a safe point");
+            }
             Err(Stop::Invalid) => {
+                observer::result(DispatchResult::Invalid);
                 tracing::error!(did = %did.0, "unexpected dispatch state; the call stays held and visible");
                 self.park().await;
             }

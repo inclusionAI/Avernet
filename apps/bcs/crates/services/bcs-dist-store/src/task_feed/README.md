@@ -41,6 +41,9 @@ Trim returns `NotCovered` at the first such row, which can pin the session’s
 retention boundary on long tasks with many text Deltas.
 Multi-event appends keep one completion for the whole batch. It lets a retry
 verify the exact batch and lets trim confirm that all its rows were written.
+When the batch includes a terminal event, this same document preserves the
+original hops separately from the completion proof. A retry can repair a
+missing terminal marker without trusting the caller's timestamps or trace.
 
 For a point GetTask on an initial Submitted snapshot with empty event coverage,
 the reader returns the stored view immediately. Working can be in the stream
@@ -55,6 +58,11 @@ and delivers subsequent events, including trailing Thinking. Older tasks and
 Thinking consume the same scan budget. An empty page before the fixed tail
 restarts restore from a fresh task snapshot and tail, within the existing three
 attempts and overall deadline. Exhausting the page budget returns a retryable error.
+When that tail exceeds the rendered position the opaque cursor carries it as
+a replay boundary. A [mixed page](../../../../application/bcs-app-dist-gateway/tests/gateway/hops.rs)
+can deliver both trailing history and new events. Only the new events retain
+the page's read time through Worker formatting. The enqueue time and trace
+come from the committed event even when publication is retried.
 The trim progress document retains the session removal boundary across restarts.
 [Working replay](../../tests/stream_first_working.rs) and
 [reader handoff](../../tests/stream_output_reader.rs) exercise these boundaries.
