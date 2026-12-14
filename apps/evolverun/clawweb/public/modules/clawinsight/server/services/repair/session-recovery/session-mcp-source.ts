@@ -14,27 +14,34 @@ function path(value: unknown): value is string {
 // Interpret a recorded command as data. Compound commands and environment
 // overrides do not establish the plain mcporter invocation's context.
 function invocation(source: unknown, server: string, tool: string) {
-  if (typeof source !== "string" || source.length > 32_768) return;
+  if (typeof source !== "string") return;
+  // Unsupported shell syntax can disqualify another candidate, but a text
+  // match must never establish where a tool actually ran.
+  const uncertain = source.includes("mcporter") && source.includes(server)
+    && (source.includes(tool) || source.includes("list")) ? "unresolved" as const : undefined;
+  if (source.length > 32_768) return uncertain;
   try {
     const script = parse(source);
     const cmd = script.commands[0]?.command;
     if (script.errors?.length || script.commands.length !== 1 || cmd?.type !== "Command"
-      || cmd.prefix.length || cmd.name?.value !== "mcporter") return;
+      || cmd.name?.value !== "mcporter") return uncertain;
     const args = cmd.suffix.map(arg => arg.type === "Word" ? literalShellWord(arg) : undefined);
-    if (args.includes(undefined)) return;
+    if (args.includes(undefined)) return uncertain;
     const list = args[0] === "list" && args[1] === server && args.includes("--json");
     const call = args[0] === "call" && (args[1] === server + "." + tool
       || args.includes("--server") && args[args.indexOf("--server") + 1] === server
       && args.includes("--tool") && args[args.indexOf("--tool") + 1] === tool);
-    if (!list && !call) return;
+    if (!list && !call) return uncertain;
+    if (cmd.prefix.length || ["--server", "--tool"].some(flag => args.indexOf(flag) !== args.lastIndexOf(flag))) return "unresolved";
+    if (call && args[1] === server + "." + tool && (args.includes("--server") || args.includes("--tool"))) return "unresolved";
     // Accept only flags that cannot replace the server transport or config context.
     const flags = args.filter(arg => arg?.startsWith("--"));
-    if (flags.some(flag => !["--schema", "--json", "--config", "--server", "--tool", "--args", "--output", "--timeout"].includes(flag!))) return;
+    if (flags.some(flag => !["--schema", "--json", "--config", "--server", "--tool", "--args", "--output", "--timeout"].includes(flag!))) return "unresolved";
     const configIndex = args.indexOf("--config");
     const explicit = configIndex >= 0 ? args[configIndex + 1] : undefined;
-    if (configIndex >= 0 && (!path(explicit) || args.lastIndexOf("--config") !== configIndex)) return;
+    if (configIndex >= 0 && (!path(explicit) || args.lastIndexOf("--config") !== configIndex)) return "unresolved";
     return { list, explicit };
-  } catch { return; }
+  } catch { return uncertain; }
 }
 
 // A clipped tools array can still identify its catalog's source.
@@ -66,15 +73,16 @@ export function originalMcpOrigin(receipts: readonly unknown[], server: string, 
       const oc = b.type === "toolCall" && b.name === "exec", cc = b.type === "tool_use" && b.name === "Bash";
       if ((!oc && !cc) || typeof b.id !== "string") continue;
       const args = row(oc ? b.arguments : b.input);
-      if (args.env !== undefined) continue;
       const command = invocation(args.command, server, tool);
       if (!command) continue;
+      if (command === "unresolved" || args.env !== undefined) return;
       const cwd = args.workdir ?? record.cwd;
-      if (cwd !== undefined && !path(cwd)) continue;
+      if (cwd !== undefined && !path(cwd)) return;
       calls.set(b.id, { ...command, cwd });
     }
   }
   const origins = new Map<string, McpSchemaOrigin>();
+  const unbound = new Set(calls.keys());
   function collect(id: unknown, content: unknown, failed: boolean, resultCwd?: unknown) {
     const call = typeof id === "string" ? calls.get(id) : undefined;
     if (!call) return;
@@ -85,7 +93,10 @@ export function originalMcpOrigin(receipts: readonly unknown[], server: string, 
     const origin = call.explicit ? { explicit: call.explicit }
       : project && (!cwd || cwd === project) ? { source }
       : cwd ? { cwd, source } : undefined;
-    if (origin) origins.set(JSON.stringify(origin), origin);
+    if (origin) {
+      unbound.delete(String(id));
+      origins.set(JSON.stringify(origin), origin);
+    }
   }
   for (const record of messages) {
     const msg = row(record.message);
@@ -95,6 +106,7 @@ export function originalMcpOrigin(receipts: readonly unknown[], server: string, 
       for (const part of msg.content) if (part?.type === "tool_result") collect(part.tool_use_id, part.content, part.is_error === true);
     }
   }
+  if (unbound.size) return;
   const candidates = [...origins.values()];
   if (candidates.length === 1) return candidates[0];
   // A failed call may only establish cwd, while its catalog also proves a source.
