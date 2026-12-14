@@ -11,6 +11,7 @@
  * 下载 /content 返回二进制流,单独处理。
  */
 import { backendRequest } from '../httpClient';
+import { sessionIdPath, sessionIdParams } from './sessionIdTransport';
 import type { BackendApiEnvelope } from '../types';
 
 /** 文件状态机(文档 §5)。 */
@@ -93,7 +94,7 @@ export interface BotRequestParams {
 }
 
 const base = (botId: string, sessionId: string) =>
-  `/openapi/v1/bots/${encodeURIComponent(botId)}/sessions/${encodeURIComponent(sessionId)}/files`;
+  `/openapi/v1/bots/${encodeURIComponent(botId)}/sessions/${encodeURIComponent(sessionIdPath(sessionId))}/files`;
 
 function unwrap<T>(resp: BackendApiEnvelope<T>): T {
   if (resp.data === null || resp.data === undefined) {
@@ -111,7 +112,7 @@ export async function createUploadIntents(
 ) {
   const resp = await backendRequest<BackendApiEnvelope<UploadIntentsData>>(base(botId, sessionId) + '/upload-intents', {
     method: 'POST',
-    params: params as unknown as Record<string, unknown>,
+    params: sessionIdParams(sessionId, params) as unknown as Record<string, unknown>,
     data: body,
   });
   return unwrap(resp);
@@ -128,7 +129,7 @@ export async function completeUpload(
     base(botId, sessionId) + '/upload-complete',
     {
       method: 'POST',
-      params: params as unknown as Record<string, unknown>,
+      params: sessionIdParams(sessionId, params) as unknown as Record<string, unknown>,
       data: body,
     },
   );
@@ -144,7 +145,7 @@ export async function getMaterializeStatus(
 ) {
   const resp = await backendRequest<BackendApiEnvelope<BotSessionFileDto>>(
     `${base(botId, sessionId)}/${encodeURIComponent(resourceId)}/materialize-status`,
-    { method: 'GET', params: params as unknown as Record<string, unknown> },
+    { method: 'GET', params: sessionIdParams(sessionId, params) as unknown as Record<string, unknown> },
   );
   return unwrap(resp);
 }
@@ -153,7 +154,7 @@ export async function getMaterializeStatus(
 export async function listReady(botId: string, sessionId: string, params: BotRequestParams) {
   const resp = await backendRequest<BackendApiEnvelope<BotSessionFileListData>>(base(botId, sessionId), {
     method: 'GET',
-    params: params as unknown as Record<string, unknown>,
+    params: sessionIdParams(sessionId, params) as unknown as Record<string, unknown>,
   });
   return unwrap(resp);
 }
@@ -162,7 +163,7 @@ export async function listReady(botId: string, sessionId: string, params: BotReq
 export async function deleteFile(botId: string, sessionId: string, resourceId: string, params: BotRequestParams) {
   const resp = await backendRequest<BackendApiEnvelope<DeletedData>>(
     `${base(botId, sessionId)}/${encodeURIComponent(resourceId)}`,
-    { method: 'DELETE', params: params as unknown as Record<string, unknown> },
+    { method: 'DELETE', params: sessionIdParams(sessionId, params) as unknown as Record<string, unknown> },
   );
   return unwrap(resp);
 }
@@ -175,7 +176,7 @@ export function buildBotSessionFileContentUrl(
   params: BotRequestParams,
   disposition?: 'inline' | 'attachment',
 ) {
-  const query = new URLSearchParams(params as unknown as Record<string, string>);
+  const query = new URLSearchParams(sessionIdParams(sessionId, params) as unknown as Record<string, string>);
   if (disposition) query.set('disposition', disposition);
   return `${base(botId, sessionId)}/${encodeURIComponent(resourceId)}/content?${query.toString()}`;
 }

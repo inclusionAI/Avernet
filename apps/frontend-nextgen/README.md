@@ -882,3 +882,19 @@ friend hint. Unknown sessions remain accessible through others, subject to exist
 permissions. Ordinary engines and server-side source filtering are unchanged.
 Regression coverage: `codingSessionOwnership.test.ts`, `conversationService.test.ts`,
 `useConversationSessionActions.test.tsx` and `useConversationSelection.test.tsx`.
+
+## Bot debug sessions
+
+Bot management's edit/debug panel confirms deletion of the selected session.
+It preserves the authenticated actor, Bot Owner and selected runtime stage,
+without switching into a friend conversation scope. Successful deletion selects
+the next remaining session or clears selection; failure retains the session.
+Deletion is disabled during replies and on read-only views. Late results from a
+previous Bot/runtime do not modify the current panel.
+
+Session controllers encode IDs containing path-breaking characters using
+URL-safe Base64 plus `session_id_encoding=base64url`; normal IDs remain unchanged.
+The same transport covers messages, CRUD, favorites and session files. Deploy
+the compatible Backend first. See [the API contract](../backend/docs/openapi-v1/README.md#session-id-path-transport),
+[debug deletion tests](test/components/BotWorkshop/DebugChatPanel.header.test.tsx)
+and [controller tests](test/services/backendApi/privateBotSessionController.test.ts).
