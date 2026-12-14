@@ -141,3 +141,81 @@ execution/edit permissions nor changes the legacy list behavior above. Each page
 returns a full live collection revision; callers repeat it on subsequent pages,
 and a changed collection returns `409 COLLECTION_CHANGED` rather than serving
 a stale authorization snapshot.
+
+## Per-Bot workflow version configuration (phase 1)
+
+### Compatibility boundary
+
+The binding-management router is mounted **alongside**, not inside, the existing
+`createWorkflowsRouter`. Its verified login resolver is never passed to the
+legacy router. Legacy `/bot-permissions` (GET/PUT/DELETE), `/versions`, and
+`POST /api/workflows/save` (including workflow ID changes) retain their existing
+identity, input/output, storage lookup and environment semantics. None requires
+binding columns. Keep the existing ingress protections on these routes.
+
+In ClawWeb, the existing Permissions view uses the legacy API. Opening the new
+permissions-and-versions view explicitly switches to the separate API. This
+UI falls back to the legacy ACL API when a management request fails. The
+Nextgen editor is unchanged by this ClawWeb change.
+
+### Binding-management contract
+
+Let `B = /api/workflows/:workflowId/binding-management`. Every operation below
+requires a host-verified workflow editor or platform administrator. The router
+fails closed if the host does not verify the identity (`401`) or the user lacks
+edit permission (`403`). Client-supplied identity or role fields do not grant
+access. Direct grants and live inherited Bot memberships use exact identifiers;
+without an exact membership directory, inherited grants are not accepted by
+these routes. Enterprise collaborator grants must reference the active Bot's
+physical primary key in the current tenant and match its environment exactly;
+the same Bot ID and owner in another tenant or environment do not count.
+Responses are not cacheable. The public runner supplies no
+principal for binding management.
+
+For the enterprise browser route, both frontends send the management-only
+`X-ClawWeb-Binding-Management: 1` header. Credentialed browser writes require
+an exact trusted `Origin`; the proxy must preserve it and the header. The
+binding route handles its own preflights and never uses the enterprise-wide
+CORS wildcard policy. Configure `bindingManagement.trustedOrigins` with the
+actual workbench and ClawWeb origins if they are not both in the host's exact
+editor-origin list. This override only applies to bindings. It does not enable
+origins on other APIs. Do not grant a shared demo hosting domain access to real
+workflow permissions.
+
+| Request | Behavior |
+| --- | --- |
+| `GET B/permissions` | Lists each physical grant row with its `env`, including distinct rows for the same Bot and owner, with nullable `bindingEnabled`, `versionMode`, `primaryReleaseId`, and `bindingRevision`. Reading does not initialize a binding. |
+| `POST B/permissions` | Creates a grant with the three access flags. An existing grant is a conflict (`409`), never an implicit edit. |
+| `DELETE B/permissions/:permissionId` | Removes the specified grant for this workflow. |
+| `GET B/releases?limit=100` | Lists published `deploy` candidates with immutable decimal-string IDs, and an independent `active` default (which can be outside the page). |
+| `PUT B/permissions/:permissionId/access` | Writes only `canView`, `canExecute`, `canEdit` (0 or 1) on the selected row. Other grants still apply. |
+| `PUT B/permissions/:permissionId/version-config` | Writes version configuration on an exact Bot + Owner row, not its access flags. Requires `expectedRevision` (null or the string read from the row); stale writes return `409 BINDING_CHANGED`. |
+
+A legacy save in another environment can create a second grant for the same
+Bot and owner. Both rows remain visible and editable by ID; neither is an
+implicit override of the other.
+
+`follow` uses the current default, not the highest version, and requires
+`primaryReleaseId: null`. `lock` takes the immutable release ID of a published
+deployment of this workflow, not an edit or rollback history row. A legacy ID
+rename is **not blocked** by a lock. If the grant moves but its lock no longer
+belongs to the workflow, the management read marks it `lockUnavailable: true`
+without rewriting it or silently selecting another release. Choose `follow` or
+an eligible published deployment to repair the configuration. A valid release
+outside the latest page is not a broken lock.
+
+### Rollout and rollback
+
+- On MySQL/ZDAS (including new databases), verify the columns and apply [v171](../../../../scripts/sql/workflow-bindings-v171.mysql.sql)
+  in a DBA-approved window before using the new API. Even a DDL-capable
+  application account will not apply binding v171 on startup. SQLite applies it through
+  the normal migration runner. The migration adds four nullable columns to the existing ACL
+  table, without rewriting permissions or backfilling a version for old Bots.
+- A version save changes stored configuration, not a workflow definition,
+  deployment default, running instance, executable version or execution permission.
+  Creating, deleting, or explicitly editing a permission **is** an ACL change;
+  those access flags intentionally remain shared with existing clients.
+- Legacy binaries can continue using the old API and schema columns. On rollback,
+  keep the nullable columns and return to the legacy UI/API; do not roll back or
+  republish running workflows. No traffic splitting or runtime dispatch changes
+  are part of this phase.

@@ -1,3 +1,4 @@
+import { exactText } from "@avernet/clawweb-shared/server/db/exact-text";
 /**
  * Repository for workflow_deploy_history table — centralized deploy history.
  * MySQL-only table (migration v45, mysqlOnly: true).
@@ -94,6 +95,55 @@ export class WorkflowDeployHistoryRepository {
         input.isActive ? 1 : 0, now, now,
       ],
     );
+  }
+
+  private exactMatchSql(column: "workflow_id" | "action", value: "?" | "'deploy'"): string {
+    return `${exactText(this.db, column)} = ${exactText(this.db, value)}`;
+  }
+
+  async listPublishedVersions(workflowId: string, limit: number) {
+    // Cast at the database boundary, before the driver's BIGINT-to-number conversion.
+    return this.db.query<Pick<WorkflowDeployHistoryRow, "workflow_id" | "version" | "deploy_number" | "tag_name" | "is_active" | "gmt_create"> & { release_id: string }>(
+      `SELECT CAST(id AS CHAR) AS release_id, workflow_id, version, deploy_number, tag_name, is_active, gmt_create
+       FROM workflow_deploy_history
+       WHERE workflow_id = ? AND ${this.exactMatchSql("workflow_id", "?")} AND ${this.exactMatchSql("action", "'deploy'")}
+       ORDER BY deploy_number DESC, id DESC LIMIT ?`,
+      [workflowId, workflowId, limit],
+    );
+  }
+
+  async findActiveVersionSummary(workflowId: string) {
+    const rows = await this.db.query<Pick<WorkflowDeployHistoryRow, "workflow_id" | "version" | "deploy_number" | "tag_name">>(
+      `SELECT workflow_id, version, deploy_number, tag_name FROM workflow_deploy_history
+       WHERE workflow_id = ? AND ${this.exactMatchSql("workflow_id", "?")} AND is_active = 1
+       ORDER BY deploy_number DESC, id DESC LIMIT 1`,
+      [workflowId, workflowId],
+    );
+    return rows[0] ?? null;
+  }
+
+  /** Resolve only the requested pins; candidate pagination is unrelated to lock validity. */
+  async findPublishedReleaseIds(workflowId: string, releaseIds: readonly string[]): Promise<Set<string>> {
+    const ids = [...new Set(releaseIds)].filter(id => /^[1-9]\d{0,18}$/.test(id) && BigInt(id) <= 9223372036854775807n);
+    const published = new Set<string>();
+    // Stay below SQLite's bind limit and bound each history lookup on managed DBs.
+    const batchSize = 250;
+    for (let offset = 0; offset < ids.length; offset += batchSize) {
+      const batch = ids.slice(offset, offset + batchSize);
+      const placeholders = batch.map(() => "CAST(? AS DECIMAL(20,0))").join(", ");
+      const rows = await this.db.query<{ release_id: string }>(
+        `SELECT CAST(id AS CHAR) AS release_id FROM workflow_deploy_history
+         WHERE id IN (${placeholders}) AND workflow_id = ? AND ${this.exactMatchSql("workflow_id", "?")}
+           AND ${this.exactMatchSql("action", "'deploy'")}`,
+        [...batch, workflowId, workflowId],
+      );
+      for (const row of rows) published.add(row.release_id);
+    }
+    return published;
+  }
+
+  async isPublishedRelease(workflowId: string, releaseId: string): Promise<boolean> {
+    return (await this.findPublishedReleaseIds(workflowId, [releaseId])).has(releaseId);
   }
 
   async listHistory(workflowId: string, limit: number, options?: { releaseOnly?: boolean }): Promise<Omit<WorkflowDeployHistoryRow, "spec_json">[]> {
