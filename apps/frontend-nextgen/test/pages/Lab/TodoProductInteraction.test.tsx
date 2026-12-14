@@ -291,7 +291,7 @@ beforeEach(() => {
   resetStore();
   mockedService.loadTodo.mockResolvedValue(todo);
   mockedService.loadTodoOwners.mockResolvedValue([]);
-  mockedService.loadTodoBots.mockResolvedValue([{ id: 'bot-1', ownerId: 'actual-owner-id' } as unknown as BotDomain]);
+  mockedService.loadTodoBots.mockResolvedValue([{ id: 'bot-1', name: 'Bot One', ownerId: 'actual-owner-id' } as unknown as BotDomain]);
   mockedService.loadTodoInteractions.mockResolvedValue([]);
   mockedService.loadTodoEvents.mockResolvedValue([]);
   mockedService.loadTodoArtifacts.mockResolvedValue([]);

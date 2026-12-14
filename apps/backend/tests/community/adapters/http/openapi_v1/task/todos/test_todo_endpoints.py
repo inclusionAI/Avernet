@@ -1428,6 +1428,7 @@ class _RecordedProgressService:
                     executor_subject_name="Coding Bot",
                     stage_rollout_id=1001,
                     session_id="session_1",
+                    session_assignee_id="bot_1:owner_1",
                     summary="正在分析需求",
                     current_step="需求分析完成",
                     steps=(
@@ -1586,6 +1587,7 @@ async def test_todo_progress_route_projects_stable_service_value():
     assert result.data.stages[0].status == "in_progress"
     assert result.data.stages[0].stage_rollout_id == 1001
     assert result.data.stages[0].session_id == "session_1"
+    assert result.data.stages[0].session_assignee_id == "bot_1:owner_1"
     assert result.data.stages[0].current_step == "需求分析完成"
     assert result.data.stages[0].steps[0].name == "需求分析完成"
     assert "status" not in result.data.stages[0].steps[0].model_dump()

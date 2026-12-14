@@ -410,6 +410,7 @@ export interface TodoStageProgress {
   updatedAt?: string;
   stageRolloutId?: number;
   sessionId?: string;
+  sessionAssigneeId?: string;
   reviewRequired: boolean;
   reviewStageInstanceId?: string;
 }
