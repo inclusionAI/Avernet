@@ -163,6 +163,52 @@ and initial direct retry preview must echo this delivery mode. A mismatch
 requires a fresh confirmation; neither endpoint silently switches transports. `expectedEpoch` checks
 for stale pages; it is not an engine-side fence on the manual command.
 
+For a shared database read by websites with different launch-evidence keys,
+there is a separate, explicit host policy: `sourceEvidence: "native-run"` on
+`RunRecoveryDependencies`. It is legal only with `retryInNewSession: true`,
+`deliveryMode: "openclaw-message"`, and `resolveSender` (not `sendIntervention`
+or `supportsFencedRetry`). Invalid combinations and unknown policy values fail
+at construction, including from untyped callers. Omitting the option preserves
+all existing behavior: even a fresh-message host rejects a present foreign-key
+or damaged journal instead of treating it as absent.
+
+The native policy skips only the website launch-event read, using
+`findFullByFlowIdStrict(flowId, { forBotRecovery: true,
+includeRecoveryLaunchEvidence: false })`. It neither authenticates the shared
+DB row nor substitutes matching metadata for native authority. The trusted
+host resolver **must verify the original Run on the independently authorized
+Bot during preparation**, and its returned sender **must repeat that native
+verification immediately before the final send**. Verification includes the
+selected failed node for retry and the original replay inputs for rerun. A
+native denial prevents sending; inability to verify is not permission to fall
+back to a website journal, another Bot, or the old conversation.
+
+Strict storage errors propagate. Trial, child/fanout and contradictory metadata
+checks, latest failed-node/epoch checks and faithful rerun-input validation
+remain enforced. Existing column `launch_origin_json` evidence is not cleared
+or relaxed. Read-only source inspection checks metadata only and does not claim
+that native verification succeeded; a direct preview still calls `prepare`
+and may issue a ready ticket only after the host resolver succeeds.
+
+For direct batches, supply the same `sourceEvidence: "native-run"` to
+`RunRecoveryBatchSource`. It affects **only** `freshMessageSource`; legacy
+`sourceFingerprint`, execution observation and launch-evidence writes retain
+their existing policy. Actions and source expose a fixed, non-writable
+`sourceEvidence`, captured and validated at construction rather than read back
+from mutable options. `createDirectRunRecoveryService` rejects mismatched
+source/actions policies before any database read or native probe. This is not
+a general-purpose switch for disabling verification or a persisted-batch opt-in.
+
+Both preview tickets and continuation tokens bind this policy in their MAC
+domain. Existing fresh-message hosts retain `fresh-message:v2`; native hosts
+use `fresh-message:native-run:v1` (the original-session domain stays `v1`).
+Default and native policies cannot exchange either token, even with the same
+signing key, an absent journal, and identical source fingerprints. Re-preview
+and reconfirm after changing policy; no database migration or HMAC algorithm
+change is required. Website launch-evidence keys need not match for native
+recovery, but host authentication, native verification, and token signing are
+still required.
+
 If the host confirms the Bot but cannot verify the original Run on it (including
 its failed node for retry or original launch inputs for rerun), it may raise
 `RunRecoveryError("bot_run_unverified")` during preparation or the final check
@@ -393,13 +439,17 @@ this policy; a host key change makes previous evidence unverifiable.
 
 For a direct OpenClaw host, use `RunRecoveryBatchSource` with `exactIds: true`,
 `launchOrigin: 'legacy-no-column'` and the same `launchEvidenceKey` if using the
-existing journal. Pass the source and single-run actions to
-`createDirectRunRecoveryService`. In this assembly, initialize the managed
+existing journal. A host using the native policy instead must explicitly set
+`sourceEvidence: "native-run"` on both source and fresh-session actions and
+implement the native verification obligations above. Pass the source and
+single-run actions to `createDirectRunRecoveryService`. In this assembly, initialize the managed
 schema with `runRecoveryBatchStorage: 'omit'` (and `runRecoveryLaunchOrigin:
 'omit'` for the journal-based host). Omitting these migrations does not drop
 existing schema. Direct hosts retain the journal requirement by default. The Bot-scoped
-`retryInNewSession` policy described above is the explicit alternative for
-both retry and rerun; it does not change persisted batch policy.
+`retryInNewSession` policy described above permits an otherwise eligible
+historical Run without a journal; ignoring website-specific journal evidence
+additionally requires `sourceEvidence: "native-run"`. Neither changes persisted
+batch policy.
 
 For a persisted host, pass both v165 bindings to `RunRecoveryBatchService`. Use a distinct host-owned
 `environment` value that is not nested under a default worker's scope prefix
