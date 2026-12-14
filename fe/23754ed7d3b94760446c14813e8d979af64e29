@@ -227,6 +227,7 @@ apps/bcs/crates/application/bcs-app-a2a-delivery/src/dist_agent/mod.rs
   s_7af4ddc02e1aba::t_5f251056f6f9a7 308,363-364,370-373,395-398,568-569,573,598,602,609,619,621-622,629,640
   s_7af4ddc02e1aba::t_fa25746dc303bf 198-199,307,628
   s_7af4ddc02e1aba::t_fb38a598b0f87e 67,82,94,188-197,200-201,572,601,639
+  s_7af4ddc02e1aba::t_aee5d5652165bb 187
 apps/bcs/crates/services/bcs-dist-worker/src/processor/mod.rs
   s_7af4ddc02e1aba::t_e6acecfb9a8ba8 28
 apps/bcs/crates/auxiliary/bcs-observability/tests/operations.rs
@@ -476,11 +477,13 @@ apps/bcs/Cargo.lock
     "t_a14a6fa233a17e": 15,
     "t_a41911667f23bb": 4,
     "t_a57962f7f1e8b4": 3,
+    "t_aee5d5652165bb": 16,
     "t_b5c76d3daf4c16": 3,
     "t_c0b4eae6ea7deb": 2,
     "t_c4c2e0916aba95": 2,
     "t_c684c5288b4d5a": 2,
     "t_c735d2bd54b13d": 15,
+    "t_d051575cc73e5c": 16,
     "t_d0ac73cbdbefe6": 15,
     "t_d4937059c451d4": 8,
     "t_d5fa13d949766f": 2,
