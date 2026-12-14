@@ -83,17 +83,21 @@ export function PublishProgressSection({
   publicationId,
   onProgress,
   rollbackSlot,
+  progressPolling,
 }: {
   botId?: string;
   ownerId?: string;
   userId?: string;
   publicationId: number;
   onProgress?: (progress: { timeline?: { gmt_create?: string; gmt_modified?: string }; status?: string } | undefined) => void;
-  /** Optional rollback action rendered right after the publish-status badge.
-   * Only shown when the publication has reached a SUCCESS terminal state. */
+  /** Action row rendered right after the publish-status badge. Surfaced for
+   * SUCCESS (成功回滚/重新发布) and FAILED terminals (失败回滚/重试失败设备). */
   rollbackSlot?: ReactNode;
+  /** 受限轮询门（service-bot-retry-failed-devices）：仅设备级重试受理后的「重试中」
+   * 窗口由弹窗置真；其余场景缺省保持单次拉取 + 手动刷新的行为不变。 */
+  progressPolling?: { active?: boolean; intervalMs?: number };
 }) {
-  const { progress, loading, error, retry } = usePublishProgress(botId, publicationId, ownerId, Boolean(botId));
+  const { progress, loading, error, retry } = usePublishProgress(botId, publicationId, ownerId, Boolean(botId), progressPolling);
   const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
     onProgress?.(progress);
@@ -193,7 +197,9 @@ export function PublishProgressSection({
                 ? '即将完成'
                 : PUBLISH_STATUS_LABEL[progress.status] ?? progress.status}
             </Badge>
-            {progress.status === 'SUCCESS' && rollbackSlot ? rollbackSlot : null}
+            {/* 插槽门控含 FAILED 终态（service-bot-retry-failed-devices）：重试失败设备
+                与失败回滚都以 FAILED 为宿主态；SUCCESS 维持原有成功回滚/重新发布。 */}
+            {(progress.status === 'SUCCESS' || progress.status === 'FAILED') && rollbackSlot ? rollbackSlot : null}
           </span>
         </div>
         <div className="flex justify-between text-xs text-[var(--color-muted)]">

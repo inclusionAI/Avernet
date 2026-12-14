@@ -114,6 +114,8 @@ export const Points = {
     publishPre: 'Bot管理-发布预发',
     /** params: bot_id */
     publishOnline: 'Bot管理-发布上线',
+    /** params: bot_id — 发布失败设备级重试（查看发布单弹窗内，受理提交时上报） */
+    retryFailedDevices: 'Bot管理-重试失败设备',
     /** params: bot_id — 提交试运行文件数预检提醒弹窗曝光（direct-publish/降级不曝光） */
     publishFileCheckReveal: 'Bot管理-试运行发布文件预检提醒曝光',
     /** params: bot_id — 提醒态/失败态点击忽略继续提交（「忽略，提交试运行发布」「忽略，继续提交试运行」） */
