@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  h_059e888e5e4e82 689-694
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/router.py
+  h_059e888e5e4e82 55,61
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/task_commands.py
+  h_059e888e5e4e82 22,24-27,67,78
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_production_bridge.py
+  h_059e888e5e4e82 16-19,39,133-150
+apps/backend/tests/e2e/FEATURE-MAP.md
+  h_059e888e5e4e82 79
+apps/backend/tests/e2e/legacy/test_collaboration_tasks.py
+  h_059e888e5e4e82 397-398,409-412,423-458
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1910986ae0617eb1ad1acca02d53e8bcdbf2bac8",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
