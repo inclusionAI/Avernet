@@ -29,6 +29,9 @@ from agentclaw.community.core.task.repository.types import (
     TaskInfoRecord,
     TaskNodeSessionRef,
 )
+from agentclaw.community.core.repository.protocols.task.core import (
+    DEFAULT_TASK_LIST_SORT,
+)
 
 
 @runtime_checkable
@@ -76,8 +79,10 @@ class TaskServiceProtocol(Protocol):
         *,
         keyword: "str | None" = None,
         task_ids: "Sequence[str] | None" = None,
+        sort_by: str = DEFAULT_TASK_LIST_SORT,
     ) -> list[TaskInfoRecord]:
-        """列持久化任务记录,可选按状态、owner、关键字和 task_id 集合过滤。"""
+        """列持久化任务记录,可选按状态、owner、关键字和 task_id 集合过滤,并按
+        ``sort_by`` 排序(``create_time`` 默认发起时间倒序 / ``finish_time`` 完成时间倒序)。"""
         ...
 
     def list_tasks_page(
@@ -89,8 +94,10 @@ class TaskServiceProtocol(Protocol):
         *,
         keyword: "str | None" = None,
         task_ids: "Sequence[str] | None" = None,
+        sort_by: str = DEFAULT_TASK_LIST_SORT,
     ) -> tuple[list[TaskInfoRecord], int]:
-        """列持久化任务记录的一页(1-based),可选按状态、owner、关键字和 task_id 集合过滤,返回 (items, total)。"""
+        """列持久化任务记录的一页(1-based),可选按状态、owner、关键字和 task_id 集合
+        过滤,按 ``sort_by`` 排序,返回 (items, total)。"""
         ...
 
     def list_bbs_tasks(

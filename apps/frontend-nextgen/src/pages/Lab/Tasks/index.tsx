@@ -5,6 +5,7 @@ import { useMyTaskTasks } from '@/pages/MyTask/hooks/useMyTaskTasks';
 import type { UserTaskStatusFilter } from '@/pages/MyTask/userTaskUtils';
 import { useConversationTeamDirectory } from '@/pages/Workspace/Chat/hooks/useConversationTeamDirectory';
 import { useOwnedBots } from '@/pages/Workspace/hooks/useOwnedBots';
+import type { MyTaskSortBy } from '@/services/myTask';
 import { useMemo, useState } from 'react';
 import { LabTasksHeader } from './LabTasksHeader';
 import { TaskArtifactsDrawer } from './TaskArtifactsDrawer';
@@ -31,6 +32,7 @@ export default function LabTasksPage() {
   const [page, setPage] = useState(DEFAULT_PAGE);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [statusFilter, setStatusFilter] = useState<UserTaskStatusFilter>('all');
+  const [sortBy, setSortBy] = useState<MyTaskSortBy>('create_time');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
 
   const { taskRecords, total, loading, error, refresh } = useMyTaskTasks(
@@ -40,6 +42,7 @@ export default function LabTasksPage() {
     statusFilter,
     Boolean(ownerUserId),
     keyword,
+    sortBy,
   );
   const { chatBots, isLoading: ownedBotsLoading } = useOwnedBots(ownerUserId || null, Boolean(ownerUserId));
   const { teamBots, teamLoading: teamBotsLoading } = useConversationTeamDirectory(ownerUserId || null);
@@ -106,10 +109,15 @@ export default function LabTasksPage() {
           loading={loading || ownedBotsLoading || teamBotsLoading}
           error={error}
           statusFilter={statusFilter}
+          sortBy={sortBy}
           keyword={keyword}
           onKeywordChange={setKeyword}
           onStatusFilterChange={(status) => {
             setStatusFilter(status);
+            setPage(DEFAULT_PAGE);
+          }}
+          onSortByChange={(nextSortBy) => {
+            setSortBy(nextSortBy);
             setPage(DEFAULT_PAGE);
           }}
           onRetry={() => void refresh()}
