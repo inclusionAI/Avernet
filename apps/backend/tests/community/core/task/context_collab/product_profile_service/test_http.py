@@ -157,7 +157,26 @@ def test_product_routes_do_not_fall_back_to_an_ambient_actor_without_http_auth(
         raise HTTPException(status_code=401, detail="not authenticated")
 
     client.app.dependency_overrides[get_current_user] = unauthenticated
-    assert client.get(f"{BASE}/collets/{created.collet.id}/rollouts").status_code == 401
+    response = client.patch(
+        f"{BASE}/profiles/{created.profile.id}", json={"name": "must-not-run"}
+    )
+    assert response.status_code == 401
+
+
+def test_product_read_routes_do_not_require_http_auth(client, created):
+    def unauthenticated():
+        raise HTTPException(status_code=401, detail="not authenticated")
+
+    client.app.dependency_overrides[get_current_user] = unauthenticated
+    stage_id = (
+        created.repository.get_collet(created.collet.id)
+        .current()
+        .stages[0]
+        .stage_rollout_id
+    )
+    assert client.get(f"{BASE}/collets/{created.collet.id}/rollouts").status_code == 200
+    assert client.get(f"{BASE}/stages/{stage_id}/messages").status_code == 200
+    created.interaction.propose.assert_not_awaited()
 
 
 def test_http_strict_boolean_identity_is_rejected(client):
