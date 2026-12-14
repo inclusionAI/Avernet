@@ -358,12 +358,14 @@ of falling back to the rule creator.
 Internal runtime compensation reads the Todo's already-pinned Bot-team revision
 directly. The Product Collet and gate-failure schedulers therefore do not call the
 Human-facing Space-member Bot-team view: a Dima owner outside the target Space can
-start and advance the runtime while remaining the Human owner. After an automatic
-import creates the Todo, Backend best-effort adds that owner as a plain Space
-member through the existing Space member service, using the auto-import rule
-creator as the authorized Space administrator. An already-active member is left
-unchanged, and membership failure is logged without changing the successful Todo
-import or its checkpoint.
+start and advance the runtime while remaining the Human owner. Automatic
+gate-failure submission likewise reads the already-persisted Todo without resolving
+owner Space membership; Human-facing interaction routes keep their actor membership
+checks. After an automatic import creates the Todo, Backend best-effort adds that
+owner as a plain Space member through the existing Space member service, using the
+auto-import rule creator as the authorized Space administrator. An already-active
+member is left unchanged, and membership failure is logged without changing the
+successful Todo import or its checkpoint.
 
 Todo and source binding are inserted in one database transaction. A friendly
 pre-check returns the existing Todo ID for ordinary retries, while the database
