@@ -461,6 +461,40 @@ def get_work_order_wrong_user():
     """The framework owns invocation."""
 
 
+# ── POST /openapi/v1/bots/work-orders/friend-requests/{request_id}/cancel ────────
+
+
+@endpoint_test(
+    method="POST",
+    path="/openapi/v1/bots/work-orders/friend-requests/{request_id}/cancel",
+    scenario="happy",
+    seed=_enable_public_auth,
+    input=CaseInput(
+        path_params={"request_id": "missing-request"},
+        query_params={"user_id": _USER_ID},
+        headers=_principal_headers(),
+    ),
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={"code": 200000, "data": {"withdrawn": False}},
+    ),
+)
+def withdraw_friend_request_happy():
+    """The framework owns invocation."""
+
+
+@endpoint_test(
+    method="POST",
+    path="/openapi/v1/bots/work-orders/friend-requests/{request_id}/cancel",
+    scenario="wrong_user",
+    seed=_enable_public_auth,
+    input=_mismatched_user(path_params={"request_id": "request-1"}),
+    expect=ExpectError(status=403),
+)
+def withdraw_friend_request_wrong_user():
+    """The framework owns invocation."""
+
+
 # ── POST /openapi/v1/bots/work-orders/{work_order_id}/approval ───────────────────
 
 
