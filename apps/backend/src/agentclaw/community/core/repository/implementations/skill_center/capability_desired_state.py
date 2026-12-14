@@ -819,6 +819,13 @@ class CapabilityDesiredStateRepository(
     def snapshot_desired_state(
         self, *, bot_id: str, owner_id: str, engine_type: str | None = None
     ) -> CapabilityDesiredState:
+        # Snapshot locking must participate in the active mutation transaction;
+        # a second session can wait on locks held by this same command.
+        existing_session = self._batch_session.get()
+        if existing_session is not None:
+            return self._snapshot(
+                existing_session, bot_id, owner_id, engine_type=engine_type
+            )
         with self._db.orm_session() as session:
             return self._snapshot(
                 session, bot_id, owner_id, engine_type=engine_type
