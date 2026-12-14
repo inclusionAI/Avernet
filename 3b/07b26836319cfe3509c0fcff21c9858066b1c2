@@ -1,0 +1,40 @@
+docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md
+  s_5f44c377ba3542::t_9cc5d83f4810bd 212,327
+apps/backend/tests/community/endpoints/test_acli_clis_router.py
+  s_5f44c377ba3542::t_9cc5d83f4810bd 121-128,166-174,185-193,195-196,240,348,390,476,653,785
+apps/backend/docs/openapi-v1/README.md
+  s_5f44c377ba3542::t_9cc5d83f4810bd 1990-1993
+apps/backend/tests/community/endpoints/test_openapi_skill_sets.py
+  s_5f44c377ba3542::t_9cc5d83f4810bd 16,908,910-914,939
+apps/backend/src/agentclaw/community/di/managed_cli_config.py
+  s_5f44c377ba3542::t_9cc5d83f4810bd 1
+apps/backend/docs/openapi-v1/README.zh-CN.md
+  s_5f44c377ba3542::t_9cc5d83f4810bd 977-978
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/acli_clis.py
+  s_5f44c377ba3542::t_8ab3b6d03cec69 28,33-35,87,124,163,200,232
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/market/acli_clis.py
+  s_5f44c377ba3542::t_3ff1f4be2fd60d 24,34-39,46,76,78,81-85,88,90,101
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/skill_sets/router.py
+  s_5f44c377ba3542::t_8c6c2862ae6e6f 15,347,358
+apps/gateway/configs/schemas/bots.openapi.json
+  s_5f44c377ba3542::t_fbf900228ceca9 35210,35213,35481,36599,108172,108420,108696,128526
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3b07b26836319cfe3509c0fcff21c9858066b1c2",
+  "prompts": {},
+  "sessions": {
+    "s_5f44c377ba3542": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fc0-5861-72d2-89a2-83450769a7cd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_9cc5d83f4810bd": 2
+  }
+}
