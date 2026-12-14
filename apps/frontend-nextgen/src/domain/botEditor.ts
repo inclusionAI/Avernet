@@ -153,6 +153,8 @@ export interface PublishProgressStage {
 export interface PublishProgress {
   publish_id: number;
   status: BaasPublishStatus | string;
+  /** 在线发布推进模式（后端从发布单 ext 透传）；缺省按 auto 处理。 */
+  publish_mode?: 'auto' | 'manual';
   current_stage?: BaasPublishStage | string;
   overall_progress: {
     total_batches: number;

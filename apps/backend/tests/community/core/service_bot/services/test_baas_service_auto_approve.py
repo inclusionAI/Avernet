@@ -47,6 +47,21 @@ def test_teclaw_payload_auto_approves():
     assert payload["config"]["auto_approve_publish"] is True
 
 
+def test_teclaw_payload_can_disable_auto_approve_for_manual_publish():
+    svc = _svc()
+    payload = svc._build_teclaw_payload(
+        {"entity_id": "e", "entity_type": "staff", "bot_name": "n"},
+        "owner",
+        "req-manual",
+        {"artifact": True},
+        template_uuid="tmpl",
+        device_count=1,
+        ttl_in_minutes=None,
+        auto_approve_publish=False,
+    )
+    assert payload["config"]["auto_approve_publish"] is False
+
+
 def test_destroy_payload_auto_approves():
     svc = _svc()
     svc._http = _Http()

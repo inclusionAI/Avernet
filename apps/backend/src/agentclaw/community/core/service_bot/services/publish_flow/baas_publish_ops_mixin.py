@@ -19,12 +19,11 @@ logger = get_logger()
 class BaasPublishOpsMixin:
     """Shared BaaS-layer publish progress query, mixed in.
 
-    Owns the BaaS publish-workflow progress query. Under all-auto approval
-    (#197) there is no client-side approve step — every mutation is
-    auto-approved server-side — so the former ``approve_baas_publish`` is
-    removed. Creating the device binding and writing the publish record's
-    ext/status are separate concerns (``DeviceBindingMixin`` /
-    ``PublishExtMixin``).
+    Owns the BaaS publish-workflow progress query and the explicit batch-gate
+    approval used by manual-mode online releases. Auto-mode releases still have
+    no client-side approve step — every batch is approved server-side by BaaS.
+    Creating the device binding and writing the publish record's ext/status are
+    separate concerns (``DeviceBindingMixin`` / ``PublishExtMixin``).
     """
 
     def get_baas_publish_progress(
@@ -70,3 +69,35 @@ class BaasPublishOpsMixin:
                 f"error={e}"
             )
             raise
+
+    def approve_baas_publish(
+        self,
+        *,
+        baas_publish_id: int,
+        operator: str,
+        request_id: str,
+        comment: str | None = None,
+    ) -> Dict[str, Any]:
+        """Approve the BaaS publish workflow's current stage gate.
+
+        Only the manual-mode batch gate calls this; BaaS itself guards the state
+        transition (APPROVING → ACTIVE) and returns an upstream error otherwise.
+        """
+        logger.info(
+            "[PublishFlowService.approve_baas_publish] Approve stage gate: "
+            "baas_publish_id=%s operator=%s", baas_publish_id, operator,
+        )
+        try:
+            return self._baas_service.approve_publish(
+                publish_id=int(baas_publish_id),
+                operator=operator,
+                request_id=request_id,
+                comment=comment,
+            )
+        except BaasServiceError as e:
+            logger.error(
+                "[PublishFlowService.approve_baas_publish] "
+                "BaaS approve failed: baas_publish_id=%s error=%s",
+                baas_publish_id, e,
+            )
+            raise ServicePublishUpstreamError(f"publish provider failed: {e}") from e

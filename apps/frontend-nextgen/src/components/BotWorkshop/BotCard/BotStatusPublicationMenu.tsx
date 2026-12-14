@@ -8,6 +8,7 @@ import {
   publicationStatusLabel,
   useBotPublicationMenu,
   type PublicationMenuAction,
+  type PublicationMode,
 } from '@/hooks/useBotPublicationMenu';
 import type { BotDomain } from '@/services/botWorkshop';
 import { ChevronDown, ExternalLink } from 'lucide-react';
@@ -33,6 +34,8 @@ export function BotStatusPublicationMenu({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState<{ item: ServicePublication; action: PublicationMenuAction }>();
+  /** publish_online 的批次推进模式；默认自动，与现状行为一致。 */
+  const [publishMode, setPublishMode] = useState<PublicationMode>('auto');
   /** publish_staging 确认后进入的发布文件数预检目标（OpenSpec add-servicebot-trial-publish-file-check-nextgen） */
   const [trialCheck, setTrialCheck] = useState<ServicePublication | undefined>();
   const closeTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -183,6 +186,7 @@ export function BotStatusPublicationMenu({
                         return;
                       }
                       setSelection({ item, action });
+                      if (action === 'publish_online') setPublishMode('auto');
                       setOpen(false);
                     }}
                   >
@@ -235,10 +239,52 @@ export function BotStatusPublicationMenu({
         confirmVariant={
           selection?.action === 'offline' || selection?.action === 'cancel_staging' ? 'destructive' : 'primary'
         }
+        body={
+          selection?.action === 'publish_online' ? (
+            <div role="radiogroup" aria-label="发布模式" className="space-y-2">
+              {(
+                [
+                  {
+                    value: 'auto' as const,
+                    title: '自动模式（默认）',
+                    description: 'BaaS 自动批准每个批次，一次推进到正式运行。',
+                  },
+                  {
+                    value: 'manual' as const,
+                    title: '手动模式',
+                    description: '每批完成后停在待确认，由你确认推进下一批；末批确认后自动完成。',
+                  },
+                ]
+              ).map((option) => (
+                <label
+                  key={option.value}
+                  className="flex cursor-pointer items-start gap-2 rounded-md border border-border px-3 py-2 text-sm hover:bg-muted/50"
+                >
+                  <input
+                    type="radio"
+                    name="publish-mode"
+                    value={option.value}
+                    checked={publishMode === option.value}
+                    onChange={() => setPublishMode(option.value)}
+                    className="mt-0.5 accent-primary"
+                  />
+                  <span className="flex flex-col gap-0.5">
+                    <span className="font-medium">{option.title}</span>
+                    <span className="text-xs text-muted-foreground">{option.description}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          ) : undefined
+        }
         onCancel={() => setSelection(undefined)}
         onConfirm={async () => {
           if (!selection) return;
-          const result = await menu.run(selection.action, selection.item);
+          const result = await menu.run(
+            selection.action,
+            selection.item,
+            selection.action === 'publish_online' ? { publishMode } : undefined,
+          );
           if (result === 'success' || result === 'blocked') setSelection(undefined);
           if (result === 'blocked') onPublicationGateBlocked?.(bot);
         }}

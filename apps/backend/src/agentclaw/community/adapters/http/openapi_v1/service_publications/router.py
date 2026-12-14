@@ -373,6 +373,38 @@ async def advance_lifecycle(
         body.stage,
         actor_id=actor_id,
         owner_id=owner_id,
+        publish_mode=body.publish_mode,
+    )
+    return accepted(ServicePublicationOperation.model_validate(result), request)
+
+
+@_action_route(
+    "/{publication_id}/approve-next-batch",
+    "approve_service_next_batch",
+    responses={
+        409: {
+            "model": ErrorEnvelope,
+            "description": "The publication is not a manual online publish waiting "
+            "for the next batch (wrong mode, no online workflow, or BaaS is not APPROVING).",
+        }
+    },
+)
+async def approve_next_batch(
+    bot_id: BotIdPath,
+    publication_id: PublicationIdPath,
+    request: Request,
+    actor_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    facade: ServicePublicationFacadeProtocol = Injected(
+        ServicePublicationFacadeProtocol
+    ),
+) -> Envelope[ServicePublicationOperation]:
+    """Approve the current manual online-publish batch and let BaaS advance."""
+    result = await facade.approve_next_batch(
+        bot_id,
+        publication_id,
+        actor_id=actor_id,
+        owner_id=owner_id,
     )
     return accepted(ServicePublicationOperation.model_validate(result), request)
 

@@ -3,8 +3,10 @@ import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { usePublishProgress } from '@/hooks/usePublishProgress';
 import { botContainerService, type ContainerInstance } from '@/services/botWorkshop/botContainerService';
+import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { Check, ChevronRight, Copy, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { toast } from 'sonner';
 
 /** 分批进度仅对 online 发布且正在部署/运行的发布单展示。 */
 export function isOnlineDeploying(item: {
@@ -95,6 +97,7 @@ export function PublishProgressSection({
 }) {
   const { progress, loading, error, retry } = usePublishProgress(botId, publicationId, ownerId, Boolean(botId));
   const [refreshing, setRefreshing] = useState(false);
+  const [approvePending, setApprovePending] = useState(false);
   useEffect(() => {
     onProgress?.(progress);
   }, [progress, onProgress]);
@@ -148,6 +151,22 @@ export function PublishProgressSection({
     const instance = key ? instanceByName[key] : undefined;
     return instance?.providerInstanceId || instance?.id || device.device_uuid || (device.device_id !== null && device.device_id !== undefined ? String(device.device_id) : '—');
   };
+  // 批次门：仅手动模式的在线发布在 BaaS 停在 APPROVING 时开放推进。
+  const canApproveNextBatch =
+    progress?.status === 'APPROVING' && progress?.publish_mode === 'manual' && Boolean(botId);
+  const approveNextBatch = async () => {
+    if (!botId || approvePending) return;
+    setApprovePending(true);
+    try {
+      await botEditorService.approveNextBatchLifecycle(botId, publicationId, ownerId);
+      toast.success('已确认推进下一批');
+      retry();
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : '确认推进失败，请稍后重试');
+    } finally {
+      setApprovePending(false);
+    }
+  };
   if (loading && !progress) {
     return <p className="m-0 text-xs text-[var(--color-muted)]">加载分批进度…</p>;
   }
@@ -193,6 +212,17 @@ export function PublishProgressSection({
                 ? '即将完成'
                 : PUBLISH_STATUS_LABEL[progress.status] ?? progress.status}
             </Badge>
+            {canApproveNextBatch ? (
+              <Button
+                size="sm"
+                variant="primary"
+                className="min-w-[112px] justify-center"
+                disabled={approvePending}
+                onClick={() => void approveNextBatch()}
+              >
+                {approvePending ? '提交中…' : '确认推进下一批'}
+              </Button>
+            ) : null}
             {progress.status === 'SUCCESS' && rollbackSlot ? rollbackSlot : null}
           </span>
         </div>

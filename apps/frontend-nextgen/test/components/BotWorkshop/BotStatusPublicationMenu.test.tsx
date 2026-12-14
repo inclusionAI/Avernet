@@ -133,6 +133,66 @@ test('确认前状态变化则阻止提交', async () => {
   expect(botEditorService.offlineLifecycle).not.toHaveBeenCalled();
 });
 
+test('提交正式运行默认自动模式并携带 publish_mode=auto', async () => {
+  load.mockResolvedValue([
+    {
+      ...item,
+      status: 'prestable',
+      internalStatus: 'validating',
+      availableActions: ['publish_online'],
+    },
+  ]);
+  setup();
+  fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
+  fireEvent.click(await screen.findByRole('button', { name: '提交正式运行' }));
+
+  const dialog = await screen.findByRole('alertdialog');
+  expect(within(dialog).getByRole('radiogroup', { name: '发布模式' })).toBeInTheDocument();
+  const radios = within(dialog).getAllByRole('radio');
+  expect(radios).toHaveLength(2);
+  expect(radios[0]).toBeChecked();
+  expect(radios[1]).not.toBeChecked();
+
+  fireEvent.click(within(dialog).getByRole('button', { name: '提交正式运行' }));
+  await waitFor(() =>
+    expect(botEditorService.advanceLifecycle).toHaveBeenCalledWith(
+      bot.id,
+      'online',
+      bot.ownerId,
+      'auto',
+    ),
+  );
+});
+
+test('选择手动模式后提交正式运行携带 publish_mode=manual', async () => {
+  load.mockResolvedValue([
+    {
+      ...item,
+      status: 'prestable',
+      internalStatus: 'validating',
+      availableActions: ['publish_online'],
+    },
+  ]);
+  setup();
+  fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
+  fireEvent.click(await screen.findByRole('button', { name: '提交正式运行' }));
+
+  const dialog = await screen.findByRole('alertdialog');
+  const radios = within(dialog).getAllByRole('radio');
+  fireEvent.click(radios[1]);
+  expect(radios[1]).toBeChecked();
+
+  fireEvent.click(within(dialog).getByRole('button', { name: '提交正式运行' }));
+  await waitFor(() =>
+    expect(botEditorService.advanceLifecycle).toHaveBeenCalledWith(
+      bot.id,
+      'online',
+      bot.ownerId,
+      'manual',
+    ),
+  );
+});
+
 test('提交中禁止重复操作，下线请求完成后刷新', async () => {
   let finish!: () => void;
   (botEditorService.offlineLifecycle as jest.Mock).mockImplementationOnce(

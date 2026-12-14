@@ -1131,6 +1131,7 @@ class BaasService:  # pragma: no cover
         device_count: int = 1,
         ttl_in_minutes: Optional[int] = None,
         stage: str | None = None,
+        auto_approve_publish: bool = True,
     ) -> Dict[str, Any]:
         """Provision a **teclaw** (pull-based, non-mount) container via BaaS.
 
@@ -1154,6 +1155,8 @@ class BaasService:  # pragma: no cover
             device_count: Number of devices to provision.
             ttl_in_minutes: Optional device lifetime; defaults to the configured
                 ARCA default ttl.
+            auto_approve_publish: Whether BaaS approves every publish batch
+                server-side. Manual online publishes pass False.
         Returns:
             BaaS response containing ``bot_uuid`` and ``publish_id``.
 
@@ -1177,6 +1180,7 @@ class BaasService:  # pragma: no cover
             device_count=device_count,
             ttl_in_minutes=ttl_in_minutes,
             stage=stage,
+            auto_approve_publish=auto_approve_publish,
         )
         return self._post_teclaw(
             path="/api/v1/bots",
@@ -1196,6 +1200,7 @@ class BaasService:  # pragma: no cover
         device_count: int = 1,
         ttl_in_minutes: Optional[int] = None,
         stage: str | None = None,
+        auto_approve_publish: bool = True,
     ) -> Dict[str, Any]:
         """Re-deliver a new frozen artifact to an existing **teclaw** container.
 
@@ -1220,6 +1225,7 @@ class BaasService:  # pragma: no cover
             device_count=device_count,
             ttl_in_minutes=ttl_in_minutes,
             stage=stage,
+            auto_approve_publish=auto_approve_publish,
         )
         return self._post_teclaw(
             path=f"/api/v1/bots/{bot_uuid}/update",
@@ -1238,6 +1244,7 @@ class BaasService:  # pragma: no cover
         device_count: int,
         ttl_in_minutes: Optional[int],
         stage: str | None = None,
+        auto_approve_publish: bool = True,
     ) -> Dict[str, Any]:
         """Shape the create/update body for a teclaw (non-mount) container.
 
@@ -1251,12 +1258,10 @@ class BaasService:  # pragma: no cover
         config = BotConfig(
             entity_id=bot.get("entity_id", ""),
             entity_type=bot.get("entity_type", "staff"),
-            # All-auto approval (#197): the teclaw create/update payloads used to
-            # omit this (BotConfig default False), making the client-side approve
-            # load-bearing. Under all-auto, BaaS approves server-side and every
-            # client approve call is removed, so this must be True for both the
-            # teclaw create and update paths (both build through here).
-            auto_approve_publish=True,
+            # All-auto approval (#197) remains the default; a manual online
+            # publish passes False so BaaS pauses each batch at APPROVING and
+            # waits for the explicit batch-gate approval.
+            auto_approve_publish=auto_approve_publish,
             deploy_config=deploy_config,
             publish_stage=stage,
         )

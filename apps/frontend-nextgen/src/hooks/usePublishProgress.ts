@@ -14,11 +14,16 @@ function isPublishCreatingConflict(e: unknown): boolean {
   return err.data?.code === 409000;
 }
 
+/** 手动模式下一批完成的观察间隔；自动模式仍保持 fetch-once。 */
+const MANUAL_POLL_INTERVAL_MS = 3000;
+const TERMINAL_PROGRESS_STATUSES = new Set(['SUCCESS', 'FAILED', 'REJECTED', 'REVOKED']);
+
 /**
  * Read-only BaaS batched publish progress reader for one publication. Fetches
- * once per enable/revision; poll is currently disabled to avoid stale display
- * during the publish finalization window — use `retry` (the refresh button) to
- * re-pull. Pass `enabled=false` to skip fetching.
+ * once per enable/revision. Manual-mode online publishes additionally poll while
+ * the workflow is non-terminal so the next APPROVING gate (or the terminal
+ * result) surfaces without a manual refresh; auto mode keeps fetch-once. Pass
+ * `enabled=false` to skip fetching.
  *
  * All failures (including transient 409 "Publication/Container is not in a
  * valid state" while mid-deploy) are shown in-place inside the modal as red
@@ -65,6 +70,21 @@ export function usePublishProgress(
       active = false;
     };
   }, [botId, publicationId, ownerId, enabled, revision]);
+
+  // 手动模式：批次门即使无人点击也会在 approve 后继续推进，轮询必须自己把
+  // 下一批 APPROVING / 终态带回来；自动模式保持原有 fetch-once 语义。
+  const manualMode = progress?.publish_mode === 'manual';
+  const currentStatus = String(progress?.status ?? '');
+  const shouldPoll =
+    Boolean(enabled && botId && publicationId) &&
+    manualMode &&
+    currentStatus !== '' &&
+    !TERMINAL_PROGRESS_STATUSES.has(currentStatus);
+  useEffect(() => {
+    if (!shouldPoll) return;
+    const timer = setTimeout(() => setRevision((n) => n + 1), MANUAL_POLL_INTERVAL_MS);
+    return () => clearTimeout(timer);
+  }, [shouldPoll, progress, error, revision]);
 
   return { progress, loading, error, retry: () => setRevision((n) => n + 1) };
 }

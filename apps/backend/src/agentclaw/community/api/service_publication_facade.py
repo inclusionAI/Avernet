@@ -105,7 +105,23 @@ class ServicePublicationFacadeProtocol(Protocol):
         *,
         actor_id: str,
         owner_id: str,
+        publish_mode: str = "auto",
     ) -> dict[str, Any]: ...
+
+    async def approve_next_batch(
+        self,
+        bot_id: str,
+        publication_id: int,
+        *,
+        actor_id: str,
+        owner_id: str,
+    ) -> dict[str, Any]:
+        """Approve the current batch of a manual online publish.
+
+        Only valid while the manual publication's BaaS workflow is APPROVING;
+        every other shape is refused with a conflict.
+        """
+        ...
 
     def restart(
         self,

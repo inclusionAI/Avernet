@@ -13,6 +13,7 @@ from agentclaw.community.core.service_bot.services.publish_flow.publish_failure 
 
 import copy
 import json
+import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -716,6 +717,7 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
         *,
         actor_id: str,
         owner_id: str,
+        publish_mode: str = "auto",
     ) -> dict[str, Any]:
         if stage in {"staging", "prestable"}:
             bot, record = self._resolve_action_record(
@@ -757,8 +759,22 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
             )
             result: Any = None
             if not approval.should_approval:
-                flow_result = await self._flow_service.process(record.id, actor_id)
+                flow_result = await self._flow_service.process(
+                    record.id, actor_id, publish_mode=publish_mode
+                )
                 result = flow_result.model_dump()
+            else:
+                # The owner's business-approval gate starts the flow from its
+                # AGREED callback, which cannot know this request's choice.
+                # Persist the mode now so that trigger reuses it instead of
+                # silently falling back to auto.
+                requested_mode = (
+                    publish_mode if publish_mode in {"auto", "manual"} else "auto"
+                )
+                self._publish_service.mutate_publish_ext(
+                    record.id,
+                    lambda ext: ext.__setitem__("publish_mode", requested_mode),
+                )
             return self._operation(
                 record, action="publish_online", result=result, approval=approval
             )
@@ -838,9 +854,68 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
             raise ServicePublicationConflictError(
                 "no BaaS publish workflow for this publication"
             )
-        return self._flow_service.get_baas_publish_progress(
+        progress = self._flow_service.get_baas_publish_progress(
             baas_publish_id=int(baas_publish_id),
             include_devices=True,
+        )
+        # Additive, read-only annotation for the console: the batch gate is only
+        # actionable for an online release started in manual mode. Existing
+        # progress fields keep their original meaning; copy rather than mutate
+        # the provider payload.
+        if isinstance(progress, dict):
+            return {**progress, "publish_mode": ext.get("publish_mode") or "auto"}
+        return progress
+
+    async def approve_next_batch(
+        self,
+        bot_id: str,
+        publication_id: int,
+        *,
+        actor_id: str,
+        owner_id: str,
+    ) -> dict[str, Any]:
+        """Approve the next batch of a manual online publish.
+
+        Authorization reuses the publication-resolution boundary (owner or a
+        collaborator with lifecycle access), matching ``advance``. The batch gate
+        is only meaningful for an online release that was submitted with
+        ``publish_mode=manual`` and whose BaaS workflow currently sits at
+        ``APPROVING``; everything else is refused as a conflict rather than
+        silently approving an unrelated workflow.
+        """
+        _, publication, _ = self._resolve_publication(
+            bot_id,
+            publication_id,
+            actor_id=actor_id,
+            owner_id=owner_id,
+        )
+        ext = publication.ext or {}
+        if ext.get("publish_mode") != "manual":
+            raise ServicePublicationConflictError(
+                "publication is not in manual publish mode"
+            )
+        baas_publish_id = (ext.get("publish", {}) or {}).get(PublishStage.ONLINE.value)
+        if not baas_publish_id:
+            raise ServicePublicationConflictError(
+                "no online BaaS publish workflow for this publication"
+            )
+        progress = self._flow_service.get_baas_publish_progress(
+            baas_publish_id=int(baas_publish_id),
+            include_devices=False,
+        )
+        if progress.get("status") != "APPROVING":
+            raise ServicePublicationConflictError(
+                "the current batch is not waiting for approval"
+            )
+        self._flow_service.approve_baas_publish(
+            baas_publish_id=int(baas_publish_id),
+            operator=actor_id,
+            request_id=f"approve-batch-{publication_id}-{uuid.uuid4().hex}",
+        )
+        return self._operation(
+            publication,
+            action="approve_next_batch",
+            result={"baas_publish_id": int(baas_publish_id)},
         )
 
     async def cancel_staging(

@@ -297,6 +297,11 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/devices/retry-failed"): Check(
         PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
     ),
+    # Manual batch-gate approval rides the same bar as the online advance that
+    # started it: a MEMBER collaborator driving the publication, under the lock.
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/approve-next-batch"): Check(
+        PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
+    ),
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/retry"): Check(
         PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
     ),
