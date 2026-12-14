@@ -161,3 +161,19 @@ without headers and existing WS sockets retain their contracts.
 The HTTP proxy must allow `x-iam-token` on the A2A RPC preflight without
 changing its origin or token validation. A2A SSE responses carry
 `X-Accel-Buffering: no` so reverse proxies do not batch streaming output.
+
+## Session ID path transport
+
+The public HTTP session routes accept raw IDs by default. IDs containing `/`,
+URL query/fragment delimiters, percent escapes or backslashes can travel as
+URL-safe unpadded UTF-8 Base64 with `session_id_encoding=base64url`. The HTTP
+adapter validates and decodes that explicit transport before existing operator,
+friend, stage and file authorization; it never guesses whether an unmarked ID
+is Base64. Responses retain the original session ID.
+
+Engine wire encoding is a separate step: teclaw encodes every session ID; the
+default codec preserves ordinary IDs and encodes path-breaking IDs for the
+bundled adapter's `decode_session_key`. This prevents an ID from changing the
+relay URL's path or query. Ordinary colon-bearing IDs retain their wire form.
+See the [public API contract](../../../../../docs/openapi-v1/README.md#session-id-path-transport)
+and [transport regression tests](../../../../../tests/community/adapters/http/openapi_v1/engine_runtime/test_session_id_transport.py).
