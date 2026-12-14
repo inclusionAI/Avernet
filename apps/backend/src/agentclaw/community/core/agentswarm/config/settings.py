@@ -184,7 +184,21 @@ class AgentSwarmOrchestrationConfig:
 
 @dataclass(frozen=True)
 class AgentSwarmTenantLimits:
-    max_concurrent_runs: int = 8
+    max_concurrent_runs: int = 256
+    """Concurrent runs allowed for one tenant.
+
+    Raised from 8 to 256 because 8 was below the size of a single realistic
+    roster deployment: one team's agent fleet saturates it, and the tenant
+    then starves itself. Per-caller fairness is the user cap below.
+    """
+
+    max_concurrent_runs_per_user: int = 16
+    """Concurrent runs allowed for one caller (``owner_id``) within the tenant.
+
+    The tenant cap alone let one caller take every slot, leaving colleague
+    submits queued behind an individual's fan-out. This bound is scoped to
+    the authenticated submitter, which the tenant cap does not distinguish.
+    """
 
     @classmethod
     def from_block(cls, block: dict) -> "AgentSwarmTenantLimits":
@@ -192,6 +206,9 @@ class AgentSwarmTenantLimits:
         block = block or {}
         return cls(
             max_concurrent_runs=_as_int(block, "max_concurrent_runs", d.max_concurrent_runs, minimum=1),
+            max_concurrent_runs_per_user=_as_int(
+                block, "max_concurrent_runs_per_user",
+                d.max_concurrent_runs_per_user, minimum=1),
         )
 
 

@@ -43,7 +43,7 @@ from agentclaw.community.core.agentswarm.service.protocols import (
     IdentitySourceInvalid, IdentitySourceRefusal, IdentitySourceRequired,
     IDENTITY_SOURCE_UNVERIFIED,
     QueueDepthExceeded, RoundDetailItem, RoundEvent, RunDetail, RunEvents,
-    SubmitRunRequest, TenantRunLimitExceeded,
+    SubmitRunRequest, TenantRunLimitExceeded, UserRunLimitExceeded,
 )
 
 logger = get_logger("agentswarm")
@@ -332,6 +332,15 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
         # compounding the overshoot into extra rows.
         if self._run_repo.count_active_runs(TenantId(req.tenant)) >= limit:
             raise TenantRunLimitExceeded(tenant=req.tenant, limit=limit)
+        # Per-caller fairness inside the tenant. Checked after the tenant cap
+        # so a saturated tenant reports the broader refusal first; a caller
+        # the boundary could not identify is skipped rather than pooled under
+        # the empty id, which would cap every such submit as one owner.
+        owner_id = (req.owner_id or "").strip()
+        user_limit = self._config.tenant_limits.max_concurrent_runs_per_user
+        if owner_id and self._run_repo.count_active_runs_for_owner(
+                TenantId(req.tenant), owner_id) >= user_limit:
+            raise UserRunLimitExceeded(owner_id=owner_id, limit=user_limit)
         global_limit = self._config.admission.max_global_concurrent_runs
         if self._run_repo.count_active_runs_global() >= global_limit:
             raise GlobalRunLimitExceeded(limit=global_limit)
