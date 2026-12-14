@@ -1,3 +1,4 @@
+import { originalMcpOrigin } from "./session-mcp-source.js";
 import { ASSESSMENT_REVIEW_PROTOCOL, bindAssessmentReview, currentAssessmentReviews } from "./assessment-review.js";
 import { heartbeatRecoveryExecution, verifyRecoveryExecution } from "./execution-control.js";
 import { recoveryTargetFingerprint, recoveryTargetSnapshot, messageTargetChange } from "./runtime-target.js";
@@ -520,7 +521,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
         fail(403, "历史会话和轨迹须通过专用受控工具读取，环境接口使用已声明的结构化只读操作");
       }
     }
-    return this.tool(task, body, "runtime_inspect", false, async () => {
+    return this.tool(task, body, "runtime_inspect", false, async (_, sessionReads) => {
       if (task.request.target.engine === "TE" && body.operation === "engine_read") {
         const request = body.request as EngineOperation | undefined;
         const cronAlias = /^agent:[^:]+:cron:(c_[A-Za-z0-9_-]+)(?=:|$)/u.exec(task.request.session_key)?.[1];
@@ -532,7 +533,20 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
         }
       }
       const context = this.context(task, task.simulation ? await this.currentTarget(task) : task.runtimeTarget!.target);
-      const result = await this.runtimeTool.inspect(context, body as AgentRuntimeInspectInput, { allowSessionHistory: !task.simulation });
+      let mcpOrigin;
+      let request = body as AgentRuntimeInspectInput;
+      if (request.operation === "mcp_schema" && task.request.target.engine !== "TE") {
+        if (typeof request.path === "string" && /^\/api\/mcp(?:\/|$)/u.test(request.path)) {
+          fail(422, "这是接口地址，请省略 path 并引用原调用的配置上下文");
+        }
+        mcpOrigin = originalMcpOrigin(sessionReads, request.serverName, request.toolName);
+        if (!mcpOrigin || request.path !== undefined && request.path !== (mcpOrigin.explicit ?? mcpOrigin.source)) {
+          return { status: "failed", error: "mcp_original_config_unresolved", readCoverage: { complete: false },
+            message: "读取原 mcporter 调用和对应工具回执，核实工作目录或配置来源后用新 clientRequestId 重试；缺证时保留未知。" };
+        }
+        request = { ...request, path: mcpOrigin.explicit };
+      }
+      const result = await this.runtimeTool.inspect(context, request, { allowSessionHistory: !task.simulation, mcpOrigin });
       return task.simulation ? { ...result, temporal_context: "current_environment", observed_at_ms: this.now() } : result;
     });
   }
@@ -820,7 +834,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     }
     return { applied: await this.deps.repo.updateStepStatus(step.step_id, { ...report, expectedStep: { status: step.status, output_json: step.output_json } }) };
   };
-  private async tool(task: RecoveryStoredTask, body: Record<string, unknown>, name: string, write: boolean, run: (markDispatched: () => void) => Promise<unknown>) {
+  private async tool(task: RecoveryStoredTask, body: Record<string, unknown>, name: string, write: boolean, run: (markDispatched: () => void, sessionReads: unknown[]) => Promise<unknown>) {
     if (task.execution?.effectRecheck && (write || !effectRecheckReadTools.has(name))) fail(403, "离线补验只允许读取现场");
     if (task.simulation && (write || !simulationReadTools.has(name))) fail(403, "仿真只允许受控只读调查，不允许真实干预");
     if (typeof body.clientRequestId !== "string" || !body.clientRequestId.trim() || body.clientRequestId.length > 128
@@ -830,10 +844,17 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     const clientRequestId = execution.effectRecheck ? `recheck-${createHash("sha256").update(JSON.stringify([execution.executionId, body.clientRequestId])).digest("hex")}` : ownerRequestId
       ? `owner-attempt-${createHash("sha256").update(JSON.stringify([ownerRequestId, execution.executionId, body.clientRequestId])).digest("hex")}`
       : body.clientRequestId;
+    let sessionReads: unknown[] = [];
     const { call, created } = await this.deps.audit.createToolCall({ callId: `tc-${randomUUID()}`, taskId: task.taskId, stepId: task.current!.stepId,
       executionId: execution.executionId, authorizationScopeDigest: scope, clientRequestId,
       toolName: name, operation: String(body.operation ?? name), actionId: typeof body.actionId === "string" ? body.actionId : null,
       request: recoveryToolRequest(body), isWrite: write, toolCallLedgerGuard: (calls, locked) => {
+        if (name === "runtime_inspect" && body.operation === "mcp_schema") {
+          const sessionId = this.originalSessionId(task);
+          sessionReads = calls.filter(prior => prior.toolName === "session_read" && prior.status === "succeeded"
+            && prior.executionId === execution.executionId && sessionId
+            && (prior.result as Record<string, unknown> | null)?.session_id === sessionId).map(prior => prior.result);
+        }
         const config = locked.taskConfig as RecoveryStoredTask | undefined;
         if (config?.simulation && (write || !simulationReadTools.has(name))) fail(403, "仿真只允许受控只读调查，不允许真实干预");
         if (config?.execution?.effectRecheck && (write || !effectRecheckReadTools.has(name))) fail(403, "离线补验只允许读取现场");
@@ -881,7 +902,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       const current = await this.required(task.taskId);
       if ((current.status === "canceled" && !current.execution?.effectRecheck) || current.execution?.executionId !== execution.executionId || current.execution.state === "ended") fail(409, "执行授权已变化");
       result = redactEvidenceValue(await withRecoveryHttpLogging(task, this.deps.controlPlaneEnvironment, call.callId,
-        () => run(() => { dispatched = true; })));
+        () => run(() => { dispatched = true; }, sessionReads)));
       if ((result as Record<string, unknown>)?.status === "failed") status = "failed";
       else if ((result as Record<string, unknown>)?.status === "unknown") status = "unknown";
     } catch (error) {

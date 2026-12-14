@@ -40,7 +40,7 @@ function sourceUrls(content: unknown): ComparableUrl[] {
     .flatMap(match => comparableUrl(match[1] ?? match[2]) ?? []));
 }
 
-function literalShellWord(word: Word): string | undefined {
+export function literalShellWord(word: Word): string | undefined {
   const literal = word.parts?.every(part => part.type === "Literal" || part.type === "SingleQuoted"
     || part.type === "AnsiCQuoted" || part.type === "DoubleQuoted" && part.parts.every(child => child.type === "Literal"));
   return literal !== false ? word.value : undefined;
