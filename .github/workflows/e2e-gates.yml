@@ -70,6 +70,11 @@ jobs:
       - name: Gate 1b - Run E2E static quality linter
         run: python3 tests/e2e/cli.py lint --openapi-spec /tmp/head_backend_openapi.json --openapi-spec /tmp/head_baas_openapi.json
 
+      - name: Gate 1c - Verify documented operations match the backend spec
+        run: |
+          python3 -I scripts/test_check_openapi_docs.py
+          python3 -I scripts/check_openapi_docs.py --spec /tmp/head_backend_openapi.json
+
       - name: Gate 2 - Verify base-branch ready cases anti-tampering
         env:
           HAS_CONTRACT_CHANGE_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'contract-change') }}

@@ -188,4 +188,3 @@ These are discovery entries, not declarations that a plan was adopted or deploye
 - [docs/openapi-v1/service-bot-openapi-design.zh-CN.md](../openapi-v1/service-bot-openapi-design.zh-CN.md)
 - [docs/openapi-v1/session-favorites.zh-CN.md](../openapi-v1/session-favorites.zh-CN.md)
 - [docs/openapi-v1/服务Bot-OpenAPI开发前确认清单.zh-CN.md](../openapi-v1/服务Bot-OpenAPI开发前确认清单.zh-CN.md)
-- [docs/openapi-v1/服务Bot-已实现OpenAPI接口清单.zh-CN.md](../openapi-v1/服务Bot-已实现OpenAPI接口清单.zh-CN.md)
