@@ -1987,11 +1987,10 @@ container observations together. [Phase 1 contract](../../../../docs/specs/2026-
 The following Bot-scoped paths are relative to `/openapi/v1/bots/{bot_id}`.
 Market paths are relative to `/openapi/v1/bots`.
 
-Clients can probe availability before loading the market or the Bot's CLI
-panel. When `managed_cli.enabled` is false, the catalog, CLI membership,
-Bot CLI reads, Direct installs and removals, and delivery retries return
-HTTP `403` with code `403000` to callers who pass the usual access checks. Device bootstrap
-continues to supply Default CLIs.
+Frontend clients can probe availability before displaying the market or the
+Bot CLI panel. When `managed_cli.enabled` is false, the probe returns HTTP
+`200` with `data.visible: false`. The CLI APIs continue to serve callers under
+their usual authentication and access rules.
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|

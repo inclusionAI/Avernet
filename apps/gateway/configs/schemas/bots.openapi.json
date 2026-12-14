@@ -35207,10 +35207,10 @@
         "type": "object"
       },
       "ManagedCliAvailability": {
-        "description": "Market CLI availability for the deployment.",
+        "description": "Deployment visibility of the Market CLI UI.",
         "properties": {
           "visible": {
-            "description": "Whether the market CLI feature is enabled for the deployment.",
+            "description": "Whether clients should display the Market CLI UI.",
             "title": "Visible",
             "type": "boolean"
           }
@@ -35478,7 +35478,7 @@
   "paths": {
     "/openapi/v1/bots/market/clis/availability": {
       "get": {
-        "description": "Report whether market CLI is enabled for the deployment.",
+        "description": "Report whether clients should display the Market CLI UI.",
         "operationId": "get_managed_cli_availability_openapi_v1_bots_market_clis_availability_get",
         "responses": {
           "200": {
@@ -35678,21 +35678,6 @@
               }
             },
             "description": "Missing or invalid credentials"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 403000,
-                  "message": "Forbidden",
-                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Market CLI is disabled for this deployment or access is forbidden."
           },
           "404": {
             "content": {
@@ -36611,7 +36596,7 @@
                 }
               }
             },
-            "description": "Market CLI is disabled for this deployment or access is forbidden."
+            "description": "The user_id names a user the authenticated caller may not act for"
           },
           "404": {
             "content": {
@@ -108184,7 +108169,7 @@
                 }
               }
             },
-            "description": "Market CLI is disabled for this deployment or access is forbidden."
+            "description": "The user_id names a user the authenticated caller may not act for"
           },
           "404": {
             "content": {
@@ -108432,7 +108417,7 @@
                 }
               }
             },
-            "description": "Market CLI is disabled for this deployment or access is forbidden."
+            "description": "The user_id names a user the authenticated caller may not act for"
           },
           "404": {
             "content": {
@@ -108708,7 +108693,7 @@
                 }
               }
             },
-            "description": "Market CLI is disabled for this deployment or access is forbidden."
+            "description": "The user_id names a user the authenticated caller may not act for"
           },
           "404": {
             "content": {
