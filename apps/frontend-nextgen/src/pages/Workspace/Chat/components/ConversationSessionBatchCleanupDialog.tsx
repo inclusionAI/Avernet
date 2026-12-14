@@ -10,6 +10,7 @@ import {
   ModalHeader,
   ModalTitle,
 } from '@/components/ui';
+import { OverflowTooltip } from '@/components/OverflowTooltip';
 import type { BotChatSessionView } from '@/services/workspace/botSessionService';
 import { formatRelativeTime } from '@/utils/format';
 import { Search, Trash2 } from 'lucide-react';
@@ -230,8 +231,10 @@ export function ConversationSessionBatchCleanupDialog({
                           onCheckedChange={(checked) => toggleSelected(session.sessionId, checked)}
                           disabled={busy}
                         />
-                        <span className="min-w-0 flex-1 truncate text-[13px] text-foreground" title={label}>
-                          {label}
+                        <span className="min-w-0 flex-1">
+                          <OverflowTooltip delayDuration={350}>
+                            <span className="block truncate text-[13px] text-foreground">{label}</span>
+                          </OverflowTooltip>
                         </span>
                         <span className="shrink-0 text-[11px] text-muted-foreground">
                           {formatRelativeTime(session.gmtCreate || session.gmtModified)}
