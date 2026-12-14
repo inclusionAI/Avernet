@@ -66,7 +66,7 @@ _authenticated_routes.add_api_route(
     create_collet,
     methods=["POST"],
     response_model=Envelope[dict],
-    summary="Create a product collet from a persisted profile",
+    summary="Create a product collet from a Profile or explicit standard mode",
 )
 _authenticated_routes.add_api_route(
     "/stages/{stage_rollout_id}/messages",

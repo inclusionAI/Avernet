@@ -33,6 +33,10 @@ from agentclaw.community.core.task.context_collab.l6_products.collaboration_runt
 )
 from agentclaw.community.utils.env_utils import get_current_env
 
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.template_admin import (
+    CollaborationTemplateAdmin,
+    CollaborationTemplateAdminProtocol,
+)
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.worker import (
     CollaborationWorker,
 )
@@ -121,6 +125,9 @@ class CollaborationDslModule(Module):
             if injector.binder.has_explicit_binding_for(CollaborationHost)
             else UnavailableCollaborationHost()
         )
+        from .collaboration_host import HostJournal
+
+        artifact_journal = injector.get(HostJournal)
         return DslProductRuntime(
             CollaborationStorage(db, authorization),
             host,
@@ -131,7 +138,15 @@ class CollaborationDslModule(Module):
                 if injector.binder.has_explicit_binding_for(CandidateScopePolicy)
                 else CandidateScopePolicy({})
             ),
+            artifact_reader=artifact_journal.artifacts,
         )
+
+    @singleton
+    @provider
+    def template_admin(
+        self, runtime: DslProductRuntime
+    ) -> CollaborationTemplateAdminProtocol:
+        return CollaborationTemplateAdmin(runtime.templates)
 
     @singleton
     @provider

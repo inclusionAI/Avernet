@@ -120,6 +120,8 @@ def map_product_stage_status(status: Any) -> TodoProgressStageStatus:
         return TodoProgressStageStatus.PENDING_ACTION
     if status is StatusEnum.REVIEWING:
         return TodoProgressStageStatus.REVIEWING
+    if status is StatusEnum.RUN_BLOCKED:
+        return TodoProgressStageStatus.PENDING_ACTION
     if status is StatusEnum.RUN_FAILED:
         return TodoProgressStageStatus.INTERRUPTED
     if status is StatusEnum.ACCEPTANCE_SUCCEED:

@@ -1,4 +1,4 @@
-"""Artifact provenance before independent semantic acceptance, including groups."""
+"""Deterministic artifact provenance validation, including groups."""
 
 import asyncio
 from ...runtime_logging import runtime_logged
@@ -6,8 +6,8 @@ from ...errors import ContextCollabValidationError as Invalid
 
 
 class HostEvidence:
-    def __init__(self, journal, decisions):
-        self.journal, self.decisions = journal, decisions
+    def __init__(self, journal):
+        self.journal = journal
 
     @runtime_logged
     def prior_artifacts(self, results, collet_id):
@@ -23,15 +23,13 @@ class HostEvidence:
         return artifacts
 
     @runtime_logged
-    async def verify(self, key, payload, settings):
+    async def verify(self, payload):
         event = payload["event"]
         if event == "overall_finish":
             artifacts = await asyncio.to_thread(
                 self.prior_artifacts, payload["previous_results"], payload["collet_id"]
             )
             refs = payload["evidence"].get("evidence_refs")
-            objective = payload["objective"]
-            acceptance = ["总体目标已完成：" + objective]
             workers = [a["creator_bot"] for a in artifacts]
         else:
             handoff, evidence = payload["handoff"], payload["evidence"]
@@ -103,25 +101,10 @@ class HostEvidence:
                         raise Invalid(
                             "group artifact lacks original shared-session delivery"
                         )
-            objective, acceptance = task["objective"], task["acceptance"]
-            if event == "propose_finish":
-                objective = payload["overall_objective"]
-                acceptance = ["总体目标已完成：" + objective]
         ids = {a["artifact_id"] for a in artifacts}
         if not refs or any(type(r) is not str for r in refs) or not set(refs) <= ids:
             raise Invalid("overall finish refers to unaccepted or missing work")
-        decision = await self.decisions.decide(
-            key,
-            "review",
-            {"objective": objective, "acceptance": acceptance, "artifacts": artifacts},
-            settings.reviewer_bots,
-            collet_id=payload["collet_id"],
-            exclude=workers,
-        )
-        return {
-            "accepted": decision.get("accepted") is True,
-            "checks": decision.get("checks", []),
-        }
+        return {"accepted": True, "checks": []}
 
 
 def read_prior_artifacts(journal, results, collet_id):

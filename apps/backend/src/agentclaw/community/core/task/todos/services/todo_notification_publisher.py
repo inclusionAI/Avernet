@@ -77,7 +77,9 @@ class TodoNotificationPublisher(TodoNotificationPublisherProtocol):
 
     DingTalk is an outbound Plugin attempt and never substitutes for the
     authoritative inbox write. Its failure does not change the Todo publish
-    result; the sender logs the channel-specific reason.
+    result; the sender logs the channel-specific reason. One delivery key
+    makes at most one DingTalk attempt, independent of Inbox read state or
+    retries of the same Todo fact.
     """
 
     @inject
@@ -100,13 +102,18 @@ class TodoNotificationPublisher(TodoNotificationPublisherProtocol):
             )
         try:
             next_content = _content(event)
-            external_fresh = False
+            external_fresh: bool = False
+            saw_existing_content = False
 
-            def fresh_content_factory(
+            def stable_content_factory(
                 current: dict[str, object] | None,
             ) -> dict[str, object]:
                 nonlocal external_fresh
-                external_fresh = current is None or current != next_content
+                nonlocal saw_existing_content
+                if current is None and not saw_existing_content:
+                    external_fresh = True
+                if current is not None:
+                    saw_existing_content = True
                 return next_content
 
             self._work_orders.merge_notice(
@@ -116,7 +123,7 @@ class TodoNotificationPublisher(TodoNotificationPublisherProtocol):
                 biz_type=WorkOrderBizType.TODO.value,
                 biz_id=event.todo_id[:128],
                 title=event.title,
-                content_factory=fresh_content_factory,
+                content_factory=stable_content_factory,
                 env=get_current_env(),
             )
         except Exception as exc:  # noqa: BLE001 - publish results own the error.
@@ -135,7 +142,7 @@ class TodoNotificationPublisher(TodoNotificationPublisherProtocol):
 
         if not external_fresh:
             _LOG.info(
-                "[todo][notification] external skipped unchanged todo_id=%s "
+                "[todo][notification] external skipped already_sent todo_id=%s "
                 "recipient_id=%s",
                 event.todo_id,
                 recipient,

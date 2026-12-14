@@ -7,6 +7,9 @@ import random
 from datetime import datetime, timezone
 from typing import Any
 
+from agentclaw.community.core.task.todos.platform_auto_progress_projection_service import (
+    TodoPlatformAutoProgressProjectionService,
+)
 from agentclaw.community.core.task.todos.progress_projection_service import (
     TodoProgressProjectionService,
 )
@@ -24,10 +27,12 @@ class TodoProgressProjectionScheduler(LifecycleBase):
     def __init__(
         self,
         projection: TodoProgressProjectionService,
+        platform_auto_projection: TodoPlatformAutoProgressProjectionService,
         cache: CachePlugin,
         config: TodoProgressProjectionConfig,
     ) -> None:
         self._projection = projection
+        self._platform_auto_projection = platform_auto_projection
         self._cache = cache
         self._config = config
         self._logger = get_logger()
@@ -63,8 +68,7 @@ class TodoProgressProjectionScheduler(LifecycleBase):
     async def _loop(self) -> None:
         while self._started:
             await asyncio.sleep(
-                self._config.interval
-                + random.uniform(0, self._config.interval_jitter)
+                self._config.interval + random.uniform(0, self._config.interval_jitter)
             )
             if not self._started:
                 return
@@ -86,11 +90,24 @@ class TodoProgressProjectionScheduler(LifecycleBase):
         if token is None:
             return {"status": "lock_held"}
         try:
-            summary, failures = await self._projection.execute_once(
+            manual_summary, manual_failures = await self._projection.execute_once(
                 now=datetime.now(timezone.utc),
                 batch_size=self._config.batch_size,
                 message_limit=self._config.message_limit,
             )
+            (
+                dsl_summary,
+                dsl_failures,
+            ) = await self._platform_auto_projection.execute_once(
+                now=datetime.now(timezone.utc),
+                batch_size=self._config.batch_size,
+                message_limit=self._config.message_limit,
+            )
+            summary = {
+                key: manual_summary[key] + dsl_summary[key]
+                for key in ("inspected", "updated", "failed")
+            }
+            failures = tuple(dict.fromkeys(manual_failures + dsl_failures))
         finally:
             released = await asyncio.to_thread(
                 self._cache.release_lock,

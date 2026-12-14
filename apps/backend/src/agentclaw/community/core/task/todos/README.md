@@ -80,7 +80,7 @@ preparation creates the name-idempotent one-stage Profile
 Creation or Dima import never rolls back the persisted Todo because runtime
 preparation failed; the scheduler retries the missing Collet.
 
-`TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The current Product runtime rollout adds authoritative node status and blocker facts. When that rollout records a session, Progress also returns its runtime assignee as `session_assignee_id`; conversation navigation must pair `session_id` with this assignee rather than with the stage snapshot's configured executor. Progress reads only that current rollout, then reads the locally persisted `ac_todo_progress_step` rows and `ac_todo_progress_cursor` for the selected current-rollout stage; it does not synchronously call `query_stage_rollout_details`. Session messages are consumed only by the asynchronous projection scheduler, which is the sole producer of those persisted summaries. Progress therefore leaves `messages_complete` null because it does not query provider completeness, and `ignored_message_count` is not used by this read path. Historical rollout summaries belong to the Product interaction timeline. Summaries are grouped into the stable work phases `analysis`, `planning`, `execution`, `verification`, and `delivery`. Within one phase the LLM writes only the latest user-visible conclusion, and a phase switch creates one new phase card; earlier cards are marked completed. The separate ongoing text still owns the current action. New summary rows keep `detail` empty because the result is already stored in `title`. All persisted summary rows for the current `stage_rollout_id` form the displayed history of that latest stage version, while `ac_todo_progress_cursor.previous_ongoing` describes the current activity and `last_seen_at` reports probe freshness even when no new material row is added. The projection scheduler scans every `in_progress` Product Todo in one tick, using the configured batch size only for repository pagination. `pending_action` and `interrupted` Todos are not summarized because no runtime work is actively advancing. For each Todo it reads the first live runtime stage (`CREATE`, `RUNNING`, or `REVIEWING`) and falls back to a finalizable stage only when no live stage remains, so an earlier finished stage is not re-summarized after its successor starts. Raw session messages are not returned to clients, and runtime facts do not rename, reorder, or introduce user-visible stages.
+`TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The current Product runtime rollout adds authoritative node status and blocker facts. When that rollout records a session, Progress also returns its runtime assignee as `session_assignee_id`; conversation navigation must pair `session_id` with this assignee rather than with the stage snapshot's configured executor. Progress reads only that current rollout, then reads the locally persisted `ac_todo_progress_step` rows and `ac_todo_progress_cursor` for the selected current-rollout stage; it does not synchronously call `query_stage_rollout_details`. Session messages are consumed only by the asynchronous projection scheduler, which is the sole producer of those persisted summaries. Progress therefore leaves `messages_complete` null because it does not query provider completeness, and `ignored_message_count` is not used by this read path. Historical rollout summaries belong to the Product interaction timeline. Platform-auto Todos use a dedicated dispatcher within the same progress-projection scheduler: it materializes one stable identity row in `ac_todo_stage_instance` for each concrete DSL Stage name, keeps `stage_key` equal to that runtime Stage name, and writes one phase-stable `ac_todo_progress_step` row per `stage_rollout_id`. Repeated Stage names across successors reuse the identity row but never collapse their progress rows; the unchanged interaction matcher can therefore attach all rollout history. Pending DSL Collets do not write rows. Legacy manual Product Todos are not handled by this DSL projector. Summaries are grouped into the stable work phases `analysis`, `planning`, `execution`, `verification`, and `delivery`. Within one phase the LLM writes only the latest user-visible conclusion, and a phase switch creates one new phase card; earlier cards are marked completed. The separate ongoing text still owns the current action. New summary rows keep `detail` empty because the result is already stored in `title`. All persisted summary rows for the current `stage_rollout_id` form the displayed history of that latest stage version, while `ac_todo_progress_cursor.previous_ongoing` describes the current activity and `last_seen_at` reports probe freshness even when no new material row is added. The legacy manual projector scans every `in_progress` Product Todo in one tick, using the configured batch size only for repository pagination. `pending_action` and `interrupted` Todos are not summarized because no runtime work is actively advancing. For each manual Todo it reads the first live runtime stage (`CREATE`, `RUNNING`, or `REVIEWING`) and falls back to a finalizable stage only when no live stage remains, so an earlier finished stage is not re-summarized after its successor starts. Raw session messages are not returned to clients, and runtime facts do not rename, reorder, or introduce user-visible stages.
 For a BotTeam, the visible skeleton is only the user-configured nodes. The
 compatibility approval stage is hidden from Progress and is not a top-level node.
 When an owning Product runtime stage is `RUN_FINISHED` because the node requires
@@ -187,15 +187,17 @@ creator retained as the fallback for rows that predate owner bindings; a missing
 recipient is recorded as skipped. Inbox content and the external card render the
 bounded event facts: Todo title, notification type, current stage, state message,
 requested action, Todo ID, Space ID, rollout revision, and stage rollout ID. After
-the Inbox record succeeds, the adapter makes a best-effort external attempt through
-the BBS-owned DingTalk sender (`QUALIFIER_BBS_DIGEST`), not the task-discovery
-sender, only when the Inbox aggregate is new, its content changed, or a previously
-read aggregate was reopened; an identical still-open aggregate does not repeat the
-external card. An unavailable or unconfigured external channel does not change the
-Inbox publish result. Inbox failures do not roll back a persisted Todo fact. Product
-runtime state is synchronized by the distributed `TodoProductStateSyncScheduler`: it
-scans active Product Todos, persists terminal runtime facts to the six Todo states
-with compare-and-set semantics, and then publishes the bounded notification facts.
+the Inbox record succeeds, the adapter makes one best-effort external attempt for a
+new `delivery_key` through the BBS-owned DingTalk sender (`QUALIFIER_BBS_DIGEST`),
+not the task-discovery sender. Retrying the same delivery key, updating minor facts
+inside it, reading the Inbox notice, or reopening an identical aggregate can never
+trigger a second external card; only a genuinely new Todo action fact receives
+another card because that fact has a new delivery key. An unavailable or
+unconfigured external channel does not change the Inbox publish result. Inbox
+failures do not roll back a persisted Todo fact. Product runtime state is
+synchronized by the distributed `TodoProductStateSyncScheduler`: it scans active
+Product Todos, persists terminal runtime facts to the six Todo states with
+compare-and-set semantics, and then publishes the bounded notification facts.
 The configured batch size is only a repository page size: each tick pages through
 every active Product Todo with tick-local exclusions, so a larger active count
 cannot strand newer Todos behind the oldest page.
@@ -320,6 +322,12 @@ Resume retries are idempotent. Once B is `in_progress` or a later `task.started`
 
 ## Description text
 
+The bounded application limit is 1,000,000 characters. `ac_todo.description` is
+`MEDIUMTEXT` on MySQL/OceanBase; existing installations must apply
+[the column migration](sql/2026_12_14_todo_description_length.sql) before deploying
+larger Dima imports. Fresh table scripts retain the historical defining migration,
+and this later migration widens the column when all scripts are applied.
+
 Todo creation and Dima import pass `description` through the shared
 `normalize_todo_description` guard before persistence. The guard converts a JSON
 payload, Dima/Lake HTML body, Markdown text, or fenced code block into safe,
@@ -358,14 +366,12 @@ of falling back to the rule creator.
 Internal runtime compensation reads the Todo's already-pinned Bot-team revision
 directly. The Product Collet and gate-failure schedulers therefore do not call the
 Human-facing Space-member Bot-team view: a Dima owner outside the target Space can
-start and advance the runtime while remaining the Human owner. Automatic
-gate-failure submission likewise reads the already-persisted Todo without resolving
-owner Space membership; Human-facing interaction routes keep their actor membership
-checks. After an automatic import creates the Todo, Backend best-effort adds that
-owner as a plain Space member through the existing Space member service, using the
-auto-import rule creator as the authorized Space administrator. An already-active
-member is left unchanged, and membership failure is logged without changing the
-successful Todo import or its checkpoint.
+start and advance the runtime while remaining the Human owner. After an automatic
+import creates the Todo, Backend best-effort adds that owner as a plain Space
+member through the existing Space member service, using the auto-import rule
+creator as the authorized Space administrator. An already-active member is left
+unchanged, and membership failure is logged without changing the successful Todo
+import or its checkpoint.
 
 Todo and source binding are inserted in one database transaction. A friendly
 pre-check returns the existing Todo ID for ordinary retries, while the database
@@ -553,6 +559,7 @@ provides:
   - TodoProductStateSyncServiceProtocol
   - TodoProductStateSyncService
   - TodoProductStateSyncScheduler
+  - TodoPlatformAutoProgressProjectionService
   - TodoProductInteractionServiceProtocol
   - TodoProductInteractionService
   - TodoProductInteractionScheduler
@@ -624,12 +631,20 @@ checkbox is off by default, disables executor selection when checked and resets
 on reopening. List/detail executor labels show “平台代理”.
 
 `ac_todo.mode` is persisted independently of status. Existing installations must
-apply [the additive migration](sql/2026_12_08_platform_auto.sql) once before
+apply [the platform-auto mode migration](sql/2026_12_08_platform_auto.sql) once before
 deploying these readers/writers; old rows default to `manual`. Fresh ORM schema
-creation includes the column. Inspect schema before applying DDL; no startup
+creation includes the column. Before deploying the materialized interaction
+timeline, also apply [the Stage-name width migration](sql/2026_12_12_platform_auto_stage_materialization.sql)
+once; it widens the materialized stage identity/progress columns from 64 to
+256 characters, matching the runtime Stage-name contract. Old rows remain
+readable and need no data rewrite. Inspect schema before applying DDL; no startup
 migration or automatic history rewrite is performed.
 
-TodoScheduler creates/binds a stable pending Product Collet and may then mark the
+TodoScheduler directly creates/binds a stable pending Product Collet with
+`profile_id=None`; it never prepares a placeholder Profile. Mode prediction and
+admission freeze the selected definition directly on that same Collet, with a
+null `product_profile_id`. Existing bound and Profile-backed pending Collets remain
+readable/recoverable; they are not rewritten. The scheduler may then mark the
 Todo in progress; binding does not mean assistant decision or execution succeeded.
 The [DSL delegation boundary](../context_collab/l6_products/collaboration_runtime/README.md#todo-platform-auto-delegation)
 owns `context_collab_assistants`, the `context_collab_mode_predict` response, fallback,
@@ -639,9 +654,14 @@ state synchronization consume all actual DSL root heads, not an invented legacy
 current rollout. Pending decisions do not count as completed execution.
 The legacy single-rollout LLM summary scheduler skips these tasks; their progress
 comes from actual DSL Task facts and bounded Stage message details instead.
-This creation/execution integration does not adapt the old natural-language
-Product interaction timeline or legacy manual-stage review/cancel/resume flows
-into DSL commands.
+The DSL progress projector materializes the actual Stage-name skeleton and
+per-StageRollout progress rows through the same scheduler lease used by legacy
+Product Todos. It scans every bound delegated Todo across product statuses so existing
+completed history is backfilled, while digest cursors keep steady-state ticks
+bounded. This is the only interaction-timeline adaptation: the unchanged
+timeline pipeline joins those rows through runtime Stage names. It does not add
+legacy manual-stage review/cancel/resume commands or turn DSL work into a single
+current-rollout workflow.
 
 
 The Todo facade supplies `CandidateScopeBinding("todo_available_bots", todo_id)`

@@ -2,7 +2,8 @@
 
 This package provides the existing context collaboration routes, two product
 creation routes, stage rollout detail queries, Collet rollout queries, interactive
-feedback and internal product-event reporting, plus stage object-file upload and download.
+feedback, internal product-event reporting, collaboration-template maintenance,
+and stage object-file upload/download.
 The HTTP composition root mounts its exported `router` through
 [collaboration registration](../collaboration_registration.py). The former
 `task.context_collab` module import and its public handler exports remain valid.
@@ -88,15 +89,27 @@ object storage.
 
 ## Product creation
 
-Both routes require the normal internal HTTP authentication. The shared
-[product handlers](../product_profiles.py) inject `ProductProfileServiceProtocol`
-and bind `ActorContext(PrincipalRef("human", user.staffId), "api")` for the call.
-Actor, tenant/environment and authorization facts cannot be supplied in JSON.
+The `/context_collab` creation routes require the normal internal HTTP
+authentication. Their shared [product handlers](../product_profiles.py) inject
+`ProductProfileServiceProtocol` and bind
+`ActorContext(PrincipalRef("human", user.staffId), "api")`. Actor,
+tenant/environment and authorization facts cannot be supplied in JSON.
 
-| Method and path | JSON body | Service call |
-| --- | --- | --- |
-| `POST /api/v1/collaboration/task/context_collab/product_profiles` | `name`, `stages` | `create_product_profile(name, stages)` |
-| `POST /api/v1/collaboration/task/context_collab/collets` | `profile_id`, `content` | `create_product_collet(profile_id, content)` |
+The original `POST /api/v1/collaboration/task/products/collets` alias is instead
+reserved for **deployment-network trusted callers**. Like
+`/context/commands`, it resolves no login, Cookie, Bearer token or
+Gateway-signed principal. Delivery binds the fixed
+`ActorContext(PrincipalRef("system", "product-runtime-ingress"), "product_create")`;
+caller headers, cookies and ambient actors never select identity. Deployment
+ingress must restrict that exact write route—the URL prefix is not a network ACL
+and the application does not implement one. Tenant/environment and service G1
+checks remain server-owned.
+
+| Method and path | Identity | JSON body | Service call |
+| --- | --- | --- | --- |
+| `POST /api/v1/collaboration/task/context_collab/product_profiles` | authenticated human | `name`, `stages`, optional `collaboration` | `create_product_profile(name, stages, collaboration=collaboration)` |
+| `POST /api/v1/collaboration/task/context_collab/collets` | authenticated human | `content`, optional `profile_id`, `collaboration`, `candidate_scope` | `create_product_collet(profile_id, content, collaboration=collaboration, candidate_scope=candidates)` |
+| `POST /api/v1/collaboration/task/products/collets` | fixed trusted create actor | `content`, optional `profile_id`, `collaboration`, `candidate_scope`, `initiator_bot_uuid` | `create_product_collet(profile_id, content, collaboration=collaboration, candidate_scope_binding=initiator_binding)` |
 
 Profile example:
 
@@ -107,9 +120,32 @@ Profile example:
 }
 ```
 
-The service installs MultiRollout NEST Swarm with a static YAML workflow;
-`composition` is not a request field. The response still contains the complete
-generated composition. Use the returned Profile `id` to create a Collet:
+An explicit collaboration body must select exactly one of:
+
+```json
+{
+  "mode": "CollabModeReact",
+  "parameters": {"max_rollout_num": 1}
+}
+```
+
+or a complete custom DSL:
+
+```json
+{
+  "dsl": "single(candidates=[\"bot-a\"])"
+}
+```
+
+`mode` accepts only `CollabModeWorkflow`, `CollabModeReact`, `CollabModeHandOff`
+and `CollabModeOpen`. `parameters` is used only with a mode. Other optional
+fields are `product_key`, `bindings` and `request_id`, as required by the product
+operation. The old `template` selection is rejected before service invocation.
+
+The service installs MultiRollout NEST Swarm with a static YAML workflow unless the
+explicit branch is selected; `composition` is not a request field. The response
+still contains the complete generated composition. Use the returned Profile `id`
+to create a Collet:
 
 ```json
 {
@@ -117,6 +153,52 @@ generated composition. Use the returned Profile `id` to create a Collet:
   "content": "Implement the feature and run its tests"
 }
 ```
+
+Alternatively, select a standard mode directly without preparing any Profile
+(the `/products/collets` alias has the same contract):
+
+```json
+{
+  "content": "Investigate and deliver evidence",
+  "collaboration": {
+    "mode": "CollabModeReact",
+    "request_id": "stable-create-id"
+  }
+}
+```
+
+`profile_id` may be omitted or null only with an explicit `collaboration.mode`.
+No Profile is implicitly created, and no mode-prediction Bot is called.
+`candidate_scope` is optional and currently has one strict object form:
+
+```json
+{"kind": "allowlist", "bot_ids": ["bot-a", "bot-b"]}
+```
+
+It contains at most 100 unique nonblank Bot identifiers. Omitting it means public
+Bot discovery; an explicitly empty list is rejected before service persistence.
+The field is not available to `platform_auto` and cannot be combined with the
+server-side candidate hook binding. Delivery maps it to one
+`CandidateScope("allowlist", ...)`; actual identity, lifecycle, active skills and
+delivery capabilities are still checked by the runtime.
+
+The trusted deployment-network create route additionally accepts
+`initiator_bot_uuid: "<bot_id>:<entity_id>"`. Delivery validates the current
+actor as the fixed `product_create` ingress and maps the value to the
+server-side `initiator_bot_space_candidates` hook binding. A live initiator Bot
+with a Space gets all candidates from that Space; a live initiator without a
+Space resolves to public discovery. The field is rejected on the authenticated
+human route and is mutually exclusive with `candidate_scope`; route restriction,
+not the JSON value, is the trust boundary.
+
+The runtime freezes the selected DSL definition on the Collet, returning
+`product_profile_id:null` and `execution_engine:"collaboration_dsl_v1"`.
+`product_key` defaults to `agent_collaboration`, bindings to `{}`. Standard modes
+with multi-rollout default to `max_rollout_num=1`; an explicit count wins. Open
+discussion has one root and still requires its discussion/participant bounds;
+workflow still requires workflow bindings. Inheritance and custom inline DSL
+continue to require a Profile. Missing both Profile and standard mode fails 422.
+These are invocation defaults; historical frozen definitions are unchanged.
 
 Profile creation also submits the configured prerequisite-skill instruction to
 its distinct candidate Bots. The message comes from the environment-scoped
@@ -130,17 +212,22 @@ describes retry, identity and failure semantics.
 
 Successful responses use the existing HTTP 200 Envelope. Profile data contains
 `id`, `name`, `composition`, `stages`; Collet data contains `id`, `profile_id`,
-`content`, `status`. `profile_id` is a positive integer, not a boolean or numeric
-string. Missing/invalid fields and unknown fields fail with 422. `name` is
-bounded to 256 characters; `stages` and `content` to 262144 characters at the HTTP
+`content`, `status`; DSL Collets use `product_profile_id` (nullable without a
+Profile), `schema` and `execution_engine`. A supplied non-null `profile_id` is a
+positive integer, not a boolean or numeric string. Missing/invalid fields and
+unknown fields fail with 422. `name` is bounded to 256 characters; `stages` and `content` to 262144 characters at the HTTP
 schema boundary, with domain UTF-8 byte limits still enforced by the service.
 The pre-parse body limit is 2 MiB, including streamed requests (413 on overflow).
 
 Profile creation reuses an existing scoped name without changing that Profile;
-Collet creation is an independent invocation, not an idempotent retry API.
+Without a collaboration request ID, Collet creation is an independent invocation.
+DSL `collaboration.request_id` provides durable idempotent replay within the
+trusted actor/Profile scope (null Profile axis for direct mode creation).
 Publication, Profile use and execution capability checks remain service responsibilities.
-Authentication failure prevents service invocation; domain authorization,
-not-found, conflict and validation failures retain the shared error mapping.
+On login-required routes, authentication failure prevents service invocation.
+On the trusted original Collet-create route, ingress/body validation still happens
+before the service call; domain authorization, not-found, conflict and
+validation failures retain the shared error mapping.
 Inline configuration and content remain redacted in error logs. Both creation
 handlers also emit an INFO entry diagnostic (`product_profile.http.create.start`
 or `product_collet.http.create.start`) containing only the actual route, the
@@ -231,6 +318,41 @@ The dedicated [Service API](../../../../core/task/context_collab/l6_products/pro
 and [real DI/SQL regression suite](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_profile_config_admin.py)
 cover the exception, metadata preservation, ordinary-scope isolation and rollback.
 
+## Permission-free collaboration-template maintenance
+
+`PATCH /api/v1/collaboration/task/context_collab/collaboration_templates/{template_record_id}`
+updates one record in `ac_context_collab_collaboration_template`. It deliberately
+has **neither login nor caller/tenant/environment authorization**. The route must
+be restricted to trusted maintenance callers at deployment ingress; an internal URL
+prefix is not network protection. It does not verify super-admin membership, row
+ownership, the current Profile owner or ordinary runtime permissions.
+
+The path identifies the positive template record ID. The strict body always needs
+the current row revision and at least one mutable field:
+
+```json
+{
+  "expected_revision": 1,
+  "name": "optional display name",
+  "description": "optional description",
+  "status": "ONLINE",
+  "dsl": "optional replacement context-collab-dsl@1 source",
+  "parameter_schema": {},
+  "required_capabilities": ["required-capability"]
+}
+```
+
+Identity namespace (`id`, origin, product, key and exact version) is immutable.
+`name`, `description`, `status`, `dsl`, `parameter_schema` and
+`required_capabilities` may be replaced; absent fields are unchanged. The service
+validates the complete replacement template schema/digest and uses an SQL revision
+CAS. Success returns only `template_record_id`, the new `revision` and
+`definition_digest`; a missing row is 404 and a stale revision conflicts. The
+write is audited with the synthetic modifier `system:collaboration-template-api`.
+An ONLINE backing row may be repaired in place, but already frozen Profile/Collet
+definitions keep their resolved DSL and digest. No DDL or historical definition
+rewrite is performed.
+
 ## Stage rollout details
 
 `GET /api/v1/collaboration/task/context_collab/stages/{stage_rollout_id}/messages`
@@ -289,11 +411,13 @@ identity boundaries differ:
   cookies, query claims and ambient actors do not select the read principal.
   Service/repository G1 read authorization and tenant/environment isolation remain
   enforced; the task-local actor is restored on success and failure.
-- Interactive feedback, Profile/Collet creation and Stage-message queries retain
-  their authenticated human dependency. All original `/products` routes, including
-  `GET /api/v1/collaboration/task/products/collets/{collet_id}/rollouts` and
-  `POST /api/v1/collaboration/task/products/rollouts/{rollout_id}/interactive`,
-  remain login-protected and supported.
+- Interactive feedback, Profile creation, the `/context_collab/collets` alias and
+  Stage-message queries retain their authenticated human dependency. All original
+  `/products` routes except `POST /products/collets`, including `GET
+  /api/v1/collaboration/task/products/collets/{collet_id}/rollouts` and `POST
+  /api/v1/collaboration/task/products/rollouts/{rollout_id}/interactive`, remain
+  login-protected and supported. `POST /products/collets` uses the fixed trusted
+  create actor described in [Product creation](#product-creation).
 
 **Deployment ingress must restrict this no-login GET.** The route returns task
 content, execution inputs, evidence and errors; it must not be exposed as a public
@@ -503,9 +627,11 @@ for commit, replay, stage dispatch, Worker recovery and MultiRollout decisions.
 The original `POST /api/v1/collaboration/task/products/profiles` and
 `POST /api/v1/collaboration/task/products/collets` paths remain supported. The
 original rollout query, interactive and stage-detail product paths also remain
-supported. All path pairs use the same handlers, schemas and body limits. Only
-the context-collab rollout GET replaces login with a fixed deployment-network
-reader; its original `/products` counterpart remains login-protected.
+supported. All path pairs use the same handlers, schemas and body limits. The
+context-collab rollout GET replaces login with a fixed deployment-network
+reader; its original `/products` counterpart remains login-protected. The
+original `POST /products/collets` replaces login with the fixed deployment-network
+create actor, while the `/context_collab/collets` alias remains authenticated.
 The original legacy context create/event/status routes are unchanged. The canonical
 product adapter also exposes `PATCH /products/profiles/{profile_id}` for
 Profile updates; it is not duplicated under this alias in this phase. There are
@@ -559,12 +685,16 @@ and prove the new download route cannot expose an old protected Task artifact.
 ## Trusted-network DSL task bridge
 
 The [production Host](../../../../core/task/context_collab/l6_products/collaboration_host/README.md)
-adds `POST /api/v1/collaboration/task/dsl/commands` and `/dsl/artifacts` under
-this same collaboration router. They deliberately require no login, Cookie,
-Bearer token or Gateway-signed principal. They are not public product-management
-routes. Backend defines no `/backend` prefix. `command_base_url` is the complete
-reachable Backend address ending at `/api/v1/collaboration/task/dsl`; the Host
-appends `/commands` and `/artifacts` and injects the exact dispatched `bot_id`.
+adds `POST /api/v1/collaboration/task/context/commands` and `/context/artifacts` under
+this same collaboration router. The original `/dsl/commands` and `/dsl/artifacts`
+routes remain registered as aliases to the same trusted-network handlers, so
+existing deployment ingress can migrate to the context path without losing its
+route. They deliberately require no login, Cookie, Bearer token or
+Gateway-signed principal. They are not public product-management routes, and
+they are not embedded in Worker task text or Host TaskConfig.
+Deployment capability routing maps the task-command skill contract to this bridge; the
+server resolves the Collet scope for identity-only bootstrapping and supplies the
+attributed frozen member internally.
 
 **Deployment ingress must restrict these read/write APIs to trusted callers.**
 No application-level network ACL is implemented. `bot_id` is task-member
@@ -574,20 +704,22 @@ Tenant/environment are server-owned, not selected from body or signature headers
 The service uses a fixed system actor for the scoped read, then checks exact
 frozen membership and binds that member for task commands, never the owner.
 
-Both bodies require positive `collet_id`, nonempty `bot_id` (at most 256 characters),
-exact `task_id`, `attempt_id` and stable `request_id` (at most 128 characters).
-Commands add `event` and structured `payload`. Events are `read_dependencies`,
-`report_final`, `report_error`, `propose_next`, `propose_finish`; existing relay
-permissions, coordinator rules, task/attempt fences, receipts and independent
-acceptance verification remain. Artifacts add `name` and nonempty UTF-8 `content`
-(32 KiB), returning immutable `artifact_id`/`content_hash`. Final reports reference
-those actual IDs; the service checks scoped provenance, not worker success claims.
-For groups, each worker uses its own frozen `bot_id`; only the coordinator may
-report aggregate completion/failure. This is structural validation, not auth.
+Both bodies require nonempty `bot_id`, exact `task_id`, `attempt_id` and stable
+`request_id` (at most 128 characters). `collet_id` is optional: when omitted, the bridge
+resolves the server-owned Collet scope from the exact frozen task attempt. A supplied value
+remains accepted and must resolve to the same scope. Commands add `event` and structured
+`payload`. Events are `read_dependencies`, `report_final`, `report_error`, `propose_next`,
+`propose_finish`; existing relay permissions, coordinator rules, task/attempt fences,
+receipts and independent acceptance verification remain. `read_dependencies` additionally
+returns a validated task-context bundle containing the frozen handoff, current Stage
+Rollout, predecessor Stage Rollouts and current/root Collet Rollouts. Artifacts add `name`
+and nonempty UTF-8 `content` (32 KiB), returning immutable `artifact_id`/`content_hash`.
+Final reports reference those actual IDs; the service checks scoped provenance, not worker
+success claims. For groups, each worker uses its own frozen `bot_id`; only the coordinator
+may report aggregate completion/failure. This is structural validation, not auth.
 
 ```json
 {
-  "collet_id": 123,
   "bot_id": "exact-dispatched-bot-reference",
   "task_id": "actual-task-id",
   "attempt_id": "actual-attempt-id",
@@ -604,11 +736,10 @@ planner/dispatch synchronously; the lifecycle harness pumps persisted intents.
 Host admission no longer depends on a Gateway signing key. Outbound L1/BCS
 credentials, configured skills and a running scheduler remain required.
 
-This changes the internal bridge wire/library contract: signed callers must
-also supply `bot_id`; the Service API is now `invoke(command)`. Deploy HTTP,
+This changes the internal bridge wire/library contract: callers supply
+`bot_id`; the Service API is `invoke(command)`. Deploy HTTP, capability routing,
 Host instructions and DI together. No persisted task/snapshot/receipt migration
-is performed. For already delivered instructions, add the exact dispatched Bot
-reference to each request; do not substitute a coordinator or rewrite old evidence.
+is performed. Do not rewrite old Worker prompts or substitute a coordinator.
 Commission A2A and other login/signed-principal endpoints retain authentication.
 
 The [native bridge tests](../../../../../../../tests/community/core/task/context_collab/collaboration_dsl/test_production_bridge.py)

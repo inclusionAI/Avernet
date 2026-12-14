@@ -134,21 +134,21 @@ export function DebugChatPanel({
   const drawerKey = JSON.stringify([...chatScope, drawerGeneration]);
   const { history: escortHistory, openRun, requestClose } = useTaskEscortPanelNavigation(drawerKey);
   const [openEscortHistory, setOpenEscortHistory] = useState<typeof escortHistory | null>(null);
-  const escortOpen = openEscortHistory === escortHistory;
-  const escortTriggerRef = useMemo(() => ({ current: null as HTMLElement | null }), [escortHistory]);
+  const workflowRunOpen = openEscortHistory === escortHistory;
+  const workflowRunTriggerRef = useMemo(() => ({ current: null as HTMLElement | null }), [escortHistory]);
   const openWorkflowRun = useCallback(
     (reference: WorkflowRunReference) => {
       const trigger = document.activeElement;
       openRun(reference, () => {
         if (trigger instanceof HTMLElement && trigger.matches('[data-workflow-run-trigger]')) {
-          escortTriggerRef.current = trigger;
+          workflowRunTriggerRef.current = trigger;
         }
         setOpenEscortHistory(escortHistory);
       });
     },
-    [escortHistory, openRun, escortTriggerRef],
+    [escortHistory, openRun, workflowRunTriggerRef],
   );
-  const closeTaskEscort = useCallback(() => requestClose(() => setOpenEscortHistory(null)), [requestClose]);
+  const closeWorkflowRun = useCallback(() => requestClose(() => setOpenEscortHistory(null)), [requestClose]);
   const messages = debug.chat.messages;
   const projected = useMemo(() => projectWorkflowRunMessages(messages, getDebugMessageBlocks), [messages]);
   const clearContext = useDebugChatClearContext(chatBot, identityId, session?.sessionId, debug.reloadHistory);
@@ -280,11 +280,11 @@ export function DebugChatPanel({
           </SelectContent>
         </Select>
         <TaskEscortTrigger
-          open={escortOpen}
+          open={workflowRunOpen}
           onClick={(event) => {
-            if (escortOpen) closeTaskEscort();
+            if (workflowRunOpen) closeWorkflowRun();
             else {
-              escortTriggerRef.current = event.currentTarget;
+              workflowRunTriggerRef.current = event.currentTarget;
               setOpenEscortHistory(escortHistory);
             }
           }}
@@ -376,11 +376,11 @@ export function DebugChatPanel({
       {debugPane}
       <TaskEscortPanel
         key={drawerKey}
-        open={escortOpen}
+        open={openEscortHistory === escortHistory}
         history={escortHistory}
-        onClose={closeTaskEscort}
+        onClose={closeWorkflowRun}
         botName={bot.name}
-        returnFocusRef={escortTriggerRef}
+        returnFocusRef={workflowRunTriggerRef}
         reserveChatSpace
       />
     </div>

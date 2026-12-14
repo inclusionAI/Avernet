@@ -62,8 +62,10 @@ async def admit(h, template="relay_central", parameters=None):
     auto, profile, identity = await pending(h)
     work = auto.repository.claim(identity, datetime.now(timezone.utc))
     selection = {
-        "schema": "context-collab/mode-prediction@1",
-        "template_id": template,
+        "schema": "context-collab/mode-prediction@2",
+        "mode": "CollabModeReact"
+        if template == "relay_central"
+        else "CollabModeHandOff",
         "parameters": parameters or {},
     }
     assert auto.repository.decide(identity, work[2]["fence"], selection, h.actor, "")
@@ -235,6 +237,62 @@ async def test_distributed_next_worker_cannot_escape_scope(scoped, field):
 
 
 @pytest.mark.asyncio
+async def test_explicit_product_participants_are_frozen_and_survive_restart(runtime):
+    h = runtime
+    scope = CandidateScope("allowlist", ("bot-a", "bot-b"))
+    profile = await h.facade.create_product_profile(
+        "product-explicit-candidates",
+        "",
+        collaboration=inline('swarm(planner="agent", stage_mode="single")'),
+    )
+    collet = await h.facade.create_product_collet(
+        profile.id, "goal", candidate_scope=scope
+    )
+    state = h.storage.read(collet.id, h.actor)
+    binding = state.snapshot["candidate_scope_binding"]
+    assert binding["hook"] == "product_collet_candidates"
+    assert binding["reference"]
+    assert state.snapshot["explicit_candidate_scope"] == scope.to_dict()
+
+    await h.dsl.worker.drive(collet.id, h.actor)
+    assert all(
+        call[2]["candidate_scope"] == scope.to_dict()
+        for call in h.host.calls
+        if call[0] in {"plan", "select", "recruit", "group", "dispatch"}
+    )
+
+    restarted = CollaborationWorker(
+        h.storage, h.host, candidate_scopes=h.dsl.candidate_scopes
+    )
+    await restarted.drive(collet.id, h.actor)
+    assert all(requirement[4] == scope for requirement in h.host.requirements)
+
+
+@pytest.mark.asyncio
+async def test_product_candidate_scope_rejects_empty_and_binding_conflict(runtime):
+    h = runtime
+    profile = await h.facade.create_product_profile(
+        "product-invalid-candidates",
+        "",
+        collaboration=inline('swarm(planner="agent", stage_mode="single")'),
+    )
+    with pytest.raises(Invalid, match="candidate scope contains no eligible Bots"):
+        await h.facade.create_product_collet(
+            profile.id, "goal", candidate_scope=CandidateScope("allowlist")
+        )
+    with pytest.raises(
+        Invalid, match="candidate scope and hook binding are mutually exclusive"
+    ):
+        await h.facade.create_product_collet(
+            profile.id,
+            "goal",
+            candidate_scope=CandidateScope("allowlist", ("bot-a",)),
+            candidate_scope_binding=TEST_BINDING,
+        )
+    assert not h.storage.pending(100)
+
+
+@pytest.mark.asyncio
 async def test_query_failure_or_missing_scope_support_never_expands_candidates(scoped):
     h = scoped
     c = await admit(h, "relay_distributed", {"max_rollout_num": 1})
@@ -255,8 +313,8 @@ async def test_pending_retry_freezes_scope_and_replay_cannot_change_it(scoped):
     auto, profile, identity = await pending(h)
     h.host.fail = "require"
     auto.predictor.predict.return_value = {
-        "schema": "context-collab/mode-prediction@1",
-        "template_id": "relay_distributed",
+        "schema": "context-collab/mode-prediction@2",
+        "mode": "CollabModeHandOff",
         "parameters": {},
     }
     with pytest.raises(RuntimeError):
@@ -264,7 +322,7 @@ async def test_pending_retry_freezes_scope_and_replay_cannot_change_it(scoped):
     with h.storage.transaction() as session:
         snapshot = json.loads(session.get(ColletRow, identity).execution_snapshot)
         assert snapshot["candidate_scope_binding"] == TEST_BINDING.to_dict()
-        assert snapshot["selection"]["template_id"] == "relay_distributed"
+        assert snapshot["selection"]["mode"] == "CollabModeHandOff"
     with pytest.raises(Conflict, match="request_id conflict"):
         auto.repository.create(
             profile.id,

@@ -158,12 +158,14 @@ class WorkOrderNotificationModel(Base):
 
 
 class WorkOrderNotificationGroupModel(Base):
-    """One open aggregate for a recipient/group until the notice is read.
+    """Stable recipient/group pointer for one aggregate notification identity.
 
     The group row is a persistence lock and maps the stable group identity to
-    the single ``ac_work_order_notification`` row that remains unread. Reading
-    that notification closes and removes the group, so later events open a new
-    aggregate instead of resurrecting an already-read notice.
+    one notification, whether that row is currently unread or already read.
+    Reading the notification marks the row read but retains the pointer, so an
+    identical replay remains a no-op. Business content that genuinely changes
+    closes this pointer and opens a new unread aggregate; the previous read
+    notification remains immutable.
     """
 
     __tablename__ = "ac_work_order_notification_group"

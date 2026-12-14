@@ -70,7 +70,6 @@ def compile_program(
     capabilities = {
         "dispatch",
         "skills",
-        "verify",
         "schedule",
         "task_commands",
         "cancel",

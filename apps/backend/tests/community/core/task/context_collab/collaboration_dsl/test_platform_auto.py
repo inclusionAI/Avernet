@@ -20,19 +20,28 @@ from agentclaw.community.core.task.context_collab.l6_products.collaboration_dsl.
 from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
     ColletRow,
     ColletRolloutRow,
+    ProductProfileRow,
 )
 from .fixtures import inline, install_candidate_hook, TEST_BINDING
 
 
+MODES = {
+    "workflow": "CollabModeWorkflow",
+    "relay_central": "CollabModeReact",
+    "relay_distributed": "CollabModeHandOff",
+    "open_discuss": "CollabModeOpen",
+}
+
+
 def prediction(template="relay_central", parameters=None):
     return {
-        "schema": "context-collab/mode-prediction@1",
-        "template_id": template,
+        "schema": "context-collab/mode-prediction@2",
+        "mode": MODES[template],
         "parameters": parameters or {},
     }
 
 
-async def setup_auto(h, predictor):
+async def setup_auto(h, predictor, *, with_profile=True):
     install_candidate_hook(h)
     service = PlatformAutoService(h.dsl, predictor)
     from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.service import (
@@ -52,6 +61,8 @@ async def setup_auto(h, predictor):
         collaboration_runtime=h.dsl,
         platform_auto=service,
     )
+    if not with_profile:
+        return service, None
     profile = await h.facade.create_product_profile(
         "todo-auto",
         "",
@@ -93,13 +104,13 @@ async def test_creation_returns_before_prediction_and_replay_keeps_identity(runt
             collaboration=options,
         )
         assert replay.id == collet.id
-        assert await runtime.facade.query_collet_rollout(collet.id) == []
+        pending = await runtime.facade.query_collet_rollout(collet.id)
+        assert pending == [] and pending.current_rollout_id is None
         release.set()
         await auto.drain()
         state = runtime.storage.read(collet.id, runtime.actor)
         assert (
-            state.snapshot["definition"]["collaboration"]["template_id"]
-            == "relay_distributed"
+            state.snapshot["definition"]["collaboration"]["mode"] == "CollabModeHandOff"
         )
         assert len(state.rollouts) == 1
         assert runtime.host.calls
@@ -135,7 +146,7 @@ async def test_three_predictions_activate_same_collet(runtime, template, paramet
         )
         await auto.drain()
         state = runtime.storage.read(collet.id, runtime.actor)
-        assert state.snapshot["definition"]["collaboration"]["template_id"] == template
+        assert state.snapshot["definition"]["collaboration"]["mode"] == MODES[template]
         with runtime.storage.transaction() as session:
             assert session.query(ColletRow).count() == 1
             assert session.query(ColletRolloutRow).count() == len(state.rollouts)
@@ -167,8 +178,8 @@ async def test_prediction_failure_falls_back_and_admission_failure_is_recoverabl
         assert (
             runtime.storage.read(collet.id, runtime.actor).snapshot["definition"][
                 "collaboration"
-            ]["template_id"]
-            == "relay_central"
+            ]["mode"]
+            == "CollabModeReact"
         )
         predictor.predict.assert_awaited_once()
     finally:
@@ -313,7 +324,7 @@ async def test_replay_after_activation_keeps_one_collet_and_conflicting_content_
 @pytest.mark.parametrize(
     "bad",
     [
-        {"template_id": "workflow"},
+        {"mode": "CollabModeWorkflow"},
         prediction(parameters={"max_rollout_num": 0}),
         "not JSON",
     ],
@@ -332,8 +343,7 @@ async def test_invalid_bot_advice_uses_central_fallback(runtime, bad):
         await auto.drain()
         state = runtime.storage.read(collet.id, runtime.actor)
         assert (
-            state.snapshot["definition"]["collaboration"]["template_id"]
-            == "relay_central"
+            state.snapshot["definition"]["collaboration"]["mode"] == "CollabModeReact"
         )
         assert len(state.rollouts) == 5
     finally:
@@ -438,7 +448,7 @@ async def test_todo_creation_scheduler_handoff_progress_and_completion(runtime):
             )
         )
     )
-    auto, _ = await setup_auto(runtime, predictor)
+    auto, _ = await setup_auto(runtime, predictor, with_profile=False)
     from agentclaw.community.core.task.todos.candidate_scope import (
         TodoCandidateScopeHook,
         TODO_CANDIDATE_HOOK,
@@ -510,7 +520,9 @@ async def test_todo_creation_scheduler_handoff_progress_and_completion(runtime):
         predictor.predict.assert_awaited_once()
         assert predictor.predict.call_args.args[1].actor.principal_id == "creator"
         with runtime.storage.transaction() as session:
+            assert session.query(ProductProfileRow).count() == 0
             assert session.query(ColletRow).count() == 1
+            assert session.query(ColletRow).one().product_profile_id is None
         progress = await TodoProductProgressService(
             todos, bots, runtime.facade, Mock()
         ).get_progress(todo_id=todo.todo_id, actor_id="creator")

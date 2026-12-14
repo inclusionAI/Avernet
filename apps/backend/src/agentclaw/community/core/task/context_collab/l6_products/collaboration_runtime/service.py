@@ -1,15 +1,19 @@
 """Internal adapter behind ProductProfileService, not an additional Service API."""
 
 import asyncio
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from copy import deepcopy
 import json
 import time
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from sqlalchemy.exc import IntegrityError
+
 from agentclaw.community.core.task.context_collab.collaboration import (
+    CollaborationArtifactReader,
     CollaborationHost,
+    CandidateScope,
     CandidateScopeBinding,
 )
 from ...errors import (
@@ -24,8 +28,15 @@ from ...g1_secure_govern.candidate_scope import (
     PUBLIC_BINDING,
     snapshot_binding,
 )
+from ...l4_context_primitives.acceptance_result import (
+    AcceptanceResult,
+)
+from ...l4_context_primitives.artifact import Artifact, ArtifactContentText
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
+from ...l4_context_primitives.product_status import StatusEnum
 from ...l4_context_primitives.product_values import positive_id, text
+from ...l5_methods.collet_rollout import ColletRollout
+from ...l5_methods.stage_rollout import StageRollout
 from .program import (
     ENGINE,
     Program,
@@ -35,6 +46,11 @@ from .program import (
 )
 from .interpreter import tick
 from .worker import CollaborationWorker
+from .candidate_scope import (
+    PRODUCT_COLLET_CANDIDATE_HOOK,
+    ProductColletCandidateScopeHook,
+    StaticCandidateScopeHook,
+)
 from ...runtime_logging import runtime_logged, runtime_span, runtime_event
 from .commands import (
     command,
@@ -43,7 +59,6 @@ from .commands import (
     _active,
 )
 from .views import (
-    CollaborationRollout,
     CollaborationStageDetails,
 )
 from ..collaboration_dsl.definition import (
@@ -52,6 +67,7 @@ from ..collaboration_dsl.definition import (
     decode_definition,
 )
 from ..collaboration_dsl.options import CollaborationOptions
+from ..collaboration_mode import standard_mode
 from ..collaboration_dsl.compiler import compile_program
 from ..persistence.product_relational_models import (
     ProductProfileRow,
@@ -63,6 +79,48 @@ from ..product_profile_service.profile_config_yaml import decode_config
 from ..product_profile_service.stages_yaml import compile_stages
 from .settings import CollaborationSettings
 from .templates import TemplateRepository
+
+
+_ROLLOUT_STATUS = {
+    "CREATED": StatusEnum.CREATE,
+    "RUNNING": StatusEnum.RUNNING,
+    "SUCCEEDED": StatusEnum.ACCEPTANCE_SUCCEED,
+    "FAILED": StatusEnum.RUN_FAILED,
+    "CANCELLED": StatusEnum.ACCEPTANCE_FAILED,
+    "SUPERSEDED": StatusEnum.ACCEPTANCE_FAILED,
+    "BLOCKED": StatusEnum.REVIEWING,
+    "RUN_BLOCKED": StatusEnum.RUN_BLOCKED,
+}
+_STAGE_STATUS = {
+    "CREATED": StatusEnum.CREATE,
+    "RUNNING": StatusEnum.RUNNING,
+    "AWAITING_REVIEW": StatusEnum.REVIEWING,
+    "SUCCEEDED": StatusEnum.ACCEPTANCE_SUCCEED,
+    "FAILED": StatusEnum.RUN_FAILED,
+    "SUPERSEDED": StatusEnum.ACCEPTANCE_FAILED,
+    "BLOCKED": StatusEnum.REVIEWING,
+    "RUN_BLOCKED": StatusEnum.RUN_BLOCKED,
+}
+
+
+def _status(mapping, value):
+    result = mapping.get(value)
+    if result is None:
+        raise Invalid(f"unknown DSL rollout status: {value!r}")
+    return result
+
+
+def _stage_acceptances(values):
+    if type(values) is not list or any(type(value) is not dict for value in values):
+        raise Invalid("invalid persisted Stage acceptances")
+    return [AcceptanceResult(**value) for value in values]
+
+
+def _collet_selection(selected):
+    selected = deepcopy(selected)
+    if selected["kind"] == "standard_mode" and selected["mode"] != "CollabModeOpen":
+        selected["parameters"].setdefault("max_rollout_num", 1)
+    return selected
 
 
 class UnavailableCollaborationHost:
@@ -87,11 +145,19 @@ class DslProductRuntime:
         *,
         settings_provider=None,
         candidate_scopes: CandidateScopePolicy | None = None,
+        artifact_reader: CollaborationArtifactReader | None = None,
     ):
         self.storage, self.host, self.settings = storage, host, settings
         self.settings_provider = settings_provider
         self.templates = TemplateRepository(storage)
-        self.candidate_scopes = candidate_scopes or CandidateScopePolicy({})
+        supplied_scopes = candidate_scopes or CandidateScopePolicy({})
+        self.candidate_scopes = CandidateScopePolicy(
+            {
+                **supplied_scopes.hooks,
+                PRODUCT_COLLET_CANDIDATE_HOOK: ProductColletCandidateScopeHook(storage),
+            }
+        )
+        self.artifact_reader = artifact_reader
         self.worker = CollaborationWorker(
             storage, host, candidate_scopes=self.candidate_scopes
         )
@@ -154,10 +220,14 @@ class DslProductRuntime:
         bindings = self._bindings(stages, options.bindings)
         chosen = options.selection
         template_snapshot = None
-        if chosen["kind"] == "template":
+        execution_selection = chosen
+        if chosen["kind"] == "standard_mode":
+            mode = standard_mode(chosen["mode"])
+            execution_selection = mode.internal_selection(chosen["parameters"])
+        if execution_selection["kind"] == "template":
             if frozen_template is None:
                 template, template_snapshot = self.templates.select(
-                    session, chosen, options.product_key, actor
+                    session, execution_selection, options.product_key, actor
                 )
             else:
                 from ..collaboration_dsl.templates import CollaborationTemplate
@@ -290,16 +360,41 @@ class DslProductRuntime:
         *,
         _pending=None,
         candidate_scope_binding: CandidateScopeBinding | None = None,
+        candidate_scope: CandidateScope | None = None,
     ):
         actor = current_actor_context()
-        positive_id(profile_id)
+        if profile_id is not None:
+            positive_id(profile_id)
         text(content)
+        if candidate_scope is not None:
+            if type(candidate_scope) is not CandidateScope:
+                raise Invalid("candidate scope is invalid")
+            if candidate_scope.kind != "allowlist" or not candidate_scope.bot_ids:
+                raise Invalid("candidate scope contains no eligible Bots")
+            if candidate_scope_binding is not None or _pending is not None:
+                raise Invalid("candidate scope and hook binding are mutually exclusive")
         if options is not None and type(options) is not CollaborationOptions:
             raise Invalid("collaboration must be CollaborationOptions")
         if options is not None:
             options = CollaborationOptions.from_dict(asdict(options))
+        if profile_id is None and (
+            options is None
+            or options.selection is None
+            or options.selection["kind"] != "standard_mode"
+        ):
+            raise Invalid("profile-free creation requires an explicit standard mode")
+        request_key = (
+            digest(["create", actor.actor.to_dict(), profile_id, options.request_id])
+            if options and options.request_id
+            else None
+        )
+        scope_token = (
+            request_key or uuid4().hex if candidate_scope is not None else None
+        )
         binding = (
-            PUBLIC_BINDING
+            CandidateScopeBinding(PRODUCT_COLLET_CANDIDATE_HOOK, scope_token)
+            if candidate_scope is not None
+            else PUBLIC_BINDING
             if candidate_scope_binding is None
             else candidate_scope_binding
         )
@@ -307,23 +402,31 @@ class DslProductRuntime:
             raise Invalid("invalid candidate scope binding")
         fingerprint = digest(
             [profile_id, content, asdict(options) if options else None]
-            + ([binding.to_dict()] if binding != PUBLIC_BINDING else [])
+            + (
+                [binding.to_dict(), candidate_scope.to_dict()]
+                if candidate_scope is not None
+                else [binding.to_dict()]
+                if binding != PUBLIC_BINDING
+                else []
+            )
         )
-        request_key = (
-            digest(["create", actor.actor.to_dict(), profile_id, options.request_id])
-            if options and options.request_id
-            else None
-        )
+
+        # Keep receipt fingerprints in the caller's original shape. Only explicit
+        # choices get the invocation default; deferred prediction is unchanged.
+        if options and options.selection is not None and _pending is None:
+            options = replace(options, selection=_collet_selection(options.selection))
 
         def prepare():
             with self.storage.transaction() as session:
-                row = (
-                    self.storage.query(session, ProductProfileRow)
-                    .filter_by(id=profile_id)
-                    .one_or_none()
-                )
-                if row is None:
-                    raise Missing("Profile not found in scope")
+                row = None
+                if profile_id is not None:
+                    row = (
+                        self.storage.query(session, ProductProfileRow)
+                        .filter_by(id=profile_id)
+                        .one_or_none()
+                    )
+                    if row is None:
+                        raise Missing("Profile not found in scope")
                 self.storage.authorization.check("create", actor, actor.actor)
                 if request_key:
                     from ..persistence.product_relational_models import EventRow
@@ -338,6 +441,43 @@ class DslProductRuntime:
                         if receipt["fingerprint"] != fingerprint:
                             raise Conflict("Collet creation request_id conflict")
                         return receipt, None
+                selected_binding = binding
+                if _pending is not None:
+                    pending_row = (
+                        self.storage.query(session, ColletRow)
+                        .filter_by(id=_pending[0])
+                        .one_or_none()
+                    )
+                    if pending_row is None:
+                        raise Missing("pending Collet not found")
+                    selected_binding = snapshot_binding(
+                        {
+                            **json.loads(pending_row.execution_snapshot),
+                            "platform_auto": True,
+                        }
+                    )
+                if profile_id is None:
+                    effective = self._definition(
+                        session,
+                        CollaborationOptions(
+                            options.selection,
+                            options.product_key or "agent_collaboration",
+                            options.bindings if options.bindings is not None else {},
+                        ),
+                        "",
+                        actor,
+                    )
+                    return None, {
+                        "candidate_scope_binding": selected_binding,
+                        "explicit_candidate_scope": (
+                            candidate_scope.to_dict()
+                            if candidate_scope is not None
+                            else None
+                        ),
+                        "profile_digest": None,
+                        "base_profile_schema": None,
+                        "definition": decode_definition(effective),
+                    }
                 if row.status != "ONLINE":
                     raise Conflict("Profile must be ONLINE")
                 if row.execution_engine == ENGINE:
@@ -388,28 +528,20 @@ class DslProductRuntime:
                     effective = self._definition(
                         session,
                         CollaborationOptions(
-                            options.selection, options.product_key, bound
+                            options.selection,
+                            options.product_key,
+                            bound,
                         ),
                         old_stages if bound is None else "",
                         actor,
                     )
-                selected_binding = binding
-                if _pending is not None:
-                    pending_row = (
-                        self.storage.query(session, ColletRow)
-                        .filter_by(id=_pending[0])
-                        .one_or_none()
-                    )
-                    if pending_row is None:
-                        raise Missing("pending Collet not found")
-                    selected_binding = snapshot_binding(
-                        {
-                            **json.loads(pending_row.execution_snapshot),
-                            "platform_auto": True,
-                        }
-                    )
                 return None, {
                     "candidate_scope_binding": selected_binding,
+                    "explicit_candidate_scope": (
+                        candidate_scope.to_dict()
+                        if candidate_scope is not None
+                        else None
+                    ),
                     "profile_digest": digest(row.config),
                     "base_profile_schema": "product-profile/config@3"
                     if row.execution_engine == ENGINE
@@ -440,7 +572,18 @@ class DslProductRuntime:
         skills = settings.skills.for_task("plan_next" in program.capabilities)
         binding = prepared["candidate_scope_binding"]
         scoped_host = CandidateScopedCollaborationHost(
-            self.host, self.candidate_scopes, binding, actor
+            self.host,
+            CandidateScopePolicy(
+                {
+                    PRODUCT_COLLET_CANDIDATE_HOOK: StaticCandidateScopeHook(
+                        candidate_scope
+                    )
+                }
+            )
+            if candidate_scope is not None
+            else self.candidate_scopes,
+            binding,
+            actor,
         )
         with runtime_span(
             "dsl.collet.preflight", collet_id=_pending[0] if _pending else None
@@ -458,13 +601,22 @@ class DslProductRuntime:
         snapshot = {
             "execution_engine": ENGINE,
             "candidate_scope_binding": binding.to_dict(),
+            **(
+                {"explicit_candidate_scope": candidate_scope.to_dict()}
+                if candidate_scope is not None
+                else {}
+            ),
             "definition": definition,
             "base_profile_id": profile_id,
             "base_profile_schema": prepared["base_profile_schema"],
             "base_profile_digest": prepared["profile_digest"],
-            "selection_source": "collet_override"
-            if options and (options.selection or options.bindings is not None)
-            else "profile",
+            "selection_source": (
+                "collet"
+                if profile_id is None
+                else "collet_override"
+                if options and (options.selection or options.bindings is not None)
+                else "profile"
+            ),
             "body": body["args"][0] if body["method"] == "multi_rollout" else body,
             "skills": skills,
             "limits": deepcopy(settings.limits),
@@ -474,18 +626,19 @@ class DslProductRuntime:
 
         def create():
             with self.storage.transaction(write=True) as session:
-                profile = (
-                    self.storage.query(session, ProductProfileRow)
-                    .filter_by(id=profile_id)
-                    .with_for_update()
-                    .one_or_none()
-                )
-                if (
-                    profile is None
-                    or profile.status != "ONLINE"
-                    or digest(profile.config) != prepared["profile_digest"]
-                ):
-                    raise Conflict("base Profile changed during Collet admission")
+                if profile_id is not None:
+                    profile = (
+                        self.storage.query(session, ProductProfileRow)
+                        .filter_by(id=profile_id)
+                        .with_for_update()
+                        .one_or_none()
+                    )
+                    if (
+                        profile is None
+                        or profile.status != "ONLINE"
+                        or digest(profile.config) != prepared["profile_digest"]
+                    ):
+                        raise Conflict("base Profile changed during Collet admission")
                 if request_key:
                     from ..persistence.product_relational_models import EventRow
 
@@ -533,7 +686,14 @@ class DslProductRuntime:
                     )
                 row = pending_row or ColletRow(
                     **self.storage.axes(),
-                    collab_context_id="collet_" + uuid4().hex,
+                    collab_context_id="collet_"
+                    + (
+                        scope_token
+                        if scope_token is not None
+                        else request_key
+                        if profile_id is None and request_key
+                        else uuid4().hex
+                    ),
                     content=content,
                     status="CREATED",
                     product_profile_id=profile_id,
@@ -593,9 +753,42 @@ class DslProductRuntime:
                 self.storage.save(session, row, state, actor)
                 return row.id
 
-        identity = await asyncio.to_thread(create)
+        try:
+            identity = await asyncio.to_thread(create)
+        except IntegrityError:
+            if profile_id is not None or request_key is None:
+                raise
+            # The scoped deterministic context key serializes profile-free races.
+            # The losing transaction rolls back; only a matching durable receipt
+            # can turn that uniqueness race into an idempotent success.
+            replay, _ = await asyncio.to_thread(prepare)
+            if replay is None:
+                raise
+            identity = replay["collet_id"]
         runtime_event("dsl.collet.activated", collet_id=identity)
         return CollaborationCollet(identity, content, "RUNNING", profile_id)
+
+    def _stage_artifacts(self, collet_id, references):
+        if self.artifact_reader is None:
+            return []
+        if type(references) is not list:
+            raise Invalid("invalid persisted Stage artifacts")
+        result = []
+        for reference in references:
+            if (
+                type(reference) is not dict
+                or type(reference.get("artifact_id")) is not str
+            ):
+                raise Invalid("invalid persisted Stage artifact reference")
+            record = self.artifact_reader.get(reference["artifact_id"], collet_id)
+            result.append(
+                Artifact(
+                    "text",
+                    record["name"],
+                    ArtifactContentText(record["content"]),
+                )
+            )
+        return result
 
     async def query(self, collet_id, all_rollout):
         if type(all_rollout) is not bool:
@@ -609,37 +802,54 @@ class DslProductRuntime:
         values = state.rollouts if all_rollout else state.heads()
         result = []
         for rollout in values:
-            stages = []
+            typed_stages = []
             for stage in state.stages:
-                if stage["rollout_id"] == rollout["id"]:
-                    task = state.tasks[stage["active_task_id"]]
-                    stages.append(
-                        {
-                            **stage,
-                            "task": task,
-                            "attempts": [
-                                d
-                                for d in state.dispatches.values()
-                                if d["task_id"] == task["task_id"]
-                            ],
-                        }
+                if stage["rollout_id"] != rollout["id"]:
+                    continue
+                task = state.tasks[stage["active_task_id"]]
+                attempts = [
+                    dispatch
+                    for dispatch in state.dispatches.values()
+                    if dispatch["task_id"] == task["task_id"]
+                ]
+                typed_stages.append(
+                    StageRollout(
+                        name=stage["name"],
+                        stage_rollout_id=stage["id"],
+                        status=_status(_STAGE_STATUS, stage["status"]),
+                        assignee_type=stage["assignee_type"],
+                        assignee_uuid=stage["assignee_uuid"],
+                        input=stage["input"],
+                        session_id=stage["session_id"],
+                        artifacts=self._stage_artifacts(collet_id, stage["artifacts"]),
+                        acceptances=_stage_acceptances(stage["acceptances"]),
+                        error_msg=next(
+                            (
+                                attempt.get("error", "")
+                                for attempt in reversed(attempts)
+                                if attempt.get("error")
+                            ),
+                            "",
+                        ),
                     )
+                )
             result.append(
-                CollaborationRollout(
-                    canonical(
-                        {
-                            **rollout,
-                            "schema": "context-collab/rollout@2",
-                            "execution_engine": ENGINE,
-                            "stages": stages,
-                        }
-                    )
+                ColletRollout(
+                    collet_id=collet_id,
+                    rollout_id=rollout["id"],
+                    stages=typed_stages,
+                    content=rollout["content"],
+                    status=_status(_ROLLOUT_STATUS, rollout["status"]),
                 )
             )
         if len(canonical([r.to_dict() for r in result]).encode()) > 8 * 1024 * 1024:
             raise Invalid("complete DSL result exceeds response budget")
         return RolloutList(
-            result, state.collet["revision"], None, state.collet["stopped"]
+            result,
+            state.collet["revision"],
+            state.heads()[0]["id"],
+            state.collet["stopped"],
+            execution_engine=ENGINE,
         )
 
     @runtime_logged
@@ -725,7 +935,7 @@ class DslProductRuntime:
             return receipt["result"]
         if (
             active
-            and event in {"report_final", "report_error"}
+            and event in {"report_final", "report_error", "report_blocked"}
             and task["spec"]["stage_mode"] == "group"
             and actor.actor.principal_id != task["spec"]["roster"][0]
         ):
@@ -739,7 +949,7 @@ class DslProductRuntime:
                 self.host, state.snapshot, state.collet["owner"]
             )
             await asyncio.to_thread(scoped_host.check_selection, payload)
-        verified = False
+        evidence_valid = False
         if active and event in {"report_final", "propose_finish"}:
             result = await self.host.execute(
                 "verify",
@@ -750,11 +960,10 @@ class DslProductRuntime:
                     "members": dispatch["members"],
                     "event": event,
                     "evidence": payload,
-                    "overall_objective": state.collet["content"],
                 },
                 actor,
             )
-            verified = type(result) is dict and result.get("accepted") is True
+            evidence_valid = type(result) is dict and result.get("accepted") is True
         return await asyncio.to_thread(
             self.storage.mutate,
             collet_id,
@@ -768,6 +977,6 @@ class DslProductRuntime:
                 attempt_id,
                 event,
                 payload,
-                verified=verified,
+                evidence_valid=evidence_valid,
             ),
         )
