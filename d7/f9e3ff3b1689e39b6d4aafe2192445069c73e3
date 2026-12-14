@@ -125,6 +125,10 @@ apps/frontend-nextgen/scripts/test-assemble-public-tests.sh
   },
   "trace_turns": {
     "t_0a4ef13a099d22": 6,
-    "t_d756231734e4f1": 6
+    "t_20150fdcccfaab": 2,
+    "t_6d760d881b8ebc": 2,
+    "t_7ef602e9b7ab80": 2,
+    "t_d756231734e4f1": 6,
+    "t_fed0d9af7f4d95": 2
   }
 }
