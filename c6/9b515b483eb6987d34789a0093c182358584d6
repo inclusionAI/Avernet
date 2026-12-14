@@ -1,0 +1,48 @@
+apps/baas/tests/e2e/contracts/test_health_golden.py
+  s_7e0e60ceed6e70::t_ed9946c9f3dabf 12
+  s_7e0e60ceed6e70::t_e3eb28bf007d39 120-123
+  s_7e0e60ceed6e70::t_1f256af5d7c7c3 1-11,13-119,124-149
+apps/baas/tests/e2e/contracts/test_stream_golden.py
+  s_7e0e60ceed6e70::t_ed9946c9f3dabf 103-160
+  s_7e0e60ceed6e70::t_929bb325b6febf 1-102,161-203
+apps/baas/tests/e2e/contracts/golden_support.py
+  s_7e0e60ceed6e70::t_ed9946c9f3dabf 54-63
+  s_7e0e60ceed6e70::t_465d27698603f8 1-25,27-47,49-53,64-79,81-119,121-149,151-166,168-170
+  s_7e0e60ceed6e70::t_bd4efec3f18717 26,48,80,120,150,167
+apps/baas/tests/e2e/contracts/test_template_golden.py
+  s_7e0e60ceed6e70::t_465d27698603f8 1-96,98-109,111-124,126-135,137-142,144-148,150-153,155-158,160-161,164-168,170,172-176,178,180-181,185
+  s_dc786aeea7a1c5::t_8bccd66a474a11 97,110,125,136,143,149,154,159,162-163,169,171,177,179,182-184
+apps/baas/tests/e2e/FEATURE-MAP.md
+  s_7e0e60ceed6e70::t_fb97e9016d2830 12,19
+  s_7e0e60ceed6e70::t_ed9946c9f3dabf 20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c69b515b483eb6987d34789a0093c182358584d6",
+  "prompts": {},
+  "sessions": {
+    "s_7e0e60ceed6e70": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27542-9a43-7d81-95d0-5e04a69ac648",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_dc786aeea7a1c5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27548-8d6e-75d1-b72b-03d81789d220",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_465d27698603f8": 1,
+    "t_e3eb28bf007d39": 1,
+    "t_ed9946c9f3dabf": 1,
+    "t_fb97e9016d2830": 1
+  }
+}
