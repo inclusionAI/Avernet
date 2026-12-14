@@ -82,7 +82,11 @@ describe('retired ClawWeb operation migration 149', () => {
           expect(exec.mock.calls.some(([sql, params]) => sql.includes('INSERT INTO schema_version') && params?.[0] === 149)).toBe(false);
           const recorded = exec.mock.calls.filter(([sql]) => sql.includes('INSERT INTO schema_version')).map(([, params]) => params?.[0]);
           // Retired notification migration v170 must not reactivate pack migration v149.
-          const activeVersions = dbType === 'zdas' ? [159, 161, 165, 166] : [150, 151, 159, 161, 165, 166];
+          const activeVersions = [
+            ...(dbType === 'zdas' ? [] : [150, 151]),
+            159, 161, 165, 166,
+            ...(dbType === 'sqlite' ? [171] : []),
+          ];
           expect(recorded).toEqual(canDdl ? activeVersions.filter(version => version > current) : []);
           const notificationTables = exec.mock.calls.flatMap(([sql]) => {
             const match = sql.match(/^CREATE TABLE IF NOT EXISTS (workflow_notifications|notification_deliveries)\b/);
