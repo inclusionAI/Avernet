@@ -634,10 +634,12 @@ describe('Todo Product interaction', () => {
   it('DO_NOTHING 回复后在该回复下方恢复人工介入操作卡', async () => {
     let submittedClientRequestId = '';
     mockedService.addTodoProductInteraction.mockImplementation(async (_todoId, input) => {
-      submittedClientRequestId = input.clientRequestId;
+      const clientRequestId = input.clientRequestId;
+      if (!clientRequestId) throw new Error('client request id is required');
+      submittedClientRequestId = clientRequestId;
       return productInteraction({
         interactionId: 'pi-do-nothing',
-        clientRequestId: input.clientRequestId,
+        clientRequestId,
         requestMessage: input.message,
         deliveryState: 'sending',
         response: undefined,
@@ -697,10 +699,12 @@ describe('Todo Product interaction', () => {
   it('RE_DO 回复不会因历史 DO_NOTHING 恢复旧人工介入操作卡', async () => {
     let submittedClientRequestId = '';
     mockedService.addTodoProductInteraction.mockImplementation(async (_todoId, input) => {
-      submittedClientRequestId = input.clientRequestId;
+      const clientRequestId = input.clientRequestId;
+      if (!clientRequestId) throw new Error('client request id is required');
+      submittedClientRequestId = clientRequestId;
       return productInteraction({
         interactionId: 'pi-re-do',
-        clientRequestId: input.clientRequestId,
+        clientRequestId,
         requestMessage: input.message,
         deliveryState: 'sending',
         response: undefined,
