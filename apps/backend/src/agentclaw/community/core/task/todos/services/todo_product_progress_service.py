@@ -510,6 +510,14 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                 and stage.stage_key in review_stage_instances
                 and runtime_stage.status is StatusEnum.RUN_FINISHED
             )
+            session_id = None
+            session_assignee_id = None
+            if runtime_stage is not None:
+                session_id = _safe_text(runtime_stage.session_id) or None
+                if session_id is not None:
+                    session_assignee_id = (
+                        _safe_text(runtime_stage.assignee_uuid) or None
+                    )
             projected.append(
                 TodoStageProgress(
                     stage_instance_id=stage.stage_instance_id,
@@ -559,11 +567,8 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                         if runtime_stage is not None
                         else None
                     ),
-                    session_id=(
-                        _safe_text(runtime_stage.session_id) or None
-                        if runtime_stage is not None
-                        else None
-                    ),
+                    session_id=session_id,
+                    session_assignee_id=session_assignee_id,
                     review_required=stage.stage_key in review_stage_instances,
                     review_stage_instance_id=(
                         review_stage_instances[stage.stage_key]

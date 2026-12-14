@@ -356,6 +356,44 @@ def test_rollout_parser_rejects_missing_metadata() -> None:
         parse_product_rollouts([_rollout()])
 
 
+def test_runtime_assignee_drives_session_navigation_identity() -> None:
+    class _StaticBotTodos(_Todos):
+        def list_stages(self, **kwargs: Any) -> tuple[TodoStageRecord, ...]:
+            self.calls.append({"op": "list_stages", **kwargs})
+            return (_stage(0),)
+
+    products = RecordingProductProfiles(
+        rollouts=[
+            ColletRollout(
+                collet_id=22,
+                rollout_id=501,
+                stages=[
+                    replace(
+                        _runtime_stage(0),
+                        assignee_uuid="bot_3:owner_3",
+                        session_id="session_3",
+                    ),
+                ],
+                content="todo snapshot",
+                status=StatusEnum.RUNNING,
+            ),
+        ]
+    )
+    service = TodoProductProgressService(
+        todos=_StaticBotTodos(_todo()),
+        bot_teams=_BotTeams(),
+        product_profiles=products,
+        projection=RecordingProjection(),
+    )
+
+    progress = asyncio_run(
+        service.get_progress(todo_id="todo_1", actor_id="human_1", limit=25)
+    )
+
+    assert progress.stages[0].executor_subject_id == "bot_1"
+    assert progress.stages[0].session_assignee_id == "bot_3:owner_3"
+    assert progress.stages[0].session_id == "session_3"
+
 def test_service_queries_current_rollout_and_reads_persisted_projection() -> None:
     products = RecordingProductProfiles()
     projection = RecordingProjection()
