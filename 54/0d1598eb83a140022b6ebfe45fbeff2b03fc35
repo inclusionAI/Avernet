@@ -1,0 +1,125 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_recovery_runner.py
+  s_5305c047a9b192::t_2502d0529a96e8 179-181
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair/scripts/repair_runtime/openclaw_adapter.py
+  s_5305c047a9b192::t_ffdb9bf6124acf 929
+  s_5305c047a9b192::t_6fe0effc43a2aa 83,279-281,287
+  s_5305c047a9b192::t_a1ae4b16118235 652-656,677-679,681,694-695
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_tool_modes.py
+  s_5305c047a9b192::t_fc00d56c49636b 10-26
+  s_5305c047a9b192::t_7e9db5353035d5 27-39
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/handbook.py
+  s_5305c047a9b192::t_51b1b995b1c4e2 21,37
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_handbook_scope.py
+  s_5305c047a9b192::t_51b1b995b1c4e2 125-134
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/evals/recovery-behavior-cases.json
+  s_5305c047a9b192::t_59958eebcb5c48 702,733-768,770
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-recovery-handbook/common/message-delivery/handbook.md
+  s_5305c047a9b192::t_4f1edcb9364b12 31
+  s_5305c047a9b192::t_3257eb04dade96 21
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair/tests/test_openclaw_adapter.py
+  s_5305c047a9b192::t_6fe0effc43a2aa 395-398
+  s_5305c047a9b192::t_eb2893c45c9e94 1297-1305
+  s_5305c047a9b192::t_8b2f288765f6f4 1973-1984
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_assessment_review.py
+  s_5305c047a9b192::t_2af1dcdbc541d9 18,24,40-42,44-46,48-49,67,118
+  s_5305c047a9b192::t_27b4e481cfae73 29-37,50-51
+  s_5305c047a9b192::t_2b586614d2a7d0 25
+  s_5305c047a9b192::t_4f8c8ec1a16889 457-466
+  s_5305c047a9b192::t_697c7ca4a880ef 27-28
+  s_5305c047a9b192::t_2e06ee0ead1e8d 53-62,81-86
+  s_5305c047a9b192::t_12498d21a01371 256-273
+  s_5305c047a9b192::t_8b2f288765f6f4 17,19-23,26
+  s_5305c047a9b192::t_5f0e77b83161cb 94,99,106,112
+  s_5305c047a9b192::t_a4f45da1a2a8a0 38-39,43,47
+  s_5305c047a9b192::t_6f554afdc9846c 123,126-127,453,563,567,571
+  s_5305c047a9b192::t_536ab726767b5d 445
+  s_5305c047a9b192::t_970149c482242f 52,63-66,68-80,87-92
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/runner.py
+  s_5305c047a9b192::t_00721152bf547f 17,469-476,900-904,947
+  s_5305c047a9b192::t_f9b1e5f8fe78ca 824-825
+  s_5305c047a9b192::t_056212d0a98704 905
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/mcp_server.py
+  s_5305c047a9b192::t_fc00d56c49636b 4,103-113,154-155
+  s_5305c047a9b192::t_3d7ba71e8a969c 21,36,145-146
+  s_5305c047a9b192::t_18c6a1c8b90845 158-163
+apps/evolverun/clawweb-skills/clawevolve-skills/README.md
+  s_5305c047a9b192::t_387d7698571e70 65-66
+  s_5305c047a9b192::t_2af1dcdbc541d9 60-62
+  s_5305c047a9b192::t_afd2daeaed43f9 54-59
+  s_5305c047a9b192::t_056212d0a98704 63-64
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/assessment_review.py
+  s_5305c047a9b192::t_ef11f59eacf3b7 333,336-337
+  s_5305c047a9b192::t_0b5d94bee6d54c 221,277,322-323
+  s_5305c047a9b192::t_2e37021db2a70c 276,278,311,317-321
+  s_5305c047a9b192::t_6f554afdc9846c 128-130
+  s_5305c047a9b192::t_ffdb9bf6124acf 312-316,328-329,344
+  s_5305c047a9b192::t_f9b1e5f8fe78ca 330-332,343,345-346
+  s_5305c047a9b192::t_00721152bf547f 17-20,288-291,293-295
+  s_5305c047a9b192::t_3257eb04dade96 334
+  s_5305c047a9b192::t_7482bcd16d5aa4 188,253-256,287,292,324-327,335
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "540d1598eb83a140022b6ebfe45fbeff2b03fc35",
+  "prompts": {},
+  "sessions": {
+    "s_5305c047a9b192": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27296-8598-7c82-a47e-f7632b329711",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_00721152bf547f": 3,
+    "t_01532006f27509": 3,
+    "t_056212d0a98704": 3,
+    "t_0b5d94bee6d54c": 3,
+    "t_12498d21a01371": 3,
+    "t_135f82bca414d3": 5,
+    "t_18c6a1c8b90845": 3,
+    "t_19def88900f246": 3,
+    "t_2502d0529a96e8": 3,
+    "t_27b4e481cfae73": 3,
+    "t_2af1dcdbc541d9": 5,
+    "t_2b586614d2a7d0": 3,
+    "t_2e06ee0ead1e8d": 3,
+    "t_2e37021db2a70c": 3,
+    "t_3257eb04dade96": 3,
+    "t_387d7698571e70": 5,
+    "t_3d7ba71e8a969c": 3,
+    "t_4606fb6a54f552": 5,
+    "t_4f1edcb9364b12": 3,
+    "t_4f8c8ec1a16889": 3,
+    "t_51b1b995b1c4e2": 3,
+    "t_536ab726767b5d": 3,
+    "t_59958eebcb5c48": 3,
+    "t_5f0e77b83161cb": 3,
+    "t_697c7ca4a880ef": 3,
+    "t_6daba32b4f27b5": 3,
+    "t_6f554afdc9846c": 3,
+    "t_6fe0effc43a2aa": 3,
+    "t_7482bcd16d5aa4": 5,
+    "t_7e9db5353035d5": 3,
+    "t_8b2f288765f6f4": 3,
+    "t_970149c482242f": 3,
+    "t_9d3d853acf077e": 3,
+    "t_a1ae4b16118235": 3,
+    "t_a4f45da1a2a8a0": 3,
+    "t_aa570a4c91d9c1": 3,
+    "t_afd2daeaed43f9": 3,
+    "t_bd389ec914e112": 3,
+    "t_c35a4d5fe15698": 3,
+    "t_c6178853568270": 3,
+    "t_e51571cc93b591": 3,
+    "t_eb2893c45c9e94": 2,
+    "t_ef11f59eacf3b7": 3,
+    "t_f2b2bcf6af55c8": 3,
+    "t_f9b1e5f8fe78ca": 3,
+    "t_fc00d56c49636b": 3,
+    "t_ffdb9bf6124acf": 3
+  }
+}
