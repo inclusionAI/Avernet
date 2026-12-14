@@ -1,0 +1,24 @@
+autocoding/skills/teamclaw-verifier/scripts/verifier/red_green.py
+  s_a0c69228bc778b::t_a8e8af2fde87f3 83
+autocoding/skills/teamclaw-verifier/tests/test_red_green.py
+  s_a0c69228bc778b::t_a8e8af2fde87f3 27-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "94342ee79423b5f64e2118ea678f98a6f0f0dafc",
+  "prompts": {},
+  "sessions": {
+    "s_a0c69228bc778b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2644a-324a-7020-a30f-7a7c2f4c0bce",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_a8e8af2fde87f3": 1
+  }
+}
