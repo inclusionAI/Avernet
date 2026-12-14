@@ -30,3 +30,19 @@ internal_dependencies:
 ### Change impact
 
 A state transition consumes the current random fence. Hard expiry, cancellation or ambiguous external writes never requeue a dispatched attempt. A crash between registry commit and SQL completion may leave an unreferenced candidate (never an active ref); reconcile by run ID before a new submission. Keep [the deployment and acceptance guide](../../../../../../../docs/specs/2026-12-03-evolution-backend-control/preflight.md) in sync with the wire and persistence contracts.
+
+### Optional simulator delegation
+
+When the deployment explicitly enables ClawEvolve on its admitted test Bot, the
+owner can start a manual `clawevolve/bot-evolution@2.0.0` run. Only the fixed
+`clawevolve/native-bench@1.0.0` and `clawevolve-native@1` pair is accepted.
+The service pins the native executor and a single goal. No plugin image runs in
+Backend. The target Bot can change immediately, without a Genome candidate or
+promotion. Check for drift before using image strategies on the same Bot.
+
+The dispatcher records intent before creating one full task. After ambiguous
+delivery it looks up the original task. The Run summary reports the task ID,
+stage, Bench decision and observed effect. Cancellation and expiry fence the
+Run immediately. A separate stop acknowledgement in the summary describes
+whether the external Runner actually stopped. Keep the transport configured
+while disabling new submissions until all in-flight tasks are reconciled.

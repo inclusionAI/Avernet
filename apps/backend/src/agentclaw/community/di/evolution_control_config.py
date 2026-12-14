@@ -52,9 +52,28 @@ class EvolutionControlConfig:
     meeting_evaluator_image: str = ""
     meeting_model: str = ""
 
+    clawevolve_space: str = ""
+    clawevolve_enabled: bool = False
+
+    def native_allowed(self, env, tenant, bot, user_id) -> bool:
+        return bool(
+            self.clawevolve_enabled
+            and user_id
+            and user_id == bot.current_owner_id
+            and (env, tenant, bot.entity_id, bot.bot_id)
+            == (
+                self.smoke_env,
+                self.builtin_data_tenant,
+                self.smoke_entity,
+                self.smoke_bot,
+            )
+        )
+
     def approved_profiles(self) -> dict[str, tuple[str, str, str]]:
         from avernet_evolution.smoke_profiles import PERSONA, MEETING
 
+        if self.clawevolve_space and not self.smoke_strategy_image:
+            return {}
         pairs = {PERSONA: (self.smoke_strategy_image, self.smoke_evaluator_image, "")}
         if self.meeting_model:
             pairs[MEETING] = (
@@ -90,8 +109,11 @@ class EvolutionControlConfig:
             raise ValueError(
                 "strategy and evaluator publishers require separate credentials"
             )
+        if self.clawevolve_enabled and not self.clawevolve_space.strip():
+            raise ValueError("missing ClawEvolve space")
         if any(
             (
+                self.clawevolve_space,
                 self.smoke_env,
                 self.smoke_bot,
                 self.smoke_entity,
@@ -112,6 +134,16 @@ class EvolutionControlConfig:
                 and self.smoke_entity
             ):
                 raise ValueError("incomplete or invalid offline RSI smoke lane")
+            if self.clawevolve_space and not any(
+                (
+                    self.smoke_strategy_image,
+                    self.smoke_evaluator_image,
+                    self.meeting_strategy_image,
+                    self.meeting_evaluator_image,
+                    self.meeting_model,
+                )
+            ):
+                return
             pinned_image(self.smoke_strategy_image)
             pinned_image(self.smoke_evaluator_image)
             if any(

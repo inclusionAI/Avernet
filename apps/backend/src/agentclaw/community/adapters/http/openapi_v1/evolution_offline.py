@@ -53,7 +53,7 @@ def view(row):
         end_reason="deadline_exceeded" if state == "expired" else p.get("reason"),
         created_at=datetime.fromtimestamp(row["created"], UTC).isoformat(),
         attempt=1,
-        summary=p.get("verdict"),
+        summary=p.get("native_task", p.get("verdict")),
         budget_used={
             "rollouts": sum(e["details"]["stage"] != "strategy" for e in p["events"])
         },
@@ -124,6 +124,9 @@ async def dispatch(request, bot, operator, caller, config, provider):
                 keys[0],
                 await request.json(),
                 config.approved_profiles(),
+                native_space=config.clawevolve_space
+                if config.native_allowed(env, tenant, bot, operator)
+                else "",
             )
             return JSONResponse(
                 accepted({"run": rid}, request).model_dump(mode="json"), status_code=202

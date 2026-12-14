@@ -38,6 +38,7 @@ from agentclaw.community.core.bot_genome.promotion.promotion_service_protocol im
     ManualPromotionAuthorization,
 )
 from agentclaw.community.core.content_store.tree import decode_tree_bytes
+from agentclaw.community.core.evolution_bindings import clawevolve
 from agentclaw.community.core.repository.protocols.evolution import (
     EvolutionBindingRepositoryProtocol,
     EvolutionReleaseRepositoryProtocol,
@@ -67,7 +68,18 @@ class OfflineRuns(EvolutionRunServiceProtocol):
     def journal_port(self) -> RunJournal:
         return self.journal
 
-    def submit(self, env, tenant, bot, operator, request_key, body, profiles):
+    def submit(
+        self,
+        env,
+        tenant,
+        bot,
+        operator,
+        request_key,
+        body,
+        profiles,
+        *,
+        native_space="",
+    ):
         scope = key(env, tenant, bot.entity_id, bot.bot_id)
         submission, fingerprint = key(scope, operator, request_key), key(body)
         prior = self.journal.replay(submission, fingerprint)
@@ -78,6 +90,42 @@ class OfflineRuns(EvolutionRunServiceProtocol):
             (b for b in draft.get("bindings", []) if b["id"] == body["binding_id"]),
             None,
         )
+        if binding and clawevolve.reserved(binding):
+            if (
+                not native_space
+                or bot.engine_type != "openclaw"
+                or operator != bot.owner_id
+                or body.get("params")
+                or body.get("budget") is not None
+                or draft["pins"].get(binding["id"]) != clawevolve.PINS
+            ):
+                raise ValueError("ClawEvolve unavailable")
+            clawevolve.validate_native(binding)
+            parent = self.registry.get_revision(bot, "active")
+            payload = dict(
+                **clawevolve.PINS,
+                binding_id=binding["id"],
+                binding_etag=draft["etag"],
+                profile=clawevolve.PROFILE,
+                parent=parent.revision.id,
+                scope=None,
+                bot=asdict(bot),
+                operator=operator,
+                budget=binding["budget"],
+                space=native_space,
+                goal=binding["params"]["goal"],
+                scores=None,
+                events=[],
+                stage="queued",
+                native_task={"status": "queued"},
+            )
+            return self.journal.submit(
+                scope,
+                submission,
+                fingerprint,
+                payload,
+                binding["budget"]["max_wall_clock_s"],
+            )
         if (
             not binding
             or body.get("budget") is not None

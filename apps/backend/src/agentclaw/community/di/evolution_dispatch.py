@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import ExitStack
+from functools import partial
 from typing import Protocol
 
 from injector import ProviderOf, inject
@@ -28,6 +29,8 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 from agentclaw.community.utils.env_utils import get_current_env
 
+from . import clawevolve_tasks
+
 logger = get_logger()
 
 
@@ -36,6 +39,8 @@ class SandboxExecutor(Protocol):
 
 
 class EvolutionDispatcher(LifecycleBase):
+    native_request: clawevolve_tasks.Request | None = None
+
     @inject
     def __init__(
         self,
@@ -60,6 +65,11 @@ class EvolutionDispatcher(LifecycleBase):
         from avernet_evolution.plugins.arca_agent import open_arca
 
         self.stop = asyncio.Event()
+        if c.clawevolve_space and self.native_request is None:
+            raise ValueError("ClawEvolve transport missing")
+        if c.clawevolve_space and not c.smoke_strategy_image:
+            self.task = asyncio.create_task(self._poll(None), name="rsi-clawevolve")
+            return
         provider = self.resources.enter_context(
             open_arca(meeting_model=c.meeting_model)
         )
@@ -75,7 +85,7 @@ class EvolutionDispatcher(LifecycleBase):
                 self.resources.close()
                 self.task = None
 
-    async def _poll(self, provider: SandboxExecutor) -> None:
+    async def _poll(self, provider: SandboxExecutor | None) -> None:
         while not self.stop.is_set():
             try:
                 if await self.dispatch_once(provider):
@@ -96,7 +106,15 @@ class EvolutionDispatcher(LifecycleBase):
         write: bool = False,
     ) -> None:
         c, p = self.config, row["payload"]
-        if (
+        if p.get("executor") == "clawevolve":
+            if (
+                (not c.clawevolve_enabled and not p.get("dispatched"))
+                or not write
+                or p["operator"] != p["bot"]["owner_id"]
+                or p["space"] != c.clawevolve_space
+            ):
+                raise PermissionError("ClawEvolve owner or space changed")
+        elif (
             p["strategy"]["image"],
             p["evaluator"]["image"],
             p.get("model", ""),
@@ -125,7 +143,7 @@ class EvolutionDispatcher(LifecycleBase):
         if write:
             assert_bot_mutable(b.bot)
 
-    async def dispatch_once(self, provider: SandboxExecutor) -> bool:
+    async def dispatch_once(self, provider: SandboxExecutor | None) -> bool:
         c = self.config
         if not c.smoke_env or c.smoke_env != get_current_env():
             return False
@@ -133,11 +151,22 @@ class EvolutionDispatcher(LifecycleBase):
             service = self.runs.get()
             journal = service.journal_port()
             scope = key(c.smoke_env, c.builtin_data_tenant, c.smoke_entity, c.smoke_bot)
+            if c.clawevolve_space and self.native_request:
+                pending = await asyncio.to_thread(journal.native_due, scope)
+                if pending:
+                    await self._advance_native(journal, pending)
             row = await asyncio.to_thread(journal.claim, scope)
             if row is None:
                 return False
             reason = "assignment_refused"
             try:
+                if row["payload"].get("executor") == "clawevolve":
+                    if self.native_request is None or not c.clawevolve_enabled:
+                        raise PermissionError("ClawEvolve disabled")
+                    await self._advance_native(journal, row)
+                    return True
+                if provider is None:
+                    raise PermissionError("ARCA unavailable")
                 bots, collaborators = self.bots.get(), self.collaborators.get()
                 await asyncio.to_thread(self._authorize, row, bots, collaborators)
                 claim = await asyncio.to_thread(service.assignment, row)
@@ -168,3 +197,13 @@ class EvolutionDispatcher(LifecycleBase):
                     reason,
                 )
             return True
+
+    async def _advance_native(self, journal, row):
+        assert self.native_request is not None
+        authorize = partial(
+            self._authorize, row, self.bots.get(), self.collaborators.get(), write=True
+        )
+        try:
+            await clawevolve_tasks.advance(journal, self.native_request, row, authorize)
+        except RunConflict:
+            pass  # A concurrent stop or deadline will be reconciled on the next poll.

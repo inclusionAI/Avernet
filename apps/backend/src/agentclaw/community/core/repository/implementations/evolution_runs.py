@@ -134,3 +134,66 @@ class SqlRunJournal(RunJournal):
             ):
                 raise RunConflict
         return row | change
+
+    def native_due(self, scope):
+        """Lease one observation, never requeue or reclaim an ARCA assignment."""
+        now = int(time())
+        with self.db.transactional_orm_session() as s:
+            self._expire(s, scope)
+            due = Run.payload["next_check"].as_integer()
+            r = (
+                s.query(Run)
+                .filter(
+                    Run.scope == scope,
+                    Run.payload["executor"].as_string() == "clawevolve",
+                    Run.state.in_(["running", "cancelled", "expired", "failed"]),
+                    (Run.state == "running")
+                    | (Run.payload["dispatched"].as_boolean().is_(True)),
+                    Run.payload["settled"].as_boolean().is_not(True),
+                    (due.is_(None) | (due <= now)),
+                )
+                .order_by(due, Run.created)
+                .first()
+            )
+            if r is None:
+                return None
+            row = _row(r)
+            change = dict(
+                fence=uuid4().hex, payload=r.payload | {"next_check": now + 30}
+            )
+            if (
+                s.query(Run)
+                .filter_by(id=r.id, fence=r.fence, state=r.state)
+                .update(change, synchronize_session=False)
+                != 1
+            ):
+                return None
+            return row | change
+
+    def record_stop(self, row, payload):
+        if (
+            row["state"] not in {"expired", "cancelled", "failed"}
+            or row["payload"].get("executor") != "clawevolve"
+        ):
+            raise RunConflict
+        updates = {
+            k: payload[k]
+            for k in ("native_task", "next_check", "settled")
+            if k in payload
+        }
+        with self.db.transactional_orm_session() as s:
+            if (
+                s.query(Run)
+                .filter_by(
+                    scope=row["scope"],
+                    id=row["id"],
+                    state=row["state"],
+                    fence=row["fence"],
+                )
+                .update(
+                    dict(fence=uuid4().hex, payload=row["payload"] | updates),
+                    synchronize_session=False,
+                )
+                != 1
+            ):
+                raise RunConflict

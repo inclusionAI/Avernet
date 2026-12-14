@@ -13,6 +13,7 @@ from agentclaw.community.core.repository.protocols.evolution import (
 )
 from agentclaw.community.utils.env_utils import get_current_env
 
+from . import clawevolve
 from .models import BindingDraft
 from .protocols import EvolutionBindingServiceProtocol
 
@@ -45,19 +46,35 @@ class EvolutionBindingService(EvolutionBindingServiceProtocol):
         actor: str,
         etag: str,
         entries: list[dict[str, Any]],
+        *,
+        allow_native: bool = False,
     ) -> dict[str, Any]:
         if not actor or len(actor) > 256:
             raise ValueError("invalid audit actor")
         drafts = [BindingDraft.model_validate(entry) for entry in entries]
         if len({draft.id for draft in drafts}) != len(drafts):
             raise ValueError("duplicate binding id")
-        pins = {
-            draft.id: asdict(
-                self.catalog.resolve_pair(tenant, draft.strategy, draft.evaluator)
-            )
-            for draft in drafts
-        }
         bindings = [draft.model_dump(mode="json") for draft in drafts]
+        pins = {}
+        for entry in bindings:
+            ident = entry["id"]
+            if not clawevolve.reserved(entry):
+                pins[ident] = asdict(
+                    self.catalog.resolve_pair(
+                        tenant, entry["strategy"], entry["evaluator"]
+                    )
+                )
+                continue
+            if not allow_native:
+                previous = self.repo.get(get_current_env(), tenant, entity, bot)
+                if (
+                    not previous
+                    or entry not in previous["bindings"]
+                    or previous["pins"].get(ident) != clawevolve.PINS
+                ):
+                    raise ValueError("ClawEvolve unavailable")
+            clawevolve.validate_native(entry)
+            pins[ident] = clawevolve.PINS
         revision = self.repo.replace(
             get_current_env(),
             tenant,

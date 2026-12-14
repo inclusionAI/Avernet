@@ -163,3 +163,20 @@ test('meeting template requires an explicit spend ceiling and scopes the candida
   await choose('运行绑定', '请选择已保存的绑定');
   expect(screen.getByRole('button', { name: '启动RSI任务' }).hasAttribute('disabled')).toBe(true);
 });
+
+test('ClawEvolve uses its own Bench and requires a goal with an empty evaluator catalog', async () => {
+  jest.mocked(api.listRsiStrategies).mockResolvedValue({ strategies: [
+    { id: 'clawevolve/bot-evolution', version: '2.0.0', enabled: true, conformance: 'native', needs: {}, params_schema: {} },
+  ] });
+  await openPanel();
+  await choose('策略版本', 'clawevolve/bot-evolution@2.0.0');
+  const add = screen.getByRole('button', { name: '新增 ClawEvolve 手动绑定' });
+  expect(add.hasAttribute('disabled')).toBe(true);
+  fireEvent.change(screen.getByLabelText('进化目标'), { target: { value: ' hello ' } });
+  fireEvent.click(add);
+  const drafts = JSON.parse((screen.getByLabelText('绑定配置（完整 JSON 数组）') as HTMLTextAreaElement).value);
+  expect(drafts.at(-1)).toMatchObject({
+    strategy: 'clawevolve/bot-evolution@2.0.0', evaluator: 'clawevolve/native-bench@1.0.0',
+    verification_profile: 'clawevolve-native@1', params: { goal: 'hello', max_rounds: 1 },
+  });
+});
