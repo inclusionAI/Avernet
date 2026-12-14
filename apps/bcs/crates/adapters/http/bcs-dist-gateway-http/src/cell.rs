@@ -16,7 +16,7 @@ use bcs_cell_runtime::{CellDispatch, CellDispatcher, CellHint, CellService, Hop}
 use tower::ServiceExt;
 
 use crate::{
-    AppState, GatewayCaller, GatewayHttpConfig, card,
+    AppState, GatewayCaller, GatewayHttpConfig,
     cell_proxy::CellForwarder,
     request::{self, RpcRequest},
     rpc,
@@ -98,10 +98,9 @@ struct CellGateway {
 ///
 /// - `POST /a2a/agents/{target}`: A2A JSON-RPC, served by the Cell its
 ///   identity names (or the home cell), locally or by the owning zone;
-/// - `GET /a2a/agents/{target}/.well-known/agent-card.json`: the agent card,
-///   served here without Cell routing;
 /// - `GET /healthz`, and `GET /readyz` while the routing snapshot is fresh.
 ///
+/// This router does not serve agent cards.
 /// Other inbound adapters may share `dispatcher` and `forwarder`: they then
 /// use the same Cell services and the same drain.
 pub fn cell_router(
@@ -113,7 +112,6 @@ pub fn cell_router(
     // The inner adapter owns Path extraction and the JSON-RPC handling.
     let direct = Router::new()
         .route("/a2a/agents/{target}", post(admitted_rpc))
-        .route("/a2a/agents/{target}/.well-known/agent-card.json", get(agent_card))
         .with_state(Arc::new(config.http))
         .layer(DefaultBodyLimit::max(limit));
     let app = Arc::new(CellGateway {
@@ -157,37 +155,15 @@ async fn admitted_rpc(
     rpc::handle(State(state), path, caller, headers, body).await
 }
 
-/// The agent card is static, so any Gateway serves it without Cell routing.
-async fn agent_card(
-    State(config): State<Arc<GatewayHttpConfig>>,
-    Path(target): Path<String>,
-) -> Response {
-    Json(card::card(&config, true, target)).into_response()
-}
-
-/// The two kinds of data-plane request.
-enum DataPlane {
-    /// `POST /a2a/agents/{agent}`: A2A JSON-RPC, routed by Cell.
-    Rpc,
-    /// `GET /a2a/agents/{agent}/.well-known/agent-card.json`.
-    Card,
-}
-
-/// Which data-plane request this is, if any. `{agent}` must be one non-empty
-/// path segment.
-fn data_plane(method: &Method, path: &str) -> Option<DataPlane> {
-    let target = path.strip_prefix("/a2a/agents/")?;
-    let (agent, kind) = match *method {
-        Method::POST => (target, DataPlane::Rpc),
-        Method::GET => (target.strip_suffix("/.well-known/agent-card.json")?, DataPlane::Card),
-        _ => return None,
-    };
-    (!agent.is_empty() && !agent.contains('/')).then_some(kind)
+/// Only direct-agent RPC requests enter Cell routing.
+fn is_direct_rpc(method: &Method, path: &str) -> bool {
+    method == Method::POST && path.strip_prefix("/a2a/agents/")
+        .is_some_and(|agent| !agent.is_empty() && !agent.contains('/'))
 }
 
 /// The entry point of every request except `/healthz` and `/readyz`:
 ///
-/// 1. Anything but a data-plane path is 404; the agent card is served here.
+/// 1. Anything but a direct-agent RPC request is 404.
 /// 2. Remove the peer hop headers: with the right peer token the request is
 ///    [`Hop::Peer`] and must name a known remote zone (otherwise 503); without
 ///    it, it is [`Hop::Client`]. Then let the deployment take its home-Cell
@@ -197,10 +173,8 @@ fn data_plane(method: &Method, path: &str) -> Option<DataPlane> {
 /// 4. Ask the dispatcher where it is served (refused: 503), then forward it
 ///    (transport failure: 502) or run it here under the lease (revoked: 503).
 async fn route_to_cell(State(app): State<Arc<CellGateway>>, request: Request) -> Response {
-    match data_plane(request.method(), request.uri().path()) {
-        None => return StatusCode::NOT_FOUND.into_response(),
-        Some(DataPlane::Card) => return serve(app.direct.clone(), request).await,
-        Some(DataPlane::Rpc) => {}
+    if !is_direct_rpc(request.method(), request.uri().path()) {
+        return StatusCode::NOT_FOUND.into_response();
     }
     let (mut parts, body) = request.into_parts();
     let Ok(hop) = app.forwarder.incoming_zone(&mut parts.headers) else {

@@ -9,8 +9,8 @@ pub(crate) async fn handle(State(state): State<AppState>, Path(target): Path<Str
     Json(card(&state.config, state.direct, target))
 }
 
-/// The card is static: it needs neither the Gateway service nor a Cell.
-pub(crate) fn card(config: &GatewayHttpConfig, direct: bool, target: String) -> AgentCard {
+/// The non-Cell router builds its static card without calling the Gateway service.
+fn card(config: &GatewayHttpConfig, direct: bool, target: String) -> AgentCard {
     let base = config.public_url.trim_end_matches('/');
     let (url, description) = if direct {
         (format!("{base}/a2a/agents/{target}"), format!("Direct agent {target}"))
