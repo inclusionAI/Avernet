@@ -1,0 +1,159 @@
+apps/frontend-nextgen/test/services/botWorkshop/publishExcludeService.test.ts
+  s_1dfc0023328e5f::t_dd4886160a3976 312
+  s_1dfc0023328e5f::t_64afae1e58c57d 1-216,222-241,243-263,271-272,274-278,302-311,313-314
+  s_1dfc0023328e5f::t_c9b20fe0d89d3c 273,279,281-287,289-300
+  s_1dfc0023328e5f::t_4f2d6a927ce911 280,288,301
+  s_1dfc0023328e5f::t_2ac9fa5ee89aef 242
+  s_1dfc0023328e5f::t_e48c417ca07041 217-221
+  s_1dfc0023328e5f::t_a786c5b095ee62 264-270
+apps/frontend-nextgen/src/services/backendApi/bots/botBuildIgnoreController.ts
+  s_1dfc0023328e5f::t_f7436e1f83af6b 1-64
+apps/frontend-nextgen/src/hooks/useDirectoryFileCounts.ts
+  s_1dfc0023328e5f::t_77b7269135254c 1-155,157-185
+  s_1dfc0023328e5f::t_b45def0923d1a5 156
+apps/frontend-nextgen/test/services/botWorkshop/buildIgnorePaths.test.ts
+  s_1dfc0023328e5f::t_df0eec78b02c2e 1-96
+apps/frontend-nextgen/src/tracking/points.ts
+  s_1dfc0023328e5f::t_1ad8388ac792fd 123-124
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/PublishExcludeModal/ExtraExcludePaths.tsx
+  s_1dfc0023328e5f::t_6b59afe3c8634c 10,12,16,55-66,72-84,89-93,95-107
+  s_1dfc0023328e5f::t_fb01cc3f3724b5 1-9,11,13-15,17-54,67-71,85-88,94,108-115
+apps/frontend-nextgen/test/components/BotWorkshop/TrialPublishFileCheckModal.test.tsx
+  s_1dfc0023328e5f::t_4d90d7697451e4 114
+  s_1dfc0023328e5f::t_bc064355317ff6 14
+  s_1dfc0023328e5f::t_fadc00c1dc6e3f 127,129-130,134,145-187
+  s_1dfc0023328e5f::t_fbae06e04b1f4a 135-144
+  s_1dfc0023328e5f::t_eecc1e59ca6342 80-85
+  s_1dfc0023328e5f::t_c612fe2d08a41f 4-6,31-44
+  s_1dfc0023328e5f::t_84b2d9e34dde0b 45
+  s_1dfc0023328e5f::t_ee6029045e876b 188
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/PublishExcludeModal/PublishExcludeTree.tsx
+  s_1dfc0023328e5f::t_38fca5d3f40c63 11,52-53,94-104,117,127-137,143-147,149-153,159-169,276-278,288-292
+  s_1dfc0023328e5f::t_7bba7cb66607c3 1-10,12-51,54-93,105-116,118-126,138-142,148,154-158,170-275,279-287,293-307
+apps/frontend-nextgen/test/components/BotWorkshop/PublishExcludeModal.test.tsx
+  s_1dfc0023328e5f::t_60c70d8f58f73e 1-155,157-226,228-231,233-239,241-296
+  s_1dfc0023328e5f::t_e66db39ca2d61e 156
+  s_1dfc0023328e5f::t_d034d391d177ff 227
+  s_1dfc0023328e5f::t_449607cd38fd94 232,240
+apps/frontend-nextgen/src/services/botWorkshop/buildIgnorePaths.ts
+  s_1dfc0023328e5f::t_f51f998b597707 1-69,71-72,75-82
+  s_1dfc0023328e5f::t_48a910a3b7d02f 70,73-74
+apps/frontend-nextgen/src/hooks/useExcludeFileTree.ts
+  s_1dfc0023328e5f::t_e2dc0a02947fa9 2,9,31-33,35-36,44-46,48
+apps/frontend-nextgen/src/hooks/usePublishIgnoreRules.ts
+  s_1dfc0023328e5f::t_c5d96968389c57 1-176
+apps/frontend-nextgen/src/hooks/useResourceLazyTree.ts
+  s_1dfc0023328e5f::t_4558f421cc609c 1-58,60-123
+  s_1dfc0023328e5f::t_164978efe2b1d8 59
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/TrialPublishFileCheckModal.tsx
+  s_1dfc0023328e5f::t_3654ffdecb9512 280,285-287
+  s_1dfc0023328e5f::t_265ff46ef5636d 314-315
+  s_1dfc0023328e5f::t_4e89408a44fb30 23
+  s_1dfc0023328e5f::t_c97cc97a9a895b 250-252
+  s_1dfc0023328e5f::t_8b430d08e26a73 92
+  s_1dfc0023328e5f::t_ae59bd1b2587ba 195-206
+  s_1dfc0023328e5f::t_5c2a9294308f99 147-158
+  s_1dfc0023328e5f::t_2dc45fcbca4814 9-12
+  s_1dfc0023328e5f::t_98684cdf3aa865 93
+  s_1dfc0023328e5f::t_51397448f94bb1 288-289
+apps/frontend-nextgen/src/services/backendApi/bots/serviceBotOpsController.ts
+  s_1dfc0023328e5f::t_55fd54e46d4e0c 1-40
+apps/frontend-nextgen/src/hooks/usePublishExcludeTree.ts
+  s_1dfc0023328e5f::t_155c60c6f52bd5 1-196
+apps/frontend-nextgen/src/services/botWorkshop/publishExcludeService.ts
+  s_1dfc0023328e5f::t_b76679d27f1694 1-83,88,90-211
+  s_1dfc0023328e5f::t_4a45937e929c4a 84-87,89
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/PublishExcludeModal/index.tsx
+  s_1dfc0023328e5f::t_52e4b28f3460d8 26
+  s_1dfc0023328e5f::t_2343c693789901 102-103,105-106
+  s_1dfc0023328e5f::t_1543308606c5f8 141,143-144,149
+  s_1dfc0023328e5f::t_0977d96aa3ecc7 198-199,202
+  s_1dfc0023328e5f::t_83541c0e665f32 114-116
+  s_1dfc0023328e5f::t_0d5299e336f2eb 42-44
+  s_1dfc0023328e5f::t_af1deeb6376833 1-25,27-41,45-101,104,107-113,117-140,142,145-148,150-197,200-201,203-211
+apps/frontend-nextgen/test/hooks/usePublishIgnoreRules.test.tsx
+  s_1dfc0023328e5f::t_429388b6b7ff4c 80-84,89-91,94
+  s_1dfc0023328e5f::t_df8362dbef6440 1-79,85-88,92-93,95-211
+apps/frontend-nextgen/test/hooks/useDirectoryFileCounts.test.ts
+  s_1dfc0023328e5f::t_b2b7588381d127 1-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4201d9910b5e30b6c0cfa87b175ef811200a793a",
+  "prompts": {},
+  "sessions": {
+    "s_1dfc0023328e5f": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "5a4e189d-4116-4d36-9217-b5317143dd67",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0977d96aa3ecc7": 3,
+    "t_0d5299e336f2eb": 3,
+    "t_1543308606c5f8": 3,
+    "t_155c60c6f52bd5": 3,
+    "t_164978efe2b1d8": 3,
+    "t_1ad8388ac792fd": 3,
+    "t_2343c693789901": 3,
+    "t_265ff46ef5636d": 3,
+    "t_2ac9fa5ee89aef": 3,
+    "t_2dc45fcbca4814": 3,
+    "t_3654ffdecb9512": 3,
+    "t_38fca5d3f40c63": 3,
+    "t_429388b6b7ff4c": 3,
+    "t_449607cd38fd94": 3,
+    "t_4558f421cc609c": 3,
+    "t_48a910a3b7d02f": 3,
+    "t_4a45937e929c4a": 3,
+    "t_4d90d7697451e4": 3,
+    "t_4e89408a44fb30": 3,
+    "t_4f2d6a927ce911": 3,
+    "t_52e4b28f3460d8": 3,
+    "t_55fd54e46d4e0c": 3,
+    "t_5c2a9294308f99": 3,
+    "t_60c70d8f58f73e": 3,
+    "t_64afae1e58c57d": 3,
+    "t_6897435e53d075": 7,
+    "t_6b59afe3c8634c": 3,
+    "t_744549eafe710b": 3,
+    "t_77b7269135254c": 3,
+    "t_7bba7cb66607c3": 3,
+    "t_83541c0e665f32": 3,
+    "t_8b430d08e26a73": 3,
+    "t_98684cdf3aa865": 3,
+    "t_a786c5b095ee62": 3,
+    "t_aa5042afc98ac0": 3,
+    "t_ae59bd1b2587ba": 3,
+    "t_af1deeb6376833": 3,
+    "t_b09adc0a2e4137": 3,
+    "t_b13d2190fa7672": 7,
+    "t_b2b7588381d127": 3,
+    "t_b45def0923d1a5": 3,
+    "t_b76679d27f1694": 3,
+    "t_bc064355317ff6": 3,
+    "t_c5d96968389c57": 3,
+    "t_c612fe2d08a41f": 3,
+    "t_c6a6de9ed14100": 7,
+    "t_c75bb979f52b0e": 3,
+    "t_c97cc97a9a895b": 3,
+    "t_c9b20fe0d89d3c": 3,
+    "t_d034d391d177ff": 3,
+    "t_dd4886160a3976": 3,
+    "t_df0eec78b02c2e": 3,
+    "t_df8362dbef6440": 3,
+    "t_e2dc0a02947fa9": 3,
+    "t_e48c417ca07041": 3,
+    "t_e66db39ca2d61e": 3,
+    "t_eecc1e59ca6342": 3,
+    "t_f51f998b597707": 3,
+    "t_f7436e1f83af6b": 3,
+    "t_fadc00c1dc6e3f": 3,
+    "t_fb01cc3f3724b5": 3,
+    "t_fbae06e04b1f4a": 3
+  }
+}
